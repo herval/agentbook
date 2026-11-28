@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>agentbook</title>
+  <!-- Apply a pinned theme before the stylesheet paints, so a dark page never flashes light. No data-theme means
+       System, which the CSS media query follows; lib/theme.ts owns the key and the toggle. -->
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/fonts/fonts.css">
   <link rel="stylesheet" href="/agentbook.css">
   <link rel="stylesheet" href="/app.css">

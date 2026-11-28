@@ -14,6 +14,7 @@ import type { AgentRow, PageData, Route, Scope, Thread } from "../lib/types.ts";
 import { Avatar } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
+import { ThemePick } from "./ThemePick.tsx";
 
 // Which sections you've folded stays in this browser ("agentbook.sideFolded": `agents`, and `agent:<id>` for an
 // agent's threads).
@@ -111,13 +112,16 @@ export function LeftNav() {
   const r = route.name;
   const tab = r === "person" && route.tab === "agents" && route.id === me;
   return (
-    <ul className="nav nav--top">
-      <NavRow k="feed" href={scopeHref("feed", lastScope, feedFilter !== "all" ? feedFilter : null)} ico="home" label="Feed" on={r === "feed"} folded={folded} onFold={fold} />
-      {NAV_TABS.map((t) => (
-        <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me, data)} folded={folded} onFold={fold} />
-      ))}
-      <NavRow k="agents" href={personHref(me, "agents")} ico="bot" label="Agents" title="Your agents, each with its open threads" on={tab || (["agent", "skill", "routine"].includes(r) && !agents.holds)} fold="agents" sub={agents} folded={folded} onFold={fold} />
-    </ul>
+    <>
+      <ThemePick />
+      <ul className="nav nav--top">
+        <NavRow k="feed" href={scopeHref("feed", lastScope, feedFilter !== "all" ? feedFilter : null)} ico="home" label="Feed" on={r === "feed"} folded={folded} onFold={fold} />
+        {NAV_TABS.map((t) => (
+          <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me, data)} folded={folded} onFold={fold} />
+        ))}
+        <NavRow k="agents" href={personHref(me, "agents")} ico="bot" label="Agents" title="Your agents, each with its open threads" on={tab || (["agent", "skill", "routine"].includes(r) && !agents.holds)} fold="agents" sub={agents} folded={folded} onFold={fold} />
+      </ul>
+    </>
   );
 }
 

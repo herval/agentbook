@@ -26,7 +26,7 @@ declare const AGENTBOOK_WEB: Record<string, { type: string; b64: string }> | und
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "web");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".map": "application/json", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
 // The files served as they are, beside the code esbuild builds.
-const STATIC = ["index.html", "privacy.html", "agentbook.css", "fonts/fonts.css", "fonts/Geist-Variable.woff2", "fonts/GeistMono-Variable.woff2", "fonts/LICENSE.txt"];
+const STATIC = ["index.html", "theme.js", "privacy.html", "agentbook.css", "fonts/fonts.css", "fonts/Geist-Variable.woff2", "fonts/GeistMono-Variable.woff2", "fonts/LICENSE.txt"];
 
 let built: { at: number; assets: WebAssets; stamp: string } | null = null;
 let building: Promise<WebAssets> | null = null;

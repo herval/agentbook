@@ -5,8 +5,13 @@ import { App } from "./app.tsx";
 import { followHash } from "./lib/route.ts";
 import { boot } from "./lib/session.ts";
 import { reloadIfStale } from "./lib/chrome.ts";
+import { applyTheme, readTheme } from "./lib/theme.ts";
 // @mentions in any text become chips, wherever Markdown draws it (it registers them).
 import "./lib/mentions.tsx";
+
+// index.html sets this before the first paint; doing it again here keeps the page right if it is ever served without
+// that script.
+applyTheme(readTheme());
 
 // An iPhone zooms the page in when you tap a box whose text is under 16px (the composer's is 15px) and stays zoomed
 // after you send, so the page runs off the right edge (the React port dropped this once, and phones broke again).
