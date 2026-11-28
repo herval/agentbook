@@ -15,7 +15,6 @@ import path from "node:path";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-relay-signin-"));
 const PORT = testPort(4760);
 const PAGE = `http://127.0.0.1:${PORT}`;
 
@@ -37,6 +36,8 @@ const relay = {
   deny: false,
   tamper: {} as Record<string, unknown>,
   foreign: false,
+  // Whether it answers its discovery document at all (a relay from before that, or one restarting, doesn't).
+  discovery: true,
   last: "" as string, // the last answer it sent back, for replaying
 };
 const part = (v: object) => Buffer.from(JSON.stringify(v)).toString("base64url");
@@ -50,6 +51,15 @@ const relayServer = http.createServer((req, res) => {
     const { x } = key.publicKey.export({ format: "jwk" });
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify({ keys: [{ kty: "OKP", crv: "Ed25519", x, kid, alg: "EdDSA", use: "sig" }] }));
+  }
+  // What it offers: Google, and a second provider only a relay of its own would have.
+  if (u.pathname === "/.well-known/agentbook-relay") {
+    if (!relay.discovery) {
+      res.writeHead(404);
+      return res.end();
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ providers: [{ id: "google", name: "Google" }, { id: "tailscale", name: "Tailscale" }] }));
   }
   if (u.pathname === "/login") {
     const origin = u.searchParams.get("origin");
@@ -106,7 +116,13 @@ function browser() {
 // The machine's login, as agentbook login leaves it: the account (the relay's id for Ada's Google account) and its person.
 const ADA = { sub: "google:1001", email: "ada@example.com", name: "Ada Lovelace" };
 const ACCT = `acct-${ADA.sub}`;
-fs.writeFileSync(path.join(HOME, "machine.json"), JSON.stringify({ relay: relay.url, account: ACCT, person: ACCT, machine: "m1", name: "adamac", certificate: "x.y.z", expires_at: new Date(Date.now() + 7 * 86400e3).toISOString(), key: { x: "", d: "" }, machines: [] }), { mode: 0o600 });
+// A home with the machine's login in it, as agentbook login leaves it.
+function machineHome(relayUrl: string): string {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-relay-signin-"));
+  fs.writeFileSync(path.join(home, "machine.json"), JSON.stringify({ relay: relayUrl, account: ACCT, person: ACCT, machine: "m1", name: "adamac", certificate: "x.y.z", expires_at: new Date(Date.now() + 7 * 86400e3).toISOString(), key: { x: "", d: "" }, machines: [] }), { mode: 0o600 });
+  return home;
+}
+const HOME = machineHome(relay.url);
 relay.person = ADA;
 
 const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_RELAY_URL: relay.url };
@@ -126,6 +142,10 @@ try {
   // ---------- the account's person ----------
   const before = await ada.json("GET", "/api/auth/me");
   check(before.account === true && before.user === null && before.relay?.providers?.[0]?.id === "google" && before.relay.url === relay.url, "the page is its machine's account's, and offers Google through the relay");
+  check(JSON.stringify(before.relay?.providers) === JSON.stringify([{ id: "google", name: "Google" }, { id: "tailscale", name: "Tailscale" }]), "and both of the relay's providers, in its order");
+  const asked = (await fetch(`${PAGE}/api/auth/relay/start?${new URLSearchParams({ origin: PAGE, provider: "tailscale" })}`, { redirect: "manual" })).headers.get("location") || "";
+  const ask = asked ? new URL(asked) : null;
+  check(ask?.pathname === "/login" && ask?.searchParams.get("provider") === "tailscale", "the provider a button names is the one the relay is asked for");
   check((await ada.json("POST", "/api/auth/test-person", { username: "mallory" })).status === 404, "(and makes nobody another way)");
   const made = await ada.signIn();
   const me = await ada.json("GET", "/api/auth/me");
@@ -182,6 +202,24 @@ try {
     await sleep(300);
     fs.rmSync(nobodyHome, { recursive: true, force: true });
   }
+
+  // ---------- a relay that doesn't say what it offers ----------
+  // Its own page process: relayProviders() caches what a relay said, for as long as a test runs.
+  const QUIET = testPort(4780);
+  const quietHome = machineHome(relay.url);
+  relay.discovery = false;
+  const quiet = spawnAgentbook({ env: { ...env, AGENTBOOK_HOME: quietHome, AGENTBOOK_PORT: String(QUIET), AGENTBOOK_TEST_PEOPLE: "0" }, stdio: "ignore" });
+  try {
+    const QUIET_PAGE = `http://127.0.0.1:${QUIET}`;
+    await up(QUIET_PAGE);
+    const meQuiet = (await (await fetch(QUIET_PAGE + "/api/auth/me")).json()) as Json;
+    check(JSON.stringify(meQuiet.relay?.providers) === JSON.stringify([{ id: "google", name: "Google" }]), "a relay that doesn't say what it offers leaves the provider every relay had: Google, alone");
+  } finally {
+    quiet.kill();
+    await sleep(300);
+    fs.rmSync(quietHome, { recursive: true, force: true });
+  }
+  relay.discovery = true;
 } finally {
   server.kill();
   relayServer.close();

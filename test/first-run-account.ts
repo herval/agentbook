@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A machine on nobody's account (plugin/cli/first-run.ts): `agentbook webui` serves a page with one button, Sign in
-// with Google, which runs agentbook login from the browser through the relay (a fake one, test/fake-relay.ts). Nothing
+// and add this machine, which runs agentbook login from the browser through the relay (a fake one, test/fake-relay.ts). Nothing
 // of an account is written until the person says yes there; then the account's folder is made and agentbook runs in
 // it, at the same address, where that account signs in. Without the page (`agentbook-cli run`, as a hook starts it),
 // it runs logged in to nothing, which keeps nothing.
@@ -83,7 +83,7 @@ try {
     const r = await fetch(PAGE + "/");
     return r.ok ? r.text() : null;
   });
-  check(html && /Sign in with Google/.test(html) && /isn't on your agentbook yet/.test(html), `agentbook webui on a machine on nobody's account serves one button: Sign in with Google${err ? ` (${err.trim().split("\n")[0]})` : ""}`);
+  check(html && /Sign in and add this machine/.test(html) && /isn't on your agentbook yet/.test(html), `agentbook webui on a machine on nobody's account serves one button: Sign in and add this machine${err ? ` (${err.trim().split("\n")[0]})` : ""}`);
   check((await fetch(PAGE + "/api/auth/me")).status === 503, "and no page behind it");
   const st = await cliStatus();
   check(st.page === PAGE && st.pid === daemon.pid && !st.connected, "agentbook's commands see it running, with its page");
