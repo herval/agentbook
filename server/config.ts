@@ -42,6 +42,27 @@ export const ACCOUNT = LOGIN ? { account: LOGIN.account, person: LOGIN.person ||
 export const SIGNIN_RELAY = (process.env.AGENTBOOK_RELAY_URL || LOGIN?.relay || "").replace(/\/+$/, "") || null;
 // The ones the page offers (the relay's /.well-known/agentbook-relay says which it has).
 export const RELAY_PROVIDERS = [{ id: "google", name: "Google" }];
+// What the relay says it offers, for the page's sign-in buttons: its discovery document, cached a few minutes.
+// Google when it can't say (a relay from before this, or one that's restarting), which is what every relay had.
+let offered: { at: number; list: { id: string; name: string }[] } | null = null;
+export async function relayProviders(relay: string | null): Promise<{ id: string; name: string }[]> {
+  if (!relay) return RELAY_PROVIDERS;
+  if (offered && Date.now() - offered.at < 600e3) return offered.list;
+  try {
+    const r = await fetch(`${relay}/.well-known/agentbook-relay`, { signal: AbortSignal.timeout(5000) });
+    if (r.ok) {
+      const body = (await r.json()) as { providers?: Array<{ id?: unknown; name?: unknown }> };
+      const list = (body.providers || [])
+        .filter((p) => typeof p.id === "string" && typeof p.name === "string")
+        .map((p) => ({ id: p.id as string, name: p.name as string }));
+      if (list.length) {
+        offered = { at: Date.now(), list };
+        return list;
+      }
+    }
+  } catch {}
+  return offered?.list || RELAY_PROVIDERS;
+}
 // Behind a proxy that sets the client's address (Fly, Caddy, nginx): AGENTBOOK_TRUST_PROXY=1, and the server takes
 // each request's address from Fly-Client-IP or X-Forwarded-For, for the sign-in limits. Off, those headers are
 // ignored: anyone can send them.

@@ -15,9 +15,10 @@ export const signinNote = (() => {
   return note;
 })();
 
-// Off to the sign-in relay (Google), as the account this machine logged in with.
-export function signInElsewhere() {
-  location.href = `/api/auth/relay/start?${new URLSearchParams({ origin: location.origin })}`;
+// Off to the sign-in relay, as the account this machine logged in with. `provider` picks which one on a relay that
+// offers more than Google (`/api/auth/providers`).
+export function signInElsewhere(provider = "google") {
+  location.href = `/api/auth/relay/start?${new URLSearchParams({ origin: location.origin, provider })}`;
 }
 
 export async function boot() {

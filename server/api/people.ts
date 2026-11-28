@@ -3,7 +3,7 @@
 
 import { clientAddress } from "../accounts.ts";
 import { prunePictures } from "../avatars.ts";
-import { ACCOUNT, PUBLIC_URL, RELAY_PROVIDERS, SIGNIN_RELAY, TRUST_PROXY } from "../config.ts";
+import { ACCOUNT, PUBLIC_URL, SIGNIN_RELAY, TRUST_PROXY, relayProviders } from "../config.ts";
 import { purgeUser } from "../purge.ts";
 import { machineName } from "../../plugin/shared/ids.ts";
 import type { IncomingMessage } from "node:http";
@@ -49,9 +49,9 @@ const pagePersonOnly = (req: Viewer, res: Res) => (isPagePerson(req) ? true : vo
 // Who's signed in. `account`: the page is its machine's account's (agentbook login), which signs in with Google
 // through the relay (`relay`: its providers, and its own page, where the account's machines are), and is the only one
 // who does. A page whose machine isn't logged in has nobody to sign in.
-route("GET", "/api/auth/me", (req, res) => {
+route("GET", "/api/auth/me", async (req, res) => {
   const user = accounts.sessionUser(cookieToken(req));
-  ok(res, { user, ...(user ? { prefs: prefsOf(user.id) } : {}), account: !!ACCOUNT, relay: ACCOUNT && SIGNIN_RELAY ? { providers: RELAY_PROVIDERS, url: SIGNIN_RELAY } : null, ...(!user && ACCOUNT && !accounts.byId(ACCOUNT.person) ? { first: true } : {}) });
+  ok(res, { user, ...(user ? { prefs: prefsOf(user.id) } : {}), account: !!ACCOUNT, relay: ACCOUNT && SIGNIN_RELAY ? { providers: await relayProviders(SIGNIN_RELAY), url: SIGNIN_RELAY } : null, ...(!user && ACCOUNT && !accounts.byId(ACCOUNT.person) ? { first: true } : {}) });
 });
 
 route("POST", "/api/auth/logout", (req, res) => {
