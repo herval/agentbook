@@ -355,7 +355,22 @@ async function running() {
   // A server restored from a backup older than what this machine's log keeps (uplink.ts).
   if (s.gap) lines.push(`Its server lost changes ${s.gap.from}–${s.gap.to} (restored from an older backup?), and this machine no longer keeps them: threads from then may be missing parts there.`);
   if (s.update) lines.push(s.update);
-  const said = (d) => (typeof d === "string" ? d : d?.enabled === false ? "off" : d?.connected ? "connected" : d?.error ? `not connected: ${d.error}` : "not connected");
+  // "not connected" says nothing about whether the thing is here: an ACP runtime that's installed and idle (OpenCode,
+  // Grok, Antigravity) and one that was never installed read the same. Say which, when the runtime knows.
+  const said = (d) =>
+    typeof d === "string"
+      ? d
+      : d?.enabled === false
+        ? "off"
+        : d?.connected
+          ? "connected"
+          : d?.error
+            ? `not connected: ${d.error}`
+            : d?.installed === false
+              ? "not connected (not installed)"
+              : d?.installed === true
+                ? "not connected (installed)"
+                : "not connected";
   const g = await daemon<GateInfo>("GET", "/gate").catch(() => null);
   const keyLine = keySaid(g);
   if (keyLine) lines.push(keyLine);
