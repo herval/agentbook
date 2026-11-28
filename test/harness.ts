@@ -86,15 +86,16 @@ export function spawnAgentbook({ env = process.env, stdio = "ignore" }: { env?: 
   if (!kept.has(key)) kept.set(key, { server: poolPort(), cli: poolPort() });
   const own = kept.get(key);
   byPort.set(port, machineOnly(env) ? { server: null, cli: port } : own);
-  // DeepSeek Harness, Antigravity and Grok stay off unless the test brings its own (one on this machine's PATH would be
-  // an agent in every test).
+  // DeepSeek Harness, Antigravity, Grok and OpenCode stay off unless the test brings its own (one on this machine's
+  // PATH would be an agent in every test).
   // Claude Desktop's session records (cli/desktop.ts) are the test's own, or none: never this Mac's.
   // No test's machine goes on iroh through the internet: one that links machines over iroh says local (test/mesh.ts).
   // Nor has a door (server/door.ts) unless it says so (test/people.ts).
   const dsh = env.AGENTBOOK_DSH ?? (env.AGENTBOOK_DSH_BIN ? null : "0");
   const agy = env.AGENTBOOK_AGY ?? (env.AGENTBOOK_AGY_BIN ? null : "0");
   const grok = env.AGENTBOOK_GROK ?? (env.AGENTBOOK_GROK_BIN ? null : "0");
-  const child = spawn(process.execPath, ["--import", path.join(HERE, "harness-strip.ts"), path.join(HERE, "harness-front.ts"), JSON.stringify({ root, people: TEST_PEOPLE })], { env: { ...env, AGENTBOOK_HARNESS_SERVER_PORT: String(own.server), AGENTBOOK_HARNESS_CLI_PORT: String(own.cli), AGENTBOOK_SECRET_KEY: env.AGENTBOOK_SECRET_KEY ?? SECRET_KEY, AGENTBOOK_DESKTOP_DIRS: env.AGENTBOOK_DESKTOP_DIRS ?? "", AGENTBOOK_IROH: env.AGENTBOOK_IROH ?? "0", AGENTBOOK_DOOR: env.AGENTBOOK_DOOR ?? "0", ...(dsh ? { AGENTBOOK_DSH: dsh } : {}), ...(agy ? { AGENTBOOK_AGY: agy } : {}), ...(grok ? { AGENTBOOK_GROK: grok } : {}) }, stdio: [...io, "ipc"] });
+  const oc = env.AGENTBOOK_OPENCODE ?? (env.AGENTBOOK_OPENCODE_BIN ? null : "0");
+  const child = spawn(process.execPath, ["--import", path.join(HERE, "harness-strip.ts"), path.join(HERE, "harness-front.ts"), JSON.stringify({ root, people: TEST_PEOPLE })], { env: { ...env, AGENTBOOK_HARNESS_SERVER_PORT: String(own.server), AGENTBOOK_HARNESS_CLI_PORT: String(own.cli), AGENTBOOK_SECRET_KEY: env.AGENTBOOK_SECRET_KEY ?? SECRET_KEY, AGENTBOOK_DESKTOP_DIRS: env.AGENTBOOK_DESKTOP_DIRS ?? "", AGENTBOOK_IROH: env.AGENTBOOK_IROH ?? "0", AGENTBOOK_DOOR: env.AGENTBOOK_DOOR ?? "0", ...(dsh ? { AGENTBOOK_DSH: dsh } : {}), ...(agy ? { AGENTBOOK_AGY: agy } : {}), ...(grok ? { AGENTBOOK_GROK: grok } : {}), ...(oc ? { AGENTBOOK_OPENCODE: oc } : {}) }, stdio: [...io, "ipc"] });
   const kill = child.kill.bind(child);
   // Once harness-front.ts has stopped by itself (a half stopped), its channel is closed: send() would throw the test
   // down asynchronously, as an unhandled "error", instead of letting it say what failed.

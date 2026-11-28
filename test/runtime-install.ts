@@ -228,7 +228,7 @@ echo "OpenCode fixture installed to $HOME/.opencode/bin/opencode"
   const freshInfo = fresh.info("opencode");
   assert.equal(freshInfo.state, "available");
   assert.match(freshInfo.source, /opencode\.ai/);
-  assert.match(freshInfo.after, /can't start its threads yet/);
+  assert.match(freshInfo.after, /opencode auth login/);
   pass("a machine without the command offers OpenCode: its install is available, with the official guide and what to do after");
 
   const oldOcBin = process.env.AGENTBOOK_OPENCODE_BIN;
@@ -236,14 +236,14 @@ echo "OpenCode fixture installed to $HOME/.opencode/bin/opencode"
   const ocDriver = createOpenCode();
   assert.equal(ocDriver.row().ok, false);
   assert.equal(ocDriver.row().status, "Not found");
-  await assert.rejects(() => ocDriver.start({ prompt: "Hi", lid: "l-oc" }), /aren't supported yet/);
-  await assert.rejects(() => ocDriver.send("p", "Hi", [], { owner: true }), /aren't supported yet/);
-  await assert.rejects(async () => { await ocDriver.answer("p", { type: "permission" } as never); }, /aren't supported yet/);
-  await assert.rejects(() => ocDriver.interrupt("p"), /aren't supported yet/);
-  assert.match(String(ocDriver.blocked({} as never)), /aren't supported yet/);
+  await assert.rejects(() => ocDriver.start({ prompt: "Hi", lid: "l-oc" }), /isn't installed here/);
+  await assert.rejects(() => ocDriver.send("p", "Hi", [], { owner: true }), /isn't installed here/);
+  assert.equal(await ocDriver.answer("p", { type: "permission" } as never), false);
+  await assert.rejects(() => ocDriver.interrupt("p"), /isn't working/);
+  assert.match(String(ocDriver.blocked({} as never)), /isn't installed here/);
   if (oldOcBin === undefined) delete process.env.AGENTBOOK_OPENCODE_BIN;
   else process.env.AGENTBOOK_OPENCODE_BIN = oldOcBin;
-  pass("OpenCode is install-only: its row says not found without the command, and every thread action refuses in words");
+  pass("without the command, OpenCode's row says not found and its thread actions refuse in words");
 } finally {
   process.env.PATH = oldPath;
   globalThis.fetch = oldFetch;

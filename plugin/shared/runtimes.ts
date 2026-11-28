@@ -198,39 +198,6 @@ const LOCAL: RuntimeCaps = {
   installs: false,
 };
 
-// An app agentbook finds and installs but can't drive yet: no thread of it starts here, so every capability that
-// would show one is off, and only `installs` is on.
-const SUGGESTED: RuntimeCaps = {
-  discovers: "none",
-  where: "folder",
-  localFiles: true,
-  attach: "paths",
-  delivery: { midTurn: "hold", idle: "send" },
-  askWait: 0,
-  tools: "none",
-  writesPages: false,
-  groupFolders: false,
-  side: false,
-  models: false,
-  efforts: false,
-  switchesMode: false,
-  modes: [],
-  fullApart: false,
-  commands: false,
-  forceStop: false,
-  sleeps: false,
-  keepsFolder: false,
-  guests: false,
-  limits: false,
-  routines: false,
-  avatars: false,
-  replies: false,
-  applies: false,
-  resumes: false,
-  updates: false,
-  installs: true,
-};
-
 export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
   "claude-code": {
     id: "claude-code",
@@ -313,14 +280,19 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
       reaches: "{Person}'s comments reach you as your next prompt, once the turn you're in ends.",
     },
   },
-  // OpenCode's own app: agentbook can find it and install it, but not run its threads yet (its v2 server is a new
-  // API). Its caps say so: only `installs` is on, so nothing here offers a thread it can't take.
+  // OpenCode's own threads, run through its Agent Client Protocol server (`opencode acp`): the sessions agentbook
+  // starts are threads, and it takes one prompt at a time. Its sessions from before stay off, and models, modes,
+  // commands and forks aren't wired yet: those caps are off, so nothing here offers what the driver can't take.
   opencode: {
     id: "opencode",
     name: "OpenCode",
     procs: ["opencode"],
-    caps: { ...SUGGESTED },
+    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, installs: true },
     about: "Coding agent in OpenCode",
+    told: {
+      shows: "Shows there on its own: your tool calls and replies. What you ask to do appears there as Allow/Deny.",
+      reaches: "{Person}'s comments reach you as your next prompt, once the turn you're in ends.",
+    },
   },
   "claude-agent": {
     id: "claude-agent",

@@ -14,7 +14,7 @@ const RECIPES = {
   dsh: { bin: "dsh", source: "https://github.com/deepseek-ai/deepseek-harness", after: "Configure your model and API key in DeepSeek Harness before starting a thread." },
   antigravity: { bin: "agy", source: "https://antigravity.google/product/antigravity-cli", after: "Run agy once to sign in to Google before starting a thread." },
   grok: { bin: "grok", source: "https://docs.x.ai/build/overview", after: "Sign in to Grok from its provider setup here, or run grok login, before starting a thread." },
-  opencode: { bin: "opencode", source: "https://opencode.ai/terminal", after: "Run opencode in a new terminal to connect a model provider. agentbook can't start its threads yet." },
+  opencode: { bin: "opencode", source: "https://opencode.ai/terminal", after: "Run opencode auth login in a terminal to connect a model provider, then start a thread here." },
 } as const;
 type Kind = keyof typeof RECIPES;
 type Job = Pick<RuntimeInstall, "state" | "started" | "finished" | "output" | "error">;
