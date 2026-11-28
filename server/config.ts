@@ -52,16 +52,16 @@ export async function relayProviders(relay: string | null): Promise<{ id: string
     const r = await fetch(`${relay}/.well-known/agentbook-relay`, { signal: AbortSignal.timeout(5000) });
     if (r.ok) {
       const body = (await r.json()) as { providers?: Array<{ id?: unknown; name?: unknown }> };
-      const list = (body.providers || [])
-        .filter((p) => typeof p.id === "string" && typeof p.name === "string")
-        .map((p) => ({ id: p.id as string, name: p.name as string }));
-      if (list.length) {
+      if (Array.isArray(body.providers)) {
+        const list = body.providers
+          .filter((p) => typeof p.id === "string" && typeof p.name === "string")
+          .map((p) => ({ id: p.id as string, name: p.name as string }));
         offered = { at: Date.now(), list };
         return list;
       }
     }
   } catch {}
-  return offered?.list || RELAY_PROVIDERS;
+  return offered?.list ?? RELAY_PROVIDERS;
 }
 // Behind a proxy that sets the client's address (Fly, Caddy, nginx): AGENTBOOK_TRUST_PROXY=1, and the server takes
 // each request's address from Fly-Client-IP or X-Forwarded-For, for the sign-in limits. Off, those headers are

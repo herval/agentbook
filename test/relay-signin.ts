@@ -38,6 +38,7 @@ const relay = {
   foreign: false,
   // Whether it answers its discovery document at all (a relay from before that, or one restarting, doesn't).
   discovery: true,
+  offer: [{ id: "google", name: "Google" }, { id: "tailscale", name: "Tailscale" }] as { id: string; name: string }[],
   last: "" as string, // the last answer it sent back, for replaying
 };
 const part = (v: object) => Buffer.from(JSON.stringify(v)).toString("base64url");
@@ -59,7 +60,7 @@ const relayServer = http.createServer((req, res) => {
       return res.end();
     }
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ providers: [{ id: "google", name: "Google" }, { id: "tailscale", name: "Tailscale" }] }));
+    return res.end(JSON.stringify({ providers: relay.offer }));
   }
   if (u.pathname === "/login") {
     const origin = u.searchParams.get("origin");
@@ -220,6 +221,24 @@ try {
     fs.rmSync(quietHome, { recursive: true, force: true });
   }
   relay.discovery = true;
+
+  // ---------- a relay that offers none ----------
+  // Its own page process, for the same cache: an answer with no providers is an answer, so none of them get a button.
+  const NONE_OFFER = testPort(4782);
+  const noneHome = machineHome(relay.url);
+  relay.offer = [];
+  const noOffer = spawnAgentbook({ env: { ...env, AGENTBOOK_HOME: noneHome, AGENTBOOK_PORT: String(NONE_OFFER), AGENTBOOK_TEST_PEOPLE: "0" }, stdio: "ignore" });
+  try {
+    const NONE_PAGE = `http://127.0.0.1:${NONE_OFFER}`;
+    await up(NONE_PAGE);
+    const meNone = (await (await fetch(NONE_PAGE + "/api/auth/me")).json()) as Json;
+    check(JSON.stringify(meNone.relay?.providers) === JSON.stringify([]), "a relay that offers none gets no provider at all, not Google by default");
+  } finally {
+    noOffer.kill();
+    await sleep(300);
+    fs.rmSync(noneHome, { recursive: true, force: true });
+  }
+  relay.offer = [{ id: "google", name: "Google" }, { id: "tailscale", name: "Tailscale" }];
 } finally {
   server.kill();
   relayServer.close();
