@@ -36,6 +36,7 @@ import type { Link, Models, Runtime, RuntimeContext, RuntimeFile, RuntimeId } fr
 import { createDsh } from "./runtimes/dsh/dsh.ts";
 import { createAntigravity } from "./runtimes/antigravity/antigravity.ts";
 import { createGrok, grokBin } from "./runtimes/grok/grok.ts";
+import { createOpenCode } from "./runtimes/opencode/opencode.ts";
 import { createClaudeAgent } from "./runtimes/claude-agent/claude-agent.ts";
 import { createDevin } from "./runtimes/devin/devin.ts";
 import { createOpenClaw } from "./runtimes/openclaw/openclaw.ts";
@@ -308,6 +309,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     createDsh(),
     createAntigravity(),
     createGrok(),
+    createOpenCode(),
     createClaudeAgent(),
     createDevin(),
     createCloudRuntime("claude-cloud", { state, transcripts, send: (s) => sendToCloud(s) }),

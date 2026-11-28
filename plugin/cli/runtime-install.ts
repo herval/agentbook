@@ -14,6 +14,7 @@ const RECIPES = {
   dsh: { bin: "dsh", source: "https://github.com/deepseek-ai/deepseek-harness", after: "Configure your model and API key in DeepSeek Harness before starting a thread." },
   antigravity: { bin: "agy", source: "https://antigravity.google/product/antigravity-cli", after: "Run agy once to sign in to Google before starting a thread." },
   grok: { bin: "grok", source: "https://docs.x.ai/build/overview", after: "Sign in to Grok from its provider setup here, or run grok login, before starting a thread." },
+  opencode: { bin: "opencode", source: "https://opencode.ai/terminal", after: "Run opencode in a new terminal to connect a model provider. agentbook can't start its threads yet." },
 } as const;
 type Kind = keyof typeof RECIPES;
 type Job = Pick<RuntimeInstall, "state" | "started" | "finished" | "output" | "error">;
@@ -158,6 +159,16 @@ export function createRuntimeInstaller({ cliHome, userHome = os.homedir(), platf
       output("Running Grok's official installer…\n");
       await run("bash", [file], { GROK_BIN_DIR: where });
       return { bin: path.join(where, "grok") };
+    }
+    if (kind === "opencode") {
+      // OpenCode 2's official script installs to ~/.opencode/bin and adds that to the shell's PATH (npm's
+      // @opencode/cli and the v2 Homebrew tap give the same app). It writes under HOME, so HOME is the account this
+      // installation is for: the real one here, a fixture's in a test.
+      const file = path.join(dir, "install.sh");
+      fs.writeFileSync(file, await text("https://opencode.ai/v2/install"), { mode: 0o600 });
+      output("Running OpenCode's official installer…\n");
+      await run("bash", [file], { HOME: userHome });
+      return { bin: path.join(userHome, ".opencode", "bin", "opencode") };
     }
     if (kind === "dsh") {
       // The official Node 24 archive brings npm too, and lives only inside this runtime's installation.

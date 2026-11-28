@@ -4,7 +4,7 @@
 // runtime by its proc and where it runs, older procs ("managed:") included, and a routine's note by its agent's kind.
 // Run: node test/runtime-caps.ts
 
-import { capsOf, drivenRuntime, RUNTIMES, runtimeInfo, runtimeOfThread, type RuntimeCaps } from "../plugin/shared/runtimes.ts";
+import { capsOf, drivenRuntime, INSTALLABLE, RUNTIMES, runtimeInfo, runtimeOfThread, UPDATABLE, type RuntimeCaps } from "../plugin/shared/runtimes.ts";
 import { agentRoutineNote } from "../plugin/shared/routine-threads.ts";
 
 let failures = 0;
@@ -25,7 +25,7 @@ const kinds = (has: (c: RuntimeCaps) => unknown) =>
     .map((r) => r.id)
     .join(",");
 
-check(kinds((c) => c.writesPages) === "claude-code,codex,openclaw,hermes,dsh,antigravity,grok,claude-agent", "the agents that write pages and notes are the ones that have agentbook's tools, all but Devin (TOOL_KINDS)");
+check(kinds((c) => c.writesPages) === "claude-code,codex,openclaw,hermes,dsh,antigravity,grok,claude-agent", "the agents that write pages and notes are the ones that have agentbook's tools, all but Devin and OpenCode (TOOL_KINDS)");
 check(kinds((c) => c.tools === "sure") === "claude-code,codex,antigravity,grok,claude-agent", "the ones that surely have agentbook's tools, told to use them plainly (SURE_TOOLS)");
 check(kinds((c) => c.guests) === "claude-code,codex,openclaw,hermes", "the ones a thread can bring in as guests (GUEST_KINDS)");
 check(kinds((c) => c.groupFolders) === "claude-code,codex", "the ones that work in a group's folder (FOLDER_AGENTS)");
@@ -33,7 +33,8 @@ check(kinds((c) => c.routines) === "claude-code,codex,openclaw,hermes,dsh,antigr
 check(kinds((c) => c.limits) === "claude-code,codex,openclaw" && capsOf("openclaw").limits === "shared" && capsOf("codex").limits === "own", "the ones whose usage limits show, OpenClaw's its gateway's (LIMITS_KINDS)");
 check(which((c) => c.resumes) === "claude-code", "only Claude Code's ended sessions are resumed");
 check(which((c) => c.updates) === "claude-code,codex,grok", "agentbook updates the apps of Claude Code, Codex and Grok on a machine (runtime.update)");
-check(which((c) => c.installs) === "hermes,dsh,antigravity,grok", "a machine installs Hermes, DeepSeek Harness, Antigravity and Grok from the page (runtime.install)");
+check(which((c) => c.installs) === "hermes,dsh,antigravity,grok,opencode", "a machine installs Hermes, DeepSeek Harness, Antigravity, Grok and OpenCode from the page (runtime.install)");
+check(INSTALLABLE.includes("opencode") && !UPDATABLE.includes("opencode") && RUNTIMES.opencode.caps.discovers === "none" && !RUNTIMES.opencode.caps.routines && !RUNTIMES.opencode.caps.commands && !RUNTIMES.opencode.caps.models && !RUNTIMES.opencode.caps.side, "OpenCode is installable here and claims no thread it has no driver to take");
 check(which((c) => c.avatars) === "openclaw", "only OpenClaw gives its agents pictures to go back to (AVATAR_FROM)");
 check(kinds((c) => c.side) === "claude-code,codex", "side threads go on from Claude Code and Codex threads");
 check(kinds((c) => c.commands && c.models) === "claude-code,codex,grok", "a /model is checked against the models of Claude Code, Codex and Grok");
@@ -44,7 +45,7 @@ check(
     .join(",") === "codex,openclaw,grok",
   "the driven threads that take slash commands are Codex's, OpenClaw's and Grok's",
 );
-check(which((c) => c.applies) === "codex-cloud" && which((c) => !c.replies) === "codex-cloud", "Codex Cloud's tasks apply here, and take replies on their own page");
+check(which((c) => c.applies) === "codex-cloud" && which((c) => !c.replies) === "opencode,codex-cloud", "Codex Cloud's tasks apply here, and take replies on their own page (OpenCode has no thread to take one)");
 check(
   all
     .filter((r) => r.setup)
@@ -54,8 +55,8 @@ check(
 );
 
 // The words the page said of each kind of agent, now its runtime's.
-const KINDS = { "claude-code": "Coding agent in Claude Code", codex: "Coding agent in Codex", openclaw: "Agent in OpenClaw", hermes: "Agent in Hermes", dsh: "Agent in DeepSeek Harness", antigravity: "Coding agent in Antigravity CLI", grok: "Coding agent in Grok CLI", "claude-agent": "Agent in Anthropic's cloud", devin: "Agent in Devin's cloud" };
-const KIND_SHORT = { "claude-code": "Claude Code", codex: "Codex", openclaw: "OpenClaw", hermes: "Hermes", dsh: "DeepSeek Harness", antigravity: "Antigravity", grok: "Grok", "claude-agent": "Claude Agent", devin: "Devin" };
+const KINDS = { "claude-code": "Coding agent in Claude Code", codex: "Coding agent in Codex", openclaw: "Agent in OpenClaw", hermes: "Agent in Hermes", dsh: "Agent in DeepSeek Harness", antigravity: "Coding agent in Antigravity CLI", grok: "Coding agent in Grok CLI", opencode: "Coding agent in OpenCode", "claude-agent": "Agent in Anthropic's cloud", devin: "Agent in Devin's cloud" };
+const KIND_SHORT = { "claude-code": "Claude Code", codex: "Codex", openclaw: "OpenClaw", hermes: "Hermes", dsh: "DeepSeek Harness", antigravity: "Antigravity", grok: "Grok", opencode: "OpenCode", "claude-agent": "Claude Agent", devin: "Devin" };
 const agents = all.filter((r) => r.about);
 check(JSON.stringify(Object.fromEntries(agents.map((r) => [r.id, r.about]))) === JSON.stringify(KINDS), "each kind of agent is what it was, in the same order");
 check(JSON.stringify(Object.fromEntries(agents.map((r) => [r.id, r.name]))) === JSON.stringify(KIND_SHORT), "and so is each one's name");

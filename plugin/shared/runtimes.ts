@@ -3,7 +3,7 @@
 // agent's kind or a thread's runtime, and never compare a runtime's name: a new runtime is an entry here and an
 // adapter in plugin/cli/runtimes/, and nothing else needs to know its name.
 
-export type RuntimeId = "claude-code" | "codex" | "openclaw" | "hermes" | "dsh" | "antigravity" | "grok" | "claude-agent" | "devin" | "claude-cloud" | "codex-cloud";
+export type RuntimeId = "claude-code" | "codex" | "openclaw" | "hermes" | "dsh" | "antigravity" | "grok" | "opencode" | "claude-agent" | "devin" | "claude-cloud" | "codex-cloud";
 
 export interface RuntimeInstall {
   state: "available" | "installing" | "installed" | "failed";
@@ -41,8 +41,9 @@ export const isMode = (m: unknown): m is Mode => typeof m === "string" && (MODES
 
 // What a runtime's threads can do, and how agentbook works with them.
 export interface RuntimeCaps {
-  // Whether it sees threads started in its own apps (a terminal, a chat channel), or only those agentbook starts.
-  discovers: "all" | "own";
+  // Whether it sees threads started in its own apps (a terminal, a chat channel), only those agentbook starts, or
+  // none at all (an app agentbook installs but can't drive yet).
+  discovers: "all" | "own" | "none";
   // Where its threads work: a folder on this machine, a repository it clones where it runs, or its own workspace.
   where: "folder" | "repo" | "own";
   // Whether a path it names is on this disk.
@@ -197,6 +198,39 @@ const LOCAL: RuntimeCaps = {
   installs: false,
 };
 
+// An app agentbook finds and installs but can't drive yet: no thread of it starts here, so every capability that
+// would show one is off, and only `installs` is on.
+const SUGGESTED: RuntimeCaps = {
+  discovers: "none",
+  where: "folder",
+  localFiles: true,
+  attach: "paths",
+  delivery: { midTurn: "hold", idle: "send" },
+  askWait: 0,
+  tools: "none",
+  writesPages: false,
+  groupFolders: false,
+  side: false,
+  models: false,
+  efforts: false,
+  switchesMode: false,
+  modes: [],
+  fullApart: false,
+  commands: false,
+  forceStop: false,
+  sleeps: false,
+  keepsFolder: false,
+  guests: false,
+  limits: false,
+  routines: false,
+  avatars: false,
+  replies: false,
+  applies: false,
+  resumes: false,
+  updates: false,
+  installs: true,
+};
+
 export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
   "claude-code": {
     id: "claude-code",
@@ -278,6 +312,15 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
       shows: "Shows there on its own: your tool calls, plan and replies. What you ask to do appears there as Allow/Deny.",
       reaches: "{Person}'s comments reach you as your next prompt, once the turn you're in ends.",
     },
+  },
+  // OpenCode's own app: agentbook can find it and install it, but not run its threads yet (its v2 server is a new
+  // API). Its caps say so: only `installs` is on, so nothing here offers a thread it can't take.
+  opencode: {
+    id: "opencode",
+    name: "OpenCode",
+    procs: ["opencode"],
+    caps: { ...SUGGESTED },
+    about: "Coding agent in OpenCode",
   },
   "claude-agent": {
     id: "claude-agent",

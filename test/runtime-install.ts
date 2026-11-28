@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRuntimeInstaller } from "../plugin/cli/runtime-install.ts";
+import { createOpenCode } from "../plugin/cli/runtimes/opencode/opencode.ts";
 import { createGate } from "../plugin/cli/gate.ts";
 import { checkCommand } from "../plugin/shared/protocol.ts";
 import { needsSignature } from "../plugin/shared/signed.ts";
@@ -28,6 +29,7 @@ const binary = (dir: string, name = "fake") => {
 try {
   assert.equal(checkCommand({ cid: "install", kind: "runtime.install", args: { kind: "hermes" } }), null);
   assert.equal(checkCommand({ cid: "install", kind: "runtime.install", args: { kind: "grok" } }), null);
+  assert.equal(checkCommand({ cid: "install", kind: "runtime.install", args: { kind: "opencode" } }), null);
   for (const args of [{ kind: "bash" }, { kind: "hermes", script: "echo nope" }, { kind: "dsh", url: "https://elsewhere.example" }]) assert(checkCommand({ cid: "install", kind: "runtime.install", args }));
   assert(needsSignature({ kind: "runtime.install", args: { kind: "hermes" } }));
   const gateHome = path.join(base, "gate");
@@ -199,6 +201,49 @@ echo "Grok fixture installed to $GROK_BIN_DIR/grok"
   assert.equal(grokFrom, "https://x.ai/cli/install.sh");
   assert.equal(spawnSync(path.join(base, "grok", "runtimes", "bin", "grok"), [], { encoding: "utf8" }).stdout, "grok fixture\n");
   pass("the Grok recipe runs x.ai's official script into ~/.grok/bin, where `grok update` updates it, and launches it from there");
+
+  reset();
+  const ocUser = path.join(base, "opencode-user");
+  let ocFrom = "";
+  globalThis.fetch = async (input) => {
+    ocFrom = String(input);
+    return new Response(`#!/bin/bash
+test -z "$1" && test "$HOME" = '${ocUser}' || exit 1
+mkdir -p "$HOME/.opencode/bin"
+printf '#!/bin/sh\\nprintf "opencode fixture\\\\n"\\n' > "$HOME/.opencode/bin/opencode"
+chmod 700 "$HOME/.opencode/bin/opencode"
+echo "OpenCode fixture installed to $HOME/.opencode/bin/opencode"
+`);
+  };
+  const oc = createRuntimeInstaller({ cliHome: path.join(base, "opencode"), userHome: ocUser, platform: "darwin", arch: "arm64" });
+  oc.start("opencode"); await until(() => !oc.busy());
+  assert.equal(oc.info("opencode").state, "installed", oc.info("opencode").error);
+  assert.equal(ocFrom, "https://opencode.ai/v2/install");
+  assert.match(oc.info("opencode").output, /OpenCode fixture installed/);
+  assert.equal(spawnSync(path.join(base, "opencode", "runtimes", "bin", "opencode"), [], { encoding: "utf8" }).stdout, "opencode fixture\n");
+  pass("the OpenCode recipe runs its official v2 script into the home's ~/.opencode/bin, where it adds the command to PATH, and launches it from there");
+
+  reset();
+  const fresh = createRuntimeInstaller({ cliHome: path.join(base, "opencode-fresh"), userHome: ocUser, platform: "darwin", arch: "arm64" });
+  const freshInfo = fresh.info("opencode");
+  assert.equal(freshInfo.state, "available");
+  assert.match(freshInfo.source, /opencode\.ai/);
+  assert.match(freshInfo.after, /can't start its threads yet/);
+  pass("a machine without the command offers OpenCode: its install is available, with the official guide and what to do after");
+
+  const oldOcBin = process.env.AGENTBOOK_OPENCODE_BIN;
+  process.env.AGENTBOOK_OPENCODE_BIN = path.join(base, "no-opencode-here");
+  const ocDriver = createOpenCode();
+  assert.equal(ocDriver.row().ok, false);
+  assert.equal(ocDriver.row().status, "Not found");
+  await assert.rejects(() => ocDriver.start({ prompt: "Hi", lid: "l-oc" }), /aren't supported yet/);
+  await assert.rejects(() => ocDriver.send("p", "Hi", [], { owner: true }), /aren't supported yet/);
+  await assert.rejects(async () => { await ocDriver.answer("p", { type: "permission" } as never); }, /aren't supported yet/);
+  await assert.rejects(() => ocDriver.interrupt("p"), /aren't supported yet/);
+  assert.match(String(ocDriver.blocked({} as never)), /aren't supported yet/);
+  if (oldOcBin === undefined) delete process.env.AGENTBOOK_OPENCODE_BIN;
+  else process.env.AGENTBOOK_OPENCODE_BIN = oldOcBin;
+  pass("OpenCode is install-only: its row says not found without the command, and every thread action refuses in words");
 } finally {
   process.env.PATH = oldPath;
   globalThis.fetch = oldFetch;
