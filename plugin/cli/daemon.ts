@@ -356,7 +356,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         mcp: (proc, cwd, { bridged = false } = {}) => ({ url: mcpUrl(proc, cwd, bridged) }),
         // The same tools for every thread of an agent, wherever it was started (Codex's own config entry for them).
         // With its server elsewhere it holds a key of its own, also while local_key waits, so it still works once that's on.
-        mcpForAll: (agent) => ({ url: `${SELF_URL}/api/mcp?${new URLSearchParams({ agent, ...(hosted() ? { key: mcpKey(`agent:${agent}`) } : {}) })}` }),
+        mcpForAll: (agent, cwd) => ({ url: `${SELF_URL}/api/mcp?${new URLSearchParams({ agent, ...(cwd ? { cwd } : {}), ...(hosted() ? { key: mcpKey(`agent:${agent}`) } : {}) })}` }),
         // Whether its person agreed to that, for Codex, at login (a machine from before that question: yes).
         codexTools: () => gate.settings().codex_tools !== false,
         historyFrom,
@@ -1549,12 +1549,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // `live=1` that it's a Claude Code session with agentbook's channel. Like /api/procs, this machine's only.
   // `agent=codex` instead of `proc`: Codex's own entry for these tools, in its config (runtimes/codex/tools.ts), which
   // every Codex thread gets, wherever it was started. Codex says on each call which thread made it (`_meta.threadId`).
+  // `agent=opencode` is the same idea for OpenCode: one address for every session, because OpenCode connects a folder
+  // to an MCP server once and shares that connection among the sessions in it — a `proc` per session would leave the
+  // last session loaded owning the connection. Each call says which session made it (`_meta["ai.opencode/sessionID"]`).
   // Its key in it with its server elsewhere, also while local_key waits (keyOnWhenDone), so it works once that's on.
   const mcpUrl = (proc: string, cwd, bridged = false) => `${SELF_URL}/api/mcp?${new URLSearchParams({ proc, ...(cwd ? { cwd } : {}), ...(hosted() && !bridged ? { key: mcpKey(proc) } : {}) })}`;
   const codexThreadOf = (m) => {
     const meta = m?.params?._meta;
     return String(meta?.threadId || meta?.["x-codex-turn-metadata"]?.thread_id || "");
   };
+  const opencodeSessionOf = (m) => String(m?.params?._meta?.["ai.opencode/sessionID"] || "");
   // The session a tool call is from, when the server it came through isn't one session's: Claude Desktop starts the
   // servers in its own config once, for the app, and hands them to every Code session it runs, so a session there
   // has agentbook's tools twice (the plugin's server, its own, and the app's), and a call through the app's names
@@ -1579,7 +1583,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   route("POST", "/api/mcp", async (req, res, { query }) => {
     const fixed = query.get("proc");
     const forCodex = !fixed && query.get("agent") === "codex";
-    if (!fixed && !forCodex) return fail(res, 400, "Say which thread the tools write to: /api/mcp?proc=…");
+    const forOpenCode = !fixed && query.get("agent") === "opencode";
+    if (!fixed && !forCodex && !forOpenCode) return fail(res, 400, "Say which thread the tools write to: /api/mcp?proc=…");
     let body;
     try {
       body = await readBody(req);
@@ -1588,7 +1593,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     const whoFor = async (m) => {
       const thread = forCodex && codexThreadOf(m);
-      const proc = forCodex ? `codex:${thread ? (byId("codex")?.threadOf?.(thread) ?? thread) : ""}` : (await callerOf(fixed, m))?.proc || fixed;
+      const proc = forCodex
+        ? `codex:${thread ? (byId("codex")?.threadOf?.(thread) ?? thread) : ""}`
+        : forOpenCode
+          ? `opencode:${opencodeSessionOf(m)}`
+          : (await callerOf(fixed, m))?.proc || fixed;
       const launch = proc.startsWith("launch:") ? state.launches[proc.slice(7)] : null;
       return { proc, live: query.get("live") === "1", codex: forCodex, cwd: query.get("cwd") || state.sessions[postKeyOf(proc)]?.cwd || launch?.root || null, login: !started, loginLost: loginLost() };
     };

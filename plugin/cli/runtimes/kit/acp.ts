@@ -144,10 +144,19 @@ export function createAcp(o: AcpOpts) {
   // agentbook's MCP server for a session, writing to its post (`proc`), as ACP hands an agent MCP servers: by its
   // address when the server said it takes HTTP ones, else as a command, which every ACP agent runs. (A bridge reads
   // this machine's key itself, as a command line is anyone's to see.)
-  function equip(ctx: Pick<RuntimeContext, "mcp">, a: AcpServer, proc: string, cwd: string) {
-    const { url } = ctx.mcp(proc, cwd, { bridged: !a.http });
+  function serverFor(a: AcpServer, url: string) {
     const home = process.env.AGENTBOOK_HOME;
     return [a.http ? { type: "http", name: "agentbook", url, headers: [] } : { name: "agentbook", command: process.execPath, args: [BRIDGE, url], env: home ? [{ name: "AGENTBOOK_HOME", value: home }] : [] }];
+  }
+  function equip(ctx: Pick<RuntimeContext, "mcp">, a: AcpServer, proc: string, cwd: string) {
+    return serverFor(a, ctx.mcp(proc, cwd, { bridged: !a.http }).url);
+  }
+  // One address for every session of an agent, for a client that connects a folder to an MCP server once and shares
+  // that connection among its sessions (OpenCode): the address can't say which session, so each call does
+  // (`_meta["ai.opencode/sessionID"]`, read on the server). A per-session address would leave the last one loaded
+  // owning the connection, and every session's tools writing to its thread.
+  function equipAll(ctx: Pick<RuntimeContext, "mcpForAll">, a: AcpServer, agent: string, cwd: string) {
+    return serverFor(a, ctx.mcpForAll(agent, cwd).url);
   }
 
   // Allow/Deny on a thread, back to the server as the option it offered for it. False when it isn't one of its asks.
@@ -183,6 +192,7 @@ export function createAcp(o: AcpOpts) {
     },
     current: () => acp,
     equip,
+    equipAll,
     answer,
     // Stop a session's turn.
     cancel: (sessionId: string) => acp?.rpc.notify("session/cancel", { sessionId }),

@@ -77,7 +77,7 @@ try {
   const mcp = made?.mcpServers?.[0];
   const madeUrl = mcp?.url ? new globalThis.URL(mcp.url) : null;
   check(launched.status === 200 && id && (made?.cwd === project || made?.cwd === fs.realpathSync(project)), "posting on OpenCode's wall starts an ACP session in the folder picked");
-  check(mcp?.type === "http" && mcp.name === "agentbook" && madeUrl?.searchParams.get("proc") === `launch:${launched.lid}` && madeUrl?.searchParams.get("cwd") === made?.cwd, "its session/new carries agentbook's tools at their address, writing to the launch until its post exists (proc + cwd in the URL)");
+  check(mcp?.type === "http" && mcp.name === "agentbook" && madeUrl?.searchParams.get("agent") === "opencode" && !madeUrl?.searchParams.get("proc") && madeUrl?.searchParams.get("cwd") === made?.cwd, "its session/new carries agentbook's tools at one address for every session, in the folder (agent + cwd in the URL, no proc)");
   check(await said(id, "Done: List the files"), "its prompt's reply is a message on the thread, and your message shows once");
   check((await detail(id)).messages.filter((m) => m.text === "List the files").length === 1, "the echo of what agentbook sent isn't shown twice");
   const shown = await steps(id);
@@ -115,9 +115,35 @@ try {
   check(await said(id, "Done: After the restart"), "writing after a restart loads the same session and goes on");
   const loaded = acp("session/load").filter((c) => c.params?.sessionId === id).at(-1);
   const again = loaded?.params?.mcpServers?.[0];
-  check(!!loaded && (loaded.params?.cwd === project || loaded.params?.cwd === fs.realpathSync(project)) && !!again?.url && new globalThis.URL(again.url).searchParams.get("proc") === `opencode:${id}`, "it uses the session id it had, with agentbook's tools writing to its thread");
+  check(!!loaded && (loaded.params?.cwd === project || loaded.params?.cwd === fs.realpathSync(project)) && !!again?.url && new globalThis.URL(again.url).searchParams.get("agent") === "opencode" && !new globalThis.URL(again.url).searchParams.get("proc"), "it uses the session id it had, with agentbook's tools at the same address every session shares");
   check((await steps(id)).some((s) => s.kind === "say" && s.text === "Done: Meanwhile, a note"), "what OpenCode replays as it loads is its steps after a restart, with none of it said on the thread again");
   check((await detail(id)).messages.filter((m) => m.text === "Done: Meanwhile, a note").length === 1, "its replayed reply isn't said twice");
+
+  // ---------- one connection, many sessions ----------
+  // OpenCode connects a folder to an MCP server once and shares that connection among its sessions. Every session's
+  // tools are at the same address, and the call itself says which session made it, so a second session in the same
+  // folder can't take the first one's thread (which is what a per-session address did: the last one loaded won).
+  const second = await post("/api/launch", { agent: "opencode", root: project, prompt: "Second thread" });
+  const other = await until(async () => (await state()).sessions.find((s) => s.launch === second.lid)?.id);
+  const shared = new globalThis.URL(again?.url || "");
+  const call = async (session: string, tool: string, args: object) => {
+    const r = await fetch(`${shared.origin}/api/mcp?${shared.searchParams}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args, _meta: { "ai.opencode/sessionID": session } } }),
+    });
+    return (await r.json()) as Json;
+  };
+  await call(id, "ab_post", { title: "Thread one" });
+  const posted = await call(other, "ab_post", { title: "Second thread" });
+  const titles = await until(async () => {
+    const s = await state();
+    const one = s.sessions.find((x) => x.id === id)?.title;
+    const two = s.sessions.find((x) => x.id === other)?.title;
+    return one === "Thread one" && two === "Second thread" ? { one, two } : null;
+  });
+  check(titles?.one === "Thread one" && titles?.two === "Second thread", "one shared address, two sessions: each call writes to the session that made it, not the last one loaded");
+  check((posted.result?.content?.[0]?.text || "") === "Thread updated.", "and the shared address answers the tool as usual");
 } catch (e) {
   failures++;
   console.error(e);

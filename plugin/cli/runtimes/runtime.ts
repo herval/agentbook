@@ -84,7 +84,9 @@ export interface RuntimeContext {
   // agentbook's MCP server for a post (`proc`), with paths relative to `cwd`.
   mcp(proc: string, cwd: string, opts?: { bridged?: boolean }): { url: string };
   // The same tools for every thread of an agent, wherever it was started.
-  mcpForAll(agent: string): { url: string };
+  // One address for every session of an agent (Codex's own entry, OpenCode's): the call itself says which session
+  // made it. `cwd` is the folder its relative paths are in, when that isn't the session's own.
+  mcpForAll(agent: string, cwd?: string): { url: string };
   // Whether its person agreed to Codex's threads getting agentbook's tools.
   codexTools(): boolean;
   // From when its server keeps history (ms).

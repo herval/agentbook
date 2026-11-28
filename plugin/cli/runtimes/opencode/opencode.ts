@@ -229,7 +229,7 @@ export function createOpenCode(): Runtime {
     if (a.open.has(id)) return a;
     const c = conv(id);
     const cwd = startFolder(post(id)?.cwd || os.homedir());
-    const params = () => ({ sessionId: id, cwd, mcpServers: acp.equip(ctx, a, `${PROC}:${id}`, cwd) });
+    const params = () => ({ sessionId: id, cwd, mcpServers: acp.equipAll(ctx, a, PROC, cwd) });
     c.replay = c.digest.steps.length ? "skip" : "fold";
     c.replayed = null;
     c.segment = null;
@@ -283,7 +283,7 @@ export function createOpenCode(): Runtime {
     startFolder(cwd);
     const a = await startAcp();
     // Its thread doesn't exist until OpenCode names the session: the tools write to the launch's until then.
-    const r = await a.rpc.call<AcpResult>("session/new", { cwd, mcpServers: acp.equip(ctx, a, `launch:${lid}`, cwd) });
+    const r = await a.rpc.call<AcpResult>("session/new", { cwd, mcpServers: acp.equipAll(ctx, a, PROC, cwd) });
     const id = String(r?.sessionId || "");
     if (!id) throw new Error("OpenCode didn't say which session it made.");
     a.open.add(id);
