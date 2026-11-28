@@ -37,7 +37,7 @@ const PAGE = (relayHost: string) => `<!doctype html>
 <main>
   <h1>agentbook</h1>
   <p id="say">This machine isn't on your agentbook yet. Sign in to add it: its page opens here once you have.</p>
-  <button id="go" type="button">Sign in with Google</button>
+  <button id="go" type="button">Sign in and add this machine</button>
   <p class="muted"><small>Through ${relayHost}, which keeps your account and your machines, and nothing else.</small></p>
 </main>
 <script>
