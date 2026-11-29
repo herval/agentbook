@@ -49,7 +49,7 @@ The second is 95 words, says everything the first does, and can be read on a pho
 
 Right before that reply, two tools, every time but a one-line answer:
 
-- **`ab_verdict`**: `verdict` (`done`, `found`, `needs_you`, `partly`, `blocked`, `nothing`) and the `line` they'd keep if they kept nothing else: "Checkout p95 is 310 ms, down from 820", not "I made some changes". A colored chip over your text. The text doesn't repeat it.
+- **`ab_verdict`**: `verdict` (`done`, `found`, `needs_you`, `partly`, `blocked`, `nothing`), the `line` they'd keep if they kept nothing else ("Checkout p95 is 310 ms, down from 820", not "I made some changes"), and `stage` (`idle` or `done`): pass `stage: "done"` only when the planned work is completely finished (including merged/shipped if applicable) with no pending tasks, open to-dos, or recommendations left; otherwise `stage: "idle"` (the default). A colored chip over your text. The text doesn't repeat it.
 - **`ab_suggest`**: 2 to 4 things they'd likely say next, in their words ("Open the PR", "Show me the load test", "Not now"). Buttons under your reply; a click sends one as their message. A third of the time the person's next message is one of these, so make them the real next moves.
 
 Everything else is **by exception**: only when text can't do the job, and never instead of the sentence that explains it.

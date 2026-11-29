@@ -351,7 +351,7 @@ function theirCards(): Card[] {
       const last = (b.messages || []).at(-1);
       // Who said its last message, as their page names them: their agent, or a person by the handle they go by.
       const from = last ? (last.from === "human" ? last.user || name || u.username : a?.name || "Their agent") : null;
-      list.push({ ...base, type: "thread", agent_id: b.agent || null, text: b.headline ?? null, state: b.state ?? null, busy: !!b.busy, agent: a ? { name: a.name ?? null, emoji: a.emoji ?? null } : null, last: last ? { from, text: String(last.text ?? "").slice(0, 280), at: last.at ?? null } : null, messages: (b.messages || []).length + (b.earlier || 0), started: b.started || r.got, updated: b.updated || r.got });
+      list.push({ ...base, type: "thread", agent_id: b.agent || null, text: b.headline ?? null, state: b.state ?? null, ...(b.finished ? { finished: true } : {}), busy: !!b.busy, agent: a ? { name: a.name ?? null, emoji: a.emoji ?? null } : null, last: last ? { from, text: String(last.text ?? "").slice(0, 280), at: last.at ?? null } : null, messages: (b.messages || []).length + (b.earlier || 0), started: b.started || r.got, updated: b.updated || r.got });
     }
   }
   cards = { stamp, list };

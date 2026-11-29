@@ -21,10 +21,13 @@ export interface TurnShape {
   chart?: Omit<WidgetData, "series"> & { series?: ChartSeries[] };
 }
 export type VerdictKind = "done" | "found" | "needs_you" | "partly" | "blocked" | "nothing";
-// A turn's verdict: its kind and its line. `gist`, `next` and `sections` are from older plugins.
+export type VerdictStage = "idle" | "done";
+// A turn's verdict: its kind, its line, and whether the thread's planned work is done (`stage`: "done" vs "idle").
+// `gist`, `next` and `sections` are from older plugins.
 export interface Verdict {
   kind: VerdictKind;
   line: string;
+  stage?: VerdictStage;
   gist?: string[];
   next?: string[];
   sections?: { heading: string; lead: string; body: string; number?: string; yours?: boolean }[];

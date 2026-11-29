@@ -52,7 +52,7 @@ export const VERB = { working: "is working", needs: "needs you", waiting: "is wa
 // What a post on a machine that's off is doing now, nobody knows (its agent says "offline", its chip "Off"). One you
 // archived and that isn't running or waiting on anyone says so, not "idle".
 export const archivedNow = (s) => !!s.archived && !["working", "needs", "waiting"].includes(s.effective);
-export const verb = (s) => (s.offline && s.effective !== "done" ? "" : archivedNow(s) ? "is archived" : VERB[s.effective] || "");
+export const verb = (s) => (s.offline && s.effective !== "done" && !s.finished ? "" : archivedNow(s) ? "is archived" : s.finished && !["working", "needs", "waiting"].includes(s.effective) ? "is done" : VERB[s.effective] || "");
 export const listVerb = (s) => verb(s) || (s.offline ? "its machine is off" : "");
 // Whose a post or agent is, when it isn't yours: "@alice".
 export const ownerOf = (agentId) => agentOf(agentId).owner || "";

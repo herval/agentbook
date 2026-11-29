@@ -107,6 +107,7 @@ function taskGoing(t: TaskRow, s: AppState): "done" | "needs" | "live" | "" {
   return threads.some((x) => x.effective === "needs") ? "needs" : threads.some((x) => x.effective === "working") ? "live" : "";
 }
 const ARCHIVED = <span className="muted">archived</span>;
+const DONE = <span className="chip chip--done">done</span>;
 const NEEDS = <span className="chip chip--sun">needs you</span>;
 const PULSE = <i className="pulse" />;
 
@@ -125,8 +126,8 @@ export function goPlaces(old: Thread[] = [], s: AppState = getApp()): GoPlace[] 
     const ws = workspaceIds(t)
       .map((id) => workspaces().find((w) => w.id === id)?.name)
       .filter(Boolean);
-    const note = t.archived ? ARCHIVED : t.effective === "needs" ? NEEDS : t.effective === "working" ? PULSE : "";
-    add({ key: `thread:${t.id}`, kind: "Thread", name: t.title || t.label || "A thread", href: threadHref(t.id), face: <Avatar agent={t.agent} size="av--sm" />, sub: [t.title ? t.label : "", agentName(t.agent), ...(ws.length ? ws : [t.repo]), t.mine === false ? `@${postOwner(t)}` : ""].filter(Boolean).join(" · "), more: [t.branch, t.repo].filter(Boolean).join(" "), note, style: hueVars(t.agent), rank: t.archived || t.hidden ? RANK.away : t.effective === "needs" || t.effective === "working" ? RANK.going : RANK.open, at: t.updated || t.started });
+    const note = t.archived ? ARCHIVED : t.effective === "needs" ? NEEDS : t.effective === "working" ? PULSE : t.finished ? DONE : "";
+    add({ key: `thread:${t.id}`, kind: "Thread", name: t.title || t.label || "A thread", href: threadHref(t.id), face: <Avatar agent={t.agent} size="av--sm" />, sub: [t.title ? t.label : "", agentName(t.agent), ...(ws.length ? ws : [t.repo]), t.mine === false ? `@${postOwner(t)}` : ""].filter(Boolean).join(" · "), more: [t.branch, t.repo].filter(Boolean).join(" "), note, style: hueVars(t.agent), rank: t.archived || t.hidden ? RANK.away : t.effective === "needs" || t.effective === "working" ? RANK.going : t.finished ? RANK.landed : RANK.open, at: t.updated || t.started });
   }
   for (const p of data.pages || []) add({ key: `page:${p.id}`, kind: "Page", name: p.title, href: pageHref(p), face: <span className="pg-ico" style={pageStyle(p)}>{p.emoji || "📄"}</span>, sub: [p.mine === false && p.owner ? `@${p.owner}` : "", firstLine(p.about)].filter(Boolean).join(" · "), note: p.archived ? ARCHIVED : "", rank: p.archived ? RANK.away : RANK.open, at: p.updated });
   for (const n of data.notes || []) {

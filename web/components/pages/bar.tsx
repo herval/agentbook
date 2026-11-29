@@ -96,6 +96,8 @@ function BarChips({ p, s }: { p: PageRec; s: Thread }) {
         <i className="pulse" />
         Live
       </span>
+    ) : s.finished ? (
+      <span className="chip chip--done">Done</span>
     ) : null;
   return (
     <>

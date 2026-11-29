@@ -16,8 +16,9 @@ export const AVATAR_FROM: Record<string, string> = Object.fromEntries(AGENT_RUNT
 
 export const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "");
 
-// Idle counts its threads asleep or ended too, as their chips and the Idle filter do.
-export const idleOf = (a: AgentRow) => (a.idle || 0) + (a.done || 0);
+// Done counts threads whose planned work is finished; idle counts the rest of its non-working, non-needs threads.
+export const doneOf = (a: AgentRow) => a.finished || 0;
+export const idleOf = (a: AgentRow) => Math.max(0, (a.idle || 0) + (a.done || 0) - doneOf(a));
 
 // A person's agents, threads and pages: yours, or the ones someone else made public. (Components pass what they
 // read of the store, `s`, so they draw again when it changes.)

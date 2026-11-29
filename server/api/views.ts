@@ -374,6 +374,11 @@ export function viewForReq(req: Viewer): View {
   v.notes = req.user ? Object.values(state.notes).filter((n) => noteSeen(req, n)).map((n) => noteFor(req, n, nk)).sort((a, b) => b.updated.localeCompare(a.updated)) : [];
   v.workspaces = req.user ? Object.values(state.workspaces).filter((w) => w.owner === req.user.id).map((w) => workspaceView(w, v.sessions)) : [];
   v.tasks = req.user ? tasksFor(req.user.id, v) : [];
+  // A thread with an open For you to-do on itself still has pending work, so it stays Idle until that's ticked off.
+  const openThreadTodos = new Set(Object.values(state.tasks || {}).filter((t) => t.scope === "thread" && !t.done && !t.removed && t.from).map((t) => t.from));
+  if (openThreadTodos.size) {
+    for (const s of v.sessions) if (s.finished && openThreadTodos.has(s.id)) delete s.finished;
+  }
   // Titles taken from a prompt that names a task, group, note, thread or agent read their names (titleNamed).
   const allTitles = [...v.sessions, ...(v.talks || [])];
   const names = namesFor(req, allTitles);
@@ -552,6 +557,7 @@ export function threadDetail(req: Viewer, id: string) {
   const info = relay.infoOf(p.D)[`post:${p.local}`] || {};
   // What it has going between its turns, and the workers its agent started, as its machine last said (relay.view's).
   const s = sessionDetail(p.D.store.state, p.local, { going: () => (relay.online(p.D) && info.going) || null });
+  if (s.finished && Object.values(state.tasks || {}).some((t) => t.scope === "thread" && !t.done && !t.removed && t.from === p.id)) delete s.finished;
   // `pickup`: when its machine next tries to pick up a turn an API error cut off, or "login" (relay.view's).
   const pickup = s.failed && relay.online(p.D) ? info.pickup || null : null;
   // Its loops as its machine says they stand (relay.view's), never the transcript's records the store keeps.

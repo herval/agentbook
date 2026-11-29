@@ -9,12 +9,13 @@
 
 import { localPicture } from "./pictures.ts";
 import { cleanData, noteLines } from "./widgets.ts";
-import type { Card, ChartSeries, Compare, CompareKind, Draft, DraftKind, Excerpts, PathStage, ShapeCheck, Slots, TurnShape, VerdictKind } from "./types.ts";
+import type { Card, ChartSeries, Compare, CompareKind, Draft, DraftKind, Excerpts, PathStage, ShapeCheck, Slots, TurnShape, VerdictKind, VerdictStage } from "./types.ts";
 
 // What an agent sent with its ab_* tools (JSON), before shapeOf checks it: what each field holds is whatever it sent.
 export interface ShapeGiven {
   verdict?: unknown;
   line?: unknown;
+  stage?: unknown;
   gist?: unknown;
   checks?: unknown;
   replies?: unknown;
@@ -82,6 +83,9 @@ export interface ShapeResult {
 // A verdict's kinds, each a color on the page: done green, found blue, needs_you yellow, partly orange, blocked red,
 // nothing grey.
 export const VERDICTS: VerdictKind[] = ["done", "found", "needs_you", "partly", "blocked", "nothing"];
+// Thread stage after the turn: "idle" (work remains, changes aren't merged yet, or there are pending tasks or
+// recommendations) vs "done" (the planned work is fully done).
+export const STAGES: VerdictStage[] = ["idle", "done"];
 // A check: it failed, or it wasn't checked. One that passed still comes from older plugins and is kept, but the page
 // shows only what could still be wrong.
 export const CHECKS: ShapeCheck["status"][] = ["failed", "not_checked"];
@@ -269,9 +273,19 @@ export function shapeOf(b: ShapeGiven): ShapeResult {
     if (!oneOf(VERDICTS, b.verdict)) return fail(`verdict must be one of ${VERDICTS.join(", ")}`);
     const line = text(b.line, LIMITS.line);
     if (!line) return fail("line is required: how it went, in one line");
+    let stage: VerdictStage | undefined;
+    if (b.stage != null) {
+      if (!oneOf(STAGES, b.stage)) return fail(`stage must be one of ${STAGES.join(", ")}`);
+      if (b.stage === "done" && (b.verdict === "needs_you" || b.verdict === "blocked" || b.verdict === "partly")) {
+        notes.push(`stage "done" doesn't apply when verdict is ${b.verdict}: kept as idle.`);
+        stage = "idle";
+      } else {
+        stage = b.stage;
+      }
+    }
     // `gist`: from older plugins, kept and not drawn: the reply itself shows under the line.
     const gist = list(b.gist, LIMITS.gist, 240);
-    shape.verdict = { kind: b.verdict, line, ...(gist.length ? { gist } : {}) };
+    shape.verdict = { kind: b.verdict, line, ...(stage ? { stage } : {}), ...(gist.length ? { gist } : {}) };
     // Its line is what their bell says when a long turn ends (server/news.ts), which keeps only what fits there.
     if (line.length > LIMITS.bell) notes.push(`Its line is ${line.length} characters: their bell keeps only the first sentence or clause of a line over ${LIMITS.bell}. Send it again shorter if that would lose the point.`);
   }

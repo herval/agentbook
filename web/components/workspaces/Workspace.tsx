@@ -144,7 +144,7 @@ function WsName({ w }: { w: WsFull }) {
 export function WsHead({ w, tab, onSettings }: { w: WsFull; tab: string; onSettings: () => void }) {
   useWipClear((s) => s.open);
   const c = w.counts || {};
-  const [running, needs, idle] = [c.running || 0, c.needs || 0, c.idle || 0];
+  const [running, needs, idle, done] = [c.running || 0, c.needs || 0, c.idle || 0, c.done || 0];
   const open = wipsIn(w).filter((x) => x.state !== "clear").length;
   const tabLink = (t: string, label: string, count: number) => (
     <a className={tab === t ? "is-on" : ""} href={workspaceHref(w.id, t)}>
@@ -176,7 +176,8 @@ export function WsHead({ w, tab, onSettings }: { w: WsFull; tab: string; onSetti
               </span>
             ) : null}
             {idle ? <span className="chip">{idle} idle</span> : null}
-            {running || needs || idle ? null : <span className="chip">Nothing running</span>}
+            {done ? <span className="chip chip--done">{done} done</span> : null}
+            {running || needs || idle || done ? null : <span className="chip">Nothing running</span>}
             {open ? (
               <a className="chip" href={workspaceHref(w.id, "worktrees")}>
                 <Icon name="branch" />

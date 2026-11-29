@@ -13,6 +13,7 @@ export type ShownThread = Partial<Pick<Session, "label" | "state" | "updated" | 
   agent: string | null;
   updates?: { at: Iso; text: string }[];
   effective?: string;
+  finished?: boolean;
   going?: GoingItem[];
   asking?: { kind: string; line: string } | null;
   mine?: boolean;
@@ -62,7 +63,9 @@ export function renderText(state: ShowState, me: string | null = null, going: (s
     const where = [s.repo, s.branch].filter(Boolean).join(" @ ");
     const work = s.asleep ? null : going(s);
     // The page's word for it when it came from the feed (publicState: a turn that ended needs you or blocked too).
-    lines.push(`  ${s.label.padEnd(10)} ${(s.effective || effective(s, open[s.id], work?.length)).padEnd(8)} ${title(s).slice(0, 60).padEnd(60)} ${where}  (${ago(s.updated)})`);
+    const eff = s.effective || effective(s, open[s.id], work?.length);
+    const stage = s.finished && (eff === "idle" || eff === "done") ? "done" : eff === "done" ? "idle" : eff;
+    lines.push(`  ${s.label.padEnd(10)} ${stage.padEnd(8)} ${title(s).slice(0, 60).padEnd(60)} ${where}  (${ago(s.updated)})`);
     if (work?.length) lines.push(`  ${"".padEnd(19)} now, in the background: ${work.map((w) => w.title).join("; ").slice(0, 90)}`);
     else if (s.asking) lines.push(`  ${"".padEnd(19)} ended its turn ${s.asking.kind === "blocked" ? "blocked" : "needing you"}: ${s.asking.line.slice(0, 90)}`);
     else if (s.doing) lines.push(`  ${"".padEnd(19)} now: ${s.doing.slice(0, 90)}`);

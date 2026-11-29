@@ -85,7 +85,7 @@ export function threadsNamed(req: Viewer, text: string | null | undefined): Reco
       title: titleOf(p.s),
       agent: showAgent ? p.agent?.name || null : null,
       whose: mine ? undefined : `@${ownerName(p.D)}`,
-      status: p.s.archived ? "archived" : d.effective,
+      status: p.s.archived ? "archived" : d.finished ? "done" : d.effective === "done" ? "idle" : d.effective,
       repo: p.s.repo || null,
       branch: p.s.branch || null,
       link: postLink(p.id),
@@ -116,12 +116,15 @@ export function agentsNamed(req: Viewer, text: string | null | undefined, fromPo
       .filter((p) => relay.idOf(p.D, p.s.agent) === a.id && !p.s.archived && !p.s.hidden && !kept.has(p.id) && seesPost(req, p))
       .sort((x, y) => String(y.s.updated || y.s.started || "").localeCompare(String(x.s.updated || x.s.started || "")))
       .slice(0, 3)
-      .map((p) => ({
-        id: p.id,
-        label: p.s.label || null,
-        title: titleOf(p.s),
-        status: sessionDetail(p.D.store.state, p.local).effective,
-      }));
+      .map((p) => {
+        const d = sessionDetail(p.D.store.state, p.local);
+        return {
+          id: p.id,
+          label: p.s.label || null,
+          title: titleOf(p.s),
+          status: d.finished ? "done" : d.effective === "done" ? "idle" : d.effective,
+        };
+      });
     const host = a.a.host || relay.infoOf(a.D)[`agent:${a.local}`]?.host || null;
     out[ref] = {
       id: a.id,

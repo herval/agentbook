@@ -60,7 +60,7 @@ export interface SideView extends FeedView {
 export type Side = Omit<SideQ, "watching">;
 
 // A thread's row: what lists, links, counts and chips read of it.
-export const ROW = ["id", "agent", "label", "title", "state", "effective", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "public", "owner", "visibility", "show_work", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "launch", "rev", "cloud", "open_questions", "asking", "failed", "guest_of", "pickup", "talk", "started_from", "side_at"] as const;
+export const ROW = ["id", "agent", "label", "title", "state", "effective", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "public", "owner", "visibility", "show_work", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "launch", "rev", "cloud", "open_questions", "asking", "failed", "guest_of", "pickup", "talk", "started_from", "side_at"] as const;
 type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>>;
 export function rowOf(s: RowFields & { id: string }, ws: Workspaces | null): Thread {
   const out: Thread = { workspaces: ws ? ws.of(s) : [], id: s.id };
@@ -98,7 +98,9 @@ export function sideOf(v: SideView): Side {
       ...a,
       used: latest(mine, "updated"),
       syncing: mine.some((s) => s.rt?.syncing),
-      ended: mine.filter((s) => ["done", "idle"].includes(s.effective)).length, // its idle ones: "N idle" on its card
+      ended: mine.filter((s) => ["done", "idle"].includes(s.effective) && !s.finished).length, // its idle ones: "N idle" on its card
+      finished: mine.filter((s) => s.finished && !shelf(s)).length,
+      done_total: mine.filter((s) => s.finished).length,
       // (Not `repos` or `models`: its agent record has those. `repos` says it clones a repo where it runs, and
       // `models` is what its machine says it can run.)
       thread_repos: distinct(mine.map((s) => s.repo)),
@@ -127,7 +129,7 @@ export function sideOf(v: SideView): Side {
       ...w,
       live: all.filter((s) => s.effective === "working" && !shelf(s)).length,
       used: [w.created || "", latest(all, "updated")].sort().at(-1),
-      counts: { threads: threads.length, done: threads.filter((s) => ["done", "idle"].includes(s.effective)).length, running: open("working"), needs: open("needs"), idle: open("idle", "waiting", "done") },
+      counts: { threads: threads.length, done: threads.filter((s) => !shelf(s) && s.finished).length, running: open("working"), needs: open("needs"), idle: threads.filter((s) => !shelf(s) && ["idle", "waiting", "done"].includes(s.effective) && !s.finished).length },
       agents,
       pages: distinct(threads.map((s) => s.page)),
     };

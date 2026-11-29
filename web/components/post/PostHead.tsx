@@ -31,7 +31,7 @@ export function together(s: Thread) {
   const all = [...(s.talk ? [] : [{ id: s.id, agent: s.agent, label: s.label, host: true, effective: s.effective }]), ...guestsOn(s).filter((g) => g.label)];
   return all.map((x) => ({ ...x, name: all.filter((y) => y.agent === x.agent).length > 1 ? x.label : agentOf(x.agent).name }));
 }
-export const guestWords = (g: Thread) => (g.effective === "starting" ? "starting" : g.effective === "failed" ? "couldn't start" : g.effective === "working" ? "working" : g.effective === "needs" ? "needs you" : g.effective === "done" ? "ended" : "idle");
+export const guestWords = (g: Thread) => (g.effective === "starting" ? "starting" : g.effective === "failed" ? "couldn't start" : g.effective === "working" ? "working" : g.effective === "needs" ? "needs you" : g.finished ? "done" : g.effective === "done" ? "ended" : "idle");
 
 // A workspace as a chip, with the icon the sidebar gives it, going to its page; `name` says it otherwise, as a
 // thread's header does with its project's folder. No workspace: the folder alone, `where` it is.

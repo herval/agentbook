@@ -2760,6 +2760,7 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
 .dot--live { background: var(--hue); animation: pulse 1.4s ease-in-out infinite; }
 .dot--needs { background: var(--sun); box-shadow: 0 0 0 1.5px var(--sun-edge); }
 .dot--dirty { background: var(--ink-2); }
+.dot--done { background: var(--green); }
 .dot--open { box-shadow: inset 0 0 0 1.5px var(--ink-2); }
 .dot--stale { background: none; box-shadow: inset 0 0 0 1.5px var(--line-2); }
 

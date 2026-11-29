@@ -1,8 +1,9 @@
 import { appName, archivedNow, drivenBy, runtimeOfRow } from "../lib/agents.ts";
 import type { Thread } from "../lib/types.ts";
+import { Icon } from "./Icon.tsx";
 
 export function StatusChip({ thread: s }: { thread: Thread }) {
-  if (s.offline && s.effective !== "done")
+  if (s.offline && s.effective !== "done" && !s.finished)
     return (
       <span className="chip chip--off" title={`${s.machine || "Its machine"} is off: what it's doing now shows once it's back`}>
         Off
@@ -21,6 +22,13 @@ export function StatusChip({ thread: s }: { thread: Thread }) {
     return (
       <span className="chip" title="Archived: writing to it picks it back up">
         Archived
+      </span>
+    );
+  if (s.finished)
+    return (
+      <span className="chip chip--done" title="Planned work is done. Writing to it picks it back up.">
+        <Icon name="check" />
+        Done
       </span>
     );
   // One that's asleep or ended is idle too: writing to it wakes it, or picks it back up.

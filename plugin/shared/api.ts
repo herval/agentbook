@@ -44,6 +44,8 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   names?: Record<string, NameRef>;
   questions?: (Question & { at?: string })[];
   effective?: string;
+  // Planned work is completely finished (ab_verdict stage: "done", with no open thread to-dos or pending choices).
+  finished?: boolean;
   own_title?: string | null;
   owner_name?: string | null;
   open_questions?: number;
@@ -197,6 +199,7 @@ export interface TheirCard {
   title: string | null;
   text: string | null;
   state?: string | null;
+  finished?: boolean;
   busy?: boolean;
   agent?: { name: string | null; emoji: string | null } | null;
   last?: { from: string | null; text: string; at: string | null } | null;
@@ -368,6 +371,8 @@ export type AgentRow = Agent & {
   machine_off?: boolean;
   working?: number;
   ended?: number;
+  finished?: number;
+  done_total?: number;
   used?: string;
   syncing?: boolean;
   latest?: string | null;

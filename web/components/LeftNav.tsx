@@ -245,7 +245,7 @@ function useAgentsNav(folded: Folded, fold: (key: string) => void): NavSub & { h
 const AGENT_FIRST: Record<string, number> = { needs: 0, working: 1 };
 const agentOpenThreads = (a: AgentRow, rows: Record<string, Thread>) =>
   Object.values(rows)
-    .filter((s) => s.agent === a.id && !s.archived && !s.hidden && s.effective !== "done")
+    .filter((s) => s.agent === a.id && !s.archived && !s.hidden && s.effective !== "done" && !s.finished)
     .sort((x, y) => (AGENT_FIRST[x.effective] ?? 2) - (AGENT_FIRST[y.effective] ?? 2) || String(y.updated || y.started).localeCompare(String(x.updated || x.started)));
 // Under an agent in the sidebar, its open threads, 5 at most, each opening its thread, and Show all with how many,
 // its profile, when there are more. The thread you're on shows too, and is lit; folded (`shut`), only that one.
@@ -254,8 +254,8 @@ const AGENT_THREADS = 5;
 function AgentThreads({ a, open, shut, here }: { a: AgentRow; open: Thread[]; shut: boolean; here: Thread | null }) {
   const rows = shut ? [] : open.slice(0, AGENT_THREADS);
   if (here?.agent === a.id && !rows.some((s) => s.id === here.id)) rows.push(here);
-  const dot = (s: Thread) => (s.effective === "needs" ? "needs" : s.effective === "working" ? "live" : s.effective === "done" || s.archived ? "stale" : "open");
-  const note = (s: Thread) => (s.effective === "needs" ? "needs you" : s.effective === "working" ? "live" : ago(s.updated || s.started));
+  const dot = (s: Thread) => (s.effective === "needs" ? "needs" : s.effective === "working" ? "live" : s.finished ? "done" : s.effective === "done" || s.archived ? "stale" : "open");
+  const note = (s: Thread) => (s.effective === "needs" ? "needs you" : s.effective === "working" ? "live" : s.finished ? "done" : ago(s.updated || s.started));
   const all = !shut && open.length > rows.length;
   if (!rows.length && !all) return null;
   return (

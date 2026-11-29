@@ -55,6 +55,7 @@ export interface PostView extends Partial<Omit<Session, "runs">> {
   id: string;
   own_title?: string | null;
   effective?: string;
+  finished?: boolean;
   open_questions?: number;
   messages?: Message[] | number;
   last_messages?: Message[];
@@ -123,6 +124,7 @@ interface AgentCounts {
   needs: number;
   idle: number;
   done: number;
+  finished: number;
 }
 
 export const agentPublic = (a: Leveled | null | undefined): boolean => storedLevel(a?.visibility) === "public";
@@ -146,7 +148,7 @@ function pick<T extends object, K extends keyof T>(o: T | null | undefined, keys
 // Of a post: what it is, how it's going, its results and its conversation. Not where it runs on its owner's
 // machine or how to reach it there (its folder, transcript, process, session id, launch, link, host), what
 // it's doing this moment, or its questions.
-const POST: (keyof PostView)[] = ["id", "agent", "label", "title", "own_title", "ai_title", "text", "prompt", "started", "updated", "rev", "state", "effective", "busy", "ended", "end_reason", "asleep", "slept", "sleep_reason", "turn_started", "turn_ended", "archived", "archived_at", "visibility", "show_work", "repo", "branch", "cloud", "model", "stats", "context", "updates", "attachments", "prs", "messages", "last_messages", "machine", "offline", "pinned", "pinned_at", "life"];
+const POST: (keyof PostView)[] = ["id", "agent", "label", "title", "own_title", "ai_title", "text", "prompt", "started", "updated", "rev", "state", "effective", "finished", "busy", "ended", "end_reason", "asleep", "slept", "sleep_reason", "turn_started", "turn_ended", "archived", "archived_at", "visibility", "show_work", "repo", "branch", "cloud", "model", "stats", "context", "updates", "attachments", "prs", "messages", "last_messages", "machine", "offline", "pinned", "pinned_at", "life"];
 // And its work, for whoever sees it: with the code blocks of its messages its owner ran, and what they printed.
 const WORK: (keyof PostView)[] = ["plan", "files", "last_files", "pictures", "last_pictures", "runs"];
 const MESSAGE = ["id", "post", "from", "via", "text", "file_id", "files", "at", "shape", "user"] as const satisfies readonly (keyof Message)[];
@@ -425,7 +427,7 @@ export function viewFor<V extends MachineView>(view: V, owner: boolean, ownerNam
   const named = (id: string) => contact && agentPublic(byId.get(id));
   const sessions = view.sessions.filter(seen).map((s) => ({ ...postForOthers(s, byId.get(s.agent), ownerName, work.has(s.id), { named: named(s.agent) }), page: pageShown.has(s.page) ? s.page : null }));
   const count = (a: AgentView, e: string) => sessions.filter((s) => s.agent === a.id && s.effective === e && !s.archived).length;
-  const agents = view.agents.filter((a) => named(a.id)).map((a) => agentForOthers(a, ownerName, { sessions: sessions.filter((s) => s.agent === a.id).length, working: count(a, "working"), needs: 0, idle: count(a, "idle") + count(a, "waiting"), done: count(a, "done") }));
+  const agents = view.agents.filter((a) => named(a.id)).map((a) => agentForOthers(a, ownerName, { sessions: sessions.filter((s) => s.agent === a.id).length, working: count(a, "working"), needs: 0, idle: count(a, "idle") + count(a, "waiting"), done: count(a, "done"), finished: sessions.filter((s) => s.agent === a.id && s.finished && !s.archived).length }));
   const others: MachineSeen = {
     seq: view.seq,
     machine: view.machine,

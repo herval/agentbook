@@ -119,9 +119,9 @@ export function TaskOn({ t, from: says = true }: { t: TaskRow; from?: boolean })
     const prs = Object.keys(s.prs || {});
     const pr = prs.length === 1 ? `, PR #${prs[0].match(/\/pull\/(\d+)/)?.[1] || ""}` : prs.length ? `, ${prs.length} PRs` : "";
     what =
-      s.effective === "done" ? (
+      s.finished ? (
         <>
-          <span className="task-ok">finished</span>
+          <span className="task-ok">done</span>
           {pr}
         </>
       ) : s.effective === "needs" ? (
@@ -627,12 +627,12 @@ export function TaskState({ t }: { t: TaskRow }) {
         {av}needs you
       </span>
     );
-  else if (s?.effective === "done") {
+  else if (s?.finished) {
     const prs = Object.keys(s.prs || {});
     pill = (
       <span className="st-pill st-pill--done">
         <Icon name="check" />
-        {prs.length === 1 ? `PR #${prs[0].match(/\/pull\/(\d+)/)?.[1] || ""}` : prs.length ? `${prs.length} PRs` : "finished"}
+        {prs.length === 1 ? `PR #${prs[0].match(/\/pull\/(\d+)/)?.[1] || ""}` : prs.length ? `${prs.length} PRs` : "done"}
       </span>
     );
   } else if (s)

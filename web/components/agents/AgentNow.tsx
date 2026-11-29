@@ -4,10 +4,10 @@ import { connecting, offlineWhy } from "../../lib/agents.ts";
 import { clock, plural } from "../../lib/format.ts";
 import { useApp } from "../../lib/store.ts";
 import type { AgentRow } from "./types.ts";
-import { agentsOf, idleOf, isMe, KIND_SHORT, KINDS } from "./words.ts";
+import { agentsOf, doneOf, idleOf, isMe, KIND_SHORT, KINDS } from "./words.ts";
 
-function Counts({ working, needs, idle }: { working: number; needs: number; idle: number }) {
-  if (!working && !needs && !idle) return <span className="chip">Nothing running</span>;
+function Counts({ working, needs, idle, done }: { working: number; needs: number; idle: number; done: number }) {
+  if (!working && !needs && !idle && !done) return <span className="chip">Nothing running</span>;
   return (
     <>
       {!!working && (
@@ -22,6 +22,7 @@ function Counts({ working, needs, idle }: { working: number; needs: number; idle
         </span>
       )}
       {!!idle && <span className="chip">{idle} idle</span>}
+      {!!done && <span className="chip chip--done">{done} done</span>}
     </>
   );
 }
@@ -34,7 +35,7 @@ export function AgentNow({ agent: a }: { agent: AgentRow }) {
         {connecting(a) ? "Connecting" : `Offline${a.link?.since ? ` since ${clock(a.link.since)}` : ""}`}
       </span>
     );
-  return <Counts working={a.working || 0} needs={a.needs || 0} idle={idleOf(a)} />;
+  return <Counts working={a.working || 0} needs={a.needs || 0} idle={idleOf(a)} done={doneOf(a)} />;
 }
 
 // What a person's agents have going, added up, as an agent's profile says it. Only yours need you.
@@ -43,8 +44,8 @@ export function PersonNow({ username }: { username: string }) {
   const me = useApp((s) => s.me);
   const on = agentsOf(username, { data, me }).filter((a) => !a.offline);
   const mine = isMe(username, { data, me });
-  const sum = (k: "working" | "needs" | "idle" | "done") => on.reduce((n, a) => n + (a[k] || 0), 0);
-  return <Counts working={sum("working")} needs={mine ? sum("needs") : 0} idle={sum("idle") + sum("done")} />;
+  const sum = (k: "working" | "needs") => on.reduce((n, a) => n + (a[k] || 0), 0);
+  return <Counts working={sum("working")} needs={mine ? sum("needs") : 0} idle={on.reduce((n, a) => n + idleOf(a), 0)} done={on.reduce((n, a) => n + doneOf(a), 0)} />;
 }
 
 export function AgentKind({ agent: a, version = false }: { agent: AgentRow; version?: boolean }) {

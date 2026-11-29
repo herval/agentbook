@@ -100,7 +100,7 @@ export function lensOf(name: ScopeName, F: FeedList | null, status: string): Len
   if (name === "feed")
     return {
       keys: FEED_KEYS,
-      states: () => ([["all", "Any status"], ...FILTERS.slice(0, 3), ["pages", "Pages"], ...FILTERS.slice(3)] as [string, string][]).filter(([k]) => (F ? k in F.counts.states : !["pages", "hidden"].includes(k) || k === status)),
+      states: () => ([["all", "Any status"], ...FILTERS.slice(0, 4), ["pages", "Pages"], ...FILTERS.slice(4)] as [string, string][]).filter(([k]) => (F ? k in F.counts.states : !["pages", "hidden"].includes(k) || k === status)),
     };
   if (name === "tasks") return tasksLens as unknown as Lens;
   if (name === "worktrees") return worktreesLens as unknown as Lens;

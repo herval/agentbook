@@ -269,7 +269,7 @@ export function AgentPage() {
               <li>
                 <Icon name="steps" />
                 <span>
-                  <b>{plural(threads, "thread")}</b>, {a.ended || 0} idle
+                  <b>{plural(threads, "thread")}</b>, {a.ended || 0} idle{a.done_total ? `, ${a.done_total} done` : ""}
                 </span>
               </li>
             </ul>

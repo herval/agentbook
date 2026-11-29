@@ -638,6 +638,19 @@ export function endedAsking(said: Message[] | null | undefined): { kind: string;
   return v && ASKING.has(v.kind) ? { kind: v.kind, line: String(v.line || ""), at: m.at } : null;
 }
 
+// Whether the thread's last turn ended with the agent declaring the planned work completely done (ab_verdict
+// stage: "done"), with nothing left waiting for a pick on that reply. Clears as soon as you write to it again.
+export function endedDone(said: Message[] | null | undefined): boolean {
+  const m = said?.filter((x) => x.via !== "side").at(-1);
+  if (m?.from !== "agent") return false;
+  const sh = m.shape;
+  const v = sh?.verdict;
+  if (!v || v.stage !== "done") return false;
+  if (ASKING.has(v.kind) || v.kind === "partly") return false;
+  if (sh.drafts?.length || sh.cards?.length || sh.slots || sh.compare?.kind === "options") return false;
+  return true;
+}
+
 // A session's state in a word: done, needs (you), working, or idle between turns. One that's asleep is done
 // too, unless it asked you something: either way it isn't running, and writing to it picks it back up. One with
 // work going on its own between turns (`going`: a shell watching a CI run, a monitor) is working on that. One an API
@@ -653,13 +666,18 @@ export function effective(s: Progress, open: number, going = 0, asking: unknown 
   if (asking && !s.archived) return "needs";
   return s.asleep ? "done" : "idle";
 }
-// Its state (`effective`), and, when it isn't a question or a prompt that makes it need you, what does (`asking`), for
-// the bell to list with the questions: the error that stopped it, or its last turn's verdict.
-function stateOf(s: Session, open: number, going: number, said: Message[]): { effective: ReturnType<typeof effective>; asking?: { kind: string; line: string; at: Iso } | null } {
+// Its state (`effective`), when it isn't a question or a prompt that makes it need you what does (`asking`, for the
+// bell to list with the questions: the error that stopped it or its last turn's verdict), and whether the planned work
+// is fully done (`finished`: agent declared stage "done" and nothing is running, asking, or archived).
+function stateOf(s: Session, open: number, going: number, said: Message[]): { effective: ReturnType<typeof effective>; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
   const asking = endedAsking(said);
   const e = effective(s, open, going, asking);
-  if (e !== "needs" || open || s.state === "waiting") return { effective: e };
-  return { effective: e, asking: stopped(s) ? { kind: "stopped", line: stopLine(s.failed), at: s.failed.at } : asking };
+  if (e === "needs") {
+    if (open || s.state === "waiting") return { effective: e };
+    return { effective: e, asking: stopped(s) ? { kind: "stopped", line: stopLine(s.failed), at: s.failed.at } : asking };
+  }
+  if ((e === "idle" || e === "done") && !s.archived && endedDone(said)) return { effective: e, finished: true };
+  return { effective: e };
 }
 
 // Without a title of its own, its runtime's name for it or else its prompt's first line, with the pages and widgets
@@ -717,7 +735,8 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
     const mine = sessions.filter((s) => s.agent === a.id);
     // What's live on it counts what's in the feed: an archived or hidden post isn't (unless it needs you).
     const count = (e) => mine.filter((s) => s.effective === e && ((!s.archived && !s.hidden) || e === "needs")).length;
-    return { ...a, sessions: mine.length, working: count("working"), needs: count("needs"), idle: count("idle"), done: count("done") };
+    const finished = mine.filter((s) => s.finished && !s.archived && !s.hidden).length;
+    return { ...a, sessions: mine.length, working: count("working"), needs: count("needs"), idle: count("idle"), done: count("done"), finished };
   });
   // The folders sessions ran in (a checkout's, for one in a worktree), each with how many and how lately.
   const folders: Record<string, { root: string; name: string; sessions: number; live: number; last: Iso }> = {};
@@ -754,7 +773,7 @@ export function sessionDetail(state: State, key: string, { going = () => null }:
     title: titleOf(s, state.pages),
     own_title: s.title,
     open_questions: open,
-    ...stateOf(s, open, work?.length, messages.filter((m) => !m.queued).slice(-1)),
+    ...stateOf(s, open, work?.length, messages.filter((m) => !m.queued && m.via !== "side").slice(-1)),
     ...(work?.length ? { going: work } : {}),
     messages,
     files: state.files.filter((f) => f.post === key && !f.embedded && !f.pending),

@@ -266,7 +266,8 @@ export function PersonPage() {
   // The About tab: who they are, in facts, their agents, each opening its profile.
   const repos = [...new Set(threads.map((x) => x.repo).filter(Boolean))];
   const where = machinesOf(agents);
-  const idle = threads.filter((x) => ["done", "idle"].includes(x.effective)).length;
+  const idle = threads.filter((x) => ["done", "idle"].includes(x.effective) && !x.finished).length;
+  const done = threads.filter((x) => x.finished).length;
   const about =
     tab !== "about" ? null : (
       <>
@@ -307,7 +308,7 @@ export function PersonPage() {
                 <li>
                   <Icon name="steps" />
                   <span>
-                    <b>{plural(threads.length, me ? "thread" : "public thread")}</b>, {idle} idle
+                    <b>{plural(threads.length, me ? "thread" : "public thread")}</b>, {idle} idle{done ? `, ${done} done` : ""}
                   </span>
                 </li>
               )}

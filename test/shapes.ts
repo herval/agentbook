@@ -22,6 +22,10 @@ const check = (cond: unknown, label: string): void => {
 
 // ---------- what it sends, checked ----------
 check(JSON.stringify(shapeOf({ verdict: "done", line: "  Checkout p95 is\n310 ms  " }).shape) === '{"verdict":{"kind":"done","line":"Checkout p95 is 310 ms"}}', "a verdict and its line, the line on one line");
+check(shapeOf({ verdict: "done", line: "Merged to main", stage: "done" }).shape.verdict.stage === "done" && shapeOf({ verdict: "done", line: "On a branch", stage: "idle" }).shape.verdict.stage === "idle", "a verdict accepts stage idle or done");
+check(/stage must be one of idle, done/.test(shapeOf({ verdict: "done", line: "x", stage: "merged" }).error), "an unknown verdict stage is turned away");
+const coerced = shapeOf({ verdict: "partly", line: "Half built", stage: "done" });
+check(coerced.shape.verdict.stage === "idle" && coerced.notes?.some((n) => /stage "done"/.test(n)), "stage done on a partly/needs_you/blocked verdict is coerced to idle with a note");
 check(/verdict must be one of/.test(shapeOf({ verdict: "great", line: "x" }).error) && /line is required/.test(shapeOf({ verdict: "done", line: " " }).error), "a verdict it doesn't know, or without a line, is turned away");
 const c = shapeOf({ checks: [{ status: "failed", label: "Lint", detail: "2 errors, both on main too" }, { status: "not_checked", label: "Production data", detail: "" }, { status: "passed", label: "43 tests" }] }).shape;
 check(c.checks.length === 3 && c.checks[0].detail === "2 errors, both on main too" && !("detail" in c.checks[1]) && c.checks[2].status === "passed", "checks: each its status, label and detail, an empty detail left out, and one that passed kept from an older plugin");
@@ -132,6 +136,37 @@ turn("blocked", "No access", "Can't get in.");
 store.commit({ t: "session.status", post: "s1", state: "idle", turn: "end" });
 store.commit({ t: "session.flag", post: "s1", archived: true });
 check(how().effective !== "needs" && !how().asking, "archived, it doesn't need you any more");
+store.commit({ t: "session.flag", post: "s1", archived: false });
+store.commit({ t: "session.hello", proc: "box-1", agent: "claude", agent_name: "Claude", kind: "claude-code", label: "wren", session_id: "s1", cwd: dir, root: dir });
+
+// ---------- differentiating Idle from Done (stage: "done" vs "idle") ----------
+const turnStage = (kind, line, text, stage?: "idle" | "done", extra: Partial<TurnShape> = {}) => {
+  store.commit({ t: "session.status", post: "s1", state: "working", turn: "start" });
+  store.commit({ t: "session.shape", post: "s1", shape: { verdict: { kind, line, ...(stage ? { stage } : {}) }, ...extra } });
+  store.commit({ t: "message.add", post: "s1", from: "agent", via: "terminal", text });
+};
+turnStage("done", "Built on branch, ready to merge", "Ready to merge.", "idle");
+store.commit({ t: "session.status", post: "s1", state: "idle", turn: "end" });
+check(how().effective === "idle" && !how().finished, "a turn finished with stage idle stays Idle (not Done)");
+turnStage("done", "Merged into main", "All merged.", "done");
+check(how().effective === "working" && !how().finished, "while the turn is still running, it isn't Done yet");
+store.commit({ t: "session.status", post: "s1", state: "idle", turn: "end" });
+check(how().effective === "idle" && how().finished === true && sessionDetail(store.state, "s1").finished === true, "once the turn ends with stage done, the thread is Done");
+check(new RegExp(`\\n  ${label}\\s+done `).test(shown()), "ab_show reports a finished thread as done");
+store.commit({ t: "session.sleep", post: "s1", reason: "idle" });
+check(how().effective === "done" && how().finished === true, "sleeping keeps a Done thread Done");
+store.commit({ t: "message.add", post: "s1", from: "human", via: "side", text: "Quick side question" });
+check(how().finished === true, "a side message doesn't clear Done");
+store.commit({ t: "message.add", post: "s1", from: "human", via: "dash", text: "One more tweak" });
+check(!how().finished, "writing to a Done thread clears Done");
+turnStage("done", "Draft ready", "Send this?", "done", { drafts: [{ kind: "message", to: "#eng", body: "Shipped", action: null }] });
+store.commit({ t: "session.status", post: "s1", state: "idle", turn: "end" });
+check(!how().finished, "a reply with a pending draft stays Idle even if stage was done");
+turnStage("found", "Port is 4310", "It listens on 4310.", "done");
+store.commit({ t: "session.status", post: "s1", state: "idle", turn: "end" });
+check(how().finished === true, "a found verdict with stage done and nothing pending is Done");
+store.commit({ t: "session.gone", post: "s1", reason: "Ended" });
+check(how().effective === "done" && how().finished === true, "an ended thread that finished stays Done");
 
 // ---------- Visual mode, in what a session is told ----------
 const on = contextText({ kind: "claude-code", agent: "Claude", person: "herval" });

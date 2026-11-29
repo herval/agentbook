@@ -14,7 +14,7 @@ import { found, haystack, searchWords, typoBudget } from "../plugin/shared/searc
 import type { Message } from "../plugin/shared/api.ts";
 import type { Iso } from "../plugin/shared/types.ts";
 
-export const FEED_FILTERS: string[] = ["all", "working", "needs", "done", "pages", "hidden", "archived"];
+export const FEED_FILTERS: string[] = ["all", "working", "needs", "idle", "done", "pages", "hidden", "archived"];
 export const FEED_SORTS = ["started", "activity", "needs", "oldest"] as const;
 export type FeedSort = (typeof FEED_SORTS)[number];
 export const SCOPE_KEYS = ["agent", "workspace", "page", "group"] as const;
@@ -39,6 +39,7 @@ export interface FeedThread {
   updates?: { text?: string | null }[];
   last_messages?: { text?: string | null }[];
   effective?: string;
+  finished?: boolean;
   archived?: boolean;
   hidden?: boolean;
   page?: string | null;
@@ -72,6 +73,7 @@ export interface FeedTheir {
   title?: string | null;
   text?: string | null;
   state?: string | null;
+  finished?: boolean;
   last?: { text?: string | null } | null;
   started?: Iso | null;
   updated?: Iso | null;
@@ -143,8 +145,20 @@ interface Term {
 }
 
 const shelf = (s: FeedThread) => (s.archived ? "archived" : s.hidden ? "hidden" : null);
-// Running: a turn going, or waiting on its owner. Idle ("done" in the address): waiting for a prompt, asleep or ended.
-const inFilter = (s: FeedThread, f: string) => (f === "archived" || f === "hidden" ? shelf(s) === f : !shelf(s) && (f === "all" || (f === "working" ? ["working", "waiting"] : f === "done" ? ["done", "idle"] : [f]).includes(s.effective)));
+// Running: a turn going, or waiting on its owner. Idle: waiting for a prompt, asleep or ended, without planned work
+// declared done. Done: planned work declared fully done (finished).
+const inFilter = (s: FeedThread, f: string) =>
+  f === "archived" || f === "hidden"
+    ? shelf(s) === f
+    : !shelf(s) &&
+      (f === "all" ||
+        (f === "working"
+          ? ["working", "waiting"].includes(s.effective)
+          : f === "idle"
+            ? ["done", "idle"].includes(s.effective) && !s.finished
+            : f === "done"
+              ? ["done", "idle"].includes(s.effective) && !!s.finished
+              : s.effective === f));
 const isThread = (s: FeedThread, f: string) => f !== "pages" && inFilter(s, f);
 // An agent you've hidden keeps its threads off the feed.
 const hiddenAgent = (a: FeedView["agents"][number] | undefined) => !!a && a.mine !== false && !!a.hidden;
@@ -206,7 +220,7 @@ export function workspacesOf(v: FeedView): Workspaces {
 // - activity: threads by latest activity (`updated`) and pages by when they last changed, newest first.
 // - needs: Needs you threads, then Running threads, then Idle/Done threads and pages; newest activity first in each.
 // - oldest: threads and pages oldest first (by the same time as `started`).
-const statusRank = (s: string | null | undefined): string => (s === "needs" ? "1" : s === "working" || s === "waiting" ? "2" : "3");
+const statusRank = (s: string | null | undefined, finished = false): string => (s === "needs" ? "1" : s === "working" || s === "waiting" ? "2" : finished ? "4" : "3");
 function sortKey(it: Exclude<FeedItem, { kind: "launch" }>, sort: FeedSort = "started"): SortKey {
   if (it.kind === "thread" && it.x.pinned) {
     const t2 = sort === "activity" || sort === "needs" ? it.x.updated || it.x.started || "" : it.x.started || "";
@@ -214,7 +228,7 @@ function sortKey(it: Exclude<FeedItem, { kind: "launch" }>, sort: FeedSort = "st
   }
   const kind = it.kind === "their" ? (it.x.type === "page" ? "1" : "0") : it.kind === "page" ? "1" : "0";
   if (sort === "activity" || sort === "needs") {
-    const tier = sort === "needs" ? (it.kind === "thread" ? statusRank(it.x.effective) : it.kind === "their" && it.x.type === "thread" ? statusRank(it.x.state) : "3") : "1";
+    const tier = sort === "needs" ? (it.kind === "thread" ? statusRank(it.x.effective, !!it.x.finished) : it.kind === "their" && it.x.type === "thread" ? statusRank(it.x.state, !!it.x.finished) : "3") : "1";
     const active = it.kind === "their" ? it.x.updated || it.x.started || "" : it.kind === "page" ? it.x.moved || it.x.updated || "" : it.x.updated || it.x.moved || it.x.started || "";
     const started = it.kind === "page" ? "" : it.x.started || "";
     return [tier, "d", active, started, kind, it.key];
@@ -312,7 +326,7 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
 
   // A contact's from elsewhere: on your feed while nothing narrows it, a thread by how it's going, as yours are.
   const narrowed = SCOPE_KEYS.some((k) => scope[k].length);
-  const theirIn = (r: FeedTheir, f: string) => (r.type === "page" ? ["all", "pages"].includes(f) : f !== "pages" && inFilter({ id: r.id, effective: r.state || "done" }, f));
+  const theirIn = (r: FeedTheir, f: string) => (r.type === "page" ? ["all", "pages"].includes(f) : f !== "pages" && inFilter({ id: r.id, effective: r.state || "done", finished: !!r.finished }, f));
   const theirsShown = feed && !narrowed ? theirs.filter((r) => !search || search.terms.every((t) => found(theirHay(r), t))) : [];
   const theirList = theirsShown.filter((r) => theirIn(r, filter));
 
@@ -327,7 +341,7 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   // The status menu: how many each would show as the other menus narrow it. Pages, once some page could show;
   // Hidden, once something is.
   const stateN = (f: string) => (f === "pages" ? feedPages.filter((p) => !away(p)).length : items.filter((s) => isThread(s, f) && inScope(of, s)).length) + theirsShown.filter((r) => theirIn(r, f)).length;
-  const states = ["all", "working", "needs", "done"];
+  const states = ["all", "working", "needs", "idle", "done"];
   if (feedPages.some((p) => !away(p)) || theirsShown.some((r) => r.type === "page") || filter === "pages") states.push("pages");
   if (filter === "hidden" || v.sessions.some((s) => s.hidden && !s.archived)) states.push("hidden");
   states.push("archived");

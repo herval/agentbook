@@ -270,7 +270,7 @@ export interface MentionOpts {
   extraThreads?: Thread[];
 }
 
-const threadStanding = (t: Thread) => (t.archived ? "archived" : t.effective === "working" ? "working" : t.effective === "needs" ? "needs you" : t.effective === "done" ? "ended" : "idle");
+const threadStanding = (t: Thread) => (t.archived ? "archived" : t.effective === "working" ? "working" : t.effective === "needs" ? "needs you" : t.finished ? "done" : t.effective === "done" ? "ended" : "idle");
 
 export function mentionRows(q: string, here: string | null, opts: MentionOpts = {}): MentionRow[] {
   const app = getApp();

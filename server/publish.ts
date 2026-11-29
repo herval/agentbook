@@ -203,7 +203,7 @@ export function threadRecord(row: Row, messages: Row[], named: Named, tidy: Tidy
   const updates = (row.updates || []).map((u: Row) => ({ text: u.text, at: u.at }));
   const title = row.title || row.ai_title || row.label || "A thread";
   const plan = Array.isArray(row.plan) ? row.plan.map((x: Row) => ({ text: x.text, status: x.status })) : undefined;
-  const body = tidy({ title, headline: row.text, agent: row.agent, state: row.state || row.effective, busy: !!row.busy, talk: !!row.talk, started: row.started, updated: row.updated || row.last_at, prs, updates, messages: shown, earlier, plan });
+  const body = tidy({ title, headline: row.text, agent: row.agent, state: row.state || row.effective, ...(row.finished ? { finished: true } : {}), busy: !!row.busy, talk: !!row.talk, started: row.started, updated: row.updated || row.last_at, prs, updates, messages: shown, earlier, plan });
   return rec("thread", row.id, body, mentioned(named, title, row.text, ...shown.map((m) => m.text)));
 }
 

@@ -16,7 +16,7 @@ import { Icon } from "../Icon.tsx";
 import { AddAgentButton } from "../agents/AddAgentDialog.tsx";
 import { AgentActivation } from "../agents/AgentList.tsx";
 import { AgentNameCell } from "../agents/AgentName.tsx";
-import { idleOf } from "../agents/words.ts";
+import { doneOf, idleOf } from "../agents/words.ts";
 import { BoxInvites, LinkedState, MachineDetailsPanel, SignState, cloudAct } from "../machines/Machine.tsx";
 import { AddMachine } from "../machines/Setup.tsx";
 import { RoutineFormView } from "../routines/RoutineForm.tsx";
@@ -35,6 +35,7 @@ function agentStatusChips(a: AgentRow, cloudAsleep = false) {
   const working = a.working || 0;
   const needs = a.needs || 0;
   const idle = idleOf(a);
+  const done = doneOf(a);
   return (
     <div className="machine-status-chips">
       {inactive && (
@@ -50,6 +51,7 @@ function agentStatusChips(a: AgentRow, cloudAsleep = false) {
             {connecting(a) ? "Connecting" : cloudAsleep ? "Asleep" : `Offline${a.link?.since ? ` since ${clock(a.link.since)}` : ""}`}
           </span>
           {idle > 0 && <span className="chip">{idle} idle</span>}
+          {done > 0 && <span className="chip chip--done">{done} done</span>}
         </>
       ) : (
         <>
@@ -61,7 +63,8 @@ function agentStatusChips(a: AgentRow, cloudAsleep = false) {
           )}
           {needs > 0 && <span className="chip chip--sun">{needs} needs you</span>}
           {idle > 0 && <span className="chip">{idle} idle</span>}
-          {!working && !needs && !idle && !inactive && <span className="chip chip--off">Nothing running</span>}
+          {done > 0 && <span className="chip chip--done">{done} done</span>}
+          {!working && !needs && !idle && !done && !inactive && <span className="chip chip--off">Nothing running</span>}
         </>
       )}
     </div>
@@ -563,6 +566,7 @@ export function MachineAgents({ agents, person }: { agents: AgentRow[]; person: 
         const running = online ? local.reduce((n, a) => n + (a.offline ? 0 : a.working || 0), 0) : 0;
         const needs = online ? local.reduce((n, a) => n + (a.offline ? 0 : a.needs || 0), 0) : 0;
         const idle = local.reduce((n, a) => n + idleOf(a), 0);
+        const done = local.reduce((n, a) => n + doneOf(a), 0);
         const inactive = local.filter((a) => inactiveAgent(a)).length;
 
         return (
@@ -587,8 +591,9 @@ export function MachineAgents({ agents, person }: { agents: AgentRow[]; person: 
                   )}
                   {needs > 0 && <span className="chip chip--sun">{needs} needs you</span>}
                   {idle > 0 && <span className="chip">{idle} idle</span>}
+                  {done > 0 && <span className="chip chip--done">{done} done</span>}
                   {inactive > 0 && <span className="chip chip--off">{inactive} inactive</span>}
-                  {!running && !needs && !idle && !inactive && <span className="chip chip--off">Nothing running</span>}
+                  {!running && !needs && !idle && !done && !inactive && <span className="chip chip--off">Nothing running</span>}
                   {folded[name] && <small className="muted">· {plural(local.length, "agent")}</small>}
                 </div>
               </div>

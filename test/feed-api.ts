@@ -293,6 +293,27 @@ try {
   const needsP2 = await owner.get(`/api/q/feed?sort=needs&n=10&after=${needsP1.next}`);
   check(same([...needsP1.list, ...needsP2.list], byNeedsUnpinned.list) && needsP2.next === null, "needs sort paginates cleanly with cursors");
 
+  // ---------- Idle vs Done stage (filter=idle, filter=done, sort=needs, For you to-dos) ----------
+  await req("POST", "/api/procs/box-1/shape", { body: { verdict: "done", line: "All merged", stage: "done" } });
+  await req("POST", "/api/procs/box-1/messages", { body: { from: "agent", text: "Merged into main." } });
+  await req("POST", "/api/procs/box-6/shape", { body: { verdict: "done", line: "Built on branch", stage: "idle" } });
+  await req("POST", "/api/procs/box-6/messages", { body: { from: "agent", text: "Ready to merge when you say." } });
+  await settled();
+  const doneFeed = await owner.get("/api/q/feed?filter=done");
+  const idleFeed = await owner.get("/api/q/feed?filter=idle");
+  check(same(doneFeed.list, ["thread:sess-1"]) && doneFeed.records["thread:sess-1"].finished === true, "filter=done lists only threads whose planned work is Done");
+  check(idleFeed.list.includes("thread:sess-6") && !idleFeed.list.includes("thread:sess-1") && idleFeed.counts.states.done === 1 && idleFeed.counts.states.idle === idleFeed.list.length, "filter=idle excludes Done threads and counts Idle and Done separately");
+  const sortedStage = await owner.get("/api/q/feed?sort=needs");
+  check(sortedStage.list.indexOf("thread:sess-6") < sortedStage.list.indexOf("thread:sess-1"), "needs sort puts Idle threads ahead of Done threads");
+  // An open For you to-do on the thread keeps it Idle until ticked off.
+  const todoAdded = await req("POST", "/api/procs/box-1/todos", { body: { text: "Restart the server" } });
+  await settled();
+  const blockedByTodo = await owner.get("/api/q/feed?filter=done");
+  check(!blockedByTodo.list.includes("thread:sess-1") && (await owner.get("/api/q/feed?filter=idle")).list.includes("thread:sess-1"), "an open For you to-do keeps a Done thread Idle");
+  await owner.post(`/api/tasks/${encodeURIComponent(todoAdded.id)}/done`, { done: true });
+  await settled();
+  check(same((await owner.get("/api/q/feed?filter=done")).list, ["thread:sess-1"]), "ticking off its For you to-do makes it Done again");
+
   for (const s of [page, hers]) s.close();
 } finally {
   server.kill();
