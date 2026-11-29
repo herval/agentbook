@@ -171,17 +171,14 @@ function antigravityError(m: SaidMsg, s: Thread) {
 }
 // Sending on the side: what you write goes to a side thread, a fork of this thread that goes on
 // from its conversation so far, in the background and in its folder, while this one carries on and never hears of it.
-// Its owner's, on a thread of theirs on a machine (not one in the cloud) whose agent's runtime goes on in side threads
-// (shared/runtimes.ts, `side`: Claude Code's and Codex's), running on that runtime itself: driven by it, or, for one
-// whose sessions are their own process (Claude Code's, which has no procs of its own), not driven by another.
+// Matches the thread's runtime from proc/cloud rather than requiring a live `rt` payload so offline or guest threads
+// keep side-thread support whenever their runtime supports it.
 export const sideOk = (s: Thread) => {
-  if (s.mine === false || s.talk || !s.session_id || s.rt?.remote) return false;
+  if (s.mine === false || s.talk || !s.session_id || s.cloud || s.rt?.remote || s.rt?.kind === "cloud") return false;
   if (inactiveAgent(agentOf(s.agent))) return false;
   const kind = agentOf(s.agent).kind;
-  if (!kindCaps(kind)?.side || s.rt?.kind === "cloud") return false;
-  const own = runtimeInfo(kind);
-  const d = drivenBy(s);
-  return d ? d.id === own.id : !own.procs.length;
+  if (!kindCaps(kind)?.side) return false;
+  return runtimeOfRow(s).id === runtimeInfo(kind).id;
 };
 
 // A side thread's latest reply, brought back to the thread it was sent from (SideCard): as a message from you, which

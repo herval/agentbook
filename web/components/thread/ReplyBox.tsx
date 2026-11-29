@@ -60,7 +60,7 @@ const NOW_KEY = MAC ? "⌘" : "Ctrl+"; // Send now's key, as the box and its men
 const nowKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (MAC ? e.metaKey : e.ctrlKey);
 
 // Holding Send now's key (⌘, Ctrl off a Mac) a moment turns Enqueue into Send now, in the box you're in or over,
-// and with Shift too, into On the side where the thread takes that.
+// and with Shift too, turns the button into On the side where the thread takes that.
 // Not when it comes with another key (⌘V, ⌘A), and not once the window loses it (⌘Tab).
 let nowHeld: ReturnType<typeof setTimeout> | null = null;
 const nowLetGo = () => {
@@ -70,7 +70,7 @@ const nowLetGo = () => {
 };
 document.addEventListener("keydown", (e) => {
   if (e.key === (MAC ? "Meta" : "Control")) {
-    if (!e.repeat && !nowHeld && document.querySelector(".is-queueing")) nowHeld = setTimeout(() => document.body.classList.add("now-held"), 150);
+    if (!e.repeat && !nowHeld && document.querySelector(".is-queueing, .has-side")) nowHeld = setTimeout(() => document.body.classList.add("now-held"), 150);
     document.body.classList.toggle("side-held", e.shiftKey);
   } else if (e.key === "Shift") document.body.classList.toggle("side-held", nowKey(e));
   else if (e.key !== "Enter" && nowHeld) nowLetGo();
@@ -81,13 +81,12 @@ document.addEventListener("keyup", (e) => {
 });
 window.addEventListener("blur", nowLetGo);
 
-// The box's one button while it works, Enqueue, has a caret whose menu has Enqueue and Send now with their keys.
-// Holding ⌘ in the box, or over the button, turns it into Send now.
-// `side`: the thread takes messages on the side (sideOk), so its menu has Send on the side too. The menu opens above
-// its caret and closes on a pick, a click anywhere else, or Escape; ↑ and ↓ go between its rows.
-// A row sends by itself (onPick), not as the form's submitter: picking it closes the menu, and React takes the row out
-// of the page before the browser would submit, so a submit button there sent nothing.
-function SendSplit({ off, when, side, recipient, onHow, onPick }: { off: boolean; when: string; side: boolean; recipient?: string; onHow: (how: "queue" | "now" | "side") => void; onPick: (how: "queue" | "now" | "side") => void }) {
+// Dark split send button used whenever there is more than one way to send: while working (Enqueue / Send now, plus
+// Send on the side if supported) or when idle on a side-capable thread (Send / Send on the side). Holding ⌘ previews
+// Send now while working, and ⌘⇧ previews On the side wherever `side` is enabled.
+// Each menu row calls `onPick` directly instead of submitting the form, because closing the menu removes the clicked
+// button before the browser dispatches a submit event.
+function SendSplit({ off, queueing, when, side, recipient, onHow, onPick }: { off: boolean; queueing: boolean; when: string; side: boolean; recipient?: string; onHow: (how: "queue" | "now" | "side") => void; onPick: (how: "queue" | "now" | "side") => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -96,7 +95,7 @@ function SendSplit({ off, when, side, recipient, onHow, onPick }: { off: boolean
     document.addEventListener("click", down);
     return () => document.removeEventListener("click", down);
   }, [open]);
-  const row = (how: "queue" | "now" | "side", ic: "clock" | "send" | "side", name: string, note: string, keys: string) => (
+  const row = (how: "queue" | "now" | "side", ic: "clock" | "arrowUp" | "side", name: string, note: string, keys: string) => (
     <button
       className="fb-row q-row"
       type="button"
@@ -115,6 +114,11 @@ function SendSplit({ off, when, side, recipient, onHow, onPick }: { off: boolean
       <kbd>{keys}</kbd>
     </button>
   );
+  const mainClass = `btn btn--dark q-main${!queueing ? (recipient ? " send-to-agent" : " q-main--icon") : ""}`;
+  const label = queueing ? (recipient ? `Enqueue for ${recipient}` : "Enqueue") : recipient ? `Send to ${recipient}` : "Send";
+  const title = queueing
+    ? `It goes in ${when} (Enter). Hold ${NOW_KEY.replace("+", "")} to send it now${side ? `, ${NOW_KEY}Shift to send it on the side` : ""}`
+    : `${label} (Enter). Hold ${NOW_KEY}Shift to send it on the side`;
   return (
     <span
       className="q-split"
@@ -134,30 +138,47 @@ function SendSplit({ off, when, side, recipient, onHow, onPick }: { off: boolean
       }}
     >
       <button
-        className="btn btn--dark q-main"
+        className={mainClass}
         type="submit"
-        data-how="queue"
-        title={`It goes in ${when} (Enter). Hold ${NOW_KEY.replace("+", "")} to send it now${side ? `, ${NOW_KEY}Shift to send it on the side` : ""}`}
-        aria-label={recipient ? `Enqueue for ${recipient}` : "Enqueue"}
+        data-how={queueing ? "queue" : "now"}
+        title={title}
+        aria-label={label}
         disabled={off}
         onClick={(e) => {
-          // ⌘-click sends it now; ⌘⇧-click on the side, where the button's menu has that.
-          if (nowKey(e)) onHow(e.shiftKey && side ? "side" : "now");
+          if (!nowKey(e)) return;
+          if (e.shiftKey && side) onHow("side");
+          else if (queueing) onHow("now");
         }}
       >
-        <span className="q-face">
-          <Icon name="clock" />
-          <span className="q-lbl">Enqueue</span>
-        </span>
-        <span className="q-face q-face--now" aria-hidden="true">
-          <Icon name="send" />
-          <span className="q-lbl">Send now</span>
-        </span>
-        {side && (
-          <span className="q-face q-face--side" aria-hidden="true">
-            <Icon name="side" />
-            <span className="q-lbl">On the side</span>
-          </span>
+        {queueing ? (
+          <>
+            <span className="q-face">
+              <Icon name="clock" />
+              <span className="q-lbl">Enqueue</span>
+            </span>
+            <span className="q-face q-face--now" aria-hidden="true">
+              <Icon name="arrowUp" />
+              <span className="q-lbl">Send now</span>
+            </span>
+            {side && (
+              <span className="q-face q-face--side" aria-hidden="true">
+                <Icon name="side" />
+                <span className="q-lbl">On the side</span>
+              </span>
+            )}
+          </>
+        ) : (
+          <>
+            <span className="q-face">
+              <Icon name="arrowUp" />
+              {recipient && <span>Send to {recipient}</span>}
+            </span>
+            {side && (
+              <span className="q-face q-face--side" aria-hidden="true">
+                <Icon name="side" />
+              </span>
+            )}
+          </>
         )}
       </button>
       <button
@@ -180,8 +201,14 @@ function SendSplit({ off, when, side, recipient, onHow, onPick }: { off: boolean
       </button>
       {open && (
         <div className="fb-menu q-menu" role="menu" aria-label="Ways to send">
-          {row("queue", "clock", "Enqueue", `It goes in ${when}`, "↵")}
-          {row("now", "send", "Send now", "It reads this at its next step", `${NOW_KEY}↵`)}
+          {queueing ? (
+            <>
+              {row("queue", "clock", "Enqueue", `It goes in ${when}`, "↵")}
+              {row("now", "arrowUp", "Send now", "It reads this at its next step", `${NOW_KEY}↵`)}
+            </>
+          ) : (
+            row("now", "arrowUp", recipient ? `Send to ${recipient}` : "Send", recipient ? "Only this agent receives it" : "Send in this thread", "↵")
+          )}
           {side && row("side", "side", "Send on the side", "A new thread from here", `${NOW_KEY}⇧↵`)}
         </div>
       )}
@@ -506,7 +533,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
       {!unavailable && (done || receiver.asleep || untrustedResume) && <ResumeNote s={receiver} />}
       <NextBar thread={s} />
       <form
-        className={`cmt-form${q ? " is-queueing" : ""}${gone ? " is-off" : ""}`}
+        className={`cmt-form${q ? " is-queueing" : ""}${sideTo ? " has-side" : ""}${gone ? " is-off" : ""}`}
         data-comment={s.id}
         onKeyDownCapture={(e) => {
           // ⌘⇧Enter (Ctrl+Shift+Enter off a Mac) sends on the side, where the box has that; MsgBox's Enter sends, and
@@ -532,17 +559,11 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
             <button className="icon-btn" type="button" aria-label="Attach files" disabled={gone} onClick={() => pickFile((files) => stage(key, files), true)}>
               <Icon name="clip" />
             </button>
-            {/* ↱ only while the send button has no menu: the menu has Send on the side as a row. */}
-            {sideTo && !q && (
-              <button className="icon-btn st-btn" type="submit" data-how="side" aria-label="Send on the side" title={`Send on the side (${NOW_KEY}⇧Enter): a new thread goes on from this conversation with it, in the background, while this one carries on`} disabled={off}>
-                <Icon name="side" />
-              </button>
-            )}
-            {q ? (
-              <SendSplit off={off} when={between ? "once it's done with what it has going" : "when this turn ends"} side={sideTo} recipient={showRecipient ? recipient : undefined} onHow={(h) => (how.current = h)} onPick={(h) => go(h)} />
+            {q || sideTo ? (
+              <SendSplit off={off} queueing={q} when={between ? "once it's done with what it has going" : "when this turn ends"} side={sideTo} recipient={showRecipient ? recipient : undefined} onHow={(h) => (how.current = h)} onPick={(h) => go(h)} />
             ) : (
-              <button className={`icon-btn${showRecipient ? " send-to-agent" : ""}`} type="submit" aria-label={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} disabled={off}>
-                <Icon name="send" />
+              <button className={`btn btn--dark reply-send${showRecipient ? " send-to-agent" : ""}`} type="submit" aria-label={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} title={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} disabled={off}>
+                <Icon name="arrowUp" />
                 {showRecipient && <span>Send to {recipient || "…"}</span>}
               </button>
             )}

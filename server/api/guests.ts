@@ -277,7 +277,7 @@ function guestRoster(req: Viewer, host) {
     if (!p) return g;
     const info = relay.infoOf(p.D)[`post:${p.local}`] || {};
     const d = sessionDetail(p.D.store.state, p.local, { going: () => (relay.online(p.D) && info.going) || null });
-    return { ...g, state: d.state, busy: d.busy, asleep: d.asleep, session_id: d.session_id, rt: info.rt || null, going: d.going };
+    return { ...g, proc: d.proc, cloud: d.cloud, state: d.state, busy: d.busy, asleep: d.asleep, session_id: d.session_id, rt: info.rt || null, going: d.going };
   });
 }
 // Thread `p`'s detail (`d`, as its page gets it) with its guests: who they are and how they're doing, what each said

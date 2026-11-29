@@ -195,8 +195,8 @@ function TalkReplyBox({ s, msgs }: { s: Thread; msgs: Message[] }) {
             <button className="icon-btn" type="button" aria-label="Attach files" onClick={() => pickFile((files: File[]) => stage(key, files), true)}>
               <Icon name="clip" />
             </button>
-            <button className="icon-btn" type="submit" aria-label="Send" disabled={busy}>
-              <Icon name="send" />
+            <button className="btn btn--dark reply-send" type="submit" aria-label="Send" title="Send" disabled={busy}>
+              <Icon name="arrowUp" />
             </button>
           </div>
         </div>

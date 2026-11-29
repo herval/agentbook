@@ -496,6 +496,18 @@ check(now?.status === 200 && !JSON.parse(now.body).queue, `Send now, from the se
 const side = await sendBy("side", "Try it on the side");
 check(side && JSON.parse(side.body).side === true, `Send on the side, from the menu, sends it on the side (${side ? `${side.status} ${side.body}` : "nothing sent"})`);
 
+/* ---------- unified dark reply send button ---------- */
+// Idle side-capable thread (Codex) uses the dark split button with Send and Send on the side inside its menu
+// (no standalone side icon); idle non-side thread (OpenClaw) uses the dark circular send button with no menu.
+await desktop.load(`${BASE}/#/threads/th-live`);
+const idleCodexMenu = await desktop.click(".cmt-form [data-send-menu]");
+const idleCodexOk = await desktop.js<boolean>(`!document.querySelector('.cmt-form.is-queueing') && !document.querySelector('.cmt-form .st-btn') && !!document.querySelector('.cmt-form .q-main.btn--dark') && !!document.querySelector('.q-menu [data-how="now"]') && !!document.querySelector('.q-menu [data-how="side"]')`);
+check(idleCodexMenu && idleCodexOk, "idle Codex uses a dark split send button with Send on the side inside the menu");
+await desktop.click(".cmt-form [data-send-menu]");
+await desktop.load(`${BASE}/#/threads/weekly-0000-4000-8000-demo-reel`);
+const idleNonSideOk = await desktop.js<boolean>(`!!document.querySelector('.cmt-form .reply-send.btn--dark') && !document.querySelector('.cmt-form [data-send-menu]') && !document.querySelector('.cmt-form .st-btn')`);
+check(idleNonSideOk, "idle non-side thread uses a dark send button with no split menu or side icon");
+
 /* ---------- @ a name agents on two machines have ---------- */
 // This machine's Claude and the laptop's: @Claude in a thread neither is in brings in one of them, not both.
 await desktop.load(`${BASE}/#/threads/th-live`);
@@ -542,7 +554,7 @@ const sentReply = async (text: string) => {
 };
 check(await chosen() === QUAIL, "the composer names its current recipient when a second agent joins");
 await choose("th-live");
-check(await desktop.js<boolean>(`!!document.querySelector('.cmt-form button[aria-label="Send to Codex"]') && !document.querySelector('.cmt-form .q-split')`), "choosing idle Codex changes the send label and does not enqueue for busy Claude");
+check(await desktop.js<boolean>(`!!document.querySelector('.cmt-form button.btn--dark[aria-label="Send to Codex"]') && !document.querySelector('.cmt-form.is-queueing') && !!document.querySelector('.cmt-form [data-send-menu][data-side]')`), "choosing idle Codex changes the dark send label, keeps Send on the side in the menu, and does not enqueue for busy Claude");
 const toGuest = await sentReply("Only Codex should get this");
 check(toGuest?.url === "/api/sessions/th-live/messages" && toGuest.status === 200 && !JSON.parse(toGuest.body).queue, `a plain reply goes only to the selected guest (${toGuest ? `${toGuest.status} ${toGuest.url} ${toGuest.body}` : "nothing sent"})`);
 await desktop.open("#/agents");
@@ -650,6 +662,7 @@ check(await modeShown() === "Auto", "a stale tab saving Plan with its other pick
 /* ---------- guest launches use the invited agent's saved mode ---------- */
 const modeTalk = await desktop.js<string>(`fetch('/api/talks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Check the guest launch mode' }) }).then(r => r.json()).then(r => r.id)`);
 await desktop.load(`${BASE}/#/threads/${modeTalk}`);
+check(await desktop.js<boolean>(`!!document.querySelector('.cmt-form .reply-send.btn--dark') && !document.querySelector('.cmt-form [data-send-menu]')`), "your own thread uses the same dark send button without a split menu");
 await desktop.type(editor, "@Codex review this checkout");
 await desktop.click('.cmt-form button[type="submit"]:not([data-how="side"])');
 let talkLaunch: Post | undefined;

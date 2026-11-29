@@ -696,6 +696,7 @@ a.av:hover, .post-head a:hover { text-decoration: none; }
 /* Starting…: the thread (or a reply) is on its way, and its button waits for it */
 .compose-bar > .btn:disabled { opacity: 0.55; pointer-events: none; }
 .cmt-form .icon-btn:disabled { opacity: 0.4; pointer-events: none; }
+.cmt-form .reply-send:disabled, .cmt-form .q-split button:disabled { opacity: 0.45; pointer-events: none; }
 .compose-opts { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; margin-left: -6px; }
 /* an option of a new post: what it's set to, quiet on its default */
 .opt { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 5px 0 7px; border-radius: 9px; color: var(--ink-2); font-size: 13px; font-weight: 550; white-space: nowrap; cursor: pointer; }
@@ -1345,11 +1346,15 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-waiting .cmt-bub, .cmt-waiting .cmt-bub:hover { border-color: var(--line-2); cursor: default; }
 .cmt-waiting .btn { flex: none; }
 .q-clamp { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-/* While its turn runs, the reply box sends with one button, Enqueue, and a caret whose menu has Send now too.
-   Holding ⌘ (Ctrl off a Mac) in the box, or over the button, slides Enqueue up and Send now in. */
-.q-split { position: relative; display: flex; flex: none; margin: 4px 2px; }
+/* Reply box send controls: always a dark primary button (matching the composer), expanding into a split pill
+   when queueing or Send on the side is available. Holding ⌘ previews Send now while working; ⌘⇧ previews On the side. */
+.cmt-in .text-box .reply-send { display: inline-grid; flex: none; place-items: center; width: 30px; height: 30px; margin: 4px 1px 4px 2px; padding: 0; border-radius: 50%; }
+.cmt-in .text-box .reply-send svg.i { width: 15px; height: 15px; stroke-width: 2.3; }
+.q-split { position: relative; display: flex; flex: none; max-width: 65%; margin: 4px 1px 4px 2px; }
 .q-split svg.i { width: 15px; height: 15px; }
-.q-main { position: relative; display: inline-grid; overflow: hidden; height: 30px; padding: 0 10px 0 12px; border-radius: 15px 0 0 15px; font-size: 13px; }
+.q-main { position: relative; display: inline-grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; height: 30px; padding: 0 10px 0 12px; border-radius: 15px 0 0 15px; font-size: 13px; }
+.q-main--icon { padding: 0 7px 0 10px; }
+.q-main--icon .q-face:first-child svg.i, .q-face--now svg.i { stroke-width: 2.3; }
 .q-face { display: inline-flex; grid-area: 1 / 1; align-items: center; justify-content: center; gap: 6px; transition: transform 0.16s ease, opacity 0.16s ease; }
 .q-face--now { transform: translateY(80%); opacity: 0; }
 .now-held .is-queueing:is(:focus-within, :hover) .q-face { transform: translateY(-80%); opacity: 0; }
@@ -1357,7 +1362,8 @@ svg.rs-price .low { fill: var(--green); }
 /* With Shift too, where the thread takes messages on the side: On the side comes in instead. */
 .q-face--side { transform: translateY(80%); opacity: 0; }
 .now-held.side-held .is-queueing:is(:focus-within, :hover) .q-main:has(.q-face--side) .q-face--now { transform: translateY(-80%); opacity: 0; }
-.now-held.side-held .is-queueing:is(:focus-within, :hover) .q-face--side { transform: none; opacity: 1; }
+.now-held.side-held .has-side:not(.is-queueing):is(:focus-within, :hover) .q-main:has(.q-face--side) .q-face:not(.q-face--side) { transform: translateY(-80%); opacity: 0; }
+.now-held.side-held :is(.is-queueing, .has-side):is(:focus-within, :hover) .q-face--side { transform: none; opacity: 1; }
 .q-caret { height: 30px; padding: 0 8px 0 6px; border-radius: 0 15px 15px 0; box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.18); }
 .q-caret svg.i { transition: transform 0.15s; }
 .q-caret[aria-expanded="true"] svg.i { transform: rotate(180deg); }
@@ -1370,13 +1376,13 @@ svg.rs-price .low { fill: var(--green); }
 .q-row-t small { display: block; color: var(--ink-3); font-size: 12px; font-weight: 500; }
 .q-row kbd { flex: none; padding: 0 5px; border-radius: 5px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); font: 500 11.5px/1.6 var(--mono); }
 /* Where there's little room beside the text (a page's threads bar, a phone), Enqueue is its clock and Send now its
-   paper plane; the placeholder and the menu say the words. A phone has no hover, so a queued message is tapped to
+   arrow; the placeholder and the menu say the words. A phone has no hover, so a queued message is tapped to
    edit, and the box does the rest. */
 .bar-reply .q-split .q-lbl { display: none; }
-.bar-reply .q-main { padding: 0 6px 0 10px; }
+.bar-reply .q-main:not(.send-to-agent) { padding: 0 6px 0 10px; }
 @media (max-width: 600px) {
   .q-split .q-lbl { display: none; }
-  .q-main { padding: 0 6px 0 10px; }
+  .q-main:not(.send-to-agent) { padding: 0 6px 0 10px; }
   .q-acts { display: none; }
   .q-btns .q-lbl { display: none; }
 }
@@ -4190,9 +4196,11 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, white); text-deco
 .reply-recipient select { min-width: 0; max-width: 100%; padding: 4px 7px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--card); color: var(--ink); font: inherit; font-weight: 600; }
 .reply-recipient b { min-width: 0; font-weight: 600; }
 .reply-recipient small { color: var(--ink-3); font-size: 11.5px; }
-.cmt-in .text-box .send-to-agent { display: inline-flex; align-items: center; gap: 5px; flex: none; width: auto; max-width: 55%; padding: 0 9px; font-size: 12px; font-weight: 600; }
+.cmt-in .text-box .reply-send.send-to-agent { display: inline-flex; align-items: center; gap: 5px; width: auto; max-width: 55%; padding: 0 11px; border-radius: 15px; font-size: 12.5px; font-weight: 600; }
+.cmt-in .text-box .q-main.send-to-agent { min-width: 0; max-width: 100%; padding: 0 9px 0 11px; font-size: 12.5px; font-weight: 600; }
+.cmt-in .text-box .q-main.send-to-agent .q-face { min-width: 0; max-width: 100%; }
 .send-to-agent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 600px) { .reply-recipient { font-size: 12px; } .reply-recipient small { font-size: 10.5px; } .cmt-in .text-box .send-to-agent { padding: 0 7px; font-size: 11px; } .send-to-agent svg.i { display: none; } }
+@media (max-width: 600px) { .reply-recipient { font-size: 12px; } .reply-recipient small { font-size: 10.5px; } .cmt-in .text-box .reply-send.send-to-agent { padding: 0 9px; font-size: 11.5px; } .cmt-in .text-box .q-main.send-to-agent { padding: 0 7px 0 9px; font-size: 11.5px; } .send-to-agent .q-face:not(.q-face--side) svg.i, .reply-send.send-to-agent svg.i { display: none; } }
 .cmt-bub .via a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 2px; }
 .cmt-bub .via a:hover { color: var(--ink); }
 .cmt-meta .cmt-to a { color: inherit; }
