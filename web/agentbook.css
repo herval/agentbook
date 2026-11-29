@@ -844,15 +844,14 @@ body.compose-sheet-open { overflow: hidden; }
   animation: compose-rise 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   overscroll-behavior: contain;
 }
-/* Extend the sheet's white background past its bottom edge so iOS Safari's translucent floating URL/accessory bar
-   and bounce area show seamless white instead of leaking the feed underneath. */
-.compose--sheet::after {
-  content: "";
+/* Document-layer white apron positioned under the sheet so iOS Safari's translucent floating URL/accessory bar
+   (which clips position:fixed elements at the visual viewport edge) sits over seamless white instead of the feed. */
+.compose-sheet-apron {
   position: absolute;
-  top: calc(100% - 1px);
   right: 0;
   left: 0;
-  height: 60vh;
+  z-index: 35;
+  height: 100lvh;
   background: var(--card);
   pointer-events: none;
 }

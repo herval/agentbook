@@ -729,14 +729,21 @@ check(desktopInline, "desktop keeps the inline feed composer with no FAB");
 check(mobileFabState.fab && !mobileFabState.inline && mobileFabState.gapBelowHeader <= 30, `phone hides the inline feed composer behind a FAB so the feed starts right below the header (fab: ${mobileFabState.fab}, inline: ${mobileFabState.inline}, gap: ${mobileFabState.gapBelowHeader}px)`);
 await iphone.click("[data-compose-fab]");
 await sleep(150);
-const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth: number; whereTop: boolean; modeBottom: boolean }>(`(() => ({
-  open: !!document.querySelector('.compose--sheet[role="dialog"]'),
-  focused: document.activeElement === document.querySelector('.compose--sheet ab-box'),
-  boxWidth: Math.round(document.querySelector('.compose--sheet ab-box')?.getBoundingClientRect().width ?? 0),
-  whereTop: !!document.querySelector('.compose--sheet .compose-sheet-head [data-pk$=":page"]'),
-  modeBottom: !!document.querySelector('.compose--sheet .launch-opts [data-pk$=":mode"]'),
-}))()`);
-check(sheetOpened.open && sheetOpened.focused && sheetOpened.boxWidth > 300 && sheetOpened.whereTop && sheetOpened.modeBottom, `tapping the FAB opens and focuses a full-width bottom sheet with destination on top and mode in the bottom rail (open: ${sheetOpened.open}, focused: ${sheetOpened.focused}, width: ${sheetOpened.boxWidth}px, whereTop: ${sheetOpened.whereTop}, modeBottom: ${sheetOpened.modeBottom})`);
+const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth: number; whereTop: boolean; modeBottom: boolean; apronCovers: boolean }>(`(() => {
+  const sheet = document.querySelector('.compose--sheet[role="dialog"]');
+  const apron = document.querySelector('.compose-sheet-apron');
+  const sr = sheet?.getBoundingClientRect();
+  const ar = apron?.getBoundingClientRect();
+  return {
+    open: !!sheet,
+    focused: document.activeElement === document.querySelector('.compose--sheet ab-box'),
+    boxWidth: Math.round(document.querySelector('.compose--sheet ab-box')?.getBoundingClientRect().width ?? 0),
+    whereTop: !!document.querySelector('.compose--sheet .compose-sheet-head [data-pk$=":page"]'),
+    modeBottom: !!document.querySelector('.compose--sheet .launch-opts [data-pk$=":mode"]'),
+    apronCovers: !!sr && !!ar && getComputedStyle(apron).position === 'absolute' && ar.top > sr.top && ar.top < sr.bottom && ar.bottom >= sr.bottom + 100,
+  };
+})()`);
+check(sheetOpened.open && sheetOpened.focused && sheetOpened.boxWidth > 300 && sheetOpened.whereTop && sheetOpened.modeBottom && sheetOpened.apronCovers, `tapping the FAB opens and focuses a full-width bottom sheet with destination on top, mode in the bottom rail, and a document-layer apron below it (open: ${sheetOpened.open}, focused: ${sheetOpened.focused}, width: ${sheetOpened.boxWidth}px, whereTop: ${sheetOpened.whereTop}, modeBottom: ${sheetOpened.modeBottom}, apronCovers: ${sheetOpened.apronCovers})`);
 await iphone.type(".compose--sheet [contenteditable]", "Draft saved across close");
 await iphone.click(".compose-sheet-close");
 await sleep(120);

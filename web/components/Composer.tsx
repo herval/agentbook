@@ -371,6 +371,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
   const boxRef = useRef<HTMLElement>(null);
   const fabRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
+  const apronRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef<{ y: number; dy: number } | null>(null);
   const closeSheet = useCallback((refocusFab = false) => {
     setComposeUi({ sheetOpen: false });
@@ -391,16 +392,30 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
     const syncVv = () => {
       const vv = window.visualViewport;
       const el = sheetRef.current;
-      if (!vv || !el || (vv.scale && vv.scale !== 1)) return;
-      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      el.style.setProperty("--vv-bottom", `${inset}px`);
-      el.style.setProperty("--vv-max-h", `${Math.max(180, Math.round(vv.height - 16))}px`);
-      el.classList.toggle("is-kbd", inset > 60);
+      if (!el) return;
+      if (vv && (!vv.scale || vv.scale === 1)) {
+        const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+        el.style.setProperty("--vv-bottom", `${inset}px`);
+        el.style.setProperty("--vv-max-h", `${Math.max(180, Math.round(vv.height - 16))}px`);
+        el.classList.toggle("is-kbd", inset > 60);
+      }
+      // Position the non-fixed white apron in document coordinates starting just below the sheet's rounded top corners
+      // so iOS Safari's translucent floating URL/accessory bar (which clips position:fixed) paints over solid white
+      // instead of leaking the scrollable feed underneath.
+      if (apronRef.current) {
+        const top = Math.max(0, Math.round(window.scrollY + el.getBoundingClientRect().top + 24));
+        apronRef.current.style.top = `${top}px`;
+      }
     };
     syncVv();
     window.visualViewport?.addEventListener("resize", syncVv);
     window.visualViewport?.addEventListener("scroll", syncVv);
     window.addEventListener("resize", syncVv);
+    window.addEventListener("scroll", syncVv, { passive: true });
+    const elNow = sheetRef.current;
+    elNow?.addEventListener("animationend", syncVv);
+    const ro = typeof ResizeObserver !== "undefined" && elNow ? new ResizeObserver(syncVv) : null;
+    if (ro && elNow) ro.observe(elNow);
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (document.querySelector(".pk-menu, .vis-pop, .mention-pop")) return;
@@ -409,15 +424,21 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
     };
     window.addEventListener("keydown", onKey);
     const raf = requestAnimationFrame(() => {
+      syncVv();
       const b = boxRef.current as AbBox | null;
       if (b && document.activeElement !== b) b.focus();
     });
+    const settle = window.setTimeout(syncVv, 300);
     return () => {
       cancelAnimationFrame(raf);
+      window.clearTimeout(settle);
+      ro?.disconnect();
+      elNow?.removeEventListener("animationend", syncVv);
       document.body.classList.remove("compose-sheet-open");
       window.visualViewport?.removeEventListener("resize", syncVv);
       window.visualViewport?.removeEventListener("scroll", syncVv);
       window.removeEventListener("resize", syncVv);
+      window.removeEventListener("scroll", syncVv);
       window.removeEventListener("keydown", onKey);
     };
   }, [asSheet, sheetOpen, closeSheet]);
@@ -836,12 +857,15 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
     const d = dragStart.current;
     if (!d || !sheetRef.current) return;
     d.dy = Math.max(0, e.touches[0].clientY - d.y);
-    sheetRef.current.style.transform = d.dy > 0 ? `translateY(${d.dy}px)` : "";
+    const tx = d.dy > 0 ? `translateY(${d.dy}px)` : "";
+    sheetRef.current.style.transform = tx;
+    if (apronRef.current) apronRef.current.style.transform = tx;
   };
   const onDragEnd = () => {
     const d = dragStart.current;
     dragStart.current = null;
     if (sheetRef.current) sheetRef.current.style.transform = "";
+    if (apronRef.current) apronRef.current.style.transform = "";
     if (d && d.dy > 64) closeSheet(false);
   };
 
@@ -899,6 +923,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
       sheetOpen ? (
         <>
           <div className="compose-sheet-scrim" aria-hidden="true" onClick={() => closeSheet(false)} />
+          <div ref={apronRef} className="compose-sheet-apron" aria-hidden="true" />
           <section ref={sheetRef} className="card compose compose--rail compose--sheet" role="dialog" aria-modal="true" aria-label="New thread">
             <form
               data-launch=""
