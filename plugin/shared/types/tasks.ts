@@ -3,6 +3,10 @@
 import type { By, DoneBy, Iso, Visibility } from "./common.ts";
 import type { PrCard, PrLineKind } from "./threads.ts";
 
+// How a GitHub-backed workspace syncs its open issues into Tasks.
+// Unset defaults to off unless legacy connector-wide issue sync is enabled.
+export type WorkspaceIssueSync = "off" | "assigned" | "all";
+
 // A repo, or a folder on a machine, that threads are started in.
 export interface Workspace {
   id: string;
@@ -19,6 +23,8 @@ export interface Workspace {
   worktrees?: Record<string, Visibility>;
   // Kept out of agent search.
   search_off?: true;
+  // Per-remote GitHub issue-to-task sync mode ("off" overrides legacy connector-wide sync).
+  sync_issues?: WorkspaceIssueSync;
   // What its WIP showed, from before.
   wip?: string;
 }

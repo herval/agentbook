@@ -28,7 +28,8 @@ export function applyWorkspace(state: State, op: WorkspaceOp, now: Iso): void {
       // A repo (`repo`: its repoKey, `url`: what clones it) or a folder on a machine, or a repo with the
       // folders it's checked out in that a machine wouldn't find by itself. (An older one's `wip`, what its WIP
       // showed, its branches or its pull requests, is gone: it shows both.)
-      state.workspaces[op.wid] = { id: op.wid, name: op.name, repo: op.repo || null, url: op.url || null, folders: op.folders || [], owner: op.owner || null, created: now, ...(storedLevel(op.visibility) === "public" ? { visibility: "public" as const } : {}) };
+      const sync = op.sync_issues === "off" || op.sync_issues === "assigned" || op.sync_issues === "all" ? op.sync_issues : undefined;
+      state.workspaces[op.wid] = { id: op.wid, name: op.name, repo: op.repo || null, url: op.url || null, folders: op.folders || [], owner: op.owner || null, created: now, ...(storedLevel(op.visibility) === "public" ? { visibility: "public" as const } : {}), ...(sync ? { sync_issues: sync } : {}) };
       break;
     }
     case "workspace.visibility": {
@@ -55,6 +56,8 @@ export function applyWorkspace(state: State, op: WorkspaceOp, now: Iso): void {
       // Kept out of agent search.
       if (op.search_off === true) w.search_off = true;
       else if (op.search_off === false) delete w.search_off;
+      if (op.sync_issues === "off" || op.sync_issues === "assigned" || op.sync_issues === "all") w.sync_issues = op.sync_issues;
+      else if (op.sync_issues === null) delete w.sync_issues;
       break;
     }
     case "workspace.remove": {

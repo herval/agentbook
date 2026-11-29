@@ -146,10 +146,10 @@ export type TodoOp =
 /* ---------- workspaces and tasks ---------- */
 
 export type WorkspaceOp =
-  | { t: "workspace.add"; wid: string; name: string; repo?: string | null; url?: string | null; folders?: Workspace["folders"]; owner?: string | null; visibility?: Visibility }
+  | { t: "workspace.add"; wid: string; name: string; repo?: string | null; url?: string | null; folders?: Workspace["folders"]; owner?: string | null; visibility?: Visibility; sync_issues?: Workspace["sync_issues"] }
   // Its level (null: private), or with `branch`, one of its worktrees' (null: as the workspace).
   | { t: "workspace.visibility"; wid: string; visibility: Visibility | null; branch?: string }
-  | { t: "workspace.update"; wid: string; name?: string; folders?: Workspace["folders"]; search_off?: boolean }
+  | { t: "workspace.update"; wid: string; name?: string; folders?: Workspace["folders"]; search_off?: boolean; sync_issues?: Workspace["sync_issues"] | null }
   | { t: "workspace.remove"; wid: string };
 
 // Who did something to a task, for its group's news (groups.ts's taskNews): a name, or the thread of an agent.

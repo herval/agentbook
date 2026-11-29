@@ -20,6 +20,7 @@ import type { Answer, PostRef } from "../core/types.ts";
 import { allPosts, deviceFor, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { isContact, seesPost } from "../core/follows.ts";
 import { readOf, signedOr428, steer } from "../core/commands.ts";
+import { connectors } from "../core/services.ts";
 import { rowsFor } from "./views.ts";
 import { ghFor, pullsCache, pullsKey, pullsOf, workspaceView } from "./prs.ts";
 import { flagsTask, onTask, wipForOthers } from "./tasks.ts";
@@ -196,6 +197,19 @@ route("POST", "/api/workspaces/:id/search", async (req, res, { params }) => {
   commit({ t: "workspace.update", wid: w.id, search_off: !!b.off });
   ok(res, { search_off: !!w.search_off });
 });
+// Whether this GitHub-backed workspace syncs its issues into Tasks: "off", "assigned", or "all".
+const ISSUE_SYNC = new Set(["off", "assigned", "all"]);
+route("POST", "/api/workspaces/:id/issues", async (req, res, { params }) => {
+  const w = mineToEdit(req, res, params.id);
+  if (!w) return;
+  if (!githubRepo(w.repo)) return fail(res, 400, "That workspace isn't a repo on GitHub.");
+  const b = await readBody<{ sync?: string | null }>(req);
+  const sync = b.sync == null ? null : str(b.sync, 20);
+  if (sync !== null && !ISSUE_SYNC.has(sync)) return fail(res, 400, "Choose off, assigned, or all.");
+  commit({ t: "workspace.update", wid: w.id, sync_issues: sync as Workspace["sync_issues"] | null });
+  connectors.syncKind(req.user.id, "github");
+  ok(res, { sync_issues: w.sync_issues || null });
+});
 // Your repos on GitHub, to pick one on Add a workspace: read as you (ghFor), and kept a minute once read, so
 // opening the page again doesn't read them all again. A read that fails isn't kept.
 const REPOS_MS = 60e3;
@@ -293,7 +307,9 @@ route("POST", "/api/pulls/comment", (req, res) => pullWrite(req, res, async (b, 
 route("POST", "/api/workspaces/:id/delete", (req, res, { params }) => {
   const w = mineToEdit(req, res, params.id);
   if (!w) return;
+  const hadSync = !!githubRepo(w.repo) && (w.sync_issues === "assigned" || w.sync_issues === "all");
   commit({ t: "workspace.remove", wid: w.id });
+  if (hadSync) connectors.syncKind(req.user.id, "github");
   ok(res);
 });
 

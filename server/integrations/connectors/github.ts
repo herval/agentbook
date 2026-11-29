@@ -52,17 +52,21 @@ interface GhRepoNode {
   description?: string | null;
 }
 // What the queries below answer with, each what it asked for.
+interface SearchConn {
+  nodes?: (GhNode | null)[];
+}
 interface Answer {
   viewer?: {
     login?: string;
     name?: string | null;
     repositories?: { totalCount?: number; pageInfo?: { hasNextPage?: boolean; endCursor?: string | null }; nodes?: (GhRepoNode | null)[] };
   } | null;
-  reviews?: { nodes?: (GhNode | null)[] };
-  issues?: { nodes?: (GhNode | null)[] };
+  reviews?: SearchConn;
+  issues?: SearchConn;
   nodes?: (GhNode | null)[];
   closeIssue?: { issue?: GhNode | null };
   reopenIssue?: { issue?: GhNode | null };
+  [alias: string]: unknown;
 }
 const ask = (key: string, query: string, vars: Record<string, unknown> = {}) => graphql<Answer>(query, vars, { token: key });
 
@@ -120,25 +124,101 @@ export async function repos(key: string): Promise<{ login: string | null; repos:
   }
 }
 
-// What's yours to do on GitHub, in the repos and organizations the connector names: the pull requests waiting
-// for your review first (someone's waiting on you), then the issues assigned to you, the latest change first.
-// Null when it brings nothing into Tasks.
+// Pack repo:owner/name qualifiers into search strings under GitHub's 256-character query limit.
+function chunkRepos(prefix: string, list: string[], maxLen = 200): string[] {
+  const out: string[] = [];
+  let cur = prefix;
+  for (const slug of list) {
+    const term = `repo:${slug}`;
+    if (cur !== prefix && cur.length + 1 + term.length > maxLen) {
+      out.push(cur);
+      cur = `${prefix} ${term}`;
+    } else {
+      cur = `${cur} ${term}`;
+    }
+  }
+  if (cur !== prefix) out.push(cur);
+  return out;
+}
+
+function teamMatches(teams: string[] | undefined, slug: string): boolean {
+  if (!teams?.length) return true;
+  const low = slug.toLowerCase();
+  const org = low.split("/")[0];
+  return teams.some((t) => {
+    const s = t.toLowerCase();
+    return s.includes("/") ? s === low : s === org;
+  });
+}
+
+function repoMode(c: ConnectorConf | undefined, repo: string | null | undefined): "off" | "assigned" | "all" {
+  if (!c) return "off";
+  const low = String(repo || "").toLowerCase();
+  const rs = c.repoSync;
+  if (low && rs) {
+    if (rs.all.some((r) => r.toLowerCase() === low)) return "all";
+    if (rs.assigned.some((r) => r.toLowerCase() === low)) return "assigned";
+    if (rs.off.some((r) => r.toLowerCase() === low)) return "off";
+  }
+  if (c.states.includes("issues") && (!low || teamMatches(c.teams, low))) return "assigned";
+  return "off";
+}
+
+// What's yours to do on GitHub: PR reviews waiting on you, legacy connector-scoped issues, and per-workspace
+// opted-in repos ("assigned" or "all"). Null when nothing is enabled to bring into Tasks.
 export async function pull(c: ConnectorConf): Promise<SourceItem[] | null> {
   const want = (c.states || []).filter((s) => STATES[s]);
-  if (!want.length) return null;
-  const vars: { reviews?: string; issues?: string } = {};
-  const parts: string[] = [];
+  const rs = c.repoSync;
+  const assignedRepos = rs?.assigned || [];
+  const allRepos = rs?.all || [];
+  const offRepos = rs?.off || [];
+  const offSet = new Set(offRepos.map((s) => s.toLowerCase()));
+
+  const specs: { alias: string; query: string; kind: "review" | "issue"; filterOff?: boolean }[] = [];
   if (want.includes("reviews")) {
-    vars.reviews = `is:pr is:open review-requested:@me archived:false sort:updated-desc ${where(c)}`.trim();
-    parts.push(`reviews: search(query: $reviews, type: ISSUE, first: 100) { nodes { ${NODE} } }`);
+    specs.push({ alias: "reviews", query: `is:pr is:open review-requested:@me archived:false sort:updated-desc ${where(c)}`.trim(), kind: "review" });
   }
   if (want.includes("issues")) {
-    vars.issues = `is:issue is:open assignee:@me archived:false sort:updated-desc ${where(c)}`.trim();
-    parts.push(`issues: search(query: $issues, type: ISSUE, first: 100) { nodes { ${NODE} } }`);
+    let q = `is:issue is:open assignee:@me archived:false sort:updated-desc ${where(c)}`.trim();
+    for (const slug of offRepos) {
+      const excl = ` -repo:${slug}`;
+      if (q.length + excl.length <= 240) q += excl;
+    }
+    specs.push({ alias: "issues", query: q, kind: "issue", filterOff: true });
   }
-  const d = await ask(c.key, `query(${Object.keys(vars).map((k) => `$${k}: String!`).join(", ")}) { viewer { login } ${parts.join(" ")} }`, vars);
-  const me = d.viewer?.login || null;
-  return [...(d.reviews?.nodes || []), ...(d.issues?.nodes || [])].filter((n) => n?.id).map((n) => itemOf(n, me));
+  chunkRepos("is:issue is:open assignee:@me archived:false sort:updated-desc", assignedRepos).forEach((query, i) => {
+    specs.push({ alias: `assigned_${i}`, query, kind: "issue" });
+  });
+  chunkRepos("is:issue is:open archived:false sort:updated-desc", allRepos).forEach((query, i) => {
+    specs.push({ alias: `all_${i}`, query, kind: "issue" });
+  });
+
+  if (!specs.length) return rs?.hasOpenOff ? [] : null;
+
+  let me: string | null = null;
+  const reviewNodes: GhNode[] = [];
+  const issueNodes = new Map<string, GhNode>();
+  // Batch up to 6 search aliases per GraphQL request to stay well within complexity limits.
+  for (let i = 0; i < specs.length; i += 6) {
+    const batch = specs.slice(i, i + 6);
+    const vars = Object.fromEntries(batch.map((s) => [s.alias, s.query]));
+    const parts = batch.map((s) => `${s.alias}: search(query: $${s.alias}, type: ISSUE, first: 100) { nodes { ${NODE} } }`);
+    const d = await ask(c.key, `query(${batch.map((s) => `$${s.alias}: String!`).join(", ")}) { viewer { login } ${parts.join(" ")} }`, vars);
+    me = d.viewer?.login || me;
+    for (const s of batch) {
+      const nodes = ((d[s.alias] as SearchConn | undefined)?.nodes || []).filter((n): n is GhNode => !!n?.id);
+      if (s.kind === "review") {
+        reviewNodes.push(...nodes);
+      } else {
+        for (const n of nodes) {
+          if (s.filterOff && offSet.has(String(n.repository?.nameWithOwner || "").toLowerCase())) continue;
+          if (!issueNodes.has(n.id)) issueNodes.set(n.id, n);
+        }
+      }
+    }
+  }
+  const issues = [...issueNodes.values()].sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+  return [...reviewNodes, ...issues].map((n) => itemOf(n, me));
 }
 
 // Issues and pull requests by id, whatever their state, to learn why they left the pull. One GitHub doesn't
@@ -162,8 +242,15 @@ export function goneWhy(item: SourceItem | undefined, c?: ConnectorConf): string
     return item.mine ? "Not in the repos the connector looks at" : "Not waiting for your review any more";
   }
   if (item.state_type === "completed" || item.state_type === "canceled") return `${item.state} on GitHub`;
-  if (c && !c.states.includes("issues")) return "Issue sync turned off";
-  return item.mine ? "Not in the repos the connector looks at" : "Not assigned to you any more";
+  const mode = repoMode(c, item.team);
+  if (mode === "off") {
+    const low = String(item.team || "").toLowerCase();
+    if (low && c?.repoSync?.off.some((r) => r.toLowerCase() === low)) return `Issue sync turned off for ${item.team}`;
+    if (c && !c.states.includes("issues")) return c.repoSync?.assigned.length || c.repoSync?.all.length ? `Issue sync turned off for ${item.team || "this repo"}` : "Issue sync turned off";
+    return "Not in the repos the connector looks at";
+  }
+  if (mode === "assigned" && !item.mine) return "Not assigned to you any more";
+  return "Not in the repos the connector looks at";
 }
 
 // Only an issue closes from here: a review is done on GitHub, and its task goes once it is.

@@ -1,17 +1,18 @@
 // A connector of yours, on Connectors: structured app card with brand mark, live status pill, key-value specs,
 // inline warnings/images, and a calm footer bar (primary action on the left, Edit + overflow menu on the right).
+import { useState } from "react";
 import type { ReactNode } from "react";
-import { agentName, workspaces } from "../../lib/agents.ts";
+import { agentName, onGitHub, repoName, workspaces } from "../../lib/agents.ts";
 import { agoText, listText } from "../../lib/format.ts";
-import { machineHref, pageHref } from "../../lib/route.ts";
+import { machineHref, pageHref, workspaceHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { PageRow } from "../../lib/types.ts";
-import type { Widget } from "../../../plugin/shared/types.ts";
+import type { Widget, WorkspaceIssueSync } from "../../../plugin/shared/types.ts";
 import { Icon } from "../Icon.tsx";
 import { Menu } from "../Menu.tsx";
 import { ImagesList } from "../machines/ImagesList.tsx";
 import { GhInstallsSummary, GhMissingAlerts, SigninPanel, ghInstallUrl } from "./GitHubApp.tsx";
-import { CATEGORY_TAG, ConnectorBrand, ListOf, SyncBtn, categoryOf, dataOnly, kindOf, kindText, openForm, removeConnector, setConnUi, signin, useConnUi } from "./connectors.tsx";
+import { CATEGORY_TAG, ConnectorBrand, IssueSyncSeg, ListOf, SyncBtn, categoryOf, dataOnly, effectiveIssueSync, kindOf, kindText, openForm, reloadConnectors, removeConnector, setConnUi, setWorkspaceIssueSync, signin, useConnUi } from "./connectors.tsx";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 
 const isDash = (p: PageRow | null | undefined) => p?.kind === "dashboard";
@@ -56,6 +57,79 @@ function RemoveConfirm({ id, prompt, note }: { id: string; prompt: string; note?
   );
 }
 
+const REPOS_FOLD = 6;
+
+// Per-remote GitHub issue sync controls right inside the GitHub connector card.
+function GhWorkspaceSyncList({ c }: { c: ConnSeen }) {
+  const data = useApp((s) => s.data);
+  const [expanded, setExpanded] = useState(false);
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const ghWs = workspaces()
+    .filter((w) => onGitHub(w))
+    .map((w) => ({ w, mode: effectiveIssueSync(w, c) }))
+    .sort((a, b) => Number(a.mode === "off") - Number(b.mode === "off") || b.w.used.localeCompare(a.w.used));
+  if (!ghWs.length) return null;
+
+  const openByRepo = new Map<string, number>();
+  for (const t of data?.tasks || []) {
+    if (t.done || t.removed || t.source?.kind !== "github" || t.source.state_id !== "issue" || !t.source.team) continue;
+    const key = t.source.team.toLowerCase();
+    openByRepo.set(key, (openByRepo.get(key) || 0) + 1);
+  }
+  const onCount = ghWs.filter((x) => x.mode !== "off").length;
+  const shown = expanded ? ghWs : ghWs.slice(0, REPOS_FOLD);
+  const more = ghWs.length - shown.length;
+
+  const pick = async (wid: string, next: WorkspaceIssueSync) => {
+    setBusy((prev) => ({ ...prev, [wid]: true }));
+    const saved = await setWorkspaceIssueSync(wid, next);
+    setBusy((prev) => ({ ...prev, [wid]: false }));
+    if (saved) reloadConnectors();
+  };
+
+  return (
+    <div className="cn-repos">
+      <div className="cn-repos-h">
+        <span>Sync issues from workspaces</span>
+        <small>
+          {onCount} of {ghWs.length} on
+        </small>
+      </div>
+      <ul className="cn-repos-list">
+        {shown.map(({ w, mode }) => {
+          const slug = repoName(w.repo);
+          const open = openByRepo.get(slug.toLowerCase()) || 0;
+          return (
+            <li className="cn-repo-row" key={w.id}>
+              <a className="cn-repo-link" href={workspaceHref(w.id)}>
+                <Icon name="repo" />
+                <span className="cn-repo-meta">
+                  <b>{w.name}</b>
+                  <small>{slug}</small>
+                </span>
+              </a>
+              {open > 0 && mode !== "off" ? <span className="cn-repo-cnt">{open} open</span> : null}
+              <IssueSyncSeg
+                value={mode}
+                compact
+                disabled={!!busy[w.id] || c.off}
+                className="cn-repo-seg"
+                label={`Sync issues for ${w.name}`}
+                onChange={(next) => void pick(w.id, next)}
+              />
+            </li>
+          );
+        })}
+      </ul>
+      {ghWs.length > REPOS_FOLD ? (
+        <button type="button" className="cn-repos-more" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? "Show fewer" : `Show ${more} more`}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 // Task connector card (GitHub, Linear): issues/PRs synced into Tasks, destination, scope, tick behavior.
 export function ConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
   useApp((s) => s.data);
@@ -67,8 +141,14 @@ export function ConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
   const kt = kindText(c.kind);
   const cat = categoryOf(x, c.kind);
   const states = (c.states?.length ? c.states : k?.optional ? [] : k?.default_states || []).map((s) => k?.states?.[s] || s);
+  const ghWs = c.kind === "github" ? workspaces().filter((w) => onGitHub(w)) : [];
+  const syncedWs = c.kind === "github" ? ghWs.filter((w) => effectiveIssueSync(w, c) !== "off") : [];
+  const hasTaskSync = states.length > 0 || syncedWs.length > 0;
   const ws = c.workspace && workspaces().find((w) => w.id === c.workspace || w.name === c.workspace);
-  const dest = [ws?.name || c.workspace || "", c.agent ? agentName(c.agent) : ""].filter(Boolean).join(" · ") || "Tasks · Any agent";
+  const dest =
+    c.kind === "github" && !c.workspace && syncedWs.length > 0
+      ? ["Matching workspace", c.agent ? agentName(c.agent) : "Any agent"].join(" · ")
+      : [ws?.name || c.workspace || "", c.agent ? agentName(c.agent) : ""].filter(Boolean).join(" · ") || "Tasks · Any agent";
   const install = c.kind === "github" && c.via === "app" ? ghInstallUrl(x) : null;
   const canSigninAgain = (k?.signin || (c.kind === "github" && x.app?.app)) && (c.via === "app" || c.error);
 
@@ -76,14 +156,16 @@ export function ConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
   const status = c.off ? "Off" : c.syncing ? "Syncing…" : c.error ? "Can't sync" : c.synced ? `Synced ${agoText(c.synced)}` : "Not synced";
   const subtitle = c.who ? `${c.who}${c.kind === "github" && c.via === "app" ? " · GitHub App" : ""}` : c.key_env ? `Key from ${c.key_env}` : k ? "" : `Unknown kind "${c.kind}"`;
 
-  const stateSummary =
-    c.kind === "github"
-      ? states.length
-        ? states.map((s) => (s === "Issues assigned to you" ? "Issues" : s === "Pull requests waiting for your review" ? "PR reviews" : s)).join(", ")
-        : "Off"
-      : states.length
-        ? states.join(", ")
-        : "All assigned";
+  const ghParts: string[] = [];
+  if (c.kind === "github") {
+    if (c.states?.includes("issues")) {
+      ghParts.push(ghWs.length && syncedWs.length < ghWs.length ? `Issues (${syncedWs.length} of ${ghWs.length} repos)` : "Issues");
+    } else if (syncedWs.length) {
+      ghParts.push(syncedWs.length <= 2 ? `Issues (${syncedWs.map((w) => w.name).join(", ")})` : `Issues (${syncedWs.length} of ${ghWs.length} repos)`);
+    }
+    if (c.states?.includes("reviews")) ghParts.push("PR reviews");
+  }
+  const stateSummary = c.kind === "github" ? (ghParts.length ? ghParts.join(", ") : "Off") : states.length ? states.join(", ") : "All assigned";
 
   return (
     <article className="card cn-card">
@@ -105,13 +187,13 @@ export function ConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
         <div className="cn-kv-item">
           <span className="cn-kv-k">Syncing to Tasks</span>
           <span className="cn-kv-v">
-            {c.count != null && !c.error && (states.length || c.kind !== "github") ? (
+            {c.count != null && !c.error && (hasTaskSync || c.kind !== "github") ? (
               <>
                 <b>{c.count} open</b> ·{" "}
               </>
             ) : null}
             {stateSummary}
-            {c.kind === "github" && !states.length ? (
+            {c.kind === "github" && !hasTaskSync && !ghWs.length ? (
               <>
                 {" · "}
                 <button className="link-btn" type="button" onClick={() => openForm(c.id)}>
@@ -136,7 +218,7 @@ export function ConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
           </div>
         )}
 
-        {states.length || c.kind !== "github" ? (
+        {hasTaskSync || c.kind !== "github" ? (
           <>
             <div className="cn-kv-item">
               <span className="cn-kv-k">Destination</span>
@@ -155,6 +237,7 @@ export function ConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
         )}
       </div>
 
+      {c.kind === "github" && !c.off ? <GhWorkspaceSyncList c={c} /> : null}
       {c.kind === "github" && c.via === "app" ? <GhMissingAlerts x={x} /> : null}
       {signinHere ? <SigninPanel /> : null}
 

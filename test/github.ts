@@ -58,7 +58,16 @@ const gh = {
         { id: "I_2", number: 2, title: "Bob's issue", assignees: ["bob"], updatedAt: new Date().toISOString() },
       ],
     },
-    "herval/secret": { private: true, pushedAt: new Date().toISOString(), pulls: [pull({ repo: "herval/secret", number: 7, title: "The secret plan", head: "plan", author: "herval", files: [["plan.md", 1, 0]] })], diffs: { 7: diffOf([["plan.md", ["the secret plan"]]]) } },
+    "herval/secret": {
+      private: true,
+      pushedAt: new Date().toISOString(),
+      pulls: [pull({ repo: "herval/secret", number: 7, title: "The secret plan", head: "plan", author: "herval", files: [["plan.md", 1, 0]] })],
+      diffs: { 7: diffOf([["plan.md", ["the secret plan"]]]) },
+      issues: [
+        { id: "I_3", number: 3, title: "Herval's assigned issue", assignees: ["herval"], updatedAt: new Date().toISOString() },
+        { id: "I_4", number: 4, title: "Unassigned backlog issue", assignees: [], updatedAt: new Date(Date.now() - 1000).toISOString() },
+      ],
+    },
   },
 };
 fs.writeFileSync(GH_FILE, JSON.stringify(gh));
@@ -126,7 +135,7 @@ try {
   });
   const review = tasks?.find((t) => t.source.key === "acme/shop#42");
   const own = tasks?.find((t) => t.source.key === "acme/shop#1");
-  check(!!review && review.text === "Review: Herval's checkout" && own?.text === "Fix the cart total" && !tasks.some((t) => /Bob's/.test(t.text)), "what's hers to do there comes into her Tasks: the pull request waiting for her review, and the issue assigned to her, not bob's");
+  check(!!review && review.text === "Review: Herval's checkout" && own?.text === "Fix the cart total" && own.workspace === branches.id && !tasks.some((t) => /Bob's/.test(t.text)), "what's hers to do there comes into her Tasks, routed to its matching workspace, not bob's");
   check((await stateOf(alice.get)).github === "connector" && !(await stateOf(bob.get)).tasks.length, "her Tasks only; and GitHub is read as her now");
 
   // ---------- her repos, to add as workspaces ----------
@@ -205,6 +214,65 @@ try {
   await alice.post(`/api/connectors/${conn.id}/sync`);
   const noIssues = (await stateOf(alice.get)).tasks.find((t) => t.id === own.id);
   check(noIssues?.done && noIssues.source.gone === "Issue sync turned off", "turning issue sync off while keeping PR reviews ticks its issue task with why");
+
+  // ---------- per-workspace issue sync (off / assigned / all) ----------
+  const secretIssue = (id: string) => JSON.parse(fs.readFileSync(GH_FILE, "utf8")).repos["herval/secret"].issues.find((i) => i.id === id);
+  const badSync = await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "everything" });
+  const localFolder = await herval.post("/api/workspaces", { folder: { machine: "hub", path: "/tmp/plain-folder" } });
+  const nonGhSync = await herval.post(`/api/workspaces/${localFolder.id}/issues`, { sync: "assigned" });
+  const bobMeddleWs = await bob.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "all" });
+  check(badSync.status === 400 && nonGhSync.status === 400 && bobMeddleWs.status === 404, "per-workspace issue sync rejects invalid modes, non-GitHub folders, and other users' workspaces");
+
+  // Connector states is still [] (default), yet enabling assigned on herval/secret immediately pulls I_3 only.
+  const setAssigned = await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "assigned" });
+  const hAssigned = await until(async () => {
+    const t = (await stateOf(herval.get)).tasks || [];
+    return t.some((x) => x.source?.key === "herval/secret#3" && !x.done) ? t : null;
+  });
+  const h3 = hAssigned?.find((t) => t.source?.key === "herval/secret#3");
+  check(setAssigned.status === 200 && setAssigned.sync_issues === "assigned" && h3?.workspace === hisWs.id && !hAssigned?.some((t) => t.source?.key === "herval/secret#4"), "enabling Assigned on a GitHub workspace syncs assigned issues even when connector states is empty, routed to that workspace");
+
+  // Switching to All pulls unassigned issues too.
+  await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "all" });
+  const hAll = await until(async () => {
+    const t = (await stateOf(herval.get)).tasks || [];
+    return t.some((x) => x.source?.key === "herval/secret#4" && !x.done) ? t : null;
+  });
+  const h4 = hAll?.find((t) => t.source?.key === "herval/secret#4");
+  check(h4?.workspace === hisWs.id && h4.text === "Unassigned backlog issue", "switching the workspace to All pulls unassigned open issues too");
+
+  // Switching back to Assigned ticks off unassigned issues locally without closing them on GitHub.
+  await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "assigned" });
+  const hBackAssigned = await until(async () => {
+    const t = (await stateOf(herval.get)).tasks || [];
+    return t.find((x) => x.source?.key === "herval/secret#4")?.done ? t : null;
+  });
+  const h4Done = hBackAssigned?.find((t) => t.source?.key === "herval/secret#4");
+  const h3Still = hBackAssigned?.find((t) => t.source?.key === "herval/secret#3");
+  check(h4Done?.done && h4Done.done_by === "sync" && h4Done.source.gone === "Not assigned to you any more" && (secretIssue("I_4").state || "OPEN") === "OPEN" && !h3Still?.done, "switching All -> Assigned ticks unassigned tasks locally without closing on GitHub, keeping assigned ones open");
+
+  // Switching to Off ticks remaining open issue tasks locally without closing on GitHub, and turning All back on reopens both.
+  await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "off" });
+  const hOff = await until(async () => {
+    const t = (await stateOf(herval.get)).tasks || [];
+    return t.find((x) => x.source?.key === "herval/secret#3")?.done ? t : null;
+  });
+  const h3Off = hOff?.find((t) => t.source?.key === "herval/secret#3");
+  check(h3Off?.done && h3Off.done_by === "sync" && h3Off.source.gone === "Issue sync turned off for herval/secret" && (secretIssue("I_3").state || "OPEN") === "OPEN", "turning a workspace Off ticks its open issue tasks locally without closing on GitHub");
+  await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "all" });
+  const hReopened = await until(async () => {
+    const t = (await stateOf(herval.get)).tasks || [];
+    return !t.find((x) => x.source?.key === "herval/secret#3")?.done && !t.find((x) => x.source?.key === "herval/secret#4")?.done ? t : null;
+  });
+  check(!!hReopened, "turning the workspace back on reopens its still-open issues automatically");
+
+  // Explicitly setting a workspace Off overrides legacy connector-wide "issues" sync.
+  await alice.post("/api/connectors", { id: conn.id, states: ["issues", "reviews"], teams: "acme" });
+  await alice.post(`/api/connectors/${conn.id}/sync`);
+  const aReopened = await until(async () => (await stateOf(alice.get)).tasks.find((t) => t.id === own.id && !t.done));
+  await alice.post(`/api/workspaces/${branches.id}/issues`, { sync: "off" });
+  const aExcluded = await until(async () => (await stateOf(alice.get)).tasks.find((t) => t.id === own.id && t.done));
+  check(!!aReopened && aExcluded?.done && aExcluded.source.gone === "Issue sync turned off for acme/shop", "setting a workspace Off excludes it even when legacy connector-wide issue sync is on");
 
   // ---------- disconnecting ----------
   await alice.post(`/api/connectors/${conn.id}/delete`);
