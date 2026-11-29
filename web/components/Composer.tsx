@@ -772,7 +772,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
     />
   );
   const line: ReactNode[] = [agentChip, modelPair, modeChip, wsPair, onWip, whereChip].filter(Boolean);
-  const sheetLine: ReactNode[] = [modelPair, wsPair, onWip, whereChip].filter(Boolean);
+  const sheetLine: ReactNode[] = [modelPair, modeChip, wsPair, onWip].filter(Boolean);
 
   // Who can see the new post, as the corner of its box (visButton): kept per agent like its other picks. A thread of
   // yours is no agent's: there's no private agent to keep out of it.
@@ -899,7 +899,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
                 <div className="compose-sheet-head">
                   <div className="compose-sheet-picks">
                     {agentChip}
-                    {modeChip}
+                    {whereChip}
                   </div>
                   <button className="compose-sheet-close" type="button" aria-label="Close" title="Close" onClick={() => closeSheet(true)}>
                     <Icon name="x" />

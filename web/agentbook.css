@@ -843,17 +843,17 @@ body.compose-sheet-open { overflow: hidden; }
 .compose-sheet-grab { width: 36px; height: 4px; margin: 0 auto 8px; border-radius: 999px; background: var(--line-2); }
 .compose-sheet-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .compose-sheet-picks { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
-.compose--sheet .compose-sheet-picks .opt { height: 28px; padding: 0 9px; border-radius: 9px; background: var(--well); color: var(--ink-2); font-size: 12.5px; font-weight: 550; }
+.compose--sheet .compose-sheet-picks .pk { flex: 0 1 auto; min-width: 0; }
+.compose--sheet .compose-sheet-picks .opt { height: 28px; max-width: 100%; padding: 0 9px; border-radius: 9px; background: var(--well); color: var(--ink-2); font-size: 12.5px; font-weight: 550; }
 .compose--sheet .compose-sheet-picks .opt:hover, .compose--sheet .compose-sheet-picks .opt[aria-expanded="true"] { background: #e8eaee; color: var(--ink); }
+.compose--sheet .compose-sheet-picks .opt.is-set:not(:hover):not([aria-expanded="true"]) { background: var(--well); color: var(--ink); }
+.compose--sheet .compose-sheet-picks .opt-v { min-width: 0; max-width: 150px; }
 .compose--sheet .compose-sheet-picks .opt-v--strong { color: var(--ink); font-weight: 650; }
 .compose--sheet .compose-sheet-picks .opt-sub { display: none; }
-.compose--sheet .compose-sheet-picks .opt .av { width: 18px; height: 18px; font-size: 9.5px; }
-.compose--sheet .compose-sheet-picks .opt svg.i { width: 14px; height: 14px; color: var(--ink-3); }
-.compose--sheet .compose-sheet-picks .pk--full .opt,
-.compose--sheet .compose-sheet-picks .pk--full .opt.is-set:not(:hover):not([aria-expanded="true"]) { background: #fdf5df; color: #8a5f00; }
-.compose--sheet .compose-sheet-picks .pk--full .opt:hover,
-.compose--sheet .compose-sheet-picks .pk--full .opt[aria-expanded="true"] { background: #faecc4; color: #8a5f00; }
-.compose--sheet .compose-sheet-picks .pk--full .opt svg.i { color: #8a5f00; }
+.compose--sheet .compose-sheet-picks .opt .av { flex: none; width: 18px; height: 18px; font-size: 9.5px; }
+.compose--sheet .compose-sheet-picks .opt .pg-ico,
+.compose--sheet .compose-sheet-picks .opt .gr-ico { flex: none; width: 18px; height: 18px; font-size: 11px; }
+.compose--sheet .compose-sheet-picks .opt svg.i { flex: none; width: 14px; height: 14px; color: var(--ink-3); }
 .compose-sheet-close {
   display: grid;
   flex: none;
