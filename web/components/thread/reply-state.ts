@@ -1,18 +1,18 @@
 // What a reply's card keeps while you're on the page (the old S.acted, S.quickSent, S.cardPick, S.slotPick,
-// S.msgOpen, S.open, S.baAt): which of its buttons went ahead, whether a suggested reply went, the cards and the time
-// you picked, what's open, and where a before-and-after's handle is. Gone when you reload, as before.
+// S.msgOpen, S.open, S.baAt): which of its buttons went ahead, whether a suggested reply went, the choices you picked
+// before confirming (drafts, cards, time slot, compare option, to-do answers), what's open, and where a
+// before-and-after's handle is. Gone when you reload, as before.
 import { create } from "zustand";
+import { EMPTY_PICKS } from "./reply-choices.ts";
+import type { ReplyPicks } from "./reply-choices.ts";
 
 export interface ReplyState {
-  // "<message>:<key>" of each button that went ahead (a draft's, a card's, a time's, a to-do's answer).
+  // "<message>:<key>" of each button that went ahead (a draft's, a card's, a time's, a compare option's, a to-do's).
   acted: Set<string>;
   // The messages a suggested reply of went.
   quickSent: Set<string>;
-  // On cards that go together, and on a reply's to-dos with answers ("<message>:todos"): the button picked on each,
-  // by its index.
-  cardPick: Record<string, Record<number, number>>;
-  // The time picked, by message.
-  slotPick: Record<string, string | undefined>;
+  // Unsent choices picked on each reply, by message id.
+  picks: Record<string, ReplyPicks>;
   // The long messages shown whole.
   msgOpen: Set<string>;
   // A reply's parts that are open (a draft read in full, its unchecked rows).
@@ -20,7 +20,7 @@ export interface ReplyState {
   // A before and after's handle, by message, 0–100.
   baAt: Record<string, number>;
 }
-export const useReply = create<ReplyState>(() => ({ acted: new Set(), quickSent: new Set(), cardPick: {}, slotPick: {}, msgOpen: new Set(), open: new Set(), baAt: {} }));
+export const useReply = create<ReplyState>(() => ({ acted: new Set(), quickSent: new Set(), picks: {}, msgOpen: new Set(), open: new Set(), baAt: {} }));
 const R = useReply.getState;
 const setR = useReply.setState;
 
@@ -59,23 +59,52 @@ export function markQuickSent(mid: string, on: boolean) {
   setR({ quickSent: next });
 }
 
-// On cards that go together: a card's button picked, or unpicked (picking the one picked); and forgetting the picks
-// once they went.
-const NO_PICKS: Record<number, number> = {};
-export const useCardPicks = (mid: string) => useReply((s) => s.cardPick[mid] || NO_PICKS);
-export function pickCard(mid: string, i: number, k: number) {
-  const picks = { ...(R().cardPick[mid] || {}) };
-  if (picks[i] === k) delete picks[i];
-  else picks[i] = k;
-  setR({ cardPick: { ...R().cardPick, [mid]: picks } });
+// Unsent choices picked on a reply, updated per message id.
+export const useReplyPicks = (mid: string) => useReply((s) => s.picks[mid] || EMPTY_PICKS);
+function updatePicks(mid: string, fn: (cur: ReplyPicks) => ReplyPicks) {
+  const cur = R().picks[mid] || EMPTY_PICKS;
+  setR({ picks: { ...R().picks, [mid]: fn(cur) } });
 }
-export function forgetCardPicks(mid: string) {
-  const { [mid]: _gone, ...rest } = R().cardPick;
-  setR({ cardPick: rest });
+export function toggleDraftPick(mid: string, i: number) {
+  updatePicks(mid, (cur) => {
+    const drafts = { ...cur.drafts };
+    if (drafts[i]) delete drafts[i];
+    else drafts[i] = true;
+    return { ...cur, drafts };
+  });
 }
-
-export const useSlotPick = (mid: string) => useReply((s) => s.slotPick[mid]);
-export const pickSlot = (mid: string, at: string) => setR({ slotPick: { ...R().slotPick, [mid]: R().slotPick[mid] === at ? undefined : at } });
+export function pickCard(mid: string, i: number, k: number, one = false) {
+  updatePicks(mid, (cur) => {
+    if (one) return { ...cur, cards: cur.cards[i] === k ? {} : { [i]: k } };
+    const cards = { ...cur.cards };
+    if (cards[i] === k) delete cards[i];
+    else cards[i] = k;
+    return { ...cur, cards };
+  });
+}
+export function pickSlot(mid: string, at: string) {
+  updatePicks(mid, (cur) => ({ ...cur, slot: cur.slot === at ? undefined : at }));
+}
+export function pickCompare(mid: string, i: number) {
+  updatePicks(mid, (cur) => ({ ...cur, compare: cur.compare === i ? undefined : i }));
+}
+export function pickTodo(mid: string, id: string, k: number) {
+  updatePicks(mid, (cur) => {
+    const todos = { ...cur.todos };
+    if (todos[id] === k) delete todos[id];
+    else todos[id] = k;
+    return { ...cur, todos };
+  });
+}
+export function clearReplyPicks(mid: string, { keepSlot = false }: { keepSlot?: boolean } = {}) {
+  const cur = R().picks[mid];
+  if (!cur) return;
+  if (keepSlot && cur.slot) setR({ picks: { ...R().picks, [mid]: { ...EMPTY_PICKS, slot: cur.slot } } });
+  else {
+    const { [mid]: _gone, ...rest } = R().picks;
+    setR({ picks: rest });
+  }
+}
 
 // Where a before and after's handle is (50, the middle, until it's moved), and moving it.
 export const useBaAt = (mid: string) => useReply((s) => s.baAt[mid] ?? 50);

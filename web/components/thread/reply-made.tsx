@@ -3,6 +3,7 @@
 // thread's latest reply and the thread takes a message). A button that goes ahead sends what it says as your message.
 import { useEffect, useRef } from "react";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import { plural } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import type { Message, Thread } from "../../lib/types.ts";
@@ -13,7 +14,9 @@ import { Markdown } from "../Markdown.tsx";
 import { MovedNumbers } from "../visual/MovedNumbers.tsx";
 import { peekOf } from "./Bubble.tsx";
 import { linked } from "./Plain.tsx";
-import { actedNow, forgetCardPicks, markActed, pickCard, pickSlot, setBaAt, toggleOpenKey, useBaAt, useCardPicks, useSlotPick } from "./reply-state.ts";
+import { DRAFT_GO, cardSays, compareSays, draftName, draftSays, listOf, slotSays } from "./reply-choices.ts";
+import type { ReplyChoicePlan } from "./reply-choices.ts";
+import { actedNow, clearReplyPicks, markActed, pickCard, pickCompare, pickSlot, setBaAt, toggleDraftPick, toggleOpenKey, useBaAt, useReplyPicks } from "./reply-state.ts";
 import { sayToThread } from "./send.ts";
 
 // A picture a reply's shape names (a card's, a compare's): on the web or a path on its agent's machine, it comes
@@ -21,29 +24,30 @@ import { sayToThread } from "./send.ts";
 // address went through before, so a card's `/tmp/mock.png` loaded from the page's own address, and broke.
 const shapePic = (u: string, pics: string | null) => (pics ? `${pics}?url=${encodeURIComponent(u)}` : u);
 
-// What each part of a reply's card reads: its thread, its message, whether its buttons show, and whether one of them
-// went ahead already (by its key: "d0", "c1", "slots", …).
+// What each part of a reply's card reads: its thread, its message, whether its buttons show, whether choices batch into
+// one confirmation bar (when the reply has more than one decision), and whether a button went ahead already.
 export interface ReplyCx {
   s: Thread;
   m: Message;
   act: boolean;
+  batch: boolean;
   gone: (key: string) => boolean;
   open: (key: string) => boolean;
 }
 
-// Going ahead with a draft, a card or a time: what its button says goes as your message (held while a turn runs).
-// Continue on cards that go together goes ahead with each card you picked, in one message (`picks`: forget them
-// once it went). Its buttons stay gone ahead unless it didn't go.
-export async function goAhead(id: string, keys: string[], text: string, picks: string | null = null) {
+// Going ahead with a draft, a card, a time, or a batch of choices: what was picked goes as your message (held while a
+// turn runs). `clear` forgets the unsent picks once it went; buttons stay gone ahead unless it didn't go.
+export async function goAhead(id: string, keys: string[], text: string, clear?: () => void) {
   if (actedNow(keys)) return;
   markActed(keys, true);
   const r = await sayToThread(id, text, { toastIt: false });
   if (!r.ok) markActed(keys, false);
-  else if (picks) forgetCardPicks(picks);
+  else clear?.();
 }
-export function GoBtn({ cx, k, label, says, dark = true, off = false }: { cx: ReplyCx; k: string; label: string; says: string; dark?: boolean; off?: boolean }) {
+export function GoBtn({ cx, k, label, says, dark = true, off = false }: { cx: ReplyCx; k: string | string[]; label: string; says: string; dark?: boolean; off?: boolean }) {
+  const keys = (Array.isArray(k) ? k : [k]).map((x) => `${cx.m.id}:${x}`);
   return (
-    <button className={`btn ${dark ? "btn--dark" : "btn--line"} btn--sm`} type="button" disabled={off} onClick={() => goAhead(cx.s.id, [`${cx.m.id}:${k}`], says)}>
+    <button className={`btn ${dark ? "btn--dark" : "btn--line"} btn--sm`} type="button" disabled={off} onClick={() => goAhead(cx.s.id, keys, says)}>
       {label}
     </button>
   );
@@ -54,6 +58,53 @@ export const AheadLine = ({ what }: { what: string }) => (
     {what}
   </span>
 );
+
+// One confirmation bar for a reply with multiple decisions: sends every pick in one message instead of the first click
+// ending the turn before the rest can be picked.
+export function ChoicesBar({ cx, plan, inside = false }: { cx: ReplyCx; plan: ReplyChoicePlan; inside?: boolean }) {
+  if (!plan.batch) return null;
+  const { s, m } = cx;
+  const n = plan.picked.length;
+  const label =
+    plan.kind === "cards"
+      ? n
+        ? `Continue with ${n}`
+        : "Continue"
+      : plan.kind === "todos"
+        ? n
+          ? `Send ${plural(n, "answer")}`
+          : "Send"
+        : n
+          ? `Send ${plural(n, "choice")}`
+          : "Send choices";
+  const hint = n
+    ? `${n} of ${plan.remaining} picked`
+    : plan.kind === "cards"
+      ? "Pick any that go together."
+      : plan.kind === "todos"
+        ? "Pick one for each, then send."
+        : "Pick what you want, then send.";
+  const send = () =>
+    goAhead(
+      s.id,
+      plan.keys.map((k) => `${m.id}:${k}`),
+      plan.text,
+      () => clearReplyPicks(m.id, { keepSlot: plan.pickedSlot }),
+    );
+  return (
+    <div className={inside ? "rc-ans-go" : `rs-confirm${n > 0 ? " is-ready" : ""}`} data-choices-bar={m.id}>
+      <button className="btn btn--dark btn--sm" type="button" disabled={!n} onClick={send}>
+        {label}
+      </button>
+      <span className="muted">{hint}</span>
+      {n > 0 && (
+        <button className="rs-ghost" type="button" onClick={() => clearReplyPicks(m.id)}>
+          Clear
+        </button>
+      )}
+    </div>
+  );
+}
 
 // Edit on a draft: the thread's box, saying what it's about, for you to say what to change, with the caret at its end.
 function editDraft(id: string, text: string) {
@@ -83,22 +134,31 @@ function openPic(e: MouseEvent<HTMLElement>) {
 /* ---------- drafts ---------- */
 
 // What it drafted for you (ab_draft): an email, a pull request, an invite, a message, as the thing itself. Its button
-// tells the agent to go ahead; Edit puts what to change in the box.
-const DRAFT_GO: Record<string, string> = { email: "Send", pull_request: "Open the pull request", invite: "Send the invite", message: "Send" };
-const DRAFT_SAY: Record<string, (d: Draft) => string> = { email: (d) => `Send the email “${d.subject}” as drafted.`, pull_request: (d) => `Open the pull request “${d.title}” as drafted.`, invite: (d) => `Send the invite “${d.title}” as drafted.`, message: (d) => `Send the message to ${d.to} as drafted.` };
-const draftName = (d: Draft) => (d.kind === "email" ? `the email “${d.subject}”` : d.kind === "pull_request" ? `the pull request “${d.title}”` : d.kind === "invite" ? `the invite “${d.title}”` : `the message to ${d.to}`);
+// tells the agent to go ahead (or toggles it for the reply's confirmation bar when the reply has several decisions);
+// Edit puts what to change in the box.
 export const whenText = (at: string, opts: Intl.DateTimeFormatOptions = {}) => new Date(at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", ...opts });
-const listOf = (v: string | string[] | null | undefined): string[] => (Array.isArray(v) ? v : v ? [v] : []);
 
 export function DraftCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
   const { s, m, act } = cx;
+  const picks = useReplyPicks(m.id);
   const key = `d${i}`;
   const openKey = `rs:${m.id}:${key}`;
   const open = cx.open(openKey);
   const go = d.action || DRAFT_GO[d.kind];
-  const says = d.action ? `${d.action}: ${draftName(d)}, as drafted.` : DRAFT_SAY[d.kind](d);
+  const says = draftSays(d);
+  const picked = cx.batch && !cx.gone(key) && !!picks.drafts[i];
   const acts = !act ? null : cx.gone(key) ? (
     <AheadLine what={`Told ${s.label || "it"} to go ahead`} />
+  ) : cx.batch ? (
+    <>
+      <button className={`btn ${picked ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={picked} onClick={() => toggleDraftPick(m.id, i)}>
+        {picked && <Icon name="check" />}
+        {go}
+      </button>
+      <button className="btn btn--line btn--sm" type="button" onClick={() => editDraft(s.id, `About ${draftName(d)}: `)}>
+        Edit
+      </button>
+    </>
   ) : (
     <>
       <GoBtn cx={cx} k={key} label={go} says={says} />
@@ -107,6 +167,7 @@ export function DraftCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
       </button>
     </>
   );
+  const cardCls = `rs-card${picked ? " is-on" : ""}`;
   const more = (cut: boolean) =>
     cut ? (
       <button className="rs-ghost" type="button" onClick={() => toggleOpenKey(openKey)}>
@@ -118,7 +179,7 @@ export function DraftCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
     const cut = body.length > 360 || body.split("\n").length > 6;
     const cc = listOf(d.cc);
     return (
-      <div className="rs-card">
+      <div className={cardCls}>
         <p className="rs-kind">
           <Icon name="mail" />
           Email draft<span className="r">nothing goes out until you say so</span>
@@ -149,7 +210,7 @@ export function DraftCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
   if (d.kind === "pull_request") {
     const cut = body.length > 500;
     return (
-      <div className="rs-card">
+      <div className={cardCls}>
         <p className="rs-kind">
           <Icon name="pr" />
           Pull request to open{d.repo && <span className="r">{d.repo}</span>}
@@ -178,7 +239,7 @@ export function DraftCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
     const end = d.minutes ? new Date(Date.parse(d.when) + d.minutes * 60e3) : null;
     const attendees = listOf(d.attendees);
     return (
-      <div className="rs-card">
+      <div className={cardCls}>
         <p className="rs-kind">
           <Icon name="calendar" />
           Invite
@@ -204,7 +265,7 @@ export function DraftCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
     );
   }
   return (
-    <div className="rs-card">
+    <div className={cardCls}>
       <p className="rs-kind">
         <Icon name="comment" />
         Message to {listOf(d.to).join(", ")}
@@ -262,26 +323,27 @@ function PriceChart({ p }: { p: Card["price"] }) {
 }
 export function CardsBlock({ cx, cards, pick }: { cx: ReplyCx; cards: Card[]; pick?: "several" | "one" }) {
   const { s, m, act } = cx;
-  const chosen = useCardPicks(m.id);
-  const says = (c: Card, a: { label: string; says?: string }) => a.says || `${a.label}: ${c.title}`;
-  const several = act && pick !== "one" && cards.filter((c) => c.actions?.length).length > 1;
-  const picks = several ? chosen : {};
-  const on = (i: number) => picks[i] != null && !!cards[i].actions?.[picks[i]] && !cx.gone(`c${i}`);
+  const chosen = useReplyPicks(m.id).cards;
+  const isOne = pick === "one";
+  const batch = act && cx.batch;
+  const cardsGone = isOne && (cx.gone("cards") || cards.some((_, i) => cx.gone(`c${i}`)));
+  const picks = batch ? chosen : {};
+  const on = (i: number) => picks[i] != null && !!cards[i].actions?.[picks[i]] && !cx.gone(`c${i}`) && !cardsGone;
   const one = (c: Card, i: number) => {
     const key = `c${i}`;
     const p = c.price;
     const diff = p && p.limit != null ? p.value - p.limit : null;
     const acts: ReactNode = !act || !c.actions?.length ? null : cx.gone(key) ? (
       <AheadLine what={`Told ${s.label || "it"}`} />
-    ) : several ? (
+    ) : cardsGone ? null : batch ? (
       c.actions.map((a, k) => (
-        <button className={`btn ${picks[i] === k ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={picks[i] === k} key={k} onClick={() => pickCard(m.id, i, k)}>
+        <button className={`btn ${picks[i] === k ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={picks[i] === k} key={k} onClick={() => pickCard(m.id, i, k, isOne)}>
           {picks[i] === k && <Icon name="check" />}
           {a.label}
         </button>
       ))
     ) : (
-      c.actions.map((a, k) => <GoBtn key={k} cx={cx} k={key} label={a.label} says={says(c, a)} dark={k === 0} />)
+      c.actions.map((a, k) => <GoBtn key={k} cx={cx} k={isOne ? ["cards", key] : key} label={a.label} says={cardSays(c, a)} dark={k === 0} />)
     );
     return (
       <div className={`rs-opt${on(i) ? " is-on" : ""}`} key={i}>
@@ -321,42 +383,14 @@ export function CardsBlock({ cx, cards, pick }: { cx: ReplyCx; cards: Card[]; pi
       </div>
     );
   };
-  const grid = <div className="rs-opts">{cards.map(one)}</div>;
-  // Continue, while a card is left to pick: what you picked, a line each, in the cards' order.
-  if (!several || cards.every((c, i) => !c.actions?.length || cx.gone(`c${i}`))) return grid;
-  const picked = cards.map((_, i) => i).filter(on);
-  const lines = picked.map((i) => says(cards[i], cards[i].actions[picks[i]]));
-  const text = lines.length > 1 ? lines.map((l) => `- ${l}`).join("\n") : lines[0] || "";
-  return (
-    <>
-      {grid}
-      <div className="rs-acts rs-opts-go">
-        <button
-          className="btn btn--dark btn--sm"
-          type="button"
-          disabled={!picked.length}
-          onClick={() =>
-            goAhead(
-              s.id,
-              picked.map((i) => `${m.id}:c${i}`),
-              text,
-              m.id,
-            )
-          }
-        >
-          {picked.length ? `Continue with ${picked.length}` : "Continue"}
-        </button>
-        <span className="muted">Pick any that go together.</span>
-      </div>
-    </>
-  );
+  return <div className="rs-opts">{cards.map(one)}</div>;
 }
 
 /* ---------- times ---------- */
 
 export function SlotsBlock({ cx, sl }: { cx: ReplyCx; sl: Slots }) {
   const { s, m, act } = cx;
-  const picked = useSlotPick(m.id);
+  const picked = useReplyPicks(m.id).slot;
   const times = [...sl.times].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const dayOf = (t: { at: string }) => new Date(t.at).toDateString();
   // A time's row: its minute of the day, so 9:00 comes before 14:00 whatever the clock's format.
@@ -368,13 +402,27 @@ export function SlotsBlock({ cx, sl }: { cx: ReplyCx; sl: Slots }) {
     const t = times.find((x) => dayOf(x) === d && hourOf(x) === h);
     if (!t) return <span className="rs-slot is-none" key={`${d}${h}`} />;
     return (
-      <button className={`rs-slot${t.best ? " is-best" : ""}${picked === t.at ? " is-on" : ""}`} type="button" key={`${d}${h}`} disabled={!act} onClick={act ? () => pickSlot(m.id, t.at) : undefined} title={`${whenText(t.at)}${t.best ? ", its pick" : ""}`} aria-label={whenText(t.at)} />
+      <button className={`rs-slot${t.best ? " is-best" : ""}${picked === t.at ? " is-on" : ""}`} type="button" key={`${d}${h}`} disabled={!act || cx.gone("slots")} onClick={act && !cx.gone("slots") ? () => pickSlot(m.id, t.at) : undefined} title={`${whenText(t.at)}${t.best ? ", its pick" : ""}`} aria-label={whenText(t.at)} />
     );
   };
   const go = sl.action || "Send the invite";
-  const acts = !act ? null : cx.gone("slots") ? <AheadLine what={`Told ${s.label || "it"}: ${go} for ${whenText(picked || times[0].at)}`} /> : <GoBtn cx={cx} k="slots" label={picked ? `${go} for ${whenText(picked)}` : "Pick a time"} says={`${go} for ${whenText(picked || times[0].at)}${sl.title ? ` (${sl.title})` : ""}.`} off={!picked} />;
+  const on = cx.batch && !!picked && !cx.gone("slots");
+  const acts = !act ? null : cx.gone("slots") ? (
+    <AheadLine what={`Told ${s.label || "it"}: ${go} for ${whenText(picked || times[0].at)}`} />
+  ) : cx.batch ? (
+    picked ? (
+      <span className="rs-picked">
+        <Icon name="check" />
+        {go} for {whenText(picked)}
+      </span>
+    ) : (
+      <span className="rs-slot-hint">Pick a time</span>
+    )
+  ) : (
+    <GoBtn cx={cx} k="slots" label={picked ? `${go} for ${whenText(picked)}` : "Pick a time"} says={slotSays(sl, picked || times[0].at, whenText)} off={!picked} />
+  );
   return (
-    <div className="rs-card">
+    <div className={`rs-card${on ? " is-on" : ""}`}>
       <p className="rs-kind">
         <Icon name="calendar" />
         {sl.title}
@@ -488,6 +536,7 @@ function BeforeAfter({ m, P, src }: { m: Message; P: Compare["pictures"]; src: (
 // the server (one on its machine is sent up as it's named).
 export function CompareBlock({ cx, c }: { cx: ReplyCx; c: Compare }) {
   const { s, m, act } = cx;
+  const chosen = useReplyPicks(m.id).compare;
   const pics = postPics(s);
   const src = (u: string) => shapePic(u, pics);
   const head = c.title ? <p className="rs-cmp-h">{c.title}</p> : null;
@@ -548,32 +597,46 @@ export function CompareBlock({ cx, c }: { cx: ReplyCx; c: Compare }) {
       </>
     );
   const letter = (i: number) => String.fromCharCode(65 + i);
+  const cmpGone = cx.gone("cmp") || P.some((_, i) => cx.gone(`o${i}`));
   const pick = (p: (typeof P)[number], i: number) => {
     const key = `o${i}`;
     if (cx.gone(key)) return <AheadLine what={`Told ${s.label || "it"}`} />;
-    return act ? <GoBtn cx={cx} k={key} label={c.action || "Pick"} says={p.says || `Go with ${p.label || letter(i)}`} dark={!!p.pick} /> : null;
+    if (!act || cmpGone) return null;
+    if (cx.batch) {
+      const on = chosen === i;
+      return (
+        <button className={`btn ${on ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={on} onClick={() => pickCompare(m.id, i)}>
+          {on && <Icon name="check" />}
+          {c.action || "Pick"}
+        </button>
+      );
+    }
+    return <GoBtn cx={cx} k={["cmp", key]} label={c.action || "Pick"} says={compareSays(p, i)} dark={!!p.pick} />;
   };
   return (
     <>
       {head}
       <div className={`vz-opts vz-opts--${P.length}`}>
-        {P.map((p, i) => (
-          <div className={`vz-opt${p.pick ? " is-pick" : ""}`} key={i}>
-            {open(
-              p,
-              <>
-                {img(p)}
-                <span className="l">{letter(i)}</span>
-              </>,
-            )}
-            <div className="vz-opt-b">
-              {p.pick && <span className="vz-its">Its pick</span>}
-              <b>{p.label || `Option ${letter(i)}`}</b>
-              {p.text && <small>{p.text}</small>}
-              {pick(p, i)}
+        {P.map((p, i) => {
+          const on = cx.batch && !cmpGone && chosen === i;
+          return (
+            <div className={`vz-opt${p.pick ? " is-pick" : ""}${on ? " is-on" : ""}`} key={i}>
+              {open(
+                p,
+                <>
+                  {img(p)}
+                  <span className="l">{letter(i)}</span>
+                </>,
+              )}
+              <div className="vz-opt-b">
+                {p.pick && <span className="vz-its">Its pick</span>}
+                <b>{p.label || `Option ${letter(i)}`}</b>
+                {p.text && <small>{p.text}</small>}
+                {pick(p, i)}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </>
   );

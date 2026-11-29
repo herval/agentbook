@@ -7,10 +7,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { shapeOf, withDraft } from "../plugin/shared/shapes.ts";
-import type { Draft } from "../plugin/shared/types.ts";
+import type { Draft, TurnShape } from "../plugin/shared/types.ts";
 import { createStore, publicState, sessionDetail } from "../plugin/shared/store.ts";
 import { contextText } from "../plugin/cli/context.ts";
 import { renderText } from "../server/show.ts";
+import { EMPTY_PICKS, planReplyChoices } from "../web/components/thread/reply-choices.ts";
+import { clearReplyPicks, pickCard, pickCompare, pickSlot, pickTodo, toggleDraftPick, useReply } from "../web/components/thread/reply-state.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -139,6 +141,81 @@ check(/Visual mode is on/.test(off), "for every agent: there's no turning it off
 store.commit({ t: "agent.hello", agent: "claude", agent_name: "Claude", kind: "claude-code" });
 store.commit({ t: "agent.visual", agent: "claude", visual: false });
 check(store.state.agents.claude && !("visual" in store.state.agents.claude), "an old switch's op (from when it had one) leaves nothing on the agent");
+
+// ---------- batched choices on one reply (web/components/thread/reply-choices.ts & reply-state.ts) ----------
+const noGone = () => false;
+const fmtTime = (at: string) => at;
+const ytDraft: Draft = { kind: "message", to: "YouTube Short, @HistoriesofWar", via: "Metricool", body: "Title...", action: "Approve the YouTube copy" };
+const igDraft: Draft = { kind: "message", to: "Instagram Reel, @histories.of.war", via: "Metricool", body: "Caption...", action: "Approve the Instagram caption" };
+const coverCmp: TurnShape["compare"] = {
+  kind: "options",
+  title: "Cover: which one goes out?",
+  action: "Use this cover",
+  pictures: [
+    { picture: "/tmp/b.jpg", label: "B. Tipped", pick: true, says: "Go with cover B, the bomb tipped over" },
+    { picture: "/tmp/a.jpg", label: "A. Wing", says: "Go with cover A, wing under wing" },
+  ],
+};
+const planOf = (sh: TurnShape, todos = [], picks = EMPTY_PICKS, opts: { act?: boolean; gone?: (k: string) => boolean } = {}) =>
+  planReplyChoices(sh, todos, picks, { act: opts.act ?? true, gone: opts.gone ?? noGone, fmtTime });
+
+check(!planOf({ drafts: [ytDraft] }).batch && !planOf({ compare: coverCmp }).batch && !planOf({ cards: [{ title: "A", actions: [{ label: "Pick" }] }, { title: "B", actions: [{ label: "Pick" }] }], cardsPick: "one" }).batch && !planOf({ cards: [{ title: "A", actions: [{ label: "Do" }] }, { title: "B" }], cardsPick: "several" }).batch && !planOf({ slots: { title: "Sync", minutes: 30, with: null, action: null, times: [{ at: "2026-10-30T15:00" }] } }).batch, "a reply with a single decision stays one-click (no confirmation bar)");
+check(!planOf({ compare: coverCmp, checks: [{ status: "not_checked", label: "iOS", do: "Check iOS" }] }).batch && !planOf({ drafts: [ytDraft], compare: { kind: "before_after", pictures: [{ picture: "/tmp/1.jpg" }, { picture: "/tmp/2.jpg" }] } }).batch, "unchecked rows and non-option compares don't turn a single choice into a batch");
+
+// The real multi-choice reply: two drafts + one picture-options compare = 3 decisions, anchored under compare.
+const three: TurnShape = { drafts: [ytDraft, igDraft], compare: coverCmp };
+const emptyThree = planOf(three);
+check(emptyThree.batch && emptyThree.total === 3 && emptyThree.remaining === 3 && emptyThree.anchor === "compare" && emptyThree.kind === "mixed" && emptyThree.text === "", "two drafts and a picture choice batch into 3 decisions anchored under the compare block");
+const oneOfThree = planOf(three, [], { ...EMPTY_PICKS, compare: 1 });
+check(oneOfThree.picked.length === 1 && oneOfThree.text === "Go with cover A, wing under wing" && oneOfThree.keys.join() === "cmp,o1", "picking only one choice in a batch sends it as a single line without a bullet");
+const allThree = planOf(three, [], { ...EMPTY_PICKS, drafts: { 0: true, 1: true }, compare: 1 });
+check(
+  allThree.picked.length === 3 &&
+    allThree.keys.join() === "d0,d1,cmp,o1" &&
+    allThree.text ===
+      "- Approve the YouTube copy: the message to YouTube Short, @HistoriesofWar, as drafted.\n- Approve the Instagram caption: the message to Instagram Reel, @histories.of.war, as drafted.\n- Go with cover A, wing under wing",
+  "picking all three sends every choice together as one bulleted message in display order",
+);
+check(!planOf(three, [], EMPTY_PICKS, { act: false }).batch, "an older reply (act: false) never shows the confirmation bar");
+const partialGone = planOf(three, [], { ...EMPTY_PICKS, drafts: { 0: true, 1: true } }, { gone: (k) => k === "d0" || k === "cmp" });
+check(partialGone.batch && partialGone.remaining === 1 && partialGone.keys.join() === "d1", "acting on part of a batch keeps batch mode steady until reload without double-counting acted items");
+check(!planOf(three, [], EMPTY_PICKS, { gone: (k) => k === "d0" || k === "d1" || k === "cmp" }).batch, "once every decision in the batch is acted, the confirmation bar hides");
+
+// Pure cards (several) vs pick-one cards alongside a draft, slots alongside compare, and todos alone vs mixed.
+const sevCards: TurnShape = { cards: [{ title: "Set up A", actions: [{ label: "Enable" }] }, { title: "Set up B", actions: [{ label: "Enable" }] }], cardsPick: "several" };
+check(planOf(sevCards).batch && planOf(sevCards).kind === "cards" && planOf(sevCards).anchor === "cards", "multiple several-pick cards keep the cards confirmation copy");
+const oneCardPlusDraft: TurnShape = { drafts: [ytDraft], cards: [{ title: "Plan A", actions: [{ label: "Pick" }] }, { title: "Plan B", actions: [{ label: "Pick" }] }], cardsPick: "one" };
+const pickedOneCard = planOf(oneCardPlusDraft, [], { ...EMPTY_PICKS, drafts: { 0: true }, cards: { 1: 0 } });
+check(pickedOneCard.batch && pickedOneCard.total === 2 && pickedOneCard.kind === "mixed" && pickedOneCard.keys.join() === "d0,cards,c1" && pickedOneCard.picked[1].line === "Pick: Plan B", "pick-one cards alongside a draft batch together and mark both cards and the chosen card");
+const slotPlusCmp: TurnShape = { slots: { title: "Publish", minutes: null, with: null, action: "Schedule", times: [{ at: "2026-12-01T14:00" }] }, compare: coverCmp };
+const pickedSlot = planOf(slotPlusCmp, [], { ...EMPTY_PICKS, slot: "2026-12-01T14:00", compare: 0 });
+check(pickedSlot.batch && pickedSlot.pickedSlot && pickedSlot.anchor === "compare" && pickedSlot.text === "- Schedule for 2026-12-01T14:00 (Publish).\n- Go with cover B, the bomb tipped over", "slots and picture options confirm together in one message");
+const twoTodos = [
+  { id: "t1", text: "Keep the old URL?", answers: [{ label: "Keep" }, { label: "Redirect" }] },
+  { id: "t2", text: "Notify customers", answers: [{ label: "Yes", says: "Send the email" }, { label: "No" }] },
+];
+const todosOnly = planOf({}, twoTodos, { ...EMPTY_PICKS, todos: { t1: 1, t2: 0 } });
+check(todosOnly.batch && todosOnly.kind === "todos" && todosOnly.anchor === "todos" && todosOnly.text === "- Keep the old URL? Redirect\n- Notify customers: Send the email", "multiple to-dos keep the answers confirmation copy and format each line");
+check(!planOf({}, [{ ...twoTodos[0], done: true }, twoTodos[1]]).batch, "ticking one of two to-dos done leaves a single one-click to-do");
+const mixedTodo = planOf({ drafts: [ytDraft] }, [twoTodos[0]], { ...EMPTY_PICKS, drafts: { 0: true }, todos: { t1: 0 } });
+check(mixedTodo.batch && mixedTodo.kind === "mixed" && mixedTodo.anchor === "todos" && mixedTodo.picked.length === 2, "a single draft plus a single to-do batch together under the to-dos");
+
+// reply-state.ts toggle / mutually-exclusive / clear behavior
+toggleDraftPick("m1", 0);
+toggleDraftPick("m1", 1);
+toggleDraftPick("m1", 0);
+pickCard("m1", 0, 0, true);
+pickCard("m1", 1, 0, true);
+pickCompare("m1", 0);
+pickCompare("m1", 1);
+pickSlot("m1", "2026-12-01T14:00");
+pickTodo("m1", "t1", 1);
+const st1 = useReply.getState().picks.m1;
+check(!st1.drafts[0] && st1.drafts[1] && st1.cards[0] === undefined && st1.cards[1] === 0 && st1.compare === 1 && st1.slot === "2026-12-01T14:00" && st1.todos.t1 === 1, "reply-state toggles drafts, enforces pick-one on cards and compare, and tracks slot and to-do picks");
+clearReplyPicks("m1", { keepSlot: true });
+check(useReply.getState().picks.m1?.slot === "2026-12-01T14:00" && Object.keys(useReply.getState().picks.m1.drafts).length === 0, "clearing picks with keepSlot keeps the chosen slot for its acted line");
+clearReplyPicks("m1");
+check(!useReply.getState().picks.m1, "clearing picks without keepSlot removes the message entry");
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failures ? `\n${failures} failed` : "\nAll passed");

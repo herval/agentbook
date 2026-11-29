@@ -2,7 +2,7 @@
 // with ab_verdict, ab_checks and ab_suggest, kept on the reply that ends it (m.shape): the verdict, a chip and a line;
 // what it made for you; what failed or it didn't check; and the replies it suggests, as buttons under it.
 import { useLayoutEffect, useMemo } from "react";
-import type { MouseEvent } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { codeBlockCount } from "../../lib/commands.ts";
 import { firstLine, plural, webUrl } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
@@ -22,9 +22,10 @@ import { peekOf } from "./Bubble.tsx";
 import { fileData, openOnClick } from "./FileChip.tsx";
 import { linked } from "./Plain.tsx";
 import { Attachment } from "./Results.tsx";
-import { AheadLine, CardsBlock, CompareBlock, DraftCard, GoBtn, goAhead, SlotsBlock } from "./reply-made.tsx";
+import { planReplyChoices } from "./reply-choices.ts";
+import { AheadLine, CardsBlock, ChoicesBar, CompareBlock, DraftCard, GoBtn, SlotsBlock, whenText } from "./reply-made.tsx";
 import type { ReplyCx } from "./reply-made.tsx";
-import { markQuickSent, pickCard, quickSentNow, toggleMsgOpen, toggleOpenKey, useCardPicks, useMsgOpen, useQuickSent, useReply } from "./reply-state.ts";
+import { markQuickSent, pickTodo, quickSentNow, toggleMsgOpen, toggleOpenKey, useMsgOpen, useQuickSent, useReply, useReplyPicks } from "./reply-state.ts";
 import { sayToThread } from "./send.ts";
 
 export const VERDICT_WORD: Record<string, string> = { done: "Done", found: "Found it", needs_you: "Needs you", partly: "Partly", blocked: "Blocked", nothing: "Nothing found" };
@@ -160,34 +161,22 @@ function Tick({ t }: { t: TaskRow }) {
   );
 }
 // Yours: the to-dos its agent left you this turn (ab_todo), each with its tick and the answers it offers as buttons
-// (on the thread's latest reply). A decision you can answer with a click, not a paragraph asking for one. With more
-// than one left to answer, a click only picks, and Send says every pick in one message: each answer going on its own
-// started the agent on the first before the rest could be picked.
-function YoursBlock({ cx, t }: { cx: ReplyCx; t: { from: string; to: string } | null }) {
-  const todos = useApp((st) => st.data?.todos || NO_TODOS);
+// (on the thread's latest reply). When the reply has more than one decision (several to-dos, or a to-do alongside
+// drafts, cards, slots or picture options), clicking only picks and the reply's confirmation bar sends every pick in
+// one message.
+function YoursBlock({ cx, yours, footer }: { cx: ReplyCx; yours: TaskRow[]; footer?: ReactNode }) {
   const { s, m, act } = cx;
-  const pickKey = `${m.id}:todos`;
-  const chosen = useCardPicks(pickKey);
-  const yours = t ? todos.filter((x) => x.from === s.id && !x.removed && within(x.at, t)) : [];
+  const chosen = useReplyPicks(m.id).todos;
   if (!yours.length) return null;
   const open = yours.filter((x) => !x.done).length;
   const key = (x: TaskRow) => `todo:${x.id}`;
-  const left = yours.map((x, i) => (!x.done && x.answers?.length && !cx.gone(key(x)) ? i : -1)).filter((i) => i >= 0);
-  const several = act && left.length > 1;
-  const picked = several ? left.filter((i) => chosen[i] != null && yours[i].answers[chosen[i]]) : [];
-  const said = (i: number) => {
-    const a = yours[i].answers[chosen[i]];
-    const q = yours[i].text.trim();
-    return `${q}${/[?!.:]$/.test(q) ? " " : ": "}${a.says || a.label}`;
-  };
-  const text = picked.length > 1 ? picked.map((i) => `- ${said(i)}`).join("\n") : picked.length ? said(picked[0]) : "";
-  const answers = (x: TaskRow, i: number) =>
+  const answers = (x: TaskRow) =>
     cx.gone(key(x)) ? (
       <AheadLine what={`Told ${s.label || "it"}`} />
-    ) : several ? (
+    ) : cx.batch ? (
       x.answers.map((a, k) => (
-        <button className={`btn ${chosen[i] === k ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={chosen[i] === k} key={k} onClick={() => pickCard(pickKey, i, k)}>
-          {chosen[i] === k && <Icon name="check" />}
+        <button className={`btn ${chosen[x.id] === k ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={chosen[x.id] === k} key={k} onClick={() => pickTodo(m.id, x.id, k)}>
+          {chosen[x.id] === k && <Icon name="check" />}
           {a.label}
         </button>
       ))
@@ -201,37 +190,18 @@ function YoursBlock({ cx, t }: { cx: ReplyCx; t: { from: string; to: string } | 
           Yours <small>{open || "all done"}</small>
         </h4>
         <ul>
-          {yours.map((x, i) => (
+          {yours.map((x) => (
             <li className={x.done ? "is-done" : undefined} key={x.id}>
               <Tick t={x} />
               <span className="rc-t">
                 {linked(x.text)}
                 {x.note && <small>{linked(firstLine(x.note))}</small>}
               </span>
-              {!x.done && act && x.answers?.length > 0 && <span className="rc-ans">{answers(x, i)}</span>}
+              {!x.done && act && x.answers?.length > 0 && <span className="rc-ans">{answers(x)}</span>}
             </li>
           ))}
         </ul>
-        {several && (
-          <div className="rc-ans-go">
-            <button
-              className="btn btn--dark btn--sm"
-              type="button"
-              disabled={!picked.length}
-              onClick={() =>
-                goAhead(
-                  s.id,
-                  picked.map((i) => `${m.id}:${key(yours[i])}`),
-                  text,
-                  pickKey,
-                )
-              }
-            >
-              {picked.length ? `Send ${plural(picked.length, "answer")}` : "Send"}
-            </button>
-            <span className="muted">Pick one for each, then send.</span>
-          </div>
-        )}
+        {footer}
       </div>
     </div>
   );
@@ -431,9 +401,14 @@ export function ShapedBody({ m, s, text, runs, act }: { m: Message; s: Thread; t
   const open = useMsgOpen(m.id);
   const acted = useReply((st) => st.acted);
   const opened = useReply((st) => st.open);
+  const picks = useReplyPicks(m.id);
+  const todos = useApp((st) => st.data?.todos || NO_TODOS);
   const msgs = useMsgs(s);
   const t = turnOf(s, m, msgs);
-  const cx: ReplyCx = { s, m, act, gone: (key) => acted.has(`${m.id}:${key}`), open: (key) => opened.has(key) };
+  const yours = t ? todos.filter((x) => x.from === s.id && !x.removed && within(x.at, t)) : [];
+  const gone = (key: string) => acted.has(`${m.id}:${key}`);
+  const plan = planReplyChoices(sh, yours, picks, { act, gone, fmtTime: whenText });
+  const cx: ReplyCx = { s, m, act, batch: plan.batch, gone, open: (key) => opened.has(key) };
   const marks = sh.marks?.length ? sh.marks : null;
   const mc = marks ? markClass(m.id) : "";
   const marksKey = marks ? JSON.stringify(marks) : "";
@@ -459,14 +434,20 @@ export function ShapedBody({ m, s, text, runs, act }: { m: Message; s: Thread; t
       </p>
     </div>
   ) : null;
+  const insideYours = plan.anchor === "todos" && plan.kind === "todos";
+  const bar = plan.batch ? <ChoicesBar cx={cx} plan={plan} inside={insideYours} /> : null;
   const after = (
     <>
       {(sh.drafts || []).map((d, i) => (
         <DraftCard cx={cx} d={d} i={i} key={`d${i}`} />
       ))}
+      {plan.anchor === "drafts" && bar}
       {sh.cards?.length > 0 && <CardsBlock cx={cx} cards={sh.cards} pick={sh.cardsPick} />}
+      {plan.anchor === "cards" && bar}
       {sh.slots && <SlotsBlock cx={cx} sl={sh.slots} />}
+      {plan.anchor === "slots" && bar}
       {sh.compare && <CompareBlock cx={cx} c={sh.compare} />}
+      {plan.anchor === "compare" && bar}
       {sh.diagram && (
         <>
           {sh.diagram.title && <p className="rs-cmp-h">{sh.diagram.title}</p>}
@@ -480,7 +461,8 @@ export function ShapedBody({ m, s, text, runs, act }: { m: Message; s: Thread; t
         </div>
       )}
       <ThingsRow s={s} t={t} mid={m.id} />
-      <YoursBlock cx={cx} t={t} />
+      <YoursBlock cx={cx} yours={yours} footer={insideYours ? bar : null} />
+      {plan.anchor === "todos" && !insideYours && bar}
       {(sh.path || sh.excerpts) && (
         <div className="md">
           {sh.path && <PathBlock path={sh.path} />}

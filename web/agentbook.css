@@ -1324,7 +1324,13 @@ button.rc-thing { border: 0; }
 .rc-led .rc-ans .btn { padding: 2px 9px; font-size: 12px; border-radius: 7px; }
 .rc-led .rc-ans-go { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
 .rc-led .rc-ans-go .muted { font-size: 12px; }
+.rc-led .rc-ans-go .rs-ghost { margin-left: auto; }
 .rc-led .rc-ans-go .btn:disabled { opacity: 0.45; cursor: default; }
+.rs-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue, var(--ink-3)) 14%, var(--line)); transition: box-shadow 0.12s; }
+.rs-confirm.is-ready { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--hue, var(--ink)) 42%, var(--line)); }
+.rs-confirm .muted { font-size: 12px; }
+.rs-confirm .rs-ghost { margin-left: auto; }
+.rs-confirm .btn:disabled { opacity: 0.45; cursor: default; }
 .rc-chk { font-size: 13px; }
 .rc-chk .rc-fail { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 6px 10px; border-radius: 10px; background: #fbe9e6; color: var(--ink); }
 .rc-chk .rc-fail + .rc-fail { margin-top: 4px; }
@@ -1361,7 +1367,12 @@ mark.rs-mark { padding: 1px 2px; border-radius: 4px; background: #fff0a8; color:
 .rs-ghost svg.i { width: 13px; height: 13px; }
 .rs-done { display: inline-flex; align-items: center; gap: 6px; color: var(--green); font-size: 13px; font-weight: 650; }
 .rs-done svg.i { width: 15px; height: 15px; stroke-width: 2.4; }
-.rs-card, .rs-ex { border-radius: 14px; background: var(--card); box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue, var(--ink-3)) 12%, var(--line)); overflow: hidden; }
+.rs-card, .rs-ex { border-radius: 14px; background: var(--card); box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue, var(--ink-3)) 12%, var(--line)); overflow: hidden; transition: box-shadow 0.12s; }
+.rs-card.is-on { box-shadow: 0 0 0 2px var(--hue, var(--ink)); }
+.rs-card .btn svg.i { width: 14px; height: 14px; stroke-width: 2.4; }
+.rs-picked { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-size: 12.5px; font-weight: 600; }
+.rs-picked svg.i { width: 14px; height: 14px; color: var(--hue, var(--ink)); stroke-width: 2.4; }
+.rs-slot-hint { color: var(--ink-3); font-size: 12.5px; }
 .rs-kind { display: flex; align-items: center; gap: 6px; margin: 0 !important; padding: 9px 14px 0; color: var(--ink-3); font-size: 12px; font-weight: 650; }
 .rs-kind svg.i { width: 14px; height: 14px; }
 .rs-kind .r { margin-left: auto; font-weight: 550; }
@@ -4932,8 +4943,10 @@ del.sg .mchip { text-decoration: line-through; }
 .vz-opts { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
 .vz-opts--2 { --n: 2; }
 .vz-opts--4 { --n: 4; }
-.vz-opt { display: flex; flex-direction: column; min-width: 0; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+.vz-opt { display: flex; flex-direction: column; min-width: 0; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--line); overflow: hidden; transition: box-shadow 0.12s; }
 .vz-opt.is-pick { box-shadow: 0 0 0 2px var(--green); }
+.vz-opt.is-on { box-shadow: 0 0 0 2px var(--hue, var(--ink)); }
+.vz-opt .btn svg.i { width: 14px; height: 14px; stroke-width: 2.4; }
 .vz-opt > a { position: relative; display: block; }
 .vz-opt img { display: block; width: 100%; aspect-ratio: 4 / 3.1; object-fit: cover; object-position: top left; background: var(--well); }
 .vz-opt .l { position: absolute; top: 6px; left: 6px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 750; }
@@ -4953,7 +4966,7 @@ del.sg .mchip { text-decoration: line-through; }
 .vz-dev-k { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; color: var(--ink-3); font-size: 12.5px; }
 .vz-dev-k b { color: var(--ink-2); font-weight: 600; }
 @media (max-width: 600px) {
-  .vz-opts { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
+  .vz-opts { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin: 8px -2px 0; padding: 2px 2px 4px; }
   .vz-opt { flex: 0 0 72%; scroll-snap-align: start; }
 }
 
