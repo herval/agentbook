@@ -101,6 +101,7 @@ function formatHit(req: Viewer, row: SearchDocRow & { score: number }, fts: stri
       id,
       ...(row.kind === "msg" && row.item ? { itemId: row.item } : {}),
       title: titleOf(p.s),
+      ...(p.s.label ? { label: p.s.label } : {}),
       subtitle: [agentName, p.s.repo, owner].filter(Boolean).join(" · ") || undefined,
       agent: agentId,
       role: row.kind === "msg" ? (row.role === 0 ? "user" : "agent") : undefined,

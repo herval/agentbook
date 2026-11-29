@@ -23,7 +23,7 @@ import { Bubble, SaidText } from "../../components/thread/Bubble.tsx";
 import { GuestLive, PingToggle, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
 import { AskBlock, InConvo, askSpot } from "../../components/post/Ask.tsx";
 import { Answered } from "../../components/thread/guest-convo.tsx";
-import { setTalkTo, talkTarget, talkToNow, useTalkTo } from "../../components/thread/guest-rows.ts";
+import { setTalkTo, talkRows, talkTarget, talkToNow, useTalkTo } from "../../components/thread/guest-rows.ts";
 import type { Guest } from "../../components/thread/guest-rows.ts";
 import { StagedChips, stage } from "../../components/thread/staged.tsx";
 import type { SaidMsg } from "../../components/thread/types.ts";
@@ -179,7 +179,7 @@ function TalkReplyBox({ s, msgs }: { s: Thread; msgs: Message[] }) {
         <div className="cmt-in">
           <YouAvatar />
           <div className="text-box">
-            <MsgBox draft={key} placeholder={placeholder} label="Reply" onSend={(t) => replyTalk(s.id, t)} />
+            <MsgBox draft={key} placeholder={placeholder} label="Reply" thread={s.id} agentRows={(w) => talkRows(s, w, true)} onSend={(t) => replyTalk(s.id, t)} />
             <button className="icon-btn" type="button" aria-label="Attach files" onClick={() => pickFile((files: File[]) => stage(key, files), true)}>
               <Icon name="clip" />
             </button>

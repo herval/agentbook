@@ -5,10 +5,10 @@
 import { avatarOf, avatarUrl, glyph } from "../Avatar.tsx";
 import { workspaces, wsWhere } from "../../lib/agents.ts";
 import { esc, groupCss, hue, hueCss, pageCss, reEsc } from "../../lib/format.ts";
-import { groupHref, noteHref, taskHref, workspaceHref } from "../../lib/route.ts";
+import { agentHref, groupHref, noteHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
 import { agentOf, getApp } from "../../lib/store.ts";
-import type { GroupRow, NoteRow, PageRow, TaskRow, Thread, Widget, WorkspaceRow } from "../../lib/types.ts";
-import { GROUP_MENTION, groupNamed, MENTION, mentioned, mentionHref, mentionRef, NOTE_MENTION, noteNamed, plainMentions, TASK_MENTION, taskNamed, WS_MENTION, wsNamed } from "../../lib/mentions.tsx";
+import type { AgentRow, GroupRow, NoteRow, PageRow, TaskRow, Thread, Widget, WorkspaceRow } from "../../lib/types.ts";
+import { AGENT_MENTION, agentChipText, agentChipTip, agentNamed, GROUP_MENTION, groupNamed, MENTION, mentioned, mentionHref, mentionRef, NOTE_MENTION, noteNamed, plainMentions, TASK_MENTION, taskNamed, THREAD_MENTION, threadChipText, threadChipTip, threadNamed, WS_MENTION, wsNamed } from "../../lib/mentions.tsx";
 // What tokens name, the same as everywhere else (lib/mentions.tsx).
 export { mentioned, noteNamed, plainMentions, wsNamed };
 
@@ -40,6 +40,8 @@ export interface Named {
   note?: NoteRow;
   task?: TaskRow;
   group?: GroupRow;
+  thread?: Thread;
+  agent?: AgentRow;
 }
 // A chip: the page's emoji and the widget's (or the page's) title, in the page's color. In a message it's a link;
 // in a box it's a piece of the text that deletes whole.
@@ -72,14 +74,26 @@ export function noteMentionChip(n: NoteRow, { box = false } = {}) {
   const face = `<span class="mchip-em">${esc(n.emoji || "📄")}</span><span class="mchip-t">${esc(n.title)}</span>`;
   return box ? `<span ${attrs} contenteditable="false">${face}</span>` : `<a ${attrs} href="${noteHref(n.id)}">${face}</a>`;
 }
-export const namedChip = (x: Named, opts: { box?: boolean } = {}) => (x.note ? noteMentionChip(x.note, opts) : x.ws ? wsMentionChip(x.ws, opts) : x.task ? taskMentionChip(x.task, opts) : x.group ? groupMentionChip(x.group, opts) : mentionChip({ ...x, p: x.p }, opts));
-// Workspaces, tasks, groups and notes, named by their ids, as chips.
+function threadMentionChip(t: Thread, { box = false } = {}) {
+  const attrs = `class="mchip mchip--thread" data-ref="thread:${esc(t.id)}"${t.agent ? ` style="${hueCss(t.agent)}"` : ""} title="${esc(threadChipTip(t))}"`;
+  const face = `${iconHtml("comment")}<span class="mchip-t">${esc(threadChipText(t))}</span>`;
+  return box ? `<span ${attrs} contenteditable="false">${face}</span>` : `<a ${attrs} href="${threadHref(t.id)}">${face}</a>`;
+}
+function agentMentionChip(a: AgentRow, { box = false } = {}) {
+  const attrs = `class="mchip mchip--agent" data-ref="agent:${esc(a.id)}" style="${hueCss(a.id)}" title="${esc(agentChipTip(a))}"`;
+  const face = `${iconHtml("bot")}<span class="mchip-t">${esc(agentChipText(a))}</span>`;
+  return box ? `<span ${attrs} contenteditable="false">${face}</span>` : `<a ${attrs} href="${agentHref(a.id)}">${face}</a>`;
+}
+export const namedChip = (x: Named, opts: { box?: boolean } = {}) => (x.thread ? threadMentionChip(x.thread, opts) : x.agent ? agentMentionChip(x.agent, opts) : x.note ? noteMentionChip(x.note, opts) : x.ws ? wsMentionChip(x.ws, opts) : x.task ? taskMentionChip(x.task, opts) : x.group ? groupMentionChip(x.group, opts) : mentionChip({ ...x, p: x.p }, opts));
+// Workspaces, tasks, groups, notes, threads and agents, named by their ids, as chips.
 const wsMentions = (html: string, box = false) =>
   html
     .replace(WS_MENTION, (m, pre, id) => (wsNamed(id) ? pre + wsMentionChip(wsNamed(id), { box }) : m))
     .replace(TASK_MENTION, (m, pre, id) => (taskNamed(id) ? pre + taskMentionChip(taskNamed(id), { box }) : m))
     .replace(GROUP_MENTION, (m, pre, id) => (groupNamed(id) ? pre + groupMentionChip(groupNamed(id), { box }) : m))
-    .replace(NOTE_MENTION, (m, pre, id) => (noteNamed(id) ? pre + noteMentionChip(noteNamed(id), { box }) : m));
+    .replace(NOTE_MENTION, (m, pre, id) => (noteNamed(id) ? pre + noteMentionChip(noteNamed(id), { box }) : m))
+    .replace(THREAD_MENTION, (m, pre, id) => (threadNamed(id) ? pre + threadMentionChip(threadNamed(id), { box }) : m))
+    .replace(AGENT_MENTION, (m, pre, id) => (agentNamed(id) ? pre + agentMentionChip(agentNamed(id), { box }) : m));
 // Escaped text with what it names as chips. `thread`: the thread it's in.
 export const withMentions = (html: string, thread: string | null = null) =>
   wsMentions(

@@ -4119,6 +4119,12 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, white); text-deco
 .mchip--task .mchip-t, .mchip--group .mchip-t, .mchip--note .mchip-t { max-width: 32ch; }
 /* a note's: its emoji and title, in ink; in a note's own text it opens the note it names */
 .mchip--note { --hue: var(--ink-2); }
+.mchip--thread { --hue: var(--ink-2); align-items: center; }
+.mchip--thread svg.i { flex: none; width: 0.92em; height: 0.92em; }
+.mchip--thread .mchip-t { max-width: 34ch; }
+.mchip--agent { align-items: center; }
+.mchip--agent svg.i { flex: none; width: 0.92em; height: 0.92em; }
+.mchip--agent .mchip-t { max-width: 24ch; }
 .bt .mchip--note { cursor: pointer; }
 .cmt-agent .mchip, .wg .mchip { background: #fff; }
 :is(ab-box, .nbox) .mchip { cursor: default; user-select: all; }

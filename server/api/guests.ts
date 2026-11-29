@@ -25,6 +25,7 @@ import { viewForReq } from "./views.ts";
 import { postLink, titleOf } from "./cli.ts";
 import { uploadsOf } from "./threads.ts";
 import { workspacesNamed } from "./workspaces.ts";
+import { agentsNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { groupState, whoOf } from "./groups.ts";
@@ -412,7 +413,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
     const gid = joinAs(req, p.id, gp);
     const notes = notesNamed(req.user, text);
     noteRefs(notes, { post: gp.id });
-    const note = [mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes }), joinBrief(p, gp, req.user)].filter(Boolean).join("\n\n");
+    const note = [mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, gp.id) }), joinBrief(p, gp, req.user)].filter(Boolean).join("\n\n");
     const busy = sessionDetail(gp.D.store.state, gp.local)?.effective === "working";
     await steer(req, res, gp.D, "post.deliver", { post: gp.local, text, files, note, ...(busy ? { queue: true } : {}) }, { done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
     // Its machine wouldn't take it (or wants it signed first, and the page asks again): it isn't in it.
@@ -432,7 +433,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   if (!text) return fail(res, 400, `Say what ${known.a.name} should do.`);
   const lid = launchId();
   const notes = notesNamed(req.user, text);
-  const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { notes }), guestBrief(p, known, req.user, place)].filter(Boolean).join("\n\n");
+  const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id) }), guestBrief(p, known, req.user, place)].filter(Boolean).join("\n\n");
   // A guest by the launch its machine starts: a start the page signs after a 428 is that request's, with its launch id.
   let gid = null as string | null;
   const sending = (a: Record<string, unknown>) => {

@@ -44,15 +44,28 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
     return () => document.removeEventListener("scroll", place, true);
   }, [place]);
 
-  // Headings only when there are agents too (in a thread's box): who's in it, who it can bring in, then the rest.
-  let group: string | null = isAgentPick(rows[0]) ? null : "pages";
+  const sectionOf = (x: MentionRow | undefined): string => {
+    if (!x) return "pages";
+    if (isAgentPick(x)) return x.kind;
+    if (x.agent) return "ctx-agent";
+    if (x.thread) return "ctx-thread";
+    return "pages";
+  };
+  const headingOf = (sec: string): string => {
+    if (sec === "in") return "In this thread";
+    if (sec === "bring") return "Bring into this thread";
+    if (sec === "join") return "Bring a running thread in as a guest";
+    if (sec === "ctx-agent") return "Agents (as context)";
+    if (sec === "ctx-thread") return "Threads (as context)";
+    return q ? (links ? "Pages, notes, groups, tasks and workspaces" : "Pages, notes and workspaces") : pagesH;
+  };
+  const firstSec = sectionOf(rows[0]);
+  const hasSections = firstSec !== "pages" || rows.some((r) => sectionOf(r) !== "pages");
+  let group: string | null = hasSections ? null : "pages";
   const row = (x: MentionRow, i: number) => {
     const was = group;
-    group = isAgentPick(x) ? x.kind : "pages";
-    const head =
-      group === was ? null : (
-        <p className="mp-h mp-h--in">{group === "in" ? "In this thread" : group === "bring" ? "Bring into this thread" : group === "join" ? "A thread of yours that's running, as it is" : q ? (links ? "Pages, notes, groups, tasks and workspaces" : "Pages, notes and workspaces") : pagesH}</p>
-      );
+    group = sectionOf(x);
+    const head = group === was ? null : <p className="mp-h mp-h--in">{headingOf(group)}</p>;
     return (
       <Fragment key={i}>
         {head}
@@ -64,7 +77,7 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
   };
   return createPortal(
     <div className="mention-pop" role="listbox" id="mention-pop" ref={ref} onMouseDown={(e) => e.preventDefault()}>
-      {q ? <div className="mp-h">Matching “{q}”</div> : isAgentPick(rows[0]) ? null : <div className="mp-h">{pagesH}</div>}
+      {q ? <div className="mp-h">Matching “{q}”</div> : hasSections ? null : <div className="mp-h">{pagesH}</div>}
       <div className="mp-rows">{rows.length ? rows.map(row) : <p className="mp-none">Nothing matches. Keep typing, or a space leaves it as text.</p>}</div>
       <div className="mp-keys">
         <span>↑↓ move</span>

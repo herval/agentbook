@@ -13,6 +13,7 @@
 import { workspacesOf } from "./feed.ts";
 import type { FeedThread, FeedView, Workspaces } from "./feed.ts";
 import type { FolderInfo } from "./relay.ts";
+import { THREAD_MENTION } from "../plugin/shared/mentions.ts";
 import type { Iso, Question } from "../plugin/shared/types.ts";
 import type { AgentRow, ConnectorRow, FolderRow, GroupRow, LaunchRow, MachineRow, NoteRow, PageData, PageRow, RoutineRow, SideQ, SideRecord, TaskRow, Thread, WorkspaceRow } from "../plugin/shared/api.ts";
 
@@ -202,15 +203,30 @@ export function sideOf(v: SideView): Side {
     name(l.guest_of);
   }
 
-  // The thread each was started from or is a guest in, for its header chip (archived hosts and talks too).
+  // The thread each was started from, is a guest in, or names with @thread:<id>, for its chips (archived hosts and talks too).
+  const nameRefs = (text: string | null | undefined) => {
+    if (!text || !text.includes("@thread:")) return;
+    for (const m of String(text).matchAll(THREAD_MENTION)) name(m[2]);
+  };
   for (const s of v.sessions) {
     name(s.started_from);
     if (typeof s.guest_of === "string") name(s.guest_of);
+    if (!s.archived) {
+      nameRefs(s.prompt);
+      nameRefs(s.text);
+      for (const m of s.last_messages || []) nameRefs(m.text);
+    }
+  }
+  for (const t of v.talks || []) {
+    if (!t.archived) {
+      nameRefs(t.text);
+      for (const m of t.last_messages || []) nameRefs(m.text);
+    }
   }
   // Rows: every thread not archived, and the archived ones something here names.
   for (const s of [...v.sessions].sort(feedOrder)) if (!s.archived || named.has(s.id)) put("thread", s.id, rowOf(s, ws));
-  // And the threads people started themselves (talks) that one names: a task's, someone's on a task shared with you.
-  for (const t of v.talks || []) if (named.has(t.id)) put("thread", t.id, rowOf(t, ws));
+  // And the threads people started themselves (talks): every active one (so @ can reference them) and any archived one named here.
+  for (const t of v.talks || []) if (!t.archived || named.has(t.id)) put("thread", t.id, rowOf(t, ws));
 
   // `added`: the bell's notifications, each `seen` or not (main.ts, addedFor). `dismissed`:
   // the routines' failures they took off Needs you.
