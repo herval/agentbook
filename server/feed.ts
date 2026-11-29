@@ -12,9 +12,9 @@
 
 import { found, haystack, searchWords, typoBudget } from "../plugin/shared/search.ts";
 import type { Message } from "../plugin/shared/api.ts";
-import type { Iso } from "../plugin/shared/types.ts";
+import type { Iso, UnreadReason } from "../plugin/shared/types.ts";
 
-export const FEED_FILTERS: string[] = ["all", "working", "needs", "idle", "done", "pages", "hidden", "archived"];
+export const FEED_FILTERS: string[] = ["all", "unread", "working", "needs", "idle", "done", "pages", "hidden", "archived"];
 export const FEED_SORTS = ["started", "activity", "needs", "oldest"] as const;
 export type FeedSort = (typeof FEED_SORTS)[number];
 export const SCOPE_KEYS = ["agent", "workspace", "page", "group"] as const;
@@ -52,6 +52,9 @@ export interface FeedThread {
   // When a cron job's latest run reported something: where it goes in the feed's order.
   moved?: Iso;
   launch?: string | null;
+  unread?: boolean;
+  unread_reason?: UnreadReason | null;
+  notable_at?: Iso | null;
 }
 export interface FeedPage {
   id: string;
@@ -108,6 +111,7 @@ export interface FeedView {
 export interface FeedParams {
   filter: string;
   sort?: FeedSort;
+  order?: string;
   scope: Record<ScopeKey, string[]>;
   q: string;
   feed?: boolean;
@@ -152,13 +156,15 @@ const inFilter = (s: FeedThread, f: string) =>
     ? shelf(s) === f
     : !shelf(s) &&
       (f === "all" ||
-        (f === "working"
-          ? ["working", "waiting"].includes(s.effective)
-          : f === "idle"
-            ? ["done", "idle"].includes(s.effective) && !s.finished
-            : f === "done"
-              ? ["done", "idle"].includes(s.effective) && !!s.finished
-              : s.effective === f));
+        (f === "unread"
+          ? !!s.unread
+          : f === "working"
+            ? ["working", "waiting"].includes(s.effective)
+            : f === "idle"
+              ? ["done", "idle"].includes(s.effective) && !s.finished
+              : f === "done"
+                ? ["done", "idle"].includes(s.effective) && !!s.finished
+                : s.effective === f));
 const isThread = (s: FeedThread, f: string) => f !== "pages" && inFilter(s, f);
 // An agent you've hidden keeps its threads off the feed.
 const hiddenAgent = (a: FeedView["agents"][number] | undefined) => !!a && a.mine !== false && !!a.hidden;
@@ -171,12 +177,13 @@ export function feedParams(query: URLSearchParams | Record<string, string>): Fee
   const filter = FEED_FILTERS.includes(get("filter")) ? get("filter") : "all";
   const rawSort = get("sort");
   const sort: FeedSort = (FEED_SORTS as readonly string[]).includes(rawSort) ? (rawSort as FeedSort) : "started";
+  const order = get("order") === "inbox" ? "inbox" : "";
   const scope = Object.fromEntries(SCOPE_KEYS.map((k) => [k, [...new Set(String(get(k)).split(",").filter(Boolean))].slice(0, 50)])) as Record<ScopeKey, string[]>;
-  return { filter, sort, scope, q: String(get("q")).slice(0, 200), feed: get("feed") === "1" };
+  return { filter, sort, ...(order ? { order } : {}), scope, q: String(get("q")).slice(0, 200), feed: get("feed") === "1" };
 }
 const isQuery = (q: URLSearchParams | Record<string, string>): q is URLSearchParams => typeof q.get === "function";
 // The same, as a key: two pages asking for the same feed get the same answer.
-export const feedKey = ({ filter, sort = "started", scope, q, feed = false }: FeedParams): string => JSON.stringify([filter, SCOPE_KEYS.map((k) => [...scope[k]].sort()), q, ...(feed ? ["feed"] : []), ...(sort !== "started" ? [sort] : [])]);
+export const feedKey = ({ filter, sort = "started", order = "", scope, q, feed = false }: FeedParams): string => JSON.stringify([filter, order, SCOPE_KEYS.map((k) => [...scope[k]].sort()), q, ...(feed ? ["feed"] : []), ...(sort !== "started" ? [sort] : [])]);
 
 // What a search looks through of a thread, as the page did: its title, label, repo, branch, text, prompt, results
 // and latest messages. Every message is searched too (`messages`, main.ts's searchMessages).
@@ -236,6 +243,14 @@ function sortKey(it: Exclude<FeedItem, { kind: "launch" }>, sort: FeedSort = "st
   const dir = sort === "oldest" ? "a" : "d";
   const at = it.kind === "their" ? (it.x.type === "page" ? it.x.updated : it.x.started) || "" : it.x.moved || (it.kind === "page" ? it.x.updated : it.x.started) || "";
   return ["1", dir, at, "", kind, it.key];
+}
+function inboxSortKey(it: Exclude<FeedItem, { kind: "launch" }>): SortKey {
+  if (it.kind === "thread") {
+    const tier = it.x.effective === "needs" ? "0" : "1";
+    const t = it.x.notable_at || it.x.moved || it.x.started || "";
+    return [tier, "d", t, it.x.started || "", "0", it.key];
+  }
+  return sortKey(it);
 }
 // Order within a tier: descending or ascending times per direction, then ascending kind and key.
 function compare(a: SortKey, b: SortKey): number {
@@ -305,7 +320,7 @@ export interface Feed<T = FeedThread, P = FeedPage, L = FeedLaunch, R extends Fe
   search: ReturnType<typeof searchOf>;
 }
 // `theirs`: contacts' things from other agentbooks that reach you, for your feed (never in the view, which agents read).
-export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V, { filter = "all", sort = "started", scope, q = "", feed = false }: FeedParams, { messages = null, theirs = [] }: { messages?: MessageHits | null; theirs?: R[] } = {}): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R> {
+export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V, { filter = "all", sort = "started", order = "", scope, q = "", feed = false }: FeedParams, { messages = null, theirs = [] }: { messages?: MessageHits | null; theirs?: R[] } = {}): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R> {
   const agents = new Map(v.agents.map((a) => [a.id, a]));
   const ws = workspacesOf(v);
   const search = q ? searchOf(v, q, messages) : null;
@@ -334,14 +349,14 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const launches: LaunchIn<V>[] = ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !l.post && !l.archived && inScope(launchOf, l)) : [];
   type Item = FeedItem<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R>;
   const listed: Exclude<Item, { kind: "launch" }>[] = [...threads.map((s) => ({ key: `thread:${s.id}`, kind: "thread" as const, x: s })), ...shownPages.map((p) => ({ key: `page:${p.id}`, kind: "page" as const, x: p })), ...theirList.map((r) => ({ key: `their:${r.id}`, kind: "their" as const, x: r }))];
-  for (const it of listed) it.sort = sortKey(it as Exclude<FeedItem, { kind: "launch" }>, sort);
+  for (const it of listed) it.sort = order === "inbox" ? inboxSortKey(it as Exclude<FeedItem, { kind: "launch" }>) : sortKey(it as Exclude<FeedItem, { kind: "launch" }>, sort);
   listed.sort((a, b) => compare(a.sort, b.sort));
   const list: Item[] = [...launches.map((l): Item => ({ key: `launch:${l.id}`, kind: "launch", x: l, sort: null })), ...listed];
 
   // The status menu: how many each would show as the other menus narrow it. Pages, once some page could show;
   // Hidden, once something is.
   const stateN = (f: string) => (f === "pages" ? feedPages.filter((p) => !away(p)).length : items.filter((s) => isThread(s, f) && inScope(of, s)).length) + theirsShown.filter((r) => theirIn(r, f)).length;
-  const states = ["all", "working", "needs", "idle", "done"];
+  const states = ["all", "unread", "working", "needs", "idle", "done"];
   if (feedPages.some((p) => !away(p)) || theirsShown.some((r) => r.type === "page") || filter === "pages") states.push("pages");
   if (filter === "hidden" || v.sessions.some((s) => s.hidden && !s.archived)) states.push("hidden");
   states.push("archived");

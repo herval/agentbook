@@ -1,6 +1,6 @@
 // JSON contracts and query URLs shared by agentbook-server and its browser. No server or DOM imports.
 // Browser state belongs in web/lib/types.ts; stored records belong in shared/types.ts.
-import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, Session, SessionUpdate, Task, ThreadLife, TurnChanges, Visibility, Workspace } from "./types.ts";
+import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, Workspace } from "./types.ts";
 import type { RuntimeId } from "./runtimes.ts";
 import type { Term } from "./search.ts";
 
@@ -91,6 +91,10 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   routine?: { id: string; name: string } | null;
   // The people its owner put on it, on its owner's page.
   people?: { user: string; display_name: string; at: string }[];
+  // Per-viewer unread state derived from notable thread events and read cursors.
+  unread?: boolean;
+  unread_reason?: UnreadReason | null;
+  notable_at?: string | null;
 };
 
 // Something its agent set running on its own (a `cmd &` of Claude Code's), by its machine's id for it (`pg:<group>`):
@@ -356,6 +360,7 @@ export interface PageData {
   ui?: string | null;
   // The lines of Needs you you dismissed: key -> when what you dismissed happened.
   dismissed?: Record<string, string>;
+  unread_counts?: { total: number; needs: number; updates: number };
   images?: ImageSummary[];
   boxes?: BoxRow[];
 }
@@ -711,7 +716,7 @@ export interface QueryContracts {
   };
   "/api/q/feed": {
     params: {};
-    query: { live?: string; filter?: string; sort?: string; agent?: string; workspace?: string; page?: string; group?: string; feed?: string; q?: string; n?: number; after?: string };
+    query: { live?: string; filter?: string; sort?: string; order?: string; agent?: string; workspace?: string; page?: string; group?: string; feed?: string; q?: string; n?: number; after?: string };
     response: FeedQ;
   };
   "/api/q/search": {
@@ -750,7 +755,7 @@ export function queryUrl<P extends QueryPath>(path: P, input: QueryInput<P>): st
 }
 
 // Metadata beside the sidebar's ordered records; lists are assembled by the browser from those records.
-export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "images" | "boxes">;
+export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes">;
 
 // Talks omit file_id, and messages shown through a guest identify their source thread.
 export type Message = Omit<StoredMessage, "file_id"> & { file_id?: string | null; guest?: string; agent?: string; to?: string[] };
@@ -778,6 +783,7 @@ export function feedQuery(search: URLSearchParams): QueryInput<"/api/q/feed"> {
   return {
     filter: search.get("filter") ?? undefined,
     sort: search.get("sort") ?? undefined,
+    order: search.get("order") ?? undefined,
     agent: search.get("agent") ?? undefined,
     workspace: search.get("workspace") ?? undefined,
     page: search.get("page") ?? undefined,

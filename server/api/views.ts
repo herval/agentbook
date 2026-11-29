@@ -8,6 +8,7 @@ import { rowOf } from "../side.ts";
 import { namesIn, namesNear } from "../names.ts";
 import { workspacesOf } from "../feed.ts";
 import { bellLine } from "../news.ts";
+import { notableOf, unreadStateOf } from "../unread.ts";
 import { searchWords } from "../../plugin/shared/search.ts";
 import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { routinesOfPage } from "../../plugin/shared/routines.ts";
@@ -369,6 +370,23 @@ export function viewForReq(req: Viewer): View {
   v.added = addedFor(req);
   v.ui = UI_STAMP;
   v.dismissed = (req.user && state.bell_dismissed?.[req.user.id]) || {};
+  // Per-viewer unread state derived from notable events and persisted read cursors.
+  if (uid) {
+    const reads = state.thread_reads?.[uid] || {};
+    const fallbackSince = new Date(Date.now() - 86400e3).toISOString();
+    const unreadSince = state.unread_since?.[uid] || state.bell_seen?.[uid] || fallbackSince;
+    const newsByPost = new Map<string, NewsItem[]>();
+    for (const n of state.news?.[uid] || []) {
+      const list = newsByPost.get(n.post) || [];
+      list.push(n);
+      newsByPost.set(n.post, list);
+    }
+    const viewer = viewerName(req);
+    for (const s of [...v.sessions, ...(v.talks || [])]) {
+      const notable = notableOf(s, v.questions, newsByPost.get(s.id) || [], viewer);
+      Object.assign(s, unreadStateOf(s, notable, reads[s.id], unreadSince));
+    }
+  }
   // Notes: theirs, the ones they're on, and others' they see by their level, newest first (notes.ts).
   const nk = req.user ? noteKnown(req) : null;
   v.notes = req.user ? Object.values(state.notes).filter((n) => noteSeen(req, n)).map((n) => noteFor(req, n, nk)).sort((a, b) => b.updated.localeCompare(a.updated)) : [];

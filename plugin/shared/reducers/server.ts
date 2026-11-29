@@ -28,6 +28,46 @@ export function applyServer(state: State, op: ServerOp, now: Iso): void {
       for (const k of Object.keys(mine).slice(0, -200)) delete mine[k];
       break;
     }
+    case "thread.read": {
+      if (!op.user || !op.post) break;
+      const mine = ((state.thread_reads ||= {})[op.user] ||= {});
+      const at = op.at || now;
+      const prev = mine[op.post]?.read_at || "";
+      delete mine[op.post];
+      mine[op.post] = { read_at: prev > at ? prev : at };
+      for (const k of Object.keys(mine).slice(0, -500)) delete mine[k];
+      break;
+    }
+    case "thread.unread": {
+      if (!op.user || !op.post) break;
+      const mine = ((state.thread_reads ||= {})[op.user] ||= {});
+      const prev = mine[op.post]?.read_at || null;
+      delete mine[op.post];
+      mine[op.post] = { ...(prev ? { read_at: prev } : {}), manual_unread: true };
+      for (const k of Object.keys(mine).slice(0, -500)) delete mine[k];
+      break;
+    }
+    case "thread.read_all": {
+      if (!op.user) break;
+      const at = op.at || now;
+      const mine = ((state.thread_reads ||= {})[op.user] ||= {});
+      if (Array.isArray(op.posts)) {
+        for (const post of op.posts) {
+          if (typeof post !== "string" || !post) continue;
+          const prev = mine[post]?.read_at || "";
+          delete mine[post];
+          mine[post] = { read_at: prev > at ? prev : at };
+        }
+        for (const k of Object.keys(mine).slice(0, -500)) delete mine[k];
+      } else {
+        const prevSince = state.unread_since?.[op.user] || "";
+        (state.unread_since ||= {})[op.user] = prevSince > at ? prevSince : at;
+        for (const [k, rec] of Object.entries(mine)) {
+          if (rec.manual_unread) mine[k] = { read_at: at };
+        }
+      }
+      break;
+    }
     case "feed.archive": {
       // A page's update a person archived off their feed (server only): `moved` is when the page last moved up the
       // feed, so its next change is news again and shows. `on: false` brings it back. Their newest 200.

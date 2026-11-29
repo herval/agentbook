@@ -8,6 +8,7 @@ import { setChrome, useChrome } from "../lib/chrome.ts";
 import { loadFeed } from "../lib/feed.ts";
 import { groupStyle, pageStyle, plural } from "../lib/format.ts";
 import { useDismiss, usePref } from "../lib/hooks.ts";
+import { markAllRead, useUnreadCounts } from "../lib/read.ts";
 import { NO_SCOPE, SCOPE_KEYS, useRoute } from "../lib/route.ts";
 import { useApp } from "../lib/store.ts";
 import type { AgentRow, FeedList, GroupRow, PageRow, Scope, TaskRow } from "../lib/types.ts";
@@ -58,7 +59,7 @@ const GrIco = ({ g }: { g: GroupRow }) => (
   </span>
 );
 
-const MARKS: Record<string, string> = { working: "live", live: "live", with: "live", needs: "needs", idle: "ring", todo: "ring", done: "i:check", clear: "i:check", stuck: "i:x", ready: "i:check", review: "i:eye", branch: "i:branch", pages: "i:page", hidden: "i:eyeOff", archived: "i:archive" };
+const MARKS: Record<string, string> = { unread: "unread", working: "live", live: "live", with: "live", needs: "needs", idle: "ring", todo: "ring", done: "i:check", clear: "i:check", stuck: "i:x", ready: "i:check", review: "i:eye", branch: "i:branch", pages: "i:page", hidden: "i:eyeOff", archived: "i:archive" };
 function Mark({ f }: { f: string }) {
   const m = MARKS[f] || "i:status";
   return <span className="fb-mark">{m.startsWith("i:") ? <Icon name={m.slice(2) as IconName} /> : <i className={`fb-dot fb-dot--${m}`} />}</span>;
@@ -344,6 +345,8 @@ function FbMenuBox({ name, k, b, list, pages, groups, clear }: { name: ScopeName
       <p className="fb-none">{words ? `No ${m.label.toLowerCase()} called “${find.trim()}”.` : `No ${m.label.toLowerCase()}s yet.`}</p>
     );
   }
+  const unreadCounts = useUnreadCounts();
+  const markAllFoot = name === "feed" && k === "status" && unreadCounts.updates > 0;
   const foot = k !== "status" && (scope[k].length || (k === "page" && scope.group.length));
   return (
     <div className={`fb-menu${k === "page" ? " fb-menu--ctx" : ""}`} role="menu" aria-label={k === "page" ? "Your feed, a page or a group" : m.label}>
@@ -364,6 +367,19 @@ function FbMenuBox({ name, k, b, list, pages, groups, clear }: { name: ScopeName
         <div className="fb-foot">
           <button type="button" onClick={clear}>
             Clear
+          </button>
+        </div>
+      ) : markAllFoot ? (
+        <div className="fb-foot">
+          <button
+            type="button"
+            title="Mark unread updates read (keeps Needs you)"
+            onClick={() => {
+              void markAllRead();
+              close();
+            }}
+          >
+            Mark all read
           </button>
         </div>
       ) : null}
@@ -419,28 +435,31 @@ function FeedSortMenu({ sort, onPick }: { sort: FeedSort; onPick: (s: FeedSort) 
 
 // How the feed shows, at the bar's end: one button, the icon of the view it shows, with no label, and a menu of the
 // views: a row of buttons was distracting.
-const FEED_VIEWS: [string, IconName, string][] = [
+export type FeedView = "cards" | "compact" | "inbox" | "pictures";
+const FEED_VIEWS: [FeedView, IconName, string][] = [
   ["cards", "cards", "Cards"],
   ["compact", "steps", "Compact"],
+  ["inbox", "inbox", "Inbox"],
   ["pictures", "image", "Pictures"],
 ];
-export const feedViewOf = (v: string) => (v === "compact" || v === "pictures" ? v : "cards");
+export const feedViewOf = (v: string): FeedView => (v === "compact" || v === "inbox" || v === "pictures" ? v : "cards");
 function FeedViewMenu({ F }: { F: FeedList | null }) {
   const [kept, setView] = usePref("feedView", "cards");
   const on = feedViewOf(kept);
   const open = useBar((s) => s.open === "view");
   const close = useCallback(() => setBar({ open: null }), []);
   const ref = useDismiss<HTMLDivElement>(open, close);
+  const counts = useUnreadCounts();
   const [, ico, label] = FEED_VIEWS.find(([k]) => k === on) || FEED_VIEWS[0];
-  const pick = (k: string) => {
+  const pick = (k: FeedView) => {
     setView(k);
     close();
     // Compact and Pictures show more at a time: the rest of their first hundred come.
-    if (k !== "cards" && F?.ask && F.next && F.list.length < 100) loadFeed(F.ask, { more: true, n: 100 - F.list.length });
+    if (k !== "cards" && k !== "inbox" && F?.ask && F.next && F.list.length < 100) loadFeed(F.ask, { more: true, n: 100 - F.list.length });
   };
   return (
     <div className="fb-f fb-show" ref={ref}>
-      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Show as ${label}`} title={`${label}: show the feed as cards, compact rows or pictures`} onClick={() => setBar({ open: open ? null : "view", find: "" })}>
+      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Show as ${label}`} title={`${label}: show the feed as cards, compact rows, inbox or pictures`} onClick={() => setBar({ open: open ? null : "view", find: "" })}>
         <Icon name={ico} />
       </button>
       {open && (
@@ -452,10 +471,25 @@ function FeedViewMenu({ F }: { F: FeedList | null }) {
                   <Icon name={i} />
                 </span>
                 <span className="fb-nm">{l}</span>
+                {k === "inbox" && counts.total > 0 && <span className="fb-n">{counts.total}</span>}
                 <span className="fb-on">{on === k && <Icon name="check" />}</span>
               </button>
             ))}
           </div>
+          {counts.updates > 0 && (
+            <div className="fb-foot">
+              <button
+                type="button"
+                title="Mark unread updates read (keeps Needs you)"
+                onClick={() => {
+                  void markAllRead();
+                  close();
+                }}
+              >
+                Mark all read
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

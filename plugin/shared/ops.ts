@@ -211,6 +211,9 @@ export type ServerOp =
   | { t: "bell.seen"; user: string }
   | { t: "bell.clear"; user: string }
   | { t: "bell.dismiss"; user: string; key: string; failed?: string }
+  | { t: "thread.read"; user: string; post: string; at?: string }
+  | { t: "thread.unread"; user: string; post: string }
+  | { t: "thread.read_all"; user: string; posts?: string[]; at?: string }
   | { t: "news.add"; user: string; items: Omit<NewsItem, "at">[] }
   // A page's update archived off a person's feed (`moved`: when the page last moved up it), or back (`on: false`).
   | { t: "feed.archive"; user: string; page: string; moved?: string; on?: boolean }

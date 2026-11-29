@@ -60,7 +60,7 @@ export interface SideView extends FeedView {
 export type Side = Omit<SideQ, "watching">;
 
 // A thread's row: what lists, links, counts and chips read of it.
-export const ROW = ["id", "agent", "label", "title", "state", "effective", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "public", "owner", "visibility", "show_work", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "launch", "rev", "cloud", "open_questions", "asking", "failed", "guest_of", "pickup", "talk", "started_from", "side_at"] as const;
+export const ROW = ["id", "agent", "label", "title", "state", "effective", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "public", "owner", "visibility", "show_work", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "launch", "rev", "cloud", "open_questions", "asking", "failed", "guest_of", "pickup", "talk", "started_from", "side_at", "unread", "unread_reason", "notable_at"] as const;
 type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>>;
 export function rowOf(s: RowFields & { id: string }, ws: Workspaces | null): Thread {
   const out: Thread = { workspaces: ws ? ws.of(s) : [], id: s.id };
@@ -230,9 +230,21 @@ export function sideOf(v: SideView): Side {
   // And the threads people started themselves (talks): every active one (so @ can reference them) and any archived one named here.
   for (const t of v.talks || []) if (!t.archived || named.has(t.id)) put("thread", t.id, rowOf(t, ws));
 
+  // Live unread and needs-you summary for Feed badge and browser tab title.
+  const dismissed = v.dismissed || {};
+  const gone = (key: string, at: string | null | undefined) => key in dismissed && !(dismissed[key] < (at || ""));
+  const feedThreads = [...v.sessions, ...(v.talks || [])].filter((s) => !shelf(s) && !v.offFeed?.has(s.id) && !hiddenAgents.has(s.agent));
+  const failedRoutines =
+    (v.routines || []).filter((r) => !r.archived && r.on && !!r.live_v && r.fails >= 2 && !gone(r.id, r.last?.at)).length +
+    (v.agents || []).filter((a) => a.mine !== false).reduce((n, a) => n + (a.routines?.failed || []).filter((r) => !gone(`${a.id}/${r.id}`, r.at)).length, 0);
+  const needsThreads = feedThreads.filter((s) => s.effective === "needs").length;
+  const unreadUpdates = feedThreads.filter((s) => s.unread && s.effective !== "needs").length;
+  const needsTotal = needsThreads + failedRoutines;
+  const unread_counts = { total: needsTotal + unreadUpdates, needs: needsTotal, updates: unreadUpdates };
+
   // `added`: the bell's notifications, each `seen` or not (main.ts, addedFor). `dismissed`:
   // the routines' failures they took off Needs you.
-  return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, images: v.images || [], boxes: v.boxes || [] } };
+  return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [] } };
 }
 
 // What changed between two answers: the records to put (new or different, as JSON says), the keys gone, and the

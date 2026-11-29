@@ -78,6 +78,10 @@ export interface State {
   bell_cleared: Record<string, Iso>;
   // Lines each person took off the bell: account id -> line key -> when what they dismissed happened (or ""). Server only.
   bell_dismissed: Record<string, Record<string, string>>;
+  // Per-person thread read cursors and manual unread toggles. Server only.
+  thread_reads?: Record<string, Record<string, ThreadRead>>;
+  // Per-person unread watermark: activity at or before this time starts read unless manually marked unread. Server only.
+  unread_since?: Record<string, Iso>;
   // Threads started on a routine from its page, by routine key, newest 20. Server only.
   routine_threads: Record<string, RoutineThread[]>;
   // Each person's settings, by account id. Server only.
@@ -96,6 +100,12 @@ export interface State {
 }
 
 // What reads threads whose history is out of memory (store.ts).
+export interface ThreadRead {
+  read_at?: Iso | null;
+  manual_unread?: boolean;
+}
+export type UnreadReason = "permission" | "question" | "needs_you" | "turn" | "pr" | "flag" | "reply";
+
 export interface ColdHistory {
   has(post: string): boolean;
   summary(post: string): FeedSummary | undefined;

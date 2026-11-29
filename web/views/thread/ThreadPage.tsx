@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { agentName, postOwner } from "../../lib/agents.ts";
 import { hueVars } from "../../lib/format.ts";
+import { clearManualKeep, markRead, wasManuallyKept } from "../../lib/read.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { agentHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
@@ -77,6 +78,30 @@ export function ThreadPage() {
   const around = route.name === "session" ? route.msg || undefined : undefined;
   const open = useOpenThread(id, { around });
   const detail = open?.detail || null;
+  // Auto-mark-read after brief foreground viewing unless the user manually marked this thread unread.
+  useEffect(() => {
+    if (!id || !detail?.unread || wasManuallyKept(id)) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      if (document.visibilityState !== "visible" || wasManuallyKept(id)) return;
+      timer = setTimeout(() => {
+        if (document.visibilityState === "visible" && !wasManuallyKept(id)) void markRead(id, { silent: true });
+      }, 1200);
+    };
+    schedule();
+    const onVis = () => {
+      if (timer) clearTimeout(timer);
+      schedule();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [id, detail?.unread]);
+  useEffect(() => {
+    if (id) clearManualKeep(id);
+  }, [id]);
   // Another thread: its sections fold as they do by default, and each list is back to its cut. ?messages=all shows
   // its whole conversation, and scrolls to it once it's drawn; ?ask= scrolls to that question; ?msg= jumps to a message.
   const toConvo = useRef(false);

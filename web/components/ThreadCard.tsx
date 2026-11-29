@@ -118,8 +118,16 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
   ].sort((a, b) => a.at.localeCompare(b.at));
   const waiting = !qs.some((q) => q.post === s.id) && waitsElsewhere(s);
   const n = typeof s.messages === "number" ? s.messages : 0;
+  const isNeeds = qs.length > 0 || s.effective === "needs";
+  const postStateCls = [
+    "card post",
+    isNeeds ? "post--ask" : "",
+    s.unread ? "post--unread" : s.effective !== "working" && !isNeeds ? "post--read" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <article className={`card post ${qs.length ? "post--ask" : ""}`} style={hueVars(s.agent)} data-thread={s.id}>
+    <article className={postStateCls} style={hueVars(s.agent)} data-thread={s.id}>
       <PostHead thread={s} page />
       <h2 className="post-title">
         <a href={threadHref(s.id)}>

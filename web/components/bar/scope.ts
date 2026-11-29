@@ -63,11 +63,12 @@ export function useHereAsk(name: HereName, id: string | null | undefined, q: str
   return on && id ? hereAsk(name, id, here, filter, q) : null;
 }
 // The feed's ask: of others' threads, what you follow and are in (feed.ts), narrowed and sorted as its bar says.
-export function feedAsk(scope: Scope, status: string, q: string, sort: FeedSort = "started"): string {
+export function feedAsk(scope: Scope, status: string, q: string, sort: FeedSort = "started", order = ""): string {
   const p = new URLSearchParams();
   p.set("feed", "1");
   if (status !== "all") p.set("filter", status);
   if (sort !== "started") p.set("sort", sort);
+  if (order) p.set("order", order);
   for (const k of SCOPE_KEYS) if (scope[k].length) p.set(k, scope[k].join(","));
   if (q) p.set("q", q);
   return p.toString();
@@ -100,7 +101,7 @@ export function lensOf(name: ScopeName, F: FeedList | null, status: string): Len
   if (name === "feed")
     return {
       keys: FEED_KEYS,
-      states: () => ([["all", "Any status"], ...FILTERS.slice(0, 4), ["pages", "Pages"], ...FILTERS.slice(4)] as [string, string][]).filter(([k]) => (F ? k in F.counts.states : !["pages", "hidden"].includes(k) || k === status)),
+      states: () => ([["all", "Any status"], ...FILTERS.slice(0, 5), ["pages", "Pages"], ...FILTERS.slice(5)] as [string, string][]).filter(([k]) => (F ? k in F.counts.states : !["pages", "hidden"].includes(k) || k === status)),
     };
   if (name === "tasks") return tasksLens as unknown as Lens;
   if (name === "worktrees") return worktreesLens as unknown as Lens;

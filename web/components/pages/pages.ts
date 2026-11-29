@@ -42,19 +42,21 @@ export const pagePost = (p: PageRec, by: By | null | undefined): Thread | undefi
 
 export const shelf = (s: Pick<Thread, "archived" | "hidden">) => (s.archived ? "archived" : s.hidden ? "hidden" : null);
 // The feed's state pills, as a page's threads bar has them.
-export const FILTERS: [string, string][] = [["working", "Running"], ["needs", "Needs you"], ["idle", "Idle"], ["done", "Done"], ["hidden", "Hidden"], ["archived", "Archived"]];
+export const FILTERS: [string, string][] = [["unread", "Unread"], ["working", "Running"], ["needs", "Needs you"], ["idle", "Idle"], ["done", "Done"], ["hidden", "Hidden"], ["archived", "Archived"]];
 export const inFilter = (s: Thread, f: string) =>
   f === "archived" || f === "hidden"
     ? shelf(s) === f
     : !shelf(s) &&
       (f === "all" ||
-        (f === "working"
-          ? ["working", "waiting"].includes(s.effective)
-          : f === "idle"
-            ? ["done", "idle"].includes(s.effective) && !s.finished
-            : f === "done"
-              ? ["done", "idle"].includes(s.effective) && !!s.finished
-              : s.effective === f));
+        (f === "unread"
+          ? !!s.unread
+          : f === "working"
+            ? ["working", "waiting"].includes(s.effective)
+            : f === "idle"
+              ? ["done", "idle"].includes(s.effective) && !s.finished
+              : f === "done"
+                ? ["done", "idle"].includes(s.effective) && !!s.finished
+                : s.effective === f));
 // What needs you first, then what's running, then idle, then done, latest first in each.
 const barRank = (s: Thread) => (s.effective === "needs" ? 0 : s.effective === "working" || s.effective === "waiting" ? 1 : s.finished ? 3 : 2);
 export const barSort = (list: Thread[]) => [...list].sort((a, b) => barRank(a) - barRank(b) || (b.updated || b.started).localeCompare(a.updated || a.started));

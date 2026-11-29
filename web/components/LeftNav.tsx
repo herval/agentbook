@@ -8,6 +8,7 @@ import { agentName, connecting, hiddenAgent, offlineWhy, presence, sortAgents } 
 import { hideAgent } from "./Visibility.tsx";
 import { ago, hueVars, plural } from "../lib/format.ts";
 import { usePref } from "../lib/hooks.ts";
+import { openInbox, useUnreadCounts } from "../lib/read.ts";
 import { agentHref, NO_SCOPE, personHref, scopeHref, threadHref, useRoute } from "../lib/route.ts";
 import { sidebarAgents } from "../lib/sidebar.ts";
 import { threadRow, useApp } from "../lib/store.ts";
@@ -111,14 +112,28 @@ export function LeftNav() {
   const [feedFilter] = usePref("feedFilter", "all");
   const [feedSort] = usePref("feedSort", "started");
   const [feedScopePref] = usePref<Scope>("feedScope", NO_SCOPE);
+  const counts = useUnreadCounts();
   if (SCOPED.includes(route.name) && route.scope) lastScope = route.scope;
   const feedHrefScope = hasScope(lastScope) ? lastScope : cleanScope(feedScopePref);
   const agents = useAgentsNav(folded, fold);
   const r = route.name;
   const tab = r === "person" && route.tab === "agents" && route.id === me;
+  const feedBadge = counts.total ? (
+    <span
+      className={`nav-unread-pill${counts.needs ? " nav-unread-pill--sun" : " nav-unread-pill--blue"}`}
+      title={counts.needs ? `${plural(counts.needs, "item")} waiting on you — open Inbox` : `${plural(counts.updates, "unread update")} — open Inbox`}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openInbox();
+      }}
+    >
+      {counts.total}
+    </span>
+  ) : null;
   return (
     <ul className="nav nav--top">
-      <NavRow k="feed" href={scopeHref("feed", feedHrefScope, feedFilter !== "all" ? feedFilter : null, feedSort !== "started" ? feedSort : null)} ico="home" label="Feed" on={r === "feed"} folded={folded} onFold={fold} />
+      <NavRow k="feed" href={scopeHref("feed", feedHrefScope, feedFilter !== "all" ? feedFilter : null, feedSort !== "started" ? feedSort : null)} ico="home" label="Feed" n={feedBadge} on={r === "feed"} folded={folded} onFold={fold} />
       {NAV_TABS.map((t) => (
         <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me, data)} folded={folded} onFold={fold} />
       ))}
@@ -254,7 +269,7 @@ const AGENT_THREADS = 5;
 function AgentThreads({ a, open, shut, here }: { a: AgentRow; open: Thread[]; shut: boolean; here: Thread | null }) {
   const rows = shut ? [] : open.slice(0, AGENT_THREADS);
   if (here?.agent === a.id && !rows.some((s) => s.id === here.id)) rows.push(here);
-  const dot = (s: Thread) => (s.effective === "needs" ? "needs" : s.effective === "working" ? "live" : s.finished ? "done" : s.effective === "done" || s.archived ? "stale" : "open");
+  const dot = (s: Thread) => (s.effective === "needs" ? "needs" : s.unread ? "unread" : s.effective === "working" ? "live" : s.finished ? "done" : s.effective === "done" || s.archived ? "stale" : "open");
   const note = (s: Thread) => (s.effective === "needs" ? "needs you" : s.effective === "working" ? "live" : s.finished ? "done" : ago(s.updated || s.started));
   const all = !shut && open.length > rows.length;
   if (!rows.length && !all) return null;
@@ -263,7 +278,7 @@ function AgentThreads({ a, open, shut, here }: { a: AgentRow; open: Thread[]; sh
       <ul className="wip-nav" aria-label={`${a.name}'s threads`}>
         {rows.map((s) => (
           <li key={s.id}>
-            <a className={here?.id === s.id ? "is-on" : undefined} href={threadHref(s.id)} title={s.title || s.label} style={hueVars(a.id)}>
+            <a className={[here?.id === s.id ? "is-on" : "", s.unread ? "is-unread" : ""].filter(Boolean).join(" ") || undefined} href={threadHref(s.id)} title={s.title || s.label} style={hueVars(a.id)}>
               <span className="wip-dot">
                 <i className={`dot dot--${dot(s)}`} />
               </span>

@@ -53,6 +53,12 @@ function readPref<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
+export function setPref<T>(key: string, v: T) {
+  try {
+    localStorage.setItem(`agentbook.${key}`, typeof v === "string" ? v : JSON.stringify(v));
+  } catch {}
+  for (const fn of prefSubs.get(key) || []) fn();
+}
 export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
   const sub = useCallback((fn: () => void) => {
     if (!prefSubs.has(key)) prefSubs.set(key, new Set());
@@ -67,12 +73,7 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
     }
   });
   const value = raw == null ? fallback : readPref(key, fallback);
-  const set = useCallback((v: T) => {
-    try {
-      localStorage.setItem(`agentbook.${key}`, typeof v === "string" ? v : JSON.stringify(v));
-    } catch {}
-    for (const fn of prefSubs.get(key) || []) fn();
-  }, [key]);
+  const set = useCallback((v: T) => setPref(key, v), [key]);
   return [value, set];
 }
 

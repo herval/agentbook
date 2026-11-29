@@ -87,6 +87,8 @@ export const ICONS = {
   grid: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 10h17M3.5 15h17M10 4.5v15"/>',
   lines: '<path d="M5 7h14M5 12h14M5 17h9"/>',
   cards: '<rect x="4" y="3.5" width="16" height="7.5" rx="2"/><rect x="4" y="13" width="16" height="7.5" rx="2"/>',
+  inbox: '<path d="M21 13h-5.5l-1.8 2.5h-3.4L8.5 13H3"/><path d="M5.5 5.2 3 13v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5l-2.5-7.8A2 2 0 0 0 16.6 4H7.4a2 2 0 0 0-1.9 1.2z"/>',
+  later: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
   board: '<rect x="3.5" y="4" width="4.6" height="16" rx="1.4"/><rect x="9.7" y="4" width="4.6" height="11" rx="1.4"/><rect x="15.9" y="4" width="4.6" height="7" rx="1.4"/>',
   timeline: '<path d="M12 3v18"/><circle cx="12" cy="7" r="1.8"/><circle cx="12" cy="16" r="1.8"/><path d="M10.2 7H4.5M13.8 16h5.7"/>',
   sort: '<path d="M7.5 18.5v-13M4.5 8.5l3-3 3 3M16.5 5.5v13M13.5 15.5l3 3 3-3"/>',

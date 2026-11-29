@@ -29,6 +29,37 @@ route("POST", "/api/bell/dismiss", async (req, res) => {
   commit({ t: "bell.dismiss", user: req.user.id, key, failed: str(b.at, 40) || "" });
   ok(res);
 });
+route("POST", "/api/threads/:id/read", (req, res, { params }) => {
+  if (!req.user) return fail(res, 403, "Sign in to mark threads read.");
+  const id = str(params.id, 200);
+  const v = viewForReq(req);
+  if (!v.sessions.some((x) => x.id === id) && !(v.talks || []).some((x) => x.id === id)) return fail(res, 404, "No such thread");
+  commit({ t: "thread.read", user: req.user.id, post: id });
+  pushLive();
+  ok(res);
+});
+route("POST", "/api/threads/:id/unread", (req, res, { params }) => {
+  if (!req.user) return fail(res, 403, "Sign in to mark threads unread.");
+  const id = str(params.id, 200);
+  const v = viewForReq(req);
+  if (!v.sessions.some((x) => x.id === id) && !(v.talks || []).some((x) => x.id === id)) return fail(res, 404, "No such thread");
+  commit({ t: "thread.unread", user: req.user.id, post: id });
+  pushLive();
+  ok(res);
+});
+route("POST", "/api/feed/read-all", async (req, res) => {
+  if (!req.user) return fail(res, 403, "Sign in to mark threads read.");
+  const b = await readBody<{ posts?: unknown[] }>(req);
+  const v = viewForReq(req);
+  const posts = Array.isArray(b.posts)
+    ? b.posts.filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, 500)
+    : ([...v.sessions, ...(v.talks || [])] as { id: string; unread?: boolean; effective?: string }[]).filter((s) => s.unread && s.effective !== "needs").map((s) => s.id);
+  if (posts.length) {
+    commit({ t: "thread.read_all", user: req.user.id, posts });
+    pushLive();
+  }
+  ok(res, { count: posts.length });
+});
 route("POST", "/api/pins", async (req, res) => {
   const b = await readBody<{ post?: string; pinned?: boolean }>(req);
   const id = str(b.post, 200);

@@ -355,6 +355,9 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "bell.seen":
       case "bell.clear":
       case "bell.dismiss":
+      case "thread.read":
+      case "thread.unread":
+      case "thread.read_all":
       case "feed.archive":
       case "routine.thread":
       case "prefs.set":

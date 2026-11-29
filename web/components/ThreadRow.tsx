@@ -2,6 +2,7 @@ import { useState } from "react";
 import { agentName, postOwner } from "../lib/agents.ts";
 import { post } from "../lib/api.ts";
 import { ago, pageStyle } from "../lib/format.ts";
+import { markRead, markUnread } from "../lib/read.ts";
 import { pageHref, threadHref } from "../lib/route.ts";
 import { agentOf, threadRow, useApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
@@ -30,12 +31,41 @@ function guestInText(host: Thread | null): string {
 export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Thread } & RowOpts) {
   const hostId = guestHostId(s);
   const host = useApp((st) => (hostId ? threadRow(hostId, st) : null));
+  const isNeeds = s.effective === "needs";
+  const rowCls = [
+    "act-row",
+    isNeeds ? "act-row--ask" : "",
+    s.unread ? "act-row--unread" : s.effective !== "working" && !isNeeds ? "act-row--read" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const quickBtn =
+    !s.archived && !s.hidden ? (
+      <button
+        type="button"
+        className="row-quick"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          void (s.unread ? markRead(s.id, { label: s.label || s.title }) : markUnread(s.id, { label: s.label || s.title }));
+        }}
+      >
+        {s.unread ? (
+          <>
+            <Icon name="check" />
+            Read
+          </>
+        ) : (
+          "Unread"
+        )}
+      </button>
+    ) : null;
   // A thread of yours: your face, and who's in it.
   if (s.talk) {
     const gs = guestsOn(s);
     const where = [s.mine === false ? `@${s.owner}'s` : "Yours", gs.length ? `with ${gs.map((g) => agentOf(g.agent).name).join(", ")}` : ""].filter(Boolean).join(" · ");
     return (
-      <a className="act-row" href={threadHref(s.id)}>
+      <a className={rowCls} href={threadHref(s.id)}>
         {s.mine === false ? <PersonAvatar who={s.owner} /> : <YouAvatar />}
         <span>
           <b>
@@ -58,13 +88,14 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
         ) : s.archived ? (
           <span className="chip">Archived</span>
         ) : null}
+        {quickBtn}
         <time>{ago(s.updated || s.started)}</time>
       </a>
     );
   }
   const where = [agent ? agentName(s.agent) : "", guestInText(host), repo && s.repo ? s.repo : "", s.mine === false ? `@${postOwner(s)}'s` : ""].filter(Boolean).join(" · ");
   return (
-    <a className="act-row" href={threadHref(s.id)}>
+    <a className={rowCls} href={threadHref(s.id)}>
       <Avatar agent={s.agent} size="av--sm" on={s.effective === "working" ? "active" : false} />
       <span>
         <b>
@@ -78,6 +109,7 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
         <small>{where}</small>
       </span>
       <StatusChip thread={s} />
+      {quickBtn}
       <time>{ago(s.updated || s.started)}</time>
     </a>
   );

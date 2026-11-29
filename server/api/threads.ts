@@ -7,7 +7,7 @@ import { isMode, RUNTIMES, runtimeOfThread, threadCapsOf } from "../../plugin/sh
 import { RUN_CODE_MAX } from "../../plugin/shared/protocol.ts";
 import type { Device } from "../relay.ts";
 import type { Session } from "../../plugin/shared/types.ts";
-import { blobs, relay, work } from "../core/state.ts";
+import { blobs, commit, relay, work } from "../core/state.ts";
 import { fail, modelName, ok, readBody, route, str } from "../core/http.ts";
 import { noFullAccess } from "../core/guards.ts";
 import type { Res, Viewer } from "../core/http.ts";
@@ -136,6 +136,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   // What the others in its conversation said since it last heard (its guests, or the thread it's a guest in) comes with
   // it: not with a slash command, which its agent runs as it's written.
   const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), links), command ? null : threadNewsFor(p.id)].filter(Boolean).join("\n\n");
+  if (req.user) commit({ t: "thread.read", user: req.user.id, post: p.id });
   // `queue`: while its turn runs, it waits for the turn to end.
   await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}) }, { after: () => { if (!command) resetPingHops(p.id); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
 });
@@ -466,6 +467,7 @@ route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
   if (!q || !isOwner(req, r.D)) return fail(res, 404, "No such question");
   if (q.answered) return fail(res, 409, "Already answered");
   if (q.routine) return answerRoutineQuestion(req, res, r.D, q, b);
+  if (req.user && q.post) commit({ t: "thread.read", user: req.user.id, post: relay.idOf(r.D, q.post) });
   // Allow + Auto (`mode`): allowed, and its thread switched to that mode; not to Full access, which needs its own pick.
   const mode = !b.skip && b.value === "allow" && q.kind === "permission" && isMode(b.mode) && b.mode !== "full" ? b.mode : null;
   await steer(req, res, r.D, "post.answer", { post: q.post, qid: q.id, ...(b.skip ? { skip: true } : { value: str(b.value, 2000) }), user: viewerName(req), ...(mode ? { mode } : {}) });
