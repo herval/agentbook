@@ -4,7 +4,6 @@
 import { agentName, machineOf, postOwner, tildeOn, verb, workspaceIds, workspaces, wsWhere } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { setDraft } from "../../lib/hooks.ts";
-import { markRead, markUnread } from "../../lib/read.ts";
 import { agentHref, go, groupHref, noteHref, pageHref, personHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
 import { copyShareLink } from "../../lib/links.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
@@ -476,23 +475,6 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
           )}
         </div>
       </div>
-      {!s.archived && !s.hidden && (
-        <button
-          type="button"
-          className="read-toggle"
-          title={s.unread ? "Mark read" : "Mark unread"}
-          onClick={() => void (s.unread ? markRead(s.id, { label: s.label || s.title }) : markUnread(s.id, { label: s.label || s.title }))}
-        >
-          {s.unread ? (
-            <>
-              <Icon name="check" />
-              <span>Mark read</span>
-            </>
-          ) : (
-            <span>Mark unread</span>
-          )}
-        </button>
-      )}
       {!page && (
         <button
           className="icon-btn"
