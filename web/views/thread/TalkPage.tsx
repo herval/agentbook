@@ -23,12 +23,15 @@ import { Hl } from "../../components/post/util.tsx";
 import { Bubble, SaidText } from "../../components/thread/Bubble.tsx";
 import { GuestLive, PingToggle, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
 import { AskBlock, InConvo, askSpot } from "../../components/post/Ask.tsx";
+import { Actions } from "../../components/thread/Actions.tsx";
+import { Cover, FileChip, isPicFile } from "../../components/thread/FileChip.tsx";
+import type { FileLike } from "../../components/thread/FileChip.tsx";
 import { Answered } from "../../components/thread/guest-convo.tsx";
 import { setTalkTo, talkRows, talkTarget, talkToNow, useTalkTo } from "../../components/thread/guest-rows.ts";
 import type { Guest } from "../../components/thread/guest-rows.ts";
 import { StagedChips, stage } from "../../components/thread/staged.tsx";
 import type { SaidMsg } from "../../components/thread/types.ts";
-import { replyTalk, talkArchive, talkOut, useTalkSending } from "./talk.ts";
+import { replyTalk, talkOut, useTalkSending } from "./talk.ts";
 import { PeopleLane } from "../../components/people/PeopleLane.tsx";
 
 // Who sees a thread of yours, said of one that isn't.
@@ -95,6 +98,10 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
               <i className="pulse" />
               Working
             </span>
+          ) : s.archived ? (
+            <span className="chip" title="Archived: writing in it brings it back">
+              Archived
+            </span>
           ) : null}
         </div>
       </div>
@@ -110,7 +117,7 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
           </span>
         </span>
       ) : (
-        <span className="talk-with talk-alone">Just you</span>
+        <span className="talk-with talk-alone">{others ? `Just @${s.owner}` : "Just you"}</span>
       )}
       {full && (
         <button
@@ -226,14 +233,36 @@ function talkConvo(s: Thread, msgs: Message[], qs: Question[], { page = false } 
   ].sort((a, b) => a.at.localeCompare(b.at));
 }
 
+// Files attached to the first message of a talk: pictures as its cover, other files as chips.
+function TalkFirstFiles({ s, page = false }: { s: Thread; page?: boolean }) {
+  const files: FileLike[] = (s.first?.files || []).map((f) => ({ ...f, from: "human", post: s.id }));
+  if (!files.length) return null;
+  const pics = files.filter(isPicFile);
+  const rest = files.filter((f) => !isPicFile(f));
+  return (
+    <>
+      {pics.length > 0 && <Cover pics={pics} count={pics.length} page={page} />}
+      {rest.length > 0 && (
+        <div className="files-row">
+          {rest.map((f) => (
+            <FileChip key={f.id} f={f} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function TalkCard({ thread: s }: { thread: Thread }) {
   const questions = useApp((st) => st.data?.questions) || [];
   const own = (s as ThreadDetail).questions;
   const qs = threadQs(s, Array.isArray(own) ? own : questions).filter((q) => !q.answered);
   const msgs = s.last_messages || [];
   const href = threadHref(s.id);
+  const going = guestsOn(s).some((g) => g.effective === "working" || g.effective === "starting");
+  const showComments = s.mine !== false || msgs.length > 0 || qs.length > 0 || going;
   return (
-    <article className={`card post talk-card ${qs.length ? "post--ask" : ""}`}>
+    <article className={`card post talk-card ${qs.length ? "post--ask" : ""}`} data-thread={s.id}>
       <TalkHead s={s} />
       <h2 className="post-title">
         <a href={href}>
@@ -245,18 +274,22 @@ export function TalkCard({ thread: s }: { thread: Thread }) {
           <SaidText text={s.text} s={s} />
         </div>
       )}
-      <div className="comments">
-        {typeof s.messages === "number" && s.messages > msgs.length && (
-          <a className="more-c" href={href}>
-            View all {s.messages} replies
-          </a>
-        )}
-        {talkConvo(s, msgs, qs).map((c) => (
-          <Fragment key={c.key}>{c.node}</Fragment>
-        ))}
-        <GuestLive s={s} />
-        <TalkReplyBox s={s} msgs={msgs} />
-      </div>
+      <TalkFirstFiles s={s} />
+      <Actions thread={s} />
+      {showComments && (
+        <div className="comments">
+          {typeof s.messages === "number" && s.messages > msgs.length && (
+            <a className="more-c" href={href}>
+              View all {s.messages} replies
+            </a>
+          )}
+          {talkConvo(s, msgs, qs).map((c) => (
+            <Fragment key={c.key}>{c.node}</Fragment>
+          ))}
+          <GuestLive s={s} />
+          <TalkReplyBox s={s} msgs={msgs} />
+        </div>
+      )}
     </article>
   );
 }
@@ -347,7 +380,7 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
           <span className="sep">/</span>
           <span>{s.title}</span>
         </p>
-        <article className="card post post--full talk-card">
+        <article className="card post post--full talk-card" data-thread={s.id}>
           <TalkHead s={s} full />
           <h1 className="post-title post-title--big">
             <Hl text={s.title} />
@@ -357,6 +390,8 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
               <SaidText text={s.text} s={s} />
             </div>
           )}
+          <TalkFirstFiles s={s} page />
+          <Actions thread={s} watch={false} />
           <div className="comments">
             {convo.length ? (
               convo.map((c) => (
@@ -392,14 +427,6 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
             <dd>{s.mine === false ? SEES[levelOf(s.visibility)] : <VisCorner kind="talk" id={s.id} level={s.visibility} label words={privateWords(s)} />}</dd>
           </dl>
           {s.mine !== false && <ThreadPeople s={s} />}
-          {s.mine !== false && (
-            <div className="side-acts">
-              <BusyButton className="btn btn--line" run={() => talkArchive(s.id, !!s.archived)}>
-                <Icon name="archive" />
-                {s.archived ? "Unarchive" : "Archive"}
-              </BusyButton>
-            </div>
-          )}
         </section>
       </aside>
     </div>

@@ -39,6 +39,11 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
         {s.mine === false ? <PersonAvatar who={s.owner} /> : <YouAvatar />}
         <span>
           <b>
+            {s.pinned && (
+              <span className="row-pin" title="Pinned">
+                <Icon name="pin" />
+              </span>
+            )}
             <Hl text={s.title} />
           </b>
           <small>{where}</small>
@@ -50,6 +55,8 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
             <i className="pulse" />
             Working
           </span>
+        ) : s.archived ? (
+          <span className="chip">Archived</span>
         ) : null}
         <time>{ago(s.updated || s.started)}</time>
       </a>

@@ -2,7 +2,7 @@
 // ended with (how long it worked, its steps, its files), its card's files that aren't in its cover, the to-dos it
 // keeps for you, and on its page the tasks it's on.
 import { post } from "../../lib/api.ts";
-import { ago, dur, firstLine, plural, webUrl } from "../../lib/format.ts";
+import { ago, dur, firstLine, isTalkId, plural, webUrl } from "../../lib/format.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import { go, taskHref, threadHref } from "../../lib/route.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
@@ -10,6 +10,7 @@ import { reloadFeed } from "../../lib/feed.ts";
 import { toast } from "../../lib/toast.ts";
 import type { CleanBranch, TaskRow, Thread } from "../../lib/types.ts";
 import { runtimeOfRow, waits } from "../../lib/agents.ts";
+import { talkArchive } from "../../views/thread/talk.ts";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
 import { LinkUrls } from "../post/Ask.tsx";
@@ -76,6 +77,10 @@ async function setFlag(id: string, flag: string, on: boolean) {
     const r = await post("/api/pins", { post: id, pinned: on });
     // Pinned threads go on top of the feed: it's asked for again, to put it there.
     if (r.ok && getApp().route.name === "feed") reloadFeed();
+    return;
+  }
+  if (flag === "archived" && isTalkId(id)) {
+    await talkArchive(id, !on);
     return;
   }
   const r = await post<{ slept?: boolean; cleans?: string; clean?: CleanBranch }>(`/api/sessions/${encodeURIComponent(id)}/flag`, { [flag]: on });
@@ -155,12 +160,12 @@ export async function applyCloud(e: React.MouseEvent<HTMLButtonElement>, id: str
 }
 
 export function Actions({ thread: s, watch = true }: { thread: Thread; watch?: boolean }) {
-  const stop = stoppable(s) && !showsLive(s) ? <StopButton s={s} className="" /> : null;
+  const stop = !s.talk && stoppable(s) && !showsLive(s) ? <StopButton s={s} className="" /> : null;
   // An archived thread isn't pinned (archiving unpins it), so it has no Pin, as it has no Hide.
   const pin = s.archived && !s.pinned ? null : <Flag s={s} k="pinned" on={!!s.pinned} label={s.pinned ? "Pinned" : "Pin"} icon="pin" />;
   // One you stopped following comes back by following it again, not by Unarchive.
   const archive = s.off ? <OffButton s={s} className="" /> : <Flag s={s} k="archived" on={!!s.archived} label={s.archived ? "Unarchive" : "Archive"} icon="archive" />;
-  const hide = s.archived ? null : <Flag s={s} k="hidden" on={!!s.hidden} label={s.hidden ? "Unhide" : "Hide"} icon="eyeOff" />;
+  const hide = s.talk || s.archived ? null : <Flag s={s} k="hidden" on={!!s.hidden} label={s.hidden ? "Unhide" : "Hide"} icon="eyeOff" />;
   const look = watch ? (
     <a href={threadHref(s.id)}>
       <Icon name="eye" />
@@ -168,11 +173,21 @@ export function Actions({ thread: s, watch = true }: { thread: Thread; watch?: b
     </a>
   ) : null;
   // Steering is its owner's alone; anyone who can see a post can pin it for themselves, and watch it.
-  if (s.mine === false)
+  if (s.mine === false) {
+    if (!pin && !look) return null;
     return (
       <div className="post-acts">
         {pin}
         {look}
+      </div>
+    );
+  }
+  if (s.talk)
+    return (
+      <div className="post-acts">
+        {pin}
+        {look}
+        {archive}
       </div>
     );
   if (s.rt?.kind === "cloud")

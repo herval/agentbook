@@ -55,6 +55,7 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   page?: string | null;
   // A talk's (a thread of your own): its workspace, the agents in it, and its first message.
   workspace?: string | null;
+  first?: Message;
   workspaces?: string[];
   guest_of?: GuestOf | string | null;
   guests?: Thread[];

@@ -7,7 +7,7 @@ import { post } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { hueVars } from "../../lib/format.ts";
 import { isTalkId } from "../../lib/format.ts";
-import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
+import { agentOf, getApp, threadRecord, threadRow, useApp } from "../../lib/store.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, TaskRow, Thread } from "../../lib/types.ts";
@@ -212,7 +212,7 @@ export function toHintText(threadId: string | null, text: string, { talk = false
   if (!threadId && !talk) return linkHint(null, text, picked);
   // A thread of yours, or the composer starting one: who it brings in, and who else it's to.
   if (talk || isTalkId(threadId)) {
-    const s = threadId ? threadRow(threadId) || null : null;
+    const s = threadId ? threadForReply(threadId) || null : null;
     const named = talkNamed(text, s);
     const joins = named.filter((t) => t.startsWith("agent:")).map((t) => agentOf(t.slice(6)).name);
     const now = s ? talkToNow(s, msgsOf(s)) : [];
@@ -244,7 +244,7 @@ export function toHintText(threadId: string | null, text: string, { talk = false
 }
 export function ToHint({ threadId, text, talk = false, picked = null }: { threadId: string | null; text: string; talk?: boolean; picked?: string | null }) {
   // What it says changes with the thread, its guests, and who a thread of yours's reply goes to.
-  useApp((st) => (threadId ? threadRow(threadId, st) : st.data));
+  useApp((st) => (threadId ? threadRecord(threadId, st) : st.data));
   useTalkTo((st) => (threadId ? st.to[threadId] : null));
   const hint = toHintText(threadId, text, { talk, picked });
   return (

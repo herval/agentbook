@@ -32,7 +32,8 @@ route("POST", "/api/bell/dismiss", async (req, res) => {
 route("POST", "/api/pins", async (req, res) => {
   const b = await readBody<{ post?: string; pinned?: boolean }>(req);
   const id = str(b.post, 200);
-  const s = viewForReq(req).sessions.find((x) => x.id === id);
+  const v = viewForReq(req);
+  const s = v.sessions.find((x) => x.id === id) || (v.talks || []).find((x) => x.id === id);
   if (!s) return fail(res, 404, "No such thread");
   if (b.pinned !== false && s.archived) return fail(res, 409, "It's archived: bring it back to pin it.");
   accounts.pin(req.user.id, id, b.pinned !== false);

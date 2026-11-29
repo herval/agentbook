@@ -298,7 +298,7 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .post-acts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .post-acts button, .post-acts a { display: flex; flex: 1; align-items: center; justify-content: center; gap: 7px; padding: 7px; border: 0; border-radius: 10px; background: none; color: var(--ink-2); font-size: 14px; font-weight: 550; }
 .post-acts button:hover, .post-acts a:hover { background: var(--well); text-decoration: none; }
-.post-acts .is-on { color: var(--hue); }
+.post-acts .is-on { color: var(--hue, var(--ink)); }
 .post-acts [data-drop-branch] { white-space: nowrap; }
 
 .comments { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; margin-bottom: 10px; }
@@ -2014,8 +2014,10 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .vis-corner.is-ro:hover { background: none; color: var(--ink-3); }
 .vis-corner--sm { width: 22px; height: 22px; border-radius: 6px; }
 .vis-corner--sm svg.i { width: 14px; height: 14px; }
+.post-head > .icon-btn { width: 28px; height: 28px; margin: -3px -4px 0 0; border-radius: 8px; }
+.post-head > .icon-btn svg.i { width: 16px; height: 16px; }
 .post-head > .vis-corner { margin: -3px -4px 0 auto; }
-.post-head > .talk-with + .vis-corner { margin-left: -4px; }
+.post-head > .talk-with + .vis-corner, .post-head > .icon-btn + .vis-corner { margin-left: -4px; }
 .ls-t .vis-corner--sm { margin: -2px -4px; }
 .pg-tile { position: relative; }
 .vis-corner--float { position: absolute; top: 8px; right: 8px; z-index: 1; background: var(--card); box-shadow: 0 0 0 1px var(--line); }

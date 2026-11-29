@@ -2,7 +2,7 @@
 // data: who's in a thread, who its box can bring in, and who what you write goes to. Guests.tsx draws them, talk.ts
 // sends to them.
 import { create } from "zustand";
-import { DEFAULT_KIND, hiddenAgent, kindCaps, sortAgents } from "../../lib/agents.ts";
+import { DEFAULT_KIND, hiddenAgent, kindCaps, sortAgents, workspaces } from "../../lib/agents.ts";
 import { agentOf, allRows, getApp, threadRow } from "../../lib/store.ts";
 import type { AgentSeen, Message, Thread } from "../../lib/types.ts";
 import type { SaidMsg } from "./types.ts";
@@ -141,10 +141,22 @@ export function talkRows(s: Thread | null, words: string[], menu = false): Guest
 }
 export function talkNamed(text: string, s: Thread | null): string[] {
   const rows = talkRows(s, []);
-  const named = namesIn(text, rows.map((r) => r.name));
+  const ws = s?.workspace ? workspaces().find((w) => w.id === s.workspace) : null;
   const to: string[] = [];
-  for (const r of rows) if (named.includes(r.name.toLowerCase())) to.push(r.to);
-  return [...new Set(to)];
+  for (const name of namesIn(text, rows.map((r) => r.name))) {
+    const matches = rows.filter((r) => r.name.toLowerCase() === name);
+    const here = matches.filter((r) => r.kind === "in");
+    // A name already in this conversation doesn't also bring in a namesake from another machine. One that isn't brings
+    // in one agent, not each machine's Claude: an online one in the talk's workspace, else the first online or listed.
+    const bring = matches.filter((r) => r.kind === "bring");
+    const one =
+      (ws && bring.find((r) => !agentOf(r.agent).offline && ws.checkouts.some((c) => c.machine === r.machine))) ||
+      bring.find((r) => !agentOf(r.agent).offline) ||
+      (ws && bring.find((r) => ws.checkouts.some((c) => c.machine === r.machine))) ||
+      bring[0];
+    for (const r of here.length ? here : matches.filter((r) => r.kind !== "bring" || r === one)) if (!to.includes(r.to)) to.push(r.to);
+  }
+  return to;
 }
 // Who a thread of yours's reply goes to, once you took one off its To row (by thread).
 export const useTalkTo = create<{ to: Record<string, string[]> }>(() => ({ to: {} }));

@@ -823,6 +823,64 @@ for (let i = 0; i < 30; i++) {
 check(!afterClear.includes("agent=") && !afterClear.includes("workspace=") && !afterClear.includes("status=") && afterClear.includes("sort=oldest"), `Clear all clears saved filters on reload while keeping sort (${afterClear})`);
 await desktop.js(`localStorage.removeItem('agentbook.feedScope'); localStorage.removeItem('agentbook.feedFilter'); localStorage.removeItem('agentbook.feedSort'); localStorage.removeItem('agentbook.feedView');`);
 
+/* ---------- "Just you" posts: mobile composer header, feed card actions, page archive/pin, and guest replies ---------- */
+await iphone.load(`${BASE}/#/`);
+await iphone.click("[data-compose-fab]");
+await sleep(120);
+await iphone.click('.compose--sheet [data-pk$=":agent"] > button');
+await sleep(100);
+await iphone.click('.pk-menu [data-pk-value="~you"]');
+await sleep(120);
+const youSheetHeader = await iphone.js<{ text: string; hasZero: boolean }>(`(() => {
+  const el = document.querySelector('.compose--sheet .compose-sheet-picks');
+  const text = (el?.textContent || '').trim();
+  return { text, hasZero: /\\b0\\b/.test(text) };
+})()`);
+check(youSheetHeader.text.includes("You") && !youSheetHeader.hasZero, `picking You in the mobile composer sheet doesn't render a stray "0" (${JSON.stringify(youSheetHeader.text)})`);
+await iphone.click(".compose-sheet-close");
+await sleep(120);
+
+const talkInfo = await iphone.js<{ soloId: string | null; soloCardHasArchive: boolean; aliceAlone: string; withGuestId: string | null }>(`(() => {
+  const cards = [...document.querySelectorAll('.talk-card')];
+  const solo = cards.find((c) => c.textContent?.includes('Renew littleguys.dev'));
+  const alice = cards.find((c) => c.textContent?.includes('Which buckets can go?'));
+  const withGuest = cards.find((c) => c.textContent?.includes('Why did signups drop Tuesday?'));
+  return {
+    soloId: solo?.getAttribute('data-thread') || null,
+    soloCardHasArchive: !!solo?.querySelector('.post-acts [data-flag="archived"]') && !!solo?.querySelector('.post-acts [data-flag="pinned"]'),
+    aliceAlone: alice?.querySelector('.talk-alone')?.textContent?.trim() || '',
+    withGuestId: withGuest?.getAttribute('data-thread') || null,
+  };
+})()`);
+check(talkInfo.soloId && talkInfo.soloCardHasArchive, "a 'Just you' card on the feed has Pin and Archive actions");
+check(talkInfo.aliceAlone === "Just @alice", `another person's solo post says "Just @alice", not "Just you" (${JSON.stringify(talkInfo.aliceAlone)})`);
+if (talkInfo.soloId) {
+  await iphone.load(`${BASE}/#/threads/${talkInfo.soloId}`);
+  const hasPageArchive = await iphone.js<boolean>(`!!document.querySelector('main .talk-card .post-acts [data-flag="archived"]') && !!document.querySelector('main .talk-card .post-acts [data-flag="pinned"]')`);
+  check(hasPageArchive, "a 'Just you' thread page shows Pin and Archive right in the post on mobile");
+  await iphone.click('main .talk-card .post-acts [data-flag="archived"]');
+  let archivedLabel = "";
+  for (let i = 0; i < 30 && archivedLabel !== "Unarchive"; i++) {
+    archivedLabel = await iphone.js<string>(`document.querySelector('main .talk-card .post-acts [data-flag="archived"]')?.textContent?.trim() || ''`);
+    if (archivedLabel !== "Unarchive") await sleep(100);
+  }
+  check(archivedLabel === "Unarchive", "clicking Archive on a 'Just you' post archives it and flips the button to Unarchive");
+  await iphone.click('main .talk-card .post-acts [data-flag="archived"]');
+  let backLabel = "";
+  for (let i = 0; i < 30 && backLabel !== "Archive"; i++) {
+    backLabel = await iphone.js<string>(`document.querySelector('main .talk-card .post-acts [data-flag="archived"]')?.textContent?.trim() || ''`);
+    if (backLabel !== "Archive") await sleep(100);
+  }
+  check(backLabel === "Archive", "clicking Unarchive brings the 'Just you' post back");
+}
+if (talkInfo.withGuestId) {
+  await desktop.load(`${BASE}/#/threads/${talkInfo.withGuestId}`);
+  await desktop.type(editor, "@Claude check the server logs too");
+  await sleep(100);
+  const hint = await desktop.js<string>(`document.querySelector('.to-hint')?.textContent?.trim() || ''`);
+  check(!/joins? this thread/i.test(hint), `mentioning an already-joined agent in a talk doesn't claim it's joining anew (${JSON.stringify(hint)})`);
+}
+
 ws.close();
 console.log(failures ? `\n${failures} failed` : "\nAll passed");
 process.exit(failures ? 1 : 0);

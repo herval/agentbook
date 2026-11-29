@@ -202,8 +202,13 @@ try {
   check((await owner.post(`/api/talks/${two.id}/send`, { mid: more.mid, thread: "sess-api" })).status === 200 && /^and per week\?/.test(await taken(heron)), "your next message there reaches it as any guest's does");
   check((await owner.post(`/api/talks/${two.id}/guests`, { remove: "sess-api" })).status === 200 && !/You're in herval's own thread/.test((await heron.get("/context")).text || ""), "taken out, it goes on as a thread of its own");
 
-  // ---------- archived, taken out, and after a restart ----------
+  // ---------- pinned, archived, taken out, and after a restart ----------
+  check((await owner.post("/api/pins", { post: tid, pinned: true })).status === 200, "a thread of yours can be pinned");
+  q = await owner.get(`/api/q/thread/${tid}?n=50`);
+  check(q.records?.[`thread:${tid}`]?.pinned === true, "its page reports it as pinned");
   await owner.post(`/api/talks/${tid}`, { archived: true });
+  q = await owner.get(`/api/q/thread/${tid}?n=50`);
+  check(!q.records?.[`thread:${tid}`]?.pinned && (await owner.post("/api/pins", { post: tid, pinned: true })).status === 409, "archiving it unpins it and an archived one can't be pinned");
   check(!keys(await owner.get("/api/q/feed?filter=all&n=100")).includes(`thread:${tid}`) && keys(await owner.get("/api/q/feed?filter=archived&n=100")).includes(`thread:${tid}`), "archived, it's on the Archived shelf");
   await owner.post(`/api/talks/${tid}`, { archived: false });
   check((await owner.post(`/api/talks/${tid}/guests`, { remove: "guest-wren-1" })).status === 200, "a guest can be taken out");

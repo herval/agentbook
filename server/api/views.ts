@@ -590,9 +590,10 @@ export function threadSeen(req: Viewer, id: string): ThreadSnapshot | null {
     const tk = talkOf(id);
     if (!talkSeen(req, tk)) return null;
     const { last_messages, ...record } = talkRecord(req, tk);
+    const pinnedAt = req.user ? accounts.pins(req.user.id).get(tk.id) || null : null;
     const names = namesFor(req, [record]);
     if (names) record.title = titleNamed(record.title, ...names);
-    return { record: { ...record, questions: talkQuestions(req, tk) }, messages: talkConversation(req, tk), live: null, runs: null, work: false };
+    return { record: { ...record, pinned: !!pinnedAt, pinned_at: pinnedAt, questions: talkQuestions(req, tk) }, messages: talkConversation(req, tk), live: null, runs: null, work: false };
   }
   const t = threadDetail(req, id);
   if (!t) return null;

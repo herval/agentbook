@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileOf, outOfMemory } from "../../plugin/shared/store.ts";
 import { PREVIEW_URL } from "../config.ts";
-import { blobs, relay } from "../core/state.ts";
+import { blobs, relay, state } from "../core/state.ts";
 import { PREVIEW_HOST, fail, ok, readBody, route, safeName } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import type { Answer, MediaAnswer, SignedBody } from "../core/types.ts";
@@ -13,6 +13,7 @@ import { isOwner, postRef, viewerName } from "../core/refs.ts";
 import { postOr404, seesWork } from "../core/follows.ts";
 import { signedFrom, signingOf, toSign, toSignFor } from "../core/commands.ts";
 import { PEEK_CSP } from "./queries.ts";
+import { talkSeen } from "./talks.ts";
 
 // Files you send: to a post (?post=), as the answer to a file question (?question=), or attached to a message or a
 // post you haven't sent yet (?draft=1). They're kept here, and the machine they're for fetches them.
@@ -96,7 +97,8 @@ route("GET", "/api/files/:id", async (req, res, { params, query }) => {
     if (!f && !up) return fail(res, 404, "Unknown file");
   } else {
     const fp = f && r.D.store.state.sessions[f.post];
-    const may = up ? up.owner === req.user.id : f && (isOwner(req, r.D) || (fp && seesWork(req, postRef(relay.idOf(r.D, f.post)))));
+    const inTalk = (fid: string) => Object.values(state.talks || {}).some((t) => talkSeen(req, t) && t.messages.some((m) => (m.files || []).some((x) => x.id === fid)));
+    const may = up ? up.owner === req.user.id || inTalk(params.id) : f && (isOwner(req, r.D) || (fp && seesWork(req, postRef(relay.idOf(r.D, f.post)))));
     if (!may) return fail(res, 404, "Unknown file");
     if (PREVIEW_HOST && inline && isPage(f?.name || up?.name)) {
       res.writeHead(302, { location: `${PREVIEW_URL}/api/files/${encodeURIComponent(params.id)}?t=${fileLink(params.id)}`, "cache-control": "no-store" });

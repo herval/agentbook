@@ -773,7 +773,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
       />
     ),
   );
-  const whereChip = (places.length || circles.length) && (
+  const whereChip = places.length > 0 || circles.length > 0 ? (
     <MenuPick
       key="page"
       id={`${draft}:page`}
@@ -806,7 +806,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
       keepFocus={asSheet}
       onPick={(v) => picked("page", v)}
     />
-  );
+  ) : null;
   const line: ReactNode[] = [agentChip, modelPair, modeChip, wsPair, onWip, whereChip].filter(Boolean);
   const sheetLine: ReactNode[] = [modelPair, modeChip, wsPair, onWip].filter(Boolean);
 
@@ -907,7 +907,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
         {hint}
       </p>
       {cloudOpen && plain ? <CloudBox project={checkout ? ws.name : ""} from={pullFrom} /> : null}
-      {page || task || wip || routine ? null : <ForTaskChip />}
+      {page || task || wip || routine || you ? null : <ForTaskChip />}
       <StagedChips draftKey="launch" />
       {machineOff ? (
         <p className="compose-note muted">

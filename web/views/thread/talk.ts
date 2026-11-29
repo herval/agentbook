@@ -3,13 +3,13 @@
 // Writing in it wakes only who a message is to: the To row over its box, which starts as the agent you're answering,
 // and whoever the box names. Here: starting one, replying in one, and sending what you wrote to who it's to.
 import { create } from "zustand";
-import { agentOf, getApp, threadRow } from "../../lib/store.ts";
+import { agentOf, getApp } from "../../lib/store.ts";
 import { post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { getDraft, setDraft } from "../../lib/hooks.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
-import { msgsOf, setTalkTo, talkNamed, talkToNow, targetName } from "../../components/thread/guest-rows.ts";
+import { msgsOf, setTalkTo, talkNamed, talkToNow, targetName, threadForReply } from "../../components/thread/guest-rows.ts";
 import { putBackStaged, saidWith, takeStaged } from "../../components/thread/staged.tsx";
 import { getCompose } from "../../components/bar/compose.ts";
 import { launchMode } from "../../components/bar/compose-state.ts";
@@ -68,7 +68,7 @@ export async function startTalk(text: string, files: File[] = [], { workspace, v
 export async function replyTalk(id: string, text: string): Promise<boolean> {
   const key = `c:${id}`;
   if (useTalkSending.getState().keys.has(key)) return false;
-  const s = threadRow(id);
+  const s = threadForReply(id);
   text = text.trim();
   const staged = takeStaged(key);
   if (!s || (!text && !staged.length)) return putBackStaged(key, staged), false;
@@ -115,5 +115,5 @@ export async function talkOut(id: string, guest: string) {
 export async function talkArchive(id: string, archived: boolean) {
   const r = await post(`/api/talks/${encodeURIComponent(id)}`, { archived: !archived });
   if (r.ok) toast(archived ? "Back on your feed." : "Archived. Writing in it brings it back.");
-  reloadThread();
+  if (getApp().open?.id === id) reloadThread();
 }
