@@ -101,7 +101,6 @@ export const useReplyTo = create<{ to: Record<string, string> }>(() => ({ to: {}
 export const setReplyTo = (id: string, recipient: string) => useReplyTo.setState((s) => ({ to: { ...s.to, [id]: recipient } }));
 export const replyPeople = (s: Thread) => together(s).filter((x) => x.id === s.id || s.mine !== false);
 export const replyPerson = (s: Thread, picked = useReplyTo.getState().to) => replyPeople(s).find((x) => x.id === (picked[s.id] || s.id)) || null;
-export const replyName = (s: { agent?: string | null; label?: string | null }) => `${agentOf(s.agent).name}${s.label ? ` · ${s.label}` : ""}`;
 export const hasReplyPicker = (s: Thread) => replyPeople(s).length > 1 || !!useReplyTo.getState().to[s.id];
 // @mentions remain explicit addresses, and can name several agents or bring a new one in. Slash command arguments
 // aren't addresses: commands belong to the selected recipient, even when their arguments contain an @name.
