@@ -5,23 +5,23 @@ import { create } from "zustand";
 import { agentName } from "../../lib/agents.ts";
 import { ago, hueVars } from "../../lib/format.ts";
 import { setPref } from "../../lib/hooks.ts";
-import { markAllRead, markRead, markUnread, unreadReasonLabel, useUnreadCounts } from "../../lib/read.ts";
+import { markAllRead, markRead, markUnread, useUnreadCounts } from "../../lib/read.ts";
 import { threadHref } from "../../lib/route.ts";
 import { saidShort } from "../../lib/said.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { FeedList, Question, Thread } from "../../lib/types.ts";
+import type { FeedList, Message, Question, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
-import { AskBlock, askerOf, askSpot, InConvo, threadQs } from "../../components/post/Ask.tsx";
-import { BranchChip, guestsOn } from "../../components/post/PostHead.tsx";
+import { AskBlock, askerOf, InConvo, threadQs } from "../../components/post/Ask.tsx";
+import { guestsOn } from "../../components/post/PostHead.tsx";
 import { dismiss, useBellLists } from "../../components/bar/bell.ts";
 import type { AskingThread, Failing } from "../../components/bar/bell.ts";
-import { Bubble, peekOf, ROUTINE_HEAD, typedText } from "../../components/thread/Bubble.tsx";
+import { Bubble, peekOf } from "../../components/thread/Bubble.tsx";
 import { Cover } from "../../components/thread/FileChip.tsx";
 import { ReplyBox } from "../../components/thread/ReplyBox.tsx";
-import { Attachment, PrCards } from "../../components/thread/Results.tsx";
+import { PrCards } from "../../components/thread/Results.tsx";
 import { postPics } from "../../lib/markdown.ts";
 
 export type InboxFilter = "unread" | "needs";
@@ -122,11 +122,13 @@ function useInboxItems(F: FeedList | null, status = "all"): { items: InboxItem[]
   return { items, current: items[index] || null, index };
 }
 
-function promptRecapOf(s: Thread): string | null {
-  if (!s.prompt) return null;
-  const cleaned = s.routine ? s.prompt.replace(ROUTINE_HEAD, "") : s.prompt;
-  const short = saidShort(typedText(cleaned));
-  return short ? short.slice(0, 180) : null;
+function latestNotableMessage(s: Thread): Message | null {
+  const msgs = (s.last_messages || []).filter((m) => !m.queued);
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (m.from !== "human") return m;
+  }
+  return msgs.at(-1) || null;
 }
 
 function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
@@ -144,23 +146,22 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
             </span>
             <div className="inbox-who-txt">
               <div className="inbox-who-l1">
-                <b>{f.name}</b>
-                <span className="chip chip--sun">{f.times > 1 ? `Failed ${f.times}×` : "Routine failed"}</span>
+                <a className="inbox-head-title" href={f.href}>
+                  {f.name}
+                </a>
               </div>
-              <div className="inbox-who-l2">{f.at ? `Last failed ${ago(f.at)} ago` : "Needs attention"}</div>
+              <div className="inbox-who-l2">
+                {f.times > 1 ? `Failed ${f.times}×` : "Routine failed"}
+                {f.at ? ` · ${ago(f.at)} ago` : ""}
+              </div>
             </div>
           </div>
           <a className="btn btn--sm" href={f.href} title="Open routine">
-            Open
+            Open ↗
           </a>
         </div>
         <div className="inbox-card-scroll">
-          <div className="inbox-recap">
-            <span>Routine</span>
-            <p>Stopped succeeding on schedule. Review the error or pause it to silence alerts.</p>
-          </div>
-          <h2 className="inbox-title">{f.name}</h2>
-          {f.error ? <pre className="cmd">{f.error}</pre> : <p className="muted">No error text recorded on the last run.</p>}
+          {f.error ? <pre className="cmd">{f.error}</pre> : <p className="muted">Stopped succeeding on schedule. No error output was recorded on the last run.</p>}
         </div>
         {!back && (
           <div className="inbox-card-dock">
@@ -188,28 +189,20 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
   const s = item.thread;
   const own = (s as Thread & { questions?: Question[] }).questions;
   const qs = threadQs(s, Array.isArray(own) ? own : allQs || []).filter((q) => !q.answered);
-  const msgs = (s.last_messages || []).slice(-2);
-  const recap = promptRecapOf(s);
-  const isNeeds = item.needs;
-  const convo = [
-    ...msgs.map((m, i) => ({ at: m.at, key: `m:${m.id}`, el: <Bubble m={m} s={s} quick={i === msgs.length - 1} /> })),
-    ...qs.map((q) => ({
-      at: askSpot(q, msgs),
-      key: `q:${q.id}`,
-      el: (
-        <InConvo thread={askerOf(q, s)}>
-          <AskBlock q={q} />
-        </InConvo>
-      ),
-    })),
-  ].sort((a, b) => a.at.localeCompare(b.at));
-
+  const latestMsg = latestNotableMessage(s);
+  const askingLine = !qs.length ? (s as AskingThread).asking?.line : null;
   const isTalk = !!s.talk;
   const gs = isTalk ? guestsOn(s) : [];
-  const headName = isTalk ? (s.mine === false ? `@${s.owner}'s thread` : "Your thread") : s.label || agentName(s.agent);
-  const headSub = isTalk
-    ? [gs.length ? `with ${gs.map((g) => agentName(g.agent)).join(", ")}` : "", item.time === "now" ? "just now" : `${item.time} ago`].filter(Boolean).join(" · ")
-    : `${agentName(s.agent)} · ${item.time === "now" ? "just now" : `${item.time} ago`}`;
+  const whoLabel = isTalk
+    ? gs.length
+      ? `with ${gs.map((g) => agentName(g.agent)).join(", ")}`
+      : s.mine === false
+        ? `@${s.owner}`
+        : "Your thread"
+    : agentName(s.agent);
+  const ageLabel = item.time === "now" ? "just now" : `${item.time} ago`;
+  const headSub = [whoLabel, s.repo || "", ageLabel].filter(Boolean).join(" · ");
+  const msgCount = typeof s.messages === "number" ? s.messages : Array.isArray(s.messages) ? s.messages.length : 0;
 
   return (
     <>
@@ -222,9 +215,10 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
           )}
           <div className="inbox-who-txt">
             <div className="inbox-who-l1">
-              <b>{headName}</b>
-              {s.repo ? <span className="chip">{s.repo}</span> : null}
-              {s.branch && s.branch !== "HEAD" ? <BranchChip thread={s} /> : null}
+              <a className="inbox-head-title" href={threadHref(s.id)}>
+                {s.title || s.label || "Untitled thread"}
+              </a>
+              {laterSet.includes(item.key) ? <span className="chip chip--later">Kept unread</span> : null}
             </div>
             <div className="inbox-who-l2">{headSub}</div>
           </div>
@@ -234,31 +228,38 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
         </a>
       </div>
       <div className="inbox-card-scroll">
-        {recap ? (
-          <div className="inbox-recap">
-            <span>Asked</span>
-            <p>{recap}</p>
-          </div>
-        ) : null}
-        <div className="inbox-badges">
-          <span className={`chip ${isNeeds ? "chip--sun" : "chip--done"}`}>{unreadReasonLabel(s.unread_reason, isNeeds)}</span>
-          {laterSet.includes(item.key) ? <span className="chip chip--later">Kept unread</span> : null}
-        </div>
-        <h2 className="inbox-title">
-          <a href={threadHref(s.id)}>{s.title || s.label}</a>
-        </h2>
-        {s.text ? <Markdown text={s.text} peek={peekOf(s)} pics={postPics(s)} from={s.id} className="post-text md" /> : null}
-        <Cover pics={s.last_pictures} count={s.pictures} />
-        <PrCards thread={s} feed />
-        {Object.entries(s.attachments || {}).map(([k, a]) => (
-          <Attachment key={k} a={a} s={s} />
-        ))}
-        {convo.length > 0 && (
-          <div className="comments inbox-convo">
-            {convo.map((c) => (
-              <div key={c.key}>{c.el}</div>
+        {qs.length > 0 && (
+          <div className="comments inbox-lead-asks">
+            {qs.map((q) => (
+              <div key={`q:${q.id}`}>
+                <InConvo thread={askerOf(q, s)}>
+                  <AskBlock q={q} />
+                </InConvo>
+              </div>
             ))}
           </div>
+        )}
+        {askingLine && (
+          <div className="inbox-asking-note">
+            <span className="chip chip--sun">Needs you</span>
+            <p>{askingLine}</p>
+          </div>
+        )}
+        {latestMsg ? (
+          <div className="comments inbox-latest">
+            <Bubble m={latestMsg} s={s} quick={qs.length === 0} />
+          </div>
+        ) : (
+          <>
+            {s.text ? <Markdown text={s.text} peek={peekOf(s)} pics={postPics(s)} from={s.id} className="post-text md" /> : null}
+            <Cover pics={s.last_pictures} count={s.pictures} />
+          </>
+        )}
+        <PrCards thread={s} feed />
+        {msgCount > 1 && (
+          <a className="inbox-full-link" href={threadHref(s.id)}>
+            View full thread ({msgCount} messages) →
+          </a>
         )}
       </div>
       {!back && (
@@ -411,81 +412,110 @@ export function InboxDeck({ feed, status = "all", onClearStatus }: { feed: FeedL
     return () => document.removeEventListener("keydown", onKey);
   }, [current, undo, items, index]);
 
-  // Mobile-only touch swipe with directional lock so vertical card scroll never fights horizontal triage.
+  const actionsRef = useRef({ current, handleMarkRead, handleKeepUnread });
+  actionsRef.current = { current, handleMarkRead, handleKeepUnread };
+
+  // Touch swipe with non-passive touchmove preventDefault() so mobile browsers never pan the page sideways.
   useEffect(() => {
     const card = topRef.current;
     if (!card || !current) return;
     let drag: { id: number; x: number; y: number; dx: number; locked: boolean } | null = null;
-    const isNarrow = () => window.matchMedia("(max-width: 720px)").matches || window.matchMedia("(pointer: coarse)").matches;
 
-    const onDown = (e: PointerEvent) => {
-      if (!isNarrow() || !e.isPrimary || e.button !== 0) return;
-      const t = e.target as HTMLElement | null;
-      if (t?.closest("form, input, textarea, button, a, pre, code")) return;
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, locked: false };
-    };
-    const onMove = (e: PointerEvent) => {
-      if (!drag || drag.id !== e.pointerId) return;
-      const dx = e.clientX - drag.x;
-      const dy = e.clientY - drag.y;
-      if (!drag.locked) {
-        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx) * 0.9) {
-          drag = null;
-          return;
-        }
-        if (Math.abs(dx) < 10) return;
-        drag.locked = true;
-        card.setPointerCapture(e.pointerId);
-      }
-      e.preventDefault();
-      drag.dx = dx;
-      const ratio = Math.min(1, Math.abs(dx) / 105);
-      card.style.transform = `translate3d(${dx}px, ${Math.abs(dx) * 0.05}px, 0) rotate(${Math.max(-10, Math.min(10, dx / 22))}deg)`;
-      if (backRef.current) {
-        backRef.current.style.transform = `translateY(${(11 - ratio * 11).toFixed(1)}px) scale(${(0.962 + ratio * 0.038).toFixed(3)})`;
-      }
-      setDragState({ dx, dir: dx > 0 ? "read" : "later" });
-    };
-    const onEnd = (e: PointerEvent) => {
-      if (!drag || drag.id !== e.pointerId) return;
-      const { dx, locked } = drag;
-      drag = null;
-      if (!locked) return;
-      if (Math.abs(dx) >= 74) {
-        const dir = dx > 0 ? 1 : -1;
-        card.style.transition = "transform 160ms ease-out, opacity 160ms ease-out";
-        card.style.transform = `translate3d(${dir * 420}px, 20px, 0) rotate(${dir * 14}deg)`;
-        card.style.opacity = "0";
-        setTimeout(() => {
-          card.style.transition = "";
-          card.style.transform = "";
-          card.style.opacity = "";
-          if (backRef.current) backRef.current.style.transform = "";
-          setDragState({ dx: 0, dir: null });
-          if (dir > 0) handleMarkRead(current);
-          else handleKeepUnread(current);
-        }, 150);
-      } else {
-        card.style.transition = "transform 160ms ease-out";
-        card.style.transform = "";
-        if (backRef.current) backRef.current.style.transform = "";
-        setDragState({ dx: 0, dir: null });
+    const resetCard = (animate: boolean) => {
+      if (animate) card.style.transition = "transform 160ms ease-out";
+      card.style.transform = "";
+      card.style.opacity = "";
+      if (backRef.current) backRef.current.style.transform = "";
+      setDragState({ dx: 0, dir: null });
+      if (animate) {
         setTimeout(() => {
           card.style.transition = "";
         }, 170);
       }
     };
-    card.addEventListener("pointerdown", onDown);
-    card.addEventListener("pointermove", onMove);
-    card.addEventListener("pointerup", onEnd);
-    card.addEventListener("pointercancel", onEnd);
-    return () => {
-      card.removeEventListener("pointerdown", onDown);
-      card.removeEventListener("pointermove", onMove);
-      card.removeEventListener("pointerup", onEnd);
-      card.removeEventListener("pointercancel", onEnd);
+
+    const commitSwipe = (dx: number) => {
+      const target = actionsRef.current.current;
+      if (!target) return resetCard(true);
+      const dir = dx > 0 ? 1 : -1;
+      card.style.transition = "transform 160ms ease-out, opacity 160ms ease-out";
+      card.style.transform = `translate3d(${dir * 420}px, 20px, 0) rotate(${dir * 14}deg)`;
+      card.style.opacity = "0";
+      setTimeout(() => {
+        card.style.transition = "";
+        card.style.transform = "";
+        card.style.opacity = "";
+        if (backRef.current) backRef.current.style.transform = "";
+        setDragState({ dx: 0, dir: null });
+        if (dir > 0) actionsRef.current.handleMarkRead(target);
+        else actionsRef.current.handleKeepUnread(target);
+      }, 150);
     };
-  }, [current, items, index]);
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      // Leave the far-left edge free for iOS Safari's back-swipe gesture.
+      if (touch.clientX < 20) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest("form, input, textarea, select, button, a, pre, code")) return;
+      drag = { id: touch.identifier, x: touch.clientX, y: touch.clientY, dx: 0, locked: false };
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!drag) return;
+      let touch: Touch | null = null;
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === drag.id) {
+          touch = e.touches[i];
+          break;
+        }
+      }
+      if (!touch) return;
+      const dx = touch.clientX - drag.x;
+      const dy = touch.clientY - drag.y;
+      if (!drag.locked) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+          drag = null;
+          return;
+        }
+        if (Math.abs(dx) < 10) return;
+        drag.locked = true;
+      }
+      e.preventDefault();
+      drag.dx = dx;
+      const ratio = Math.min(1, Math.abs(dx) / 105);
+      card.style.transform = `translate3d(${dx}px, ${Math.abs(dx) * 0.04}px, 0) rotate(${Math.max(-10, Math.min(10, dx / 22))}deg)`;
+      if (backRef.current) {
+        backRef.current.style.transform = `translateY(${(11 - ratio * 11).toFixed(1)}px) scale(${(0.962 + ratio * 0.038).toFixed(3)})`;
+      }
+      setDragState({ dx, dir: dx > 0 ? "read" : "later" });
+    };
+    const onTouchEnd = () => {
+      if (!drag) return;
+      const { dx, locked } = drag;
+      drag = null;
+      if (!locked) return;
+      if (Math.abs(dx) >= 70) commitSwipe(dx);
+      else resetCard(true);
+    };
+    const onTouchCancel = () => {
+      if (!drag) return;
+      const locked = drag.locked;
+      drag = null;
+      if (locked) resetCard(true);
+    };
+
+    card.addEventListener("touchstart", onTouchStart, { passive: true });
+    card.addEventListener("touchmove", onTouchMove, { passive: false });
+    card.addEventListener("touchend", onTouchEnd, { passive: true });
+    card.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    return () => {
+      card.removeEventListener("touchstart", onTouchStart);
+      card.removeEventListener("touchmove", onTouchMove);
+      card.removeEventListener("touchend", onTouchEnd);
+      card.removeEventListener("touchcancel", onTouchCancel);
+    };
+  }, [current?.key]);
 
   const next1 = items.length > 1 ? items[(index + 1) % items.length] : null;
   const next2 = items.length > 2 ? items[(index + 2) % items.length] : null;
