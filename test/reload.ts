@@ -10,7 +10,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { checkCode, reloadsFrom, runs, watchCheckout } from "../plugin/cli/reload.ts";
+import { checkCode, DEFAULT_WAIT_MS, reloadsFrom, runs, watchCheckout } from "../plugin/cli/reload.ts";
+import { freePort } from "./harness-ports.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let failures = 0;
@@ -19,9 +20,9 @@ const check = (cond: unknown, label: string): void => {
   if (!cond) failures++;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until(cond: () => boolean, ms = 5000) {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (cond()) return true;
-  return cond();
+async function until(cond: () => boolean | Promise<boolean>, ms = 5000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await cond()) return true;
+  return await cond();
 }
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-reload-test-"));
 
@@ -107,6 +108,16 @@ function watcher({ busy = () => false, check: checked = async () => null, waitMs
   check(s.restarts === 0, "with agents always at work, it waits a while");
   check(await until(() => s.restarts === 1, 3000), "but not longer than its wait: then it starts again anyway");
 }
+check(DEFAULT_WAIT_MS === 30e3, "busy-wait cap defaults to 30 seconds");
+{
+  // Even when retryMs exceeds waitMs, the retry clamps to the remaining wait rather than overshooting.
+  const s = watchCheckout({ repo, busy: () => true, check: async () => null, restart: () => restarted++, log: () => {}, settleMs: 100, retryMs: 5000, waitMs: 350 });
+  let restarted = 0;
+  const t0 = Date.now();
+  commit("plugin/cli/a.ts", "export const b = 35;\n");
+  check(await until(() => restarted === 1, 2000) && Date.now() - t0 < 1500, "busy-wait retry clamps to waitMs without overshooting by retryMs");
+  s?.close();
+}
 {
   // A commit landing while its code is checked: checked again, and started once.
   let checks = 0;
@@ -187,6 +198,81 @@ const second = fs.existsSync(marks + ".second") ? JSON.parse(fs.readFileSync(mar
 check((await ended) === "SIGTERM" && second.firstAlive === false && second.pid !== first.pid, "after the one it replaces stopped, as agentbook stop stops it");
 check(second.cwd === os.homedir() && second.session === null, "in the home folder, with the person's environment, not a session's");
 check(second.key === "the-key", "and the server's secret key it was started with, which the server took out of its environment");
+
+// ---------- detached restart (survives its caller dying with agentbook-cli) ----------
+{
+  const home = path.join(tmp, "restart-home");
+  const port = await freePort(7400, 40);
+  const serverPort = await freePort(7450, 40);
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    AGENTBOOK_HOME: home,
+    AGENTBOOK_ROOT: home,
+    AGENTBOOK_PORT: String(port),
+    AGENTBOOK_SERVER_PORT: String(serverPort),
+    AGENTBOOK_RELOAD: "0",
+    AGENTBOOK_CODEX: "0",
+    AGENTBOOK_OPENCLAW: "0",
+    AGENTBOOK_TERMINAL: "0",
+    AGENTBOOK_DSH: "0",
+    AGENTBOOK_AGY: "0",
+    AGENTBOOK_GROK: "0",
+    AGENTBOOK_CLAUDE: "/usr/bin/false",
+    AGENTBOOK_DESKTOP_DIRS: "",
+    AGENTBOOK_PLUGIN_DIR: "",
+  };
+  const health = async () =>
+    fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1000) })
+      .then((r) => (r.ok ? (r.json() as Promise<{ pid?: number }>) : null))
+      .catch(() => null);
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    const up = spawnSync(path.join(REPO, "bin", "agentbook-cli"), ["up"], { env, encoding: "utf8", timeout: 30e3 });
+    const h1 = await health();
+    check(up.status === 0 && !!h1?.pid, `agentbook-cli up starts an isolated daemon (${up.stderr.trim() || h1?.pid})`);
+    const pid1 = h1?.pid || 0;
+
+    // Terminal-style restart: stays in foreground until the new daemon is healthy and returns exit 0.
+    const r1 = spawnSync(path.join(REPO, "bin", "agentbook-cli"), ["restart"], { env, encoding: "utf8", timeout: 30e3 });
+    const h2 = await health();
+    check(r1.status === 0 && !!h2?.pid && h2.pid !== pid1 && !alive(pid1), `agentbook-cli restart replaces the daemon cleanly (${pid1} -> ${h2?.pid})`);
+    const pid2 = h2?.pid || 0;
+
+    // Agent-child suicide scenario: kill the restart caller the moment the old daemon dies; the detached worker still brings the new one up.
+    const caller = spawn(path.join(REPO, "bin", "agentbook"), ["restart"], { env, stdio: "ignore" });
+    const stoppedOld = await until(() => !alive(pid2), 15e3);
+    if (caller.pid && alive(caller.pid)) caller.kill("SIGKILL");
+    let pid3 = 0;
+    const cameBack = await until(async () => {
+      const h = await health();
+      if (h?.pid && h.pid !== pid2) {
+        pid3 = h.pid;
+        return true;
+      }
+      return false;
+    }, 20e3);
+    const pageOk = await until(
+      () => fetch(`http://127.0.0.1:${serverPort}/`, { signal: AbortSignal.timeout(1000) }).then((r) => r.status < 500, () => false),
+      10e3,
+    );
+    check(stoppedOld && cameBack && pageOk && pid3 !== pid2, `bin/agentbook restart finishes even if its caller is SIGKILLed when the old daemon exits (${pid2} -> ${pid3})`);
+  } finally {
+    spawnSync(path.join(REPO, "bin", "agentbook"), ["stop"], { env, encoding: "utf8", timeout: 15e3 });
+    const leftover = await health();
+    if (leftover?.pid) {
+      try {
+        process.kill(leftover.pid, "SIGKILL");
+      } catch {}
+    }
+  }
+}
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");

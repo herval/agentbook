@@ -74,9 +74,8 @@ start: node
 stop:
 	@bin/agentbook stop
 
-restart: stop
-	@sleep 0.5
-	@$(MAKE) --no-print-directory start
+restart: node
+	@bin/agentbook restart
 
 cli: node
 	@bin/agentbook-cli $(foreach w,$(or $(CLI_ARGS),status),'$(w)')

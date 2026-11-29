@@ -7,7 +7,7 @@
 // Before it stops, the folder's code must build (esbuild, as build.ts bundles it, in memory) and start (`--version`,
 // on a data folder of its own, as update.ts tries a release): code that doesn't is left be, said in its log, and
 // tried again when the commit next moves. It waits for a moment no agent is mid-turn, as an update does (a hook that
-// found it gone would lose what it said), but not longer than ten minutes after the commit: with agents always at
+// found it gone would lose what it said), but not longer than thirty seconds after the commit: with agents always at
 // work there may be no such moment. Then it starts its successor, with the arguments and the person's environment it
 // was started with, which waits for this one to be gone, and stops as `agentbook stop` stops it.
 //
@@ -29,9 +29,10 @@ const REPO = path.resolve(CODE_ROOT, "..");
 // The server's secret key, when it was started with one in its environment rather than the checkout's .env: webui.ts
 // takes it out of the environment once the server has it, and its successor needs it as much.
 const SECRET_KEY = process.env.AGENTBOOK_SECRET_KEY;
+export const DEFAULT_WAIT_MS = 30e3;
 const SETTLE_MS = Number(process.env.AGENTBOOK_RELOAD_SETTLE_MS || 2000);
-const WAIT_MS = Number(process.env.AGENTBOOK_RELOAD_WAIT_MS || 10 * 60e3);
-const RETRY_MS = Number(process.env.AGENTBOOK_RELOAD_RETRY_MS || 15e3);
+const WAIT_MS = Number(process.env.AGENTBOOK_RELOAD_WAIT_MS || DEFAULT_WAIT_MS);
+const RETRY_MS = Number(process.env.AGENTBOOK_RELOAD_RETRY_MS || 5e3);
 
 // Whether a file a commit changed is code this process runs.
 export const runs = (file: string) => (/^(plugin|server)\//.test(file) && !/\.md$/i.test(file)) || /^package(-lock)?\.json$/.test(file);
@@ -160,8 +161,9 @@ export function watchCheckout({ repo, busy = () => false, log = () => {}, check 
   async function attempt() {
     clearTimeout(retry);
     if (closed || !pending || checking) return;
-    if (busy() && Date.now() - pending.since < waitMs) {
-      retry = setTimeout(attempt, retryMs);
+    const remaining = waitMs - (Date.now() - pending.since);
+    if (busy() && remaining > 0) {
+      retry = setTimeout(attempt, Math.min(retryMs, remaining));
       retry.unref();
       return;
     }

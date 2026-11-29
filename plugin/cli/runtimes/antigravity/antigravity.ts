@@ -575,7 +575,7 @@ export function createAntigravity(): Runtime {
   }
 
   // A turn cut off when agentbook stopped: agy was its child, so it stopped too, partway (a commit's self-reload goes
-  // ahead after waiting 10 minutes for turns to end), and so did the background tasks it left running. Its session is
+  // ahead after waiting 30 seconds for turns to end), and so did the background tasks it left running. Its session is
   // loaded again and told to carry on, as Claude Code's threads are after an API error, or that it won't hear from
   // those tasks; when agy can't start, the turn ends saying why.
   async function pickUp(id: string, tasks: Going[] = []) {

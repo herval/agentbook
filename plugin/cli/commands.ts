@@ -2,7 +2,7 @@
 //   login <server> [--name N]   log this machine in to an agentbook-server: approve the code it shows, signed in
 //   logout                      revoke this machine's token on its server, and forget it
 //   status                      the daemon: which server, whether it's reachable, what's waiting to go up
-//   up, down                    start the daemon in the background, or stop it
+//   up, down, restart           start, stop, or restart the background process (detached, safe from inside an agent)
 //   allow|deny <folder>, gate, approve [id] [--no], log [n]    the gate (gate.ts)
 //   openclaw [pair <setup code> | pair --url wss://… --token T | off]   this machine's OpenClaw gateway, paired
 //                               here, so its code or token never passes through the server
@@ -180,6 +180,14 @@ async function startDaemon(args: string[] = [], env: Record<string, string> = {}
   }
   throw new Error(`agentbook-cli didn't start: see ${CLI_LOG}`);
 }
+function pidAlive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}
 async function stopDaemon() {
   let s;
   try {
@@ -192,8 +200,92 @@ async function stopDaemon() {
   try {
     process.kill(s.pid, "SIGTERM");
   } catch {}
-  for (let i = 0; i < 40 && (await daemon("GET", "/health")); i++) await sleep(100);
+  // Wait for the process itself to exit, not just /health: exit handlers flush SQLite before releasing ports.
+  for (let i = 0; i < 200 && (pidAlive(s.pid) || (await daemon("GET", "/health"))); i++) await sleep(100);
   return true;
+}
+
+// Stop and start again from a detached session (setsid, stdio ignored) so running `make restart` or
+// `agentbook restart` from an agent spawned as agentbook-cli's child still finishes after its parent dies.
+async function restart(args: string[]) {
+  const useWebui = args.includes("--webui");
+  if (!args.includes("--detached")) {
+    const resultFile = path.join(os.tmpdir(), `agentbook-restart-${process.pid}-${crypto.randomBytes(6).toString("hex")}.json`);
+    const child = spawn(
+      process.execPath,
+      [path.join(CODE_ROOT, "cli", "main.mjs"), "restart", "--detached", "--result", resultFile, "--caller", String(process.pid), ...(useWebui ? ["--webui"] : [])],
+      { detached: true, stdio: "ignore", env: cleanEnv(), cwd: path.isAbsolute(HOME) ? os.homedir() : process.cwd() },
+    );
+    let exited = false;
+    child.once("exit", () => (exited = true));
+    child.once("error", () => (exited = true));
+    child.unref();
+    const readResult = () => {
+      if (!fs.existsSync(resultFile)) return null;
+      const text = fs.readFileSync(resultFile, "utf8");
+      try {
+        fs.unlinkSync(resultFile);
+      } catch {}
+      return JSON.parse(text) as { ok: boolean; out?: string; error?: string };
+    };
+    const deadline = Date.now() + 120e3;
+    while (Date.now() < deadline) {
+      const res = readResult();
+      if (res) {
+        if (!res.ok) throw new Error(res.error || "agentbook restart failed");
+        return res.out || "";
+      }
+      if (exited) break;
+      await sleep(100);
+    }
+    const res = readResult();
+    if (res) {
+      if (!res.ok) throw new Error(res.error || "agentbook restart failed");
+      return res.out || "";
+    }
+    throw new Error(`agentbook restart didn't finish: see ${CLI_LOG}`);
+  }
+  const opt = (flag: string) => {
+    const i = args.indexOf(flag);
+    return i >= 0 ? args[i + 1] : null;
+  };
+  const resultFile = opt("--result");
+  const caller = Number(opt("--caller") || 0);
+  const lines: string[] = [];
+  const collect: Print = (line) => lines.push(line);
+  const writeResult = (res: { ok: boolean; out?: string; error?: string }) => {
+    if (!resultFile || (caller > 0 && !pidAlive(caller))) return;
+    try {
+      const tmp = `${resultFile}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(res), { mode: 0o600 });
+      fs.renameSync(tmp, resultFile);
+    } catch {}
+  };
+  try {
+    const was = await daemon<Status>("GET", "/status").catch(() => null);
+    const link = saved();
+    const remoteLink = !!link && !isLocal({ ...link, url: link.server });
+    const wantWebui = (useWebui && !remoteLink) || !!was?.page;
+    await stopDaemon();
+    if (wantWebui) {
+      const out = await webui(["--no-open"], { print: collect });
+      if (out) lines.push(out);
+    } else {
+      await startDaemon();
+      lines.push(`agentbook-cli is running, at http://127.0.0.1:${PORT}.`);
+    }
+    writeResult({ ok: true, out: lines.join("\n") });
+    return "";
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    try {
+      const fd = openLog(CLI_LOG);
+      fs.writeSync(fd, `${new Date().toISOString().slice(11, 19)} agentbook restart failed: ${msg}\n`);
+      fs.closeSync(fd);
+    } catch {}
+    writeResult({ ok: false, error: msg });
+    throw e;
+  }
 }
 
 // What only the person says, before anything goes up: whether the past goes too, and whether Codex gets agentbook's
@@ -762,7 +854,7 @@ Getting it on a server:
 
 Running it:
   agentbook-cli status                   Whether it's running, its server, and what's waiting to go up
-  agentbook-cli up, down                 Start or stop the background process
+  agentbook-cli up, down, restart        Start, stop, or restart the background process
   agentbook-cli webui [--no-open]        agentbook on this machine alone: its page too, from the same process
   agentbook-cli webui off                No page here: its threads go to your other machines' pages
   agentbook-cli unlink <machine>         Take one of your machines off your agentbook: no page of yours gets its threads after
@@ -798,7 +890,7 @@ Its log is ${CLI_LOG}.`;
 
 // What can come in place of a command.
 export const FLAGS = { "--help": "help", "-h": "help", "--version": "version", "-v": "version" };
-export const COMMANDS = ["login", "connect", "logout", "status", "up", "down", "webui", "local", "allow", "deny", "gate", "approve", "log", "keys", "openclaw", "remote", "fold", "private", "seat", "update", "uninstall", "unlink", "help", "version"];
+export const COMMANDS = ["login", "connect", "logout", "status", "up", "down", "restart", "webui", "local", "allow", "deny", "gate", "approve", "log", "keys", "openclaw", "remote", "fold", "private", "seat", "update", "uninstall", "unlink", "help", "version"];
 // A command: what to print. `print`: for what it says before it's done (a code to approve).
 export async function runCommand([cmd, ...args]: string[], { print = (s) => console.log(s) }: { print?: Print } = {}) {
   switch (cmd) {
@@ -816,6 +908,8 @@ export async function runCommand([cmd, ...args]: string[], { print = (s) => cons
       const page = (await daemon<Status>("GET", "/status").catch(() => null))?.page;
       return (await stopDaemon()) ? (page ? `Stopped agentbook-cli, and with it agentbook's page at ${page}.` : "Stopped agentbook-cli.") : "agentbook-cli isn't running.";
     }
+    case "restart":
+      return restart(args);
     case "webui":
     case "local":
       return webui(args, { print });
