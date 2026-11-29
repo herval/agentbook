@@ -798,7 +798,7 @@ check(pickedOldest && sortState.hash.includes("sort=oldest") && sortState.pref =
 const clickBar = async (idx: number, rowSel: string) => (await desktop.click(`.list-head > .fb-f:nth-child(${idx}) .fb-opt`)) && (await desktop.click(`.list-head > .fb-f:nth-child(${idx}) ${rowSel}`));
 await clickBar(2, '.fb-row:first-child'); // Agent
 await clickBar(3, '.fb-row:first-child'); // Workspace
-await clickBar(4, '.fb-row:nth-child(2)'); // Status: Running
+await clickBar(4, '.fb-row:nth-child(3)'); // Status: Running
 await desktop.click('.fb-show .fb-opt');
 await desktop.click('.fb-show .fb-row:nth-child(2)'); // Compact
 const beforeReload = await desktop.js<string>(`location.hash`);

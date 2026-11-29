@@ -780,10 +780,11 @@ export interface ThreadSnapshot {
 // Decode the filter bar's URL into the feed contract, rather than forwarding arbitrary string keys.
 export function feedQuery(search: URLSearchParams): QueryInput<"/api/q/feed"> {
   const count = search.get("n");
+  const order = search.get("order");
   return {
     filter: search.get("filter") ?? undefined,
     sort: search.get("sort") ?? undefined,
-    order: search.get("order") ?? undefined,
+    ...(order ? { order } : {}),
     agent: search.get("agent") ?? undefined,
     workspace: search.get("workspace") ?? undefined,
     page: search.get("page") ?? undefined,
