@@ -15,7 +15,7 @@ import { Avatar } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
 import { agentsByUse } from "./LeftNav.tsx";
-import { ctxN, feedSort, feedStatus, HERE, hereAsk, hereFilterOf, hereScopeOf, isHere, lensOf, narrowHere, narrowTo, pruneScope, SCOPED, scopeN, scopePicks, setBar, stateN, useBar } from "./bar/scope.ts";
+import { ctxN, feedScope, feedSort, feedStatus, HERE, hereAsk, hereFilterOf, hereScopeOf, isHere, lensOf, narrowHere, narrowTo, pruneScope, SCOPED, scopeN, scopePicks, setBar, stateN, useBar } from "./bar/scope.ts";
 import type { FeedSort, Lens, ScopeKey, ScopeName } from "./bar/scope.ts";
 import { inScope, ticked } from "./tasks/tasks.ts";
 import type { Wip } from "./worktrees/wips.ts";
@@ -72,12 +72,13 @@ function useBarState(name: ScopeName, feedProp?: FeedList | null) {
   const route = useRoute();
   const [kept, keep] = usePref("feedFilter", "all");
   const [sortKept, keepSort] = usePref("feedSort", "started");
+  const [scopeKept, keepScope] = usePref<Scope>("feedScope", NO_SCOPE);
   const storeFeed = useApp((s) => s.feed);
   const F = feedProp !== undefined ? feedProp : storeFeed;
   const here = useBar((s) => hereScopeOf(s, route));
   const filter = useBar((s) => hereFilterOf(s, route));
   const H = isHere(name);
-  const scope: Scope = H ? here : route.scope || NO_SCOPE;
+  const scope: Scope = H ? here : name === "feed" ? feedScope(route, scopeKept) : route.scope || NO_SCOPE;
   const base = lensOf(name, F, "all");
   const status = name === "feed" ? feedStatus(route, kept) : H ? filter : base.keys.includes(route.status) ? route.status : base.keys[0];
   const sort: FeedSort = name === "feed" ? feedSort(route, sortKept) : "started";
@@ -96,13 +97,20 @@ function useBarState(name: ScopeName, feedProp?: FeedList | null) {
     keepSort(s);
     narrowTo("feed", scope, addr(status), s === "started" ? null : s);
   };
-  const narrow = (sc: Scope) => (H ? narrowHere(route, sc) : narrowTo(name as "feed" | "tasks" | "worktrees", sc, addr(status), sortAddr(sort)));
+  const narrow = (sc: Scope) => {
+    if (name === "feed") keepScope(sc);
+    if (H) narrowHere(route, sc);
+    else narrowTo(name as "feed" | "tasks" | "worktrees", sc, addr(status), sortAddr(sort));
+  };
   const clearAll = () => {
-    if (name === "feed") keep(first);
+    if (name === "feed") {
+      keep(first);
+      keepScope(NO_SCOPE);
+    }
     if (H) narrowHere(route, { ...NO_SCOPE }, first);
     else narrowTo(name as "feed" | "tasks" | "worktrees", { ...NO_SCOPE }, null, sortAddr(sort));
   };
-  return { route, F, scope, here, status, sort, lens, first, statusSet, setStatus, setSort, narrow, clearAll, H };
+  return { route, F, scope, here, status, sort, lens, first, statusSet, setStatus, setSort, keepScope, narrow, clearAll, H };
 }
 type BarState = ReturnType<typeof useBarState>;
 
@@ -479,18 +487,23 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
   const { scope, route } = b;
   // The scope as text: the effects below run again when it says something else, not each time it is a new object.
   const scopeKey = JSON.stringify(scope);
+  const routeScopeKey = JSON.stringify(route.scope || NO_SCOPE);
   // The Feed, Tasks and Worktrees are narrowed to what their address says: the composer follows it, and a workspace or
   // a page that's gone, or an agent gone or hidden, stops narrowing, and the address stops saying so.
   useEffect(() => {
     if (!SCOPED[name]) return;
     const pruned = pruneScope(scope);
-    if (pruned !== scope) narrowTo(name as "feed" | "tasks" | "worktrees", pruned, b.statusSet ? b.status : null, name === "feed" && b.sort !== "started" ? b.sort : null);
-    else scopePicks(scope);
+    if (pruned !== scope) {
+      if (name === "feed") b.keepScope(pruned);
+      narrowTo(name as "feed" | "tasks" | "worktrees", pruned, b.statusSet ? b.status : null, name === "feed" && b.sort !== "started" ? b.sort : null);
+    } else scopePicks(scope);
   }, [name, scopeKey, data]);
-  // The feed's address says its status and sort, the ones this browser kept when the address didn't say.
+  // The feed's address says its scope, status and sort, the ones this browser kept when the address didn't say.
   useEffect(() => {
-    if (name === "feed" && ((route.status || "all") !== b.status || (route.sort || "started") !== b.sort)) narrowTo("feed", scope, b.statusSet ? b.status : null, b.sort !== "started" ? b.sort : null);
-  }, [name, route.status, route.sort, b.status, b.sort, scopeKey]);
+    if (name === "feed" && (routeScopeKey !== scopeKey || (route.status || "all") !== b.status || (route.sort || "started") !== b.sort)) {
+      narrowTo("feed", scope, b.statusSet ? b.status : null, b.sort !== "started" ? b.sort : null);
+    }
+  }, [name, routeScopeKey, route.status, route.sort, b.status, b.sort, scopeKey]);
   // Its menus close when you leave.
   useEffect(() => () => setBar({ open: null, find: "" }), []);
   const agents = data?.agents || [];

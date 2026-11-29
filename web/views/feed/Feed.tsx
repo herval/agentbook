@@ -20,7 +20,7 @@ import { TasksCard } from "../../components/TasksCard.tsx";
 import { FeedCards, FeedMore } from "../../components/ThreadCard.tsx";
 import { LaunchRow, PageRowLine, ThreadRow } from "../../components/ThreadRow.tsx";
 import { TheirRowLine } from "../../components/people/TheirCard.tsx";
-import { feedAsk, feedSort, feedStatus } from "../../components/bar/scope.ts";
+import { feedAsk, feedScope, feedSort, feedStatus } from "../../components/bar/scope.ts";
 import type { FeedSort } from "../../components/bar/scope.ts";
 import { FILTERS } from "../../components/pages/pages.ts";
 import { fileData, isPicFile, openOnClick } from "../../components/thread/FileChip.tsx";
@@ -225,9 +225,10 @@ export function Feed() {
   const q = useChrome((c) => c.q);
   const [kept] = usePref("feedFilter", "all");
   const [sortKept] = usePref("feedSort", "started");
+  const [scopeKept] = usePref<Scope>("feedScope", NO_SCOPE);
   const [viewKept] = usePref("feedView", "cards");
   const view = feedViewOf(viewKept);
-  const scope = route.scope || NO_SCOPE;
+  const scope = feedScope(route, scopeKept);
   const status = feedStatus(route, kept);
   const sort = feedSort(route, sortKept);
   // The feed is what the server says it is (q/feed): asked for again when the bar or the search says otherwise.

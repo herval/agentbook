@@ -77,6 +77,14 @@ export function feedAsk(scope: Scope, status: string, q: string, sort: FeedSort 
 export const feedStatus = (r: Route, kept: string) => (r.status && FEED_KEYS.includes(r.status) ? r.status : FEED_KEYS.includes(kept) ? kept : "all");
 // The feed's sort: its address's, else the one this browser kept (agentbook.feedSort).
 export const feedSort = (r: Route, kept: string): FeedSort => (r.sort && (FEED_SORTS as readonly string[]).includes(r.sort) ? (r.sort as FeedSort) : (FEED_SORTS as readonly string[]).includes(kept) ? (kept as FeedSort) : "started");
+// Normalize a scope read from localStorage so partial or stale data always produces all four string arrays.
+export function cleanScope(raw: unknown): Scope {
+  const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  return Object.fromEntries(SCOPE_KEYS.map((k) => [k, Array.isArray(obj[k]) ? [...new Set(obj[k].filter((x): x is string => typeof x === "string" && !!x))] : []])) as Scope;
+}
+export const hasScope = (sc: Scope | null | undefined): boolean => !!sc && SCOPE_KEYS.some((k) => (sc[k]?.length || 0) > 0);
+// The feed's scope: its address's when the address names any filter, else what this browser kept (agentbook.feedScope).
+export const feedScope = (r: Route, kept: unknown): Scope => (hasScope(r.scope) ? r.scope! : cleanScope(kept));
 
 // What each page lists, and how the bar reads it: its items, each one's agents, workspaces and pages, and its
 // states, the first of them being what it shows with none picked. The feed's and a here page's are the server's

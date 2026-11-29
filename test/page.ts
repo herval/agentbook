@@ -771,7 +771,7 @@ for (let i = 0; i < 30 && !sheetClosedAfterSend; i++) {
 }
 check(sheetClosedAfterSend, "starting a thread from the bottom sheet launches it and closes the sheet");
 
-/* ---------- feed sort selector ---------- */
+/* ---------- feed sort selector & filter persistence ---------- */
 await desktop.load(`${BASE}/#/`);
 const orderOf = () => desktop.js<string[]>(`[...document.querySelectorAll('.posts article[data-thread]')].map((el) => el.getAttribute('data-thread') || '')`);
 const startedOrder = await orderOf();
@@ -787,8 +787,35 @@ for (let i = 0; i < 40; i++) {
 }
 const sortState = await desktop.js<{ hash: string; pref: string | null; label: string }>(`({ hash: location.hash, pref: localStorage.getItem('agentbook.feedSort'), label: document.querySelector('.fb-sort .fb-opt')?.textContent?.trim() || '' })`);
 check(pickedOldest && sortState.hash.includes("sort=oldest") && sortState.pref === "oldest" && sortState.label === "Oldest" && oldestOrder.length > 1 && JSON.stringify(oldestOrder) !== JSON.stringify(startedOrder), `picking Oldest updates the URL, preference, label and feed order (${JSON.stringify({ ...sortState, startedOrder: startedOrder.slice(0, 3), oldestOrder: oldestOrder.slice(0, 3) })})`);
-await desktop.click('.fb-sort .fb-opt');
-await desktop.click('.fb-sort .fb-row:nth-child(1)');
+
+// Pick agent, workspace, status, and compact view alongside sort, then reload bare #/ and verify everything survives.
+const clickBar = async (idx: number, rowSel: string) => (await desktop.click(`.list-head > .fb-f:nth-child(${idx}) .fb-opt`)) && (await desktop.click(`.list-head > .fb-f:nth-child(${idx}) ${rowSel}`));
+await clickBar(2, '.fb-row:first-child'); // Agent
+await clickBar(3, '.fb-row:first-child'); // Workspace
+await clickBar(4, '.fb-row:nth-child(2)'); // Status: Running
+await desktop.click('.fb-show .fb-opt');
+await desktop.click('.fb-show .fb-row:nth-child(2)'); // Compact
+const beforeReload = await desktop.js<string>(`location.hash`);
+await desktop.load(`${BASE}/#/`);
+let afterReload = "";
+for (let i = 0; i < 30; i++) {
+  afterReload = await desktop.js<string>(`location.hash`);
+  if (afterReload === beforeReload) break;
+  await sleep(100);
+}
+const keptView = await desktop.js<string | null>(`localStorage.getItem('agentbook.feedView')`);
+check(beforeReload.includes("agent=") && beforeReload.includes("workspace=") && beforeReload.includes("status=working") && beforeReload.includes("sort=oldest") && afterReload === beforeReload && keptView === "compact", `reloading bare #/ restores agent, workspace, status, sort and view (${JSON.stringify({ beforeReload, afterReload, keptView })})`);
+
+await desktop.click('.fb-clear');
+await desktop.load(`${BASE}/#/`);
+let afterClear = "";
+for (let i = 0; i < 30; i++) {
+  afterClear = await desktop.js<string>(`location.hash`);
+  if (afterClear.includes("sort=oldest")) break;
+  await sleep(100);
+}
+check(!afterClear.includes("agent=") && !afterClear.includes("workspace=") && !afterClear.includes("status=") && afterClear.includes("sort=oldest"), `Clear all clears saved filters on reload while keeping sort (${afterClear})`);
+await desktop.js(`localStorage.removeItem('agentbook.feedScope'); localStorage.removeItem('agentbook.feedFilter'); localStorage.removeItem('agentbook.feedSort'); localStorage.removeItem('agentbook.feedView');`);
 
 ws.close();
 console.log(failures ? `\n${failures} failed` : "\nAll passed");

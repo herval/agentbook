@@ -15,6 +15,7 @@ import type { AgentRow, PageData, Route, Scope, Thread } from "../lib/types.ts";
 import { Avatar } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
+import { cleanScope, hasScope } from "./bar/scope.ts";
 import { InstallSidebarLink } from "./InstallApp.tsx";
 
 // Which sections you've folded stays in this browser ("agentbook.sideFolded": `agents`, and `agent:<id>` for an
@@ -109,13 +110,15 @@ export function LeftNav() {
   const [folded, fold] = useFolded();
   const [feedFilter] = usePref("feedFilter", "all");
   const [feedSort] = usePref("feedSort", "started");
+  const [feedScopePref] = usePref<Scope>("feedScope", NO_SCOPE);
   if (SCOPED.includes(route.name) && route.scope) lastScope = route.scope;
+  const feedHrefScope = hasScope(lastScope) ? lastScope : cleanScope(feedScopePref);
   const agents = useAgentsNav(folded, fold);
   const r = route.name;
   const tab = r === "person" && route.tab === "agents" && route.id === me;
   return (
     <ul className="nav nav--top">
-      <NavRow k="feed" href={scopeHref("feed", lastScope, feedFilter !== "all" ? feedFilter : null, feedSort !== "started" ? feedSort : null)} ico="home" label="Feed" on={r === "feed"} folded={folded} onFold={fold} />
+      <NavRow k="feed" href={scopeHref("feed", feedHrefScope, feedFilter !== "all" ? feedFilter : null, feedSort !== "started" ? feedSort : null)} ico="home" label="Feed" on={r === "feed"} folded={folded} onFold={fold} />
       {NAV_TABS.map((t) => (
         <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me, data)} folded={folded} onFold={fold} />
       ))}
