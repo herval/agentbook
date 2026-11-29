@@ -6,6 +6,7 @@ import { agentName } from "../../lib/agents.ts";
 import { ago, agoText, clock, plural } from "../../lib/format.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { NO_SCOPE, pageHref, personHref, scopeHref } from "../../lib/route.ts";
+import { copyShareLink } from "../../lib/links.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { PageRow, TaskRow } from "../../lib/types.ts";
@@ -89,11 +90,16 @@ function PageTasksChip({ p }: { p: PageRec }) {
   );
 }
 
-// Copy its link (the old page's one copy button said the same for every copy).
+// Copy its stable canonical link.
 function CopyLink({ p }: { p: PageRec }) {
-  const url = location.origin + location.pathname + pageHref(p);
   return (
-    <button className="icon-btn pg-act" type="button" aria-label="Copy its link" title="Copy its link" onClick={async () => (await navigator.clipboard?.writeText(url).catch(() => {}), toast("Copied. Paste it in a terminal."))}>
+    <button
+      className="icon-btn pg-act"
+      type="button"
+      aria-label="Copy its link"
+      title="Copy its link"
+      onClick={() => void copyShareLink("page", p.id, { fallback: location.origin + location.pathname + pageHref(p) })}
+    >
       <Icon name="link" />
     </button>
   );

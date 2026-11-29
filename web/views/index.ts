@@ -24,9 +24,11 @@ import { Connect } from "./machines/Connect.tsx";
 import { ImagePage } from "./machines/ImagePage.tsx";
 import { WorkspacePage } from "./workspaces/WorkspacePage.tsx";
 import { AddWorkspace } from "./workspaces/AddWorkspace.tsx";
+import { OpenLink } from "./OpenLink.tsx";
 
 export const VIEWS: Record<string, ComponentType> = {
   feed: Feed,
+  open: OpenLink,
   session: ThreadPage,
   tasks: Tasks,
   task: TaskPage,

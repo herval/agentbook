@@ -10,6 +10,7 @@ import { ago, hueVars } from "../../lib/format.ts";
 import { getDraft, useDraft } from "../../lib/hooks.ts";
 import { workspaces } from "../../lib/agents.ts";
 import { personHref, threadHref } from "../../lib/route.ts";
+import { copyShareLink } from "../../lib/links.ts";
 import { agentOf, useApp } from "../../lib/store.ts";
 import type { Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
@@ -55,7 +56,7 @@ export function TalkSentTo({ m, s }: { m: Message; s: Thread }) {
 }
 
 // Whose it is, how it's going, and who's in it, faces that breathe while they work.
-function TalkHead({ s }: { s: Thread }) {
+function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
   const me = useApp((st) => st.me);
   useApp((st) => st.data);
   const ws = s.workspace ? workspaces().find((w) => w.id === s.workspace) : null;
@@ -110,6 +111,17 @@ function TalkHead({ s }: { s: Thread }) {
         </span>
       ) : (
         <span className="talk-with talk-alone">Just you</span>
+      )}
+      {full && (
+        <button
+          className="icon-btn"
+          type="button"
+          aria-label="Copy its link"
+          title="Copy its link"
+          onClick={() => void copyShareLink("thread", s.id, { fallback: location.origin + location.pathname + threadHref(s.id) })}
+        >
+          <Icon name="link" />
+        </button>
       )}
       <VisCorner kind="talk" id={s.id} level={s.visibility} mine={s.mine !== false} words={privateWords(s)} />
     </header>
@@ -335,7 +347,7 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
           <span>{s.title}</span>
         </p>
         <article className="card post post--full talk-card">
-          <TalkHead s={s} />
+          <TalkHead s={s} full />
           <h1 className="post-title post-title--big">
             <Hl text={s.title} />
           </h1>

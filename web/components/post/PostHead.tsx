@@ -5,6 +5,7 @@ import { agentName, machineOf, postOwner, tildeOn, verb, workspaceIds, workspace
 import { post } from "../../lib/api.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import { agentHref, go, groupHref, noteHref, pageHref, personHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
+import { copyShareLink } from "../../lib/links.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, NoteRow, PageRow, TaskRow, Thread, WorkspaceRow } from "../../lib/types.ts";
@@ -447,6 +448,17 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
           )}
         </div>
       </div>
+      {!page && (
+        <button
+          className="icon-btn"
+          type="button"
+          aria-label="Copy its link"
+          title="Copy its link"
+          onClick={() => void copyShareLink("thread", s.id, { fallback: location.origin + location.pathname + threadHref(s.id) })}
+        >
+          <Icon name="link" />
+        </button>
+      )}
       <ThreadCorner s={s} />
     </header>
   );

@@ -93,8 +93,10 @@ function browser() {
       return { status: r.status, ...((await r.json().catch(() => ({}))) as Json) };
     },
     // The page's button, the relay, and back: where the page sends the browser at the end.
-    async signIn(): Promise<string> {
-      const start = await get(`${PAGE}/api/auth/relay/start?${new URLSearchParams({ origin: PAGE })}`);
+    async signIn(next?: string): Promise<string> {
+      const q = new URLSearchParams({ origin: PAGE });
+      if (next) q.set("next", next);
+      const start = await get(`${PAGE}/api/auth/relay/start?${q}`);
       const toRelay = start.headers.get("location") || "";
       if (!toRelay.startsWith(relay.url)) return toRelay;
       const back = (await get(toRelay)).headers.get("location") || "";
@@ -133,6 +135,10 @@ try {
   check(!ada.jar.has("agentbook_relay") && ada.jar.has("agentbook_session"), "the sign-in's own cookie goes; a session's comes");
   const again = browser();
   check((await again.signIn()) === "/" && (await again.json("GET", "/api/auth/me")).user?.id === ACCT, "Google signs her in again, in another browser, as the same person");
+  const deep = browser();
+  check((await deep.signIn("#page/acct-1/roadmap?w=latency")) === "/#page/acct-1/roadmap?w=latency", "a valid #hash passed as next is preserved after sign-in");
+  const badNext = browser();
+  check((await badNext.signIn("//evil.example")) === "/", "a non-hash next value is ignored (never an open redirect)");
   relay.person = { sub: "google:2002", email: "bo@example.com", name: "Bo" };
   const bo = browser();
   check((await bo.signIn()) === "/?signin=other-account" && !(await bo.json("GET", "/api/auth/me")).user, "another Google account doesn't get in: it isn't this machine's");
