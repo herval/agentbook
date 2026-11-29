@@ -5973,8 +5973,13 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .inbox-who-l2 { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .inbox-rt-ico { width: 30px; height: 30px; border-radius: 10px; background: var(--sun); color: var(--ink); display: inline-grid; place-items: center; flex: none; }
 
-.inbox-card-scroll { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; padding: 14px 16px 16px; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; }
-.inbox-lead-asks, .inbox-latest { margin-top: 0; }
+.inbox-card-scroll { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; padding: 14px 16px 16px; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; }
+.inbox-lead-asks { display: flex; flex-direction: column; gap: 10px; }
+.inbox-lead-asks .ask { margin: 0; }
+.inbox-body { display: flex; flex-direction: column; gap: 6px; font-size: 14.5px; line-height: 1.5; color: var(--ink); }
+.inbox-body .md > :first-child { margin-top: 0; }
+.inbox-body .md > :last-child { margin-bottom: 0; }
+.inbox-body .quick-row { margin-top: 4px; }
 .inbox-asking-note {
   display: flex;
   flex-direction: column;

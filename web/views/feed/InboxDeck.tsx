@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { agentName } from "../../lib/agents.ts";
-import { ago, hueVars } from "../../lib/format.ts";
+import { ago, hueVars, plural } from "../../lib/format.ts";
 import { setPref } from "../../lib/hooks.ts";
 import { markRead, markUnread, useUnreadCounts } from "../../lib/read.ts";
 import { threadHref } from "../../lib/route.ts";
@@ -14,11 +14,13 @@ import type { FeedList, Message, Question, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
-import { AskBlock, askerOf, InConvo, threadQs } from "../../components/post/Ask.tsx";
+import { AskBlock, threadQs } from "../../components/post/Ask.tsx";
 import { guestsOn } from "../../components/post/PostHead.tsx";
 import { dismiss, useBellLists } from "../../components/bar/bell.ts";
 import type { AskingThread, Failing } from "../../components/bar/bell.ts";
-import { Bubble, peekOf } from "../../components/thread/Bubble.tsx";
+import { peekOf } from "../../components/thread/Bubble.tsx";
+import { hasShape, linesOf, QuickRow, ShapedBody } from "../../components/thread/ReplyShape.tsx";
+import { toggleMsgOpen, useMsgOpen } from "../../components/thread/reply-state.ts";
 import { Cover } from "../../components/thread/FileChip.tsx";
 import { ReplyBox } from "../../components/thread/ReplyBox.tsx";
 import { PrCards } from "../../components/thread/Results.tsx";
@@ -123,6 +125,44 @@ function latestNotableMessage(s: Thread): Message | null {
   return msgs.at(-1) || null;
 }
 
+// Flat, full-width reply body for Inbox cards (no duplicate avatar or chat bubble chrome).
+// Shaped turns render their verdict/summary headline first; long plain replies fold past their opening paragraph.
+function InboxReplyBody({ m, s, quick, back }: { m: Message; s: Thread; quick: boolean; back: boolean }) {
+  const open = useMsgOpen(m.id);
+  const text = String(m.text || "").trim();
+  const canAct = !back && s.mine !== false;
+  const picks = quick && canAct && m.shape?.replies?.length ? m.shape.replies : null;
+
+  if (hasShape(m)) {
+    return (
+      <div className="inbox-body">
+        <ShapedBody m={m} s={s} text={text} runs={null} act={canAct} />
+        {picks ? <QuickRow s={s} m={m} picks={picks} /> : null}
+      </div>
+    );
+  }
+
+  const cut = text.indexOf("\n\n");
+  const isLong = cut > 0 && cut < text.length - 40 && (linesOf(text) > 7 || (text.match(/[\p{L}\p{N}]+/gu) || []).length > 75);
+  const lead = isLong ? text.slice(0, cut) : text;
+  const rest = isLong ? text.slice(cut + 2) : "";
+  const restWords = rest ? (rest.match(/[\p{L}\p{N}]+/gu) || []).length : 0;
+
+  return (
+    <div className="inbox-body">
+      {lead ? <Markdown text={lead} peek={peekOf(s)} pics={postPics(s)} from={s.id} className="md" /> : null}
+      {isLong && open && rest ? <Markdown text={rest} peek={peekOf(s)} pics={postPics(s)} from={s.id} className="md md-rest" /> : null}
+      {isLong && (
+        <button className={`md-fold${open ? " is-open" : ""}`} type="button" aria-expanded={open} onClick={() => toggleMsgOpen(m.id)}>
+          {open ? "See less" : `The rest, ${plural(restWords, "word")}`}
+          <Icon name="down" />
+        </button>
+      )}
+      {picks ? <QuickRow s={s} m={m} picks={picks} /> : null}
+    </div>
+  );
+}
+
 function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
   const allQs = useApp((st) => st.data?.questions);
   const laterSet = useInboxUi((u) => u.later);
@@ -221,13 +261,9 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
       </div>
       <div className="inbox-card-scroll">
         {qs.length > 0 && (
-          <div className="comments inbox-lead-asks">
+          <div className="inbox-lead-asks">
             {qs.map((q) => (
-              <div key={`q:${q.id}`}>
-                <InConvo thread={askerOf(q, s)}>
-                  <AskBlock q={q} />
-                </InConvo>
-              </div>
+              <AskBlock key={`q:${q.id}`} q={q} />
             ))}
           </div>
         )}
@@ -238,9 +274,7 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
           </div>
         )}
         {latestMsg ? (
-          <div className="comments inbox-latest">
-            <Bubble m={latestMsg} s={s} quick={qs.length === 0} />
-          </div>
+          <InboxReplyBody m={latestMsg} s={s} quick={qs.length === 0} back={back} />
         ) : (
           <>
             {s.text ? <Markdown text={s.text} peek={peekOf(s)} pics={postPics(s)} from={s.id} className="post-text md" /> : null}
