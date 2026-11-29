@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// agentbook-cli updating itself (plugin/cli/update.ts) by pulling main, from a bare repo standing in for GitHub that
-// each version is pushed to. A clone made without the install mark (a checkout someone develops in) isn't updated. A
-// machine installed as a clone, with its agentbook-cli running: `agentbook-cli update` takes what main has and the new
-// one answers; a version that can't load is refused before it's installed; one that installs but doesn't start is
-// undone, the old one runs again, and a session starting doesn't undo that; and the daemon's own decision
-// (maybeUpdate) follows off, ask, a busy machine and a bad version. A machine with Claude Code's plugin, through a
-// stand-in `claude`: one that doesn't start is undone there too, and the next goes in. And the whole of it: a machine
-// whose server says a newer version is out goes to it by itself.
+// agentbook-cli updating itself (plugin/cli/update.ts) from v* release tags on a bare repo standing in for GitHub.
+// A clone made without the install mark (a checkout someone develops in) isn't updated. Untagged commits on main and
+// prerelease tags are ignored. A machine installed as a clone, with its agentbook-cli running: `agentbook-cli update`
+// takes the latest v* tag and the new one answers; a version that can't load is refused before it's installed; one that
+// installs but doesn't start is undone, the old one runs again, and a session starting doesn't undo that; and the
+// daemon's own decision (maybeUpdate) follows off, ask, a busy machine and a bad version. A machine with Claude Code's
+// plugin, through a stand-in `claude`: one that doesn't start is undone there too, and the next tag goes in even when
+// main has unreleased commits ahead of it. And the whole of it: a machine whose server says a newer version is out goes
+// to it by itself.
 // Run: node test/self-update.ts
 
 import { spawn, spawnSync } from "node:child_process";
@@ -17,6 +18,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { freePort } from "./harness-ports.ts";
+import { latestReleaseTag } from "../plugin/cli/update.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-self-update-")));
@@ -52,10 +54,10 @@ const GOOD_MAIN = fs.readFileSync(MAIN, "utf8");
 const PUB = path.join(BASE, "github.git");
 git(BASE, "init", "-q", "--bare", "-b", "main", PUB);
 git(SRC, "init", "-q", "-b", "main");
-// What's in the source now, as `version`, pushed to main: with main.mjs as it is or with something planted before its
-// last statement (the one that runs the command).
+// What's in the source now, as `version`, pushed to main (and tagged v<version> unless tag: false): with main.mjs as it
+// is or with something planted before its last statement (the one that runs the command).
 const commits = {};
-function push(version, planted = "") {
+function push(version, planted = "", { tag = true, annotated = false }: { tag?: boolean | string; annotated?: boolean } = {}) {
   fs.writeFileSync(MANIFEST, JSON.stringify({ ...JSON.parse(fs.readFileSync(MANIFEST, "utf8")), version }, null, 2) + "\n");
   const at = GOOD_MAIN.lastIndexOf("\nif (process.argv[1] && ");
   fs.writeFileSync(MAIN, planted ? `${GOOD_MAIN.slice(0, at)}\n${planted}\n${GOOD_MAIN.slice(at)}` : GOOD_MAIN);
@@ -64,6 +66,13 @@ function push(version, planted = "") {
   const r = git(SRC, "push", "-q", PUB, "HEAD:main");
   if (r.status !== 0) throw new Error(`push ${version}: ${out(r)}`);
   commits[version] = git(SRC, "rev-parse", "HEAD").stdout.trim();
+  if (tag) {
+    const tagName = typeof tag === "string" ? tag : `v${version}`;
+    const t = annotated ? git(SRC, "tag", "-a", tagName, "-m", `agentbook ${version}`) : git(SRC, "tag", tagName);
+    if (t.status !== 0) throw new Error(`tag ${tagName}: ${out(t)}`);
+    const pt = git(SRC, "push", "-q", PUB, `refs/tags/${tagName}`);
+    if (pt.status !== 0) throw new Error(`push tag ${tagName}: ${out(pt)}`);
+  }
 }
 const commitOf = (v) => commits[v];
 
@@ -123,6 +132,21 @@ const decide = (root, env, opts) => {
 const envs = [];
 let fake = null;
 try {
+  // ====================== tag selection ======================
+  const sha = (c: string) => c.repeat(40);
+  const picked = latestReleaseTag(
+    [
+      `${sha("1")}\trefs/tags/v0.3.9`,
+      `${sha("2")}\trefs/tags/v0.3.10`,
+      `${sha("3")}\trefs/tags/v0.3.10^{}`,
+      `${sha("4")}\trefs/tags/v9.9.9-rc1`,
+      `${sha("5")}\trefs/tags/vnotes`,
+      `${sha("6")}\trefs/tags/release-1.0.0`,
+    ].join("\n"),
+  );
+  check(picked?.tag === "v0.3.10" && picked.version === "0.3.10" && picked.commit === sha("3"), `latestReleaseTag picks highest numeric v* tag, prefers peeled commit, and ignores prereleases (${JSON.stringify(picked)})`);
+  check(latestReleaseTag("") === null && latestReleaseTag(`${sha("1")}\trefs/tags/v1.0.0-beta.1`) === null, "latestReleaseTag returns null when no numeric v* tag exists");
+
   // ====================== a checkout someone develops in ======================
   push("1.0.1");
   const M0 = path.join(BASE, "m0");
@@ -147,21 +171,28 @@ try {
   check(up.status === 0 && (await until(async () => (await health1())?.version === "1.0.1")), `a machine installed as a clone runs agentbook-cli 1.0.1 (${last(up)})`);
   check(/updates itself here/.test(cli(AB1, env1, "update", "status").stdout), "and says it updates itself, unless told otherwise");
   const none = cli(AB1, env1, "update");
-  check(none.status === 0 && /is the newest there is/.test(none.stdout) && (await answer(health1))?.version === "1.0.1", "with nothing newer on main there's nothing to do");
+  check(none.status === 0 && /is the newest there is/.test(none.stdout) && (await answer(health1))?.version === "1.0.1", "with no newer release tag there's nothing to do");
 
-  // ---------- the next version ----------
-  push("1.0.2");
+  // ---------- the next version (annotated tag) ----------
+  push("1.0.2", "", { annotated: true });
   const pid1 = (await answer(health1))?.pid;
   const u2 = cli(AB1, env1, "update");
-  check(u2.status === 0 && /main has agentbook-cli 1\.0\.2, at [0-9a-f]{10}/.test(u2.stdout) && /agentbook-cli 1\.0\.2 is running, updated from 1\.0\.1/.test(u2.stdout), `agentbook-cli update takes what main has (${last(u2)})`);
+  check(u2.status === 0 && /v1\.0\.2 has agentbook-cli 1\.0\.2, at [0-9a-f]{10}/.test(u2.stdout) && /agentbook-cli 1\.0\.2 is running, updated from 1\.0\.1/.test(u2.stdout), `agentbook-cli update takes the latest v* tag (${last(u2)})`);
   const h2 = await answer(health1);
-  check(h2?.version === "1.0.2" && h2.pid !== pid1 && head1() === commitOf("1.0.2"), "the new one answers in the old one's place, from main's commit");
+  check(h2?.version === "1.0.2" && h2.pid !== pid1 && head1() === commitOf("1.0.2"), "the new one answers in the old one's place, from the tag's commit");
   check(stateOf(env1).last?.to === "1.0.2" && stateOf(env1).last.from === "1.0.1" && !stateOf(env1).running, "what happened is kept (cli/update.json)");
   const copy = path.join(env1.AGENTBOOK_HOME, "storage.db.before-update");
   const kept = fs.existsSync(copy) && new DatabaseSync(copy, { readOnly: true });
   const scopes = kept ? kept.prepare("select distinct scope from meta union select distinct scope from events").all().map((r) => r.scope) : [];
   kept?.close();
   check(!!kept && scopes.every((x) => x === "cli"), `with a copy of its own store from before, and only its own (${scopes})`);
+
+  // ---------- untagged main commits and prerelease tags are ignored ----------
+  push("1.0.3", "", { tag: false });
+  git(SRC, "tag", "v9.9.9-rc1");
+  git(SRC, "push", "-q", PUB, "refs/tags/v9.9.9-rc1");
+  const ignored = cli(AB1, env1, "update");
+  check(ignored.status === 0 && /1\.0\.2 is the newest there is/.test(ignored.stdout) && head1() === commitOf("1.0.2"), `untagged commits on main and prerelease tags are ignored (${last(ignored)})`);
 
   // ---------- a version that can't load ----------
   push("1.0.4", 'throw new Error("planted: this version cannot load");');
@@ -247,10 +278,11 @@ process.exit(1);
   const hk2 = hook(cacheOf("1.0.7"), env2);
   check(hk2.stdout.trim() === "true" && (await answer(health2))?.pid === was2.pid, "so a session on the plugin that didn't start doesn't replace it");
 
-  // ---------- the next version ----------
-  push("1.0.8");
+  // ---------- the next version (even when main moves ahead without a tag) ----------
+  push("1.0.8", "", { annotated: true });
+  push("1.0.80", "", { tag: false });
   const u8 = cli(AB2, env2, "update");
-  check(u8.status === 0 && /agentbook-cli 1\.0\.8 is running/.test(u8.stdout), `the next version goes in through Claude Code's own update (${last(u8)})`);
+  check(u8.status === 0 && /agentbook-cli 1\.0\.8 is running/.test(u8.stdout), `the next tagged version goes in through Claude Code's update, ignoring untagged main commits (${last(u8)})`);
   const h8 = await answer(health2);
   check(h8?.version === "1.0.8" && h8.pid !== was2.pid && h8.root === cacheOf("1.0.8"), "and runs from the plugin folder Claude Code installed");
   check(!stateOf(env2).bad && stateOf(env2).last?.to === "1.0.8", "with the bad mark gone");
@@ -322,7 +354,7 @@ process.exit(1);
   const origin = git(CLONE, "remote", "get-url", "origin").stdout.trim();
   git(CLONE, "remote", "set-url", "origin", `file://${path.join(BASE, "gone.git")}`);
   const gone = asked(root1, { ...env3, ...on });
-  check(/git fetch failed/.test(gone.checked?.error || "") && gone.checked.version === "1.0.10" && gone.info?.state === "behind", `one that can't ask says why, and keeps what it found before (${gone.checked?.error})`);
+  check(/git (ls-remote|fetch) failed/.test(gone.checked?.error || "") && gone.checked.version === "1.0.10" && gone.info?.state === "behind", `one that can't ask says why, and keeps what it found before (${gone.checked?.error})`);
   git(CLONE, "remote", "set-url", "origin", origin);
 
   // ---------- a version that changes agentbook's packages, on a whole install ----------

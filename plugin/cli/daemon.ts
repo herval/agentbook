@@ -3467,14 +3467,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       log(`agentbook: couldn't start its update: ${e.message}`);
     }
   }
-  // Ask main what it has (update.ts, checkMain), if it was last asked longer ago than `within`; the page hears what
-  // it found, and a version newer than this one starts an update where one would. -> what main said, or null where
-  // it isn't asked.
+  // Check release tags on origin (update.ts, checkRelease), if it was last asked longer ago than `within`; the page
+  // hears what it found, and a version newer than this one starts an update where one would. -> what it found, or null
+  // where it isn't asked.
   async function checkUpdates({ within }: { within?: number } = {}) {
     const before = updateState().checked?.at;
-    const c = await checkMain({ install: INSTALL, ...(within != null ? { within } : {}) }).catch((e) => (log(`agentbook: couldn't ask main what it has: ${e.message}`), null));
+    const c = await checkMain({ install: INSTALL, ...(within != null ? { within } : {}) }).catch((e) => (log(`agentbook: couldn't check release tags: ${e.message}`), null));
     if (c && c.at !== before) {
-      if (c.error) log(`agentbook: couldn't ask main what it has: ${c.error}`);
+      if (c.error) log(`agentbook: couldn't check release tags: ${c.error}`);
       pageChanged();
     }
     considerUpdate();

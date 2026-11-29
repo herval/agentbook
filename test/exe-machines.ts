@@ -74,7 +74,7 @@ try {
   const run = exe.started.find((s) => s.vm === "ab-1");
   const script = run?.script || "";
   check(run?.path === ".agentbook-setup.sh", "and a setup script is written on it and started, in the background");
-  check(/git clone -c agentbook\.install=clone 'https:\/\/github\.com\/herval\/agentbook'/.test(script) && /npm install/.test(script), "the script clones agentbook's release repo and installs its packages");
+  check(/git clone -c agentbook\.install=clone 'https:\/\/github\.com\/herval\/agentbook'/.test(script) && /refs\/tags\/\$tag/.test(script) && /npm install/.test(script), "the script clones agentbook's release repo, checks out the latest v* tag, and installs its packages");
   check(/\.\/bin\/agentbook login --name 'ab-1' --no-open --no-start/.test(script), "it logs the machine in through the relay, as ab-1, with nothing opened and nothing started yet");
   check(script.indexOf("step 'Sign in to your agentbook'") < script.indexOf("step 'agentbook-cli, kept running'") && /Environment=AGENTBOOK_MACHINE=ab-1/.test(script) && /main\.mjs run/.test(script) && /systemctl enable agentbook\.service/.test(script), "then systemd runs agentbook-cli there, as ab-1, after every restart too");
   check(/apiKeyHelper = "printf exe-gateway"/.test(script) && /llm\.int\.exe\.xyz/.test(script), "Claude Code there goes through exe.dev's gateway, as asked");
