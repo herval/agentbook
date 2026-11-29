@@ -11,8 +11,8 @@ export const OFFICIAL_LINK_ORIGIN = "https://relay.useagentbook.com";
 export const OFFICIAL_RELAY_ORIGINS = [OFFICIAL_LINK_ORIGIN, "https://agentbook-relay.fly.dev"] as const;
 const OFFICIAL_SET = new Set<string>(OFFICIAL_RELAY_ORIGINS);
 
-/** Canonical origin for emitted share links: official relay users always emit `https://relay.useagentbook.com`
- *  even while machines still authenticate through `agentbook-relay.fly.dev`; self-hosted relays keep their own URL. */
+/** Canonical origin for emitted share/invite links: official relay users always emit `https://relay.useagentbook.com`
+ *  even when configured with `agentbook-relay.fly.dev`; self-hosted relays keep their own URL. */
 export function canonicalLinkOrigin(relay: string): string {
   const trimmed = relay.replace(/\/+$/, "");
   try {
@@ -20,6 +20,17 @@ export function canonicalLinkOrigin(relay: string): string {
     if (OFFICIAL_SET.has(o)) return OFFICIAL_LINK_ORIGIN;
   } catch {}
   return trimmed;
+}
+
+/** True when two URLs refer to the same relay (treating the official custom and legacy `.fly.dev` origins as equivalent). */
+export function sameRelayOrigin(a: string, b: string): boolean {
+  try {
+    const oa = new URL(a).origin;
+    const ob = new URL(b).origin;
+    return oa === ob || (OFFICIAL_SET.has(oa) && OFFICIAL_SET.has(ob));
+  } catch {
+    return false;
+  }
 }
 
 export interface ContentRef {
@@ -115,8 +126,7 @@ export function parseContentLink(raw: string, relay?: string | null): ContentRef
   if (relay) {
     try {
       const mine = new URL(relay);
-      const same = u.origin === mine.origin || (OFFICIAL_SET.has(mine.origin) && OFFICIAL_SET.has(u.origin));
-      if (!same) {
+      if (!sameRelayOrigin(u.origin, mine.origin)) {
         return { error: `That link is for agentbook on another relay (${u.host}): yours is ${mine.host}.` };
       }
     } catch {}

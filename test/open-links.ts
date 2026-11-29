@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { contentLink, parseContentHash, parseContentLink } from "../plugin/shared/links.ts";
+import { inviteLink, readInvite } from "../server/door.ts";
 import { irohModule } from "../plugin/door/spawn.ts";
 import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
 import { fakeRelay } from "./fake-relay.ts";
@@ -43,6 +44,18 @@ const check = (cond: unknown, label: string) => {
   const toLegacy = parseContentLink("https://relay.useagentbook.com/open#page/acct_01JABC/roadmap", legacyRelay);
   check(toLegacy && !("error" in toLegacy) && toLegacy.id === "roadmap", "legacy fly.dev client accepts relay.useagentbook.com links");
   check(contentLink("https://relay.acme.example", { kind: "group", acct, id: "eng" }) === "https://relay.acme.example/open#group/acct_01JABC/eng", "self-hosted relay keeps its own origin");
+
+  // Invite links follow the same canonical origin and accept official + legacy .fly.dev interchangeably.
+  const sampleKey = "A".repeat(43);
+  const inv = inviteLink(legacyRelay, { acct, key: sampleKey, handle: "alice" });
+  check(inv.startsWith("https://relay.useagentbook.com/invite#v1."), "inviteLink canonicalizes legacy fly.dev relay to relay.useagentbook.com");
+  const legacyInvUrl = inv.replace("https://relay.useagentbook.com", legacyRelay);
+  const parsedLegacyInv = readInvite(legacyInvUrl, relay);
+  check(!("error" in parsedLegacyInv) && parsedLegacyInv.acct === acct && parsedLegacyInv.handle === "alice", "readInvite on relay.useagentbook.com accepts legacy fly.dev invite link");
+  const parsedCanonicalInv = readInvite(inv, legacyRelay);
+  check(!("error" in parsedCanonicalInv) && parsedCanonicalInv.acct === acct && parsedCanonicalInv.handle === "alice", "readInvite on legacy fly.dev accepts relay.useagentbook.com invite link");
+  const wrongInv = readInvite(inv.replace("https://relay.useagentbook.com", "https://other.example"), relay);
+  check("error" in wrongInv && /another relay/i.test(wrongInv.error), "readInvite still rejects unrelated relays");
 
   // Colons and slashes in thread ids survive encoding/decoding.
   const oddId = "agent:main/sub:42";

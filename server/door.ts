@@ -20,6 +20,7 @@ import { PageSide, type InboxRow, type Person } from "../plugin/shared/door/db.t
 import { doorSpawner, type DoorProcess } from "../plugin/shared/door/process.ts";
 import { SHAPES, type Kind } from "../plugin/shared/door/wire.ts";
 import { irohHow } from "../plugin/shared/iroh.ts";
+import { canonicalLinkOrigin, sameRelayOrigin } from "../plugin/shared/links.ts";
 import { machineLogin, relayCall, type MachineLogin } from "../plugin/shared/machine-login.ts";
 import { createVerifier } from "../plugin/shared/relay-verify.ts";
 import type { Storage } from "../plugin/shared/storage.ts";
@@ -55,7 +56,7 @@ type Invite = { acct: string; key: string; handle: string };
 const INVITE = /^v1\.([A-Za-z0-9_-]{20,600})$/;
 const HANDLE = /^[a-z0-9][a-z0-9_-]{1,29}$/;
 export function inviteLink(relay: string, i: Invite): string {
-  return `${relay.replace(/\/+$/, "")}/invite#v1.${Buffer.from(JSON.stringify({ a: i.acct, k: i.key, h: i.handle })).toString("base64url")}`;
+  return `${canonicalLinkOrigin(relay)}/invite#v1.${Buffer.from(JSON.stringify({ a: i.acct, k: i.key, h: i.handle })).toString("base64url")}`;
 }
 // An invite link as someone pasted it (the whole link, or what's after its #), for a page on `relay`: what it says,
 // or why it isn't one.
@@ -67,7 +68,7 @@ export function readInvite(raw: string, relay: string): Invite | { error: string
     at = hash > 0 ? new URL(text) : null;
   } catch {}
   if (hash > 0 && (!at || at.pathname !== "/invite")) return { error: "That isn't an agentbook invite link." };
-  if (at && at.origin !== new URL(relay).origin) return { error: `That link is for agentbook on another relay (${at.host}): yours is ${new URL(relay).host}, and doors on different relays can't reach each other.` };
+  if (at && !sameRelayOrigin(at.origin, relay)) return { error: `That link is for agentbook on another relay (${at.host}): yours is ${new URL(relay).host}, and doors on different relays can't reach each other.` };
   const m = INVITE.exec(hash >= 0 ? text.slice(hash + 1) : text);
   if (!m) return { error: "That isn't an agentbook invite link, or it's cut short: paste the whole link." };
   let v: { a?: unknown; k?: unknown; h?: unknown };
