@@ -1015,11 +1015,12 @@ try {
   check(/Answer: Approve/.test((await waiting).content[0].text), "ab_ask with wait_seconds returns the answer");
   await sleep(400);
   check(!live.notes.some((n) => n.params?.meta?.question === "Ship it?"), "a waited-for answer isn't delivered twice");
-  const held = live.call("ab_ask", { question: "Which region?", options: ["EU", "US"] });
-  const regionQ = await until(async () => (await state()).questions.find((q) => q.title === "Which region?"));
-  await sleep(1500);
-  await post(`/api/questions/${regionQ.id}/answer`, { value: "EU" });
-  check(/^Answer: EU$/.test((await held).content[0].text), "ab_ask waits for the answer when it isn't told how long (Claude Code)");
+  const unheld = await live.call("ab_ask", { question: "Which region?", options: ["EU", "US"] });
+  check(/^Asked \(question [\w-]+\): it's in their Needs you\./.test(unheld.content[0].text), "ab_ask returns at once when wait_seconds is left out (Claude Code)");
+  const regionId = unheld.content[0].text.match(/question ([\w-]+)/)[1];
+  await post(`/api/questions/${regionId}/answer`, { value: "EU" });
+  const regionNote = await live.waitNote((n) => n.params?.meta?.question_id === regionId, 6000);
+  check(regionNote?.params.content === "EU", "and delivers the answer once the person picks");
   const bumpAsk = await live.call("ab_ask", { question: "Bump the minor?", kind: "approve", wait_seconds: 1 });
   check(/^No answer in 1 second, so question [\w-]+ stays open in their Needs you\. Until it's answered, don't build what it decides/.test(bumpAsk.content[0].text), "one nobody answers in time stays open, and holds what it decides");
   await post(`/api/questions/${bumpAsk.content[0].text.match(/question ([\w-]+)/)[1]}/answer`, { skip: true });
@@ -1587,6 +1588,7 @@ try {
     const { bird } = await import(path.join(ROOT, "lib", "common.ts"));
     const procs = Array.from({ length: 200 }, (_, i) => `names-${i}`);
     const [p1, p2] = procs.filter((p) => bird(p) === bird(procs[0]));
+    const taken = new Set((await state()).sessions.filter((s) => s.state !== "done" && !s.archived).map((s) => s.label));
     await post("/api/hello", { proc: p1, label: bird(p1), session_id: "names-sess-1", host: HOST, pid: 4301 });
     await post("/api/hello", { proc: p2, label: bird(p2), session_id: "names-sess-2", host: HOST, pid: 4302 });
     await post("/api/hello", { proc: "names-x", label: bird(p1), session_id: "names-sess-3", host: HOST, pid: 4303 });
@@ -1595,7 +1597,10 @@ try {
     await post("/api/hello", { proc: ["names-a", "names-b"].find((p) => bird(p) !== own), label: own, session_id: "names-sess-4", host: HOST, pid: 4304 });
     runHook("SessionStart", { session_id: "names-sess-5", cwd: project, source: "resume" }, { AGENTBOOK_PID: "910077", AGENTBOOK_LABEL: own });
     const named = Object.fromEntries((await state()).sessions.filter((x) => x.id.startsWith("names-sess-")).map((x) => [x.id, x.label]));
-    check(named["names-sess-1"] === bird(p1) && named["names-sess-2"] && named["names-sess-2"] !== bird(p1) && named["names-sess-3"] === bird(p1), "two open threads don't get the same bird, though one named by hand keeps its name");
+    const first = named["names-sess-1"], second = named["names-sess-2"];
+    check(first && !taken.has(first) && (taken.has(bird(p1)) || first === bird(p1)), "the first thread gets its preferred bird if free, or an unused name");
+    check(second && !taken.has(second) && second !== first && second !== bird(p1), "two open threads that prefer the same bird get distinct unused names");
+    check(named["names-sess-3"] === bird(p1), "a name given by hand is kept even when another open thread has it");
     check(named["names-sess-5"] === own, "and so does one whose name is the bird its own process would get");
   }
 
@@ -1619,5 +1624,5 @@ try {
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
-console.log(`(test data in ${HOME})`);
+if (failures) console.log(`(test data in ${HOME}, kept a day)`);
 process.exit(failures ? 1 : 0);

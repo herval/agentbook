@@ -11,7 +11,8 @@ import type { TaskSource } from "../../../plugin/shared/types.ts";
 export const kind = "github";
 export const name = "GitHub";
 export const STATES: Record<string, string> = { issues: "Issues assigned to you", reviews: "Pull requests waiting for your review" };
-export const DEFAULT_STATES = ["issues", "reviews"];
+// Off by default: connecting GitHub reads your repos and pull requests without pulling issues into Tasks until you opt in.
+export const DEFAULT_STATES: string[] = [];
 // None of them is fine too: then it brings nothing into Tasks, and is only how agentbook reads GitHub as you.
 export const OPTIONAL = true;
 export const KEY = "token";
@@ -153,13 +154,15 @@ export async function lookup(c: ConnectorConf, ids: string[]): Promise<SourceIte
 }
 
 // Why an issue or a review isn't among the ones pulled any more, in words.
-export function goneWhy(item: SourceItem | undefined): string {
+export function goneWhy(item: SourceItem | undefined, c?: ConnectorConf): string {
   if (!item) return "Gone from GitHub, or the token can't see it any more";
   if (item.state_id === "pull") {
     if (item.state_type === "completed" || item.state_type === "canceled") return `${item.state} on GitHub`;
+    if (c && !c.states.includes("reviews")) return "PR review sync turned off";
     return item.mine ? "Not in the repos the connector looks at" : "Not waiting for your review any more";
   }
   if (item.state_type === "completed" || item.state_type === "canceled") return `${item.state} on GitHub`;
+  if (c && !c.states.includes("issues")) return "Issue sync turned off";
   return item.mine ? "Not in the repos the connector looks at" : "Not assigned to you any more";
 }
 

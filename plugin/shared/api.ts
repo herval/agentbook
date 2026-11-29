@@ -81,11 +81,22 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   reply?: { text: string; at: string; verdict?: { line?: string } | null } | null;
   // What it left running after its turn, and hears back from when that ends.
   going?: Going[];
+  // What its agent set running on its own, which nothing tracks: its owner's to see and stop, on its page.
+  left?: Left[];
   // The routine it's a run of (routines.ts), by its id and name.
   routine?: { id: string; name: string } | null;
   // The people its owner put on it, on its owner's page.
   people?: { user: string; display_name: string; at: string }[];
 };
+
+// Something its agent set running on its own (a `cmd &` of Claude Code's), by its machine's id for it (`pg:<group>`):
+// what the call that started it was called, when it began, and what runs in it now.
+export interface Left {
+  id: string;
+  title: string;
+  started: string;
+  now: string;
+}
 
 // Something a thread left running after its turn (a subagent, a shell watching CI, a monitor).
 export interface Going {

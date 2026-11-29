@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // What the server and the page ask of a runtime (plugin/shared/runtimes.ts), in place of the lists of runtime names
 // they kept: each cap gives the runtimes those lists named, so what each runtime can do is as it was. And a thread's
-// runtime by its proc and where it runs, older procs ("managed:") included, and a routine's note by its agent's kind.
+// runtime by its proc and where it runs, older procs ("managed:") included, a routine's note by its agent's kind, and
+// what a thread is told of its modes.
 // Run: node test/runtime-caps.ts
 
 import { capsOf, drivenRuntime, RUNTIMES, runtimeInfo, runtimeOfThread, type RuntimeCaps } from "../plugin/shared/runtimes.ts";
+import { askWaitSeconds } from "../plugin/cli/tools/ask.ts";
 import { agentRoutineNote } from "../plugin/shared/routine-threads.ts";
+import { contextText } from "../plugin/cli/context.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -27,7 +30,7 @@ const kinds = (has: (c: RuntimeCaps) => unknown) =>
 
 check(kinds((c) => c.writesPages) === "claude-code,codex,openclaw,hermes,dsh,antigravity,grok,claude-agent", "the agents that write pages and notes are the ones that have agentbook's tools, all but Devin (TOOL_KINDS)");
 check(kinds((c) => c.tools === "sure") === "claude-code,codex,antigravity,grok,claude-agent", "the ones that surely have agentbook's tools, told to use them plainly (SURE_TOOLS)");
-check(kinds((c) => c.guests) === "claude-code,codex,openclaw,hermes", "the ones a thread can bring in as guests (GUEST_KINDS)");
+check(kinds((c) => c.guests) === "claude-code,codex,openclaw,hermes,dsh,antigravity,grok", "the ones a thread can bring in as guests (GUEST_KINDS)");
 check(kinds((c) => c.groupFolders) === "claude-code,codex", "the ones that work in a group's folder (FOLDER_AGENTS)");
 check(kinds((c) => c.routines) === "claude-code,codex,openclaw,hermes,dsh,antigravity,grok", "the ones routines run on, in the order the routine form lists them (ROUTINE_KINDS)");
 check(kinds((c) => c.limits) === "claude-code,codex,openclaw" && capsOf("openclaw").limits === "shared" && capsOf("codex").limits === "own", "the ones whose usage limits show, OpenClaw's its gateway's (LIMITS_KINDS)");
@@ -69,6 +72,42 @@ check(runtimeInfo("no-such-runtime").id === "claude-code" && runtimeInfo(undefin
 
 check(/a routine on claude\.ai, trigger id r1/.test(agentRoutineNote({ kind: undefined, job: "r1" })) && /RemoteTrigger/.test(agentRoutineNote({ kind: undefined, job: "r1" })), "an agent with no kind is told of a routine on claude.ai");
 check(/a Codex automation in the ChatGPT app, id a1/.test(agentRoutineNote({ kind: "codex", job: "a1" })) && /OpenClaw cron job/.test(agentRoutineNote({ kind: "openclaw", job: "c1" })), "Codex's of an automation, OpenClaw's of a cron job");
+
+// A Codex thread in Plan can't ask its way out of the read-only sandbox: it's told the way out is its person's Mode chip,
+// and not to ask for things agentbook doesn't have (reopening it, write access) or work around it.
+const codexTold = contextText({ kind: "codex", agent: "Codex", label: "osprey", person: "herval" });
+check(/Plan is read-only with no network/.test(codexTold) && /it needs Auto or Full access, which herval switches with the Mode chip/.test(codexTold) && /don't ask herval to reopen the task or grant write access/.test(codexTold) && !/\{person\}/.test(codexTold), "a Codex thread is told what Plan is and that herval switches its Mode, by name");
+check(!/Mode chip/.test(contextText({ kind: "claude-code", agent: "Claude", person: "herval" })), "Claude Code, which asks to leave Plan itself, isn't");
+
+// ab_ask wait defaults and per-runtime caps: Claude Code defaults to 0 and clamps under its 120 s backgrounding
+// cutoff, Codex defaults to 0 and clamps under its 60 s MCP timeout, and OpenClaw keeps 300 s.
+check(
+  askWaitSeconds("mac-1234", undefined) === 0 &&
+    askWaitSeconds("mac-1234", "") === 0 &&
+    askWaitSeconds("mac-1234", 10) === 10 &&
+    askWaitSeconds("mac-1234", 240) === 90 &&
+    askWaitSeconds("mac-1234", 300) === 90 &&
+    askWaitSeconds("mac-1234", -5) === 0,
+  "Claude Code defaults ab_ask wait to 0 and clamps explicit wait_seconds to 90 s",
+);
+check(
+  askWaitSeconds("codex:t1", undefined) === 0 &&
+    askWaitSeconds("codex:t1", 30) === 30 &&
+    askWaitSeconds("codex:t1", 300) === 45 &&
+    askWaitSeconds("hermes:s1", 300) === 0 &&
+    askWaitSeconds("dsh:s1", 300) === 0 &&
+    askWaitSeconds("launch:l1", 300) === 0,
+  "Codex defaults to 0 and clamps at 45 s; Hermes, dsh and starting launches don't wait",
+);
+check(
+  askWaitSeconds("openclaw:s1", undefined) === 300 &&
+    askWaitSeconds("openclaw:s1", 0) === 0 &&
+    askWaitSeconds("openclaw:s1", 600) === 300 &&
+    askWaitSeconds("agy:s1", undefined) === 300 &&
+    askWaitSeconds("grok:s1", undefined) === 300 &&
+    askWaitSeconds("claude-agent:s1", undefined) === 300,
+  "OpenClaw, Antigravity, Grok and Claude Agent default to and clamp at 300 s",
+);
 
 console.log(failures ? `\n${failures} failed` : "\nAll passed");
 process.exit(failures ? 1 : 0);

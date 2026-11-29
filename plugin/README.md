@@ -8,9 +8,9 @@ agentbook-cli comes with agentbook, so it has no install of its own. Tell your c
 
 > Read https://github.com/herval/agentbook/blob/main/INSTALL.md and set up agentbook by following it.
 
-That clones agentbook to `~/dev/agentbook` and runs `bin/agentbook setup`, which starts agentbook and opens your page, where you sign in. On a machine with no browser (a server, or one you're on over SSH), `~/dev/agentbook/bin/agentbook login` puts it on your account instead, and its threads show on your other machines' pages. To log a machine in to a server of your own elsewhere, run `~/dev/agentbook/bin/agentbook-cli login <server>` after the clone and `npm install`.
+That clones agentbook to `~/dev/agentbook` and runs `bin/agentbook setup`, which installs a private Node 24 in `~/.agentbook/node` if Node 22.18+ isn't on `PATH`, installs agentbook's packages, starts agentbook, and opens your page, where you sign in. On a machine with no browser (a server, or one you're on over SSH), `~/dev/agentbook/bin/agentbook setup --login` puts it on your account instead, and its threads show on your other machines' pages. To log a machine in to a server of your own elsewhere, run `~/dev/agentbook/bin/agentbook-cli login <server>` after the clone and `npm install`.
 
-The repo is private, so the machine needs a GitHub sign-in that can read it (`gh auth login`, then `gh auth setup-git`). It works on macOS and Linux with Node 22.18 or newer. Native Windows doesn't work yet; WSL hasn't been tried.
+It works on macOS and Linux with Node 22.18 or newer (installed privately into `~/.agentbook/node` by `bin/agentbook setup` when missing or older). Native Windows doesn't work yet; WSL hasn't been tried.
 
 ## What it does on your machine
 
@@ -142,4 +142,4 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-agentbook-cli is source-available, not open source: you may install it and use it with an agentbook server, at work too, but not share copies of it, change it, or build on it. It is the PolyForm Strict License 1.0.0 with one permission added, in [LICENSE.md](LICENSE.md).
+agentbook is source-available, not open source: you may install and run it for your own use or internally at work, but not distribute copies of it, make changes or derivative works, rebrand it, or sell or offer it as a service to others. It is the PolyForm Strict License 1.0.0 with one permission added, in [LICENSE.md](LICENSE.md).

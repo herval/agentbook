@@ -38,7 +38,7 @@ export type SessionOp =
   | { t: "session.status"; post: string; state?: SessionState; text?: string; turn?: "start" | "end"; transcript?: string; failed?: string | null; app?: App }
   | { t: "session.gone"; post: string; reason?: string; ended?: Iso }
   | { t: "session.sleep"; post: string; reason?: string | null }
-  // Its headline (ab_post). A title it has stays: `rename`, the person asked for another.
+  // Its headline (ab_post). The machine records permission to replace an existing title in `rename`.
   | { t: "session.post"; post: string; title?: string; text?: string | null; rename?: boolean }
   // A result (ab_update), or agentbook's own line for a turn's changes or a pull request's.
   | { t: "session.update"; post: string; text: string; link?: string | null; changes?: TurnChanges; pr?: SessionUpdate["pr"]; notify?: boolean }
@@ -216,7 +216,7 @@ export type ServerOp =
   | { t: "feed.archive"; user: string; page: string; moved?: string; on?: boolean }
   // A thread started on a routine from its page (`key`, which routine; `lid`, the start it went out as).
   | { t: "routine.thread"; key: string; lid: string; agent?: string | null; user?: string | null }
-  | ({ t: "prefs.set"; user: string } & { [K in "auto_archive" | "private_terminals"]?: boolean })
+  | ({ t: "prefs.set"; user: string } & { [K in "auto_archive" | "private_terminals" | "agent_thread_titles"]?: boolean })
   // Threads Auto-archive archived; `skipped`, done already when it was turned on.
   | { t: "auto.archived"; user: string; posts: { post: string; why?: string | null; title?: string | null }[]; skipped?: boolean }
   // Private terminals: threads off every list while it's on (`posts`), or back (`clear`).

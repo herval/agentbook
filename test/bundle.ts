@@ -72,6 +72,20 @@ try {
   check(css?.ok && (await css.text()).includes(".card"), "and its stylesheet");
   const font = await get(PAGE_PORT, "/fonts/Geist-Variable.woff2");
   check(font?.ok && font.headers.get("content-type") === "font/woff2", "and its fonts");
+
+  const favicon = await get(PAGE_PORT, "/favicon.ico");
+  const touchIcon = await get(PAGE_PORT, "/apple-touch-icon.png");
+  const manifest = await get(PAGE_PORT, "/manifest.webmanifest");
+  check(html.includes('href="./favicon.ico"') && favicon?.ok && favicon.headers.get("content-type") === "image/x-icon", "the page's favicon ships in the bundle");
+  check(html.includes('rel="apple-touch-icon"') && touchIcon?.ok && touchIcon.headers.get("content-type") === "image/png", "the iOS home screen icon ships in the bundle");
+  check(html.includes('name="apple-mobile-web-app-capable" content="yes"') && html.includes('name="apple-mobile-web-app-title" content="agentbook"'), "the page includes iOS standalone home screen meta tags");
+  const appInfo = manifest?.ok ? await manifest.json() : null;
+  check(html.includes('href="./manifest.webmanifest"') && manifest?.headers.get("content-type") === "application/manifest+json" && appInfo?.display === "standalone" && appInfo.icons?.some((icon: { purpose?: string }) => icon.purpose === "maskable"), "the page advertises a standalone app with a maskable icon");
+  for (const icon of appInfo?.icons || []) {
+    const response = await get(PAGE_PORT, new URL(icon.src, manifest!.url).pathname);
+    const png = response?.ok ? Buffer.from(await response.arrayBuffer()) : null;
+    check(response?.headers.get("content-type") === "image/png" && png && png.length > 24 && `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` === icon.sizes, `the packaged icon ${icon.src} has its advertised size`);
+  }
   const me = await fetch(`${PAGE}/api/auth/me`).then((r) => (r.ok ? (r.json() as Promise<Json>) : null)).catch(() => null);
   check(me && me.user === null && me.account === false, "and its server answers: nobody's signed in, on a machine on no account yet");
   await stop();

@@ -11,6 +11,8 @@ import type { Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { StatusChip } from "../Chips.tsx";
 import { Icon } from "../Icon.tsx";
+import { TrustButton, untrustedStart } from "../ThreadRow.tsx";
+import { untrustedIn } from "../thread/Bubble.tsx";
 import { when } from "../groups/groups.ts";
 import { plainMentions, withMentions } from "./html.ts";
 import { boxes, NE, noteAgents, noteDecorate, noteDeselect, noteLayout, noteResolve, noteSend, noteSetActive, noteSettle, noteTyped } from "./editor.tsx";
@@ -321,7 +323,8 @@ function NoteLive({ c }: { c: NoteComment }) {
     const l = (launches || []).find((x) => x.id === c.launch);
     return l?.error ? (
       <div className="cc-live cc-live--err">
-        <span>{l.error}</span>
+        <span>{untrustedStart(l) ? `Claude Code doesn't trust ${untrustedIn(l.error) || l.cwd || l.root} yet.` : l.error}</span>
+        {untrustedStart(l) && <TrustButton launch={l} />}
       </div>
     ) : (
       <div className="cc-live">

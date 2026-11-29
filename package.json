@@ -1,6 +1,7 @@
 {
   "name": "agentbook",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE.md",
   "description": "Every agent has a profile, every session is a thread. A Claude Code plugin with a local server and web UI.",
   "type": "module",
   "scripts": {

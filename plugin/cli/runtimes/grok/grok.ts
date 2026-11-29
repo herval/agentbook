@@ -628,7 +628,7 @@ export function createGrok(): Runtime {
       a.open.add(id);
       c.mode = want;
       noteModels(id, r);
-      ctx.emit({ e: "thread", thread: id, agent: AGENT, agent_name: NAME, cwd, launch: lid, started: new Date().toISOString(), prompt: short(prompt, 2000) });
+      ctx.emit({ e: "thread", thread: id, agent: AGENT, agent_name: NAME, cwd, launch: lid, started: new Date().toISOString(), prompt: short(shown, 2000) });
       ctx.emit({ e: "message", thread: id, from: "human", via: "dash", text: shown, resume: lid });
       if (model && model !== c.digest.model) await pick(a, id, model);
       // noteModels couldn't say the session's effort before its thread was there.

@@ -4,8 +4,10 @@
 // whole, but only on SQLite's own word for it. Every database here is a temp file.
 // Run: node test/startup.ts
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -14,6 +16,7 @@ import { closeSql, DatabaseSync, sql } from "./harness-sql.ts";
 import { createStore } from "../plugin/shared/store.ts";
 import { createUplink, epochOf } from "../plugin/cli/uplink.ts";
 import { nodeTooOld } from "../plugin/lib/common.ts";
+import { allowNetFlags } from "../plugin/lib/node-flags.ts";
 import { createRelay } from "../server/relay.ts";
 import { createWork } from "../server/work.ts";
 import { freePort, spawnTied } from "./harness.ts";
@@ -303,6 +306,179 @@ const old = ["--import", pathToFileURL(OLD).href];
   check(/isn't a thread/.test(down?.additionalContext || ""), "and that it isn't a thread");
   check(/ERR_SQLITE_ERROR|unable to open/.test(fs.readFileSync(log, "utf8")) && /\n\s+at /.test(fs.readFileSync(log, "utf8")), "the log has the whole stack");
   check(fs.statSync(path.join(home, "cli", "agentbook.db")).isDirectory(), "and nothing was moved");
+}
+
+// ---------- private Node 24 in ~/.agentbook/node ----------
+{
+  const osName = process.platform === "darwin" ? "darwin" : "linux";
+  const archName = process.arch === "arm64" ? "arm64" : "x64";
+  const tarName = `node-v24.99.0-${osName}-${archName}.tar.gz`;
+  const fixtureRoot = path.join(BASE, "node-dist-src", `node-v24.99.0-${osName}-${archName}`);
+  fs.mkdirSync(path.join(fixtureRoot, "bin"), { recursive: true });
+  fs.writeFileSync(path.join(fixtureRoot, "bin", "node"), `#!/bin/sh\nif [ "$1" = "-v" ]; then echo "v24.99.0"; exit 0; fi\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(fixtureRoot, "bin", "npm"), `#!/bin/sh\necho "npm-ran $(node -v) $*" >> "$TEST_NPM_LOG"\nmkdir -p node_modules\ncp package-lock.json node_modules/.package-lock.json\n`, { mode: 0o755 });
+  const tarPath = path.join(BASE, tarName);
+  const packed = spawnSync("tar", ["-czf", tarPath, "-C", path.dirname(fixtureRoot), path.basename(fixtureRoot)], { encoding: "utf8" });
+  if (packed.status !== 0) throw new Error(`tar fixture failed: ${packed.stderr}`);
+  const tarBytes = fs.readFileSync(tarPath);
+  const tarHash = crypto.createHash("sha256").update(tarBytes).digest("hex");
+
+  let distHits = 0;
+  const distServer = http.createServer((req, res) => {
+    if (req.url === "/SHASUMS256.txt") {
+      distHits++;
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end(`${tarHash}  ${tarName}\n`);
+    } else if (req.url === `/${tarName}`) {
+      res.writeHead(200, { "content-type": "application/gzip" });
+      res.end(tarBytes);
+    } else if (req.url === "/bad/SHASUMS256.txt") {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end(`${"0".repeat(64)}  ${tarName}\n`);
+    } else if (req.url === `/bad/${tarName}`) {
+      res.writeHead(200, { "content-type": "application/gzip" });
+      res.end(tarBytes);
+    } else {
+      res.writeHead(404);
+      res.end("not found");
+    }
+  });
+  await new Promise<void>((r) => distServer.listen(0, "127.0.0.1", () => r()));
+  const distUrl = `http://127.0.0.1:${(distServer.address() as { port: number }).port}`;
+
+  // Minimal PATH with standard shell utilities only, and no node or npm.
+  const cleanBin = path.join(BASE, "clean-bin");
+  fs.mkdirSync(cleanBin);
+  const searchDirs = ["/usr/bin", "/bin", "/sbin", "/usr/local/bin", "/opt/homebrew/bin"];
+  for (const tool of ["dirname", "uname", "curl", "wget", "awk", "tr", "tar", "gzip", "mktemp", "mkdir", "mv", "rm", "cp", "shasum", "sha256sum", "openssl", "git"]) {
+    const found = searchDirs.map((d) => path.join(d, tool)).find((p) => fs.existsSync(p));
+    if (found) fs.symlinkSync(found, path.join(cleanBin, tool));
+  }
+
+  const setupRepo = path.join(BASE, "setup-repo");
+  fs.mkdirSync(path.join(setupRepo, "bin"), { recursive: true });
+  fs.copyFileSync(path.join(REPO, "bin", "agentbook"), path.join(setupRepo, "bin", "agentbook"));
+  fs.chmodSync(path.join(setupRepo, "bin", "agentbook"), 0o755);
+  fs.writeFileSync(path.join(setupRepo, "bin", "agentbook-cli"), `#!/bin/sh\necho "CLI_ARGS=$*"\necho "CLI_PATH=$PATH"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(setupRepo, "package-lock.json"), "{}\n");
+
+  const runAsync = (cmd: string, args: string[], opts: { env?: NodeJS.ProcessEnv; input?: string; timeout?: number } = {}) =>
+    new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+      const child = spawn(cmd, args, { env: opts.env, stdio: ["pipe", "pipe", "pipe"] });
+      let stdout = "", stderr = "";
+      const timer = opts.timeout ? setTimeout(() => child.kill("SIGKILL"), opts.timeout) : null;
+      child.stdout.on("data", (d) => (stdout += d));
+      child.stderr.on("data", (d) => (stderr += d));
+      child.on("error", (e) => {
+        if (timer) clearTimeout(timer);
+        reject(e);
+      });
+      child.on("close", (status) => {
+        if (timer) clearTimeout(timer);
+        resolve({ status, stdout, stderr });
+      });
+      child.stdin.end(opts.input || "");
+    });
+
+  try {
+    // Bad checksum installs nothing and cleans up temp folders.
+    const badRoot = path.join(BASE, "priv-bad");
+    const bad = await runAsync("/bin/sh", [path.join(setupRepo, "bin", "agentbook"), "setup"], {
+      env: { ...envFor(badRoot), PATH: cleanBin, AGENTBOOK_ROOT: badRoot, AGENTBOOK_NODE_DIST_URL: `${distUrl}/bad` },
+      timeout: 20000,
+    });
+    check(bad.status === 1 && /checksum did not match/i.test(bad.stderr), `setup refuses a bad Node 24 checksum (${bad.stderr.trim()})`);
+    check(!fs.existsSync(path.join(badRoot, "node")) && !fs.readdirSync(badRoot).some((n) => n.startsWith(".node-install.")), "and leaves nothing installed or behind");
+
+    // Missing node on PATH: setup installs private Node 24, runs npm install with it, and keeps PATH clean for the CLI.
+    const privRoot = path.join(BASE, "priv-none");
+    const npmLog = path.join(BASE, "npm.log");
+    const setupEnv = { ...envFor(privRoot), PATH: cleanBin, AGENTBOOK_ROOT: privRoot, AGENTBOOK_NODE_DIST_URL: distUrl, TEST_NPM_LOG: npmLog };
+    const first = await runAsync("/bin/sh", [path.join(setupRepo, "bin", "agentbook"), "setup", "--no-open"], { env: setupEnv, timeout: 20000 });
+    check(first.status === 0 && fs.existsSync(path.join(privRoot, "node", "bin", "node")), `with no node on PATH, bin/agentbook setup installs private Node 24 (${first.stderr.trim()})`);
+    check(fs.existsSync(npmLog) && fs.readFileSync(npmLog, "utf8").trim().startsWith("npm-ran v24.99.0 install"), `npm install runs with the private Node (${fs.existsSync(npmLog) ? fs.readFileSync(npmLog, "utf8").trim() : "none"})`);
+    check(first.stdout.includes("CLI_ARGS=webui --no-open") && !first.stdout.includes(`CLI_PATH=${path.join(privRoot, "node", "bin")}`), "setup starts webui without leaking ~/.agentbook/node onto PATH");
+
+    // Second setup run reuses the private Node without re-downloading.
+    const hitsBefore = distHits;
+    const second = await runAsync("/bin/sh", [path.join(setupRepo, "bin", "agentbook"), "setup", "--login", "--no-open"], { env: setupEnv, timeout: 20000 });
+    check(second.status === 0 && distHits === hitsBefore && second.stdout.includes("CLI_ARGS=login --no-open"), "a second setup reuses ~/.agentbook/node and supports --login");
+
+    // Old node on PATH: setup still installs private Node 24 without touching the old node.
+    const oldBin = path.join(BASE, "old-bin");
+    fs.mkdirSync(oldBin);
+    fs.writeFileSync(path.join(oldBin, "node"), `#!/bin/sh\nif [ "$1" = "-v" ]; then echo "v20.11.0"; exit 0; fi\nexit 1\n`, { mode: 0o755 });
+    const oldRoot = path.join(BASE, "priv-old");
+    const onOld = await runAsync("/bin/sh", [path.join(setupRepo, "bin", "agentbook"), "setup"], {
+      env: { ...envFor(oldRoot), PATH: `${oldBin}:${cleanBin}`, AGENTBOOK_ROOT: oldRoot, AGENTBOOK_NODE_DIST_URL: distUrl, TEST_NPM_LOG: npmLog },
+      timeout: 20000,
+    });
+    check(onOld.status === 0 && fs.existsSync(path.join(oldRoot, "node", "bin", "node")), "with an older node on PATH, setup installs private Node 24 too");
+
+    // Launchers and plugin wrapper fall back to ~/.agentbook/node when PATH has no node or an old one.
+    const cliVersion = spawnSync("/bin/sh", [path.join(REPO, "bin", "agentbook-cli"), "--version"], { env: { ...envFor(privRoot), PATH: cleanBin, AGENTBOOK_ROOT: privRoot }, encoding: "utf8", timeout: 15000 });
+    check(cliVersion.status === 0 && /^agentbook-cli \d/.test(cliVersion.stdout), `bin/agentbook-cli falls back to ~/.agentbook/node (${(cliVersion.stdout + cliVersion.stderr).trim()})`);
+    const cliOld = spawnSync("/bin/sh", [path.join(REPO, "bin", "agentbook-cli"), "--version"], { env: { ...envFor(privRoot), PATH: `${oldBin}:${cleanBin}`, AGENTBOOK_ROOT: privRoot }, encoding: "utf8", timeout: 15000 });
+    check(cliOld.status === 0 && /^agentbook-cli \d/.test(cliOld.stdout), "bin/agentbook-cli also falls back when PATH's node is too old");
+
+    const srvKey = spawnSync("/bin/sh", [path.join(REPO, "bin", "agentbook-server"), "secret-key"], { env: { ...envFor(privRoot), PATH: cleanBin, AGENTBOOK_ROOT: privRoot }, encoding: "utf8", timeout: 15000 });
+    check(srvKey.status === 0 && srvKey.stdout.trim().length > 16, `bin/agentbook-server falls back to ~/.agentbook/node (${srvKey.stderr.trim()})`);
+
+    // --allow-net detection for Node 25/26 permission model: added when supported, omitted on Node 22/24.
+    const node26Bin = path.join(BASE, "fake-node26");
+    const node22Bin = path.join(BASE, "fake-node22");
+    fs.mkdirSync(node26Bin);
+    fs.mkdirSync(node22Bin);
+    const makeFakeNode = (dir: string, version: string, supportsAllowNet: boolean) => {
+      fs.writeFileSync(
+        path.join(dir, "node"),
+        `#!/bin/sh
+if [ "$1" = "-v" ]; then echo "${version}"; exit 0; fi
+if [ "$1" = "--permission" ] && [ "$2" = "--allow-net" ] && [ "$3" = "-e" ]; then exit ${supportsAllowNet ? 0 : 9}; fi
+case "$*" in *secret-key.ts*) echo "test-secret-key"; exit 0 ;; esac
+echo "SERVER_ARGS=$*"
+`,
+        { mode: 0o755 },
+      );
+    };
+    makeFakeNode(node26Bin, "v26.13.1", true);
+    makeFakeNode(node22Bin, "v22.22.3", false);
+    check(JSON.stringify(allowNetFlags(path.join(node26Bin, "node"))) === JSON.stringify(["--allow-net"]), "allowNetFlags enables --allow-net on Node 25/26");
+    check(JSON.stringify(allowNetFlags(path.join(node22Bin, "node"))) === JSON.stringify([]), "allowNetFlags omits --allow-net on Node 22/24");
+    const webDir = path.join(BASE, "fake-web");
+    fs.mkdirSync(webDir);
+    const srv26 = spawnSync("/bin/sh", [path.join(REPO, "bin", "agentbook-server")], {
+      env: { ...envFor(path.join(BASE, "srv26")), PATH: `${node26Bin}:${cleanBin}`, AGENTBOOK_WEB_DIR: webDir },
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    const srv22 = spawnSync("/bin/sh", [path.join(REPO, "bin", "agentbook-server")], {
+      env: { ...envFor(path.join(BASE, "srv22")), PATH: `${node22Bin}:${cleanBin}`, AGENTBOOK_WEB_DIR: webDir },
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    check(srv26.status === 0 && srv26.stdout.includes("--permission --allow-net "), `bin/agentbook-server passes --allow-net on Node 26 (${srv26.stdout.trim()})`);
+    check(srv22.status === 0 && srv22.stdout.includes("--permission --allow-fs-read=") && !srv22.stdout.includes("--allow-net"), `bin/agentbook-server omits --allow-net on Node 22/24 (${srv22.stdout.trim()})`);
+
+    const mcp = JSON.parse(fs.readFileSync(path.join(ROOT, ".mcp.json"), "utf8"));
+    const wrapper = path.join(ROOT, "lib", "agentbook-node");
+    check(mcp.mcpServers?.agentbook?.command === "${CLAUDE_PLUGIN_ROOT}/lib/agentbook-node" && !!(fs.statSync(wrapper).mode & 0o100), ".mcp.json points at the executable agentbook-node wrapper");
+    const wrapNone = spawnSync(wrapper, ["-v"], { env: { ...envFor(privRoot), PATH: cleanBin, AGENTBOOK_ROOT: privRoot }, encoding: "utf8", timeout: 10000 });
+    const wrapOld = spawnSync(wrapper, ["-v"], { env: { ...envFor(privRoot), PATH: `${oldBin}:${cleanBin}`, AGENTBOOK_ROOT: privRoot }, encoding: "utf8", timeout: 10000 });
+    check(wrapNone.status === 0 && wrapNone.stdout.trim() === "v24.99.0" && wrapOld.stdout.trim() === "v24.99.0", "agentbook-node uses ~/.agentbook/node when PATH has no node or an old one");
+
+    const hookCmd = JSON.parse(fs.readFileSync(path.join(ROOT, "hooks", "hooks.json"), "utf8")).hooks.SessionStart[0].hooks[0].command;
+    const hookPort = await freePort(6640, 20);
+    const hookPrivEnv = { ...envFor(path.join(BASE, "priv-hook"), hookPort), PATH: cleanBin, AGENTBOOK_ROOT: privRoot };
+    try {
+      const hookPriv = spawnSync("/bin/sh", ["-c", hookCmd], { env: hookPrivEnv, input, encoding: "utf8", timeout: 25000 });
+      check(hookPriv.status === 0 && !/needs Node 22\.18/.test(hookPriv.stdout), `SessionStart hook runs via ~/.agentbook/node when PATH has no node (${hookPriv.stdout.slice(0, 120)})`);
+    } finally {
+      spawnSync("/bin/sh", [path.join(REPO, "bin", "agentbook-cli"), "down"], { env: hookPrivEnv, encoding: "utf8", timeout: 10000 });
+    }
+  } finally {
+    distServer.close();
+  }
 }
 
 // ---------- the daemon, on a corrupt database ----------

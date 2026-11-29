@@ -45,7 +45,8 @@ if (!CHROME) {
 
 const PORT = await freePort(6630, 20);
 const BASE = `http://127.0.0.1:${PORT}`;
-const env: NodeJS.ProcessEnv = { ...process.env, DEMO_PORT: String(PORT) };
+const fakeAgy = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-page-agy-"));
+const env: NodeJS.ProcessEnv = { ...process.env, DEMO_PORT: String(PORT), AGENTBOOK_MACHINE: "workstation01", AGENTBOOK_AGY: "1", AGENTBOOK_AGY_BIN: path.join(TEST, "fake-agy.ts"), AGENTBOOK_AGY_DATA: fakeAgy, FAKE_AGY_DIR: fakeAgy };
 delete env.AGENTBOOK_PLUGIN_DIR; // a session's own plugin folder would start that copy instead
 const demo = spawnTied(process.execPath, [path.join(TEST, "demo.ts")], { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
 let demoLog = "";
@@ -291,7 +292,9 @@ await desktop.click(laptopAdd);
 check(await desktop.js(`location.hash === '#/people/demo/agents' && document.querySelector('dialog[open]')?.getAttribute('aria-label') === 'Add agent on laptop' && !!document.querySelector('dialog[open] .new-agent')`), "Add agent opens the laptop's add-only picker in place");
 await desktop.click('dialog[open] button[aria-label="Close"]');
 check(await desktop.js(`!document.querySelector('dialog[open]') && document.activeElement === document.querySelector('${laptopAdd}')`), "closing returns focus to Add agent");
-const hostGroup = '.machine-card[aria-label="hervalm5"]';
+// The demo's own machine is named after the computer the test runs on.
+const host = await desktop.js<string>(`document.querySelector('${otherGroup}')?.getAttribute('aria-label') || ''`);
+const hostGroup = `.machine-card[aria-label="${host}"]`;
 check(await desktop.js(`![...document.querySelectorAll('.machine-card a, .machine-card button')].some(el => el.textContent.trim() === 'Manage')`), "machine cards no longer show a Manage button");
 check(await desktop.js(`(() => { const t = document.querySelector('${hostGroup} .machine-meta')?.textContent || ''; return t.includes('OS') && t.includes('Plugin'); })()`), "the machine header shows OS and plugin version");
 check(await desktop.js(`!!document.querySelector('${hostGroup} .machine-counters .chip') && !!document.querySelector('${hostGroup} .machine-status-chips .chip')`), "inline status counters appear in the machine header and agent rows");
@@ -304,11 +307,11 @@ await desktop.cdp("Input.insertText", { text: "Codex for reviews" });
 await desktop.click(`${codexRow} .ag-rename button[type=submit]`);
 check(await desktop.js(`(async () => { for (let i = 0; i < 40; i++) { if (document.querySelector('${codexRow} a.machine-agent-name b')?.textContent === 'Codex for reviews') return true; await new Promise(r => setTimeout(r, 50)); } return false; })()`), "saving renames it there");
 await desktop.js(`(() => { const id = decodeURIComponent(document.querySelector('${codexRow} a.machine-agent-name').hash.split('/')[2]); return fetch('/api/agents/' + encodeURIComponent(id) + '/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: ${JSON.stringify(codexName)} }) }).then(r => r.ok); })()`);
-const hostAgentsToggle = `${hostGroup} button[aria-controls="sec-hervalm5-agents"]`;
+const hostAgentsToggle = `${hostGroup} button[aria-controls="sec-${host}-agents"]`;
 await desktop.click(hostAgentsToggle);
-check(await desktop.js(`document.querySelector('${hostAgentsToggle}')?.getAttribute('aria-expanded') === 'false' && !document.querySelector('#sec-hervalm5-agents') && !!document.querySelector('#sec-hervalm5-routines')`), "individual sections collapse without hiding sibling sections");
+check(await desktop.js(`document.querySelector('${hostAgentsToggle}')?.getAttribute('aria-expanded') === 'false' && !document.getElementById('sec-${host}-agents') && !!document.getElementById('sec-${host}-routines')`), "individual sections collapse without hiding sibling sections");
 await desktop.click(hostAgentsToggle);
-const hostDetailsToggle = `${hostGroup} button[aria-controls="sec-hervalm5-details"]`;
+const hostDetailsToggle = `${hostGroup} button[aria-controls="sec-${host}-details"]`;
 check(await desktop.js(`document.querySelector('${hostDetailsToggle}')?.getAttribute('aria-expanded') === 'false'`), "Details & access starts collapsed");
 await desktop.click(hostDetailsToggle);
 const detailsLoaded = await desktop.js<boolean>(`(async () => { for (let i = 0; i < 40 && !document.querySelector('${hostGroup} .machine-details'); i++) await new Promise(r => setTimeout(r, 50)); return !!document.querySelector('${hostGroup} .machine-details'); })()`);
@@ -329,8 +332,8 @@ if (archivedId) {
     check(await desktop.js(`document.querySelector('${hostGroup} .machine-archived-panel')?.textContent.includes('Archived smoke check')`), "clicking Show archived reveals that machine's archived routines with Restore");
   }
 }
-await desktop.open("#/machines/hervalm5");
-check(await desktop.js(`location.hash === '#/people/demo/agents?machine=hervalm5' && document.querySelector('${hostDetailsToggle}')?.getAttribute('aria-expanded') === 'true'`), "old #/machines/:name links redirect to that machine on the Agents tab");
+await desktop.open(`#/machines/${host}`);
+check(await desktop.js(`location.hash === '#/people/demo/agents?machine=${host}' && document.querySelector('${hostDetailsToggle}')?.getAttribute('aria-expanded') === 'true'`), "old #/machines/:name links redirect to that machine on the Agents tab");
 
 await desktop.open("#/people/demo/workspaces");
 const addWs = '.machine-card[aria-label="laptop"] button[aria-label="Add workspace on laptop"]';
@@ -358,7 +361,7 @@ check(!await desktop.js(`document.querySelector('.set-nav a[href*="settings/agen
 
 /* ---------- the screens ---------- */
 
-const HUBS = ["#/", "#/agents", "#/tasks", "#/worktrees", "#/pages", "#/dashboards", "#/notes", "#/groups", "#/routines", "#/connectors", "#/people", "#/people/demo", "#/people/demo/settings", "#/people/demo/machines", "#/agents/claude", "#/agents/claude/skills", "#/threads/wren-0000-4000-8000-demo-wren", "#/threads/avocet-0000-4000-8000-demo-avocet", "#/machines/hervalm5", "#/agents/openclaw-main"];
+const HUBS = ["#/", "#/agents", "#/tasks", "#/worktrees", "#/pages", "#/dashboards", "#/notes", "#/groups", "#/routines", "#/connectors", "#/people", "#/people/demo", "#/people/demo/settings", "#/people/demo/machines", "#/agents/claude", "#/agents/claude/skills", "#/threads/wren-0000-4000-8000-demo-wren", "#/threads/avocet-0000-4000-8000-demo-avocet", `#/machines/${host}`, "#/agents/openclaw-main"];
 // An address's kind: its ids (anything with a digit in it) and the name after the first part stood in for.
 const kindOf = (href: string) => href.replace(/\/[^/]*[0-9][^/]*/g, "/:id").replace(/^(#\/[a-z-]+\/)[^/]+/, "$1:x");
 const screens = [...HUBS];
@@ -623,7 +626,7 @@ const pickedFull = (await desktop.click(modeChip)) && (await desktop.click(`.pk-
 const fullNow = await modeShown();
 await desktop.load(`${BASE}/`);
 const fullAfter = await modeShown();
-check(pickedFull && /Full access/.test(fullNow) && /Full access/.test(fullAfter), `Full access picked in the composer is still picked after a reload (before: ${modeBefore || "no chip"}; picked: ${fullNow || "nothing"}; after: ${fullAfter || "nothing"})`);
+check(pickedFull && fullNow === "Full" && fullAfter === "Full", `Full picked in the composer is still picked after a reload (before: ${modeBefore || "no chip"}; picked: ${fullNow || "nothing"}; after: ${fullAfter || "nothing"})`);
 
 // The same browser, with a Codex draft open in a second tab. Seed the format used before modes had their own keys.
 await desktop.js(`localStorage.removeItem('agentbook.compose.mode.codex'); localStorage.setItem('agentbook.compose', JSON.stringify({ modePick: { codex: 'plan' } }))`);
@@ -667,6 +670,33 @@ for (let i = 0; i < 40 && !guestLaunch; i++) {
   if (!guestLaunch) await sleep(100);
 }
 check(guestLaunch?.status === 200 && JSON.parse(guestLaunch.body).agent === "codex" && JSON.parse(guestLaunch.body).mode === "full", "@Codex in another agent's thread sends Codex's saved Full access mode");
+
+/* ---------- the same retry box for Claude and Antigravity quota errors ---------- */
+const claudeLimit = await fetch(BASE + "/api/procs/demo-osprey/status", {
+  method: "POST", headers: { "content-type": "application/json" },
+  body: JSON.stringify({ state: "idle", turn: "end", failed: "rate_limit", text: "Usage resets at noon", settle_permissions: true }),
+});
+await iphone.load(`${BASE}/#/threads/osprey-0000-4000-8000-demo-osprey`);
+const retry = '.err-box[role="alert"] .err-box-acts button';
+const box = `document.querySelector('${retry}')?.closest('.err-box')`;
+const claudeButton = await iphone.js<string>(`document.querySelector('${retry}')?.outerHTML`);
+check(claudeLimit.ok && claudeButton && await iphone.js<boolean>(`${box}?.textContent.includes('Usage resets at noon')`), "Claude shows Retry inside its usage-limit error box");
+
+const launched = await iphone.js<number>(`fetch('/api/launch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: 'antigravity', prompt: 'Hit the quota' }) }).then(r => r.status)`);
+const sessionFile = fs.readdirSync(fakeAgy).find((name) => /^session-.*\.json$/.test(name));
+check(launched === 200 && sessionFile, "Antigravity started the quota-limited session");
+if (sessionFile) {
+  const id = sessionFile.slice("session-".length, -".json".length);
+  await iphone.load(`${BASE}/#/threads/${id}`);
+  const offered = await iphone.js<boolean>(`${box}?.querySelector('b')?.textContent === 'Usage limit' && ${box}?.textContent.includes('Resets in 2h23m20s') && !document.querySelector('#convo .quick-row')`);
+  check(offered && (await iphone.js<string>(`document.querySelector('${retry}')?.outerHTML`)) === claudeButton && await iphone.click(retry), "Antigravity shows the reset time and Claude's Retry control inside the error box");
+  let resumed = false;
+  for (let i = 0; offered && i < 40 && !resumed; i++) {
+    resumed = await iphone.js<boolean>(`document.querySelector('#convo')?.textContent.includes('Done: Retry') && !document.querySelector('${retry}')`);
+    if (!resumed) await sleep(100);
+  }
+  check(resumed, "Retry gets an answer in the same thread and disappears from the earlier error");
+}
 
 ws.close();
 console.log(failures ? `\n${failures} failed` : "\nAll passed");

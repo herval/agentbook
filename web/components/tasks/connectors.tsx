@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { getJSON, post } from "../../lib/api.ts";
 import { hiddenAgent, seniority, startable } from "../../lib/agents.ts";
 import { webUrl } from "../../lib/format.ts";
+import { connectorsHref, go } from "../../lib/route.ts";
 import { signedOut } from "../../lib/session.ts";
 import { agentOf, getApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -65,6 +66,20 @@ const BRAND_SVG: Record<string, ReactNode> = {
     </svg>
   ),
 };
+
+export function BrandIcon({ kind }: { kind?: string }) {
+  const known = kind ? BRAND_SVG[kind] : null;
+  return <span className="src-ico" aria-hidden="true">{known || <Icon name="plug" />}</span>;
+}
+
+export const TASK_CONNECTOR_KINDS = new Set(["linear", "github"]);
+export const taskConnectorsOf = (list: ConnectorRow[] | undefined): ConnSeen[] =>
+  ((list || []) as ConnSeen[]).filter((c) => !c.off && TASK_CONNECTOR_KINDS.has(c.kind));
+
+export function BrandMark({ kind }: { kind: string }) {
+  const known = BRAND_SVG[kind];
+  return <span className={`brand-ico${known ? ` brand-ico--${kind}` : ""}`}>{known || <Icon name="plug" />}</span>;
+}
 
 export function ConnectorBrand({ kind, cat, size = "" }: { kind: string; cat?: ConnectorCategory; size?: "" | "sm" }) {
   const known = BRAND_SVG[kind];
@@ -169,6 +184,12 @@ export const reloadConnectors = () => setConnUi((s) => ({ seq: s.seq + 1 }));
 export const openForm = (which: string) => setConnUi({ edit: which, removing: null });
 // Close the form, with any sign-in under way and the token toggle.
 export const closeForm = () => setConnUi({ edit: null, signin: null, token: false });
+// Navigate to Connectors, optionally opening the setup form for a specific kind.
+export function goConnect(kind?: string) {
+  if (kind) openForm(`new:${kind}`);
+  else closeForm();
+  go(connectorsHref());
+}
 
 // Sync a connector now (or check its keys): what went wrong is said, and Connectors reads its list again.
 export async function syncConnector(id: string) {

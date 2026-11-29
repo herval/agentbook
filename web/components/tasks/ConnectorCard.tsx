@@ -80,7 +80,7 @@ export function ConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
     c.kind === "github"
       ? states.length
         ? states.map((s) => (s === "Issues assigned to you" ? "Issues" : s === "Pull requests waiting for your review" ? "PR reviews" : s)).join(", ")
-        : "PRs only (no tasks)"
+        : "Off"
       : states.length
         ? states.join(", ")
         : "All assigned";
@@ -111,6 +111,14 @@ export function ConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
               </>
             ) : null}
             {stateSummary}
+            {c.kind === "github" && !states.length ? (
+              <>
+                {" · "}
+                <button className="link-btn" type="button" onClick={() => openForm(c.id)}>
+                  Configure
+                </button>
+              </>
+            ) : null}
           </span>
         </div>
 

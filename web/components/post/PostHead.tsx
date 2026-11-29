@@ -391,7 +391,8 @@ export function GuestFaces({ thread: s }: { thread: Thread }) {
   );
 }
 
-// `page`: name the page it's on, in its card in a list; its own view shows that page in full under its title.
+// `page`: its card in a list, which names the note it's about and its guests; its own view shows those in full under
+// its title and head. Both have its tasks, page and group as chips, with + to put it in one.
 export function PostHead({ thread: s, page = false }: { thread: Thread; page?: boolean }) {
   const ws = useApp(() => workspaces().find((w) => w.id === workspaceIds(s)[0]));
   const note = useThreadNote(page ? s.id : null);
@@ -429,7 +430,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
             <Hl text={s.label} />
           </span>
           {s.repo && <WsChip ws={ws} name={<Hl text={s.repo} />} where={tildeOn(machineOf(s), s.root || "")} />}
-          {page && <PutChips thread={s} />}
+          <PutChips thread={s} />
           {note && <NoteChip note={note} />}
           {s.branch && s.branch !== "HEAD" && <BranchChip thread={s} />}
           <FromChip thread={s} />

@@ -44,11 +44,15 @@ const PAGE = (relayHost: string) => `<!doctype html>
 const say = document.getElementById("say"), go = document.getElementById("go");
 async function look() {
   const s = await fetch("/api/first-run/status").then((r) => r.json()).catch(() => null);
-  if (!s) return setTimeout(() => location.reload(), 1500); // handed over: the page is coming up
-  if (s.state === "done") return setTimeout(() => location.reload(), 1000);
+  if (!s) { say.textContent = "Starting your agentbook…"; go.disabled = true; return setTimeout(() => location.reload(), 1000); }
+  if (s.state === "done") { say.textContent = "Connected! Opening your agentbook…"; go.disabled = true; return setTimeout(() => location.reload(), 700); }
   if (s.state === "failed") { say.textContent = s.error; say.className = "err"; go.disabled = false; return; }
-  if (s.state === "waiting") { say.innerHTML = "Check the relay's page shows <code></code>, and say yes there."; say.querySelector("code").textContent = s.code; }
-  setTimeout(look, 1500);
+  if (s.state === "waiting") {
+    go.disabled = true;
+    say.innerHTML = "Finish signing in on the relay tab that opened, check it shows <code></code>, and click Add it. Your agentbook will open here automatically.";
+    say.querySelector("code").textContent = s.code;
+  }
+  setTimeout(look, 800);
 }
 go.onclick = async () => {
   go.disabled = true;
@@ -96,7 +100,7 @@ export function serveFirstRun({ port, host = "127.0.0.1", home, root, log, onLin
           state = "done";
           log(`first run: ${done.login.name} is on its person's account now; agentbook starts again in ${done.home}`);
           // A moment for the page to hear it, then the port goes to agentbook itself.
-          setTimeout(() => onLinked(done.home), 1200);
+          setTimeout(() => onLinked(done.home), 600);
         },
         (e) => {
           state = "failed";

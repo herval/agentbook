@@ -28,7 +28,7 @@
 // (`--permission-mode`, which Claude Code rewrites there itself when the mode changes) switch the same way.
 
 import { agentDirectory, agentEnvironment, currentAgentConfig } from "../agent-context.ts";
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -431,7 +431,9 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
       .then(async (out) => {
         const list = JSON.parse(out.slice(out.indexOf("[")));
         const next = new Map<string, ClaudeAgentRow>();
-        for (const a of Array.isArray(list) ? list : []) if (a.sessionId) next.set(a.sessionId, a);
+        // A session agentbook once ran in the background and Claude Desktop (or a terminal) has open now is listed
+        // twice: its stopped job and its running process. The process is where it is.
+        for (const a of Array.isArray(list) ? list : []) if (a.sessionId && !(running(next.get(a.sessionId)) && !running(a))) next.set(a.sessionId, a);
         const work = new Map<string, WorkItem[]>();
         for (const a of next.values()) {
           const w = a.kind === "background" && running(a) ? workIn(savedState(a.id)) : [];
@@ -503,6 +505,35 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
     if (!a) throw new Error("Claude Code doesn't list this session.");
     await run(["stop", a.id], { timeout: 15000 });
     await refresh();
+  }
+
+  // End the process of a session open in Claude Desktop, between its turns, as quitting it there would: SIGTERM, which
+  // Claude Code ends the session on, then SIGKILL if it's still there 8 s later. Claude Code's own record of that
+  // process (sessions/<pid>.json, what `claude agents` lists it from) has to name this session and the moment that
+  // process started, so a pid used again by something else is never signalled. Resolves once it's gone and nothing
+  // took the session up again within `watchMs` (Desktop starting it again at once), else throws why.
+  async function endInteractive(sessionId: string, { watchMs = Number(process.env.AGENTBOOK_TAKEOVER_WATCH_MS || 3000) } = {}) {
+    await refresh();
+    const a = info(sessionId);
+    if (a?.kind !== "interactive" || !running(a)) throw new Error("It isn't open anywhere now.");
+    const pid = a.pid;
+    const rec = processRecord(pid);
+    if (rec?.sessionId !== sessionId || rec.kind !== "interactive" || (rec.procStart && squeeze(rec.procStart) !== processStart(pid))) throw new Error("Claude Code's record of its process doesn't match it, so agentbook leaves it alone.");
+    const gone = async (ms: number) => {
+      for (const until = Date.now() + ms; Date.now() < until; await new Promise((r) => setTimeout(r, 100))) if (!alive(pid)) return true;
+      return !alive(pid);
+    };
+    process.kill(pid, "SIGTERM");
+    if (!(await gone(8000))) {
+      process.kill(pid, "SIGKILL");
+      if (!(await gone(3000))) throw new Error("Its process didn't end.");
+    }
+    for (const until = Date.now() + watchMs; ; await new Promise((r) => setTimeout(r, 250))) {
+      await refresh();
+      const b = info(sessionId);
+      if (b?.kind === "interactive" && b.pid && b.pid !== pid && alive(b.pid)) throw new Error("It was started again there at once, so it stays where it is.");
+      if (Date.now() >= until) return;
+    }
   }
 
   // Cancel a background session's turn, as Esc does in its terminal: open it in a pseudo-terminal (`script`
@@ -632,6 +663,7 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
   // background (else in the thread's mode).
   async function fork({ sessionId, cwd, prompt, lid, mode, dirs = [] }: Omit<ResumeOpts, "label" | "model" | "effort" | "modePick">) {
     if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw folderTrouble(cwd) || new Error(`No folder at ${cwd}`);
+    if (!info(sessionId)) await refresh().catch(() => {});
     const a = info(sessionId);
     const saved = a?.kind === "background" ? savedState(a.id)?.respawnFlags : null;
     const keep = (name) => {
@@ -681,7 +713,33 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
     await runCommand(claudeBin(), ["update"], { output, signal, env: cleanEnv() });
     await readVersion();
   }
-  return { refresh, info, background, running, nudgeable, nudge, start, stop, interrupt, backgroundWork, workOf, resume, fork, failure, blocked, startedWith, listedAt: (_sessionId?: string) => listed, listAsked: (_sessionId?: string) => listAsked, version: () => version, update };
+  return { refresh, info, background, running, nudgeable, nudge, start, stop, endInteractive, interrupt, backgroundWork, workOf, resume, fork, failure, blocked, startedWith, listedAt: (_sessionId?: string) => listed, listAsked: (_sessionId?: string) => listAsked, version: () => version, update };
+}
+
+// What Claude Code keeps of a session's running process, by its pid: { sessionId, kind, entrypoint, procStart… }.
+function processRecord(pid: number): { sessionId?: string; kind?: string; procStart?: string } | null {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(configDir(), "sessions", `${pid}.json`), "utf8"));
+  } catch {
+    return null;
+  }
+}
+const squeeze = (s: string) => String(s).replace(/\s+/g, " ").trim();
+// When a process started, as `ps` says it in UTC ("Thu Nov 26 16:51:57 2026"), the way Claude Code's record keeps it.
+function processStart(pid: number) {
+  try {
+    return squeeze(execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, TZ: "UTC", LC_ALL: "C" }, timeout: 5000 }));
+  } catch {
+    return "";
+  }
+}
+function alive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
 }
 
 // Open a terminal window running `cmd` in `cwd`. Only macOS's Terminal for now; elsewhere the page offers

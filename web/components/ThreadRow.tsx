@@ -101,14 +101,15 @@ export function PageRowLine({ page: p }: { page: PageRow }) {
 
 // A Claude Code session that couldn't start because Claude Code doesn't trust its folder yet: agentbook can
 // trust it, as Claude Code's trust prompt there would, and start it again.
-export const untrustedStart = (l: Launch) => /^Workspace not trusted\. Run `claude` in /.test(l.error || "") && !!l.named && !l.resume && !l.teleport;
+export const untrustedStart = (l: Launch) => /^Workspace not trusted\. Run `claude` in /.test(l.error || "") && !!l.named && !l.resume && !l.teleport && !l.archived;
 // Trust and retry: agentbook trusts its folder, and it starts again.
-export function TrustButton({ launch: l, className }: { launch: Launch; className?: string }) {
+export function TrustButton({ launch: l, className = "btn btn--sm btn--dark" }: { launch: Launch; className?: string }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
       className={className}
       type="button"
+      data-trust-launch={l.id}
       disabled={busy}
       onClick={async () => {
         setBusy(true);
@@ -116,8 +117,8 @@ export function TrustButton({ launch: l, className }: { launch: Launch; classNam
         if (!r.ok) setBusy(false);
       }}
     >
-      {className ? null : <Icon name="check" />}
-      Trust and retry
+      <Icon name="check" />
+      {busy ? "Trusting…" : "Trust and retry"}
     </button>
   );
 }
@@ -161,7 +162,7 @@ export function LaunchRow({ launch: l }: { launch: Launch }) {
         <small className={l.error ? "err" : undefined}>{l.error ? l.error : `${agentName(l.agent)} · ${l.step || (l.root || "").split("/").pop()}`}</small>
       </span>
       {chip}
-      {untrustedStart(l) && <TrustButton launch={l} className="btn btn--sm" />}
+      {untrustedStart(l) && <TrustButton launch={l} className="btn btn--sm btn--dark" />}
       {(l.error || l.waiting) && (
         <ArchiveLaunch launch={l} className="btn btn--sm">
           {l.waiting ? "Take it back" : "Archive"}

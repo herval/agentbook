@@ -1,7 +1,9 @@
 #!/bin/sh
-# agentbook setup [--no-open]    the first time, from a clone (an agent can run it, INSTALL.md): installs agentbook's
-#                                packages, then starts it as agentbook webui does. Its page says the rest: sign in
-#                                with Google, then pick the agents it follows and how much of their past comes in.
+# agentbook setup [--no-open|--login]  the first time, from a clone (an agent can run it, INSTALL.md): installs a
+#                                private Node 24 in ~/.agentbook/node if Node 22.18+ isn't on PATH, installs
+#                                agentbook's packages, then starts it as agentbook webui does (or agentbook login with
+#                                --login). Its page says the rest: sign in with Google, then pick the agents it follows
+#                                and how much of their past comes in.
 # agentbook webui [--no-open]    agentbook on this machine, as one process: its page on 127.0.0.1:4310 (data in
 #                                ~/.agentbook/server) and this machine's sessions (hooks, MCP, on 4320; data in
 #                                ~/.agentbook/cli). On the first run, Sign in with Google puts it on your account.
@@ -25,15 +27,133 @@ is_server_command() {
   for c in $SERVER_COMMANDS; do [ "$c" = "$1" ] && return 0; done
   return 1
 }
+node_ok() {
+  case "$1" in
+    ""|v[0-9].*|v1[0-9].*|v2[01].*|v22.[0-9].*|v22.1[0-7].*|v23.[0-5].*) return 1 ;;
+    v*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+fetch_url() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 3 "$1" -o "$2"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -qO "$2" "$1"
+  else
+    echo "agentbook setup needs curl or wget to download Node 24. Install Node 24 (https://nodejs.org), then run agentbook setup again." >&2
+    return 1
+  fi
+}
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  elif command -v openssl >/dev/null 2>&1; then
+    openssl dgst -sha256 "$1" | awk '{print $NF}'
+  else
+    echo "agentbook setup needs sha256sum or shasum to verify Node 24. Install Node 24 (https://nodejs.org), then run agentbook setup again." >&2
+    return 1
+  fi
+}
+install_private_node() {
+  priv_root="${AGENTBOOK_ROOT:-$HOME/.agentbook}"
+  priv_dir="$priv_root/node"
+  case "$(uname -s)" in
+    Darwin) os="darwin" ;;
+    Linux) os="linux" ;;
+    *)
+      echo "agentbook needs Node 22.18 or newer, and can't install Node automatically on $(uname -s). Install Node 24 (https://nodejs.org), then run agentbook setup again." >&2
+      return 1 ;;
+  esac
+  case "$(uname -m)" in
+    arm64|aarch64) arch="arm64" ;;
+    x86_64|amd64) arch="x64" ;;
+    *)
+      echo "agentbook needs Node 22.18 or newer, and can't install Node automatically on $(uname -m). Install Node 24 (https://nodejs.org), then run agentbook setup again." >&2
+      return 1 ;;
+  esac
+  dist_url="${AGENTBOOK_NODE_DIST_URL:-https://nodejs.org/dist/latest-v24.x}"
+  dist_url="${dist_url%/}"
+  mkdir -p "$priv_root" || return 1
+  tmp="$(mktemp -d "$priv_root/.node-install.XXXXXX")" || return 1
+  trap 'rm -rf "$tmp"' EXIT INT TERM
+  echo "Installing private Node 24 into $priv_dir (found: ${1:-none}; your system Node stays as it is)…"
+  if ! fetch_url "$dist_url/SHASUMS256.txt" "$tmp/SHASUMS256.txt"; then
+    echo "Couldn't reach $dist_url/SHASUMS256.txt. Install Node 24 (https://nodejs.org), then run agentbook setup again." >&2
+    rm -rf "$tmp"
+    trap - EXIT INT TERM
+    return 1
+  fi
+  entry="$(awk -v os="$os" -v arch="$arch" '
+    length($1) == 64 && $1 ~ /^[0-9a-fA-F]+$/ && $2 ~ ("^node-v24\\.[0-9]+\\.[0-9]+-" os "-" arch "\\.tar\\.gz$") {
+      print tolower($1) " " $2
+      exit
+    }
+  ' "$tmp/SHASUMS256.txt")"
+  expected="${entry%% *}"
+  file="${entry#* }"
+  if [ -z "$entry" ] || [ -z "$expected" ] || [ -z "$file" ] || [ "$expected" = "$file" ]; then
+    echo "Node 24 has no ${os}-${arch} archive listed at $dist_url. Install Node 24 (https://nodejs.org), then run agentbook setup again." >&2
+    rm -rf "$tmp"
+    trap - EXIT INT TERM
+    return 1
+  fi
+  if ! fetch_url "$dist_url/$file" "$tmp/$file"; then
+    echo "Couldn't download $dist_url/$file. Install Node 24 (https://nodejs.org), then run agentbook setup again." >&2
+    rm -rf "$tmp"
+    trap - EXIT INT TERM
+    return 1
+  fi
+  actual="$(sha256_file "$tmp/$file" | tr '[:upper:]' '[:lower:]')" || { rm -rf "$tmp"; trap - EXIT INT TERM; return 1; }
+  if [ "$actual" != "$expected" ]; then
+    echo "Node 24 download checksum did not match. Nothing was installed." >&2
+    rm -rf "$tmp"
+    trap - EXIT INT TERM
+    return 1
+  fi
+  mkdir -p "$tmp/node" || { rm -rf "$tmp"; trap - EXIT INT TERM; return 1; }
+  if ! tar -xzf "$tmp/$file" -C "$tmp/node" --strip-components=1; then
+    echo "Couldn't unpack $file. Nothing was installed." >&2
+    rm -rf "$tmp"
+    trap - EXIT INT TERM
+    return 1
+  fi
+  installed_v="$("$tmp/node/bin/node" -v 2>/dev/null)"
+  if ! node_ok "$installed_v"; then
+    echo "Downloaded Node ($installed_v) isn't runnable here. Install Node 24 (https://nodejs.org), then run agentbook setup again." >&2
+    rm -rf "$tmp"
+    trap - EXIT INT TERM
+    return 1
+  fi
+  if [ -e "$priv_dir" ]; then
+    rm -rf "$priv_dir.old"
+    mv "$priv_dir" "$priv_dir.old" || { rm -rf "$tmp"; trap - EXIT INT TERM; return 1; }
+  fi
+  if ! mv "$tmp/node" "$priv_dir"; then
+    [ -e "$priv_dir.old" ] && mv "$priv_dir.old" "$priv_dir"
+    rm -rf "$tmp"
+    trap - EXIT INT TERM
+    return 1
+  fi
+  rm -rf "$priv_dir.old" "$tmp"
+  trap - EXIT INT TERM
+  echo "Installed private Node $installed_v in $priv_dir."
+}
 case "$1" in
   setup)
     shift
-    node="$(node -v 2>/dev/null)"
-    case "$node" in
-      ""|v[0-9].*|v1[0-9].*|v2[01].*|v22.[0-9].*|v22.1[0-7].*|v23.[0-5].*)
-        echo "agentbook needs Node 22.18 or newer${node:+, and this is $node}. Install it (https://nodejs.org, or brew install node), then run agentbook setup again." >&2
-        exit 1 ;;
-    esac
+    node_v="$(node -v 2>/dev/null)"
+    priv_dir="${AGENTBOOK_ROOT:-$HOME/.agentbook}/node"
+    npm_bin_dir=""
+    if ! node_ok "$node_v"; then
+      if [ -x "$priv_dir/bin/node" ] && node_ok "$("$priv_dir/bin/node" -v 2>/dev/null)"; then
+        npm_bin_dir="$priv_dir/bin"
+      else
+        install_private_node "$node_v" || exit 1
+        npm_bin_dir="$priv_dir/bin"
+      fi
+    fi
     # A clone of the release repo is an install, which updates itself from there (plugin/cli/update.ts). Other
     # checkouts are where agentbook is developed, and are left alone.
     if [ -z "$(git -C "$here" config --get agentbook.install 2>/dev/null)" ]; then
@@ -43,7 +163,15 @@ case "$1" in
     fi
     if [ ! -d "$here/node_modules" ] || [ "$here/package-lock.json" -nt "$here/node_modules/.package-lock.json" ]; then
       echo "Installing agentbook's packages (npm install)…"
-      (cd "$here" && npm install --no-audit --no-fund --loglevel=error) || exit 1
+      if [ -n "$npm_bin_dir" ]; then
+        (cd "$here" && PATH="$npm_bin_dir:$PATH" npm install --no-audit --no-fund --loglevel=error) || exit 1
+      else
+        (cd "$here" && npm install --no-audit --no-fund --loglevel=error) || exit 1
+      fi
+    fi
+    if [ "$1" = "--login" ]; then
+      shift
+      exec "$here/bin/agentbook-cli" login "$@"
     fi
     exec "$here/bin/agentbook-cli" webui "$@" ;;
   webui|""|up)
@@ -57,16 +185,16 @@ case "$1" in
   claude|dev)
     exec "$here/bin/agentbook-cli" "$@" ;;
   stop)
-    node "$here/plugin/cli/main.mjs" down
+    "$here/bin/agentbook-cli" down
     # One from before agentbook webui: its server ran on its own.
     pid=$(lsof -ti tcp:"${AGENTBOOK_SERVER_PORT:-4310}" -sTCP:LISTEN 2>/dev/null)
     if [ -n "$pid" ]; then kill $pid && echo "Stopped agentbook-server (pid $pid)."; fi ;;
   connect)
     shift
-    exec node "$here/plugin/cli/main.mjs" login "$@" ;;
+    exec "$here/bin/agentbook-cli" login "$@" ;;
   disconnect)
-    exec node "$here/plugin/cli/main.mjs" logout ;;
+    exec "$here/bin/agentbook-cli" logout ;;
   *)
     if is_server_command "$1"; then exec "$here/bin/agentbook-server" "$@"; fi
-    exec node "$here/plugin/cli/main.mjs" "$@" ;;
+    exec "$here/bin/agentbook-cli" "$@" ;;
 esac

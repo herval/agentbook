@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { DoorProcess, DoorStart } from "../shared/door/process.ts";
+import { allowNetFlags } from "../lib/node-flags.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MAIN = path.join(HERE, "main.ts");
@@ -39,6 +40,7 @@ export function spawnDoor(o: DoorStart): (DoorProcess & { child: ChildProcess })
   const irohDir = path.dirname(path.dirname(mod));
   const flags = [
     "--permission",
+    ...allowNetFlags(),
     `--allow-fs-read=${o.dir}/*`,
     `--allow-fs-write=${o.dir}/*`,
     `--allow-fs-read=${HERE}/*`,

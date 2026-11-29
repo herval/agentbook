@@ -1,0 +1,274 @@
+#!/usr/bin/env node
+// First-run onboarding in a real browser: before the person finishes onboarding, the sidebar, menu drawer, and feed
+// chrome stay hidden, and both "Bring in N threads" and "Don't import anything" are visible in the initial viewport
+// without scrolling. Clicking either finishes onboarding and reveals the sidebar and feed.
+// Run: node test/onboarding-ui.ts
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { fakeRelay } from "./fake-relay.ts";
+import { poolPort, spawnTied, testPort } from "./harness.ts";
+import type { Json } from "./harness-types.ts";
+
+const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : ["google-chrome", "chromium", "chromium-browser"].map((p) => spawnSync("which", [p], { encoding: "utf8" }).stdout.trim()).find(Boolean));
+if (!CHROME || !fs.existsSync(CHROME)) {
+  console.log("SKIP  no Chrome here (set CHROME to its path)");
+  process.exit(process.env.GITHUB_ACTIONS ? 1 : 0);
+}
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const MAIN = path.join(REPO, "plugin", "cli", "main.mjs");
+const SHOT_DIR = process.env.AGENTBOOK_SHOT_DIR || "";
+const DAY = 86400e3;
+
+let failures = 0;
+const check = (cond: unknown, label: string) => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
+  if (!cond) failures++;
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async <T>(f: () => Promise<T>, ms = 25e3): Promise<T | null> => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await f().catch(() => null);
+    if (v) return v;
+    await sleep(150);
+  }
+  return null;
+};
+
+function writeTranscript(claudeDir: string, id: string, cwd: string, days: number, prompt: string, reply: string) {
+  const dir = path.join(claudeDir, "projects", cwd.replace(/[/.]/g, "-"));
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${id}.jsonl`);
+  const at = (min: number) => new Date(Date.now() - days * DAY + min * 60e3).toISOString();
+  const lines = [
+    { type: "permission-mode", permissionMode: "default", sessionId: id },
+    { parentUuid: null, isSidechain: false, uuid: `${id}-0`, timestamp: at(0), cwd, sessionId: id, version: "2.1.0", gitBranch: "main", type: "user", message: { role: "user", content: prompt } },
+    { parentUuid: null, isSidechain: false, uuid: `${id}-1`, timestamp: at(1), cwd, sessionId: id, version: "2.1.0", gitBranch: "main", type: "assistant", message: { role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: reply }] } },
+  ];
+  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const t = new Date(Date.now() - days * DAY);
+  fs.utimesSync(file, t, t);
+}
+
+async function startFresh(label: string, portBase: number) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `agentbook-ob-ui-${label}-`)));
+  const claude = path.join(root, "claude-config");
+  const alpha = path.join(root, "work", "alpha");
+  const beta = path.join(root, "work", "beta");
+  writeTranscript(claude, "11111111-1111-4111-8111-111111111111", alpha, 1, "Fix auth redirect", "Fixed the redirect path.");
+  writeTranscript(claude, "22222222-2222-4222-8222-222222222222", alpha, 3, "Add dark theme tokens", "Added theme variables.");
+  writeTranscript(claude, "33333333-3333-4333-8333-333333333333", beta, 5, "Clean up stale tests", "Removed unused fixtures.");
+
+  const relay = await fakeRelay();
+  const ada = { sub: "google:1001", acct: `0193a000-0000-7000-8000-00000000${portBase}`, email: "ada@example.com", name: "Ada Lovelace" };
+  relay.person = ada;
+  const port = testPort(portBase, 30);
+  const cliPort = poolPort();
+  const page = `http://127.0.0.1:${port}`;
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    AGENTBOOK_ROOT: root,
+    AGENTBOOK_PORT: String(cliPort),
+    AGENTBOOK_SERVER_PORT: String(port),
+    CLAUDE_CONFIG_DIR: claude,
+    AGENTBOOK_CODEX: "0",
+    AGENTBOOK_OPENCLAW: "0",
+    AGENTBOOK_HERMES: "0",
+    AGENTBOOK_TERMINAL: "0",
+    AGENTBOOK_DSH: "0",
+    AGENTBOOK_AGY: "0",
+    AGENTBOOK_GROK: "0",
+    AGENTBOOK_DESKTOP_DIRS: "",
+    AGENTBOOK_CLAUDE: "/usr/bin/false",
+    AGENTBOOK_RELAY_URL: relay.url,
+    AGENTBOOK_MACHINE: `fresh-${label}`,
+    AGENTBOOK_RELOAD: "0",
+  };
+  for (const k of ["AGENTBOOK_HOME", "AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "CLAUDE_JOB_DIR", "AGENTBOOK_TEST_PEOPLE"]) delete env[k];
+
+  const pids = new Set<number>();
+  const daemon = spawnTied(process.execPath, [MAIN, "run", "--webui"], { env, stdio: "ignore", detached: true });
+  pids.add(daemon.pid!);
+  await until(async () => (await fetch(`${page}/`)).ok);
+  const started = (await (await fetch(`${page}/api/first-run/start`, { method: "POST", headers: { origin: page } })).json()) as Json;
+  relay.approve(started.code);
+  const cliStatus = async () => (await (await fetch(`http://127.0.0.1:${cliPort}/api/status`)).json()) as Json;
+  const handed = await until(async () => {
+    const s = await cliStatus();
+    return s.pid && s.pid !== daemon.pid && s.page === page ? s : null;
+  }, 60e3);
+  if (handed?.pid) pids.add(handed.pid);
+  await until(async () => {
+    const r = await fetch(`${page}/api/auth/me`);
+    return r.ok ? ((await r.json()) as Json) : null;
+  }, 30e3);
+
+  // Sign in once via the fake relay so the browser gets a real session cookie.
+  const jar = new Map<string, string>();
+  const get = async (url: string) => {
+    const r = await fetch(url, { redirect: "manual", headers: { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; ") } });
+    for (const c of r.headers.getSetCookie()) {
+      const [pair] = c.split(";");
+      const eq = pair.indexOf("=");
+      if (/Max-Age=0\b/.test(c)) jar.delete(pair.slice(0, eq));
+      else jar.set(pair.slice(0, eq), pair.slice(eq + 1));
+    }
+    return r;
+  };
+  const toRelay = (await get(`${page}/api/auth/relay/start?${new URLSearchParams({ origin: page })}`)).headers.get("location") || "";
+  const back = (await get(toRelay)).headers.get("location") || "";
+  await get(back);
+  await until(async () => (await cliStatus()).connected, 30e3);
+  const cookie = [...jar].map(([k, v]) => ({ name: k, value: v }));
+  return {
+    root,
+    page,
+    home: path.join(root, "accounts", ada.acct),
+    cookie,
+    close: async () => {
+      for (const pid of pids) {
+        try {
+          process.kill(pid, "SIGTERM");
+        } catch {}
+      }
+      await sleep(400);
+      await relay.close();
+      fs.rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+const chromeProfile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-ob-ui-chrome-")));
+const chrome = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+let ws: WebSocket | null = null;
+
+async function connectChrome() {
+  const endpoint = await until(async () => {
+    try {
+      const [p, ep] = fs.readFileSync(path.join(chromeProfile, "DevToolsActivePort"), "utf8").split("\n");
+      return p && ep ? `ws://127.0.0.1:${p}${ep}` : null;
+    } catch {
+      return null;
+    }
+  });
+  if (!endpoint) throw new Error("Headless Chrome didn't start");
+  ws = new WebSocket(endpoint);
+  await new Promise((resolve, reject) => {
+    ws!.addEventListener("open", resolve);
+    ws!.addEventListener("error", reject);
+  });
+  let seq = 0;
+  const waiting = new Map<number, (r: Json) => void>();
+  ws.addEventListener("message", (e) => {
+    const m: Json = JSON.parse(String(e.data));
+    if (m.id && waiting.has(m.id)) {
+      waiting.get(m.id)!(m);
+      waiting.delete(m.id);
+    }
+  });
+  const send = (method: string, params: object = {}, sessionId?: string): Promise<Json> =>
+    new Promise((resolve) => {
+      const id = ++seq;
+      waiting.set(id, resolve);
+      ws!.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  return {
+    async openTab(url: string, cookies: { name: string; value: string }[], width = 1280, height = 800) {
+      const targetId = (await send("Target.createTarget", { url: "about:blank" })).result.targetId;
+      const sid = (await send("Target.attachToTarget", { targetId, flatten: true })).result.sessionId;
+      const cdp = (method: string, params: object = {}) => send(method, params, sid);
+      await cdp("Runtime.enable");
+      await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
+      for (const c of cookies) await cdp("Network.setCookie", { url, name: c.name, value: c.value });
+      await cdp("Page.navigate", { url });
+      const js = async (expression: string) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
+      const shot = async (name: string) => {
+        if (!SHOT_DIR) return;
+        fs.mkdirSync(SHOT_DIR, { recursive: true });
+        const { result } = await cdp("Page.captureScreenshot", { format: "png" });
+        if (result?.data) fs.writeFileSync(path.join(SHOT_DIR, `${name}.png`), Buffer.from(result.data, "base64"));
+      };
+      return { cdp, js, shot };
+    },
+  };
+}
+
+let skipEnv: Awaited<ReturnType<typeof startFresh>> | null = null;
+let importEnv: Awaited<ReturnType<typeof startFresh>> | null = null;
+
+try {
+  const browser = await connectChrome();
+
+  // ---------- 1. Skip path ("Don't import anything") ----------
+  skipEnv = await startFresh("skip", 6800);
+  const tab1 = await browser.openTab(`${skipEnv.page}/#/`, skipEnv.cookie, 1280, 800);
+  const ready1 = await until(() => tab1.js('!!document.querySelector("[data-onboarding]") && !!document.querySelector("[data-ob-import]") && !!document.querySelector("[data-ob-skip]")'));
+  check(ready1, "fresh user lands on the focused onboarding screen with both import and skip buttons");
+
+  const layout1 = (await tab1.js(`(() => {
+    const imp = document.querySelector("[data-ob-import]");
+    const skip = document.querySelector("[data-ob-skip]");
+    const ir = imp?.getBoundingClientRect();
+    const sr = skip?.getBoundingClientRect();
+    return {
+      hasNav: !!document.querySelector(".nav--top"),
+      hasSidebar: !!document.querySelector(".col-side"),
+      hasMenuBtn: !!document.querySelector(".menu-btn"),
+      hasDrawer: !!document.querySelector("[data-menu]"),
+      hasComposer: !!document.querySelector(".compose"),
+      impText: imp?.textContent?.trim() || "",
+      skipText: skip?.textContent?.trim() || "",
+      impVisible: !!ir && ir.height > 0 && ir.top >= 0 && ir.bottom <= window.innerHeight,
+      skipVisible: !!sr && sr.height > 0 && sr.top >= 0 && sr.bottom <= window.innerHeight,
+      impBottom: ir ? Math.round(ir.bottom) : -1,
+      vh: window.innerHeight,
+    };
+  })()`)) as Json;
+  check(!layout1.hasNav && !layout1.hasSidebar && !layout1.hasMenuBtn && !layout1.hasDrawer && !layout1.hasComposer, `sidebar, menu drawer, and feed composer stay hidden during onboarding (${JSON.stringify(layout1)})`);
+  check(layout1.impVisible && /Bring in 3 threads/.test(layout1.impText), `the "Bring in 3 threads" button is visible above the fold without scrolling (bottom ${layout1.impBottom}px <= ${layout1.vh}px)`);
+  check(layout1.skipVisible && /Don't import anything/.test(layout1.skipText), `the "Don't import anything" button is visible above the fold alongside it (${layout1.skipText})`);
+  await tab1.shot("onboarding-desktop");
+
+  // Even navigating to another hash stays in onboarding until finished.
+  await tab1.js('location.hash = "#/pages"');
+  await sleep(250);
+  const stillLocked = await tab1.js('!!document.querySelector("[data-onboarding]") && !document.querySelector(".nav--top")');
+  check(stillLocked, "navigating to another route while onboarding is pending keeps the sidebar hidden");
+
+  await tab1.js('document.querySelector("[data-ob-skip]").click()');
+  const afterSkip = await until(() => tab1.js('!document.querySelector("[data-onboarding]") && !!document.querySelector(".nav--top") && !!document.querySelector(".col-side") && !!document.querySelector(".compose")'));
+  check(afterSkip, "clicking \"Don't import anything\" exits onboarding, opens the feed, and shows the sidebar");
+  await tab1.shot("after-skip-desktop");
+  const gateAfterSkip = JSON.parse(fs.readFileSync(path.join(skipEnv.home, "cli", "gate.json"), "utf8"));
+  check(gateAfterSkip.history_pick && gateAfterSkip.history_pick !== "pending", "skipping records the pick in gate.json");
+
+  // ---------- 2. Import path ("Bring in 3 threads") ----------
+  importEnv = await startFresh("imp", 6840);
+  const tab2 = await browser.openTab(`${importEnv.page}/#/`, importEnv.cookie, 1280, 800);
+  const ready2 = await until(() => tab2.js('!!document.querySelector("[data-onboarding]") && !!document.querySelector("[data-ob-import]:not(:disabled)")'));
+  check(ready2, "second fresh user lands on onboarding");
+  await tab2.js('window.__errs = []; window.addEventListener("error", (e) => window.__errs.push(String(e.error?.stack || e.message))); window.addEventListener("unhandledrejection", (e) => window.__errs.push(String(e.reason?.stack || e.reason))); document.querySelector("[data-ob-import]").click()');
+  const afterImport = await until(() => tab2.js('!document.querySelector("[data-onboarding]") && !!document.querySelector(".nav--top") && document.body.textContent.includes("Fix auth redirect")'), 30e3);
+  if (!afterImport) {
+    const diag = await tab2.js('JSON.stringify({ errs: window.__errs, url: location.href, len: document.body.innerHTML.length, text: document.body.textContent.slice(0, 300) })');
+    console.log("DIAG tab2:", diag);
+  }
+  check(afterImport, "clicking \"Bring in 3 threads\" exits onboarding, shows the sidebar, and brings the threads into the feed");
+  await tab2.shot("after-import-desktop");
+} finally {
+  ws?.close();
+  try {
+    process.kill(-chrome.pid!, "SIGTERM");
+  } catch {}
+  await skipEnv?.close();
+  await importEnv?.close();
+  fs.rmSync(chromeProfile, { recursive: true, force: true });
+}
+
+console.log(failures ? `\n${failures} failed` : "\nall passed");
+process.exit(failures ? 1 : 0);

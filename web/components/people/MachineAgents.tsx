@@ -12,6 +12,7 @@ import { toast } from "../../lib/toast.ts";
 import type { MachineRow, PersonView, Runtimes } from "../../lib/types.ts";
 import type { AgentRow } from "../agents/types.ts";
 import { Dialog } from "../Dialog.tsx";
+import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import { AddAgentButton } from "../agents/AddAgentDialog.tsx";
 import { AgentActivation } from "../agents/AgentList.tsx";
@@ -113,13 +114,24 @@ function RuntimeUpdatePill({ u, kind, name, machine, reread }: { u?: RuntimeUpda
       setBusy(false);
     }
   };
+  if (failed)
+    return (
+      <ErrorBox
+        className="err-box--compact"
+        title={`Couldn't update ${name} to ${u.latest}`}
+        text={u.error || "The update failed."}
+        actions={
+          <button type="button" className="btn btn--sm btn--dark" disabled={busy} title={u.output ? u.output.slice(-1500) : undefined} onClick={() => void run()}>
+            <Icon name="sync" />
+            {busy ? "Updating…" : `Retry update to ${u.latest}`}
+          </button>
+        }
+      />
+    );
   return (
-    <>
-      <button type="button" className="machine-update-pill" disabled={busy} title={failed && u.output ? u.output.slice(-1500) : `${name} ${u.latest} is out: ${machine} runs ${name}'s own update for it`} onClick={() => void run()}>
-        {busy ? "Updating…" : failed ? `Retry update to ${u.latest}` : `Update to ${u.latest}`}
-      </button>
-      {failed && <small className="machine-update-err">{u.error || "The update failed."}</small>}
-    </>
+    <button type="button" className="machine-update-pill" disabled={busy} title={`${name} ${u.latest} is out: ${machine} runs ${name}'s own update for it`} onClick={() => void run()}>
+      {busy ? "Updating…" : `Update to ${u.latest}`}
+    </button>
   );
 }
 
@@ -150,7 +162,7 @@ function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: {
                 <AgentNameCell agent={a} />
                 <small className="machine-mobile">
                   {runtime?.name || a.kind}
-                  {a.version ? ` · ${a.version}` : ""} {update}
+                  {a.version ? ` · ${a.version}` : ""}
                   {config && (
                     <>
                       <br />
@@ -158,6 +170,7 @@ function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: {
                     </>
                   )}
                 </small>
+                <div className="machine-mobile">{update}</div>
               </td>
               <td className="machine-desktop">
                 {runtime?.name || a.kind}

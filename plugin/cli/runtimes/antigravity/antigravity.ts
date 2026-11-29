@@ -533,7 +533,7 @@ export function createAntigravity(): Runtime {
       const c = conv(id);
       a.open.add(id);
       noteModels(id, r);
-      ctx.emit({ e: "thread", thread: id, agent: AGENT, agent_name: NAME, cwd, launch: lid, started: new Date().toISOString(), prompt: short(prompt, 2000) });
+      ctx.emit({ e: "thread", thread: id, agent: AGENT, agent_name: NAME, cwd, launch: lid, started: new Date().toISOString(), prompt: short(shown, 2000) });
       ctx.emit({ e: "message", thread: id, from: "human", via: "dash", text: shown, resume: lid });
       if (model && model !== c.digest.model) await pick(a, id, model);
       if (effort && c.effortOption) await a.rpc.call("session/set_config_option", { sessionId: id, configId: c.effortOption, value: effort }).catch((e) => say(id, `agentbook couldn't set the thinking level to ${effort}: ${e.message}`));

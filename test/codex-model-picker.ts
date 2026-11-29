@@ -86,18 +86,19 @@ try {
   const composerJs = async (expression: string) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, composerSid)).result?.result?.value;
   check(await until(() => composerJs(`!!${element('button[aria-label="Agent: Codex"]')}`)), "the new-thread composer has Codex selected before models arrive");
   const composerModel = element('.compose button[aria-label^="Model:"]');
-  // The effort chip draws a meter rather than the effort's name; its label names it.
   const composerEffort = element('.compose button[aria-label^="Effort:"]');
   check(!(await composerJs(`!!${composerModel} || !!${composerEffort}`)), "the unavailable catalog reproduces both missing composer controls");
   fs.writeFileSync(ready, "ready");
   check(await until(() => composerJs(`!!${composerModel} && !!${composerEffort}`)), "the composer recovers model and effort controls without reloading");
+  const modeAfterEffort = '.compose .opt-pair:has(> [data-pk$=":model"] + [data-pk$=":effort"]) + [data-pk$=":mode"]';
+  check(await composerJs(`!!${element(modeAfterEffort)}`), "Mode sits immediately after the joined model and effort controls on the feed");
   await composerJs(`${composerModel}.click()`);
   check(await until(() => composerJs('document.querySelectorAll("[role=menu][aria-label=Model] [data-pk-value]").length === 2')), "the composer lists the available models");
   await composerJs(`${element('[data-pk-value="gpt-6-luna"]')}.click()`);
   await composerJs(`${composerEffort}.click()`);
   check(await until(() => composerJs(`!!${element('[role=menu][aria-label=Effort] [data-pk-value=minimal]')}`)), "the effort choices follow the selected model");
   await composerJs(`${element('[role=menu][aria-label=Effort] [data-pk-value=high]')}.click()`);
-  check(await until(() => composerJs(`${composerModel}?.textContent.includes("GPT-6-Luna") && ${composerEffort}?.getAttribute("aria-label").toLowerCase().includes("high")`)), "the composer displays the chosen model and effort");
+  check(await until(() => composerJs(`${composerModel}?.textContent.includes("GPT-6-Luna") && ${composerEffort}?.getAttribute("aria-label") === "Effort: High"`)), "the composer displays the chosen model and effort");
   check(await until(() => js(`${selector}?.options.length === 3`)), "the selector appears with its models on the already open page, without reloading");
   await js(`(() => { const s = ${selector}; s.value = "gpt-6-luna"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
   check(await until(async () => (await fetch(`${url}/api/sessions/th-live`, { headers: { cookie } }).then((r) => r.json() as Promise<Json>)).model_pick === "gpt-6-luna"), "choosing a model in the recovered selector saves it for the next turn");

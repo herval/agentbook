@@ -14,6 +14,7 @@ import path from "node:path";
 import { COMMITS, diffTexts, filesChanged, noteEdit, shaIn, sizeOf } from "./changes.ts";
 import { notePrs } from "../shared/prs.ts";
 import { going, settle, stateOf } from "./workers.ts";
+import { commandKey, type Spawn } from "./detached.ts";
 import type { Loop } from "../shared/types.ts";
 import type { Mode } from "../shared/runtimes.ts";
 
@@ -396,6 +397,21 @@ function noteCommand(d, b, at) {
   (d.bash ||= new Map()).set(b.id, { text: String(b.input?.command || ""), at });
   if (d.bash.size > 500) d.bash.delete(d.bash.keys().next().value); // results that never came
 }
+// The Bash calls that set something going on its own (`cmd &`, nohup, setsid, disown), which Claude Code doesn't
+// track: when each ran and what it was called, for finding what's left of them (detached.ts). A lone `&`, not one of
+// `&&`, `2>&1`, `&>` or `|&`. Claude Code's own background calls (run_in_background) are its to list.
+const DETACHES = /(?<![&>|<\d])&(?![&>\d])|\b(nohup|setsid|disown)\b/;
+const SPAWNS_KEPT = 100;
+function noteSpawn(d, b, at, title) {
+  const command = b.name === "Bash" && !b.input?.run_in_background ? b.input?.command : null;
+  if (typeof command !== "string" || !DETACHES.test(command)) return;
+  (d.spawns ||= new Map()).set(b.id, { at, done: null, title: title || short(command.split("\n")[0], 120), key: commandKey(command) });
+  if (d.spawns.size > SPAWNS_KEPT) d.spawns.delete(d.spawns.keys().next().value);
+}
+const spawnDone = (d, id, at) => {
+  const sp = d.spawns?.get(id);
+  if (sp && !sp.done) sp.done = at;
+};
 // The subagents it started (Agent, Task) as workers (workers.ts), by the tool call that started each: running from
 // then until its result, for one that ran in the foreground, or until Claude Code's notice that one in the background
 // stopped (a <task-notification>, saying how it went). `agent`: Claude Code's id for it. Its own transcript says the
@@ -467,8 +483,14 @@ function take(d, e, cwd, span) {
     d.copied = false;
   }
   if (e.type === "ai-title" && e.aiTitle) return void (d.ai_title = short(e.aiTitle, 120));
-  // The mode it's in, as it changes: Claude Code writes it as a session starts and again with each turn.
-  if (e.type === "permission-mode") return void (d.mode = MODES[e.permissionMode] || d.mode);
+  // The mode it's in, as it changes: Claude Code writes it as a session starts and again with each turn. Resumed with
+  // another --permission-mode (Claude Desktop resuming one agentbook ran in Full access, in Auto), it goes on writing
+  // the mode it had before, so only a line that changes it counts (Shift+Tab); each prompt says the turn's own.
+  if (e.type === "permission-mode") {
+    if (e.permissionMode !== d.modeLine) d.mode = MODES[e.permissionMode] || d.mode;
+    d.modeLine = e.permissionMode;
+    return;
+  }
   if (e.type === "pr-link" && e.prUrl) return void (d.prs[e.prUrl] = { url: e.prUrl, number: e.prNumber, repo: e.prRepository, at: d.prs[e.prUrl]?.at || e.timestamp, how: "opened" });
   if (e.type === "system" && e.subtype === "turn_duration") return void (d.worked += Number(e.durationMs) || 0);
   if (e.type === "attachment" && e.attachment?.type === "skill_listing") return void (d.skills = parseSkills(e.attachment.content));
@@ -483,11 +505,13 @@ function take(d, e, cwd, span) {
   if (e.type === "system" && e.subtype === "local_command" && typeof e.content === "string") return void noteRan(d, e, e.content);
   if (e.type === "user" && typeof content === "string" && (e.isMeta || /<(local-)?command-/.test(content))) noteRan(d, e, content);
   if (e.type === "user") {
+    if (MODES[e.permissionMode]) d.mode = MODES[e.permissionMode];
     noticesIn(d, textOf(content), at);
     if (isInterrupt(e)) return void (d.interrupted = at);
     if (isPrompt(e)) {
       d.interrupted = null;
       d.calls?.clear(); // a call the last turn never got an answer to isn't one it's making now
+      for (const sp of d.spawns?.values() || []) sp.done ||= at;
       d.turn++;
       d.turns.push({ turn: d.turn, at });
       if (e.turnOrigin === "scheduled") noteFire(d, e, at);
@@ -503,6 +527,7 @@ function take(d, e, cwd, span) {
       }
       workerResult(d, b, e.toolUseResult, at);
       d.calls?.delete(b.tool_use_id);
+      spawnDone(d, b.tool_use_id, at);
       const step = d.byId?.get(b.tool_use_id);
       if (!step) continue;
       step.done = at;
@@ -547,6 +572,7 @@ function take(d, e, cwd, span) {
     noteRead(d, b);
     noteCall(d, b, at);
     noteWrapUp(d, b);
+    if (b.name === "Bash") noteSpawn(d, b, at, describeTool(b.name, b.input, cwd));
     if (QUIET(b.name)) continue;
     const step = { id: b.id, turn: d.turn, at, kind: "tool", tool: b.name, title: describeTool(b.name, b.input, cwd) };
     d.steps.push(step);
@@ -585,6 +611,7 @@ function takeSub(d, sub, e, cwd, span) {
       sub.names.set(b.id, b.name);
       noteCommand(d, b, at);
       noteRead(d, b);
+      if (b.name === "Bash") noteSpawn(d, b, at, describeTool(b.name, b.input, cwd));
     }
     return;
   }
@@ -592,6 +619,7 @@ function takeSub(d, sub, e, cwd, span) {
   // A message sent to one that had ended (SendMessage): it's going again.
   if (w?.ended && at > w.ended && (typeof e.message?.content === "string" || content.some((b) => b.type === "text"))) settle(w, "running", at);
   for (const b of content) {
+    if (b.type === "tool_result") spawnDone(d, b.tool_use_id, at);
     const st = b.type === "tool_result" && w?.steps?.find((x) => x.id === b.tool_use_id);
     if (st) {
       st.done = at;
@@ -853,6 +881,9 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
   // What it left running in the background and hasn't heard the end of (noteLeft): [{ id, kind, title, started }].
   const left = (s) => [...(digests[s.id]?.bg?.values() || [])].filter((x) => !x.until || x.until > Date.now()).map(({ until, ...x }) => x);
 
+  // Its Bash calls that set something going on its own, oldest first (noteSpawn).
+  const spawns = (s): Spawn[] => [...(digests[s.id]?.spawns?.values() || [])];
+
   // The slash commands it ran, and what each printed (noteRan).
   const ran = (s) => digests[s.id]?.ran || [];
 
@@ -896,5 +927,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { digest, poll, live, interrupted, caller, wrapUp, snapshot, skills, images, pictures, taskTitle, left, ran, workers, load: loadEdit, forget: (key) => delete digests[key] };
+  return { digest, poll, live, interrupted, caller, wrapUp, snapshot, skills, images, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => delete digests[key] };
 }

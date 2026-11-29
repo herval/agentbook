@@ -9,11 +9,13 @@ import { hideAgent } from "./Visibility.tsx";
 import { ago, hueVars, plural } from "../lib/format.ts";
 import { usePref } from "../lib/hooks.ts";
 import { agentHref, NO_SCOPE, personHref, scopeHref, threadHref, useRoute } from "../lib/route.ts";
+import { sidebarAgents } from "../lib/sidebar.ts";
 import { threadRow, useApp } from "../lib/store.ts";
 import type { AgentRow, PageData, Route, Scope, Thread } from "../lib/types.ts";
 import { Avatar } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
+import { InstallSidebarLink } from "./InstallApp.tsx";
 
 // Which sections you've folded stays in this browser ("agentbook.sideFolded": `agents`, and `agent:<id>` for an
 // agent's threads).
@@ -117,6 +119,7 @@ export function LeftNav() {
         <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me, data)} folded={folded} onFold={fold} />
       ))}
       <NavRow k="agents" href={personHref(me, "agents")} ico="bot" label="Agents" title="Your agents, each with its open threads" on={tab || (["agent", "skill", "routine"].includes(r) && !agents.holds)} fold="agents" sub={agents} folded={folded} onFold={fold} />
+      <InstallSidebarLink />
     </ul>
   );
 }
@@ -131,12 +134,14 @@ const AgentNavName = ({ a }: { a: AgentRow }) => (
 );
 
 // Agents' list: yours, the one a thread last worked with first, each with its open threads under it (AgentThreads),
-// folded open or away from its own chevron (`agent:<id>` in the folded sections). Agents you've hidden stay off it,
-// unless you're picking which to show: then each is a switch. Folded, it keeps just the agent whose profile or thread
-// you're on, and the row counts the agents you'd see a solid green dot on.
+// folded open or away from its own chevron (`agent:<id>` in the folded sections). Only agents with non-archived
+// threads (or the agent whose profile or thread you're on) show here; agents you've hidden stay off it unless you're
+// picking which to show, where all of yours appear as switches. Folded, it keeps just the agent whose profile or
+// thread you're on, and the row counts the agents you'd see a solid green dot on.
 function useAgentsNav(folded: Folded, fold: (key: string) => void): NavSub & { holds: boolean } {
   const route = useRoute();
   const all = (useApp((s) => s.data?.agents) || []) as AgentRow[];
+  const launches = useApp((s) => s.data?.launches) || [];
   const rows = useApp((s) => s.rows);
   const here = useApp((s) => (route.name === "session" ? threadRow(route.id, s) : null)) || null;
   const edit = useAgentsEdit((e) => e.on);
@@ -197,7 +202,7 @@ function useAgentsNav(folded: Folded, fold: (key: string) => void): NavSub & { h
       </Fragment>
     );
   };
-  const shown = agentsByUse(all).filter((a) => (editing || !hiddenAgent(a)) && (!shutAll || has(a)));
+  const shown = sidebarAgents(agentsByUse(all), rows, { launches, editing, shutAll, has });
   const pick = mine ? (
     <button className="nav-more" type="button" aria-pressed={editing} key="pick" onClick={() => useAgentsEdit.setState({ on: !edit })}>
       {editing ? "Done" : hidden ? plural(hidden, "hidden agent") : "Choose which to show"}

@@ -135,6 +135,12 @@ try {
   check((await detail(id)).ai_title === "Reading the files" || (await detail(id)).title === "Reading the files", "the title grok gives the session is the thread's");
   check((await all()).sessions.find((s) => s.id === id)?.effort === "high", "the thread says the effort its model runs at");
 
+  // What agentbook's Claude Code hook, from a plugin installed before it stayed out of grok, says from inside the session.
+  const hookLabel = "nested Claude hook";
+  const hooked = await send("/api/hello", { proc: "box-4242", pid: 4242, host: "box", agent: "Claude", label: hookLabel, session_id: id, cwd: project, starting: true });
+  const stays = (await all()).sessions.find((s) => s.id === id);
+  check(hooked.status === 200 && hooked.post === null && stays?.agent === "grok" && stays.label !== hookLabel && (await detail(id)).agent === "grok", "Claude Code's hook saying hello from inside a grok session leaves its thread Grok's");
+
   await write(id, "Headline: Grok is connected");
   check((await said(id, "Set the headline.")) && (await until(async () => (await detail(id)).title === "Grok is connected")), "a real ab_post call through agentbook's tools sets the headline");
   check(calls().some((c) => c.cmd === "permission" && c.tool === "use_tool" && c.outcome?.optionId === "allow-once") && !(await all()).questions.some((q) => q.post === id && /ab_post/.test(`${q.detail} ${q.preview}`)), "grok's ask before agentbook's own tool is allowed without asking the person");
@@ -306,6 +312,19 @@ try {
   check(updating.status === 200 && updated?.version === "1.0.95" && !updated.outdated && calls().some((c) => c.cmd === "update"), "Update runs grok update, and the row reads the new version after");
   await write(third, "Go on in the new grok");
   check(await said(third, "Done: Go on in the new grok"), "its threads go on in the new grok");
+
+  // Brought into another thread as a guest.
+  await send("/api/hello", { proc: "box-host", label: "swallow", agent: "Claude", session_id: "sess-host", cwd: project });
+  const guestAsk = "@Grok check the migration";
+  const brought = await send("/api/sessions/sess-host/guests", { agent: "grok", text: guestAsk });
+  const guestHost = await until(async () => {
+    const d = await detail("sess-host");
+    return d.messages?.some((m) => m.agent === "grok" && m.from === "agent") && d;
+  });
+  const guestId = guestHost?.guests?.find((g) => g.agent === "grok")?.id;
+  const guestOwn = guestId ? await detail(guestId) : null;
+  const guestPrompt = acp("session/prompt").find((c) => c.params.sessionId === guestId)?.params?.prompt?.map((p) => p.text).join("\n") || "";
+  check(brought.status === 200 && guestHost && /You're a guest there/.test(guestPrompt) && guestOwn?.guest_of?.id === "sess-host" && guestOwn.prompt === guestAsk && guestOwn.messages?.[0]?.text === guestAsk, "Grok joins a thread as a guest, keeping its prompt clean of the guest brief");
 } catch (e) {
   failures++;
   console.error(e);

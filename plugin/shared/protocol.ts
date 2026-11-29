@@ -465,6 +465,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   "post.off": { steer: true, expires: 7 * 86400e3, fields: { post: ID, off: B } },
   // A command it left running in the background (a dev server, a monitor), stopped: `id` is Claude Code's for it.
   "post.going_stop": { steer: true, expires: 60e3, fields: { post: ID, id: S(80) } },
+  "post.takeover": { steer: true, expires: 60e3, fields: { post: ID } },
   "post.model": { steer: true, expires: 3600e3, fields: { post: ID, model: { type: "string", max: 80, nullable: true } } },
   "post.effort": { steer: true, expires: 3600e3, fields: { post: ID, effort: { type: "string", max: 20, nullable: true } } },
   "post.mode": { steer: true, expires: 3600e3, fields: { post: ID, mode: { type: "string", max: 10, nullable: true } } },

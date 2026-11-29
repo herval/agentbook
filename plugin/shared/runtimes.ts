@@ -52,9 +52,10 @@ export interface RuntimeCaps {
   // What happens to a message you send while it works (steered into the turn, or held for its end), and while it's
   // idle (sent, or the thread is woken to take it).
   delivery: { midTurn: "steer" | "hold"; idle: "send" | "wake" };
-  // How long ab_ask waits for an answer when the agent doesn't say (seconds): an agent that can't be woken by the
-  // answer waits for it.
+  // How long ab_ask waits for an answer when the agent doesn't say (seconds), and the most it may wait even when
+  // wait_seconds asks for more, so a call never crosses a runtime's own MCP timeout or auto-backgrounding cutoff.
   askWait: number;
+  askWaitMax: number;
   // Whether its threads have agentbook's tools: always ("sure"), when it was given them ("likely"), or never.
   tools: "sure" | "likely" | "none";
   // Whether its threads write pages and notes (ab_page_write, ab_note_*), so it can be asked to.
@@ -162,8 +163,9 @@ export interface RuntimeInfo {
   placeWords?: { runs: string; chip: string; open: string };
   // What its agents are told as a thread starts (cli/context.ts): what shows on the thread by itself, and how the
   // person's comments reach them ("{Person}" is who they are, starting a sentence). One that says neither is told
-  // Claude Code's, whose comments arrive as its channel or its turns allow.
-  told?: { shows: string; reaches?: string };
+  // Claude Code's, whose comments arrive as its channel or its turns allow. `modes`: what its own words for its
+  // sandbox are in agentbook's modes, for one that can't leave a mode by asking ("{person}": who they are).
+  told?: { shows: string; reaches?: string; modes?: string };
 }
 
 const LOCAL: RuntimeCaps = {
@@ -173,6 +175,7 @@ const LOCAL: RuntimeCaps = {
   attach: "paths",
   delivery: { midTurn: "steer", idle: "send" },
   askWait: 0,
+  askWaitMax: 0,
   tools: "likely",
   writesPages: true,
   groupFolders: false,
@@ -202,7 +205,10 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "claude-code",
     name: "Claude Code",
     procs: [],
-    caps: { ...LOCAL, delivery: { midTurn: "steer", idle: "wake" }, askWait: 300, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", forceStop: true, sleeps: true, keepsFolder: true, limits: "own", resumes: true, updates: true },
+    // Claude Code auto-backgrounds MCP tool calls at 120 s (telling the agent it can keep working and later waking
+    // a second turn when the poll ends), while agentbook already wakes idle sessions when an answer arrives. So
+    // ab_ask returns at once by default and caps explicit wait_seconds at 90 s.
+    caps: { ...LOCAL, delivery: { midTurn: "steer", idle: "wake" }, askWait: 0, askWaitMax: 90, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", forceStop: true, sleeps: true, keepsFolder: true, limits: "own", resumes: true, updates: true },
     about: "Coding agent in Claude Code",
     scheduler: "claude.ai",
     told: { shows: "Shows there on its own: your steps, plan (TodoWrite), pull requests, edits and screenshots, from your transcript." },
@@ -211,19 +217,21 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "codex",
     name: "Codex",
     procs: ["codex"],
-    caps: { ...LOCAL, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", limits: "own", updates: true },
+    // Codex's MCP client drops tool calls after 60 s, so ab_ask returns at once by default and caps explicit waits at 45 s.
+    caps: { ...LOCAL, askWaitMax: 45, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", limits: "own", updates: true },
     about: "Coding agent in Codex",
     scheduler: "Codex app",
     told: {
       shows: "Shows there on its own: your commands, edits, plan, and your reply at the end of each turn, which is your comment on the thread. Your approval requests appear there as Allow/Deny.",
       reaches: "{Person}'s comments reach you as your next message, or steer the turn you're in.",
+      modes: "Your sandbox is this thread's Mode on agentbook: Plan is read-only with no network and can't ask for more, Ask and Auto write in your folder, Full access has no sandbox. When the work needs more than Plan allows (changing files, a commit or push, the network), say so at once with ab_ask: it needs Auto or Full access, which {person} switches with the Mode chip under the thread's reply box. Don't work around it (a patch in a note, another way into the repo), and don't ask {person} to reopen the task or grant write access: agentbook has neither.",
     },
   },
   openclaw: {
     id: "openclaw",
     name: "OpenClaw",
     procs: ["openclaw"],
-    caps: { ...LOCAL, where: "own", localFiles: false, attach: "upload", askWait: 300, modes: MODES, commands: "steer", limits: "shared", avatars: true },
+    caps: { ...LOCAL, where: "own", localFiles: false, attach: "upload", askWait: 300, askWaitMax: 300, modes: MODES, commands: "steer", limits: "shared", avatars: true },
     about: "Agent in OpenClaw",
     scheduler: "OpenClaw",
     told: {
@@ -247,7 +255,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "dsh",
     name: "DeepSeek Harness",
     procs: ["dsh"],
-    caps: { ...LOCAL, delivery: { midTurn: "hold", idle: "send" }, models: true, switchesMode: "now", modes: MODES, guests: false, installs: true },
+    caps: { ...LOCAL, delivery: { midTurn: "hold", idle: "send" }, models: true, switchesMode: "now", modes: MODES, installs: true },
     about: "Agent in DeepSeek Harness",
     scheduler: "DeepSeek Harness",
     told: {
@@ -259,7 +267,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "antigravity",
     name: "Antigravity",
     procs: ["agy"],
-    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, tools: "sure", models: true, switchesMode: "now", modes: MODES, fullApart: true, guests: false, installs: true },
+    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, switchesMode: "now", modes: MODES, fullApart: true, installs: true },
     about: "Coding agent in Antigravity CLI",
     told: {
       shows: "Shows there on its own: your tool calls, plan and replies. What you ask to do appears there as Allow/Deny.",
@@ -272,7 +280,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "grok",
     name: "Grok",
     procs: ["grok"],
-    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, tools: "sure", models: true, efforts: true, switchesMode: "now", modes: ["ask", "auto", "full"], commands: "wait", guests: false, updates: true, installs: true },
+    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, efforts: true, switchesMode: "now", modes: ["ask", "auto", "full"], commands: "wait", updates: true, installs: true },
     about: "Coding agent in Grok CLI",
     told: {
       shows: "Shows there on its own: your tool calls, plan and replies. What you ask to do appears there as Allow/Deny.",
@@ -283,7 +291,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "claude-agent",
     name: "Claude Agent",
     procs: ["claude-agent", "managed"],
-    caps: { ...LOCAL, discovers: "own", where: "repo", localFiles: false, attach: "upload", askWait: 300, tools: "sure", guests: false, routines: false },
+    caps: { ...LOCAL, discovers: "own", where: "repo", localFiles: false, attach: "upload", askWait: 300, askWaitMax: 300, tools: "sure", guests: false, routines: false },
     about: "Agent in Anthropic's cloud",
     setup: {
       fields: [

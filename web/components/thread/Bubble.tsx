@@ -17,9 +17,11 @@ import { toast } from "../../lib/toast.ts";
 import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { StatusChip } from "../Chips.tsx";
+import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import type { MdRun } from "../Markdown.tsx";
+import { TrustButton, untrustedStart } from "../ThreadRow.tsx";
 import { ArtifactFrame, FileChip, artifactOf } from "./FileChip.tsx";
 import { together } from "./Guests.tsx";
 import { plainParts } from "./Plain.tsx";
@@ -30,6 +32,7 @@ import { getDraft } from "../../lib/hooks.ts";
 import { hasReplyPicker, replyMentions, replyPeople, setReplyTo } from "./guest-rows.ts";
 import "./Runs.tsx"; // sets mdActions.runs, wherever a message is drawn
 import { sayToThread } from "./send.ts";
+import { TurnRetryBox } from "./TurnRetryBox.tsx";
 import type { SaidMsg, ThreadX } from "./types.ts";
 import { TalkSentTo } from "../../views/thread/TalkPage.tsx";
 
@@ -60,7 +63,7 @@ function RoutineName({ rt, s }: { rt: NonNullable<Message["routine"]>; s: Thread
 const folds = (m: Message, last: boolean) => (m.via === "terminal" || (m.from !== "human" && !m.command && !m.file_id)) && linesOf(m.text) > (last ? 32 : 16);
 
 // The folder Claude Code says it doesn't trust, in why it wouldn't start, wake or resume a session.
-export const untrustedIn = (error: string | null | undefined) => /Workspace not trusted\. Run `claude` in (\/.+?) once and accept/.exec(error || "")?.[1] || null;
+export const untrustedIn = (error: string | null | undefined) => /Workspace not trusted\. Run `claude` in (.+?) once and accept/.exec(error || "")?.[1] || null;
 // A message of yours that couldn't be delivered: it says so, and why, and its owner can send it again or delete it.
 // One that couldn't wake its session because Claude Code doesn't trust its folder: agentbook can trust it, as Claude
 // Code's trust prompt there would, and send it again.
@@ -68,7 +71,6 @@ function Undelivered({ m, s }: { m: Message; s: Thread }) {
   if (!m.failed) return null;
   const raw = String(m.failed.error || "").trim();
   const dir = untrustedIn(raw);
-  const why = dir ? `Claude Code doesn't trust ${dir} yet, so it won't wake this session there.` : raw;
   const act = (verb: "retry" | "trust" | "delete") => async (e: React.MouseEvent<HTMLButtonElement>) => {
     const b = e.currentTarget;
     b.disabled = true;
@@ -77,29 +79,60 @@ function Undelivered({ m, s }: { m: Message; s: Thread }) {
     else if (r.data.queued) toast(waits(r.data, verb === "delete" ? "it's deleted" : "it's sent again"));
   };
   const mayAct = s.mine !== false;
+  if (dir)
+    return (
+      <>
+        <span className="cmt-failed">
+          <Icon name="alert" />
+          Not delivered
+        </span>
+        <ErrorBox
+          icon="lock"
+          title="Folder isn't trusted in Claude Code"
+          text={
+            <>
+              Claude Code won't wake this session in <span className="path">{dir}</span> until you trust it.
+            </>
+          }
+          actions={
+            mayAct ? (
+              <>
+                <button className="btn btn--sm btn--dark" type="button" data-msg-trust={m.id} onClick={act("trust")}>
+                  <Icon name="check" />
+                  Trust and retry
+                </button>
+                <button className="btn btn--sm btn--line" type="button" data-msg-delete={m.id} onClick={act("delete")}>
+                  Delete
+                </button>
+              </>
+            ) : undefined
+          }
+        />
+      </>
+    );
   return (
     <>
       <span className="cmt-failed">
         <Icon name="alert" />
         Not delivered
       </span>
-      {mayAct && (
-        <>
-          {dir ? (
-            <button type="button" data-msg-trust={m.id} onClick={act("trust")}>
-              Trust and retry
-            </button>
-          ) : (
-            <button type="button" data-msg-retry={m.id} onClick={act("retry")}>
-              Try again
-            </button>
-          )}
-          <button type="button" data-msg-delete={m.id} onClick={act("delete")}>
-            Delete
-          </button>
-        </>
-      )}
-      {why && <p className="cmt-why">{why[0].toUpperCase() + why.slice(1)}</p>}
+      <ErrorBox
+        title="Message wasn't delivered"
+        text={raw ? raw[0].toUpperCase() + raw.slice(1) : undefined}
+        actions={
+          mayAct ? (
+            <>
+              <button className="btn btn--sm btn--dark" type="button" data-msg-retry={m.id} onClick={act("retry")}>
+                <Icon name="sync" />
+                Try again
+              </button>
+              <button className="btn btn--sm btn--line" type="button" data-msg-delete={m.id} onClick={act("delete")}>
+                Delete
+              </button>
+            </>
+          ) : undefined
+        }
+      />
     </>
   );
 }
@@ -121,6 +154,19 @@ export function quickOk(m: SaidMsg, s: Thread) {
   if (s.mine === false || s.talk || s.rt?.blocked || (s.rt?.kind === "cloud" && !runtimeOfRow(s).caps.replies)) return false;
   if (s.state === "done" && !resumable(s)) return false;
   return !asksYou(s) && !(s.queue || []).length;
+}
+
+// agy sends quota and HTTP errors as reply text even when the prompt ends normally. A rejected
+// prompt is also kept as a reply, with the runtime's "Antigravity stopped:" prefix.
+function antigravityError(m: SaidMsg, s: Thread) {
+  if (m.from !== "agent" || m.guest || m.command || m.file_id || runtimeOfRow(s).id !== "antigravity") return null;
+  const text = m.text.trim();
+  const stopped = "Antigravity stopped: ";
+  if (text.startsWith(stopped)) return { title: "Antigravity stopped this turn", text: text.slice(stopped.length) };
+  const warning = text.replace(/^⚠\uFE0F?\s*/, "");
+  if (text === warning) return null;
+  if (/^Individual quota reached\b/.test(warning)) return { title: "Usage limit", text: warning };
+  return /^[A-Z_]+ \(code [45]\d\d\):/.test(warning) ? { title: "Antigravity stopped this turn", text: warning } : null;
 }
 // Sending on the side: what you write goes to a side thread, a fork of this thread that goes on
 // from its conversation so far, in the background and in its folder, while this one carries on and never hears of it.
@@ -159,6 +205,8 @@ function SideCard({ m, s }: { m: Message; s: Thread }) {
   const reply = here?.reply;
   const said = reply ? reply.verdict?.line || reply.text.split(/\n\s*\n/)[0] : "";
   const back = reply && sideOk(s);
+  const untrusted = !row && !!l && untrustedStart(l);
+  const untrustedDir = untrusted ? untrustedIn(l.error) || l.cwd || l.root : null;
   // Its name, as threads go by, and its own title once it has one other than what you sent.
   const head = row ? (
     <a className="act-row" href={`#/threads/${encodeURIComponent(row.id)}`}>
@@ -181,7 +229,7 @@ function SideCard({ m, s }: { m: Message; s: Thread }) {
           <Icon name="side" />
           Side thread
         </b>
-        <small className={l.error ? "err" : undefined}>{l.error ? l.error : l.waiting ? `Waits for ${l.waiting}` : "Going on from this conversation"}</small>
+        <small className={l.error ? "err" : undefined}>{l.error ? "Couldn't start" : l.waiting ? `Waits for ${l.waiting}` : "Going on from this conversation"}</small>
       </span>
       {l.error ? (
         <span className="chip">Couldn't start</span>
@@ -197,6 +245,21 @@ function SideCard({ m, s }: { m: Message; s: Thread }) {
   return (
     <div className="st-card">
       {head}
+      {untrusted ? (
+        <ErrorBox
+          className="err-box--compact"
+          icon="lock"
+          title="Folder isn't trusted in Claude Code"
+          text={
+            <>
+              Claude Code won't start a side thread in <span className="path">{untrustedDir}</span> until you trust it.
+            </>
+          }
+          actions={s.mine !== false ? <TrustButton launch={l} /> : undefined}
+        />
+      ) : !row && l?.error ? (
+        <ErrorBox className="err-box--compact" title="Couldn't start side thread" text={l.error} />
+      ) : null}
       {said && <p className="st-said q-clamp">{said}</p>}
       {back && (
         <div className="st-acts">
@@ -400,6 +463,8 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
   ) : m.via && m.via !== "dash" ? (
     <span className="via">on {VIA[m.via] || m.via}</span>
   ) : null;
+  const failure = antigravityError(m, t);
+  const canAct = quick && quickOk(m, t);
   let body: ReactNode;
   let shaped = false;
   let framed = false;
@@ -422,7 +487,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
   } else {
     // A post's first prompt names its attached files and their paths for Claude, and the pages and widgets it
     // names; show just the text.
-    const text = you ? typedText(m.text) : m.text;
+    const text = failure ? "" : you ? typedText(m.text) : m.text;
     shaped = !you && !raw && hasShape(m);
     const q = you ? dvQuote(text) : null;
     const mq = you && !q ? marksQuote(text) : null;
@@ -439,10 +504,10 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
         <SaidText text={text} s={t} />
       )
     ) : shaped ? (
-      <ShapedBody m={m} s={t} text={text} runs={runs} act={quick && quickOk(m, t)} />
+      <ShapedBody m={m} s={t} text={text} runs={runs} act={canAct} />
     ) : text ? (
       <Markdown text={text} peek={peekOf(t)} pics={postPics(s)} from={s.id} run={runs} />
-    ) : raw && hasShape(m) ? (
+    ) : raw && !failure && hasShape(m) ? (
       <p className="muted">It wrote nothing, only what agentbook draws.</p>
     ) : null;
   }
@@ -459,17 +524,20 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
     </div>
   ) : null;
   // One with its turn's shape folds in it (ShapedBody), so what it made stays in view; a long one without, as before.
-  const long = !shaped && folds(m, last);
+  const long = !failure && !shaped && folds(m, last);
   const isOpen = long && open;
-  const picks = quick && !raw && m.shape?.replies?.length && quickOk(m, t) ? m.shape.replies : [];
+  const retry = failure && canAct && s.state === "idle" && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
+  const picks = raw ? [] : (m.shape?.replies || []).filter((r) => !failure || r !== "Retry");
   return (
     <div data-msg={m.id} className={`cmt ${you ? "" : "cmt-agent"} ${m.command && !you ? "cmt-cmd" : ""} ${shaped ? "cmt-shaped" : ""} ${framed ? "cmt-framed" : ""} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={g ? hueVars(aid) : undefined}>
       {you ? sender ? <PersonAvatar who={sender} /> : <YouAvatar /> : <Avatar agent={aid} size="av--sm" />}
       <div className="cmt-wide">
-        <div className="cmt-bub">
-          <b>
-            {who} {via}
-          </b>
+        <div className={failure ? undefined : "cmt-bub"}>
+          {failure ? (
+            <TurnRetryBox title={failure.title} text={failure.text} onRetry={retry ? () => sayToThread(s.id, "Retry", { toastIt: false }) : undefined} />
+          ) : (
+            <b>{who} {via}</b>
+          )}
           {marked && files}
           {body}
           {!marked && files}
@@ -498,7 +566,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
           )}
           <Undelivered m={m} s={t} />
         </div>
-        {picks.length > 0 && <QuickRow s={t} m={m} picks={picks} />}
+        {canAct && picks.length > 0 && <QuickRow s={t} m={m} picks={picks} />}
       </div>
     </div>
   );

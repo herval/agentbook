@@ -396,11 +396,18 @@ export interface Runtime {
   // whether it has any this moment, as it says now (its list is a refresh old).
   going?(s: Session): Going[];
   goingNow?(s: Session): boolean;
+  // What its agent set running on its own, outside anything the runtime tracks (Claude Code's `cmd &`, detached.ts):
+  // going whatever the thread is doing, and stopped by its id for it. `sent`: once it's been told to end.
+  left?(s: Session): Left[];
+  stopLeft?(s: Session, id: string, sent: (g: { title: string; now: string }) => void): Promise<{ stopped?: number; title?: string; error?: string }>;
   // How what you sent reaches a thread idle with nothing to take it ({ nudged: true }, or { stuck: where }), or {}
   // when it will by itself.
   reach?(s: Session): Promise<Record<string, unknown>>;
   // Stopped harder than interrupt (caps.forceStop): its process ended, its thread kept.
   forceStop?(s: Session): Promise<{ error?: string; status?: number; [k: string]: unknown }>;
+  // Taken over from the app it's open in (Claude Desktop): its process there ended, its thread ended here, so what
+  // you send next resumes it the way you pick.
+  takeOver?(s: Session): Promise<{ error?: string; status?: number }>;
   // Put to sleep (archived): whether it is now.
   sleep?(s: Session, why: string): Promise<boolean>;
   // The closing words a session's own reply left out (its suggested replies, in Claude Desktop), for its last message.
@@ -426,6 +433,14 @@ export interface Going {
   // The worker it is (workers.ts), or whether what it printed can be read here.
   worker?: string;
   out?: boolean;
+}
+// Something its agent set running on its own (left): what the call that started it was called, when it began, and
+// what runs in it now.
+export interface Left {
+  id: string;
+  title: string;
+  started: string;
+  now: string;
 }
 
 // A runtime's row on Add agents.

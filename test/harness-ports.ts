@@ -2,6 +2,7 @@
 // agentbook-cli's own repo, take their ports from here. harness.ts passes these on, so every test can keep
 // importing them from there.
 
+import fs from "node:fs";
 import net from "node:net";
 
 // Which of the tests running at once this is (test/all.ts says), and so its ports, apart from every other slot's.
@@ -9,7 +10,7 @@ import net from "node:net";
 // - A test's own ports: bands between 4400 and 8000 (each test has its own, and adds up to 400 to them), moved up 4000
 //   a slot.
 // - The two halves of each agentbook it starts (harness.ts): from the slot's own pool, above every slot's bands and
-//   below 49152, where macOS picks the ports of its own connections.
+//   out of the range the system picks the ports of its own connections from (ephemeral()).
 // A fixed distance from a test's port to its halves' (10000 and 20000, until there were more slots) held it to four.
 export const SLOTS = 10;
 const SLOT = Math.min(SLOTS - 1, Math.max(0, Math.floor(Number(process.env.AGENTBOOK_TEST_SLOT) || 0)));
@@ -17,8 +18,26 @@ const BANDS_FROM = 4400;
 const BANDS_TO = 8000;
 const WIDTH = BANDS_TO + 400 - BANDS_FROM;
 const SHIFT = WIDTH * SLOT;
-const POOL_FROM = BANDS_FROM + WIDTH * SLOTS;
-const POOL_SIZE = Math.floor((49152 - POOL_FROM) / SLOTS);
+
+// The range the system picks its connections' own ports from: 49152 up on a Mac, 32768–60999 on Linux unless set
+// otherwise. A port in it can be taken by any connection, and on Linux a test that keeps knocking on a port in it
+// until its agentbook listens there can connect to itself on that port and hold it: the agentbook then finds the port
+// in use, as test/people.ts's four did on every run on CI.
+function ephemeral(): [number, number] {
+  if (process.platform !== "linux") return [49152, 65535];
+  try {
+    const [from, to] = fs.readFileSync("/proc/sys/net/ipv4/ip_local_port_range", "utf8").trim().split(/\s+/).map(Number);
+    if (from > 0 && to >= from) return [from, to];
+  } catch {}
+  return [32768, 60999];
+}
+const ABOVE_BANDS = BANDS_FROM + WIDTH * SLOTS;
+const [EPHEMERAL_FROM, EPHEMERAL_TO] = ephemeral();
+// Below that range (a Mac's 44400–49151) or above it (Linux's 61000–65535), whichever holds more.
+const BELOW = EPHEMERAL_FROM - ABOVE_BANDS;
+const ABOVE = 65536 - Math.max(ABOVE_BANDS, EPHEMERAL_TO + 1);
+const POOL_FROM = BELOW >= ABOVE ? ABOVE_BANDS : Math.max(ABOVE_BANDS, EPHEMERAL_TO + 1);
+const POOL_SIZE = Math.floor(Math.max(BELOW, ABOVE) / SLOTS);
 // Ports fetch and WebSocket refuse ("bad port"), that a band or a shift can land on.
 const BAD = new Set([5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
 const usable = (p: number) => ![0, 1, 2, 50, 100, 101, 200, 300, 400].some((d) => BAD.has(p + d));

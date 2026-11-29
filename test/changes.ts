@@ -262,6 +262,6 @@ try {
 } finally {
   server.kill();
 }
-console.log(failures ? `\n${failures} check(s) failed\n(test data in ${HOME})` : "\nAll checks passed");
+console.log(failures ? `\n${failures} check(s) failed\n(test data in ${HOME}, kept a day)` : "\nAll checks passed");
 if (!failures) fs.rmSync(HOME, { recursive: true, force: true });
 process.exit(failures ? 1 : 0);

@@ -626,6 +626,24 @@ function ComposeForm({ m, onStarted }: { m: Model; onStarted?: () => void }) {
         />
       ),
     ),
+    mode && (
+      <MenuPick
+        key="mode"
+        id={`${draft}:mode`}
+        label="Mode"
+        title={mode.full ? "Full access · never asks: runs commands and edits without asking you" : "Mode: how much it does without asking you"}
+        cls={mode.full ? "pk--full" : ""}
+        face={
+          <>
+            <Icon name="hand" />
+            <span className="opt-v">{mode.shown}</span>
+          </>
+        }
+        rows={mode.rows}
+        set={mode.pick !== mode.def}
+        onPick={(v) => picked("mode", v)}
+      />
+    ),
     // Where it works: one picker, with every workspace it can use, repos and folders together, whoever's picked, under
     // No workspace (in a group, its own folder). Its last row adds one, in a box over the page, and picks it.
     pair(
@@ -697,24 +715,6 @@ function ComposeForm({ m, onStarted }: { m: Model; onStarted?: () => void }) {
         ]}
         set={!!onto || !!into}
         onPick={(v) => picked("page", v)}
-      />
-    ),
-    mode && (
-      <MenuPick
-        key="mode"
-        id={`${draft}:mode`}
-        label="Mode"
-        title={mode.full ? "Full access · never asks: runs commands and edits without asking you" : "Mode: how much it does without asking you"}
-        cls={mode.full ? "pk--full" : ""}
-        face={
-          <>
-            <Icon name="hand" />
-            <span className="opt-v">{mode.shown}</span>
-          </>
-        }
-        rows={mode.rows}
-        set={mode.pick !== mode.def}
-        onPick={(v) => picked("mode", v)}
       />
     ),
   ].filter(Boolean);

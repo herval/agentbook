@@ -1,28 +1,26 @@
 // A thread's page's side column: About this thread (its agent, its pull requests, its project and branch, when it
-// started, its model, the thread it was started from, its machine, how it runs and hears you) with its buttons (a
-// terminal in its folder, its cloud's, Copy the resume command, Link a pull request); the threads it started; its
-// group; its loops; the routines that write to it; who can see it; and its agent's other threads.
+// started, its model, the thread it was started from, its machine, how it runs and hears you, the people you put on
+// it) with its buttons (a terminal in its folder, its cloud's, Copy the resume command, Link a pull request); the
+// threads it started; its loops; the routines that write to it; and its agent's other threads. Its group, page and
+// tasks, and who can see it, are in its head, as on its card.
 import { useState } from "react";
 import { agentName, appName, drivenBy, fromNow, kindCaps, postOwner, routineWhen, runtimeOfRow, tildeOn } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
-import { agoText, dayTime, groupStyle, model, plural, tokens } from "../../lib/format.ts";
-import { agentHref, groupHref, routineHref } from "../../lib/route.ts";
+import { agoText, dayTime, model, plural, tokens } from "../../lib/format.ts";
+import { agentHref, routineHref } from "../../lib/route.ts";
 import { agentOf, allRows, useAgent, useApp } from "../../lib/store.ts";
 import { openTerminal, terminalShown } from "../../lib/terminal.ts";
 import { toast } from "../../lib/toast.ts";
-import type { GroupRow, Thread } from "../../lib/types.ts";
+import type { Thread } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { myRoutines } from "../bar/bell.ts";
 import { modeName } from "../bar/compose-state.ts";
-import { groupById, groupIn, groupThreads } from "../groups/groups.ts";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
-import { threadGroupTo } from "../post/PostHead.tsx";
 import { useStartedFrom } from "../post/util.tsx";
-import { GrIco } from "../tasks/Chips.tsx";
 import { ThreadRows } from "../ThreadRow.tsx";
-import { PrivacyCard } from "../Visibility.tsx";
+import { ThreadPeople } from "../Visibility.tsx";
 import { useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
 import { applyCloud, OffButton, teleport } from "./Actions.tsx";
 import { modesOf, modeWaits, ranOn, switchesHere, switchTo } from "./Switch.tsx";
@@ -333,6 +331,7 @@ function AboutCard({ s }: { s: Thread }) {
           </>
         ) : null}
       </dl>
+      {s.mine !== false && <ThreadPeople s={s} />}
       {s.mine !== false && (
         <div className="side-acts">
           <TermButton s={s} />
@@ -373,74 +372,6 @@ function AboutCard({ s }: { s: Thread }) {
           <OffButton s={s} />
         </div>
       )}
-    </section>
-  );
-}
-
-/* ---------- its group ---------- */
-
-// The menu that puts a thread in one of your groups, moves it or takes it out: your groups (and the ones you're in),
-// found by their names as you type, the one it's in ticked; New group, which makes one named after what you typed;
-// and No group.
-function GroupPick({ s, g }: { s: Thread; g: GroupRow | null }) {
-  const groups = useApp((st) => st.data?.groups) || [];
-  const mine = groups.filter((x) => !x.archived && groupIn(x) && x.id !== g?.id);
-  const rows: MenuRow[] = [
-    ...(g ? [g] : []).concat(mine).map((x) => ({ value: x.id, text: x.name, face: <GrIco g={x} />, on: x === g })),
-    { divider: "" },
-    { value: "~new", text: "New group…", face: <Icon name="plus" />, make: "New group" },
-    { value: "~none", text: "No group", face: <Icon name="x" />, on: !g, title: g ? `Take it out of ${g.name}` : "It's in no group" },
-  ];
-  const face = (
-    <>
-      <Icon name="group" />
-      <span className="opt-v">{g ? "Move it" : "Add it to a group"}</span>
-      <Icon name="down" className="caret" />
-    </>
-  );
-  return (
-    <MenuPick
-      id={`thread-group:${s.id}`}
-      label="Group"
-      title={g ? `In ${g.name}: move it to another group, or take it out` : "Put it in one of your groups"}
-      face={face}
-      rows={rows}
-      find
-      onPick={(v) => {
-        if (v && v !== (g?.id || "~none")) void threadGroupTo(s, v);
-      }}
-    />
-  );
-}
-function GroupSideCard({ s }: { s: Thread }) {
-  const g = useApp((st) => (s.group ? groupById(s.group) || null : null));
-  useApp((st) => st.rows);
-  if (s.mine === false) return null;
-  if (!g)
-    return (
-      <section className="card rail-card">
-        <h3 className="rail-h">Group</h3>
-        <p className="muted side-p">Not in a group. In one, it would see the other threads there and share their files.</p>
-        <GroupPick s={s} g={null} />
-      </section>
-    );
-  const others = groupThreads(g)
-    .filter((x) => x.id !== s.id)
-    .sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
-  return (
-    <section className="card rail-card" style={groupStyle(g)}>
-      <h3 className="rail-h">
-        <span className="gr-title">
-          <span className="gr-ico">{g.emoji || "👥"}</span>
-          {g.name}
-        </span>
-        <a href={groupHref(g)}>Open</a>
-      </h3>
-      <p className="muted side-p">
-        It sees the brief, {plural(others.length, "other thread")} and {plural(g.files || 0, "file")}. <a href={groupHref(g, "brief")}>What it's told</a>
-      </p>
-      <ThreadRows list={others.slice(0, 6)} />
-      <GroupPick s={s} g={g} />
     </section>
   );
 }
@@ -588,10 +519,8 @@ export function ThreadSide({ s }: { s: Thread }) {
           <ThreadRows list={started} agent={false} />
         </section>
       )}
-      {s.mine && <GroupSideCard s={s} />}
       {s.mine && <LoopsCard s={s} />}
       {s.mine && <ThreadRoutinesCard s={s} />}
-      {s.mine && <PrivacyCard s={s} />}
       {others.length > 0 && (
         <section className="card rail-card">
           <h3 className="rail-h">

@@ -27,7 +27,7 @@ import { Convo, useThinking } from "../../components/thread/Convo.tsx";
 import { writable } from "../../components/thread/diff-view.tsx";
 import { Cover, FileChip, isPicFile } from "../../components/thread/FileChip.tsx";
 import { GuestLive, WithRow } from "../../components/thread/Guests.tsx";
-import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
+import { LeftCard, LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { setThreadUi, resetThreadUi } from "../../components/thread/page-ui.ts";
 import { plainParts } from "../../components/thread/Plain.tsx";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
@@ -266,6 +266,11 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
             {guestsGoing && (
               <div className="comments">
                 <GuestLive s={t} />
+              </div>
+            )}
+            {t.left?.length > 0 && (
+              <div className="comments">
+                <LeftCard s={t} />
               </div>
             )}
           </Keyed>

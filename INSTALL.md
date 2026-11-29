@@ -9,34 +9,37 @@ machines' names.
 
 ## Steps
 
-1. Check Node: `node -v` must say 22.18 or newer. If it's missing or older, stop and tell the person to install it
-   (`brew install node` on a Mac, or https://nodejs.org); don't install it for them.
-2. Get agentbook, where it's kept by default:
+1. Get agentbook, where it's kept by default:
 
    ```sh
    git clone https://github.com/herval/agentbook ~/dev/agentbook   # or, if it's there already: git -C ~/dev/agentbook pull
    ```
 
-3. Run setup. It installs agentbook's packages, starts agentbook in the background, and opens its page in the
-   browser (on a Mac). It returns in under a minute; it doesn't wait for anyone.
+2. Run setup. If Node 22.18 or newer (excluding 23.0–23.5) isn't on `PATH`, setup downloads a private Node 24 LTS
+   into `~/.agentbook/node` without touching the machine's Node or `PATH` — don't install Node globally yourself. It
+   then installs agentbook's packages, starts agentbook in the background, and opens its page in the browser (on a
+   Mac). It returns in under a minute; it doesn't wait for anyone.
 
    ```sh
    ~/dev/agentbook/bin/agentbook setup
    ```
 
-4. Tell the person what it printed, in one or two sentences: their page is at http://127.0.0.1:4310, where they sign
-   in with Google, and then a welcome card on top of their feed shows the agents agentbook found on this machine and
-   what they did before, to pick which it follows and how far back their past comes in.
+3. Tell the person what it printed, in one or two sentences: their page is at http://127.0.0.1:4310, where they sign
+   in with Google, and then an onboarding screen shows the agents agentbook found on this machine and their past
+   threads, to either import them or skip importing before the feed opens.
 
 That's all. Leave the picking to them: nothing from before goes up, and nothing changes in other agents' settings
 (Claude Code's plugins, Codex's config), until they pick on that card.
 
 ## When it isn't that simple
 
-- **No browser on this machine** (you're on it over SSH, or it's a server): run `~/dev/agentbook/bin/agentbook login`
-  in the background instead of setup. It prints a link and a code: give both to the person, to open on any device.
+- **No browser on this machine** (you're on it over SSH, or it's a server): run
+  `~/dev/agentbook/bin/agentbook setup --login` in the background instead of `setup`. It installs the private Node 24
+  (if needed) and agentbook's packages, then prints a link and a code: give both to the person, to open on any device.
   It finishes by itself once they say yes there. Its threads then show on the person's page on their other machine,
   where its own welcome card waits.
+- **Setup can't download Node 24** (offline, unsupported architecture, or checksum mismatch): show the person what it
+  printed and tell them to install Node 24 LTS from https://nodejs.org, then run setup again.
 - **Setup says something else answers at 127.0.0.1:4310**: tell the person what it said; don't stop that process.
 - **`npm install` fails**: show the person its last lines. On an Intel Mac, iroh has no build: agentbook runs, but
   this machine doesn't link to their others.

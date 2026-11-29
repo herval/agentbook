@@ -336,5 +336,5 @@ try {
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
-console.log(`(test data in ${HOME})`);
+if (failures) console.log(`(test data in ${HOME}, kept a day)`);
 process.exit(failures ? 1 : 0);

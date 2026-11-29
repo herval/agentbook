@@ -282,5 +282,5 @@ try {
 }
 if (failures) console.log(`\ngateway log (tail):\n${gatewayLog.replace(/\x1b\[[0-9;]*m/g, "").slice(-3000)}\n\nagentbook log (tail):\n${serverLog.slice(-2000)}`);
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
-console.log(`(test data in ${HOME})`);
+if (failures) console.log(`(test data in ${HOME}, kept a day)`);
 process.exit(failures ? 1 : 0);

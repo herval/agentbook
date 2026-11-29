@@ -48,12 +48,14 @@ export type FeedArchived = Record<string, string>;
 
 /* ---------- the server's own ---------- */
 
-// A person's settings: Auto-archive and Private terminals, and since when each is on.
+// A person's thread settings and when each last changed.
 export interface Prefs {
   auto_archive?: boolean;
   auto_archive_at?: Iso;
   private_terminals?: boolean;
   private_terminals_at?: Iso;
+  agent_thread_titles?: boolean;
+  agent_thread_titles_at?: Iso;
 }
 // A thread Auto-archive archived. `skipped`: one done already when it was turned on, left as it was.
 export interface AutoArchived {

@@ -78,22 +78,22 @@ route("POST", "/api/me/avatar", async (req, res) => {
   prunePictures(allAgents());
   ok(res, { user });
 });
-// Your settings for your threads (Settings, on your profile): Auto-archive and Private terminals, both off until
-// you turn them on. Turning Auto-archive on leaves the threads whose work is in already as they are; Private
-// terminals goes to your machines now, which keep the sessions agentbook didn't start off it from then on.
+// Your machines receive changes to the settings they apply locally on their next poll.
 route("POST", "/api/me/prefs", async (req, res) => {
   if (!req.user) return fail(res, 403, "A person sets their settings, not a machine.");
-  const b = await readBody<{ auto_archive?: unknown; private_terminals?: unknown }>(req);
+  const b = await readBody<{ auto_archive?: unknown; private_terminals?: unknown; agent_thread_titles?: unknown }>(req);
   const was = prefsOf(req.user.id);
   const set: Prefs = {};
-  for (const k of ["auto_archive", "private_terminals"]) if (typeof b[k] === "boolean") set[k] = b[k];
-  if (!Object.keys(set).length) return fail(res, 400, "Say which setting: auto_archive or private_terminals, true or false.");
+  for (const k of ["auto_archive", "private_terminals", "agent_thread_titles"]) if (typeof b[k] === "boolean") set[k] = b[k];
+  if (!Object.keys(set).length) return fail(res, 400, "Set auto_archive, private_terminals, or agent_thread_titles to true or false.");
   if (set.auto_archive && !was.auto_archive) archiveStartsNow(req.user.id);
   // Private terminals: what's on agentbook already and wasn't started in it goes off every list, until it's off.
   if (set.private_terminals && !was.private_terminals) commit({ t: "private.off", user: req.user.id, posts: [...allPosts()].filter((p) => ownerOf(p.D)?.id === req.user.id && !p.s.launch).map((p) => p.id) });
   if (set.private_terminals === false && was.private_terminals) commit({ t: "private.off", user: req.user.id, clear: true });
   commit({ t: "prefs.set", user: req.user.id, ...set });
-  if ("private_terminals" in set && set.private_terminals !== was.private_terminals) for (const D of relay.devices.values()) if (ownerOf(D)?.id === req.user.id) relay.nudge(D);
+  if (["private_terminals", "agent_thread_titles"].some(k => k in set && set[k] !== was[k])) {
+    for (const D of relay.devices.values()) if (ownerOf(D)?.id === req.user.id) relay.nudge(D);
+  }
   if (set.auto_archive) archiveSoon(null, req.user.id);
   ok(res, { prefs: prefsOf(req.user.id) });
 });

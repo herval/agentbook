@@ -206,6 +206,8 @@ export type PostInfo = {
   loops?: Loop[];
   live?: LiveLine | null;
   going?: GoingItem[];
+  // What its agent set running on its own, which its runtime doesn't track (a `cmd &` of Claude Code's).
+  left?: LeftItem[];
   workers?: Worker[];
   // Its code blocks running, by message and block, as they've gone so far.
   runs?: Record<string, CodeRun>;
@@ -217,6 +219,13 @@ export type GoingItem = {
   kind: string;
   title: string;
   started: Iso;
+};
+// Something its agent set running on its own: what the call that started it was called, when, and what runs in it now.
+export type LeftItem = {
+  id: string;
+  title: string;
+  started: Iso;
+  now: string;
 };
 // What the page's view of a machine adds to each of its threads, as its machine says it now (and a routine's run,
 // the routine it started from).

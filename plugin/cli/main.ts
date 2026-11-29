@@ -235,9 +235,21 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
     },
   });
   // Its server first, so what starts knows where it reports to. Serving its own page with no login yet, it logs in
-  // to it once its person is there (now, or at their first sign-in), and the look below connects.
+  // to it once its person is there (now, or at their first sign-in), and connects right away instead of waiting on
+  // the link poll timer.
+  let booting = true;
   if (link) connect(link);
-  else if (page?.hosting()) page.logIn(machine, saveLink);
+  else if (page?.hosting()) {
+    page.logIn(machine, (l) => {
+      saveLink(l);
+      const saved = serverLink();
+      if (!link && saved && connect(saved) && !booting) {
+        cli.start();
+        log(`logged in to ${saved.url}`);
+      }
+    });
+  }
+  booting = false;
   if (link || mesh || process.env.AGENTBOOK_START_UNLINKED) cli.start(); // that variable: the tests', which log in as they go
   cli.setPeers(() => [...peers.values()].map((p) => p.uplink));
   keepPeers();
@@ -248,6 +260,7 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
   if (!link && !mesh) {
     let enrolling = false;
     const look = setInterval(() => {
+      if (link) return clearInterval(look);
       const l = serverLink();
       // A machine agentbook-server made, whose login file was written after this started: it logs in with it now, and
       // starts again as that machine (what keeps it running, systemd there, brings it back).

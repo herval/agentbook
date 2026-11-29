@@ -292,7 +292,11 @@ function installClone(repo: string, head: Head, print: (line: string) => void): 
 }
 // -> null when it worked, else why not
 function npmInstall(repo: string): string | null {
-  const r = spawnSync(process.env.AGENTBOOK_NPM || "npm", ["install", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: repo, encoding: "utf8", timeout: 10 * 60e3, env: cleanEnv() });
+  const env = cleanEnv();
+  const sibling = path.join(path.dirname(process.execPath), "npm");
+  const npm = process.env.AGENTBOOK_NPM || (fs.existsSync(sibling) ? sibling : "npm");
+  if (!process.env.AGENTBOOK_NPM && npm === sibling) env.PATH = `${path.dirname(process.execPath)}${path.delimiter}${env.PATH || ""}`;
+  const r = spawnSync(npm, ["install", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: repo, encoding: "utf8", timeout: 10 * 60e3, env });
   if (r.status === 0) return null;
   if (missing(r.error)) return "npm isn't on this machine's path";
   return ((r.stderr || r.stdout || r.error?.message || `exit ${r.status}`).trim().split("\n").filter(Boolean).at(-1) || "").slice(0, 300);

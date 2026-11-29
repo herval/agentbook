@@ -10,7 +10,7 @@ import { agentHref, pageHref, personHref, setupHref, threadHref, useRoute, works
 import { found, haystack } from "../../lib/search.ts";
 import { allRows, getApp, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { ContactsList, DoorStatus, Passkeys, Person, PersonView, TheirThings as TheirThingsView, Thread } from "../../lib/types.ts";
+import type { ContactsList, Passkeys, Person, PersonView, TheirThings as TheirThingsView, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar } from "../../components/Avatar.tsx";
 import { StatusChip } from "../../components/Chips.tsx";
 import { Icon } from "../../components/Icon.tsx";
@@ -37,6 +37,8 @@ const PERSON_TABS: [string, string][] = [
   ["agents", "Agents"],
   ["pages", "Pages"],
 ];
+// Only on your own profile: your contacts, the invite link you give, and the place one someone gave you is taken.
+const MY_TABS: [string, string][] = [...PERSON_TABS, ["contacts", "Contacts"]];
 const OLD_TABS = ["routines", "workspaces", "machines"];
 const PERSON_FILTERS: [string, string][] = [
   ["all", "All"],
@@ -120,7 +122,7 @@ export function PersonPage() {
       </div>
     );
 
-  const tab = me ? (OLD_TABS.includes(route.tab) ? "agents" : route.tab) : ["settings", ...OLD_TABS].includes(route.tab) ? "threads" : route.tab;
+  const tab = me ? (OLD_TABS.includes(route.tab) ? "agents" : route.tab) : ["settings", "contacts", ...OLD_TABS].includes(route.tab) ? "threads" : route.tab;
   const agents = sortAgents(agentsOf(id, s)) as AgentRow[];
   // A person's threads: yours, or the ones someone else made public.
   const threads = allRows(s).filter((x) => (me ? x.mine !== false : x.mine === false && postOwner(x) === id) && !shelf(x));
@@ -143,7 +145,6 @@ export function PersonPage() {
     <>
       <h1>{u.display_name}</h1>
       {handle}
-      {me && p?.door ? <DoorLine door={p.door} /> : null}
       {u.bio ? (
         <p className="bio">{u.bio}</p>
       ) : me ? (
@@ -183,12 +184,18 @@ export function PersonPage() {
   const waiting = me ? routines.filter((r) => r.waiting).length : 0;
   const counts: Record<string, number> = remote
     ? { threads: things.data?.threads.length || 0, agents: things.data?.agents.length || 0, pages: things.data?.pages.length || 0 }
-    : { threads: threads.length, agents: agents.length, pages: pages.length, routines: me ? routines.length : 0, workspaces: me ? workspaces().length : 0, machines: me ? (p?.devices || (s.data?.machines || []).filter((m) => m.mine)).length : 0 };
-  // A routine waiting for your OK says so on its tab, as it did on the sidebar's Routines.
+    : { threads: threads.length, agents: agents.length, pages: pages.length, contacts: contacts.data?.contacts?.length || 0, routines: me ? routines.length : 0, workspaces: me ? workspaces().length : 0, machines: me ? (p?.devices || (s.data?.machines || []).filter((m) => m.mine)).length : 0 };
+  const asking = me ? (contacts.data?.asks || []).filter((a) => !a.yours).length : 0;
+  // A routine waiting for your OK says so on its tab, as it did on the sidebar's Routines, and so does an ask to be
+  // your contact.
   const n = (k: string) =>
     k === "about" ? null : k === "routines" && waiting ? (
       <span className="n badge" title={`${plural(waiting, "routine")} waiting for your OK`}>
         {waiting}
+      </span>
+    ) : k === "contacts" && asking ? (
+      <span className="n badge" title={`${plural(asking, "ask")} to be your contact, waiting for your yes or no`}>
+        {asking}
       </span>
     ) : (
       <span className="n">{counts[k]}</span>
@@ -202,7 +209,7 @@ export function PersonPage() {
           {acts}
         </div>
         <nav className="tabs" aria-label="Profile">
-          {PERSON_TABS.map(([k, label]) => (
+          {(me ? MY_TABS : PERSON_TABS).map(([k, label]) => (
             <a key={k} className={tab === k ? "is-on" : ""} href={href(k)}>
               {label}
               {n(k)}
@@ -248,7 +255,7 @@ export function PersonPage() {
     );
   }
 
-  // The About tab: who they are, in facts, their agents, each opening its profile, and on yours, your Follows.
+  // The About tab: who they are, in facts, their agents, each opening its profile.
   const repos = [...new Set(threads.map((x) => x.repo).filter(Boolean))];
   const where = machinesOf(agents);
   const idle = threads.filter((x) => ["done", "idle"].includes(x.effective)).length;
@@ -342,7 +349,6 @@ export function PersonPage() {
             </section>
           )}
         </div>
-        <div>{me && !u.deleted ? <ContactsBox contacts={contacts.data?.contacts ? contacts.data : null} reload={reload} /> : null}</div>
         <div>
           {/* Their workspaces you may see, each opening its page, to read. */}
           {!me && Array.isArray(p?.workspaces) && p.workspaces.length > 0 && (
@@ -372,7 +378,8 @@ export function PersonPage() {
     );
 
   let main: ReactNode = null;
-  if (tab === "agents") {
+  if (tab === "contacts") main = !u.deleted ? <ContactsBox contacts={contacts.data?.contacts ? contacts.data : null} door={p?.door} reload={reload} /> : null;
+  else if (tab === "agents") {
     const sorted = [...agents].sort(busyFirst);
     main = me ? <MachineAgents agents={sorted} person={p && !p.missing ? p : null} reload={reload} /> : (
       <section className="card box">
@@ -482,38 +489,5 @@ export function PersonPage() {
         <div className="prof-col">{main}</div>
       </div>
     </>
-  );
-}
-
-// Your door (server/door.ts), and your invite link: how someone on another agentbook follows you, since nobody can
-// look anyone up. You give it to whoever you like; it says who you are and where your door is, and nothing else.
-function DoorLine({ door }: { door: DoorStatus }) {
-  const copy = () => {
-    if (!door.invite) return;
-    navigator.clipboard?.writeText(door.invite).then(
-      () => toast("Your invite link is copied: send it to them yourself."),
-      () => toast("It didn't copy: select the link and copy it."),
-    );
-  };
-  return (
-    <div className="door-line">
-      {door.state === "up" && door.invite ? (
-        <>
-          <span>People on other agentbooks follow you by your invite link, which you give them.</span>
-          <span className="door-invite">
-            <input readOnly value={door.invite} aria-label="Your invite link" onFocus={(e) => e.currentTarget.select()} />
-            <button className="btn btn--dark btn--sm" type="button" onClick={copy}>
-              Copy
-            </button>
-          </span>
-        </>
-      ) : door.state === "elsewhere" ? (
-        <span>Your door runs on {door.machine}: your invite link and following people on other agentbooks are on its page.</span>
-      ) : door.state === "starting" ? (
-        <span>Your door is starting.</span>
-      ) : (
-        <span>No door here, so nobody elsewhere can follow you yet{door.why ? `: ${door.why}` : "."}</span>
-      )}
-    </div>
   );
 }

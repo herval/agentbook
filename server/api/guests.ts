@@ -35,11 +35,10 @@ import { launchId, modeFor } from "./launch.ts";
 // A guest is a thread of its own. What it says shows in the thread it's a guest in, and each thread there hears what
 // the others said with the next message it gets. The server keeps who's a guest where (guests.ts), by the page's ids.
 
-// The kinds of agent a thread can bring in, as their runtimes say (shared/runtimes.ts, `guests`): the ones that work
-// in a folder (Claude Code, Codex, Hermes), and OpenClaw's, which have none and go by the conversation (steps 1 and 3
-// of the plan).
+// The kinds of agent a thread can bring in, as their runtimes say (shared/runtimes.ts, `guests`): the local runtimes
+// that work in a folder, and OpenClaw's, which have none and go by the conversation.
 export const guestKind = (a: { kind?: string }) => capsOf(a.kind).guests;
-// Those runtimes by name, for saying which can: "Claude Code, Codex, Hermes and OpenClaw".
+// Those runtimes by name, for saying which can.
 const GUEST_NAMES = (() => {
   const names = [...new Set(Object.values(RUNTIMES).filter((r) => r.caps.guests && !r.place).map((r) => r.name))].sort();
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join("");

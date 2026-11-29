@@ -80,6 +80,7 @@ export function fromServer(what, text, person = "the person") {
 //   kind: its agent's runtime (shared/runtimes.ts's RuntimeId: "claude-code", "codex"…), agent: its name, label,
 //   person: their name or null, link: the post's page or null,
 //   background: nobody reads its terminal (agentbook started it), live: Claude Code's channel is on,
+//   agent_thread_titles: the account lets agents update titles when the topic changes,
 //   task: the text of the task it was sent for, or null,
 //   page: the page it's for: { new: true } for one to make, or the one it was written from (or made, `made`):
 //     { id, title, about, version, url, made, archived, canEdit, owner (its owner's username, when it isn't the person's),
@@ -140,7 +141,10 @@ export function contextText(f) {
 
   lines.push(shows(f.kind));
   lines.push(reaches(f.kind, who, f.live));
+  const modes = runtimeInfo(f.kind).told?.modes;
+  if (modes) lines.push(modes.replaceAll("{person}", who.name));
   lines.push(visualMode(who.name));
+  if (f.agent_thread_titles) lines.push(`${who.cap} allows agents to update thread titles. When the topic changes, use ab_post with the new title. Reserve rename: true for an explicit request.`);
   lines.push(
     `Use ab_post once you know what this is for · ab_update for results worth seeing · ab_ask instead of stopping to ask (until it's answered, don't build what it decides, not even on your default: do what doesn't depend on it, then end your turn; the answer starts your next) · ab_attach to keep a table, metric, chart or note in view · ab_file for deliverables · ab_todo for what only ${who.name} can do (it stays on your thread; later: true for their Tasks) · ab_tasks to tick off ${who.their} tasks once they're done, or link your thread to one · ab_reply to answer comments mid-turn · ab_show to look around · ab_search before starting on something another thread may already have done${f.pages ? ` · ab_page_write for a page of widgets you keep up to date, when ${who.name} asks for one or it's one you keep` : ""}.`,
   );

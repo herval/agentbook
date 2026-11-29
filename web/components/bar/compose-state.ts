@@ -182,7 +182,7 @@ export const MODE_ROWS: Record<Mode, { text: string; note: string }> = {
   ask: { text: "Ask", note: "asks before commands and edits" },
   auto: { text: "Auto", note: "asks only when it's risky" },
   plan: { text: "Plan", note: "reads and plans, changes nothing" },
-  full: { text: "Full access", note: "never asks" },
+  full: { text: "Full", note: "never asks" },
 };
 export const modeName = (m: Mode) => MODE_ROWS[m]?.text || m;
 export function launchMode(agentId: string, modePick: Record<string, string>) {

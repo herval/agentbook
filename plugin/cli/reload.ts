@@ -143,6 +143,7 @@ export function watchCheckout({ repo, busy = () => false, log = () => {}, check 
 
   function look() {
     if (closed) return;
+    watchBranch();
     const now = head();
     if (!now || now === failed) return;
     const changed = now === ran ? [] : git(repo, ["diff", "--name-only", ran, now])?.split("\n").filter(Boolean);
@@ -187,16 +188,27 @@ export function watchCheckout({ repo, busy = () => false, log = () => {}, check 
     restart();
   }
 
-  const watch = (dir: string, recursive: boolean, pick: (name: string) => boolean) => {
+  const watched = new Set<string>();
+  const watch = (dir: string, pick: (name: string) => boolean) => {
+    if (watched.has(dir)) return;
+    watched.add(dir);
     try {
-      watchers.push(fs.watch(dir, { persistent: false, recursive }, (_, name) => (!name || pick(String(name))) && moved()));
+      watchers.push(fs.watch(dir, { persistent: false }, (_, name) => (!name || pick(String(name))) && moved()));
     } catch (e) {
       log(`agentbook: can't watch ${dir} for new code: ${e.message}`);
     }
   };
-  watch(gitDir, false, (n) => n === "HEAD");
-  watch(commonDir, false, (n) => n === "packed-refs");
-  watch(path.join(commonDir, "refs", "heads"), true, () => true);
+  // The folder that holds the branch HEAD is on: refs/heads, or one under it for a name with a slash (feature/x), added
+  // as HEAD moves to such a branch. Never a recursive watch: on Linux, Node's follows the files it found at the start,
+  // and git replaces a branch's file at each commit, so it saw the first commit and none after.
+  function watchBranch() {
+    const ref = git(repo, ["symbolic-ref", "-q", "HEAD"]);
+    if (ref?.startsWith("refs/heads/")) watch(path.dirname(path.join(commonDir, ref)), () => true);
+  }
+  watch(gitDir, (n) => n === "HEAD");
+  watch(commonDir, (n) => n === "packed-refs");
+  watch(path.join(commonDir, "refs", "heads"), () => true);
+  watchBranch();
   log(`agentbook: runs ${short(ran)} of ${repo}, and starts again by itself when a commit there changes its code`);
   return { close };
 }

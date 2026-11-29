@@ -11,7 +11,8 @@ import type { DatabaseSync as Db, SQLInputValue, SQLOutputValue } from "node:sql
 // it async in the one-file build (esbuild), where modules that import each other then wait on each other for ever.
 const emit = process.emitWarning;
 process.emitWarning = (warning, ...rest) => (/SQLite/i.test(String(warning?.message ?? warning)) ? undefined : emit.call(process, warning, ...rest));
-const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite") & { Database?: typeof Db };
+const DatabaseSync: typeof Db = sqlite.Database ?? sqlite.DatabaseSync;
 process.emitWarning = emit;
 type DatabaseSync = Db;
 export { DatabaseSync };

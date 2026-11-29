@@ -17,6 +17,7 @@ import { webUrl } from "../../lib/format.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Held, Message, Thread } from "../../lib/types.ts";
 import { YouAvatar } from "../Avatar.tsx";
+import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import { MsgBox } from "../MsgBox.tsx";
 import { kindWords } from "../machines/words.ts";
@@ -334,19 +335,25 @@ export function ResumeNote({ s }: { s: Thread }) {
   const gone = useGoneFolder(s);
   const l = useApp((st) => (st.data?.launches || []).filter((x) => x.resume && x.post === s.id && !x.archived).at(-1));
   const asleep = s.state !== "done";
-  if (gone) return <GoneNote s={s} g={gone} />;
+  const resting = s.state === "done" || !!s.asleep;
+  if (resting && gone) return <GoneNote s={s} g={gone} />;
   const dir = untrustedIn(l?.error);
   // Its folder isn't trusted: said once, by your messages that couldn't wake it when they're here, each with Trust and retry.
   if (dir && (Array.isArray(s.messages) ? s.messages : s.last_messages || []).some((m) => untrustedIn(m.failed?.error))) return null;
   if (dir)
     return (
-      <>
-        <p className="ended post-text err">
-          Claude Code doesn't trust {dir} yet, so it won't {asleep ? "wake" : "resume"} it there.
-        </p>
-        {s.mine !== false && (
-          <div className="post-acts">
+      <ErrorBox
+        icon="lock"
+        title="Folder isn't trusted in Claude Code"
+        text={
+          <>
+            Claude Code won't {asleep ? "wake" : "resume"} this thread in <span className="path">{dir}</span> until you trust it.
+          </>
+        }
+        actions={
+          s.mine !== false ? (
             <button
+              className="btn btn--sm btn--dark"
               type="button"
               data-trust-launch={l.id}
               onClick={async (e) => {
@@ -359,16 +366,12 @@ export function ResumeNote({ s }: { s: Thread }) {
               <Icon name="check" />
               Trust and retry
             </button>
-          </div>
-        )}
-      </>
+          ) : undefined
+        }
+      />
     );
-  if (l?.error)
-    return (
-      <p className="ended post-text err">
-        Couldn't {asleep ? "wake" : "resume"} it: {l.error}
-      </p>
-    );
+  if (!resting) return null;
+  if (l?.error) return <ErrorBox title={`Couldn't ${asleep ? "wake" : "resume"} this thread`} text={l.error} />;
   if (l && s.launch !== l.id && !(s.failed && Date.parse(s.failed.at) >= Date.parse(l.at)) && Date.now() - Date.parse(l.at) < 90e3)
     return (
       <div className="live">
@@ -443,12 +446,14 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[]) {
     if (r.ok) {
       toast(r.data.queued ? waits(r.data, "the side thread starts") : "Sent on the side: a new thread goes on from here with it.");
       reloadThread();
+    } else if (r.data?.lid) {
+      reloadThread();
     }
   } catch (err) {
     toast(err.message);
   } finally {
     sending(key, false);
-    if (!r.ok) {
+    if (!r.ok && !r.data?.lid) {
       putBack(key, text);
       putBackStaged(key, staged);
     }
@@ -470,6 +475,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
   const receiver = receivers.length === 1 ? receivers[0] : s;
   const gone_ = useGoneFolder(receiver);
   const done = receiver.state === "done";
+  const untrustedResume = useApp((st) => (st.data?.launches || []).some((x) => x.resume && x.post === receiver.id && !x.archived && !!untrustedIn(x.error)));
   const showRecipient = hasReplyPicker(s);
   const recipient = targets ? [...(targets.host ? [agentOf(s.agent).name] : []), ...targets.to.map((t) => t.startsWith("thread:") ? agentOf(receivers.find((r) => r.id === t.slice(7))?.agent).name : targetName(t))].join(" and ") : "";
   if (s.mine === false) return <p className="ended muted">Only @{postOwner(s) || "its owner"} can write to this thread.</p>;
@@ -497,7 +503,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
   };
   return (
     <>
-      {!unavailable && (done || receiver.asleep) && <ResumeNote s={receiver} />}
+      {!unavailable && (done || receiver.asleep || untrustedResume) && <ResumeNote s={receiver} />}
       <NextBar thread={s} />
       <form
         className={`cmt-form${q ? " is-queueing" : ""}${gone ? " is-off" : ""}`}
@@ -669,15 +675,20 @@ export function WaitTray({ s, list, compact = false }: { s: Thread; list: Held[]
   if (!list?.length || s.mine === false) return null;
   const m = s.machine || "its machine";
   const shown = compact ? list.slice(-1) : list;
+  const wakeErr = s.offline && !cloud?.waking && cloud?.error;
   return (
     <div className="q-tray">
-      <div className="q-head is-held">
-        <span className="q-n">
-          <Icon name={s.offline ? "pause" : "clock"} />
-          {s.offline ? (cloud?.waking ? `Waking ${m}` : cloud?.error ? `Couldn't wake ${m}` : `Waiting for ${m}`) : `On its way to ${m}`} · {list.length}
-        </span>
-        <span className="muted">{s.offline ? (cloud?.error ? cloud.error : cloud?.waking ? "goes in once it's awake" : "goes in when it's back") : "goes in once it takes it"}</span>
-      </div>
+      {wakeErr ? (
+        <ErrorBox title={`Couldn't wake ${m}`} text={cloud.error} />
+      ) : (
+        <div className="q-head is-held">
+          <span className="q-n">
+            <Icon name={s.offline ? "pause" : "clock"} />
+            {s.offline ? (cloud?.waking ? `Waking ${m}` : `Waiting for ${m}`) : `On its way to ${m}`} · {list.length}
+          </span>
+          <span className="muted">{s.offline ? (cloud?.waking ? "goes in once it's awake" : "goes in when it's back") : "goes in once it takes it"}</span>
+        </div>
+      )}
       {shown.map((c) => (
         <div className="cmt cmt-queued cmt-waiting" key={c.cid}>
           <YouAvatar />

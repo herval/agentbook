@@ -96,8 +96,9 @@ try {
   const added = async () => (await me.get("/api/q/side")).data?.added || [];
 
   // ---------- the settings ----------
-  check(JSON.stringify((await me.get("/api/auth/me")).prefs) === '{"auto_archive":false,"private_terminals":false}', "both settings start off");
-  check((await me.post("/api/me/prefs", {})).status === 400 && (await me.post("/api/me/prefs", { auto_archive: "yes" })).status === 400, "a change says which setting, true or false");
+  const defaults = (await me.get("/api/auth/me")).prefs;
+  check(defaults.auto_archive === false && defaults.private_terminals === false && defaults.agent_thread_titles === false, "thread settings start off");
+  check((await me.post("/api/me/prefs", {})).status === 400 && (await me.post("/api/me/prefs", { auto_archive: "yes" })).status === 400 && (await me.post("/api/me/prefs", { agent_thread_titles: "true" })).status === 400, "a change says which setting, true or false");
 
   // ---------- Auto-archive ----------
   check((await me.post("/api/connectors", { kind: "github", api_key: TOKEN, states: [] })).status === 200, "herval connects GitHub");

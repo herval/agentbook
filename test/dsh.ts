@@ -209,6 +209,19 @@ try {
   const resumed = await until(() => acp("session/resume").find((c) => c.params.sessionId === sid));
   const retitled = await until(async () => (await state()).sessions.find((x) => x.id === sid)?.title === "Ship the README");
   check(resumed?.params.cwd === project && new globalThis.URL(resumed.params.mcpServers[0].url).searchParams.get("proc") === `dsh:${sid}` && retitled, "writing to it resumes its session, with agentbook's tools writing to its post");
+
+  // ---------- as a guest in another thread ----------
+  await post("/api/hello", { proc: "box-host", label: "swallow", agent: "Claude", session_id: "sess-host", cwd: project });
+  const guestAsk = "@DeepSeek check the migration";
+  const brought = await post("/api/sessions/sess-host/guests", { agent: "dsh", text: guestAsk });
+  const guestHost = await until(async () => {
+    const d = await detail("sess-host");
+    return d.messages?.some((m) => m.agent === "dsh" && m.from === "agent") && d;
+  });
+  const guestId = guestHost?.guests?.find((g) => g.agent === "dsh")?.id;
+  const guestOwn = guestId ? await detail(guestId) : null;
+  const guestPrompt = acp("session/prompt").find((c) => c.params.sessionId === guestId)?.params?.prompt?.map((p) => p.text).join("\n") || "";
+  check(brought.status === 200 && guestHost && /You're a guest there/.test(guestPrompt) && guestOwn?.guest_of?.id === "sess-host" && guestOwn.prompt === guestAsk && guestOwn.messages?.[0]?.text === guestAsk, "DeepSeek joins a thread as a guest, keeping its prompt clean of the guest brief");
 } catch (e) {
   failures++;
   console.error(e);
@@ -217,5 +230,5 @@ try {
 }
 if (failures) console.log(`\nserver log:\n${serverLog.slice(-3000)}`);
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
-console.log(`(test data in ${HOME})`);
+if (failures) console.log(`(test data in ${HOME}, kept a day)`);
 process.exit(failures ? 1 : 0);

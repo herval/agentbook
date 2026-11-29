@@ -77,12 +77,15 @@ function archiveClean(p: PostRef, slept: boolean, by: string | null) {
 // A person's settings (prefs.set): each off until they turn it on.
 export function prefsOf(uid: string) {
   const p = (uid && state.prefs?.[uid]) || {};
-  return { auto_archive: !!p.auto_archive, private_terminals: !!p.private_terminals };
+  return { auto_archive: !!p.auto_archive, private_terminals: !!p.private_terminals, agent_thread_titles: !!p.agent_thread_titles };
 }
-// What a machine's poll carries of its person's settings: Private terminals, which it applies itself.
+// What a machine's poll carries of its person's thread settings.
 // And, on a machine in a cloud sandbox, that git signs in to GitHub as them (gitGithub).
 // `cloud`: it's linked to a sandbox, so it says whether it's busy (cloud.ts, "sleeping").
-export const machinePrefs = (D: Device) => ({ private_terminals: prefsOf(ownerOf(D)?.id).private_terminals, git_github: !!gitGithub(D), cloud: !!cloudLink(D) });
+export function machinePrefs(D: Device) {
+  const { private_terminals, agent_thread_titles } = prefsOf(ownerOf(D)?.id);
+  return { private_terminals, agent_thread_titles, git_github: !!gitGithub(D), cloud: !!cloudLink(D) };
+}
 // git on a cloud machine signs in to GitHub as its owner: the machine
 // has no sign-in of its own, so its git asks agentbook-cli, which asks here, for the token of its owner's GitHub
 // connector, the one this server keeps and renews. Only a machine its owner linked to a sandbox gets it, only their

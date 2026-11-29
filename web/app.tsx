@@ -4,10 +4,12 @@ import { useEffect } from "react";
 import { FileViewer } from "./components/FileViewer.tsx";
 import { Goto } from "./components/Goto.tsx";
 import { Icon, IconSprite } from "./components/Icon.tsx";
+import { InstallBanner, InstallDialog } from "./components/InstallApp.tsx";
 import { LeftNav } from "./components/LeftNav.tsx";
 import { Toaster } from "./components/Toaster.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { AddAgentDialog } from "./components/agents/AddAgentDialog.tsx";
+import { Onboarding, isOnboarding } from "./components/welcome/WelcomeCard.tsx";
 import { AddWsDialog } from "./components/workspaces/AddWs.tsx";
 import { closeDrawer, useChrome } from "./lib/chrome.ts";
 import { useApp } from "./lib/store.ts";
@@ -37,28 +39,32 @@ function Loading() {
 
 function SignedIn() {
   const route = useApp((s) => s.route);
+  const machines = useApp((s) => s.data?.machines);
+  const onboarding = isOnboarding(machines);
   const { drawer, sided, searching } = useChrome();
   const View = VIEWS[route.name] || VIEWS.feed;
   // The drawers and the search box are classes on <body>, as agentbook.css has them.
   useEffect(() => {
     const b = document.body.classList;
-    b.toggle("menu-drawer", !sided);
-    b.toggle("drawer-left", drawer === "left");
-    b.toggle("drawer-right", drawer === "right");
-    b.toggle("searching", searching);
-  }, [drawer, sided, searching]);
+    b.toggle("menu-drawer", !onboarding && !sided);
+    b.toggle("drawer-left", !onboarding && drawer === "left");
+    b.toggle("drawer-right", !onboarding && drawer === "right");
+    b.toggle("searching", !onboarding && searching);
+  }, [onboarding, drawer, sided, searching]);
   // Another screen: the drawers close, and it starts at its top.
   useEffect(() => {
     closeDrawer();
-  }, [route]);
+  }, [route, onboarding]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && useChrome.getState().drawer && !(e.target as HTMLElement)?.closest?.("form") && closeDrawer();
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, []);
+  if (onboarding) return <Onboarding />;
   return (
     <>
       <TopBar />
+      <InstallBanner />
       <div data-view>
         <View key={viewKey(route)} />
       </div>
@@ -84,6 +90,7 @@ function SignedIn() {
       <FileViewer />
       <AddWsDialog />
       <AddAgentDialog />
+      <InstallDialog />
     </>
   );
 }

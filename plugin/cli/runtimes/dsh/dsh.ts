@@ -504,7 +504,7 @@ export function createDsh(): Runtime {
   // model you picked, agentbook's tools on it, and then your message, with what agentbook tells the agents it starts
   // as context for the model. The thread is the app's from then on (theirs), so what you write goes there, never to
   // agentbook's ACP server.
-  async function startThere(link: Link, { cwd, prompt, shown, lid, model, effort, mode }: StartRequest) {
+  async function startThere(link: Link, { cwd, prompt, shown = prompt, lid, model, effort, mode }: StartRequest) {
     const made = await call(link, { t: "create", cwd });
     const id = String(made?.id || "");
     if (!id) throw new Error(`${appOf(link.profile)} didn't say which session it made.`);
@@ -516,7 +516,7 @@ export function createDsh(): Runtime {
     theirs[id] = link.profile;
     keepTheirs();
     const context = await Promise.resolve(ctx.context({ launch: lid, cwd })).catch((e) => log(`dsh context: ${e.message}`));
-    ensurePost(id, { cwd, lid, prompt });
+    ensurePost(id, { cwd, lid, prompt: shown });
     ctx.emit({ e: "message", thread: id, from: "human", via: "dash", text: shown, resume: lid });
     // What you picked; else the app's own (nothing to set).
     const want = model || (effort ? link.models?.default : null);
@@ -939,7 +939,7 @@ export function createDsh(): Runtime {
     if (want && want !== now && valueOfId(want)) await setOption(a, id, "model", valueOfId(want), want);
     const how = effort || mine?.effort;
     if (how && models?.efforts?.includes(how) && how !== models.effort) await setOption(a, id, "reasoning_effort", how, `${how} reasoning`);
-    ensurePost(id, { cwd, lid, prompt });
+    ensurePost(id, { cwd, lid, prompt: shown });
     ctx.emit({ e: "message", thread: id, from: "human", via: "dash", text: shown, resume: lid });
     await adopt(id, mode || null);
     turn(a, id, prompt, typeof context === "string" ? context : null);

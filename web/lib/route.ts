@@ -48,7 +48,7 @@ export function parseRoute(hash: string = location.hash): Route {
   if ((m = h.match(/^\/agents\/([^/?]+)(?:\/([^/?]+))?/))) return { name: "agent", id: m[1], tab: AGENT_TABS.includes(m[2]) ? m[2] : "threads", workspace: new URLSearchParams(qs).get("workspace") || null };
   // One thing of someone's elsewhere, as their door sent it (#/people/<them>/things/<its id>).
   if ((m = h.match(/^\/people\/([^/?]+)\/things\/([^?]+)/))) return { name: "person", id: m[1], tab: "threads", thing: decodeURIComponent(m[2]) };
-  if ((m = h.match(/^\/people\/([^/?]+)(?:\/(about|agents|pages|routines|workspaces|machines|settings))?(?:\/(agents|cloud-agents|passkeys|connectors))?/))) {
+  if ((m = h.match(/^\/people\/([^/?]+)(?:\/(about|agents|pages|contacts|routines|workspaces|machines|settings))?(?:\/(agents|cloud-agents|passkeys|connectors))?/))) {
     const q = new URLSearchParams(qs);
     const open = q.get("open");
     const sub = m[2] === "settings" ? m[3] || null : null;

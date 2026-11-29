@@ -4,11 +4,13 @@
 import fs from "node:fs";
 import { currentAgentConfig, isDefaultAgentConfig } from "../../agent-context.ts";
 import { RUNTIMES } from "../../../shared/runtimes.ts";
+import { plural } from "../../../shared/text.ts";
 import type { RuntimeId } from "../../../shared/runtimes.ts";
 import type { Session, State } from "../../../shared/types.ts";
 import { claudeChannel, claudeCommands, claudeModels } from "../../drivers/claude.ts";
 import type { createClaudeRoutines } from "../../drivers/claude-routines.ts";
 import { going as workerGoing } from "../../workers.ts";
+import type { createDetached } from "../../detached.ts";
 import type { Runtime, RuntimeRow, SlashCommands } from "../runtime.ts";
 import { createFollow } from "./follow.ts";
 import type { Follow } from "./follow.ts";
@@ -44,6 +46,8 @@ export interface ClaudeCodeHost extends ClaudeHost {
   idleNow: (post: string) => boolean;
   wakeable: (post: string) => boolean;
   row: () => RuntimeRow;
+  // The machine's scan for what sessions' Bash calls set running on their own (detached.ts).
+  detached: ReturnType<typeof createDetached>;
 }
 
 // One idle where nothing waits to wake it is told by another session's message, which starts a turn there, to read
@@ -74,6 +78,11 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     const a = claude.info(s.session_id);
     return a && a.kind !== "background" && claude.running(a) ? transcripts.left(s) : [];
   }
+
+  // What its Bash calls set running on their own (`cmd &`, nohup), which Claude Code doesn't track: by any of its
+  // session ids (a resume's copies are its), apart from its own process.
+  const sessionIds = (s: Session) => [s.session_id, s.id, ...(s.copies || [])].filter(Boolean);
+  const leftOver = (s: Session) => (s.cloud ? [] : h.detached.of(sessionIds(s), transcripts.spawns(s), s.pid ? [s.pid] : []));
 
   const nudging = new Set<string>();
   function nudge(post: string) {
@@ -161,6 +170,33 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
         return no(500, e.message);
       }
     },
+    // One open in Claude Desktop, which only switches its model, effort and mode there: between its turns, agentbook
+    // ends Desktop's process for it and the thread ends here, its conversation kept, so what you send next resumes it
+    // in the background, on what you pick. Not while it has something running in Desktop's process, which would end
+    // with it. Desktop shows the session stopped, and opening it there again takes it back.
+    takeOver: async (s) => {
+      if (state.agents[s.agent]?.kind !== "claude-code" || !s.session_id) return no(409, "agentbook can't take this thread over.");
+      if (s.app !== "desktop") return no(409, "Only a thread open in Claude Desktop can be taken over.");
+      try {
+        await claude.refresh();
+        const a = claude.info(s.session_id);
+        if (a?.kind !== "interactive" || !claude.running(a)) return no(409, "It isn't open in Desktop now: what you send resumes it here.");
+        if (s.busy || s.state !== "idle" || a.status !== "idle") return no(409, "It's working in Desktop. Take it over once its turn ends.");
+        const left = transcripts.left(s);
+        if (left.length) return no(409, `It has ${plural(left.length, "thing")} running in Desktop that would end with it.`);
+        cc.takingOver.add(s.id);
+        try {
+          await claude.endInteractive(s.session_id);
+          commit({ t: "session.gone", post: s.id, reason: "Taken over from Desktop" });
+        } finally {
+          cc.takingOver.delete(s.id);
+        }
+        log(`${s.label}: taken over from Desktop`);
+        return {};
+      } catch (e) {
+        return no(409, e.message);
+      }
+    },
     // Archiving a background session puts it to sleep, whatever it has going. Writing to it wakes it.
     sleep: async (s, why) => {
       if (!claude.info(s.session_id)) await claude.refresh();
@@ -219,6 +255,8 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     going: (s) => [...claude.workOf(s.session_id).map((w) => ({ id: w.id, kind: w.kind, title: transcripts.taskTitle(s, w.id) || w.label, started: w.started })), ...leftBy(s)],
     // As its saved state says now (going's list is a refresh old, and the turn that ends it can be shorter than that).
     goingNow: (s) => claude.backgroundWork(s.session_id) > 0 || leftBy(s).length > 0,
+    left: (s) => leftOver(s).map(({ pids, pgid, ...g }) => g),
+    stopLeft: (s, id, sent) => (/^pg:\d+$/.test(id) ? h.detached.stop(Number(id.slice(3)), sessionIds(s), transcripts.spawns(s), { spare: s.pid ? [s.pid] : [], sent }) : Promise.resolve({ error: "It isn't running anymore." })),
     // A background session switching models (or effort, or mode) takes what you sent when agentbook wakes it on the new one.
     holds: (post) => {
       const s = session(post);

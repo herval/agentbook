@@ -215,6 +215,47 @@ try {
   // An ended thread can go on the side too; one with no conversation left can't.
   fs.rmSync(T);
   check((await post(`/api/sessions/${ID}/messages`, { text: "Try again", side: true })).status === 409, "a thread whose conversation is gone doesn't");
+
+  // ---------- a side thread in an untrusted folder (including a worktree outside root): Trust and retry forks it ----------
+  const UNTRUSTED_ID = "bg-untr-0000-4000-8000-000000000003";
+  const UNTRUSTED_SIDE = "bg-usid-0000-4000-8000-000000000004";
+  const untrustedWt = path.join(HOME, "worktrees", "untrusted-side");
+  fs.mkdirSync(untrustedWt, { recursive: true });
+  const trustedIn = (dir: string) => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(CONFIG, ".claude.json"), "utf8")).projects[fs.realpathSync(dir)]?.hasTrustDialogAccepted === true;
+    } catch {
+      return false;
+    }
+  };
+  const UT = write(UNTRUSTED_ID, prompt("u10", "Refactor billing", ago(60)), tool("a10", "toolu_u1", "Read billing", ago(59)), result("r10", "toolu_u1", ago(58)));
+  const agents = JSON.parse(fs.readFileSync(path.join(FAKE, "agents.json"), "utf8"));
+  agents.push({ id: UNTRUSTED_ID.slice(0, 8), sessionId: UNTRUSTED_ID, kind: "background", state: "working", status: "busy", cwd: untrustedWt, pid: 5001, name: "untrusted-main" });
+  fs.writeFileSync(path.join(FAKE, "agents.json"), JSON.stringify(agents));
+  fs.mkdirSync(path.join(CONFIG, "jobs", UNTRUSTED_ID.slice(0, 8)), { recursive: true });
+  fs.writeFileSync(path.join(CONFIG, "jobs", UNTRUSTED_ID.slice(0, 8), "state.json"), JSON.stringify({ state: "working", tempo: "active", respawnFlags: ["--settings", "{}", "--model", "sonnet", "--effort", "medium"], sessionId: UNTRUSTED_ID, inFlight: { tasks: 0, queued: 0, kinds: [] }, fan: [] }));
+  hook("SessionStart", { session_id: UNTRUSTED_ID, source: "startup", transcript_path: UT, cwd: untrustedWt, root: project }, 7200);
+  hook("UserPromptSubmit", { prompt: "Refactor billing", cwd: untrustedWt }, 7200);
+  check(!!(await until(async () => (await stateOf(get)).sessions.find((s) => s.id === UNTRUSTED_ID && s.busy))), "a thread working in an untrusted worktree outside its repo root");
+
+  const failedSide = await post(`/api/sessions/${UNTRUSTED_ID}/messages`, { text: "Check the tax rounding", side: true });
+  const failedLaunch = (await stateOf(get)).launches.find((l) => l.id === failedSide.lid);
+  check(failedSide.status === 500 && !!failedSide.lid && /Workspace not trusted\. Run `claude` in /.test(failedLaunch?.error || "") && failedLaunch?.side_of === UNTRUSTED_ID && !trustedIn(untrustedWt), "sending on the side fails for want of trust, records its side launch, and doesn't auto-trust the folder");
+
+  fs.writeFileSync(path.join(FAKE, "next.txt"), UNTRUSTED_SIDE);
+  const trustMark = calls().length;
+  const trustedSide = await post(`/api/launches/${encodeURIComponent(failedSide.lid)}/trust`, {});
+  const retryFork = await until(() => calls().slice(trustMark).find((c) => c.env.AGENTBOOK_LAUNCH_ID === failedSide.lid));
+  const ra = retryFork?.args || [];
+  check(trustedSide.status === 200 && trustedIn(untrustedWt), "Trust and retry trusts the untrusted worktree folder");
+  check(ra[0] === "Check the tax rounding" && ra.includes("--fork-session") && ra[ra.indexOf("--resume") + 1] === UNTRUSTED_ID && ra.includes("--bg") && fs.realpathSync(retryFork.cwd) === fs.realpathSync(untrustedWt), "and retries by forking the parent thread's conversation in that folder, not starting blank");
+  const UST = await until(() => fs.existsSync(fileOf(UNTRUSTED_SIDE)) && fileOf(UNTRUSTED_SIDE));
+  check(!!UST && fs.readFileSync(UST, "utf8").includes('"uuid":"a10"'), "its transcript keeps the parent conversation");
+  hook("SessionStart", { session_id: UNTRUSTED_SIDE, source: "resume", transcript_path: UST, cwd: untrustedWt }, 7300);
+  hook("UserPromptSubmit", { prompt: "Check the tax rounding", cwd: untrustedWt }, 7300);
+  const retriedSide = await until(async () => (await stateOf(get)).sessions.find((s) => s.id === UNTRUSTED_SIDE && s.started_from === UNTRUSTED_ID));
+  check(!!retriedSide?.side_at && retriedSide.launch === failedSide.lid, "once it registers, it links back as the side thread for that launch");
+  check((await post(`/api/launches/${encodeURIComponent(failedSide.lid)}/trust`, {})).status === 409, "and Trust and retry only runs once");
 } finally {
   server.kill();
 }

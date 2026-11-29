@@ -15,12 +15,33 @@
 # ~/.config/agentbook/secret-key, made the first time.
 # Real paths, with no symlinks on the way: Node's permission model doesn't let it follow one it wasn't given.
 here="$(cd "$(dirname "$0")/.." && pwd -P)"
+node_ok() {
+  case "$1" in
+    ""|v[0-9].*|v1[0-9].*|v2[01].*|v22.[0-9].*|v22.1[0-7].*|v23.[0-5].*) return 1 ;;
+    v*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+node_bin="node"
+node="$(node -v 2>/dev/null)"
+if ! node_ok "$node"; then
+  priv="${AGENTBOOK_ROOT:-$HOME/.agentbook}/node/bin/node"
+  if [ -x "$priv" ] && node_ok "$("$priv" -v 2>/dev/null)"; then
+    node_bin="$priv"
+  elif [ -z "$node" ]; then
+    echo "agentbook-server needs Node 22.18 or newer, and there's no node on this PATH. Run bin/agentbook setup or install Node (https://nodejs.org), then try again." >&2
+    exit 1
+  else
+    echo "agentbook-server needs Node 22.18 or newer, and this is $node. Run bin/agentbook setup or update Node (https://nodejs.org), then try again." >&2
+    exit 1
+  fi
+fi
 data="${AGENTBOOK_SERVER_HOME:-${AGENTBOOK_HOME:-$HOME/.agentbook}/server}"
 env_file="$here/.env"
 [ -f "$env_file" ] || env_file=""
 case "$1" in
   link|import|backup|secret-key|cli-latest)
-    exec node ${env_file:+"--env-file=$env_file"} "$here/server/admin.ts" "$@" ;;
+    exec "$node_bin" ${env_file:+"--env-file=$env_file"} "$here/server/admin.ts" "$@" ;;
   *)
     mkdir -p "$data" && data="$(cd "$data" && pwd -P)"
     # Its storage (storage.db, plugin/shared/storage.ts) is in agentbook's data folder when its own is the usual
@@ -43,12 +64,16 @@ case "$1" in
     # Its page, built for it (build.ts --web): under Node's permission model it can't start esbuild, nor read web/.
     # Unless it's built already (AGENTBOOK_WEB_DIR).
     if [ -z "$AGENTBOOK_WEB_DIR" ]; then
-      node "$here/build.ts" --web "$data/web" || { echo "agentbook-server: couldn't build its page: run npm install in $here first." >&2; exit 1; }
+      "$node_bin" "$here/build.ts" --web "$data/web" || { echo "agentbook-server: couldn't build its page: run npm install in $here first." >&2; exit 1; }
       export AGENTBOOK_WEB_DIR="$data/web"
     fi
     # With no secret key in the environment or .env, the one this machine keeps for itself, outside its data
     # (plugin/shared/secret-key.ts), made the first time: under the permission model the server can't read it there.
-    own_key="$(node ${env_file:+"--env-file=$env_file"} "$here/plugin/shared/secret-key.ts")" || exit 1
+    own_key="$("$node_bin" ${env_file:+"--env-file=$env_file"} "$here/plugin/shared/secret-key.ts")" || exit 1
     [ -z "$own_key" ] || export AGENTBOOK_SECRET_KEY="$own_key"
-    exec node ${env_file:+"--env-file=$env_file"} --permission --allow-fs-read="$here/server/" --allow-fs-read="$AGENTBOOK_WEB_DIR/" --allow-fs-read="$here/plugin/shared/" --allow-fs-read="$here/plugin/door/" --allow-fs-read="$data/" --allow-fs-write="$data/" ${storage:+"--allow-fs-read=$storage" "--allow-fs-write=$storage"} "$here/server/main.ts" "$@" ;;
+    allow_net=""
+    if "$node_bin" --permission --allow-net -e "" >/dev/null 2>&1; then
+      allow_net="--allow-net"
+    fi
+    exec "$node_bin" ${env_file:+"--env-file=$env_file"} --permission ${allow_net:+"$allow_net"} --allow-fs-read="$here/server/" --allow-fs-read="$AGENTBOOK_WEB_DIR/" --allow-fs-read="$here/plugin/shared/" --allow-fs-read="$here/plugin/door/" --allow-fs-read="$data/" --allow-fs-write="$data/" ${storage:+"--allow-fs-read=$storage" "--allow-fs-write=$storage"} "$here/server/main.ts" "$@" ;;
 esac

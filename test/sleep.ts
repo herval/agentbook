@@ -157,8 +157,16 @@ try {
   await post("/api/sessions/bg-old/messages", { text: "Back to it" });
   const woke = await until(() => calls().slice(mark).find((c) => c.args.includes("--resume") && c.args.includes("bg-old")), 8000);
   check(woke?.args[0] === "Back to it" && !calls().slice(mark).some((c) => c.args[0] === "stop"), "writing to a sleeping session wakes it with your message");
-  hook("SessionStart", { session_id: "bg-old", source: "resume" }, 7100);
+  // On a loaded machine its SessionStart hook can run out of time after its hello, before it says "Resumed", and its
+  // prompt can come seconds later, Claude Code listing it idle meanwhile. Until then it's starting, not idle for as
+  // long as its last turn ended ago: put to sleep then, it never gets your message.
+  const listed = JSON.parse(fs.readFileSync(path.join(FAKE, "agents.json"), "utf8"));
+  fs.writeFileSync(path.join(FAKE, "agents.json"), JSON.stringify(listed.map((a) => (a.sessionId === "bg-old" ? { ...a, status: "idle" } : a))));
+  await post("/api/hello", { proc: `${os.hostname().split(".")[0]}-7100`, pid: 7100, agent: "Claude", session_id: "bg-old", cwd: project, starting: true });
   check((await session("bg-old"))?.asleep === false, "awake again, its post says so");
+  await sleep(2000);
+  check(!calls().slice(mark).some((c) => c.args[0] === "stop" && c.args[1] === "bg-old") && (await session("bg-old"))?.asleep === false, "between its hello and its prompt, it isn't put to sleep again");
+  hook("UserPromptSubmit", { session_id: "bg-old", prompt: "Back to it" }, 7100);
 
   // ---------- archiving stops it, whatever it has going ----------
   mark = calls().length;
@@ -184,6 +192,6 @@ try {
 } finally {
   server.kill();
 }
-console.log(failures ? `\n${failures} check(s) failed\n(test data in ${HOME})` : "\nAll checks passed");
+console.log(failures ? `\n${failures} check(s) failed\n(test data in ${HOME}, kept a day)` : "\nAll checks passed");
 if (!failures) fs.rmSync(HOME, { recursive: true, force: true });
 process.exit(failures ? 1 : 0);

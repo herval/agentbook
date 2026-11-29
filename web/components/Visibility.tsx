@@ -1,6 +1,6 @@
 // Who can see what: the levels (Private, Public), the corner of a thing's card that shows and changes its
-// level (VisCorner, with its menu of the levels), the chip a card shows for it (LevelChip), each kind's corner, a
-// thread's "Who can see it" card, and an agent's switch. Ported from the old page's "who can see what" section.
+// level (VisCorner, with its menu of the levels), the chip a card shows for it (LevelChip), each kind's corner, the
+// people put on a thread, and an agent's switch. Ported from the old page's "who can see what" section.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -352,13 +352,6 @@ export async function hideAgent(id: string, hidden: boolean, quiet = false) {
   return r;
 }
 
-// A thread back to being as its agent ("Be as Claude instead").
-export async function setPostVis(id: string, visibility: Visibility | null) {
-  const r = await post(`/api/sessions/${encodeURIComponent(id)}/visibility`, { visibility });
-  if (r.ok) patchCopies(id, visibility);
-  return r;
-}
-
 // The people you put on a thread of yours: each sees it while it's private, with its steps and changes, and hears of it
 // on their bell. Only your contacts can be put on one.
 export function ThreadPeople({ s }: { s: Pick<Thread, "id" | "people"> }) {
@@ -414,35 +407,4 @@ function patchPeople(id: string, people: NonNullable<Thread["people"]>) {
     ...(s.rows[id] ? { rows: { ...s.rows, [id]: { ...s.rows[id], people } } } : {}),
     ...(s.open?.id === id && s.open.detail ? { open: { ...s.open, detail: { ...s.open.detail, people } } } : {}),
   }));
-}
-
-// A post you own: who can see it (as its agent, or its own setting), and whether others see its work. Picking
-// what its agent has goes back to being as its agent ("Be as Claude instead").
-export function PrivacyCard({ s }: { s: Thread }) {
-  const a = useAgent(s.agent);
-  const agentVis = a.visibility === "public" ? "public" : "private";
-  const level = postLevel(s, a);
-  const back = (
-    <button className="link" type="button" onClick={() => setPostVis(s.id, null)}>
-      Be as {a.name} instead
-    </button>
-  );
-  const note =
-    s.visibility == null ? (
-      <>As {a.name}, which is {agentVis}.</>
-    ) : level === "public" && agentVis === "private" ? (
-      <>Public, though {a.name} is private: your contacts see this thread, not which agent wrote it. {back}</>
-    ) : (
-      <>Set for this thread. {back}</>
-    );
-  return (
-    <section className="card rail-card privacy">
-      <h3 className="rail-h">Who can see it</h3>
-      <VisCorner kind="thread" id={s.id} level={level} label has={agentVis} words={{ private: s.people?.length ? "you and the people you put on it" : "only you" }} />
-      <p className="privacy-note">
-        {note} Whoever sees it sees its steps and changes too, never its terminal or folder.
-      </p>
-      <ThreadPeople s={s} />
-    </section>
-  );
 }

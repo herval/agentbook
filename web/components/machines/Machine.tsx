@@ -18,6 +18,7 @@ import type { CloudView, ImageSummary } from "../../lib/images.ts";
 import type { BoxRow, MachineBoxes, MachineUsage, MachineView, Thread, Linked } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { StatusChip } from "../Chips.tsx";
+import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import { AgentListRow } from "../agents/AgentList.tsx";
 import { busyFirst } from "../agents/words.ts";
@@ -221,7 +222,22 @@ export function MachineUpdate({ m, reload }: { m: MachineFull; reload: Reload })
     </>
   );
   if (u.state === "updating") return line(`Updating to ${to} now.`);
-  if (u.state === "failed") return line(`It couldn't update to ${to}: ${u.error || "it didn't say why"}`, button("Try again"));
+  if (u.state === "failed")
+    return (
+      <ErrorBox
+        className="err-box--compact"
+        title={`Couldn't update to ${to}`}
+        text={u.error || "It didn't say why."}
+        actions={
+          u.mode === "auto" || u.mode === "ask" ? (
+            <Act className="btn btn--sm btn--dark" disabled={!m.online} run={update}>
+              <Icon name="sync" />
+              Try again
+            </Act>
+          ) : undefined
+        }
+      />
+    );
   if (u.state === "behind") {
     if (u.mode === "none") return line(`${to} is out. It isn't updated from here: ${u.why || ""}.`);
     if (u.mode === "off")
@@ -241,7 +257,7 @@ export function MachineUpdate({ m, reload }: { m: MachineFull; reload: Reload })
 function MachineSleep({ m }: { m: MachineFull }) {
   const s = m.online ? m.cloud?.sleep : null;
   if (!s) return null;
-  if (s.error) return <p className="auth-err">agentbook couldn't say when its sandbox stops, so boat's own auto-stop stands. {s.error}</p>;
+  if (s.error) return <ErrorBox className="err-box--compact" title="Auto-stop schedule unavailable" text={`agentbook couldn't say when its sandbox stops, so boat's own auto-stop stands. ${s.error}`} />;
   if (!s.until) return null;
   return (
     <p className="muted">
@@ -286,11 +302,12 @@ export async function cloudAct(kind: "wake" | "link" | "unlink" | "github", name
 // linked yet, your boat sandboxes to say which one (`boxes`).
 export function MachineCloud({ m, usage, boxes, images, deleting, setDeleting, reload, unlinked }: { m: MachineFull; usage: MachineUsage | null; boxes: MachineBoxes | null; images: ImageSummary[]; deleting: boolean; setDeleting: (v: boolean) => void; reload: Reload; unlinked: () => void }) {
   const c = m.cloud;
-  const wake = (
-    <Act run={async () => (await cloudAct("wake", m.name), reload())}>
+  const wake = (className = "btn btn--sm") => (
+    <Act className={className} run={async () => (await cloudAct("wake", m.name), reload())}>
       Wake it now
     </Act>
   );
+  const wakeErr = !m.online && !c?.waking && !!c?.error;
   const state = (c: CloudView) =>
     m.online ? null : c.waking ? (
       <div className="live live--step">
@@ -299,7 +316,7 @@ export function MachineCloud({ m, usage, boxes, images, deleting, setDeleting, r
         {c.error && <span className="live-n">{c.error}</span>}
       </div>
     ) : c.error ? (
-      <p className="auth-err">Couldn't wake it. {c.error}</p>
+      <ErrorBox title="Couldn't wake this machine" text={c.error} actions={wake("btn btn--sm btn--dark")} />
     ) : null;
   // Your seat on someone else's shared machine: its sandbox is theirs. What it says of waking and sleeping is yours too.
   if (c?.shared)
@@ -311,7 +328,7 @@ export function MachineCloud({ m, usage, boxes, images, deleting, setDeleting, r
         </p>
         {state(c)}
         <MachineSleep m={m} />
-        {m.online || c.waking ? null : <div className="row-acts">{wake}</div>}
+        {m.online || c.waking || wakeErr ? null : <div className="row-acts">{wake()}</div>}
       </section>
     );
   if (c)
@@ -334,7 +351,7 @@ export function MachineCloud({ m, usage, boxes, images, deleting, setDeleting, r
           <MachineSleep m={m} />
           <MachineUsageLine u={usage} />
           <div className="row-acts">
-            {m.online || c.waking ? null : wake}
+            {m.online || c.waking || wakeErr ? null : wake()}
             {!c.made && (
               <Act className="btn btn--line btn--sm" run={async () => (await cloudAct("unlink", m.name), unlinked(), reload())}>
                 Unlink
@@ -447,7 +464,7 @@ export function MadeMachine({ m, img, deleting, setDeleting, reload }: { m: Mach
           <span className="live-n">installing what its image has; threads can start once it's On</span>
         </div>
       ) : c.setup_error ? (
-        <p className="auth-err">{c.setup_error}</p>
+        <ErrorBox title="Setup failed" text={c.setup_error} />
       ) : null}
       {behind && (
         <>
@@ -532,20 +549,23 @@ function MadeOnExe({ m, deleting, setDeleting, reload }: { m: MachineFull; delet
           <span className="live-n">installing agentbook; the code to say yes to shows here in a few minutes</span>
         </div>
       ) : c.setup_error ? (
-        <>
-          <p className="auth-err">{c.setup_error}</p>
-          <div className="row-acts">
+        <ErrorBox
+          title="Setup failed"
+          text={c.setup_error}
+          actions={
             <Act
+              className="btn btn--sm btn--dark"
               run={async () => {
                 const r = await post(`/api/machines/${enc(m.name)}/cloud/setup`, {});
                 if (!r.ok) toast(r.data.error || "Couldn't start it again.");
                 reload();
               }}
             >
+              <Icon name="sync" />
               Try again
             </Act>
-          </div>
-        </>
+          }
+        />
       ) : null}
       <div className="set-row made-del">
         <p>{deleting ? `Delete ${m.name}? Its VM and its disk are deleted from exe.dev. Work on it that isn't pushed is lost. Its threads stay here, ended.` : "Delete this machine: its VM on exe.dev, and its login here."}</p>

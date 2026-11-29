@@ -140,7 +140,7 @@ export async function steer(req: Req, res: Res, D: Device, kind: string, args: R
     return ok(res, out);
   }
   // A failure says its status; an answer can carry an error that isn't one (a terminal that couldn't open).
-  if (r?.error && r.status) return fail(res, r.status, r.error, { ...(r.cmd ? { cmd: r.cmd } : {}), ...(r.force ? { force: true } : {}) });
+  if (r?.error && r.status) return fail(res, r.status, r.error, { ...(r.cmd ? { cmd: r.cmd } : {}), ...(r.force ? { force: true } : {}), ...(typeof r.lid === "string" ? { lid: relay.idOf(D, r.lid) } : {}) });
   const out = { ok: true, ...done(r || {}) };
   after?.(out);
   ok(res, out);

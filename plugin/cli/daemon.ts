@@ -32,7 +32,7 @@ import type { Mode } from "../shared/runtimes.ts";
 import { createClaudeCode, createClaudeMachinery, createCloudRuntime } from "./runtimes/claude-code/claude-code.ts";
 import { mine as claudeThread } from "./runtimes/claude-code/host.ts";
 import type { ClaudeHost } from "./runtimes/claude-code/host.ts";
-import type { Link, Models, Runtime, RuntimeContext, RuntimeFile, RuntimeId } from "./runtimes/runtime.ts";
+import type { Left, Link, Models, Runtime, RuntimeContext, RuntimeFile, RuntimeId } from "./runtimes/runtime.ts";
 import { createDsh } from "./runtimes/dsh/dsh.ts";
 import { createAntigravity } from "./runtimes/antigravity/antigravity.ts";
 import { createGrok, grokBin } from "./runtimes/grok/grok.ts";
@@ -88,6 +88,7 @@ import { accept as acceptWs, refuse as refuseWs } from "../shared/ws.ts";
 import { AUTH_HEADER, AUTH_WINDOW_MS, PROOF_HEADER, checkRequest, proofOf } from "../shared/local-auth.ts";
 import { redact, redactDeep, secretFile, secretFileRefusal } from "./redact.ts";
 import * as leftRunning from "./left-running.ts";
+import { createDetached } from "./detached.ts";
 import { createFileKeep } from "./file-keep.ts";
 import type { stayUp } from "./crash.ts";
 import type { Worker } from "./workers.ts";
@@ -287,9 +288,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const cloud = createCloud({ state, commit, label: bird, historyFrom, log });
   // The runtimes agentbook runs agents through (runtimes/): each owns the threads whose proc starts
   // with one of its names ("codex:<thread id>"), and the agents it lists. The threads core turns what they say into ops.
+  // What sessions' Bash calls set running on their own, one scan of this machine's processes for all of them.
+  const detached = createDetached({ log, changed: () => pageChanged() });
   const makeClaudeRuntime = () => createClaudeCode(
       {
         ...claudeHost,
+        detached,
         routines: () => claudeRoutines,
         withFiles: (prompt, files) => withFiles(prompt, files),
         no: (status, error, extra) => no(status, error, extra),
@@ -633,6 +637,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     loops?: Loop[];
     live?: ReturnType<typeof liveOf>;
     going?: ReturnType<typeof goingOf>;
+    // What its agent set running on its own, which its runtime doesn't track: whatever it's doing, asleep or ended too.
+    left?: Left[];
     workers?: Omit<Worker, "agent" | "steps">[];
     runs?: ReturnType<typeof codeRuns.live>;
     // When agentbook next tries to pick up a turn an API error cut off, or "login".
@@ -680,6 +686,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       // What it has going between its turns, which makes it working.
       const going = s.state !== "done" && !s.asleep ? goingOf(state.sessions[s.id]) : null;
       if (going) p.going = going;
+      const left = s.cloud ? null : rtOf(state.sessions[s.id])?.left?.(state.sessions[s.id]);
+      if (left?.length) p.left = left;
       // The workers its agent started, going or lately ended, each with how it's going and its last step.
       const workers = workersOf(state.sessions[s.id]);
       if (workers.length) p.workers = workers.map(({ agent, steps, ...w }) => w);
@@ -773,10 +781,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // claude-trust.ts). That's the checkout of a repo agentbook clones for you, and a folder you add as a workspace
   // (`folder.trust`). Failing to only means its first start asks you to trust it. Not when this machine turned
   // folder.trust off, or wants to OK it here: then a start that needs it offers Trust and retry, through the gate.
-  const trustHere = (dir: string) => {
+  const trustHere = (dir: string, agent?: string) => {
     const g = gate.settings();
     if (g.commands["folder.trust"] === false || g.ask_here.includes("folder.trust")) return Promise.resolve();
-    return trustFolder(dir).then(
+    return withAgentConfig(agent ? configOfAgent(agent) : undefined, () => trustFolder(dir)).then(
       (was) => was && log(`trusted ${dir} in Claude Code`),
       (e) => log(`couldn't trust ${dir} in Claude Code: ${e.message}`),
     );
@@ -1402,6 +1410,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       agent: agent?.name || (agentId ? agentId[0].toUpperCase() + agentId.slice(1) : null),
       label: s?.label || null,
       person: c.person || owner?.display_name || owner?.username || null,
+      agent_thread_titles: !!prefs.agent_thread_titles,
       link: c.link || null,
       background: background || !s || (!claudeThread(s) && !s.cloud) || (!!l && !l.teleport),
       live: kind === "claude-code" && !!s?.channel,
@@ -1492,15 +1501,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       stop();
       if (idleOnly) wakers.set(post, { n: Math.max(0, (wakers.get(post)?.n || 1) - 1), at: Date.now() });
     });
+    const taking = query.get("ack") === "1";
     const take = () => {
       // A background session switching models takes what you sent when agentbook wakes it on the new one.
       const held = (wait > 0 && holdMs(post) > 0) || switching(state.sessions[post]);
       // An answer an ab_ask call is waiting for is that call's to return (and to ack), not a hook's or the channel's.
-      const taking = query.get("ack") === "1";
       // A slash command isn't for Claude to read: it waits for its turn to end, and agentbook wakes it with it.
-      const events = store.pending(post).filter((e) => (!held || e.event.type === "permission") && !(taking && e.event.type === "answer" && mcp.awaited(e.event.question_id)) && !(e.event.type === "message" && e.event.command));
-      if (events.length && taking) commit({ t: "outbox.ack", oids: events.map((e) => e.oid) });
-      return events;
+      return store.pending(post).filter((e) => (!held || e.event.type === "permission") && !(taking && e.event.type === "answer" && mcp.awaited(e.event.question_id)) && !(e.event.type === "message" && e.event.command));
     };
     // What changed in its group rides along as an event of its own, never in the outbox.
     type Taken = OutboxEntry | { oid: null; post: string; event: { type: "group"; text: string } };
@@ -1524,9 +1531,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       events = take();
     }
     // What changed in its group rides along with what it takes, or with its next prompt (`news=1`), never alone.
-    if (query.get("ack") === "1" && (events.length || query.get("news") === "1")) {
-      const text = await groupNews(post).catch(() => null);
-      if (text) events = [...events, { oid: null, post, event: { type: "group", text } }];
+    // It's asked for before anything is marked delivered: on a loaded machine the server takes seconds to answer it, a
+    // hook stops waiting after 1.5, and what was marked delivered before then reached nobody. So what's taken is marked
+    // in the same step as the answer, and only for a caller still there; one that gave up leaves it for the next.
+    if (taking) {
+      const news = events.length || query.get("news") === "1" ? await groupNews(post).catch(() => null) : null;
+      if (closed) return;
+      events = events.length && state.procs[params.proc] === post ? take() : [];
+      if (events.length) commit({ t: "outbox.ack", oids: events.map((e) => e.oid) });
+      if (news && (events.length || query.get("news") === "1")) events = [...events, { oid: null, post, event: { type: "group", text: news } }];
     }
     // `open=1` (ab_inbox): the post's own questions still waiting on the person, not its permission prompts.
     const open = query.get("open") === "1" ? state.questions.filter((q) => q.post === post && !q.answered && q.kind !== "permission").map((q) => ({ id: q.id, title: q.title })) : null;
@@ -1639,10 +1652,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = postOf(res, params.proc);
     if (!post) return;
     const had = state.sessions[post].title;
-    if (b.title || b.text != null) commit({ t: "session.post", post, title: b.title ? str(b.title, 140) : undefined, text: b.text != null ? str(b.text, 4000) : undefined, ...(b.rename === true ? { rename: true } : {}) });
+    const title = b.title ? str(b.title, 140) : undefined;
+    if (title || b.text != null) {
+      commit({
+        t: "session.post", post, title,
+        text: b.text != null ? str(b.text, 4000) : undefined,
+        ...(title && (b.rename === true || prefs.agent_thread_titles === true) ? { rename: true } : {}),
+      });
+    }
     keepPictures(post, b.text);
     // `kept`: the title it has, which a new one didn't replace (the store's session.post).
-    ok(res, { ok: true, ...(had && b.title && state.sessions[post].title === had && str(b.title, 140) !== had ? { kept: had } : {}) });
+    ok(res, { ok: true, ...(had && title && state.sessions[post].title === had && title !== had ? { kept: had } : {}) });
   });
 
   // ab_keep_off: its person asked, in the session, to stop following this thread.
@@ -2151,6 +2171,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   commands["post.going_stop"] = async ({ post, id }, c) => {
     const s = state.sessions[post];
     if (!s) return no(404, "No such thread");
+    if (/^pg:/.test(id)) return stopLeft(s, id, c?.by);
     const g = leftGoing(s, id);
     if (!g) return no(409, "It isn't running anymore.");
     const file = leftFile(s, id);
@@ -2161,6 +2182,21 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     log(`${s.label}: stopped what it left running (${id}, "${String(g.title || "").slice(0, 80)}")${c?.by ? `, for @${c.by}` : ""}`);
     return {};
   };
+  // One its agent set running on its own (left): its process group ends, and its agent hears who stopped it, before
+  // it would notice by itself, so it doesn't start it again.
+  async function stopLeft(s: Session, id: string, by?: string) {
+    const rt = rtOf(s);
+    if (!rt?.stopLeft) return no(409, "It isn't running anymore.");
+    const r = await rt.stopLeft(s, id, (g) => {
+      const what = `"${String(g.title || "").slice(0, 200)}"${g.now ? ` (${String(g.now).slice(0, 200)})` : ""}`;
+      const text = `${by ? `@${by}` : "The person"} stopped what you left running on its own in the background, ${what}, from agentbook. It didn't crash: don't start it again unless they ask.`;
+      commit({ t: "event.deliver", post: s.id, event: { type: "note", text } });
+    });
+    if (r.error) return no(409, r.error);
+    log(`${s.label}: stopped what it left running on its own (${id}, "${String(r.title || "").slice(0, 80)}")${by ? `, for @${by}` : ""}`);
+    pageChanged();
+    return {};
+  }
   // A picture a session's agent saw, the i-th on one of its steps, as { type, data (base64) }.
   reads["read.image"] = async ({ post, step, i }) => {
     const s = state.sessions[post];
@@ -2682,7 +2718,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return { lid };
     } catch (e) {
       commit({ t: "launch.fail", lid, error: e.message });
-      return no(500, e.message);
+      return no(500, e.message, { lid });
     }
   };
   const failedMessage = (post: string, mid) => conversationOf(state, post).find((m) => m.id === mid && m.from === "human");
@@ -2879,6 +2915,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return no(500, e.message);
     }
   }
+  // Take a thread over from the app it's open in (Claude Desktop), where its runtime can: it ends there, and what you
+  // send next resumes it here, on the model, effort and mode you pick.
+  commands["post.takeover"] = async ({ post }) => {
+    const s = state.sessions[post];
+    if (!s) return no(404, "No such thread");
+    const rt = rtOf(s);
+    if (!rt?.takeOver) return no(409, "agentbook can't take this thread over.");
+    return rt.takeOver(s);
+  };
   // Switch a session's model, from its next turn. Codex takes it with the next turn it starts; a Claude Code
   // session in the background or one that ended switches when agentbook wakes or resumes it. A session in a
   // terminal or in the cloud picks its model there. An empty model undoes the pick.
@@ -3532,7 +3577,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // What Claude Code says when it won't start a background session in a folder it doesn't trust, and the folder it
   // names (the one it checked: the session's own, for one it wakes).
   const UNTRUSTED = /^Workspace not trusted\. Run `claude` in /;
-  const untrustedIn = (error) => /^Workspace not trusted\. Run `claude` in (\/.+?) once and accept/.exec(error || "")?.[1] || null;
+  const untrustedIn = (error) => /^Workspace not trusted\. Run `claude` in (.+?) once and accept/.exec(error || "")?.[1] || null;
   // A thread whose session Claude Code wouldn't wake or resume because it didn't trust its folder (`l`, the start that
   // failed), once it does: your messages that couldn't wake it go again, as Try again sends them, or what you wrote
   // to an ended one resumes it. (The server puts the start that failed away once this answers, so it's done once.)
@@ -3565,12 +3610,27 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (lid && !l) return no(404, "No such start.");
     if (l?.resume && l.post) return trustAndWake(l, dir);
     if (l && (!UNTRUSTED.test(l.error || "") || !l.named || l.resume || l.teleport || l.archived)) return no(409, "It didn't fail for want of trust.");
-    if (l && (l.cwd || l.root) !== dir) return no(409, "That start was in another folder.");
+    const launchDir = l ? l.cwd || l.root : null;
+    if (l && dir !== (untrustedIn(l.error) || launchDir) && dir !== launchDir) return no(409, "That start was in another folder.");
+    const sideOf = l?.side_of ? state.sessions[l.side_of] : null;
+    const sideRt = sideOf && !sideOf.cloud ? rtOf(sideOf) : null;
+    if (l?.side_of) {
+      if (!sideOf) return no(404, "No such thread");
+      if (!sideRt?.fork || !sideRt.info.caps.side || !sideOf.session_id || state.agents[sideOf.agent]?.kind !== sideRt.id) return no(409, "Only a Claude Code or Codex thread on this machine can go on in a side thread.");
+      const refused = sideRt.fork.refuse?.(sideOf);
+      if (refused) return no(409, refused);
+    }
     if (l) commit({ t: "launch.retry", lid: l.id }); // first, so a second tap finds it starting
     try {
       if (await withAgentConfig(configOfAgent(l?.agent), () => trustFolder(dir))) log(`trusted ${dir} in Claude Code`);
       if (!l) return { trusted: dir };
-      commit({ t: "launch.started", lid: l.id, session: (await withAgentConfig(configOfAgent(l.agent), () => claude.start({ cwd: dir, prompt: withFiles(l.prompt, l.files), lid: l.id, model: l.model || undefined, effort: l.effort || undefined, mode: l.mode || undefined }))).id });
+      if (l.side_of && sideOf && sideRt?.fork) {
+        const r = await sideRt.fork.side({ id: sideOf.session_id, cwd: launchDir || dir, prompt: withFiles(l.prompt, l.files), lid: l.id, dirs: extraDirs(sideOf), ...(l.mode || sideOf.mode ? { mode: l.mode || sideOf.mode } : {}) });
+        commit({ t: "launch.started", lid: l.id, session: r.id });
+        log(`${sideOf.label}: started a side thread (${r.id})`);
+        return { lid: l.id };
+      }
+      commit({ t: "launch.started", lid: l.id, session: (await withAgentConfig(configOfAgent(l.agent), () => claude.start({ cwd: launchDir || dir, prompt: withFiles(l.prompt, l.files), lid: l.id, model: l.model || undefined, effort: l.effort || undefined, mode: l.mode || undefined, dirs: l.group ? [groupDir(l.group)] : [] }))).id });
       return { lid: l.id };
     } catch (e) {
       if (l) commit({ t: "launch.fail", lid: l.id, error: e.message });
@@ -3672,10 +3732,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   // And for a thread started with no workspace: a temp folder of its own, which the system clears in time. mkdtemp
   // makes it for this user alone, even in a /tmp others share. Threads show their folder's name, so that's `temp`.
-  async function tempDir() {
+  async function tempDir(agent?: string) {
     const dir = path.join(fs.mkdtempSync(TEMP_DIRS), "temp");
     fs.mkdirSync(dir);
-    await trustHere(dir);
+    await trustHere(dir, agent);
     return dir;
   }
   // A start making its worktree when agentbook-cli stopped never finishes it: it says so, rather than showing it
@@ -3715,6 +3775,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const group = b.group && /^[a-z0-9-]{1,80}$/.test(b.group) ? b.group : undefined;
     const dirs = group ? [groupDir(group)] : [];
     // The root its gate checked, whole; a page's, or a folder of the page's own; or, with none, its group's folder.
+    const ownDir = !b.root && !b.clone && !(b.page && b.page !== "new" && b.page_root);
     let root = str(b.root, 2000) || (b.page ? (b.page !== "new" && b.page_root) || pageDir(b.page) : "") || (b.for_note ? noteDir(b.for_note) : "") || (b.for_talk ? talkDir(b.for_talk) : "") || (group ? dirs[0] : "");
     // With none of those it starts in a temp folder, if it works in folders at all. Not when it's to be on a branch.
     const inTemp = !root && !b.clone && (rtOfAgent(agent)?.info.caps.where ?? "folder") === "folder";
@@ -3726,7 +3787,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const again = await startedAgain(state.launches[lid], b.note || null);
       if (again) return again;
     }
-    if (inTemp) root = state.launches[lid]?.root || (await tempDir());
+    if (inTemp) root = state.launches[lid]?.root || (await tempDir(agent));
+    else if (ownDir && root) await trustHere(fs.realpathSync(root), agent);
     const files = await fetchFiles(b.files || []);
     const model = modelName(b.model) || undefined;
     if (b.model && !model) return no(400, "That isn't a model name.");
@@ -4090,9 +4152,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const followed = () => Object.values(state.sessions).filter((s) => !s.cloud && !rtOf(s)?.files?.read);
   const gate = createGate({
     home: HOME,
-    // What it shares without being told: its clone folder, and the checkouts its agents worked in here.
+    // What it shares without being told: its clone folder, and the checkouts and worktrees its agents worked in here.
     // (A session's root is its checkout, or the folder it ran in, as its hooks say at hello.)
-    roots: () => [cloneDir(), ...followed().map((s) => s.root || s.cwd)],
+    roots: () => [cloneDir(), ...followed().flatMap((s) => [s.root, s.cwd]).filter(Boolean)],
     readRoots: () => [cloneDir(), ...followed().filter((s) => !retiredThread(s)).map((s) => s.root || s.cwd)],
     // A post's own folder, and the files it touched: the ones it changed, and the pictures its agent saw (a
     // screenshot it took, a picture it read), wherever they are.
@@ -4386,10 +4448,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       latest = isVersion(v) ? v : null;
       considerUpdate();
     },
-    // Its person's settings, as the server says with each poll: Private terminals.
+    // Its owner's settings, as the server says with each poll.
     setPrefs(p) {
-      const next = { private_terminals: !!p?.private_terminals, git_github: !!p?.git_github, cloud: !!p?.cloud };
+      const next = { private_terminals: !!p?.private_terminals, agent_thread_titles: !!p?.agent_thread_titles, git_github: !!p?.git_github, cloud: !!p?.cloud };
       const terminals = next.private_terminals !== !!prefs.private_terminals;
+      const titles = next.agent_thread_titles !== !!prefs.agent_thread_titles;
       const git = next.git_github !== !!prefs.git_github;
       // In a cloud sandbox, or not any more: it says whether it's busy from now on (info's `pace`), or stops saying.
       const paced = next.cloud !== !!prefs.cloud;
@@ -4401,7 +4464,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         setGitHelper(next.git_github);
         setGhShim(next.git_github);
       }
-      if (!terminals && !git && !paced) return;
+      if (!terminals && !titles && !git && !paced) return;
       prefs = next;
       if (paced) uplink?.infoChanged();
       if (terminals) {

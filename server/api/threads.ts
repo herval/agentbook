@@ -300,6 +300,15 @@ route("POST", "/api/sessions/:id/mode", async (req, res, { params }) => {
   if (p.s.cloud) return fail(res, 409, "It runs in the cloud. Pick its mode there.");
   await steer(req, res, p.D, "post.mode", { post: p.local, mode: b.mode || null });
 });
+// Take a thread over from Claude Desktop, its owner only: it ends there, and what they send next resumes it on its
+// machine, the way they pick.
+route("POST", "/api/sessions/:id/takeover", async (req, res, { params }) => {
+  const p = postOr404(req, res, params.id, "own");
+  if (!p) return;
+  if (p.s.cloud) return fail(res, 409, "It runs in the cloud.");
+  if (!relay.online(p.D)) return fail(res, 503, `${p.D.name} is off.`, { offline: true });
+  await steer(req, res, p.D, "post.takeover", { post: p.local });
+});
 const placeOf = (s: Session) => runtimeInfoOf(s).place || runtimeInfoOf(s).name;
 const runtimeInfoOf = (s: Session) => RUNTIMES[runtimeOfThread(s)];
 // The places whose tasks' changes apply here, as a thread's runtime says (`applies`): "Codex Cloud".
@@ -407,8 +416,8 @@ route("POST", "/api/sessions/:id/from", async (req, res, { params }) => {
 // wake or resume for a thread (a `resume` start): the folder Claude Code named, and the thread's session wakes with
 // what you sent it; that start is put away once it has, so its thread no longer says it, and it's done once.
 const UNTRUSTED = /^Workspace not trusted\. Run `claude` in /;
-const untrustedIn = (error) => /^Workspace not trusted\. Run `claude` in (\/.+?) once and accept/.exec(error || "")?.[1] || null;
-const trustArgs = (l) => ({ path: l.resume ? untrustedIn(l.error) || l.root : l.cwd || l.root, lid: l.id });
+const untrustedIn = (error) => /^Workspace not trusted\. Run `claude` in (.+?) once and accept/.exec(error || "")?.[1] || null;
+const trustArgs = (l) => ({ path: untrustedIn(l.error) || l.cwd || l.root, lid: l.id });
 const archiveWake = (D: Device, l) => (r) => {
   if (l.resume) D.store.commit({ t: "launch.archive", lid: l.id });
   return r;

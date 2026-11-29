@@ -148,7 +148,7 @@ export interface ConnectorKind {
   lacks?(key: string, conf?: ConnectorConf): Promise<string[]>;
   pull?(c: ConnectorConf): Promise<SourceItem[] | null>;
   lookup?(c: ConnectorConf, ids: string[]): Promise<SourceItem[]>;
-  goneWhy?(item: SourceItem | undefined): string;
+  goneWhy?(item: SourceItem | undefined, c?: ConnectorConf): string;
   closes?(source: TaskSource): boolean;
   close?(c: ConnectorConf, id: string): Promise<{ item: SourceItem | null; was: string | null }>;
   reopen?(c: ConnectorConf, id: string, was?: string | null): Promise<SourceItem>;
@@ -474,7 +474,7 @@ export function createConnectors(host: ConnectorsHost) {
     const found = new Map((await kind.lookup(conf, open.map((t) => t.source.id))).map((i) => [i.id, i]));
     for (const t of open) {
       const i = found.get(t.source.id);
-      commit({ t: "task.sync", tid: t.id, done: true, source: { ...(i ? src(c, i) : {}), gone: kind.goneWhy(i) } });
+      commit({ t: "task.sync", tid: t.id, done: true, source: { ...(i ? src(c, i) : {}), gone: kind.goneWhy(i, conf) } });
     }
   }
 

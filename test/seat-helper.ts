@@ -8,6 +8,7 @@
 // users: the same, and a machine claimed for its owner as it sets itself up.
 // Run: node test/seat-helper.ts
 
+import "./harness-tmp.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

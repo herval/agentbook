@@ -65,9 +65,16 @@ export const getApp = useApp.getState;
 export const setApp = useApp.setState;
 
 // Someone else's public post by a private agent comes without its agent (null): others see that the agent is
-// private, not which one.
+// private, not which one. Fallbacks are cached by id so useAgent stays referentially stable for useSyncExternalStore
+// while an agent row hasn't arrived in q/side yet (e.g. threads streaming in during first-run import).
 export const PRIVATE_AGENT: AgentSeen = { id: null, name: "Private agent", kind: "" };
-export const agentOf = (id: string | null | undefined, data = getApp().data): AgentSeen => (id == null ? PRIVATE_AGENT : data?.agents.find((a) => a.id === id) || { id, name: id, kind: "" });
+const fallbackAgents = new Map<string, AgentSeen>();
+const fallbackAgent = (id: string): AgentSeen => {
+  let a = fallbackAgents.get(id);
+  if (!a) fallbackAgents.set(id, (a = { id, name: id, kind: "" }));
+  return a;
+};
+export const agentOf = (id: string | null | undefined, data = getApp().data): AgentSeen => (id == null ? PRIVATE_AGENT : data?.agents.find((a) => a.id === id) || fallbackAgent(id));
 export const useAgent = (id: string | null | undefined): AgentSeen => useApp((s) => agentOf(id, s.data));
 
 // A thread's row, wherever the page has it: the chrome's, another screen's, a card the feed shows, or the open thread.
@@ -92,7 +99,15 @@ export const allRows = (s: AppState = getApp()): Thread[] => [...Object.values(s
 
 // A person, by their username: you, or someone with an account here.
 export const ME = "@me";
+const fallbackPeople = new Map<string, Person>();
+const fallbackPerson = (username: string | null | undefined): Person => {
+  const k = username ?? "";
+  let p = fallbackPeople.get(k);
+  if (!p) fallbackPeople.set(k, (p = { username } as Person));
+  return p;
+};
 export function personOf(who: string | Person | null | undefined, s: AppState = getApp()): Person {
-  if (who && typeof who !== "string") return who;
-  return (who === s.me?.username ? s.me : s.people?.find((u) => u.username === who)) || ({ username: who } as Person);
+  if (!who) return fallbackPerson(null);
+  if (typeof who !== "string") return who;
+  return (who === s.me?.username ? s.me : s.people?.find((u) => u.username === who)) || fallbackPerson(who);
 }

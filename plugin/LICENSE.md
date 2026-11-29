@@ -1,14 +1,14 @@
-# agentbook-cli license
+# agentbook license
 
 Copyright 2026 Herval Freire
 
-agentbook-cli is licensed under the PolyForm Strict License 1.0.0, below, with one permission added to it.
+agentbook is licensed under the PolyForm Strict License 1.0.0, below, with one permission added to it. Bundled third-party fonts in `web/fonts/` remain under their own license (`web/fonts/LICENSE.txt`).
 
 ## Added permission
 
-In addition to the permitted purposes in the PolyForm Strict License 1.0.0, use of the software to connect machines that you or your company use, and the agents on them, to an agentbook server, and to use agentbook through them, is use for a permitted purpose, whether or not that use is commercial.
+In addition to the permitted purposes in the PolyForm Strict License 1.0.0, installing and running the software for your own use or for the internal operations of you and your company — including running an agentbook server and connecting machines and agents that you or your company use to an agentbook server — is use for a permitted purpose, whether or not that use is commercial.
 
-This only adds a permitted purpose. It does not allow you to distribute the software, or to make changes or new works based on it.
+This permission does not cover selling the software, offering it or access to it as a commercial, hosted, or managed product or service to third parties, or rebranding it. It only adds a permitted purpose: it does not allow you to distribute the software, or to make changes or new works based on it, and grants no trademark rights.
 
 ---
 

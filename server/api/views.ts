@@ -271,7 +271,7 @@ export function viewForReq(req: Viewer): View {
     // launch there (above while it's new, then its thread), even while its answer hasn't come back.
     for (const c of held) if (isStart(c) && !D.store.state.launches[c.args.lid] && !q.launches.some((l) => l.id === c.args.lid)) v.launches.push({ id: c.args.lid, agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: null, machine: D.name, waiting: online ? null : D.name, cid: c.cid });
     // Starts it refused once it took them (its gate, a folder it couldn't use): said, until archived.
-    if (mine) for (const c of relay.failedStarts(D)) if (!q.launches.some((l) => l.id === c.args.lid)) v.launches.push({ id: c.args.lid, agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: c.result.error, machine: D.name, named: false });
+    if (mine) for (const c of relay.failedStarts(D)) if (!q.launches.some((l) => l.id === relay.idOf(D, c.args.lid))) v.launches.push({ id: relay.idOf(D, c.args.lid), agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: c.result.error, machine: D.name, named: false });
     for (const [k, l] of Object.entries(seen.live || {})) v.live[relay.idOf(D, k)] = l;
     for (const f of q.folders || []) v.folders.push({ ...f, machine: D.name });
     for (const c of q.cloning || []) v.cloning.push({ ...c, machine: D.name });
@@ -557,7 +557,9 @@ export function threadDetail(req: Viewer, id: string) {
   const pickup = s.failed && relay.online(p.D) ? info.pickup || null : null;
   // Its loops as its machine says they stand (relay.view's), never the transcript's records the store keeps.
   const follow = mine ? {} : { named: agentPublic(p.agent) && isContact(req, ownerOf(p.D)?.id) };
-  const d = detailFor({ ...s, rt: info.rt || null, loops: info.loops || undefined, workers: (relay.online(p.D) && info.workers) || undefined, live: s.state !== "done" ? info.live || null : null, runs: runsSeen(p.D, s.runs, relay.online(p.D) ? info.runs : null), ...(pickup ? { pickup } : {}) }, p.agent, mine, ownerName(p.D), seesWork(req, p), follow);
+  // What its agent set running on its own: what runs on its machine, with its command line, so its owner's only.
+  const left = mine && relay.online(p.D) && info.left?.length ? { left: info.left } : {};
+  const d = detailFor({ ...s, rt: info.rt || null, loops: info.loops || undefined, workers: (relay.online(p.D) && info.workers) || undefined, live: s.state !== "done" ? info.live || null : null, runs: runsSeen(p.D, s.runs, relay.online(p.D) ? info.runs : null), ...(pickup ? { pickup } : {}), ...left }, p.agent, mine, ownerName(p.D), seesWork(req, p), follow);
   const onPage = threadPages()[p.id];
   // Whether its person pinned it (pins are each person's own), as its row in the feed has it, so its Pin button says so.
   const pinnedAt = req.user ? accounts.pins(req.user.id).get(p.id) || null : null;

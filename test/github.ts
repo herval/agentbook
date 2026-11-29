@@ -110,6 +110,8 @@ try {
   check(branches.status === 200 && !("pulls" in (await viewOf(alice, branches.id))) && page.status === 403 && /connect GitHub/.test(page.error) && noRepos.status === 403 && /connect GitHub/.test(noRepos.error) && !calls().length, "so her workspace is its branches with no pull requests, Add a workspace hasn't her repos on GitHub, and GitHub isn't asked");
 
   // ---------- alice connects her own GitHub ----------
+  const ghKind = (await alice.get("/api/connectors")).kinds?.find((k) => k.kind === "github");
+  check(Array.isArray(ghKind?.default_states) && ghKind.default_states.length === 0 && ghKind.optional === true, "GitHub task sync is opt-in by default");
   const wrong = await alice.post("/api/connectors", { kind: "github", api_key: "github_pat_nope" });
   check(wrong.status === 400 && /turned the token down/.test(wrong.error) && !(await alice.get("/api/connectors")).connectors.length, "a token GitHub turns down isn't kept");
   const n0 = calls().length;
@@ -150,12 +152,12 @@ try {
 
   // ---------- what only herval can see stays his ----------
   const n4 = calls().length;
-  const hisConn = await herval.post("/api/connectors", { kind: "github", api_key: HERVAL, states: [] });
+  const hisConn = await herval.post("/api/connectors", { kind: "github", api_key: HERVAL });
   const hisWs = await herval.post("/api/workspaces", { repo: "herval/secret" });
   const his = await until(async () => (await stateOf(herval.get)).workspaces?.find((w) => w.id === hisWs.id)?.pulls?.pulls?.length);
   const hisDetail = await herval.get(`/api/pulls?workspace=${hisWs.id}&number=7`);
   const hisDiff = await herval.get(`/api/pulls/diff?workspace=${hisWs.id}&number=7&path=plan.md&sha=${hisDetail.sha}`);
-  check(hisConn.status === 200 && (await stateOf(herval.get)).github === "connector" && callsSince(n4).length && callsSince(n4).every((c) => c.token && c.as === "herval"), "herval connects his own GitHub, and it's read as him");
+  check(hisConn.status === 200 && hisConn.connector.states.length === 0 && !(await stateOf(herval.get)).tasks.length && (await stateOf(herval.get)).github === "connector" && callsSince(n4).length && callsSince(n4).every((c) => c.token && c.as === "herval"), "herval connects his own GitHub without opting into task sync: no tasks are pulled, and GitHub is read as him");
   check(hisWs.status === 200 && his && hisDiff.status === 200 && JSON.stringify(hisDiff).includes("secret plan"), "his workspace on his private repo shows its pull requests");
   const hisRepos = await herval.get("/api/github/repos");
   check(hisRepos.login === "herval" && hisRepos.repos.map((r) => r.slug).join() === "herval/secret,acme/shop" && hisRepos.repos[0].private && !(await alice.get("/api/github/repos")).text.includes("secret"), "his repos are his: the private one too, the latest pushed first; alice's list still hasn't it");
@@ -199,6 +201,10 @@ try {
   await alice.post(`/api/connectors/${conn.id}/sync`);
   const quietState = await stateOf(alice.get);
   check(quiet.status === 200 && !quiet.connector.states.length && quietState.tasks.some((t) => t.id === own.id && !t.done) && quietState.workspaces.find((w) => w.id === branches.id)?.pulls?.login === "alice", "with nothing to bring into Tasks, it still reads her pull requests, and leaves her tasks be");
+  await alice.post("/api/connectors", { id: conn.id, states: ["reviews"] });
+  await alice.post(`/api/connectors/${conn.id}/sync`);
+  const noIssues = (await stateOf(alice.get)).tasks.find((t) => t.id === own.id);
+  check(noIssues?.done && noIssues.source.gone === "Issue sync turned off", "turning issue sync off while keeping PR reviews ticks its issue task with why");
 
   // ---------- disconnecting ----------
   await alice.post(`/api/connectors/${conn.id}/delete`);
@@ -217,5 +223,5 @@ try {
   site.close();
 }
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
-console.log(`(test data in ${HOME})`);
+if (failures) console.log(`(test data in ${HOME}, kept a day)`);
 process.exit(failures ? 1 : 0);
