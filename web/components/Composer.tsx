@@ -5,7 +5,7 @@
 import { AddAgentButton } from "./agents/AddAgentDialog.tsx";
 import { useCallback, useEffect, useRef } from "react";
 import type { ReactNode, TouchEvent as ReactTouchEvent } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { groupAgents } from "../lib/agent-groups.ts";
 import { agentName, gitHubOf, inactiveAgent, offlineWhy, repoName, startable, hiddenAgent, tildeOn, waits, workspaces, wsWhere } from "../lib/agents.ts";
 import { pickFile, post, sendStaged } from "../lib/api.ts";
@@ -390,13 +390,17 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
     document.body.classList.add("compose-sheet-open");
     const syncVv = () => {
       const vv = window.visualViewport;
-      if (!vv || !sheetRef.current) return;
+      const el = sheetRef.current;
+      if (!vv || !el || (vv.scale && vv.scale !== 1)) return;
       const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      sheetRef.current.style.setProperty("--vv-bottom", `${inset}px`);
+      el.style.setProperty("--vv-bottom", `${inset}px`);
+      el.style.setProperty("--vv-max-h", `${Math.max(180, Math.round(vv.height - 16))}px`);
+      el.classList.toggle("is-kbd", inset > 60);
     };
     syncVv();
     window.visualViewport?.addEventListener("resize", syncVv);
     window.visualViewport?.addEventListener("scroll", syncVv);
+    window.addEventListener("resize", syncVv);
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (document.querySelector(".pk-menu, .vis-pop, .mention-pop")) return;
@@ -404,12 +408,16 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
       closeSheet(true);
     };
     window.addEventListener("keydown", onKey);
-    const raf = requestAnimationFrame(() => (boxRef.current as AbBox | null)?.focus());
+    const raf = requestAnimationFrame(() => {
+      const b = boxRef.current as AbBox | null;
+      if (b && document.activeElement !== b) b.focus();
+    });
     return () => {
       cancelAnimationFrame(raf);
       document.body.classList.remove("compose-sheet-open");
       window.visualViewport?.removeEventListener("resize", syncVv);
       window.visualViewport?.removeEventListener("scroll", syncVv);
+      window.removeEventListener("resize", syncVv);
       window.removeEventListener("keydown", onKey);
     };
   }, [asSheet, sheetOpen, closeSheet]);
@@ -941,7 +949,11 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
           aria-haspopup="dialog"
           aria-expanded={false}
           title={hasDraft ? "Resume draft thread" : "New thread"}
-          onClick={() => setComposeUi({ sheetOpen: true })}
+          onClick={() => {
+            // Focus synchronously inside the tap gesture so iOS Safari opens the virtual keyboard on the first tap.
+            flushSync(() => setComposeUi({ sheetOpen: true }));
+            (boxRef.current as AbBox | null)?.focus();
+          }}
         >
           <Icon name="pencil" />
           {hasDraft ? <span className="compose-fab-dot" aria-hidden="true" /> : null}

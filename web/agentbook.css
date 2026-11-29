@@ -832,13 +832,17 @@ body.compose-sheet-open { overflow: hidden; }
   bottom: var(--vv-bottom, 0px);
   left: 0;
   z-index: 36;
-  max-height: calc(100dvh - 56px);
+  display: flex;
+  flex-direction: column;
+  max-height: var(--vv-max-h, calc(100dvh - 56px));
   padding: 8px 14px max(12px, env(safe-area-inset-bottom, 0px));
   border-radius: 22px 22px 0 0;
   box-shadow: 0 -10px 36px rgba(18, 24, 33, 0.18);
   animation: compose-rise 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   overscroll-behavior: contain;
 }
+.compose--sheet > form { display: flex; flex-direction: column; min-height: 0; }
+.compose--sheet.is-kbd { padding-bottom: 10px; }
 .compose-sheet-top { touch-action: none; }
 .compose-sheet-grab { width: 36px; height: 4px; margin: 0 auto 8px; border-radius: 999px; background: var(--line-2); }
 .compose-sheet-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
@@ -868,7 +872,7 @@ body.compose-sheet-open { overflow: hidden; }
 }
 .compose-sheet-close:hover { background: #e8eaee; color: var(--ink); }
 .compose-sheet-close svg.i { width: 15px; height: 15px; }
-.compose-sheet-body { display: flex; flex-direction: column; gap: 6px; }
+.compose-sheet-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; }
 .compose--sheet .text-box { padding: 0; border-radius: 12px; background: transparent; }
 .compose--sheet .text-box:focus-within { box-shadow: none; background: transparent; }
 .compose--sheet :is(textarea, ab-box) { min-height: 76px; max-height: 32dvh; overflow-y: auto; padding: 4px 2px; font-size: 16px; line-height: 1.45; }
