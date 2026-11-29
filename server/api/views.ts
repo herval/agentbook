@@ -606,6 +606,18 @@ function cardRuns(req: Viewer, s: Pick<Thread, "id" | "last_messages">) {
   const info = relay.infoOf(p.D)[`post:${p.local}`] || {};
   return runsSeen(p.D, p.s.runs, relay.online(p.D) ? info.runs : null).filter((r) => shown.has(r.message));
 }
+// Per-viewer unread state for a single thread (used by both viewForReq and threadSeen).
+function unreadForThread(req: Viewer, s: Parameters<typeof notableOf>[0], openQuestions: Parameters<typeof notableOf>[1], newsByPost?: Map<string, NewsItem[]>) {
+  const uid = req.user ? req.user.id : null;
+  if (!uid) return null;
+  const reads = state.thread_reads?.[uid] || {};
+  const fallbackSince = new Date(Date.now() - 86400e3).toISOString();
+  const unreadSince = state.unread_since?.[uid] || state.bell_seen?.[uid] || fallbackSince;
+  const postNews = newsByPost ? newsByPost.get(s.id) || [] : (state.news?.[uid] || []).filter((n) => n.post === s.id);
+  const notable = notableOf(s, openQuestions, postNews, viewerName(req));
+  return unreadStateOf(s, notable, reads[s.id], unreadSince);
+}
+
 // The same, as records for the page's API: the thread, its messages, what it's doing this moment, its code blocks'
 // runs (null when they may not see them), and whether they may see its work (its steps and changes).
 export function threadSeen(req: Viewer, id: string): ThreadSnapshot | null {
@@ -617,7 +629,10 @@ export function threadSeen(req: Viewer, id: string): ThreadSnapshot | null {
     const pinnedAt = req.user ? accounts.pins(req.user.id).get(tk.id) || null : null;
     const names = namesFor(req, [record]);
     if (names) record.title = titleNamed(record.title, ...names);
-    return { record: { ...record, pinned: !!pinnedAt, pinned_at: pinnedAt, questions: talkQuestions(req, tk) }, messages: talkConversation(req, tk), live: null, runs: null, work: false };
+    const questions = talkQuestions(req, tk);
+    const messages = talkConversation(req, tk);
+    const unread = unreadForThread(req, { ...record, last_messages: messages.slice(-6) }, questions);
+    return { record: { ...record, ...(unread || {}), pinned: !!pinnedAt, pinned_at: pinnedAt, questions }, messages, live: null, runs: null, work: false };
   }
   const t = threadDetail(req, id);
   if (!t) return null;
@@ -625,6 +640,8 @@ export function threadSeen(req: Viewer, id: string): ThreadSnapshot | null {
   // The group it's in, when they see that group, as its row in the feed has it (viewForReq): its page's group card.
   const g = state.groups?.[state.group_posts?.[t.p.id]?.group];
   if (g && groupSeen(req, g)) record.group = g.id;
+  const unread = unreadForThread(req, { ...record, last_messages: (messages || []).slice(-6) }, record.questions || []);
+  if (unread) Object.assign(record, unread);
   return { record, messages: messages || [], live: now ?? null, runs: runs || null, work: seesWork(req, t.p) };
 }
 // What a thread's page shows around it, from the threads its person may see: every thread named around it (names.ts),

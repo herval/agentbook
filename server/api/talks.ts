@@ -205,6 +205,7 @@ route("POST", "/api/talks/:id/messages", async (req, res, { params }) => {
   if (!text) return fail(res, 400, "Write something.");
   const mid = talkMid();
   commit({ t: "talk.say", tid: t.id, mid, by: viewerName(req), text, files: uploadsOf(req, b.files) });
+  if (req.user) commit({ t: "thread.read", user: req.user.id, post: t.id });
   noteRefs(notesNamed(req.user, text), { post: t.id });
   ok(res, { mid });
 });

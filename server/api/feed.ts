@@ -33,8 +33,12 @@ route("POST", "/api/threads/:id/read", (req, res, { params }) => {
   if (!req.user) return fail(res, 403, "Sign in to mark threads read.");
   const id = str(params.id, 200);
   const v = viewForReq(req);
-  if (!v.sessions.some((x) => x.id === id) && !(v.talks || []).some((x) => x.id === id)) return fail(res, 404, "No such thread");
-  commit({ t: "thread.read", user: req.user.id, post: id });
+  const all = [...v.sessions, ...(v.talks || [])] as { id: string; notable_at?: string | null }[];
+  const found = all.find((x) => x.id === id);
+  if (!found) return fail(res, 404, "No such thread");
+  const now = new Date().toISOString();
+  const at = found.notable_at && found.notable_at > now ? found.notable_at : undefined;
+  commit({ t: "thread.read", user: req.user.id, post: id, ...(at ? { at } : {}) });
   pushLive();
   ok(res);
 });
@@ -51,11 +55,15 @@ route("POST", "/api/feed/read-all", async (req, res) => {
   if (!req.user) return fail(res, 403, "Sign in to mark threads read.");
   const b = await readBody<{ posts?: unknown[] }>(req);
   const v = viewForReq(req);
+  const all = [...v.sessions, ...(v.talks || [])] as { id: string; unread?: boolean; effective?: string; notable_at?: string | null }[];
   const posts = Array.isArray(b.posts)
     ? b.posts.filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, 500)
-    : ([...v.sessions, ...(v.talks || [])] as { id: string; unread?: boolean; effective?: string }[]).filter((s) => s.unread && s.effective !== "needs").map((s) => s.id);
+    : all.filter((s) => s.unread && s.effective !== "needs").map((s) => s.id);
   if (posts.length) {
-    commit({ t: "thread.read_all", user: req.user.id, posts });
+    const postSet = new Set(posts);
+    let maxAt = new Date().toISOString();
+    for (const s of all) if (postSet.has(s.id) && s.notable_at && s.notable_at > maxAt) maxAt = s.notable_at;
+    commit({ t: "thread.read_all", user: req.user.id, posts, at: maxAt });
     pushLive();
   }
   ok(res, { count: posts.length });

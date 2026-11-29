@@ -78,9 +78,11 @@ export function ThreadPage() {
   const around = route.name === "session" ? route.msg || undefined : undefined;
   const open = useOpenThread(id, { around });
   const detail = open?.detail || null;
+  const rowUnread = useApp((st) => (id ? !!(st.rows[id]?.unread || st.more[id]?.unread) : false));
+  const isUnread = !!(detail?.unread || rowUnread);
   // Auto-mark-read after brief foreground viewing unless the user manually marked this thread unread.
   useEffect(() => {
-    if (!id || !detail?.unread || wasManuallyKept(id)) return;
+    if (!id || !isUnread || wasManuallyKept(id)) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const schedule = () => {
       if (document.visibilityState !== "visible" || wasManuallyKept(id)) return;
@@ -98,7 +100,7 @@ export function ThreadPage() {
       if (timer) clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [id, detail?.unread]);
+  }, [id, isUnread]);
   useEffect(() => {
     if (id) clearManualKeep(id);
   }, [id]);
