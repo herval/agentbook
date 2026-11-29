@@ -444,7 +444,7 @@ export interface SharedPart {
 }
 
 // A thread still starting, with the command that waits for its machine.
-export type LaunchRow = Partial<Launch> & Pick<Launch, "id"> & { post?: string | null; waiting?: string | null };
+export type LaunchRow = Partial<Launch> & Pick<Launch, "id"> & { post?: string | null; waiting?: string | null; guest_of?: string | null };
 
 // A machine of the person's, or one shared with them.
 // `here`: the machine agentbook-server runs on. Yours: what waits for it, and whether it signs.

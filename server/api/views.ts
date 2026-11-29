@@ -77,14 +77,13 @@ type ThreadRow = MachineQ["sessions"][number] & {
   waiting?: ReturnType<typeof heldRow>[];
   group?: string | null;
   guest_of?: string;
-  guest_joined?: boolean;
   pinned?: boolean;
   pinned_at?: Iso | null;
   // A thread's row is no talk (talkRecord's rows are), so it has none of a talk's agents.
   talk?: false;
 };
 // A start's row: one its machine has, or one it hasn't taken yet or refused; with whose guest it is.
-type LaunchRow = ((MachineQ["launches"][number] & { machine?: string }) | HeldStart) & { guest_of?: string; guest_joined?: boolean };
+type LaunchRow = ((MachineQ["launches"][number] & { machine?: string }) | HeldStart) & { guest_of?: string };
 // A start its machine hasn't taken yet (`waiting`: for that machine, while it's off; `cid`: its command), or one it
 // refused once it took it (`error`, and never its agent's name).
 interface HeldStart {
@@ -326,17 +325,16 @@ export function viewForReq(req: Viewer): View {
   const seenGroups = new Set(v.groups.map((g) => g.id));
   for (const s of v.sessions) if (seenGroups.has(state.group_posts[s.id]?.group)) s.group = state.group_posts[s.id].group;
   for (const g of v.groups) if (!g.mine) g.posts = v.sessions.filter((s) => s.group === g.id).length;
-  // A thread that's a guest in another (guests.ts): its own card isn't in the feed, the other's shows it.
+  // Threads people started themselves: theirs, and others' public ones, shaped as threads.
+  v.talks = req.user ? Object.values(state.talks || {}).filter((t) => talkSeen(req, t)).map((t) => ({ ...talkRecord(req, t), pinned: pins.has(t.id), pinned_at: pins.get(t.id) || null })) : [];
+  // A thread that's a guest in another (guests.ts): link its card back to its host when the viewer may see that host.
+  const seenHosts = new Set([...v.sessions.map((x) => x.id), ...v.talks.map((t) => t.id)]);
   for (const g of Object.values(state.thread_guests || {})) {
     if (g.removed) continue;
     const id = guestPost(g);
     const s = id ? v.sessions.find((x) => x.id === id) : v.launches.find((l) => l.id === g.launch);
-    if (s) s.guest_of = g.host;
-    // One that was a thread already when it was brought in keeps its card in the feed.
-    if (s && !g.launch) s.guest_joined = true;
+    if (s && (!id || (s as ThreadRow).mine !== false || seenHosts.has(g.host))) s.guest_of = g.host;
   }
-  // Threads people started themselves: theirs, and others' public ones, shaped as threads.
-  v.talks = req.user ? Object.values(state.talks || {}).filter((t) => talkSeen(req, t)).map((t) => ({ ...talkRecord(req, t), pinned: pins.has(t.id), pinned_at: pins.get(t.id) || null })) : [];
   // The page each thread is on, when it's one they see.
   const onPage = threadPages();
   const shown = new Set(v.pages.map((p) => p.id));

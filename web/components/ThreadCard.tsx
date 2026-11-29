@@ -19,7 +19,7 @@ import { Markdown } from "./Markdown.tsx";
 import { askerOf, askSpot, AskBlock, InConvo, threadQs, WaitingElsewhere, waitsElsewhere } from "./post/Ask.tsx";
 import { PageFeedCard } from "./post/PageFeedCard.tsx";
 import { TheirFeedCard } from "./people/TheirCard.tsx";
-import { GroupChip, PageChip, PostHead } from "./post/PostHead.tsx";
+import { GroupChip, GuestOfChip, PageChip, PostHead } from "./post/PostHead.tsx";
 import { Hl, marks, myRoutineHref, seen, startedFrom, useSearchTerms, useThreadGroup } from "./post/util.tsx";
 import { ArchiveLaunch, TrustButton, untrustedStart } from "./ThreadRow.tsx";
 import { useChrome } from "../lib/chrome.ts";
@@ -285,6 +285,7 @@ export function LaunchCard({ launch: l }: { launch: Launch }) {
             <PageChip id={l.page} />
             {group && <GroupChip group={group} />}
             {l.branch && <span className="chip chip--branch">{l.branch}</span>}
+            {l.guest_of && <GuestOfChip hostId={l.guest_of} />}
             <span>{ago(l.at)}</span>
           </div>
         </div>
