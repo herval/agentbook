@@ -20,7 +20,7 @@ import { TasksCard } from "../../components/TasksCard.tsx";
 import { FeedCards, FeedMore } from "../../components/ThreadCard.tsx";
 import { LaunchRow, PageRowLine, ThreadRow } from "../../components/ThreadRow.tsx";
 import { TheirRowLine } from "../../components/people/TheirCard.tsx";
-import { feedAsk, feedScope, feedSort, feedStatus, narrowTo } from "../../components/bar/scope.ts";
+import { feedAsk, feedScope, feedSort, feedStatus } from "../../components/bar/scope.ts";
 import type { FeedSort } from "../../components/bar/scope.ts";
 import { FILTERS } from "../../components/pages/pages.ts";
 import { fileData, isPicFile, openOnClick } from "../../components/thread/FileChip.tsx";
@@ -29,7 +29,7 @@ import { PageThumb } from "../../components/visual/PageThumb.tsx";
 import { Keyed } from "../../components/Keyed.tsx";
 import { WelcomeCards } from "../../components/welcome/WelcomeCard.tsx";
 import { ComingUp } from "./ComingUp.tsx";
-import { InboxDeck, useInboxUi } from "./InboxDeck.tsx";
+import { InboxDeck } from "./InboxDeck.tsx";
 import { NeedsRailCard } from "./NeedsRailCard.tsx";
 
 const narrowedOf = (sc: Scope) => SCOPE_KEYS.some((k) => sc[k].length);
@@ -225,18 +225,16 @@ function EmptyFeed({ scope, status }: { scope: Scope; status: string }) {
 export function Feed() {
   const route = useRoute();
   const q = useChrome((c) => c.q);
-  const [kept, keepFilter] = usePref("feedFilter", "all");
+  const [kept] = usePref("feedFilter", "all");
   const [sortKept] = usePref("feedSort", "started");
   const [scopeKept] = usePref<Scope>("feedScope", NO_SCOPE);
   const [viewKept] = usePref("feedView", "cards");
   const view = feedViewOf(viewKept);
-  const inboxFilter = useInboxUi((u) => u.filter);
   const scope = feedScope(route, scopeKept);
   const status = feedStatus(route, kept);
   const sort = feedSort(route, sortKept);
-  // In Inbox view, respect any explicit Status filter picked in ScopeBar; when Status is All, default to Unread / Needs you.
-  const inboxStatus = status !== "all" ? status : inboxFilter === "needs" ? "needs" : "unread";
-  const ask = view === "inbox" ? feedAsk(scope, inboxStatus, q, sort, "inbox") : feedAsk(scope, status, q, sort);
+  // In Inbox view, respect any explicit Status filter picked in ScopeBar; when Status is All, default to Unread.
+  const ask = view === "inbox" ? feedAsk(scope, status !== "all" ? status : "unread", q, sort, "inbox") : feedAsk(scope, status, q, sort);
   // Compact, Pictures and Inbox ask for 100 at a time, Cards 20.
   const nAt = useRef<{ ask: string; n: number } | null>(null);
   if (nAt.current?.ask !== ask) nAt.current = { ask, n: view !== "cards" ? 100 : FEED_N };
@@ -253,16 +251,10 @@ export function Feed() {
   const head = (bare: boolean) => <ScopeBar name="feed" feed={F} bare={bare} sticky after={fresh} />;
   let body: ReactNode = null;
   if (view === "inbox") {
-    const clearStatus = () => {
-      if (status !== "all") {
-        keepFilter("all");
-        narrowTo("feed", scope, null, sort !== "started" ? sort : null);
-      }
-    };
     body = (
       <>
         {head(true)}
-        <InboxDeck feed={F} status={status} onClearStatus={clearStatus} />
+        <InboxDeck feed={F} status={status} />
       </>
     );
   } else if (view === "pictures") {

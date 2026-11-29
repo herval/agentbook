@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { agentName } from "../../lib/agents.ts";
 import { ago, hueVars } from "../../lib/format.ts";
 import { setPref } from "../../lib/hooks.ts";
-import { markAllRead, markRead, markUnread, useUnreadCounts } from "../../lib/read.ts";
+import { markRead, markUnread, useUnreadCounts } from "../../lib/read.ts";
 import { threadHref } from "../../lib/route.ts";
 import { saidShort } from "../../lib/said.ts";
 import { useApp } from "../../lib/store.ts";
@@ -24,35 +24,28 @@ import { ReplyBox } from "../../components/thread/ReplyBox.tsx";
 import { PrCards } from "../../components/thread/Results.tsx";
 import { postPics } from "../../lib/markdown.ts";
 
-export type InboxFilter = "unread" | "needs";
-
 export type InboxItem =
   | { kind: "thread"; key: string; id: string; needs: boolean; title: string; sub: string; time: string; thread: Thread }
   | { kind: "routine"; key: string; id: string; needs: true; title: string; sub: string; time: string; failing: Failing };
 
 interface InboxUiState {
-  filter: InboxFilter;
   selected: string | null;
   // Keys cycled to the back of the deck via Keep unread (left swipe / ←).
   later: string[];
-  sheetOpen: boolean;
   undo: { label: string; run: () => void } | null;
 }
 
 export const useInboxUi = create<InboxUiState>(() => ({
-  filter: "unread",
   selected: null,
   later: [],
-  sheetOpen: false,
   undo: null,
 }));
 
-function buildInboxItems(F: FeedList | null, failed: Failing[], filter: InboxFilter, later: string[], status = "all"): InboxItem[] {
+function buildInboxItems(F: FeedList | null, failed: Failing[], later: string[], status = "all"): InboxItem[] {
   const laterSet = new Set(later);
   const laterRank = new Map(later.map((k, i) => [k, i]));
   const raw: InboxItem[] = [];
   const customStatus = status !== "all" && status !== "unread" && status !== "needs";
-  const effectiveFilter: InboxFilter = status === "needs" ? "needs" : status === "unread" ? "unread" : filter;
 
   for (const k of F?.list || []) {
     if (!k.startsWith("thread:")) continue;
@@ -61,8 +54,8 @@ function buildInboxItems(F: FeedList | null, failed: Failing[], filter: InboxFil
     if (!customStatus && (t.archived || t.hidden)) continue;
     const isNeeds = t.effective === "needs" || (t.open_questions || 0) > 0;
     if (!customStatus) {
-      if (effectiveFilter === "needs" && !isNeeds) continue;
-      if (effectiveFilter === "unread" && !t.unread) continue;
+      if (status === "needs" && !isNeeds) continue;
+      if ((status === "all" || status === "unread") && !t.unread) continue;
     }
     const lastMsg = (t.last_messages || []).at(-1);
     const sub =
@@ -112,11 +105,10 @@ function buildInboxItems(F: FeedList | null, failed: Failing[], filter: InboxFil
 }
 
 function useInboxItems(F: FeedList | null, status = "all"): { items: InboxItem[]; current: InboxItem | null; index: number } {
-  const filter = useInboxUi((s) => s.filter);
   const selected = useInboxUi((s) => s.selected);
   const later = useInboxUi((s) => s.later);
   const { failed } = useBellLists();
-  const items = useMemo(() => buildInboxItems(F, failed, filter, later, status), [F, failed, filter, later, status]);
+  const items = useMemo(() => buildInboxItems(F, failed, later, status), [F, failed, later, status]);
   const idx = selected ? items.findIndex((x) => x.key === selected) : -1;
   const index = idx >= 0 ? idx : 0;
   return { items, current: items[index] || null, index };
@@ -271,66 +263,10 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
   );
 }
 
-export function InboxQueueCard({ feed, status = "all" }: { feed: FeedList | null; status?: string }) {
-  const { items, current } = useInboxItems(feed, status);
-  const later = useInboxUi((s) => s.later);
-  const counts = useUnreadCounts();
-  return (
-    <section className="card rail-card" aria-label="Up next in Inbox">
-      <div className="rail-h-row">
-        <h3 className="rail-h">
-          Up next in Inbox <span className="muted" style={{ fontWeight: 500, marginLeft: 4 }}>{items.length}</span>
-        </h3>
-        {counts.updates > 0 && (
-          <button type="button" className="rail-h-act" title="Mark unread updates read (keeps Needs you)" onClick={() => void markAllRead()}>
-            Mark all read
-          </button>
-        )}
-      </div>
-      {!items.length ? (
-        <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-          Inbox zero.
-        </p>
-      ) : (
-        <div className="inbox-rail-q">
-          {items.slice(0, 12).map((it) => (
-            <button
-              key={it.key}
-              type="button"
-              className={`inbox-rail-row${current?.key === it.key ? " is-on" : ""}${it.needs ? " is-needs" : ""}`}
-              onClick={() => useInboxUi.setState({ selected: it.key, sheetOpen: false })}
-            >
-              <i className={`u-dot ${it.needs ? "u-dot--sun" : "u-dot--blue"}`} />
-              <span className="inbox-rail-txt">
-                <b>{it.title}</b>
-                <small>
-                  {it.kind === "thread"
-                    ? it.thread.talk
-                      ? it.thread.mine === false
-                        ? `@${it.thread.owner}`
-                        : "Yours"
-                      : it.thread.label || agentName(it.thread.agent)
-                    : "Routine"}
-                  {it.time ? ` · ${it.time}` : ""}
-                </small>
-              </span>
-              {later.includes(it.key) ? <span className="chip chip--later">Later</span> : null}
-            </button>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-export function InboxDeck({ feed, status = "all", onClearStatus }: { feed: FeedList | null; status?: string; onClearStatus?: () => void }) {
+export function InboxDeck({ feed, status = "all" }: { feed: FeedList | null; status?: string }) {
   const { items, current, index } = useInboxItems(feed, status);
-  const filter = useInboxUi((s) => s.filter);
   const undo = useInboxUi((s) => s.undo);
-  const sheetOpen = useInboxUi((s) => s.sheetOpen);
   const counts = useUnreadCounts();
-  const activeUnread = status === "unread" || (status === "all" && filter === "unread");
-  const activeNeeds = status === "needs" || (status === "all" && filter === "needs");
   const topRef = useRef<HTMLElement | null>(null);
   const backRef = useRef<HTMLElement | null>(null);
   const [dragState, setDragState] = useState<{ dx: number; dir: "read" | "later" | null }>({ dx: 0, dir: null });
@@ -524,68 +460,14 @@ export function InboxDeck({ feed, status = "all", onClearStatus }: { feed: FeedL
 
   return (
     <div className="inbox-deck">
-      <div className="inbox-meta-bar">
-        <div className="inbox-filter-pills">
-          <button
-            type="button"
-            className={`inbox-fpill${activeUnread ? " is-on" : ""}`}
-            onClick={() => {
-              onClearStatus?.();
-              useInboxUi.setState({ filter: "unread", selected: null });
-            }}
-          >
-            Unread {counts.total ? <span className="inbox-pill inbox-pill--muted">{counts.total}</span> : null}
-          </button>
-          <button
-            type="button"
-            className={`inbox-fpill${activeNeeds ? " is-on" : ""}`}
-            onClick={() => {
-              onClearStatus?.();
-              useInboxUi.setState({ filter: "needs", selected: null });
-            }}
-          >
-            Needs you {counts.needs ? <span className="inbox-pill inbox-pill--sun">{counts.needs}</span> : null}
-          </button>
-        </div>
-        <div className="inbox-progress">
-          {items.length > 0 && (
-            <>
-              <span>
-                {index + 1} of {items.length}
-              </span>
-              <span className="inbox-dots">
-                {items.slice(0, 8).map((x, i) => (
-                  <button
-                    key={x.key}
-                    type="button"
-                    className={`inbox-dot${i === index ? " is-cur" : ""}${x.needs ? " is-needs" : ""}`}
-                    aria-label={x.title}
-                    title={x.title}
-                    onClick={() => useInboxUi.setState({ selected: x.key })}
-                  />
-                ))}
-              </span>
-            </>
-          )}
-          <button type="button" className="inbox-sheet-btn" onClick={() => useInboxUi.setState({ sheetOpen: true })} aria-label="Open Inbox queue">
-            <Icon name="steps" /> {items.length}
-          </button>
-        </div>
-      </div>
-
       {!current ? (
         <section className="card inbox-empty">
           <div className="inbox-empty-ico">
             <Icon name="check" />
           </div>
-          <h2>{filter === "needs" ? "All caught up on Needs you" : "Inbox zero"}</h2>
-          <p>{filter === "unread" && counts.needs ? `${counts.needs} marked-read item still waits under Needs you.` : "Running threads will appear here once a turn finishes or asks for input."}</p>
+          <h2>{status === "needs" ? "All caught up on Needs you" : "Inbox zero"}</h2>
+          <p>{status !== "needs" && counts.needs ? `${counts.needs} marked-read item still waits under Needs you.` : "Running threads will appear here once a turn finishes or asks for input."}</p>
           <div className="inbox-empty-acts">
-            {filter === "unread" && counts.needs > 0 && (
-              <button type="button" className="btn btn--sun" onClick={() => useInboxUi.setState({ filter: "needs", selected: null })}>
-                View Needs you ({counts.needs})
-              </button>
-            )}
             <button type="button" className="btn btn--line" onClick={() => setPref("feedView", "cards")}>
               Back to Cards
             </button>
@@ -646,22 +528,6 @@ export function InboxDeck({ feed, status = "all", onClearStatus }: { feed: FeedL
             </button>
           </div>
         </>
-      )}
-
-      {sheetOpen && (
-        <div className="inbox-sheet-bg" onClick={() => useInboxUi.setState({ sheetOpen: false })}>
-          <div className="inbox-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="inbox-sheet-h">
-              <span>Up next in Inbox ({items.length})</span>
-              <button type="button" className="btn btn--sm" onClick={() => useInboxUi.setState({ sheetOpen: false })} aria-label="Close">
-                <Icon name="x" />
-              </button>
-            </div>
-            <div className="inbox-sheet-body">
-              <InboxQueueCard feed={feed} status={status} />
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );
