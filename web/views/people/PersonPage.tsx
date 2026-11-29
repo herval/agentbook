@@ -1,4 +1,4 @@
-// Your Agents tab groups machines, agents, routines and workspaces; other profiles show their shared agents.
+// Your Workspaces, Agents and Routines tabs group each by machine; other profiles show their shared agents.
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { agentName, postOwner, presence, repoName, sortAgents, workspaces } from "../../lib/agents.ts";
@@ -24,7 +24,7 @@ import { byName, inFilter, shelf } from "../../components/pages/pages.ts";
 import type { PageRec } from "../../components/pages/pages.ts";
 import { ContactsBox, PersonContactActs } from "../../components/people/Contacts.tsx";
 import { AccountBox } from "../../components/people/Machines.tsx";
-import { MachineAgents } from "../../components/people/MachineAgents.tsx";
+import { MachineAgents, MachineRoutines, MachineWorkspaces } from "../../components/people/MachineAgents.tsx";
 import { SettingsCards, SettingsNav } from "../../components/people/Settings.tsx";
 import { ConnectorsPanel } from "../tasks/Connectors.tsx";
 import { TheirTab, TheirThing } from "../../components/people/TheirThings.tsx";
@@ -37,9 +37,17 @@ const PERSON_TABS: [string, string][] = [
   ["agents", "Agents"],
   ["pages", "Pages"],
 ];
-// Only on your own profile: your contacts, the invite link you give, and the place one someone gave you is taken.
-const MY_TABS: [string, string][] = [...PERSON_TABS, ["contacts", "Contacts"]];
-const OLD_TABS = ["routines", "workspaces", "machines"];
+// Only on your own profile: workspaces, agents and routines (all grouped by machine), plus contacts.
+const MY_TABS: [string, string][] = [
+  ["about", "About"],
+  ["threads", "Threads"],
+  ["workspaces", "Workspaces"],
+  ["agents", "Agents"],
+  ["routines", "Routines"],
+  ["pages", "Pages"],
+  ["contacts", "Contacts"],
+];
+const OLD_TABS = ["machines"];
 const PERSON_FILTERS: [string, string][] = [
   ["all", "All"],
   ["working", "Running"],
@@ -122,7 +130,7 @@ export function PersonPage() {
       </div>
     );
 
-  const tab = me ? (OLD_TABS.includes(route.tab) ? "agents" : route.tab) : ["settings", "contacts", ...OLD_TABS].includes(route.tab) ? "threads" : route.tab;
+  const tab = me ? (OLD_TABS.includes(route.tab) ? "agents" : route.tab) : ["settings", "contacts", "workspaces", "routines", ...OLD_TABS].includes(route.tab) ? "threads" : route.tab;
   const agents = sortAgents(agentsOf(id, s)) as AgentRow[];
   // A person's threads: yours, or the ones someone else made public.
   const threads = allRows(s).filter((x) => (me ? x.mine !== false : x.mine === false && postOwner(x) === id) && !shelf(x));
@@ -379,7 +387,13 @@ export function PersonPage() {
 
   let main: ReactNode = null;
   if (tab === "contacts") main = !u.deleted ? <ContactsBox contacts={contacts.data?.contacts ? contacts.data : null} door={p?.door} reload={reload} /> : null;
-  else if (tab === "agents") {
+  else if (tab === "workspaces" && me) {
+    const sorted = [...agents].sort(busyFirst);
+    main = <MachineWorkspaces agents={sorted} person={p && !p.missing ? p : null} />;
+  } else if (tab === "routines" && me) {
+    const sorted = [...agents].sort(busyFirst);
+    main = <MachineRoutines agents={sorted} person={p && !p.missing ? p : null} />;
+  } else if (tab === "agents") {
     const sorted = [...agents].sort(busyFirst);
     main = me ? <MachineAgents agents={sorted} person={p && !p.missing ? p : null} reload={reload} /> : (
       <section className="card box">

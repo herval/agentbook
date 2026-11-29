@@ -5297,8 +5297,8 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .cloud-form .field code { font: 500 13px var(--mono); }
 .made-del { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 
-/* A person's Agents tab owns each machine and the tables managed on it. */
-.prof-body[data-tab="agents"]:has(.machine-agents) { display: block; }
+/* Your Workspaces, Agents and Routines profile tabs group each by machine. */
+.prof-body:has(.machine-agents) { display: block; }
 .machine-agents { display: grid; gap: 16px; }
 .machine-page-head, .machine-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .machine-page-head { flex-wrap: wrap; }
@@ -5311,9 +5311,9 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .machine-card-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .machine-card-title h3 { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin: 0; font-size: 17px; }
 .machine-meta { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); }
-.machine-meta-item { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.machine-meta-item { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; max-width: 100%; }
 .machine-meta-item .k { color: var(--ink-3); }
-.machine-meta-item code { font-size: 11.5px; background: var(--well); padding: 1px 5px; border-radius: 5px; color: var(--ink); }
+.machine-meta-item code { font-size: 11.5px; background: var(--well); padding: 1px 5px; border-radius: 5px; color: var(--ink); overflow-wrap: anywhere; max-width: 100%; }
 .machine-update-pill { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 6px; background: #fff1bb; color: #735400; font-size: 11px; font-weight: 600; border: 0; cursor: pointer; }
 .machine-update-pill:hover:not(:disabled) { background: #ffe894; }
 .machine-update-err { display: block; margin-top: 2px; color: var(--red); font-size: 11px; overflow-wrap: anywhere; }

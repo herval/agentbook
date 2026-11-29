@@ -283,9 +283,13 @@ const otherGroup = '.machine-card:not([aria-label="laptop"])';
 const laptopFold = laptopGroup + ' button[aria-expanded]';
 const laptopAdd = laptopGroup + ' button[aria-label="Add agent on laptop"]';
 check(await desktop.js(`document.querySelector('${laptopFold}')?.getAttribute('aria-expanded') === 'true' && document.querySelector('${laptopAdd}')?.getAttribute('aria-haspopup') === 'dialog'`), "each machine starts expanded with its own add button");
-check(await desktop.js(`![...document.querySelectorAll('nav[aria-label=Profile] a')].some(a => ['Machines', 'Workspaces', 'Routines'].includes(a.textContent.trim())) && !!document.querySelector('.machine-agents-table') && !!document.querySelector('.machine-routines-table') && !!document.querySelector('.machine-workspaces-table')`), "Agents replaces the three old tabs and uses tables for each subsection");
+check(await desktop.js(`(() => {
+  const labels = [...document.querySelectorAll('nav[aria-label=Profile] a')].map(a => a.firstChild?.textContent?.trim());
+  return labels.includes('Workspaces') && labels.includes('Agents') && labels.includes('Routines') && !labels.includes('Machines')
+    && !!document.querySelector('.machine-agents-table') && !document.querySelector('.machine-routines-table') && !document.querySelector('.machine-workspaces-table');
+})()`), "Profile splits Workspaces, Agents and Routines into separate tabs, with Agents showing only agent tables");
 await desktop.click(laptopFold);
-check(await desktop.js(`document.querySelector('${laptopFold}')?.getAttribute('aria-expanded') === 'false' && !document.querySelector('${laptopGroup} .machine-card-body') && !!document.querySelector('${otherGroup} .machine-card-body')`), "collapsing one machine hides only its subsections");
+check(await desktop.js(`document.querySelector('${laptopFold}')?.getAttribute('aria-expanded') === 'false' && !document.querySelector('${laptopGroup} .machine-card-body') && !!document.querySelector('${otherGroup} .machine-card-body')`), "collapsing one machine hides only its body");
 await desktop.click(laptopFold);
 check(await desktop.js(`!!document.querySelector('${laptopGroup} .machine-card-body')`), "the laptop expands again");
 await desktop.click(laptopAdd);
@@ -307,10 +311,6 @@ await desktop.cdp("Input.insertText", { text: "Codex for reviews" });
 await desktop.click(`${codexRow} .ag-rename button[type=submit]`);
 check(await desktop.js(`(async () => { for (let i = 0; i < 40; i++) { if (document.querySelector('${codexRow} a.machine-agent-name b')?.textContent === 'Codex for reviews') return true; await new Promise(r => setTimeout(r, 50)); } return false; })()`), "saving renames it there");
 await desktop.js(`(() => { const id = decodeURIComponent(document.querySelector('${codexRow} a.machine-agent-name').hash.split('/')[2]); return fetch('/api/agents/' + encodeURIComponent(id) + '/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: ${JSON.stringify(codexName)} }) }).then(r => r.ok); })()`);
-const hostAgentsToggle = `${hostGroup} button[aria-controls="sec-${host}-agents"]`;
-await desktop.click(hostAgentsToggle);
-check(await desktop.js(`document.querySelector('${hostAgentsToggle}')?.getAttribute('aria-expanded') === 'false' && !document.getElementById('sec-${host}-agents') && !!document.getElementById('sec-${host}-routines')`), "individual sections collapse without hiding sibling sections");
-await desktop.click(hostAgentsToggle);
 const hostDetailsToggle = `${hostGroup} button[aria-controls="sec-${host}-details"]`;
 check(await desktop.js(`document.querySelector('${hostDetailsToggle}')?.getAttribute('aria-expanded') === 'false'`), "Details & access starts collapsed");
 await desktop.click(hostDetailsToggle);
@@ -323,10 +323,11 @@ const archivedId = await desktop.js<string | null>(`(async () => {
   await fetch('/api/routines/' + encodeURIComponent(r.id) + '/remove', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   return r.id;
 })()`);
+await desktop.open("#/people/demo/routines");
+check(await desktop.js(`document.querySelector('nav[aria-label=Profile] a.is-on')?.firstChild?.textContent?.trim() === 'Routines' && !!document.querySelector('${hostGroup} .machine-routines-table') && !document.querySelector('.machine-agents-table') && !document.querySelector('.machine-workspaces-table')`), "Routines tab groups routines by machine without agent or workspace tables");
 if (archivedId) {
-  await desktop.open("#/people/demo/agents");
   const toggleShown = await desktop.js<boolean>(`(async () => { for (let i = 0; i < 40 && !document.querySelector('${hostGroup} .machine-archived-toggle'); i++) await new Promise(r => setTimeout(r, 100)); return !!document.querySelector('${hostGroup} .machine-archived-toggle'); })()`);
-  check(toggleShown, "archived routines appear behind Show archived inside their machine's Routines section");
+  check(toggleShown, "archived routines appear behind Show archived inside their machine's card on Routines");
   if (toggleShown) {
     await desktop.click(`${hostGroup} .machine-archived-toggle`);
     check(await desktop.js(`document.querySelector('${hostGroup} .machine-archived-panel')?.textContent.includes('Archived smoke check')`), "clicking Show archived reveals that machine's archived routines with Restore");
@@ -336,9 +337,10 @@ await desktop.open(`#/machines/${host}`);
 check(await desktop.js(`location.hash === '#/people/demo/agents?machine=${host}' && document.querySelector('${hostDetailsToggle}')?.getAttribute('aria-expanded') === 'true'`), "old #/machines/:name links redirect to that machine on the Agents tab");
 
 await desktop.open("#/people/demo/workspaces");
+check(await desktop.js(`document.querySelector('nav[aria-label=Profile] a.is-on')?.firstChild?.textContent?.trim() === 'Workspaces' && !!document.querySelector('.machine-workspaces-table') && !document.querySelector('.machine-agents-table') && !document.querySelector('.machine-routines-table')`), "Workspaces tab groups workspaces by machine without agent or routine tables");
 const addWs = '.machine-card[aria-label="laptop"] button[aria-label="Add workspace on laptop"]';
 await desktop.click(addWs);
-check(await desktop.js(`location.hash === '#/people/demo/workspaces' && document.querySelector('dialog[open]')?.getAttribute('aria-label') === 'Add a workspace on laptop'`), "the old Workspaces link opens Agents and its existing laptop-scoped workspace dialog");
+check(await desktop.js(`location.hash === '#/people/demo/workspaces' && document.querySelector('dialog[open]')?.getAttribute('aria-label') === 'Add a workspace on laptop'`), "Workspaces opens its laptop-scoped workspace dialog in place");
 await desktop.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
 await desktop.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
 check(await desktop.js(`!document.querySelector('dialog[open]') && document.activeElement === document.querySelector('${addWs}')`), "Escape returns to the same workspace button");
@@ -361,7 +363,7 @@ check(!await desktop.js(`document.querySelector('.set-nav a[href*="settings/agen
 
 /* ---------- the screens ---------- */
 
-const HUBS = ["#/", "#/agents", "#/tasks", "#/worktrees", "#/pages", "#/dashboards", "#/notes", "#/groups", "#/routines", "#/connectors", "#/people", "#/people/demo", "#/people/demo/settings", "#/people/demo/machines", "#/agents/claude", "#/agents/claude/skills", "#/threads/wren-0000-4000-8000-demo-wren", "#/threads/avocet-0000-4000-8000-demo-avocet", `#/machines/${host}`, "#/agents/openclaw-main"];
+const HUBS = ["#/", "#/agents", "#/tasks", "#/worktrees", "#/pages", "#/dashboards", "#/notes", "#/groups", "#/routines", "#/connectors", "#/people", "#/people/demo", "#/people/demo/workspaces", "#/people/demo/agents", "#/people/demo/routines", "#/people/demo/settings", "#/people/demo/machines", "#/agents/claude", "#/agents/claude/skills", "#/threads/wren-0000-4000-8000-demo-wren", "#/threads/avocet-0000-4000-8000-demo-avocet", `#/machines/${host}`, "#/agents/openclaw-main"];
 // An address's kind: its ids (anything with a digit in it) and the name after the first part stood in for.
 const kindOf = (href: string) => href.replace(/\/[^/]*[0-9][^/]*/g, "/:id").replace(/^(#\/[a-z-]+\/)[^/]+/, "$1:x");
 const screens = [...HUBS];
