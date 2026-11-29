@@ -10,6 +10,7 @@ import { ago, hueVars } from "../../lib/format.ts";
 import { getDraft, useDraft } from "../../lib/hooks.ts";
 import { workspaces } from "../../lib/agents.ts";
 import { personHref, threadHref } from "../../lib/route.ts";
+import { markRead, markUnread } from "../../lib/read.ts";
 import { copyShareLink } from "../../lib/links.ts";
 import { agentOf, useApp } from "../../lib/store.ts";
 import type { Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
@@ -118,6 +119,23 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
         </span>
       ) : (
         <span className="talk-with talk-alone">{others ? `Just @${s.owner}` : "Just you"}</span>
+      )}
+      {full && !s.archived && !s.hidden && (
+        <button
+          type="button"
+          className="read-toggle"
+          title={s.unread ? "Mark read" : "Mark unread"}
+          onClick={() => void (s.unread ? markRead(s.id, { label: s.label || s.title }) : markUnread(s.id, { label: s.label || s.title }))}
+        >
+          {s.unread ? (
+            <>
+              <Icon name="check" />
+              <span>Mark read</span>
+            </>
+          ) : (
+            <span>Mark unread</span>
+          )}
+        </button>
       )}
       {full && (
         <button

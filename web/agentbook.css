@@ -5854,6 +5854,27 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .post--read { background: #fafbfc; }
 .post--read .post-title { font-weight: 550; color: var(--ink-2); }
 
+/* Thread page read/unread toggle (always visible, never hover-gated) */
+.read-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--well);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+  margin-left: auto;
+}
+.read-toggle svg.i { width: 13px; height: 13px; }
+.read-toggle:hover { background: #e4e7ec; color: var(--ink); }
+.post-head > .read-toggle + .icon-btn, .talk-head > .read-toggle + .icon-btn { margin-left: 2px; }
+
 /* Compact mode unread row highlight */
 .act-row--unread { background: var(--unread-row); }
 .act-row--unread:hover { background: rgba(37, 99, 235, 0.085); }
