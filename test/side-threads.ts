@@ -17,6 +17,7 @@ import { createTranscripts } from "../plugin/cli/transcript.ts";
 import { createStore, publicState } from "../plugin/shared/store.ts";
 import { needsSignature, SIGNED_KINDS } from "../plugin/shared/signed.ts";
 import { checkCommand } from "../plugin/shared/protocol.ts";
+import { sideThreadOf } from "../web/components/thread/side-of.ts";
 import type { Json } from "./harness-types.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
@@ -120,6 +121,15 @@ const write = (sid, ...entries) => {
   const before = asked();
   store.ingest({ t: "message.add", post: "main-1", mid: "m3", from: "human", via: "side", text: "Meanwhile, check the logs", launch: "l2" });
   check(before.effective === "needs" && asked().effective === "needs" && asked().asking?.line === "Merge it?", "sending on the side doesn't answer what the thread asked");
+  // Written to since, the side thread resumes under a launch of its own and keeps that one: what you sent on the side
+  // still finds it (its card says how it's going, not "Starting" for a launch that's long done).
+  store.ingest({ t: "launch.add", lid: "l9", agent: "claude", root: project, prompt: "Build it", post: "side-1", resume: true });
+  hello("side-1", 3);
+  const rows = publicState(store.state).sessions;
+  const sentSide = store.state.messages.find((m) => m.id === "m1");
+  check(rows.find((x) => x.id === "side-1")?.launch === "l9", "a message to the side thread resumes it under a launch of its own");
+  check(sideThreadOf(rows, sentSide, "main-1", { post: store.state.launches.l1.post })?.id === "side-1", "what you sent on the side still finds it, by the thread its launch became");
+  check(sideThreadOf(rows, sentSide, "main-1", null)?.id === "side-1" && sideThreadOf(rows, sentSide, "other", null) === null, "and, once its launch is off the list, by being the thread that went on from this one as you sent it");
   store.close();
 }
 
