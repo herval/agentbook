@@ -712,6 +712,53 @@ if (sessionFile) {
   check(resumed, "Retry gets an answer in the same thread and disappears from the earlier error");
 }
 
+/* ---------- mobile feed composer: corner FAB + bottom sheet ---------- */
+await desktop.load(`${BASE}/`);
+await iphone.load(`${BASE}/`);
+const desktopInline = await desktop.js<boolean>(`!!document.querySelector('.compose--rail:not(.compose--sheet)') && !document.querySelector('[data-compose-fab]')`);
+const mobileFabState = await iphone.js<{ fab: boolean; inline: boolean; gapBelowHeader: number }>(`(() => {
+  const top = (document.querySelector('.install-banner') || document.querySelector('.top'))?.getBoundingClientRect().bottom ?? 0;
+  const head = document.querySelector('.list-head')?.getBoundingClientRect().top ?? 999;
+  return {
+    fab: !!document.querySelector('[data-compose-fab]'),
+    inline: !!document.querySelector('.compose--rail'),
+    gapBelowHeader: Math.round(head - top),
+  };
+})()`);
+check(desktopInline, "desktop keeps the inline feed composer with no FAB");
+check(mobileFabState.fab && !mobileFabState.inline && mobileFabState.gapBelowHeader <= 30, `phone hides the inline feed composer behind a FAB so the feed starts right below the header (fab: ${mobileFabState.fab}, inline: ${mobileFabState.inline}, gap: ${mobileFabState.gapBelowHeader}px)`);
+await iphone.click("[data-compose-fab]");
+await sleep(150);
+const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth: number }>(`(() => ({
+  open: !!document.querySelector('.compose--sheet[role="dialog"]'),
+  focused: document.activeElement === document.querySelector('.compose--sheet ab-box'),
+  boxWidth: Math.round(document.querySelector('.compose--sheet ab-box')?.getBoundingClientRect().width ?? 0),
+}))()`);
+check(sheetOpened.open && sheetOpened.focused && sheetOpened.boxWidth > 300, `tapping the FAB opens and focuses a full-width bottom sheet (open: ${sheetOpened.open}, focused: ${sheetOpened.focused}, width: ${sheetOpened.boxWidth}px)`);
+await iphone.type(".compose--sheet [contenteditable]", "Draft saved across close");
+await iphone.click(".compose-sheet-close");
+await sleep(120);
+const draftKept = await iphone.js<boolean>(`!document.querySelector('.compose--sheet') && !!document.querySelector('[data-compose-fab].has-draft')`);
+check(draftKept, "closing the sheet keeps the typed draft and marks the FAB");
+await iphone.click("[data-compose-fab]");
+await sleep(120);
+const modeMenuFits = (await iphone.click('.compose--sheet [data-pk$=":mode"] > button')) && await iphone.js<boolean>(`(() => {
+  const m = document.querySelector('.pk-menu');
+  if (!m) return false;
+  const r = m.getBoundingClientRect();
+  return r.top >= 0 && r.bottom <= innerHeight && r.width > 120;
+})()`);
+check(modeMenuFits, "picker menus opened inside the bottom sheet stay inside the viewport");
+await iphone.click('.pk-menu [data-pk-value="auto"]');
+await sleep(80);
+await iphone.click(".compose--sheet [data-start]");
+let sheetClosedAfterSend = false;
+for (let i = 0; i < 30 && !sheetClosedAfterSend; i++) {
+  sheetClosedAfterSend = await iphone.js<boolean>(`!document.querySelector('.compose--sheet') && !!document.querySelector('[data-compose-fab]:not(.has-draft)')`);
+  if (!sheetClosedAfterSend) await sleep(100);
+}
+check(sheetClosedAfterSend, "starting a thread from the bottom sheet launches it and closes the sheet");
+
 ws.close();
 console.log(failures ? `\n${failures} failed` : "\nAll passed");
 process.exit(failures ? 1 : 0);

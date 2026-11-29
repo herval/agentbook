@@ -31,10 +31,11 @@ type BranchRow = { name: string; at?: string; worktree?: string | boolean | null
 // couldn't be, null while they're asked for); and the boxes sending now, by their draft key.
 interface ComposeUi {
   cloudOpen: boolean;
+  sheetOpen: boolean;
   branchLists: Record<string, BranchList | false | null>;
   sending: Record<string, boolean>;
 }
-export const useComposeUi = create<ComposeUi>(() => ({ cloudOpen: false, branchLists: {}, sending: {} }));
+export const useComposeUi = create<ComposeUi>(() => ({ cloudOpen: false, sheetOpen: false, branchLists: {}, sending: {} }));
 export const setComposeUi = (p: Partial<ComposeUi>) => useComposeUi.setState(p);
 
 // Start thread, and a reply's send, empty their box at once, ready for the next, and wait (Enter too) until the
@@ -53,7 +54,7 @@ export function putBack(draft: string, text: string) {
 // with its link in it. Its caller takes you to the feed, where the composer is.
 export function openCloudPull(url?: string) {
   if (url != null) setDraft("cloud", url);
-  setComposeUi({ cloudOpen: true });
+  setComposeUi({ cloudOpen: true, sheetOpen: true });
   requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-cloud-url]")?.closest(".compose")?.scrollIntoView({ block: "center", behavior: "smooth" }));
 }
 
@@ -208,7 +209,8 @@ export const cloudKind = (ref: string) => (/task_[a-z]_[0-9a-z]+/i.test(ref) ? "
 
 // Sending a task to an agent (tasks.ts sendTask) picks its workspace and its agent in the composer, as the old
 // sendTask set S.wsPick and S.agentPick: kept once a thread starts with them.
-useSendTask.subscribe((s) => {
+useSendTask.subscribe((s, prev) => {
+  if (s.forTask && s.forTask !== prev.forTask) setComposeUi({ sheetOpen: true });
   if (s.wsPick == null && s.agentPick == null) return;
   useCompose.setState({ ...(s.wsPick != null ? { wsPick: s.wsPick } : {}), ...(s.agentPick != null ? { agentPick: s.agentPick } : {}) });
   useSendTask.setState({ wsPick: null, agentPick: null });

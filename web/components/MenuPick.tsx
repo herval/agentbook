@@ -234,7 +234,8 @@ function placePk(m: HTMLElement) {
 }
 
 function placeIn(m: HTMLElement, scroller: HTMLElement | null) {
-  const box = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+  const vh = Math.min(innerHeight, visualViewport?.height || innerHeight);
+  const box = { left: 0, top: 0, right: innerWidth, bottom: vh };
   const at = m.parentElement.getBoundingClientRect();
   if (scroller) {
     m.classList.add("pk-menu--fixed");
