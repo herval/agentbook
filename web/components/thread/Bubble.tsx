@@ -33,6 +33,7 @@ import { getDraft } from "../../lib/hooks.ts";
 import { hasReplyPicker, replyMentions, replyPeople, setReplyTo } from "./guest-rows.ts";
 import "./Runs.tsx"; // sets mdActions.runs, wherever a message is drawn
 import { sayToThread } from "./send.ts";
+import { sideThreadOf } from "./side-of.ts";
 import { TurnRetryBox } from "./TurnRetryBox.tsx";
 import type { SaidMsg, ThreadX } from "./types.ts";
 import { TalkSentTo } from "../../views/thread/TalkPage.tsx";
@@ -196,9 +197,10 @@ async function bringBack(side: Thread, to: string, b: HTMLButtonElement) {
 // What you sent on the side, under it: the side thread it started as it is now (starting, couldn't start, or its row),
 // and on this thread's own page its latest reply, which Bring back sends this thread.
 function SideCard({ m, s }: { m: Message; s: Thread }) {
-  const here = useApp((st) => (st.open?.detail?.id === s.id ? (st.open.detail.startedThreads || []).find((r) => r.launch === m.launch) : null));
-  const row = useApp((st) => here || (m.launch ? allRows(st).find((r) => r.launch === m.launch) : null));
-  const l = useApp((st) => (!row && m.launch ? (st.data?.launches || []).find((x) => x.id === m.launch) : null));
+  const launch = useApp((st) => (m.launch ? (st.data?.launches || []).find((x) => x.id === m.launch) : null));
+  const here = useApp((st) => (st.open?.detail?.id === s.id ? sideThreadOf(st.open.detail.startedThreads, m, s.id, launch) : null));
+  const row = useApp((st) => here || sideThreadOf(allRows(st), m, s.id, launch));
+  const l = row ? null : launch;
   if (!row && !l) return null;
   const reply = here?.reply;
   const said = reply ? reply.verdict?.line || reply.text.split(/\n\s*\n/)[0] : "";
