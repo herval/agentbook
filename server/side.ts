@@ -199,10 +199,14 @@ export function sideOf(v: SideView): Side {
   for (const l of v.launches || []) {
     put("launch", l.id, l);
     name(l.post);
+    name(l.guest_of);
   }
 
-  // The thread each was started from (a Claude Desktop session's task), for its "from" chip.
-  for (const s of v.sessions) name(s.started_from);
+  // The thread each was started from or is a guest in, for its header chip (archived hosts and talks too).
+  for (const s of v.sessions) {
+    name(s.started_from);
+    if (typeof s.guest_of === "string") name(s.guest_of);
+  }
   // Rows: every thread not archived, and the archived ones something here names.
   for (const s of [...v.sessions].sort(feedOrder)) if (!s.archived || named.has(s.id)) put("thread", s.id, rowOf(s, ws));
   // And the threads people started themselves (talks) that one names: a task's, someone's on a task shared with you.

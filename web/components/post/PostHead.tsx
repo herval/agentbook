@@ -133,6 +133,30 @@ export function BranchChip({ thread: s }: { thread: Thread }) {
     : chip("", name);
 }
 
+export function guestHostId(s: { guest_of?: Thread["guest_of"] } | null | undefined): string | null {
+  if (!s?.guest_of) return null;
+  if (typeof s.guest_of === "string") return s.guest_of;
+  return s.guest_of.removed ? null : s.guest_of.id;
+}
+export function GuestOfChip({ hostId }: { hostId: string | null | undefined }) {
+  const host = useApp((st) => (hostId ? threadRow(hostId, st) : null));
+  if (!host) return null;
+  if (host.talk) {
+    const title = host.title || "your thread";
+    const short = title.length > 36 ? `${title.slice(0, 35)}…` : title;
+    return (
+      <a className="chip chip--from" href={threadHref(host.id)} title={`In thread: ${title}`}>
+        in {short}
+      </a>
+    );
+  }
+  return (
+    <a className="chip chip--from" href={threadHref(host.id)} title={`A guest in ${host.label || "a thread"}${host.title ? `: ${host.title}` : ""}`}>
+      guest in {host.label || "a thread"}
+    </a>
+  );
+}
+
 export function FromChip({ thread: s }: { thread: Thread }) {
   const f = useStartedFrom(s);
   if (!f) return null;
@@ -434,6 +458,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
           {note && <NoteChip note={note} />}
           {s.branch && s.branch !== "HEAD" && <BranchChip thread={s} />}
           <FromChip thread={s} />
+          {page && <GuestOfChip hostId={guestHostId(s)} />}
           <span title={`Started ${new Date(s.started).toLocaleString()}`}>{ago(s.state === "done" && s.ended ? s.ended : s.updated)}</span>
           <StatusChip thread={s} />
           <WhereChip thread={s} />

@@ -132,6 +132,8 @@ try {
   check(prompt.startsWith("Why did signups drop Tuesday?") && /herval named you in their thread "Why did signups drop Tuesday\?"/.test(prompt) && /not an agent's: what you say at the end of each turn shows there as your reply/.test(prompt) && /a folder of this thread's own/.test(prompt) && !/What's been said there/.test(prompt), "it's told what you wrote, then whose thread it's in and how its words get there, and not what you wrote twice");
   rec = (await owner.get(`/api/q/thread/${tid}?n=50`)).records[`thread:${tid}`];
   check(rec.guests?.length === 1 && rec.guests[0].effective === "starting" && rec.effective === "working", "the thread lists it while it starts, and is working");
+  const startingFeed = await owner.get("/api/q/feed?filter=all&n=100");
+  check(keys(startingFeed).includes(`launch:${sent.lid}`) && startingFeed.records?.[`launch:${sent.lid}`]?.guest_of === tid, "its launch shows on the feed while it starts, linked to your thread");
 
   await req("POST", "/api/hello", { body: { proc: "box-2", label: "wren", agent: "Claude", session_id: "guest-wren-1", cwd: call?.cwd || HOME } });
   const guest = agent("box-2");
@@ -149,7 +151,9 @@ try {
   rec = q.records[`thread:${tid}`];
   check(rec.guests[0].id === "guest-wren-1" && rec.guests[0].label === "wren" && rec.agents.join() === "claude", "the thread lists who's in it");
   feed = await owner.get("/api/q/feed?filter=all&n=100");
-  check(!keys(feed).includes("thread:guest-wren-1") && keys(feed).includes(`thread:${tid}`), "its own thread isn't a card in the feed: it's folded into yours");
+  const side = await owner.get("/api/q/side");
+  check(keys(feed).includes("thread:guest-wren-1") && feed.records?.["thread:guest-wren-1"]?.guest_of === tid && keys(feed).includes(`thread:${tid}`), "its own thread shows on the feed too, linked to yours");
+  check(side.records?.[`thread:${tid}`]?.talk === true, "and the chrome sends your thread's row so the guest's chip names it");
   check(feed.records[`thread:${tid}`]?.last_messages?.some((m) => m.guest === "guest-wren-1"), "your thread's card has what it said");
   check(keys(await owner.get("/api/q/feed?filter=all&agent=claude&n=100")).includes(`thread:${tid}`), "and narrowing the feed to Claude keeps your thread");
 
@@ -203,7 +207,8 @@ try {
   check(!keys(await owner.get("/api/q/feed?filter=all&n=100")).includes(`thread:${tid}`) && keys(await owner.get("/api/q/feed?filter=archived&n=100")).includes(`thread:${tid}`), "archived, it's on the Archived shelf");
   await owner.post(`/api/talks/${tid}`, { archived: false });
   check((await owner.post(`/api/talks/${tid}/guests`, { remove: "guest-wren-1" })).status === 200, "a guest can be taken out");
-  check(keys(await owner.get("/api/q/feed?filter=all&n=100")).includes("thread:guest-wren-1"), "and its thread is a card of its own again");
+  const afterRemove = await owner.get("/api/q/feed?filter=all&n=100");
+  check(keys(afterRemove).includes("thread:guest-wren-1") && !afterRemove.records?.["thread:guest-wren-1"]?.guest_of, "and its thread stays on the feed without guest_of");
   await stop();
   await start();
   q = await owner.get(`/api/q/thread/${tid}?n=50`);
