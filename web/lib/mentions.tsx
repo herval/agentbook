@@ -6,20 +6,20 @@
 // The box's own chips are HTML (a contenteditable box holds HTML, not React): chipHtml and guestChipHtml.
 // Ported from the old page (app.ts's mentions section, and "another thread, named in a message").
 import type React from "react";
-import { agentName, workspaces, wsWhere } from "./agents.ts";
+import { agentName, hiddenAgent, inactiveAgent, sortAgents, workspaces, wsWhere } from "./agents.ts";
 import { esc, groupCss, groupStyle, hue, hueCss, hueVars, pageCss, pageStyle, plural, reEsc } from "./format.ts";
 import { registerInline } from "./markdown.ts";
 import type { MdContext } from "./markdown.ts";
-import { groupHref, noteHref, threadHref, taskHref, workspaceHref } from "./route.ts";
+import { agentHref, groupHref, noteHref, threadHref, taskHref, workspaceHref } from "./route.ts";
 import { agentOf, allRows, getApp, threadRow, useApp } from "./store.ts";
-import type { GroupRow, NameRef, NoteRow, PageData, PageRow, TaskRow, Thread, Widget, WorkspaceRow } from "./types.ts";
+import type { AgentRow, GroupRow, NameRef, NoteRow, PageData, PageRow, TaskRow, Thread, Widget, WorkspaceRow } from "./types.ts";
 import { Avatar } from "../components/Avatar.tsx";
 import { Icon } from "../components/Icon.tsx";
 import type { IconName } from "../components/Icon.tsx";
 
 // "@page" or "@page/widget", by their ids, as the server reads them (server/mentions.mjs). A token is a chip only
 // if it names a page you can see (and a widget on it), so an npm scope, a person or an email address stays text.
-export const MENTION = /(^|[\s(>*_~])@(?!(?:ws|task|group|note):)([a-z0-9][a-z0-9-]*)(?:\/([A-Za-z0-9_.-]*[A-Za-z0-9_]))?(?![\w/-])/g;
+export const MENTION = /(^|[\s(>*_~])@(?!(?:ws|task|group|note|thread|agent):)([a-z0-9][a-z0-9-]*)(?:\/([A-Za-z0-9_.-]*[A-Za-z0-9_]))?(?![\w/-])/g;
 // "@ws:<id>", one of your workspaces, by its id (names change), never a page's.
 export const WS_MENTION = /(^|[\s(>*_~])@ws:([a-z0-9]+)(?![\w/-])/g;
 // "@task:<id>", one of your tasks, and "@group:<id>", one of your groups: a thread you @ one in goes on it, or in it.
@@ -27,6 +27,9 @@ export const TASK_MENTION = /(^|[\s(>*_~])@task:([a-z0-9]+)(?![\w/-])/g;
 export const GROUP_MENTION = /(^|[\s(>*_~])@group:([a-z0-9][a-z0-9-]*)(?![\w/-])/g;
 // "@note:<id>", one of your notes: its agent is told what it is, and the thread shows on the note.
 export const NOTE_MENTION = /(^|[\s(>*_~])@note:([a-z0-9][a-z0-9-]*)(?![\w/-])/g;
+// "@thread:<id>" and "@agent:<id>", another thread or an agent named for context.
+export const THREAD_MENTION = /(^|[\s(>*_~])@thread:([A-Za-z0-9_.:~-]*[A-Za-z0-9_-])(?![\w/-])/g;
+export const AGENT_MENTION = /(^|[\s(>*_~])@agent:([A-Za-z0-9_.:~-]*[A-Za-z0-9_-])(?![\w/-])/g;
 // Text in an HTML attribute, its line breaks too (a workspace's title has its places on lines of their own), so the box's
 // text's own breaks, made <br>s, leave them be.
 const escAttr = (s: unknown): string => esc(s).replace(/\n/g, "&#10;");
@@ -70,6 +73,22 @@ export const taskNamed = (id: string): TaskRow | null => {
 export const groupNamed = (id: string): GroupRow | null => (getApp().data?.groups || []).find((g) => g.id === id) || null;
 // A note a token names: one you see, or null.
 export const noteNamed = (id: string): NoteRow | null => (getApp().data?.notes || []).find((n) => n.id === id) || null;
+// A thread or an agent a context token names: one you see, or null.
+export const threadNamed = (id: string): Thread | null => threadRow(id) || null;
+export const agentNamed = (id: string): AgentRow | null => (getApp().data?.agents || []).find((a) => a.id === id) || null;
+
+// How a thread or an agent reads on a context chip.
+export const threadChipText = (t: Thread): string => (t.label && t.title && t.title !== t.label ? `${t.label} · ${t.title}` : t.title || t.label || t.id);
+export const threadChipTip = (t: Thread): string => {
+  if (t.talk) return `The thread ${t.title || t.id}`;
+  const who = [t.label, t.agent ? agentName(t.agent) || t.agent : ""].filter(Boolean).join(" · ");
+  return `The thread ${who ? `${who}: ` : ""}${t.title || t.id}`;
+};
+export const agentChipText = (a: AgentRow): string => {
+  const dup = (getApp().data?.agents || []).filter((x) => !hiddenAgent(x) && x.name === a.name).length > 1;
+  return dup && a.machine ? `${a.name} @ ${a.machine}` : a.name;
+};
+export const agentChipTip = (a: AgentRow): string => `The agent ${agentName(a.id)}${a.bio ? `\n${a.bio}` : ""}`;
 
 /* ---------- chips: in a message, links; in a box, pieces of the text that delete whole ---------- */
 
@@ -127,8 +146,26 @@ export function NoteChip({ n }: { n: NoteRow }) {
     </a>
   );
 }
-// The chip for a row of the @ list (mentionRows): a widget or a page, a note, a workspace, a task or a group.
+export function ThreadChip({ t }: { t: Thread }) {
+  return (
+    <a className="mchip mchip--thread" data-ref={`thread:${t.id}`} style={t.agent ? hueVars(t.agent) : undefined} title={threadChipTip(t)} href={threadHref(t.id)}>
+      <Icon name="comment" />
+      <span className="mchip-t">{threadChipText(t)}</span>
+    </a>
+  );
+}
+export function AgentChip({ a }: { a: AgentRow }) {
+  return (
+    <a className="mchip mchip--agent" data-ref={`agent:${a.id}`} style={hueVars(a.id)} title={agentChipTip(a)} href={agentHref(a.id)}>
+      <Icon name="bot" />
+      <span className="mchip-t">{agentChipText(a)}</span>
+    </a>
+  );
+}
+// The chip for a row of the @ list (mentionRows): a widget or a page, a note, a workspace, a task, a group, a thread or an agent.
 export function NamedChip({ x, thread = null }: { x: NamedPick; thread?: string | null }) {
+  if (x.thread) return <ThreadChip t={x.thread} />;
+  if (x.agent) return <AgentChip a={x.agent} />;
   if (x.note) return <NoteChip n={x.note} />;
   if (x.ws) return <WsChip w={x.ws} />;
   if (x.task) return <TaskChip t={x.task} />;
@@ -138,6 +175,8 @@ export function NamedChip({ x, thread = null }: { x: NamedPick; thread?: string 
 
 // The same chips in a box, as HTML: a piece of the text that deletes whole, its token in `data-ref`.
 export function chipHtml(x: NamedPick): string {
+  if (x.thread) return `<span class="mchip mchip--thread" data-ref="thread:${esc(x.thread.id)}"${x.thread.agent ? ` style="${hueCss(x.thread.agent)}"` : ""} title="${escAttr(threadChipTip(x.thread))}" contenteditable="false">${iconHtml("comment")}<span class="mchip-t">${esc(threadChipText(x.thread))}</span></span>`;
+  if (x.agent) return `<span class="mchip mchip--agent" data-ref="agent:${esc(x.agent.id)}" style="${hueCss(x.agent.id)}" title="${escAttr(agentChipTip(x.agent))}" contenteditable="false">${iconHtml("bot")}<span class="mchip-t">${esc(agentChipText(x.agent))}</span></span>`;
   if (x.note) return `<span class="mchip mchip--note" data-ref="note:${esc(x.note.id)}" title="${escAttr(`The note ${x.note.title}`)}" contenteditable="false"><span class="mchip-em">${esc(x.note.emoji || "📄")}</span><span class="mchip-t">${esc(x.note.title)}</span></span>`;
   if (x.ws) return `<span class="mchip mchip--ws" data-ref="ws:${esc(x.ws.id)}" title="${escAttr(`The workspace ${x.ws.name}\n${wsWhere(x.ws)}`)}" contenteditable="false">${iconHtml(x.ws.repo ? "repo" : "folder")}<span class="mchip-t">${esc(x.ws.name)}</span></span>`;
   if (x.task) return `<span class="mchip mchip--task${x.task.done ? " is-done" : ""}" data-ref="task:${esc(x.task.id)}" title="${escAttr(`The task ${x.task.text}${x.task.done ? " (done)" : ""}`)}" contenteditable="false">${iconHtml("tasks")}<span class="mchip-t">${esc(x.task.text)}</span></span>`;
@@ -149,13 +188,15 @@ export function chipHtml(x: NamedPick): string {
 }
 // An agent named in a box: a chip that sends what you write to it (`to`: "thread:<id>", "agent:<id>" or "join:<id>").
 export const guestChipHtml = (r: AgentPick) => `<span class="mchip" contenteditable="false" data-to="${esc(r.to)}" style="${hueCss(r.agent)}">@${esc(r.name)}</span>`;
-// Workspaces, tasks, groups and notes, named by their ids, as box chips, in escaped text.
+// Workspaces, tasks, groups, notes, threads and agents, named by their ids, as box chips, in escaped text.
 export const wsMentionsHtml = (html: string) =>
   html
     .replace(WS_MENTION, (m: string, pre: string, id: string) => (wsNamed(id) ? pre + chipHtml({ ws: wsNamed(id) }) : m))
     .replace(TASK_MENTION, (m: string, pre: string, id: string) => (taskNamed(id) ? pre + chipHtml({ task: taskNamed(id) }) : m))
     .replace(GROUP_MENTION, (m: string, pre: string, id: string) => (groupNamed(id) ? pre + chipHtml({ group: groupNamed(id) }) : m))
-    .replace(NOTE_MENTION, (m: string, pre: string, id: string) => (noteNamed(id) ? pre + chipHtml({ note: noteNamed(id) }) : m));
+    .replace(NOTE_MENTION, (m: string, pre: string, id: string) => (noteNamed(id) ? pre + chipHtml({ note: noteNamed(id) }) : m))
+    .replace(THREAD_MENTION, (m: string, pre: string, id: string) => (threadNamed(id) ? pre + chipHtml({ thread: threadNamed(id) }) : m))
+    .replace(AGENT_MENTION, (m: string, pre: string, id: string) => (agentNamed(id) ? pre + chipHtml({ agent: agentNamed(id) }) : m));
 /* A message box (components/MsgBox.tsx) is contenteditable, so a page or a widget you name shows as a chip, and it
    keeps a textarea's ways: its text is the chips as their tokens, and setting it makes the chips again, so drafts,
    sending and clearing work as they do for a textarea. */
@@ -181,11 +222,17 @@ export const plainMentions = (text: string | null | undefined) =>
     .replace(WS_MENTION, (m: string, pre: string, id: string) => (wsNamed(id) ? pre + wsNamed(id).name : m))
     .replace(TASK_MENTION, (m: string, pre: string, id: string) => (taskNamed(id) ? pre + taskNamed(id).text : m))
     .replace(GROUP_MENTION, (m: string, pre: string, id: string) => (groupNamed(id) ? pre + groupNamed(id).name : m))
-    .replace(NOTE_MENTION, (m: string, pre: string, id: string) => (noteNamed(id) ? pre + noteNamed(id).title : m));
+    .replace(NOTE_MENTION, (m: string, pre: string, id: string) => (noteNamed(id) ? pre + noteNamed(id).title : m))
+    .replace(THREAD_MENTION, (m: string, pre: string, id: string) => {
+      const t = threadNamed(id);
+      return t ? pre + (t.label || t.title || t.id) : m;
+    })
+    .replace(AGENT_MENTION, (m: string, pre: string, id: string) => (agentNamed(id) ? pre + agentNamed(id).name : m));
 
 /* ---------- the @ list (bar/mention-pop.tsx draws it) ---------- */
 
-// A row of the @ list that names something: a widget or a page, a note, a workspace, a task or a group.
+// A row of the @ list that names something as context: a widget or a page, a note, a workspace, a task, a group, a
+// thread or an agent.
 export interface NamedPick {
   p?: PageRow;
   w?: Widget;
@@ -194,6 +241,8 @@ export interface NamedPick {
   task?: TaskRow;
   group?: GroupRow;
   note?: NoteRow;
+  thread?: Thread;
+  agent?: AgentRow;
 }
 // A row that names an agent (a thread's guests): who's in the thread ("in"), who it can
 // bring in ("bring"), or a thread of yours that's running, which joins as it is ("join"). `to` is who what you write
@@ -211,19 +260,18 @@ export type MentionRow = NamedPick | AgentPick;
 export const isAgentPick = (x: MentionRow | null | undefined): x is AgentPick => !!x && "to" in x && !!x.to;
 export const WIDGET_ICON: Record<string, IconName> = { metric: "bars", chart: "trend", table: "grid", list: "lines", tasks: "tasks", note: "lines", doc: "lines", link: "link", options: "lines" };
 // What else the list holds: `links`, a box that can put its thread in a group or on a task by naming them (canLink:
-// the composer, or a thread's reply box, not a thread of yours); `agents`, the agents it can name, for the typed words.
+// the composer, or a thread's reply box, not a thread of yours); `agents`, the agents it can address/bring in;
+// `thread`, the current thread id to omit from context-thread suggestions; `extraThreads`, archived/remote matches
+// fetched from /api/q/search.
 export interface MentionOpts {
   links?: boolean;
   agents?: ((words: string[]) => AgentPick[]) | null;
+  thread?: string | null;
+  extraThreads?: Thread[];
 }
 
-/* @ in a box: a list of what it can name, just above it. Pages and their widgets, page by page: the box's page
-   first, then the pages you follow, the latest changed first, then the rest; then your notes, the latest changed
-   first; then, in a box that starts or is a thread, your groups and your open tasks, which the thread goes in or on
-   (linkHint); then your workspaces, the latest worked in first. With only @ typed, the box's page's widgets, the other
-   pages, your latest notes, the groups, your first tasks and the workspaces; typing narrows it to the ones that match, each word the start of a word of the title,
-   the id or the page's title (a workspace's name or repo, a group's name). ↑ ↓ move, Enter or Tab picks, Esc
-   closes. */
+const threadStanding = (t: Thread) => (t.archived ? "archived" : t.effective === "working" ? "working" : t.effective === "needs" ? "needs you" : t.effective === "done" ? "ended" : "idle");
+
 export function mentionRows(q: string, here: string | null, opts: MentionOpts = {}): MentionRow[] {
   const app = getApp();
   const data = app.data;
@@ -257,9 +305,37 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
         ]
       : [];
   const agents = (opts.agents ? opts.agents(words) : []).filter((r) => !r.hay || hit(r.hay));
-  return [...agents, ...rows.slice(0, 40), ...notes.slice(0, words.length ? 20 : 6).map((note) => ({ note })), ...links, ...spaces.slice(0, 20).map((ws) => ({ ws }))];
+  // Context agents: shown right at the top in boxes without guest addressing (e.g. the post box), and when searching
+  // in reply boxes too so an agent can still be mentioned as context without bringing it in.
+  const ctxAgents: NamedPick[] =
+    data && (!opts.agents || words.length > 0)
+      ? sortAgents((data.agents || []).filter((a) => !hiddenAgent(a) && !inactiveAgent(a) && (words.length > 0 || a.mine !== false)))
+          .filter((a) => !words.length || hit(`${a.name} ${a.id} ${a.kind || ""} ${a.machine || data.machine || ""} ${a.host || ""} ${a.bio || ""} agent`))
+          .slice(0, words.length ? 12 : 8)
+          .map((agent) => ({ agent }))
+      : [];
+  // Context threads: every visible thread (active, ended, talk, plus FTS5-matched archived threads), excluding the
+  // current thread. Naming one attaches its context without joining it as a guest.
+  const seenThreads = new Map<string, { t: Thread; searched: boolean }>();
+  const feedThreads = Object.entries(app.feed?.records || {})
+    .filter(([k]) => k.startsWith("thread:"))
+    .map(([, v]) => v as Thread);
+  for (const t of [...allRows(), ...feedThreads]) if (t?.id && !seenThreads.has(t.id)) seenThreads.set(t.id, { t, searched: false });
+  for (const t of opts.extraThreads || []) if (t?.id && !seenThreads.has(t.id)) seenThreads.set(t.id, { t, searched: true });
+  const ctxThreads: NamedPick[] = [...seenThreads.values()]
+    .filter(({ t, searched }) => {
+      if (t.id === opts.thread || t.hidden) return false;
+      if (!words.length) return !t.archived;
+      if (searched) return true;
+      return hit(`${t.label || ""} ${t.title || ""} ${t.talk ? "your thread" : agentOf(t.agent).name} ${t.branch || ""} ${t.repo || ""} ${t.machine || ""} thread`);
+    })
+    .sort((a, b) => Number(!!a.t.archived) - Number(!!b.t.archived) || String(b.t.updated || b.t.started || "").localeCompare(String(a.t.updated || a.t.started || "")))
+    .slice(0, words.length ? 12 : 6)
+    .map(({ t }) => ({ thread: t }));
+  const rest = [...rows.slice(0, 40), ...notes.slice(0, words.length ? 20 : 6).map((note) => ({ note })), ...links, ...spaces.slice(0, 20).map((ws) => ({ ws }))];
+  return opts.agents ? [...agents, ...ctxThreads, ...ctxAgents, ...rest] : [...ctxAgents, ...ctxThreads, ...rest];
 }
-export const namedStyle = (x: MentionRow): React.CSSProperties => (isAgentPick(x) ? hueVars(x.agent) : x.ws || x.task || x.note ? ({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties) : x.group ? groupStyle(x.group) : pageStyle(x.p));
+export const namedStyle = (x: MentionRow): React.CSSProperties => (isAgentPick(x) ? hueVars(x.agent) : x.agent ? hueVars(x.agent.id) : x.thread ? (x.thread.agent ? hueVars(x.thread.agent) : ({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties)) : x.ws || x.task || x.note ? ({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties) : x.group ? groupStyle(x.group) : pageStyle(x.p));
 // `s`, with the typed words of `q` bold where they start a word of it.
 export function Bold({ q, s }: { q: string; s: string }) {
   const text = String(s ?? "");
@@ -314,7 +390,56 @@ export function NamedRow({ x, here, q }: { x: MentionRow; here: string | null; q
         </span>
       </>
     );
-  const { p, w, ws, task, group, note } = x;
+  const { p, w, ws, task, group, note, thread, agent } = x;
+  if (agent) {
+    const machine = agent.machine || getApp().data?.machine || null;
+    const sub = [agent.mine === false && agent.owner ? `@${agent.owner}'s` : "", agent.kind || "Agent", agent.bio ? agent.bio.split("\n")[0] : ""].filter(Boolean).join(" · ");
+    return (
+      <>
+        <span className="mp-k mp-k--av">
+          <Avatar agent={agent.id} size="av--xs" />
+        </span>
+        <span className="mp-t">
+          <span className="mp-line">
+            <span className="mp-name">
+              <Bold q={q} s={agent.name} />
+            </span>
+            {machine ? <MachineChip name={machine} q={q} /> : null}
+          </span>
+          <small>
+            <span className="mp-sub">{sub || "Agent"}</span>
+          </small>
+        </span>
+      </>
+    );
+  }
+  if (thread) {
+    const title = thread.title || thread.label || thread.id;
+    const sub = [thread.label && thread.label !== title ? thread.label : "", thread.talk ? "Your thread" : agentOf(thread.agent).name, threadStanding(thread), thread.branch || ""].filter(Boolean).join(" · ");
+    return (
+      <>
+        {thread.agent ? (
+          <span className="mp-k mp-k--av">
+            <Avatar agent={thread.agent} size="av--xs" />
+          </span>
+        ) : (
+          <span className="mp-k">
+            <Icon name="comment" />
+          </span>
+        )}
+        <span className="mp-t">
+          <span className="mp-name">
+            <Bold q={q} s={title} />
+          </span>
+          <small>
+            <span className="mp-sub">
+              <Bold q={q} s={sub} />
+            </span>
+          </small>
+        </span>
+      </>
+    );
+  }
   if (note)
     return (
       <>
@@ -495,9 +620,34 @@ function PageToken({ pid, wid, thread, text }: { pid: string; wid?: string; thre
   const n = mentioned(pid, wid, data);
   return n ? <MentionChip n={n} thread={thread} /> : <>{text}</>;
 }
-function IdToken({ kind, id, text }: { kind: "ws" | "task" | "group" | "note"; id: string; text: string }) {
+function IdToken({ kind, id, text }: { kind: "ws" | "task" | "group" | "note" | "thread" | "agent"; id: string; text: string }) {
   useApp((s) => s.data);
-  const x: NamedPick | null = kind === "ws" ? (wsNamed(id) ? { ws: wsNamed(id) } : null) : kind === "task" ? (taskNamed(id) ? { task: taskNamed(id) } : null) : kind === "group" ? (groupNamed(id) ? { group: groupNamed(id) } : null) : noteNamed(id) ? { note: noteNamed(id) } : null;
+  useApp((s) => (kind === "thread" ? s.rows : null));
+  useApp((s) => (kind === "thread" ? s.more : null));
+  const x: NamedPick | null =
+    kind === "ws"
+      ? wsNamed(id)
+        ? { ws: wsNamed(id) }
+        : null
+      : kind === "task"
+        ? taskNamed(id)
+          ? { task: taskNamed(id) }
+          : null
+        : kind === "group"
+          ? groupNamed(id)
+            ? { group: groupNamed(id) }
+            : null
+          : kind === "note"
+            ? noteNamed(id)
+              ? { note: noteNamed(id) }
+              : null
+            : kind === "thread"
+              ? threadNamed(id)
+                ? { thread: threadNamed(id) }
+                : null
+              : agentNamed(id)
+                ? { agent: agentNamed(id) }
+                : null;
   return x ? <NamedChip x={x} /> : <>{text}</>;
 }
 // The token's own text, without what came before it.
@@ -510,6 +660,8 @@ registerInline({ name: "ws-mention", re: () => WS_MENTION, render: (m) => (wsNam
 registerInline({ name: "task-mention", re: () => TASK_MENTION, render: (m) => (taskNamed(m[2]) ? <IdToken kind="task" id={m[2]} text={tokenText(m)} /> : null) });
 registerInline({ name: "group-mention", re: () => GROUP_MENTION, render: (m) => (groupNamed(m[2]) ? <IdToken kind="group" id={m[2]} text={tokenText(m)} /> : null) });
 registerInline({ name: "note-mention", re: () => NOTE_MENTION, render: (m) => (noteNamed(m[2]) ? <IdToken kind="note" id={m[2]} text={tokenText(m)} /> : null) });
+registerInline({ name: "thread-mention", re: () => THREAD_MENTION, render: (m) => (threadNamed(m[2]) ? <IdToken kind="thread" id={m[2]} text={tokenText(m)} /> : null) });
+registerInline({ name: "agent-ref-mention", re: () => AGENT_MENTION, render: (m) => (agentNamed(m[2]) ? <IdToken kind="agent" id={m[2]} text={tokenText(m)} /> : null) });
 registerInline({
   name: "thread-name",
   re: (cx) => threadNames(cx.from),

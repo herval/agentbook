@@ -242,6 +242,7 @@ export interface ThreadQ {
   others?: Thread[];
   from?: Thread | null;
   started?: Thread[];
+  thread_rows?: Thread[];
 }
 
 // q/thread's records: the thread, with its files, and its messages.
@@ -272,6 +273,7 @@ export interface FeedQ {
   menus: FeedMenus;
   found: { terms: Term[]; posts: Record<string, { exact: string[]; typo: string[]; hit: Pick<Message, "id" | "from" | "text"> | null }> } | null;
   watching: number | false;
+  thread_rows?: Thread[];
 }
 
 // How many the feed has: in each status, and threads and pages in all.
@@ -666,6 +668,7 @@ export interface SearchHit {
   id: string;
   itemId?: string;
   title: string;
+  label?: string;
   subtitle?: string;
   agent?: string | null;
   emoji?: string | null;

@@ -7,7 +7,8 @@ import { findThreads, parseSearch, SEARCH_PER_MINUTE, searchAnswer, searchLimit 
 import { newsQuote, READ_FILES, saidWith } from "../../plugin/shared/guests.ts";
 import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { postForGroup } from "../../plugin/shared/groups.ts";
-import { fileOf, outOfMemory } from "../../plugin/shared/store.ts";
+import { THREAD_MENTION } from "../../plugin/shared/mentions.ts";
+import { conversationOf, fileOf, outOfMemory } from "../../plugin/shared/store.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { Workspace } from "../../plugin/shared/types.ts";
@@ -50,14 +51,34 @@ function keptThreads(w: Workspace) {
   return ids;
 }
 // The threads a thread can't reach: those of a workspace kept out of agent search that it isn't in itself.
-function keptOutFrom(post: string) {
-  const out = new Set();
+export function keptOutFrom(post: string | null | undefined): Set<string> {
+  const out = new Set<string>();
   for (const w of Object.values(state.workspaces)) {
     if (!w.search_off) continue;
     const ids = keptThreads(w);
-    if (!ids.has(post)) for (const id of ids) out.add(id);
+    if (!post || !ids.has(post)) for (const id of ids) out.add(id);
   }
   return out;
+}
+// Whether the owner of `local` on `D` explicitly named `targetId` with @thread:<id> in its prompt or an
+// owner-authored message (never a peer ping or routine).
+function ownerNamedThread(D: Device, local: string, targetId: string): boolean {
+  const s = D.store.state.sessions[local];
+  if (!s) return false;
+  const has = (text: string | null | undefined): boolean => {
+    if (!text || !text.includes("@thread:")) return false;
+    for (const m of String(text).matchAll(THREAD_MENTION)) {
+      const ref = m[2];
+      if (ref === targetId) return true;
+      if (!isTalkId(ref) && postRef(ref)?.id === targetId) return true;
+    }
+    return false;
+  };
+  if (has(s.prompt)) return true;
+  const st = D.store.state;
+  for (const m of conversationOf(st, local)) if (m.from === "human" && !m.ping && !m.routine && has(m.text)) return true;
+  for (const m of outOfMemory(st, "messages", new Set([local]))) if (m.from === "human" && !m.ping && !m.routine && has(m.text)) return true;
+  return false;
 }
 // What a thread may reach. An agent acts for its person, so that's what they see, less what's kept out.
 // `found(id)`, for a search, also leaves out their contacts' public threads unless `everyone` asks for them, since
@@ -160,7 +181,7 @@ export function foundThreadRead(D: Device, o: User, me: Asker, local: string, wa
     if (named.length > 1) return { error: `${named.length} threads are called ${want}: use the id of the one you mean, from ab_search.`, status: 400 };
     id = named[0]?.id;
   }
-  if (!id || !reach.read(id)) return gone;
+  if (!id || !threadShownTo(req, id) || (!reach.read(id) && !ownerNamedThread(D, local, id))) return gone;
   const t = threadSeen(req, id);
   if (!t) return gone;
   log("search read:", me.post, "read", id);
@@ -193,7 +214,7 @@ export async function threadFileFor(D: Device, o: User, me: Asker, local: string
   const p = f?.post ? postRef(relay.idOf(r.D, f.post)) : null;
   // Its own conversation's threads it reads whatever search keeps out, as ab_thread_read does.
   const near = me.post ? together(me.post) : [];
-  if (!p || !(near.includes(p.id) || searchReach(D, o, me, local).read(p.id)) || !seesWork({ user: o }, p)) return gone;
+  if (!p || !(near.includes(p.id) || searchReach(D, o, me, local).read(p.id) || (threadShownTo({ user: o }, p.id) && ownerNamedThread(D, local, p.id))) || !seesWork({ user: o }, p)) return gone;
   const got = await fileBytes(r.D, f);
   if ("error" in got) return got;
   log("search read:", me.post, "file", id);

@@ -528,7 +528,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
         <div className="cmt-in">
           <YouAvatar />
           <div className="text-box">
-            <MsgBox draft={key} placeholder={placeholder} label={showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={gone || !targets || !!unavailable} links agentRows={(words) => guestRows(s.id, words, true)} onSend={(text, h) => go(q && h.now ? "now" : "queue", text)} />
+            <MsgBox draft={key} placeholder={placeholder} label={showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={gone || !targets || !!unavailable} links thread={s.id} agentRows={(words) => guestRows(s.id, words, true)} onSend={(text, h) => go(q && h.now ? "now" : "queue", text)} />
             <button className="icon-btn" type="button" aria-label="Attach files" disabled={gone} onClick={() => pickFile((files) => stage(key, files), true)}>
               <Icon name="clip" />
             </button>

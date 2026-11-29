@@ -374,9 +374,10 @@ export function viewForReq(req: Viewer): View {
   v.notes = req.user ? Object.values(state.notes).filter((n) => noteSeen(req, n)).map((n) => noteFor(req, n, nk)).sort((a, b) => b.updated.localeCompare(a.updated)) : [];
   v.workspaces = req.user ? Object.values(state.workspaces).filter((w) => w.owner === req.user.id).map((w) => workspaceView(w, v.sessions)) : [];
   v.tasks = req.user ? tasksFor(req.user.id, v) : [];
-  // Titles taken from a prompt that names a task or a group read their names (titleNamed).
-  const names = namesFor(req, v.sessions);
-  if (names) for (const s of v.sessions) s.title = titleNamed(s.title, ...names);
+  // Titles taken from a prompt that names a task, group, note, thread or agent read their names (titleNamed).
+  const allTitles = [...v.sessions, ...(v.talks || [])];
+  const names = namesFor(req, allTitles);
+  if (names) for (const s of allTitles) s.title = titleNamed(s.title, ...names);
   v.connectors = req.user ? connectors.summary(req.user.id) : [];
   // Their images for cloud machines, briefly: a page that shows them asks for the rest when this changes.
   v.images = req.user && imagesOf ? imagesOf(req.user.id) : [];
@@ -589,6 +590,8 @@ export function threadSeen(req: Viewer, id: string): ThreadSnapshot | null {
     const tk = talkOf(id);
     if (!talkSeen(req, tk)) return null;
     const { last_messages, ...record } = talkRecord(req, tk);
+    const names = namesFor(req, [record]);
+    if (names) record.title = titleNamed(record.title, ...names);
     return { record: { ...record, questions: talkQuestions(req, tk) }, messages: talkConversation(req, tk), live: null, runs: null, work: false };
   }
   const t = threadDetail(req, id);

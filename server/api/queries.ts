@@ -23,7 +23,8 @@ import { isOwner, ownerName } from "../core/refs.ts";
 import { postOr404, seesWork, sharedOf } from "../core/follows.ts";
 import { readOf } from "../core/commands.ts";
 import { live, news } from "../core/services.ts";
-import { aroundThread, feedSeen, threadSeen, viewForReq } from "./views.ts";
+import { aroundThread, feedSeen, rowsFor, threadSeen, viewForReq } from "./views.ts";
+import { mentionedThreadIds } from "./mentions.ts";
 import { prLooked } from "./prs.ts";
 import { MIME } from "./files.ts";
 import { TYPES } from "./static.ts";
@@ -79,8 +80,10 @@ queryRoute("/api/q/thread/:id", (req, res, { params, query }) => {
   const records: ThreadRecords = {};
   records[`thread:${id}`] = t.record;
   for (const m of shown) records[`message:${m.id}`] = m;
+  const refIds = mentionedThreadIds([t.record.prompt, t.record.text, ...shown.map((m) => m.text)]);
+  const thread_rows = refIds.size ? rowsFor(req, (s) => refIds.has(s.id), { talks: true }) : undefined;
   const watching = !before && end === t.messages.length && !!query.get("live") && live.watchThread(req, query.get("live"), id, t, { messages: shown, since: older ? shown[0].at || "" : "" });
-  return { records, thread: `thread:${id}`, messages: shown.map((m) => `message:${m.id}` as const), older, earlier: start, live: t.live, runs: t.runs, work: t.work, watching, ...(before || t.record.talk ? {} : aroundThread(req, t.record)) };
+  return { records, thread: `thread:${id}`, messages: shown.map((m) => `message:${m.id}` as const), older, earlier: start, live: t.live, runs: t.runs, work: t.work, watching, ...(thread_rows?.length ? { thread_rows } : {}), ...(before || t.record.talk ? {} : aroundThread(req, t.record)) };
 });
 // The page's chrome (side.ts): everything but threads, by `type:id`, with the rows of the threads that are open or
 // that it names. With `live`, that page hears from then on what changes in it (live.ts: `side`).
@@ -125,7 +128,16 @@ queryRoute("/api/q/feed", (req, res, { query }) => {
     terms: f.search.terms,
     posts: Object.fromEntries(shown.filter((it) => it.kind === "thread" && f.search.posts.has(it.x.id)).map((it) => [it.x.id, ((r) => ({ exact: [...r.exact], typo: [...r.typo], hit: r.hit }))(f.search.posts.get(it.x.id))])),
   };
-  return { records, list, next, live: now, counts: f.counts, menus: f.menus, found: found || null, watching };
+  const refTexts: (string | null | undefined)[] = [];
+  for (const it of shown) {
+    if (it.kind !== "thread") continue;
+    const rec = records[it.key] as { prompt?: string | null; text?: string | null; last_messages?: { text?: string | null }[] } | undefined;
+    if (!rec) continue;
+    refTexts.push(rec.prompt, rec.text, ...(rec.last_messages || []).map((m) => m.text));
+  }
+  const refIds = mentionedThreadIds(refTexts);
+  const thread_rows = refIds.size ? rowsFor(req, (s) => refIds.has(s.id), { talks: true }) : undefined;
+  return { records, list, next, live: now, counts: f.counts, menus: f.menus, found: found || null, watching, ...(thread_rows?.length ? { thread_rows } : {}) };
 });
 
 // Search every message of the posts you may see, for q/feed (feed.ts searches the rest of a post). For each post

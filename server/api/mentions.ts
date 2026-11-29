@@ -1,0 +1,152 @@
+// Resolving @thread:<id> and @agent:<id> context mentions on the server: permission checks, inline summaries for
+// mentionNote (plugin/shared/mentions.ts), and referenced-thread discovery for UI rows.
+
+import { AGENT_MENTION, THREAD_MENTION } from "../../plugin/shared/mentions.ts";
+import type { NamedAgent, NamedThread } from "../../plugin/shared/mentions.ts";
+import { PING_HEAD } from "../../plugin/shared/guests.ts";
+import { isTalkId, talkText, talkTitle } from "../../plugin/shared/talks.ts";
+import { conversationOf, sessionDetail } from "../../plugin/shared/store.ts";
+import { agentPublic } from "../policy.ts";
+import { accounts, relay } from "../core/state.ts";
+import type { Viewer } from "../core/http.ts";
+import { agentRef, allPosts, isOwner, ownerName, ownerOf, postRef } from "../core/refs.ts";
+import { isContact, seesPost, seesWork } from "../core/follows.ts";
+import { postLink, titleOf } from "./cli.ts";
+import { talkConversation, talkOf, talkPerson, talkRecord, talkSeen } from "./talks.ts";
+import { keptOutFrom } from "./thread-search.ts";
+
+// Strip trailing agentbook context notes and peer-ping headers so referencing a thread never recursively embeds old
+// Named: blocks from its messages.
+function stripAgentNote(text: string | null | undefined): string {
+  return String(text || "")
+    .replace(PING_HEAD, "")
+    .split(/\n\n(?:Named|Attached files|From your thread since your last turn):\n/)[0]
+    .trim();
+}
+
+// The threads a message names with @thread:<id> that its sender may see, by matched token id, with compact inline
+// context (title, status, latest results and recent messages) for mentionNote. Empty when it names none.
+export function threadsNamed(req: Viewer, text: string | null | undefined): Record<string, NamedThread> {
+  if (!req.user || !text || !text.includes("@thread:")) return {};
+  const out: Record<string, NamedThread> = {};
+  for (const m of String(text).matchAll(THREAD_MENTION)) {
+    const ref = m[2];
+    if (ref in out) continue;
+    if (isTalkId(ref)) {
+      const tk = talkOf(ref);
+      if (!tk || !talkSeen(req, tk)) continue;
+      const mine = tk.owner === req.user.id;
+      const rec = talkRecord(req, tk);
+      const convo = talkConversation(req, tk);
+      const person = talkPerson(tk);
+      const last = convo
+        .filter((msg) => !msg.queued && msg.text)
+        .slice(-3)
+        .map((msg) => {
+          const gp = msg.guest ? postRef(msg.guest) : null;
+          return {
+            from: msg.from === "human" ? person : gp?.s.label || "agent",
+            text: stripAgentNote(msg.text),
+          };
+        })
+        .filter((msg) => msg.text);
+      out[ref] = {
+        id: tk.id,
+        talk: true,
+        title: talkTitle(tk),
+        whose: mine ? undefined : `@${accounts.byId(tk.owner)?.username || tk.by || "someone"}`,
+        status: tk.archived ? "archived" : rec.effective,
+        link: postLink(tk.id),
+        description: stripAgentNote(talkText(tk)) || null,
+        last,
+        can_read: true,
+      };
+      continue;
+    }
+    const p = postRef(ref);
+    if (!p || !seesPost(req, p)) continue;
+    const mine = isOwner(req, p.D);
+    const workOk = seesWork(req, p);
+    const d = sessionDetail(p.D.store.state, p.local);
+    const showAgent = mine || (agentPublic(p.agent) && isContact(req, ownerOf(p.D)?.id));
+    const person = ownerOf(p.D)?.display_name || ownerOf(p.D)?.username || "the person";
+    const results = workOk ? (p.s.updates || []).filter((u) => !u.changes && u.text).slice(-3).map((u) => u.text) : [];
+    const msgs = conversationOf(p.D.store.state, p.local).filter((msg) => !msg.queued && !msg.command && msg.text);
+    const last = msgs
+      .slice(-3)
+      .map((msg) => ({
+        from: msg.ping ? `${msg.ping.from_label} -> ${p.s.label || "agent"}` : msg.from === "human" ? person : p.s.label || (showAgent ? p.agent?.name : null) || "agent",
+        text: stripAgentNote(msg.text),
+      }))
+      .filter((msg) => msg.text);
+    out[ref] = {
+      id: p.id,
+      label: p.s.label || null,
+      title: titleOf(p.s),
+      agent: showAgent ? p.agent?.name || null : null,
+      whose: mine ? undefined : `@${ownerName(p.D)}`,
+      status: p.s.archived ? "archived" : d.effective,
+      repo: p.s.repo || null,
+      branch: p.s.branch || null,
+      link: postLink(p.id),
+      description: p.s.text || null,
+      results,
+      last,
+      can_read: true,
+    };
+  }
+  return out;
+}
+
+// The agents a message names with @agent:<id> that its sender may see, by matched token id, with their metadata and
+// active threads (excluding any workspace kept out of agent search from `fromPost`) for mentionNote.
+export function agentsNamed(req: Viewer, text: string | null | undefined, fromPost?: string | null): Record<string, NamedAgent> {
+  if (!req.user || !text || !text.includes("@agent:")) return {};
+  const out: Record<string, NamedAgent> = {};
+  let kept: Set<string> | null = null;
+  for (const m of String(text).matchAll(AGENT_MENTION)) {
+    const ref = m[2];
+    if (ref in out) continue;
+    const a = agentRef(ref);
+    if (!a) continue;
+    const mine = isOwner(req, a.D);
+    if (!mine && !(agentPublic(a.a) && isContact(req, ownerOf(a.D)?.id))) continue;
+    if (!kept) kept = keptOutFrom(fromPost);
+    const threads = [...allPosts()]
+      .filter((p) => relay.idOf(p.D, p.s.agent) === a.id && !p.s.archived && !p.s.hidden && !kept.has(p.id) && seesPost(req, p))
+      .sort((x, y) => String(y.s.updated || y.s.started || "").localeCompare(String(x.s.updated || x.s.started || "")))
+      .slice(0, 3)
+      .map((p) => ({
+        id: p.id,
+        label: p.s.label || null,
+        title: titleOf(p.s),
+        status: sessionDetail(p.D.store.state, p.local).effective,
+      }));
+    const host = a.a.host || relay.infoOf(a.D)[`agent:${a.local}`]?.host || null;
+    out[ref] = {
+      id: a.id,
+      name: a.a.name,
+      kind: a.a.kind || null,
+      machine: mine ? a.D.name : null,
+      host: mine ? host : null,
+      whose: mine ? undefined : `@${ownerName(a.D)}`,
+      bio: a.a.bio || null,
+      online: mine ? relay.online(a.D) : undefined,
+      threads,
+    };
+  }
+  return out;
+}
+
+// Every thread id named with @thread:<id> across `texts`, resolved through folded session ids.
+export function mentionedThreadIds(texts: (string | null | undefined)[]): Set<string> {
+  const ids = new Set<string>();
+  for (const text of texts) {
+    if (!text || !text.includes("@thread:")) continue;
+    for (const m of String(text).matchAll(THREAD_MENTION)) {
+      const ref = m[2];
+      ids.add(isTalkId(ref) ? ref : postRef(ref)?.id || ref);
+    }
+  }
+  return ids;
+}

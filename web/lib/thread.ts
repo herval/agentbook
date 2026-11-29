@@ -4,7 +4,7 @@
 import { useEffect } from "react";
 import { dropWatch, getJSON, loader, query } from "./api.ts";
 import { isTalkId } from "./format.ts";
-import { getApp, setApp, useApp } from "./store.ts";
+import { getApp, setApp, takeRows, useApp } from "./store.ts";
 import type { OpenThread } from "./store.ts";
 import type { Changes, Message, RunSeen, Step, Steps, ThreadDetail, ThreadQ } from "./types.ts";
 
@@ -33,6 +33,7 @@ export async function openThread(id: string, { bar = false, around }: { bar?: bo
   const talk = isTalkId(id);
   const [q, steps, chg] = await Promise.all([query("/api/q/thread/:id", { id, n: 100, ...(around ? { around } : {}), ...(s.liveId ? { live: s.liveId } : {}) }), talk ? null : getJSON<Steps>(`/api/sessions/${enc(id)}/steps`), talk || bar ? null : getJSON<Changes>(changesUrl(id))]).finally(() => asking === id && (asking = null));
   if (getApp().open?.id !== id) return void (held.length = 0);
+  if (q?.thread_rows?.length) takeRows(q.thread_rows);
   setOpen({ detail: q && threadDetailOf(q), gone: !q, steps, chg, loading: false });
   for (const [event, d] of held.splice(0)) heardLive(event, d);
 }
@@ -73,6 +74,7 @@ export const loadOlder = loader(async () => {
   const q = await query("/api/q/thread/:id", { id: t.id, n: 100, before: t.older });
   const now = getApp().open?.detail;
   if (!q || now?.id !== t.id) return;
+  if (q.thread_rows?.length) takeRows(q.thread_rows);
   const have = new Set(now.messages.map((m) => m.id));
   setOpen({ detail: { ...now, messages: [...q.messages.map((k) => q.records[k] as Message).filter((m) => !have.has(m.id)), ...now.messages], older: q.older, earlier: q.earlier || 0 } });
 });

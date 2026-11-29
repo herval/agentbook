@@ -7,7 +7,7 @@
 import { feedQuery } from "../../plugin/shared/api.ts";
 import { useEffect } from "react";
 import { dropWatch, query } from "./api.ts";
-import { getApp, setApp, useApp } from "./store.ts";
+import { getApp, setApp, takeRows, useApp } from "./store.ts";
 import type { FeedList, FeedQ, LiveLine } from "./types.ts";
 
 export const FEED_N = 20;
@@ -52,6 +52,7 @@ export async function loadFeed(ask: string, { more = false, n = FEED_N } = {}) {
   try {
     const q = await query("/api/q/feed", { ...feedQuery(new URLSearchParams(ask)), n, ...(more ? { after: F.next } : {}), ...(liveId ? { live: liveId } : {}) }, { signal: ctl.signal });
     if (!q) return;
+    if (q.thread_rows?.length) takeRows(q.thread_rows);
     const search = new URLSearchParams(ask).get("q") || "";
     if (more) {
       const now = getApp().feed;
