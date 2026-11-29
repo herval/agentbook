@@ -821,7 +821,10 @@ body.compose-sheet-open { overflow: hidden; }
 }
 .compose-sheet-scrim {
   position: fixed;
-  inset: 0;
+  top: -120px;
+  right: 0;
+  bottom: -240px;
+  left: 0;
   z-index: 34;
   background: rgba(18, 24, 33, 0.42);
   animation: compose-fade 0.16s ease;
@@ -840,6 +843,18 @@ body.compose-sheet-open { overflow: hidden; }
   box-shadow: 0 -10px 36px rgba(18, 24, 33, 0.18);
   animation: compose-rise 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   overscroll-behavior: contain;
+}
+/* Extend the sheet's white background past its bottom edge so iOS Safari's translucent floating URL/accessory bar
+   and bounce area show seamless white instead of leaking the feed underneath. */
+.compose--sheet::after {
+  content: "";
+  position: absolute;
+  top: calc(100% - 1px);
+  right: 0;
+  left: 0;
+  height: 60vh;
+  background: var(--card);
+  pointer-events: none;
 }
 .compose--sheet > form { display: flex; flex-direction: column; min-height: 0; }
 .compose--sheet.is-kbd { padding-bottom: 10px; }
