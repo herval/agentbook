@@ -2454,6 +2454,43 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
 .cn-kv-k { display: block; color: var(--ink-3); font-size: 11.5px; font-weight: 550; margin-bottom: 2px; }
 .cn-kv-v { display: block; color: var(--ink); font-size: 13px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
 
+.cn-repos { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }
+.cn-repos-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 11px; background: var(--well); border-bottom: 1px solid var(--line); font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+.cn-repos-h small { font-size: 11.5px; font-weight: 500; color: var(--ink-3); }
+.cn-repos-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--card); }
+.cn-repos-search { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 0 8px; height: 28px; border-radius: 8px; background: var(--well); color: var(--ink-3); }
+.cn-repos-search:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink); background: var(--card); color: var(--ink); }
+.cn-repos-search svg.i { width: 13px; height: 13px; flex: none; }
+.cn-repos-search input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--ink); outline: none; }
+.cn-repos-search input::placeholder { color: var(--ink-3); }
+.cn-repos-pill { flex: none; height: 28px; padding: 0 9px; border: 0; border-radius: 8px; background: var(--well); color: var(--ink-2); font-size: 12px; font-weight: 550; white-space: nowrap; }
+.cn-repos-pill:hover { color: var(--ink); }
+.cn-repos-pill.is-on { background: var(--ink); color: #fff; }
+.cn-repos-list { margin: 0; padding: 0; list-style: none; }
+.cn-repos-list.is-scroll { max-height: 290px; overflow-y: auto; overscroll-behavior: contain; }
+.cn-repos-empty { margin: 0; padding: 14px 12px; color: var(--ink-3); font-size: 12.5px; text-align: center; }
+.cn-repo-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+.cn-repo-row:last-child { border-bottom: 0; }
+.cn-repo-link { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.cn-repo-link:hover { text-decoration: none; }
+.cn-repo-link:hover b { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 2px; }
+.cn-repo-link svg.i { width: 14px; height: 14px; color: var(--ink-3); flex: none; }
+.cn-repo-meta { flex: 1; min-width: 0; }
+.cn-repo-meta b { display: block; font-size: 13px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-repo-meta small { display: block; font-size: 11px; font-family: var(--mono); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-repo-cnt { flex: none; padding: 1px 6px; border-radius: 6px; background: var(--well); color: var(--ink-2); font-size: 11px; font-weight: 550; white-space: nowrap; }
+.cn-repo-seg { flex: none; }
+.cn-repo-seg button { padding: 3px 7px; font-size: 11.5px; }
+.cn-repos-more { display: block; width: 100%; padding: 6px 10px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink-2); font-size: 12px; font-weight: 550; text-align: center; }
+.cn-repos-more:hover { background: var(--well); color: var(--ink); }
+
+.ws-issues-sec { display: grid; gap: 8px; }
+.ws-issues-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ws-issues-head b { font-size: 14px; font-weight: 600; }
+.ws-issues-note { display: block; color: var(--ink-3); font-size: 12.5px; line-height: 1.4; }
+.ws-issues-note a { color: var(--ink); font-weight: 550; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.seg button:disabled { opacity: 0.5; cursor: default; }
+
 .cn-alerts { display: grid; gap: 6px; margin: 0 0 12px; }
 .cn-alert { display: flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 9px; background: var(--sun-card); box-shadow: inset 0 0 0 1px var(--sun-edge); font-size: 12.5px; color: var(--ink); line-height: 1.4; }
 .cn-alert--block { align-items: flex-start; }
@@ -2525,6 +2562,8 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
   .cn-card { padding: 14px; }
   .cn-kv { grid-template-columns: minmax(0, 1fr); }
   .cn-alert { flex-wrap: wrap; }
+  .cn-repo-row { flex-wrap: wrap; }
+  .cn-repo-seg { margin-left: auto; }
 }
 
 .toast-act { margin-left: 10px; padding: 0; border: 0; background: none; color: #fff; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }

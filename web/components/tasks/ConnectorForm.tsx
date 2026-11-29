@@ -4,13 +4,13 @@
 // shows in the form.
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { agentName, workspaces } from "../../lib/agents.ts";
+import { agentName, onGitHub, workspaces } from "../../lib/agents.ts";
 import { signedOut } from "../../lib/session.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { Icon } from "../Icon.tsx";
 import { SigninPanel, ghInstallUrl } from "./GitHubApp.tsx";
-import { ConnectorBrand, Field, categoryOf, closeForm, dataOnly, kindOf, kindText, reloadConnectors, secretLabel, setConnUi, signin as startSignin, taskAgents, useConnUi } from "./connectors.tsx";
+import { ConnectorBrand, Field, categoryOf, closeForm, dataOnly, effectiveIssueSync, kindOf, kindText, reloadConnectors, secretLabel, setConnUi, signin as startSignin, taskAgents, useConnUi } from "./connectors.tsx";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 
 // What a connector's form sends (POST /api/connectors): a Data connector's settings and keys, by name; a task
@@ -107,6 +107,7 @@ export function ConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
   if (dataOnly(x, c.kind)) return <DataConnectorForm c={c} x={x} />;
   const kt = kindText(c.kind);
   const toggleState = (v: string, checked: boolean) => setPicked((prev) => (checked ? (prev.includes(v) ? prev : [...prev, v]) : prev.filter((x) => x !== v)));
+  const hasWsSync = c.kind === "github" && workspaces().some((w) => onGitHub(w) && effectiveIssueSync(w, c) !== "off");
   const ws = c.workspace ? workspaces().find((w) => w.id === c.workspace || w.name === c.workspace)?.id || "" : "";
   const aKey = c.kind === "github" ? "a token" : "an API key";
   const keyHelp = editing ? (c.locked ? "the one it has can't be read here: paste it again" : c.key_env ? `from ${c.key_env}; paste one to use it instead` : c.via === "app" ? `signed in with ${k?.name}; paste ${aKey} to use it instead` : "leave it empty to keep the one it has") : kt.keyHelp;
@@ -152,9 +153,9 @@ export function ConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
               </label>
             ))}
           </div>
-          {k.optional ? <small className="muted">Off by default: nothing comes into your Tasks, and GitHub only reads your repos and pull requests as you.</small> : null}
+          {k.optional ? <small className="muted">Off by default: you can also sync assigned or all open issues per GitHub workspace on the GitHub card or in Workspace › Settings.</small> : null}
         </fieldset>
-        <div className="stack conn-task-opts" hidden={k.optional && !picked.length}>
+        <div className="stack conn-task-opts" hidden={k.optional && !picked.length && !hasWsSync}>
           <Field name="teams" label={kt.teams} type="text" defaultValue={(c.teams || []).join(", ")} autoCapitalize={kt.upper ? "characters" : "off"} autoComplete="off" spellCheck={false} placeholder={kt.teamsEmpty} />
           {install ? (
             <small className="conn-hint">
@@ -169,7 +170,7 @@ export function ConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
             <label className="field">
               <span>Their tasks are in</span>
               <select name="workspace" defaultValue={ws}>
-                <option value="">No workspace</option>
+                <option value="">{c.kind === "github" ? "Matching workspace" : "No workspace"}</option>
                 {workspaces().map((w) => (
                   <option key={w.id} value={w.id}>
                     {w.name}

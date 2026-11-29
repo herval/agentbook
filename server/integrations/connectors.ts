@@ -38,6 +38,7 @@ import { SERVER_HOME } from "../config.ts";
 import { ENV as KEY_ENV, isSealed } from "../secrets.ts";
 import type { createSecrets } from "../secrets.ts";
 import { titled } from "../../plugin/shared/text.ts";
+import { githubRepo } from "../../plugin/shared/prs.ts";
 import type { Frame } from "../../plugin/shared/dashboards.ts";
 import type { Storage } from "../../plugin/shared/storage.ts";
 import type { PanelQuery, State, TaskSource } from "../../plugin/shared/types.ts";
@@ -78,9 +79,17 @@ export interface Connector {
   sealed?: Partial<Record<Secret, string>>;
   locked?: string;
 }
+// Per-workspace GitHub issue sync overrides for the connector's owner.
+export interface RepoIssueSync {
+  assigned: string[];
+  all: string[];
+  off: string[];
+  hasOpenOff?: boolean;
+}
 // A connector as its kind gets it, ready to use: with its key.
 export interface ConnectorConf extends Connector {
   key: string;
+  repoSync?: RepoIssueSync;
 }
 // An issue (or a pull request) a kind brings into Tasks, in agentbook's words: a task's source is made of it.
 export interface SourceItem {
@@ -168,6 +177,7 @@ const sealedFor = (id: string, field: Secret) => `connector ${id} ${field}`;
 const EVERY = 120;
 const MIN_EVERY = Number(process.env.AGENTBOOK_CONNECTOR_MIN_EVERY || 30);
 const TICK_MS = Number(process.env.AGENTBOOK_CONNECTOR_TICK_MS || 5000);
+const SYNC_DEBOUNCE_MS = Number(process.env.AGENTBOOK_CONNECTOR_DEBOUNCE_MS ?? (MIN_EVERY <= 1 ? 150 : 1200));
 // A sign-in (with agentbook's GitHub App, or its Linear app) is renewed this long before it runs out, trying again at
 // most this often when it won't be.
 const RENEW_MS = Number(process.env.AGENTBOOK_GITHUB_RENEW_SEC || 1800) * 1000;
@@ -396,8 +406,37 @@ export function createConnectors(host: ConnectorsHost) {
   const src = (c: Connector, i: SourceItem) => ({ connector: c.id, kind: c.kind, id: i.id, key: i.key, url: i.url, title: i.title, state: i.state, state_type: i.state_type, state_id: i.state_id, team: i.team, updated: i.updated });
   const FIELDS = ["connector", "key", "url", "title", "state", "state_type", "state_id", "team"] as const;
 
+  function repoSyncOf(owner: string, cid: string): RepoIssueSync {
+    const assigned: string[] = [];
+    const all: string[] = [];
+    const off: string[] = [];
+    for (const w of Object.values(state.workspaces || {})) {
+      if (w.owner !== owner) continue;
+      const r = githubRepo(w.repo);
+      if (!r) continue;
+      if (w.sync_issues === "assigned") assigned.push(r.slug);
+      else if (w.sync_issues === "all") all.push(r.slug);
+      else if (w.sync_issues === "off") off.push(r.slug);
+    }
+    const offSet = new Set(off.map((s) => s.toLowerCase()));
+    const hasOpenOff =
+      offSet.size > 0 &&
+      Object.values(state.tasks || {}).some(
+        (t) =>
+          t.owner === owner &&
+          !t.done &&
+          !t.removed &&
+          t.source?.connector === cid &&
+          t.source.kind === "github" &&
+          t.source.state_id === "issue" &&
+          offSet.has(String(t.source.team || "").toLowerCase()),
+      );
+    return { assigned, all, off, hasOpenOff };
+  }
+
   // One sync at a time per connector: asking for one while it runs gets that one.
   const running = new Map<string, Promise<Status>>(); // id -> its sync
+  const pendingSync = new Map<string, ReturnType<typeof setTimeout>>();
   function sync(c: Connector, opts?: { fresh?: boolean }) {
     if (!running.has(c.id)) running.set(c.id, syncing(c, opts).finally(() => running.delete(c.id)));
     return running.get(c.id);
@@ -414,7 +453,8 @@ export function createConnectors(host: ConnectorsHost) {
       if (!owner) throw new Error(c.owner ? `No account here is called ${c.owner}.` : "This agentbook has no account yet.");
       const key = keyOf(c);
       if (!key) throw new Error(c.api_key.startsWith("$") ? `${c.api_key.slice(1)} isn't set where agentbook runs.` : "It has no API key.");
-      const conf = { ...c, key };
+      const repoSync = c.kind === "github" ? repoSyncOf(owner.id, c.id) : undefined;
+      const conf: ConnectorConf = { ...c, key, ...(repoSync ? { repoSync } : {}) };
       // A kind that manages machines (boat) has nothing to pull: a sync is its key checked again, when its person asks
       // (`fresh`) or nothing's known of it yet (after a restart). `lacks`: what the key can't be seen to do.
       if (!st.who || (fresh && kind.machines)) st.who = await kind.check(key, conf);
@@ -425,7 +465,8 @@ export function createConnectors(host: ConnectorsHost) {
       if (kind.machines && host.tend) await Promise.resolve(host.tend(c, owner.id)).catch((e) => log(`connector ${c.id}: ${e.message}`));
       const items = kind.pull ? await kind.pull(conf) : null;
       if (items) await syncTasks(c, conf, kind, owner.id, items);
-      Object.assign(st, { synced: new Date().toISOString(), error: null, count: items ? items.length : null });
+      const activeTaskSync = !repoSync || c.states.length > 0 || repoSync.assigned.length > 0 || repoSync.all.length > 0;
+      Object.assign(st, { synced: new Date().toISOString(), error: null, count: items && activeTaskSync ? items.length : null });
     } catch (e) {
       st.error = e.message;
       log(`connector ${c.id}: ${e.message}`);
@@ -444,9 +485,10 @@ export function createConnectors(host: ConnectorsHost) {
     if (fresh.length) {
       const open = Object.values(state.tasks).filter((t) => t.owner === owner && !t.done && !t.removed);
       const top = open.length ? Math.min(...open.map((t) => t.rank)) : 0;
-      const workspace = host.workspaceOf(owner, c.workspace);
+      const fallbackWs = host.workspaceOf(owner, c.workspace);
       fresh.forEach((i, n) => {
         const { text, note } = titled(i.title);
+        const workspace = (c.kind === "github" && i.team && host.workspaceOf(owner, `github.com/${i.team}`)) || fallbackWs;
         commit({ t: "task.add", tid: host.taskId(), owner, text, note: note || undefined, workspace, agent: c.agent, rank: top - fresh.length + n, source: src(c, i) });
       });
     }
@@ -584,7 +626,7 @@ export function createConnectors(host: ConnectorsHost) {
     list: (uid: string, { owner }: { owner?: boolean } = {}) => ({ connectors: mine(uid).map(view), error: cantKeep(owner) }),
     cantKeep,
     // The ones filling this person's Tasks, briefly, for the page's state.
-    summary: (uid: string) => mine(uid).map((c) => ({ id: c.id, kind: c.kind, name: c.name, off: c.off, close: c.close, ...(({ syncing, synced, count }) => ({ syncing, synced, count }))(statusOf(c.id)), error: lockedWhy(c) || statusOf(c.id).error })),
+    summary: (uid: string) => mine(uid).map((c) => ({ id: c.id, kind: c.kind, name: c.name, off: c.off, close: c.close, states: c.states, teams: c.teams, ...(({ syncing, synced, count }) => ({ syncing, synced, count }))(statusOf(c.id)), error: lockedWhy(c) || statusOf(c.id).error })),
     // Add one of your own (it's `by`'s, a username), or change one of yours (`id`). A new API key is tried before
     // it's kept. A key named from agentbook's environment ("$LINEAR_API_KEY") is the machine owner's to use (`env`):
     // anyone else would be using whoever's key that is.
@@ -639,6 +681,9 @@ export function createConnectors(host: ConnectorsHost) {
     remove(id: string, uid: string) {
       if (config.error) throw broken();
       if (!mine(uid).some((c) => c.id === id)) return false;
+      const t = pendingSync.get(id);
+      if (t) clearTimeout(t);
+      pendingSync.delete(id);
       drop(id);
       load();
       status.delete(id);
@@ -651,6 +696,20 @@ export function createConnectors(host: ConnectorsHost) {
       await running.get(id);
       await sync(c, { fresh: true });
       return view(c);
+    },
+    syncKind(uid: string, kind: string) {
+      for (const c of mine(uid)) {
+        if (c.kind !== kind || c.off || c.locked || !keyOf(c) || expired(c)) continue;
+        const prev = pendingSync.get(c.id);
+        if (prev) clearTimeout(prev);
+        const t = setTimeout(() => {
+          pendingSync.delete(c.id);
+          const cur = config.list.find((x) => x.id === c.id);
+          if (cur && !cur.off && !cur.locked && keyOf(cur) && !expired(cur)) Promise.resolve(running.get(cur.id)).then(() => sync(cur));
+        }, SYNC_DEBOUNCE_MS);
+        t.unref();
+        pendingSync.set(c.id, t);
+      }
     },
     ticked,
     // The key a person's own connector of a kind signs in with (their GitHub token), or null: one they have on,
@@ -721,7 +780,11 @@ export function createConnectors(host: ConnectorsHost) {
       const c = findData(uid, ref);
       return c ? { id: c.id, kind: c.kind, name: c.name } : null;
     },
-    stop: () => clearInterval(timer),
+    stop: () => {
+      clearInterval(timer);
+      for (const t of pendingSync.values()) clearTimeout(t);
+      pendingSync.clear();
+    },
   };
 
   /* ---------- the Data side ---------- */

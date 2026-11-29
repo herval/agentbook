@@ -285,11 +285,15 @@ const issueNode = (slug: string, i: GhIssue) => ({ __typename: "Issue", id: i.id
 // GitHub's ids don't change with how a repo's name is written.
 const pullId = (slug: string, p: Pull) => p.id || `PR_${slug.toLowerCase().replace(/\W/g, "_")}_${p.number}`;
 const pullNode = (slug: string, p: Pull) => ({ ...p, __typename: "PullRequest", id: pullId(slug, p), merged: p.state === "MERGED", repository: { nameWithOwner: slug } });
-// The repos a search names (repo:owner/name, org:owner), or every one it can see.
+// The repos a search names (repo:owner/name, org:owner, -repo:owner/name), or every one it can see.
 const inScope = (q: string, slug: string) => {
-  const repos = [...String(q).matchAll(/repo:(\S+)/g)].map((m) => m[1].toLowerCase());
-  const orgs = [...String(q).matchAll(/org:(\S+)/g)].map((m) => m[1].toLowerCase());
-  return (!repos.length && !orgs.length) || repos.includes(slug.toLowerCase()) || orgs.includes(slug.split("/")[0].toLowerCase());
+  const s = String(q);
+  const low = slug.toLowerCase();
+  const excluded = [...s.matchAll(/(?:^|\s)-repo:(\S+)/g)].map((m) => m[1].toLowerCase());
+  if (excluded.includes(low)) return false;
+  const repos = [...s.matchAll(/(?:^|\s)repo:(\S+)/g)].map((m) => m[1].toLowerCase());
+  const orgs = [...s.matchAll(/(?:^|\s)org:(\S+)/g)].map((m) => m[1].toLowerCase());
+  return (!repos.length && !orgs.length) || repos.includes(low) || orgs.includes(low.split("/")[0]);
 };
 
 // GraphQL's answer: what each part of the query asked for, by its name, and what went wrong.
@@ -312,11 +316,18 @@ function graphql(data: GhData, me: GhPerson, q: string, vars: Vars): { answer: A
     const nodes = all.slice(from, from + first).map((r) => ({ nameWithOwner: r.slug, isPrivate: !!r.private, isFork: !!r.fork, isArchived: !!r.archived, pushedAt: r.pushedAt || null, description: r.description || null }));
     viewer.repositories = { totalCount: all.length, pageInfo: { hasNextPage: from + first < all.length, endCursor: String(from + first) }, nodes };
   }
-  // The connector's: the issues assigned to you, and the pull requests waiting for your review.
-  if (/issues: search\(/.test(q))
-    out.data.issues = { nodes: visible().flatMap(([slug, r]) => (inScope(vars.issues, slug) ? (r.issues || []).filter((i) => (i.state || "OPEN") === "OPEN" && (i.assignees || []).includes(me.login)).map((i) => issueNode(slug, i)) : [])) };
-  if (/reviews: search\(/.test(q))
-    out.data.reviews = { nodes: visible().flatMap(([slug, r]) => (inScope(vars.reviews, slug) ? (r.pulls || []).filter((p) => p.state === "OPEN" && (p.reviewRequests?.nodes || []).some((x) => x.requestedReviewer?.login === me.login)).map((p) => pullNode(slug, p)) : [])) };
+  // The connector's: PR review requests and issues (assigned to you or all open), including aliased repo chunks.
+  for (const m of q.matchAll(/(\w+): search\(query: \$(\w+),/g)) {
+    const [, alias, v] = m;
+    if (alias === "open" || alias === "done") continue;
+    const sq = String(vars[v] || "");
+    if (/is:pr\b/.test(sq)) {
+      out.data[alias] = { nodes: visible().flatMap(([slug, r]) => (inScope(sq, slug) ? (r.pulls || []).filter((p) => p.state === "OPEN" && (p.reviewRequests?.nodes || []).some((x) => x.requestedReviewer?.login === me.login)).map((p) => pullNode(slug, p)) : [])) };
+    } else if (/is:issue\b/.test(sq)) {
+      const mineOnly = /assignee:@me\b/.test(sq);
+      out.data[alias] = { nodes: visible().flatMap(([slug, r]) => (inScope(sq, slug) ? (r.issues || []).filter((i) => (i.state || "OPEN") === "OPEN" && (!mineOnly || (i.assignees || []).includes(me.login))).map((i) => issueNode(slug, i)) : [])) };
+    }
+  }
   // pulls.ts's: "repo:owner/name is:pr is:open author:@me …", or is:closed.
   if (/(open|done): search\(/.test(q)) {
     const slug = vars.q.match(/repo:(\S+)/)[1];
@@ -382,7 +393,26 @@ function graphql(data: GhData, me: GhPerson, q: string, vars: Vars): { answer: A
     }
     changed = true;
   }
-  if (/repository\(/.test(q)) {
+  const aliasedRepos = [...q.matchAll(/(\w+): repository\(owner: \$(\w+), name: \$(\w+)\)\s*\{\s*isArchived\s+issues\(([^)]*)\)/g)];
+  if (aliasedRepos.length) {
+    for (const [, alias, oVar, nVar, args] of aliasedRepos) {
+      const slug = `${vars[oVar]}/${vars[nVar]}`;
+      const r = repoOf(data, me, slug);
+      if (!r) {
+        out.data[alias] = null;
+        (out.errors ||= []).push({ type: "NOT_FOUND", message: `Could not resolve to a Repository with the name '${slug}'.` });
+        continue;
+      }
+      const assigned = /filterBy:\s*\{\s*assignee:\s*\$me\s*\}/.test(args);
+      const login = String(vars.me || me.login);
+      const nodes = (r.issues || [])
+        .filter((i) => (i.state || "OPEN") === "OPEN" && (!assigned || (i.assignees || []).includes(login)))
+        .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
+        .slice(0, 100)
+        .map((i) => issueNode(slug, i));
+      out.data[alias] = { isArchived: !!r.archived, issues: { nodes } };
+    }
+  } else if (/repository\(/.test(q)) {
     const r = repoOf(data, me, `${vars.owner}/${vars.name}`);
     if (!r) {
       out.data.repository = null;
