@@ -223,14 +223,24 @@ try {
   const bobMeddleWs = await bob.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "all" });
   check(badSync.status === 400 && nonGhSync.status === 400 && bobMeddleWs.status === 404, "per-workspace issue sync rejects invalid modes, non-GitHub folders, and other users' workspaces");
 
-  // Connector states is still [] (default), yet enabling assigned on herval/secret immediately pulls I_3 only.
+  // Connector states is still [] (default), yet enabling assigned on herval/secret immediately pulls I_3 via aliased repository() GraphQL (not search()).
+  const nRepoSync = calls().length;
   const setAssigned = await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "assigned" });
   const hAssigned = await until(async () => {
     const t = (await stateOf(herval.get)).tasks || [];
     return t.some((x) => x.source?.key === "herval/secret#3" && !x.done) ? t : null;
   });
   const h3 = hAssigned?.find((t) => t.source?.key === "herval/secret#3");
-  check(setAssigned.status === 200 && setAssigned.sync_issues === "assigned" && h3?.workspace === hisWs.id && !hAssigned?.some((t) => t.source?.key === "herval/secret#4"), "enabling Assigned on a GitHub workspace syncs assigned issues even when connector states is empty, routed to that workspace");
+  const repoCalls = callsSince(nRepoSync).filter((c) => c.as === "herval");
+  check(
+    setAssigned.status === 200 &&
+      setAssigned.sync_issues === "assigned" &&
+      h3?.workspace === hisWs.id &&
+      !hAssigned?.some((t) => t.source?.key === "herval/secret#4") &&
+      repoCalls.some((c) => /r0: repository\(/.test(c.query || "")) &&
+      !repoCalls.some((c) => /search\(/.test(c.query || "")),
+    "enabling Assigned on a GitHub workspace pulls assigned issues via aliased repository() GraphQL even when connector states is empty",
+  );
 
   // Switching to All pulls unassigned issues too.
   await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "all" });
@@ -265,6 +275,21 @@ try {
     return !t.find((x) => x.source?.key === "herval/secret#3")?.done && !t.find((x) => x.source?.key === "herval/secret#4")?.done ? t : null;
   });
   check(!!hReopened, "turning the workspace back on reopens its still-open issues automatically");
+
+  // Missing or archived repos in the same aliased repository() batch don't break healthy repos.
+  const ghNow = JSON.parse(fs.readFileSync(GH_FILE, "utf8"));
+  ghNow.repos["herval/archived-repo"] = { archived: true, issues: [{ id: "I_arch", number: 9, title: "Old archived issue", assignees: ["herval"], updatedAt: new Date().toISOString() }] };
+  ghNow.tokens[HERVAL].repos.push("herval/archived-repo");
+  fs.writeFileSync(GH_FILE, JSON.stringify(ghNow));
+  const missingWs = await herval.post("/api/workspaces", { repo: "herval/does-not-exist" });
+  const archWs = await herval.post("/api/workspaces", { repo: "herval/archived-repo" });
+  await herval.post(`/api/workspaces/${missingWs.id}/issues`, { sync: "all" });
+  await herval.post(`/api/workspaces/${archWs.id}/issues`, { sync: "all" });
+  const hisConnId = (await herval.get("/api/connectors")).connectors[0].id;
+  await herval.post(`/api/connectors/${hisConnId}/sync`);
+  const afterBatch = await stateOf(herval.get);
+  const hisStatus = (await herval.get("/api/connectors")).connectors[0];
+  check(!hisStatus.error && afterBatch.tasks.some((t) => t.source?.key === "herval/secret#3" && !t.done) && !afterBatch.tasks.some((t) => t.source?.key === "herval/archived-repo#9"), "missing and archived repos in the same GraphQL batch are skipped cleanly without breaking synced repos");
 
   // Explicitly setting a workspace Off overrides legacy connector-wide "issues" sync.
   await alice.post("/api/connectors", { id: conn.id, states: ["issues", "reviews"], teams: "acme" });

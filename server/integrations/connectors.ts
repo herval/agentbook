@@ -177,6 +177,7 @@ const sealedFor = (id: string, field: Secret) => `connector ${id} ${field}`;
 const EVERY = 120;
 const MIN_EVERY = Number(process.env.AGENTBOOK_CONNECTOR_MIN_EVERY || 30);
 const TICK_MS = Number(process.env.AGENTBOOK_CONNECTOR_TICK_MS || 5000);
+const SYNC_DEBOUNCE_MS = Number(process.env.AGENTBOOK_CONNECTOR_DEBOUNCE_MS ?? (MIN_EVERY <= 1 ? 150 : 1200));
 // A sign-in (with agentbook's GitHub App, or its Linear app) is renewed this long before it runs out, trying again at
 // most this often when it won't be.
 const RENEW_MS = Number(process.env.AGENTBOOK_GITHUB_RENEW_SEC || 1800) * 1000;
@@ -435,6 +436,7 @@ export function createConnectors(host: ConnectorsHost) {
 
   // One sync at a time per connector: asking for one while it runs gets that one.
   const running = new Map<string, Promise<Status>>(); // id -> its sync
+  const pendingSync = new Map<string, ReturnType<typeof setTimeout>>();
   function sync(c: Connector, opts?: { fresh?: boolean }) {
     if (!running.has(c.id)) running.set(c.id, syncing(c, opts).finally(() => running.delete(c.id)));
     return running.get(c.id);
@@ -679,6 +681,9 @@ export function createConnectors(host: ConnectorsHost) {
     remove(id: string, uid: string) {
       if (config.error) throw broken();
       if (!mine(uid).some((c) => c.id === id)) return false;
+      const t = pendingSync.get(id);
+      if (t) clearTimeout(t);
+      pendingSync.delete(id);
       drop(id);
       load();
       status.delete(id);
@@ -693,7 +698,18 @@ export function createConnectors(host: ConnectorsHost) {
       return view(c);
     },
     syncKind(uid: string, kind: string) {
-      for (const c of mine(uid)) if (c.kind === kind && !c.off && !c.locked && keyOf(c) && !expired(c)) Promise.resolve(running.get(c.id)).then(() => sync(c));
+      for (const c of mine(uid)) {
+        if (c.kind !== kind || c.off || c.locked || !keyOf(c) || expired(c)) continue;
+        const prev = pendingSync.get(c.id);
+        if (prev) clearTimeout(prev);
+        const t = setTimeout(() => {
+          pendingSync.delete(c.id);
+          const cur = config.list.find((x) => x.id === c.id);
+          if (cur && !cur.off && !cur.locked && keyOf(cur) && !expired(cur)) Promise.resolve(running.get(cur.id)).then(() => sync(cur));
+        }, SYNC_DEBOUNCE_MS);
+        t.unref();
+        pendingSync.set(c.id, t);
+      }
     },
     ticked,
     // The key a person's own connector of a kind signs in with (their GitHub token), or null: one they have on,
@@ -764,7 +780,11 @@ export function createConnectors(host: ConnectorsHost) {
       const c = findData(uid, ref);
       return c ? { id: c.id, kind: c.kind, name: c.name } : null;
     },
-    stop: () => clearInterval(timer),
+    stop: () => {
+      clearInterval(timer);
+      for (const t of pendingSync.values()) clearTimeout(t);
+      pendingSync.clear();
+    },
   };
 
   /* ---------- the Data side ---------- */

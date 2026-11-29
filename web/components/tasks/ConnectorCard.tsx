@@ -63,6 +63,8 @@ const REPOS_FOLD = 6;
 function GhWorkspaceSyncList({ c }: { c: ConnSeen }) {
   const data = useApp((s) => s.data);
   const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState("");
+  const [onlyOn, setOnlyOn] = useState(false);
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const ghWs = workspaces()
     .filter((w) => onGitHub(w))
@@ -77,8 +79,18 @@ function GhWorkspaceSyncList({ c }: { c: ConnSeen }) {
     openByRepo.set(key, (openByRepo.get(key) || 0) + 1);
   }
   const onCount = ghWs.filter((x) => x.mode !== "off").length;
-  const shown = expanded ? ghWs : ghWs.slice(0, REPOS_FOLD);
-  const more = ghWs.length - shown.length;
+  const many = ghWs.length > REPOS_FOLD;
+  const needle = query.trim().toLowerCase();
+  const activeOnly = many && onlyOn && onCount > 0;
+  const filtered = ghWs.filter(({ w, mode }) => {
+    if (activeOnly && mode === "off") return false;
+    if (!needle) return true;
+    return w.name.toLowerCase().includes(needle) || repoName(w.repo).toLowerCase().includes(needle);
+  });
+  const filtering = !!needle || activeOnly;
+  const shown = expanded || filtering ? filtered : filtered.slice(0, REPOS_FOLD);
+  const more = filtered.length - shown.length;
+  const scroll = (expanded || filtering) && shown.length > REPOS_FOLD;
 
   const pick = async (wid: string, next: WorkspaceIssueSync) => {
     setBusy((prev) => ({ ...prev, [wid]: true }));
@@ -95,33 +107,58 @@ function GhWorkspaceSyncList({ c }: { c: ConnSeen }) {
           {onCount} of {ghWs.length} on
         </small>
       </div>
-      <ul className="cn-repos-list">
-        {shown.map(({ w, mode }) => {
-          const slug = repoName(w.repo);
-          const open = openByRepo.get(slug.toLowerCase()) || 0;
-          return (
-            <li className="cn-repo-row" key={w.id}>
-              <a className="cn-repo-link" href={workspaceHref(w.id)}>
-                <Icon name="repo" />
-                <span className="cn-repo-meta">
-                  <b>{w.name}</b>
-                  <small>{slug}</small>
-                </span>
-              </a>
-              {open > 0 && mode !== "off" ? <span className="cn-repo-cnt">{open} open</span> : null}
-              <IssueSyncSeg
-                value={mode}
-                compact
-                disabled={!!busy[w.id] || c.off}
-                className="cn-repo-seg"
-                label={`Sync issues for ${w.name}`}
-                onChange={(next) => void pick(w.id, next)}
-              />
-            </li>
-          );
-        })}
-      </ul>
-      {ghWs.length > REPOS_FOLD ? (
+      {many ? (
+        <div className="cn-repos-bar">
+          <label className="cn-repos-search">
+            <Icon name="search" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`Filter ${ghWs.length} workspaces…`}
+              aria-label="Filter GitHub workspaces"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          {onCount > 0 ? (
+            <button type="button" className={`cn-repos-pill${activeOnly ? " is-on" : ""}`} aria-pressed={activeOnly} onClick={() => setOnlyOn((v) => !v)}>
+              Synced ({onCount})
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {shown.length ? (
+        <ul className={`cn-repos-list${scroll ? " is-scroll" : ""}`}>
+          {shown.map(({ w, mode }) => {
+            const slug = repoName(w.repo);
+            const open = openByRepo.get(slug.toLowerCase()) || 0;
+            return (
+              <li className="cn-repo-row" key={w.id}>
+                <a className="cn-repo-link" href={workspaceHref(w.id)}>
+                  <Icon name="repo" />
+                  <span className="cn-repo-meta">
+                    <b>{w.name}</b>
+                    <small>{slug}</small>
+                  </span>
+                </a>
+                {open > 0 && mode !== "off" ? <span className="cn-repo-cnt">{open} open</span> : null}
+                <IssueSyncSeg
+                  value={mode}
+                  compact
+                  disabled={!!busy[w.id] || c.off}
+                  className="cn-repo-seg"
+                  label={`Sync issues for ${w.name}`}
+                  onChange={(next) => void pick(w.id, next)}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="cn-repos-empty">No matching workspaces.</p>
+      )}
+      {!filtering && filtered.length > REPOS_FOLD ? (
         <button type="button" className="cn-repos-more" onClick={() => setExpanded((v) => !v)}>
           {expanded ? "Show fewer" : `Show ${more} more`}
         </button>

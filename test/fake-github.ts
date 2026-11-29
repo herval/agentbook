@@ -393,7 +393,26 @@ function graphql(data: GhData, me: GhPerson, q: string, vars: Vars): { answer: A
     }
     changed = true;
   }
-  if (/repository\(/.test(q)) {
+  const aliasedRepos = [...q.matchAll(/(\w+): repository\(owner: \$(\w+), name: \$(\w+)\)\s*\{\s*isArchived\s+issues\(([^)]*)\)/g)];
+  if (aliasedRepos.length) {
+    for (const [, alias, oVar, nVar, args] of aliasedRepos) {
+      const slug = `${vars[oVar]}/${vars[nVar]}`;
+      const r = repoOf(data, me, slug);
+      if (!r) {
+        out.data[alias] = null;
+        (out.errors ||= []).push({ type: "NOT_FOUND", message: `Could not resolve to a Repository with the name '${slug}'.` });
+        continue;
+      }
+      const assigned = /filterBy:\s*\{\s*assignee:\s*\$me\s*\}/.test(args);
+      const login = String(vars.me || me.login);
+      const nodes = (r.issues || [])
+        .filter((i) => (i.state || "OPEN") === "OPEN" && (!assigned || (i.assignees || []).includes(login)))
+        .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
+        .slice(0, 100)
+        .map((i) => issueNode(slug, i));
+      out.data[alias] = { isArchived: !!r.archived, issues: { nodes } };
+    }
+  } else if (/repository\(/.test(q)) {
     const r = repoOf(data, me, `${vars.owner}/${vars.name}`);
     if (!r) {
       out.data.repository = null;

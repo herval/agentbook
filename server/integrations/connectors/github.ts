@@ -4,7 +4,7 @@
 // access token (github.com › Settings › Developer settings › Personal access tokens). Ticking an issue's task can
 // close it there, and unticking reopens it; a review's task just ticks, and goes once you've reviewed it.
 
-import { graphql } from "../pulls.ts";
+import { asWho, graphql } from "../pulls.ts";
 import type { ConnectorConf, SourceItem } from "../connectors.ts";
 import type { TaskSource } from "../../../plugin/shared/types.ts";
 
@@ -55,6 +55,10 @@ interface GhRepoNode {
 interface SearchConn {
   nodes?: (GhNode | null)[];
 }
+interface RepoIssuesNode {
+  isArchived?: boolean;
+  issues?: SearchConn;
+}
 interface Answer {
   viewer?: {
     login?: string;
@@ -69,6 +73,13 @@ interface Answer {
   [alias: string]: unknown;
 }
 const ask = (key: string, query: string, vars: Record<string, unknown> = {}) => graphql<Answer>(query, vars, { token: key });
+// Cache each token's GitHub login so aliased repository() queries can filter by assignee without an extra round trip.
+const logins = new Map<string, string>();
+function rememberLogin(key: string, login: string | null | undefined) {
+  if (!login) return;
+  if (logins.size >= 200) logins.clear();
+  logins.set(asWho(key), login);
+}
 
 // An issue, or a pull request waiting for your review, in agentbook's words. `me`: the token's login, to say
 // whether it's still yours (assigned to you, or waiting for you or a team of yours).
@@ -94,6 +105,7 @@ function itemOf(n: GhNode, me: string | null): SourceItem {
 // Who the token signs in as, to show on the Connectors page.
 export async function check(key: string): Promise<string> {
   const d = await ask(key, "query { viewer { login name } }");
+  rememberLogin(key, d.viewer?.login);
   return d.viewer.name ? `${d.viewer.name} (@${d.viewer.login})` : `@${d.viewer.login}`;
 }
 
@@ -124,23 +136,6 @@ export async function repos(key: string): Promise<{ login: string | null; repos:
   }
 }
 
-// Pack repo:owner/name qualifiers into search strings under GitHub's 256-character query limit.
-function chunkRepos(prefix: string, list: string[], maxLen = 200): string[] {
-  const out: string[] = [];
-  let cur = prefix;
-  for (const slug of list) {
-    const term = `repo:${slug}`;
-    if (cur !== prefix && cur.length + 1 + term.length > maxLen) {
-      out.push(cur);
-      cur = `${prefix} ${term}`;
-    } else {
-      cur = `${cur} ${term}`;
-    }
-  }
-  if (cur !== prefix) out.push(cur);
-  return out;
-}
-
 function teamMatches(teams: string[] | undefined, slug: string): boolean {
   if (!teams?.length) return true;
   const low = slug.toLowerCase();
@@ -164,19 +159,31 @@ function repoMode(c: ConnectorConf | undefined, repo: string | null | undefined)
   return "off";
 }
 
+// Per-workspace opted-in repos are fetched via aliased GraphQL repository() fields so each repo gets
+// its own 100-issue budget and avoids GitHub's 256-char search limit and Search API rate limit.
+const REPO_BATCH = 15;
+type RepoTarget = { owner: string; name: string; mode: "assigned" | "all" };
+function parseRepoTarget(slug: string, mode: "assigned" | "all"): RepoTarget | null {
+  const i = slug.indexOf("/");
+  if (i <= 0 || i === slug.length - 1) return null;
+  return { owner: slug.slice(0, i), name: slug.slice(i + 1), mode };
+}
+
 // What's yours to do on GitHub: PR reviews waiting on you, legacy connector-scoped issues, and per-workspace
 // opted-in repos ("assigned" or "all"). Null when nothing is enabled to bring into Tasks.
 export async function pull(c: ConnectorConf): Promise<SourceItem[] | null> {
   const want = (c.states || []).filter((s) => STATES[s]);
   const rs = c.repoSync;
-  const assignedRepos = rs?.assigned || [];
-  const allRepos = rs?.all || [];
   const offRepos = rs?.off || [];
   const offSet = new Set(offRepos.map((s) => s.toLowerCase()));
+  const repoTargets: RepoTarget[] = [
+    ...(rs?.assigned || []).map((s) => parseRepoTarget(s, "assigned")),
+    ...(rs?.all || []).map((s) => parseRepoTarget(s, "all")),
+  ].filter((x): x is RepoTarget => !!x);
 
-  const specs: { alias: string; query: string; kind: "review" | "issue"; filterOff?: boolean }[] = [];
+  const searchSpecs: { alias: string; query: string; kind: "review" | "issue"; filterOff?: boolean }[] = [];
   if (want.includes("reviews")) {
-    specs.push({ alias: "reviews", query: `is:pr is:open review-requested:@me archived:false sort:updated-desc ${where(c)}`.trim(), kind: "review" });
+    searchSpecs.push({ alias: "reviews", query: `is:pr is:open review-requested:@me archived:false sort:updated-desc ${where(c)}`.trim(), kind: "review" });
   }
   if (want.includes("issues")) {
     let q = `is:issue is:open assignee:@me archived:false sort:updated-desc ${where(c)}`.trim();
@@ -184,28 +191,24 @@ export async function pull(c: ConnectorConf): Promise<SourceItem[] | null> {
       const excl = ` -repo:${slug}`;
       if (q.length + excl.length <= 240) q += excl;
     }
-    specs.push({ alias: "issues", query: q, kind: "issue", filterOff: true });
+    searchSpecs.push({ alias: "issues", query: q, kind: "issue", filterOff: true });
   }
-  chunkRepos("is:issue is:open assignee:@me archived:false sort:updated-desc", assignedRepos).forEach((query, i) => {
-    specs.push({ alias: `assigned_${i}`, query, kind: "issue" });
-  });
-  chunkRepos("is:issue is:open archived:false sort:updated-desc", allRepos).forEach((query, i) => {
-    specs.push({ alias: `all_${i}`, query, kind: "issue" });
-  });
 
-  if (!specs.length) return rs?.hasOpenOff ? [] : null;
+  if (!searchSpecs.length && !repoTargets.length) return rs?.hasOpenOff ? [] : null;
 
-  let me: string | null = null;
+  let me: string | null = logins.get(asWho(c.key)) || null;
   const reviewNodes: GhNode[] = [];
   const issueNodes = new Map<string, GhNode>();
-  // Batch up to 6 search aliases per GraphQL request to stay well within complexity limits.
-  for (let i = 0; i < specs.length; i += 6) {
-    const batch = specs.slice(i, i + 6);
-    const vars = Object.fromEntries(batch.map((s) => [s.alias, s.query]));
-    const parts = batch.map((s) => `${s.alias}: search(query: $${s.alias}, type: ISSUE, first: 100) { nodes { ${NODE} } }`);
-    const d = await ask(c.key, `query(${batch.map((s) => `$${s.alias}: String!`).join(", ")}) { viewer { login } ${parts.join(" ")} }`, vars);
-    me = d.viewer?.login || me;
-    for (const s of batch) {
+
+  if (searchSpecs.length) {
+    const vars = Object.fromEntries(searchSpecs.map((s) => [s.alias, s.query]));
+    const parts = searchSpecs.map((s) => `${s.alias}: search(query: $${s.alias}, type: ISSUE, first: 100) { nodes { ${NODE} } }`);
+    const d = await ask(c.key, `query(${searchSpecs.map((s) => `$${s.alias}: String!`).join(", ")}) { viewer { login } ${parts.join(" ")} }`, vars);
+    if (d.viewer?.login) {
+      me = d.viewer.login;
+      rememberLogin(c.key, me);
+    }
+    for (const s of searchSpecs) {
       const nodes = ((d[s.alias] as SearchConn | undefined)?.nodes || []).filter((n): n is GhNode => !!n?.id);
       if (s.kind === "review") {
         reviewNodes.push(...nodes);
@@ -217,6 +220,44 @@ export async function pull(c: ConnectorConf): Promise<SourceItem[] | null> {
       }
     }
   }
+
+  if (repoTargets.length) {
+    if (!me && repoTargets.some((t) => t.mode === "assigned")) {
+      const v = await ask(c.key, "query { viewer { login } }");
+      me = v.viewer?.login || null;
+      rememberLogin(c.key, me);
+    }
+    for (let i = 0; i < repoTargets.length; i += REPO_BATCH) {
+      const batch = repoTargets.slice(i, i + REPO_BATCH);
+      const needsMe = !!me && batch.some((t) => t.mode === "assigned");
+      const varDecls: string[] = [];
+      const vars: Record<string, unknown> = {};
+      if (needsMe) {
+        varDecls.push("$me: String");
+        vars.me = me;
+      }
+      const parts = batch.map((t, j) => {
+        varDecls.push(`$o${j}: String!`, `$n${j}: String!`);
+        vars[`o${j}`] = t.owner;
+        vars[`n${j}`] = t.name;
+        const filter = t.mode === "assigned" && needsMe ? ", filterBy: { assignee: $me }" : "";
+        return `r${j}: repository(owner: $o${j}, name: $n${j}) { isArchived issues(states: [OPEN], first: 100, orderBy: { field: UPDATED_AT, direction: DESC }${filter}) { nodes { __typename id ${ISSUE} } } }`;
+      });
+      const d = await ask(c.key, `query(${varDecls.join(", ")}) { viewer { login } ${parts.join(" ")} }`, vars);
+      if (d?.viewer?.login) {
+        me = d.viewer.login;
+        rememberLogin(c.key, me);
+      }
+      for (let j = 0; j < batch.length; j++) {
+        const r = d?.[`r${j}`] as RepoIssuesNode | null | undefined;
+        if (!r || r.isArchived) continue;
+        for (const n of r.issues?.nodes || []) {
+          if (n?.id && !issueNodes.has(n.id)) issueNodes.set(n.id, n);
+        }
+      }
+    }
+  }
+
   const issues = [...issueNodes.values()].sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
   return [...reviewNodes, ...issues].map((n) => itemOf(n, me));
 }
