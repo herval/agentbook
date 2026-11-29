@@ -24,7 +24,7 @@ import { mentionLinks, workspacesNamed } from "./workspaces.ts";
 import { pagesSeenBy, postPage } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { answerRoutineQuestion } from "./routines.ts";
-import { threadNewsFor } from "./guests.ts";
+import { resetPingHops, threadNewsFor } from "./guests.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { launchId } from "./launch.ts";
 
@@ -132,7 +132,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   // it: not with a slash command, which its agent runs as it's written.
   const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), links), command ? null : threadNewsFor(p.id)].filter(Boolean).join("\n\n");
   // `queue`: while its turn runs, it waits for the turn to end.
-  await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}) }, { done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
+  await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}) }, { after: () => { if (!command) resetPingHops(p.id); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
 });
 // The slash commands its agent can run from here, from its machine: what the / list in its reply box shows.
 route("GET", "/api/sessions/:id/commands", async (req, res, { params }) => {

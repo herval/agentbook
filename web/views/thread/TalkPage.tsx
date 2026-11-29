@@ -20,7 +20,7 @@ import { ThreadPeople, VisCorner, levelOf } from "../../components/Visibility.ts
 import { WsChip } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { Bubble, SaidText } from "../../components/thread/Bubble.tsx";
-import { GuestLive, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
+import { GuestLive, PingToggle, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
 import { AskBlock, InConvo, askSpot } from "../../components/post/Ask.tsx";
 import { Answered } from "../../components/thread/guest-convo.tsx";
 import { setTalkTo, talkTarget, talkToNow, useTalkTo } from "../../components/thread/guest-rows.ts";
@@ -301,6 +301,7 @@ function InIt({ s }: { s: Thread }) {
       ) : (
         <p className="muted talk-none">Nobody yet.</p>
       )}
+      {s.mine !== false && <PingToggle s={s} />}
       {s.mine !== false && <p className="muted talk-none">@ an agent in the box to bring it in.</p>}
     </section>
   );

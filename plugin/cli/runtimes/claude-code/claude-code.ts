@@ -207,7 +207,7 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     },
     // Writing on an ended thread resumes its conversation in the background (`claude --resume … --bg`), with your
     // message as its next prompt. Its thread comes back when it starts.
-    resume: async (s, { text, files, note = null, routine = null, command = null }) => {
+    resume: async (s, { text, files, note = null, routine = null, ping = null, command = null }) => {
       if (!s.session_id || state.agents[s.agent]?.kind !== "claude-code") return no(409, "This thread has ended, and agentbook can't resume it.");
       // Claude Code resumes from the transcript, which a session writes once something is said in it (and Claude Code
       // clears out old ones): without it, `--resume` starts and then fails.
@@ -221,7 +221,7 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
         const back = command ? null : h.restored.get(s.id);
         cc.resumed(s, await claude.resume({ sessionId: s.session_id, cwd, prompt: h.withFiles([text, note, back].filter(Boolean).join("\n\n"), files), lid, label: s.label, ...cc.picksOf(s), dirs: h.extraDirs(s) }));
         if (back) h.restored.delete(s.id);
-        commit({ t: "message.add", post: s.id, from: "human", via: "dash", text, files, resume: lid, ...(routine ? { routine } : {}), ...(command ? { command } : {}) });
+        commit({ t: "message.add", post: s.id, from: "human", via: ping ? "ping" : "dash", text, files, resume: lid, ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(command ? { command } : {}) });
         cc.resumes.add(lid);
         if (command) cc.commanded.set(s.id, { name: command, bare: text.trim() === `/${command}`, at: Date.now() });
         return { lid, resumed: true };

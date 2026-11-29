@@ -43,6 +43,7 @@
       "ab_group_read",
       "ab_group_write",
       "ab_thread_read",
+      "ab_ping",
       "ab_search",
       "ab_keep_off"
     ]

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { create } from "zustand";
 import { agentName, drivenBy, inactiveAgent, kindCaps, postOwner, runtimeOfRow, typedIn } from "../../lib/agents.ts";
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
+import { PING_HEAD } from "../../../plugin/shared/guests.ts";
 import { post } from "../../lib/api.ts";
 import { waits } from "../../lib/agents.ts";
 import { ago, clock, hueVars } from "../../lib/format.ts";
@@ -404,6 +405,45 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
               <RoutineName rt={rt} s={t} /> <span className="via">a routine</span>
             </b>
             <p className="plain">{plainParts(text)}</p>
+          </div>
+          <div className="cmt-meta">
+            <span>{clock(m.at)}</span>
+            {long && (
+              <button type="button" data-more={m.id} aria-expanded={isOpen} onClick={() => toggleMsgOpen(m.id)}>
+                {isOpen ? "Show less" : "Show all"}
+              </button>
+            )}
+            <Undelivered m={m} s={t} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (m.ping) {
+    const text = String(m.text || "").replace(PING_HEAD, "");
+    const targetG = m.guest ? (s.guests || []).find((x) => x.id === m.guest) : null;
+    const targetLabel = targetG?.label || (targetG ? agentName(targetG.agent) : s.label || agentName(s.agent));
+    const fromPeer = together(t).find((x) => x.id === m.ping.from_post);
+    const long = linesOf(text) > 16;
+    const isOpen = long && open;
+    return (
+      <div className={`cmt cmt-rt cmt-ping ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={fromPeer ? hueVars(fromPeer.agent) : undefined}>
+        {fromPeer ? (
+          <Avatar agent={fromPeer.agent} size="av--sm" />
+        ) : (
+          <span className="av av--sm av--rt">
+            <Icon name="send" />
+          </span>
+        )}
+        <div className="cmt-wide">
+          <div className="cmt-bub">
+            <b>
+              {m.ping.from_label} → {targetLabel}{" "}
+              <span className="via">
+                ping{m.ping.max_hops ? ` · ${m.ping.hop}/${m.ping.max_hops}` : ""}
+              </span>
+            </b>
+            <p className="plain">{plainParts(text, { from: s.id })}</p>
           </div>
           <div className="cmt-meta">
             <span>{clock(m.at)}</span>

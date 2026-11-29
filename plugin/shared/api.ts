@@ -58,6 +58,7 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   workspaces?: string[];
   guest_of?: GuestOf | string | null;
   guests?: Thread[];
+  ping?: ThreadPingState | null;
   talk?: boolean;
   messages?: Message[] | number;
   last_messages?: Message[];
@@ -107,6 +108,16 @@ export interface Going {
   worker?: string;
   // Its machine can read what it printed.
   out?: boolean;
+}
+
+// Peer-ping state for a shared thread or talk, as shown on its page.
+export interface ThreadPingState {
+  allow: boolean;
+  version: number;
+  max_hops: number;
+  hops: number;
+  expires: string;
+  stale?: boolean;
 }
 
 // The thread one is a guest in: a talk's (`talk`) or a thread's, and when it left (`removed`).

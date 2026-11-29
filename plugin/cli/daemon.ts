@@ -2076,6 +2076,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     ok(res, hosted() ? { ...r, from_server: "thread" } : r);
   });
+  // ab_ping: send a message to another agent sharing this thread, when its owner turned peer pings on.
+  route("POST", "/api/procs/:proc/thread/ping", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const b = await readBody(req);
+    const r = await ask("POST", "/thread/ping", { post, agent: state.sessions[post].agent, to: b.to, text: b.text });
+    if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    ok(res, r);
+  });
   // ab_search: threads its person may see. The server has them, with this machine off or not.
   route("GET", "/api/procs/:proc/search", async (req, res, { params, query }) => {
     const post = postOf(res, params.proc);
@@ -2652,7 +2661,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // aside; once it's done, it goes now ({ went: true }).
   // `command`: a slash command's name, when that's what you wrote (`text` is the command as typed), for a thread that
   // runs them from here; elsewhere it goes as words.
-  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, queue = false, command = null }, c = null) => {
+  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, queue = false, command = null }, c = null) => {
     let s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     // One whose process is gone without saying so has ended: your message resumes it, as it would an ended one.
@@ -2679,19 +2688,20 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const files = await fetchFiles(refs, post);
     if (!text && !files.length) return no(400, "Write something, or attach a file.");
     // An ended thread its runtime resumes (Claude Code's) resumes with your message. Another picks it up by itself.
-    if (s.state === "done" && rtOf(s)?.resume && !resuming(s)) return resume(s, text, files, command ? null : note, routine, command);
+    if (s.state === "done" && rtOf(s)?.resume && !resuming(s)) return resume(s, text, files, command ? null : note, routine, command, ping);
     // A command waits for the turn to end whichever way it was sent, where its runtime's never go into a turn that's
     // running (Claude Code's and Codex's; OpenClaw queues one itself).
     const between = command && rtOf(s)?.info.caps.commands === "wait";
     const waits = ((queue || between) && s.busy && !s.cloud) || (queue && goingNow(s));
-    if (!routine && !waits) setAside(post);
+    if (!routine && !ping && !waits) setAside(post);
     // `note`: what the pages and widgets it names showed, which its agent gets with it (the thread keeps what you wrote).
-    commit({ t: "message.add", post, from: "human", via: "dash", text, files, ...(note && !command ? { note } : {}), ...(routine ? { routine } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}) });
+    commit({ t: "message.add", post, from: "human", via: ping ? "ping" : "dash", text, files, ...(note && !command && !ping ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}) });
     if (waits) return { held: true };
     if (queue) return { went: true };
     // One idle with nothing to take it gets it as its runtime reaches it (Claude Code's in a terminal: a nudge).
     return (await rtOf(s)?.reach?.(s)) || {};
   };
+  commands["thread.ping_revoke"] = async () => ({ ok: true });
   // What you sent on the side: a side thread, a new Claude Code session that goes on from this
   // thread's conversation so far with what you wrote, in the background, in the same folder, while this thread goes on
   // as it was (busy, idle or ended) and never hears of it. This thread shows what you sent, with the side thread's
@@ -3935,10 +3945,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
 
   // An ended thread taken up again with what you wrote, as its next prompt, by its runtime (Claude Code's: `claude
   // --resume … --bg`).
-  async function resume(s: Session, text, files, note = null, routine = null, command = null) {
+  async function resume(s: Session, text, files, note = null, routine = null, command = null, ping = null) {
     const rt = rtOf(s);
     if (!rt?.resume) return no(409, "This thread has ended, and agentbook can't resume it.");
-    return rt.resume(s, { text, files, note, routine, command });
+    return rt.resume(s, { text, files, note, routine, ping, command });
   }
 
   // An agent's routines and their runs: they're how it's set up, like its folders. Claude's are on claude.ai and

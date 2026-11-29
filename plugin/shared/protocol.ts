@@ -85,6 +85,8 @@ const ARR = (items: Spec, max = 100, bytes = 256 * 1024): Spec => ({ type: "arra
 const ID = S(300);
 // A routine's run, on what it started (a launch, a message): the routine, by its id and name (routines.ts).
 const ROUTINE_REF: Spec = { type: "object", fields: { id: S(100), name: S(200), "why?": S(20) }, nullable: true };
+// A peer-to-peer ping between agents sharing a thread.
+const PING_REF: Spec = { type: "object", fields: { id: ID, from_post: ID, from_label: S(80), from_agent: S(80), hop: N, "max_hops?": N }, nullable: true };
 // A code block run from a message (post.run): how much of it there may be, how much of what it printed is kept with
 // the post, and how a run stands.
 export const RUN_CODE_MAX = 20000;
@@ -237,7 +239,7 @@ const SPECS = {
   "question.answer": { t: "question.answer", fields: { qid: ID, value: { type: "any", bytes: 8192 }, "by?": S(20), "user?": { type: "string", max: 80, nullable: true }, "file_id?": { type: "string", max: 300, nullable: true }, "file?": { type: "object", bytes: 4096, nullable: true }, "mode?": { type: "string", enum: ["ask", "auto", "plan", "full"] } } },
   "file.add": { t: "file.add", fields: { fid: ID, "post?": { type: "string", max: 300, nullable: true }, from: S(20), name: S(300), "title?": S(300), "size?": N, "stored?": { type: "string", max: 400, nullable: true }, "blob?": { type: "string", max: 80, nullable: true }, "type?": { type: "string", max: 120, nullable: true }, "draft?": B, "embedded?": B, "pending?": B, "silent?": B, "remote?": ANY(4096), "artifact?": { type: "string", max: 300, nullable: true } }, makes: (op) => [["file", op.fid]] },
   "file.size": { t: "file.size", fields: { fid: ID, size: N } },
-  "message.add": { t: "message.add", fields: { post: ID, mid: ID, from: S(20), "via?": S(20), "text?": S(16000), "file_id?": { type: "string", max: 300, nullable: true }, "files?": ARR(ID, 50), "when?": S(40), "ext?": { type: "string", max: 300, nullable: true }, "resume?": { type: "string", max: 300, nullable: true }, "routine?": ROUTINE_REF, "queue?": B, "command?": S(100), "user?": { type: "string", max: 80, nullable: true }, "launch?": ID }, makes: (op) => [["message", op.mid]] },
+  "message.add": { t: "message.add", fields: { post: ID, mid: ID, from: S(20), "via?": S(20), "text?": S(16000), "file_id?": { type: "string", max: 300, nullable: true }, "files?": ARR(ID, 50), "when?": S(40), "ext?": { type: "string", max: 300, nullable: true }, "resume?": { type: "string", max: 300, nullable: true }, "routine?": ROUTINE_REF, "ping?": PING_REF, "queue?": B, "command?": S(100), "user?": { type: "string", max: 80, nullable: true }, "launch?": ID }, makes: (op) => [["message", op.mid]] },
   "message.files": { t: "message.files", fields: { post: ID, ext: S(300), files: ARR(ID, 50) } },
   "message.text": { t: "message.text", fields: { post: ID, ext: S(300), text: S(16000) } },
   "message.drop": { t: "message.drop", fields: { post: ID, mids: ARR(ID, 2000, 128 * 1024) } },
@@ -455,7 +457,8 @@ const FILE_REF: Spec = { type: "object", fields: { id: ID, name: S(300), "size?"
 export const COMMANDS: Record<string, CommandSpec> = {
   "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(12000), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "ok?": OK } },
   // `queue`: while its turn runs, it waits for the turn to end.
-  "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(12000), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "queue?": B, "command?": S(100), "ok?": OK } },
+  "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(12000), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "ping?": PING_REF, "queue?": B, "command?": S(100), "ok?": OK } },
+  "thread.ping_revoke": { steer: true, expires: 7 * 86400e3, fields: { ok: OK } },
   "post.answer": { steer: true, expires: 60e3, fields: { post: ID, qid: ID, "value?": { type: "string", max: 2000, nullable: true }, "skip?": B, "archived?": B, "user?": { type: "string", max: 80, nullable: true }, "file?": FILE_REF, "mode?": S(10) } },
   "post.notify": { steer: true, expires: 7 * 86400e3, fields: { post: ID, event: OBJ(16 * 1024), "ok?": OK } },
   // A side thread: what you wrote, to a new session that goes on from the thread's conversation so far, in its folder.

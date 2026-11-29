@@ -4,7 +4,7 @@ import type { FeedSummary, FileRecord, HistoryPart, Launch, Message, OutboxEntry
 import type { Agent } from "./agents.ts";
 import type { Iso } from "./common.ts";
 import type { Group, GroupEvent, GroupFile, GroupNote, GroupPost } from "./groups.ts";
-import type { Talk, ThreadGuest } from "./guests.ts";
+import type { Talk, ThreadGuest, ThreadPingGrant } from "./guests.ts";
 import type { Note, NoteVersion } from "./notes.ts";
 import type { Page, PagePost, PageVersion } from "./pages.ts";
 import type { Routine, RoutineCode, RoutineRun, RoutineThread } from "./routines.ts";
@@ -48,6 +48,8 @@ export interface State {
   thread_guests: Record<string, ThreadGuest>;
   // How far each thread has heard its guests' messages: thread -> the time it heard up to.
   thread_seen: Record<string, Iso>;
+  // Peer-ping grants per host thread or talk.
+  thread_pings: Record<string, ThreadPingGrant>;
   talks: Record<string, Talk>;
   // The WIPs of many from before tasks held pull requests: read once, to move them onto tasks.
   wip_sets: Record<string, WipSet>;
