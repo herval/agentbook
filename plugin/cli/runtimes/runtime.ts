@@ -6,7 +6,7 @@
 // can, absent when it can't. What every runtime's threads can do, for the server and the page too, is its entry in
 // plugin/shared/runtimes.ts. Types only, which Node strips: nothing here runs.
 
-import type { AnswerEvent, AnswerFile, FileEvent, FileRemote, Launch, OutboxEntry, RoutineRef, OutboxEvent, PermissionEvent, Session, State } from "../../shared/types.ts";
+import type { AnswerEvent, AnswerFile, FileEvent, FileRemote, Launch, OutboxEntry, PingRef, RoutineRef, OutboxEvent, PermissionEvent, Session, State } from "../../shared/types.ts";
 import type { Op, OpOf } from "../../shared/ops.ts";
 import type { Mode, RuntimeId, RuntimeInfo } from "../../shared/runtimes.ts";
 import type { Digest, Live, Summary } from "./kit/steps.ts";
@@ -421,6 +421,7 @@ export interface ResumeRequest {
   // What the pages and widgets it names showed; the routine or the slash command it's for.
   note?: string | null;
   routine?: RoutineRef | null;
+  ping?: PingRef | null;
   command?: string | null;
 }
 

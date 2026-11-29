@@ -35,7 +35,7 @@ import { dashboardReadForAgent, dashboardWriteForAgent, pageForAgent, pageLink, 
 import { noteCommentForAgent, noteLink, noteReadForAgent, noteSeenBy, noteSuggestForAgent, noteWriteForAgent, onNote } from "./notes.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
 import { groupAsk, groupBlobOf, groupFacts } from "./groups.ts";
-import { guestFacts, threadReadFor } from "./guests.ts";
+import { guestFacts, threadPingFor, threadReadFor } from "./guests.ts";
 import { searchThreadsFor } from "./thread-search.ts";
 import { aLine, putIn, shipFacts, taskLink, taskOpen, taskPostsOf } from "./task-ship.ts";
 import { meshChanged } from "../../plugin/shared/storage/peers.ts";
@@ -348,6 +348,8 @@ async function askFor(D: Device, what: string, b: AskBody = {}): Promise<Reply> 
       return groupAsk(D, o, me, what, b);
     case "thread/read":
       return threadReadFor(D, o, me, b);
+    case "thread/ping":
+      return threadPingFor(D, o, me, b);
     case "thread/search":
       return searchThreadsFor(D, o, me, b);
   }

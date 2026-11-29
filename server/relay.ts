@@ -147,6 +147,7 @@ export type GateSummary = {
   waiting?: number;
   // `sites`: other pages of its person's whose signatures it takes, as they linked another machine (keys.vouch).
   signed?: { machine?: string; origin?: string; rp_id?: string; kinds?: string[]; keys?: { name: string | null; fingerprint: string }[]; sessions?: number; sites?: { origin: string; name?: string | null; keys: { name: string | null; fingerprint: string }[] }[] } | null;
+  machine?: string;
   server_here?: boolean;
 };
 // Its folders (each with the repo it's a checkout of, and its branches' work), and the repos it's cloning.

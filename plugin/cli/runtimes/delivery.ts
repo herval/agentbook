@@ -73,7 +73,7 @@ export function deliverer(o: DeliveryOpts) {
             taken.add(x);
             continue;
           }
-          if (e.type !== "message" || e.user) owner = false;
+          if (e.type !== "message" || e.user || e.ping) owner = false;
           if (e.type === "message" && o.sendsFiles) {
             if (e.text?.trim()) texts.push(e.text.trim());
             files.push(...(e.files || []));

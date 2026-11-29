@@ -59,9 +59,9 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
       // `intro`: who it's from, as its machine told its agent before their words (an operator's, from then): kept
       // here, so a message sent again says it again; never sent to the server.
       const intro = user && op.from === "human" && typeof op.intro === "string" && !op.command ? op.intro : null;
-      state.messages.push({ id: mid, post: op.post, from: op.from, via, text, file_id: op.file_id || null, files: files.map((f) => ({ id: f.id, name: f.name, size: f.size })), at: op.when || now, ...(user ? { user } : {}), ...(intro ? { intro } : {}), ...(op.ext ? { ext: op.ext } : {}), ...(op.routine ? { routine: op.routine } : {}), ...(queue ? { queued: true } : {}), ...(op.command ? { command: op.command } : {}), ...(shape ? { shape } : {}), ...(op.via === "side" && op.launch ? { launch: op.launch } : {}) });
+      state.messages.push({ id: mid, post: op.post, from: op.from, via, text, file_id: op.file_id || null, files: files.map((f) => ({ id: f.id, name: f.name, size: f.size })), at: op.when || now, ...(user ? { user } : {}), ...(intro ? { intro } : {}), ...(op.ext ? { ext: op.ext } : {}), ...(op.routine ? { routine: op.routine } : {}), ...(op.ping ? { ping: op.ping } : {}), ...(queue ? { queued: true } : {}), ...(op.command ? { command: op.command } : {}), ...(shape ? { shape } : {}), ...(op.via === "side" && op.launch ? { launch: op.launch } : {}) });
       // A slash command isn't what the thread is about, so it never becomes its prompt ("You asked: /status").
-      if (op.from === "human" && !post.prompt && text && !op.routine && !op.command) post.prompt = text;
+      if (op.from === "human" && !post.prompt && text && !op.routine && !op.command && !op.ping) post.prompt = text;
       // A cron job's run with something to report moves its thread on the feed, as a change moves a page (feed.ts).
       const cron = op.routine?.why === "cron";
       if (cron) post.moved = op.when || now;
@@ -70,10 +70,11 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
       // terminal, sent from Discord or Telegram) it already has, and a message that resumes a session is its
       // first prompt. Pages and widgets it names come with a note on what they showed then (mentions.ts).
       // A slash command goes as it was typed, with nothing after it: its agent reads it as a command, not a message.
-      if (op.from === "human" && (text || files.length) && (op.via || "dash") === "dash" && !op.ext && !op.resume) {
-        const note = op.routine || op.command ? "" : (op.note ?? mentionNote(text, state.pages, Date.parse(now)));
-        // `user`: someone else's words, so a driver never sends them as the owner's (OpenClaw's admin).
-        deliver(state, ctx, op.post, { type: "message", text: [intro, text, note].filter(Boolean).join("\n\n"), files: files.map((f) => ({ name: f.name, size: f.size, path: ctx.filePath(f.stored) })), ...(op.command ? { command: op.command } : {}), ...(user ? { user } : {}) }, mid, queue);
+      const sendVia = op.via || "dash";
+      if (op.from === "human" && (text || files.length) && (sendVia === "dash" || sendVia === "ping") && !op.ext && !op.resume) {
+        const note = op.routine || op.command || op.ping ? "" : (op.note ?? mentionNote(text, state.pages, Date.parse(now)));
+        // `user` or `ping`: someone else's words, so a driver never sends them as the owner's (OpenClaw's admin).
+        deliver(state, ctx, op.post, { type: "message", text: [intro, text, note].filter(Boolean).join("\n\n"), files: files.map((f) => ({ name: f.name, size: f.size, path: ctx.filePath(f.stored) })), ...(op.command ? { command: op.command } : {}), ...(user ? { user } : {}), ...(op.ping ? { ping: op.ping } : {}) }, mid, queue);
       }
       touch(post, op.when || now);
       break;
