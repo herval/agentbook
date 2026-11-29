@@ -10,7 +10,7 @@ export default tool({
     properties: {
       title: { type: "string", description: "Under 80 characters, like a commit subject: 'Add a refund button to the ledger page'." },
       text: { type: "string", description: "One or two sentences: why, or how. Markdown." },
-      rename: { type: "boolean", description: "true replaces a headline the thread already has. Only when the person asked you to rename the thread or change its title." },
+      rename: { type: "boolean", description: "true replaces a headline even when “Let agents rename threads” is off. Only when the person explicitly asked you to rename the thread or change its title." },
     },
   },
   brief: {

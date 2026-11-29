@@ -340,7 +340,7 @@ export function createGrok(): Runtime {
       }
       if (Number.isFinite(p._meta?.totalTokens)) c.digest.context = p._meta.totalTokens;
     }
-    if (fold(c, u, new Date().toISOString(), post(id)?.cwd, replaying) && !replaying) changed(id);
+    if (fold(c, u, new Date().toISOString(), post(id)?.cwd, replaying) && !replaying) changed(id, u.sessionUpdate === "session_info_update" && !!u.title);
   }
 
   // Its own notifications: the background tasks it has running, a turn it started by itself ending, its model.

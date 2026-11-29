@@ -73,23 +73,23 @@ export interface State {
   boxes: Record<string, Box>;
 
   // When each person last opened the bell, by account id. Server only.
-  bell_seen?: Record<string, Iso>;
+  bell_seen: Record<string, Iso>;
   // When each person last cleared the bell, by account id. Server only.
-  bell_cleared?: Record<string, Iso>;
+  bell_cleared: Record<string, Iso>;
   // Lines each person took off the bell: account id -> line key -> when what they dismissed happened (or ""). Server only.
-  bell_dismissed?: Record<string, Record<string, string>>;
+  bell_dismissed: Record<string, Record<string, string>>;
   // Threads started on a routine from its page, by routine key, newest 20. Server only.
-  routine_threads?: Record<string, RoutineThread[]>;
+  routine_threads: Record<string, RoutineThread[]>;
   // Each person's settings, by account id. Server only.
-  prefs?: Record<string, Prefs>;
+  prefs: Record<string, Prefs>;
   // Threads Auto-archive archived, by thread. Server only.
-  auto_archived?: Record<string, AutoArchived>;
+  auto_archived: Record<string, AutoArchived>;
   // News for each person's bell, by account id, newest 50. Server only.
-  news?: Record<string, NewsItem[]>;
+  news: Record<string, NewsItem[]>;
   // Threads off every list while their person has Private terminals on: thread -> account id. Server only.
-  private_off?: Record<string, string>;
+  private_off: Record<string, string>;
   // Launches that started a thread in a group, which joined it once. Server only.
-  group_launched?: Record<string, true>;
+  group_launched: Record<string, true>;
 
   // What reads a thread's history when memory may not hold it (store.ts's warm); not saved with the state.
   readonly cold?: ColdHistory;

@@ -11,7 +11,7 @@ import { makePasskey, passkeysOff, sessionEnd, untilText } from "../../lib/passk
 import { signedOut } from "../../lib/session.ts";
 import { getApp, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { AuthInfo, Passkeys } from "../../lib/types.ts";
+import type { AuthInfo, AuthMe, Passkeys } from "../../lib/types.ts";
 
 type Prefs = NonNullable<AuthInfo["prefs"]>;
 type PrefKey = "auto_archive" | "private_terminals" | "agent_thread_titles";
@@ -87,6 +87,15 @@ function PrefSwitch({ k, title, small }: { k: PrefKey; title: string; small: str
   );
 }
 function ThreadPrefsBox() {
+  useEffect(() => {
+    let live = true;
+    void getJSON<AuthMe>("/api/auth/me").then((who) => {
+      if (live && who?.user) setApp({ auth: who, me: who.user });
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   return (
     <section className="card box set set-prefs" id="set-threads">
       <h3>Threads</h3>

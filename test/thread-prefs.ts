@@ -225,6 +225,25 @@ try {
     return d.messages?.some((m) => /Ship the cart first/.test(m.text)) && d;
   });
   check(!!d7, "with its conversation from while it was kept off");
+
+  // ---------- Let agents rename threads (runtime ai-title + ab_post + restart persistence) ----------
+  const trFile = path.join(HOME, "sess-ai.jsonl");
+  fs.writeFileSync(trFile, JSON.stringify({ type: "ai-title", aiTitle: "First runtime topic" }) + "\n");
+  await hello("box-ai", "sess-ai", { branch: "main", transcript: trFile });
+  await req("POST", "/api/procs/box-ai/status", { body: { state: "idle", text: "Done", turn: "end", transcript: trFile } });
+  check(!!(await until(async () => (await postOf("sess-ai"))?.title === "First runtime topic")), "a thread takes its runtime's first ai-title");
+  fs.appendFileSync(trFile, JSON.stringify({ type: "ai-title", aiTitle: "Second runtime topic" }) + "\n");
+  await req("POST", "/api/procs/box-ai/status", { body: { state: "idle", text: "Still done", turn: "end", transcript: trFile } });
+  await sleep(400);
+  check((await postOf("sess-ai"))?.title === "First runtime topic", "while Let agents rename threads is off, a later ai-title does not rename the thread");
+  check((await me.post("/api/me/prefs", { agent_thread_titles: true })).prefs.agent_thread_titles === true, "herval turns Let agents rename threads on");
+  await until(async () => {
+    const r = await fetch(URL + "/api/procs/box-ai/context");
+    return r.ok && (await r.text()).includes("allows agents to update thread titles");
+  });
+  fs.appendFileSync(trFile, JSON.stringify({ type: "ai-title", aiTitle: "Updated runtime topic" }) + "\n");
+  await req("POST", "/api/procs/box-ai/status", { body: { state: "idle", text: "Topic changed", turn: "end", transcript: trFile } });
+  check(!!(await until(async () => (await postOf("sess-ai"))?.title === "Updated runtime topic")), "when Let agents rename threads is on, a later ai-title updates the thread's title");
 } finally {
   server.kill();
   site.close();

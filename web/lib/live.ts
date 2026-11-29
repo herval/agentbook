@@ -75,6 +75,7 @@ export function openLive() {
     // While the server is down (restarting) this can't be asked: try again as for any close.
     const who = await getJSON<AuthMe>("/api/auth/me").catch(() => null);
     if (who && !who.user) return signedOut();
+    if (who?.user) setApp({ auth: who, me: who.user });
     setTimeout(() => stream === me && openLive(), Math.min(5000, 250 * 2 ** tries++));
   };
 }
@@ -86,6 +87,7 @@ function openEventStream() {
     setApp({ conn: "reconnecting" });
     const who = await getJSON<AuthMe>("/api/auth/me").catch(() => null);
     if (who && !who.user) signedOut();
+    else if (who?.user) setApp({ auth: who, me: who.user });
   };
   for (const name of ["hello", "side", "feed", "put", "del", "messages", "live", "runs", "steps", "changes", "panel"]) es.addEventListener(name, (e) => heard(name, JSON.parse((e as MessageEvent).data)));
 }

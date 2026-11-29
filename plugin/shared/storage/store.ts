@@ -14,7 +14,7 @@ import { index, scoped, transaction } from "./sqlite.ts";
 import type { DatabaseSync, SQLInputValue } from "./sqlite.ts";
 import type { AgentFollow, State } from "../types.ts";
 
-// The parts of a store's state its tables keep: all but `seq`, and those only agentbook-server's own store has.
+// The parts of a store's state its tables keep: everything persisted on State (all but `seq` and runtime-only `cold`).
 export type StorePart = Exclude<{ [K in keyof State]-?: {} extends Pick<State, K> ? never : K }[keyof State], "seq">;
 type Item<V> = V extends (infer X)[] ? X : V extends Record<string, infer X> ? X : never;
 // How a part is kept: `keyed` (an object by id; else a list, in order), `plain` (procs, a column each), `ordered` (a
@@ -97,6 +97,17 @@ const PARTS: { [K in StorePart]: PartSpec<Item<State[K]>> } = {
   image_builds: { keyed: true, columns: (b) => ({ image: b.image ?? null }) },
   // By the machine that's shared (its owner's): the people on it.
   boxes: { keyed: true, columns: (b) => ({ owner: b.owner ?? null }) },
+  // Server-only state kept across restarts: bell read/dismiss state, routine launches, account prefs, auto-archive,
+  // bell news, private-terminal hides, and group launch markers.
+  bell_seen: { keyed: true },
+  bell_cleared: { keyed: true },
+  bell_dismissed: { keyed: true },
+  routine_threads: { keyed: true },
+  prefs: { keyed: true },
+  auto_archived: { keyed: true },
+  news: { keyed: true },
+  private_off: { keyed: true },
+  group_launched: { keyed: true },
 };
 
 export class StoreTables {
@@ -168,6 +179,18 @@ export class StoreTables {
     [scoped("contacts", "id text not null, a text, b text, data text not null"), index("contacts_a", "contacts", "a"), index("contacts_b", "contacts", "b"), scoped("thread_people", "id text not null, data text not null")].join("\n"),
     // Peer-ping grants per shared thread.
     scoped("thread_pings", "id text not null, data text not null"),
+    // Server-only state that previously lived only in memory after a checkpoint.
+    [
+      scoped("bell_seen", "id text not null, data text not null"),
+      scoped("bell_cleared", "id text not null, data text not null"),
+      scoped("bell_dismissed", "id text not null, data text not null"),
+      scoped("routine_threads", "id text not null, data text not null"),
+      scoped("prefs", "id text not null, data text not null"),
+      scoped("auto_archived", "id text not null, data text not null"),
+      scoped("news", "id text not null, data text not null"),
+      scoped("private_off", "id text not null, data text not null"),
+      scoped("group_launched", "id text not null, data text not null"),
+    ].join("\n"),
   ];
 
   #db: DatabaseSync;
@@ -203,7 +226,7 @@ export class StoreTables {
   load(): { state: Pick<State, StorePart>; seq: number; checkpoint: number } {
     const db = this.#db;
     const scope = this.#scope;
-    const state: Pick<State, StorePart> = { agents: {}, sessions: {}, procs: {}, launches: {}, questions: [], todos: [], files: [], messages: [], outbox: [], workspaces: {}, tasks: {}, pages: {}, page_versions: [], routines: {}, routine_code: [], routine_runs: [], groups: {}, group_notes: [], group_files: [], group_events: [], group_posts: {}, notes: {}, note_versions: [], thread_guests: {}, thread_seen: {}, thread_pings: {}, talks: {}, wip_sets: {}, page_posts: {}, agent_follows: {}, person_follows: {}, contacts: {}, thread_people: {}, feed_archived: {}, machine_cloud: {}, images: {}, image_builds: {}, boxes: {} };
+    const state: Pick<State, StorePart> = { agents: {}, sessions: {}, procs: {}, launches: {}, questions: [], todos: [], files: [], messages: [], outbox: [], workspaces: {}, tasks: {}, pages: {}, page_versions: [], routines: {}, routine_code: [], routine_runs: [], groups: {}, group_notes: [], group_files: [], group_events: [], group_posts: {}, notes: {}, note_versions: [], thread_guests: {}, thread_seen: {}, thread_pings: {}, talks: {}, wip_sets: {}, page_posts: {}, agent_follows: {}, person_follows: {}, contacts: {}, thread_people: {}, feed_archived: {}, machine_cloud: {}, images: {}, image_builds: {}, boxes: {}, bell_seen: {}, bell_cleared: {}, bell_dismissed: {}, routine_threads: {}, prefs: {}, auto_archived: {}, news: {}, private_off: {}, group_launched: {} };
     for (const [part, spec] of Object.entries(PARTS)) {
       const rows = db.prepare(spec.plain ? `select proc, post from ${part} where scope = ? order by rowid` : `select id, ${spec.keyed && !spec.ordered ? "null as ord" : "ord"}, data from ${part} where scope = ? ${spec.keyed && !spec.ordered ? "order by rowid" : `order by ord ${spec.newestFirst ? "desc" : "asc"}`}`).all(scope) as Row[];
       for (const r of rows) {
@@ -279,8 +302,9 @@ export class StoreTables {
     const last = (key: string) => (wrote.has(key) ? wrote.get(key) : written.get(key));
     transaction(db, () => {
       const seen = new Set<string>();
-      for (const [part, spec] of Object.entries(PARTS)) {
-        const items = spec.keyed ? Object.entries(state[part] || {}) : (state[part] || []).map((x) => [spec.idOf ? spec.idOf(x) : x.id, x]);
+      for (const [part, spec] of Object.entries(PARTS) as [StorePart, PartSpec<any>][]) {
+        const val = (state as Record<string, any>)[part];
+        const items = spec.keyed ? Object.entries(val || {}) : (val || []).map((x) => [spec.idOf ? spec.idOf(x) : x.id, x]);
         // Order list items oldest first, so new ones get later places (files are kept newest first).
         if (spec.newestFirst) items.reverse();
         for (const [id, x] of items) {

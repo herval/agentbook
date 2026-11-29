@@ -394,9 +394,9 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
     case "session.snapshot": {
       // What the transcript says about the session, kept so summaries survive a restart.
       if (!post) break;
-      // Its runtime's title for it (Claude Code's ai-title, a Codex thread's name) is the first it gave: Claude Code
-      // gives a new one as the conversation goes on, and a thread that changes names can't be found again.
-      if (op.ai_title && !post.ai_title) post.ai_title = op.ai_title;
+      // Its runtime's title for it (Claude Code's ai-title, a Codex thread's name) keeps the first it gave unless the
+      // account allowed automatic title updates when the snapshot was captured (`rename`).
+      if (op.ai_title && (!post.ai_title || op.rename)) post.ai_title = op.ai_title;
       for (const k of ["model", "plan", "stats", "context", "skill_uses"]) if (op[k] !== undefined) post[k] = op[k];
       // It began earlier than agentbook knew (OpenClaw's history goes further back): never later.
       if (op.started && op.started < post.started) post.started = op.started;

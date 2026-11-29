@@ -983,14 +983,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const { mode, ...snap } = summary;
     if (mode && mode !== s.mode) commit({ t: "session.mode", post: s.id, mode });
     if (snap.prs) snap.prs = prsOfPost(s, snap.prs);
-    const json = JSON.stringify(snap);
+    const out = { ...snap, ...(snap.ai_title && prefs.agent_thread_titles === true ? { rename: true } : {}) };
+    const json = JSON.stringify(out);
     const last = snaps[s.id];
     if (last?.json === json) return unsaved.delete(s.id);
-    // A new model goes at once too, so the thread says what its turn runs on.
-    if (!now && last && Date.now() - last.at < SNAPSHOT_MS && (!snap.model || snap.model === s.model)) return unsaved.add(s.id);
+    const titleChanged = !!(out.ai_title && out.ai_title !== s.ai_title && (!s.ai_title || out.rename));
+    // A new model or title goes at once too, so the thread reflects it immediately.
+    if (!now && last && Date.now() - last.at < SNAPSHOT_MS && (!out.model || out.model === s.model) && !titleChanged) return unsaved.add(s.id);
     unsaved.delete(s.id);
     snaps[s.id] = { ...snaps[s.id], json, at: Date.now() };
-    commit({ t: "session.snapshot", post: s.id, ...snap });
+    commit({ t: "session.snapshot", post: s.id, ...out });
   }
 
 

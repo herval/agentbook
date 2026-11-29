@@ -302,7 +302,11 @@ export function createAntigravity(): Runtime {
         noteModels(id, { configOptions: u.configOptions });
         break;
       case "session_info_update":
-        if (u.title) d.ai_title = short(u.title, 120);
+        if (u.title) {
+          d.ai_title = short(u.title, 120);
+          if (!replaying) changed(id, true);
+          return;
+        }
         break;
       default:
         return; // its thoughts never become steps or replies

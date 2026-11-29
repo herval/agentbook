@@ -68,8 +68,8 @@ export type SessionOp =
   // A copy Claude Code started on a resume (`copy`: its session id, or the start of it) is this thread; with `follow`,
   // the thread goes on in it.
   | { t: "session.fold"; post: string; copy: string; follow?: boolean; session_id?: string }
-  // What its transcript says of it.
-  | { t: "session.snapshot"; post: string; ai_title?: string | null; model?: string | null; plan?: PlanItem[] | null; stats?: SessionStats; context?: number; skill_uses?: Record<string, number>; started?: Iso; prs?: Record<string, Partial<PostPr>>; loops?: Loop[] }
+  // What its transcript says of it. `rename`: the account allowed replacing an existing ai_title when captured.
+  | { t: "session.snapshot"; post: string; ai_title?: string | null; rename?: boolean; model?: string | null; plan?: PlanItem[] | null; stats?: SessionStats; context?: number; skill_uses?: Record<string, number>; started?: Iso; prs?: Record<string, Partial<PostPr>>; loops?: Loop[] }
   // What its server says of it on a machine: the group it's in, the task it ships with, the page it's on.
   | { t: "session.group"; post: string; gid: string | null }
   | { t: "session.wip"; post: string; sid: string | null }
