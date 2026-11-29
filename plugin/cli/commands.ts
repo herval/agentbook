@@ -285,7 +285,7 @@ async function login(args: string[], { print }: { print: Print }) {
     const started = !kept && (was || !args.includes("--no-start")) && (await startDaemon(), true);
     const signs = pinned ? ` It takes what can run something only when one of your passkeys signs it (${pinned.keys.map((k) => k.name || fingerprint(k.spki)).join(", ")}).` : ` ${elsewhere(server) ? NEEDS_KEYS : UNSIGNED_HERE}`;
     const runs = kept ? " agentbook-cli starts again with it in a few seconds." : started ? (was ? " agentbook-cli restarted with it." : " agentbook-cli is running with it, so it's On there now.") : " Start agentbook-cli with agentbook-cli up to have it On there.";
-    const updates = installOf().kind === "none" ? "" : updateMode() === "auto" ? " It keeps itself up to date from main: agentbook-cli update off stops that." : " It doesn't update by itself here: agentbook-cli update does.";
+    const updates = installOf().kind === "none" ? "" : updateMode() === "auto" ? " It keeps itself up to date from release tags: agentbook-cli update off stops that." : " It doesn't update by itself here: agentbook-cli update does.";
     return `Logged in to ${server} as ${as}${as !== name ? ` (another machine there is ${name})` : ""}, @${body.user}'s.${signs}${runs}${updates}`;
   }
   throw new Error("Nobody approved it in time. Run agentbook-cli login again.");

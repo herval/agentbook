@@ -51,7 +51,9 @@ node -v`,
   parts.push([
     "agentbook",
     `
-if [ -d "${DIR}/.git" ]; then git -C "${DIR}" pull --ff-only; else git clone -c agentbook.install=clone ${q(RELEASE_REPO())} "${DIR}"; fi
+if [ -d "${DIR}/.git" ]; then git -C "${DIR}" fetch -q --tags origin; else git clone -c agentbook.install=clone ${q(RELEASE_REPO())} "${DIR}"; fi
+tag="$(git -C "${DIR}" tag -l 'v*' | awk '/^v[0-9]+(\\.[0-9]+)*$/' | sort -V | tail -n 1)"
+if [ -n "$tag" ]; then git -C "${DIR}" reset -q --hard "refs/tags/$tag"; fi
 cd "${DIR}"
 npm install --no-audit --no-fund --loglevel=error`,
   ]);

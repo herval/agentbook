@@ -1,15 +1,16 @@
-// agentbook-cli updating itself: `agentbook-cli update`, and what the daemon starts when its server says a newer
-// version is out. An update pulls main from the repo agentbook-cli was installed from (its clone's origin), as
-// `git pull` would. The server only ever says a version number: the files come from that repo, never from the server,
-// and a version older than the one running is never taken.
+// agentbook-cli updating itself: `agentbook-cli update`, and what the daemon starts when a newer release tag is out.
+// An update fetches the highest v* release tag from the repo agentbook-cli was installed from (its clone's origin).
+// The server only ever says a version number: the files come from that repo, never from the server, and a version
+// older than the one running is never taken.
 //
-// One update, in order: fetch main and read the version its plugin says; run that code once, from a folder of its own
-// (`--version`), so one that can't start on this machine changes nothing; install it the way this one was installed
-// (a clone: check main's commit out, and its packages; Claude Code's plugin: its two update commands); stop the
-// running agentbook-cli, keep a copy of its database, start the new one, and wait for it to answer as that version.
-// If it doesn't, the old one comes back, with the database as it was, and that version is marked bad here
-// (cli/update.json), so nothing tries it again and a session starting doesn't undo the going back. If it does, a
-// clone also updates the plugin Claude Code installed from it.
+// One update, in order: find the highest v* tag on origin, fetch it, and check its plugin.json version matches; run
+// that code once, from a folder of its own (`--version`), so one that can't start on this machine changes nothing;
+// install it the way this one was installed (a clone: check the tag's commit out, and its packages; Claude Code's
+// plugin: update the marketplace, pin it to the tag's commit, and update the plugin); stop the running agentbook-cli,
+// keep a copy of its database, start the new one, and wait for it to answer as that version. If it doesn't, the old
+// one comes back, with the database as it was, and that version is marked bad here (cli/update.json), so nothing
+// tries it again and a session starting doesn't undo the going back. If it does, a clone also updates the plugin
+// Claude Code installed from it.
 //
 // Whether it updates by itself is this machine's to say (`agentbook-cli update auto|ask|off`, in gate.json, which
 // its server can't change): auto unless told otherwise. A seat on a shared machine, a machine something else keeps
@@ -29,9 +30,9 @@ import { updateClaudePlugin } from "./claude-plugin.ts";
 import { createGate } from "./gate.ts";
 import { installedByClaude } from "./uninstall.ts";
 
-// Where an install comes from, for what it says. An update pulls from the clone's own origin.
+// Where an install comes from, for what it says. An update pulls v* release tags from the clone's own origin.
 export const UPDATE_REPO = "https://github.com/herval/agentbook";
-const BRANCH = "main";
+const TAG_GLOB = "refs/tags/v*";
 // What marks a clone as an install, in its git config: `git clone -c agentbook.install=clone …`.
 export const INSTALL_MARK = "agentbook.install";
 
@@ -167,10 +168,35 @@ function gitOk(repo: string, args: string[], opts?: GitOpts) {
   return r.stdout.trim();
 }
 
-// main as its repo has it now, fetched into `repo` from its origin, and the version its plugin says there.
+// The latest v* release tag on origin, fetched into `repo`, and the version its plugin says there.
 export interface Head {
   version: string;
   commit: string;
+  tag: string;
+}
+export interface ReleaseTag {
+  tag: string;
+  version: string;
+  commit: string;
+}
+// Parse `git ls-remote --tags origin refs/tags/v*` output and pick the highest numeric v* release tag.
+// Annotated tags appear twice (tag object + peeled `^{}` commit); the peeled commit SHA wins when present.
+// Non-numeric or prerelease tags (e.g. v1.0.0-rc1) are ignored.
+export function latestReleaseTag(out: string): ReleaseTag | null {
+  const tags = new Map<string, { version: string; commit: string }>();
+  for (const line of out.split("\n")) {
+    const m = /^([0-9a-f]{40,})\s+refs\/tags\/(v\d+(?:\.\d+)*)(\^\{\})?$/.exec(line.trim());
+    if (!m) continue;
+    const [, commit, tag, peel] = m;
+    const version = tag.slice(1);
+    if (!isVersion(version)) continue;
+    if (!tags.has(tag) || peel) tags.set(tag, { version, commit });
+  }
+  let best: ReleaseTag | null = null;
+  for (const [tag, { version, commit }] of tags) {
+    if (!best || olderVersion(best.version, version)) best = { tag, version, commit };
+  }
+  return best;
 }
 const versionAt = (repo: string, commit: string) => {
   try {
@@ -180,18 +206,22 @@ const versionAt = (repo: string, commit: string) => {
     return null;
   }
 };
-export function fetchMain(repo: string): Head {
+export function fetchRelease(repo: string): Head {
+  const target = latestReleaseTag(gitOk(repo, ["ls-remote", "--tags", "origin", TAG_GLOB]));
+  if (!target) throw new UpdateError("no release tags (v*) found on origin");
   const shallow = git(repo, ["rev-parse", "--is-shallow-repository"]).stdout.trim() === "true";
-  gitOk(repo, ["fetch", "-q", "--no-tags", ...(shallow ? ["--depth", "1"] : []), "origin", BRANCH]);
+  gitOk(repo, ["fetch", "-q", "--no-tags", ...(shallow ? ["--depth", "1"] : []), "origin", `refs/tags/${target.tag}`]);
   const commit = gitOk(repo, ["rev-parse", "FETCH_HEAD^{commit}"]);
   const version = versionAt(repo, commit);
-  if (!version) throw new UpdateError(`${BRANCH}'s plugin/.claude-plugin/plugin.json says no version`);
-  return { version, commit };
+  if (!version) throw new UpdateError(`tag ${target.tag}'s plugin/.claude-plugin/plugin.json says no version`);
+  if (version !== target.version) throw new UpdateError(`tag ${target.tag}'s plugin/.claude-plugin/plugin.json says ${version}, not ${target.version}`);
+  return { version, commit, tag: target.tag };
 }
+export const fetchMain = fetchRelease;
 
-// ---------- what main has now, asked of the repo itself ----------
+// ---------- what the latest release tag has now, asked of the repo itself ----------
 // Each person's page is their own server, which nobody tells of a release, so a machine asks the repo it was
-// installed from what version main has: when agentbook-cli starts, when a session starts here and it last asked
+// installed from what v* release tag it has: when agentbook-cli starts, when a session starts here and it last asked
 // more than CHECK_MS ago, and when its page asks (read.update). A newer one is then taken as one its server said
 // would be. The daemon runs this, so git runs as a child it doesn't wait on.
 const CHECK_MS = () => Number(process.env.AGENTBOOK_UPDATE_CHECK_MS || 6 * 3600e3);
@@ -203,29 +233,33 @@ const gitAsync = (repo: string, args: string[], timeout = 120e3) =>
       reject(new UpdateError(`git ${args[0]} failed: ${why}`));
     }),
   );
-async function fetchMainAsync(repo: string): Promise<Head> {
+async function fetchReleaseAsync(repo: string): Promise<Head> {
+  const target = latestReleaseTag(await gitAsync(repo, ["ls-remote", "--tags", "origin", TAG_GLOB]));
+  if (!target) throw new UpdateError("no release tags (v*) found on origin");
   const shallow = (await gitAsync(repo, ["rev-parse", "--is-shallow-repository"])) === "true";
-  await gitAsync(repo, ["fetch", "-q", "--no-tags", ...(shallow ? ["--depth", "1"] : []), "origin", BRANCH]);
+  await gitAsync(repo, ["fetch", "-q", "--no-tags", ...(shallow ? ["--depth", "1"] : []), "origin", `refs/tags/${target.tag}`]);
   const commit = await gitAsync(repo, ["rev-parse", "FETCH_HEAD^{commit}"]);
   let version = null;
   try {
     version = JSON.parse(await gitAsync(repo, ["show", `${commit}:plugin/.claude-plugin/plugin.json`])).version;
   } catch {}
-  if (!isVersion(version)) throw new UpdateError(`${BRANCH}'s plugin/.claude-plugin/plugin.json says no version`);
-  return { version, commit };
+  if (!isVersion(version)) throw new UpdateError(`tag ${target.tag}'s plugin/.claude-plugin/plugin.json says no version`);
+  if (version !== target.version) throw new UpdateError(`tag ${target.tag}'s plugin/.claude-plugin/plugin.json says ${version}, not ${target.version}`);
+  return { version, commit, tag: target.tag };
 }
 let checking: Promise<Checked | null> | null = null;
-const asksMain = (install: ReturnType<typeof installOf>) => install.kind !== "none" && process.env.AGENTBOOK_UPDATE_CHECK !== "0";
-// The version main had as it was last asked, where it's asked at all.
-export const mainSaid = (install = installOf()): string | null => (asksMain(install) ? updateState().checked?.version || null : null);
-// What main has, from the last ask if it's newer than `within` ms, else asked now. -> null where it isn't updated
-// from here (nothing to ask), or while it's updating (that asks main itself).
-export function checkMain({ install = installOf(), within = CHECK_MS() }: { install?: ReturnType<typeof installOf>; within?: number } = {}): Promise<Checked | null> {
-  if (!asksMain(install)) return Promise.resolve(null);
+const asksRelease = (install: ReturnType<typeof installOf>) => install.kind !== "none" && process.env.AGENTBOOK_UPDATE_CHECK !== "0";
+// The version the latest release tag had as it was last asked, where it's asked at all.
+export const releaseSaid = (install = installOf()): string | null => (asksRelease(install) ? updateState().checked?.version || null : null);
+export const mainSaid = releaseSaid;
+// What the latest release tag has, from the last ask if it's newer than `within` ms, else asked now. -> null where it
+// isn't updated from here (nothing to ask), or while it's updating (that asks origin itself).
+export function checkRelease({ install = installOf(), within = CHECK_MS() }: { install?: ReturnType<typeof installOf>; within?: number } = {}): Promise<Checked | null> {
+  if (!asksRelease(install)) return Promise.resolve(null);
   const s = updateState();
   if (s.checked && Date.now() - (Date.parse(s.checked.at) || 0) < within) return Promise.resolve(s.checked);
   if (updating(s)) return Promise.resolve(s.checked || null);
-  checking ??= fetchMainAsync(install.repo)
+  checking ??= fetchReleaseAsync(install.repo)
     .then(
       (head): Checked => ({ at: new Date().toISOString(), version: head.version }),
       // Why it couldn't ask is kept with the version it found before, which still holds.
@@ -235,6 +269,7 @@ export function checkMain({ install = installOf(), within = CHECK_MS() }: { inst
     .finally(() => (checking = null));
   return checking;
 }
+export const checkMain = checkRelease;
 
 // Run a commit once before trusting it, from a folder of its own with a data folder of its own: it must say its
 // version. One that needs a newer Node, or doesn't load, stops here with nothing changed.
@@ -310,9 +345,9 @@ const installedPlugin = () => {
     return null;
   }
 };
-// Claude Code's plugin: its marketplace's clone pulled, then the plugin updated from it, both by Claude Code. Its
-// clone has main as it is by then, which may be newer than what was tried: that's tried too, and installed.
-function installClaude(repo: string, head: Head, print: (line: string) => void): Installed {
+// Claude Code's plugin: its marketplace's clone pulled, pinned to the verified release tag commit (so unreleased
+// commits on main aren't installed), then the plugin updated from it by Claude Code.
+function installClaude(repo: string, head: Head, _print: (line: string) => void): Installed {
   const claude = process.env.AGENTBOOK_CLAUDE || "claude";
   const run = (...a: string[]) => spawnSync(claude, a, { encoding: "utf8", timeout: 180e3, env: cleanEnv() });
   const said = (r) => (r.stderr || r.stdout || r.error?.message || "").trim().split("\n").pop();
@@ -320,15 +355,12 @@ function installClaude(repo: string, head: Head, print: (line: string) => void):
   const m = run("plugin", "marketplace", "update", "agentbook");
   if (missing(m.error)) throw new UpdateError("Claude Code isn't on this machine's path, so its plugin can't be updated from here");
   if (m.status !== 0) throw new UpdateError(`claude plugin marketplace update didn't work: ${said(m)}`);
-  const at = gitOk(repo, ["rev-parse", "HEAD"]);
-  if (at !== head.commit) {
-    const there = versionAt(repo, at);
-    if (!there || olderVersion(there, head.version)) throw new UpdateError(`Claude Code's copy of the repo is at ${there || "something else"}, not ${head.version}`);
-    const moved = { version: there, commit: at };
-    tryVersion(repo, moved);
-    if (there !== head.version) print(`Claude Code's copy of the repo has ${there} by now, newer than ${head.version}: installing that.`);
-    Object.assign(head, moved);
+  if (git(repo, ["cat-file", "-e", `${head.commit}^{commit}`]).status !== 0) {
+    const shallow = git(repo, ["rev-parse", "--is-shallow-repository"]).stdout.trim() === "true";
+    gitOk(repo, ["fetch", "-q", "--no-tags", ...(shallow ? ["--depth", "1"] : []), "origin", `refs/tags/${head.tag}`]);
   }
+  const at = gitOk(repo, ["rev-parse", "HEAD"]);
+  if (at !== head.commit) gitOk(repo, ["reset", "-q", "--hard", head.commit]);
   const u = run("plugin", "update", "agentbook@agentbook");
   if (u.status !== 0) throw new UpdateError(`claude plugin update didn't work: ${said(u)}`);
   const now = installedPlugin();
@@ -413,13 +445,13 @@ export async function update({ to = null, print = () => {}, waitMs = Number(proc
   if (to && newest(to)) return newest(to);
   let head: Head | null = null;
   try {
-    head = fetchMain(install.repo);
+    head = fetchRelease(install.repo);
     remember({ checked: { at: new Date().toISOString(), version: head.version } });
-    // Its server said a version main doesn't have yet: one said before it was pushed.
-    if (to && olderVersion(head.version, to)) throw new UpdateError(`${BRANCH} has agentbook-cli ${head.version}, not ${to} yet`);
+    // Its server said a version no release tag has yet: one said before it was tagged and pushed.
+    if (to && olderVersion(head.version, to)) throw new UpdateError(`latest release tag ${head.tag} has agentbook-cli ${head.version}, not ${to} yet`);
     if (newest(head.version)) return newest(head.version);
     remember({ running: { pid: process.pid, to: head.version, at: new Date().toISOString() } });
-    print(`${BRANCH} has agentbook-cli ${head.version}, at ${head.commit.slice(0, 10)}.`);
+    print(`${head.tag} has agentbook-cli ${head.version}, at ${head.commit.slice(0, 10)}.`);
     tryVersion(install.repo, head);
     const put = install.kind === "clone" ? installClone(install.repo, head, print) : installClaude(install.repo, head, print);
     const oldRoot = put.oldRoot || (was?.data?.root && fs.existsSync(path.join(was.data.root, "cli", "main.mjs")) ? was.data.root : null);
@@ -492,7 +524,7 @@ function said(mode: string) {
   const install = installOf();
   if (install.kind === "none") return `This agentbook-cli isn't updated from here: ${install.why}.`;
   if (process.env.AGENTBOOK_AUTO_UPDATE === "0") return "Updates are off here (AGENTBOOK_AUTO_UPDATE=0): agentbook-cli update does one.";
-  return mode === "auto" ? `agentbook-cli updates itself here, when its server says a newer version is out and no agent is mid-turn: it pulls ${BRANCH} from the repo it was cloned from. agentbook-cli update off stops that.` : mode === "ask" ? "agentbook-cli updates here only when you say: agentbook-cli update, or Update on this machine's page." : "Updates are off here: agentbook-cli update does one, agentbook-cli update auto turns them on.";
+  return mode === "auto" ? "agentbook-cli updates itself here, when a newer release tag (v*) is out and no agent is mid-turn: it pulls release tags from the repo it was cloned from. agentbook-cli update off stops that." : mode === "ask" ? "agentbook-cli updates here only when you say: agentbook-cli update, or Update on this machine's page." : "Updates are off here: agentbook-cli update does one, agentbook-cli update auto turns them on.";
 }
 function history(s = updateState()) {
   const when = (at: string) => new Date(at).toLocaleString();
@@ -544,15 +576,15 @@ export interface UpdateInfo {
   at?: string;
   from?: string | null;
   error?: string;
-  // When main was last asked what it has (checkMain), and why that didn't work if it didn't.
+  // When origin's release tags were last checked (checkRelease), and why that didn't work if it didn't.
   checked?: { at: string; error?: string };
 }
 export function updateInfo({ latest = null, install = installOf() }: { latest?: string | null; install?: ReturnType<typeof installOf> } = {}): UpdateInfo {
   const s = updateState();
   const u = updating(s);
-  latest = newestOf(latest, mainSaid(install));
+  latest = newestOf(latest, releaseSaid(install));
   const behind = isVersion(latest) && VERSION && olderVersion(VERSION, latest);
-  const checked = asksMain(install) && s.checked ? { checked: { at: s.checked.at, ...(s.checked.error ? { error: s.checked.error } : {}) } } : {};
+  const checked = asksRelease(install) && s.checked ? { checked: { at: s.checked.at, ...(s.checked.error ? { error: s.checked.error } : {}) } } : {};
   const out = { mode: install.kind === "none" ? "none" : updateMode(), ...(install.kind === "none" ? { why: install.why } : {}), ...checked };
   if (u) return { ...out, state: "updating", to: u.to, at: u.at };
   if (s.bad?.version && behind && !olderVersion(s.bad.version, latest)) return { ...out, state: "failed", to: s.bad.version, at: s.bad.at, error: s.bad.why };
