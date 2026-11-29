@@ -11,7 +11,7 @@ ifdef DEV
 export AGENTBOOK_PLUGIN_DIR := $(CURDIR)/plugin
 endif
 
-TARGETS := help install uninstall run dev start stop restart test typecheck build web demo node cli
+TARGETS := help install uninstall run dev start stop restart test typecheck build web demo node cli release-notes
 .PHONY: $(TARGETS)
 
 # make cli <command> …: what follows `cli` goes to bin/agentbook-cli instead of being make's goals, so each
@@ -37,6 +37,7 @@ help:
 	@echo "make stop        stop them"
 	@echo "make restart     stop it, then start it in the background (after changing its code)"
 	@echo "make test        run every test in test/"
+	@echo "make release-notes  list changes since the previous release and update RELEASE_NOTES.md for the plugin version"
 	@echo "make typecheck   check the TypeScript types (tsc; npm install first, for it)"
 	@echo "make build       agentbook as one file, dist/plugin/agentbook.mjs: the CLI, hooks, MCP server, page's server and page"
 	@echo "make web         build the page (web/) as the server does, to see what esbuild says"
@@ -82,6 +83,9 @@ cli: node
 
 test: node
 	@node test/all.ts
+
+release-notes: node
+	@node scripts/release-notes.mjs
 
 # The types, checked (tsc, from npm install's devDependencies): Node runs the code without them.
 typecheck: node

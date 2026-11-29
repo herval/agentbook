@@ -445,9 +445,17 @@ node test/github-app.ts # signing in with GitHub: making the app, the Device Flo
 
 ## Update
 
+Read the [release notes](RELEASE_NOTES.md) for the changes in each version.
+
 **Settings › Updates** lists your machines with the version of agentbook each runs. A machine asks the repo it was installed from for its latest `v*` release tag: when it starts, when a session starts there (at most every 6 hours), and when you open that card or press **Check now**. A newer one is taken by itself once no agent is mid-turn, or by **Update** there (your passkey signs it). An update moves the clone to that tag's commit, runs `npm install` if the packages changed, and starts agentbook again with its page; one that doesn't start is undone. Once it's up, Claude Code's plugin, put in from the clone, is updated to it too. `agentbook-cli update` does the same from a terminal, and `agentbook-cli update ask` or `off` stops it updating by itself.
 
 Only an install updates this way: a clone of `herval/agentbook`, which `agentbook setup` marks as one (`git config agentbook.install clone`). A checkout you develop in is left alone: `git pull` there, and agentbook starts again on the new code by itself.
+
+### Cutting a release
+
+1. Fetch the tags with `git fetch --tags` in a full clone and commit the changes being released.
+2. Set the new version in `plugin/.claude-plugin/plugin.json` and run `make release-notes`. It prints the commits since the previous release and adds a section at the top of `RELEASE_NOTES.md`. Review the wording and keep the commit links.
+3. Commit the version bump and notes together. Tag that commit with the matching numeric tag (for example, `v1.2.3`). The tag workflow checks that every commit is accounted for before publishing the section as the GitHub Release body.
 
 ## Uninstall
 

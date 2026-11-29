@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a v* release tag (e.g. v0.3.43) verifies it matches plugin/.claude-plugin/plugin.json,
-# runs typecheck and the full test suite, and publishes a GitHub Release with generated notes.
+# runs typecheck and the full test suite, and publishes the tagged section of RELEASE_NOTES.md.
 on:
   push:
     tags:
@@ -59,6 +59,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Verify release notes cover every commit
+        run: node scripts/release-notes.mjs --check > "$RUNNER_TEMP/release.md"
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -69,5 +73,5 @@ jobs:
           else
             gh release create "$tag" \
               --title "agentbook ${tag#v}" \
-              --generate-notes
+              --verify-tag --notes-file "$RUNNER_TEMP/release.md"
           fi
