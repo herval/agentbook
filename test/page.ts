@@ -748,11 +748,14 @@ const modeMenuFits = (await iphone.click('.compose--sheet [data-pk$=":mode"] > b
   const m = document.querySelector('.pk-menu');
   if (!m) return false;
   const r = m.getBoundingClientRect();
-  return r.top >= 0 && r.bottom <= innerHeight && r.width > 120;
+  const keptFocus = document.activeElement === document.querySelector('.compose--sheet ab-box');
+  return keptFocus && r.top >= 0 && r.bottom <= innerHeight && r.width > 120;
 })()`);
-check(modeMenuFits, "picker menus opened inside the bottom sheet stay inside the viewport");
+check(modeMenuFits, "picker menus opened inside the bottom sheet stay inside the viewport and keep focus in the editor");
 await iphone.click('.pk-menu [data-pk-value="auto"]');
 await sleep(80);
+const focusAfterPick = await iphone.js<boolean>(`document.activeElement === document.querySelector('.compose--sheet ab-box')`);
+check(focusAfterPick, "picking an option in the bottom sheet keeps focus in the editor so the virtual keyboard stays up");
 await iphone.click(".compose--sheet [data-start]");
 let sheetClosedAfterSend = false;
 for (let i = 0; i < 30 && !sheetClosedAfterSend; i++) {

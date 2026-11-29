@@ -652,6 +652,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
       face={who}
       rows={agentRows}
       set={you}
+      keepFocus={asSheet}
       onPick={(v) => picked("agent", v)}
     />
   );
@@ -666,6 +667,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
         face={<span className="opt-v opt-v--strong">{model.shown}</span>}
         rows={model.rows}
         set={!!model.pick}
+        keepFocus={asSheet}
         onPick={(v) => picked("model", v)}
       />
     ),
@@ -687,6 +689,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
         }
         rows={effort.rows}
         set={!!effort.pick}
+        keepFocus={asSheet}
         onPick={(v) => picked("effort", v)}
       />
     ),
@@ -706,6 +709,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
       }
       rows={mode.rows}
       set={mode.pick !== mode.def}
+      keepFocus={asSheet}
       onPick={(v) => picked("mode", v)}
     />
   );
@@ -725,6 +729,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
           </>
         }
         rows={m.wsRows}
+        keepFocus={asSheet}
         onPick={(v) => picked("ws", v)}
       />
     ),
@@ -742,6 +747,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
         }
         rows={[...branchRows(branch.items), ...branchGroup("In progress", branch.wip), ...branchGroup(branch.wip.length ? "Other existing branches" : "Existing branches", branch.rest)]}
         set={branch.pick.value !== ""}
+        keepFocus={asSheet}
         onPick={(v) => picked("branch", v)}
       />
     ),
@@ -776,6 +782,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
         ...(circles.length ? [{ divider: "Groups" }, ...circles.map((g) => ({ value: `group:${g.id}`, text: g.name, face: <GrIco g={g} />, on: g === into }))] : []),
       ]}
       set={!!onto || !!into}
+      keepFocus={asSheet}
       onPick={(v) => picked("page", v)}
     />
   );
@@ -846,6 +853,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
         aria-expanded={cloudOpen}
         aria-label="Pull from the cloud"
         title="Pull from the cloud: a claude.ai/code or Codex Cloud link"
+        onMouseDown={asSheet ? (e) => e.preventDefault() : undefined}
         onClick={() => setComposeUi({ cloudOpen: !cloudOpen })}
       >
         <Icon name="cloud" />
@@ -930,7 +938,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
               <div className="compose-sheet-foot">
                 {cloudBtn}
                 {attachBtn}
-                <VisCorner kind="launch" id={pick} level={vis} words={words} label cls=" vis-corner--sheet" onPick={(lv) => setCompose((s) => ({ visPick: { ...s.visPick, [pick]: lv } }))} />
+                <VisCorner kind="launch" id={pick} level={vis} words={words} label keepFocus cls=" vis-corner--sheet" onPick={(lv) => setCompose((s) => ({ visPick: { ...s.visPick, [pick]: lv } }))} />
                 <button className="compose-send compose-send--pill" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
                   <span>{on ? "Starting…" : "Start"}</span>
                   <Icon name="arrowUp" />

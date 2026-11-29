@@ -37,6 +37,8 @@ export interface MenuPickProps {
   btnClass?: string;
   menuClass?: string;
   unpick?: boolean;
+  // Keep focus in the editor that's open (e.g. mobile compose sheet) so tapping chips doesn't dismiss the virtual keyboard.
+  keepFocus?: boolean;
   // The span's extra class ("put-pk").
   cls?: string;
 }
@@ -50,19 +52,24 @@ export interface MenuPickProps {
 // value is then its own plus ":" and what you typed. With `of` ("group"), only a row of that kind (its value
 // "group|…") with that very name hides it, where the menu has several kinds. A row with `later` shows only when what
 // you type finds it, and { hint } is a line that shows until you type ("12 more: type to find one").
-export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, cls = "" }: MenuPickProps) {
+export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, cls = "" }: MenuPickProps) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const close = useCallback((refocus?: boolean) => {
     setOpen(false);
-    if (refocus) opener.current?.focus();
-  }, []);
+    if (refocus && !keepFocus) opener.current?.focus();
+  }, [keepFocus]);
   const ref = useDismiss<HTMLSpanElement>(open, close);
   const pick = none ? null : rows.find((r) => r.on) || rows.find((r) => "value" in r);
+  const restoreEditor = () => {
+    const ed = opener.current?.closest(".compose--sheet")?.querySelector<HTMLElement>("ab-box, textarea");
+    if (ed && document.activeElement !== ed) ed.focus({ preventScroll: true });
+  };
   // Picking a row closes the menu; one that's already the pick only closes it.
   const choose = (r: MenuRow, byKey: boolean) => {
     if (r.off) return;
     close(byKey);
+    if (keepFocus) restoreEditor();
     if (!none && pick && r.value === pick.value && !r.make) return;
     onPick(r.value ?? "", r);
   };
@@ -76,11 +83,16 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
         aria-expanded={open}
         aria-label={none ? label : `${label}: ${pick?.text || ""}`}
         title={title || label}
+        onMouseDown={(e) => {
+          if (keepFocus) e.preventDefault();
+        }}
         onClick={(e) => {
-          // The composer's box keeps the focus in Safari for a click on a button: out of it, so a pick lands.
-          if (!open && (document.activeElement as HTMLElement | null)?.matches?.("[data-launch] ab-box, [data-launch] input")) (document.activeElement as HTMLElement).blur();
+          // The composer's box keeps the focus in Safari for a click on a button: out of it on desktop, so a pick
+          // lands; in the mobile sheet, keep focus in the box so the virtual keyboard stays up.
+          if (!keepFocus && !open && (document.activeElement as HTMLElement | null)?.matches?.("[data-launch] ab-box, [data-launch] input")) (document.activeElement as HTMLElement).blur();
           if (open) close(!e.detail);
           else setOpen(true);
+          if (keepFocus) restoreEditor();
         }}
         onKeyDown={(e) => {
           if (open || !["ArrowDown", "ArrowUp"].includes(e.key)) return;
@@ -90,13 +102,13 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
       >
         {face}
       </button>
-      {open && <PkMenu label={label} rows={rows} findAlways={find} what={what} menuClass={menuClass} unpick={unpick} onChoose={choose} onClose={() => close(true)} />}
+      {open && <PkMenu label={label} rows={rows} findAlways={find} what={what} menuClass={menuClass} unpick={unpick} keepFocus={keepFocus} onChoose={choose} onClose={() => { close(true); if (keepFocus) restoreEditor(); }} />}
     </span>
   );
 }
 
 // The menu itself: its find box when it's long (or always, with `find`), its rows, and "No … called that".
-export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", unpick = false, onChoose, onClose }: { label: string; rows: MenuRow[]; findAlways?: boolean; what?: string; menuClass?: string; unpick?: boolean; onChoose: (r: MenuRow, byKey: boolean) => void; onClose: () => void }) {
+export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", unpick = false, keepFocus = false, onChoose, onClose }: { label: string; rows: MenuRow[]; findAlways?: boolean; what?: string; menuClass?: string; unpick?: boolean; keepFocus?: boolean; onChoose: (r: MenuRow, byKey: boolean) => void; onClose: () => void }) {
   what ||= label.toLowerCase();
   const [typed, setTyped] = useState("");
   const menu = useRef<HTMLDivElement>(null);
@@ -135,7 +147,7 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
     const m = menu.current;
     if (!m) return;
     placePk(m);
-    (m.querySelector<HTMLElement>("[data-pk-q]") || m.querySelector<HTMLElement>(".is-on") || rowsNow()[0])?.focus();
+    if (!keepFocus) (m.querySelector<HTMLElement>("[data-pk-q]") || m.querySelector<HTMLElement>(".is-on") || rowsNow()[0])?.focus();
   }, []);
   return (
     <div
@@ -143,6 +155,9 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
       className={`fb-menu pk-menu${menuClass ? ` ${menuClass}` : ""}`}
       role="menu"
       aria-label={label}
+      onMouseDown={(e) => {
+        if (keepFocus && !(e.target as HTMLElement).closest("input")) e.preventDefault();
+      }}
       onKeyDown={(e) => {
         // The arrow keys go up and down its rows, and Enter in its find box picks the first it finds.
         if (e.key === "Escape") {
@@ -234,14 +249,15 @@ function placePk(m: HTMLElement) {
 }
 
 function placeIn(m: HTMLElement, scroller: HTMLElement | null) {
-  const vh = Math.min(innerHeight, visualViewport?.height || innerHeight);
-  const box = { left: 0, top: 0, right: innerWidth, bottom: vh };
+  const vvTop = visualViewport?.offsetTop || 0;
+  const vh = Math.min(innerHeight, vvTop + (visualViewport?.height || innerHeight));
+  const box = { left: 0, top: vvTop, right: innerWidth, bottom: vh };
   const at = m.parentElement.getBoundingClientRect();
   if (scroller) {
     m.classList.add("pk-menu--fixed");
     Object.assign(m.style, { left: `${at.left}px`, top: `${at.bottom + 6}px` }); // under its word, as it would be in its column
   }
-  box.top = Math.max(box.top, document.querySelector(".top")?.getBoundingClientRect().bottom || 0);
+  if (!m.closest(".compose--sheet")) box.top = Math.max(box.top, document.querySelector(".top")?.getBoundingClientRect().bottom || 0);
   const r = m.getBoundingClientRect();
   const right = Math.min(box.right - 8, m.closest(".card")?.getBoundingClientRect().right ?? Infinity);
   m.style.left = `${(scroller ? at.left : 0) + Math.max(box.left + 8 - r.left, Math.min(0, right - r.right))}px`;
