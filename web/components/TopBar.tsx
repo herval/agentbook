@@ -3,8 +3,8 @@
 import { useEffect } from "react";
 import { plural } from "../lib/format.ts";
 import { closeDrawer, MENU, NARROW, openDrawer, setChrome, useChrome, useMedia } from "../lib/chrome.ts";
-import { personHref, useRoute } from "../lib/route.ts";
-import { openInbox, useUnreadCounts } from "../lib/read.ts";
+import { personHref } from "../lib/route.ts";
+import { useUnreadCounts } from "../lib/read.ts";
 import { useApp } from "../lib/store.ts";
 import { PersonAvatar } from "./Avatar.tsx";
 import { waitingRoutines } from "./bar/bell.ts";
@@ -20,11 +20,9 @@ function toggleDrawer(side: "left" | "right") {
 }
 
 export function TopBar() {
-  const route = useRoute();
   const drawer = useChrome((c) => c.drawer);
   const q = useChrome((c) => c.q);
   const panel = useChrome((c) => c.panel);
-  const sided = useChrome((c) => c.sided);
   const conn = useApp((s) => s.conn);
   const me = useApp((s) => s.me);
   const data = useApp((s) => s.data);
@@ -47,8 +45,6 @@ export function TopBar() {
 
   const waits = waitingRoutines(data).length;
   const head = panel?.title || "Side column";
-  // Off-Feed screens (threads, notes, pages) and collapsed menus surface a direct Inbox jump instead of a bell menu.
-  const showInboxJump = route.name !== "feed" || !sided;
   return (
     <header className="top">
       <div className="top-left">
@@ -78,18 +74,6 @@ export function TopBar() {
         <button className={`round search-btn${q ? " is-on" : ""}`} type="button" aria-label="Search" title="Search" onClick={() => openGoto(q)}>
           <Icon name="search" />
         </button>
-        {showInboxJump && (
-          <button
-            className={`top-inbox${counts.needs ? " top-inbox--needs" : counts.updates ? " top-inbox--unread" : ""}`}
-            type="button"
-            aria-label={counts.total ? `Open Inbox (${counts.total})` : "Open Inbox"}
-            title={counts.needs ? `${plural(counts.needs, "item")} waiting on you — jump to Inbox` : counts.updates ? `${plural(counts.updates, "unread update")} — jump to Inbox` : "Open Inbox"}
-            onClick={openInbox}
-          >
-            <Icon name="inbox" />
-            {counts.total ? <span className={`inbox-pill${counts.needs ? " inbox-pill--sun" : " inbox-pill--blue"}`}>{counts.total}</span> : null}
-          </button>
-        )}
         <button className="round panel-btn" type="button" data-drawer="right" aria-expanded={drawer === "right"} aria-label={head} title={head} onClick={() => toggleDrawer("right")}>
           <Icon name="panel" />
           {panel?.n != null ? <span className={`badge${panel.needs ? "" : " badge--quiet"}`}>{panel.n}</span> : null}

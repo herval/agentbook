@@ -2,7 +2,6 @@ import { useState } from "react";
 import { agentName, postOwner } from "../lib/agents.ts";
 import { post } from "../lib/api.ts";
 import { ago, pageStyle } from "../lib/format.ts";
-import { markRead, markUnread } from "../lib/read.ts";
 import { pageHref, threadHref } from "../lib/route.ts";
 import { agentOf, threadRow, useApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
@@ -39,27 +38,6 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
   ]
     .filter(Boolean)
     .join(" ");
-  const quickBtn =
-    !s.archived && !s.hidden ? (
-      <button
-        type="button"
-        className="row-quick"
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          void (s.unread ? markRead(s.id, { label: s.label || s.title }) : markUnread(s.id, { label: s.label || s.title }));
-        }}
-      >
-        {s.unread ? (
-          <>
-            <Icon name="check" />
-            Read
-          </>
-        ) : (
-          "Unread"
-        )}
-      </button>
-    ) : null;
   // A thread of yours: your face, and who's in it.
   if (s.talk) {
     const gs = guestsOn(s);
@@ -88,7 +66,6 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
         ) : s.archived ? (
           <span className="chip">Archived</span>
         ) : null}
-        {quickBtn}
         <time>{ago(s.updated || s.started)}</time>
       </a>
     );
@@ -109,7 +86,6 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
         <small>{where}</small>
       </span>
       <StatusChip thread={s} />
-      {quickBtn}
       <time>{ago(s.updated || s.started)}</time>
     </a>
   );

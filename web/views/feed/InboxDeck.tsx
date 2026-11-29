@@ -489,7 +489,8 @@ export function InboxDeck({ feed, status = "all", onClearStatus }: { feed: FeedL
 
   const next1 = items.length > 1 ? items[(index + 1) % items.length] : null;
   const next2 = items.length > 2 ? items[(index + 2) % items.length] : null;
-  const stampOpacity = Math.min(1, Math.abs(dragState.dx) / 105);
+  const stampOpacity = Math.min(1, Math.max(0, (Math.abs(dragState.dx) - 8) / 48));
+  const stampScale = 0.88 + stampOpacity * 0.14;
 
   return (
     <div className="inbox-deck">
@@ -584,12 +585,20 @@ export function InboxDeck({ feed, status = "all", onClearStatus }: { feed: FeedL
                 className={`inbox-card inbox-card--top${current.needs ? " is-needs" : ""}`}
                 style={current.kind === "thread" ? hueVars(current.thread.agent) : undefined}
               >
-                <span className="inbox-stamp inbox-stamp--read" style={{ opacity: dragState.dir === "read" ? stampOpacity : 0 }} aria-hidden="true">
-                  Mark read ✓
-                </span>
-                <span className="inbox-stamp inbox-stamp--later" style={{ opacity: dragState.dir === "later" ? stampOpacity : 0 }} aria-hidden="true">
-                  Keep unread ↺
-                </span>
+                {dragState.dir && stampOpacity > 0 && (
+                  <div
+                    className={`inbox-swipe-overlay inbox-swipe-overlay--${dragState.dir}`}
+                    style={{ opacity: stampOpacity }}
+                    aria-hidden="true"
+                  >
+                    <span
+                      className={`inbox-stamp inbox-stamp--${dragState.dir}`}
+                      style={{ transform: `scale(${stampScale.toFixed(3)}) rotate(${dragState.dir === "read" ? "-5deg" : "5deg"})` }}
+                    >
+                      {dragState.dir === "read" ? "Mark read ✓" : "Keep unread ↺"}
+                    </span>
+                  </div>
+                )}
                 <DeckCardBody item={current} back={false} />
               </article>
             </div>
