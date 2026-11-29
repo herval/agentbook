@@ -56,7 +56,7 @@ export function parseRoute(hash: string = location.hash): Route {
     if (sub === "agents" || sub === "cloud-agents") {
       return { name: "person", id: m[1], tab: "agents", open: open || (sub === "cloud-agents" ? "cloud" : "add"), machine, old: true };
     }
-    return { name: "person", id: m[1], tab: m[2] || "threads", sub, open, ...(m[2] === "agents" ? { machine } : {}) };
+    return { name: "person", id: m[1], tab: m[2] || "threads", sub, open, ...(m[2] === "agents" || m[2] === "machines" ? { machine } : {}) };
   }
   if ((m = h.match(/^\/machines\/([^/?]+)/))) return { name: "machine", id: m[1] };
   if ((m = h.match(/^\/connect(?:\?code=(.+))?$/))) return { name: "connect", code: m[1] || "" };
@@ -107,7 +107,7 @@ export function setupHref(username: string, open = "", machine?: string) {
   const q = new URLSearchParams();
   if (open) q.set("open", open);
   if (machine) q.set("machine", machine);
-  return personHref(username, "agents") + (q.size ? `?${q}` : "");
+  return personHref(username, open === "machine" ? "machines" : "agents") + (q.size ? `?${q}` : "");
 }
 export const pageHref = (p: { id: string } | string, tab = "") => `#/pages/${enc(typeof p === "string" ? p : p.id)}${tab ? `/${tab}` : ""}`;
 export const taskHref = (t: { id: string } | string) => `#/tasks/${enc(typeof t === "string" ? t : t.id)}`;
@@ -117,7 +117,7 @@ export const workspaceHref = (id: string, tab = "") => `#/workspaces/${enc(id)}$
 export const worktreeHref = (id: string) => `#/worktrees/${enc(id)}`;
 export const machineHref = (name: string) => {
   const me = getApp().me?.username;
-  return me ? setupHref(me, "", name) : `#/machines/${enc(name)}`;
+  return me ? `${personHref(me, "machines")}?machine=${enc(name)}` : `#/machines/${enc(name)}`;
 };
 export const connectorsHref = () => {
   const me = getApp().me?.username;

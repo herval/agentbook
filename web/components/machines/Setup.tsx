@@ -217,7 +217,7 @@ export function AddMachine({ none, username, stayHere = false }: { none: boolean
   useEffect(() => {
     if (route.open === "machine") row.current?.scrollIntoView({ block: "start" });
   }, [route.open]);
-  const toggle = () => go(open ? personHref(username, "agents") : setupHref(username, "machine"));
+  const toggle = () => go(open ? personHref(username, "machines") : setupHref(username, "machine"));
   const code = useSetup((s) => s.code);
   const [err, setErr] = useState("");
   const [confirm, setConfirm] = useState<string | null>(null);

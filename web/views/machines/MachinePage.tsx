@@ -1,13 +1,13 @@
-// #/machines/:name redirects to that machine's card in your Agents tab (machine details are inlined there).
+// #/machines/:name redirects to that machine's card in your Machines tab.
 import { useEffect } from "react";
-import { setupHref, useRoute } from "../../lib/route.ts";
+import { machineHref, personHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 
 export function MachinePage() {
   const name = useRoute().id || "";
   const username = useApp((s) => s.me?.username);
   useEffect(() => {
-    if (username) location.replace(setupHref(username, "", name));
+    if (username) location.replace(name ? machineHref(name) : personHref(username, "machines"));
   }, [username, name]);
   return (
     <div className="person-page">

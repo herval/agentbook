@@ -5297,7 +5297,10 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .cloud-form .field code { font: 500 13px var(--mono); }
 .made-del { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 
-/* Your Workspaces, Agents and Routines profile tabs group each by machine. */
+/* Your Workspaces, Agents, Routines and Machines profile tabs group each by machine. */
+.person-top .tabs { overflow-x: auto; scrollbar-width: none; }
+.person-top .tabs::-webkit-scrollbar { display: none; }
+.person-top .tabs a { padding: 14px 13px; }
 .prof-body:has(.machine-agents) { display: block; }
 .machine-agents { display: grid; gap: 16px; }
 .machine-page-head, .machine-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

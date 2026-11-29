@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
 import { RUNTIMES, capsOf, isRuntimeId } from "../../../plugin/shared/runtimes.ts";
 import type { RuntimeUpdate } from "../../../plugin/shared/runtimes.ts";
 import { connecting, fromNow, inactiveAgent, offlineWhy, tildeOn, workspaces } from "../../lib/agents.ts";
@@ -343,29 +342,6 @@ function WorkspacesTable({ list, machine, groups }: { list: Ws[]; machine: strin
   );
 }
 
-function CollapsibleSection({ id, title, count, summary, action, collapsed, onToggle, children }: { id: string; title: string; count?: number; summary?: ReactNode; action?: ReactNode; collapsed: boolean; onToggle: () => void; children: ReactNode }) {
-  return (
-    <section className="machine-section" data-collapsed={collapsed}>
-      <div className="machine-section-head">
-        <button type="button" className="machine-sec-toggle" aria-expanded={!collapsed} aria-controls={id} onClick={onToggle}>
-          <Icon name={collapsed ? "caret" : "down"} />
-          <h4>
-            {title}
-            {count != null && <small>{count}</small>}
-          </h4>
-          {summary && <span className="machine-sec-summary">{summary}</span>}
-        </button>
-        {action}
-      </div>
-      {!collapsed && (
-        <div className="machine-section-body" id={id}>
-          {children}
-        </div>
-      )}
-    </section>
-  );
-}
-
 function MachineCliMeta({ machine, online, reload }: { machine: MachineRow; online: boolean; reload: () => unknown }) {
   const [updating, setUpdating] = useState(false);
   const u = machine.update;
@@ -554,22 +530,9 @@ export function MachineWorkspaces({ agents, person }: { agents: AgentRow[]; pers
   );
 }
 
-export function MachineAgents({ agents, person, reload }: { agents: AgentRow[]; person: PersonView | null; reload: () => unknown }) {
+export function MachineAgents({ agents, person }: { agents: AgentRow[]; person: PersonView | null }) {
   const data = useApp((s) => s.data);
-  const username = useApp((s) => s.me?.username);
-  const route = useRoute();
   const [folded, setFolded] = useState<Record<string, boolean>>({});
-  const [detailsOpen, setDetailsOpen] = useState<Record<string, boolean>>({});
-  const targetMachine = !route.open && route.machine ? route.machine : null;
-
-  useEffect(() => {
-    if (!targetMachine) return;
-    setFolded((old) => (old[targetMachine] ? { ...old, [targetMachine]: false } : old));
-    setDetailsOpen((old) => ({ ...old, [targetMachine]: true }));
-    const el = document.querySelector(`.machine-card[aria-label="${CSS.escape(targetMachine)}"]`);
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [targetMachine]);
-
   const owned = (data?.machines || []).filter((m) => m.mine);
   const list = workspaces();
   const names = machineNames(owned, person, agents, list, data?.machine);
@@ -584,14 +547,12 @@ export function MachineAgents({ agents, person, reload }: { agents: AgentRow[]; 
           </p>
         </div>
         <div className="row-acts">
-          <AddAgentButton className="btn">Add agent</AddAgentButton>
-          <a className="btn btn--dark" href={setupHref(username, "machine")}>
+          <AddAgentButton className="btn btn--dark">
             <Icon name="plus" />
-            Add machine
-          </a>
+            Add agent
+          </AddAgentButton>
         </div>
       </div>
-      <BoxInvites />
       {names.map((name) => {
         const machine = owned.find((m) => m.name === name);
         const device = person?.devices?.find((d) => d.name === name);
@@ -603,9 +564,6 @@ export function MachineAgents({ agents, person, reload }: { agents: AgentRow[]; 
         const needs = online ? local.reduce((n, a) => n + (a.offline ? 0 : a.needs || 0), 0) : 0;
         const idle = local.reduce((n, a) => n + idleOf(a), 0);
         const inactive = local.filter((a) => inactiveAgent(a)).length;
-        const waiting = machine?.waiting || 0;
-        const detailsCollapsed = !detailsOpen[name];
-        const hasMeta = !!(machine?.os || machine?.cli || (machine?.seen && !online));
 
         return (
           <section className={`card machine-card${folded[name] ? " is-folded" : ""}`} key={name} aria-label={name}>
@@ -619,6 +577,117 @@ export function MachineAgents({ agents, person, reload }: { agents: AgentRow[]; 
                   {machineStatusChip(online, cloud)}
                   {name === data?.machine && <span className="chip">This machine</span>}
                   {cloud && <MachineCloudChip cloud={cloud} />}
+                </h3>
+                <div className="machine-counters">
+                  {running > 0 && (
+                    <span className="chip chip--live">
+                      <i className="pulse" />
+                      {running} running
+                    </span>
+                  )}
+                  {needs > 0 && <span className="chip chip--sun">{needs} needs you</span>}
+                  {idle > 0 && <span className="chip">{idle} idle</span>}
+                  {inactive > 0 && <span className="chip chip--off">{inactive} inactive</span>}
+                  {!running && !needs && !idle && !inactive && <span className="chip chip--off">Nothing running</span>}
+                  {folded[name] && <small className="muted">· {plural(local.length, "agent")}</small>}
+                </div>
+              </div>
+              <div className="row-acts">
+                <AddAgentButton className="btn btn--sm" machine={name} aria-label={`Add agent on ${name}`}>
+                  Add agent
+                </AddAgentButton>
+                <FoldButton name={name} folded={!!folded[name]} onToggle={() => setFolded((old) => ({ ...old, [name]: !old[name] }))} />
+              </div>
+            </header>
+            {!folded[name] && (
+              <div className="machine-card-body">
+                <div className="machine-section">
+                  <AgentsTable agents={local} machine={name} cloudAsleep={cloudAsleep} online={online && !!machine} />
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })}
+      {!names.length && <p className="list-empty">Link a machine to add its agents.</p>}
+      {agents.some((a) => !a.machine) && (
+        <section className="card box">
+          <h3>Other agents</h3>
+          <AgentsTable agents={agents.filter((a) => !a.machine)} machine="agentbook" />
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function MachineDetails({ agents, person, reload }: { agents: AgentRow[]; person: PersonView | null; reload: () => unknown }) {
+  const data = useApp((s) => s.data);
+  const username = useApp((s) => s.me?.username);
+  const route = useRoute();
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const targetMachine = !route.open && route.machine ? route.machine : null;
+
+  useEffect(() => {
+    if (!targetMachine) return;
+    setFolded((old) => (old[targetMachine] ? { ...old, [targetMachine]: false } : old));
+    const el = document.querySelector(`.machine-card[aria-label="${CSS.escape(targetMachine)}"]`);
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [targetMachine]);
+
+  const owned = (data?.machines || []).filter((m) => m.mine);
+  const list = workspaces();
+  const names = machineNames(owned, person, agents, list, data?.machine);
+  const onlineCount = names.filter((name) => {
+    const m = owned.find((x) => x.name === name);
+    const d = person?.devices?.find((x) => x.name === name);
+    return !!(m?.online ?? d?.online);
+  }).length;
+
+  return (
+    <div className="machine-agents">
+      <div className="machine-page-head">
+        <div>
+          <h2>Machines</h2>
+          <p className="muted">
+            {plural(names.length, "machine")} · {onlineCount} online
+          </p>
+        </div>
+        <div className="row-acts">
+          <a className="btn btn--dark" href={setupHref(username, "machine")}>
+            <Icon name="plus" />
+            Add machine
+          </a>
+        </div>
+      </div>
+      <BoxInvites />
+      {names.map((name) => {
+        const machine = owned.find((m) => m.name === name);
+        const device = person?.devices?.find((d) => d.name === name);
+        const online = !!(machine?.online ?? device?.online);
+        const cloud = machine?.cloud || null;
+        const local = agents.filter((a) => a.machine === name);
+        const spaces = list.filter((w) => [...w.checkouts, ...(w.cloning || [])].some((c) => c.machine === name));
+        const waiting = machine?.waiting || 0;
+        const hasMeta = !!(machine?.os || machine?.cli || (machine?.seen && !online));
+        const runsDoor = person?.door?.machine === name && (person.door.state === "up" || person.door.state === "elsewhere");
+
+        return (
+          <section className={`card machine-card${folded[name] ? " is-folded" : ""}`} key={name} aria-label={name}>
+            <header className="machine-card-head">
+              <span className="machine-card-ico">
+                <Icon name={cloud ? "cloud" : "laptop"} />
+              </span>
+              <div className="machine-card-title">
+                <h3>
+                  <span>{name}</span>
+                  {machineStatusChip(online, cloud)}
+                  {name === data?.machine && <span className="chip">This machine</span>}
+                  {cloud && <MachineCloudChip cloud={cloud} />}
+                  {runsDoor && (
+                    <span className="chip" title="People on other agentbooks reach you through your door, which runs on this machine.">
+                      Runs your door
+                    </span>
+                  )}
                   {device?.linked ? <LinkedState name={device.name} linked={device.linked} then={reload} /> : device?.signs != null ? <SignState name={device.name} signs={device.signs} here={!!device.server_here} then={reload} /> : null}
                 </h3>
                 {hasMeta && (
@@ -642,24 +711,13 @@ export function MachineAgents({ agents, person, reload }: { agents: AgentRow[]; 
                   </div>
                 )}
                 <div className="machine-counters">
-                  {running > 0 && (
-                    <span className="chip chip--live">
-                      <i className="pulse" />
-                      {running} running
-                    </span>
-                  )}
-                  {needs > 0 && <span className="chip chip--sun">{needs} needs you</span>}
-                  {idle > 0 && <span className="chip">{idle} idle</span>}
-                  {inactive > 0 && <span className="chip chip--off">{inactive} inactive</span>}
                   {waiting > 0 && <span className="chip chip--sun">{waiting} waiting</span>}
-                  {!running && !needs && !idle && !inactive && !waiting && <span className="chip chip--off">Nothing running</span>}
-                  {folded[name] && <small className="muted">· {plural(local.length, "agent")}</small>}
+                  <small className="muted">
+                    {plural(local.length, "agent")} · {plural(spaces.length, "workspace")}
+                  </small>
                 </div>
               </div>
               <div className="row-acts">
-                <AddAgentButton className="btn btn--sm" machine={name} aria-label={`Add agent on ${name}`}>
-                  Add agent
-                </AddAgentButton>
                 {cloud && !online && !cloud.waking && <WakeButton name={name} reload={reload} />}
                 {device && (device.linked ? <Unlink d={device} reload={reload} /> : <Disconnect d={device} reload={reload} />)}
                 <FoldButton name={name} folded={!!folded[name]} onToggle={() => setFolded((old) => ({ ...old, [name]: !old[name] }))} />
@@ -668,38 +726,14 @@ export function MachineAgents({ agents, person, reload }: { agents: AgentRow[]; 
             {!folded[name] && (
               <div className="machine-card-body">
                 <div className="machine-section">
-                  <AgentsTable agents={local} machine={name} cloudAsleep={cloudAsleep} online={online && !!machine} />
+                  {machine ? <MachineDetailsPanel name={name} /> : <p className="list-empty">No details available for this machine yet.</p>}
                 </div>
-                {machine && (
-                  <CollapsibleSection
-                    id={`sec-${name}-details`}
-                    title="Details & access"
-                    collapsed={detailsCollapsed}
-                    onToggle={() => setDetailsOpen((old) => ({ ...old, [name]: !old[name] }))}
-                    summary={
-                      detailsCollapsed ? (
-                        <>
-                          {machine.clone_dir && <code>{tildeOn(name, machine.clone_dir)}</code>}
-                          {waiting > 0 && <span className="chip chip--sun">{waiting} waiting</span>}
-                        </>
-                      ) : undefined
-                    }
-                  >
-                    <MachineDetailsPanel name={name} />
-                  </CollapsibleSection>
-                )}
               </div>
             )}
           </section>
         );
       })}
-      {!names.length && <p className="list-empty">Link a machine to add its agents.</p>}
-      {agents.some((a) => !a.machine) && (
-        <section className="card box">
-          <h3>Other agents</h3>
-          <AgentsTable agents={agents.filter((a) => !a.machine)} machine="agentbook" />
-        </section>
-      )}
+      {!names.length && <p className="list-empty">Link a machine to manage its details and access.</p>}
       {!!person?.not_linked?.length && (
         <section className="card box">
           <h3>Not linked</h3>
@@ -710,10 +744,11 @@ export function MachineAgents({ agents, person, reload }: { agents: AgentRow[]; 
           ))}
         </section>
       )}
-      <Dialog open={route.open === "machine"} onClose={() => go(personHref(username, "agents"))} label="Add machine" className="viewer modal modal--add">
+      {person?.iroh_why && <p className="muted">This machine: {person.iroh_why}.</p>}
+      <Dialog open={route.open === "machine"} onClose={() => go(personHref(username, "machines"))} label="Add machine" className="viewer modal modal--add">
         <header className="viewer-h">
           <b className="viewer-t">Add machine</b>
-          <button className="icon-btn" type="button" aria-label="Close" onClick={() => go(personHref(username, "agents"))}>
+          <button className="icon-btn" type="button" aria-label="Close" onClick={() => go(personHref(username, "machines"))}>
             <Icon name="x" />
           </button>
         </header>

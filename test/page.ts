@@ -285,9 +285,9 @@ const laptopAdd = laptopGroup + ' button[aria-label="Add agent on laptop"]';
 check(await desktop.js(`document.querySelector('${laptopFold}')?.getAttribute('aria-expanded') === 'true' && document.querySelector('${laptopAdd}')?.getAttribute('aria-haspopup') === 'dialog'`), "each machine starts expanded with its own add button");
 check(await desktop.js(`(() => {
   const labels = [...document.querySelectorAll('nav[aria-label=Profile] a')].map(a => a.firstChild?.textContent?.trim());
-  return labels.includes('Workspaces') && labels.includes('Agents') && labels.includes('Routines') && !labels.includes('Machines')
-    && !!document.querySelector('.machine-agents-table') && !document.querySelector('.machine-routines-table') && !document.querySelector('.machine-workspaces-table');
-})()`), "Profile splits Workspaces, Agents and Routines into separate tabs, with Agents showing only agent tables");
+  return labels.includes('Workspaces') && labels.includes('Agents') && labels.includes('Routines') && labels.includes('Machines')
+    && !!document.querySelector('.machine-agents-table') && !document.querySelector('.machine-routines-table') && !document.querySelector('.machine-workspaces-table') && !document.querySelector('.machine-details');
+})()`), "Profile splits Workspaces, Agents, Routines and Machines into separate tabs, with Agents showing only agent tables");
 await desktop.click(laptopFold);
 check(await desktop.js(`document.querySelector('${laptopFold}')?.getAttribute('aria-expanded') === 'false' && !document.querySelector('${laptopGroup} .machine-card-body') && !!document.querySelector('${otherGroup} .machine-card-body')`), "collapsing one machine hides only its body");
 await desktop.click(laptopFold);
@@ -300,7 +300,6 @@ check(await desktop.js(`!document.querySelector('dialog[open]') && document.acti
 const host = await desktop.js<string>(`document.querySelector('${otherGroup}')?.getAttribute('aria-label') || ''`);
 const hostGroup = `.machine-card[aria-label="${host}"]`;
 check(await desktop.js(`![...document.querySelectorAll('.machine-card a, .machine-card button')].some(el => el.textContent.trim() === 'Manage')`), "machine cards no longer show a Manage button");
-check(await desktop.js(`(() => { const t = document.querySelector('${hostGroup} .machine-meta')?.textContent || ''; return t.includes('OS') && t.includes('Plugin'); })()`), "the machine header shows OS and plugin version");
 check(await desktop.js(`!!document.querySelector('${hostGroup} .machine-counters .chip') && !!document.querySelector('${hostGroup} .machine-status-chips .chip')`), "inline status counters appear in the machine header and agent rows");
 const codexRow = `${hostGroup} .machine-agents-table tbody tr:nth-child(2)`;
 const codexName = await desktop.js<string>(`document.querySelector('${codexRow} b')?.textContent`);
@@ -311,11 +310,11 @@ await desktop.cdp("Input.insertText", { text: "Codex for reviews" });
 await desktop.click(`${codexRow} .ag-rename button[type=submit]`);
 check(await desktop.js(`(async () => { for (let i = 0; i < 40; i++) { if (document.querySelector('${codexRow} a.machine-agent-name b')?.textContent === 'Codex for reviews') return true; await new Promise(r => setTimeout(r, 50)); } return false; })()`), "saving renames it there");
 await desktop.js(`(() => { const id = decodeURIComponent(document.querySelector('${codexRow} a.machine-agent-name').hash.split('/')[2]); return fetch('/api/agents/' + encodeURIComponent(id) + '/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: ${JSON.stringify(codexName)} }) }).then(r => r.ok); })()`);
-const hostDetailsToggle = `${hostGroup} button[aria-controls="sec-${host}-details"]`;
-check(await desktop.js(`document.querySelector('${hostDetailsToggle}')?.getAttribute('aria-expanded') === 'false'`), "Details & access starts collapsed");
-await desktop.click(hostDetailsToggle);
+await desktop.open("#/people/demo/machines");
+check(await desktop.js(`document.querySelector('nav[aria-label=Profile] a.is-on')?.firstChild?.textContent?.trim() === 'Machines' && !document.querySelector('.machine-agents-table') && !document.querySelector('.machine-routines-table') && !document.querySelector('.machine-workspaces-table')`), "Machines tab shows machine cards without agent, routine or workspace tables");
+check(await desktop.js(`(() => { const t = document.querySelector('${hostGroup} .machine-meta')?.textContent || ''; return t.includes('OS') && t.includes('Plugin'); })()`), "the machine header shows OS and plugin version on Machines");
 const detailsLoaded = await desktop.js<boolean>(`(async () => { for (let i = 0; i < 40 && !document.querySelector('${hostGroup} .machine-details'); i++) await new Promise(r => setTimeout(r, 50)); return !!document.querySelector('${hostGroup} .machine-details'); })()`);
-check(detailsLoaded, "expanding Details & access loads inlined machine details");
+check(detailsLoaded, "Machines tab loads inlined machine details inside each machine card");
 const archivedId = await desktop.js<string | null>(`(async () => {
   const res = await fetch('/api/routines', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Archived smoke check', prompt: 'Check status', agent: 'claude', schedule: 'manual' }) });
   const r = await res.json();
@@ -334,7 +333,7 @@ if (archivedId) {
   }
 }
 await desktop.open(`#/machines/${host}`);
-check(await desktop.js(`location.hash === '#/people/demo/agents?machine=${host}' && document.querySelector('${hostDetailsToggle}')?.getAttribute('aria-expanded') === 'true'`), "old #/machines/:name links redirect to that machine on the Agents tab");
+check(await desktop.js(`location.hash === '#/people/demo/machines?machine=${host}' && !!document.querySelector('${hostGroup} .machine-details')`), "old #/machines/:name links redirect to that machine on the Machines tab");
 
 await desktop.open("#/people/demo/workspaces");
 check(await desktop.js(`document.querySelector('nav[aria-label=Profile] a.is-on')?.firstChild?.textContent?.trim() === 'Workspaces' && !!document.querySelector('.machine-workspaces-table') && !document.querySelector('.machine-agents-table') && !document.querySelector('.machine-routines-table')`), "Workspaces tab groups workspaces by machine without agent or routine tables");
