@@ -1,5 +1,6 @@
 // Where you are: the address after the # names a screen (parseRoute), and every link on the page is one of these
 // addresses, so a reload, a link someone sends or Back opens the same screen. Old addresses still open what they did.
+import { parseContentHash } from "../../plugin/shared/links.ts";
 import { getApp, useApp, setApp } from "./store.ts";
 import type { Route, Scope } from "./types.ts";
 
@@ -20,7 +21,12 @@ export function scopeHref(name: "feed" | "tasks" | "worktrees", scope: Scope = N
 }
 
 export function parseRoute(hash: string = location.hash): Route {
-  const h = decodeURIComponent(hash.slice(1) || "/");
+  const ref = parseContentHash(hash);
+  if (ref) return { name: "open", kind: ref.kind, acct: ref.acct, id: ref.id, w: ref.w || null, msg: ref.msg || null, changes: ref.changes || null };
+  let h = hash.slice(1) || "/";
+  try {
+    h = decodeURIComponent(h);
+  } catch {}
   let m;
   // Threads used to live at #/posts/, and before that #/sessions/, so old links still open them.
   // ?changes=<turn>: open on what that turn changed (a "Changed 3 files" line links there). ?ask=<question>: on

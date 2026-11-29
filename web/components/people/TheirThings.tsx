@@ -9,6 +9,7 @@ import { useState, type ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { ago, agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
+import { copyShareLink } from "../../lib/links.ts";
 import { personHref, theirThingHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import { useApp } from "../../lib/store.ts";
@@ -193,6 +194,24 @@ function TurnOf({ w, open }: { w: Record<string, any>; open: boolean }) {
   );
 }
 
+// Copy the canonical link for a remote thread, page, group, or note (using the author's acct for passed-on threads).
+function CopyTheirLink({ t }: { t: TheirThing }) {
+  if (t.type !== "thread" && t.type !== "page" && t.type !== "group" && t.type !== "note" && t.type !== "task") return null;
+  const acct = t.passed_on ? t.author_acct : t.owner_acct;
+  if (!acct) return null;
+  return (
+    <button
+      className="icon-btn"
+      type="button"
+      aria-label="Copy its link"
+      title="Copy its link"
+      onClick={() => void copyShareLink(t.type as "thread" | "page" | "group" | "note" | "task", t.orig_id || t.id, { acct })}
+    >
+      <Icon name="link" />
+    </button>
+  );
+}
+
 // A thread of theirs: its title, its agent, how it stands, its pull requests and results, its plan, its latest
 // messages, and its work.
 function ThreadOf({ t, things, who, comments = [], work = [], reload }: { t: TheirThing; things: Things; who: Person; comments?: TheirThing[]; work?: TheirThing[]; reload?: () => unknown }) {
@@ -203,7 +222,7 @@ function ThreadOf({ t, things, who, comments = [], work = [], reload }: { t: The
     <section className="card box their-thread">
       <p className="their-crumb">
         <a href={personHref(who.username)}>@{who.username}</a> · {b.talk ? "their own thread" : agent ? `${agent}'s thread` : "a thread"}
-        {b.state ? ` · ${b.state}` : ""}
+        {b.state ? ` · ${b.state}` : ""} <CopyTheirLink t={t} />
       </p>
       <h2>{b.title || "A thread"}</h2>
       {b.headline ? <p className="muted">{b.headline}</p> : null}
@@ -262,7 +281,8 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
   const b = t.body;
   const spaces = useLoad<{ spaces: TheirSpace[] }>(`/api/people/${enc(who.username)}/spaces`);
   const rows = useApp((st) => st.rows);
-  const space = spaces.data?.spaces.find((x) => x.space === `group:${t.id}`);
+  const space = spaces.data?.spaces.find((x) => x.space === `group:${t.id}` && x.state === "in");
+  const member = !!space;
   const base = `/api/people/${enc(who.username)}/spaces/group/${enc(t.id)}`;
   const mineIn = new Set(space?.threads || []);
   const yours = Object.values(rows || {}).filter((r) => r.mine !== false && !r.talk && !mineIn.has(r.id));
@@ -277,14 +297,14 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
   return (
     <section className="card box their-group">
       <p className="their-crumb">
-        <a href={personHref(who.username)}>@{who.username}</a> · their group, which you're in
+        <a href={personHref(who.username)}>@{who.username}</a> · {member ? "their group, which you're in" : "their public group"} <CopyTheirLink t={t} />
       </p>
       <h2>
         {b.emoji ? `${b.emoji} ` : ""}
         {b.name || "A group"}
       </h2>
       {b.brief ? <Text text={b.brief} /> : <p className="muted">No brief.</p>}
-      <p className="their-names">In it: {(b.members || []).map(shownName).join(", ")}</p>
+      {(b.members || []).length > 0 && <p className="their-names">In it: {(b.members || []).map(shownName).join(", ")}</p>}
       <h3>Threads</h3>
       <ul className="act-list">
         {(b.threads || []).map((x: GroupThread) => (
@@ -293,7 +313,7 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
               <a href={threadHref(who, t.id, x)}>{(x.you ? threadRowTitle(rows, x.id) : null) || x.title || "A thread"}</a>
               <small>{x.you ? "Yours" : `${shownName(x)}'s`}</small>
             </span>
-            {x.you ? (
+            {member && x.you ? (
               <button className="btn btn--sm btn--line" type="button" onClick={() => act(`${base}/threads`, { post: x.id, remove: true }, "Taken out of it.")}>
                 Take out
               </button>
@@ -301,7 +321,7 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
           </li>
         ))}
       </ul>
-      {yours.length > 0 && (
+      {member && yours.length > 0 && (
         <div className="their-send">
           <select value={pick} onChange={(e) => setPick(e.target.value)}>
             <option value="">Put a thread of yours in it…</option>
@@ -316,25 +336,29 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
           </button>
         </div>
       )}
-      <h3>Notes</h3>
-      {(b.notes || []).length ? (
-        <ul className="their-comments">
-          {[...b.notes].reverse().map((n: { id: string; by: string; text: string; at: string }) => (
-            <li key={n.id}>
-              <b>{n.by}</b> <time>{ago(n.at)}</time>
-              <Text text={n.text} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="muted">No notes yet.</p>
+      {member && (
+        <>
+          <h3>Notes</h3>
+          {(b.notes || []).length ? (
+            <ul className="their-comments">
+              {[...b.notes].reverse().map((n: { id: string; by: string; text: string; at: string }) => (
+                <li key={n.id}>
+                  <b>{n.by}</b> <time>{ago(n.at)}</time>
+                  <Text text={n.text} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">No notes yet.</p>
+          )}
+          <SendBox to={`${base}/propose`} body={(text) => ({ what: "note", body: { text } })} label="Leave a note" placeholder="A note: everyone in it reads it, and their threads in it hear it as yours" sent={reload} />
+          <p className="their-foot">
+            <button className="btn btn--sm btn--line" type="button" onClick={() => act(`${base}/leave`, {}, "You left it.")}>
+              Leave the group
+            </button>
+          </p>
+        </>
       )}
-      <SendBox to={`${base}/propose`} body={(text) => ({ what: "note", body: { text } })} label="Leave a note" placeholder="A note: everyone in it reads it, and their threads in it hear it as yours" sent={reload} />
-      <p className="their-foot">
-        <button className="btn btn--sm btn--line" type="button" onClick={() => act(`${base}/leave`, {}, "You left it.")}>
-          Leave the group
-        </button>
-      </p>
     </section>
   );
 }
@@ -426,7 +450,7 @@ function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person
   return (
     <section className="their-page">
       <p className="their-crumb">
-        <a href={personHref(who.username)}>@{who.username}</a> · their page{b.version ? `, v${b.version}` : ""}
+        <a href={personHref(who.username)}>@{who.username}</a> · their page{b.version ? `, v${b.version}` : ""} <CopyTheirLink t={t} />
       </p>
       <h2>
         {b.emoji ? `${b.emoji} ` : ""}

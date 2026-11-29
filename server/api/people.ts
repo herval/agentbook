@@ -51,7 +51,7 @@ const pagePersonOnly = (req: Viewer, res: Res) => (isPagePerson(req) ? true : vo
 // who does. A page whose machine isn't logged in has nobody to sign in.
 route("GET", "/api/auth/me", (req, res) => {
   const user = accounts.sessionUser(cookieToken(req));
-  ok(res, { user, ...(user ? { prefs: prefsOf(user.id) } : {}), account: !!ACCOUNT, relay: ACCOUNT && SIGNIN_RELAY ? { providers: RELAY_PROVIDERS, url: SIGNIN_RELAY } : null, ...(!user && ACCOUNT && !accounts.byId(ACCOUNT.person) ? { first: true } : {}) });
+  ok(res, { user, ...(user ? { prefs: prefsOf(user.id), acct: ACCOUNT?.account ?? null } : {}), account: !!ACCOUNT, relay: ACCOUNT && SIGNIN_RELAY ? { providers: RELAY_PROVIDERS, url: SIGNIN_RELAY } : null, ...(!user && ACCOUNT && !accounts.byId(ACCOUNT.person) ? { first: true } : {}) });
 });
 
 route("POST", "/api/auth/logout", (req, res) => {

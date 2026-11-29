@@ -317,6 +317,22 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named)
     out.push(on ? taskRecord(t, ids, taskOn(t, whoOf)) : taskRecord(t, ids.filter((id: string) => threads.has(id))));
   }
   for (const fn of recordSources) out.push(...fn(viewer, me, threads, named));
+  // Public groups for contacts (without member-only notes or private threads): emitted after recordSources so
+  // explicit members keep their full group record from people-spaces.ts when deduplicated below.
+  if (contact) {
+    const byId = new Map<string, Row>([...v.sessions, ...(v.talks || [])].map((s: Row) => [s.id, s]));
+    const meWho = whoOf(me.id);
+    for (const g of Object.values(state.groups || {}) as Row[]) {
+      if (g.archived || (g.owner && g.owner !== me.id) || !seenAt(g.visibility, contact)) continue;
+      const gThreads = Object.entries(state.group_posts || {})
+        .filter(([pid, gp]: [string, Row]) => gp?.group === g.id && threads.has(pid))
+        .map(([pid]) => {
+          const s = byId.get(pid);
+          return { id: pid, ...(meWho ? { acct: meWho.acct, by: meWho.handle } : { by: handle }), title: String(s?.title || s?.ai_title || s?.label || "") };
+        });
+      out.push(rec("group", g.id, { name: g.name, emoji: g.emoji || "", brief: g.brief || "", members: [], threads: gThreads, notes: [], updated: g.updated || g.created }));
+    }
+  }
   // One record a key: yours first, then what others' parts pass on (whose ids they picked).
   const seen = new Set<string>();
   return out.filter((r) => !seen.has(keyOf(r)) && !!seen.add(keyOf(r)));

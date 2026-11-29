@@ -96,4 +96,5 @@ function SignedIn() {
 }
 // A screen is drawn anew when it shows another thing (another thread, agent, page), and kept as its tab or filters
 // change.
-const viewKey = (r: { name: string; id?: string }) => `${r.name}:${r.id ?? ""}`;
+const viewKey = (r: { name: string; id?: string; kind?: string; acct?: string }) =>
+  r.name === "open" ? `open:${r.kind ?? ""}:${r.acct ?? ""}:${r.id ?? ""}` : `${r.name}:${r.id ?? ""}`;

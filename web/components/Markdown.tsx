@@ -13,10 +13,12 @@ import type { Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { visit } from "unist-util-visit";
+import { contentHash, parseContentLink } from "../../plugin/shared/links.ts";
 import { commandFences } from "../lib/commands.ts";
 import { webUrl } from "../lib/format.ts";
 import { filePath, inlineTokens, localPic, mdActions, mdUrl } from "../lib/markdown.ts";
 import type { MdContext } from "../lib/markdown.ts";
+import { getApp } from "../lib/store.ts";
 import { Icon } from "./Icon.tsx";
 
 // Each code block has Copy in its corner. One in a thread's message, in a shell's language or none (not a drawing), can
@@ -163,12 +165,21 @@ function Md({ text, peek = null, pics = null, from = null, run = null, className
       li: ({ children, className: c }) => <li className={c?.includes("task-list-item") ? "md-task" : undefined}>{children}</li>,
       a: ({ href, children }) => {
         const url = mdUrl(href || "");
-        if (url)
+        if (url) {
+          const parsed = parseContentLink(url, getApp().auth?.relay?.url);
+          if (parsed && !("error" in parsed)) {
+            return (
+              <a className="md-link" href={contentHash(parsed)}>
+                {children}
+              </a>
+            );
+          }
           return (
             <a className="md-link" href={url} target="_blank" rel="noopener">
               {children}
             </a>
           );
+        }
         const f = peek && filePath(href || "");
         return f ? (
           <PeekButton peek={peek} path={f.path} line={f.line}>

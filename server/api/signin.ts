@@ -18,6 +18,7 @@ import { firstAccountMade, sessionCookie } from "./people.ts";
 interface Pending {
   origin: string;
   nonce: string;
+  hash?: string;
   at: number;
 }
 const PENDING_MS = 10 * 60e3;
@@ -28,6 +29,10 @@ const verifier = ACCOUNT && SIGNIN_RELAY ? createVerifier({ relay: SIGNIN_RELAY 
 
 const random = () => crypto.randomBytes(24).toString("base64url");
 const same = (a: string | null, b: string | null) => !!a && !!b && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const safeHash = (raw: string | null): string | undefined => {
+  if (!raw || raw.length < 2 || raw.length > 500 || !raw.startsWith("#") || /[\s\x00-\x1f\x7f]/.test(raw)) return undefined;
+  return raw;
+};
 const stateCookie = (state: string, seconds: number, https: boolean) => `${COOKIE}=${state}; Path=/api/auth/relay; HttpOnly; SameSite=Lax; Max-Age=${seconds}${https ? "; Secure" : ""}`;
 // A page's origin, when `raw` is only that (as the browser's location.origin says it).
 function originOf(raw: string | null): string | null {
@@ -51,7 +56,8 @@ route("GET", "/api/auth/relay/start", (req, res, { query }) => {
   for (const [k, p] of pending) if (now - p.at > PENDING_MS || pending.size >= PENDING_MAX) pending.delete(k);
   const state = random();
   const nonce = random();
-  pending.set(state, { origin, nonce, at: now });
+  const hash = safeHash(query.get("next"));
+  pending.set(state, { origin, nonce, ...(hash ? { hash } : {}), at: now });
   const to = new URL(`${SIGNIN_RELAY}/login`);
   to.search = new URLSearchParams({ provider: query.get("provider") || "google", origin, state, nonce }).toString();
   go(res, to.toString(), [stateCookie(state, PENDING_MS / 1000, origin.startsWith("https:"))]);
@@ -84,6 +90,6 @@ route("GET", "/api/auth/relay/done", async (req, res, { query }) => {
   if (r.error) return back("failed");
   if (r.user.disabled || r.user.deleted) return back("off");
   log(`sign-in: @${r.user.username} with ${who.provider}${had ? "" : ", this machine's account's person, made now"}`);
-  go(res, "/", [...clear, sessionCookie(req, r.user)]);
+  go(res, p.hash ? `/${p.hash}` : "/", [...clear, sessionCookie(req, r.user)]);
   if (!had) firstAccountMade();
 });

@@ -2,10 +2,13 @@
 // the server says you're out (a 401, the stream closed with 4401).
 import { getJSON, loader } from "./api.ts";
 import { closeLive, openLive } from "./live.ts";
+import { followHash } from "./route.ts";
 import { clearSide } from "./side.ts";
 import { getApp, setApp } from "./store.ts";
 import { toast } from "./toast.ts";
 import type { AuthMe, Person } from "./types.ts";
+
+const AFTER_SIGNIN_KEY = "agentbook.after-signin";
 
 // What the last sign-in through the relay came back with (?signin=…, server/api/signin.ts), taken off the address
 // once: the sign-in page says it.
@@ -17,7 +20,15 @@ export const signinNote = (() => {
 
 // Off to the sign-in relay (Google), as the account this machine logged in with.
 export function signInElsewhere() {
-  location.href = `/api/auth/relay/start?${new URLSearchParams({ origin: location.origin })}`;
+  const next = location.hash && location.hash !== "#/" ? location.hash : "";
+  if (next) {
+    try {
+      sessionStorage.setItem(AFTER_SIGNIN_KEY, next);
+    } catch {}
+  }
+  const params = new URLSearchParams({ origin: location.origin });
+  if (next) params.set("next", next);
+  location.href = `/api/auth/relay/start?${params}`;
 }
 
 export async function boot() {
@@ -25,6 +36,16 @@ export async function boot() {
   setApp({ auth: me || {}, me: me?.user || null, booted: true });
   document.body.classList.toggle("signed-out", !me?.user);
   if (!me?.user) return;
+  try {
+    const saved = sessionStorage.getItem(AFTER_SIGNIN_KEY);
+    if (saved) {
+      sessionStorage.removeItem(AFTER_SIGNIN_KEY);
+      if ((!location.hash || location.hash === "#/") && saved.startsWith("#")) {
+        history.replaceState(null, "", location.pathname + saved);
+        followHash();
+      }
+    }
+  } catch {}
   loadPeople();
   openLive();
 }

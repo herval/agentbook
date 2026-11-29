@@ -60,6 +60,7 @@ import { door } from "./api/door.ts";
 import { feedSoon, wirePeopleThings } from "./api/people-things.ts";
 import { wirePeopleComments } from "./api/people-comments.ts";
 import { wirePeopleSpaces } from "./api/people-spaces.ts";
+import "./api/open.ts";
 import "./api/signin.ts";
 import "./api/test-people.ts";
 import "./api/upgrades.ts";
