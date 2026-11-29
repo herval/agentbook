@@ -17,42 +17,11 @@ import { Since } from "../Time.tsx";
 import { getCompose } from "../bar/compose.ts";
 import { launchMode } from "../bar/compose-state.ts";
 import { StopButton, stoppable } from "./Live.tsx";
-import { guestPlace, guestRows, guestsOn, guestWords, hasReplyPicker, msgsOf, replyMentions, replyName, replyPeople, replyPerson, setReplyTo, talkNamed, talkTarget, talkToNow, targetName, threadForReply, together, useReplyTo, useTalkTo } from "./guest-rows.ts";
+import { guestPlace, guestRows, guestsOn, guestWords, msgsOf, replyMentions, talkNamed, talkTarget, talkToNow, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
 import type { Guest } from "./guest-rows.ts";
 
 export { boxTargets, guestPlace, guestPlaceWords, guestRows, guestsOn, guestWords, joinRows, talkRows, talkNamed, targetName, together, guestKind } from "./guest-rows.ts";
 export type { Guest, GuestRow } from "./guest-rows.ts";
-
-// Only threads with several agents need another control. Its options use session ids, so two sessions of the same
-// agent stay distinct. A draft with @mentions shows those actual receivers instead of a picker that could disagree.
-export function ReplyRecipient({ s, text, off = false }: { s: Thread; text: string; off?: boolean }) {
-  useApp((st) => st.rows);
-  useReplyTo((st) => st.to[s.id]);
-  if (!hasReplyPicker(s)) return null;
-  const named = replyMentions(s.id, text);
-  const people = replyPeople(s);
-  const selected = replyPerson(s);
-  const namedPeople = [...(named.host ? [replyName(s)] : []), ...named.to.map((t) => {
-    const id = t.slice(t.indexOf(":") + 1);
-    return t.startsWith("thread:") ? replyName(people.find((p) => p.id === id) || { label: id }) : targetName(t);
-  })];
-  return (
-    <div className="reply-recipient">
-      <span>Reply to</span>
-      {namedPeople.length ? (
-        <><b>{namedPeople.join(" and ")}</b><small>Chosen by @mention</small></>
-      ) : (
-        <>
-          <select aria-label="Reply recipient" value={selected?.id || ""} disabled={off} onChange={(e) => setReplyTo(s.id, e.currentTarget.value)}>
-            {!selected && <option value="" disabled>Choose a recipient</option>}
-            {people.map((p) => <option key={p.id} value={p.id}>{replyName(p)}</option>)}
-          </select>
-          <small>{selected ? "Only this agent receives it" : "That agent left. Choose who receives this draft."}</small>
-        </>
-      )}
-    </div>
-  );
-}
 
 // Who asked a question in a thread's conversation, and its conversation's questions: the core area's (post/Ask.tsx).
 export { askerOf, threadQs } from "../post/Ask.tsx";
@@ -238,7 +207,7 @@ export function linkHint(threadId: string | null, text: string, picked: string |
 }
 // What the line under a box says, given what's in it. `talk`: a thread of yours (`threadId`), or the composer starting
 // one (null); else a thread's reply box, or the composer starting an agent's thread (null; `picked`, its group).
-export function toHintText(threadId: string | null, text: string, { talk = false, picked = null, recipientShown = false }: { talk?: boolean; picked?: string | null; recipientShown?: boolean } = {}): string {
+export function toHintText(threadId: string | null, text: string, { talk = false, picked = null }: { talk?: boolean; picked?: string | null } = {}): string {
   // The composer starting an agent's thread: where naming a task or a group puts it.
   if (!threadId && !talk) return linkHint(null, text, picked);
   // A thread of yours, or the composer starting one: who it brings in, and who else it's to.
@@ -271,13 +240,13 @@ export function toHintText(threadId: string | null, text: string, { talk = false
   const hows = [...new Set(joining.map((a) => (s ? guestPlace(s, a) : "other")))];
   const where = hows.length !== 1 ? "" : hows[0] === "same" ? ", in this thread's folder" : hows[0] === "none" ? ", with no folder" : "";
   const asIs = to.filter((t) => t.startsWith("join:")).map((t) => threadRow(t.slice(5))?.label).filter(Boolean);
-  return [!recipientShown && sent.length ? `To ${sent.join(" and ")} only` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} this thread as ${asIs.length > 1 ? "they are" : "it is"}` : "", joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} this thread, ${joins.length > 1 ? "each in a thread of its own" : "in a thread of its own"}${where}` : "", linkHint(threadId, text)].filter(Boolean).join(" · ");
+  return [sent.length ? `To ${sent.join(" and ")} only` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} this thread as ${asIs.length > 1 ? "they are" : "it is"}` : "", joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} this thread, ${joins.length > 1 ? "each in a thread of its own" : "in a thread of its own"}${where}` : "", linkHint(threadId, text)].filter(Boolean).join(" · ");
 }
-export function ToHint({ threadId, text, talk = false, picked = null, recipientShown = false }: { threadId: string | null; text: string; talk?: boolean; picked?: string | null; recipientShown?: boolean }) {
+export function ToHint({ threadId, text, talk = false, picked = null }: { threadId: string | null; text: string; talk?: boolean; picked?: string | null }) {
   // What it says changes with the thread, its guests, and who a thread of yours's reply goes to.
   useApp((st) => (threadId ? threadRow(threadId, st) : st.data));
   useTalkTo((st) => (threadId ? st.to[threadId] : null));
-  const hint = toHintText(threadId, text, { talk, picked, recipientShown });
+  const hint = toHintText(threadId, text, { talk, picked });
   return (
     <p className="to-hint" hidden={!hint}>
       {hint}

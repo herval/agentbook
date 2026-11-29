@@ -16,7 +16,7 @@ import { reloadThread } from "../../lib/thread.ts";
 import { webUrl } from "../../lib/format.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Held, Message, Thread } from "../../lib/types.ts";
-import { YouAvatar } from "../Avatar.tsx";
+import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import { MsgBox } from "../MsgBox.tsx";
@@ -25,8 +25,8 @@ import { NextBar } from "../post/Loops.tsx";
 import { resumable, sideOk, typedText, untrustedIn } from "./Bubble.tsx";
 import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { FileChip } from "./FileChip.tsx";
-import { ReplyRecipient, ToHint, guestRows, sendToGuests } from "./Guests.tsx";
-import { hasReplyPicker, replyTargets, replyThreads, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
+import { ToHint, guestRows, sendToGuests } from "./Guests.tsx";
+import { guestWords, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyTargets, replyThreads, setReplyTo, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView } from "./Quotes.tsx";
 import { sentToast } from "./send.ts";
@@ -81,12 +81,49 @@ document.addEventListener("keyup", (e) => {
 });
 window.addEventListener("blur", nowLetGo);
 
-// Dark split send button used whenever there is more than one way to send: while working (Enqueue / Send now, plus
-// Send on the side if supported) or when idle on a side-capable thread (Send / Send on the side). Holding ⌘ previews
+interface SendRecipient {
+  id: string;
+  agent: string | null;
+  name: string;
+  sub: string;
+  active: boolean;
+  working: boolean;
+}
+
+// Dark split send button used whenever there is more than one way to send or more than one agent in the thread:
+// switching recipients ("Send to <agent>"), working (Enqueue / Send now), or Send on the side. Holding ⌘ previews
 // Send now while working, and ⌘⇧ previews On the side wherever `side` is enabled.
-// Each menu row calls `onPick` directly instead of submitting the form, because closing the menu removes the clicked
-// button before the browser dispatches a submit event.
-function SendSplit({ off, queueing, when, side, recipient, onHow, onPick }: { off: boolean; queueing: boolean; when: string; side: boolean; recipient?: string; onHow: (how: "queue" | "now" | "side") => void; onPick: (how: "queue" | "now" | "side") => void }) {
+// Each menu row calls `onPick` or `onRecipient` directly instead of submitting the form, because closing the menu
+// removes the clicked button before the browser dispatches a submit event.
+function SendSplit({
+  off,
+  caretOff,
+  queueing,
+  when,
+  side,
+  recipient,
+  showRecipient,
+  selectedId,
+  recipients,
+  mentioned,
+  onHow,
+  onPick,
+  onRecipient,
+}: {
+  off: boolean;
+  caretOff: boolean;
+  queueing: boolean;
+  when: string;
+  side: boolean;
+  recipient?: string;
+  showRecipient?: boolean;
+  selectedId?: string | null;
+  recipients?: SendRecipient[];
+  mentioned?: boolean;
+  onHow: (how: "queue" | "now" | "side") => void;
+  onPick: (how: "queue" | "now" | "side") => void;
+  onRecipient?: (id: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -114,14 +151,22 @@ function SendSplit({ off, queueing, when, side, recipient, onHow, onPick }: { of
       <kbd>{keys}</kbd>
     </button>
   );
-  const mainClass = `btn btn--dark q-main${!queueing ? (recipient ? " send-to-agent" : " q-main--icon") : ""}`;
-  const label = queueing ? (recipient ? `Enqueue for ${recipient}` : "Enqueue") : recipient ? `Send to ${recipient}` : "Send";
+  const hasPick = !!recipients?.length;
+  const mainClass = `btn btn--dark q-main${showRecipient ? " send-to-agent" : !queueing ? " q-main--icon" : ""}`;
+  const label = queueing ? (recipient ? `Enqueue for ${recipient}` : "Enqueue") : showRecipient ? (recipient ? `Send to ${recipient}` : "Choose who receives this draft") : "Send";
   const title = queueing
-    ? `It goes in ${when} (Enter). Hold ${NOW_KEY.replace("+", "")} to send it now${side ? `, ${NOW_KEY}Shift to send it on the side` : ""}`
-    : `${label} (Enter). Hold ${NOW_KEY}Shift to send it on the side`;
+    ? `${label} — goes in ${when} (Enter). Hold ${NOW_KEY.replace("+", "")} to send it now${side ? `, ${NOW_KEY}Shift to send it on the side` : ""}`
+    : showRecipient && !recipient
+      ? "That agent left. Choose who receives this draft."
+      : side
+        ? `${label} (Enter). Hold ${NOW_KEY}Shift to send it on the side`
+        : `${label} (Enter)`;
+  const menuLabel = hasPick ? "Send to or ways to send" : "Ways to send";
+  const sideNote = recipient ? `A new thread from ${recipient}` : "A new thread from here";
   return (
     <span
       className="q-split"
+      data-recipient={showRecipient ? selectedId || "" : undefined}
       ref={ref}
       onKeyDown={(e) => {
         if (!open) return;
@@ -130,7 +175,7 @@ function SendSplit({ off, queueing, when, side, recipient, onHow, onPick }: { of
           setOpen(false);
           return ref.current?.querySelector<HTMLElement>("[data-send-menu]")?.focus();
         }
-        const rows = [...ref.current.querySelectorAll<HTMLElement>(".q-menu [data-how]")];
+        const rows = [...ref.current.querySelectorAll<HTMLElement>('.q-menu [role^="menuitem"]')];
         if (!["ArrowDown", "ArrowUp"].includes(e.key) || !rows.length) return;
         e.preventDefault();
         const i = rows.indexOf(document.activeElement as HTMLElement);
@@ -154,16 +199,16 @@ function SendSplit({ off, queueing, when, side, recipient, onHow, onPick }: { of
           <>
             <span className="q-face">
               <Icon name="clock" />
-              <span className="q-lbl">Enqueue</span>
+              {showRecipient && recipient ? <span>Enqueue for {recipient}</span> : <span className="q-lbl">Enqueue</span>}
             </span>
             <span className="q-face q-face--now" aria-hidden="true">
               <Icon name="arrowUp" />
-              <span className="q-lbl">Send now</span>
+              {showRecipient && recipient ? <span>Send to {recipient}</span> : <span className="q-lbl">Send now</span>}
             </span>
             {side && (
               <span className="q-face q-face--side" aria-hidden="true">
                 <Icon name="side" />
-                <span className="q-lbl">On the side</span>
+                {showRecipient ? <span>On the side</span> : <span className="q-lbl">On the side</span>}
               </span>
             )}
           </>
@@ -171,11 +216,12 @@ function SendSplit({ off, queueing, when, side, recipient, onHow, onPick }: { of
           <>
             <span className="q-face">
               <Icon name="arrowUp" />
-              {recipient && <span>Send to {recipient}</span>}
+              {showRecipient && <span>{recipient ? `Send to ${recipient}` : "Choose agent"}</span>}
             </span>
             {side && (
               <span className="q-face q-face--side" aria-hidden="true">
                 <Icon name="side" />
+                {showRecipient && <span>On the side</span>}
               </span>
             )}
           </>
@@ -188,28 +234,77 @@ function SendSplit({ off, queueing, when, side, recipient, onHow, onPick }: { of
         data-side={side ? "" : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="Ways to send"
-        title="Ways to send"
-        disabled={off}
+        aria-label={menuLabel}
+        title={menuLabel}
+        disabled={caretOff}
+        onMouseDown={(e) => {
+          if (hasPick) e.preventDefault();
+        }}
         onClick={(e) => {
           setOpen(!open);
           // From the keyboard: its first row has the focus.
-          if (!open && !e.detail) requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>(".q-menu [data-how]")?.focus());
+          if (!open && !e.detail) requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('.q-menu [role^="menuitem"]')?.focus());
         }}
       >
         <Icon name="down" />
       </button>
       {open && (
-        <div className="fb-menu q-menu" role="menu" aria-label="Ways to send">
-          {queueing ? (
+        <div className="fb-menu q-menu" role="menu" aria-label={menuLabel}>
+          {hasPick ? (
             <>
-              {row("queue", "clock", "Enqueue", `It goes in ${when}`, "↵")}
-              {row("now", "arrowUp", "Send now", "It reads this at its next step", `${NOW_KEY}↵`)}
+              {recipients.map((r) => (
+                <button
+                  key={r.id}
+                  className={`fb-row q-row q-row--to${r.active ? " is-on" : ""}`}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={r.active}
+                  data-recipient={r.id}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setOpen(false);
+                    onRecipient?.(r.id);
+                  }}
+                >
+                  <Avatar agent={r.agent} on={r.working ? "active" : false} />
+                  <span className="q-row-t">
+                    <b>Send to {r.name}</b>
+                    <small>{r.sub}</small>
+                  </span>
+                  {r.active && (
+                    <span className="fb-on" aria-hidden="true">
+                      <Icon name="check" />
+                    </span>
+                  )}
+                </button>
+              ))}
+              {!off && (queueing || side) && (
+                <>
+                  <div className="q-div" role="separator" />
+                  {queueing && (
+                    <>
+                      {row("queue", "clock", "Enqueue", `It goes in ${when}`, "↵")}
+                      {row("now", "arrowUp", "Send now", "It reads this at its next step", `${NOW_KEY}↵`)}
+                    </>
+                  )}
+                  {side && row("side", "side", "Send on the side", sideNote, `${NOW_KEY}⇧↵`)}
+                </>
+              )}
             </>
           ) : (
-            row("now", "arrowUp", recipient ? `Send to ${recipient}` : "Send", recipient ? "Only this agent receives it" : "Send in this thread", "↵")
+            <>
+              {showRecipient && mentioned && <div className="q-note">Chosen by @mention</div>}
+              {queueing ? (
+                <>
+                  {row("queue", "clock", "Enqueue", `It goes in ${when}`, "↵")}
+                  {row("now", "arrowUp", "Send now", "It reads this at its next step", `${NOW_KEY}↵`)}
+                </>
+              ) : (
+                row("now", "arrowUp", recipient ? `Send to ${recipient}` : "Send", recipient ? "Only this agent receives it" : "Send in this thread", "↵")
+              )}
+              {side && row("side", "side", "Send on the side", sideNote, `${NOW_KEY}⇧↵`)}
+            </>
           )}
-          {side && row("side", "side", "Send on the side", "A new thread from here", `${NOW_KEY}⇧↵`)}
         </div>
       )}
     </span>
@@ -504,7 +599,26 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
   const done = receiver.state === "done";
   const untrustedResume = useApp((st) => (st.data?.launches || []).some((x) => x.resume && x.post === receiver.id && !x.archived && !!untrustedIn(x.error)));
   const showRecipient = hasReplyPicker(s);
-  const recipient = targets ? [...(targets.host ? [agentOf(s.agent).name] : []), ...targets.to.map((t) => t.startsWith("thread:") ? agentOf(receivers.find((r) => r.id === t.slice(7))?.agent).name : targetName(t))].join(" and ") : "";
+  const named = showRecipient ? replyMentions(s.id, draft) : { to: [], host: false };
+  const hasMentions = named.host || named.to.length > 0;
+  const people = showRecipient ? replyPeople(s) : [];
+  const selected = showRecipient && !hasMentions ? replyPerson(s) : null;
+  const canPickRecipient = showRecipient && !hasMentions;
+  const personName = (id: string, fallbackAgent?: string | null) => people.find((p) => p.id === id)?.name || agentOf(fallbackAgent).name;
+  const recipient = targets ? [...(targets.host ? [personName(s.id, s.agent)] : []), ...targets.to.map((t) => t.startsWith("thread:") ? personName(t.slice(7), receivers.find((r) => r.id === t.slice(7))?.agent) : targetName(t))].join(" and ") : "";
+  const recipientRows: SendRecipient[] = canPickRecipient
+    ? people.map((p) => {
+        const detail = p.name === p.label ? agentOf(p.agent).name : p.label;
+        return {
+          id: p.id,
+          agent: p.agent,
+          name: p.name,
+          sub: [detail, guestWords(p as Thread)].filter(Boolean).join(" · "),
+          active: selected?.id === p.id,
+          working: p.effective === "working" || p.effective === "starting",
+        };
+      })
+    : [];
   if (s.mine === false) return <p className="ended muted">Only @{postOwner(s) || "its owner"} can write to this thread.</p>;
   // One you stopped following: nothing written here reaches its session (its machine refuses it) until you follow it again.
   if (s.off) return <p className="ended muted">You stopped following this thread, so nothing written here reaches its session until you follow it again.</p>;
@@ -550,7 +664,6 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
           go(how.current !== "queue" ? how.current : by === "side" && !sideTo ? "queue" : by || "queue");
         }}
       >
-        <ReplyRecipient s={s} text={draft} off={busy} />
         {unavailable}
         <div className="cmt-in">
           <YouAvatar />
@@ -559,8 +672,25 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
             <button className="icon-btn" type="button" aria-label="Attach files" disabled={gone} onClick={() => pickFile((files) => stage(key, files), true)}>
               <Icon name="clip" />
             </button>
-            {q || sideTo ? (
-              <SendSplit off={off} queueing={q} when={between ? "once it's done with what it has going" : "when this turn ends"} side={sideTo} recipient={showRecipient ? recipient : undefined} onHow={(h) => (how.current = h)} onPick={(h) => go(h)} />
+            {q || sideTo || canPickRecipient ? (
+              <SendSplit
+                off={off}
+                caretOff={canPickRecipient ? busy : off}
+                queueing={q}
+                when={between ? "once it's done with what it has going" : "when this turn ends"}
+                side={sideTo}
+                recipient={showRecipient ? recipient : undefined}
+                showRecipient={showRecipient}
+                selectedId={selected?.id ?? null}
+                recipients={recipientRows}
+                mentioned={hasMentions}
+                onHow={(h) => (how.current = h)}
+                onPick={(h) => go(h)}
+                onRecipient={(rid) => {
+                  setReplyTo(s.id, rid);
+                  if (!phone) requestAnimationFrame(() => document.querySelector<HTMLElement>(`form[data-comment="${CSS.escape(s.id)}"] .text-box [contenteditable], form[data-comment="${CSS.escape(s.id)}"] .text-box textarea`)?.focus());
+                }}
+              />
             ) : (
               <button className={`btn btn--dark reply-send${showRecipient ? " send-to-agent" : ""}`} type="submit" aria-label={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} title={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} disabled={off}>
                 <Icon name="arrowUp" />
@@ -572,7 +702,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
         {/* A key each: sharing receiver.id, React lost the list on every key typed and left it on the page for good. */}
         {targets && !unavailable && <CmdPop key={`pop:${receiver.id}`} threadId={receiver.id} draftKey={key} />}
         {targets && !unavailable && <CmdNote key={`note:${receiver.id}`} threadId={receiver.id} draftKey={key} working={q} />}
-        <ToHint threadId={s.id} text={draft} recipientShown={showRecipient} />
+        {showRecipient && !targets ? <p className="to-hint">That agent left. Choose who receives this draft.</p> : <ToHint threadId={s.id} text={draft} />}
         <StagedChips draftKey={key} />
       </form>
     </>

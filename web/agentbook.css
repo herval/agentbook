@@ -1514,14 +1514,18 @@ svg.rs-price .low { fill: var(--green); }
 .q-caret { height: 30px; padding: 0 8px 0 6px; border-radius: 0 15px 15px 0; box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.18); }
 .q-caret svg.i { transition: transform 0.15s; }
 .q-caret[aria-expanded="true"] svg.i { transform: rotate(180deg); }
-.fb-menu.q-menu { top: auto; right: 0; bottom: calc(100% + 6px); left: auto; width: 264px; }
+.fb-menu.q-menu { top: auto; right: 0; bottom: calc(100% + 6px); left: auto; width: 264px; max-height: min(360px, 60vh); overflow-y: auto; }
 .q-row { gap: 10px; padding: 7px 9px; }
+.q-row.is-on { background: var(--well); }
 .q-row > svg.i { width: 16px; height: 16px; color: var(--ink-2); }
+.q-menu:has(.q-row--to) .q-row > svg.i { margin: 0 3px; }
 .q-row:focus-visible { outline: none; background: var(--well); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .q-row-t { flex: 1; min-width: 0; }
-.q-row-t b { display: block; font-size: 13.5px; font-weight: 600; }
-.q-row-t small { display: block; color: var(--ink-3); font-size: 12px; font-weight: 500; }
+.q-row-t b { display: block; overflow: hidden; font-size: 13.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.q-row-t small { display: block; overflow: hidden; color: var(--ink-3); font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .q-row kbd { flex: none; padding: 0 5px; border-radius: 5px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); font: 500 11.5px/1.6 var(--mono); }
+.q-div { height: 1px; margin: 5px 4px; background: var(--line); }
+.q-note { padding: 4px 9px 6px; color: var(--ink-3); font-size: 12px; font-weight: 500; }
 /* Where there's little room beside the text (a page's threads bar, a phone), Enqueue is its clock and Send now its
    arrow; the placeholder and the menu say the words. A phone has no hover, so a queued message is tapped to
    edit, and the box does the rest. */
@@ -4339,15 +4343,11 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, white); text-deco
 .mention-pop .mp-h--in { padding: 8px 8px 4px; }
 .mention-pop .mp-h--in:first-child { padding-top: 4px; }
 .to-hint { margin: 6px 0 0 36px; color: var(--ink-2); font-size: 12.5px; }
-.reply-recipient { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 7px 36px; color: var(--ink-2); font-size: 12.5px; }
-.reply-recipient select { min-width: 0; max-width: 100%; padding: 4px 7px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--card); color: var(--ink); font: inherit; font-weight: 600; }
-.reply-recipient b { min-width: 0; font-weight: 600; }
-.reply-recipient small { color: var(--ink-3); font-size: 11.5px; }
 .cmt-in .text-box .reply-send.send-to-agent { display: inline-flex; align-items: center; gap: 5px; width: auto; max-width: 55%; padding: 0 11px; border-radius: 15px; font-size: 12.5px; font-weight: 600; }
 .cmt-in .text-box .q-main.send-to-agent { min-width: 0; max-width: 100%; padding: 0 9px 0 11px; font-size: 12.5px; font-weight: 600; }
 .cmt-in .text-box .q-main.send-to-agent .q-face { min-width: 0; max-width: 100%; }
 .send-to-agent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 600px) { .reply-recipient { font-size: 12px; } .reply-recipient small { font-size: 10.5px; } .cmt-in .text-box .reply-send.send-to-agent { padding: 0 9px; font-size: 11.5px; } .cmt-in .text-box .q-main.send-to-agent { padding: 0 7px 0 9px; font-size: 11.5px; } .send-to-agent .q-face:not(.q-face--side) svg.i, .reply-send.send-to-agent svg.i { display: none; } }
+@media (max-width: 600px) { .cmt-in .text-box .reply-send.send-to-agent { padding: 0 9px; font-size: 11.5px; } .cmt-in .text-box .q-main.send-to-agent { padding: 0 7px 0 9px; font-size: 11.5px; } .send-to-agent .q-face:not(.q-face--side) svg.i, .reply-send.send-to-agent svg.i { display: none; } }
 .cmt-bub .via a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 2px; }
 .cmt-bub .via a:hover { color: var(--ink); }
 .cmt-meta .cmt-to a { color: inherit; }

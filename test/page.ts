@@ -532,11 +532,13 @@ for (let i = 0; i < 40; i++) {
   await sleep(150);
 }
 await desktop.load(`${BASE}/#/threads/${QUAIL}?messages=all`);
-const picker = '.cmt-form select[aria-label="Reply recipient"]';
+const split = '.cmt-form .q-split';
 const editor = '.cmt-form .text-box [contenteditable]';
-const chosen = () => desktop.js<string>(`document.querySelector(${JSON.stringify(picker)})?.value`);
+const chosen = () => desktop.js<string>(`document.querySelector(${JSON.stringify(split)})?.dataset.recipient ?? null`);
 const choose = async (id: string) => {
-  await desktop.js(`(() => { const el = document.querySelector(${JSON.stringify(picker)}); el.value = ${JSON.stringify(id)}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await desktop.click(".cmt-form [data-send-menu]");
+  await sleep(100);
+  await desktop.click(`.q-menu [data-recipient="${id}"]`);
   await sleep(150);
 };
 const submitReply = async (text: string) => {
@@ -552,9 +554,13 @@ const sentReply = async (text: string) => {
   await desktop.type(editor, text);
   return submitReply(text);
 };
-check(await chosen() === QUAIL, "the composer names its current recipient when a second agent joins");
-await choose("th-live");
-check(await desktop.js<boolean>(`!!document.querySelector('.cmt-form button.btn--dark[aria-label="Send to Codex"]') && !document.querySelector('.cmt-form.is-queueing') && !!document.querySelector('.cmt-form [data-send-menu][data-side]')`), "choosing idle Codex changes the dark send label, keeps Send on the side in the menu, and does not enqueue for busy Claude");
+check(await chosen() === QUAIL && await desktop.js<boolean>(`!document.querySelector('.cmt-form .reply-recipient') && !document.querySelector('.cmt-form select') && !!document.querySelector('.cmt-form button.btn--dark.send-to-agent[aria-label="Enqueue for Claude"]')`), "the dark send button names its current recipient without a separate Reply to dropdown");
+await desktop.click(".cmt-form [data-send-menu]");
+await sleep(100);
+check(await desktop.js<boolean>(`!!document.querySelector('.q-menu [data-recipient="${QUAIL}"][aria-checked="true"]') && document.querySelector('.q-menu [data-recipient="${QUAIL}"]')?.textContent.includes('Send to Claude') && document.querySelector('.q-menu [data-recipient="th-live"]')?.textContent.includes('Send to Codex')`), "the dark send button menu lists Send to options for each agent");
+await desktop.click('.q-menu [data-recipient="th-live"]');
+await sleep(150);
+check(await chosen() === "th-live" && await desktop.js<boolean>(`!!document.querySelector('.cmt-form button.btn--dark[aria-label="Send to Codex"]') && !document.querySelector('.cmt-form.is-queueing') && !!document.querySelector('.cmt-form [data-send-menu][data-side]')`), "choosing idle Codex changes the dark send label, keeps Send on the side in the menu, and does not enqueue for busy Claude");
 const toGuest = await sentReply("Only Codex should get this");
 check(toGuest?.url === "/api/sessions/th-live/messages" && toGuest.status === 200 && !JSON.parse(toGuest.body).queue, `a plain reply goes only to the selected guest (${toGuest ? `${toGuest.status} ${toGuest.url} ${toGuest.body}` : "nothing sent"})`);
 await desktop.open("#/agents");
@@ -564,7 +570,7 @@ check(await desktop.click('[data-reply-to="th-live"]') && await chosen() === "th
 check(await desktop.click(`[data-reply-to="${QUAIL}"]`) && await chosen() === QUAIL, "Reply to Claude selects the message's agent");
 await choose("th-live");
 await desktop.type(editor, "@Claude explicit mention");
-check(await desktop.js<boolean>(`!document.querySelector(${JSON.stringify(picker)}) && document.querySelector('.reply-recipient')?.textContent.includes('Claude') && !!document.querySelector('.cmt-form button[aria-label="Enqueue for Claude"]')`), "an explicit @mention shows its actual recipient and queue state");
+check(await desktop.js<boolean>(`!!document.querySelector('.cmt-form button.btn--dark[aria-label="Enqueue for Claude"]') && !!document.querySelector('.cmt-form .to-hint')?.textContent.includes('only')`), "an explicit @mention shows its actual recipient and queue state");
 const toHost = await submitReply("@Claude explicit mention");
 check(toHost?.url === `/api/sessions/${QUAIL}/messages` && toHost.status === 200 && await desktop.js<boolean>(`!window.__posts.some((p) => p.url.endsWith('/guests'))`), "@Claude addresses the host without also bringing in another machine's Claude");
 check(await chosen() === "th-live", "after sending an @mention, the composer restores the selected recipient");
@@ -579,14 +585,14 @@ for (const width of [320, 390]) {
   if (seen.wide) replyOverflow.push(`${width}px: ${seen.wide.what}`);
   replyOverflow.push(...seen.errors);
 }
-check(!replyOverflow.length && await iphone.js<boolean>(`!!document.querySelector(${JSON.stringify(picker)})`), `the recipient control fits 320px and 390px phone screens${replyOverflow.length ? `: ${replyOverflow.join('; ')}` : ""}`);
+check(!replyOverflow.length && await iphone.js<boolean>(`!!document.querySelector('.cmt-form .q-split [data-send-menu]') && !document.querySelector('.cmt-form .reply-recipient')`), `the dark send button with recipient menu fits 320px and 390px phone screens${replyOverflow.length ? `: ${replyOverflow.join('; ')}` : ""}`);
 await iphone.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
 await sleep(500);
 await desktop.type(editor, "Keep this draft for Codex");
 const removed = await desktop.js<number>(`fetch('/api/sessions/${QUAIL}/guests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remove: 'th-live' }) }).then((r) => r.status)`);
 await desktop.open("#/agents");
 await desktop.open(`#/threads/${QUAIL}`);
-check(removed === 200 && await chosen() === "" && await desktop.js<boolean>(`document.querySelector('.cmt-form button.send-to-agent')?.disabled && document.querySelector(${JSON.stringify(editor)})?.textContent.includes('Keep this draft for Codex')`), "if the selected guest leaves, the draft stays and sending waits for another recipient");
+check(removed === 200 && await chosen() === "" && await desktop.js<boolean>(`document.querySelector('.cmt-form button.send-to-agent')?.disabled && !document.querySelector('.cmt-form [data-send-menu]')?.disabled && document.querySelector(${JSON.stringify(editor)})?.textContent.includes('Keep this draft for Codex')`), "if the selected guest leaves, the draft stays and sending waits for another recipient");
 await choose(QUAIL);
 check(await chosen() === QUAIL && await desktop.js<boolean>(`!document.querySelector('.cmt-form button[type="submit"]:not([data-how="side"])')?.disabled`), "choosing another recipient makes the preserved draft sendable again");
 
