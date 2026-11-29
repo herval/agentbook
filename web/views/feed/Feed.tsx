@@ -20,7 +20,8 @@ import { TasksCard } from "../../components/TasksCard.tsx";
 import { FeedCards, FeedMore } from "../../components/ThreadCard.tsx";
 import { LaunchRow, PageRowLine, ThreadRow } from "../../components/ThreadRow.tsx";
 import { TheirRowLine } from "../../components/people/TheirCard.tsx";
-import { feedAsk, feedStatus } from "../../components/bar/scope.ts";
+import { feedAsk, feedSort, feedStatus } from "../../components/bar/scope.ts";
+import type { FeedSort } from "../../components/bar/scope.ts";
 import { FILTERS } from "../../components/pages/pages.ts";
 import { fileData, isPicFile, openOnClick } from "../../components/thread/FileChip.tsx";
 import { Attachment } from "../../components/thread/Results.tsx";
@@ -46,7 +47,7 @@ function By({ r }: { r: Thread }) {
 // The feed as pictures: every picture its threads posted, their charts and diagrams,
 // and the pages it lists, newest first, a tile each saying whose it is. A picture opens in the viewer, its arrows
 // going through all of them; its caption opens its thread.
-function galleryTiles(F: FeedList | null): ReactNode[] {
+function galleryTiles(F: FeedList | null, sort: FeedSort): ReactNode[] {
   const tiles: { at: string; el: ReactNode }[] = [];
   for (const k of F?.list || []) {
     const rec = F.records[k];
@@ -116,29 +117,22 @@ function galleryTiles(F: FeedList | null): ReactNode[] {
       });
     }
   }
+  if (sort === "needs") return tiles.map((t) => t.el);
+  if (sort === "oldest") return tiles.sort((a, b) => String(a.at).localeCompare(String(b.at))).map((t) => t.el);
   return tiles.sort((a, b) => String(b.at).localeCompare(String(a.at))).map((t) => t.el);
 }
 
-// The feed, compact: one row each, in one card, as a person's threads are, from what the feed has (q/feed: 100
-// at a time when compact, more as it scrolls). What's starting comes first, then pinned threads, then threads and
-// pages by when they last did something, the latest on top.
+// The feed, compact: one row each, in one card, in the server's sorted order (q/feed: 100 at a time when compact,
+// more as it scrolls).
 function compactRows(F: FeedList | null): ReactNode[] {
   const recs = (F?.list || []).map((k) => [k, F.records[k]] as const).filter(([, r]) => r);
   const rows = recs
     .filter(([k]) => !k.startsWith("launch:"))
     .map(([k, rec]) => {
-      if (k.startsWith("page:")) {
-        const p = rec as unknown as PageRow;
-        return { key: k, pin: "", at: p.moved || p.updated, el: <PageRowLine page={p} /> };
-      }
-      if (k.startsWith("their:")) {
-        const c = rec as TheirCard;
-        return { key: k, pin: "", at: c.updated || c.started || "", el: <TheirRowLine card={c} /> };
-      }
-      const s = rec as Thread;
-      return { key: k, pin: s.pinned ? s.pinned_at || " " : "", at: s.updated || s.started, el: <ThreadRow thread={s} /> };
-    })
-    .sort((a, b) => b.pin.localeCompare(a.pin) || b.at.localeCompare(a.at));
+      if (k.startsWith("page:")) return { key: k, el: <PageRowLine page={rec as unknown as PageRow} /> };
+      if (k.startsWith("their:")) return { key: k, el: <TheirRowLine card={rec as TheirCard} /> };
+      return { key: k, el: <ThreadRow thread={rec as Thread} /> };
+    });
   // Each in a box of its own (Keyed), as the stylesheet rules a line between them.
   return [
     ...recs
@@ -230,12 +224,14 @@ export function Feed() {
   const route = useRoute();
   const q = useChrome((c) => c.q);
   const [kept] = usePref("feedFilter", "all");
+  const [sortKept] = usePref("feedSort", "started");
   const [viewKept] = usePref("feedView", "cards");
   const view = feedViewOf(viewKept);
   const scope = route.scope || NO_SCOPE;
   const status = feedStatus(route, kept);
+  const sort = feedSort(route, sortKept);
   // The feed is what the server says it is (q/feed): asked for again when the bar or the search says otherwise.
-  const ask = feedAsk(scope, status, q);
+  const ask = feedAsk(scope, status, q, sort);
   // Compact and Pictures ask for 100 at a time, Cards 20, as the list is asked for (switching views brings the rest
   // of the first hundred itself, ScopeBar's view menu).
   const nAt = useRef<{ ask: string; n: number } | null>(null);
@@ -253,7 +249,7 @@ export function Feed() {
   const head = (bare: boolean) => <ScopeBar name="feed" feed={F} bare={bare} sticky after={fresh} />;
   let body: ReactNode = null;
   if (view === "pictures") {
-    const tiles = galleryTiles(F);
+    const tiles = galleryTiles(F, sort);
     if (tiles.length)
       body = (
         <>

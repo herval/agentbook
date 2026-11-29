@@ -15,6 +15,8 @@ import type { Message } from "../plugin/shared/api.ts";
 import type { Iso } from "../plugin/shared/types.ts";
 
 export const FEED_FILTERS: string[] = ["all", "working", "needs", "done", "pages", "hidden", "archived"];
+export const FEED_SORTS = ["started", "activity", "needs", "oldest"] as const;
+export type FeedSort = (typeof FEED_SORTS)[number];
 export const SCOPE_KEYS = ["agent", "workspace", "page", "group"] as const;
 export type ScopeKey = (typeof SCOPE_KEYS)[number];
 
@@ -45,6 +47,7 @@ export interface FeedThread {
   pinned?: boolean;
   pinned_at?: Iso | null;
   started?: Iso;
+  updated?: Iso;
   // When a cron job's latest run reported something: where it goes in the feed's order.
   moved?: Iso;
   launch?: string | null;
@@ -102,6 +105,7 @@ export interface FeedView {
 // The address's narrowing (feedParams).
 export interface FeedParams {
   filter: string;
+  sort?: FeedSort;
   scope: Record<ScopeKey, string[]>;
   q: string;
   feed?: boolean;
@@ -112,8 +116,9 @@ export interface MessageHits {
   exact: string[];
   posts: { post: string; exact: string[]; typo: string[]; hit: Pick<Message, "id" | "from" | "text" | "at"> | null }[];
 }
-// Where an item is in the feed's order: its tier ("0" pinned), two times, its kind ("0" a thread) and its key.
-export type SortKey = [string, string, string, string, string];
+// Where an item is in the feed's order: its tier ("0" pinned), direction ("d" newest first, "a" oldest first),
+// two times, its kind ("0" a thread) and its key.
+export type SortKey = [string, "d" | "a", string, string, string, string];
 // One thing the feed lists: a thread, a page, a contact's from elsewhere, or a thread still starting (which has no
 // place: it's always on top).
 export type FeedItem<T = FeedThread, P = FeedPage, L = FeedLaunch, R extends FeedTheir = FeedTheir> =
@@ -144,18 +149,20 @@ const isThread = (s: FeedThread, f: string) => f !== "pages" && inFilter(s, f);
 // An agent you've hidden keeps its threads off the feed.
 const hiddenAgent = (a: FeedView["agents"][number] | undefined) => !!a && a.mine !== false && !!a.hidden;
 
-// The address's narrowing: `?filter=working&agent=a,b&workspace=w&page=p&group=g&q=words`. `feed=1`: it's your feed,
+// The address's narrowing: `?filter=working&sort=activity&agent=a,b&workspace=w&page=p&group=g&q=words`. `feed=1`: it's your feed,
 // so of others' threads only what reaches you (not in the view's `offFeed`: an agent you follow, what you're in); an agent's
 // profile, a group's or a workspace's page and a search list every thread you see.
 export function feedParams(query: URLSearchParams | Record<string, string>): FeedParams {
   const get = (k: string): string => (isQuery(query) ? query.get(k) : query[k]) ?? "";
   const filter = FEED_FILTERS.includes(get("filter")) ? get("filter") : "all";
+  const rawSort = get("sort");
+  const sort: FeedSort = (FEED_SORTS as readonly string[]).includes(rawSort) ? (rawSort as FeedSort) : "started";
   const scope = Object.fromEntries(SCOPE_KEYS.map((k) => [k, [...new Set(String(get(k)).split(",").filter(Boolean))].slice(0, 50)])) as Record<ScopeKey, string[]>;
-  return { filter, scope, q: String(get("q")).slice(0, 200), feed: get("feed") === "1" };
+  return { filter, sort, scope, q: String(get("q")).slice(0, 200), feed: get("feed") === "1" };
 }
 const isQuery = (q: URLSearchParams | Record<string, string>): q is URLSearchParams => typeof q.get === "function";
 // The same, as a key: two pages asking for the same feed get the same answer.
-export const feedKey = ({ filter, scope, q, feed = false }: FeedParams): string => JSON.stringify([filter, SCOPE_KEYS.map((k) => [...scope[k]].sort()), q, ...(feed ? ["feed"] : [])]);
+export const feedKey = ({ filter, sort = "started", scope, q, feed = false }: FeedParams): string => JSON.stringify([filter, SCOPE_KEYS.map((k) => [...scope[k]].sort()), q, ...(feed ? ["feed"] : []), ...(sort !== "started" ? [sort] : [])]);
 
 // What a search looks through of a thread, as the page did: its title, label, repo, branch, text, prompt, results
 // and latest messages. Every message is searched too (`messages`, main.ts's searchMessages).
@@ -193,24 +200,49 @@ export function workspacesOf(v: FeedView): Workspaces {
   return { list, of: (s) => of.get(s.id) || [], under };
 }
 
-// The order: pinned threads first, the latest pin on top; then threads by when they started and pages by when they
-// last changed (a routine's quiet refresh doesn't move one), newest first, a thread before a page at the same time.
-const sortKey = (it: Exclude<FeedItem, { kind: "launch" }>): SortKey =>
-  it.kind === "their"
-    ? ["1", (it.x.type === "page" ? it.x.updated : it.x.started) || "", "", it.x.type === "page" ? "1" : "0", it.key]
-    : it.kind === "thread" && it.x.pinned
-      ? ["0", it.x.pinned_at || "", it.x.started || "", "0", it.key]
-      : ["1", it.x.moved || (it.kind === "page" ? it.x.updated : it.x.started) || "", "", it.kind === "page" ? "1" : "0", it.key];
-// Newest first within a tier: descending times, then ascending kind and key.
+// The order: pinned threads first, the latest pin on top; then according to `sort`:
+// - started (default): threads by when they started (a cron job's, by its latest run that reported) and pages by when
+//   they last changed (a routine's quiet refresh doesn't move one), newest first.
+// - activity: threads by latest activity (`updated`) and pages by when they last changed, newest first.
+// - needs: Needs you threads, then Running threads, then Idle/Done threads and pages; newest activity first in each.
+// - oldest: threads and pages oldest first (by the same time as `started`).
+const statusRank = (s: string | null | undefined): string => (s === "needs" ? "1" : s === "working" || s === "waiting" ? "2" : "3");
+function sortKey(it: Exclude<FeedItem, { kind: "launch" }>, sort: FeedSort = "started"): SortKey {
+  if (it.kind === "thread" && it.x.pinned) {
+    const t2 = sort === "activity" || sort === "needs" ? it.x.updated || it.x.started || "" : it.x.started || "";
+    return ["0", "d", it.x.pinned_at || "", t2, "0", it.key];
+  }
+  const kind = it.kind === "their" ? (it.x.type === "page" ? "1" : "0") : it.kind === "page" ? "1" : "0";
+  if (sort === "activity" || sort === "needs") {
+    const tier = sort === "needs" ? (it.kind === "thread" ? statusRank(it.x.effective) : it.kind === "their" && it.x.type === "thread" ? statusRank(it.x.state) : "3") : "1";
+    const active = it.kind === "their" ? it.x.updated || it.x.started || "" : it.kind === "page" ? it.x.moved || it.x.updated || "" : it.x.updated || it.x.moved || it.x.started || "";
+    const started = it.kind === "page" ? "" : it.x.started || "";
+    return [tier, "d", active, started, kind, it.key];
+  }
+  const dir = sort === "oldest" ? "a" : "d";
+  const at = it.kind === "their" ? (it.x.type === "page" ? it.x.updated : it.x.started) || "" : it.x.moved || (it.kind === "page" ? it.x.updated : it.x.started) || "";
+  return ["1", dir, at, "", kind, it.key];
+}
+// Order within a tier: descending or ascending times per direction, then ascending kind and key.
 function compare(a: SortKey, b: SortKey): number {
   if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
-  for (const i of [1, 2]) if (a[i] !== b[i]) return a[i] > b[i] ? -1 : 1;
-  for (const i of [3, 4]) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
+  const asc = a[1] === "a";
+  for (const i of [2, 3]) {
+    if (a[i] === b[i]) continue;
+    if (asc) {
+      if (!a[i]) return 1;
+      if (!b[i]) return -1;
+      return a[i] < b[i] ? -1 : 1;
+    }
+    return a[i] > b[i] ? -1 : 1;
+  }
+  for (const i of [4, 5]) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
   return 0;
 }
 // Where a page of the feed ends: the last one's place, for the next page to start after.
 export const cursorOf = (it: { sort?: SortKey | null }): string => Buffer.from(JSON.stringify(it.sort)).toString("base64url");
-const isSortKey = (k: unknown): k is SortKey => Array.isArray(k) && k.length === 5 && k.every((x) => typeof x === "string");
+const isSortKey = (k: unknown): k is SortKey => Array.isArray(k) && k.length === 6 && (k[1] === "d" || k[1] === "a") && k.every((x) => typeof x === "string");
 function placeOf(cursor: string): SortKey | null {
   try {
     const k = JSON.parse(Buffer.from(String(cursor), "base64url").toString("utf8"));
@@ -259,7 +291,7 @@ export interface Feed<T = FeedThread, P = FeedPage, L = FeedLaunch, R extends Fe
   search: ReturnType<typeof searchOf>;
 }
 // `theirs`: contacts' things from other agentbooks that reach you, for your feed (never in the view, which agents read).
-export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V, { filter = "all", scope, q = "", feed = false }: FeedParams, { messages = null, theirs = [] }: { messages?: MessageHits | null; theirs?: R[] } = {}): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R> {
+export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V, { filter = "all", sort = "started", scope, q = "", feed = false }: FeedParams, { messages = null, theirs = [] }: { messages?: MessageHits | null; theirs?: R[] } = {}): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R> {
   const agents = new Map(v.agents.map((a) => [a.id, a]));
   const ws = workspacesOf(v);
   const search = q ? searchOf(v, q, messages) : null;
@@ -288,7 +320,7 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const launches: LaunchIn<V>[] = ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !l.post && !l.archived && inScope(launchOf, l)) : [];
   type Item = FeedItem<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R>;
   const listed: Exclude<Item, { kind: "launch" }>[] = [...threads.map((s) => ({ key: `thread:${s.id}`, kind: "thread" as const, x: s })), ...shownPages.map((p) => ({ key: `page:${p.id}`, kind: "page" as const, x: p })), ...theirList.map((r) => ({ key: `their:${r.id}`, kind: "their" as const, x: r }))];
-  for (const it of listed) it.sort = sortKey(it as Exclude<FeedItem, { kind: "launch" }>);
+  for (const it of listed) it.sort = sortKey(it as Exclude<FeedItem, { kind: "launch" }>, sort);
   listed.sort((a, b) => compare(a.sort, b.sort));
   const list: Item[] = [...launches.map((l): Item => ({ key: `launch:${l.id}`, kind: "launch", x: l, sort: null })), ...listed];
 

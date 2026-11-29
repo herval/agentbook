@@ -108,13 +108,14 @@ export function LeftNav() {
   const data = useApp((s) => s.data);
   const [folded, fold] = useFolded();
   const [feedFilter] = usePref("feedFilter", "all");
+  const [feedSort] = usePref("feedSort", "started");
   if (SCOPED.includes(route.name) && route.scope) lastScope = route.scope;
   const agents = useAgentsNav(folded, fold);
   const r = route.name;
   const tab = r === "person" && route.tab === "agents" && route.id === me;
   return (
     <ul className="nav nav--top">
-      <NavRow k="feed" href={scopeHref("feed", lastScope, feedFilter !== "all" ? feedFilter : null)} ico="home" label="Feed" on={r === "feed"} folded={folded} onFold={fold} />
+      <NavRow k="feed" href={scopeHref("feed", lastScope, feedFilter !== "all" ? feedFilter : null, feedSort !== "started" ? feedSort : null)} ico="home" label="Feed" on={r === "feed"} folded={folded} onFold={fold} />
       {NAV_TABS.map((t) => (
         <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me, data)} folded={folded} onFold={fold} />
       ))}

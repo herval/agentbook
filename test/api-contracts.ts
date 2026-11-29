@@ -13,8 +13,8 @@ assert.equal(url.searchParams.get("n"), "20");
 assert.equal(url.searchParams.has("live"), false);
 assert.deepEqual(input, { filter: "all", agent: "a,b", n: 20, after: "a+/=", live: undefined });
 assert.equal(new URL(queryUrl("/api/q/threads", { ids: "a~1,b~2" }), "http://localhost").searchParams.get("ids"), "a~1,b~2");
-const filters = feedQuery(new URLSearchParams("filter=working&agent=a%2Cb&workspace=w&page=p&group=g&feed=1&q=hello+world&n=10&after=c%2B%2F%3D&live=s&ignored=x"));
-assert.deepEqual(filters, { filter: "working", agent: "a,b", workspace: "w", page: "p", group: "g", feed: "1", q: "hello world", n: 10, after: "c+/=", live: "s" });
+const filters = feedQuery(new URLSearchParams("filter=working&sort=activity&agent=a%2Cb&workspace=w&page=p&group=g&feed=1&q=hello+world&n=10&after=c%2B%2F%3D&live=s&ignored=x"));
+assert.deepEqual(filters, { filter: "working", sort: "activity", agent: "a,b", workspace: "w", page: "p", group: "g", feed: "1", q: "hello world", n: 10, after: "c+/=", live: "s" });
 assert.equal(new URL(queryUrl("/api/q/feed", filters), "http://localhost").searchParams.has("ignored"), false);
 console.log("PASS shared queries preserve ids, scopes, pagination, and omitted parameters");
 

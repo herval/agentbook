@@ -705,7 +705,7 @@ export interface QueryContracts {
   };
   "/api/q/feed": {
     params: {};
-    query: { live?: string; filter?: string; agent?: string; workspace?: string; page?: string; group?: string; feed?: string; q?: string; n?: number; after?: string };
+    query: { live?: string; filter?: string; sort?: string; agent?: string; workspace?: string; page?: string; group?: string; feed?: string; q?: string; n?: number; after?: string };
     response: FeedQ;
   };
   "/api/q/search": {
@@ -771,6 +771,7 @@ export function feedQuery(search: URLSearchParams): QueryInput<"/api/q/feed"> {
   const count = search.get("n");
   return {
     filter: search.get("filter") ?? undefined,
+    sort: search.get("sort") ?? undefined,
     agent: search.get("agent") ?? undefined,
     workspace: search.get("workspace") ?? undefined,
     page: search.get("page") ?? undefined,

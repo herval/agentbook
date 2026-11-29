@@ -151,6 +151,7 @@ export interface Route {
   form?: { thread: string; page: string };
   scope?: Scope;
   status?: string | null;
+  sort?: string | null;
   changes?: string | null;
   at?: string | null;
   ask?: string | null;

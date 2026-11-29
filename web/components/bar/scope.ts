@@ -26,6 +26,8 @@ export const isHere = (name: string): name is HereName => name in HERE;
 
 // The feed's statuses: the ones the server counted (Pages once a page could show, Hidden once something is).
 export const FEED_KEYS = ["all", ...FILTERS.map(([k]) => k), "pages"];
+export const FEED_SORTS = ["started", "activity", "needs", "oldest"] as const;
+export type FeedSort = (typeof FEED_SORTS)[number];
 const HERE_KEYS = ["all", ...FILTERS.map(([k]) => k)];
 
 // What the bar keeps while you're on a screen: the menu open (fbOpen) and what's typed in its find box (fbFind),
@@ -60,11 +62,12 @@ export function useHereAsk(name: HereName, id: string | null | undefined, q: str
   const filter = useBar((s) => (id ? hereFilterOf(s, { name, id }) : "all"));
   return on && id ? hereAsk(name, id, here, filter, q) : null;
 }
-// The feed's ask: of others' threads, what you follow and are in (feed.ts), narrowed as its bar says.
-export function feedAsk(scope: Scope, status: string, q: string): string {
+// The feed's ask: of others' threads, what you follow and are in (feed.ts), narrowed and sorted as its bar says.
+export function feedAsk(scope: Scope, status: string, q: string, sort: FeedSort = "started"): string {
   const p = new URLSearchParams();
   p.set("feed", "1");
   if (status !== "all") p.set("filter", status);
+  if (sort !== "started") p.set("sort", sort);
   for (const k of SCOPE_KEYS) if (scope[k].length) p.set(k, scope[k].join(","));
   if (q) p.set("q", q);
   return p.toString();
@@ -72,6 +75,8 @@ export function feedAsk(scope: Scope, status: string, q: string): string {
 // The feed's status: its address's, else the one this browser kept (agentbook.feedFilter), so "Running" stays
 // picked when you come back.
 export const feedStatus = (r: Route, kept: string) => (r.status && FEED_KEYS.includes(r.status) ? r.status : FEED_KEYS.includes(kept) ? kept : "all");
+// The feed's sort: its address's, else the one this browser kept (agentbook.feedSort).
+export const feedSort = (r: Route, kept: string): FeedSort => (r.sort && (FEED_SORTS as readonly string[]).includes(r.sort) ? (r.sort as FeedSort) : (FEED_SORTS as readonly string[]).includes(kept) ? (kept as FeedSort) : "started");
 
 // What each page lists, and how the bar reads it: its items, each one's agents, workspaces and pages, and its
 // states, the first of them being what it shows with none picked. The feed's and a here page's are the server's
@@ -140,9 +145,9 @@ export function scopePicks(sc: Scope) {
 }
 // The address of the Feed, Tasks or Worktrees, narrowed as the bar says, put in place of the one there (a reload or a
 // link keeps it).
-export function narrowTo(name: "feed" | "tasks" | "worktrees", sc: Scope, status: string | null) {
+export function narrowTo(name: "feed" | "tasks" | "worktrees", sc: Scope, status: string | null, sort: string | null = null) {
   scopePicks(sc);
-  const href = scopeHref(name, sc, status);
+  const href = scopeHref(name, sc, status, sort);
   if (location.hash !== href) {
     history.replaceState(null, "", href);
     followHash();

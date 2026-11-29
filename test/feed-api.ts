@@ -265,6 +265,34 @@ try {
   await settled();
   check(page.events.length === seen, "and hears nothing more of it");
 
+  // ---------- sorting ----------
+  const byStarted = await owner.get("/api/q/feed?sort=started");
+  const byBogus = await owner.get("/api/q/feed?sort=bogus");
+  check(same(byStarted.list, byBogus.list), "unknown sort falls back to started");
+  const byOldest = await owner.get("/api/q/feed?sort=oldest");
+  const oldP1 = await owner.get("/api/q/feed?sort=oldest&n=2");
+  const oldP2 = await owner.get(`/api/q/feed?sort=oldest&n=2&after=${oldP1.next}`);
+  const oldP3 = await owner.get(`/api/q/feed?sort=oldest&n=2&after=${oldP2.next}`);
+  const oldRest = oldP3.next ? (await owner.get(`/api/q/feed?sort=oldest&n=10&after=${oldP3.next}`)).list : [];
+  check(same([...oldP1.list, ...oldP2.list, ...oldP3.list, ...oldRest], byOldest.list), "oldest sort paginates cleanly with cursors");
+  check(byOldest.list.indexOf("thread:sess-1") < byOldest.list.indexOf("thread:sess-5"), "oldest puts earlier-started threads first");
+  await req("POST", "/api/procs/box-1/messages", { body: { from: "agent", text: "fresh activity on oldest thread" } });
+  await req("POST", "/api/procs/box-4/questions", { body: { title: "Ship it?", kind: "approve" } });
+  await req("POST", "/api/procs/box-5/status", { body: { state: "working", doing: "running checks" } });
+  await owner.post("/api/pins", { post: "sess-5", pinned: true });
+  await settled();
+  const byAct = await owner.get("/api/q/feed?sort=activity");
+  check(byAct.list[0] === "thread:sess-5" && byAct.list.indexOf("thread:sess-1") < byAct.list.indexOf("thread:sess-6"), "activity keeps pinned first, then most recently active threads");
+  const byNeeds = await owner.get("/api/q/feed?sort=needs");
+  check(byNeeds.list[0] === "thread:sess-5" && byNeeds.list[1] === "thread:sess-4", "needs sort puts pinned first, then needs-you threads");
+  await owner.post("/api/pins", { post: "sess-5", pinned: false });
+  await settled();
+  const byNeedsUnpinned = await owner.get("/api/q/feed?sort=needs");
+  check(byNeedsUnpinned.list[0] === "thread:sess-4" && byNeedsUnpinned.list[1] === "thread:sess-5", "unpinned needs sort puts needs-you before working before idle");
+  const needsP1 = await owner.get("/api/q/feed?sort=needs&n=2");
+  const needsP2 = await owner.get(`/api/q/feed?sort=needs&n=10&after=${needsP1.next}`);
+  check(same([...needsP1.list, ...needsP2.list], byNeedsUnpinned.list) && needsP2.next === null, "needs sort paginates cleanly with cursors");
+
   for (const s of [page, hers]) s.close();
 } finally {
   server.kill();

@@ -15,8 +15,8 @@ import { Avatar } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
 import { agentsByUse } from "./LeftNav.tsx";
-import { ctxN, feedStatus, HERE, hereAsk, hereFilterOf, hereScopeOf, isHere, lensOf, narrowHere, narrowTo, pruneScope, SCOPED, scopeN, scopePicks, setBar, stateN, useBar } from "./bar/scope.ts";
-import type { Lens, ScopeKey, ScopeName } from "./bar/scope.ts";
+import { ctxN, feedSort, feedStatus, HERE, hereAsk, hereFilterOf, hereScopeOf, isHere, lensOf, narrowHere, narrowTo, pruneScope, SCOPED, scopeN, scopePicks, setBar, stateN, useBar } from "./bar/scope.ts";
+import type { FeedSort, Lens, ScopeKey, ScopeName } from "./bar/scope.ts";
 import { inScope, ticked } from "./tasks/tasks.ts";
 import type { Wip } from "./worktrees/wips.ts";
 
@@ -71,6 +71,7 @@ const listed = (F: FeedList | null) => (F ? (F.counts.states.all || 0) + (F.coun
 function useBarState(name: ScopeName, feedProp?: FeedList | null) {
   const route = useRoute();
   const [kept, keep] = usePref("feedFilter", "all");
+  const [sortKept, keepSort] = usePref("feedSort", "started");
   const storeFeed = useApp((s) => s.feed);
   const F = feedProp !== undefined ? feedProp : storeFeed;
   const here = useBar((s) => hereScopeOf(s, route));
@@ -79,23 +80,29 @@ function useBarState(name: ScopeName, feedProp?: FeedList | null) {
   const scope: Scope = H ? here : route.scope || NO_SCOPE;
   const base = lensOf(name, F, "all");
   const status = name === "feed" ? feedStatus(route, kept) : H ? filter : base.keys.includes(route.status) ? route.status : base.keys[0];
+  const sort: FeedSort = name === "feed" ? feedSort(route, sortKept) : "started";
   const lens = lensOf(name, F, status);
   const first = name === "worktrees" ? lens.keys[0] : "all";
   const statusSet = status !== first;
   const addr = (f: string) => (f === first ? null : f);
+  const sortAddr = (s: FeedSort) => (name === "feed" && s !== "started" ? s : null);
   // A status picked shows in the address too (?status=working), so a reload or a link keeps it.
   const setStatus = (f: string) => {
     if (name === "feed") keep(f);
     if (H) narrowHere(route, here, f);
-    else narrowTo(name as "feed" | "tasks" | "worktrees", scope, addr(f));
+    else narrowTo(name as "feed" | "tasks" | "worktrees", scope, addr(f), sortAddr(sort));
   };
-  const narrow = (sc: Scope) => (H ? narrowHere(route, sc) : narrowTo(name as "feed" | "tasks" | "worktrees", sc, addr(status)));
+  const setSort = (s: FeedSort) => {
+    keepSort(s);
+    narrowTo("feed", scope, addr(status), s === "started" ? null : s);
+  };
+  const narrow = (sc: Scope) => (H ? narrowHere(route, sc) : narrowTo(name as "feed" | "tasks" | "worktrees", sc, addr(status), sortAddr(sort)));
   const clearAll = () => {
     if (name === "feed") keep(first);
     if (H) narrowHere(route, { ...NO_SCOPE }, first);
-    else narrowTo(name as "feed" | "tasks" | "worktrees", { ...NO_SCOPE }, null);
+    else narrowTo(name as "feed" | "tasks" | "worktrees", { ...NO_SCOPE }, null, sortAddr(sort));
   };
-  return { route, F, scope, here, status, lens, first, statusSet, setStatus, narrow, clearAll, H };
+  return { route, F, scope, here, status, sort, lens, first, statusSet, setStatus, setSort, narrow, clearAll, H };
 }
 type BarState = ReturnType<typeof useBarState>;
 
@@ -356,6 +363,52 @@ function FbMenuBox({ name, k, b, list, pages, groups, clear }: { name: ScopeName
   );
 }
 
+// How the feed is ordered, beside the view menu: newly started (default), latest activity, needs you first, or oldest.
+const FEED_SORTS_MENU: [FeedSort, string, string, "needs" | IconName][] = [
+  ["started", "Newly started", "Sort", "spark"],
+  ["activity", "Latest activity", "Activity", "clock"],
+  ["needs", "Needs you first", "Needs you", "needs"],
+  ["oldest", "Oldest first", "Oldest", "history"],
+];
+function FeedSortMenu({ sort, onPick }: { sort: FeedSort; onPick: (s: FeedSort) => void }) {
+  const open = useBar((s) => s.open === "sort");
+  const close = useCallback(() => setBar({ open: null }), []);
+  const ref = useDismiss<HTMLDivElement>(open, close);
+  const [, label, short] = FEED_SORTS_MENU.find(([k]) => k === sort) || FEED_SORTS_MENU[0];
+  const set = sort !== "started";
+  return (
+    <div className={`fb-f fb-sort${set ? " is-set" : ""}`} ref={ref}>
+      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Sort: ${label}`} title={`Sort by ${label.toLowerCase()}`} onClick={() => setBar({ open: open ? null : "sort", find: "" })}>
+        <Icon name="sort" />
+        <span className={set ? "fb-v" : undefined}>{short}</span>
+      </button>
+      {open && (
+        <div className="fb-menu" role="menu" aria-label="Sort by">
+          <div className="fb-list">
+            {FEED_SORTS_MENU.map(([k, l, , mark]) => (
+              <button
+                key={k}
+                className={`fb-row fb-row--one${sort === k ? " is-on" : ""}`}
+                type="button"
+                role="menuitemradio"
+                aria-checked={sort === k}
+                onClick={() => {
+                  onPick(k);
+                  close();
+                }}
+              >
+                <span className="fb-mark">{mark === "needs" ? <i className="fb-dot fb-dot--needs" /> : <Icon name={mark} />}</span>
+                <span className="fb-nm">{l}</span>
+                <span className="fb-on">{sort === k && <Icon name="check" />}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // How the feed shows, at the bar's end: one button, the icon of the view it shows, with no label, and a menu of the
 // views: a row of buttons was distracting.
 const FEED_VIEWS: [string, IconName, string][] = [
@@ -431,13 +484,13 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
   useEffect(() => {
     if (!SCOPED[name]) return;
     const pruned = pruneScope(scope);
-    if (pruned !== scope) narrowTo(name as "feed" | "tasks" | "worktrees", pruned, b.statusSet ? b.status : null);
+    if (pruned !== scope) narrowTo(name as "feed" | "tasks" | "worktrees", pruned, b.statusSet ? b.status : null, name === "feed" && b.sort !== "started" ? b.sort : null);
     else scopePicks(scope);
   }, [name, scopeKey, data]);
-  // The feed's address says its status, the one this browser kept when the address didn't say one.
+  // The feed's address says its status and sort, the ones this browser kept when the address didn't say.
   useEffect(() => {
-    if (name === "feed" && (route.status || "all") !== b.status) narrowTo("feed", scope, b.statusSet ? b.status : null);
-  }, [name, route.status, b.status, scopeKey]);
+    if (name === "feed" && ((route.status || "all") !== b.status || (route.sort || "started") !== b.sort)) narrowTo("feed", scope, b.statusSet ? b.status : null, b.sort !== "started" ? b.sort : null);
+  }, [name, route.status, route.sort, b.status, b.sort, scopeKey]);
   // Its menus close when you leave.
   useEffect(() => () => setBar({ open: null, find: "" }), []);
   const agents = data?.agents || [];
@@ -465,7 +518,14 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
           Clear all
         </button>
       )}
-      {feedHead ? <FeedViewMenu F={b.F} /> : acts}
+      {feedHead ? (
+        <>
+          <FeedSortMenu sort={b.sort} onPick={b.setSort} />
+          <FeedViewMenu F={b.F} />
+        </>
+      ) : (
+        acts
+      )}
       {after}
     </div>
   );

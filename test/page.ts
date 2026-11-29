@@ -771,6 +771,25 @@ for (let i = 0; i < 30 && !sheetClosedAfterSend; i++) {
 }
 check(sheetClosedAfterSend, "starting a thread from the bottom sheet launches it and closes the sheet");
 
+/* ---------- feed sort selector ---------- */
+await desktop.load(`${BASE}/#/`);
+const orderOf = () => desktop.js<string[]>(`[...document.querySelectorAll('.posts article[data-thread]')].map((el) => el.getAttribute('data-thread') || '')`);
+const startedOrder = await orderOf();
+const sortOpened = await desktop.click('.fb-sort .fb-opt');
+const sortLabels = await desktop.js<string[]>(`[...document.querySelectorAll('.fb-sort .fb-row .fb-nm')].map((el) => el.textContent?.trim() || '')`);
+check(sortOpened && JSON.stringify(sortLabels) === JSON.stringify(["Newly started", "Latest activity", "Needs you first", "Oldest first"]), `feed sort selector lists all four orders (${JSON.stringify(sortLabels)})`);
+const pickedOldest = await desktop.click('.fb-sort .fb-row:nth-child(4)');
+let oldestOrder: string[] = [];
+for (let i = 0; i < 40; i++) {
+  oldestOrder = await orderOf();
+  if (oldestOrder.length > 1 && JSON.stringify(oldestOrder) !== JSON.stringify(startedOrder)) break;
+  await sleep(100);
+}
+const sortState = await desktop.js<{ hash: string; pref: string | null; label: string }>(`({ hash: location.hash, pref: localStorage.getItem('agentbook.feedSort'), label: document.querySelector('.fb-sort .fb-opt')?.textContent?.trim() || '' })`);
+check(pickedOldest && sortState.hash.includes("sort=oldest") && sortState.pref === "oldest" && sortState.label === "Oldest" && oldestOrder.length > 1 && JSON.stringify(oldestOrder) !== JSON.stringify(startedOrder), `picking Oldest updates the URL, preference, label and feed order (${JSON.stringify({ ...sortState, startedOrder: startedOrder.slice(0, 3), oldestOrder: oldestOrder.slice(0, 3) })})`);
+await desktop.click('.fb-sort .fb-opt');
+await desktop.click('.fb-sort .fb-row:nth-child(1)');
+
 ws.close();
 console.log(failures ? `\n${failures} failed` : "\nAll passed");
 process.exit(failures ? 1 : 0);

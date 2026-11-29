@@ -458,6 +458,7 @@ button.more-c:hover { text-decoration: underline; }
   .list-head .seg button { font-size: 0; gap: 0; padding: 4px 7px; }
   .list-head .fb-f { position: static; }
   .list-head .fb-f .fb-menu, .list-head .fb-title .fb-menu { right: 8px; left: 8px; width: auto; max-width: none; }
+  .list-head .fb-f.fb-sort .fb-menu { left: auto; width: 204px; }
   .list-head .fb-f.fb-show .fb-menu { left: auto; width: 188px; }
 }
 /* what came in above, that the feed doesn't show until you ask: hanging under the head, over the list */
@@ -483,7 +484,10 @@ button.more-c:hover { text-decoration: underline; }
 .fb-x svg.i { width: 13px; height: 13px; stroke-width: 2.2; }
 .fb-clear { height: 30px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--ink-3); font-size: 12.5px; font-weight: 550; }
 .fb-clear:hover { background: var(--well); color: var(--ink); }
-/* how it shows (the feed's Cards / Compact / Pictures, Tasks' List / Board): a menu at the head's end */
+/* how it sorts and shows (the feed's Sort and Cards / Compact / Pictures, Tasks' List / Board): menus at the head's end */
+.fb-sort { flex: none; }
+.fb-f.fb-sort.is-set .fb-opt { padding-right: 8px; }
+.fb-f.fb-sort .fb-menu { right: 0; left: auto; width: 204px; }
 .fb-show { flex: none; }
 .fb-f.fb-show .fb-menu { right: 0; left: auto; width: 188px; }
 /* a menu: a checklist, each with how many it would show here; Status picks one */

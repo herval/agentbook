@@ -12,11 +12,12 @@ export function scopeOf(qs: string): Scope {
   return Object.fromEntries(SCOPE_KEYS.map((k) => [k, [...new Set((q.get(k) || "").split(",").filter(Boolean))]])) as Scope;
 }
 export const NO_SCOPE: Scope = { agent: [], workspace: [], page: [], group: [] };
-// The Feed's, Tasks' or Worktrees' address, narrowed to `scope`, with a status when one's picked.
+// The Feed's, Tasks' or Worktrees' address, narrowed to `scope`, with a status (and on Feed, sort) when picked.
 const SCOPED = { feed: "#/", tasks: "#/tasks", worktrees: "#/worktrees" };
-export function scopeHref(name: "feed" | "tasks" | "worktrees", scope: Scope = NO_SCOPE, status: string | null = null): string {
+export function scopeHref(name: "feed" | "tasks" | "worktrees", scope: Scope = NO_SCOPE, status: string | null = null, sort: string | null = null): string {
   const q = SCOPE_KEYS.filter((k) => scope[k]?.length).map((k) => `${k}=${scope[k].map(encodeURIComponent).join(",")}`);
   if (status && status !== "all") q.push(`status=${encodeURIComponent(status)}`);
+  if (name === "feed" && sort && sort !== "started") q.push(`sort=${encodeURIComponent(sort)}`);
   return `${SCOPED[name]}${q.length ? `?${q.join("&")}` : ""}`;
 }
 
@@ -37,9 +38,12 @@ export function parseRoute(hash: string = location.hash): Route {
     return { name: "session", id: m[1], changes: q.get("changes"), at: q.get("at"), ask: q.get("ask"), msg: q.get("msg"), file: q.get("file"), convo: q.get("messages") === "all" };
   }
   // The Feed, Tasks and Worktrees say what the filter bar narrows them to: ?agent=<ids>&workspace=<ids>&page=<ids>, and
-  // &status=<status>.
+  // &status=<status> (and on the Feed, &sort=<sort>).
   const qs = hash.match(/\?(.*)$/)?.[1] || "";
-  const scoped = (name: string) => ({ name, scope: scopeOf(qs), status: new URLSearchParams(qs).get("status") });
+  const scoped = (name: string) => {
+    const q = new URLSearchParams(qs);
+    return { name, scope: scopeOf(qs), status: q.get("status"), ...(name === "feed" ? { sort: q.get("sort") } : {}) };
+  };
   // WIPs are tasks now: an old link to them, or to one, goes to Tasks.
   if (/^\/wip(?:\/w-[^/?]*)?\/?(?:\?.*)?$/.test(h)) return scoped("tasks");
   if (/^\/worktrees\/?(?:\?.*)?$/.test(h)) return scoped("worktrees");
