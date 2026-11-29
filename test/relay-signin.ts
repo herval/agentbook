@@ -14,6 +14,8 @@ import os from "node:os";
 import path from "node:path";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
+import { DEFAULT_RELAY, machineLogin } from "../plugin/shared/machine-login.ts";
+import { createVerifier, RelayTokenError } from "../plugin/shared/relay-verify.ts";
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-relay-signin-"));
 const PORT = testPort(4760);
@@ -188,6 +190,32 @@ try {
     await sleep(300);
     fs.rmSync(nobodyHome, { recursive: true, force: true });
   }
+  // ---------- official relay cutover: machine.json normalization & dual-issuer verification ----------
+  const migHome = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-relay-mig-"));
+  try {
+    fs.writeFileSync(path.join(migHome, "machine.json"), JSON.stringify({ relay: "https://agentbook-relay.fly.dev", account: "acct-1", person: "p-1", machine: "m-1", name: "box", certificate: "c", expires_at: "2099-01-01T00:00:00Z", key: { x: "x", d: "d" }, machines: [] }));
+    check(machineLogin(migHome)?.relay === DEFAULT_RELAY && DEFAULT_RELAY === "https://relay.useagentbook.com", "machineLogin normalizes legacy official fly.dev relay to relay.useagentbook.com");
+    fs.writeFileSync(path.join(migHome, "machine.json"), JSON.stringify({ relay: "https://relay.selfhosted.example", account: "acct-1", person: "p-1", machine: "m-1", name: "box", certificate: "c", expires_at: "2099-01-01T00:00:00Z", key: { x: "x", d: "d" }, machines: [] }));
+    check(machineLogin(migHome)?.relay === "https://relay.selfhosted.example", "machineLogin preserves self-hosted relay URLs");
+  } finally {
+    fs.rmSync(migHome, { recursive: true, force: true });
+  }
+  const { x: pubX } = key.publicKey.export({ format: "jwk" });
+  const jwksFetch = (async () => new Response(JSON.stringify({ keys: [{ kty: "OKP", crv: "Ed25519", x: pubX, kid, alg: "EdDSA", use: "sig" }] }), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
+  const vOfficial = createVerifier({ relay: "https://relay.useagentbook.com", fetch: jwksFetch });
+  const nowSec = Math.floor(Date.now() / 1000);
+  const legacyTok = token({ iss: "https://agentbook-relay.fly.dev", aud: PAGE, nonce: "n-legacy-12345678", iat: nowSec, exp: nowSec + 300, jti: "j-legacy", provider: "google", sub: "google:1", acct: "acct-1" });
+  const canonicalTok = token({ iss: "https://relay.useagentbook.com", aud: PAGE, nonce: "n-canon-12345678", iat: nowSec, exp: nowSec + 300, jti: "j-canon", provider: "google", sub: "google:1", acct: "acct-1" });
+  const foreignTok = token({ iss: "https://evil.example", aud: PAGE, nonce: "n-evil-123456789", iat: nowSec, exp: nowSec + 300, jti: "j-evil", provider: "google", sub: "google:1", acct: "acct-1" });
+  check((await vOfficial.verify(legacyTok, { audience: PAGE, nonce: "n-legacy-12345678" })).iss === "https://agentbook-relay.fly.dev", "official verifier accepts legacy agentbook-relay.fly.dev issuer");
+  check((await vOfficial.verify(canonicalTok, { audience: PAGE, nonce: "n-canon-12345678" })).iss === "https://relay.useagentbook.com", "official verifier accepts canonical relay.useagentbook.com issuer");
+  let foreignReason = "";
+  try {
+    await vOfficial.verify(foreignTok, { audience: PAGE, nonce: "n-evil-123456789" });
+  } catch (e) {
+    if (e instanceof RelayTokenError) foreignReason = e.reason;
+  }
+  check(foreignReason === "iss", "official verifier still refuses unrelated issuers");
 } finally {
   server.kill();
   relayServer.close();

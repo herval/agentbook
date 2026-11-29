@@ -72,18 +72,25 @@ export class RelayTokenError extends Error {
 }
 
 export interface VerifierOptions {
-  /** The relay's address, e.g. https://relay.agentbook.dev: its tokens' `iss`. */
+  /** The relay's address, e.g. https://relay.useagentbook.com: its tokens' `iss`. */
   relay: string;
+  /** Former addresses of this same relay whose `iss` is accepted alongside `relay` (for domain cutovers). */
+  issuers?: string[];
   fetch?: typeof fetch;
   now?: () => number;
   /** How far clocks may disagree, in seconds. */
   skew?: number;
 }
 
+const OFFICIAL_RELAY_ISSUERS = new Set(["https://relay.useagentbook.com", "https://agentbook-relay.fly.dev"]);
 const REFETCH_MS = 30_000;
 
 export function createVerifier(options: VerifierOptions) {
   const relay = options.relay.replace(/\/+$/, "");
+  const acceptedIssuers = new Set<string>([relay, ...(options.issuers ?? []).map((u) => u.replace(/\/+$/, ""))]);
+  if (OFFICIAL_RELAY_ISSUERS.has(relay)) {
+    for (const u of OFFICIAL_RELAY_ISSUERS) acceptedIssuers.add(u);
+  }
   const get = options.fetch ?? fetch;
   const now = options.now ?? Date.now;
   const skew = options.skew ?? 60;
@@ -137,7 +144,7 @@ export function createVerifier(options: VerifierOptions) {
     if (!crypto.verify(null, Buffer.from(`${parts[0]}.${parts[1]}`), key, Buffer.from(parts[2], "base64url"))) {
       throw new RelayTokenError("signature", "That token's signature doesn't hold.");
     }
-    if (claims.iss !== relay) throw new RelayTokenError("iss", "That token is from another relay.");
+    if (typeof claims.iss !== "string" || !acceptedIssuers.has(claims.iss)) throw new RelayTokenError("iss", "That token is from another relay.");
     const seconds = Math.floor(now() / 1000);
     if (typeof claims.exp !== "number" || (!anyTime && claims.exp + skew < seconds)) throw new RelayTokenError("expired", "That has run out of time.");
     if (typeof claims.iat !== "number" || claims.iat - skew > seconds) throw new RelayTokenError("early", "That token is from the future: is this machine's clock right?");

@@ -50,13 +50,19 @@ export interface RelayMachine {
 
 export const ACCOUNTS = (root = ROOT) => path.join(root, "accounts");
 // The relay agentbook logs in through, unless AGENTBOOK_RELAY_URL says another (the tests' own).
-export const DEFAULT_RELAY = "https://agentbook-relay.fly.dev";
+export const DEFAULT_RELAY = "https://relay.useagentbook.com";
+const LEGACY_OFFICIAL_RELAY = "https://agentbook-relay.fly.dev";
 export const relayUrl = () => (process.env.AGENTBOOK_RELAY_URL || DEFAULT_RELAY).replace(/\/+$/, "");
 
 export function machineLogin(home: string): MachineLogin | null {
   try {
     const m = JSON.parse(fs.readFileSync(path.join(home, MACHINE_FILE), "utf8")) as MachineLogin;
-    return m && typeof m.account === "string" && typeof m.certificate === "string" ? m : null;
+    if (!m || typeof m.account !== "string" || typeof m.certificate !== "string") return null;
+    // Seamlessly move machines logged in before the custom-domain cutover to the canonical relay URL.
+    if (typeof m.relay === "string" && m.relay.replace(/\/+$/, "") === LEGACY_OFFICIAL_RELAY) {
+      m.relay = DEFAULT_RELAY;
+    }
+    return m;
   } catch {
     return null;
   }
