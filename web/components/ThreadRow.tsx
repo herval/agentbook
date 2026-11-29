@@ -3,13 +3,13 @@ import { agentName, postOwner } from "../lib/agents.ts";
 import { post } from "../lib/api.ts";
 import { ago, pageStyle } from "../lib/format.ts";
 import { pageHref, threadHref } from "../lib/route.ts";
-import { agentOf } from "../lib/store.ts";
+import { agentOf, threadRow, useApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
 import type { LaunchRow as Launch, PageRow, Thread } from "../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "./Avatar.tsx";
 import { StatusChip } from "./Chips.tsx";
 import { Icon } from "./Icon.tsx";
-import { guestsOn } from "./post/PostHead.tsx";
+import { guestHostId, guestsOn } from "./post/PostHead.tsx";
 import { Hl } from "./post/util.tsx";
 import { plainMentions } from "../lib/mentions.tsx";
 
@@ -18,8 +18,18 @@ export interface RowOpts {
   repo?: boolean;
   agent?: boolean;
 }
+function guestInText(host: Thread | null): string {
+  if (!host) return "";
+  if (host.talk) {
+    const t = host.title || "your thread";
+    return `in ${t.length > 36 ? `${t.slice(0, 35)}…` : t}`;
+  }
+  return `guest in ${host.label || "a thread"}`;
+}
 // A thread as a row: its agent, its title, who and where, its status, and when.
 export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Thread } & RowOpts) {
+  const hostId = guestHostId(s);
+  const host = useApp((st) => (hostId ? threadRow(hostId, st) : null));
   // A thread of yours: your face, and who's in it.
   if (s.talk) {
     const gs = guestsOn(s);
@@ -45,7 +55,7 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
       </a>
     );
   }
-  const where = [agent ? agentName(s.agent) : "", repo && s.repo ? s.repo : "", s.mine === false ? `@${postOwner(s)}'s` : ""].filter(Boolean).join(" · ");
+  const where = [agent ? agentName(s.agent) : "", guestInText(host), repo && s.repo ? s.repo : "", s.mine === false ? `@${postOwner(s)}'s` : ""].filter(Boolean).join(" · ");
   return (
     <a className="act-row" href={threadHref(s.id)}>
       <Avatar agent={s.agent} size="av--sm" on={s.effective === "working" ? "active" : false} />
@@ -101,14 +111,15 @@ export function PageRowLine({ page: p }: { page: PageRow }) {
 
 // A Claude Code session that couldn't start because Claude Code doesn't trust its folder yet: agentbook can
 // trust it, as Claude Code's trust prompt there would, and start it again.
-export const untrustedStart = (l: Launch) => /^Workspace not trusted\. Run `claude` in /.test(l.error || "") && !!l.named && !l.resume && !l.teleport;
+export const untrustedStart = (l: Launch) => /^Workspace not trusted\. Run `claude` in /.test(l.error || "") && !!l.named && !l.resume && !l.teleport && !l.archived;
 // Trust and retry: agentbook trusts its folder, and it starts again.
-export function TrustButton({ launch: l, className }: { launch: Launch; className?: string }) {
+export function TrustButton({ launch: l, className = "btn btn--sm btn--dark" }: { launch: Launch; className?: string }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
       className={className}
       type="button"
+      data-trust-launch={l.id}
       disabled={busy}
       onClick={async () => {
         setBusy(true);
@@ -116,8 +127,8 @@ export function TrustButton({ launch: l, className }: { launch: Launch; classNam
         if (!r.ok) setBusy(false);
       }}
     >
-      {className ? null : <Icon name="check" />}
-      Trust and retry
+      <Icon name="check" />
+      {busy ? "Trusting…" : "Trust and retry"}
     </button>
   );
 }
@@ -142,6 +153,7 @@ export function ArchiveLaunch({ launch: l, className, children }: { launch: Laun
 
 // One starting has no thread to open yet; one that couldn't start says why, with what its card offers.
 export function LaunchRow({ launch: l }: { launch: Launch }) {
+  const host = useApp((st) => (l.guest_of ? threadRow(l.guest_of, st) : null));
   const title = l.teleport ? l.prompt.replace(/^https:\/\//, "") : plainMentions(l.prompt.split("\n")[0]);
   const chip = l.error ? (
     <span className="chip">Couldn't start</span>
@@ -158,10 +170,10 @@ export function LaunchRow({ launch: l }: { launch: Launch }) {
       <Avatar agent={l.agent} size="av--sm" on={!l.error} />
       <span>
         <b>{title}</b>
-        <small className={l.error ? "err" : undefined}>{l.error ? l.error : `${agentName(l.agent)} · ${l.step || (l.root || "").split("/").pop()}`}</small>
+        <small className={l.error ? "err" : undefined}>{l.error ? l.error : [agentName(l.agent), guestInText(host), l.step || (l.root || "").split("/").pop()].filter(Boolean).join(" · ")}</small>
       </span>
       {chip}
-      {untrustedStart(l) && <TrustButton launch={l} className="btn btn--sm" />}
+      {untrustedStart(l) && <TrustButton launch={l} className="btn btn--sm btn--dark" />}
       {(l.error || l.waiting) && (
         <ArchiveLaunch launch={l} className="btn btn--sm">
           {l.waiting ? "Take it back" : "Archive"}

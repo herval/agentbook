@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
 import { RUNTIMES, capsOf, isRuntimeId } from "../../../plugin/shared/runtimes.ts";
 import type { RuntimeUpdate } from "../../../plugin/shared/runtimes.ts";
 import { connecting, fromNow, inactiveAgent, offlineWhy, tildeOn, workspaces } from "../../lib/agents.ts";
@@ -12,6 +11,7 @@ import { toast } from "../../lib/toast.ts";
 import type { MachineRow, PersonView, Runtimes } from "../../lib/types.ts";
 import type { AgentRow } from "../agents/types.ts";
 import { Dialog } from "../Dialog.tsx";
+import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import { AddAgentButton } from "../agents/AddAgentDialog.tsx";
 import { AgentActivation } from "../agents/AgentList.tsx";
@@ -113,13 +113,24 @@ function RuntimeUpdatePill({ u, kind, name, machine, reread }: { u?: RuntimeUpda
       setBusy(false);
     }
   };
+  if (failed)
+    return (
+      <ErrorBox
+        className="err-box--compact"
+        title={`Couldn't update ${name} to ${u.latest}`}
+        text={u.error || "The update failed."}
+        actions={
+          <button type="button" className="btn btn--sm btn--dark" disabled={busy} title={u.output ? u.output.slice(-1500) : undefined} onClick={() => void run()}>
+            <Icon name="sync" />
+            {busy ? "Updating…" : `Retry update to ${u.latest}`}
+          </button>
+        }
+      />
+    );
   return (
-    <>
-      <button type="button" className="machine-update-pill" disabled={busy} title={failed && u.output ? u.output.slice(-1500) : `${name} ${u.latest} is out: ${machine} runs ${name}'s own update for it`} onClick={() => void run()}>
-        {busy ? "Updating…" : failed ? `Retry update to ${u.latest}` : `Update to ${u.latest}`}
-      </button>
-      {failed && <small className="machine-update-err">{u.error || "The update failed."}</small>}
-    </>
+    <button type="button" className="machine-update-pill" disabled={busy} title={`${name} ${u.latest} is out: ${machine} runs ${name}'s own update for it`} onClick={() => void run()}>
+      {busy ? "Updating…" : `Update to ${u.latest}`}
+    </button>
   );
 }
 
@@ -150,7 +161,7 @@ function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: {
                 <AgentNameCell agent={a} />
                 <small className="machine-mobile">
                   {runtime?.name || a.kind}
-                  {a.version ? ` · ${a.version}` : ""} {update}
+                  {a.version ? ` · ${a.version}` : ""}
                   {config && (
                     <>
                       <br />
@@ -158,6 +169,7 @@ function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: {
                     </>
                   )}
                 </small>
+                <div className="machine-mobile">{update}</div>
               </td>
               <td className="machine-desktop">
                 {runtime?.name || a.kind}
@@ -287,8 +299,7 @@ function RoutinesBlock({ rows, archived, machine, showArchived, onToggleArchived
   );
 }
 
-function WorkspacesTable({ list, machine }: { list: Ws[]; machine: string | null }) {
-  const groups = wipGroups();
+function WorkspacesTable({ list, machine, groups }: { list: Ws[]; machine: string | null; groups: ReturnType<typeof wipGroups> }) {
   if (!list.length) return <p className="list-empty">No workspaces on this machine yet.</p>;
   return (
     <table className="mini-tbl machine-workspaces-table" aria-label={`Workspaces ${machine ? `on ${machine}` : "without a machine"}`}>
@@ -328,29 +339,6 @@ function WorkspacesTable({ list, machine }: { list: Ws[]; machine: string | null
         })}
       </tbody>
     </table>
-  );
-}
-
-function CollapsibleSection({ id, title, count, summary, action, collapsed, onToggle, children }: { id: string; title: string; count?: number; summary?: ReactNode; action?: ReactNode; collapsed: boolean; onToggle: () => void; children: ReactNode }) {
-  return (
-    <section className="machine-section" data-collapsed={collapsed}>
-      <div className="machine-section-head">
-        <button type="button" className="machine-sec-toggle" aria-expanded={!collapsed} aria-controls={id} onClick={onToggle}>
-          <Icon name={collapsed ? "caret" : "down"} />
-          <h4>
-            {title}
-            {count != null && <small>{count}</small>}
-          </h4>
-          {summary && <span className="machine-sec-summary">{summary}</span>}
-        </button>
-        {action}
-      </div>
-      {!collapsed && (
-        <div className="machine-section-body" id={id}>
-          {children}
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -410,57 +398,261 @@ function WakeButton({ name, reload }: { name: string; reload: () => unknown }) {
   );
 }
 
-export function MachineAgents({ agents, person, reload }: { agents: AgentRow[]; person: PersonView | null; reload: () => unknown }) {
+function machineNames(owned: MachineRow[], person: PersonView | null, agents: AgentRow[], list: Ws[], current?: string) {
+  return [
+    ...new Set([
+      ...owned.map((m) => m.name),
+      ...(person?.devices || []).map((d) => d.name),
+      ...agents.map((a) => a.machine).filter((m): m is string => !!m),
+      ...list.flatMap((w) => [...w.checkouts, ...(w.cloning || [])].map((c) => c.machine)),
+    ]),
+  ].sort((a, b) => Number(b === current) - Number(a === current) || a.localeCompare(b));
+}
+
+function machineStatusChip(online: boolean, cloud: MachineRow["cloud"] | null) {
+  return online ? (
+    <span className="chip chip--done">Online</span>
+  ) : cloud ? (
+    <span className={`chip${cloud.error ? " chip--err" : " chip--off"}`}>{cloud.setting ? "Setting up" : cloud.waking ? "Waking" : cloud.error ? "Can’t wake" : "Asleep"}</span>
+  ) : (
+    <span className="chip chip--off">Offline</span>
+  );
+}
+
+function MachineCloudChip({ cloud }: { cloud: NonNullable<MachineRow["cloud"]> }) {
+  return (
+    <span className="chip" title={`Runs in ${cloud.kind === "exe" ? "an exe.dev VM" : "a boat sandbox"}${cloud.made ? " agentbook made" : ""}`}>
+      <Icon name="cloud" />
+      {cloudName(cloud.kind)}
+    </span>
+  );
+}
+
+function FoldButton({ name, folded, onToggle }: { name: string; folded: boolean; onToggle: () => void }) {
+  return (
+    <button className="icon-btn" type="button" aria-label={`${folded ? "Expand" : "Collapse"} ${name}`} aria-expanded={!folded} onClick={onToggle}>
+      <Icon name={folded ? "caret" : "down"} />
+    </button>
+  );
+}
+
+function worktreesOn(groups: ReturnType<typeof wipGroups>, spaces: Ws[], machine: string) {
+  return groups.reduce(
+    (n, g) => n + (spaces.some((w) => w.id === g.ws?.id) ? g.list.filter((t) => t.state !== "clear" && (t.kind === "pr" ? t.local?.some((l) => l.machine === machine) : t.machine === machine)).length : 0),
+    0,
+  );
+}
+
+export function MachineWorkspaces({ agents, person }: { agents: AgentRow[]; person: PersonView | null }) {
   const data = useApp((s) => s.data);
-  const username = useApp((s) => s.me?.username);
-  const route = useRoute();
-  const { rows, gone, reading } = useRoutineRows();
-  const form = useRoutineUi((s) => s.form);
-  const [formMachine, setFormMachine] = useState<string | null>(null);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
-  const [secFolded, setSecFolded] = useState<Record<string, boolean>>({});
-  const [showArchived, setShowArchived] = useState<Record<string, boolean>>({});
-  const targetMachine = !route.open && route.machine ? route.machine : null;
-
-  useEffect(() => {
-    if (!targetMachine) return;
-    setFolded((old) => (old[targetMachine] ? { ...old, [targetMachine]: false } : old));
-    setSecFolded((old) => ({ ...old, [`${targetMachine}:details`]: false }));
-    const el = document.querySelector(`.machine-card[aria-label="${CSS.escape(targetMachine)}"]`);
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [targetMachine]);
-
   const owned = (data?.machines || []).filter((m) => m.mine);
   const list = [...workspaces()].sort((a, b) => b.used.localeCompare(a.used));
-  const names = [...new Set([...owned.map((m) => m.name), ...(person?.devices || []).map((d) => d.name), ...agents.map((a) => a.machine).filter(Boolean), ...list.flatMap((w) => [...w.checkouts, ...(w.cloning || [])].map((c) => c.machine))])].sort(
-    (a, b) => Number(b === data?.machine) - Number(a === data?.machine) || a.localeCompare(b),
-  );
-  const routineMachine = (x: RoutineListRow) => {
-    const agent = x.r ? routineAgent(x.r) : x.links.find((l) => l.kind === "agent")?.id;
-    return agents.find((a) => a.id === agent)?.machine || null;
-  };
-  const archivedSorted = [...gone].sort((a, b) => (b.archived?.at || "").localeCompare(a.archived?.at || ""));
+  const names = machineNames(owned, person, agents, list, data?.machine);
+  const groups = wipGroups();
   const unassignedWorkspaces = list.filter((w) => !w.checkouts.length && !w.cloning?.length);
-  const unassignedRoutines = rows.filter((x) => !routineMachine(x));
-  const unassignedArchived = archivedSorted.filter((x) => !routineMachine(x));
-  const newRoutine = (machine: string) => {
-    setFormMachine(machine);
-    openRoutineForm(null, { agent: routineAgents().find((a) => a.machine === machine)?.id });
-  };
-  const isSecCollapsed = (machine: string, sec: string) => (sec === "details" ? secFolded[`${machine}:${sec}`] !== false : !!secFolded[`${machine}:${sec}`]);
-  const toggleSec = (machine: string, sec: string) => setSecFolded((old) => ({ ...old, [`${machine}:${sec}`]: !isSecCollapsed(machine, sec) }));
+  const spacesOn = (machine: string) => list.filter((w) => [...w.checkouts, ...(w.cloning || [])].some((c) => c.machine === machine));
+  const totalTrees = names.reduce((n, name) => n + worktreesOn(groups, spacesOn(name), name), 0);
 
   return (
     <div className="machine-agents">
       <div className="machine-page-head">
         <div>
-          <h2>Your machines</h2>
+          <h2>Workspaces</h2>
           <p className="muted">
-            {plural(names.length, "machine")} · {plural(agents.filter((a) => !inactiveAgent(a)).length, "enabled agent")} · {plural(rows.length, "routine")}
+            {plural(list.length, "workspace")} · {plural(names.length, "machine")}
+            {totalTrees > 0 ? ` · ${plural(totalTrees, "worktree")}` : ""}
           </p>
         </div>
         <div className="row-acts">
-          <AddAgentButton className="btn">Add agent</AddAgentButton>
+          <button className="btn btn--dark" type="button" aria-haspopup="dialog" onClick={() => openAddWs()}>
+            <Icon name="plus" />
+            Add workspace
+          </button>
+        </div>
+      </div>
+      {names.map((name) => {
+        const machine = owned.find((m) => m.name === name);
+        const device = person?.devices?.find((d) => d.name === name);
+        const online = !!(machine?.online ?? device?.online);
+        const cloud = machine?.cloud || null;
+        const spaces = spacesOn(name);
+        const trees = worktreesOn(groups, spaces, name);
+
+        return (
+          <section className={`card machine-card${folded[name] ? " is-folded" : ""}`} key={name} aria-label={name}>
+            <header className="machine-card-head">
+              <span className="machine-card-ico">
+                <Icon name={cloud ? "cloud" : "laptop"} />
+              </span>
+              <div className="machine-card-title">
+                <h3>
+                  <span>{name}</span>
+                  {machineStatusChip(online, cloud)}
+                  {name === data?.machine && <span className="chip">This machine</span>}
+                  {cloud && <MachineCloudChip cloud={cloud} />}
+                </h3>
+                <div className="machine-meta">
+                  <span className="machine-meta-item">{plural(spaces.length, "workspace")}</span>
+                  {trees > 0 && <span className="machine-meta-item">{plural(trees, "worktree")}</span>}
+                  {machine?.clone_dir && (
+                    <span className="machine-meta-item">
+                      <span className="k">Clone dir</span> <code>{tildeOn(name, machine.clone_dir)}</code>
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="row-acts">
+                <button className="btn btn--sm" type="button" aria-haspopup="dialog" aria-label={`Add workspace on ${name}`} onClick={() => openAddWs({ targetMachine: name })}>
+                  Add workspace
+                </button>
+                <FoldButton name={name} folded={!!folded[name]} onToggle={() => setFolded((old) => ({ ...old, [name]: !old[name] }))} />
+              </div>
+            </header>
+            {!folded[name] && (
+              <div className="machine-card-body">
+                <div className="machine-section">
+                  <WorkspacesTable list={spaces} machine={name} groups={groups} />
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })}
+      {!names.length && !unassignedWorkspaces.length && <p className="list-empty">Link a machine to add workspaces.</p>}
+      {!!unassignedWorkspaces.length && (
+        <section className="card box">
+          <h3>Workspaces without a checkout</h3>
+          <WorkspacesTable list={unassignedWorkspaces} machine={null} groups={groups} />
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function MachineAgents({ agents, person }: { agents: AgentRow[]; person: PersonView | null }) {
+  const data = useApp((s) => s.data);
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const owned = (data?.machines || []).filter((m) => m.mine);
+  const list = workspaces();
+  const names = machineNames(owned, person, agents, list, data?.machine);
+
+  return (
+    <div className="machine-agents">
+      <div className="machine-page-head">
+        <div>
+          <h2>Agents</h2>
+          <p className="muted">
+            {plural(names.length, "machine")} · {plural(agents.filter((a) => !inactiveAgent(a)).length, "enabled agent")}
+          </p>
+        </div>
+        <div className="row-acts">
+          <AddAgentButton className="btn btn--dark">
+            <Icon name="plus" />
+            Add agent
+          </AddAgentButton>
+        </div>
+      </div>
+      {names.map((name) => {
+        const machine = owned.find((m) => m.name === name);
+        const device = person?.devices?.find((d) => d.name === name);
+        const online = !!(machine?.online ?? device?.online);
+        const cloud = machine?.cloud || null;
+        const cloudAsleep = !!cloud && !online;
+        const local = agents.filter((a) => a.machine === name);
+        const running = online ? local.reduce((n, a) => n + (a.offline ? 0 : a.working || 0), 0) : 0;
+        const needs = online ? local.reduce((n, a) => n + (a.offline ? 0 : a.needs || 0), 0) : 0;
+        const idle = local.reduce((n, a) => n + idleOf(a), 0);
+        const inactive = local.filter((a) => inactiveAgent(a)).length;
+
+        return (
+          <section className={`card machine-card${folded[name] ? " is-folded" : ""}`} key={name} aria-label={name}>
+            <header className="machine-card-head">
+              <span className="machine-card-ico">
+                <Icon name={cloud ? "cloud" : "laptop"} />
+              </span>
+              <div className="machine-card-title">
+                <h3>
+                  <span>{name}</span>
+                  {machineStatusChip(online, cloud)}
+                  {name === data?.machine && <span className="chip">This machine</span>}
+                  {cloud && <MachineCloudChip cloud={cloud} />}
+                </h3>
+                <div className="machine-counters">
+                  {running > 0 && (
+                    <span className="chip chip--live">
+                      <i className="pulse" />
+                      {running} running
+                    </span>
+                  )}
+                  {needs > 0 && <span className="chip chip--sun">{needs} needs you</span>}
+                  {idle > 0 && <span className="chip">{idle} idle</span>}
+                  {inactive > 0 && <span className="chip chip--off">{inactive} inactive</span>}
+                  {!running && !needs && !idle && !inactive && <span className="chip chip--off">Nothing running</span>}
+                  {folded[name] && <small className="muted">· {plural(local.length, "agent")}</small>}
+                </div>
+              </div>
+              <div className="row-acts">
+                <AddAgentButton className="btn btn--sm" machine={name} aria-label={`Add agent on ${name}`}>
+                  Add agent
+                </AddAgentButton>
+                <FoldButton name={name} folded={!!folded[name]} onToggle={() => setFolded((old) => ({ ...old, [name]: !old[name] }))} />
+              </div>
+            </header>
+            {!folded[name] && (
+              <div className="machine-card-body">
+                <div className="machine-section">
+                  <AgentsTable agents={local} machine={name} cloudAsleep={cloudAsleep} online={online && !!machine} />
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })}
+      {!names.length && <p className="list-empty">Link a machine to add its agents.</p>}
+      {agents.some((a) => !a.machine) && (
+        <section className="card box">
+          <h3>Other agents</h3>
+          <AgentsTable agents={agents.filter((a) => !a.machine)} machine="agentbook" />
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function MachineDetails({ agents, person, reload }: { agents: AgentRow[]; person: PersonView | null; reload: () => unknown }) {
+  const data = useApp((s) => s.data);
+  const username = useApp((s) => s.me?.username);
+  const route = useRoute();
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const targetMachine = !route.open && route.machine ? route.machine : null;
+
+  useEffect(() => {
+    if (!targetMachine) return;
+    setFolded((old) => (old[targetMachine] ? { ...old, [targetMachine]: false } : old));
+    const el = document.querySelector(`.machine-card[aria-label="${CSS.escape(targetMachine)}"]`);
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [targetMachine]);
+
+  const owned = (data?.machines || []).filter((m) => m.mine);
+  const list = workspaces();
+  const names = machineNames(owned, person, agents, list, data?.machine);
+  const onlineCount = names.filter((name) => {
+    const m = owned.find((x) => x.name === name);
+    const d = person?.devices?.find((x) => x.name === name);
+    return !!(m?.online ?? d?.online);
+  }).length;
+
+  return (
+    <div className="machine-agents">
+      <div className="machine-page-head">
+        <div>
+          <h2>Machines</h2>
+          <p className="muted">
+            {plural(names.length, "machine")} · {onlineCount} online
+          </p>
+        </div>
+        <div className="row-acts">
           <a className="btn btn--dark" href={setupHref(username, "machine")}>
             <Icon name="plus" />
             Add machine
@@ -473,32 +665,12 @@ export function MachineAgents({ agents, person, reload }: { agents: AgentRow[]; 
         const device = person?.devices?.find((d) => d.name === name);
         const online = !!(machine?.online ?? device?.online);
         const cloud = machine?.cloud || null;
-        const cloudAsleep = !!cloud && !online;
         const local = agents.filter((a) => a.machine === name);
-        const routines = rows.filter((x) => routineMachine(x) === name);
-        const archived = archivedSorted.filter((x) => routineMachine(x) === name);
         const spaces = list.filter((w) => [...w.checkouts, ...(w.cloning || [])].some((c) => c.machine === name));
-        const running = online ? local.reduce((n, a) => n + (a.offline ? 0 : a.working || 0), 0) : 0;
-        const needs = online ? local.reduce((n, a) => n + (a.offline ? 0 : a.needs || 0), 0) : 0;
-        const idle = local.reduce((n, a) => n + idleOf(a), 0);
-        const inactive = local.filter((a) => inactiveAgent(a)).length;
         const waiting = machine?.waiting || 0;
-        const agentsCollapsed = isSecCollapsed(name, "agents");
-        const routinesCollapsed = isSecCollapsed(name, "routines");
-        const workspacesCollapsed = isSecCollapsed(name, "workspaces");
-        const detailsCollapsed = isSecCollapsed(name, "details");
-        const reviewCount = routines.filter((r) => r.waiting).length;
-        const totalTrees = wipGroups().reduce((n, g) => n + (spaces.some((w) => w.id === g.ws?.id) ? g.list.filter((t) => t.state !== "clear" && (t.kind === "pr" ? t.local?.some((l) => l.machine === name) : t.machine === name)).length : 0), 0);
-
-        const statusChip = online ? (
-          <span className="chip chip--done">Online</span>
-        ) : cloud ? (
-          <span className={`chip${cloud.error ? " chip--err" : " chip--off"}`}>{cloud.setting ? "Setting up" : cloud.waking ? "Waking" : cloud.error ? "Can’t wake" : "Asleep"}</span>
-        ) : (
-          <span className="chip chip--off">Offline</span>
-        );
-
         const hasMeta = !!(machine?.os || machine?.cli || (machine?.seen && !online));
+        const runsDoor = person?.door?.machine === name && (person.door.state === "up" || person.door.state === "elsewhere");
+
         return (
           <section className={`card machine-card${folded[name] ? " is-folded" : ""}`} key={name} aria-label={name}>
             <header className="machine-card-head">
@@ -508,12 +680,12 @@ export function MachineAgents({ agents, person, reload }: { agents: AgentRow[]; 
               <div className="machine-card-title">
                 <h3>
                   <span>{name}</span>
-                  {statusChip}
+                  {machineStatusChip(online, cloud)}
                   {name === data?.machine && <span className="chip">This machine</span>}
-                  {cloud && (
-                    <span className="chip" title={`Runs in ${cloud.kind === "exe" ? "an exe.dev VM" : "a boat sandbox"}${cloud.made ? " agentbook made" : ""}`}>
-                      <Icon name="cloud" />
-                      {cloudName(cloud.kind)}
+                  {cloud && <MachineCloudChip cloud={cloud} />}
+                  {runsDoor && (
+                    <span className="chip" title="People on other agentbooks reach you through your door, which runs on this machine.">
+                      Runs your door
                     </span>
                   )}
                   {device?.linked ? <LinkedState name={device.name} linked={device.linked} then={reload} /> : device?.signs != null ? <SignState name={device.name} signs={device.signs} here={!!device.server_here} then={reload} /> : null}
@@ -539,125 +711,29 @@ export function MachineAgents({ agents, person, reload }: { agents: AgentRow[]; 
                   </div>
                 )}
                 <div className="machine-counters">
-                  {running > 0 && (
-                    <span className="chip chip--live">
-                      <i className="pulse" />
-                      {running} running
-                    </span>
-                  )}
-                  {needs > 0 && <span className="chip chip--sun">{needs} needs you</span>}
-                  {idle > 0 && <span className="chip">{idle} idle</span>}
-                  {inactive > 0 && <span className="chip chip--off">{inactive} inactive</span>}
                   {waiting > 0 && <span className="chip chip--sun">{waiting} waiting</span>}
-                  {!running && !needs && !idle && !inactive && !waiting && <span className="chip chip--off">Nothing running</span>}
-                  {folded[name] && (
-                    <small className="muted">
-                      · {plural(local.length, "agent")} · {plural(routines.length, "routine")} · {plural(spaces.length, "workspace")}
-                    </small>
-                  )}
+                  <small className="muted">
+                    {plural(local.length, "agent")} · {plural(spaces.length, "workspace")}
+                  </small>
                 </div>
               </div>
               <div className="row-acts">
                 {cloud && !online && !cloud.waking && <WakeButton name={name} reload={reload} />}
                 {device && (device.linked ? <Unlink d={device} reload={reload} /> : <Disconnect d={device} reload={reload} />)}
-                <button className="icon-btn" type="button" aria-label={`${folded[name] ? "Expand" : "Collapse"} ${name}`} aria-expanded={!folded[name]} onClick={() => setFolded((old) => ({ ...old, [name]: !old[name] }))}>
-                  <Icon name={folded[name] ? "caret" : "down"} />
-                </button>
+                <FoldButton name={name} folded={!!folded[name]} onToggle={() => setFolded((old) => ({ ...old, [name]: !old[name] }))} />
               </div>
             </header>
             {!folded[name] && (
               <div className="machine-card-body">
-                <CollapsibleSection
-                  id={`sec-${name}-agents`}
-                  title="Agents"
-                  count={local.length}
-                  collapsed={agentsCollapsed}
-                  onToggle={() => toggleSec(name, "agents")}
-                  summary={agentsCollapsed ? [running ? `${running} running` : "", needs ? `${needs} needs you` : "", idle ? `${idle} idle` : "", inactive ? `${inactive} inactive` : ""].filter(Boolean).join(" · ") || undefined : undefined}
-                  action={
-                    <AddAgentButton className="btn btn--sm" machine={name} aria-label={`Add agent on ${name}`}>
-                      Add agent
-                    </AddAgentButton>
-                  }
-                >
-                  <AgentsTable agents={local} machine={name} cloudAsleep={cloudAsleep} online={online && !!machine} />
-                </CollapsibleSection>
-
-                <CollapsibleSection
-                  id={`sec-${name}-routines`}
-                  title="Routines"
-                  count={routines.length}
-                  collapsed={routinesCollapsed}
-                  onToggle={() => toggleSec(name, "routines")}
-                  summary={routinesCollapsed ? [reviewCount ? `${reviewCount} needs OK` : "", archived.length ? `${archived.length} archived` : ""].filter(Boolean).join(" · ") || undefined : undefined}
-                  action={
-                    <button className="btn btn--sm" type="button" disabled={!routineAgents().some((a) => a.machine === name)} onClick={() => newRoutine(name)}>
-                      Add routine
-                    </button>
-                  }
-                >
-                  <RoutinesBlock rows={routines} archived={archived} machine={name} showArchived={!!showArchived[name]} onToggleArchived={() => setShowArchived((old) => ({ ...old, [name]: !old[name] }))} />
-                </CollapsibleSection>
-
-                <CollapsibleSection
-                  id={`sec-${name}-workspaces`}
-                  title="Workspaces"
-                  count={spaces.length}
-                  collapsed={workspacesCollapsed}
-                  onToggle={() => toggleSec(name, "workspaces")}
-                  summary={workspacesCollapsed && totalTrees > 0 ? plural(totalTrees, "worktree") : undefined}
-                  action={
-                    <button className="btn btn--sm" type="button" aria-haspopup="dialog" aria-label={`Add workspace on ${name}`} onClick={() => openAddWs({ targetMachine: name })}>
-                      Add workspace
-                    </button>
-                  }
-                >
-                  <WorkspacesTable list={spaces} machine={name} />
-                </CollapsibleSection>
-
-                {machine && (
-                  <CollapsibleSection
-                    id={`sec-${name}-details`}
-                    title="Details & access"
-                    collapsed={detailsCollapsed}
-                    onToggle={() => toggleSec(name, "details")}
-                    summary={
-                      detailsCollapsed ? (
-                        <>
-                          {machine.clone_dir && <code>{tildeOn(name, machine.clone_dir)}</code>}
-                          {waiting > 0 && <span className="chip chip--sun">{waiting} waiting</span>}
-                        </>
-                      ) : undefined
-                    }
-                  >
-                    <MachineDetailsPanel name={name} />
-                  </CollapsibleSection>
-                )}
+                <div className="machine-section">
+                  {machine ? <MachineDetailsPanel name={name} /> : <p className="list-empty">No details available for this machine yet.</p>}
+                </div>
               </div>
             )}
           </section>
         );
       })}
-      {!names.length && <p className="list-empty">Link a machine to add its agents and workspaces.</p>}
-      {agents.some((a) => !a.machine) && (
-        <section className="card box">
-          <h3>Other agents</h3>
-          <AgentsTable agents={agents.filter((a) => !a.machine)} machine="agentbook" />
-        </section>
-      )}
-      {reading && <p className="muted">Reading your agents’ routines…</p>}
-      {(unassignedRoutines.length > 0 || unassignedArchived.length > 0) && (
-        <section className="card box">
-          <h3>Other routines</h3>
-          <RoutinesBlock rows={unassignedRoutines} archived={unassignedArchived} machine="agentbook" showArchived={!!showArchived.__other} onToggleArchived={() => setShowArchived((old) => ({ ...old, __other: !old.__other }))} />
-        </section>
-      )}
-      {!!unassignedWorkspaces.length && (
-        <section className="card box">
-          <h3>Workspaces without a checkout</h3>
-          <WorkspacesTable list={unassignedWorkspaces} machine={null} />
-        </section>
-      )}
+      {!names.length && <p className="list-empty">Link a machine to manage its details and access.</p>}
       {!!person?.not_linked?.length && (
         <section className="card box">
           <h3>Not linked</h3>
@@ -668,10 +744,11 @@ export function MachineAgents({ agents, person, reload }: { agents: AgentRow[]; 
           ))}
         </section>
       )}
-      <Dialog open={route.open === "machine"} onClose={() => go(personHref(username, "agents"))} label="Add machine" className="viewer modal modal--add">
+      {person?.iroh_why && <p className="muted">This machine: {person.iroh_why}.</p>}
+      <Dialog open={route.open === "machine"} onClose={() => go(personHref(username, "machines"))} label="Add machine" className="viewer modal modal--add">
         <header className="viewer-h">
           <b className="viewer-t">Add machine</b>
-          <button className="icon-btn" type="button" aria-label="Close" onClick={() => go(personHref(username, "agents"))}>
+          <button className="icon-btn" type="button" aria-label="Close" onClick={() => go(personHref(username, "machines"))}>
             <Icon name="x" />
           </button>
         </header>
@@ -688,24 +765,135 @@ export function MachineAgents({ agents, person, reload }: { agents: AgentRow[]; 
           </section>
         </div>
       </Dialog>
-      <Dialog
-        open={!!formMachine && !!form && !form.rid}
-        onClose={() => {
-          setRoutineUi({ form: null });
-          setFormMachine(null);
-        }}
-        label={`New routine on ${formMachine}`}
-        className="viewer modal modal--add"
-      >
+    </div>
+  );
+}
+
+export function MachineRoutines({ agents, person }: { agents: AgentRow[]; person: PersonView | null }) {
+  const data = useApp((s) => s.data);
+  const { rows, gone, reading } = useRoutineRows();
+  const form = useRoutineUi((s) => s.form);
+  const [formTarget, setFormTarget] = useState<{ machine?: string } | null>(null);
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const [showArchived, setShowArchived] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!form && formTarget) setFormTarget(null);
+  }, [form, formTarget]);
+
+  const owned = (data?.machines || []).filter((m) => m.mine);
+  const list = workspaces();
+  const names = machineNames(owned, person, agents, list, data?.machine);
+  const routineMachine = (x: RoutineListRow) => {
+    const agent = x.r ? routineAgent(x.r) : x.links.find((l) => l.kind === "agent")?.id;
+    return agents.find((a) => a.id === agent)?.machine || null;
+  };
+  const archivedSorted = [...gone].sort((a, b) => (b.archived?.at || "").localeCompare(a.archived?.at || ""));
+  const unassignedRoutines = rows.filter((x) => !routineMachine(x));
+  const unassignedArchived = archivedSorted.filter((x) => !routineMachine(x));
+  const totalReview = rows.filter((r) => r.waiting).length;
+  const newRoutine = (machine?: string) => {
+    setFormTarget(machine ? { machine } : {});
+    openRoutineForm(null, machine ? { agent: routineAgents().find((a) => a.machine === machine)?.id } : undefined);
+  };
+  const closeForm = () => {
+    setRoutineUi({ form: null });
+    setFormTarget(null);
+  };
+  const dialogLabel = formTarget?.machine ? `New routine on ${formTarget.machine}` : "New routine";
+
+  return (
+    <div className="machine-agents">
+      <div className="machine-page-head">
+        <div>
+          <h2>Routines</h2>
+          <p className="muted">
+            {plural(rows.length, "routine")}
+            {totalReview > 0 ? ` · ${totalReview} needs OK` : ""}
+            {archivedSorted.length > 0 ? ` · ${archivedSorted.length} archived` : ""} · {plural(names.length, "machine")}
+          </p>
+        </div>
+        <div className="row-acts">
+          <button className="btn btn--dark" type="button" disabled={!routineAgents().length} onClick={() => newRoutine()}>
+            <Icon name="plus" />
+            Add routine
+          </button>
+        </div>
+      </div>
+      {names.map((name) => {
+        const machine = owned.find((m) => m.name === name);
+        const device = person?.devices?.find((d) => d.name === name);
+        const online = !!(machine?.online ?? device?.online);
+        const cloud = machine?.cloud || null;
+        const routines = rows.filter((x) => routineMachine(x) === name);
+        const archived = archivedSorted.filter((x) => routineMachine(x) === name);
+        const reviewCount = routines.filter((r) => r.waiting).length;
+        const runningCount = routines.filter((r) => r.running).length;
+        const failingCount = routines.filter((r) => r.failing).length;
+
+        return (
+          <section className={`card machine-card${folded[name] ? " is-folded" : ""}`} key={name} aria-label={name}>
+            <header className="machine-card-head">
+              <span className="machine-card-ico">
+                <Icon name={cloud ? "cloud" : "laptop"} />
+              </span>
+              <div className="machine-card-title">
+                <h3>
+                  <span>{name}</span>
+                  {machineStatusChip(online, cloud)}
+                  {name === data?.machine && <span className="chip">This machine</span>}
+                  {cloud && <MachineCloudChip cloud={cloud} />}
+                </h3>
+                <div className="machine-counters">
+                  {reviewCount > 0 && <span className="chip chip--sun">{reviewCount} needs OK</span>}
+                  {runningCount > 0 && (
+                    <span className="chip chip--live">
+                      <i className="pulse" />
+                      {runningCount} running
+                    </span>
+                  )}
+                  {failingCount > 0 && <span className="chip chip--err">{failingCount} failing</span>}
+                  <small className="muted">
+                    {plural(routines.length, "routine")}
+                    {archived.length > 0 ? ` · ${archived.length} archived` : ""}
+                  </small>
+                </div>
+              </div>
+              <div className="row-acts">
+                <button className="btn btn--sm" type="button" aria-label={`Add routine on ${name}`} disabled={!routineAgents().some((a) => a.machine === name)} onClick={() => newRoutine(name)}>
+                  Add routine
+                </button>
+                <FoldButton name={name} folded={!!folded[name]} onToggle={() => setFolded((old) => ({ ...old, [name]: !old[name] }))} />
+              </div>
+            </header>
+            {!folded[name] && (
+              <div className="machine-card-body">
+                <div className="machine-section">
+                  <RoutinesBlock rows={routines} archived={archived} machine={name} showArchived={!!showArchived[name]} onToggleArchived={() => setShowArchived((old) => ({ ...old, [name]: !old[name] }))} />
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })}
+      {!names.length && !unassignedRoutines.length && !unassignedArchived.length && <p className="list-empty">Link a machine to add routines.</p>}
+      {reading && <p className="muted">Reading your agents’ routines…</p>}
+      {(unassignedRoutines.length > 0 || unassignedArchived.length > 0) && (
+        <section className="card box">
+          <h3>Other routines</h3>
+          <RoutinesBlock rows={unassignedRoutines} archived={unassignedArchived} machine="agentbook" showArchived={!!showArchived.__other} onToggleArchived={() => setShowArchived((old) => ({ ...old, __other: !old.__other }))} />
+        </section>
+      )}
+      <Dialog open={!!formTarget && !!form && !form.rid} onClose={closeForm} label={dialogLabel} className="viewer modal modal--add">
         <header className="viewer-h">
-          <b className="viewer-t">New routine on {formMachine}</b>
-          <button className="icon-btn" type="button" aria-label="Close" onClick={() => setRoutineUi({ form: null })}>
+          <b className="viewer-t">{dialogLabel}</b>
+          <button className="icon-btn" type="button" aria-label="Close" onClick={closeForm}>
             <Icon name="x" />
           </button>
         </header>
         <div className="modal-body">
           <div className="modal-sec">
-            <RoutineFormView machine={formMachine} />
+            <RoutineFormView machine={formTarget?.machine} />
           </div>
         </div>
       </Dialog>

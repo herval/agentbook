@@ -3,11 +3,13 @@
 // `bar`: in its threads bar), a group, a task, a worktree (`wip`), a dashboard (`dash`) or a routine. Its logic is
 // bar/compose-state.ts; its picks, kept in this browser, bar/compose.ts.
 import { AddAgentButton } from "./agents/AddAgentDialog.tsx";
-import { useEffect, useRef } from "react";
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import type { ReactNode, TouchEvent as ReactTouchEvent } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { groupAgents } from "../lib/agent-groups.ts";
 import { agentName, gitHubOf, inactiveAgent, offlineWhy, repoName, startable, hiddenAgent, tildeOn, waits, workspaces, wsWhere } from "../lib/agents.ts";
 import { pickFile, post, sendStaged } from "../lib/api.ts";
+import { PHONE, useChrome, useMedia } from "../lib/chrome.ts";
 import { getDraft, setDraft, useDraft } from "../lib/hooks.ts";
 import { GROUP_MENTION, TASK_MENTION, groupNamed, taskNamed } from "../lib/mentions.tsx";
 import { go, NO_SCOPE, scopeHref, useRoute } from "../lib/route.ts";
@@ -33,7 +35,7 @@ import { ForTaskChip } from "./tasks/Lists.tsx";
 import { oneOf, taskById, taskPrompt, useSendTask } from "./tasks/tasks.ts";
 import { talkRows } from "./thread/guest-rows.ts";
 import { toHintText } from "./thread/Guests.tsx";
-import { putBackStaged, saidWith, stage, StagedChips, takeStaged } from "./thread/staged.tsx";
+import { putBackStaged, saidWith, stage, StagedChips, takeStaged, useStaged } from "./thread/staged.tsx";
 import { VisCorner } from "./Visibility.tsx";
 import { openAddWs } from "./workspaces/addws.ts";
 import { prLaunch, prPlace, useWorld, wipAgent, wipById, wipLaunch } from "./worktrees/wips.ts";
@@ -67,6 +69,8 @@ export interface ComposerProps {
   box?: string;
   dash?: boolean;
   routine?: string | null;
+  // On phones (<= 560px), collapse behind a bottom-right FAB that opens a full-width bottom sheet.
+  sheet?: boolean;
   onStarted?: () => void;
 }
 
@@ -142,7 +146,7 @@ export function Composer(props: ComposerProps) {
   if (!data) return null;
   const m = composeModel(props, data, route, picks, lists);
   if (m.kind === "empty") return <>{m.empty}</>;
-  return <ComposeForm key={m.draft} m={m} onStarted={props.onStarted} />;
+  return <ComposeForm key={m.draft} m={m} sheet={!!props.sheet} onStarted={props.onStarted} />;
 }
 
 // Everything the composer shows, and what starting a thread from it sends: a port of the old composer(), with what
@@ -352,13 +356,92 @@ type Model = Exclude<ReturnType<typeof composeModel>, { kind: "empty" }>;
 
 // The composer's form: the box, its buttons (pull from the cloud, attach, who can see it), the line under it naming who
 // or what it brings in, the cloud box, "For task", what's attached, and the options with Start thread.
-function ComposeForm({ m, onStarted }: { m: Model; onStarted?: () => void }) {
+function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolean; onStarted?: () => void }) {
   const { agentId, bar, dash, box, task, wip, routine, page, group, canYou, you, places, circles, onto, into, pg, grp, agentGroups, machineGroup, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
   const [text] = useDraft(draft);
   const on = useComposeUi((s) => !!s.sending[draft]);
   const cloudOpen = useComposeUi((s) => s.cloudOpen);
+  const sheetOpen = useComposeUi((s) => s.sheetOpen);
+  const drawer = useChrome((s) => s.drawer);
+  const phone = useMedia(PHONE);
+  const asSheet = sheet && phone;
+  const stagedFiles = useStaged("launch");
+  const hasDraft = !!text.trim() || stagedFiles.length > 0;
   const visPick = useCompose((s) => s.visPick);
   const boxRef = useRef<HTMLElement>(null);
+  const fabRef = useRef<HTMLButtonElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+  const apronRef = useRef<HTMLDivElement>(null);
+  const dragStart = useRef<{ y: number; dy: number } | null>(null);
+  const closeSheet = useCallback((refocusFab = false) => {
+    setComposeUi({ sheetOpen: false });
+    if (refocusFab) requestAnimationFrame(() => fabRef.current?.focus({ preventScroll: true }));
+  }, []);
+  // Reset sheet state if the viewport widens, a navigation drawer opens, or this composer unmounts.
+  useEffect(() => {
+    if ((!asSheet || drawer) && sheetOpen) setComposeUi({ sheetOpen: false });
+  }, [asSheet, drawer, sheetOpen]);
+  useEffect(() => () => {
+    if (sheet) setComposeUi({ sheetOpen: false });
+  }, [sheet]);
+  // While the mobile compose sheet is open: lock page scroll, keep the sheet flush above the virtual keyboard,
+  // focus the message box, and dismiss on Escape (after any open picker menu handles Escape first).
+  useEffect(() => {
+    if (!asSheet || !sheetOpen) return;
+    document.body.classList.add("compose-sheet-open");
+    const syncVv = () => {
+      const vv = window.visualViewport;
+      const el = sheetRef.current;
+      if (!el) return;
+      if (vv && (!vv.scale || vv.scale === 1)) {
+        const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+        el.style.setProperty("--vv-bottom", `${inset}px`);
+        el.style.setProperty("--vv-max-h", `${Math.max(180, Math.round(vv.height - 16))}px`);
+        el.classList.toggle("is-kbd", inset > 60);
+      }
+      // Position the non-fixed white apron in document coordinates starting just below the sheet's rounded top corners
+      // so iOS Safari's translucent floating URL/accessory bar (which clips position:fixed) paints over solid white
+      // instead of leaking the scrollable feed underneath.
+      if (apronRef.current) {
+        const top = Math.max(0, Math.round(window.scrollY + el.getBoundingClientRect().top + 24));
+        apronRef.current.style.top = `${top}px`;
+      }
+    };
+    syncVv();
+    window.visualViewport?.addEventListener("resize", syncVv);
+    window.visualViewport?.addEventListener("scroll", syncVv);
+    window.addEventListener("resize", syncVv);
+    window.addEventListener("scroll", syncVv, { passive: true });
+    const elNow = sheetRef.current;
+    elNow?.addEventListener("animationend", syncVv);
+    const ro = typeof ResizeObserver !== "undefined" && elNow ? new ResizeObserver(syncVv) : null;
+    if (ro && elNow) ro.observe(elNow);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector(".pk-menu, .vis-pop, .mention-pop")) return;
+      e.preventDefault();
+      closeSheet(true);
+    };
+    window.addEventListener("keydown", onKey);
+    const raf = requestAnimationFrame(() => {
+      syncVv();
+      const b = boxRef.current as AbBox | null;
+      if (b && document.activeElement !== b) b.focus();
+    });
+    const settle = window.setTimeout(syncVv, 300);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(settle);
+      ro?.disconnect();
+      elNow?.removeEventListener("animationend", syncVv);
+      document.body.classList.remove("compose-sheet-open");
+      window.visualViewport?.removeEventListener("resize", syncVv);
+      window.visualViewport?.removeEventListener("scroll", syncVv);
+      window.removeEventListener("resize", syncVv);
+      window.removeEventListener("scroll", syncVv);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [asSheet, sheetOpen, closeSheet]);
   // A checkout the state doesn't list the branches of: they're asked of its machine, once.
   const want = checkout && !checkout.branches ? checkout : null;
   useEffect(() => {
@@ -418,6 +501,7 @@ function ComposeForm({ m, onStarted }: { m: Model; onStarted?: () => void }) {
       ok = await startTalk(typed, staged, { workspace, visibility: vis });
       if (ok) {
         blurIfEmpty();
+        if (asSheet) setComposeUi({ sheetOpen: false });
         setCompose(workspace != null ? { wsPick: workspace } : {});
       }
     } finally {
@@ -514,6 +598,7 @@ function ComposeForm({ m, onStarted }: { m: Model; onStarted?: () => void }) {
         // A post for a task: the task follows the session it starts.
         if (forTask && r.data.lid) void post(`/api/tasks/${encodeURIComponent(forTask)}/send`, { launch: r.data.lid, agent: agentIdNow });
         blurIfEmpty();
+        if (asSheet) setComposeUi({ sheetOpen: false });
         // The agent and workspace it went out with, even when the composer picked them for you; a task's, for it.
         if (onTask) setCompose((s) => ({ taskPicks: { ...s.taskPicks, [onTask.id]: { agent: agentIdNow, ws: wsNow ?? null } } }));
         else if (routine) setCompose((s) => ({ taskPicks: { ...s.taskPicks, [`routine:${routine.key}`]: { agent: agentIdNow, ws: wsNow ?? null } } }));
@@ -579,7 +664,7 @@ function ComposeForm({ m, onStarted }: { m: Model; onStarted?: () => void }) {
     ]),
   ];
   const ws_ = ws;
-  const line: ReactNode[] = [
+  const agentChip = (
     <MenuPick
       key="agent"
       id={`${draft}:agent`}
@@ -588,136 +673,142 @@ function ComposeForm({ m, onStarted }: { m: Model; onStarted?: () => void }) {
       face={who}
       rows={agentRows}
       set={you}
+      keepFocus={asSheet}
       onPick={(v) => picked("agent", v)}
-    />,
-    pair(
-      "model-options",
-      null,
-      model && (
-        <MenuPick
-          key="model"
-          id={`${draft}:model`}
-          label="Model"
-          face={<span className="opt-v opt-v--strong">{model.shown}</span>}
-          rows={model.rows}
-          set={!!model.pick}
-          onPick={(v) => picked("model", v)}
-        />
-      ),
-      effort && (
-        <MenuPick
-          key="effort"
-          id={`${draft}:effort`}
-          label="Effort"
-          title={`Effort: ${effort.shown}`}
-          face={
-            effort.at >= 0 ? (
-              <EffortMeter levels={effort.levels} at={effort.at} />
-            ) : (
-              <>
-                <Icon name="gauge" />
-                <span className="opt-v">{effort.shown}</span>
-              </>
-            )
-          }
-          rows={effort.rows}
-          set={!!effort.pick}
-          onPick={(v) => picked("effort", v)}
-        />
-      ),
-    ),
-    // Where it works: one picker, with every workspace it can use, repos and folders together, whoever's picked, under
-    // No workspace (in a group, its own folder). Its last row adds one, in a box over the page, and picks it.
-    pair(
-      "workspace",
-      <span className="opt-slash" aria-hidden="true">/</span>,
-      m.wsRows && (
-        <MenuPick
-          key="ws"
-          id={`${draft}:ws`}
-          label="Workspace"
-          title={you && ws_ ? `The agents you @ work in ${ws_.name}, on their machines` : m.onRepo ? `${name} clones ${repoName(m.onRepo)} where it runs` : ws_ ? (checkout ? wsWhere(ws_) : cloneTitle(ws_, m.machine)) : m.inGroupDir ? "The group's own folder" : m.noWsWhere}
-          face={
-            <>
-              <Icon name={ws_?.repo ? "repo" : m.inGroupDir ? "group" : "folder"} />
-              <span className="opt-v opt-v--strong">{ws_ ? `${ws_.name}${checkout || !m.folders ? "" : " (clone)"}` : m.inGroupDir ? "The group's folder" : "No workspace"}</span>
-            </>
-          }
-          rows={m.wsRows}
-          onPick={(v) => picked("ws", v)}
-        />
-      ),
-      branch && (
-        <MenuPick
-          key="branch"
-          id={`${draft}:branch`}
-          label="Branch"
-          title={branch.pick.title}
-          face={
-            <>
-              <Icon name={branch.pick.tree ? "worktree" : "branch"} />
-              <span className="opt-v">{branch.pick.value === "tree" ? "new" : branch.pick.face}</span>
-            </>
-          }
-          rows={[...branchRows(branch.items), ...branchGroup("In progress", branch.wip), ...branchGroup(branch.wip.length ? "Other existing branches" : "Existing branches", branch.rest)]}
-          set={branch.pick.value !== ""}
-          onPick={(v) => picked("branch", v)}
-        />
-      ),
-    ),
-    onWip,
-    (places.length || circles.length) && (
+    />
+  );
+  const modelPair = pair(
+    "model-options",
+    null,
+    model && (
       <MenuPick
-        key="page"
-        id={`${draft}:page`}
-        label="Where it goes"
-        title={onto ? `On ${onto.title}: its agent is told it's about the page, and keeps it` : into ? `In ${into.name}: it's told the group's brief and the others in it, and shares its files` : "On your feed. Pick a page you follow, or a group, to start it there"}
+        key="model"
+        id={`${draft}:model`}
+        label="Model"
+        face={<span className="opt-v opt-v--strong">{model.shown}</span>}
+        rows={model.rows}
+        set={!!model.pick}
+        keepFocus={asSheet}
+        onPick={(v) => picked("model", v)}
+      />
+    ),
+    effort && (
+      <MenuPick
+        key="effort"
+        id={`${draft}:effort`}
+        label="Effort"
+        title={`Effort: ${effort.shown}`}
         face={
-          onto ? (
-            <>
-              <PgIco p={onto} />
-              <span className="opt-v">{onto.title}</span>
-            </>
-          ) : into ? (
-            <>
-              <GrIco g={into} />
-              <span className="opt-v">{into.name}</span>
-            </>
+          effort.at >= 0 ? (
+            <EffortMeter levels={effort.levels} at={effort.at} />
           ) : (
             <>
-              <Icon name="home" />
-              <span className="opt-v">Feed</span>
+              <Icon name="gauge" />
+              <span className="opt-v">{effort.shown}</span>
             </>
           )
         }
-        rows={[
-          { value: "", text: "Your feed", face: <Icon name="home" />, on: !onto && !into },
-          ...(places.length ? [{ divider: "Pages you follow" }, ...places.map(({ page: p, why }) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === onto, off: !!why, note: why && "offline", title: why }))] : []),
-          ...(circles.length ? [{ divider: "Groups" }, ...circles.map((g) => ({ value: `group:${g.id}`, text: g.name, face: <GrIco g={g} />, on: g === into }))] : []),
-        ]}
-        set={!!onto || !!into}
-        onPick={(v) => picked("page", v)}
+        rows={effort.rows}
+        set={!!effort.pick}
+        keepFocus={asSheet}
+        onPick={(v) => picked("effort", v)}
       />
     ),
-    mode && (
+  );
+  const modeChip = mode && (
+    <MenuPick
+      key="mode"
+      id={`${draft}:mode`}
+      label="Mode"
+      title={mode.full ? "Full access · never asks: runs commands and edits without asking you" : "Mode: how much it does without asking you"}
+      cls={mode.full ? "pk--full" : ""}
+      face={
+        <>
+          <Icon name="hand" />
+          <span className="opt-v">{mode.shown}</span>
+        </>
+      }
+      rows={mode.rows}
+      set={mode.pick !== mode.def}
+      keepFocus={asSheet}
+      onPick={(v) => picked("mode", v)}
+    />
+  );
+  const wsPair = pair(
+    "workspace",
+    <span className="opt-slash" aria-hidden="true">/</span>,
+    m.wsRows && (
       <MenuPick
-        key="mode"
-        id={`${draft}:mode`}
-        label="Mode"
-        title={mode.full ? "Full access · never asks: runs commands and edits without asking you" : "Mode: how much it does without asking you"}
-        cls={mode.full ? "pk--full" : ""}
+        key="ws"
+        id={`${draft}:ws`}
+        label="Workspace"
+        title={you && ws_ ? `The agents you @ work in ${ws_.name}, on their machines` : m.onRepo ? `${name} clones ${repoName(m.onRepo)} where it runs` : ws_ ? (checkout ? wsWhere(ws_) : cloneTitle(ws_, m.machine)) : m.inGroupDir ? "The group's own folder" : m.noWsWhere}
         face={
           <>
-            <Icon name="hand" />
-            <span className="opt-v">{mode.shown}</span>
+            <Icon name={ws_?.repo ? "repo" : m.inGroupDir ? "group" : "folder"} />
+            <span className="opt-v opt-v--strong">{ws_ ? `${ws_.name}${checkout || !m.folders ? "" : " (clone)"}` : m.inGroupDir ? "The group's folder" : "No workspace"}</span>
           </>
         }
-        rows={mode.rows}
-        set={mode.pick !== mode.def}
-        onPick={(v) => picked("mode", v)}
+        rows={m.wsRows}
+        keepFocus={asSheet}
+        onPick={(v) => picked("ws", v)}
       />
     ),
-  ].filter(Boolean);
+    branch && (
+      <MenuPick
+        key="branch"
+        id={`${draft}:branch`}
+        label="Branch"
+        title={branch.pick.title}
+        face={
+          <>
+            <Icon name={branch.pick.tree ? "worktree" : "branch"} />
+            <span className="opt-v">{branch.pick.value === "tree" ? "new" : branch.pick.face}</span>
+          </>
+        }
+        rows={[...branchRows(branch.items), ...branchGroup("In progress", branch.wip), ...branchGroup(branch.wip.length ? "Other existing branches" : "Existing branches", branch.rest)]}
+        set={branch.pick.value !== ""}
+        keepFocus={asSheet}
+        onPick={(v) => picked("branch", v)}
+      />
+    ),
+  );
+  const whereChip = (places.length || circles.length) && (
+    <MenuPick
+      key="page"
+      id={`${draft}:page`}
+      label="Where it goes"
+      title={onto ? `On ${onto.title}: its agent is told it's about the page, and keeps it` : into ? `In ${into.name}: it's told the group's brief and the others in it, and shares its files` : "On your feed. Pick a page you follow, or a group, to start it there"}
+      face={
+        onto ? (
+          <>
+            <PgIco p={onto} />
+            <span className="opt-v">{onto.title}</span>
+          </>
+        ) : into ? (
+          <>
+            <GrIco g={into} />
+            <span className="opt-v">{into.name}</span>
+          </>
+        ) : (
+          <>
+            <Icon name="home" />
+            <span className="opt-v">Feed</span>
+          </>
+        )
+      }
+      rows={[
+        { value: "", text: "Your feed", face: <Icon name="home" />, on: !onto && !into },
+        ...(places.length ? [{ divider: "Pages you follow" }, ...places.map(({ page: p, why }) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === onto, off: !!why, note: why && "offline", title: why }))] : []),
+        ...(circles.length ? [{ divider: "Groups" }, ...circles.map((g) => ({ value: `group:${g.id}`, text: g.name, face: <GrIco g={g} />, on: g === into }))] : []),
+      ]}
+      set={!!onto || !!into}
+      keepFocus={asSheet}
+      onPick={(v) => picked("page", v)}
+    />
+  );
+  const line: ReactNode[] = [agentChip, modelPair, modeChip, wsPair, onWip, whereChip].filter(Boolean);
+  const sheetLine: ReactNode[] = [modelPair, modeChip, wsPair, onWip].filter(Boolean);
 
   // Who can see the new post, as the corner of its box (visButton): kept per agent like its other picks. A thread of
   // yours is no agent's: there's no private agent to keep out of it.
@@ -758,6 +849,153 @@ function ComposeForm({ m, onStarted }: { m: Model; onStarted?: () => void }) {
   const offMachine = m.machine;
   const plain = !pg && !grp && !you && !task && !wip && !routine;
 
+  const onDragStart = (e: ReactTouchEvent) => {
+    if ((e.target as HTMLElement).closest("button, a, input, [role='button']")) return;
+    dragStart.current = { y: e.touches[0].clientY, dy: 0 };
+  };
+  const onDragMove = (e: ReactTouchEvent) => {
+    const d = dragStart.current;
+    if (!d || !sheetRef.current) return;
+    d.dy = Math.max(0, e.touches[0].clientY - d.y);
+    const tx = d.dy > 0 ? `translateY(${d.dy}px)` : "";
+    sheetRef.current.style.transform = tx;
+    if (apronRef.current) apronRef.current.style.transform = tx;
+  };
+  const onDragEnd = () => {
+    const d = dragStart.current;
+    dragStart.current = null;
+    if (sheetRef.current) sheetRef.current.style.transform = "";
+    if (apronRef.current) apronRef.current.style.transform = "";
+    if (d && d.dy > 64) closeSheet(false);
+  };
+
+  const cloudBtn =
+    !page && plain ? (
+      <button
+        className={`icon-btn${cloudOpen ? " is-on" : ""}`}
+        type="button"
+        aria-expanded={cloudOpen}
+        aria-label="Pull from the cloud"
+        title="Pull from the cloud: a claude.ai/code or Codex Cloud link"
+        onMouseDown={asSheet ? (e) => e.preventDefault() : undefined}
+        onClick={() => setComposeUi({ cloudOpen: !cloudOpen })}
+      >
+        <Icon name="cloud" />
+      </button>
+    ) : null;
+  const attachBtn = (
+    <button className="icon-btn" type="button" aria-label="Attach files" title="Attach files" onClick={() => pickFile((files) => stage("launch", files), true)}>
+      <Icon name="clip" />
+    </button>
+  );
+  const msgBox = (
+    <MsgBox
+      draft={draft}
+      placeholder={placeholder}
+      label={you ? "What you write" : pg && pg !== "new" ? "What to ask about it or change" : "What the agent should do"}
+      page={pageValue && pageValue !== "new" && !pageValue.startsWith("group:") ? pageValue : undefined}
+      onSend={() => void start()}
+      boxRef={boxRef}
+      links={!you}
+      agentRows={you ? (w) => talkRows(null, w, true) : undefined}
+      stageKey="launch"
+    />
+  );
+  const extras = (
+    <>
+      <p className="to-hint compose-hint" hidden={!hint}>
+        {hint}
+      </p>
+      {cloudOpen && plain ? <CloudBox project={checkout ? ws.name : ""} from={pullFrom} /> : null}
+      {page || task || wip || routine ? null : <ForTaskChip />}
+      <StagedChips draftKey="launch" />
+      {machineOff ? (
+        <p className="compose-note muted">
+          <Icon name="pause" />
+          <a href={`#/machines/${encodeURIComponent(offMachine)}`}>{offMachine}</a> is off: {cloudOf(offMachine) ? "agentbook wakes it in its sandbox for this." : "this starts when it's back, if that's within an hour."}
+        </p>
+      ) : null}
+    </>
+  );
+
+  if (asSheet) {
+    return createPortal(
+      sheetOpen ? (
+        <>
+          <div className="compose-sheet-scrim" aria-hidden="true" onClick={() => closeSheet(false)} />
+          <div ref={apronRef} className="compose-sheet-apron" aria-hidden="true" />
+          <section ref={sheetRef} className="card compose compose--rail compose--sheet" role="dialog" aria-modal="true" aria-label="New thread">
+            <form
+              data-launch=""
+              data-task={task?.id}
+              data-wip={wip?.id}
+              data-routine={routine?.job}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void start();
+              }}
+            >
+              <div className="compose-sheet-top" onTouchStart={onDragStart} onTouchMove={onDragMove} onTouchEnd={onDragEnd}>
+                <div className="compose-sheet-grab" aria-hidden="true" />
+                <div className="compose-sheet-head">
+                  <div className="compose-sheet-picks">
+                    {agentChip}
+                    {whereChip}
+                  </div>
+                  <button className="compose-sheet-close" type="button" aria-label="Close" title="Close" onClick={() => closeSheet(true)}>
+                    <Icon name="x" />
+                  </button>
+                </div>
+              </div>
+              <div className="compose-sheet-body">
+                <div className="text-box">{msgBox}</div>
+                {extras}
+              </div>
+              {sheetLine.length ? (
+                <div className="compose-bar">
+                  <div className="compose-opts">
+                    <div className="launch-opts" role="group" aria-label="Where it goes, and where and how it runs">
+                      {sheetLine}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+              <div className="compose-sheet-foot">
+                {cloudBtn}
+                {attachBtn}
+                <VisCorner kind="launch" id={pick} level={vis} words={words} label keepFocus cls=" vis-corner--sheet" onPick={(lv) => setCompose((s) => ({ visPick: { ...s.visPick, [pick]: lv } }))} />
+                <button className="compose-send compose-send--pill" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
+                  <span>{on ? "Starting…" : "Start"}</span>
+                  <Icon name="arrowUp" />
+                </button>
+              </div>
+            </form>
+          </section>
+        </>
+      ) : (
+        <button
+          ref={fabRef}
+          className={`compose-fab${hasDraft ? " has-draft" : ""}`}
+          type="button"
+          data-compose-fab=""
+          aria-label={hasDraft ? "Resume draft thread" : "New thread"}
+          aria-haspopup="dialog"
+          aria-expanded={false}
+          title={hasDraft ? "Resume draft thread" : "New thread"}
+          onClick={() => {
+            // Focus synchronously inside the tap gesture so iOS Safari opens the virtual keyboard on the first tap.
+            flushSync(() => setComposeUi({ sheetOpen: true }));
+            (boxRef.current as AbBox | null)?.focus();
+          }}
+        >
+          <Icon name="pencil" />
+          {hasDraft ? <span className="compose-fab-dot" aria-hidden="true" /> : null}
+        </button>
+      ),
+      document.body,
+    );
+  }
+
   return (
     <section className="card compose compose--rail">
       <form
@@ -773,50 +1011,16 @@ function ComposeForm({ m, onStarted }: { m: Model; onStarted?: () => void }) {
         <div className="compose-row">
           <YouAvatar size="" />
           <div className="text-box">
-            <MsgBox
-              draft={draft}
-              placeholder={placeholder}
-              label={you ? "What you write" : pg && pg !== "new" ? "What to ask about it or change" : "What the agent should do"}
-              page={pageValue && pageValue !== "new" && !pageValue.startsWith("group:") ? pageValue : undefined}
-              onSend={() => void start()}
-              boxRef={boxRef}
-              links={!you}
-              agentRows={you ? (w) => talkRows(null, w, true) : undefined}
-              stageKey="launch"
-            />
-            {!page && plain ? (
-              <button
-                className={`icon-btn${cloudOpen ? " is-on" : ""}`}
-                type="button"
-                aria-expanded={cloudOpen}
-                aria-label="Pull from the cloud"
-                title="Pull from the cloud: a claude.ai/code or Codex Cloud link"
-                onClick={() => setComposeUi({ cloudOpen: !cloudOpen })}
-              >
-                <Icon name="cloud" />
-              </button>
-            ) : null}
-            <button className="icon-btn" type="button" aria-label="Attach files" title="Attach files" onClick={() => pickFile((files) => stage("launch", files), true)}>
-              <Icon name="clip" />
-            </button>
+            {msgBox}
+            {cloudBtn}
+            {attachBtn}
             <VisCorner kind="launch" id={pick} level={vis} words={words} cls=" vis-corner--box" onPick={(lv) => setCompose((s) => ({ visPick: { ...s.visPick, [pick]: lv } }))} />
             <button className="compose-send" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
               <Icon name="arrowUp" />
             </button>
           </div>
         </div>
-        <p className="to-hint compose-hint" hidden={!hint}>
-          {hint}
-        </p>
-        {cloudOpen && plain ? <CloudBox project={checkout ? ws.name : ""} from={pullFrom} /> : null}
-        {page || task || wip || routine ? null : <ForTaskChip />}
-        <StagedChips draftKey="launch" />
-        {machineOff ? (
-          <p className="compose-note muted">
-            <Icon name="pause" />
-            <a href={`#/machines/${encodeURIComponent(offMachine)}`}>{offMachine}</a> is off: {cloudOf(offMachine) ? "agentbook wakes it in its sandbox for this." : "this starts when it's back, if that's within an hour."}
-          </p>
-        ) : null}
+        {extras}
         {line.length ? (
           <div className="compose-bar">
             <div className="compose-opts">

@@ -10,6 +10,7 @@ import { ago, hueVars } from "../../lib/format.ts";
 import { getDraft, useDraft } from "../../lib/hooks.ts";
 import { workspaces } from "../../lib/agents.ts";
 import { personHref, threadHref } from "../../lib/route.ts";
+import { copyShareLink } from "../../lib/links.ts";
 import { agentOf, useApp } from "../../lib/store.ts";
 import type { Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
@@ -20,10 +21,10 @@ import { ThreadPeople, VisCorner, levelOf } from "../../components/Visibility.ts
 import { WsChip } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { Bubble, SaidText } from "../../components/thread/Bubble.tsx";
-import { GuestLive, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
+import { GuestLive, PingToggle, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
 import { AskBlock, InConvo, askSpot } from "../../components/post/Ask.tsx";
 import { Answered } from "../../components/thread/guest-convo.tsx";
-import { setTalkTo, talkTarget, talkToNow, useTalkTo } from "../../components/thread/guest-rows.ts";
+import { setTalkTo, talkRows, talkTarget, talkToNow, useTalkTo } from "../../components/thread/guest-rows.ts";
 import type { Guest } from "../../components/thread/guest-rows.ts";
 import { StagedChips, stage } from "../../components/thread/staged.tsx";
 import type { SaidMsg } from "../../components/thread/types.ts";
@@ -55,7 +56,7 @@ export function TalkSentTo({ m, s }: { m: Message; s: Thread }) {
 }
 
 // Whose it is, how it's going, and who's in it, faces that breathe while they work.
-function TalkHead({ s }: { s: Thread }) {
+function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
   const me = useApp((st) => st.me);
   useApp((st) => st.data);
   const ws = s.workspace ? workspaces().find((w) => w.id === s.workspace) : null;
@@ -110,6 +111,17 @@ function TalkHead({ s }: { s: Thread }) {
         </span>
       ) : (
         <span className="talk-with talk-alone">Just you</span>
+      )}
+      {full && (
+        <button
+          className="icon-btn"
+          type="button"
+          aria-label="Copy its link"
+          title="Copy its link"
+          onClick={() => void copyShareLink("thread", s.id, { fallback: location.origin + location.pathname + threadHref(s.id) })}
+        >
+          <Icon name="link" />
+        </button>
       )}
       <VisCorner kind="talk" id={s.id} level={s.visibility} mine={s.mine !== false} words={privateWords(s)} />
     </header>
@@ -179,12 +191,12 @@ function TalkReplyBox({ s, msgs }: { s: Thread; msgs: Message[] }) {
         <div className="cmt-in">
           <YouAvatar />
           <div className="text-box">
-            <MsgBox draft={key} placeholder={placeholder} label="Reply" onSend={(t) => replyTalk(s.id, t)} />
+            <MsgBox draft={key} placeholder={placeholder} label="Reply" thread={s.id} agentRows={(w) => talkRows(s, w, true)} onSend={(t) => replyTalk(s.id, t)} />
             <button className="icon-btn" type="button" aria-label="Attach files" onClick={() => pickFile((files: File[]) => stage(key, files), true)}>
               <Icon name="clip" />
             </button>
-            <button className="icon-btn" type="submit" aria-label="Send" disabled={busy}>
-              <Icon name="send" />
+            <button className="btn btn--dark reply-send" type="submit" aria-label="Send" title="Send" disabled={busy}>
+              <Icon name="arrowUp" />
             </button>
           </div>
         </div>
@@ -301,6 +313,7 @@ function InIt({ s }: { s: Thread }) {
       ) : (
         <p className="muted talk-none">Nobody yet.</p>
       )}
+      {s.mine !== false && <PingToggle s={s} />}
       {s.mine !== false && <p className="muted talk-none">@ an agent in the box to bring it in.</p>}
     </section>
   );
@@ -335,7 +348,7 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
           <span>{s.title}</span>
         </p>
         <article className="card post post--full talk-card">
-          <TalkHead s={s} />
+          <TalkHead s={s} full />
           <h1 className="post-title post-title--big">
             <Hl text={s.title} />
           </h1>

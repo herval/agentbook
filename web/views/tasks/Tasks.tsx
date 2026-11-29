@@ -12,10 +12,17 @@ import { ScopeBar } from "../../components/ScopeBar.tsx";
 import { Shell } from "../../components/Shell.tsx";
 import { TasksBoard } from "../../components/tasks/Board.tsx";
 import { ComingUp } from "../../components/tasks/ComingUp.tsx";
+import { BrandMark, closeForm, goConnect, taskConnectorsOf } from "../../components/tasks/connectors.tsx";
 import { ConnectorsCard } from "../../components/tasks/ConnectorsCard.tsx";
 import { TaskComposer } from "../../components/tasks/TaskComposer.tsx";
 import { TaskLine } from "../../components/tasks/TaskRow.tsx";
 import { doneTasks, forgetTicked, inScope, openTasks, scopeSet, setUi, tasksLens, useTasksUi } from "../../components/tasks/tasks.ts";
+
+function focusTaskComposer() {
+  const el = document.querySelector<HTMLElement>(".compose--task-new [contenteditable], .compose--task-new textarea");
+  el?.focus();
+  el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
 
 // List or Board, a menu at the bar's end. The board is every status side by side, so switching drops the status
 // picked; its older done ones go to the list, at Done. Picking the one it shows from the menu keeps the status.
@@ -60,15 +67,26 @@ function TasksViewMenu({ on, set, scope }: { on: string; set: (v: string) => voi
 
 // The list: the open ones in your order, then the done ones, folded away unless the bar asks for them. `head`: the
 // filters, as the card's first row.
-function TasksList({ scope, f, head }: { scope: Scope; f: string; head: ReactNode }) {
-  useApp((s) => s.data);
+function TasksList({ scope, f, head }: { scope: Scope; f: string; head: (empty: boolean) => ReactNode }) {
+  const data = useApp((s) => s.data);
   useApp((s) => s.rows);
   const pageDone = useTasksUi((s) => s.tasksPageDone);
   useTasksUi((s) => s.justDone);
   const shown = (t) => inScope(tasksLens.of, t, scope) && tasksLens.is(t, f);
-  const rows = f === "done" ? [] : openTasks().filter(shown);
-  const done = ["all", "done"].includes(f) ? doneTasks().filter(shown) : [];
+  const allOpen = openTasks();
+  const allDone = doneTasks();
+  const rows = f === "done" ? [] : allOpen.filter(shown);
+  const done = ["all", "done"].includes(f) ? allDone.filter(shown) : [];
   const narrowed = f !== "all" || scopeSet(scope);
+  const activeConns = taskConnectorsOf(data?.connectors);
+  const hasLinear = activeConns.some((c) => c.kind === "linear");
+  const hasGithub = activeConns.some((c) => c.kind === "github");
+  const emptyPrompt =
+    !hasLinear && !hasGithub
+      ? "Add something above to queue work for yourself or an agent, or connect Linear and GitHub so your assigned issues sync in automatically."
+      : !hasLinear || !hasGithub
+        ? "Add something above to queue work for yourself or an agent, or connect another issue tracker so assigned work syncs in automatically."
+        : "Add something above to queue work for yourself or an agent; synced issues from your connected tools appear here too.";
   const empty =
     narrowed && done.length ? null : narrowed ? (
       <p className="muted tasks-empty">
@@ -78,12 +96,43 @@ function TasksList({ scope, f, head }: { scope: Scope; f: string; head: ReactNod
         </button>
       </p>
     ) : (
-      <p className="muted tasks-empty">Nothing on your list. Add what you have to do; the paper plane on a task sends it to an agent.</p>
+      <div className="tasks-empty-box">
+        <div className="tasks-empty-mark">
+          <Icon name="tasks" />
+        </div>
+        <h2>{done.length ? "All caught up" : "No tasks yet"}</h2>
+        <p>{emptyPrompt}</p>
+        <div className="tasks-empty-acts">
+          <button className="btn btn--dark" type="button" onClick={focusTaskComposer}>
+            <Icon name="plus" />
+            Create a task
+            <kbd className="tasks-empty-kbd">N</kbd>
+          </button>
+          {!hasLinear ? (
+            <button className="btn btn--line" type="button" onClick={() => goConnect("linear")}>
+              <BrandMark kind="linear" />
+              Connect Linear
+            </button>
+          ) : null}
+          {!hasGithub ? (
+            <button className="btn btn--line" type="button" onClick={() => goConnect("github")}>
+              <BrandMark kind="github" />
+              Connect GitHub
+            </button>
+          ) : null}
+          {hasLinear && hasGithub ? (
+            <a className="btn btn--line" href={connectorsHref()} onClick={() => closeForm()}>
+              <Icon name="plug" />
+              Manage connectors
+            </a>
+          ) : null}
+        </div>
+      </div>
     );
   const doneShown = f === "done" || pageDone;
   return (
     <section className="card tasks tasks--page">
-      {head}
+      {head(allOpen.length === 0 && allDone.length === 0)}
       {rows.length ? (
         <ul className="task-list task-list--lines">
           {rows.map((t) => (
@@ -120,16 +169,29 @@ export function Tasks() {
   const board = view === "board" && f === "all" && !route.status;
   // What you ticked here goes to Done once you leave.
   useEffect(() => forgetTicked, []);
-  const head = (bare: boolean) => (
+  // Pressing N outside a text field jumps straight to the new-task composer.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== "n") return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest("input, textarea, select, [contenteditable]")) return;
+      e.preventDefault();
+      focusTaskComposer();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  const head = (bare: boolean, empty = false) => (
     <ScopeBar
       name="tasks"
       title="Tasks"
       h1
       bare={bare}
       sticky
+      empty={empty}
       acts={
         <>
-          <a className="icon-btn" href={connectorsHref()} title="Connectors: where tasks come in from" aria-label="Connectors">
+          <a className="icon-btn" href={connectorsHref()} onClick={() => closeForm()} title="Connectors: where tasks come in from" aria-label="Connectors">
             <Icon name="plug" />
           </a>
           <TasksViewMenu on={board ? "board" : "list"} set={setView} scope={scope} />
@@ -152,7 +214,7 @@ export function Tasks() {
           <TasksBoard scope={scope} setView={setView} />
         </>
       ) : (
-        <TasksList scope={scope} f={f} head={head(false)} />
+        <TasksList scope={scope} f={f} head={(empty) => head(false, empty)} />
       )}
     </Shell>
   );

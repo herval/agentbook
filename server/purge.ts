@@ -131,6 +131,7 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
   gone.talks = talks.size;
   drop(s.thread_guests, pick(s.thread_guests, (g) => talks.has(g.host) || posts.has(g.post)));
   drop(s.thread_seen, Object.keys(s.thread_seen || {}).filter((k) => talks.has(k) || posts.has(k)));
+  drop(s.thread_pings, Object.keys(s.thread_pings || {}).filter((k) => talks.has(k) || posts.has(k)));
   // Who was on their threads, and them on anyone's.
   for (const x of Object.values(s.thread_people || {})) x.people = x.people.filter((p) => p.user !== uid);
   drop(s.thread_people, pick(s.thread_people, (x) => talks.has(x.post) || posts.has(x.post) || !x.people.length));

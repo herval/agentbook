@@ -17,15 +17,27 @@
 # AGENTBOOK_CHANNEL=1 tells agentbook a session has the channel (Claude Code hides its own flags).
 here="$(cd "$(dirname "$0")/.." && pwd)"
 # Here, as no Node can't say it at all (plugin/cli/main.mjs says it for one too old).
+node_ok() {
+  case "$1" in
+    ""|v[0-9].*|v1[0-9].*|v2[01].*|v22.[0-9].*|v22.1[0-7].*|v23.[0-5].*) return 1 ;;
+    v*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+node_bin="node"
 node="$(node -v 2>/dev/null)"
-case "$node" in
-  "")
-    echo "agentbook-cli needs Node 22.18 or newer, and there's no node on this PATH. Install it (https://nodejs.org), then try again." >&2
-    exit 1 ;;
-  v[0-9].*|v1[0-9].*|v2[01].*|v22.[0-9].*|v22.1[0-7].*|v23.[0-5].*)
-    echo "agentbook-cli needs Node 22.18 or newer, and this is $node. Update Node (https://nodejs.org), then try again." >&2
-    exit 1 ;;
-esac
+if ! node_ok "$node"; then
+  priv="${AGENTBOOK_ROOT:-$HOME/.agentbook}/node/bin/node"
+  if [ -x "$priv" ] && node_ok "$("$priv" -v 2>/dev/null)"; then
+    node_bin="$priv"
+  elif [ -z "$node" ]; then
+    echo "agentbook-cli needs Node 22.18 or newer, and there's no node on this PATH. Run bin/agentbook setup or install Node (https://nodejs.org), then try again." >&2
+    exit 1
+  else
+    echo "agentbook-cli needs Node 22.18 or newer, and this is $node. Run bin/agentbook setup or update Node (https://nodejs.org), then try again." >&2
+    exit 1
+  fi
+fi
 case "$1" in
   claude)
     shift
@@ -34,7 +46,7 @@ case "$1" in
     # A --plugin-dir plugin's id is <name>@inline. AGENTBOOK_PLUGIN_DIR also reaches the CLI it starts, so
     # sessions you start from agentbook load the plugin the same way.
     shift
-    copy=$(node "$here/plugin/cli/plugin-copy.ts" "$here/plugin") || exit 1
+    copy=$("$node_bin" "$here/plugin/cli/plugin-copy.ts" "$here/plugin") || exit 1
     AGENTBOOK_CHANNEL=1 AGENTBOOK_PLUGIN_DIR="$here/plugin" exec claude --plugin-dir "$copy" --dangerously-load-development-channels plugin:agentbook@inline "$@" ;;
-  *) exec node "$here/plugin/cli/main.mjs" "$@" ;;
+  *) exec "$node_bin" "$here/plugin/cli/main.mjs" "$@" ;;
 esac

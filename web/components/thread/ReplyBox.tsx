@@ -17,6 +17,7 @@ import { webUrl } from "../../lib/format.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Held, Message, Thread } from "../../lib/types.ts";
 import { YouAvatar } from "../Avatar.tsx";
+import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import { MsgBox } from "../MsgBox.tsx";
 import { kindWords } from "../machines/words.ts";
@@ -59,7 +60,7 @@ const NOW_KEY = MAC ? "⌘" : "Ctrl+"; // Send now's key, as the box and its men
 const nowKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (MAC ? e.metaKey : e.ctrlKey);
 
 // Holding Send now's key (⌘, Ctrl off a Mac) a moment turns Enqueue into Send now, in the box you're in or over,
-// and with Shift too, into On the side where the thread takes that.
+// and with Shift too, turns the button into On the side where the thread takes that.
 // Not when it comes with another key (⌘V, ⌘A), and not once the window loses it (⌘Tab).
 let nowHeld: ReturnType<typeof setTimeout> | null = null;
 const nowLetGo = () => {
@@ -69,7 +70,7 @@ const nowLetGo = () => {
 };
 document.addEventListener("keydown", (e) => {
   if (e.key === (MAC ? "Meta" : "Control")) {
-    if (!e.repeat && !nowHeld && document.querySelector(".is-queueing")) nowHeld = setTimeout(() => document.body.classList.add("now-held"), 150);
+    if (!e.repeat && !nowHeld && document.querySelector(".is-queueing, .has-side")) nowHeld = setTimeout(() => document.body.classList.add("now-held"), 150);
     document.body.classList.toggle("side-held", e.shiftKey);
   } else if (e.key === "Shift") document.body.classList.toggle("side-held", nowKey(e));
   else if (e.key !== "Enter" && nowHeld) nowLetGo();
@@ -80,13 +81,12 @@ document.addEventListener("keyup", (e) => {
 });
 window.addEventListener("blur", nowLetGo);
 
-// The box's one button while it works, Enqueue, has a caret whose menu has Enqueue and Send now with their keys.
-// Holding ⌘ in the box, or over the button, turns it into Send now.
-// `side`: the thread takes messages on the side (sideOk), so its menu has Send on the side too. The menu opens above
-// its caret and closes on a pick, a click anywhere else, or Escape; ↑ and ↓ go between its rows.
-// A row sends by itself (onPick), not as the form's submitter: picking it closes the menu, and React takes the row out
-// of the page before the browser would submit, so a submit button there sent nothing.
-function SendSplit({ off, when, side, recipient, onHow, onPick }: { off: boolean; when: string; side: boolean; recipient?: string; onHow: (how: "queue" | "now" | "side") => void; onPick: (how: "queue" | "now" | "side") => void }) {
+// Dark split send button used whenever there is more than one way to send: while working (Enqueue / Send now, plus
+// Send on the side if supported) or when idle on a side-capable thread (Send / Send on the side). Holding ⌘ previews
+// Send now while working, and ⌘⇧ previews On the side wherever `side` is enabled.
+// Each menu row calls `onPick` directly instead of submitting the form, because closing the menu removes the clicked
+// button before the browser dispatches a submit event.
+function SendSplit({ off, queueing, when, side, recipient, onHow, onPick }: { off: boolean; queueing: boolean; when: string; side: boolean; recipient?: string; onHow: (how: "queue" | "now" | "side") => void; onPick: (how: "queue" | "now" | "side") => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -95,7 +95,7 @@ function SendSplit({ off, when, side, recipient, onHow, onPick }: { off: boolean
     document.addEventListener("click", down);
     return () => document.removeEventListener("click", down);
   }, [open]);
-  const row = (how: "queue" | "now" | "side", ic: "clock" | "send" | "side", name: string, note: string, keys: string) => (
+  const row = (how: "queue" | "now" | "side", ic: "clock" | "arrowUp" | "side", name: string, note: string, keys: string) => (
     <button
       className="fb-row q-row"
       type="button"
@@ -114,6 +114,11 @@ function SendSplit({ off, when, side, recipient, onHow, onPick }: { off: boolean
       <kbd>{keys}</kbd>
     </button>
   );
+  const mainClass = `btn btn--dark q-main${!queueing ? (recipient ? " send-to-agent" : " q-main--icon") : ""}`;
+  const label = queueing ? (recipient ? `Enqueue for ${recipient}` : "Enqueue") : recipient ? `Send to ${recipient}` : "Send";
+  const title = queueing
+    ? `It goes in ${when} (Enter). Hold ${NOW_KEY.replace("+", "")} to send it now${side ? `, ${NOW_KEY}Shift to send it on the side` : ""}`
+    : `${label} (Enter). Hold ${NOW_KEY}Shift to send it on the side`;
   return (
     <span
       className="q-split"
@@ -133,30 +138,47 @@ function SendSplit({ off, when, side, recipient, onHow, onPick }: { off: boolean
       }}
     >
       <button
-        className="btn btn--dark q-main"
+        className={mainClass}
         type="submit"
-        data-how="queue"
-        title={`It goes in ${when} (Enter). Hold ${NOW_KEY.replace("+", "")} to send it now${side ? `, ${NOW_KEY}Shift to send it on the side` : ""}`}
-        aria-label={recipient ? `Enqueue for ${recipient}` : "Enqueue"}
+        data-how={queueing ? "queue" : "now"}
+        title={title}
+        aria-label={label}
         disabled={off}
         onClick={(e) => {
-          // ⌘-click sends it now; ⌘⇧-click on the side, where the button's menu has that.
-          if (nowKey(e)) onHow(e.shiftKey && side ? "side" : "now");
+          if (!nowKey(e)) return;
+          if (e.shiftKey && side) onHow("side");
+          else if (queueing) onHow("now");
         }}
       >
-        <span className="q-face">
-          <Icon name="clock" />
-          <span className="q-lbl">Enqueue</span>
-        </span>
-        <span className="q-face q-face--now" aria-hidden="true">
-          <Icon name="send" />
-          <span className="q-lbl">Send now</span>
-        </span>
-        {side && (
-          <span className="q-face q-face--side" aria-hidden="true">
-            <Icon name="side" />
-            <span className="q-lbl">On the side</span>
-          </span>
+        {queueing ? (
+          <>
+            <span className="q-face">
+              <Icon name="clock" />
+              <span className="q-lbl">Enqueue</span>
+            </span>
+            <span className="q-face q-face--now" aria-hidden="true">
+              <Icon name="arrowUp" />
+              <span className="q-lbl">Send now</span>
+            </span>
+            {side && (
+              <span className="q-face q-face--side" aria-hidden="true">
+                <Icon name="side" />
+                <span className="q-lbl">On the side</span>
+              </span>
+            )}
+          </>
+        ) : (
+          <>
+            <span className="q-face">
+              <Icon name="arrowUp" />
+              {recipient && <span>Send to {recipient}</span>}
+            </span>
+            {side && (
+              <span className="q-face q-face--side" aria-hidden="true">
+                <Icon name="side" />
+              </span>
+            )}
+          </>
         )}
       </button>
       <button
@@ -179,8 +201,14 @@ function SendSplit({ off, when, side, recipient, onHow, onPick }: { off: boolean
       </button>
       {open && (
         <div className="fb-menu q-menu" role="menu" aria-label="Ways to send">
-          {row("queue", "clock", "Enqueue", `It goes in ${when}`, "↵")}
-          {row("now", "send", "Send now", "It reads this at its next step", `${NOW_KEY}↵`)}
+          {queueing ? (
+            <>
+              {row("queue", "clock", "Enqueue", `It goes in ${when}`, "↵")}
+              {row("now", "arrowUp", "Send now", "It reads this at its next step", `${NOW_KEY}↵`)}
+            </>
+          ) : (
+            row("now", "arrowUp", recipient ? `Send to ${recipient}` : "Send", recipient ? "Only this agent receives it" : "Send in this thread", "↵")
+          )}
           {side && row("side", "side", "Send on the side", "A new thread from here", `${NOW_KEY}⇧↵`)}
         </div>
       )}
@@ -334,19 +362,25 @@ export function ResumeNote({ s }: { s: Thread }) {
   const gone = useGoneFolder(s);
   const l = useApp((st) => (st.data?.launches || []).filter((x) => x.resume && x.post === s.id && !x.archived).at(-1));
   const asleep = s.state !== "done";
-  if (gone) return <GoneNote s={s} g={gone} />;
+  const resting = s.state === "done" || !!s.asleep;
+  if (resting && gone) return <GoneNote s={s} g={gone} />;
   const dir = untrustedIn(l?.error);
   // Its folder isn't trusted: said once, by your messages that couldn't wake it when they're here, each with Trust and retry.
   if (dir && (Array.isArray(s.messages) ? s.messages : s.last_messages || []).some((m) => untrustedIn(m.failed?.error))) return null;
   if (dir)
     return (
-      <>
-        <p className="ended post-text err">
-          Claude Code doesn't trust {dir} yet, so it won't {asleep ? "wake" : "resume"} it there.
-        </p>
-        {s.mine !== false && (
-          <div className="post-acts">
+      <ErrorBox
+        icon="lock"
+        title="Folder isn't trusted in Claude Code"
+        text={
+          <>
+            Claude Code won't {asleep ? "wake" : "resume"} this thread in <span className="path">{dir}</span> until you trust it.
+          </>
+        }
+        actions={
+          s.mine !== false ? (
             <button
+              className="btn btn--sm btn--dark"
               type="button"
               data-trust-launch={l.id}
               onClick={async (e) => {
@@ -359,16 +393,12 @@ export function ResumeNote({ s }: { s: Thread }) {
               <Icon name="check" />
               Trust and retry
             </button>
-          </div>
-        )}
-      </>
+          ) : undefined
+        }
+      />
     );
-  if (l?.error)
-    return (
-      <p className="ended post-text err">
-        Couldn't {asleep ? "wake" : "resume"} it: {l.error}
-      </p>
-    );
+  if (!resting) return null;
+  if (l?.error) return <ErrorBox title={`Couldn't ${asleep ? "wake" : "resume"} this thread`} text={l.error} />;
   if (l && s.launch !== l.id && !(s.failed && Date.parse(s.failed.at) >= Date.parse(l.at)) && Date.now() - Date.parse(l.at) < 90e3)
     return (
       <div className="live">
@@ -443,12 +473,14 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[]) {
     if (r.ok) {
       toast(r.data.queued ? waits(r.data, "the side thread starts") : "Sent on the side: a new thread goes on from here with it.");
       reloadThread();
+    } else if (r.data?.lid) {
+      reloadThread();
     }
   } catch (err) {
     toast(err.message);
   } finally {
     sending(key, false);
-    if (!r.ok) {
+    if (!r.ok && !r.data?.lid) {
       putBack(key, text);
       putBackStaged(key, staged);
     }
@@ -470,6 +502,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
   const receiver = receivers.length === 1 ? receivers[0] : s;
   const gone_ = useGoneFolder(receiver);
   const done = receiver.state === "done";
+  const untrustedResume = useApp((st) => (st.data?.launches || []).some((x) => x.resume && x.post === receiver.id && !x.archived && !!untrustedIn(x.error)));
   const showRecipient = hasReplyPicker(s);
   const recipient = targets ? [...(targets.host ? [agentOf(s.agent).name] : []), ...targets.to.map((t) => t.startsWith("thread:") ? agentOf(receivers.find((r) => r.id === t.slice(7))?.agent).name : targetName(t))].join(" and ") : "";
   if (s.mine === false) return <p className="ended muted">Only @{postOwner(s) || "its owner"} can write to this thread.</p>;
@@ -497,10 +530,10 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
   };
   return (
     <>
-      {!unavailable && (done || receiver.asleep) && <ResumeNote s={receiver} />}
+      {!unavailable && (done || receiver.asleep || untrustedResume) && <ResumeNote s={receiver} />}
       <NextBar thread={s} />
       <form
-        className={`cmt-form${q ? " is-queueing" : ""}${gone ? " is-off" : ""}`}
+        className={`cmt-form${q ? " is-queueing" : ""}${sideTo ? " has-side" : ""}${gone ? " is-off" : ""}`}
         data-comment={s.id}
         onKeyDownCapture={(e) => {
           // ⌘⇧Enter (Ctrl+Shift+Enter off a Mac) sends on the side, where the box has that; MsgBox's Enter sends, and
@@ -522,21 +555,15 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
         <div className="cmt-in">
           <YouAvatar />
           <div className="text-box">
-            <MsgBox draft={key} placeholder={placeholder} label={showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={gone || !targets || !!unavailable} links agentRows={(words) => guestRows(s.id, words, true)} onSend={(text, h) => go(q && h.now ? "now" : "queue", text)} />
+            <MsgBox draft={key} placeholder={placeholder} label={showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={gone || !targets || !!unavailable} links thread={s.id} agentRows={(words) => guestRows(s.id, words, true)} onSend={(text, h) => go(q && h.now ? "now" : "queue", text)} />
             <button className="icon-btn" type="button" aria-label="Attach files" disabled={gone} onClick={() => pickFile((files) => stage(key, files), true)}>
               <Icon name="clip" />
             </button>
-            {/* ↱ only while the send button has no menu: the menu has Send on the side as a row. */}
-            {sideTo && !q && (
-              <button className="icon-btn st-btn" type="submit" data-how="side" aria-label="Send on the side" title={`Send on the side (${NOW_KEY}⇧Enter): a new thread goes on from this conversation with it, in the background, while this one carries on`} disabled={off}>
-                <Icon name="side" />
-              </button>
-            )}
-            {q ? (
-              <SendSplit off={off} when={between ? "once it's done with what it has going" : "when this turn ends"} side={sideTo} recipient={showRecipient ? recipient : undefined} onHow={(h) => (how.current = h)} onPick={(h) => go(h)} />
+            {q || sideTo ? (
+              <SendSplit off={off} queueing={q} when={between ? "once it's done with what it has going" : "when this turn ends"} side={sideTo} recipient={showRecipient ? recipient : undefined} onHow={(h) => (how.current = h)} onPick={(h) => go(h)} />
             ) : (
-              <button className={`icon-btn${showRecipient ? " send-to-agent" : ""}`} type="submit" aria-label={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} disabled={off}>
-                <Icon name="send" />
+              <button className={`btn btn--dark reply-send${showRecipient ? " send-to-agent" : ""}`} type="submit" aria-label={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} title={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} disabled={off}>
+                <Icon name="arrowUp" />
                 {showRecipient && <span>Send to {recipient || "…"}</span>}
               </button>
             )}
@@ -669,15 +696,20 @@ export function WaitTray({ s, list, compact = false }: { s: Thread; list: Held[]
   if (!list?.length || s.mine === false) return null;
   const m = s.machine || "its machine";
   const shown = compact ? list.slice(-1) : list;
+  const wakeErr = s.offline && !cloud?.waking && cloud?.error;
   return (
     <div className="q-tray">
-      <div className="q-head is-held">
-        <span className="q-n">
-          <Icon name={s.offline ? "pause" : "clock"} />
-          {s.offline ? (cloud?.waking ? `Waking ${m}` : cloud?.error ? `Couldn't wake ${m}` : `Waiting for ${m}`) : `On its way to ${m}`} · {list.length}
-        </span>
-        <span className="muted">{s.offline ? (cloud?.error ? cloud.error : cloud?.waking ? "goes in once it's awake" : "goes in when it's back") : "goes in once it takes it"}</span>
-      </div>
+      {wakeErr ? (
+        <ErrorBox title={`Couldn't wake ${m}`} text={cloud.error} />
+      ) : (
+        <div className="q-head is-held">
+          <span className="q-n">
+            <Icon name={s.offline ? "pause" : "clock"} />
+            {s.offline ? (cloud?.waking ? `Waking ${m}` : `Waiting for ${m}`) : `On its way to ${m}`} · {list.length}
+          </span>
+          <span className="muted">{s.offline ? (cloud?.waking ? "goes in once it's awake" : "goes in when it's back") : "goes in once it takes it"}</span>
+        </div>
+      )}
       {shown.map((c) => (
         <div className="cmt cmt-queued cmt-waiting" key={c.cid}>
           <YouAvatar />

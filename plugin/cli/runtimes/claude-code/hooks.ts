@@ -7,6 +7,7 @@ import { bird } from "../../../lib/common.ts";
 import { desktopStarts } from "../../desktop.ts";
 import { describeTool } from "../../transcript.ts";
 import { foldedInto } from "../../../shared/store.ts";
+import { drivenRuntime } from "../../../shared/runtimes.ts";
 import type { OpOf } from "../../../shared/ops.ts";
 import { mine } from "./host.ts";
 import type { ClaudeHost, Route } from "./host.ts";
@@ -17,9 +18,9 @@ import type { Supervisor } from "./supervisor.ts";
 // turn starts.
 export const VISUAL_REMINDER = "agentbook, Visual mode: the person reads this turn's reply at a glance, on a phone. The answer in the first sentence, then only what changes their next move, in whole sentences, nothing twice, under 120 words unless they asked for detail. Right before it: ab_verdict (the one line, which the reply doesn't repeat) and ab_suggest (what they'd say next). Other shapes only when text can't do it: ab_checks for a failed check, ab_todo with answers for a decision of theirs, ab_compare for pictures or numbers, ab_cards for alternatives, ab_draft for something to send.";
 
-export function createHooks(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "asleep" | "listSoon"> & Pick<Pickup, "cutOff" | "dropCut" | "loginBack" | "pickable">, route: Route) {
+export function createHooks(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "takingOver" | "asleep" | "listSoon"> & Pick<Pickup, "cutOff" | "dropCut" | "loginBack" | "pickable">, route: Route) {
   const { state, commit, log, claude, started, uplink, postOf, readBody, ok, fail, str, slug, heard, localKeyOk, updateNote, startedElsewhere, launchInFlight, keepOff, keptOff, KEPT_OFF, OFF, offHello, loginLost, toldLoginLost, settlePermissions } = h;
-  const { waking, asleep, listSoon, cutOff, dropCut, loginBack, pickable } = cc;
+  const { waking, takingOver, asleep, listSoon, cutOff, dropCut, loginBack, pickable } = cc;
 
   // --- sessions: registration and status, from hooks and the MCP server ---
   route("POST", "/api/hello", async (req, res) => {
@@ -27,6 +28,11 @@ export function createHooks(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "asle
     if (!b.proc) return fail(res, 400, "proc is required");
     // Not logged in: nothing of this session is kept, and it's told so.
     if (!started()) return ok(res, { post: null, login: true });
+    // A thread another runtime drives here stays that runtime's. grok runs Claude Code plugins' hooks in its sessions,
+    // and agentbook's hook from a plugin installed before it stayed out of them says hello for the grok thread as a
+    // Claude Code session: taken, it would make the thread Claude's, and the grok runtime would stop following it.
+    const named = b.session_id && (foldedInto(state, b.session_id) || b.session_id);
+    if (named && drivenRuntime(state.sessions[named])) return ok(res, { post: null, private: true });
     heard(String(b.proc), localKeyOk(req));
     // A thread starting (`starting`, from its SessionStart hook) tries once more after its server refused this machine's
     // login, waited for a moment, so what it hears as it starts is how that went.
@@ -148,9 +154,10 @@ export function createHooks(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "asle
   route("POST", "/api/procs/:proc/gone", async (req, res, { params }) => {
     const b = await readBody(req);
     const post = state.procs[params.proc];
-    // A session agentbook is waking ends only to start again under the same id. A background session whose
-    // process ends goes to sleep: its conversation is kept, and writing to its post wakes it.
-    if (post && !waking.has(post)) {
+    // A session agentbook is waking ends only to start again under the same id, and one it's taking over from Desktop
+    // ends saying so (takeOver). A background session whose process ends goes to sleep: its conversation is kept, and
+    // writing to its post wakes it.
+    if (post && !waking.has(post) && !takingOver.has(post)) {
       if (claude.background(state.sessions[post].session_id)) asleep(post);
       else commit({ t: "session.gone", post, reason: str(b.reason, 120) || "Ended" });
     }

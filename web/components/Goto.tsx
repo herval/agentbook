@@ -4,6 +4,7 @@
 // SQLite FTS5 content search (/api/q/search) with highlighted snippets and stale-while-revalidate.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import { contentHash, parseContentLink, type ContentRef } from "../../plugin/shared/links.ts";
 import { query } from "../lib/api.ts";
 import { closeDrawer, setChrome, useChrome } from "../lib/chrome.ts";
 import { ago, hueVars } from "../lib/format.ts";
@@ -11,6 +12,7 @@ import { go, scopeHref } from "../lib/route.ts";
 import { hits, searchWords } from "../lib/search.ts";
 import type { Term } from "../lib/search.ts";
 import { getApp, useApp } from "../lib/store.ts";
+import { toast } from "../lib/toast.ts";
 import type { SearchHit } from "../lib/types.ts";
 import { Avatar } from "./Avatar.tsx";
 import { GoIco, goPlaces, goRows, rememberPlace } from "./bar/goto-rows.tsx";
@@ -89,11 +91,13 @@ function useContentSearch(q: string): { res: ContentState | null; searching: boo
 }
 
 type PaletteItem =
+  | { group: "link"; id: string; kind: "link"; ref?: ContentRef; error?: string }
   | { group: "recent" | "screens" | "places"; id: string; kind: "place"; place: GoPlace; snippet?: string }
   | { group: "messages" | "content"; id: string; kind: "hit"; hit: SearchHit }
   | { group: "filter"; id: string; kind: "filter" };
 
 const SECTION_LABEL: Record<PaletteItem["group"], string> = {
+  link: "Shared link",
   recent: "Recent",
   screens: "Screens",
   places: "Places",
@@ -143,13 +147,20 @@ function GotoBox() {
     const hasContent = contentHits.length > 0;
     const shownPlaces = hasContent ? placeList.slice(0, PLACE_CAP_WITH_CONTENT) : placeList;
     const shownKeys = new Set(shownPlaces.map((p) => p.key));
-    const out: PaletteItem[] = shownPlaces.map((p) => ({
-      group: "places",
-      id: p.key,
-      kind: "place",
-      place: p,
-      snippet: hitByKey.get(p.key)?.snippet,
-    }));
+    const out: PaletteItem[] = [];
+    const shared = parseContentLink(q, getApp().auth?.relay?.url);
+    if (shared) {
+      out.push("error" in shared ? { group: "link", id: "open-link-err", kind: "link", error: shared.error } : { group: "link", id: "open-link", kind: "link", ref: shared });
+    }
+    for (const p of shownPlaces) {
+      out.push({
+        group: "places",
+        id: p.key,
+        kind: "place",
+        place: p,
+        snippet: hitByKey.get(p.key)?.snippet,
+      });
+    }
 
     const messageHits = contentHits.filter((h) => h.kind === "message");
     const otherHits = contentHits.filter((h) => h.kind !== "message" && !shownKeys.has(`${h.kind}:${h.id}`));
@@ -191,6 +202,15 @@ function GotoBox() {
   };
 
   const openItem = (item: PaletteItem, inNewTab = false) => {
+    if (item.kind === "link") {
+      if (item.error) return void toast(item.error);
+      if (!item.ref) return;
+      const href = contentHash(item.ref);
+      if (inNewTab) return void window.open(href, "_blank");
+      closeGoto();
+      location.hash = href;
+      return;
+    }
     if (item.kind === "filter") return filterFeed();
     if (item.kind === "place") {
       if (inNewTab) return void window.open(item.place.href, "_blank");
@@ -270,7 +290,24 @@ function GotoBox() {
                   {label}
                 </li>
               ) : null}
-              {item.kind === "place" ? (
+              {item.kind === "link" ? (
+                <li
+                  id={`goto-${i}`}
+                  role="option"
+                  aria-selected={i === cur}
+                  className={i === cur ? "is-on" : ""}
+                  onMouseMove={() => setAt(i)}
+                  onClick={() => openItem(item)}
+                >
+                  <span className="goto-ico">
+                    <Icon name="link" />
+                  </span>
+                  <span className="goto-nm">
+                    <b>{item.error ? "Different relay" : `Open shared ${item.ref?.kind}`}</b>
+                    <small>{item.error || item.ref?.id}</small>
+                  </span>
+                </li>
+              ) : item.kind === "place" ? (
                 <GotoPlaceRow p={item.place} snippet={item.snippet} i={i} on={i === cur} terms={queryTerms} pick={setAt} />
               ) : item.kind === "hit" ? (
                 <GotoHitRow hit={item.hit} i={i} on={i === cur} stale={searching} terms={queryTerms} pick={setAt} />

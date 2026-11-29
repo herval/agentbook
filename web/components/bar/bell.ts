@@ -50,7 +50,7 @@ const ADDED_WORDS: Record<string, string> = { task: "added you to the task", gro
 // is said of you, with no title.
 export const ABOUT_YOU = new Set(["contact-ask", "contact"]);
 export const addedWords = (x: BellLine) => (x.kind === "contact-ask" ? "asks to be your contact" : x.kind === "contact" ? "said yes: you're contacts" : ADDED_WORDS[x.kind]);
-export const addedHref = (x: BellLine, me: string) => (x.kind === "task" ? taskHref(x.id) : x.kind === "contact" ? personHref(x.id) : x.kind === "contact-ask" ? `#/people/${encodeURIComponent(me || "")}/about` : `#/${x.kind}s/${encodeURIComponent(x.id)}`);
+export const addedHref = (x: BellLine, me: string) => (x.kind === "task" ? taskHref(x.id) : x.kind === "contact" ? personHref(x.id) : x.kind === "contact-ask" ? personHref(me || "", "contacts") : `#/${x.kind}s/${encodeURIComponent(x.id)}`);
 export const addedKey = (x: BellLine) => `new:${x.kind}:${x.news || ""}:${x.id}:${x.by || ""}`;
 export const freshKey = (x: BellLine) => `${addedKey(x)}@${x.at}`;
 // A kind this page doesn't know (the server is newer than the page, until it reloads) isn't drawn as another kind's

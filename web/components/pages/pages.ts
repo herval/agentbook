@@ -183,15 +183,18 @@ export function pageWaits(p: PageRec) {
 
 /* ---------- names in text ---------- */
 
-// "@<page>" or "@<page>/<widget>", and the workspaces, tasks, groups and notes named by their ids.
-const MENTION = /(^|[\s(>*_~])@(?!(?:ws|task|group|note):)([a-z0-9][a-z0-9-]*)(?:\/([A-Za-z0-9_.-]*[A-Za-z0-9_]))?(?![\w/-])/g;
+// "@<page>" or "@<page>/<widget>", and the workspaces, tasks, groups, notes, threads and agents named by their ids.
+const MENTION = /(^|[\s(>*_~])@(?!(?:ws|task|group|note|thread|agent):)([a-z0-9][a-z0-9-]*)(?:\/([A-Za-z0-9_.-]*[A-Za-z0-9_]))?(?![\w/-])/g;
 const WS_MENTION = /(^|[\s(>*_~])@ws:([a-z0-9]+)(?![\w/-])/g;
 const TASK_MENTION = /(^|[\s(>*_~])@task:([a-z0-9]+)(?![\w/-])/g;
 const GROUP_MENTION = /(^|[\s(>*_~])@group:([a-z0-9][a-z0-9-]*)(?![\w/-])/g;
 const NOTE_MENTION = /(^|[\s(>*_~])@note:([a-z0-9][a-z0-9-]*)(?![\w/-])/g;
+const THREAD_MENTION = /(^|[\s(>*_~])@thread:([A-Za-z0-9_.:~-]*[A-Za-z0-9_-])(?![\w/-])/g;
+const AGENT_MENTION = /(^|[\s(>*_~])@agent:([A-Za-z0-9_.:~-]*[A-Za-z0-9_-])(?![\w/-])/g;
 // Text with what it names in words, for where a chip can't go (a title, a link): "why did p95 latency jump?".
 export function plainMentions(text: string | null | undefined) {
-  const d = getApp().data;
+  const s = getApp();
+  const d = s.data;
   return String(text || "")
     .replace(MENTION, (m, pre, pid, wid) => {
       const p = pageById(pid, d);
@@ -215,6 +218,14 @@ export function plainMentions(text: string | null | undefined) {
     .replace(NOTE_MENTION, (m, pre, id) => {
       const n = (d?.notes || []).find((x) => x.id === id);
       return n ? pre + n.title : m;
+    })
+    .replace(THREAD_MENTION, (m, pre, id) => {
+      const t = s.rows[id] || s.more[id];
+      return t ? pre + (t.label || t.title || t.id) : m;
+    })
+    .replace(AGENT_MENTION, (m, pre, id) => {
+      const a = (d?.agents || []).find((x) => x.id === id);
+      return a ? pre + a.name : m;
     });
 }
 

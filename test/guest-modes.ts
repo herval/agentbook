@@ -72,6 +72,7 @@ try {
     if (talk) assert.equal((await request(`/api/q/thread/${talk.id}`)).records[`thread:${talk.id}`].guests.length, 0);
     console.log(`PASS ${route} rejects an invalid mode before adding or launching a guest`);
 
+    const seen = new Set<string>();
     for (const [mode, settings] of Object.entries(modes)) {
       const mark = calls().length;
       const sent = await request(endpoint, { ...body, mode });
@@ -79,14 +80,17 @@ try {
       const start = await until(() => calls().slice(mark).find((c) => c.method === "thread/start"));
       assert.ok(start, `${route} ${mode} started Codex`);
       for (const [key, value] of Object.entries(settings)) assert.equal(start.params[key], value, `${route} ${mode} ${key}`);
-      const turn = await until(() => calls().slice(mark).find((c) => c.method === "turn/start"));
+      const turn = await until(() => calls().slice(mark).find((c) => c.method === "turn/start" && !seen.has(c.params.threadId)));
       assert.ok(turn);
       const id = turn.params.threadId;
+      seen.add(id);
       assert.equal((await request(`/api/sessions/${id}`)).mode, mode);
 
       if (talk) {
         const count = starts().length;
+        const followMark = calls().length;
         assert.equal((await request(endpoint, { ...body, mode: mode === "full" ? "plan" : "full" })).status, 200);
+        assert.ok(await until(() => calls().slice(followMark).find((c) => c.method === "turn/start" && c.params.threadId === id)), `${route} ${mode} follow-up delivered`);
         assert.equal(starts().length, count);
         assert.equal((await request(`/api/sessions/${id}`)).mode, mode);
       }

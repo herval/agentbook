@@ -111,6 +111,8 @@ try {
   check(prompt.startsWith("@Claude does the migration look safe") && /brought you into their thread .* \(swallow, Claude\)/.test(prompt) && /You're a guest there/.test(prompt) && /Done: each message on a card/.test(prompt) && /never commit, stash or reset there/.test(prompt), "it's told what you wrote, then the thread it's in, what was said there, and how to work beside its agent");
   let detail = await owner.get("/api/sessions/sess-host");
   check(detail.guests?.length === 1 && detail.guests[0].effective === "starting", "the thread lists it while it starts");
+  const startingFeed = await owner.get("/api/q/feed?filter=all&n=100");
+  check(startingFeed.list?.some((it) => (it.key || it) === `launch:${brought.lid}`) && startingFeed.records?.[`launch:${brought.lid}`]?.guest_of === "sess-host", "an invited agent's launch shows on the feed while it starts, linked to its parent thread");
 
   await req("POST", "/api/hello", { body: { proc: "box-2", label: "ibis", agent: "Claude", session_id: "guest-ibis-1", cwd: project } });
   const guest = agent("box-2");
@@ -135,7 +137,7 @@ try {
   check(q.messages?.some((k) => q.records[k]?.guest === "guest-ibis-1"), "the thread's page gets the guest's messages too");
   const feed = await owner.get("/api/q/feed?filter=all&n=100");
   const card = feed.records?.["thread:sess-host"];
-  check(!feed.list?.some((it) => (it.key || it) === "thread:guest-ibis-1") && feed.list?.some((it) => (it.key || it) === "thread:sess-host"), "a guest's own thread isn't a card in the feed");
+  check(feed.list?.some((it) => (it.key || it) === "thread:guest-ibis-1") && feed.records?.["thread:guest-ibis-1"]?.guest_of === "sess-host" && feed.list?.some((it) => (it.key || it) === "thread:sess-host"), "a guest's own thread shows on the feed too, linked to the thread it was invited into");
   check(card?.guests?.[0]?.id === "guest-ibis-1" && card.last_messages?.some((m) => m.guest === "guest-ibis-1"), "the thread's card shows its guest, and what it said among its last messages");
 
   // ---------- each hears the other with its next message ----------
@@ -194,7 +196,8 @@ try {
   await owner.post("/api/sessions/sess-host/messages", { text: "and now?" });
   check(!/backfill could run/.test(await taken(host)), "nor does the thread's agent hear it");
   check(!/You're a guest/.test((await guest.get("/context")).text || ""), "and it isn't told it's a guest any more");
-  check(((await owner.get("/api/q/feed?filter=all&n=100")).list || []).some((it) => (it.key || it) === "thread:guest-ibis-1"), "its thread is a card of its own again");
+  const afterOut = await owner.get("/api/q/feed?filter=all&n=100");
+  check((afterOut.list || []).some((it) => (it.key || it) === "thread:guest-ibis-1") && !afterOut.records?.["thread:guest-ibis-1"]?.guest_of, "once taken out, its thread stays on the feed without guest_of");
 
   // ---------- a thread that's running joins as it is ----------
   await req("POST", "/api/hello", { body: { proc: "box-3", label: "heron", agent: "Claude", session_id: "sess-api", cwd: project } });

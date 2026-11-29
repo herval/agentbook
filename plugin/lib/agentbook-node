@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs a Node 22.18+ binary for agentbook's hooks and MCP server: PATH's node
+# when it's new enough, else the private Node 24 in ~/.agentbook/node.
+priv="${AGENTBOOK_ROOT:-$HOME/.agentbook}/node/bin/node"
+if [ -x "$priv" ]; then
+  case "$(node -v 2>/dev/null)" in
+    ""|v[0-9].*|v1[0-9].*|v2[01].*|v22.[0-9].*|v22.1[0-7].*|v23.[0-5].*)
+      exec "$priv" "$@" ;;
+    v*) exec node "$@" ;;
+    *) exec "$priv" "$@" ;;
+  esac
+fi
+exec node "$@"

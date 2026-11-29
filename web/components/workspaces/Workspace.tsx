@@ -8,13 +8,15 @@ import { agentName, many, onGitHub, presence, repoName, tildeOn } from "../../li
 import { post } from "../../lib/api.ts";
 import { agoText, hueVars, pageStyle, plural, webUrl } from "../../lib/format.ts";
 import { useDraft } from "../../lib/hooks.ts";
-import { agentHref, pageHref, personHref, workspaceHref } from "../../lib/route.ts";
+import { agentHref, connectorsHref, pageHref, personHref, workspaceHref } from "../../lib/route.ts";
 import { agentOf, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Thread, WorkspaceSeen } from "../../lib/types.ts";
+import type { WorkspaceIssueSync } from "../../../plugin/shared/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
+import { IssueSyncSeg, effectiveIssueSync, setWorkspaceIssueSync } from "../tasks/connectors.tsx";
 import { ThreadRow } from "../ThreadRow.tsx";
 import { LevelChip, VisCorner, WsCorner, levelOf } from "../Visibility.tsx";
 import { sharedWips } from "../worktrees/ship.ts";
@@ -199,11 +201,23 @@ export function WsHead({ w, tab, onSettings }: { w: WsFull; tab: string; onSetti
   );
 }
 
-// Its Settings, over the page: keeping it out of agent search, and taking it off your list. It shows the workspace
-// whose page you're on, and closes when you leave it, or it's removed.
+// Its Settings, over the page: GitHub issue syncing (for GitHub repos), keeping it out of agent search, and taking it
+// off your list. It shows the workspace whose page you're on, and closes when you leave it, or it's removed.
 export function WsSettings({ w, open, onClose, onRemoved }: { w: WsFull; open: boolean; onClose: () => void; onRemoved: () => void }) {
+  const data = useApp((s) => s.data);
   const [removing, setRemoving] = useState(false);
+  const [savingSync, setSavingSync] = useState(false);
   useEffect(() => void (open || setRemoving(false)), [open]);
+  const isGh = onGitHub(w);
+  const slug = isGh ? repoName(w.repo) : "";
+  const ghConn = (data?.connectors || []).find((c) => c.kind === "github" && !c.off) || null;
+  const issueMode = effectiveIssueSync(w, ghConn);
+  const closes = ghConn ? ghConn.close !== false : true;
+  const pickIssues = async (next: WorkspaceIssueSync) => {
+    setSavingSync(true);
+    await setWorkspaceIssueSync(w.id, next);
+    setSavingSync(false);
+  };
   // Keep a workspace out of agent search.
   const search = async (off: boolean) => {
     const r = await post<{ search_off?: boolean }>(`/api/workspaces/${encodeURIComponent(w.id)}/search`, { off });
@@ -215,18 +229,53 @@ export function WsSettings({ w, open, onClose, onRemoved }: { w: WsFull; open: b
     setRemoving(false);
     if (r.ok) onRemoved();
   };
+  const fix = w.pulls?.error && !w.pulls.pulls.length && w.pulls.fix;
   return (
     <Dialog open={open} onClose={onClose} className="viewer modal" label="Workspace settings">
       <header className="viewer-h">
         <span className="viewer-t">
           <b>Settings</b>
-          <small>{w.name}</small>
+          <small>{isGh ? `${w.name} · ${slug}` : w.name}</small>
         </span>
         <button className="icon-btn" type="button" onClick={onClose} aria-label="Close" title="Close" autoFocus>
           <Icon name="x" />
         </button>
       </header>
       <div className="modal-body">
+        {isGh ? (
+          <section className="modal-sec ws-issues-sec">
+            <div className="ws-issues-head">
+              <b>Sync GitHub issues as tasks</b>
+              <IssueSyncSeg value={issueMode} disabled={!ghConn || savingSync} label={`Sync GitHub issues for ${w.name}`} onChange={(next) => void pickIssues(next)} />
+            </div>
+            <small className="ws-issues-note">
+              {!ghConn ? (
+                <>
+                  <a href={connectorsHref()} onClick={onClose}>
+                    Connect GitHub
+                  </a>{" "}
+                  to sync issues from {slug} into this workspace's Tasks.
+                </>
+              ) : issueMode === "off" ? (
+                <>Issues from {slug} aren't synced into your Tasks.</>
+              ) : (
+                <>
+                  {issueMode === "all" ? `All open issues in ${slug}` : `Open issues assigned to you in ${slug}`} appear in this workspace's Tasks.{" "}
+                  {closes ? "Ticking one closes it on GitHub." : "Ticking one leaves it open on GitHub."}
+                </>
+              )}
+            </small>
+            {fix && webUrl(fix.url) ? (
+              <div className="cn-alert">
+                <Icon name="alert" />
+                <span>{fix.text || w.pulls.error}</span>
+                <a href={fix.url} target="_blank" rel="noopener">
+                  {fix.label} ↗
+                </a>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
         <section className="modal-sec">
           <label className="switch switch--flush">
             <input type="checkbox" role="switch" checked={!!w.search_off} onChange={(e) => search(e.target.checked)} />
@@ -269,6 +318,8 @@ export function WsSettings({ w, open, onClose, onRemoved }: { w: WsFull; open: b
 const wsCheckouts = (w: Ws) => w.checkouts.filter((c) => !w.checkouts.some((o) => o !== c && o.machine === c.machine && c.root.startsWith(`${o.root}/`)));
 // Where it's checked out (or being cloned), how many threads it has, and when you added it.
 export function WsAbout({ w }: { w: WsFull }) {
+  const ghConn = useApp((s) => (s.data?.connectors || []).find((c) => c.kind === "github" && !c.off) || null);
+  const issueMode = onGitHub(w) && ghConn ? effectiveIssueSync(w, ghConn) : "off";
   const outs = wsCheckouts(w);
   const trees = w.checkouts.length - outs.length;
   const where = (machine: string, dir: string) => (
@@ -308,6 +359,14 @@ export function WsAbout({ w }: { w: WsFull }) {
             <span>{c.error ? c.error : <>Cloning into {where(c.machine, c.dir)}</>}</span>
           </li>
         ))}
+        {issueMode !== "off" && (
+          <li>
+            <Icon name="tasks" />
+            <span>
+              Syncing <b>{issueMode === "all" ? "all open issues" : "assigned issues"}</b> from GitHub
+            </span>
+          </li>
+        )}
         <li>
           <Icon name="steps" />
           <span>

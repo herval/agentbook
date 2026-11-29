@@ -313,7 +313,7 @@ export function Feed() {
     >
       <WelcomeCards />
       <div>
-        <Composer />
+        <Composer sheet />
       </div>
       <div className="posts">{body}</div>
     </Shell>

@@ -50,9 +50,12 @@ for (const [label, who] of callers) {
   const listed = (await ask("tools/list", who)).tools;
   check(JSON.stringify(listed.map((t) => t.name)) === JSON.stringify(names), `${label}'s tools/list: every tool, in the list's order`);
   check(listed.every((t) => JSON.stringify(Object.keys(t)) === '["name","description","inputSchema"]'), `${label}'s tools/list has each one's name, description and inputSchema, and nothing else of it`);
-  const said = new Set((await ask("initialize", who)).instructions.match(/\bab_[a-z_]+/g));
+  const instructions = (await ask("initialize", who)).instructions;
+  const said = new Set(instructions.match(/\bab_[a-z_]+/g));
   const unknown = [...said].filter((n) => !listed.some((t) => t.name === n));
   check(said.size > 5 && !unknown.length, `what ${label} is told names only tools it has${unknown.length ? `, not ${unknown.join(", ")}` : ""}`);
+  const post = listed.find((t) => t.name === "ab_post");
+  check([instructions, post.description].every((s) => /topic changes/.test(s) && /account allows/.test(s) && /rename: true only when the person explicitly asks/.test(s)), `${label} gets the account rule for topic changes and the explicit rename option`);
 }
 const told = (await ask("initialize", { proc: "host-1" })).instructions;
 const toldDriven = (await ask("initialize", { proc: "openclaw:agent:main:main" })).instructions;

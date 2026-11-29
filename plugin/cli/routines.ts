@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createMcp } from "./mcp-client.ts";
 import { toolData } from "./toon.ts";
+import { allowNetFlags } from "../lib/node-flags.ts";
 import { reachFrom, reachText, TIMEOUT_MAX_MS, TIMEOUT_MS } from "../shared/routines.ts";
 import { CODE_ROOT } from "../shared/bundle.ts";
 
@@ -70,7 +71,7 @@ export function createRoutineRunner({ home, log = () => {} }: { home: string; lo
     const allowed = reachFrom(reach);
     const result = await new Promise<Ended>((resolve) => {
       const env = { PATH: process.env.PATH || "/usr/bin:/bin", HOME: process.env.HOME || "", LANG: process.env.LANG || "en_US.UTF-8", TZ: process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone };
-      const child = spawn(process.execPath, ["--permission", "--no-warnings", `--allow-fs-read=${RUNNER}`, `--allow-fs-read=${file}`, "--max-old-space-size=256", RUNNER], { stdio: ["ignore", "ignore", "pipe", "ipc"], env, cwd: path.dirname(file) });
+      const child = spawn(process.execPath, ["--permission", ...allowNetFlags(), "--no-warnings", `--allow-fs-read=${RUNNER}`, `--allow-fs-read=${file}`, "--max-old-space-size=256", RUNNER], { stdio: ["ignore", "ignore", "pipe", "ipc"], env, cwd: path.dirname(file) });
       let stderr = "";
       let done: Ended | null = null;
       const end = (x: Ended) => {

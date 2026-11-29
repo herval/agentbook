@@ -8,6 +8,7 @@ import { post } from "../../lib/api.ts";
 import { ago, agoText, groupStyle, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
 import { groupHref, personHref } from "../../lib/route.ts";
+import { copyShareLink } from "../../lib/links.ts";
 import { threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, Visibility } from "../../lib/types.ts";
@@ -276,7 +277,13 @@ export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
           </div>
         </div>
         <div className="prof-acts">
-          <button className="icon-btn" type="button" aria-label="Copy its link" title="Copy its link" onClick={() => copyIt(location.origin + location.pathname + groupHref(g))}>
+          <button
+            className="icon-btn"
+            type="button"
+            aria-label="Copy its link"
+            title="Copy its link"
+            onClick={() => void copyShareLink("group", g.id, { fallback: location.origin + location.pathname + groupHref(g) })}
+          >
             <Icon name="link" />
           </button>
           <GroupCorner g={g} cls=" vis-corner--head" />

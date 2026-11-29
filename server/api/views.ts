@@ -77,14 +77,13 @@ type ThreadRow = MachineQ["sessions"][number] & {
   waiting?: ReturnType<typeof heldRow>[];
   group?: string | null;
   guest_of?: string;
-  guest_joined?: boolean;
   pinned?: boolean;
   pinned_at?: Iso | null;
   // A thread's row is no talk (talkRecord's rows are), so it has none of a talk's agents.
   talk?: false;
 };
 // A start's row: one its machine has, or one it hasn't taken yet or refused; with whose guest it is.
-type LaunchRow = ((MachineQ["launches"][number] & { machine?: string }) | HeldStart) & { guest_of?: string; guest_joined?: boolean };
+type LaunchRow = ((MachineQ["launches"][number] & { machine?: string }) | HeldStart) & { guest_of?: string };
 // A start its machine hasn't taken yet (`waiting`: for that machine, while it's off; `cid`: its command), or one it
 // refused once it took it (`error`, and never its agent's name).
 interface HeldStart {
@@ -271,7 +270,7 @@ export function viewForReq(req: Viewer): View {
     // launch there (above while it's new, then its thread), even while its answer hasn't come back.
     for (const c of held) if (isStart(c) && !D.store.state.launches[c.args.lid] && !q.launches.some((l) => l.id === c.args.lid)) v.launches.push({ id: c.args.lid, agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: null, machine: D.name, waiting: online ? null : D.name, cid: c.cid });
     // Starts it refused once it took them (its gate, a folder it couldn't use): said, until archived.
-    if (mine) for (const c of relay.failedStarts(D)) if (!q.launches.some((l) => l.id === c.args.lid)) v.launches.push({ id: c.args.lid, agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: c.result.error, machine: D.name, named: false });
+    if (mine) for (const c of relay.failedStarts(D)) if (!q.launches.some((l) => l.id === relay.idOf(D, c.args.lid))) v.launches.push({ id: relay.idOf(D, c.args.lid), agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: c.result.error, machine: D.name, named: false });
     for (const [k, l] of Object.entries(seen.live || {})) v.live[relay.idOf(D, k)] = l;
     for (const f of q.folders || []) v.folders.push({ ...f, machine: D.name });
     for (const c of q.cloning || []) v.cloning.push({ ...c, machine: D.name });
@@ -326,17 +325,16 @@ export function viewForReq(req: Viewer): View {
   const seenGroups = new Set(v.groups.map((g) => g.id));
   for (const s of v.sessions) if (seenGroups.has(state.group_posts[s.id]?.group)) s.group = state.group_posts[s.id].group;
   for (const g of v.groups) if (!g.mine) g.posts = v.sessions.filter((s) => s.group === g.id).length;
-  // A thread that's a guest in another (guests.ts): its own card isn't in the feed, the other's shows it.
+  // Threads people started themselves: theirs, and others' public ones, shaped as threads.
+  v.talks = req.user ? Object.values(state.talks || {}).filter((t) => talkSeen(req, t)).map((t) => ({ ...talkRecord(req, t), pinned: pins.has(t.id), pinned_at: pins.get(t.id) || null })) : [];
+  // A thread that's a guest in another (guests.ts): link its card back to its host when the viewer may see that host.
+  const seenHosts = new Set([...v.sessions.map((x) => x.id), ...v.talks.map((t) => t.id)]);
   for (const g of Object.values(state.thread_guests || {})) {
     if (g.removed) continue;
     const id = guestPost(g);
     const s = id ? v.sessions.find((x) => x.id === id) : v.launches.find((l) => l.id === g.launch);
-    if (s) s.guest_of = g.host;
-    // One that was a thread already when it was brought in keeps its card in the feed.
-    if (s && !g.launch) s.guest_joined = true;
+    if (s && (!id || (s as ThreadRow).mine !== false || seenHosts.has(g.host))) s.guest_of = g.host;
   }
-  // Threads people started themselves: theirs, and others' public ones, shaped as threads.
-  v.talks = req.user ? Object.values(state.talks || {}).filter((t) => talkSeen(req, t)).map((t) => ({ ...talkRecord(req, t), pinned: pins.has(t.id), pinned_at: pins.get(t.id) || null })) : [];
   // The page each thread is on, when it's one they see.
   const onPage = threadPages();
   const shown = new Set(v.pages.map((p) => p.id));
@@ -376,9 +374,10 @@ export function viewForReq(req: Viewer): View {
   v.notes = req.user ? Object.values(state.notes).filter((n) => noteSeen(req, n)).map((n) => noteFor(req, n, nk)).sort((a, b) => b.updated.localeCompare(a.updated)) : [];
   v.workspaces = req.user ? Object.values(state.workspaces).filter((w) => w.owner === req.user.id).map((w) => workspaceView(w, v.sessions)) : [];
   v.tasks = req.user ? tasksFor(req.user.id, v) : [];
-  // Titles taken from a prompt that names a task or a group read their names (titleNamed).
-  const names = namesFor(req, v.sessions);
-  if (names) for (const s of v.sessions) s.title = titleNamed(s.title, ...names);
+  // Titles taken from a prompt that names a task, group, note, thread or agent read their names (titleNamed).
+  const allTitles = [...v.sessions, ...(v.talks || [])];
+  const names = namesFor(req, allTitles);
+  if (names) for (const s of allTitles) s.title = titleNamed(s.title, ...names);
   v.connectors = req.user ? connectors.summary(req.user.id) : [];
   // Their images for cloud machines, briefly: a page that shows them asks for the rest when this changes.
   v.images = req.user && imagesOf ? imagesOf(req.user.id) : [];
@@ -557,7 +556,9 @@ export function threadDetail(req: Viewer, id: string) {
   const pickup = s.failed && relay.online(p.D) ? info.pickup || null : null;
   // Its loops as its machine says they stand (relay.view's), never the transcript's records the store keeps.
   const follow = mine ? {} : { named: agentPublic(p.agent) && isContact(req, ownerOf(p.D)?.id) };
-  const d = detailFor({ ...s, rt: info.rt || null, loops: info.loops || undefined, workers: (relay.online(p.D) && info.workers) || undefined, live: s.state !== "done" ? info.live || null : null, runs: runsSeen(p.D, s.runs, relay.online(p.D) ? info.runs : null), ...(pickup ? { pickup } : {}) }, p.agent, mine, ownerName(p.D), seesWork(req, p), follow);
+  // What its agent set running on its own: what runs on its machine, with its command line, so its owner's only.
+  const left = mine && relay.online(p.D) && info.left?.length ? { left: info.left } : {};
+  const d = detailFor({ ...s, rt: info.rt || null, loops: info.loops || undefined, workers: (relay.online(p.D) && info.workers) || undefined, live: s.state !== "done" ? info.live || null : null, runs: runsSeen(p.D, s.runs, relay.online(p.D) ? info.runs : null), ...(pickup ? { pickup } : {}), ...left }, p.agent, mine, ownerName(p.D), seesWork(req, p), follow);
   const onPage = threadPages()[p.id];
   // Whether its person pinned it (pins are each person's own), as its row in the feed has it, so its Pin button says so.
   const pinnedAt = req.user ? accounts.pins(req.user.id).get(p.id) || null : null;
@@ -589,6 +590,8 @@ export function threadSeen(req: Viewer, id: string): ThreadSnapshot | null {
     const tk = talkOf(id);
     if (!talkSeen(req, tk)) return null;
     const { last_messages, ...record } = talkRecord(req, tk);
+    const names = namesFor(req, [record]);
+    if (names) record.title = titleNamed(record.title, ...names);
     return { record: { ...record, questions: talkQuestions(req, tk) }, messages: talkConversation(req, tk), live: null, runs: null, work: false };
   }
   const t = threadDetail(req, id);

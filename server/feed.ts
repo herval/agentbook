@@ -42,7 +42,6 @@ export interface FeedThread {
   page?: string | null;
   group?: string | null;
   guest_of?: string | null;
-  guest_joined?: boolean;
   pinned?: boolean;
   pinned_at?: Iso | null;
   started?: Iso;
@@ -269,11 +268,9 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const launchOf: Record<ScopeKey, (l: FeedLaunch) => string[]> = { agent: (l) => [l.agent], workspace: ws.under, page: (l) => [l.page], group: (l) => [l.group] };
   const inScope = <X>(by: Record<ScopeKey, (x: X) => string[]>, x: X, except: (k: ScopeKey) => boolean = () => false) => SCOPE_KEYS.every((k) => except(k) || !scope[k].length || by[k](x).some((id) => scope[k].includes(id)));
   // Not your hidden agents' threads, unless it's narrowed to one of them (its profile).
-  // Nor a guest's: the thread it's a guest in shows it, as its agent's profile does. A
-  // thread that was running when it was brought in (`guest_joined`) keeps its card: it has work of its own.
   // On your feed, of others' threads only what reaches you (not `offFeed`), unless you search.
   const reaches = (s: FeedThread) => !feed || !!search || !v.offFeed?.has(s.id);
-  const items: ThreadIn<V>[] = [...v.sessions, ...(v.talks || [])].filter((s) => reaches(s) && (!search || search.finds(s)) && (!hiddenAgent(agents.get(s.agent)) || scope.agent.includes(s.agent)) && (!s.guest_of || s.guest_joined || scope.agent.includes(s.agent)));
+  const items: ThreadIn<V>[] = [...v.sessions, ...(v.talks || [])].filter((s) => reaches(s) && (!search || search.finds(s)) && (!hiddenAgent(agents.get(s.agent)) || scope.agent.includes(s.agent)));
   const pageMatches = (p: FeedPage) => !search || search.pageFinds(p);
   // The pages it can show: none when narrowed to an agent, a workspace or a group (a page isn't in one).
   const feedPages: PageIn<V>[] = scope.agent.length || scope.workspace.length || scope.group.length ? [] : (v.pages || []).filter((p) => (scope.page.length ? scope.page.includes(p.id) : p.followed) && pageMatches(p));
@@ -288,7 +285,7 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const theirList = theirsShown.filter((r) => theirIn(r, filter));
 
   const threads = filter === "pages" ? [] : items.filter((s) => inFilter(s, filter) && inScope(of, s));
-  const launches: LaunchIn<V>[] = ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !l.post && !l.archived && !l.guest_of && inScope(launchOf, l)) : [];
+  const launches: LaunchIn<V>[] = ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !l.post && !l.archived && inScope(launchOf, l)) : [];
   type Item = FeedItem<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R>;
   const listed: Exclude<Item, { kind: "launch" }>[] = [...threads.map((s) => ({ key: `thread:${s.id}`, kind: "thread" as const, x: s })), ...shownPages.map((p) => ({ key: `page:${p.id}`, kind: "page" as const, x: p })), ...theirList.map((r) => ({ key: `their:${r.id}`, kind: "their" as const, x: r }))];
   for (const it of listed) it.sort = sortKey(it as Exclude<FeedItem, { kind: "launch" }>);

@@ -124,6 +124,15 @@ function watcher({ busy = () => false, check: checked = async () => null, waitMs
   check(await until(() => s.restarts === 1), "another branch checked out, whose code differs: it starts again");
   git("checkout", "-q", "main");
 }
+{
+  // Its ref is a file in a folder of its own, refs/heads/feature.
+  const s = watcher();
+  git("checkout", "-q", "-b", "feature/x");
+  await sleep(600);
+  commit("plugin/cli/a.ts", "export const b = 4;\n");
+  check(await until(() => s.restarts === 1), "a commit on a branch whose name has a slash (feature/x): it starts again");
+  git("checkout", "-q", "main");
+}
 
 // ---------- the check on the checkout's code ----------
 const code = path.join(tmp, "code");

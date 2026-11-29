@@ -363,6 +363,28 @@ try {
   await local(B, "POST", "/api/procs/bob-box-1/questions", { title: "SECRETB-question" });
   await until(async () => (await stateOf(bob.get)).sessions?.some((s) => s.id === "b1"));
 
+  // The machine applies its owner's title preference to an existing thread. Its feedback and the title on the hub agree.
+  const bobTitlePref = async (enabled: boolean) => {
+    await bob.post("/api/me/prefs", { agent_thread_titles: enabled });
+    return until(async () => {
+      const r = await fetch(B + "/api/procs/bob-box-1/context");
+      return r.ok && (await r.text()).includes("allows agents to update thread titles") === enabled;
+    });
+  };
+  check(await bobTitlePref(true), "bob's agent is told it can update thread titles when the topic changes");
+  const bobPost = "/api/procs/bob-box-1/post";
+  const changed = await local(B, "POST", bobPost, { title: "SECRETB-new-topic" });
+  check(changed.ok && !changed.kept && await until(async () => (await bob.get("/api/sessions/b1")).title === "SECRETB-new-topic"), "bob's agent changes the headline without an explicit rename, on the hub too");
+  const aliceKept = await local(A, "POST", "/api/procs/alice-box-1/post", { title: "SECRETA-new-topic", text: "SECRETA-new-description" });
+  check(aliceKept.kept === "SECRETA-title1" && await until(async () => {
+    const thread = await alice.get("/api/sessions/a1");
+    return thread.title === "SECRETA-title1" && thread.text === "SECRETA-new-description";
+  }), "alice's agent still updates only the description when bob enables title changes");
+  check(await bobTitlePref(false), "turning the setting off updates what bob's agent is told");
+  const bobKept = await local(B, "POST", bobPost, { title: "SECRETB-next-topic" });
+  const requested = await local(B, "POST", bobPost, { title: "SECRETB-requested-title", rename: true });
+  check(bobKept.kept === "SECRETB-new-topic" && requested.ok && await until(async () => (await bob.get("/api/sessions/b1")).title === "SECRETB-requested-title"), "the current title stays after disabling changes, and a requested rename still reaches the hub");
+
   // ---------- everything there is to read, as each of them ----------
   const herState = await stateOf(alice.get);
   const hisState = await stateOf(herval.get);
@@ -609,5 +631,5 @@ try {
   site.close();
 }
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
-console.log(`(test data in ${BASE})`);
+if (failures) console.log(`(test data in ${BASE}, kept a day)`);
 process.exit(failures ? 1 : 0);

@@ -178,5 +178,5 @@ try {
   await site.close?.();
 }
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
-console.log(`(test data in ${BASE})`);
+if (failures) console.log(`(test data in ${BASE}, kept a day)`);
 process.exit(failures ? 1 : 0);

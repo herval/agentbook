@@ -13,6 +13,7 @@
 // returns the process, as spawn() did; kill() stops both halves with its signal, SIGKILL included, and restart(name)
 // one of them. The server has SECRET_KEY as its AGENTBOOK_SECRET_KEY, unless env says otherwise.
 
+import "./harness-tmp.ts"; // first, before the test's own code makes its folders in the temp folder
 import { type ChildProcess, type StdioOptions, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -54,7 +55,7 @@ export async function caughtUp(port: number, ms = 60e3): Promise<void> {
 
 export type Half = "agentbook-server" | "agentbook-cli";
 // agentbook as a test runs it: the process (harness-front.ts), with restart().
-export type Agentbook = ChildProcess & { restart(name: Half): Promise<void> };
+export type Agentbook = ChildProcess & { restart(name: Half): Promise<void>; signal(name: Half, sig: NodeJS.Signals): Promise<void> };
 
 // Whether an agentbook started with this env is a machine logged in to agentbook elsewhere (as agentbook-cli login
 // leaves it), so that only its CLI runs, on AGENTBOOK_PORT.
@@ -111,7 +112,15 @@ export function spawnAgentbook({ env = process.env, stdio = "ignore" }: { env?: 
       child.on("message", heard);
       child.send({ restart: name });
     });
+  // signal("agentbook-server", "SIGSTOP"), then "SIGCONT": that half alone stops answering for a while, as on a loaded
+  // machine. Two processes only (not AGENTBOOK_HARNESS_ONE).
+  const signal = (name: Half, sig: NodeJS.Signals) =>
+    new Promise<void>((resolve) => {
+      const heard = (m: unknown) => (m as { signaled?: Half } | null)?.signaled === name && (child.off("message", heard), resolve());
+      child.on("message", heard);
+      child.send({ signal: { half: name, sig } });
+    });
   // The channel doesn't keep a test running (the process does, until it exits).
   child.channel?.unref?.();
-  return Object.assign(child, { restart });
+  return Object.assign(child, { restart, signal });
 }

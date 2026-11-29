@@ -9,7 +9,7 @@ import { clock, dur, hueVars, plural } from "../../lib/format.ts";
 import { getApp, useApp } from "../../lib/store.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
-import type { LiveLine as Live, Printed, Step, StepsRead, Thread, Worker } from "../../lib/types.ts";
+import type { Left, LiveLine as Live, Printed, Step, StepsRead, Thread, Worker } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Since } from "../Time.tsx";
@@ -62,7 +62,8 @@ export function StopButton({ s, className = "btn btn--line btn--sm" }: { s: Thre
         if (r.ok) {
           un.delete(s.id);
           useLiveUi.setState({ unstopped: un });
-          toast(r.data.queued ? waits(r.data, "it stops") : force ? "Stopped. Write to it to pick it up." : "Stopped.");
+          const on = s.left?.length ? " What it left running on its own goes on: stop that below." : "";
+          toast(r.data.queued ? waits(r.data, "it stops") : force ? `Stopped. Write to it to pick it up.${on}` : `Stopped.${on}`);
         } else {
           b.disabled = false;
           if (r.data?.force) useLiveUi.setState({ unstopped: un.add(s.id) });
@@ -209,6 +210,68 @@ function GoingCard({ s, going }: { s: Thread; going: Going[] }) {
         </ul>
       </div>
     </div>
+  );
+}
+
+// What its agent set running on its own (`cmd &`, nohup: a render queued behind another, a dev server), which nothing
+// tracks: it runs on after its turn, after Stop, after the thread sleeps, and its agent doesn't hear when it ends. On
+// its page, for its owner, whatever the thread is doing: each row is what the call that started it was called, what
+// runs in it now, and for how long, and Stop ends all of it (its process group), on its machine.
+export function LeftCard({ s }: { s: Thread }) {
+  const left = s.left || [];
+  if (!left.length || s.mine === false) return null;
+  return (
+    <div className="cmt cmt-now cmt-going">
+      <Avatar agent={s.agent} size="av--sm" />
+      <div className="wk wk--now">
+        <p className="wk-h" title="Its agent started these in the background itself. They run on after its turn and after Stop, and it doesn't hear when they end.">
+          {left.length > 1 ? `${left.length} left running on their own` : "Left running on its own"}
+        </p>
+        <ul>
+          {left.map((g) => (
+            <LeftRow key={g.id} s={s} g={g} />
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+function LeftRow({ s, g }: { s: Thread; g: Left }) {
+  const key = `${s.id}|${g.id}`;
+  const stopping = useLiveUi((u) => u.gout[key]?.stopping);
+  return (
+    <li className="wk-row is-going">
+      <div className="wk-line">
+        <div className="wk-btn">
+          <span className="rt-dot rt-dot--run" />
+          <span className="wk-t">
+            <b title={g.title}>{g.title}</b>
+            <small title={g.now}>{g.now}</small>
+          </span>
+          <span className="wk-m">
+            <Since since={g.started} />
+          </span>
+        </div>
+        <button
+          className="btn btn--line btn--sm wk-stop"
+          type="button"
+          data-left-stop={g.id}
+          title="Stop it, and everything it started. The thread stays as it is, and its agent hears you stopped it."
+          disabled={stopping}
+          aria-label={stopping ? "Stopping" : "Stop it"}
+          onClick={async () => {
+            putIn("gout", key, { ...L().gout[key], stopping: true });
+            const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/going/${encodeURIComponent(g.id)}/stop`, {});
+            // Stopped, its row goes when its machine next says what's running; it stays "Stopping…" till then.
+            if (r.ok) toast("Stopped. Its agent hears you stopped it.");
+            else putIn("gout", key, { ...L().gout[key], stopping: false });
+          }}
+        >
+          <Icon name="stop" />
+          <span>{stopping ? "Stopping…" : "Stop"}</span>
+        </button>
+      </div>
+    </li>
   );
 }
 

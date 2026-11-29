@@ -13,16 +13,17 @@ import { agentOf, useApp } from "../lib/store.ts";
 import type { FeedList, LaunchRow as Launch, PageRow, Question, TheirCard, Thread } from "../lib/types.ts";
 import { webUrl, ago } from "../lib/format.ts";
 import { Avatar } from "./Avatar.tsx";
+import { ErrorBox } from "./ErrorBox.tsx";
 import { Icon } from "./Icon.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { askerOf, askSpot, AskBlock, InConvo, threadQs, WaitingElsewhere, waitsElsewhere } from "./post/Ask.tsx";
 import { PageFeedCard } from "./post/PageFeedCard.tsx";
 import { TheirFeedCard } from "./people/TheirCard.tsx";
-import { GroupChip, PageChip, PostHead } from "./post/PostHead.tsx";
+import { GroupChip, GuestOfChip, PageChip, PostHead } from "./post/PostHead.tsx";
 import { Hl, marks, myRoutineHref, seen, startedFrom, useSearchTerms, useThreadGroup } from "./post/util.tsx";
 import { ArchiveLaunch, TrustButton, untrustedStart } from "./ThreadRow.tsx";
 import { useChrome } from "../lib/chrome.ts";
-import { Bubble, peekOf } from "./thread/Bubble.tsx";
+import { Bubble, peekOf, untrustedIn } from "./thread/Bubble.tsx";
 import { Cover } from "./thread/FileChip.tsx";
 import { GuestLive } from "./thread/Guests.tsx";
 import { LiveLine } from "./thread/Live.tsx";
@@ -195,8 +196,8 @@ export function LaunchCard({ launch: l }: { launch: Launch }) {
   const group = useThreadGroup(l.group);
   const where = (l.root || "").split("/").pop();
   const verb = l.error ? "couldn't start" : l.waiting ? (cloud?.waking ? `starts once ${l.waiting} is awake` : `starts when ${l.waiting} is back`) : l.teleport ? "is teleporting from claude.ai" : l.cloning ? `is cloning ${repoName(l.cloning)}` : l.step ? `is ${l.step.replace(/^./, (c) => c.toLowerCase())}` : "is starting";
-  const archive = (
-    <ArchiveLaunch launch={l}>
+  const archiveBtn = (
+    <ArchiveLaunch launch={l} className="btn btn--sm btn--line">
       <Icon name="archive" />
       Archive
     </ArchiveLaunch>
@@ -205,45 +206,56 @@ export function LaunchCard({ launch: l }: { launch: Launch }) {
   let body: React.ReactNode;
   if (untrustedStart(l))
     body = (
-      <>
-        <p className="post-text err">Claude Code doesn't trust {l.cwd || l.root} yet, so it won't start a session there.</p>
-        <div className="post-acts">
-          <TrustButton launch={l} />
-          {archive}
-        </div>
-      </>
+      <ErrorBox
+        icon="lock"
+        title="Folder isn't trusted in Claude Code"
+        text={
+          <>
+            Claude Code won't start a session in <span className="path">{untrustedIn(l.error) || l.cwd || l.root}</span> until you trust it.
+          </>
+        }
+        actions={
+          <>
+            <TrustButton launch={l} />
+            {archiveBtn}
+          </>
+        }
+      />
     );
   else if (l.error)
-    body = (
-      <>
-        <p className="post-text err">{l.error}</p>
-        <div className="post-acts">{archive}</div>
-      </>
-    );
+    body = <ErrorBox title="Couldn't start this thread" text={l.error} actions={archiveBtn} />;
   else if (l.waiting)
-    body = (
-      <>
-        {cloud?.waking ? (
-          <div className="live live--step">
-            <i className="pulse" />
-            <b>Waking {machine}</b>
-            <span className="live-n">{cloud.error ? cloud.error : "its sandbox was asleep"}</span>
+    body =
+      !cloud?.waking && cloud?.error ? (
+        <ErrorBox
+          title={<>Couldn't wake {machine}</>}
+          text={cloud.error}
+          actions={
+            <ArchiveLaunch launch={l} className="btn btn--sm btn--line">
+              <Icon name="x" />
+              Take it back
+            </ArchiveLaunch>
+          }
+        />
+      ) : (
+        <>
+          {cloud?.waking ? (
+            <div className="live live--step">
+              <i className="pulse" />
+              <b>Waking {machine}</b>
+              <span className="live-n">{cloud.error ? cloud.error : "its sandbox was asleep"}</span>
+            </div>
+          ) : (
+            <p className="post-text muted">Waiting for {machine}, which is off. A start waits an hour for it.</p>
+          )}
+          <div className="post-acts">
+            <ArchiveLaunch launch={l}>
+              <Icon name="x" />
+              Take it back
+            </ArchiveLaunch>
           </div>
-        ) : cloud?.error ? (
-          <p className="post-text err">
-            Couldn't wake {machine}. {cloud.error}
-          </p>
-        ) : (
-          <p className="post-text muted">Waiting for {machine}, which is off. A start waits an hour for it.</p>
-        )}
-        <div className="post-acts">
-          <ArchiveLaunch launch={l}>
-            <Icon name="x" />
-            Take it back
-          </ArchiveLaunch>
-        </div>
-      </>
-    );
+        </>
+      );
   else if (l.teleport)
     body = (
       <>
@@ -273,6 +285,7 @@ export function LaunchCard({ launch: l }: { launch: Launch }) {
             <PageChip id={l.page} />
             {group && <GroupChip group={group} />}
             {l.branch && <span className="chip chip--branch">{l.branch}</span>}
+            {l.guest_of && <GuestOfChip hostId={l.guest_of} />}
             <span>{ago(l.at)}</span>
           </div>
         </div>

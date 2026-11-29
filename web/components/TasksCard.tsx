@@ -3,10 +3,11 @@
 // does; a workspace's page (`own`), just its own.
 import { useEffect, useRef } from "react";
 import { setDraft, useDraft } from "../lib/hooks.ts";
-import { NO_SCOPE, scopeHref, useRoute } from "../lib/route.ts";
+import { connectorsHref, NO_SCOPE, scopeHref, useRoute } from "../lib/route.ts";
 import { useApp } from "../lib/store.ts";
 import type { TaskRow } from "../lib/types.ts";
 import { Icon } from "./Icon.tsx";
+import { BrandMark, closeForm, goConnect, taskConnectorsOf } from "./tasks/connectors.tsx";
 import { TaskPicks, TaskRowItem } from "./tasks/TaskRow.tsx";
 import { addTask, doneTasks, oneOf, openTasks, pageById, SCOPED, setUi, taskGroups, tasksLens, useTasksUi } from "./tasks/tasks.ts";
 
@@ -64,8 +65,71 @@ function TaskAdd({ page, ws, agent, group }: { page: { id: string; title: string
   );
 }
 
+// Inline quick-add + connector buttons shown in the unfiltered Feed rail when there are no open tasks.
+function TasksRailEmpty({ ws, agent, hasLinear, hasGithub }: { ws: string | null; agent: string | null; hasLinear: boolean; hasGithub: boolean }) {
+  const [text, setText] = useDraft("task-new");
+  const submit = async () => {
+    const t = text.trim();
+    if (!t) return;
+    await addTask("task-new", { text: t, page: null, group: null, workspace: ws || null, agent: agent || null });
+  };
+  const showConnect = !hasLinear || !hasGithub;
+  return (
+    <div className="tasks-rail-empty">
+      <form className="tasks-rail-add" onSubmit={(e) => (e.preventDefault(), void submit())}>
+        <span className="tick-box" aria-hidden="true" />
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            setText("");
+            e.currentTarget.blur();
+          }}
+          placeholder="Add a task for you or an agent…"
+          maxLength={500}
+          aria-label="New task"
+          autoComplete="off"
+        />
+      </form>
+      {showConnect ? (
+        <>
+          <div className="tasks-rail-sep">or sync issues</div>
+          <div className={`tasks-rail-pills${!hasLinear && !hasGithub ? "" : " tasks-rail-pills--one"}`}>
+            {!hasLinear ? (
+              <button className="tasks-rail-pill" type="button" onClick={() => goConnect("linear")}>
+                <BrandMark kind="linear" />
+                Linear
+              </button>
+            ) : null}
+            {!hasGithub ? (
+              <button className="tasks-rail-pill" type="button" onClick={() => goConnect("github")}>
+                <BrandMark kind="github" />
+                GitHub
+              </button>
+            ) : null}
+          </div>
+          <div className="tasks-rail-foot">
+            <span>Closes on tick</span>
+            <a href={connectorsHref()} onClick={() => closeForm()}>
+              All connectors →
+            </a>
+          </div>
+        </>
+      ) : (
+        <div className="tasks-rail-foot">
+          <span>All caught up</span>
+          <a href={connectorsHref()} onClick={() => closeForm()}>
+            Connectors →
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TasksCard({ own = null }: { own?: string | null }) {
-  useApp((s) => s.data);
+  const data = useApp((s) => s.data);
   useApp((s) => s.rows);
   const route = useRoute();
   const ui = useTasksUi();
@@ -90,6 +154,10 @@ export function TasksCard({ own = null }: { own?: string | null }) {
   const addGroup = taskGroups().find((g) => scoped && g.id === oneOf(scope, "group"))?.id || null;
   const addWs = route.name === "workspace" ? route.id : scoped ? oneOf(scope, "workspace") : null;
   const addAgent = scoped ? oneOf(scope, "agent") : null;
+  const unfilteredEmpty = !rows.length && !own && !groups.length && !pages.length && !elsewhere;
+  const activeConns = taskConnectorsOf(data?.connectors);
+  const hasLinear = activeConns.some((c) => c.kind === "linear");
+  const hasGithub = activeConns.some((c) => c.kind === "github");
   // The + opens the box for a new task, or closes it when it's empty.
   const plus = () => {
     const was = adding;
@@ -105,20 +173,28 @@ export function TasksCard({ own = null }: { own?: string | null }) {
         </a>
         <span className="rail-acts">
           <a href={all}>See all</a>
-          <button className="icon-btn" type="button" data-task-new aria-label="New task" title="New task" onClick={plus}>
-            <Icon name="plus" />
-          </button>
+          {unfilteredEmpty && !ui.taskNew ? null : (
+            <button className="icon-btn" type="button" data-task-new aria-label="New task" title="New task" onClick={plus}>
+              <Icon name="plus" />
+            </button>
+          )}
         </span>
       </h3>
-      {adding ? <TaskAdd page={addPage} ws={addWs} agent={addAgent} group={addGroup} /> : null}
-      {rows.length ? (
-        <ul className="task-list">
-          {rows.slice(0, TASKS_SHOWN).map((t) => (
-            <TaskRowItem key={t.id} t={t} chip={ws.length !== 1} short on={pages.length === 1 ? pages[0] : null} />
-          ))}
-        </ul>
-      ) : adding ? null : (
-        <p className="muted rail-empty">{own ? "No tasks in it." : groups.length ? "No tasks in this group." : pages.length ? `No tasks on ${pages.length > 1 ? "these pages" : "this page"}.` : "Nothing on your list."}</p>
+      {unfilteredEmpty && !ui.taskNew ? (
+        <TasksRailEmpty ws={addWs} agent={addAgent} hasLinear={hasLinear} hasGithub={hasGithub} />
+      ) : (
+        <>
+          {adding ? <TaskAdd page={addPage} ws={addWs} agent={addAgent} group={addGroup} /> : null}
+          {rows.length ? (
+            <ul className="task-list">
+              {rows.slice(0, TASKS_SHOWN).map((t) => (
+                <TaskRowItem key={t.id} t={t} chip={ws.length !== 1} short on={pages.length === 1 ? pages[0] : null} />
+              ))}
+            </ul>
+          ) : adding ? null : (
+            <p className="muted rail-empty">{own ? "No tasks in it." : groups.length ? "No tasks in this group." : pages.length ? `No tasks on ${pages.length > 1 ? "these pages" : "this page"}.` : "Nothing on your list."}</p>
+          )}
+        </>
       )}
       {rows.length > TASKS_SHOWN || elsewhere || today.length ? (
         <div className="tasks-foot">

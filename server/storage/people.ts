@@ -73,6 +73,8 @@ export class PeopleTables {
      create table space_threads (home text not null, space text not null, thread text not null, at text not null, v text, primary key (home, space, thread));`,
     // Following is your feed alone now: an agent of theirs is in agent_follows, as r:<owner>:<id>.
     `drop table remote_follows;`,
+    // Canonical thread links (#thread/<acct>/<id>) resolve passed-on group threads by their author's account.
+    `create index remote_records_author on remote_records (author, type);`,
   ];
 
   #db: DatabaseSync;
@@ -115,6 +117,9 @@ export class PeopleTables {
     if (o.type) where.push("type = ?"), args.push(o.type);
     if (o.space) where.push("space = ?"), args.push(o.space);
     return (this.#db.prepare(`select * from remote_records${where.length ? ` where ${where.join(" and ")}` : ""} order by got desc`).all(...args) as RemoteRecordRow[]).map((r) => ({ ...r }));
+  }
+  recordsByAuthor(author: string, type: string): RemoteRecordRow[] {
+    return (this.#db.prepare("select * from remote_records where author = ? and type = ? order by got desc").all(author, type) as RemoteRecordRow[]).map((r) => ({ ...r }));
   }
   putRecord(r: RemoteRecordRow): void {
     this.#db

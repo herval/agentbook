@@ -7,14 +7,16 @@
    drops the formatting, and so does a drop. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type React from "react";
+import { query } from "../lib/api.ts";
 import { clipText } from "../lib/clip.ts";
 import { useDraft } from "../lib/hooks.ts";
-import { boxHtml, chipHtml, groupNamed, guestChipHtml, isAgentPick, mentioned, mentionRows, noteNamed, taskNamed, wsNamed } from "../lib/mentions.tsx";
+import { agentNamed, boxHtml, chipHtml, groupNamed, guestChipHtml, isAgentPick, mentioned, mentionRows, noteNamed, taskNamed, threadNamed, wsNamed } from "../lib/mentions.tsx";
 import type { AgentPick, MentionRow, Named } from "../lib/mentions.tsx";
-import { useApp } from "../lib/store.ts";
+import { takeRows, useApp } from "../lib/store.ts";
+import type { Thread } from "../lib/types.ts";
 import { MentionPop } from "./bar/mention-pop.tsx";
 import { stage } from "./thread/staged.tsx";
-import { groupCss, pageCss } from "../lib/format.ts";
+import { groupCss, hueCss, isTalkId, pageCss } from "../lib/format.ts";
 
 // <ab-box>, the page's own box to type in, as JSX knows it.
 declare module "react" {
@@ -55,6 +57,8 @@ export interface MsgBoxProps {
   // The agents @ offers first (a thread's guests, guestRows; a thread of yours, talkRows), for the words typed after
   // the @ (rows with `hay` are narrowed to them here). A pick is a chip with `data-to`, which reads as its name.
   agentRows?: (words: string[]) => AgentPick[];
+  // The thread this box belongs to, omitted from @'s context-thread suggestions.
+  thread?: string | null;
   // Where files pasted or dropped on it (or its form) are attached (thread/staged.tsx stage): "launch" for the
   // composer, "c:<thread>" for a reply box, which are its draft key's by default; null takes no files.
   stageKey?: string | null;
@@ -144,13 +148,15 @@ function paintChips(box: HTMLElement) {
     const t = ref.startsWith("task:") && taskNamed(ref.slice(5));
     const g = ref.startsWith("group:") && groupNamed(ref.slice(6));
     const nt = ref.startsWith("note:") && noteNamed(ref.slice(5));
+    const th = ref.startsWith("thread:") && threadNamed(ref.slice(7));
+    const ag = ref.startsWith("agent:") && agentNamed(ref.slice(6));
     const [pid, wid] = ref.split("/");
-    const n = !ws && !t && !g && !nt && mentioned(pid, wid);
-    if (!ws && !t && !g && !nt && (!n || n.gone)) continue;
+    const n = !ws && !t && !g && !nt && !th && !ag && mentioned(pid, wid);
+    if (!ws && !t && !g && !nt && !th && !ag && (!n || n.gone)) continue;
     if (el.getAttribute("contenteditable") !== "false") el.setAttribute("contenteditable", "false");
-    const cls = ws ? "mchip mchip--ws" : t ? `mchip mchip--task${t.done ? " is-done" : ""}` : g ? "mchip mchip--group" : nt ? "mchip mchip--note" : "mchip";
+    const cls = ws ? "mchip mchip--ws" : t ? `mchip mchip--task${t.done ? " is-done" : ""}` : g ? "mchip mchip--group" : nt ? "mchip mchip--note" : th ? "mchip mchip--thread" : ag ? "mchip mchip--agent" : "mchip";
     if (el.className !== cls) el.className = cls;
-    const style = n ? pageCss(n.p) : g ? groupCss(g) : null;
+    const style = n ? pageCss(n.p) : g ? groupCss(g) : ag ? hueCss(ag.id) : th && th.agent ? hueCss(th.agent) : null;
     if (style && el.getAttribute("style") !== style) el.setAttribute("style", style);
   }
 }
@@ -202,6 +208,8 @@ export function MsgBox(p: MsgBoxProps) {
   const ref = useRef<AbBox | null>(null);
   const [draft, setDraftV] = useDraft(p.draft);
   const data = useApp((s) => s.data);
+  const rows = useApp((s) => s.rows);
+  const more = useApp((s) => s.more);
   // The page a box is about: the one its thread starts on or is on, or the page you're on.
   const routePage = useApp((s) => (s.route.name === "page" ? s.route.id || null : null));
   const here = p.page !== undefined ? (p.page && p.page !== "new" ? p.page : null) : routePage;
@@ -237,7 +245,7 @@ export function MsgBox(p: MsgBoxProps) {
     if (!el || !draft || document.activeElement === el || el.querySelector("[data-to]")) return;
     const html = boxHtml(draft);
     if (el.innerHTML !== html) el.innerHTML = html;
-  }, [data]);
+  }, [data, rows, more]);
   useEffect(() => {
     if (p.autoFocus && ref.current) {
       ref.current.focus();
@@ -294,12 +302,51 @@ export function MsgBox(p: MsgBoxProps) {
     addEventListener("resize", close);
     return () => removeEventListener("resize", close);
   }, [!!mp]);
+  // Debounced server search for archived/older threads while typing after @ (2+ chars).
+  const mpQ = mp?.q.trim() || "";
+  const searchedThreads = useRef<{ q: string; threads: Thread[] }>({ q: "", threads: [] });
+  useEffect(() => {
+    if (!mp || mpQ.length < 2) return;
+    let stale = false;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => {
+      query("/api/q/search", { q: mpQ, kind: "thread", limit: 8 }, { signal: ctl.signal })
+        .then((res) => {
+          if (stale || !res?.hits) return;
+          const extra: Thread[] = res.hits
+            .filter((h) => h.kind === "thread" && h.id !== p.thread)
+            .map((h) => ({
+              id: h.id,
+              title: h.title,
+              label: h.label || null,
+              agent: h.agent ?? null,
+              archived: !!h.archived,
+              updated: h.at,
+              started: h.at,
+              ...(isTalkId(h.id) ? { talk: true as const } : {}),
+            }));
+          searchedThreads.current = { q: mpQ, threads: extra };
+          setMp((was) => {
+            if (!was || was.q.trim() !== mpQ) return was;
+            const rows = mentionRows(was.q, here, { links, agents: p.agentRows, thread: p.thread, extraThreads: extra });
+            return { ...was, rows, sel: Math.min(was.sel, Math.max(0, rows.length - 1)) };
+          });
+        })
+        .catch(() => {});
+    }, 150);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+      ctl.abort();
+    };
+  }, [!!mp, mpQ, here, links, p.thread]);
   // @ typed: the list, for what's typed after it. Words typed after an @ that names nothing are just words.
   const mentionOpen = () => {
     const el = ref.current;
     const at = el && el.contains(getSelection().anchorNode) ? atQuery() : null;
     if (!at) return close();
-    const rows = mentionRows(at.q, here, { links, agents: p.agentRows });
+    const extra = searchedThreads.current.q && at.q.trim().startsWith(searchedThreads.current.q) ? searchedThreads.current.threads : [];
+    const rows = mentionRows(at.q, here, { links, agents: p.agentRows, thread: p.thread, extraThreads: extra });
     if (!rows.length && /\s/.test(at.q)) return close();
     setMp((was) => ({ q: at.q, rows, sel: was && was.q === at.q ? Math.min(was.sel, Math.max(0, rows.length - 1)) : 0 }));
   };
@@ -310,6 +357,7 @@ export function MsgBox(p: MsgBoxProps) {
     const x = mp?.rows[i];
     close();
     if (!el || !at || !x) return;
+    if (!isAgentPick(x) && x.thread) takeRows([x.thread]);
     const r = document.createRange();
     r.setStart(at.node, at.start);
     r.setEnd(at.node, at.end);

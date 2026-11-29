@@ -172,8 +172,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
     }
     case "session.post": {
       if (!post) break;
-      // A thread keeps the title it was found by: an agent's later headline doesn't replace it, only one the
-      // person asked for (`rename`).
+      // Replay the decision made when this headline was posted, even if the account setting has since changed.
       if (op.title && (!post.title || op.rename)) post.title = op.title;
       if (op.text != null) post.text = op.text;
       touch(post, now);

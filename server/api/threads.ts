@@ -21,10 +21,11 @@ import { prLooked, watchPrs } from "./prs.ts";
 import { workOf } from "./queries.ts";
 import { archiveOff, archiveThread } from "./archive.ts";
 import { mentionLinks, workspacesNamed } from "./workspaces.ts";
+import { agentsNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy, postPage } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { answerRoutineQuestion } from "./routines.ts";
-import { threadNewsFor } from "./guests.ts";
+import { resetPingHops, threadNewsFor } from "./guests.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { launchId } from "./launch.ts";
 
@@ -118,21 +119,25 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   // thread never hears of. Its owner's alone, in words: what it names of pages and widgets comes with it, as a note.
   if (b.side) {
     if (/^\s*\//.test(text)) return fail(res, 400, "A side thread starts from words, not a slash command.");
-    const note = mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { tasks: {}, groups: {} });
+    const note = mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { tasks: {}, groups: {}, notes: notesNamed(req.user, text), threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id) });
     return steer(req, res, p.D, "post.side", { post: p.local, text, files, ...(note ? { note } : {}) }, { wait: 60e3, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
   }
   // `command`: a slash command's name, when the text is one its agent runs.
   const command = typeof b.command === "string" && /^[\w:.-]{1,100}$/.test(b.command) ? b.command : null;
   // A task or a group it names: the thread goes on it, or in it (mentionLinks), and its agent is told so.
   const links = command ? { tasks: {}, groups: {} } : await mentionLinks(req, p, text);
-  // A note it names: its agent is told what it is, and the thread shows on it.
-  if (!command) links.notes = notesNamed(req.user, text);
+  // A note, thread or agent it names: its agent is told what each is, and the thread shows on any note.
+  if (!command) {
+    links.notes = notesNamed(req.user, text);
+    links.threads = threadsNamed(req, text);
+    links.agents = agentsNamed(req, text, p.id);
+  }
   noteRefs(links.notes, { post: p.id });
   // What the others in its conversation said since it last heard (its guests, or the thread it's a guest in) comes with
   // it: not with a slash command, which its agent runs as it's written.
   const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), links), command ? null : threadNewsFor(p.id)].filter(Boolean).join("\n\n");
   // `queue`: while its turn runs, it waits for the turn to end.
-  await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}) }, { done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
+  await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}) }, { after: () => { if (!command) resetPingHops(p.id); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
 });
 // The slash commands its agent can run from here, from its machine: what the / list in its reply box shows.
 route("GET", "/api/sessions/:id/commands", async (req, res, { params }) => {
@@ -300,6 +305,15 @@ route("POST", "/api/sessions/:id/mode", async (req, res, { params }) => {
   if (p.s.cloud) return fail(res, 409, "It runs in the cloud. Pick its mode there.");
   await steer(req, res, p.D, "post.mode", { post: p.local, mode: b.mode || null });
 });
+// Take a thread over from Claude Desktop, its owner only: it ends there, and what they send next resumes it on its
+// machine, the way they pick.
+route("POST", "/api/sessions/:id/takeover", async (req, res, { params }) => {
+  const p = postOr404(req, res, params.id, "own");
+  if (!p) return;
+  if (p.s.cloud) return fail(res, 409, "It runs in the cloud.");
+  if (!relay.online(p.D)) return fail(res, 503, `${p.D.name} is off.`, { offline: true });
+  await steer(req, res, p.D, "post.takeover", { post: p.local });
+});
 const placeOf = (s: Session) => runtimeInfoOf(s).place || runtimeInfoOf(s).name;
 const runtimeInfoOf = (s: Session) => RUNTIMES[runtimeOfThread(s)];
 // The places whose tasks' changes apply here, as a thread's runtime says (`applies`): "Codex Cloud".
@@ -407,8 +421,8 @@ route("POST", "/api/sessions/:id/from", async (req, res, { params }) => {
 // wake or resume for a thread (a `resume` start): the folder Claude Code named, and the thread's session wakes with
 // what you sent it; that start is put away once it has, so its thread no longer says it, and it's done once.
 const UNTRUSTED = /^Workspace not trusted\. Run `claude` in /;
-const untrustedIn = (error) => /^Workspace not trusted\. Run `claude` in (\/.+?) once and accept/.exec(error || "")?.[1] || null;
-const trustArgs = (l) => ({ path: l.resume ? untrustedIn(l.error) || l.root : l.cwd || l.root, lid: l.id });
+const untrustedIn = (error) => /^Workspace not trusted\. Run `claude` in (.+?) once and accept/.exec(error || "")?.[1] || null;
+const trustArgs = (l) => ({ path: untrustedIn(l.error) || l.cwd || l.root, lid: l.id });
 const archiveWake = (D: Device, l) => (r) => {
   if (l.resume) D.store.commit({ t: "launch.archive", lid: l.id });
   return r;

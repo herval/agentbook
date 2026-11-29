@@ -17,7 +17,7 @@ import path from "node:path";
 import { scrubAccounts } from "../shared/storage/before.ts";
 import type { Store } from "../shared/store.ts";
 
-export const SERVER_PARTS = ["tasks", "pages", "page_versions", "routines", "routine_code", "routine_runs", "workspaces", "groups", "group_notes", "group_files", "group_events", "group_posts", "notes", "note_versions", "thread_guests", "thread_seen", "talks", "wip_sets", "page_posts", "agent_follows", "person_follows"];
+export const SERVER_PARTS = ["tasks", "pages", "page_versions", "routines", "routine_code", "routine_runs", "workspaces", "groups", "group_notes", "group_files", "group_events", "group_posts", "notes", "note_versions", "thread_guests", "thread_seen", "thread_pings", "talks", "wip_sets", "page_posts", "agent_follows", "person_follows"];
 const DONE = "split_leftovers";
 
 // -> { kept: what of the state's parts went to the file, by part, accounts: rows deleted } once it's done them, or

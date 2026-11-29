@@ -10,21 +10,27 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SLOTS } from "./harness-ports.ts";
+import { settleListed } from "./harness-tmp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const JOBS = Math.min(SLOTS, Math.max(1, Number(process.env.AGENTBOOK_TEST_JOBS) || os.availableParallelism()));
 const LIMIT_MS = 5 * 60e3;
 const tests = fs.readdirSync(here).filter((f) => f.endsWith(".ts") && !/^(all\.ts|demo\.ts|fake-|harness)/.test(f)).sort();
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-tests-"));
+const passed = new Set<string>(); // the lists of the folders tests made (harness-tmp.ts), of the runs that passed
+let runs = 0;
 
 // To a file, not a pipe: a test's servers can outlive it, and would hold a pipe open.
 function run(test, slot = 0) {
   const log = path.join(tmp, `${test}.log`);
   const out = fs.openSync(log, "w");
   const began = Date.now();
-  // Its .ts files' types stripped once for every test, not again in each (harness-strip.ts). The newest Claude Code and
-  // Codex aren't looked up on npm (runtime-update.ts): port 9 here refuses at once.
-  const child = spawn(process.execPath, ["--import", path.join(here, "harness-strip.ts"), `test/${test}`], { cwd: path.dirname(here), stdio: ["ignore", out, out], env: { ...process.env, AGENTBOOK_TEST_SLOT: String(slot), AGENTBOOK_NPM_REGISTRY: process.env.AGENTBOOK_NPM_REGISTRY || "http://127.0.0.1:9" } });
+  // Its .ts files' types stripped once for every test, not again in each (harness-strip.ts). The folders it makes in
+  // the temp folder removed as it passes, or kept a day as it fails (harness-tmp.ts), and listed, for here to do that
+  // when it was stopped instead. The newest Claude Code and Codex aren't looked up on npm (runtime-update.ts): port 9
+  // here refuses at once.
+  const made = path.join(tmp, `${test}.${runs++}.tmp-list`); // a run of its own, so a retry that passes leaves the failed one kept
+  const child = spawn(process.execPath, ["--import", path.join(here, "harness-strip.ts"), "--import", path.join(here, "harness-tmp.ts"), `test/${test}`], { cwd: path.dirname(here), stdio: ["ignore", out, out], env: { ...process.env, AGENTBOOK_TEST_SLOT: String(slot), AGENTBOOK_TEST_TMP_LIST: made, AGENTBOOK_NPM_REGISTRY: process.env.AGENTBOOK_NPM_REGISTRY || "http://127.0.0.1:9" } });
   const limit = setTimeout(() => {
     fs.writeSync(out, `\nStopped after ${LIMIT_MS / 1000}s.\n`);
     child.kill("SIGKILL");
@@ -32,6 +38,8 @@ function run(test, slot = 0) {
   return new Promise((resolve) => {
     child.on("exit", (code) => {
       clearTimeout(limit);
+      if (code === 0) passed.add(made);
+      if (code === 0 || code === null) settleListed(made, code === 0); // one that failed kept its own
       fs.closeSync(out);
       console.log(`== test/${test} (${Math.round((Date.now() - began) / 1000)}s)`);
       process.stdout.write(fs.readFileSync(log));
@@ -52,6 +60,8 @@ for (const test of firstTry.sort()) {
   console.log(`== test/${test} failed: once more, alone`);
   ((await run(test)) ? flaky : failed).push(test);
 }
+// Once more: a test's servers can outlive it, and write a folder back as they stop.
+for (const made of passed) settleListed(made, true);
 fs.rmSync(tmp, { recursive: true, force: true });
 
 if (flaky.length) console.log(`Flaky, passed the second time: ${flaky.map((t) => `test/${t}`).join(" ")}`);

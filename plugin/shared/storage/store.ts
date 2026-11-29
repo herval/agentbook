@@ -80,6 +80,7 @@ const PARTS: { [K in StorePart]: PartSpec<Item<State[K]>> } = {
   note_versions: { immutable: true, columns: (v) => ({ note: v.note }) },
   thread_guests: { keyed: true, columns: (g) => ({ host: g.host ?? null }) },
   thread_seen: { keyed: true },
+  thread_pings: { keyed: true },
   talks: { keyed: true, columns: (t) => ({ owner: t.owner ?? null, updated: t.updated ?? null }) },
   wip_sets: { keyed: true, columns: (w) => ({ owner: w.owner ?? null, updated: w.updated ?? null }) },
   page_posts: { keyed: true, columns: (m) => ({ page: m.page ?? null }) },
@@ -165,6 +166,8 @@ export class StoreTables {
     ].join("\n"),
     // Contacts and the people on a thread.
     [scoped("contacts", "id text not null, a text, b text, data text not null"), index("contacts_a", "contacts", "a"), index("contacts_b", "contacts", "b"), scoped("thread_people", "id text not null, data text not null")].join("\n"),
+    // Peer-ping grants per shared thread.
+    scoped("thread_pings", "id text not null, data text not null"),
   ];
 
   #db: DatabaseSync;
@@ -200,7 +203,7 @@ export class StoreTables {
   load(): { state: Pick<State, StorePart>; seq: number; checkpoint: number } {
     const db = this.#db;
     const scope = this.#scope;
-    const state: Pick<State, StorePart> = { agents: {}, sessions: {}, procs: {}, launches: {}, questions: [], todos: [], files: [], messages: [], outbox: [], workspaces: {}, tasks: {}, pages: {}, page_versions: [], routines: {}, routine_code: [], routine_runs: [], groups: {}, group_notes: [], group_files: [], group_events: [], group_posts: {}, notes: {}, note_versions: [], thread_guests: {}, thread_seen: {}, talks: {}, wip_sets: {}, page_posts: {}, agent_follows: {}, person_follows: {}, contacts: {}, thread_people: {}, feed_archived: {}, machine_cloud: {}, images: {}, image_builds: {}, boxes: {} };
+    const state: Pick<State, StorePart> = { agents: {}, sessions: {}, procs: {}, launches: {}, questions: [], todos: [], files: [], messages: [], outbox: [], workspaces: {}, tasks: {}, pages: {}, page_versions: [], routines: {}, routine_code: [], routine_runs: [], groups: {}, group_notes: [], group_files: [], group_events: [], group_posts: {}, notes: {}, note_versions: [], thread_guests: {}, thread_seen: {}, thread_pings: {}, talks: {}, wip_sets: {}, page_posts: {}, agent_follows: {}, person_follows: {}, contacts: {}, thread_people: {}, feed_archived: {}, machine_cloud: {}, images: {}, image_builds: {}, boxes: {} };
     for (const [part, spec] of Object.entries(PARTS)) {
       const rows = db.prepare(spec.plain ? `select proc, post from ${part} where scope = ? order by rowid` : `select id, ${spec.keyed && !spec.ordered ? "null as ord" : "ord"}, data from ${part} where scope = ? ${spec.keyed && !spec.ordered ? "order by rowid" : `order by ord ${spec.newestFirst ? "desc" : "asc"}`}`).all(scope) as Row[];
       for (const r of rows) {

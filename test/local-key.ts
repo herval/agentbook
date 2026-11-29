@@ -13,6 +13,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { allowNetFlags } from "../plugin/lib/node-flags.ts";
 import { spawnTied, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 import { signRequest } from "../plugin/shared/local-auth.ts";
@@ -234,7 +235,7 @@ const hello = await fetch(url + "/api/hello", { method: "POST", headers: { "cont
 const tools = await fetch(url + "/api/mcp?proc=desk-2", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
 console.log(JSON.stringify({ read, hello: hello.status, tools: tools.status }));
 `);
-  const boxed = spawnSync(process.execPath, ["--permission", "--no-warnings", `--allow-fs-read=${sandboxFile}`, sandboxFile, path.join(home, "cli", "local.key"), url], { encoding: "utf8", timeout: 15000 });
+  const boxed = spawnSync(process.execPath, ["--permission", ...allowNetFlags(), "--no-warnings", `--allow-fs-read=${sandboxFile}`, sandboxFile, path.join(home, "cli", "local.key"), url], { encoding: "utf8", timeout: 15000 });
   const box = (() => {
     try {
       return JSON.parse(boxed.stdout);

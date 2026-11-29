@@ -36,6 +36,46 @@ const people = () => door.people;
 const now = () => new Date().toISOString();
 // A copy their door hasn't said is still yours to see for this long goes (`all` says it on each connection).
 const LEASE_MS = 14 * 86400e3;
+export const dropStaleRecords = () => people().dropStale(new Date(Date.now() - LEASE_MS).toISOString());
+
+// In-flight waiters for targeted `want` pull-on-miss (/api/open): notified as soon as keepRecord stores a match.
+type RecordWaiter = { uid: string; match: (r: RemoteRecordRow) => boolean; resolve: (r: RemoteRecordRow | null) => void; timer: NodeJS.Timeout };
+const recordWaiters = new Set<RecordWaiter>();
+const WANT_COOLDOWN_MS = 10e3;
+const lastWantAt = new Map<string, number>();
+
+export function requestWant(uid: string, id: string): boolean {
+  const k = `${uid}\0${id}`;
+  const nowMs = Date.now();
+  if (nowMs - (lastWantAt.get(k) || 0) < WANT_COOLDOWN_MS) return false;
+  lastWantAt.set(k, nowMs);
+  if (lastWantAt.size > 2000) {
+    for (const [key, at] of lastWantAt) if (nowMs - at >= WANT_COOLDOWN_MS) lastWantAt.delete(key);
+  }
+  return !!door.send(uid, "want", { id }, `want:${id}`);
+}
+
+export function waitForRecord(uid: string, match: (r: RemoteRecordRow) => boolean, ms = 1500): Promise<RemoteRecordRow | null> {
+  return new Promise((resolve) => {
+    const done = (r: RemoteRecordRow | null) => {
+      if (!recordWaiters.delete(w)) return;
+      clearTimeout(w.timer);
+      resolve(r);
+    };
+    const w: RecordWaiter = { uid, match, resolve: done, timer: setTimeout(() => done(null), ms) };
+    w.timer.unref?.();
+    recordWaiters.add(w);
+  });
+}
+
+function notifyWaiters(uid: string, rid: string) {
+  if (!recordWaiters.size) return;
+  const row = people().record(uid, rid);
+  if (!row) return;
+  for (const w of [...recordWaiters]) {
+    if (w.uid === uid && w.match(row)) w.resolve(row);
+  }
+}
 
 // ---------- whom an @handle names ----------
 // The account of whoever @h is on your page (you, or someone elsewhere), or null: a username here with no door
@@ -233,7 +273,8 @@ function parsed(r: RemoteRecordRow) {
   });
   const owner = people().person(r.owner);
   const by = personOfAcct(r.author);
-  return { type: r.type, id: r.rid, body: withPeople(r.type, JSON.parse(r.body)), mentions, got: r.got, author: by?.username ?? null, passed_on: !!r.author && r.author !== owner?.acct, yours: !!r.author && r.author === ACCOUNT?.account, space: r.space };
+  const origId = r.item ? ((JSON.parse(r.item) as { id?: string }).id ?? r.rid) : r.rid;
+  return { type: r.type, id: r.rid, orig_id: origId, body: withPeople(r.type, JSON.parse(r.body)), mentions, got: r.got, author: by?.username ?? null, owner_acct: owner?.acct ?? null, author_acct: r.author ?? owner?.acct ?? null, passed_on: !!r.author && r.author !== owner?.acct, yours: !!r.author && r.author === ACCOUNT?.account, space: r.space };
 }
 // Theirs as rows: a thread without its messages (how many it has instead), a page without its widgets.
 function brief(r: RemoteRecordRow) {
@@ -346,13 +387,43 @@ bellSources.push((u, since) => {
 // Called once every module is loaded (server/main.ts): door.on, store.onChange and the rest need api/door.ts's door.
 export function wirePeopleThings() {
   theirFeeds.push(theirFeed);
-  // Someone who just let you see more asks for everything again; someone who sees your things, for one thread's
-  // earlier messages (not kept apart yet: the latest go with the thread).
+  // Someone who just let you see more asks for everything again (`*`), or asks for one specific record on a link-open
+  // cache miss (never replying if unauthorized or missing, so there is no existence oracle).
   door.on("want", (row: InboxRow, who) => {
     const b = row.body as { id: string };
-    if (b.id !== "*" || !fedTo(who.user_id)) return;
-    holds.delete(who.user_id);
-    feedOne(who.user_id, true);
+    if (!b.id || !fedTo(who.user_id)) return;
+    if (b.id === "*") {
+      holds.delete(who.user_id);
+      feedOne(who.user_id, true);
+      return;
+    }
+    const db = door.db();
+    const m = me();
+    const p = people().person(who.user_id);
+    const u = accounts.byId(who.user_id);
+    const handle = door.status().handle;
+    if (!db || !m || !p || !u || !handle) return;
+    const all = recordsFor(u, m, handle, named);
+    const hits = all.filter((r) => keyOf(r) === b.id || r.id === b.id || ((r.type === "work" || r.type === "comment") && r.body.thread === b.id));
+    if (!hits.length) return;
+    let batch: Rec[] = [];
+    let bytes = 0;
+    const flush = () => {
+      if (!batch.length) return;
+      if (door.send(who.user_id, "records", { items: batch })) {
+        for (const r of batch) db.setPublished(p.acct, keyOf(r), r.v);
+      }
+      batch = [];
+      bytes = 0;
+    };
+    for (const r of hits) {
+      const sz = JSON.stringify(r).length + PER_RECORD;
+      if (sz > BATCH_BYTES) continue;
+      if (bytes + sz > BATCH_BYTES || batch.length >= 400) flush();
+      batch.push(r);
+      bytes += sz;
+    }
+    flush();
   });
   // Theirs, as their contact or in something of theirs; what's in one of those, only from its home.
   door.on("records", async (row, who) => {
@@ -360,7 +431,10 @@ export function wirePeopleThings() {
     let n = 0;
     for (const it of items) {
       if (it.space ? !homeOf(who.user_id, it.space) : !(isContact(who.user_id) || homeOfAny(who.user_id))) continue;
-      if (await keepRecord(who, it)) n++;
+      if (await keepRecord(who, it)) {
+        n++;
+        notifyWaiters(who.user_id, keyOf(it));
+      }
     }
     if (n) people().dropStale(new Date(Date.now() - LEASE_MS).toISOString());
     // Your feed may show it.

@@ -1,6 +1,6 @@
 // Who can see what: the levels (Private, Public), the corner of a thing's card that shows and changes its
-// level (VisCorner, with its menu of the levels), the chip a card shows for it (LevelChip), each kind's corner, a
-// thread's "Who can see it" card, and an agent's switch. Ported from the old page's "who can see what" section.
+// level (VisCorner, with its menu of the levels), the chip a card shows for it (LevelChip), each kind's corner, the
+// people put on a thread, and an agent's switch. Ported from the old page's "who can see what" section.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -68,6 +68,7 @@ export interface VisCornerProps {
   tip?: string;
   cls?: string;
   label?: boolean;
+  keepFocus?: boolean;
   after?: string;
   onPick?: (level: Visibility) => void;
   onSet?: (level: Visibility | null) => void;
@@ -76,7 +77,7 @@ export interface VisCornerProps {
 // The one menu open: opening another closes it, as the old page had one.
 let closeOpen: (() => void) | null = null;
 
-export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {}, levels = LEVELS, branch = "", has = "", foot = "", tip = "", cls = "", label = false, after = "", onPick, onSet }: VisCornerProps) {
+export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {}, levels = LEVELS, branch = "", has = "", foot = "", tip = "", cls = "", label = false, keepFocus = false, after = "", onPick, onSet }: VisCornerProps) {
   const [open, setOpen] = useState(false);
   // What you just picked shows at once, until what it's given says it changed (the stream brings the rest).
   const [picked, setPicked] = useState<{ from: unknown; to: Visibility } | null>(null);
@@ -97,10 +98,12 @@ export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {
     const r = b.getBoundingClientRect();
     const w = el.offsetWidth;
     const h = el.offsetHeight;
+    const vvTop = visualViewport?.offsetTop || 0;
+    const vh = Math.min(innerHeight, vvTop + (visualViewport?.height || innerHeight));
     el.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
-    el.style.top = `${r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - h - 6) : r.bottom + 6}px`;
-    el.querySelector<HTMLElement>(".is-on")?.focus({ preventScroll: true });
-  }, [open, pop]);
+    el.style.top = `${r.bottom + 6 + h > vh - 8 ? Math.max(vvTop + 8, r.top - h - 6) : r.bottom + 6}px`;
+    if (!keepFocus) el.querySelector<HTMLElement>(".is-on")?.focus({ preventScroll: true });
+  }, [open, pop, keepFocus]);
   useEffect(() => {
     if (!open) return;
     if (closeOpen && closeOpen !== close) closeOpen();
@@ -131,7 +134,10 @@ export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {
     setOpen(!open);
   };
   // Open, a press on it closes it (its click), rather than the press outside closing it and the click opening it again.
-  const press = (e: ReactMouseEvent) => open && e.stopPropagation();
+  const press = (e: ReactMouseEvent) => {
+    if (keepFocus) e.preventDefault();
+    if (open) e.stopPropagation();
+  };
   // Picking a level: a pick kept elsewhere goes there; else it's saved, and shows at once.
   const pick = async (to: Visibility) => {
     close();
@@ -170,7 +176,7 @@ export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {
       </span>
       {open &&
         createPortal(
-          <VisPop popRef={pop} levels={shown} level={lv} words={all} foot={foot} onPick={pick} onClose={close} />,
+          <VisPop popRef={pop} levels={shown} level={lv} words={all} foot={foot} keepFocus={keepFocus} onPick={pick} onClose={close} />,
           document.body,
         )}
     </>
@@ -180,7 +186,7 @@ export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {
 // The menu a corner opens, over the page (not in its card, which may be a link): the levels, each with what it means
 // here, the one it has ticked. Picking one changes it (setVisOf); a click anywhere else, Escape or scrolling closes it.
 // What happens in it stays in it: the card it's drawn from never hears of its clicks and keys.
-function VisPop({ popRef, levels, level, words, foot, onPick, onClose }: { popRef: RefObject<HTMLDivElement | null>; levels: Visibility[]; level: Visibility; words: Record<Visibility, string>; foot: string; onPick: (lv: Visibility) => void; onClose: () => void }) {
+function VisPop({ popRef, levels, level, words, foot, keepFocus = false, onPick, onClose }: { popRef: RefObject<HTMLDivElement | null>; levels: Visibility[]; level: Visibility; words: Record<Visibility, string>; foot: string; keepFocus?: boolean; onPick: (lv: Visibility) => void; onClose: () => void }) {
   // Up and down move between the levels; Escape closes it.
   const keys = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -192,7 +198,18 @@ function VisPop({ popRef, levels, level, words, foot, onPick, onClose }: { popRe
     e.preventDefault();
   };
   return (
-    <div className="fb-menu vis-pop" role="menu" aria-label="Who can see it" ref={popRef} onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onKeyDown={keys}>
+    <div
+      className="fb-menu vis-pop"
+      role="menu"
+      aria-label="Who can see it"
+      ref={popRef}
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => {
+        if (keepFocus) e.preventDefault();
+        e.stopPropagation();
+      }}
+      onKeyDown={keys}
+    >
       <p className="vis-pop-h">Who can see it</p>
       <div className="fb-list">
         {levels.map((lv) => (
@@ -352,13 +369,6 @@ export async function hideAgent(id: string, hidden: boolean, quiet = false) {
   return r;
 }
 
-// A thread back to being as its agent ("Be as Claude instead").
-export async function setPostVis(id: string, visibility: Visibility | null) {
-  const r = await post(`/api/sessions/${encodeURIComponent(id)}/visibility`, { visibility });
-  if (r.ok) patchCopies(id, visibility);
-  return r;
-}
-
 // The people you put on a thread of yours: each sees it while it's private, with its steps and changes, and hears of it
 // on their bell. Only your contacts can be put on one.
 export function ThreadPeople({ s }: { s: Pick<Thread, "id" | "people"> }) {
@@ -414,35 +424,4 @@ function patchPeople(id: string, people: NonNullable<Thread["people"]>) {
     ...(s.rows[id] ? { rows: { ...s.rows, [id]: { ...s.rows[id], people } } } : {}),
     ...(s.open?.id === id && s.open.detail ? { open: { ...s.open, detail: { ...s.open.detail, people } } } : {}),
   }));
-}
-
-// A post you own: who can see it (as its agent, or its own setting), and whether others see its work. Picking
-// what its agent has goes back to being as its agent ("Be as Claude instead").
-export function PrivacyCard({ s }: { s: Thread }) {
-  const a = useAgent(s.agent);
-  const agentVis = a.visibility === "public" ? "public" : "private";
-  const level = postLevel(s, a);
-  const back = (
-    <button className="link" type="button" onClick={() => setPostVis(s.id, null)}>
-      Be as {a.name} instead
-    </button>
-  );
-  const note =
-    s.visibility == null ? (
-      <>As {a.name}, which is {agentVis}.</>
-    ) : level === "public" && agentVis === "private" ? (
-      <>Public, though {a.name} is private: your contacts see this thread, not which agent wrote it. {back}</>
-    ) : (
-      <>Set for this thread. {back}</>
-    );
-  return (
-    <section className="card rail-card privacy">
-      <h3 className="rail-h">Who can see it</h3>
-      <VisCorner kind="thread" id={s.id} level={level} label has={agentVis} words={{ private: s.people?.length ? "you and the people you put on it" : "only you" }} />
-      <p className="privacy-note">
-        {note} Whoever sees it sees its steps and changes too, never its terminal or folder.
-      </p>
-      <ThreadPeople s={s} />
-    </section>
-  );
 }

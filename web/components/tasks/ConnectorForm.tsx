@@ -4,13 +4,13 @@
 // shows in the form.
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { agentName, workspaces } from "../../lib/agents.ts";
+import { agentName, onGitHub, workspaces } from "../../lib/agents.ts";
 import { signedOut } from "../../lib/session.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { Icon } from "../Icon.tsx";
 import { SigninPanel, ghInstallUrl } from "./GitHubApp.tsx";
-import { ConnectorBrand, Field, categoryOf, closeForm, dataOnly, kindOf, kindText, reloadConnectors, secretLabel, setConnUi, signin as startSignin, taskAgents, useConnUi } from "./connectors.tsx";
+import { ConnectorBrand, Field, categoryOf, closeForm, dataOnly, effectiveIssueSync, kindOf, kindText, reloadConnectors, secretLabel, setConnUi, signin as startSignin, taskAgents, useConnUi } from "./connectors.tsx";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 
 // What a connector's form sends (POST /api/connectors): a Data connector's settings and keys, by name; a task
@@ -100,11 +100,14 @@ export function ConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
   const signin = canSignin && !token && !editing;
   const { err, busy, onSubmit } = useSubmit(c, x, signin && !signingIn);
   const ref = useFocusFirst();
+  // A new one starts with the default picks; one being changed has its own, which for GitHub may be none.
+  const initialStates = editing && k?.optional ? c.states || [] : c.states?.length ? c.states : k?.default_states || [];
+  const [picked, setPicked] = useState<string[]>(initialStates);
   if (!k) return null;
   if (dataOnly(x, c.kind)) return <DataConnectorForm c={c} x={x} />;
   const kt = kindText(c.kind);
-  // A new one starts with the default picks; one being changed has its own, which for GitHub may be none.
-  const states = editing && k.optional ? c.states || [] : c.states?.length ? c.states : k.default_states || [];
+  const toggleState = (v: string, checked: boolean) => setPicked((prev) => (checked ? (prev.includes(v) ? prev : [...prev, v]) : prev.filter((x) => x !== v)));
+  const hasWsSync = c.kind === "github" && workspaces().some((w) => onGitHub(w) && effectiveIssueSync(w, c) !== "off");
   const ws = c.workspace ? workspaces().find((w) => w.id === c.workspace || w.name === c.workspace)?.id || "" : "";
   const aKey = c.kind === "github" ? "a token" : "an API key";
   const keyHelp = editing ? (c.locked ? "the one it has can't be read here: paste it again" : c.key_env ? `from ${c.key_env}; paste one to use it instead` : c.via === "app" ? `signed in with ${k?.name}; paste ${aKey} to use it instead` : "leave it empty to keep the one it has") : kt.keyHelp;
@@ -145,55 +148,57 @@ export function ConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
           <div className="conn-checks">
             {Object.entries(k.states || {}).map(([v, label]) => (
               <label key={v}>
-                <input type="checkbox" name="states" value={v} defaultChecked={states.includes(v)} />
+                <input type="checkbox" name="states" value={v} checked={picked.includes(v)} onChange={(e) => toggleState(v, e.target.checked)} />
                 {label}
               </label>
             ))}
           </div>
-          {k.optional ? <small className="muted">None of them: nothing comes into your Tasks, and it's only how agentbook reads GitHub as you.</small> : null}
+          {k.optional ? <small className="muted">Off by default: you can also sync assigned or all open issues per GitHub workspace on the GitHub card or in Workspace › Settings.</small> : null}
         </fieldset>
-        <Field name="teams" label={kt.teams} type="text" defaultValue={(c.teams || []).join(", ")} autoCapitalize={kt.upper ? "characters" : "off"} autoComplete="off" spellCheck={false} placeholder={kt.teamsEmpty} />
-        {install ? (
-          <small className="conn-hint">
-            Signed in with GitHub, it reads only the repos agentbook's GitHub App is installed on:{" "}
-            <a href={install} target="_blank" rel="noopener">
-              add repos or organizations
-            </a>{" "}
-            on GitHub.
-          </small>
-        ) : null}
-        <div className="conn-for">
-          <label className="field">
-            <span>Their tasks are in</span>
-            <select name="workspace" defaultValue={ws}>
-              <option value="">No workspace</option>
-              {workspaces().map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>For</span>
-            <select name="agent" defaultValue={c.agent || ""}>
-              <option value="">Any agent</option>
-              {taskAgents(c.agent).map((a) => (
-                <option key={a.id} value={a.id}>
-                  {agentName(a.id)}
-                </option>
-              ))}
-            </select>
+        <div className="stack conn-task-opts" hidden={k.optional && !picked.length && !hasWsSync}>
+          <Field name="teams" label={kt.teams} type="text" defaultValue={(c.teams || []).join(", ")} autoCapitalize={kt.upper ? "characters" : "off"} autoComplete="off" spellCheck={false} placeholder={kt.teamsEmpty} />
+          {install ? (
+            <small className="conn-hint">
+              Signed in with GitHub, it reads only the repos agentbook's GitHub App is installed on:{" "}
+              <a href={install} target="_blank" rel="noopener">
+                add repos or organizations
+              </a>{" "}
+              on GitHub.
+            </small>
+          ) : null}
+          <div className="conn-for">
+            <label className="field">
+              <span>Their tasks are in</span>
+              <select name="workspace" defaultValue={ws}>
+                <option value="">{c.kind === "github" ? "Matching workspace" : "No workspace"}</option>
+                {workspaces().map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>For</span>
+              <select name="agent" defaultValue={c.agent || ""}>
+                <option value="">Any agent</option>
+                {taskAgents(c.agent).map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {agentName(a.id)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label className="switch">
+            <input type="checkbox" name="close" role="switch" defaultChecked={c.close !== false} />
+            <span className="track" aria-hidden="true"></span>
+            <span>
+              <b>{kt.closeOn[0]}</b>
+              <small>{kt.closeOn[1]}</small>
+            </span>
           </label>
         </div>
-        <label className="switch">
-          <input type="checkbox" name="close" role="switch" defaultChecked={c.close !== false} />
-          <span className="track" aria-hidden="true"></span>
-          <span>
-            <b>{kt.closeOn[0]}</b>
-            <small>{kt.closeOn[1]}</small>
-          </span>
-        </label>
         {editing ? <Field name="name" label="Name" type="text" defaultValue={c.name} maxLength={60} autoComplete="off" /> : null}
         <p className="auth-err" hidden={!err}>
           {err}

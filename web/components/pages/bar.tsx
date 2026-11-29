@@ -20,10 +20,12 @@ import { useOpenThread } from "../../lib/thread.ts";
 import type { LaunchRow, PageVersionRow, Route, Thread } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Composer } from "../Composer.tsx";
+import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
+import { ArchiveLaunch, TrustButton, untrustedStart } from "../ThreadRow.tsx";
 import { Answered } from "../thread/guest-convo.tsx";
 import { AskBlock, askSpot, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
-import { Bubble, ROUTINE_HEAD, startedFrom, typedText } from "../thread/Bubble.tsx";
+import { Bubble, ROUTINE_HEAD, startedFrom, typedText, untrustedIn } from "../thread/Bubble.tsx";
 import { LiveLine, showsLive } from "../thread/Live.tsx";
 import { QueueTray, ReplyBox, WaitTray } from "../thread/ReplyBox.tsx";
 import { SwitchChips } from "../thread/Switch.tsx";
@@ -378,8 +380,34 @@ function BarThread({ p, id, href }: { p: PageRec; id: string; href: (id?: string
         <Keyed k="body" data-bar-body="">
           <div className="bar-body" style={hueVars(l.agent)}>
             <h3 className="bar-title">{plainMentions(l.prompt.split("\n")[0])}</h3>
-            {l.error ? (
-              <p className="post-text err">{l.error}</p>
+            {untrustedStart(l) ? (
+              <ErrorBox
+                icon="lock"
+                title="Folder isn't trusted in Claude Code"
+                text={
+                  <>
+                    Claude Code won't start a session in <span className="path">{untrustedIn(l.error) || l.cwd || l.root}</span> until you trust it.
+                  </>
+                }
+                actions={
+                  <>
+                    <TrustButton launch={l} />
+                    <ArchiveLaunch launch={l} className="btn btn--sm btn--line">
+                      Archive
+                    </ArchiveLaunch>
+                  </>
+                }
+              />
+            ) : l.error ? (
+              <ErrorBox
+                title="Couldn't start this thread"
+                text={l.error}
+                actions={
+                  <ArchiveLaunch launch={l} className="btn btn--sm btn--line">
+                    Archive
+                  </ArchiveLaunch>
+                }
+              />
             ) : (
               <div className="live live--step">
                 <i className="pulse" />

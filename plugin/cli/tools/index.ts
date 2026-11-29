@@ -38,6 +38,7 @@ import routineWrite from "./routine-write.ts";
 import routineRead from "./routine-read.ts";
 import groupRead from "./group-read.ts";
 import threadRead from "./thread-read.ts";
+import ping from "./ping.ts";
 import search from "./search.ts";
 import groupWrite from "./group-write.ts";
 import show from "./show.ts";
@@ -80,6 +81,7 @@ export const TOOLS: Tool[] = [
   routineRead,
   groupRead,
   threadRead,
+  ping,
   search,
   groupWrite,
   show,

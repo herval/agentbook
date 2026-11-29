@@ -14,6 +14,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { isSessionRoute } from "../plugin/cli/daemon.ts";
+import { allowNetFlags } from "../plugin/lib/node-flags.ts";
 import { type Half, machineOnly as isMachineOnly } from "./harness.ts";
 import { STRIPPED } from "./harness-strip.ts";
 import type { CliStatus } from "./harness-types.ts";
@@ -49,16 +50,38 @@ function builtWeb(from = path.resolve(path.dirname(new URL(import.meta.url).path
   const newest = (dir: string): number => fs.readdirSync(dir, { withFileTypes: true }).reduce((n, e) => (e.name === "node_modules" ? n : Math.max(n, e.isDirectory() ? newest(path.join(dir, e.name)) : fs.statSync(path.join(dir, e.name)).mtimeMs)), 0);
   const at = Math.round(Math.max(newest(path.join(from, "web")), newest(path.join(from, "plugin", "shared"))));
   const dir = path.join(fs.realpathSync(os.tmpdir()), `agentbook-test-web-${at}`);
-  if (fs.existsSync(path.join(dir, "index.html"))) return dir;
+  if (fs.existsSync(path.join(dir, "index.html"))) return used(dir);
   const tmp = `${dir}.${process.pid}`;
   const r = spawnSync(process.execPath, [path.join(from, "build.ts"), "--web", tmp], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`couldn't build the page: ${r.stderr}`);
   try {
     fs.renameSync(tmp, dir);
+    dropStale(dir, "agentbook-test-web-");
   } catch {
     fs.rmSync(tmp, { recursive: true, force: true }); // another test made it first
   }
   return dir;
+}
+
+// Every change to what's built makes a new one, and the one before is only used again by the tests of a checkout that
+// hasn't moved on, if any: each is touched as it's used, and as a new one is made, those no test used for a day go.
+const DAY_MS = 24 * 3600e3;
+function used(p: string): string {
+  const now = new Date();
+  try {
+    fs.utimesSync(p, now, now);
+  } catch {}
+  return p;
+}
+function dropStale(made: string, prefix: string) {
+  const tmp = path.dirname(made);
+  for (const name of fs.readdirSync(tmp)) {
+    const p = path.join(tmp, name);
+    if (!name.startsWith(prefix) || p === made) continue;
+    try {
+      if (Date.now() - fs.statSync(p).mtimeMs > DAY_MS) fs.rmSync(p, { recursive: true, force: true });
+    } catch {}
+  }
 }
 
 // The plugin, agentbook-cli and their manifests as server/cli-bundle.ts hands them out, packed once into the system's
@@ -74,13 +97,14 @@ function builtBundle(): string | null {
     const at = Math.round(Math.max(...BUNDLED.map((p) => newest(path.join(root, p)))));
     const key = crypto.createHash("sha1").update(`${fs.realpathSync(root)}\n${at}`).digest("hex").slice(0, 16);
     const file = path.join(fs.realpathSync(os.tmpdir()), `agentbook-test-cli-bundle-${key}.tgz`);
-    if (fs.existsSync(file)) return file;
+    if (fs.existsSync(file)) return used(file);
     const tmp = `${file}.${process.pid}`;
     if (spawnSync("tar", ["-czf", tmp, "--exclude", ".DS_Store", "--exclude", "node_modules", ...BUNDLED], { cwd: root }).status !== 0) {
       fs.rmSync(tmp, { force: true });
       return null;
     }
     fs.renameSync(tmp, file);
+    dropStale(file, "agentbook-test-cli-bundle-");
     return file;
   } catch {
     return null; // a copy without one of them, as tar would have refused it
@@ -126,9 +150,14 @@ async function restart(name: Half) {
   for (let i = 0; i < 300 && !stopping && !(await Promise.all(ports.map(up))).every(Boolean); i++) await sleep(50);
 }
 process.on("message", (message) => {
-  const m = message as { kill?: NodeJS.Signals; restart?: Half } | null;
+  const m = message as { kill?: NodeJS.Signals; restart?: Half; signal?: { half: Half; sig: NodeJS.Signals } } | null;
   if (m?.kill) stop(m.kill);
   else if (m?.restart) restart(m.restart).then(() => process.send?.({ restarted: m.restart }));
+  else if (m?.signal) {
+    // SIGSTOP and SIGCONT: one half stops answering for a while, as on a loaded machine, and the other doesn't.
+    children.find((c) => c.name === m.signal.half && c.exitCode === null && !c.signalCode)?.kill(m.signal.sig);
+    process.send?.({ signaled: m.signal.half });
+  }
 });
 process.on("disconnect", () => stop("SIGTERM"));
 for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => stop(sig));
@@ -324,7 +353,7 @@ if (machineOnly) {
     // the stripped files harness-strip.ts keeps, which it reads and adds to.
     fs.mkdirSync(STRIPPED, { recursive: true });
     const stripped = [`--allow-fs-read=${STRIP}`, ...both(STRIPPED).flatMap((p) => [`--allow-fs-read=${p}`, `--allow-fs-write=${p}`]), "--import", STRIP];
-    run(["--permission", ...reads, ...writes, `--allow-fs-read=${guard}`, ...stripped, "--import", guard, fs.realpathSync(path.join(root, "server", "main.ts"))], serverEnv, "agentbook-server");
+    run(["--permission", ...allowNetFlags(), ...reads, ...writes, `--allow-fs-read=${guard}`, ...stripped, "--import", guard, fs.realpathSync(path.join(root, "server", "main.ts"))], serverEnv, "agentbook-server");
     run(["--import", STRIP, cliMain, "run"], cliEnv, "agentbook-cli");
   }
   // The address answers once both halves do, and the CLI is connected to the server, when it's logged in.

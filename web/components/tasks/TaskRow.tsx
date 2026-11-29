@@ -15,6 +15,7 @@ import { linked } from "../thread/Plain.tsx";
 import { TaskCorner } from "../Visibility.tsx";
 import { sessionById } from "../worktrees/wips.ts";
 import { GroupChip, Opt, PageChip, WsChip } from "./Chips.tsx";
+import { BrandIcon } from "./connectors.tsx";
 import { ShipStrip, ships } from "./Ship.tsx";
 import { shipOfTask } from "../worktrees/ship.ts";
 import { atNames, cancelEdit, connectorName, deleteTask, editTask, groupById, me, moveEditing, moveTask, openNote, openTasks, saveTaskEdit, sendTask, sentOn, setUi, taskAgents, taskGoing, taskGroups, taskMine, taskPagesOf, taskPeople, tickTask, useTasksUi } from "./tasks.ts";
@@ -147,16 +148,28 @@ export function TaskOn({ t, from: says = true }: { t: TaskRow; from?: boolean })
   );
 }
 
-export function TaskSource({ t }: { t: TaskRow }) {
+export function TaskSource({ t, showKey = true }: { t: TaskRow; showKey?: boolean }) {
   const s = t.source;
-  if (!s?.url) return null;
-  return (
+  if (!s) return null;
+  const name = connectorName(s);
+  const kind = s.kind && /^[a-z0-9-]+$/i.test(s.kind) ? s.kind.toLowerCase() : "";
+  const cls = `chip chip--src${kind ? ` chip--src--${kind}` : ""}`;
+  const title = `${s.key || "The issue"}${s.state ? `, ${s.state}` : ""}, in ${name}`;
+  const body = (
     <>
-      {" "}
-      <a className="chip chip--src" href={webUrl(s.url) || "#"} target="_blank" rel="noopener" title={`${s.key || "The issue"}${s.state ? `, ${s.state}` : ""}, in ${connectorName(s)}`}>
-        {s.key || connectorName(s)}
-      </a>
+      <BrandIcon kind={s.kind} />
+      <span className="src-name">{name}</span>
+      {showKey && s.key ? <span className="src-key">{s.key}</span> : null}
     </>
+  );
+  return s.url ? (
+    <a className={cls} href={webUrl(s.url) || "#"} target="_blank" rel="noopener" title={title}>
+      {body}
+    </a>
+  ) : (
+    <span className={cls} title={title}>
+      {body}
+    </span>
   );
 }
 // What its connector says about a task: that it couldn't close or reopen its issue, or why it ticked it.
@@ -464,7 +477,12 @@ export function TaskRowItem({ t, chip = true, cut = 90, short = false, page = tr
           <a className="task-t" href={taskHref(t)}>
             {t.text}
           </a>
-          <TaskSource t={t} />
+          {t.source ? (
+            <>
+              {" "}
+              <TaskSource t={t} />
+            </>
+          ) : null}
           {ws ? (
             <>
               {" "}
@@ -547,12 +565,7 @@ export function SrcMark({ s }: { s: TaskRow["source"] }) {
   return svg(<circle cx="7" cy="7" r="5.6" fill="none" stroke="#a3abb5" strokeWidth="1.5" />);
 }
 export function TaskMark({ t }: { t: TaskRow }) {
-  if (t.source)
-    return (
-      <a className="task-mark" href={webUrl(t.source.url) || "#"} target="_blank" rel="noopener" title={`${t.source.key || "The issue"}${t.source.state ? `, ${t.source.state}` : ""}, in ${connectorName(t.source)}`}>
-        <SrcMark s={t.source} />
-      </a>
-    );
+  if (t.source) return <TaskSource t={t} showKey={false} />;
   const from = t.from && sessionById(t.from);
   if (from)
     return (
@@ -687,16 +700,18 @@ function TaskSub({ t, open, scope }: { t: TaskRow; open: boolean; scope?: Scope 
   }
   if (t.source) {
     const s = t.source;
-    bits.push(
-      <span className="task-src">
-        <SrcMark s={s} />
-        {s.state || connectorName(s)}
-      </span>,
-    );
-    if (s.url)
+    bits.push(<TaskSource t={t} showKey={false} />);
+    if (s.state)
+      bits.push(
+        <span className="task-src">
+          <SrcMark s={s} />
+          {s.state}
+        </span>,
+      );
+    if (s.url && s.key)
       bits.push(
         <a className="task-key" href={webUrl(s.url) || "#"} target="_blank" rel="noopener" title={`Open it in ${connectorName(s)}`}>
-          {s.key || connectorName(s)}
+          {s.key}
         </a>,
       );
   }

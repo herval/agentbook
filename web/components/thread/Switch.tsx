@@ -2,7 +2,8 @@
 // show them for a new thread, with the same menus. A pick takes over from its next turn (Codex's next turn, a Claude
 // Code session's next wake), or at once where its runtime switches a live session's mode (Antigravity's, DeepSeek's),
 // but for a move into Full access or out of it where that runs apart (caps.fullApart), which waits for a running turn;
-// until then its chip says so, with Undo. One open in a terminal shows what it runs and where to switch it.
+// until then its chip says so, with Undo. One open in a terminal shows what it runs and where to switch it, and one
+// open in Claude Desktop can be taken over from there.
 import { drivenBy, kindCaps, typedIn } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agentOf, useAgent } from "../../lib/store.ts";
@@ -12,6 +13,7 @@ import type { Mode } from "../../../plugin/shared/runtimes.ts";
 import { effortName, MODE_ROWS, modelName } from "../bar/compose-state.ts";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
+import { SureButton } from "../people/Settings.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 
 const capsOf = (s: Thread) => drivenBy(s)?.caps || kindCaps(agentOf(s.agent).kind);
@@ -30,6 +32,9 @@ export function ranOn(s: Thread, list: { id: string }[]) {
   const family = String(s.model || "").match(/^claude-([a-z]+)-/)?.[1];
   return list.find((x) => x.id === s.model || x.id === family)?.id || "";
 }
+
+// Whether it can be taken over from Claude Desktop, which ends it there so agentbook resumes it: between its turns.
+const takesOver = (s: Thread) => s.app === "desktop" && !!capsOf(s)?.resumes && !!s.session_id && s.rt?.kind === "interactive" && !s.busy;
 
 export const switchTo = (s: Thread, what: "model" | "effort" | "mode", value: string) => post(`/api/sessions/${encodeURIComponent(s.id)}/${what}`, { [what]: value });
 
@@ -78,7 +83,17 @@ export function SwitchChips({ s }: { s: Thread }) {
             <span className="opt-v">{p.text}</span>
           </span>
         ))}
-        <span className="opts-note">{where === "the terminal" ? "open in a terminal: /model and Shift+Tab there" : `open in ${where}: switch it there`}</span>
+        <span className="opts-note">
+          {where === "the terminal" ? "open in a terminal: /model and Shift+Tab there" : `open in ${where}: switch it there`}
+          {takesOver(s) && (
+            <>
+              {", or "}
+              <SureButton className="link-btn" ask="End it in Desktop?" title="agentbook ends it in Desktop, and what you send next resumes it here, on the model, effort and mode you pick" run={() => post(`/api/sessions/${encodeURIComponent(s.id)}/takeover`)}>
+                take it over
+              </SureButton>
+            </>
+          )}
+        </span>
       </div>
     );
   }

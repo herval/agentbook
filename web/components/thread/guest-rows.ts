@@ -29,8 +29,8 @@ export interface GuestRow {
 }
 
 // A guest is a thread of its own: what it says shows in the thread it's a guest in. The agents a thread can bring
-// in: those whose runtime takes guests (shared/runtimes.ts): the ones that work in a folder (Claude Code, Codex,
-// Hermes), and OpenClaw's, which go by the conversation.
+// in: those whose runtime takes guests (shared/runtimes.ts): the local runtimes that work in a folder, and
+// OpenClaw's, which go by the conversation.
 export const guestKind = (kind: string | null | undefined) => !!kindCaps(kind || DEFAULT_KIND)?.guests;
 const dataOf = () => getApp().data;
 // The machine an agent or a thread runs on: this one when it doesn't say, none for a cloud thread.

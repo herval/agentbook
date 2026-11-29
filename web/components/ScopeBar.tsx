@@ -419,7 +419,7 @@ function fbCount(name: ScopeName, lens: Lens, scope: Scope, f: string): string {
 // Timeline, a group's Add a thread. `bare`: on the page's background, above a list of cards, rather than inside the one
 // card that is the list. `sticky`: stays under the top bar as the list scrolls. `after`: what hangs under it (the
 // Feed's "N new"). `feed`: the list it narrows, where it isn't the page's (q/feed's, in the store).
-export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky, after }: { name: ScopeName; acts?: ReactNode; feed?: FeedList | null; title?: string; h1?: boolean; bare?: boolean; sticky?: boolean; after?: ReactNode }) {
+export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky, after, empty }: { name: ScopeName; acts?: ReactNode; feed?: FeedList | null; title?: string; h1?: boolean; bare?: boolean; sticky?: boolean; after?: ReactNode; empty?: boolean }) {
   const b = useBarState(name, feed);
   const data = useApp((s) => s.data);
   const q = useChrome((c) => c.q);
@@ -445,10 +445,11 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
   const groups = data?.groups || [];
   const H = isHere(name);
   const set = (b.statusSet ? 1 : 0) + SCOPE_KEYS.filter((k) => scope[k].length).length;
+  const hideFilters = !!empty && !set;
   const feedHead = name === "feed";
-  const keys = ((H ? HERE[name] : ["page", "agent", "workspace", "status"]) as ("status" | "agent" | "workspace" | "page")[]).filter((k) => !(feedHead && k === "page"));
+  const keys = hideFilters ? [] : ((H ? HERE[name] : ["page", "agent", "workspace", "status"]) as ("status" | "agent" | "workspace" | "page")[]).filter((k) => !(feedHead && k === "page"));
   // A page's threads say just the number, beside "Threads"; Tasks and Worktrees say what kind.
-  const count = feedHead ? "" : H ? (b.F && b.F.ask === hereAsk(name, route.id, b.here, b.status, q) ? String(b.F.counts.threads) : "") : fbCount(name, b.lens, scope, b.status);
+  const count = feedHead || hideFilters ? "" : H ? (b.F && b.F.ask === hereAsk(name, route.id, b.here, b.status, q) ? String(b.F.counts.threads) : "") : fbCount(name, b.lens, scope, b.status);
   const H1 = h1 ? "h1" : "h2";
   return (
     <div className={`list-head${bare ? " list-head--bare" : ""}${sticky ? " is-sticky" : ""}`} role="group" aria-label="Filters">

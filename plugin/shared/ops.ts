@@ -7,7 +7,7 @@
 // An op names what it changes by id (`post`, `lid`, `tid`…) and says only what changes. A field the store fills in
 // when it's left out (an id, a default) is optional here. `seq` and `at` are the store's own (Logged).
 
-import type { AnswerFile, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, ImageBuild, ImageDef, Iso, Loop, MachineCloud, NewsItem, OutboxEvent, PlanItem, PostPr, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, Workspace } from "./types.ts";
+import type { AnswerFile, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, ImageBuild, ImageDef, Iso, Loop, MachineCloud, NewsItem, OutboxEvent, PingRef, PlanItem, PostPr, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, Workspace } from "./types.ts";
 import type { GroupOp } from "./groups.ts";
 import type { Mode } from "./runtimes.ts";
 import type { GuestOp } from "./guests.ts";
@@ -38,7 +38,7 @@ export type SessionOp =
   | { t: "session.status"; post: string; state?: SessionState; text?: string; turn?: "start" | "end"; transcript?: string; failed?: string | null; app?: App }
   | { t: "session.gone"; post: string; reason?: string; ended?: Iso }
   | { t: "session.sleep"; post: string; reason?: string | null }
-  // Its headline (ab_post). A title it has stays: `rename`, the person asked for another.
+  // Its headline (ab_post). The machine records permission to replace an existing title in `rename`.
   | { t: "session.post"; post: string; title?: string; text?: string | null; rename?: boolean }
   // A result (ab_update), or agentbook's own line for a turn's changes or a pull request's.
   | { t: "session.update"; post: string; text: string; link?: string | null; changes?: TurnChanges; pr?: SessionUpdate["pr"]; notify?: boolean }
@@ -126,7 +126,7 @@ export type MessageOp =
   // `via`: where it was said ("dash", "terminal", "side", a channel); `ext`: its id in the agent's own record; `queue`:
   // one of yours that waits for the turn to end; `resume`: it resumes the thread; `intro`, `note`: what its machine
   // tells the agent before and after your words.
-  | { t: "message.add"; post: string; mid?: string; from: "human" | "agent"; via?: string; text?: string; file_id?: string | null; files?: string[]; when?: Iso; ext?: string; resume?: string | null; routine?: RoutineRef | null; queue?: boolean; command?: string; user?: string | null; intro?: string; note?: string; launch?: string }
+  | { t: "message.add"; post: string; mid?: string; from: "human" | "agent"; via?: string; text?: string; file_id?: string | null; files?: string[]; when?: Iso; ext?: string; resume?: string | null; routine?: RoutineRef | null; ping?: PingRef | null; queue?: boolean; command?: string; user?: string | null; intro?: string; note?: string; launch?: string }
   | { t: "message.release"; post: string; mid: string }
   | { t: "message.files"; post: string; ext: string; files: string[] }
   | { t: "message.text"; post: string; ext: string; text: string }
@@ -146,10 +146,10 @@ export type TodoOp =
 /* ---------- workspaces and tasks ---------- */
 
 export type WorkspaceOp =
-  | { t: "workspace.add"; wid: string; name: string; repo?: string | null; url?: string | null; folders?: Workspace["folders"]; owner?: string | null; visibility?: Visibility }
+  | { t: "workspace.add"; wid: string; name: string; repo?: string | null; url?: string | null; folders?: Workspace["folders"]; owner?: string | null; visibility?: Visibility; sync_issues?: Workspace["sync_issues"] }
   // Its level (null: private), or with `branch`, one of its worktrees' (null: as the workspace).
   | { t: "workspace.visibility"; wid: string; visibility: Visibility | null; branch?: string }
-  | { t: "workspace.update"; wid: string; name?: string; folders?: Workspace["folders"]; search_off?: boolean }
+  | { t: "workspace.update"; wid: string; name?: string; folders?: Workspace["folders"]; search_off?: boolean; sync_issues?: Workspace["sync_issues"] | null }
   | { t: "workspace.remove"; wid: string };
 
 // Who did something to a task, for its group's news (groups.ts's taskNews): a name, or the thread of an agent.
@@ -216,7 +216,7 @@ export type ServerOp =
   | { t: "feed.archive"; user: string; page: string; moved?: string; on?: boolean }
   // A thread started on a routine from its page (`key`, which routine; `lid`, the start it went out as).
   | { t: "routine.thread"; key: string; lid: string; agent?: string | null; user?: string | null }
-  | ({ t: "prefs.set"; user: string } & { [K in "auto_archive" | "private_terminals"]?: boolean })
+  | ({ t: "prefs.set"; user: string } & { [K in "auto_archive" | "private_terminals" | "agent_thread_titles"]?: boolean })
   // Threads Auto-archive archived; `skipped`, done already when it was turned on.
   | { t: "auto.archived"; user: string; posts: { post: string; why?: string | null; title?: string | null }[]; skipped?: boolean }
   // Private terminals: threads off every list while it's on (`posts`), or back (`clear`).

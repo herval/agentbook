@@ -12,7 +12,7 @@ import { personHref } from "../../lib/route.ts";
 import { loadPeople } from "../../lib/session.ts";
 import { getApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { ContactState, ContactsList, Person, RemoteInfo } from "../../lib/types.ts";
+import type { ContactState, ContactsList, DoorStatus, Person, RemoteInfo } from "../../lib/types.ts";
 import { PersonAvatar } from "../Avatar.tsx";
 import { day } from "../agents/words.ts";
 import { Icon } from "../Icon.tsx";
@@ -197,13 +197,17 @@ function Suggest({ d, reload }: { d: ContactsList; reload: () => unknown }) {
     );
   return q0.trim() ? (
     <div className="fb-menu">
-      <p className="fl-none">{isInvite(q0) ? "Your ask goes to whoever this invite link is for." : "Nobody here called that. For someone on another agentbook, paste the invite link they gave you."}</p>
+      <p className="fl-none">{isInvite(q0) ? "Your ask goes to whoever this invite link is for." : "This agentbook knows nobody by that name. For someone on another agentbook, paste the invite link they gave you."}</p>
     </div>
   ) : null;
 }
 function AddBox({ d, reload }: { d: ContactsList; reload: () => unknown }) {
   const { adding, q, note, suggest } = useCt();
   const input = useRef<HTMLInputElement>(null);
+  // An @username finds only people this agentbook knows already: its own accounts, and anyone added before by their
+  // invite link. The relay keeps no names, so someone new elsewhere is reached by their invite link alone, and on most
+  // agentbooks, one person's, there's no one to name at first.
+  const others = useApp((s) => (s.people || []).some((x) => x.username !== s.me?.username && !x.deleted && !x.disabled));
   useEffect(() => {
     if (adding) input.current?.focus();
   }, [adding]);
@@ -223,16 +227,19 @@ function AddBox({ d, reload }: { d: ContactsList; reload: () => unknown }) {
         return ask(r.data.user.username);
       });
     const who = q.trim().replace(/^@/, "").toLowerCase();
-    if (!who) return void toast("Who? Type their @username, or paste their invite link.");
+    if (!who) return void toast(others ? "Who? Paste their invite link, or type their @username." : "Paste the invite link they gave you.");
     const u = (s.people || []).find((x) => x.username === who);
     if (u && u.username !== s.me?.username) return void ask(u.username);
-    toast(`Nobody here is @${who}. For someone on another agentbook, paste the invite link they gave you.`);
+    toast(`This agentbook knows no @${who}. For someone on another agentbook, paste the invite link they gave you.`);
   };
   return (
     <div className="fl-add">
-      <p>Ask someone here by their @username, or someone on another agentbook by pasting the invite link they gave you. You're contacts once they say yes: each of you sees what the other made public.</p>
+      <p>
+        Paste the invite link someone on another agentbook gave you{others ? ", or type the @username of someone this agentbook knows already" : ""}. You're contacts once they say yes: each of
+        you sees what the other made public.
+      </p>
       <form onSubmit={submit}>
-        <input ref={input} value={q} placeholder="@username or an invite link" autoComplete="off" spellCheck={false} aria-label="Who to ask" onChange={(e) => setCt({ q: e.target.value, suggest: true })} onKeyDown={(e) => e.key === "Escape" && setCt({ adding: false })} />
+        <input ref={input} value={q} placeholder={others ? "Their invite link, or an @username" : "Their invite link"} autoComplete="off" spellCheck={false} aria-label="Who to ask" onChange={(e) => setCt({ q: e.target.value, suggest: true })} onKeyDown={(e) => e.key === "Escape" && setCt({ adding: false })} />
         <input value={note} placeholder="A line for them (optional)" maxLength={500} aria-label="A line for them" onChange={(e) => setCt({ note: e.target.value })} onKeyDown={(e) => e.key === "Escape" && setCt({ adding: false })} />
         <button className="btn btn--dark btn--sm" type="submit">
           Ask
@@ -246,7 +253,41 @@ function AddBox({ d, reload }: { d: ContactsList; reload: () => unknown }) {
   );
 }
 
-export function ContactsBox({ contacts: d, reload }: { contacts: ContactsList | null; reload: () => unknown }) {
+// Your door (server/door.ts) and your invite link: how someone on another agentbook asks to be your contact, since
+// nobody can look anyone up. You give it to whoever you like; it says who you are and where your door is, and nothing
+// else.
+function InviteLink({ door }: { door: DoorStatus }) {
+  const copy = () => {
+    if (!door.invite) return;
+    navigator.clipboard?.writeText(door.invite).then(
+      () => toast("Your invite link is copied: send it to them yourself."),
+      () => toast("It didn't copy: select the link and copy it."),
+    );
+  };
+  if (door.state === "up" && door.invite)
+    return (
+      <div className="fl-invite">
+        <p>Your invite link. Give it to someone on another agentbook, and they can ask to be your contact with it.</p>
+        <div>
+          <input readOnly value={door.invite} aria-label="Your invite link" onFocus={(e) => e.currentTarget.select()} />
+          <button className="btn btn--dark btn--sm" type="button" onClick={copy}>
+            Copy
+          </button>
+        </div>
+      </div>
+    );
+  return (
+    <p className="fl-invite fl-invite--off">
+      {door.state === "elsewhere"
+        ? `Your door runs on ${door.machine}: your invite link and contacts on other agentbooks are on its page.`
+        : door.state === "starting"
+          ? "Your door is starting. Your invite link shows here once it's up."
+          : `No door here, so nobody on another agentbook can add you as a contact yet${door.why ? `: ${door.why}` : "."}`}
+    </p>
+  );
+}
+
+export function ContactsBox({ contacts: d, door, reload }: { contacts: ContactsList | null; door?: DoorStatus | null; reload: () => unknown }) {
   useApp((s) => s.people); // names, as everyone's are known
   if (!d)
     return (
@@ -281,6 +322,7 @@ export function ContactsBox({ contacts: d, reload }: { contacts: ContactsList | 
           Add a contact
         </button>
       </h3>
+      {door ? <InviteLink door={door} /> : null}
       <AddBox d={d} reload={reload} />
       {rows.length ? (
         <ul className="fl-list">

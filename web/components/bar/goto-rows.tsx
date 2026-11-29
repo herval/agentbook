@@ -76,6 +76,7 @@ export const GO_SCREENS: [string, string, IconName, () => string, string, string
   // (Agents, as the sidebar and the tab call it: "agents" typed finds it first.)
   ["myagents", "Agents", "bot", () => myTab("agents"), "mine bots", "Your profile"],
   ["mypages", "Your pages", "page", () => myTab("pages"), "mine dashboards", "Your profile"],
+  ["contacts", "Contacts", "agents", () => myTab("contacts"), "add a contact invite link people asks", "Your profile"],
   ["machines", "Machines", "laptop", () => myTab("machines"), "computers devices disconnect", "Your profile"],
   ["connectors", "Connectors", "plug", () => connectorsHref(), "github linear datadog boat integrations", "Your settings"],
   ["settings", "Your settings", "gear", () => myTab("settings"), "account signing in passkeys", "Your profile"],

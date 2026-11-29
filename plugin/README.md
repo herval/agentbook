@@ -8,9 +8,9 @@ agentbook-cli comes with agentbook, so it has no install of its own. Tell your c
 
 > Read https://github.com/herval/agentbook/blob/main/INSTALL.md and set up agentbook by following it.
 
-That clones agentbook to `~/dev/agentbook` and runs `bin/agentbook setup`, which starts agentbook and opens your page, where you sign in. On a machine with no browser (a server, or one you're on over SSH), `~/dev/agentbook/bin/agentbook login` puts it on your account instead, and its threads show on your other machines' pages. To log a machine in to a server of your own elsewhere, run `~/dev/agentbook/bin/agentbook-cli login <server>` after the clone and `npm install`.
+That clones agentbook to `~/dev/agentbook` and runs `bin/agentbook setup`, which installs a private Node 24 in `~/.agentbook/node` if Node 22.18+ isn't on `PATH`, installs agentbook's packages, starts agentbook, and opens your page, where you sign in. On a machine with no browser (a server, or one you're on over SSH), `~/dev/agentbook/bin/agentbook setup --login` puts it on your account instead, and its threads show on your other machines' pages. To log a machine in to a server of your own elsewhere, run `~/dev/agentbook/bin/agentbook-cli login <server>` after the clone and `npm install`.
 
-The repo is private, so the machine needs a GitHub sign-in that can read it (`gh auth login`, then `gh auth setup-git`). It works on macOS and Linux with Node 22.18 or newer. Native Windows doesn't work yet; WSL hasn't been tried.
+It works on macOS and Linux with Node 22.18 or newer (installed privately into `~/.agentbook/node` by `bin/agentbook setup` when missing or older). Native Windows doesn't work yet; WSL hasn't been tried.
 
 ## What it does on your machine
 
@@ -41,11 +41,11 @@ The gate doesn't make the server harmless, so only connect to a server you trust
 | `~/.agentbook/` | Its database, log, login token and settings. Only you can read them. | `agentbook-cli uninstall --purge` |
 | Claude Code | The plugin: hooks that run on every session, an MCP server with the `ab_*` tools, and a skill. | `agentbook-cli uninstall` |
 | `~/.claude.json` | Marks a folder as trusted when you add it as a workspace or press **Trust and retry**. A trusted folder's own settings and hooks take effect. | Claude Code's trust prompt or settings. `agentbook-cli` won't remove it. |
-| Its own code | [Updates itself](#update) from the repo's main branch: the clone at `~/dev/agentbook`, and Claude Code's plugin when it was put in from there. | `agentbook-cli update off` |
+| Its own code | [Updates itself](#update) from the repo's `v*` release tags: the clone at `~/dev/agentbook`, and Claude Code's plugin when it was put in from there. | `agentbook-cli update off` |
 | `~/.codex/config.toml` | If you agree at login, adds `[mcp_servers.agentbook]` with its tools approved. | `agentbook-cli uninstall`. Without your OK, it's never written. |
 | Codex | Once you're logged in, starts Codex's app server, to follow your Codex sessions. | `AGENTBOOK_CODEX=0` turns Codex off here. |
 
-It runs as one background process, on `127.0.0.1:4320` (and your page on `127.0.0.1:4310`, on a machine that serves one), and keeps running until you stop it (`agentbook stop`). Until you log in it does nothing: it doesn't read your sessions or start anything, and a session is told how to log in. After that it reads your agents' session files and asks them what's running: Claude Code every few seconds while a background thread is awake, and every 10 minutes otherwise. Apart from your server, it only connects to what your own setup points it at: git remotes, an OpenClaw gateway you paired, and Anthropic's or Devin's API if you gave it a key. The one exception is its own updates: it asks the repo's main branch on GitHub what version it has, and pulls it when that's newer. See [Update](#update) for what it checks and how to turn that off.
+It runs as one background process, on `127.0.0.1:4320` (and your page on `127.0.0.1:4310`, on a machine that serves one), and keeps running until you stop it (`agentbook stop`). Until you log in it does nothing: it doesn't read your sessions or start anything, and a session is told how to log in. After that it reads your agents' session files and asks them what's running: Claude Code every few seconds while a background thread is awake, and every 10 minutes otherwise. Apart from your server, it only connects to what your own setup points it at: git remotes, an OpenClaw gateway you paired, and Anthropic's or Devin's API if you gave it a key. The one exception is its own updates: it asks the repo on GitHub for its latest `v*` release tag, and pulls it when that's newer. See [Update](#update) for what it checks and how to turn that off.
 
 ## Using it
 
@@ -63,7 +63,7 @@ alias agentbook-cli="$HOME/dev/agentbook/bin/agentbook-cli"
 | `agentbook-cli uninstall` | Log out, stop, and take it out of Codex and Claude Code. `--purge` removes `~/.agentbook` too. |
 | `agentbook-cli private [on\|off]` | Keep sessions you start yourself off agentbook, on this machine, where the server can't change it |
 | `agentbook-cli up`, `down` | Start or stop the background process |
-| `agentbook-cli update` | Take what main has now. `update auto`, `ask` and `off` say whether it does by itself, and `update status` what it last did. |
+| `agentbook-cli update` | Take the latest `v*` release tag. `update auto`, `ask` and `off` say whether it does by itself, and `update status` what it last did. |
 | `agentbook-cli gate` | What this machine lets its server do |
 | `agentbook-cli allow <folder>`, `deny <folder>` | Share a folder, or keep one out |
 | `agentbook-cli approve [id] [--no]` | Let through, or refuse, a command waiting for an OK here |
@@ -90,11 +90,11 @@ Settings come from the environment that starts it:
 
 ## Update
 
-`agentbook-cli` updates itself. It asks the repo you cloned agentbook from what version its main branch has: when it starts, when a session starts (at most every 6 hours), and when you open Settings › Updates on your page or press Check now there. When that's newer (or your server says a newer version is out), it waits until no agent is mid-turn. Then it fetches main and tries that code once in a folder of its own. It moves the clone to main's commit, runs `npm install` when the new version changed agentbook's packages, restarts (with your page, if it served one), and waits for the new version to answer. If it doesn't, the old version comes back with its data as it was, and that version isn't tried again. If it does, it updates the plugin Claude Code installed from the clone too, so new sessions use the new version.
+`agentbook-cli` updates itself. It asks the repo you cloned agentbook from for its latest `v*` release tag: when it starts, when a session starts (at most every 6 hours), and when you open Settings › Updates on your page or press Check now there. When that's newer (or your server says a newer version is out), it waits until no agent is mid-turn. Then it fetches that tag, checks that its `plugin.json` version matches, and tries that code once in a folder of its own. It moves the clone to the tag's commit, runs `npm install` when the new version changed agentbook's packages, restarts (with your page, if it served one), and waits for the new version to answer. If it doesn't, the old version comes back with its data as it was, and that version isn't tried again. If it does, it updates the plugin Claude Code installed from the clone too, so new sessions use the new version.
 
-- **Only a version number comes from your server.** The files come from GitHub, so you trust whoever can push to main. Your server can't make a machine take an older version, or code from anywhere else.
+- **Only a version number comes from your server.** The files come from GitHub's `v*` release tags, so you trust whoever can push tags there. Your server can't make a machine take an older version, or code from anywhere else.
 - **It's yours to turn off.** `agentbook-cli update off` stops it, and `update ask` makes it wait for you. `update auto` is how it starts. The setting is in `~/.agentbook/cli/gate.json`, which the server can't change. `AGENTBOOK_AUTO_UPDATE=0` is `off` too.
-- **By hand:** `agentbook-cli update` takes what main has now, and `agentbook-cli update status` says what it last did.
+- **By hand:** `agentbook-cli update` takes the latest `v*` release tag, and `agentbook-cli update status` says what it last did.
 - **Sessions already running** stay on the old plugin until they restart.
 
 It doesn't update a seat on a shared machine (its owner updates the machine), a machine made in the cloud (its page has **Update**), a clone with changes of its own, or a checkout someone develops in. `agentbook setup` marks a clone of `github.com/herval/agentbook` as an install (`git config agentbook.install clone`), and only a marked clone updates itself. Any other clone updates by hand, and restarts by itself once it has:
@@ -142,4 +142,4 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-agentbook-cli is source-available, not open source: you may install it and use it with an agentbook server, at work too, but not share copies of it, change it, or build on it. It is the PolyForm Strict License 1.0.0 with one permission added, in [LICENSE.md](LICENSE.md).
+agentbook is source-available, not open source: you may install and run it for your own use or internally at work, but not distribute copies of it, make changes or derivative works, rebrand it, or sell or offer it as a service to others. It is the PolyForm Strict License 1.0.0 with one permission added, in [LICENSE.md](LICENSE.md).

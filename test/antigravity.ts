@@ -334,6 +334,19 @@ try {
   await server.restart("agentbook-cli");
   check(await said(id, `Done: ${tasksCut(["npm run build"])}`), "a restart, which stops agy and its background tasks, picks the thread up by itself, telling agy it won't hear from that task");
   check(await idle(id), "and then the thread ends that turn as any other");
+
+  // Brought into another thread as a guest.
+  await post("/api/hello", { proc: "box-host", label: "swallow", agent: "Claude", session_id: "sess-host", cwd: project });
+  const guestAsk = "@Antigravity check the migration";
+  const brought = await post("/api/sessions/sess-host/guests", { agent: "antigravity", text: guestAsk });
+  const guestHost = await until(async () => {
+    const d = await detail("sess-host");
+    return d.messages?.some((m) => m.agent === "antigravity" && m.from === "agent") && d;
+  });
+  const guestId = guestHost?.guests?.find((g) => g.agent === "antigravity")?.id;
+  const guestOwn = guestId ? await detail(guestId) : null;
+  const guestPrompt = acp("session/prompt").find((c) => c.params.sessionId === guestId)?.params?.prompt?.map((p) => p.text).join("\n") || "";
+  check(brought.status === 200 && guestHost && /You're a guest there/.test(guestPrompt) && guestOwn?.guest_of?.id === "sess-host" && guestOwn.prompt === guestAsk && guestOwn.messages?.[0]?.text === guestAsk, "Antigravity joins a thread as a guest, keeping its prompt clean of the guest brief");
 } catch (e) {
   failures++;
   console.error(e);

@@ -5,12 +5,14 @@ import { Fragment, useState } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
 import { create } from "zustand";
 import { getJSON, post } from "../../lib/api.ts";
-import { hiddenAgent, seniority, startable } from "../../lib/agents.ts";
+import { hiddenAgent, repoName, seniority, startable } from "../../lib/agents.ts";
 import { webUrl } from "../../lib/format.ts";
+import { connectorsHref, go } from "../../lib/route.ts";
 import { signedOut } from "../../lib/session.ts";
-import { agentOf, getApp } from "../../lib/store.ts";
+import { agentOf, getApp, setApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { AgentSeen, ConnectorKind, ConnectorRow, GhApp, GhInstalls, GhSignin, GhSigninPoll } from "../../lib/types.ts";
+import type { WorkspaceIssueSync } from "../../../plugin/shared/types.ts";
 import { Icon } from "../Icon.tsx";
 
 /* ---------- connectors: other tools whose work comes in as tasks ---------- */
@@ -65,6 +67,20 @@ const BRAND_SVG: Record<string, ReactNode> = {
     </svg>
   ),
 };
+
+export function BrandIcon({ kind }: { kind?: string }) {
+  const known = kind ? BRAND_SVG[kind] : null;
+  return <span className="src-ico" aria-hidden="true">{known || <Icon name="plug" />}</span>;
+}
+
+export const TASK_CONNECTOR_KINDS = new Set(["linear", "github"]);
+export const taskConnectorsOf = (list: ConnectorRow[] | undefined): ConnSeen[] =>
+  ((list || []) as ConnSeen[]).filter((c) => !c.off && TASK_CONNECTOR_KINDS.has(c.kind));
+
+export function BrandMark({ kind }: { kind: string }) {
+  const known = BRAND_SVG[kind];
+  return <span className={`brand-ico${known ? ` brand-ico--${kind}` : ""}`}>{known || <Icon name="plug" />}</span>;
+}
 
 export function ConnectorBrand({ kind, cat, size = "" }: { kind: string; cat?: ConnectorCategory; size?: "" | "sm" }) {
   const known = BRAND_SVG[kind];
@@ -169,6 +185,12 @@ export const reloadConnectors = () => setConnUi((s) => ({ seq: s.seq + 1 }));
 export const openForm = (which: string) => setConnUi({ edit: which, removing: null });
 // Close the form, with any sign-in under way and the token toggle.
 export const closeForm = () => setConnUi({ edit: null, signin: null, token: false });
+// Navigate to Connectors, optionally opening the setup form for a specific kind.
+export function goConnect(kind?: string) {
+  if (kind) openForm(`new:${kind}`);
+  else closeForm();
+  go(connectorsHref());
+}
 
 // Sync a connector now (or check its keys): what went wrong is said, and Connectors reads its list again.
 export async function syncConnector(id: string) {
@@ -277,3 +299,86 @@ export const taskAgents = (keep: string | null | undefined): AgentSeen[] => {
   const list: AgentSeen[] = (getApp().data?.agents || []).filter((a) => startable(a) && !hiddenAgent(a)).sort((a, b) => seniority(a).localeCompare(seniority(b)));
   return keep && !list.some((a) => a.id === keep) ? [...list, agentOf(keep)] : list;
 };
+
+const ISSUE_MODES: readonly { value: WorkspaceIssueSync; short: string; full: string; title: string }[] = [
+  { value: "off", short: "Off", full: "Off", title: "Don't sync issues from this repo" },
+  { value: "assigned", short: "Assigned", full: "Assigned to me", title: "Sync open issues assigned to you" },
+  { value: "all", short: "All", full: "All open", title: "Sync all open issues in this repo" },
+];
+
+function repoMatchesTeams(repo: string | null | undefined, teams: unknown): boolean {
+  const slug = repo ? repoName(repo).toLowerCase() : "";
+  if (!slug || !slug.includes("/")) return false;
+  const list = Array.isArray(teams) ? teams.map((x) => String(x).toLowerCase()).filter(Boolean) : [];
+  if (!list.length) return true;
+  const org = slug.split("/")[0];
+  return list.includes(slug) || list.includes(org);
+}
+
+// Effective issue sync mode for a GitHub-backed workspace: explicit per-workspace choice wins,
+// otherwise inherits legacy connector-wide "issues" sync if enabled for its repo/org.
+export function effectiveIssueSync(w: { repo?: string | null; sync_issues?: WorkspaceIssueSync }, gh?: { states?: string[]; teams?: unknown; off?: boolean } | null): WorkspaceIssueSync {
+  if (w.sync_issues === "off" || w.sync_issues === "assigned" || w.sync_issues === "all") return w.sync_issues;
+  if (gh && !gh.off && gh.states?.includes("issues") && repoMatchesTeams(w.repo, gh.teams)) return "assigned";
+  return "off";
+}
+
+export async function setWorkspaceIssueSync(wid: string, sync: WorkspaceIssueSync): Promise<boolean> {
+  const r = await post<{ sync_issues?: WorkspaceIssueSync | null }>(`/api/workspaces/${encodeURIComponent(wid)}/issues`, { sync });
+  if (!r.ok) {
+    toast(r.data.error || "That didn't save. Try again.");
+    return false;
+  }
+  const next = r.data.sync_issues;
+  setApp((s) =>
+    s.data?.workspaces
+      ? {
+          data: {
+            ...s.data,
+            workspaces: s.data.workspaces.map((x) => (x.id === wid ? (next ? { ...x, sync_issues: next } : (({ sync_issues: _, ...rest }) => rest)(x)) : x)),
+          },
+        }
+      : {},
+  );
+  return true;
+}
+
+export function IssueSyncSeg({
+  value,
+  disabled,
+  compact = false,
+  label = "GitHub issue sync",
+  className = "",
+  onChange,
+}: {
+  value: WorkspaceIssueSync;
+  disabled?: boolean;
+  compact?: boolean;
+  label?: string;
+  className?: string;
+  onChange: (next: WorkspaceIssueSync) => void;
+}) {
+  return (
+    <span className={`seg${className ? ` ${className}` : ""}`} role="radiogroup" aria-label={label}>
+      {ISSUE_MODES.map((m) => {
+        const on = value === m.value;
+        return (
+          <button
+            key={m.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            className={on ? "is-on" : undefined}
+            title={m.title}
+            disabled={disabled}
+            onClick={() => {
+              if (!on) onChange(m.value);
+            }}
+          >
+            {compact ? m.short : m.full}
+          </button>
+        );
+      })}
+    </span>
+  );
+}

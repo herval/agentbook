@@ -1,5 +1,5 @@
 // Your settings, on your profile (#/people/<you>/settings): a menu on the left that jumps to each, and each in its own
-// card: Threads (Auto-archive, Private terminals), Passkeys, Connectors, Updates (agentbook on your machines),
+// card: Threads, Passkeys, Connectors, Updates (agentbook on your machines),
 // Signing in (with Google), Signing out and Delete account. Agents are managed on the profile’s Agents tab.
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -14,9 +14,11 @@ import { toast } from "../../lib/toast.ts";
 import type { AuthInfo, Passkeys } from "../../lib/types.ts";
 
 type Prefs = NonNullable<AuthInfo["prefs"]>;
-type PrefKey = "auto_archive" | "private_terminals";
+type PrefKey = "auto_archive" | "private_terminals" | "agent_thread_titles";
 import { Icon } from "../Icon.tsx";
+import { ErrorBox } from "../ErrorBox.tsx";
 import type { IconName } from "../Icon.tsx";
+import { InstallSettingsBox } from "../InstallApp.tsx";
 import { day } from "../agents/words.ts";
 import { copyText, useSessionKey } from "./signing.ts";
 
@@ -54,11 +56,10 @@ export function SureButton({ ask, className = "btn btn--sm", title, run, childre
   );
 }
 
-// What agentbook does with your threads (prefs on the server): Auto-archive, and Private terminals. Both off until you
-// turn them on.
 const THREAD_PREFS: [PrefKey, string, string][] = [
   ["auto_archive", "Auto-archive", "When a thread's pull request merges, or everything on its branch lands on main, it's archived once its turn ends. The bell says which, with a link. Threads already done stay as they are."],
   ["private_terminals", "Private terminals", "Only threads started in agentbook show here. Anything started elsewhere stays on your machines, and nothing about it is sent here. That covers claude or codex in a terminal, your editor or the desktop app, and a chat with an OpenClaw or Hermes agent on Discord or Telegram."],
+  ["agent_thread_titles", "Let agents rename threads", "Allow agents to update a thread's title when its topic changes. When off, agents rename threads only at your request."],
 ];
 function PrefSwitch({ k, title, small }: { k: PrefKey; title: string; small: string }) {
   const on = useApp((s) => !!s.auth.prefs?.[k]);
@@ -291,12 +292,19 @@ function UpdatesBox() {
             const checked = u?.checked ? (u.checked.error ? `couldn't check ${agoText(u.checked.at)}: ${u.checked.error}` : `checked ${agoText(u.checked.at)}`) : "";
             let say: ReactNode;
             let act: ReactNode = null;
+            let failedBox: ReactNode = null;
             if (!m.cli || !u) say = "Its agentbook is from before it could update itself: update it there (README, Update).";
             else if (u.state === "updating") say = `Updating to ${to} now.`;
             else if (u.mode === "none") say = `Not updated from here: ${u.why || "it isn't an install"}.`;
             else if (u.state === "failed") {
-              say = `It couldn't update to ${to}: ${u.error || "it didn't say why"}`;
-              act = button("Try again", () => update(m.name));
+              failedBox = (
+                <ErrorBox
+                  className="err-box--compact"
+                  title={`Couldn't update to ${to}`}
+                  text={u.error || "It didn't say why."}
+                  actions={button("Try again", () => update(m.name), true)}
+                />
+              );
             } else if (u.state === "behind" && u.mode === "off") say = <>{to} is out. Updates are off on it: <code>agentbook-cli update auto</code> there turns them on.</>;
             else if (u.state === "behind") {
               say = `${to} is out${u.mode === "auto" ? ": it updates itself once no agent is mid-turn" : ""}.`;
@@ -314,10 +322,13 @@ function UpdatesBox() {
                   <b>
                     {m.name} {m.cli ? <code>v{m.cli.replace(/^v/, "")}</code> : null}
                   </b>
-                  <small>
-                    {m.online ? null : <>Off{m.seen ? ` since ${agoText(m.seen)}` : ""}. </>}
-                    {say}
-                  </small>
+                  {(!m.online || say) && (
+                    <small>
+                      {m.online ? null : <>Off{m.seen ? ` since ${agoText(m.seen)}` : ""}. </>}
+                      {say}
+                    </small>
+                  )}
+                  {failedBox}
                 </span>
                 {act}
               </li>
@@ -414,7 +425,7 @@ function DeleteBox() {
 export function SettingsNav({ username, sub, keys }: { username: string; sub?: string | null; keys: Passkeys | null }) {
   const connectors = useApp((s) => s.data?.connectors);
   const on = useSetNav((s) => s.on);
-  const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signin", "lock", "Signing in"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
+  const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["app", "phone", "App"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signin", "lock", "Signing in"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
   const base = `${personHref(username, "settings")}`;
   const jump = (e: React.MouseEvent, k: string) => {
     e.preventDefault();
@@ -455,6 +466,9 @@ export function SettingsCards({ keys, reload }: { keys: Passkeys | null; reload:
     <>
       <div>
         <ThreadPrefsBox />
+      </div>
+      <div>
+        <InstallSettingsBox />
       </div>
       <div>
         <PasskeysBox keys={keys} reload={reload} />

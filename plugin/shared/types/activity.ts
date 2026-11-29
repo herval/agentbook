@@ -2,6 +2,7 @@
 
 import type { Mode } from "../runtimes.ts";
 import type { DoneBy, Iso, RoutineRef, Visibility } from "./common.ts";
+import type { PingRef } from "./guests.ts";
 import type { TurnShape } from "./shapes.ts";
 import type { RunState, ThreadLife } from "./threads.ts";
 
@@ -179,6 +180,7 @@ export interface Message {
   // Its id in the agent's own record of the session (OpenClaw's history).
   ext?: string;
   routine?: RoutineRef;
+  ping?: PingRef;
   // One of yours waiting for its thread's turn to end.
   queued?: true;
   // It waited in the queue.
@@ -218,6 +220,7 @@ export interface MessageEvent {
   files: AnswerFile[];
   command?: string;
   user?: string;
+  ping?: PingRef;
 }
 export interface FileEvent {
   type: "file";

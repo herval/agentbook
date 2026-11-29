@@ -21,10 +21,11 @@ import { viewForReq } from "./views.ts";
 import { postLink } from "./cli.ts";
 import { uploadsOf } from "./threads.ts";
 import { workspacesNamed } from "./workspaces.ts";
+import { agentsNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { whoOf } from "./groups.ts";
-import { NOT_A_GUEST, byTime, guestKind, guestPost, guestSaid, guestsSeen, guestsShown, joinAs, joinable, sinceJoined, threadNewsFor } from "./guests.ts";
+import { NOT_A_GUEST, byTime, guestKind, guestPost, guestSaid, guestsSeen, guestsShown, handlePingGrant, joinAs, joinable, pingView, resetPingHops, sinceJoined, threadNewsFor } from "./guests.ts";
 import { launchId, modeFor } from "./launch.ts";
 
 // A thread of a person's, kept here with no machine behind it (talks.ts). Each agent @-ed in it joins it as a guest:
@@ -106,7 +107,7 @@ export function talkRecord(req: Viewer, t: Talk) {
     messages: said.length,
     last_messages: said.slice(-3),
     guests: gs,
-    ...(mine ? { people: threadPeopleRows(t.id) } : {}),
+    ...(mine ? { ping: pingView(t.id), people: threadPeopleRows(t.id) } : {}),
   };
 }
 // Where an agent on machine D works for it: its workspace's checkout there; else null, and it works in a folder of the
@@ -218,7 +219,7 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
   const m = t.messages.find((x) => x.id === b.mid);
   if (!m) return fail(res, 404, "No such message");
   const seen = pagesSeenBy(req.user);
-  const named = mentionNote(m.text, seen, Date.now(), workspacesNamed(req.user, m.text), { notes: notesNamed(req.user, m.text) });
+  const named = mentionNote(m.text, seen, Date.now(), workspacesNamed(req.user, m.text), { notes: notesNamed(req.user, m.text), threads: threadsNamed(req, m.text), agents: agentsNamed(req, m.text) });
   const on = guestsOf(state, t.id).filter((g) => !g.removed);
   const known = b.agent ? agentRef(str(b.agent, 200)) : null;
   if (b.agent && (!known || !isOwner(req, known.D))) return fail(res, 403, "Only an agent's owner can give it work.");
@@ -229,6 +230,7 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
     if (!gp) return fail(res, 409, "It's still starting: send it again in a moment.");
     // Marked sent first, so what it hears with it doesn't have it twice.
     commit({ t: "talk.sent", tid: t.id, mid: m.id, to: g.id });
+    resetPingHops(gp.id);
     const note = [named, threadNewsFor(gp.id)].filter(Boolean).join("\n\n");
     const busy = sessionDetail(gp.D.store.state, gp.local)?.effective === "working";
     return steer(req, res, gp.D, "post.deliver", { post: gp.local, text: m.text, files: m.files || [], ...(note ? { note } : {}), ...(busy ? { queue: true } : {}) }, { done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
@@ -267,6 +269,12 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
   await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: m.text, files: m.files || [], ...(root ? { root } : folders ? { for_talk: t.id } : {}), note, ...(mode ? { mode } : {}), ...(levelOf(t.visibility) === "public" ? { visibility: "public" } : {}) }, { wait: 60e3, sending, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
   // Its machine wouldn't start it: it isn't in it.
   if (gid && res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
+});
+// Allow or revoke peer pings between agents in this talk.
+route("POST", "/api/talks/:id/ping", async (req, res, { params }) => {
+  const t = talkOr404(req, res, params.id, "own");
+  if (!t) return;
+  await handlePingGrant(req, res, t.id);
 });
 // Take a guest out (`remove`, its thread): what it said stays.
 route("POST", "/api/talks/:id/guests", async (req, res, { params }) => {

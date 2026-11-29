@@ -151,8 +151,8 @@ async function main() {
   const mirror = (from: "human" | "agent", text: string | null | undefined) => text && call("POST", "/messages", { from, via: "terminal", text: String(text).slice(0, 12000) }).catch(() => {});
   // Events from agentbook, consumed now.
   // `news`: with what changed in its group since it last heard, even when nothing else waits (a prompt).
-  const takeEvents = async (news = false): Promise<OutboxEvent[]> => {
-    const { events } = await call("GET", `/events?ack=1${news ? "&news=1" : ""}`);
+  const takeEvents = async (news = false, timeout?: number): Promise<OutboxEvent[]> => {
+    const { events } = await call("GET", `/events?ack=1${news ? "&news=1" : ""}`, undefined, timeout);
     return events.map((e) => e.event).filter((e) => e.type !== "permission");
   };
 
@@ -359,7 +359,9 @@ async function main() {
         }
         idle = true;
         if (!r.events.some((e) => e.event.type !== "permission")) continue;
-        const events = await takeEvents().catch(() => []);
+        // Unlike the hooks beside it, this one has days: it waits for its take as long as for its poll, so a loaded
+        // agentbook-cli slows what you sent rather than leaving it for a hook that's no longer there.
+        const events = await takeEvents(false, 60e3).catch(() => []);
         if (!events.length) continue;
         await status("working", FROM_DASH[events[0].type] || "Handling what you sent from agentbook", { turn: "start" }).catch(() => {});
         await new Promise((done) => process.stderr.write(`New from agentbook while you were idle:\n${events.map((e) => `- ${describe(e)}`).join("\n")}\nHandle these now. Reply to comments with ab_reply.`, done));

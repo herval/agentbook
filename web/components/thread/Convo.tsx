@@ -118,7 +118,7 @@ export function Convo({ s, detail, steps, turn = 0, qs }: { s: ThreadDetail; det
   // Collapsed as on the feed: its last three messages under "View all N messages", with what's still waiting wherever
   // it is: a question still open, a worker still going. Whole while you search, so what you searched for shows.
   const cut = all || q || s.messages.length <= 3 ? 0 : convo.indexOf(convo.filter((c) => c.said).at(-3));
-  const shown = cut ? convo.filter((c, i) => i >= cut || c.open || c.workers?.some((w) => workerGoing(w) && !atEnd.has(w))) : convo;
+  const shown = cut ? convo.filter((c, i) => i >= cut || c.open || c.m?.failed || c.workers?.some((w) => workerGoing(w) && !atEnd.has(w))) : convo;
   const more = cut ? (
     <button className="more-c" type="button" data-convo-all onClick={() => setThreadUi({ convoAll: true })}>
       View all {s.messages.length + (detail.earlier || 0)} messages

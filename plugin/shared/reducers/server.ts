@@ -49,11 +49,10 @@ export function applyServer(state: State, op: ServerOp, now: Iso): void {
       break;
     }
     case "prefs.set": {
-      // A person's settings on their profile (server only): Auto-archive (`auto_archive`, and since when it's on) and
-      // Private terminals (`private_terminals`). Each is off until they turn it on.
+      // Account settings are off until their owner enables them.
       if (!op.user) break;
       const p = ((state.prefs ||= {})[op.user] ||= {});
-      for (const k of ["auto_archive", "private_terminals"]) {
+      for (const k of ["auto_archive", "private_terminals", "agent_thread_titles"]) {
         if (typeof op[k] !== "boolean" || !!p[k] === op[k]) continue;
         p[k] = op[k];
         p[`${k}_at`] = now;

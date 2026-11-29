@@ -5,6 +5,7 @@ import { agentName, machineOf, postOwner, tildeOn, verb, workspaceIds, workspace
 import { post } from "../../lib/api.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import { agentHref, go, groupHref, noteHref, pageHref, personHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
+import { copyShareLink } from "../../lib/links.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, NoteRow, PageRow, TaskRow, Thread, WorkspaceRow } from "../../lib/types.ts";
@@ -131,6 +132,30 @@ export function BranchChip({ thread: s }: { thread: Thread }) {
         </>,
       )
     : chip("", name);
+}
+
+export function guestHostId(s: { guest_of?: Thread["guest_of"] } | null | undefined): string | null {
+  if (!s?.guest_of) return null;
+  if (typeof s.guest_of === "string") return s.guest_of;
+  return s.guest_of.removed ? null : s.guest_of.id;
+}
+export function GuestOfChip({ hostId }: { hostId: string | null | undefined }) {
+  const host = useApp((st) => (hostId ? threadRow(hostId, st) : null));
+  if (!host) return null;
+  if (host.talk) {
+    const title = host.title || "your thread";
+    const short = title.length > 36 ? `${title.slice(0, 35)}…` : title;
+    return (
+      <a className="chip chip--from" href={threadHref(host.id)} title={`In thread: ${title}`}>
+        in {short}
+      </a>
+    );
+  }
+  return (
+    <a className="chip chip--from" href={threadHref(host.id)} title={`A guest in ${host.label || "a thread"}${host.title ? `: ${host.title}` : ""}`}>
+      guest in {host.label || "a thread"}
+    </a>
+  );
 }
 
 export function FromChip({ thread: s }: { thread: Thread }) {
@@ -391,7 +416,8 @@ export function GuestFaces({ thread: s }: { thread: Thread }) {
   );
 }
 
-// `page`: name the page it's on, in its card in a list; its own view shows that page in full under its title.
+// `page`: its card in a list, which names the note it's about and its guests; its own view shows those in full under
+// its title and head. Both have its tasks, page and group as chips, with + to put it in one.
 export function PostHead({ thread: s, page = false }: { thread: Thread; page?: boolean }) {
   const ws = useApp(() => workspaces().find((w) => w.id === workspaceIds(s)[0]));
   const note = useThreadNote(page ? s.id : null);
@@ -429,10 +455,11 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
             <Hl text={s.label} />
           </span>
           {s.repo && <WsChip ws={ws} name={<Hl text={s.repo} />} where={tildeOn(machineOf(s), s.root || "")} />}
-          {page && <PutChips thread={s} />}
+          <PutChips thread={s} />
           {note && <NoteChip note={note} />}
           {s.branch && s.branch !== "HEAD" && <BranchChip thread={s} />}
           <FromChip thread={s} />
+          {page && <GuestOfChip hostId={guestHostId(s)} />}
           <span title={`Started ${new Date(s.started).toLocaleString()}`}>{ago(s.state === "done" && s.ended ? s.ended : s.updated)}</span>
           <StatusChip thread={s} />
           <WhereChip thread={s} />
@@ -446,6 +473,17 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
           )}
         </div>
       </div>
+      {!page && (
+        <button
+          className="icon-btn"
+          type="button"
+          aria-label="Copy its link"
+          title="Copy its link"
+          onClick={() => void copyShareLink("thread", s.id, { fallback: location.origin + location.pathname + threadHref(s.id) })}
+        >
+          <Icon name="link" />
+        </button>
+      )}
       <ThreadCorner s={s} />
     </header>
   );

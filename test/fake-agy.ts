@@ -95,6 +95,10 @@ async function prompt(id, s, text) {
   s.history.push({ sessionUpdate: "user_message_chunk", content: { type: "text", text } });
   record(id, s, { source: "USER_EXPLICIT", type: "USER_INPUT", content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` });
   if (/^fail/.test(text)) throw new Error("Upstream unavailable");
+  if (text === "Hit the quota") {
+    reply(id, s, "\n⚠ Individual quota reached. Resets in 2h23m20s.\n");
+    return { stopReason: "end_turn" };
+  }
   if (/^background/.test(text)) return background(id, s, text);
   if (/^crash/.test(text)) {
     console.error("Antigravity test process crashed");

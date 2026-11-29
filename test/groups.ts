@@ -126,6 +126,20 @@ try {
   await owner.post(`/api/groups/${id}/notes`, { text: "Release is Tuesday, not Monday." });
   const msgs = ((await osprey.get("/events?ack=1")).events || []).map((e) => e.event);
   check(msgs.some((e) => e.type === "message") && msgs.some((e) => e.type === "group" && /herval left a note: Release is Tuesday/.test(e.text)), "a note the person leaves rides along with the next message a thread gets");
+  // On a loaded machine the server can take longer to say what's new in the group than a hook waits for what it takes.
+  if (process.env.AGENTBOOK_HARNESS_ONE !== "1") {
+    await owner.post("/api/sessions/sess-a/messages", { text: "Ship the routes" });
+    await until(async () => ((await osprey.get("/events")).events || []).some((e) => e.event.text === "Ship the routes"));
+    await server.signal("agentbook-server", "SIGSTOP");
+    const gaveUp = await fetch(`${URL}/api/procs/box-1/events?ack=1`, { signal: AbortSignal.timeout(700) }).then(
+      () => false,
+      () => true,
+    );
+    await server.signal("agentbook-server", "SIGCONT");
+    await sleep(500);
+    const again = ((await osprey.get("/events?ack=1")).events || []).map((e) => e.event);
+    check(gaveUp && again.some((e) => e.type === "message" && e.text === "Ship the routes"), "what a hook gave up taking while the server was slow is still there for the next take");
+  }
 
   // ---------- files ----------
   const w1 = await heron.post("/group/files", { path: "notes/plan.md", text: "# Plan\nv1" });

@@ -7,7 +7,7 @@ import type { AgentFollowState, AgentRow, ContactState, ConnectorRow, FeedCounts
 export type { Message } from "../../plugin/shared/api.ts";
 import type { Message } from "../../plugin/shared/api.ts";
 import type { FileView as FileRecord } from "../../plugin/shared/api.ts";
-export type { Added, AgentFollowState, AgentModels, AgentRoutines, AgentRow, BoxRow, CloneRow, ConnectorRow, ContactState, ContactsList, FeedCounts, FeedMenus, FeedQ, FolderRow, FolderWip, GhPull, GithubInfo, Going, GroupRow, GuestOf, Held, LaunchRow, LiveLine, TheirCard, MachineRow, NameRef, NoteRow, PageData, PageRow, Records, Reply, RoutineRow, RunSeen, Said, SearchHit, SearchQ, SharedPart, SideQ, SideRecord, Step, TaskRow, Thread, ThreadQ, ThreadRecords, ThreadRuntime, Worker, WorkspacePulls, WorkspaceRow } from "../../plugin/shared/api.ts";
+export type { Added, AgentFollowState, AgentModels, AgentRoutines, AgentRow, BoxRow, CloneRow, ConnectorRow, ContactState, ContactsList, FeedCounts, FeedMenus, FeedQ, FolderRow, FolderWip, GhPull, GithubInfo, Going, Left, GroupRow, GuestOf, Held, LaunchRow, LiveLine, TheirCard, MachineRow, NameRef, NoteRow, PageData, PageRow, Records, Reply, RoutineRow, RunSeen, Said, SearchHit, SearchQ, SharedPart, SideQ, SideRecord, Step, TaskRow, Thread, ThreadQ, ThreadRecords, ThreadRuntime, Worker, WorkspacePulls, WorkspaceRow } from "../../plugin/shared/api.ts";
 export type { FileView as FileRecord } from "../../plugin/shared/api.ts";
 export type { Question, Task, Page, Widget, Routine, Group, Note, Workspace, Visibility, Launch } from "../../plugin/shared/types.ts";
 
@@ -59,10 +59,13 @@ export interface RemoteInfo {
 export interface TheirThing {
   type: "person" | "agent" | "thread" | "page" | "task" | "group" | "note" | "comment" | "work";
   id: string;
+  orig_id?: string;
   body: Record<string, any>;
   mentions: { username: string; you: boolean }[];
   got: string;
   author: string | null;
+  owner_acct?: string | null;
+  author_acct?: string | null;
   passed_on: boolean;
   yours: boolean;
   space: string | null;
@@ -127,6 +130,8 @@ export interface GhSigninPoll {
 export interface Route {
   name: string;
   id?: string;
+  kind?: "thread" | "page" | "group" | "note" | "task";
+  acct?: string;
   tab?: string;
   sub?: string | null;
   open?: string | null;
@@ -370,6 +375,7 @@ export interface AuthInfo {
   // The page is its machine's account's (agentbook login): only that account signs in, with Google, through the
   // relay (its providers, and its page, where the account's machines are).
   account?: boolean;
+  acct?: string | null;
   relay?: { providers: { id: string; name: string }[]; url: string } | null;
   // Nobody has signed in to it yet: the machine was just put on the account, its person signed in on the relay's
   // page a moment ago, and the page goes straight on to signing them in here (SignIn.tsx).

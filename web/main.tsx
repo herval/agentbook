@@ -5,8 +5,11 @@ import { App } from "./app.tsx";
 import { followHash } from "./lib/route.ts";
 import { boot } from "./lib/session.ts";
 import { reloadIfStale } from "./lib/chrome.ts";
+import { initInstall } from "./lib/install-store.ts";
 // @mentions in any text become chips, wherever Markdown draws it (it registers them).
 import "./lib/mentions.tsx";
+
+initInstall();
 
 // An iPhone zooms the page in when you tap a box whose text is under 16px (the composer's is 15px) and stays zoomed
 // after you send, so the page runs off the right edge (the React port dropped this once, and phones broke again).

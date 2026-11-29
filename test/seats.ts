@@ -180,7 +180,9 @@ async function realSeats() {
     spawnSync("useradd", ["--no-create-home", `${A}x`]);
     check("so is one with a free name", throws(() => addSeat(`${A}x`, opts), /agentbook didn't make/));
     spawnSync("userdel", [`${A}x`]);
-    check("root's agentbook-cli refuses to run on a shared machine", /never as root/.test(node(`import(${JSON.stringify(path.join(box, "plugin", "cli", "main.mjs"))}).then((m) => m.runCli()).catch((e) => console.log(e.message))`, { env: { AGENTBOOK_SEATS_FILE: file, HOME: "/root" } }).out));
+    // main.mjs starts agentbook-cli as it's imported, and says why it won't on stderr.
+    const asRoot = node(`import(${JSON.stringify(path.join(box, "plugin", "cli", "main.mjs"))})`, { env: { AGENTBOOK_SEATS_FILE: file, HOME: "/root" } });
+    check("root's agentbook-cli refuses to run on a shared machine", /never as root/.test(asRoot.err), asRoot.err || asRoot.out);
 
     // Each person's agentbook-cli, as them, as systemd would run it.
     const envOf = (pw) => ({ HOME: pw.home, USER: pw.name, PATH: `${box}:/usr/bin:/bin`, AGENTBOOK_SEATS_FILE: file, AGENTBOOK_MACHINE: "seat-test", AGENTBOOK_SUPERVISED: "1", AGENTBOOK_CLAUDE_CODE: "0", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_TERMINAL: "0" });

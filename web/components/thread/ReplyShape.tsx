@@ -84,9 +84,10 @@ function ThingsRow({ s, t, mid }: { s: Thread; t: { from: string; to: string } |
       openPeek(s.id, one, "", null, href);
     };
     chips.push(
-      <a className="chip rc-thing" href={href} key={`u${u.at}`} title={one ? `Open ${one}` : "Its changes, this turn"} onClick={one ? peek : undefined}>
+      <a className="chip rc-thing" href={href} key={`u${u.at}`} title={one ? `Open ${one}` : u.changes.files === 1 ? u.text : "Its changes, this turn"} onClick={one ? peek : undefined}>
         <Icon name="diff" />
-        {u.text.replace(/^Changed /, "")}
+        {/* one file's line names its whole path; its name is enough here, the path in the title */}
+        <span>{u.text.replace(/^Changed /, "").replace(/^[^,]*\//, "")}</span>
       </a>,
     );
   }
@@ -104,12 +105,12 @@ function ThingsRow({ s, t, mid }: { s: Thread; t: { from: string; to: string } |
       url ? (
         <a className="chip rc-thing" href={url} target="_blank" rel="noopener" key={`a${a.key}`} title={url}>
           <Icon name="link" />
-          {title}
+          <span>{title}</span>
         </a>
       ) : (
         <button className="chip rc-thing" type="button" key={`a${a.key}`} data-att={a.key} aria-expanded={opened.has(attKey(a))} title={opened.has(attKey(a)) ? "Close it" : "Open what it attached"} onClick={() => toggleOpenKey(attKey(a))}>
           <Icon name={ATT_ICON[a.type] || "clip"} />
-          {title}
+          <span>{title}</span>
         </button>
       ),
     );
@@ -127,7 +128,7 @@ function ThingsRow({ s, t, mid }: { s: Thread; t: { from: string; to: string } |
       chips.push(
         <a className="chip rc-thing" href={`/api/files/${f.id}`} target="_blank" rel="noopener" key={`f${f.id}`} {...fileData(f)} onClick={openOnClick}>
           <Icon name="file" />
-          {f.title || f.name}
+          <span>{f.title || f.name}</span>
         </a>,
       );
   if (!chips.length) return null;

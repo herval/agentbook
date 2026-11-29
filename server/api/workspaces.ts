@@ -2,13 +2,13 @@
 
 import crypto from "node:crypto";
 import path from "node:path";
-import { seenAt } from "../policy.ts";
+import { agentPublic, seenAt } from "../policy.ts";
 import { isLevel, levelOf, storedLevel } from "../../plugin/shared/visibility.ts";
 import { repos as githubRepos } from "../integrations/connectors/github.ts";
 import { NO_TOKEN as NO_GITHUB, commentOn, githubRepo, pullDetail, pullDiff, pullNode, replyThread, resolveThread } from "../integrations/pulls.ts";
-import { GROUP_MENTION, groupsIn, NOTE_MENTION, TASK_MENTION, tasksIn, WS_MENTION } from "../../plugin/shared/mentions.ts";
-import type { NamedGroup, NamedNote, NamedTask } from "../../plugin/shared/mentions.ts";
-import { isTalkId } from "../../plugin/shared/talks.ts";
+import { AGENT_MENTION, GROUP_MENTION, groupsIn, NOTE_MENTION, TASK_MENTION, tasksIn, THREAD_MENTION, WS_MENTION } from "../../plugin/shared/mentions.ts";
+import type { NamedAgent, NamedGroup, NamedNote, NamedTask, NamedThread } from "../../plugin/shared/mentions.ts";
+import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { machineName } from "../../plugin/shared/ids.ts";
 import { cloneUrl, repoKey } from "../../plugin/shared/repos.ts";
 import type { User } from "../accounts.ts";
@@ -17,9 +17,10 @@ import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
-import { allPosts, deviceFor, ownerOf, postRef, viewerName } from "../core/refs.ts";
+import { agentRef, allPosts, deviceFor, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { isContact, seesPost } from "../core/follows.ts";
 import { readOf, signedOr428, steer } from "../core/commands.ts";
+import { connectors } from "../core/services.ts";
 import { rowsFor } from "./views.ts";
 import { ghFor, pullsCache, pullsKey, pullsOf, workspaceView } from "./prs.ts";
 import { flagsTask, onTask, wipForOthers } from "./tasks.ts";
@@ -33,6 +34,8 @@ interface Linked {
   tasks: Record<string, NamedTask>;
   groups: Record<string, NamedGroup>;
   notes?: Record<string, NamedNote>;
+  threads?: Record<string, NamedThread>;
+  agents?: Record<string, NamedAgent>;
 }
 // What's written to a pull request from its workspace's page (pullWrite): which one, and a reply on one of its review
 // threads (`thread`, `body`, resolving it with `resolve`), resolving one (`resolved`), or a comment on it (`body`).
@@ -119,20 +122,51 @@ export async function mentionLinks(req: Viewer, p: PostRef, text: string): Promi
   if (g && state.group_posts[p.id]?.group !== g.id) await groupPost(g.id, p, byYou(req), { wait: 0 });
   return { tasks: Object.fromEntries(tasks.map((t) => [t.id, { ...t, here: true }])), groups: Object.fromEntries(groups.map((x) => [x.id, { ...x, here: x === g }])) };
 }
-// A thread's title, from a prompt that names tasks, groups or notes: their names in words, for whoever sees them (their
-// own tasks, the groups and notes they see), else "a task", "a group", "a note"; the machine that made it knows only the
-// pages.
-const NAMED_TITLE = /@(?:task|group|note):/;
-export function namesFor(req: Viewer, threads: { title?: string | null }[]): [Map<string, string>, Map<string, string>, Map<string, string>] | null {
+// A thread's title, from a prompt that names tasks, groups, notes, threads or agents: their names in words, for
+// whoever sees them (their own tasks, the groups, notes, threads and agents they see), else "a task", "a group",
+// "a note", "a thread", "an agent"; the machine that made it knows only the pages.
+const NAMED_TITLE = /@(?:task|group|note|thread|agent):/;
+export function namesFor(req: Viewer, threads: { title?: string | null }[]): [Map<string, string>, Map<string, string>, Map<string, string>, Map<string, string>, Map<string, string>] | null {
   if (!threads.some((s) => NAMED_TITLE.test(s.title || ""))) return null;
   const tasks = new Map(req.user ? Object.values(state.tasks).filter((t) => onTask(t, req.user.id) && !t.removed).map((t) => [t.id, t.text]) : []);
   const groups = new Map(Object.values(state.groups).filter((g) => groupSeen(req, g)).map((g) => [g.id, g.name]));
   const notes = new Map(Object.values(state.notes).filter((n) => noteSeen(req, n)).map((n) => [n.id, n.title]));
-  return [tasks, groups, notes];
+  const namedThreads = new Map<string, string>();
+  const namedAgents = new Map<string, string>();
+  for (const s of threads) {
+    const title = s.title || "";
+    if (title.includes("@thread:")) {
+      for (const m of title.matchAll(THREAD_MENTION)) {
+        const ref = m[2];
+        if (namedThreads.has(ref)) continue;
+        if (isTalkId(ref)) {
+          const tk = talkOf(ref);
+          if (tk && talkSeen(req, tk)) namedThreads.set(ref, talkTitle(tk));
+        } else {
+          const p = postRef(ref);
+          if (p && seesPost(req, p)) namedThreads.set(ref, p.s.label || p.s.title || "a thread");
+        }
+      }
+    }
+    if (title.includes("@agent:")) {
+      for (const m of title.matchAll(AGENT_MENTION)) {
+        const ref = m[2];
+        if (namedAgents.has(ref)) continue;
+        const a = agentRef(ref);
+        if (a && (isOwner(req, a.D) || (agentPublic(a.a) && isContact(req, ownerOf(a.D)?.id)))) namedAgents.set(ref, a.a.name);
+      }
+    }
+  }
+  return [tasks, groups, notes, namedThreads, namedAgents];
 }
-export function titleNamed(title: string | null, tasks: Map<string, string>, groups: Map<string, string>, notes: Map<string, string>) {
+export function titleNamed(title: string | null, tasks: Map<string, string>, groups: Map<string, string>, notes: Map<string, string>, threads?: Map<string, string>, agents?: Map<string, string>) {
   if (!title || !title.includes("@")) return title;
-  return title.replace(TASK_MENTION, (m, pre, id) => (tasks.has(id) ? pre + tasks.get(id) : `${pre}a task`)).replace(GROUP_MENTION, (m, pre, id) => (groups.has(id) ? pre + groups.get(id) : `${pre}a group`)).replace(NOTE_MENTION, (m, pre, id) => (notes.has(id) ? pre + notes.get(id) : `${pre}a note`));
+  return title
+    .replace(TASK_MENTION, (m, pre, id) => (tasks.has(id) ? pre + tasks.get(id) : `${pre}a task`))
+    .replace(GROUP_MENTION, (m, pre, id) => (groups.has(id) ? pre + groups.get(id) : `${pre}a group`))
+    .replace(NOTE_MENTION, (m, pre, id) => (notes.has(id) ? pre + notes.get(id) : `${pre}a note`))
+    .replace(THREAD_MENTION, (m, pre, id) => (threads?.has(id) ? pre + threads.get(id) : `${pre}a thread`))
+    .replace(AGENT_MENTION, (m, pre, id) => (agents?.has(id) ? pre + agents.get(id) : `${pre}an agent`));
 }
 route("POST", "/api/workspaces", async (req, res, { query }) => {
   const b = await readBody<{ folder?: { machine?: string; path?: string }; machine?: string; repo?: string; url?: string; name?: string }>(req);
@@ -195,6 +229,19 @@ route("POST", "/api/workspaces/:id/search", async (req, res, { params }) => {
   const b = await readBody<{ off?: boolean }>(req);
   commit({ t: "workspace.update", wid: w.id, search_off: !!b.off });
   ok(res, { search_off: !!w.search_off });
+});
+// Whether this GitHub-backed workspace syncs its issues into Tasks: "off", "assigned", or "all".
+const ISSUE_SYNC = new Set(["off", "assigned", "all"]);
+route("POST", "/api/workspaces/:id/issues", async (req, res, { params }) => {
+  const w = mineToEdit(req, res, params.id);
+  if (!w) return;
+  if (!githubRepo(w.repo)) return fail(res, 400, "That workspace isn't a repo on GitHub.");
+  const b = await readBody<{ sync?: string | null }>(req);
+  const sync = b.sync == null ? null : str(b.sync, 20);
+  if (sync !== null && !ISSUE_SYNC.has(sync)) return fail(res, 400, "Choose off, assigned, or all.");
+  commit({ t: "workspace.update", wid: w.id, sync_issues: sync as Workspace["sync_issues"] | null });
+  connectors.syncKind(req.user.id, "github");
+  ok(res, { sync_issues: w.sync_issues || null });
 });
 // Your repos on GitHub, to pick one on Add a workspace: read as you (ghFor), and kept a minute once read, so
 // opening the page again doesn't read them all again. A read that fails isn't kept.
@@ -293,7 +340,9 @@ route("POST", "/api/pulls/comment", (req, res) => pullWrite(req, res, async (b, 
 route("POST", "/api/workspaces/:id/delete", (req, res, { params }) => {
   const w = mineToEdit(req, res, params.id);
   if (!w) return;
+  const hadSync = !!githubRepo(w.repo) && (w.sync_issues === "assigned" || w.sync_issues === "all");
   commit({ t: "workspace.remove", wid: w.id });
+  if (hadSync) connectors.syncKind(req.user.id, "github");
   ok(res);
 });
 

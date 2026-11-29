@@ -21,6 +21,7 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
   const commanded = new Map(); // post -> the slash command agentbook last woke it with: { name, bare, at }
   const sleeping = new Map(); // post -> why agentbook is putting it to sleep
   const resumes = new Set<string>(); // launches resuming an ended thread, until it's back or they failed
+  const takingOver = new Set<string>(); // posts whose Desktop process agentbook is ending, to end them itself (takeOver)
   let sweptGone = false; // whether the sessions from before it started have been looked at (processGone)
   async function syncRuntime() {
     const changed = await claude.refresh();
@@ -35,7 +36,7 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
     for (const s of Object.values(state.sessions)) endLostTurn(s);
     for (const post of lostEnds) if (!state.sessions[post] || state.sessions[post].busy) lostEnds.delete(post);
     for (const s of Object.values(state.sessions)) {
-      if (s.state === "done" || s.asleep || !mine(s) || waking.has(s.id)) continue;
+      if (s.state === "done" || s.asleep || !mine(s) || waking.has(s.id) || takingOver.has(s.id)) continue;
       const a = claude.info(s.session_id);
       if (a?.kind !== "background" || claude.running(a)) continue;
       if (a.state === "failed") commit({ t: "session.gone", post: s.id, reason: "Failed" });
@@ -132,7 +133,10 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
   // Background sessions sleep when nothing needs them: Claude Code ends the process and keeps the conversation,
   // and writing to the post wakes it. One sleeps after SLEEP_AFTER without a turn, and while more than MAX_AWAKE
   // run, the longest idle sleep early (after a short grace, in case you answer it). Never one that's working,
-  // waiting on you, or has work of its own going (a background shell, a monitor, a scheduled wakeup).
+  // waiting on you, or has work of its own going (a background shell, a monitor, a scheduled wakeup). Nor one just
+  // woken whose prompt hasn't come (starting): its hello says it's up, and on a loaded machine its prompt can follow
+  // seconds later, while its last turn's end still says it's been idle for an hour. Stopped then, it never got what
+  // you sent.
   const SLEEP_AFTER_MS = Number(process.env.AGENTBOOK_SLEEP_AFTER_MIN ?? 30) * 60e3;
   const MAX_AWAKE = Number(process.env.AGENTBOOK_MAX_AWAKE ?? 6);
   const SLEEP_GRACE_MS = Number(process.env.AGENTBOOK_SLEEP_GRACE_SEC ?? 120) * 1e3;
@@ -141,7 +145,7 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
   async function sleepIdle() {
     const awake = Object.values(state.sessions).filter((s) => s.state !== "done" && !s.asleep && !sleeping.has(s.id) && mine(s) && claude.background(s.session_id) && claude.running(claude.info(s.session_id)));
     const idle = awake
-      .filter((s) => !s.busy && s.state === "idle" && !["busy", "waiting"].includes(claude.info(s.session_id).status) && !waking.has(s.id) && !store.pending(s.id).length && !claude.backgroundWork(s.session_id))
+      .filter((s) => !s.busy && s.state === "idle" && !["busy", "waiting"].includes(claude.info(s.session_id).status) && !waking.has(s.id) && !starting(s) && !store.pending(s.id).length && !claude.backgroundWork(s.session_id))
       .sort((a, b) => idleSince(a) - idleSince(b));
     let over = MAX_AWAKE > 0 ? awake.length - MAX_AWAKE : 0;
     for (const s of idle) {
@@ -270,5 +274,5 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
     return !(a && (a.kind === "background" || claude.running(a)));
   }
 
-  return { waking, commanded, sleeping, resumes, lostEnds, syncRuntime, sleepIdle, asleep, putToSleep, listSoon, resumed, switched, picksOf, commandLaunches, failedSince, starting, wakeIdle, processGone, turnLost };
+  return { waking, commanded, sleeping, resumes, takingOver, lostEnds, syncRuntime, sleepIdle, asleep, putToSleep, listSoon, resumed, switched, picksOf, commandLaunches, failedSince, starting, wakeIdle, processGone, turnLost };
 }

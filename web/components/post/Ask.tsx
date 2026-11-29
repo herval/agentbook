@@ -15,6 +15,7 @@ import { seen } from "./util.tsx";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { modesOf, switchesHere } from "../thread/Switch.tsx";
+import { RetryButton, TurnRetryBox } from "../thread/TurnRetryBox.tsx";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
 
 // A bare URL in plain text, without the punctuation, emphasis or quote that ends it.
@@ -265,27 +266,6 @@ export function WaitingElsewhere({ thread: s }: { thread: Thread }) {
 // Whether WaitingElsewhere draws anything, so the card leaves out its place in the conversation when it doesn't.
 export const waitsElsewhere = (s: Thread) => s.mine !== false && (s.effective !== "needs" || s.failed ? cutsOff(s) : !seen(s).asking);
 
-// Retry picks a turn back up now.
-function PickupButton({ thread: s }: { thread: Thread }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <button
-      className="btn btn--line btn--sm"
-      type="button"
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/pickup`, {});
-        if (!r.ok) setBusy(false);
-        else if (r.data.queued) toast(waits(r.data, "it's picked up"));
-      }}
-    >
-      <Icon name="sync" />
-      <span>{busy ? "Retrying…" : "Retry"}</span>
-    </button>
-  );
-}
-
 // A turn an API error cut off (the network dropped, the computer slept mid-reply): its machine picks it up again once
 // Claude's API answers (`pickup`: when it next tries), and writing to it picks it up now. One that time won't fix
 // needs you: an expired login, its machine picks up once you've signed in again (`pickup` "login"), and one in a
@@ -300,21 +280,14 @@ export function CutOffLine({ thread: s }: { thread: Thread }) {
   const picking = !!s.pickup && Date.parse(s.pickup) <= Date.now();
   // Retry picks it up now, whatever cut it off, in the background (one in a terminal is written to there).
   const retry = s.mine !== false && !picking && (s.rt?.kind === "background" || s.asleep);
+  const pickup = () => post(`/api/sessions/${encodeURIComponent(s.id)}/pickup`, {});
   if (s.effective === "needs") {
     const said = why.replace(/\.$/, "");
     if (error === "authentication_failed") return <LoginExpired thread={s} />;
     if (ACCOUNT_ERRORS.has(error)) return <AskNote flag="Your Claude account needs you" icon="alert" text={`Claude Code couldn't reply: ${said}. Sort it out with your Anthropic account, then write to it to pick it up.`} />;
     const limit = error === "rate_limit";
     const how = picking ? "Picking it up." : `It won't go on by itself: ${retry ? "press Retry or write to it" : "write to it"}${limit ? " once that has reset" : ""}.`;
-    return (
-      <AskNote flag={limit ? "Usage limit" : "Claude stopped this turn"} icon="alert" text={`${said}. ${how}`}>
-        {retry && (
-          <div className="ask-acts">
-            <PickupButton thread={s} />
-          </div>
-        )}
-      </AskNote>
-    );
+    return <TurnRetryBox key={s.failed.at} title={limit ? "Usage limit" : "Claude stopped this turn"} text={`${said}. ${how}`} onRetry={retry ? pickup : undefined} />;
   }
   const next = !s.pickup ? "write to it to pick it up" : picking ? "picking it up" : `picks up again at ${clock(s.pickup)}`;
   return (
@@ -324,7 +297,7 @@ export function CutOffLine({ thread: s }: { thread: Thread }) {
       <span className="muted live-n">{next}</span>
       {retry && (
         <span className="live-acts">
-          <PickupButton thread={s} />
+          <RetryButton key={s.failed.at} onRetry={pickup} />
         </span>
       )}
     </div>
