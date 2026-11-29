@@ -6,7 +6,7 @@ import { DEFAULT_KIND, hiddenAgent, kindCaps, sortAgents, workspaces } from "../
 import { agentOf, allRows, getApp, threadRow } from "../../lib/store.ts";
 import type { AgentSeen, Message, Thread } from "../../lib/types.ts";
 import type { SaidMsg } from "./types.ts";
-import { guestsOn, guestWords, together } from "../post/PostHead.tsx";
+import { guestHostId, guestsOn, guestWords, together } from "../post/PostHead.tsx";
 import { reEsc } from "../../lib/format.ts";
 import { namesIn } from "../../../plugin/shared/mentions.ts";
 
@@ -26,6 +26,8 @@ export interface GuestRow {
   hay: string;
   // The machine it runs on, a chip by its name: the same agent can be on two of yours.
   machine?: string | null;
+  // When a guest thread routes @ into its parent conversation, the parent's display name for popup section headings.
+  parent?: string | null;
 }
 
 // A guest is a thread of its own: what it says shows in the thread it's a guest in. The agents a thread can bring
@@ -41,41 +43,92 @@ export const threadForReply = (id: string) => {
   return (s.open?.detail?.id === id ? s.open.detail : null) || (s.feed?.records[`thread:${id}`] as Thread) || threadRow(id);
 };
 
+// A host thread's active roster, combining any hydrated `guests` with the chrome's rows and starting launches so
+// guest-thread reply boxes see the full parent conversation even when the host isn't open or on the feed.
+function hostWithGuests(hostId: string, self?: Thread | null): Thread | null {
+  const base = threadForReply(hostId);
+  if (!base || base.mine === false) return null;
+  const byId = new Map<string, Thread>();
+  for (const g of guestsOn(base)) byId.set(g.id, g);
+  for (const r of allRows()) {
+    if (guestHostId(r) !== base.id) continue;
+    const prev = byId.get(r.id);
+    byId.set(r.id, prev ? { ...prev, ...r, rt: prev.rt ?? r.rt, going: prev.going ?? r.going } : r);
+  }
+  if (self && guestHostId(self) === base.id && !byId.has(self.id)) byId.set(self.id, self);
+  for (const l of dataOf()?.launches || []) {
+    if (l.guest_of !== base.id || l.archived || l.error || l.post || byId.has(l.id)) continue;
+    byId.set(l.id, { id: l.id, agent: l.agent, effective: "starting" } as Thread);
+  }
+  return { ...base, guests: [...byId.values()] };
+}
+// The active parent conversation a guest thread routes @mentions into, or null for a standalone/removed thread.
+export function guestParent(s: Thread | null | undefined): Thread | null {
+  if (!s || s.mine === false || s.talk) return null;
+  const hid = guestHostId(s);
+  return hid ? hostWithGuests(hid, s) : null;
+}
+export function parentTitle(parent: Thread): string {
+  if (parent.talk) {
+    const t = parent.title || "your thread";
+    return t.length > 36 ? `${t.slice(0, 35)}…` : t;
+  }
+  return parent.label || "the parent thread";
+}
+
 // Where an agent brought into thread `s` works, as the server's guestPlace has it: "none" (it has no folders),
 // "same" (the thread's folder, on its machine), or "other" (its own machine's checkout, or a folder of the thread's).
 export const guestPlace = (s: Thread, a: AgentSeen) => (a.folders === false ? "none" : (s.root || s.cwd) && !s.cloud && agentOf(s.agent).folders !== false && (a.machine || dataOf()?.machine) === (s.machine || dataOf()?.machine) ? "same" : "other");
-export const guestPlaceWords = (s: Thread, a: AgentSeen) => {
+export const guestPlaceWords = (s: Thread, a: AgentSeen, hostName?: string | null) => {
   const how = guestPlace(s, a);
-  return how === "none" ? "A thread of its own, with no folder: it goes by what's said here" : how === "same" ? "A thread of its own, in this thread's folder" : "A thread of its own, in a checkout or folder there";
+  return how === "none" ? "A thread of its own, with no folder: it goes by what's said here" : how === "same" ? `A thread of its own, in ${hostName ? `${hostName}'s` : "this thread's"} folder` : "A thread of its own, in a checkout or folder there";
 };
 const hitter = (words: string[]) => (hay: string) => words.every((x) => new RegExp(`(^|[\\s_,(:/.-])${reEsc(x)}`).test(hay.toLowerCase()));
 
-// The rows @ lists in a thread's box: who's in it, then your agents it can bring in. A guest's own box writes to it alone.
+// The rows @ lists in a thread's box: who's in it, then your agents it can bring in. A guest thread routes @ into
+// its parent conversation so you can address peers or bring agents into that shared room directly from the guest's box.
 export function guestRows(id: string, words: string[], menu = false): GuestRow[] {
   const s = threadForReply(id);
-  if (s?.talk) return s.mine === false ? [] : talkRows(s, words);
-  if (!s || s.mine === false || (s.guest_of && (typeof s.guest_of === "string" || !s.guest_of.removed))) return [];
+  if (s?.talk) return s.mine === false ? [] : talkRows(s, words, menu);
+  if (!s || s.mine === false) return [];
+  const hid = guestHostId(s);
+  const parent = hid ? hostWithGuests(hid, s) : null;
+  if (hid && !parent) return [];
   const hit = hitter(words);
-  const inIt: GuestRow[] = together(s).map((x) => {
-    const host = "host" in x && x.host;
-    const machine = machineOf(host ? s : (x as Thread));
-    return { kind: "in", to: `thread:${x.id}`, agent: x.agent, name: x.name, sub: host ? `${x.label} · this thread's agent` : `${x.label} · guest, ${guestWords(x as Thread)}`, hay: `${x.name} ${x.label} ${agentOf(x.agent).name} ${machine || ""}`, machine };
+  if (parent?.talk) {
+    const where = parentTitle(parent);
+    return talkRows(parent, words, menu).map((r) => ({
+      ...r,
+      parent: where,
+      ...(r.to === `thread:${s.id}` ? { sub: `${s.label || "its thread"} · this thread` } : {}),
+    }));
+  }
+  const host = parent || s;
+  const where = parent ? parentTitle(parent) : null;
+  const inIt: GuestRow[] = together(host).map((x) => {
+    const isHost = "host" in x && x.host;
+    const machine = machineOf(isHost ? host : (x as Thread));
+    const sub = x.id === s.id ? `${x.label} · ${parent ? "this thread" : "this thread's agent"}` : isHost ? `${x.label} · parent thread` : `${x.label} · guest, ${guestWords(x as Thread)}`;
+    return { kind: "in", to: `thread:${x.id}`, agent: x.agent, name: x.name, sub, hay: `${x.name} ${x.label} ${agentOf(x.agent).name} ${machine || ""}`, machine, ...(where ? { parent: where } : {}) };
   });
   const bring: GuestRow[] = sortAgents((dataOf()?.agents || []).filter((a) => a.mine !== false && !hiddenAgent(a) && guestKind(a.kind)))
-    .filter((a) => a.id === s.agent || !guestsOn(s).some((g) => g.agent === a.id))
-    .map((a) => ({ kind: "bring", to: `agent:${a.id}`, agent: a.id, name: a.id === s.agent || guestsOn(s).some((g) => g.agent === a.id) ? `${a.name} (new)` : a.name, sub: guestPlaceWords(s, a), hay: `${a.name} ${machineOf(a) || ""}`, machine: machineOf(a) }));
-  return [...inIt, ...bring, ...joinRows(s, words, menu)].filter((r) => hit(r.hay));
+    .filter((a) => a.id === host.agent || !guestsOn(host).some((g) => g.agent === a.id))
+    .map((a) => ({ kind: "bring", to: `agent:${a.id}`, agent: a.id, name: a.id === host.agent || guestsOn(host).some((g) => g.agent === a.id) ? `${a.name} (new)` : a.name, sub: guestPlaceWords(host, a, where), hay: `${a.name} ${machineOf(a) || ""}`, machine: machineOf(a), ...(where ? { parent: where } : {}) }));
+  const joins = joinRows(host, words, menu).map((r) => (where ? { ...r, parent: where } : r));
+  return [...inIt, ...bring, ...joins].filter((r) => hit(r.hay));
 }
 // Your threads that are running, for a box's @ (`s`: the thread it's in, null in the composer): one joins as it is,
-// with its session, its folder and what it knows. The menu shows the latest few until you type; a name typed by hand
-// finds any of them.
+// with its session, its folder and what it knows. The menu caps results so running threads don't bury context mentions;
+// a name typed by hand still resolves any running thread.
 export function joinRows(s: Thread | null, words: string[], menu = false): GuestRow[] {
   const taken = new Set(guestsOn(s).map((g) => g.id));
+  const hit = hitter(words);
   const running: GuestRow[] = allRows()
     .filter((r) => r.id !== s?.id && r.mine !== false && !r.talk && !r.archived && !r.hidden && !r.cloud && !r.guest_of && !taken.has(r.id) && r.state !== "done" && r.label && guestKind(agentOf(r.agent).kind) && !hiddenAgent(agentOf(r.agent)))
     .sort((a, b) => (b.updated || b.started || "").localeCompare(a.updated || a.started || ""))
     .map((r) => ({ kind: "join", to: `join:${r.id}`, agent: r.agent, name: r.label, sub: `${r.title ? `${r.title.length > 60 ? `${r.title.slice(0, 59)}…` : r.title} · ` : ""}${agentOf(r.agent).name}, ${guestWords(r)}`, hay: `${r.label} ${r.title || ""} ${agentOf(r.agent).name} ${machineOf(r) || ""}`, machine: machineOf(r) }));
-  return menu && !words.length ? running.slice(0, 5) : running;
+  const matched = words.length ? running.filter((r) => hit(r.hay)) : running;
+  return menu ? matched.slice(0, words.length ? 6 : 5) : matched;
 }
 export const targetName = (t: string) => (t.startsWith("join:") ? threadRow(t.slice(5))?.label || "a thread" : agentOf(t.slice(t.indexOf(":") + 1)).name);
 // The @addresses in a thread's box, with `host` when its own agent is named. With none, replyTargets uses the picker.
@@ -89,7 +142,8 @@ export function boxTargets(id: string, text: string): { to: string[]; host: bool
     // in one agent, not each machine's Claude: the one that works in this thread's folder, else the first.
     const bring = matches.filter((r) => r.kind === "bring");
     const s = bring.length > 1 ? threadForReply(id) : null;
-    const one = (s && bring.find((r) => guestPlace(s, agentOf(r.agent)) === "same")) || bring[0];
+    const placeHost = (s && guestParent(s)) || s;
+    const one = (placeHost && bring.find((r) => guestPlace(placeHost, agentOf(r.agent)) === "same")) || bring[0];
     for (const r of here.length ? here : matches.filter((r) => r.kind !== "bring" || r === one)) if (!to.includes(r.to)) to.push(r.to);
   }
   return { to: to.filter((t) => t !== `thread:${id}`), host: to.includes(`thread:${id}`) };
@@ -114,11 +168,13 @@ export function replyTargets(s: Thread, text: string): { to: string[]; host: boo
 // The actual receivers, for their queue state and command support; a new agent has no thread yet.
 export function replyThreads(s: Thread, text: string): Thread[] {
   const targets = replyTargets(s, text);
+  const parent = guestParent(s);
+  const roster = parent ? guestsOn(parent) : guestsOn(s);
   return !targets ? [] : [
     ...(targets.host ? [s] : []),
     ...targets.to.filter((t) => t.startsWith("thread:")).map((t) => {
       const id = t.slice(7);
-      const g = guestsOn(s).find((g) => g.id === id);
+      const g = roster.find((g) => g.id === id);
       const row = threadForReply(id);
       return g ? { ...row, ...g } : row;
     }).filter(Boolean),
@@ -133,7 +189,10 @@ export const talkAgents = () => sortAgents((dataOf()?.agents || []).filter((a) =
 export function talkRows(s: Thread | null, words: string[], menu = false): GuestRow[] {
   const hit = hitter(words);
   const on = s ? guestsOn(s) : [];
-  const inIt: GuestRow[] = on.map((g) => ({ kind: "in", to: `thread:${g.id}`, agent: g.agent, name: agentOf(g.agent).name, sub: `${g.label || "its thread"} · ${guestWords(g)}`, hay: `${agentOf(g.agent).name} ${g.label || ""} ${machineOf(g) || ""}`, machine: machineOf(g) }));
+  const inIt: GuestRow[] = on.map((g) => {
+    const name = g.label && on.filter((y) => y.agent === g.agent).length > 1 ? g.label : agentOf(g.agent).name;
+    return { kind: "in", to: `thread:${g.id}`, agent: g.agent, name, sub: `${g.label || "its thread"} · ${guestWords(g)}`, hay: `${name} ${agentOf(g.agent).name} ${g.label || ""} ${machineOf(g) || ""}`, machine: machineOf(g) };
+  });
   const bring: GuestRow[] = talkAgents()
     .filter((a) => !on.some((g) => g.agent === a.id))
     .map((a) => ({ kind: "bring", to: `agent:${a.id}`, agent: a.id, name: a.name, sub: a.folders === false ? "A thread of its own, with no folder: it goes by what's said here" : "A thread of its own", hay: `${a.name} ${machineOf(a) || ""}`, machine: machineOf(a) }));

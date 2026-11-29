@@ -51,10 +51,11 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
     if (x.thread) return "ctx-thread";
     return "pages";
   };
+  const parentName = rows.find(isAgentPick)?.parent || null;
   const headingOf = (sec: string): string => {
-    if (sec === "in") return "In this thread";
-    if (sec === "bring") return "Bring into this thread";
-    if (sec === "join") return "Bring a running thread in as a guest";
+    if (sec === "in") return parentName ? `In ${parentName}` : "In this thread";
+    if (sec === "bring") return parentName ? `Bring into ${parentName}` : "Bring into this thread";
+    if (sec === "join") return parentName ? `Bring a running thread into ${parentName}` : "Bring a running thread in as a guest";
     if (sec === "ctx-agent") return "Agents (as context)";
     if (sec === "ctx-thread") return "Threads (as context)";
     return q ? (links ? "Pages, notes, groups, tasks and workspaces" : "Pages, notes and workspaces") : pagesH;

@@ -5,22 +5,23 @@
 import { useState } from "react";
 import { post } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
-import { hueVars } from "../../lib/format.ts";
-import { isTalkId } from "../../lib/format.ts";
+import { hueVars, isTalkId } from "../../lib/format.ts";
+import { go, threadHref } from "../../lib/route.ts";
 import { agentOf, getApp, threadRecord, threadRow, useApp } from "../../lib/store.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, TaskRow, Thread } from "../../lib/types.ts";
+import { sendTalk } from "../../views/thread/talk.ts";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Since } from "../Time.tsx";
 import { getCompose } from "../bar/compose.ts";
 import { launchMode } from "../bar/compose-state.ts";
 import { StopButton, stoppable } from "./Live.tsx";
-import { guestPlace, guestRows, guestsOn, guestWords, msgsOf, replyMentions, talkNamed, talkTarget, talkToNow, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
+import { guestParent, guestPlace, guestRows, guestsOn, guestWords, msgsOf, parentTitle, replyMentions, talkNamed, talkTarget, talkToNow, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
 import type { Guest } from "./guest-rows.ts";
 
-export { boxTargets, guestPlace, guestPlaceWords, guestRows, guestsOn, guestWords, joinRows, talkRows, talkNamed, targetName, together, guestKind } from "./guest-rows.ts";
+export { boxTargets, guestParent, guestPlace, guestPlaceWords, guestRows, guestsOn, guestWords, joinRows, parentTitle, talkRows, talkNamed, targetName, together, guestKind } from "./guest-rows.ts";
 export type { Guest, GuestRow } from "./guest-rows.ts";
 
 // Who asked a question in a thread's conversation, and its conversation's questions: the core area's (post/Ask.tsx).
@@ -228,23 +229,28 @@ export function toHintText(threadId: string | null, text: string, { talk = false
     return [also.length ? `Also to ${also.join(" and ")}` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} ${s ? "this thread" : "it"} as ${asIs.length > 1 ? "they are" : "it is"}` : "", joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} ${s ? "this thread" : "it"}, ${joins.length > 1 ? "each in a thread of its own" : "in a thread of its own"}` : ""].filter(Boolean).join(" · ");
   }
   const { to, host } = replyMentions(threadId, text);
-  const s = threadRow(threadId);
+  const s = threadForReply(threadId);
+  const parent = guestParent(s);
+  const target = parent ? parentTitle(parent) : "this thread";
+  const roster = parent ? together(parent) : guestsOn(s);
   const name = (t: string) => {
     const id = t.slice(t.indexOf(":") + 1);
-    return t.startsWith("agent:") || t.startsWith("join:") ? null : guestsOn(s).find((g) => g.id === id)?.label || id;
+    return t.startsWith("agent:") || t.startsWith("join:") ? null : roster.find((g) => g.id === id)?.label || threadForReply(id)?.label || id;
   };
   const sent = [...(host ? [s?.label || "this thread"] : []), ...to.map(name).filter(Boolean)];
   const joining = to.filter((t) => t.startsWith("agent:")).map((t) => agentOf(t.slice(6)));
   const joins = joining.map((a) => a.name);
   // Where they work, when it's the same for all of them.
-  const hows = [...new Set(joining.map((a) => (s ? guestPlace(s, a) : "other")))];
-  const where = hows.length !== 1 ? "" : hows[0] === "same" ? ", in this thread's folder" : hows[0] === "none" ? ", with no folder" : "";
+  const placeHost = parent || s;
+  const hows = [...new Set(joining.map((a) => (parent?.talk ? (a.folders === false ? "none" : "other") : placeHost ? guestPlace(placeHost, a) : "other")))];
+  const where = hows.length !== 1 ? "" : hows[0] === "same" ? `, in ${parent ? `${target}'s` : "this thread's"} folder` : hows[0] === "none" ? ", with no folder" : "";
   const asIs = to.filter((t) => t.startsWith("join:")).map((t) => threadRow(t.slice(5))?.label).filter(Boolean);
-  return [sent.length ? `To ${sent.join(" and ")} only` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} this thread as ${asIs.length > 1 ? "they are" : "it is"}` : "", joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} this thread, ${joins.length > 1 ? "each in a thread of its own" : "in a thread of its own"}${where}` : "", linkHint(threadId, text)].filter(Boolean).join(" · ");
+  return [sent.length ? `To ${sent.join(" and ")} only` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} ${target} as ${asIs.length > 1 ? "they are" : "it is"}` : "", joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} ${target}, ${joins.length > 1 ? "each in a thread of its own" : "in a thread of its own"}${where}` : "", linkHint(threadId, text)].filter(Boolean).join(" · ");
 }
 export function ToHint({ threadId, text, talk = false, picked = null }: { threadId: string | null; text: string; talk?: boolean; picked?: string | null }) {
-  // What it says changes with the thread, its guests, and who a thread of yours's reply goes to.
-  useApp((st) => (threadId ? threadRecord(threadId, st) : st.data));
+  // What it says changes with the thread, its guests, its parent conversation, and who a thread of yours's reply goes to.
+  useApp((st) => (threadId ? st.rows : st.data));
+  useApp((st) => (threadId ? threadRecord(threadId, st) : null));
   useTalkTo((st) => (threadId ? st.to[threadId] : null));
   const hint = toHintText(threadId, text, { talk, picked });
   return (
@@ -256,9 +262,30 @@ export function ToHint({ threadId, text, talk = false, picked = null }: { thread
 
 // What you wrote in a thread's box to the agents it names: a guest gets it as a message (waiting for its turn to end,
 // while it works, unless you send it now), an agent that isn't in the thread joins it with it, and the thread's own
-// agent gets it only when it's named too. Files go with the first. -> the last answer, as post() gives it.
+// agent gets it only when it's named too. A guest thread routes invites and peer mentions into its parent conversation.
+// Files go with the first. -> the last answer, as post() gives it.
 export async function sendToGuests(id: string, { to, host }: { to: string[]; host: boolean }, { text, files, queue, now }: { text: string; files: string[]; queue?: boolean; now?: boolean }): Promise<Reply> {
   const s = threadForReply(id);
+  const parent = guestParent(s);
+  const where = parent ? parentTitle(parent) : "this thread";
+  const openParent = parent ? { label: `Open ${where}`, run: () => go(threadHref(parent.id)) } : undefined;
+  if (parent?.talk) {
+    const targets = [...(host ? [`thread:${id}`] : []), ...to];
+    const posted = await post<{ mid: string }>(`/api/talks/${encodeURIComponent(parent.id)}/messages`, { text, files });
+    if (!posted.ok) return posted;
+    const went = await sendTalk(parent.id, posted.data.mid, targets);
+    if (went.ok) {
+      const joins = to.filter((t) => t.startsWith("agent:")).map((t) => agentOf(t.slice(6)).name);
+      const asIs = to.filter((t) => t.startsWith("join:")).map(targetName);
+      const msg = [
+        joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} ${where}, in a thread of ${joins.length > 1 ? "their" : "its"} own.` : "",
+        asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} ${where}, as ${asIs.length > 1 ? "they are" : "it is"}.` : "",
+      ].filter(Boolean).join(" ") || `Sent in ${where}.`;
+      toast(msg, openParent);
+    }
+    return posted;
+  }
+  const guestHostId = parent ? parent.id : id;
   let r: Reply = { ok: true, data: {} };
   let rest = files;
   const send = async (url: string, body: object) => {
@@ -270,15 +297,19 @@ export async function sendToGuests(id: string, { to, host }: { to: string[]; hos
   for (const t of to) {
     const [kind, tid] = [t.slice(0, t.indexOf(":")), t.slice(t.indexOf(":") + 1)];
     if (kind === "agent") {
-      if (!(await send(`/api/sessions/${encodeURIComponent(id)}/guests`, { agent: tid, text, mode: launchMode(tid, getCompose().modePick)?.pick }))) return r;
-      toast(`${agentOf(tid).name} joins this thread, in a thread of its own.`);
+      if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { agent: tid, text, mode: launchMode(tid, getCompose().modePick)?.pick }))) return r;
+      toast(`${agentOf(tid).name} joins ${where}, in a thread of its own.`, openParent);
     } else if (kind === "join") {
-      if (!(await send(`/api/sessions/${encodeURIComponent(id)}/guests`, { thread: tid, text }))) return r;
-      toast(`${threadRow(tid)?.label || "It"} joins this thread, as it is.`);
+      if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { thread: tid, text }))) return r;
+      toast(`${threadRow(tid)?.label || "It"} joins ${where}, as it is.`, openParent);
     } else {
-      const g = guestsOn(s).find((g) => g.id === tid);
+      const g = (parent ? guestsOn(parent) : guestsOn(s)).find((g) => g.id === tid) || threadForReply(tid);
       const busy = !!(g?.busy ?? (g?.effective === "working")) || !!g?.going?.length;
       if (!(await send(`/api/sessions/${encodeURIComponent(tid)}/messages`, { text, ...(busy && !now ? { queue: true } : {}) }))) return r;
+      if (parent && !host && to.length === 1) {
+        const who = tid === parent.id ? `${agentOf(g?.agent).name} (${where})` : `${g?.label || agentOf(g?.agent).name} in ${where}`;
+        toast(`Sent to ${who}.`, openParent);
+      }
     }
   }
   return r;

@@ -881,6 +881,131 @@ if (talkInfo.withGuestId) {
   check(!/joins? this thread/i.test(hint), `mentioning an already-joined agent in a talk doesn't claim it's joining anew (${JSON.stringify(hint)})`);
 }
 
+/* ---------- @ mentions in guest threads route into their parent conversation ---------- */
+{
+  const WREN = "wren-0000-4000-8000-demo-wren";
+  const EGRET = "egret-0000-4000-8000-demo-egret";
+  const KITE = "kite-0000-4000-8000-demo-kite";
+  const popSections = () =>
+    desktop.js<{ headings: string[]; bySection: Record<string, string[]> }>(`(() => {
+      const pop = document.querySelector('#mention-pop');
+      if (!pop) return { headings: [], bySection: {} };
+      const headings = [];
+      const bySection = {};
+      let cur = '';
+      for (const el of pop.querySelectorAll('.mp-rows > *')) {
+        if (el.classList.contains('mp-h')) { cur = el.textContent.trim(); headings.push(cur); bySection[cur] = []; }
+        else if (el.classList.contains('mp-row')) (bySection[cur] ||= []).push(el.querySelector('.mp-name')?.textContent?.trim() || el.textContent.trim());
+      }
+      return { headings, bySection };
+    })()`);
+  const clearEditor = async () => {
+    await desktop.click(editor);
+    await desktop.js(`(() => { const el = document.querySelector(${JSON.stringify(editor)}); if (!el) return; const r = document.createRange(); r.selectNodeContents(el); getSelection().removeAllRanges(); getSelection().addRange(r); })()`);
+    await press("Backspace", { code: "Backspace", windowsVirtualKeyCode: 8 });
+    await sleep(150);
+  };
+  const waitPost = async (pred: (p: Post) => boolean): Promise<Post | undefined> => {
+    for (let i = 0; i < 40; i++) {
+      const found = (await desktop.js<Post[]>(`window.__posts`)).find(pred);
+      if (found) return found;
+      await sleep(100);
+    }
+    return undefined;
+  };
+
+  // 1. Guest of a talk thread (wren in "Why did signups drop Tuesday?"):
+  await desktop.load(`${BASE}/#/threads/${WREN}`);
+  await desktop.click(editor);
+  await press("@", { text: "@" });
+  await sleep(250);
+  const talkPop = await popSections();
+  const talkTitle = "Why did signups drop Tuesday?";
+  check(
+    talkPop.headings.includes(`In ${talkTitle}`) &&
+      talkPop.headings.includes(`Bring into ${talkTitle}`) &&
+      (talkPop.bySection[`Bring into ${talkTitle}`] || []).includes("Codex"),
+    `guest of a talk shows parent sections and Codex to bring in on @ (got: ${talkPop.headings.join(" | ")})`,
+  );
+  // Click Codex directly from the @ popup to verify chip insertion + routing into the parent talk:
+  await desktop.js(`window.__posts.length = 0`);
+  const clickedTalkCodex = await desktop.js<boolean>(`(() => {
+    const row = [...document.querySelectorAll('#mention-pop .mp-row')].find((b) => b.querySelector('.mp-name')?.textContent?.trim() === 'Codex');
+    if (!row) return false;
+    row.click();
+    return true;
+  })()`);
+  await sleep(150);
+  await desktop.cdp("Input.insertText", { text: "check Tuesday's errors" });
+  await sleep(150);
+  const talkHint = await desktop.js<string>(`document.querySelector('.cmt-form .to-hint')?.textContent || ''`);
+  check(clickedTalkCodex && talkHint.includes(`Codex joins ${talkTitle}`), `picking @Codex in talk guest names parent talk (${talkHint})`);
+  await desktop.click('.cmt-form button[type="submit"]:not([data-how="side"])');
+  const talkMsg = await waitPost((p) => /^\/api\/talks\/[^/]+\/messages$/.test(p.url) && !!p.status);
+  const talkId = talkMsg?.url.match(/^\/api\/talks\/([^/]+)\/messages$/)?.[1] || "";
+  const talkSent = talkId ? await waitPost((p) => p.url === `/api/talks/${talkId}/send` && !!p.status) : undefined;
+  check(talkMsg?.status === 200 && talkSent?.status === 200 && JSON.parse(talkSent.body).agent === "codex", "@Codex from a talk guest routes into the parent talk's /messages and /send");
+
+  await desktop.js(`window.__posts.length = 0`);
+  await desktop.type(editor, "just for wren");
+  await desktop.click('.cmt-form button[type="submit"]:not([data-how="side"])');
+  const plainWren = await waitPost((p) => p.url === `/api/sessions/${WREN}/messages` && !!p.status);
+  check(plainWren?.status === 200, "a plain reply in a talk guest still posts directly to the guest thread");
+
+  // 2. Guest of a regular thread (join kite into egret, then open kite fresh without egret open):
+  const joinedKite = await desktop.js<number>(`fetch('/api/sessions/${EGRET}/guests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ thread: '${KITE}', text: '@kite join egret' }) }).then(r => r.status)`);
+  check(joinedKite === 200, "joined kite into egret as a guest");
+  await desktop.load(`${BASE}/#/threads/${KITE}`);
+  await desktop.click(editor);
+  await press("@", { text: "@" });
+  await sleep(250);
+  const hostPop = await popSections();
+  check(
+    hostPop.headings.includes("In egret") &&
+      hostPop.headings.includes("Bring into egret") &&
+      (hostPop.bySection["In egret"] || []).includes("egret") &&
+      (hostPop.bySection["In egret"] || []).includes("kite") &&
+      (hostPop.bySection["Bring into egret"] || []).includes("Codex"),
+    `guest of a regular thread shows In egret (egret + kite) and Bring into egret (Codex) on @ (got: ${JSON.stringify(hostPop.bySection)})`,
+  );
+
+  // Typing @c caps running threads to <= 6 and keeps Agents (as context) ahead of Threads (as context):
+  await press("c", { text: "c" });
+  await sleep(250);
+  const searchPop = await popSections();
+  const joinCount = (searchPop.bySection["Bring a running thread into egret"] || []).length;
+  const ctxAgentIdx = searchPop.headings.indexOf("Agents (as context)");
+  const ctxThreadIdx = searchPop.headings.indexOf("Threads (as context)");
+  check(joinCount <= 6 && ctxAgentIdx >= 0 && (ctxThreadIdx < 0 || ctxAgentIdx < ctxThreadIdx), `searching @c caps join rows (${joinCount}) and shows Agents (as context) before Threads (as context)`);
+  await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
+  await clearEditor();
+
+  // Inviting @Codex from kite's reply box posts to egret's /guests (not kite's):
+  await desktop.js(`window.__posts.length = 0`);
+  await desktop.type(editor, "@Codex check kite's diff");
+  const inviteHint = await desktop.js<string>(`document.querySelector('.cmt-form .to-hint')?.textContent || ''`);
+  check(inviteHint.includes("Codex joins egret"), `hint in thread guest names parent thread (${inviteHint})`);
+  await desktop.click('.cmt-form button[type="submit"]:not([data-how="side"])');
+  const invitePost = await waitPost((p) => p.url === `/api/sessions/${EGRET}/guests` && !!p.status);
+  check(invitePost?.status === 200 && JSON.parse(invitePost.body).agent === "codex", "@Codex from kite's reply box invites Codex into parent egret");
+
+  // Addressing @egret from kite's reply box posts to egret's /messages:
+  await desktop.js(`window.__posts.length = 0`);
+  await desktop.type(editor, "@egret what did you find?");
+  const peerHint = await desktop.js<string>(`document.querySelector('.cmt-form .to-hint')?.textContent || ''`);
+  check(peerHint.includes("To egret only"), `addressing parent thread shows To egret only (${peerHint})`);
+  await desktop.click('.cmt-form button[type="submit"]:not([data-how="side"])');
+  const peerPost = await waitPost((p) => p.url === `/api/sessions/${EGRET}/messages` && !!p.status);
+  check(peerPost?.status === 200, "@egret from kite's reply box sends directly to parent egret");
+
+  // A plain message in kite still posts directly to kite:
+  await desktop.js(`window.__posts.length = 0`);
+  await desktop.type(editor, "just for kite");
+  await desktop.click('.cmt-form button[type="submit"]:not([data-how="side"])');
+  const plainKite = await waitPost((p) => p.url === `/api/sessions/${KITE}/messages` && !!p.status);
+  check(plainKite?.status === 200, "a plain reply in a thread guest still posts directly to the guest thread");
+}
+
 ws.close();
 console.log(failures ? `\n${failures} failed` : "\nAll passed");
 process.exit(failures ? 1 : 0);

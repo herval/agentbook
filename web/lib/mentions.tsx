@@ -255,6 +255,7 @@ export interface AgentPick {
   sub: string;
   hay?: string;
   machine?: string | null;
+  parent?: string | null;
 }
 export type MentionRow = NamedPick | AgentPick;
 export const isAgentPick = (x: MentionRow | null | undefined): x is AgentPick => !!x && "to" in x && !!x.to;
@@ -305,10 +306,10 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
         ]
       : [];
   const agents = (opts.agents ? opts.agents(words) : []).filter((r) => !r.hay || hit(r.hay));
-  // Context agents: shown right at the top in boxes without guest addressing (e.g. the post box), and when searching
-  // in reply boxes too so an agent can still be mentioned as context without bringing it in.
+  // Context agents: shown right at the top when no guest-addressing agents are offered (post box, or a thread without
+  // guest rows), and when searching in reply boxes too so an agent can be mentioned as context without bringing it in.
   const ctxAgents: NamedPick[] =
-    data && (!opts.agents || words.length > 0)
+    data && (!agents.length || words.length > 0)
       ? sortAgents((data.agents || []).filter((a) => !hiddenAgent(a) && !inactiveAgent(a) && (words.length > 0 || a.mine !== false)))
           .filter((a) => !words.length || hit(`${a.name} ${a.id} ${a.kind || ""} ${a.machine || data.machine || ""} ${a.host || ""} ${a.bio || ""} agent`))
           .slice(0, words.length ? 12 : 8)
@@ -333,7 +334,7 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
     .slice(0, words.length ? 12 : 6)
     .map(({ t }) => ({ thread: t }));
   const rest = [...rows.slice(0, 40), ...notes.slice(0, words.length ? 20 : 6).map((note) => ({ note })), ...links, ...spaces.slice(0, 20).map((ws) => ({ ws }))];
-  return opts.agents ? [...agents, ...ctxThreads, ...ctxAgents, ...rest] : [...ctxAgents, ...ctxThreads, ...rest];
+  return agents.length ? [...agents, ...ctxAgents, ...ctxThreads, ...rest] : [...ctxAgents, ...ctxThreads, ...rest];
 }
 export const namedStyle = (x: MentionRow): React.CSSProperties => (isAgentPick(x) ? hueVars(x.agent) : x.agent ? hueVars(x.agent.id) : x.thread ? (x.thread.agent ? hueVars(x.thread.agent) : ({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties)) : x.ws || x.task || x.note ? ({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties) : x.group ? groupStyle(x.group) : pageStyle(x.p));
 // `s`, with the typed words of `q` bold where they start a word of it.

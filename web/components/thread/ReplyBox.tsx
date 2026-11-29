@@ -25,7 +25,7 @@ import { NextBar } from "../post/Loops.tsx";
 import { resumable, sideOk, typedText, untrustedIn } from "./Bubble.tsx";
 import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { FileChip } from "./FileChip.tsx";
-import { ToHint, guestRows, sendToGuests } from "./Guests.tsx";
+import { ToHint, guestParent, guestRows, sendToGuests } from "./Guests.tsx";
 import { guestWords, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyTargets, replyThreads, setReplyTo, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView } from "./Quotes.tsx";
@@ -534,7 +534,8 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
   takeStaged(key);
   let r: Reply = { ok: false };
   try {
-    const files = await sendStaged(staged, id);
+    const parent = named.to.length ? guestParent(current) : null;
+    const files = await sendStaged(staged, parent ? (parent.talk ? null : parent.id) : id);
     const all = saidWith(text, staged);
     r = command
       ? await post(`/api/sessions/${encodeURIComponent(receiver.id)}/messages`, { text: all, files, ...(queue ? { queue: true } : {}), command })
@@ -592,6 +593,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
   const how = useRef<"queue" | "now" | "side">("queue");
   // What's in the box now: the hint under it follows it.
   const [draft] = useDraft(key);
+  const named = replyMentions(s.id, draft);
   const targets = replyTargets(s, draft);
   const receivers = replyThreads(s, draft);
   const receiver = receivers.length === 1 ? receivers[0] : s;
@@ -599,7 +601,6 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
   const done = receiver.state === "done";
   const untrustedResume = useApp((st) => (st.data?.launches || []).some((x) => x.resume && x.post === receiver.id && !x.archived && !!untrustedIn(x.error)));
   const showRecipient = hasReplyPicker(s);
-  const named = showRecipient ? replyMentions(s.id, draft) : { to: [], host: false };
   const hasMentions = named.host || named.to.length > 0;
   const people = showRecipient ? replyPeople(s) : [];
   const selected = showRecipient && !hasMentions ? replyPerson(s) : null;
@@ -631,7 +632,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
         .
       </p>
     ) : receiver.rt?.blocked ? <p className="ended muted">{receiver.rt.blocked}</p> : done && !resumable(receiver) ? <p className="ended muted">This thread has ended.</p> : null;
-  if (unavailable && !showRecipient) return unavailable;
+  if (unavailable && !showRecipient && !named.to.length) return unavailable;
   const q = receivers.some(queues);
   const gone = (done || receiver.asleep) && !!gone_;
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
@@ -668,7 +669,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
         <div className="cmt-in">
           <YouAvatar />
           <div className="text-box">
-            <MsgBox draft={key} placeholder={placeholder} label={showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={gone || !targets || !!unavailable} links thread={s.id} agentRows={(words) => guestRows(s.id, words, true)} onSend={(text, h) => go(q && h.now ? "now" : "queue", text)} />
+            <MsgBox draft={key} placeholder={placeholder} label={showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words) => guestRows(s.id, words, true)} onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} />
             <button className="icon-btn" type="button" aria-label="Attach files" disabled={gone} onClick={() => pickFile((files) => stage(key, files), true)}>
               <Icon name="clip" />
             </button>
