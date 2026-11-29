@@ -7,6 +7,21 @@
 export const LINK_KINDS = ["thread", "page", "group", "note", "task"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];
 
+export const OFFICIAL_LINK_ORIGIN = "https://relay.useagentbook.com";
+export const OFFICIAL_RELAY_ORIGINS = [OFFICIAL_LINK_ORIGIN, "https://agentbook-relay.fly.dev"] as const;
+const OFFICIAL_SET = new Set<string>(OFFICIAL_RELAY_ORIGINS);
+
+/** Canonical origin for emitted share links: official relay users always emit `https://relay.useagentbook.com`
+ *  even while machines still authenticate through `agentbook-relay.fly.dev`; self-hosted relays keep their own URL. */
+export function canonicalLinkOrigin(relay: string): string {
+  const trimmed = relay.replace(/\/+$/, "");
+  try {
+    const o = new URL(trimmed).origin;
+    if (OFFICIAL_SET.has(o)) return OFFICIAL_LINK_ORIGIN;
+  } catch {}
+  return trimmed;
+}
+
 export interface ContentRef {
   kind: LinkKind;
   acct: string;
@@ -53,7 +68,7 @@ export function contentHash(ref: ContentRef): string {
 
 /** A shareable HTTPS link routed through `relay`'s zero-JS `/open` trampoline. */
 export function contentLink(relay: string, ref: ContentRef): string {
-  return `${relay.replace(/\/+$/, "")}/open${contentHash(ref)}`;
+  return `${canonicalLinkOrigin(relay)}/open${contentHash(ref)}`;
 }
 
 /** Parse `#<kind>/<acct>/<id>[?q]` or `#/open/<kind>/<acct>/<id>[?q]` (decoding `id` after splitting segments). */
@@ -100,7 +115,8 @@ export function parseContentLink(raw: string, relay?: string | null): ContentRef
   if (relay) {
     try {
       const mine = new URL(relay);
-      if (u.origin !== mine.origin) {
+      const same = u.origin === mine.origin || (OFFICIAL_SET.has(mine.origin) && OFFICIAL_SET.has(u.origin));
+      if (!same) {
         return { error: `That link is for agentbook on another relay (${u.host}): yours is ${mine.host}.` };
       }
     } catch {}

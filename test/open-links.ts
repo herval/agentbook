@@ -28,12 +28,21 @@ const check = (cond: unknown, label: string) => {
 
 // ---------- 1. pure link codec (plugin/shared/links.ts) ----------
 {
-  const relay = "https://relay.agentbook.dev";
+  const relay = "https://relay.useagentbook.com";
+  const legacyRelay = "https://agentbook-relay.fly.dev";
   const acct = "acct_01JABC";
   const pageUrl = contentLink(relay, { kind: "page", acct, id: "roadmap", w: "latency" });
-  check(pageUrl === "https://relay.agentbook.dev/open#page/acct_01JABC/roadmap?w=latency", "page link encodes kind, acct, id, and widget");
+  check(pageUrl === "https://relay.useagentbook.com/open#page/acct_01JABC/roadmap?w=latency", "page link encodes kind, acct, id, and widget");
   const parsedPage = parseContentLink(pageUrl, relay);
   check(parsedPage && !("error" in parsedPage) && parsedPage.kind === "page" && parsedPage.acct === acct && parsedPage.id === "roadmap" && parsedPage.w === "latency", "page link round-trips cleanly");
+
+  // Legacy fly.dev relay canonicalizes emitted links to relay.useagentbook.com, and both origins parse interchangeably.
+  check(contentLink(legacyRelay, { kind: "page", acct, id: "roadmap" }) === "https://relay.useagentbook.com/open#page/acct_01JABC/roadmap", "legacy fly.dev relay emits official relay.useagentbook.com link");
+  const fromLegacy = parseContentLink("https://agentbook-relay.fly.dev/open#page/acct_01JABC/roadmap", relay);
+  check(fromLegacy && !("error" in fromLegacy) && fromLegacy.id === "roadmap", "relay.useagentbook.com accepts legacy fly.dev links");
+  const toLegacy = parseContentLink("https://relay.useagentbook.com/open#page/acct_01JABC/roadmap", legacyRelay);
+  check(toLegacy && !("error" in toLegacy) && toLegacy.id === "roadmap", "legacy fly.dev client accepts relay.useagentbook.com links");
+  check(contentLink("https://relay.acme.example", { kind: "group", acct, id: "eng" }) === "https://relay.acme.example/open#group/acct_01JABC/eng", "self-hosted relay keeps its own origin");
 
   // Colons and slashes in thread ids survive encoding/decoding.
   const oddId = "agent:main/sub:42";
@@ -52,7 +61,7 @@ const check = (cond: unknown, label: string) => {
   // Disallowed sub-queries are stripped; malformed hashes return null.
   const stripped = parseContentHash("#page/acct_01JABC/roadmap?w=ok&evil=1&msg=m1");
   check(stripped?.w === "ok" && !stripped?.msg, "only allowlisted sub-queries for that kind are kept");
-  for (const bad of ["", "#/pages/roadmap", "#unknown/acct_01JABC/id", "#page/bad acct/id", "#page/acct_01JABC/%E0%A4%A", "https://relay.agentbook.dev/invite#page/acct/id"]) {
+  for (const bad of ["", "#/pages/roadmap", "#unknown/acct_01JABC/id", "#page/bad acct/id", "#page/acct_01JABC/%E0%A4%A", "https://relay.useagentbook.com/invite#page/acct/id"]) {
     check(parseContentLink(bad, relay) === null, `rejects invalid link: ${JSON.stringify(bad)}`);
   }
 }
