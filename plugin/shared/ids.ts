@@ -1,6 +1,36 @@
 // A machine's name, as agentbook-server knows it: lowercase letters, digits and dashes ("mac-mini", "laptop-alice").
 // The birds threads are named after (a thread's is its process's: bird() in plugin/lib/common.ts).
-export const BIRDS = ["osprey", "wren", "kite", "heron", "finch", "swift", "tern", "lark", "robin", "egret", "plover", "jay", "owl", "crane", "ibis", "rook", "gull", "petrel", "dove", "hawk", "raven", "swallow", "starling", "sparrow"];
+export const BIRDS = [
+  "osprey", "wren", "kite", "heron", "finch", "swift", "tern", "lark",
+  "robin", "egret", "plover", "jay", "owl", "crane", "ibis", "rook",
+  "gull", "petrel", "dove", "hawk", "raven", "swallow", "starling", "sparrow",
+  "falcon", "kestrel", "merlin", "harrier", "goshawk", "eagle", "condor", "caracara",
+  "peregrine", "gyrfalcon", "bateleur", "sparrowhawk", "puffin", "albatross", "gannet", "fulmar",
+  "murre", "auk", "guillemot", "razorbill", "skua", "kittiwake", "shearwater", "cormorant",
+  "pelican", "penguin", "dovekie", "anhinga", "tropicbird", "frigatebird", "avocet", "curlew",
+  "bittern", "lapwing", "sandpiper", "sanderling", "dunlin", "godwit", "whimbrel", "killdeer",
+  "dotterel", "dowitcher", "phalarope", "redshank", "greenshank", "turnstone", "jacana", "pratincole",
+  "spoonbill", "shoebill", "stork", "flamingo", "grebe", "crake", "moorhen", "gallinule",
+  "limpkin", "jabiru", "swan", "mallard", "wigeon", "gadwall", "pintail", "eider",
+  "scoter", "merganser", "shelduck", "pochard", "shoveler", "canvasback", "goldeneye", "bufflehead",
+  "smew", "thrush", "warbler", "bunting", "tanager", "oriole", "vireo", "linnet",
+  "goldfinch", "chaffinch", "bullfinch", "greenfinch", "hawfinch", "siskin", "redpoll", "crossbill",
+  "waxwing", "nuthatch", "pipit", "wagtail", "wheatear", "redstart", "bluethroat", "stonechat",
+  "whinchat", "blackcap", "chiffchaff", "nightingale", "blackbird", "bluebird", "fieldfare", "redwing",
+  "dunnock", "accentor", "goldcrest", "firecrest", "kinglet", "chickadee", "verdin", "catbird",
+  "skylark", "meadowlark", "bobolink", "grackle", "grosbeak", "junco", "towhee", "longspur",
+  "euphonia", "kiskadee", "flycatcher", "ovenbird", "shrike", "drongo", "bulbul", "sunbird",
+  "magpie", "crow", "jackdaw", "chough", "nutcracker", "treepie", "myna", "manakin",
+  "cotinga", "fantail", "pardalote", "thornbill", "fairywren", "lyrebird", "bowerbird", "bellbird",
+  "currawong", "kingfisher", "kookaburra", "hoopoe", "toucan", "aracari", "quetzal", "trogon",
+  "motmot", "hornbill", "barbet", "turaco", "jacamar", "puffbird", "broadbill", "woodpecker",
+  "wryneck", "piculet", "hummingbird", "nightjar", "nighthawk", "poorwill", "potoo", "frogmouth",
+  "roadrunner", "macaw", "parrot", "parakeet", "lorikeet", "rosella", "conure", "budgie",
+  "lovebird", "cockatiel", "kakapo", "kea", "corella", "galah", "quail", "grouse",
+  "ptarmigan", "partridge", "pheasant", "francolin", "guineafowl", "curassow", "kiwi", "takahe",
+  "weka", "emu", "cassowary", "ostrich", "rhea", "tinamou", "brolga", "marabou",
+  "seriema", "hoatzin", "hornero", "sunbittern", "troupial", "mockingbird",
+];
 
 // A person's seat on a shared machine is a Linux user named as they are on agentbook, when that can be one: lowercase
 // letters, digits, - and _, starting with a letter, and not a name Linux machines have for themselves.

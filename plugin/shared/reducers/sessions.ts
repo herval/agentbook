@@ -48,15 +48,20 @@ export const foldedInto = (state: Pick<State, "sessions">, id: string | null | u
 
 // A new thread's name, one no other open thread has, so that "petrel" in a message means one thread. Its bird
 // comes from its process (bird() in lib/common.ts); when another open thread has it, the next bird no open
-// thread has, and when all have one, a number after it ("heron 2"). A name given by hand (AGENTBOOK_LABEL, the
-// hello's `named`) stays.
+// thread has, and when all have one, a number after it ("heron 2"), filling each number across all birds before
+// advancing. A name given by hand (AGENTBOOK_LABEL, the hello's `named`) stays.
 export function freeName(state: Pick<State, "sessions">, op: { label?: string; named?: unknown }, key: string): string {
   const label = op.label;
   const taken = new Set(Object.values(state.sessions).filter((s) => s.id !== key && s.state !== "done" && !s.archived).map((s) => s.label));
   if (op.named || !taken.has(label) || !BIRDS.includes(label)) return label;
   const at = BIRDS.indexOf(label);
   for (let i = 1; i < BIRDS.length; i++) if (!taken.has(BIRDS[(at + i) % BIRDS.length])) return BIRDS[(at + i) % BIRDS.length];
-  for (let n = 2; ; n++) if (!taken.has(`${label} ${n}`)) return `${label} ${n}`;
+  for (let n = 2; ; n++) {
+    for (let i = 0; i < BIRDS.length; i++) {
+      const name = `${BIRDS[(at + i) % BIRDS.length]} ${n}`;
+      if (!taken.has(name)) return name;
+    }
+  }
 }
 
 export function applySession(state: State, op: SessionOp, ctx: ApplyContext): void {

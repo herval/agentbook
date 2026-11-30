@@ -286,7 +286,7 @@ export async function localFetch(url: string, { method = "GET", body, headers = 
   }
 }
 
-export const bird = (key: string): string => BIRDS[createHash("sha1").update(String(key)).digest()[0] % BIRDS.length];
+export const bird = (key: string): string => BIRDS[createHash("sha1").update(String(key)).digest().readUInt32BE(0) % BIRDS.length];
 export { BIRDS };
 
 export { isVersion, olderVersion } from "../shared/versions.ts";

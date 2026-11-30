@@ -1,6 +1,6 @@
 // Another thread, named in a thread's words: agents name each other's threads by
 // their names ("petrel's branch brings 7 back"), and the page makes each a link to the thread by that name that was
-// around at the same time. Names repeat over time (there are 24 birds), and agentbook gives a new thread a name no
+// around at the same time. Names repeat over time (from BIRDS in shared/ids.ts), and agentbook gives a new thread a name no
 // other open thread has (freeName in store.ts). If two fit, the one in the same project, then the one still open,
 // then the latest. The server works it out, over the threads the person may see, and sends what a thread's words
 // need with it: a card, the names its words use; a thread's page, every name around it.

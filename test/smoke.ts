@@ -1586,8 +1586,13 @@ try {
     // A new thread's bird is one no other open thread has, so a name in a message means one thread. One given by
     // hand (AGENTBOOK_LABEL) stays as it is.
     const { bird } = await import(path.join(ROOT, "lib", "common.ts"));
-    const procs = Array.from({ length: 200 }, (_, i) => `names-${i}`);
-    const [p1, p2] = procs.filter((p) => bird(p) === bird(procs[0]));
+    const seen = new Map<string, string>();
+    let p1 = "", p2 = "";
+    for (let i = 0; !p2; i++) {
+      const p = `names-${i}`, b = bird(p);
+      if (seen.has(b)) { p1 = seen.get(b)!; p2 = p; }
+      else seen.set(b, p);
+    }
     const taken = new Set((await state()).sessions.filter((s) => s.state !== "done" && !s.archived).map((s) => s.label));
     await post("/api/hello", { proc: p1, label: bird(p1), session_id: "names-sess-1", host: HOST, pid: 4301 });
     await post("/api/hello", { proc: p2, label: bird(p2), session_id: "names-sess-2", host: HOST, pid: 4302 });
