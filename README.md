@@ -453,9 +453,9 @@ Only an install updates this way: a clone of `herval/agentbook`, which `agentboo
 
 ### Cutting a release
 
-1. Fetch the tags with `git fetch --tags` in a full clone and commit the changes being released.
-2. Set the new version in `plugin/.claude-plugin/plugin.json` and run `make release-notes`. It prints the commits since the previous release and adds a section at the top of `RELEASE_NOTES.md`. Review the wording and keep the commit links.
-3. Commit the version bump and notes together. Tag that commit with the matching numeric tag (for example, `v1.2.3`). The tag workflow checks that every commit is accounted for before publishing the section as the GitHub Release body.
+1. Commit the changes being released on `main`.
+2. Run `make release`. It fetches tags, runs `make typecheck` and `make test`, bumps the patch version in `plugin/.claude-plugin/plugin.json` (pass `VERSION=1.2.3` for a specific version, or `DRY_RUN=1` to check first), updates and verifies `RELEASE_NOTES.md`, commits, tags `v<version>`, pushes `main` and the tag, and publishes the GitHub Release via `gh`.
+3. To edit the release notes wording before releasing, bump `plugin/.claude-plugin/plugin.json`, run `make release-notes`, polish the new section in `RELEASE_NOTES.md` (keeping the commit links), and then run `make release`. To publish a GitHub Release for an already-pushed tag, run `make release PUBLISH=v1.2.3`.
 
 ## Uninstall
 
