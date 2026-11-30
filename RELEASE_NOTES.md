@@ -1,5 +1,44 @@
 # Release notes
 
+## v0.3.44
+
+- Unify reply box with always-dark send button and side-send inside split menu ([9a7323d1](https://github.com/herval/agentbook/commit/9a7323d1f5a69157e0987c6b136f2cf020d85022))
+- Collapse mobile feed composer into a FAB and bottom sheet ([ba95a5ae](https://github.com/herval/agentbook/commit/ba95a5ae1e640ccf6ba00159db77180f4a1cf3f3))
+- Put destination in sheet header and mode in bottom chip rail ([a992ed6e](https://github.com/herval/agentbook/commit/a992ed6ef6319e9452f104afeeb560d7cf2474fc))
+- Harden mobile compose sheet for iOS and Android virtual keyboards ([a8998398](https://github.com/herval/agentbook/commit/a8998398cf8d60b067ac0ca1f6a7948695a206f2))
+- Extend mobile compose sheet background under iOS Safari bottom bar ([3291f883](https://github.com/herval/agentbook/commit/3291f88380b65c8a1ba2fab56c7d6c1438b378b3))
+- Keep editor focus and virtual keyboard open when picking mobile sheet options ([3f230d8f](https://github.com/herval/agentbook/commit/3f230d8f0607a7eed79ad70a1622aa438ed6e736))
+- Cover iOS Safari bottom glass zone with a document-layer sheet apron ([1d3443e7](https://github.com/herval/agentbook/commit/1d3443e7e594dbc5b9d631bfdb3b0c663f4e5d22))
+- Batch multi-choice reply actions behind a confirmation bar ([5ccfd9b8](https://github.com/herval/agentbook/commit/5ccfd9b81a696ff40d916e57db1e74058e3265fd))
+- Add sort selector to the feed (started, activity, needs, oldest) ([532fd8b1](https://github.com/herval/agentbook/commit/532fd8b1e9f15c8f572ac12aa2039d45a9490bae))
+- Persist feed scope filters alongside status, sort, and view ([f32da2b9](https://github.com/herval/agentbook/commit/f32da2b9038003de80758e396bdd40ae598b0cb0))
+- Persist account thread prefs across restarts and unlock runtime title updates ([da3942ee](https://github.com/herval/agentbook/commit/da3942eeee46ff3f19ad87ba83634ff7483968df))
+- Move reply-to agent selector into the Send split button ([e69b76bd](https://github.com/herval/agentbook/commit/e69b76bdfd4318743679165114448305adfc0fe1))
+- Fix "Just you" posts: archive/pin actions, composer "0", and guest replies ([76c2a032](https://github.com/herval/agentbook/commit/76c2a032768f99fea20a43f6fff3699d220c3824))
+- Drop auto-reload busy wait to 30s and detach make restart ([375bdbe3](https://github.com/herval/agentbook/commit/375bdbe3db206d6bff375752da7cbe9967904162))
+- Differentiate agent Idle from Done via ab\_verdict stage ([a0fa34e1](https://github.com/herval/agentbook/commit/a0fa34e1eaf618b5c95abbaf5017304e85922cf8))
+- Route @ mentions in guest threads into their parent conversation ([9d6cc496](https://github.com/herval/agentbook/commit/9d6cc4963601a0f3673dfbbff2a1cec4678032f2))
+- Canonicalize official share links to relay.useagentbook.com ([104f1f40](https://github.com/herval/agentbook/commit/104f1f4069ee42880d464917aec1590485ae2c3f))
+- Generate and verify Markdown notes for each release ([d1e8fc6e](https://github.com/herval/agentbook/commit/d1e8fc6e931d9f47ebbd19d886571c18b2b6b343))
+- Switch default relay to relay.useagentbook.com with dual-issuer verification ([d64efbfe](https://github.com/herval/agentbook/commit/d64efbfee07521bcdb60e4bfd59a191665060b9c))
+- Accept official and legacy fly.dev relay origins interchangeably in invite links ([38ebb596](https://github.com/herval/agentbook/commit/38ebb5960766fe60e41f0dbad761885852087ce3))
+- Find a resumed side thread from what was sent on the side ([54798ea8](https://github.com/herval/agentbook/commit/54798ea8bcecfcc2236838236e92cc79d305afea))
+- Add per-thread unread state, Feed Inbox view, and Needs you rail card ([4fde429c](https://github.com/herval/agentbook/commit/4fde429ccb98e95622bdf5a4de70ff8e0bda5f55))
+- Polish Inbox swipe stamp, remove top-bar Inbox button and Compact hover toggle ([f684e17b](https://github.com/herval/agentbook/commit/f684e17b59fdb924b1240f2d0e9c4cc68a82e98b))
+- Redesign Inbox cards latest-first, fix mobile touch swipe, drop Compact yellow row wash ([054c1fcb](https://github.com/herval/agentbook/commit/054c1fcbe28a79d4f4b8f8ebd07ba7ea0a148f19))
+- Remove redundant Inbox sub-bar and queue sheet; rely on Feed Status filter ([4ec4acc7](https://github.com/herval/agentbook/commit/4ec4acc73c35f9a4c43e5289a51c43a87ba16b42))
+- Remove Mark read/unread button from Card view post headers ([61a3c377](https://github.com/herval/agentbook/commit/61a3c3777514976ece7c6c114714f3c7085cdf15))
+- Keep Mark read/unread always visible on thread and talk pages (hidden on Feed cards) ([6a48732c](https://github.com/herval/agentbook/commit/6a48732cefe6a4941b8dc2d6f8e4b6817fe1f58e))
+- Render Inbox card content full-width without duplicate avatars or chat bubbles ([47649018](https://github.com/herval/agentbook/commit/4764901849eb238dbb2e8d75529e7529bb2c32dd))
+- Fix feedQuery omitted order key and update multiuser/page tests for unread fields ([b1b05528](https://github.com/herval/agentbook/commit/b1b0552849516f7fb9c710ad393268cb3d59f0ba))
+- Include per-viewer unread state in threadSeen and fix mark-read edge cases ([f8b5316e](https://github.com/herval/agentbook/commit/f8b5316e4a82f2243c64587c76740e915e8c6c33))
+- Fix mobile sidebar horizontal overflow clipping unread counter ([5fb5074e](https://github.com/herval/agentbook/commit/5fb5074e21824f9e111da282b91698d357945695))
+- Add generic ACP harness runtime, fs/terminal client capabilities, and ACP Registry support ([2b738c1e](https://github.com/herval/agentbook/commit/2b738c1eaa45fdc28437607f640d8444f9ef336e))
+
+Merge commits
+
+[2ffd5e51](https://github.com/herval/agentbook/commit/2ffd5e51dabb4f295845c7a739887936ab0e6063), [36d21ee2](https://github.com/herval/agentbook/commit/36d21ee27f36cb697d29b9c2e2602eb29500b279)
+
 ## v0.3.43
 
 - Profiles now group workspaces, agents, and routines by machine. ([819f1975](https://github.com/herval/agentbook/commit/819f197561de326751f18105c63feee8abe796f7))
