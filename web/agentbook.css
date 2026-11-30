@@ -5897,12 +5897,11 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .act-row--read b { font-weight: 480; color: var(--ink-2); }
 .act-row--unread time { color: var(--unread); font-weight: 650; }
 
-/* Right-rail Needs you card (non-Inbox Feed modes) & Up next in Inbox card */
-.rail-card--needs { background: var(--sun-card); box-shadow: 0 0 0 1.5px var(--sun-edge), var(--shadow); }
-.rail-h-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+/* Right-rail Needs you card (non-Inbox Feed modes) */
+.rail-h-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 2px 8px; }
 .rail-h-row .rail-h { margin: 0; display: inline-flex; align-items: center; gap: 6px; }
-.rail-h-act { border: 0; background: none; font-size: 12px; font-weight: 630; color: #7d5900; padding: 2px 6px; border-radius: 6px; }
-.rail-h-act:hover { background: rgba(217, 155, 0, 0.16); }
+.rail-h-act { border: 0; background: none; font-size: 13px; font-weight: 500; color: var(--ink-3); padding: 2px 6px; margin-right: -6px; border-radius: 6px; }
+.rail-h-act:hover { background: var(--well); color: var(--ink); }
 .rail-need-list { display: flex; flex-direction: column; gap: 3px; }
 .rail-need-row {
   display: flex;
@@ -5914,7 +5913,7 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
   color: inherit;
   text-decoration: none;
 }
-.rail-need-row:hover { background: rgba(255, 255, 255, 0.65); text-decoration: none; }
+.rail-need-row:hover { background: var(--well); text-decoration: none; }
 .rail-need-ico { width: 22px; height: 22px; border-radius: 7px; background: var(--sun); color: var(--ink); display: inline-grid; place-items: center; flex: none; }
 .rail-need-ico svg.i { width: 13px; height: 13px; }
 .rail-need-txt { flex: 1; min-width: 0; }

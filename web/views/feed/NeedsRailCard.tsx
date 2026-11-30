@@ -60,7 +60,7 @@ export function NeedsRailCard() {
   const qPostIds = new Set(questions.map((q) => q.post));
   const askOnly = asking.filter((s) => !qPostIds.has(s.id) && !rows[s.id]?.archived);
   return (
-    <section className="card rail-card rail-card--needs" aria-label="Needs you">
+    <section className="card rail-card" aria-label="Needs you">
       <div className="rail-h-row">
         <h3 className="rail-h">
           Needs you <span className="inbox-pill inbox-pill--sun">{needs}</span>
