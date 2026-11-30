@@ -337,16 +337,20 @@ export function createClaudeRoutines(host) {
     if (id !== (currentAgentConfig()?.id || "claude")) return null;
     await fresh();
     const r = routinesList?.find((x) => x.id === job);
-    if (!r) return null;
+    if (!r) return !routinesList && listError ? { routine: null, runs: [], total: null, more: false, error: listError } : null;
     const cursor = offset ? cursors.get(job)?.[offset] : null;
     if (offset && !cursor) return { routine: r, runs: [], total: null, more: false };
-    const page = await api("GET", `/v1/code/sessions?trigger_id=${encodeURIComponent(job)}&limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
-    const list = page?.data || [];
-    if (page?.next_cursor) cursors.set(job, { ...cursors.get(job), [offset + list.length]: page.next_cursor });
-    // How each finished run went, a few at a time; the ones read before are remembered.
-    const todo = list.filter((s) => !results.has(s.id) && s.worker_status !== "running");
-    for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(outcome));
-    return { routine: r, runs: list.map((s) => runOf(s, job)), total: null, more: !!page?.next_cursor };
+    try {
+      const page = await api("GET", `/v1/code/sessions?trigger_id=${encodeURIComponent(job)}&limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+      const list = page?.data || [];
+      if (page?.next_cursor) cursors.set(job, { ...cursors.get(job), [offset + list.length]: page.next_cursor });
+      // How each finished run went, a few at a time; the ones read before are remembered.
+      const todo = list.filter((s) => !results.has(s.id) && s.worker_status !== "running");
+      for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(outcome));
+      return { routine: r, runs: list.map((s) => runOf(s, job)), total: null, more: !!page?.next_cursor };
+    } catch (e) {
+      return { routine: r, runs: [], total: null, more: false, error: e.message };
+    }
   }
 
   // A run on claude.ai: the steps it took and what it said, from its newest 200 events.

@@ -63,7 +63,7 @@ export interface ClaudeApiCall {
 //   { status, error } to fail }
 export async function startClaudeApi({ token, triggers = [], runs = {}, events = {}, perPage = 1, usage = null }: ClaudeApiOptions = {}) {
   const calls: ClaudeApiCall[] = [];
-  const api = { usage };
+  const api = { token, usage };
   const server = http.createServer(async (req, res) => {
     let body = "";
     for await (const c of req) body += c;
@@ -73,7 +73,7 @@ export async function startClaudeApi({ token, triggers = [], runs = {}, events =
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(data));
     };
-    if (req.headers.authorization !== `Bearer ${token}`) return send(401, { error: { message: "bad token" } });
+    if (req.headers.authorization !== `Bearer ${api.token}`) return send(401, { error: { message: "bad token" } });
     let m: RegExpMatchArray | null;
     if (req.method === "GET" && u.pathname === "/api/oauth/usage") {
       const d = typeof api.usage === "function" ? api.usage() : api.usage;

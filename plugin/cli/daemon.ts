@@ -4032,7 +4032,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // its own session; Run now and Pause act on the routine.
   const gatewayError = (e, d) => {
     const name = d?.routines?.where || d?.info?.name;
-    return no(e.status && e.status < 500 ? e.status : 502, name && !e.message.startsWith(name) ? `${name}: ${e.message}` : e.message);
+    // Upstream 401s (e.g. claude.ai / OpenClaw auth) aren't agentbook session sign-outs:
+    // forwarding 401 would make the page call signedOut() and reload-loop.
+    const status = e.status && e.status < 500 && e.status !== 401 ? e.status : 502;
+    return no(status, name && !e.message.startsWith(name) ? `${name}: ${e.message}` : e.message);
   };
   const routinesDriver = (id: string) => {
     const d = routinesOfAgent(id);

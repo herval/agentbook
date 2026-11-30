@@ -301,6 +301,16 @@ try {
   await post("/api/agents/claude/routines/trig_digest", { action: "resume" });
   check(apiCalls.some((c) => c.path === "/v1/code/triggers/trig_digest" && c.body?.enabled === true), "Resume resumes it");
 
+  // When claude.ai stops accepting the token, the routine's page still opens with its cached details and says why runs
+  // couldn't be read, and actions never forward upstream 401 (which would sign the browser out of agentbook).
+  claudeApi.token = "revoked-token";
+  const staleRes = await call("/api/agents/claude/routines/trig_digest");
+  const staleBody = (await staleRes.json()) as Json;
+  check(staleRes.status === 200 && staleBody.routine?.id === "trig_digest" && Array.isArray(staleBody.runs) && !staleBody.runs.length && /401|bad token/.test(staleBody.error || ""), "claude.ai auth error still opens the cached routine with an error note");
+  const badAct = await post("/api/agents/claude/routines/trig_digest", { action: "run" });
+  check(badAct.status === 502, `upstream auth error never returns HTTP 401 to the browser (${badAct.status})`);
+  claudeApi.token = "test-token";
+
   // A loop's Run now and Stop are messages to its post.
   const loopId = byLoop("aa11bb22")?.id;
   const loopRun = await post(`/api/agents/claude/routines/${encodeURIComponent(loopId)}`, { action: "run" });

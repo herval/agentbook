@@ -43,7 +43,7 @@ export const shortPath = (p: string | null | undefined) => (p || "").replace(get
 export const capFirst = (t: string | null | undefined) => String(t || "").replace(/^./, (c) => c.toUpperCase());
 export const routineWhereUrl = (id: string, job = "") => `/api/agents/${encodeURIComponent(id)}/routines${job ? `/${encodeURIComponent(job)}` : ""}`;
 // An agent's routine opens its page; a loop opens the post it runs in.
-export const agentRoutineHref = (agentId: string, job: string) => `#/agents/${agentId}/routines/${encodeURIComponent(job)}`;
+export const agentRoutineHref = (agentId: string, job: string) => `#/agents/${encodeURIComponent(agentId)}/routines/${encodeURIComponent(job)}`;
 export const routineLink = (agentId: string, r: Pick<AgentCron, "group" | "post" | "url" | "id">) => (r.group === "loop" && r.post ? `#/threads/${encodeURIComponent(r.post)}` : r.group === "loop" && r.url ? r.url : agentRoutineHref(agentId, r.id));
 // What a routine's Ask … to fix it sends: its thread's title. Its agent is told the rest with it (routine-threads.ts).
 export const FIX_ASK = "It's failing: find out why, and fix it.";

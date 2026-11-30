@@ -211,6 +211,8 @@ function Routine({
                 <RunRow key={run.id} r={r} run={run} url={routineWhereUrl(id, job)} />
               ))}
             </ul>
+          ) : data.error ? (
+            <p className="muted">Runs couldn't be read right now.</p>
           ) : (
             <p className="muted">It hasn't run yet.{r.next ? ` Its first run is ${fromNow(r.next)}.` : ""}</p>
           )}
