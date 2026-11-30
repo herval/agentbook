@@ -1,5 +1,13 @@
 # Release notes
 
+## v0.3.45
+
+- Restyle desktop Needs you rail card as a regular white sidebar ([ece86700](https://github.com/herval/agentbook/commit/ece867005981ee0bd912448ecfcb11feda606b09))
+- Expand thread bird name pool from 24 to 230 and balance fallback numbering ([da83c8e0](https://github.com/herval/agentbook/commit/da83c8e027d4ee59d7cdb86a667f1890b4408bab))
+- Keep Claude routine pages open on auth errors and map upstream 401s to 502 ([b4e33432](https://github.com/herval/agentbook/commit/b4e334321d3d07253e4028d63ca29ff33949966a))
+- Remove non-interactive question ID chips from shaped reply bubbles ([6f945276](https://github.com/herval/agentbook/commit/6f945276fd83b8ce379740e4b456b377d4811627))
+- Add local make release script and remove release workflow ([44952d16](https://github.com/herval/agentbook/commit/44952d165ad8e79583b8acaade6b9454a831c912))
+
 ## v0.3.44
 
 - Unify reply box with always-dark send button and side-send inside split menu ([9a7323d1](https://github.com/herval/agentbook/commit/9a7323d1f5a69157e0987c6b136f2cf020d85022))
