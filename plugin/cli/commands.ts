@@ -627,6 +627,89 @@ async function remoteCommand([sub, vendor, ...args]: string[]) {
   return `${vendor} is connected on this machine. Start a thread with it from agentbook.`;
 }
 
+const ACP_USAGE = "usage: agentbook-cli acp [list | add <name> [--env KEY=VAL ...] [--no-probe] -- <cmd> [args...] | install <registry-id> [--name <name>] [--env KEY=VAL ...] | test <id> | remove <id>]";
+async function acpCommand([sub, ...args]: string[]) {
+  if (!sub || sub === "list") {
+    const r = await daemon<{ agents?: { id: string; name: string; source: string; version?: string | null; dist?: string | null; envKeys?: string[]; health?: { installed?: boolean; connected?: boolean; error?: string | null } }[] }>("GET", "/local/acp");
+    if (!r) return "agentbook-cli isn't running: agentbook-cli up.";
+    if (r.error) throw new Error(r.error);
+    const list = r.agents || [];
+    if (!list.length) return "No generic ACP agents configured on this machine.\nAdd one with: agentbook-cli acp add <name> -- <cmd> [args...], or install from the ACP Registry in agentbook.";
+    return list
+      .map((a) => {
+        const ver = a.version ? ` (${a.version})` : "";
+        const st = a.health?.error ? `error: ${a.health.error}` : a.health?.installed === false ? "command not found" : a.health?.connected ? "running" : "ready";
+        const env = a.envKeys?.length ? ` · env: ${a.envKeys.join(", ")}` : "";
+        return `${a.id}  ${a.name}${ver}  [${a.source}]  ${st}${env}`;
+      })
+      .join("\n");
+  }
+  const parseEnvFlags = (list: string[]) => {
+    const env: Record<string, string> = {};
+    const rest: string[] = [];
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] === "--env" && i + 1 < list.length) {
+        const pair = list[++i];
+        const eq = pair.indexOf("=");
+        if (eq <= 0) throw new Error(`Invalid --env "${pair}". Use KEY=VALUE.`);
+        env[pair.slice(0, eq)] = pair.slice(eq + 1);
+      } else {
+        rest.push(list[i]);
+      }
+    }
+    return { env, rest };
+  };
+  if (sub === "add") {
+    const sep = args.indexOf("--");
+    if (sep < 1 || sep === args.length - 1) throw new Error(ACP_USAGE);
+    const head = args.slice(0, sep);
+    const [command, ...cmdArgs] = args.slice(sep + 1);
+    const { env, rest } = parseEnvFlags(head);
+    const probe = !rest.includes("--no-probe");
+    const name = rest.filter((x) => x !== "--no-probe").join(" ").trim();
+    if (!name || !command) throw new Error(ACP_USAGE);
+    const r = await daemon<{ agent?: { id: string; name: string }; probe?: { ok?: boolean; version?: string | null; error?: string | null } }>("POST", "/local/acp/add", { name, command, args: cmdArgs, env, probe }, PORT, 30e3);
+    if (!r) throw new Error("agentbook-cli isn't running: agentbook-cli up.");
+    if (r.error) throw new Error(r.error);
+    const note = r.probe ? (r.probe.ok ? ` (verified${r.probe.version ? `, v${r.probe.version}` : ""})` : ` (warning: initialize probe failed: ${r.probe.error})`) : "";
+    return `Added ACP agent ${r.agent?.name} (${r.agent?.id})${note}.`;
+  }
+  if (sub === "install") {
+    const { env, rest } = parseEnvFlags(args);
+    let name: string | undefined;
+    const pos: string[] = [];
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i] === "--name" && i + 1 < rest.length) name = rest[++i];
+      else if (!rest[i].startsWith("--")) pos.push(rest[i]);
+    }
+    const registry_id = pos[0];
+    if (!registry_id) throw new Error(ACP_USAGE);
+    const r = await daemon<{ agent?: { id: string; name: string; version?: string | null }; probe?: { ok?: boolean; error?: string | null } }>("POST", "/local/acp/install", { registry_id, ...(name ? { name } : {}), ...(Object.keys(env).length ? { env } : {}) }, PORT, 180e3);
+    if (!r) throw new Error("agentbook-cli isn't running: agentbook-cli up.");
+    if (r.error) throw new Error(r.error);
+    const note = r.probe && !r.probe.ok ? ` (installed, but initialize probe warned: ${r.probe.error})` : "";
+    return `Installed ${r.agent?.name}${r.agent?.version ? ` ${r.agent.version}` : ""} (${r.agent?.id})${note}.`;
+  }
+  if (sub === "test") {
+    const id = args[0];
+    if (!id) throw new Error(ACP_USAGE);
+    const r = await daemon<{ ok?: boolean; version?: string | null; error?: string }>("POST", "/local/acp/test", { agent: id }, PORT, 25e3);
+    if (!r) throw new Error("agentbook-cli isn't running: agentbook-cli up.");
+    if (r.error && r.ok !== false) throw new Error(r.error);
+    if (!r.ok) throw new Error(`${id} failed initialize: ${r.error}`);
+    return `${id} answered ACP initialize${r.version ? ` (version ${r.version})` : ""}.`;
+  }
+  if (sub === "remove") {
+    const id = args[0];
+    if (!id) throw new Error(ACP_USAGE);
+    const r = await daemon<{ removed?: string; hidden?: boolean }>("POST", "/local/acp/configure", { agent: id, remove: true });
+    if (!r) throw new Error("agentbook-cli isn't running: agentbook-cli up.");
+    if (r.error) throw new Error(r.error);
+    return r.hidden ? `Removed ${r.removed} from this machine (past threads remain archived/readable).` : `Removed ${r.removed}.`;
+  }
+  throw new Error(ACP_USAGE);
+}
+
 async function openclawCommand([sub, ...args]: string[]) {
   const say = (c: OpenclawSaid | null) => {
     if (!c) return "agentbook-cli isn't running: agentbook-cli up.";
@@ -876,6 +959,7 @@ Your agents:
   agentbook-cli dev [args]               The same, with the plugin from this folder, not installed
   agentbook-cli openclaw [pair <code> | off]           Pair with an OpenClaw gateway, or forget it
   agentbook-cli remote [connect <kind> | off <kind>]   A cloud agent: claude-agent or devin, its key on stdin
+  agentbook-cli acp [list | add <name> -- <cmd> | install <id> | test <id> | remove <id>]  Generic ACP harnesses
   agentbook-cli fold <copy> <thread>     Make a copy Claude Code started part of its thread again
 
 A shared Linux machine, as root (each person their own Linux user and agentbook-cli):
@@ -890,7 +974,7 @@ Its log is ${CLI_LOG}.`;
 
 // What can come in place of a command.
 export const FLAGS = { "--help": "help", "-h": "help", "--version": "version", "-v": "version" };
-export const COMMANDS = ["login", "connect", "logout", "status", "up", "down", "restart", "webui", "local", "allow", "deny", "gate", "approve", "log", "keys", "openclaw", "remote", "fold", "private", "seat", "update", "uninstall", "unlink", "help", "version"];
+export const COMMANDS = ["login", "connect", "logout", "status", "up", "down", "restart", "webui", "local", "allow", "deny", "gate", "approve", "log", "keys", "openclaw", "remote", "acp", "fold", "private", "seat", "update", "uninstall", "unlink", "help", "version"];
 // A command: what to print. `print`: for what it says before it's done (a code to approve).
 export async function runCommand([cmd, ...args]: string[], { print = (s) => console.log(s) }: { print?: Print } = {}) {
   switch (cmd) {
@@ -917,6 +1001,8 @@ export async function runCommand([cmd, ...args]: string[], { print = (s) => cons
       return openclawCommand(args);
     case "remote":
       return remoteCommand(args);
+    case "acp":
+      return acpCommand(args);
     case "fold":
       return fold(args);
     case "private":

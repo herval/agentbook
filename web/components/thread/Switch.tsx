@@ -42,7 +42,8 @@ export const switchTo = (s: Thread, what: "model" | "effort" | "mode", value: st
 export function modesOf(s: Thread): Mode[] {
   const caps = capsOf(s);
   if (!caps?.switchesMode) return [];
-  return caps.modes.filter((x) => x !== "full" || s.mine !== false || s.mode === "full");
+  const available = agentOf(s.agent)?.modes ?? caps.modes;
+  return available.filter((x) => x !== "full" || s.mine !== false || s.mode === "full");
 }
 
 // Whether the mode picked for it waits for its next turn: where its runtime switches modes then, and for a move into

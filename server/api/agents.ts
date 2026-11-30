@@ -110,6 +110,52 @@ route("POST", "/api/remote-agents", async (req, res, { query }) => {
   if (b.disconnect) args.disconnect = true;
   await steer(req, res, D, "remote.connect", args, { done: (r) => { const { ok: _, ...rest } = r; return rest; } });
 });
+// Generic ACP harnesses & official ACP Registry: resolved and installed strictly on the machine.
+route("GET", "/api/acp/registry", async (req, res, { query }) => {
+  const D = deviceFor(req, query.get("machine"));
+  if (!D) return fail(res, 403, "Only a machine's owner can see that.");
+  await readOf(res, D, "read.acp.registry", query.get("refresh") === "1" ? { refresh: true } : {});
+});
+route("GET", "/api/acp/agents", async (req, res, { query }) => {
+  const D = deviceFor(req, query.get("machine"));
+  if (!D) return fail(res, 403, "Only a machine's owner can see that.");
+  await readOf(res, D, "read.acp.agents", {});
+});
+route("POST", "/api/acp/install", async (req, res, { query }) => {
+  const b = await readBody<{ machine?: string; registry_id?: string; name?: string; env?: Record<string, string> }>(req);
+  const D = deviceFor(req, query.get("machine") || b.machine);
+  if (!D) return fail(res, 403, "Only a machine's owner can install ACP agents on it.");
+  const registry_id = str(b.registry_id, 80).trim();
+  if (!registry_id) return fail(res, 400, "Pick an agent from the ACP Registry.");
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is offline. Install once it reconnects.`);
+  const args: Record<string, unknown> = { registry_id };
+  if (b.name != null && b.name.trim()) args.name = str(b.name, 80).trim();
+  if (b.env && typeof b.env === "object" && !Array.isArray(b.env)) args.env = b.env;
+  await steer(req, res, D, "acp.install", args, { wait: 180e3 });
+});
+route("POST", "/api/acp/configure", async (req, res, { query }) => {
+  const b = await readBody<{ machine?: string; agent?: string; name?: string; env?: Record<string, string>; unset?: string[]; remove?: boolean }>(req);
+  const D = deviceFor(req, query.get("machine") || b.machine);
+  if (!D) return fail(res, 403, "Only a machine's owner can configure its ACP agents.");
+  const agent = str(b.agent, 120).trim();
+  if (!agent) return fail(res, 400, "Choose an ACP agent.");
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is offline. Configure once it reconnects.`);
+  const args: Record<string, unknown> = { agent };
+  if (b.name != null && b.name.trim()) args.name = str(b.name, 80).trim();
+  if (b.env && typeof b.env === "object" && !Array.isArray(b.env)) args.env = b.env;
+  if (Array.isArray(b.unset)) args.unset = b.unset.filter((k) => typeof k === "string").slice(0, 100);
+  if (b.remove) args.remove = true;
+  await steer(req, res, D, "acp.configure", args, { wait: 30e3 });
+});
+route("POST", "/api/acp/update", async (req, res, { query }) => {
+  const b = await readBody<{ machine?: string; agent?: string }>(req);
+  const D = deviceFor(req, query.get("machine") || b.machine);
+  if (!D) return fail(res, 403, "Only a machine's owner can update its ACP agents.");
+  const agent = str(b.agent, 120).trim();
+  if (!agent) return fail(res, 400, "Choose an ACP agent.");
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is offline. Update once it reconnects.`);
+  await steer(req, res, D, "acp.update", { agent }, { wait: 180e3 });
+});
 
 // Who can see an agent (and, by default, its posts), and a post: private or public. A post's own setting (null:
 // as its agent) and whether others see its work: its steps, its agent's files.

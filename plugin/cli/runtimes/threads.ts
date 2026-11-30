@@ -193,8 +193,18 @@ export function createThreads(host: CoreHost, runtimes: Runtime[]) {
     if (!byId.has(rt.id)) byId.set(rt.id, rt);
     rt.connect(contextOf(rt));
   }
+  function remove(rt: Runtime) {
+    const i = runtimes.indexOf(rt);
+    if (i >= 0) runtimes.splice(i, 1);
+    deliveries.delete(rt);
+    if (byId.get(rt.id) === rt) {
+      const alt = runtimes.find((r) => r.id === rt.id);
+      if (alt) byId.set(rt.id, alt);
+      else byId.delete(rt.id);
+    }
+  }
 
-  return { runtimes, byId: (id: string) => byId.get(id as Runtime["id"]) || null, runtimeOf, runtimeOfAgent, deliver, connect, add, emit, echo };
+  return { runtimes, byId: (id: string) => byId.get(id as Runtime["id"]) || null, runtimeOf, runtimeOfAgent, deliver, connect, add, remove, emit, echo };
 }
 
 export type Threads = ReturnType<typeof createThreads>;

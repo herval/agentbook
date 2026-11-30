@@ -1,7 +1,7 @@
 // JSON contracts and query URLs shared by agentbook-server and its browser. No server or DOM imports.
 // Browser state belongs in web/lib/types.ts; stored records belong in shared/types.ts.
 import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, Workspace } from "./types.ts";
-import type { RuntimeId } from "./runtimes.ts";
+import type { Mode, RuntimeId } from "./runtimes.ts";
 import type { Term } from "./search.ts";
 
 // What the server answers a POST with (post), whatever the route: why not, what it made, and how something sent to a
@@ -396,6 +396,10 @@ export type AgentRow = Agent & {
   link?: { state: string; since?: string } | null;
   // The models its machine says it can run, the one it runs by default, and the efforts they take.
   models?: AgentModels;
+  // Per-agent supported modes when a runtime's capabilities are discovered dynamically (generic ACP harnesses).
+  modes?: Mode[];
+  // Generic ACP harness metadata (never includes secret env values or arbitrary paths).
+  acp?: { source: "registry" | "custom"; registryId?: string; envKeys?: string[]; latest?: string | null; outdated?: boolean; state?: string; error?: string | null };
   // It works on a repo it clones where it runs (Claude Agent, Devin), not in a folder.
   repos?: boolean;
   folders?: boolean;

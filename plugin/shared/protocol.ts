@@ -552,6 +552,10 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // A sign-in to a runtime's account: started, then a code pasted back ("code", Google's) or a check that the code it
   // showed was confirmed on the provider's page ("check", Grok's), or cancelled.
   "runtime.login": { steer: true, secret: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: SIGN_IN }, step: { type: "string", enum: ["start", "code", "check", "cancel"] }, "code?": S(4000) } },
+  // Generic ACP harnesses (registry install, env/remove configure, registry update): commands stay local to the machine.
+  "acp.install": { steer: true, secret: true, now: true, expires: 60e3, fields: { registry_id: S(80), "name?": S(80), "env?": OBJ(64 * 1024) } },
+  "acp.configure": { steer: true, secret: true, now: true, expires: 60e3, fields: { agent: ID, "name?": S(80), "env?": OBJ(64 * 1024), "unset?": ARR(S(120), 100), "remove?": B } },
+  "acp.update": { steer: true, now: true, expires: 60e3, fields: { agent: ID } },
   // A terminal for its owner: a shell in the post's folder, as the machine has it (never one the server names), at
   // `cols` by `rows`. What's typed in it and what it shows go on the terminal's own line (`tid`), not as commands
   // (server/terminals.ts, cli/terminals.ts). It doesn't wait for a machine that's off.
@@ -578,6 +582,8 @@ export const READS: Record<string, CommandSpec> = {
   "read.folders": { keep: "last", owner: true, fields: { "path?": S(2000) } },
   "read.branches": { keep: "last", owner: true, fields: { root: S(2000) } },
   "read.runtimes": { keep: "last", owner: true, fields: {} },
+  "read.acp.registry": { keep: "last", owner: true, fields: { "refresh?": B } },
+  "read.acp.agents": { keep: "last", owner: true, fields: {} },
   // Its agents' past sessions, a day and folder each, and how much of them its person picked (shared/history.ts).
   "read.history": { keep: "last", owner: true, fields: {} },
   "read.openclaw": { keep: "last", owner: true, fields: {} },

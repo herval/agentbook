@@ -5617,6 +5617,21 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .new-agent-form #new-agent-directory { font: 13.5px var(--mono); }
 .new-agent .setup-line { display: none; }
 .new-agent .setup-body { padding-left: 0; }
+.acp-catalog-bar { display: flex; gap: 8px; align-items: center; }
+.acp-catalog-bar input { flex: 1; }
+.acp-catalog-list { display: flex; flex-direction: column; max-height: 360px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r); }
+.acp-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.acp-row:last-child { border-bottom: 0; }
+.acp-row-main { min-width: 0; flex: 1; }
+.acp-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.acp-row-desc { margin: 4px 0 0; font-size: 13px; color: var(--ink-2); line-height: 1.4; }
+.acp-row-act { flex-shrink: 0; }
+.acp-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+.acp-cli-hint { margin: 0; font-size: 12.5px; }
+.acp-env-list { display: flex; flex-direction: column; gap: 8px; }
+.acp-env-row { display: flex; gap: 6px; align-items: center; }
+.acp-env-row input { flex: 1; min-width: 0; font: 13px var(--mono); }
+.acp-saved-keys { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 640px) { .new-agent-types .btn { min-height: 36px; } }
 
 /* ---------- onboarding & the welcome card (components/welcome/) ---------- */

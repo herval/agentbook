@@ -31,7 +31,7 @@ import { createStore, publicState, type Store } from "../plugin/shared/store.ts"
 import type { MachineState, OpSpec } from "../plugin/shared/protocol.ts";
 import type { Avatar, CodeRun, Iso, Loop, RoutineRef } from "../plugin/shared/types.ts";
 import type { OpKind, OpOf } from "../plugin/shared/ops.ts";
-import type { RuntimeId } from "../plugin/shared/runtimes.ts";
+import type { Mode, RuntimeId } from "../plugin/shared/runtimes.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { BlobTables } from "./storage/blobs.ts";
 import { RelayTables } from "./storage/relay.ts";
@@ -245,6 +245,8 @@ export type AgentInfo = {
   folders?: boolean;
   repos?: boolean;
   models?: AgentModels;
+  modes?: Mode[];
+  acp?: AgentRow["acp"];
   routines?: AgentRoutines;
   workspace?: AgentRow["workspace"];
   // How agentbook reaches it (plugin/cli/runtimes/runtime.ts's Link).

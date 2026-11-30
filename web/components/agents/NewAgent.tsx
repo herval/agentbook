@@ -8,6 +8,7 @@ import { toast } from "../../lib/toast.ts";
 import type { AgentRow, Runtimes, RuntimeRow } from "../../lib/types.ts";
 import { isCloudRuntime } from "../../lib/agent-groups.ts";
 import { SetupAgents } from "../machines/Setup.tsx";
+import { AcpCatalog } from "./AcpCatalog.tsx";
 import { renameAgent } from "./AgentName.tsx";
 
 function CreateAgentForm({ runtime, machine, done }: { runtime: RuntimeRow; machine: string; done: () => void }) {
@@ -90,11 +91,17 @@ export function NewAgent({ machine, openKind, done }: { machine: string; openKin
     {!selected ? <>
       <p className="new-agent-intro">Choose an agent type to add.</p>
       {!runtimes && !error && <p className="muted">Reading agent types…</p>}
-      {!!available.length && <table className="mini-tbl new-agent-types" aria-label="Agent types to add">
+      {(!!available.length || !!runtimes?.acp) && <table className="mini-tbl new-agent-types" aria-label="Agent types to add">
         <thead><tr><th>Agent type</th><th>Actions</th></tr></thead>
-        <tbody>{available.map(r => <tr key={r.kind}><td><b>{r.name}</b></td><td><button className="btn btn--sm btn--line" aria-label={`Add ${r.name} agent`} disabled={offline || r.status === "Off"} onClick={() => setSelected(r.kind)}>Add</button></td></tr>)}</tbody>
+        <tbody>
+          {available.map(r => <tr key={r.kind}><td><b>{r.name}</b></td><td><button className="btn btn--sm btn--line" aria-label={`Add ${r.name} agent`} disabled={offline || r.status === "Off"} onClick={() => setSelected(r.kind)}>Add</button></td></tr>)}
+          {runtimes?.acp && <tr key="acp"><td><b>ACP Registry</b><br /><small className="muted">OpenCode, Goose, Copilot, and any ACP harness</small></td><td><button className="btn btn--sm btn--line" aria-label="Browse ACP Registry" disabled={offline} onClick={() => setSelected("acp")}>Browse</button></td></tr>}
+        </tbody>
       </table>}
-      {runtimes && !available.length && <p className="list-empty">All available agent types are connected on this machine.</p>}
+      {runtimes && !available.length && !runtimes.acp && <p className="list-empty">All available agent types are connected on this machine.</p>}
+    </> : selected === "acp" ? <>
+      <div className="new-agent-step"><button className="btn btn--sm btn--line" onClick={() => { setSelected(null); setReadyWhenPicked(null); }}>Back</button><h3>ACP Registry</h3></div>
+      <AcpCatalog machine={machine} done={done} />
     </> : <>
       <div className="new-agent-step"><button className="btn btn--sm btn--line" onClick={() => { setSelected(null); setReadyWhenPicked(null); }}>Back</button><h3>{runtime?.name || selected}</h3></div>
       {runtime && canCreate(runtime) && runtime.ok && !offline && !setUpHere

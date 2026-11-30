@@ -321,6 +321,12 @@ export interface Runtime {
   fork?: { side(req: SideRequest): Promise<{ id: string }>; refuse?(s: Session): string | null };
   // Its agents' models, and why a thread's model can't be switched from here, or null.
   models?: { list(agent?: string): Models | null; refuse?(s: Session): string | null };
+  // Per-agent supported modes for runtimes whose modes are discovered dynamically (generic ACP).
+  modes?(): Mode[] | null;
+  // Cleanly stop child processes when a dynamically added runtime is removed.
+  dispose?(): Promise<void> | void;
+  // Metadata exposed on AgentInfo for generic ACP harnesses.
+  acpInfo?(): { source: "registry" | "custom"; registryId?: string; envKeys?: string[]; latest?: string | null; outdated?: boolean; state?: string; error?: string | null } | null;
   // Switching a thread's effort or mode once it runs (caps.efforts, caps.switchesMode): why it can't now, or null; for
   // one that switches a live session's mode at once ("now"), how, or "next" when this one waits for its next turn
   // (caps.fullApart), which it takes up then; and whether Allow + Auto switches it with the answer itself

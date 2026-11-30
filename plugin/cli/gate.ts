@@ -115,7 +115,7 @@ export interface PostFolders {
 const OK_COVERS = { "post.start": ["lid", "agent", "prompt", "routine", "ok", "root", "page", "page_root", "model", "note", "files"], "post.deliver": ["post", "text", "routine", "ok", "note", "files"] };
 const PING_COVERS = ["post", "text", "ping", "ok", "queue"];
 
-const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, "cli.update": true, "agent.create": true, "runtime.install": true, "runtime.update": true, "runtime.configure": true, "runtime.login": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
+const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, "cli.update": true, "agent.create": true, "runtime.install": true, "runtime.update": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
 // How long after it's logged in a machine whose server is elsewhere takes its first keys from that server (keys.pin).
 const PIN_HOURS = 24;
 // The setting that turns a kind on or off: its own name when it has one, else its family's.
@@ -201,7 +201,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     // Its own update changes what runs here, as a cloud machine's does: a list saved before it signs it alike.
     if (s.signed.includes("cloud.setup") && !s.signed.includes("cli.update")) s.signed = [...s.signed, "cli.update"];
     if (s.signed.includes("cli.update") && !s.signed.includes("runtime.install")) s.signed = [...s.signed, "runtime.install"];
-    if (s.signed.includes("runtime.install") || s.signed.includes("remote.connect")) for (const kind of ["runtime.update", "runtime.configure", "runtime.login", "agent.create"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
+    if (s.signed.includes("runtime.install") || s.signed.includes("remote.connect")) for (const kind of ["runtime.update", "runtime.configure", "runtime.login", "agent.create", "acp.install", "acp.configure", "acp.update"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
     // What comes up from before is its person's to say, as its updates are: a list saved before the welcome card
     // signs it alike.
     if (s.signed.includes("cli.update") && !s.signed.includes("history.pick")) s.signed = [...s.signed, "history.pick"];

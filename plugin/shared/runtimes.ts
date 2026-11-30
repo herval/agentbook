@@ -3,7 +3,7 @@
 // agent's kind or a thread's runtime, and never compare a runtime's name: a new runtime is an entry here and an
 // adapter in plugin/cli/runtimes/, and nothing else needs to know its name.
 
-export type RuntimeId = "claude-code" | "codex" | "openclaw" | "hermes" | "dsh" | "antigravity" | "grok" | "claude-agent" | "devin" | "claude-cloud" | "codex-cloud";
+export type RuntimeId = "claude-code" | "codex" | "openclaw" | "hermes" | "dsh" | "antigravity" | "grok" | "acp" | "claude-agent" | "devin" | "claude-cloud" | "codex-cloud";
 
 export interface RuntimeInstall {
   state: "available" | "installing" | "installed" | "failed";
@@ -282,6 +282,17 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     procs: ["grok"],
     caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, efforts: true, switchesMode: "now", modes: ["ask", "auto", "full"], commands: "wait", updates: true, installs: true },
     about: "Coding agent in Grok CLI",
+    told: {
+      shows: "Shows there on its own: your tool calls, plan and replies. What you ask to do appears there as Allow/Deny.",
+      reaches: "{Person}'s comments reach you as your next prompt, once the turn you're in ends.",
+    },
+  },
+  acp: {
+    id: "acp",
+    name: "ACP Agent",
+    procs: ["acp"],
+    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, efforts: true, switchesMode: "now", modes: MODES, commands: "wait" },
+    about: "Coding agent over ACP",
     told: {
       shows: "Shows there on its own: your tool calls, plan and replies. What you ask to do appears there as Allow/Deny.",
       reaches: "{Person}'s comments reach you as your next prompt, once the turn you're in ends.",

@@ -14,6 +14,7 @@ import { Dialog } from "../Dialog.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import { AddAgentButton } from "../agents/AddAgentDialog.tsx";
+import { AcpManageForm } from "../agents/AcpCatalog.tsx";
 import { AgentActivation } from "../agents/AgentList.tsx";
 import { AgentNameCell } from "../agents/AgentName.tsx";
 import { doneOf, idleOf } from "../agents/words.ts";
@@ -137,10 +138,34 @@ function RuntimeUpdatePill({ u, kind, name, machine, reread }: { u?: RuntimeUpda
   );
 }
 
+function AcpUpdatePill({ a, machine }: { a: AgentRow; machine: string }) {
+  const [busy, setBusy] = useState(false);
+  const info = a.acp;
+  if (!info || (!info.outdated && info.state !== "updating")) return null;
+  if (info.state === "updating") return <span className="chip chip--sun">Updating to {info.latest}…</span>;
+  const run = async () => {
+    setBusy(true);
+    try {
+      const r = await post(`/api/acp/update?machine=${enc(machine)}`, { agent: a.id });
+      if (r.ok) toast(`Updated ${a.name} on ${machine} to ${info.latest}.`);
+      else if (!r.data?.passkey) toast(r.data?.error || "Couldn't update this ACP agent.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button type="button" className="machine-update-pill" disabled={busy} onClick={() => void run()}>
+      {busy ? "Updating…" : `Update to ${info.latest}`}
+    </button>
+  );
+}
+
 function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: { agents: AgentRow[]; machine: string; cloudAsleep?: boolean; online?: boolean }) {
   const { updates, reread } = useRuntimeUpdates(machine, online && agents.some((a) => capsOf(a.runtime || a.kind).updates));
+  const [managingAcp, setManagingAcp] = useState<AgentRow | null>(null);
   if (!agents.length) return <p className="list-empty">No agents on this machine yet.</p>;
   return (
+    <>
     <table className="mini-tbl machine-agents-table" aria-label={`Agents on ${machine}`}>
       <thead>
         <tr>
@@ -157,7 +182,7 @@ function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: {
           const config = a.config_dir ? tildeOn(machine, a.config_dir) : "";
           const inactive = inactiveAgent(a);
           const kind = a.runtime || a.kind;
-          const update = <RuntimeUpdatePill u={updates[kind]} kind={kind} name={runtime?.name || kind} machine={machine} reread={reread} />;
+          const update = a.kind === "acp" ? <AcpUpdatePill a={a} machine={machine} /> : <RuntimeUpdatePill u={updates[kind]} kind={kind} name={runtime?.name || kind} machine={machine} reread={reread} />;
           return (
             <tr key={a.id} className={inactive ? "is-inactive" : undefined}>
               <td>
@@ -180,10 +205,15 @@ function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: {
                 {runtime?.place && <small className="muted"> · {runtime.place}</small>} {update}
               </td>
               <td className="machine-desktop">
-                <code>{config || "—"}</code>
+                <code>{config || (a.acp?.envKeys?.length ? `${a.acp.envKeys.length} env var${a.acp.envKeys.length === 1 ? "" : "s"}` : "—")}</code>
               </td>
               <td>{agentStatusChips(a, cloudAsleep)}</td>
               <td className="machine-actions">
+                {a.kind === "acp" && online && (
+                  <button type="button" className="btn btn--sm btn--line" onClick={() => setManagingAcp(a)}>
+                    Configure
+                  </button>
+                )}
                 <AgentActivation agent={a} concise />
               </td>
             </tr>
@@ -191,6 +221,18 @@ function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: {
         })}
       </tbody>
     </table>
+    <Dialog open={!!managingAcp} onClose={() => setManagingAcp(null)} label={managingAcp ? `Configure ${managingAcp.name}` : "Configure ACP agent"} className="viewer modal modal--add">
+      <header className="viewer-h">
+        <span className="viewer-t"><b>{managingAcp ? `Configure ${managingAcp.name}` : "Configure ACP agent"}</b></span>
+        <button type="button" className="icon-btn" aria-label="Close" onClick={() => setManagingAcp(null)}><Icon name="x" /></button>
+      </header>
+      <div className="modal-body">
+        <section className="modal-sec">
+          {managingAcp && <AcpManageForm agent={managingAcp} machine={machine} done={() => setManagingAcp(null)} />}
+        </section>
+      </div>
+    </Dialog>
+    </>
   );
 }
 

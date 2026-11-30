@@ -274,7 +274,27 @@ export interface OpenClawSetup {
 export interface Runtimes {
   machine?: string;
   profiles?: boolean;
+  acp?: boolean;
   runtimes?: RuntimeRow[];
+}
+export interface AcpRegistryAgent {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  website?: string;
+  icon?: string | null;
+  dist?: "binary" | "npx" | "uvx" | null;
+  supported: boolean;
+  native?: { kind: string; label: string } | null;
+  installed?: { id: string; name: string; version?: string | null; outdated?: boolean } | null;
+  job?: { state: string; error?: string | null } | null;
+}
+export interface AcpRegistryResponse {
+  version?: string;
+  fetchedAt?: string;
+  cached?: boolean;
+  agents: AcpRegistryAgent[];
 }
 // An agent runtime on a machine (read.runtimes, plugin/cli/daemon.ts): whether it's ready, in words, and why.
 export interface RuntimeRow {

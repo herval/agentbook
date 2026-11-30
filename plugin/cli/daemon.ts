@@ -36,6 +36,7 @@ import type { Left, Link, Models, Runtime, RuntimeContext, RuntimeFile, RuntimeI
 import { createDsh } from "./runtimes/dsh/dsh.ts";
 import { createAntigravity } from "./runtimes/antigravity/antigravity.ts";
 import { createGrok, grokBin } from "./runtimes/grok/grok.ts";
+import { createAcpStore } from "./runtimes/acp/store.ts";
 import { createClaudeAgent } from "./runtimes/claude-agent/claude-agent.ts";
 import { createDevin } from "./runtimes/devin/devin.ts";
 import { createOpenClaw } from "./runtimes/openclaw/openclaw.ts";
@@ -101,7 +102,7 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 // The routes this machine's sessions use, on loopback: the hooks, the MCP bridge, question long-polls, and
 // agentbook-cli's own commands. Everything else is the page's, on the server.
-const SESSION_ROUTES = [/^\/api\/health$/, /^\/api\/show$/, /^\/api\/hello$/, /^\/api\/procs\//, /^\/api\/mcp$/, /^\/api\/gate(\/approve)?$/, /^\/api\/status$/, /^\/api\/local\/openclaw(\/pair)?$/, /^\/api\/local\/remote$/, /^\/api\/local\/recovery-site$/, /^\/api\/local\/mesh\/unlink$/, /^\/api\/local\/fold$/, /^\/api\/local\/git-github$/];
+const SESSION_ROUTES = [/^\/api\/health$/, /^\/api\/show$/, /^\/api\/hello$/, /^\/api\/procs\//, /^\/api\/mcp$/, /^\/api\/gate(\/approve)?$/, /^\/api\/status$/, /^\/api\/local\/openclaw(\/pair)?$/, /^\/api\/local\/remote$/, /^\/api\/local\/acp(\/(add|install|configure|test))?$/, /^\/api\/local\/recovery-site$/, /^\/api\/local\/mesh\/unlink$/, /^\/api\/local\/fold$/, /^\/api\/local\/git-github$/];
 export const isSessionRoute = (method, pathname) => SESSION_ROUTES.some((re) => re.test(pathname)) || (method === "GET" && /^\/api\/questions\/[^/]+$/.test(pathname));
 
 // `machine`: this machine's name, as its server knows it.
@@ -322,6 +323,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   for (const a of Object.values(state.agents)) if (AGENT_CONFIGS[a.kind] && a.config_dir && !isDefaultAgentConfig(a.kind as RuntimeId, a.config_dir)) {
     runtimes.push(customRuntime({ id: a.id, name: a.name, kind: a.kind as RuntimeId, configDir: a.config_dir }));
   }
+  const acpStore = createAcpStore({
+    state,
+    commit,
+    addRuntime: (rt) => threads.add(rt),
+    removeRuntime: (rt) => threads.remove(rt),
+    blobPut: (buf, type) => blobPut(buf, type),
+    changed: () => { pageChanged(); uplink?.push(); },
+    log,
+  });
+  runtimes.push(...acpStore.load());
   const threads = createThreads(
     {
       state,
@@ -652,6 +663,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     folders?: boolean;
     repos?: boolean;
     models?: Models | ReturnType<typeof claudeModels> | null;
+    modes?: Mode[];
+    acp?: ReturnType<NonNullable<Runtime["acpInfo"]>>;
     routines?: unknown;
     workspace?: unknown;
     link?: Link | null;
@@ -708,6 +721,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (d && d.info.caps.where !== "folder") x.folders = false; // its sessions work in the agent's own workspace, or on a repo
       if (d?.info.caps.where === "repo") x.repos = true; // or on a repo it clones where it runs (Claude Agent, Devin)
       x.models = rtOfAgent(a.id)?.models?.list(a.id) || null;
+      const dynModes = d?.modes?.();
+      if (dynModes) x.modes = dynModes;
+      const acpMeta = d?.acpInfo?.();
+      if (acpMeta) x.acp = acpMeta;
       x.routines = (routinesOfAgent(a.id)?.routines?.of(a.id) as AgentInfo["routines"]) || null; // what it does on a schedule (its routines, cron jobs, automations, loops)
       x.workspace = (d?.workspace?.of(a.id) as AgentInfo["workspace"]) || null; // its own folder (an OpenClaw agent's), and when it last did something there
       // Whether agentbook can reach it now (OpenClaw's agents, through its gateway): when it can't, it's offline.
@@ -1250,6 +1267,44 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const r = await commands["remote.connect"](await readBody(req));
     if (r?.error) return fail(res, r.status || 400, r.error);
     ok(res, r);
+  });
+  // Generic ACP harness management from this machine (agentbook-cli acp ...), so custom commands & secrets stay local.
+  route("GET", "/api/local/acp", (_req, res) => ok(res, { agents: acpStore.list() }));
+  route("POST", "/api/local/acp/add", async (req, res) => {
+    if (!localKeyOk(req)) return fail(res, 403, "Only agentbook-cli on this machine adds custom ACP agents.");
+    try {
+      const b = await readBody(req);
+      ok(res, await acpStore.addCustom({ name: b.name, command: b.command, args: b.args, env: b.env, clientCaps: b.clientCaps, probe: b.probe !== false }));
+    } catch (e) {
+      fail(res, e.status || 400, e.message);
+    }
+  });
+  route("POST", "/api/local/acp/install", async (req, res) => {
+    if (!localKeyOk(req)) return fail(res, 403, "Only agentbook-cli on this machine installs ACP agents.");
+    try {
+      const b = await readBody(req);
+      ok(res, await acpStore.installFromRegistry({ registry_id: b.registry_id, name: b.name, env: b.env }));
+    } catch (e) {
+      fail(res, e.status || 400, e.message);
+    }
+  });
+  route("POST", "/api/local/acp/configure", async (req, res) => {
+    if (!localKeyOk(req)) return fail(res, 403, "Only agentbook-cli on this machine configures ACP agents.");
+    try {
+      const b = await readBody(req);
+      ok(res, await acpStore.configure({ agent: b.agent, name: b.name, env: b.env, unset: b.unset, remove: !!b.remove }));
+    } catch (e) {
+      fail(res, e.status || 400, e.message);
+    }
+  });
+  route("POST", "/api/local/acp/test", async (req, res) => {
+    if (!localKeyOk(req)) return fail(res, 403, "Only agentbook-cli on this machine tests ACP agents.");
+    try {
+      const b = await readBody(req);
+      ok(res, await acpStore.testAgent(String(b.agent || "")));
+    } catch (e) {
+      fail(res, e.status || 400, e.message);
+    }
   });
   // A copy Claude Code started before agentbook folded them (resumed above), folded into the thread it's a copy of
   // (agentbook-cli fold): only one whose conversation has the thread's in it, and the thread goes on in whichever of
@@ -2978,7 +3033,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (s.cloud) return no(409, "It runs in the cloud. Pick its mode there.");
     const rt = rtOf(s);
     const how = rt?.info.caps.switchesMode;
-    if (!how || (mode && !rt.info.caps.modes.includes(mode))) return no(409, `agentbook can't switch ${rt?.info.name || "its"}'s mode.`);
+    const allowedModes = rt?.modes?.() || rt?.info.caps.modes || [];
+    if (!how || (mode && !allowedModes.includes(mode))) return no(409, `agentbook can't switch ${rt?.info.name || "its"}'s mode.`);
     const refused = rt.switches?.refuse?.(s, "mode");
     if (refused) return no(409, refused);
     if (!mode || mode === s.mode) {
@@ -3077,9 +3133,26 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   reads["read.runtimes"] = async () => {
     await Promise.race([runtimeUpdates.check(), new Promise((r) => setTimeout(r, 4000).unref())]);
     return {
-      machine: MACHINE, profiles: true,
+      machine: MACHINE, profiles: true, acp: true,
       runtimes: runtimes.filter((r, i) => r.row && runtimes.findIndex(x => x.id === r.id) === i).map((r) => ({ kind: r.id, agent: r.id, name: r.info.name, ...r.row(), ...(AGENT_CONFIGS[r.id] ? { config_dir: defaultAgentDirectory(r.id) } : {}), ...(runtimeInstalls.info(r.id) ? { install: runtimeInstalls.info(r.id) } : {}), ...(isProviderRuntime(r.id) ? { provider: runtimeProviders.info(r.id) } : {}), ...(runtimeUpdates.info(r.id) ? { update: runtimeUpdates.info(r.id) } : {}) })),
     };
+  };
+  reads["read.acp.registry"] = async (b?: { refresh?: boolean }) => {
+    try { return await acpStore.registry({ refresh: !!b?.refresh }); }
+    catch (e) { return no(e.status || 502, e.message); }
+  };
+  reads["read.acp.agents"] = async () => ({ agents: acpStore.list() });
+  commands["acp.install"] = async ({ registry_id, name, env }) => {
+    try { return await acpStore.installFromRegistry({ registry_id, name, env }); }
+    catch (e) { return no(e.status || 500, e.message); }
+  };
+  commands["acp.configure"] = async ({ agent, name, env, unset, remove }) => {
+    try { return await acpStore.configure({ agent, name, env, unset, remove: !!remove }); }
+    catch (e) { return no(e.status || 500, e.message); }
+  };
+  commands["acp.update"] = async ({ agent }) => {
+    try { return await acpStore.update({ agent }); }
+    catch (e) { return no(e.status || 500, e.message); }
   };
   const providerSaving = new Set<string>();
   commands["agent.create"] = async ({ kind, name, config_dir }) => {
@@ -3808,7 +3881,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (effort && !/^[a-z]+$/.test(effort)) return no(400, "That isn't an effort level.");
     // How much it may do without asking: one of the modes its runtime offers, or none for its agent's own default.
     const mode = b.mode || undefined;
-    if (mode && !(isMode(mode) && capsOf(state.agents[agent]?.kind).modes.includes(mode))) return no(400, "Its agent can't start in that mode.");
+    const startModes = rtOfAgent(agent)?.modes?.() ?? capsOf(state.agents[agent]?.kind).modes;
+    if (mode && !(isMode(mode) && startModes.includes(mode))) return no(400, "Its agent can't start in that mode.");
     const task = str(b.task, 500).trim() || undefined;
     const page = b.page || undefined;
     const routine = b.routine || undefined;

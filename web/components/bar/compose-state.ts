@@ -188,7 +188,7 @@ export const MODE_ROWS: Record<Mode, { text: string; note: string }> = {
 export const modeName = (m: Mode) => MODE_ROWS[m]?.text || m;
 export function launchMode(agentId: string, modePick: Record<string, string>) {
   const a = agentOf(agentId);
-  const modes = kindCaps(a.kind || DEFAULT_KIND)?.modes || [];
+  const modes = a.modes ?? kindCaps(a.kind || DEFAULT_KIND)?.modes ?? [];
   if (!modes.length) return null;
   const def: Mode = modes.includes("auto") ? "auto" : modes[0];
   const pick: Mode = modes.find((x) => x === modePick[agentId]) || def;

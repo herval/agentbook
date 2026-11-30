@@ -36,7 +36,7 @@ export interface SignedCommand {
 
 // The kinds a machine takes only when they're signed, once it keeps its owner's keys (gate.json can say otherwise):
 // each can run something, lose work, or tell an agent something as its owner.
-export const SIGNED_KINDS = ["post.start", "post.deliver", "post.side", "post.answer", "post.notify", "folder.trust", "folder.restore", "workspace.clone", "wip.discard", "wip.clean", "cloud.pull", "post.apply", "post.run", "page_routine.run", "routine.do", "openclaw.pair", "remote.connect", "term.open", "term.lease", "claude.login", "cloud.setup", "seat.secret", "cli.update", "agent.create", "runtime.install", "runtime.update", "runtime.configure", "runtime.login", "history.pick"];
+export const SIGNED_KINDS = ["post.start", "post.deliver", "post.side", "post.answer", "post.notify", "folder.trust", "folder.restore", "workspace.clone", "wip.discard", "wip.clean", "cloud.pull", "post.apply", "post.run", "page_routine.run", "routine.do", "openclaw.pair", "remote.connect", "term.open", "term.lease", "claude.login", "cloud.setup", "seat.secret", "cli.update", "agent.create", "runtime.install", "runtime.update", "runtime.configure", "runtime.login", "acp.install", "acp.configure", "acp.update", "history.pick"];
 
 // What's signed of a command: these fields and nothing else, so what a server adds to one can't change what's checked.
 export const ENVELOPE = ["v", "machine", "cid", "kind", "args", "by", "at", "expires"];
