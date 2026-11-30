@@ -7,7 +7,7 @@ import { codeBlockCount } from "../../lib/commands.ts";
 import { firstLine, plural, webUrl } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { useApp } from "../../lib/store.ts";
-import type { FileRecord, Message, Question, TaskRow, Thread, ThreadDetail } from "../../lib/types.ts";
+import type { FileRecord, Message, TaskRow, Thread, ThreadDetail } from "../../lib/types.ts";
 import { openPeek } from "../../lib/viewer.ts";
 import type { Attachment as AttachmentRec, PostPr, ShapeCheck, TurnShape } from "../../../plugin/shared/types.ts";
 import { Icon } from "../Icon.tsx";
@@ -57,7 +57,6 @@ function turnOf(s: Thread, m: Message, list: Message[] | null): { from: string; 
 }
 const within = (at: string | null | undefined, t: { from: string; to: string }) => !!at && at > t.from && at <= t.to;
 const prsOf = (s: Thread): PostPr[] => Object.values(s.prs || {}).filter((p) => p && typeof p.url === "string" && p.url && !p.off);
-const NO_Q: Question[] = [];
 const NO_TODOS: TaskRow[] = [];
 
 const ATT_ICON: Record<string, IconName> = { note: "note", table: "grid", metric: "gauge", chart: "bars", diagram: "path", link: "link" };
@@ -65,11 +64,9 @@ const ATT_ICON: Record<string, IconName> = { note: "note", table: "grid", metric
 // What the turn made, as chips under the line, from what the thread already has (A): its
 // Changes line (opening that turn's diffs; one file, in the viewer, as it is now, its diff a button away), the pull
 // requests it opened (on GitHub), what it attached or changed of what it keeps in view (ab_attach: opened under the
-// row, where the reply that says "attached to the thread" is read; a link, where it goes), the questions it asked
-// (yellow while open), the files it sent (in the viewer). Nothing the agent writes: agentbook's data, matched to the
-// turn by time.
+// row, where the reply that says "attached to the thread" is read; a link, where it goes), and the files it sent (in
+// the viewer). Nothing the agent writes: agentbook's data, matched to the turn by time.
 function ThingsRow({ s, t, mid }: { s: Thread; t: { from: string; to: string } | null; mid: string }) {
-  const questions = useApp((st) => st.data?.questions || NO_Q);
   const files = useApp((st) => (st.open?.detail?.id === s.id ? (st.open.detail as ThreadDetail).files : null)) || s.last_files || [];
   const opened = useReply((st) => st.open);
   if (!t) return null;
@@ -116,14 +113,6 @@ function ThingsRow({ s, t, mid }: { s: Thread; t: { from: string; to: string } |
       ),
     );
   }
-  for (const q of questions.filter((q) => q.post === s.id && q.kind !== "permission" && !q.hook && !q.routine && within(q.asked, t)))
-    chips.push(
-      <a className={`chip rc-thing${q.answered ? "" : " chip--sun"}`} href={`#/threads/${encodeURIComponent(s.id)}`} key={`q${q.id}`} title={q.title}>
-        <Icon name="hand" />
-        {q.id}
-        <small>{q.answered ? "answered" : "open"}</small>
-      </a>,
-    );
   for (const f of (Array.isArray(files) ? files : []) as FileRecord[])
     if (f.from !== "human" && !f.embedded && within(f.at, t))
       chips.push(

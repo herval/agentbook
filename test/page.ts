@@ -616,6 +616,13 @@ await desktop.click('.cmt-bub .rc-thing[data-att="requests"]');
 await sleep(250);
 check(attChips.join() === "p95-vs-traffic,requests" && attBefore === 0 && attAfter && (await attOpen()) === 0, `a reply has a chip for each thing its turn attached, which opens it under the reply and closes it again (chips: ${attChips.join(", ") || "none"}; open before: ${attBefore}; opened: ${attAfter})`);
 
+// Questions from a turn show in the conversation, not as dead-link ID chips inside the reply bubble.
+await desktop.load(`${BASE}/#/threads/sandpiper-0000-4000-8000-demo-sandpiper`);
+await sleep(500);
+const qChips = await desktop.js<string[]>(`[...document.querySelectorAll('.cmt-bub .rc-thing')].filter((el) => /answered|open/.test(el.querySelector('small')?.textContent || '')).map((el) => el.textContent?.trim() || '')`);
+const hasDiffChip = await desktop.js<boolean>(`!!document.querySelector('.cmt-bub .rc-thing[href*="?changes="]')`);
+check(!qChips.length && hasDiffChip, `a shaped reply does not show question reference chips while keeping its turn chips (question chips: ${qChips.join(", ") || "none"}; diff chip: ${hasDiffChip})`);
+
 /* ---------- the / list ---------- */
 // Typed a key at a time, a thread's box shows one / list, which follows what's typed, and Esc takes it away. With the
 // list and the line under the box on one React key (216772d), each key left the list before it on the page for good.

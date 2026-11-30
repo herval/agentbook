@@ -1309,8 +1309,6 @@ button.rc-thing { border: 0; }
 .rc-thing[aria-expanded="true"] { background: var(--tint, var(--well)); }
 .cmt-bub > .att { margin-top: 8px; }
 .cmt-bub > .att-note { background: #fff; }
-.rc-thing.chip--sun { background: var(--sun); box-shadow: none; }
-.rc-thing.chip--sun small { color: var(--ink-2); }
 .rc-led { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; border-radius: 12px; background: var(--line); box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue, var(--ink-3)) 10%, var(--line)); overflow: hidden; }
 .rc-led:has(> :only-child) { grid-template-columns: 1fr; }
 @media (max-width: 480px) { .rc-led { grid-template-columns: 1fr; } }

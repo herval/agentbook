@@ -701,7 +701,7 @@ await post(`${sandpiper}/messages`, {
   text: "The deploy at 14:02 Tuesday (a41c9e, “Show tax per line in the cart”) moved the tax lookup into the loop over cart lines: `core-api/cart/totals.ts:88` now calls `ledger.taxRate()` once per line, one after another. Small carts barely changed, which is why the median looks fine; wholesale customers are most of the carts over 20 lines, so they're the ones who noticed.\n\nThree ways to fix it: batch the lookup (one `ledger.taxRates()` call per cart, which invoicing already uses), cache rates for 5 minutes (rates go stale at month end), or revert a41c9e (takes away tax per line, which wholesale asked for). I'd batch it.",
 });
 await post(`${sandpiper}/messages`, { from: "human", text: "Batch it", at: at(3500) });
-// A question it asked that turn, answered: a chip on the reply too (A).
+// A question it asked that turn, answered in the conversation (not repeated as a chip on the reply).
 {
   const sq = await post(`${sandpiper}/questions`, { title: "Batch size: 200 (the ledger's limit) or 100 to be safe?", options: ["200", "100"] });
   await post(`/api/questions/${sq.id}/answer`, { value: "200" });
