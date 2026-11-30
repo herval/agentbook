@@ -165,7 +165,7 @@ html:has(.feed-shell), .feed-shell > .col-side { scrollbar-width: none; }
 html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrollbar { display: none; }
 .feed { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
 
-.nav { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; list-style: none; }
 .nav a { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; font-size: 14.5px; font-weight: 500; }
 .nav a:hover { background: #e3e6ea; text-decoration: none; }
 .nav a.is-on { background: var(--card); box-shadow: var(--shadow); }
@@ -198,8 +198,8 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .nav-sub .nav-foot .nav-more:hover { color: var(--ink); }
 /* an agent's name on one line, where it runs after it in grey */
 .ag-name { display: flex; flex: 0 1 auto; align-items: baseline; gap: 6px; min-width: 0; }
-.ag-name b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.ag-name small { flex: none; color: var(--ink-3); font-size: 12.5px; font-weight: 450; }
+.ag-name b { min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.ag-name small { flex: none; max-width: 45%; overflow: hidden; color: var(--ink-3); font-size: 12.5px; font-weight: 450; text-overflow: ellipsis; white-space: nowrap; }
 
 .ring { position: relative; width: 52px; height: 52px; }
 .ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
@@ -612,7 +612,7 @@ body.drawer-left, body.drawer-right { overflow: hidden; }
 .drawer-bar { position: fixed; top: 0; right: 0; z-index: 41; align-items: center; justify-content: flex-end; width: min(380px, 92vw); height: 60px; padding: 0 12px; background: var(--bg); }
 
 body.menu-drawer .menu-btn { display: grid; }
-body.menu-drawer .drawer--left { position: fixed; top: 0; bottom: 0; left: 0; z-index: 40; display: block; width: min(304px, 86vw); padding: 0 12px 28px; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 18px 48px rgba(18, 24, 33, 0.18); transform: translateX(-105%); visibility: hidden; transition: transform 0.22s ease, visibility 0s 0.22s; }
+body.menu-drawer .drawer--left { position: fixed; top: 0; bottom: 0; left: 0; z-index: 40; display: block; width: min(304px, 86vw); padding: 0 12px 28px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 18px 48px rgba(18, 24, 33, 0.18); transform: translateX(-105%); visibility: hidden; transition: transform 0.22s ease, visibility 0s 0.22s; }
 body.drawer-left .drawer--left { transform: none; visibility: visible; transition: transform 0.22s ease; }
 
 @media (max-width: 1180px) {
@@ -2053,7 +2053,7 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 @media (max-width: 640px) { .cloud-pull { margin-left: 0; } }
 
 /* ---------- workspaces ---------- */
-.side-n { display: inline-flex; align-items: center; gap: 5px; margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); color: var(--ink-2); font-size: 12px; font-weight: 600; }
+.side-n { display: inline-flex; flex: none; align-items: center; gap: 5px; margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); color: var(--ink-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .side-n::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
 .nav-pick { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; font-size: 14.5px; font-weight: 500; cursor: pointer; }
 .nav-pick:hover { background: #e3e6ea; }
@@ -2080,11 +2080,11 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 /* a workspace's page: a profile's, with its repo's or folder's icon for a face. Its name renames it: hovered, it
    shows a pencil; clicked, it's a box the same size, the name where it was. */
 .ws-hero svg.i { width: 40px; height: 40px; color: var(--ink-2); stroke-width: 1.6; }
-.ws-name, .ag-name { display: inline-flex; align-items: center; gap: 10px; max-width: calc(100% + 18px); margin: 0 -9px; padding: 0 9px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: text; }
-.ws-name:hover, .ag-name:hover { background: var(--well); }
-.ws-name svg.i, .ag-name svg.i { width: 20px; height: 20px; color: var(--ink-3); stroke-width: 2; opacity: 0; }
-.ws-name:hover svg.i, .ws-name:focus-visible svg.i, .ag-name:hover svg.i, .ag-name:focus-visible svg.i { opacity: 1; }
-@media (hover: none) { .ws-name svg.i, .ag-name svg.i { opacity: 0.7; } }
+.ws-name, button.ag-name { display: inline-flex; align-items: center; gap: 10px; max-width: calc(100% + 18px); margin: 0 -9px; padding: 0 9px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: text; }
+.ws-name:hover, button.ag-name:hover { background: var(--well); }
+.ws-name svg.i, button.ag-name svg.i { width: 20px; height: 20px; color: var(--ink-3); stroke-width: 2; opacity: 0; }
+.ws-name:hover svg.i, .ws-name:focus-visible svg.i, button.ag-name:hover svg.i, button.ag-name:focus-visible svg.i { opacity: 1; }
+@media (hover: none) { .ws-name svg.i, button.ag-name svg.i { opacity: 0.7; } }
 .ws-rename--h { gap: 8px; max-width: 560px; margin-left: -9px; padding: 0; }
 .ws-rename--h input { padding: 0 8px; font-size: 34px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.1; }
 .modal { width: min(480px, calc(100vw - 32px)); margin-top: min(18vh, 160px); } /* its top stays put as it changes */
@@ -2743,7 +2743,7 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
 
 /* ---------- WIP: a branch's work that isn't on main yet ---------- */
 
-.wip-nav { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.wip-nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin: 0; padding: 0; list-style: none; }
 .nav .wip-nav a { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; padding: 5px 10px 5px 8px; border: 0; border-radius: 10px; background: none; font-size: 13.5px; font-weight: 500; text-align: left; }
 .nav .wip-nav a:hover { background: #e3e6ea; text-decoration: none; }
 .nav .wip-nav a.is-on { background: var(--card); box-shadow: var(--shadow); }
@@ -5824,6 +5824,7 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 
 /* Single unread badge on Feed in LeftNav */
 .nav-unread-pill {
+  flex: none;
   margin-left: auto;
   display: inline-flex;
   align-items: center;
