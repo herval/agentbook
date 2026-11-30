@@ -12,7 +12,7 @@ import path from "node:path";
 import { RUNTIMES } from "../../../shared/runtimes.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
-import { SEEN_TOOL } from "../../transcript.ts";
+import { canon, SEEN_TOOL } from "../../transcript.ts";
 import { CARRY_ON, createAcp, readTextFile, resolveAcpPath, writeTextFile } from "../kit/acp.ts";
 import type { AcpInit, AcpServer, AcpTerminalCreateParams, AcpWriteFileParams } from "../kit/acp.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
@@ -197,10 +197,10 @@ export function acpCommandsOf(raw: unknown): SlashCommands {
 
 export function acpBookTool(u: Record<string, any> | null | undefined): string | null {
   const name = String(u?.name || "");
-  const direct = /^(?:mcp_+agentbook_+|agentbook[.:/]+)(ab_[a-z_]+)$/.exec(name);
+  const direct = /^(?:mcp_+agentbook_(?:[0-9a-f]{8}_+)?|agentbook[.:/]+)(ab_[a-z_]+)$/.exec(name);
   if (direct) return direct[1];
   const said = [u?.title, u?._meta && JSON.stringify(u._meta)].filter(Boolean).join(" ");
-  return (/agentbook/i.test(said) && /(?:^|[^\w])(?:mcp_+agentbook_+)?(ab_[a-z_]+)\b/.exec(String(u?.title || ""))?.[1]) || /(?:mcp_+agentbook_+|agentbook[.:/]+)(ab_[a-z_]+)\b/.exec(said)?.[1] || null;
+  return (/agentbook/i.test(said) && /(?:^|[^\w])(?:mcp_+agentbook_(?:[0-9a-f]{8}_+)?)?(ab_[a-z_]+)\b/.exec(String(u?.title || ""))?.[1]) || /(?:mcp_+agentbook_(?:[0-9a-f]{8}_+)?|agentbook[.:/]+)(ab_[a-z_]+)\b/.exec(said)?.[1] || null;
 }
 
 export function acpToolOf(u: Record<string, any>, fallbackName = "ACP tool") {
@@ -807,8 +807,43 @@ export function createAcpRuntime(
     }
   }
 
+  const argsKey = (a: Record<string, unknown> | null | undefined) => {
+    const { toolSummary: _, ...rest } = a && typeof a === "object" ? a : {};
+    return canon(rest);
+  };
+
+  function caller(targetId: string, name: string, args: Record<string, unknown>): string | null {
+    const want = argsKey(args);
+    const findOpen = (c: Conv | undefined, exact: boolean) => {
+      if (!c) return null;
+      for (const u of c.calls.values()) {
+        if (u.taken || u.status === "completed" || u.status === "failed") continue;
+        if (acpBookTool(u) !== name) continue;
+        if (!exact || argsKey(u.rawInput) === want) return u;
+      }
+      return null;
+    };
+    const tc = posts.get(targetId);
+    const own = findOpen(tc, true);
+    if (own) {
+      own.taken = true;
+      return null;
+    }
+    if (tc?.busy && findOpen(tc, false)) return null;
+    for (const [id, c] of posts) {
+      if (id === targetId || (!c.busy && !post(id)?.busy)) continue;
+      const hit = findOpen(c, true);
+      if (hit) {
+        hit.taken = true;
+        return id;
+      }
+    }
+    return null;
+  }
+
   return {
     id: "acp",
+    caller,
     info: RUNTIMES.acp,
     voice: nameOf(),
     echoes: "text",

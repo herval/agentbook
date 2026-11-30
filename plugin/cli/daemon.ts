@@ -1633,7 +1633,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // none (a chat in the app, which has no transcript here), the call is its process's own, as before.
   const CALLER_WAIT = 1500;
   async function callerOf(proc: string, m) {
-    if (m?.method !== "tools/call" || !proc || isDrivenProc(proc)) return null;
+    if (m?.method !== "tools/call" || !proc) return null;
+    if (isDrivenProc(proc)) {
+      const target = state.sessions[postKeyOf(proc)];
+      const actual = target && rtOf(target)?.caller?.(target.id, String(m.params?.name || ""), m.params?.arguments || {});
+      return actual && actual !== target.id ? state.sessions[actual] || null : null;
+    }
     if (state.sessions[postKeyOf(proc)]?.session_id) return null;
     const making = () => Object.values(state.sessions).filter((s) => s.session_id && s.busy && s.proc && s.proc !== proc && !s.ended && !s.asleep && claudeThread(s) && state.procs[s.proc] === s.id);
     const id = m.params?._meta?.["claudecode/toolUseId"];
@@ -1656,9 +1661,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     const whoFor = async (m) => {
       const thread = forCodex && codexThreadOf(m);
-      const proc = forCodex ? `codex:${thread ? (byId("codex")?.threadOf?.(thread) ?? thread) : ""}` : (await callerOf(fixed, m))?.proc || fixed;
+      const redirected = !forCodex ? await callerOf(fixed, m) : null;
+      const proc = forCodex ? `codex:${thread ? (byId("codex")?.threadOf?.(thread) ?? thread) : ""}` : redirected?.proc || fixed;
       const launch = proc.startsWith("launch:") ? state.launches[proc.slice(7)] : null;
-      return { proc, live: query.get("live") === "1", codex: forCodex, cwd: query.get("cwd") || state.sessions[postKeyOf(proc)]?.cwd || launch?.root || null, login: !started, loginLost: loginLost() };
+      const cwd = (redirected ? redirected.cwd : query.get("cwd")) || state.sessions[postKeyOf(proc)]?.cwd || launch?.root || null;
+      return { proc, live: query.get("live") === "1", codex: forCodex, cwd, login: !started, loginLost: loginLost() };
     };
     const answers = (await Promise.all((Array.isArray(body) ? body : [body]).map(async (m) => mcp.handle(m, await whoFor(m))))).filter(Boolean);
     if (!answers.length) {

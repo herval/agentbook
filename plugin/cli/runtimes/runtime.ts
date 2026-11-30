@@ -390,6 +390,8 @@ export interface Runtime {
   };
   // The thread a session of it is on: a subagent's is its parent's.
   threadOf?(session: string): string;
+  // When a shared ACP process sends a tool call to another session's MCP endpoint, the thread that actually made it.
+  caller?(thread: string, name: string, args: Record<string, unknown>): string | null;
   // A WebSocket from its own app (dsh's plugin, at /api/dsh/ws).
   socket?(ws: unknown): void;
 

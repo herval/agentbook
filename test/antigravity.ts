@@ -45,7 +45,7 @@ check(effortsOf({ list: [{ id: "a", name: "A", efforts: [] }], efforts: ["low", 
 check(bookTool({ title: "agentbook: ab_post" }) === "ab_post" && bookTool({ title: "mcp_agentbook_ab_ask" }) === "ab_ask" && bookTool({ title: "ab_post", _meta: { server: "agentbook" } }) === "ab_post", "agentbook's tools are known by their name and server");
 check(!bookTool({ title: "ab_post" }) && !bookTool({ title: "other-server: ab_post" }) && !bookTool({ title: "Read agentbook/README.md" }), "a tool of the same name from another server, or a file of agentbook's, isn't");
 check(toolOf({ title: "agentbook: ab_thread_read", kind: "other" }).quiet === false && toolOf({ title: "agentbook: ab_post", kind: "other" }).quiet === true, "agentbook's tools stay off the steps, but for those that read other threads");
-check(bookTool({ name: "mcp_agentbook_ab_post", title: "Run mcp_agentbook_ab_post", kind: "other" }) === "ab_post" && !bookTool({ name: "mcp_other_ab_post", title: "Run mcp_other_ab_post" }), "as agy 1.5.13 names them: mcp_agentbook_ab_post");
+check(bookTool({ name: "mcp_agentbook_ab_post", title: "Run mcp_agentbook_ab_post", kind: "other" }) === "ab_post" && bookTool({ name: "mcp_agentbook_ff553228_ab_post", title: "Run mcp_agentbook_ff553228_ab_post", kind: "other" }) === "ab_post" && bookTool({ title: "Run mcp_agentbook_f5715880_ab_verdict", kind: "other" }) === "ab_verdict" && !bookTool({ name: "mcp_other_ab_post", title: "Run mcp_other_ab_post" }), "as agy 1.5.13 names them: mcp_agentbook_ab_post (and pre-isolation hashed mcp_agentbook_<8hex>_ab_*)");
 const run = toolOf({ name: "run_command", kind: "execute", title: "ls -la", rawInput: { CommandLine: "ls -la", WaitMsBeforeAsync: 5000, toolSummary: "List folder files" } });
 check(run.name === "Bash" && run.args.command === "ls -la", "agy's run_command is a command step, from its CommandLine");
 const edit = toolOf({ kind: "edit", title: "Edit a.md", content: [{ type: "diff", path: "/x/a.md", oldText: "1", newText: "2" }] });
@@ -56,11 +56,12 @@ check(edit.name === "Edit" && edit.args.file_path === "/x/a.md" && edit.args.new
 const enc = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, JSON.stringify(v)]));
 const told = digestOf([
   { step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", content: "<USER_REQUEST>\nList the files\n</USER_REQUEST>" },
-  { step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", model: "gemini-4-neon-high", thinking: "Private reasoning.", tool_calls: [{ name: "run_command", args: enc({ CommandLine: "ls -la", toolSummary: "List folder files" }) }, { name: "mcp_agentbook_ab_post", args: enc({ title: "Dry run" }) }] },
+  { step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", model: "gemini-4-neon-high", thinking: "Private reasoning.", tool_calls: [{ name: "run_command", args: enc({ CommandLine: "ls -la", toolSummary: "List folder files" }) }, { name: "mcp_agentbook_ab_post", args: enc({ title: "Dry run" }) }, { name: "mcp_agentbook_ff553228_ab_verdict", args: enc({ verdict: "done", line: "All set" }) }] },
   { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", content: "README.md notes.txt" },
   { step_index: 3, source: "MODEL", type: "GENERIC", status: "DONE", content: "Thread updated." },
-  { step_index: 4, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", model: "gemini-4-neon-high", content: "Two files." },
-  { step_index: 5, source: "SYSTEM", type: "SYSTEM_MESSAGE", status: "DONE", content: "Not the person's." },
+  { step_index: 4, source: "MODEL", type: "GENERIC", status: "DONE", content: "Shown." },
+  { step_index: 5, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", model: "gemini-4-neon-high", content: "Two files." },
+  { step_index: 6, source: "SYSTEM", type: "SYSTEM_MESSAGE", status: "DONE", content: "Not the person's." },
 ].map((r, i) => ({ ...r, created_at: `2026-11-20T15:09:${String(10 + i).padStart(2, "0")}Z` })), "/x");
 check(told.turn === 1 && told.model === "gemini-4-neon-high" && told.steps.map((x) => x.kind === "tool" ? x.title : x.text).join("|") === "Run ls -la|Two files.", "agy's transcript is the thread's steps: its commands and replies, not its thinking or agentbook's tools");
 check(told.steps[0].done && !told.steps[0].error, "a call's output, in order after it, finishes its step");
@@ -86,7 +87,9 @@ try {
 const project = path.join(tmp, "dev", "app");
 const bare = path.join(tmp, "dev", "no-transcript");
 const fake = path.join(tmp, "fake");
+const agyMcp = path.join(tmp, "agy-data", "mcp");
 for (const dir of [project, bare, fake, path.join(tmp, "cli")]) fs.mkdirSync(dir, { recursive: true });
+for (const name of ["agentbook", "agentbook_ff553228", "agentbook_f5715880", "chrome-devtools"]) fs.mkdirSync(path.join(agyMcp, name), { recursive: true });
 fs.writeFileSync(path.join(bare, "README.md"), "before\n");
 fs.writeFileSync(path.join(project, "README.md"), "before\n");
 fs.writeFileSync(path.join(tmp, "cli", "gate.json"), JSON.stringify({ folders: [path.join(tmp, "dev")], starts_per_hour: 1000 }));
@@ -121,6 +124,7 @@ try {
   const agent = await until(async () => (await all()).agents.find((a) => a.id === "antigravity"));
   const row = (await get("/api/runtimes")).runtimes.find((r) => r.kind === "antigravity");
   check(agent?.kind === "antigravity" && agent.name === "Antigravity" && row?.ok && row.status === "Ready", "with agy on the PATH, Antigravity is a profile and a Ready row on Settings → Agents");
+  check(fs.readdirSync(agyMcp).sort().join() === "agentbook,chrome-devtools", "leaked mcp/agentbook_<8hex> folders from pre-isolation runs are cleaned up on connect");
   check(acp("initialize").length === 0, "agy acp starts only once a thread needs it");
 
   const launched = await post("/api/launch", { agent: "antigravity", root: project, prompt: "Read the files" });
@@ -128,7 +132,7 @@ try {
   check(launched.status === 200 && (await said(id, "Done: Read the files")), "posting on Antigravity's wall starts a session, and its reply is what it said, whitespace chunks and all");
   const autoAt = calls().findIndex((c) => c.method === "session/set_config_option" && c.params.configId === "mode" && c.params.value === "auto");
   check(autoAt >= 0 && autoAt < calls().findIndex((c) => c.method === "session/prompt") && !(await all()).questions.some((q) => q.post === id), "its session goes into agy's Auto mode before the first prompt, so a safe command runs without asking");
-  check(calls().filter((c) => c.cmd === "started").length === 1 && calls().some((c) => c.cmd === "started" && c.args.join() === "acp"), "Auto starts only the unflagged agy acp process");
+  check(calls().filter((c) => c.cmd === "started").length === 1 && calls().some((c) => c.cmd === "started" && c.args.join() === "acp,--process-per-session"), "Auto starts the unflagged agy acp process with --process-per-session isolation");
   const made = acp("session/new")[0]?.params;
   const mcp = made?.mcpServers?.[0];
   check(made?.cwd === project && mcp?.type === "http" && new URL(mcp.url).searchParams.get("proc") === `launch:${launched.lid}`, "its session works in the folder picked, with agentbook's tools at its address");
@@ -182,7 +186,7 @@ try {
   const fullId = await until(async () => (await all()).sessions.find((s) => s.launch === fullLaunch.lid)?.id);
   check(fullLaunch.status === 200 && (await said(fullId, "Done: delete the build in Full access")) && !(await all()).questions.some((q) => q.post === fullId), "Full access starts a thread that runs commands without a permission prompt");
   const fullPid = acp("session/prompt").find((c) => c.params.sessionId === fullId)?.pid;
-  check(fullPid && fullPid !== acp("session/prompt")[0].pid && calls().some((c) => c.cmd === "started" && c.pid === fullPid && c.args.join() === "acp,--dangerously-skip-permissions"), "Full access gets its own agy process; Ask, Auto and Plan never inherit its skip-permissions flag");
+  check(fullPid && fullPid !== acp("session/prompt")[0].pid && calls().some((c) => c.cmd === "started" && c.pid === fullPid && c.args.join() === "acp,--process-per-session,--dangerously-skip-permissions"), "Full access gets its own isolated agy process; Ask, Auto and Plan never inherit its skip-permissions flag");
   await send(fullId, "edit a file outside the folder in Full access");
   check((await said(fullId, "Done: edit a file outside the folder in Full access")) && !(await all()).questions.some((q) => q.post === fullId) && !acp("session/set_config_option").some((c) => c.params.sessionId === fullId && c.params.configId === "mode" && c.params.value === "auto"), "Full access also permits outside-folder edits and doesn't turn Auto's sandbox on");
   const picked = await post("/api/launch", { agent: "antigravity", root: bare, prompt: "Picked from the start", model: "gemini-4-neon-high", effort: "high", mode: "plan" });
@@ -190,6 +194,9 @@ try {
   const set = acp("session/set_config_option").filter((c) => c.params.sessionId === second);
   check((await said(second, "Done: Picked from the start")) && set.some((c) => c.params.configId === "model" && c.params.value === "gemini-4-neon-high") && set.some((c) => c.params.configId === "thought_level" && c.params.value === "high"), "a model and thinking level picked as a thread starts are set before its first prompt");
   check(set.some((c) => c.params.configId === "mode" && c.params.value === "plan") && !set.some((c) => c.params.configId === "mode" && c.params.value === "auto") && (await all()).sessions.find((s) => s.id === second)?.mode === "plan", "so is the mode picked (Plan), and the thread keeps it");
+  await idle(second);
+  await send(second, "Shared Headline: Kept on second");
+  check((await said(second, "Set the headline.")) && (await until(async () => (await detail(second)).title === "Kept on second")) && (await detail(id)).title === "Antigravity is connected", "even if a shared MCP pool sends a tool call to another session's proc, callerOf routes it to the session that made the call");
 
   await idle(id);
   const before = (await detail(id)).messages.length;

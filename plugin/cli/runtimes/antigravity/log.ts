@@ -7,13 +7,35 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SEEN_TOOL } from "../../transcript.ts";
+import { canon, SEEN_TOOL } from "../../transcript.ts";
 import { addSay, addTool, blank, short, toolDone } from "../kit/steps.ts";
 import type { DriverDigest } from "../kit/steps.ts";
 
 // Where agy keeps its data: AGENTBOOK_AGY_DATA says, for tests (agy's own --app-data-dir isn't read here).
 const DATA = () => process.env.AGENTBOOK_AGY_DATA || path.join(os.homedir(), ".gemini", "antigravity-cli");
 export const transcriptOf = (id: string) => path.join(DATA(), "brain", id, ".system_generated", "logs", "transcript.jsonl");
+
+// Without --process-per-session, agy shared one MCP pool across sessions and wrote a fresh mcp/agentbook_<8hex>/
+// schema folder for every session after the first. Sweep those leaked folders once agy isolates its sessions.
+const LEAKED_MCP = /^agentbook_[0-9a-f]{8}$/;
+export function cleanLeakedMcpDirs(): number {
+  const dir = path.join(DATA(), "mcp");
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {
+    return 0;
+  }
+  let removed = 0;
+  for (const name of entries) {
+    if (!LEAKED_MCP.test(name)) continue;
+    try {
+      fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+      removed++;
+    } catch {}
+  }
+  return removed;
+}
 
 // agy's own tools, by the name and input agentbook knows each kind by. Others keep their name and input.
 const TOOLS: Record<string, (a: Record<string, any>) => [string, Record<string, unknown>]> = {
@@ -27,8 +49,9 @@ const TOOLS: Record<string, (a: Record<string, any>) => [string, Record<string, 
   search_web: (a) => ["WebSearch", { query: a.query ?? a.Query }],
   read_url_content: (a) => ["WebFetch", { url: a.Url ?? a.url }],
 };
-// Whether a tool is one of agentbook's own (ab_post, ab_ask…), by the name agy gives it: mcp_agentbook_ab_post.
-export const bookName = (name: unknown) => /^mcp_agentbook_(ab_\w+)$/.exec(String(name || ""))?.[1] || null;
+// Whether a tool is one of agentbook's own (ab_post, ab_ask…), by the name agy gives it: mcp_agentbook_ab_post,
+// or mcp_agentbook_<8hex>_ab_post in sessions started before --process-per-session isolated its MCP pool.
+export const bookName = (name: unknown) => /^mcp_agentbook_(?:[0-9a-f]{8}_)?(ab_\w+)$/.exec(String(name || ""))?.[1] || null;
 // A tool call as a step's tool and input, and whether it stays off the steps (agentbook's own tools, but for those
 // that read other threads). Null when agy didn't name it.
 export function namedTool(name: unknown, args: Record<string, any> | null | undefined) {
@@ -95,4 +118,29 @@ export function digestOf(records: Record<string, any>[], cwd?: string): DriverDi
     }
   }
   return d;
+}
+
+// Canonical arguments for matching an in-flight agentbook tool call, ignoring agy's injected UI `toolSummary`.
+export const callArgsKey = (args: Record<string, unknown> | null | undefined) => {
+  const { toolSummary: _, ...rest } = args && typeof args === "object" ? args : {};
+  return canon(rest);
+};
+
+// Whether a session's transcript currently has an unanswered call to `name` with `want` (canonical args).
+export function unansweredBookCall(id: string, name: string, want: string): boolean {
+  const records = readLog(id);
+  if (!records?.length) return false;
+  let open: { name: string | null; key: string }[] = [];
+  for (const r of records) {
+    if (r.type === "USER_INPUT") open = [];
+    else if (r.type === "PLANNER_RESPONSE") {
+      open = (Array.isArray(r.tool_calls) ? r.tool_calls : []).map((c) => ({
+        name: bookName(c?.name),
+        key: callArgsKey(decoded(c?.args)),
+      }));
+    } else if (r.type === "GENERIC" && open.length) {
+      open.shift();
+    }
+  }
+  return open.some((c) => c.name === name && c.key === want);
 }

@@ -45,7 +45,7 @@ import { onPath, startFolder } from "../kit/spawn.ts";
 import { addSay, addTool, blank, liveOf, short, summaryOf, toolDone } from "../kit/steps.ts";
 import type { DriverDigest, Step } from "../kit/steps.ts";
 import type { Going, Models, Runtime, RuntimeContext, StartRequest } from "../runtime.ts";
-import { bookName, digestOf, namedTool, readLog } from "./log.ts";
+import { bookName, callArgsKey, cleanLeakedMcpDirs, digestOf, namedTool, readLog, unansweredBookCall } from "./log.ts";
 
 const AGENT = "antigravity";
 const NAME = "Antigravity";
@@ -148,12 +148,12 @@ export function modelsOf(r: AcpResult | null | undefined): (Models & { option: s
 }
 
 // Whether a tool call is one of agentbook's own tools (ab_post, ab_ask…): agy names them mcp_agentbook_ab_post, and
-// titles them "Run mcp_agentbook_ab_post".
+// titles them "Run mcp_agentbook_ab_post" (or mcp_agentbook_<8hex>_ab_post in pre-isolation sessions).
 export function bookTool(u: Record<string, any> | null | undefined) {
   const named = bookName(u?.name);
   if (named) return named;
   const said = [u?.title, u?._meta && JSON.stringify(u._meta)].filter(Boolean).join(" ");
-  return (/agentbook/i.test(said) && /(?:^|[^\w])(?:mcp_+agentbook_+)?(ab_[a-z_]+)\b/.exec(String(u?.title || ""))?.[1]) || /(?:mcp_+agentbook_+|agentbook[.:/]+)(ab_[a-z_]+)\b/.exec(said)?.[1] || null;
+  return (/agentbook/i.test(said) && /(?:^|[^\w])(?:mcp_+agentbook_(?:[0-9a-f]{8}_+)?)?(ab_[a-z_]+)\b/.exec(String(u?.title || ""))?.[1]) || /(?:mcp_+agentbook_(?:[0-9a-f]{8}_+)?|agentbook[.:/]+)(ab_[a-z_]+)\b/.exec(said)?.[1] || null;
 }
 
 // A tool call, as a step: an edit by its diff, else by agy's name for the tool when it says one (log.ts), else by its
@@ -320,7 +320,9 @@ export function createAntigravity(): Runtime {
       prefix: full ? `${ASKS}-full` : ASKS,
       command: bin,
       env: () => runtimeProviders.env("antigravity"),
-      args: ["acp", ...(full ? ["--dangerously-skip-permissions"] : [])],
+      // --process-per-session isolates each session in its own agy worker process, giving it direct HTTP MCP and its
+      // own "agentbook" server instead of colliding in one process-wide MCP pool across threads.
+      args: ["acp", "--process-per-session", ...(full ? ["--dangerously-skip-permissions"] : [])],
       missing: MISSING,
       errorText,
       onUpdate,
@@ -601,8 +603,41 @@ export function createAntigravity(): Runtime {
     for (const s of Object.values(ctx.state.sessions)) if (s.proc?.startsWith(`${PROC}:`) && ctx.pending(s.id).length && !conv(s.id).busy) ctx.deliver(s.id);
   };
 
+  // Defense in depth if an agy process ever shares an MCP server across sessions: find the session whose open ACP
+  // tool_call or transcript actually made this unanswered agentbook call.
+  function caller(targetId: string, name: string, args: Record<string, unknown>): string | null {
+    const want = callArgsKey(args);
+    const findOpen = (c: Conv | undefined, exact: boolean) => {
+      if (!c) return null;
+      for (const u of c.calls.values()) {
+        if (u.taken || u.status === "completed" || u.status === "failed") continue;
+        if (bookTool(u) !== name) continue;
+        if (!exact || callArgsKey(u.rawInput) === want) return u;
+      }
+      return null;
+    };
+    const tc = posts.get(targetId);
+    const own = findOpen(tc, true);
+    if (own) {
+      own.taken = true;
+      return null;
+    }
+    if (tc?.busy && (findOpen(tc, false) || unansweredBookCall(targetId, name, want))) return null;
+    for (const [id, c] of posts) {
+      if (id === targetId || (!c.busy && !post(id)?.busy)) continue;
+      const hit = findOpen(c, true);
+      if (hit) {
+        hit.taken = true;
+        return id;
+      }
+      if ((!tc?.busy && !post(targetId)?.busy) && unansweredBookCall(id, name, want)) return id;
+    }
+    return null;
+  }
+
   return {
     id: AGENT,
+    caller,
     providerChanged: async () => { await Promise.all([guardedAcp.reset(), fullAcp.reset()]); lastError = null; },
     info: RUNTIMES.antigravity,
     voice: NAME,
@@ -611,6 +646,7 @@ export function createAntigravity(): Runtime {
     connect(c) {
       ctx = c;
       if (!enabled) return;
+      cleanLeakedMcpDirs();
       dropAsks();
       const cut = leftBefore();
       keepLeft();

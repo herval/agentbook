@@ -40,6 +40,7 @@ const record = (id, s, r) => {
 const called = (name, input) => ({ name, args: Object.fromEntries(Object.entries(input).map(([k, v]) => [k, JSON.stringify(v)])) });
 const keep = (id, s) => fs.writeFileSync(saved(id), JSON.stringify({ cwd: s.cwd, model: s.model, level: s.level, mode: s.mode, history: s.history, step: s.step }));
 const sessions = new Map<string, any>();
+let firstServerUrl: string | null = null;
 const waiting = new Map<number, (v: any) => void>();
 let seq = 1000;
 const permission = (sessionId, toolCall) =>
@@ -106,16 +107,18 @@ async function prompt(id, s, text) {
   }
   emit(id, s, { sessionUpdate: "plan", entries: [{ content: "Read the files", status: "completed", priority: "medium" }] });
   if (s.history.filter((u) => u.sessionUpdate === "user_message_chunk").length === 1) update(id, { sessionUpdate: "session_info_update", title: "Reading the files" });
-  if (/^Headline: /.test(text)) {
+  if (/^(Shared )?Headline: /i.test(text)) {
+    const shared = /^Shared /i.test(text);
+    const title = text.replace(/^(Shared )?Headline: /i, "");
     const toolCallId = crypto.randomUUID();
-    const input = { title: text.slice(10), toolSummary: "Set thread headline" };
+    const input = { title, toolSummary: "Set thread headline" };
     const call = { toolCallId, name: "mcp_agentbook_ab_post", args: input, title: "Run mcp_agentbook_ab_post", kind: "other", status: "pending", rawInput: input };
     emit(id, s, { sessionUpdate: "tool_call", ...call });
     record(id, s, { source: "MODEL", type: "PLANNER_RESPONSE", model: `${s.model}-${s.level}`, tool_calls: [called(call.name, input)] });
     const answer = await permission(id, call);
     log({ cmd: "permission", sessionId: id, tool: "ab_post", outcome: answer.outcome });
-    const srv = s.servers.find((x) => x.name === "agentbook");
-    const r = await fetch(srv.url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ab_post", arguments: { title: text.slice(10) } } }) });
+    const srvUrl = shared ? firstServerUrl : s.servers.find((x) => x.name === "agentbook")?.url;
+    const r = await fetch(srvUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ab_post", arguments: { title } } }) });
     log({ cmd: "tool", result: await r.json() });
     emit(id, s, { sessionUpdate: "tool_call_update", toolCallId, status: "completed", content: [{ type: "content", content: { type: "text", text: "Thread updated." } }] });
     record(id, s, { source: "MODEL", type: "GENERIC", content: "Thread updated." });
@@ -169,6 +172,7 @@ input.on("line", async (line) => {
         if (fs.existsSync(path.join(dir, "needs-auth"))) throw Object.assign(new Error("Authentication required"), { code: -32000 });
         const id = crypto.randomUUID();
         s = { cwd: p.cwd, servers: p.mcpServers, model: MODELS[0], level: "medium", mode: "default", history: [] };
+        firstServerUrl ||= p.mcpServers?.find((x) => x.name === "agentbook")?.url || null;
         sessions.set(id, s);
         keep(id, s);
         result = { sessionId: id, configOptions: options(s) };
@@ -177,6 +181,7 @@ input.on("line", async (line) => {
       case "session/load": {
         const was = JSON.parse(fs.readFileSync(saved(p.sessionId), "utf8"));
         s = { ...was, cwd: p.cwd, servers: p.mcpServers };
+        firstServerUrl ||= p.mcpServers?.find((x) => x.name === "agentbook")?.url || null;
         sessions.set(p.sessionId, s);
         for (const u of s.history) update(p.sessionId, u);
         result = { configOptions: options(s) };
