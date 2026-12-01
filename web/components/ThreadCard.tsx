@@ -14,6 +14,7 @@ import type { FeedList, LaunchRow as Launch, PageRow, Question, TheirCard, Threa
 import { webUrl, ago } from "../lib/format.ts";
 import { Avatar } from "./Avatar.tsx";
 import { ErrorBox } from "./ErrorBox.tsx";
+import { Fold } from "./Fold.tsx";
 import { Icon } from "./Icon.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { askerOf, askSpot, AskBlock, InConvo, threadQs, WaitingElsewhere, waitsElsewhere } from "./post/Ask.tsx";
@@ -105,7 +106,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
   const showPlan = s.effective !== "done" && plan?.length && plan.some((t) => t.status !== "completed");
   // Its latest messages, with a question still open among them, as on its page.
   const convo = [
-    ...msgs.map((m, i) => ({ at: m.at, key: `m:${m.id}`, el: <Bubble m={m} s={s} quick={i === msgs.length - 1} /> })),
+    ...msgs.map((m, i) => ({ at: m.at, key: `m:${m.id}`, el: <Bubble m={m} s={s} quick={i === msgs.length - 1} card /> })),
     ...qs.map((q) => ({
       at: askSpot(q, msgs),
       key: `q:${q.id}`,
@@ -134,18 +135,20 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
           <Hl text={s.title} />
         </a>
       </h2>
-      {s.text && <Markdown text={s.text} peek={peekOf(s)} pics={postPics(s)} from={s.id} className="post-text md" />}
-      <HiddenHit s={s} />
-      <Cover pics={s.last_pictures} count={s.pictures} />
-      {showPlan ? <PlanBar plan={plan} /> : null}
-      <Updates thread={s} />
-      <PrCards thread={s} feed />
-      <ThreadTodos thread={s} card />
-      {Object.entries(s.attachments || {}).map(([k, a]) => (
-        <Attachment key={k} a={a} s={s} />
-      ))}
-      <FilesRow thread={s} />
-      <Summary thread={s} />
+      <Fold id={s.id}>
+        {s.text && <Markdown text={s.text} peek={peekOf(s)} pics={postPics(s)} from={s.id} className="post-text md" />}
+        <HiddenHit s={s} />
+        <Cover pics={s.last_pictures} count={s.pictures} />
+        {showPlan ? <PlanBar plan={plan} /> : null}
+        <Updates thread={s} />
+        <PrCards thread={s} feed />
+        <ThreadTodos thread={s} card />
+        {Object.entries(s.attachments || {}).map(([k, a]) => (
+          <Attachment key={k} a={a} s={s} />
+        ))}
+        <FilesRow thread={s} />
+        <Summary thread={s} />
+      </Fold>
       <Actions thread={s} />
       <div className="comments">
         {n > msgs.length && (

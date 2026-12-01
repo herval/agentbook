@@ -22,6 +22,7 @@ import { ThreadPeople, VisCorner, levelOf } from "../../components/Visibility.ts
 import { WsChip } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { Bubble, SaidText } from "../../components/thread/Bubble.tsx";
+import { Fold } from "../../components/Fold.tsx";
 import { GuestLive, PingToggle, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
 import { AskBlock, InConvo, askSpot } from "../../components/post/Ask.tsx";
 import { Actions } from "../../components/thread/Actions.tsx";
@@ -235,7 +236,7 @@ function TalkReplyBox({ s, msgs }: { s: Thread; msgs: Message[] }) {
 // Its conversation: its messages and what its agents ask, each question under the message it goes with (askSpot).
 function talkConvo(s: Thread, msgs: Message[], qs: Question[], { page = false } = {}) {
   return [
-    ...msgs.map((m, i) => ({ at: m.at, key: `m:${m.id}`, node: page ? <Bubble m={m} s={s} last={i === msgs.length - 1} quick={i === msgs.length - 1} frames /> : <Bubble m={m} s={s} /> })),
+    ...msgs.map((m, i) => ({ at: m.at, key: `m:${m.id}`, node: page ? <Bubble m={m} s={s} last={i === msgs.length - 1} quick={i === msgs.length - 1} frames /> : <Bubble m={m} s={s} card /> })),
     ...qs.map((q) => ({
       at: askSpot(q, msgs),
       key: `q:${q.id}`,
@@ -287,12 +288,14 @@ export function TalkCard({ thread: s }: { thread: Thread }) {
           <Hl text={s.title} />
         </a>
       </h2>
-      {s.text && (
-        <div className="post-text">
-          <SaidText text={s.text} s={s} />
-        </div>
-      )}
-      <TalkFirstFiles s={s} />
+      <Fold id={s.id}>
+        {s.text && (
+          <div className="post-text">
+            <SaidText text={s.text} s={s} />
+          </div>
+        )}
+        <TalkFirstFiles s={s} />
+      </Fold>
       <Actions thread={s} />
       {showComments && (
         <div className="comments">

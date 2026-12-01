@@ -1261,6 +1261,7 @@ button.wk-btn:hover { background: var(--well); }
 .cmt-bub .md { font-size: 14px; }
 .cmt-bub .file { margin-top: 4px; background: #fff; }
 .cmt-long:not(.is-open) .cmt-bub { max-height: 12em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
+.cmt-long.cmt-brief:not(.is-open) .cmt-bub { max-height: 120px; }
 .cmt-meta > button { padding: 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 12px; font-weight: 600; }
 .cmt-meta > button:hover { color: var(--ink); }
 
@@ -1281,6 +1282,9 @@ button.wk-btn:hover { background: var(--well); }
 .md-fold:hover { color: var(--hue, var(--ink)); }
 .md-fold svg.i { width: 14px; height: 14px; }
 .md-fold.is-open svg.i { transform: rotate(180deg); }
+/* A card's content folded in a list (Fold.tsx): its first pixels, fading out, with Show more under them. */
+.post-fold.is-folded { overflow: hidden; -webkit-mask-image: linear-gradient(#000 calc(100% - 72px), transparent); mask-image: linear-gradient(#000 calc(100% - 72px), transparent); }
+.post > .post-fold-btn { margin-top: 4px; margin-bottom: 4px; font-size: 13px; }
 /* what could still be wrong (ab_checks): what failed and what it didn't check, a row each */
 .md-checks { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; align-items: baseline; margin: 0 0 8px; padding: 8px 10px; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue, var(--ink-3)) 10%, var(--line)); font-size: 13.5px; line-height: 1.4; }
 .md-checks:last-child { margin-bottom: 0; }

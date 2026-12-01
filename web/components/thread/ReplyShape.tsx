@@ -384,7 +384,8 @@ const markClass = (id: string) => `rs-m-${String(id).replace(/[^\w-]/g, "_")}`;
 // message), what the turn made as chips from the thread's own data, the to-dos it left you with their answers, the path
 // it took and what it read for you, and the checks, last and small. A gist from an older plugin isn't drawn: the text
 // is there.
-export function ShapedBody({ m, s, text, runs, act }: { m: Message; s: Thread; text: string; runs: MdRun | null; act: boolean }) {
+// On a card (`card`) the whole reply folds in its bubble (Bubble), so its text isn't folded in it as well.
+export function ShapedBody({ m, s, text, runs, act, card = false }: { m: Message; s: Thread; text: string; runs: MdRun | null; act: boolean; card?: boolean }) {
   const sh: TurnShape = m.shape || {};
   const v = sh.verdict;
   const open = useMsgOpen(m.id);
@@ -407,7 +408,7 @@ export function ShapedBody({ m, s, text, runs, act }: { m: Message; s: Thread; t
   });
   // Where its code blocks run: the first part's from its first block, the rest's from the blocks before it.
   const words = (text.match(/[\p{L}\p{N}]+/gu) || []).length;
-  const long = !!text && (v ? words > 120 : linesOf(text) > 16);
+  const long = !card && !!text && (v ? words > 120 : linesOf(text) > 16);
   const cut = long && v ? text.search(/\n\s*\n/) : -1;
   const lead = long && cut > 0 ? text.slice(0, cut) : "";
   const more = long ? (cut > 0 ? text.slice(cut).trim() : text) : "";
