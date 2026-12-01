@@ -4286,8 +4286,9 @@ dd > [data-machine-sign] { margin-left: 6px; vertical-align: middle; }
 .rtf-lede { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
 
 /* ---------- mentions: a page or a widget named in a message ---------- */
-/* A message box: grows with what's in it, up to 240px, then scrolls, as the textareas did. */
-ab-box { display: block; max-height: 240px; overflow-y: auto; cursor: text; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A message box: grows with what's in it, up to 240px, then scrolls, as the textareas did, with no scroll bar showing. */
+ab-box { display: block; max-height: 240px; overflow-y: auto; scrollbar-width: none; cursor: text; white-space: pre-wrap; overflow-wrap: anywhere; }
+ab-box::-webkit-scrollbar { display: none; }
 ab-box:empty::before { content: attr(data-ph); color: var(--ink-3); pointer-events: none; }
 /* a chip: the page's emoji and the widget's (or the page's) title, in the page's color */
 .mchip { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; margin: 0 1px; padding: 0 7px 0 5px; border-radius: 7px; background: color-mix(in srgb, var(--hue) 11%, white); color: var(--hue); font-size: 0.93em; font-weight: 600; line-height: 1.5; white-space: nowrap; vertical-align: baseline; }
