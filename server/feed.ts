@@ -281,7 +281,8 @@ function sortKey(it: Exclude<FeedItem, { kind: "launch" }>, sort: FeedSort = "st
     return [tier, "d", active, started, kind, it.key];
   }
   const dir = sort === "oldest" ? "a" : "d";
-  const at = it.kind === "their" ? (it.x.type === "page" ? it.x.updated : it.x.started) || "" : it.x.moved || (it.kind === "page" ? it.x.updated : it.x.started) || "";
+  // Theirs: a thread by when it started; a page, task, group or note by when it last changed (it has no start).
+  const at = it.kind === "their" ? (it.x.type === "thread" ? it.x.started || it.x.updated : it.x.updated) || "" : it.x.moved || (it.kind === "page" ? it.x.updated : it.x.started) || "";
   return ["1", dir, at, "", kind, it.key];
 }
 function inboxSortKey(it: Exclude<FeedItem, { kind: "launch" }>): SortKey {

@@ -6,7 +6,8 @@
 // is each page's own. Several of one kind show what's in any of them; picks of two kinds, what's in both.
 import { create } from "zustand";
 import { hiddenAgent, startable, workspaces } from "../../lib/agents.ts";
-import { followHash, NO_SCOPE, SCOPE_KEYS, scopeHref } from "../../lib/route.ts";
+import { usePref } from "../../lib/hooks.ts";
+import { followHash, NO_SCOPE, SCOPE_KEYS, scopeHref, useRoute } from "../../lib/route.ts";
 import { getApp } from "../../lib/store.ts";
 import type { FeedList, Route, Scope } from "../../lib/types.ts";
 import { FILTERS } from "../pages/pages.ts";
@@ -50,24 +51,39 @@ const hereKey = (r: Pick<Route, "name" | "id">) => `${r.name}/${r.id || ""}`;
 export const hereScopeOf = (s: BarUi, r: Pick<Route, "name" | "id">) => (s.at === hereKey(r) ? s.here : NO_SCOPE);
 export const hereFilterOf = (s: BarUi, r: Pick<Route, "name" | "id">) => (s.at === hereKey(r) ? s.filter : "all");
 
-// A list's ask (q/feed's query) on an agent's, a workspace's or a group's page, as its bar narrows it; People's is
-// everything the people you follow share, the most recently active first (it has no id).
-export function hereAsk(name: HereName, id: string, here: Scope = NO_SCOPE, filter = "all", q = ""): string {
+// A list's ask (q/feed's query) on an agent's, a workspace's or a group's page, as its bar narrows it, sorted as the
+// feed is; People's is everything the people you follow share (it has no id).
+export function hereAsk(name: HereName, id: string, here: Scope = NO_SCOPE, filter = "all", q = "", sort: FeedSort = "started"): string {
   const p = new URLSearchParams();
   if (filter !== "all") p.set("filter", filter);
   for (const k of HERE[name]) if (k !== "status" && here[k].length) p.set(k, here[k].join(","));
-  if (name === "people") {
-    p.set("people", "1");
-    p.set("sort", "activity");
-  } else p.set(name, id);
+  if (name === "people") p.set("people", "1");
+  else p.set(name, id);
+  if (sort !== "started") p.set("sort", sort);
   if (q) p.set("q", q);
   return p.toString();
 }
-// The page's list's ask now, as its bar has it: what an agent's, a workspace's or a group's page asks q/feed for.
-export function useHereAsk(name: HereName, id: string | null | undefined, q: string, on = true): string | null {
-  const here = useBar((s) => (id ? hereScopeOf(s, { name, id }) : NO_SCOPE));
-  const filter = useBar((s) => (id ? hereFilterOf(s, { name, id }) : "all"));
-  return on && id ? hereAsk(name, id, here, filter, q) : null;
+// How a feed shows (agentbook.feedView), on every page with one: cards, compact rows, pictures, or (the Feed's alone)
+// the inbox.
+export type FeedView = "cards" | "compact" | "inbox" | "pictures";
+export const feedViewOf = (v: string, inbox = true): FeedView => (v === "compact" || v === "pictures" || (inbox && v === "inbox") ? v : "cards");
+// A here page's sort: the one this browser kept for feeds (agentbook.feedSort); only the Feed's address says one.
+export const hereSort = (kept: string): FeedSort => ((FEED_SORTS as readonly string[]).includes(kept) ? (kept as FeedSort) : "started");
+// The ask of a feed's list (FeedStream.tsx), as its bar has it: the Feed's (its address's scope, status and sort, else
+// the ones this browser kept), or a here page's (what its bar picked while you're on it).
+export function useStreamAsk(name: "feed" | HereName, id: string, view: FeedView, q: string): string {
+  const route = useRoute();
+  const [kept] = usePref("feedFilter", "all");
+  const [sortKept] = usePref("feedSort", "started");
+  const [scopeKept] = usePref<Scope>("feedScope", NO_SCOPE);
+  const here = useBar((s) => hereScopeOf(s, route));
+  const filter = useBar((s) => hereFilterOf(s, route));
+  if (name !== "feed") return hereAsk(name, id, here, filter, q, hereSort(sortKept));
+  const scope = feedScope(route, scopeKept);
+  const status = feedStatus(route, kept);
+  const sort = feedSort(route, sortKept);
+  // Inbox respects a Status picked; with none, it's what's unread.
+  return view === "inbox" ? feedAsk(scope, status !== "all" ? status : "unread", q, sort, "inbox") : feedAsk(scope, status, q, sort);
 }
 // The feed's ask: of others' threads, what you follow and are in (feed.ts), narrowed and sorted as its bar says.
 export function feedAsk(scope: Scope, status: string, q: string, sort: FeedSort = "started", order = ""): string {

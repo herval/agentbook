@@ -4,21 +4,18 @@
 // (components/workspaces/Workspace.tsx draws each part.)
 import { useEffect, useState } from "react";
 import { workspaces } from "../../lib/agents.ts";
-import { useChrome } from "../../lib/chrome.ts";
-import { useFeedList } from "../../lib/feed.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { go, useRoute, workspaceHref } from "../../lib/route.ts";
 import { takeRows, useApp } from "../../lib/store.ts";
 import type { WorkspaceSeen } from "../../lib/types.ts";
 import { Composer } from "../../components/Composer.tsx";
-import { HereNone, ScopeBar } from "../../components/ScopeBar.tsx";
+import { HereNone } from "../../components/ScopeBar.tsx";
 import { Shell, ShellMsg } from "../../components/Shell.tsx";
 import { TasksCard } from "../../components/TasksCard.tsx";
-import { FeedCards } from "../../components/ThreadCard.tsx";
 import { WsAbout, WsAgents, WsHead, WsPages, WsSeen, WsSettings, WsWip } from "../../components/workspaces/Workspace.tsx";
 import type { WsFull } from "../../components/workspaces/Workspace.tsx";
 import { setCompose } from "../../components/bar/compose.ts";
-import { useHereAsk } from "../../components/bar/scope.ts";
+import { FeedStream } from "../../components/FeedStream.tsx";
 
 const WS_STYLE = { "--hue": "var(--ink)", "--tint": "var(--well)" } as React.CSSProperties;
 
@@ -38,17 +35,9 @@ export function WorkspacePage() {
 }
 
 function Mine({ w, tab }: { w: WsFull; tab: string }) {
-  const q = useChrome((s) => s.q);
   const [settings, setSettings] = useState(false);
   // A workspace's page starts its threads in it: its composer's workspace is this one, and stays picked after.
   useEffect(() => setCompose({ wsPick: w.id }), [w.id]);
-  // Its threads as the server lists them (q/feed, narrowed to it, and as its bar narrows them: by agent, by status),
-  // counted as the search finds them. Threads still starting in it go on top.
-  const ask = useHereAsk("workspace", w.id, q, tab === "threads");
-  const feed = useFeedList(ask);
-  // How many the list has, in every status: the filter bar shows while it has any.
-  const st = feed?.counts.states || {};
-  const listed = (st.all || 0) + (st.hidden || 0) + (st.archived || 0);
   const empty = (
     <section className="card empty-card">
       <p>
@@ -86,9 +75,9 @@ function Mine({ w, tab }: { w: WsFull; tab: string }) {
               <div>
                 <Composer />
               </div>
-              <div>{listed > 0 && <ScopeBar name="workspace" bare />}</div>
-              <FeedCards feed={feed} />
-              <HereNone name="workspace" feed={feed} count={feed?.list.length || 0} none={empty} />
+              {/* Its threads as the server lists them (q/feed, narrowed to it, and as its bar narrows them: by agent, by
+                  status), as every feed shows: threads still starting in it on top. */}
+              <FeedStream name="workspace" id={w.id} empty={(F) => <HereNone name="workspace" feed={F} count={0} none={empty} />} />
             </>
           )}
         </div>

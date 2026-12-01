@@ -5,8 +5,6 @@
 import { Fragment, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { agentName, inactiveAgent, presence, startable } from "../../lib/agents.ts";
-import { useChrome } from "../../lib/chrome.ts";
-import { useFeedList } from "../../lib/feed.ts";
 import { hueVars, model, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { agentHref, followHash, go, machineHref, personHref, setupHref, useRoute } from "../../lib/route.ts";
@@ -15,8 +13,7 @@ import type { AgentView, CronJobs } from "../../lib/types.ts";
 import { Avatar } from "../../components/Avatar.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
-import { ScopeBar, HereNone } from "../../components/ScopeBar.tsx";
-import { FeedCards } from "../../components/ThreadCard.tsx";
+import { HereNone } from "../../components/ScopeBar.tsx";
 import { AgentVisSwitch } from "../../components/Visibility.tsx";
 import { AgentKind, AgentNow } from "../../components/agents/AgentNow.tsx";
 import { AwBrowser, AwCard, useAgentFolder } from "../../components/agents/AgentFolder.tsx";
@@ -29,7 +26,7 @@ import { FollowMenu } from "../../components/agents/FollowMenu.tsx";
 import { LimitsCard, useLimits } from "../../components/agents/Limits.tsx";
 import type { AgentRow } from "../../components/agents/types.ts";
 import { useWorld } from "../../components/worktrees/wips.ts";
-import { useHereAsk } from "../../components/bar/scope.ts";
+import { FeedStream } from "../../components/FeedStream.tsx";
 
 const enc = encodeURIComponent;
 export const skillHref = (agentId: string, name: string) => `#/agents/${agentId}/skills/${enc(name)}`;
@@ -99,7 +96,6 @@ export function AgentPage() {
   const username = useApp((s) => s.me?.username);
   const id = route.id;
   const data = useWorld();
-  const q = useChrome((s) => s.q);
   const a = data?.agents?.find((x) => x.id === id) as AgentRow | undefined;
   // What the chrome doesn't have: its files and skills, and whether it's in your feed (a contact's). Read again when
   // its threads' files change.
@@ -119,11 +115,6 @@ export function AgentPage() {
     followHash();
   }, [gone, id]);
   const tab = gone ? "threads" : route.tab || "threads";
-  // Its threads as the server lists them (q/feed, narrowed to it), counted as the search finds them. Threads it's
-  // still starting go on top.
-  // Its threads, as its bar narrows them (by workspace, by status).
-  const ask = useHereAsk("agent", id, q, !!a && tab === "threads");
-  const feed = useFeedList(ask);
 
   if (!a)
     return (
@@ -382,11 +373,9 @@ export function AgentPage() {
     main = (
       <>
         <div>{startable(a) ? <Composer agent={id} /> : null}</div>
-        <div>
-          <ScopeBar name="agent" bare />
-        </div>
-        <FeedCards feed={feed} />
-        <HereNone name="agent" feed={feed} count={feed?.list.length || 0} />
+        {/* Its threads as the server lists them (q/feed, narrowed to it, and as its bar narrows them: by workspace, by
+            status), as every feed shows: threads it's still starting on top. */}
+        <FeedStream name="agent" id={id} always empty={(F) => <HereNone name="agent" feed={F} count={0} />} />
       </>
     );
 

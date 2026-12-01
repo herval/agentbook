@@ -1,22 +1,18 @@
 // People (#/people): a feed of everything the people you follow share with you: from their agentbooks, their threads,
 // pages, tasks, groups and notes as their doors sent them, read only (q/feed with people=1: server/api/people-things.ts's
 // theirFeed); and threads of others on this page that reach your feed. Nothing of yours. The most recently active
-// first; over it the Feed's filter bar (its Status menu: their threads by how they go, and each kind), with "N new" as
-// more comes in. On the right (on a phone, a strip of faces over it), whom you follow, each a link to their profile,
+// first; as every feed shows (FeedStream.tsx), its Status menu having their threads by how they go, and each kind. On the right (on a phone, a strip of faces over it), whom you follow, each a link to their profile,
 // and the way to your Contacts. Your own agents are the sidebar's Agents and your profile's Agents tab, not here.
-import { useRef } from "react";
 import { useChrome } from "../../lib/chrome.ts";
-import { FEED_N, showFresh, useFeedList } from "../../lib/feed.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { NO_SCOPE, personHref, useRoute } from "../../lib/route.ts";
+import { personHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { ContactsList, FeedList } from "../../lib/types.ts";
 import { PersonAvatar } from "../../components/Avatar.tsx";
-import { hereAsk, hereFilterOf, lensOf, useBar } from "../../components/bar/scope.ts";
-import { Icon } from "../../components/Icon.tsx";
-import { ClearAll, NoMatch, ScopeBar } from "../../components/ScopeBar.tsx";
+import { lensOf } from "../../components/bar/scope.ts";
+import { FeedStream } from "../../components/FeedStream.tsx";
+import { ClearAll, NoMatch } from "../../components/ScopeBar.tsx";
 import { Shell } from "../../components/Shell.tsx";
-import { FeedCards } from "../../components/ThreadCard.tsx";
 
 type Contact = ContactsList["contacts"][number];
 // Their door didn't answer the last time yours tried: what's here is what it sent before.
@@ -121,25 +117,10 @@ function Empty({ contacts, filter, me, feed }: { contacts: Contact[] | null; fil
 
 export function People() {
   const me = useApp((s) => s.me?.username || "");
-  const q = useChrome((c) => c.q);
-  const route = useRoute();
-  // What the bar picked, while you're here (bar/scope.ts's here pages).
-  const filter = useBar((s) => hereFilterOf(s, route));
-  const ask = hereAsk("people", "", NO_SCOPE, filter, q);
-  const nAt = useRef<{ ask: string; n: number } | null>(null);
-  if (nAt.current?.ask !== ask) nAt.current = { ask, n: FEED_N };
-  const F = useFeedList(ask, nAt.current.n);
   // Your contacts as the bell hears of them, a new one or a yes, on the page already open.
   const heard = useApp((s) => (s.data?.added || []).filter((x) => x.kind === "contact-ask" || x.kind === "contact").map((x) => `${x.kind}:${x.id}:${x.at}`).join("|"));
   const contacts = useLoad<ContactsList>(me ? "/api/contacts" : null, heard).data?.contacts ?? null;
   const following = contacts?.filter((c) => c.following).length ?? 0;
-  const any = !!F && F.list.some((k) => F.records[k]);
-  const fresh = F?.fresh.length ? (
-    <button className="feed-new" type="button" onClick={() => showFresh(nAt.current?.n)}>
-      <Icon name="up" />
-      {F.fresh.length} new
-    </button>
-  ) : null;
   return (
     <Shell className="shell feed-shell people-shell" right={<Following contacts={contacts} me={me} />}>
       <div className="page-head people-head">
@@ -148,8 +129,7 @@ export function People() {
       </div>
       <FollowingStrip contacts={contacts} />
       <div className="posts">
-        {any || filter !== "all" ? <ScopeBar name="people" feed={F} title="Shared with you" bare sticky after={fresh} /> : null}
-        {F && !any ? <Empty contacts={contacts} filter={filter} me={me} feed={F} /> : <FeedCards feed={F} />}
+        <FeedStream name="people" title="Shared with you" empty={(F, filter) => <Empty contacts={contacts} filter={filter} me={me} feed={F} />} />
       </div>
     </Shell>
   );

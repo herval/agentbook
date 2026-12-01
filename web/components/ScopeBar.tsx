@@ -16,12 +16,13 @@ import { Avatar } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
 import { agentsByUse } from "./LeftNav.tsx";
-import { ctxN, feedScope, feedSort, feedStatus, HERE, hereAsk, hereFilterOf, hereScopeOf, isHere, lensOf, narrowHere, narrowTo, pruneScope, SCOPED, scopeN, scopePicks, setBar, stateN, useBar } from "./bar/scope.ts";
-import type { FeedSort, Lens, ScopeKey, ScopeName } from "./bar/scope.ts";
+import { ctxN, feedScope, feedSort, feedStatus, feedViewOf, HERE, hereAsk, hereFilterOf, hereScopeOf, hereSort, isHere, lensOf, narrowHere, narrowTo, pruneScope, SCOPED, scopeN, scopePicks, setBar, stateN, useBar } from "./bar/scope.ts";
+import type { FeedSort, FeedView, Lens, ScopeKey, ScopeName } from "./bar/scope.ts";
 import { inScope, ticked } from "./tasks/tasks.ts";
 import type { Wip } from "./worktrees/wips.ts";
 
-export type { ScopeName } from "./bar/scope.ts";
+export type { FeedView, ScopeName } from "./bar/scope.ts";
+export { feedViewOf } from "./bar/scope.ts";
 
 type WsSeen = { id: string; name: string; repo?: string | null; used?: string };
 // The menus: what each lists, and how a row and the button show one.
@@ -82,7 +83,8 @@ function useBarState(name: ScopeName, feedProp?: FeedList | null) {
   const scope: Scope = H ? here : name === "feed" ? feedScope(route, scopeKept) : route.scope || NO_SCOPE;
   const base = lensOf(name, F, "all");
   const status = name === "feed" ? feedStatus(route, kept) : H ? filter : base.keys.includes(route.status) ? route.status : base.keys[0];
-  const sort: FeedSort = name === "feed" ? feedSort(route, sortKept) : "started";
+  // A here page sorts as the feed does; only the Feed's address says how.
+  const sort: FeedSort = name === "feed" ? feedSort(route, sortKept) : isHere(name) ? hereSort(sortKept) : "started";
   const lens = lensOf(name, F, status);
   const first = name === "worktrees" ? lens.keys[0] : "all";
   const statusSet = status !== first;
@@ -96,7 +98,7 @@ function useBarState(name: ScopeName, feedProp?: FeedList | null) {
   };
   const setSort = (s: FeedSort) => {
     keepSort(s);
-    narrowTo("feed", scope, addr(status), s === "started" ? null : s);
+    if (name === "feed") narrowTo("feed", scope, addr(status), s === "started" ? null : s);
   };
   const narrow = (sc: Scope) => {
     if (name === "feed") keepScope(sc);
@@ -434,18 +436,16 @@ function FeedSortMenu({ sort, onPick }: { sort: FeedSort; onPick: (s: FeedSort) 
 }
 
 // How the feed shows, at the bar's end: one button, the icon of the view it shows, with no label, and a menu of the
-// views: a row of buttons was distracting.
-export type FeedView = "cards" | "compact" | "inbox" | "pictures";
+// views: a row of buttons was distracting. Inbox is the Feed's alone (`inbox`).
 const FEED_VIEWS: [FeedView, IconName, string][] = [
   ["cards", "cards", "Cards"],
   ["compact", "steps", "Compact"],
   ["inbox", "inbox", "Inbox"],
   ["pictures", "image", "Pictures"],
 ];
-export const feedViewOf = (v: string): FeedView => (v === "compact" || v === "inbox" || v === "pictures" ? v : "cards");
-function FeedViewMenu({ F }: { F: FeedList | null }) {
+function FeedViewMenu({ F, inbox }: { F: FeedList | null; inbox: boolean }) {
   const [kept, setView] = usePref("feedView", "cards");
-  const on = feedViewOf(kept);
+  const on = feedViewOf(kept, inbox);
   const open = useBar((s) => s.open === "view");
   const close = useCallback(() => setBar({ open: null }), []);
   const ref = useDismiss<HTMLDivElement>(open, close);
@@ -465,7 +465,7 @@ function FeedViewMenu({ F }: { F: FeedList | null }) {
       {open && (
         <div className="fb-menu" role="menu" aria-label="Show as">
           <div className="fb-list">
-            {FEED_VIEWS.map(([k, i, l]) => (
+            {FEED_VIEWS.filter(([k]) => inbox || k !== "inbox").map(([k, i, l]) => (
               <button key={k} className={`fb-row fb-row--one${on === k ? " is-on" : ""}`} type="button" role="menuitemradio" aria-checked={on === k} onClick={() => pick(k)}>
                 <span className="fb-mark">
                   <Icon name={i} />
@@ -476,7 +476,7 @@ function FeedViewMenu({ F }: { F: FeedList | null }) {
               </button>
             ))}
           </div>
-          {counts.updates > 0 && (
+          {inbox && counts.updates > 0 && (
             <div className="fb-foot">
               <button
                 type="button"
@@ -550,7 +550,7 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
   const keys = hideFilters ? [] : ((H ? HERE[name] : ["page", "agent", "workspace", "status"]) as ("status" | "agent" | "workspace" | "page")[]).filter((k) => !(feedHead && k === "page"));
   // A page's threads say just the number, beside "Threads"; Tasks and Worktrees say what kind.
   // People's: everything it shows, of every kind.
-  const count = feedHead || hideFilters ? "" : H ? (b.F && b.F.ask === hereAsk(name, route.id, b.here, b.status, q) ? String(name === "people" ? b.F.counts.states[b.status] || 0 : b.F.counts.threads) : "") : fbCount(name, b.lens, scope, b.status);
+  const count = feedHead || hideFilters ? "" : H ? (b.F && b.F.ask === hereAsk(name, route.id, b.here, b.status, q, b.sort) ? String(name === "people" ? b.F.counts.states[b.status] || 0 : b.F.counts.threads) : "") : fbCount(name, b.lens, scope, b.status);
   const H1 = h1 ? "h1" : "h2";
   return (
     <div className={`list-head${bare ? " list-head--bare" : ""}${sticky ? " is-sticky" : ""}`} role="group" aria-label="Filters">
@@ -566,14 +566,13 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
           Clear all
         </button>
       )}
-      {feedHead ? (
+      {feedHead ? null : acts}
+      {feedHead || H ? (
         <>
           <FeedSortMenu sort={b.sort} onPick={b.setSort} />
-          <FeedViewMenu F={b.F} />
+          <FeedViewMenu F={b.F} inbox={feedHead} />
         </>
-      ) : (
-        acts
-      )}
+      ) : null}
       {after}
     </div>
   );

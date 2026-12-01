@@ -5,8 +5,6 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { agentName } from "../../lib/agents.ts";
 import { pickFile, post } from "../../lib/api.ts";
-import { useChrome } from "../../lib/chrome.ts";
-import { useFeedList } from "../../lib/feed.ts";
 import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
 import { groupHref, NO_SCOPE, personHref, scopeHref } from "../../lib/route.ts";
@@ -18,8 +16,7 @@ import { Composer } from "../Composer.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { MenuPick } from "../MenuPick.tsx";
-import { HereNone, ScopeBar } from "../ScopeBar.tsx";
-import { FeedCards } from "../ThreadCard.tsx";
+import { HereNone } from "../ScopeBar.tsx";
 import { TaskRowItem } from "../tasks/TaskRow.tsx";
 import { addTask, openTasks, ticked } from "../tasks/tasks.ts";
 import { wipHref, wipMeta, wipOrder, wipPutIn, wipWhy } from "../worktrees/wips.ts";
@@ -28,7 +25,7 @@ import { FindBox } from "./Find.tsx";
 import { fileBase, fileDir, groupBy, groupById, groupIn, groupMine, groupPeople, groupThreads, groupWips, isImage, loadGroup, useGroupUi, wipsToAdd } from "./groups.ts";
 import { ByFace, WipDot } from "./parts.tsx";
 import { ThreadsElsewhere } from "../people/AskedElsewhere.tsx";
-import { useHereAsk } from "../bar/scope.ts";
+import { FeedStream } from "../FeedStream.tsx";
 
 // Adding files to it (`dir`: the folder they go in), each as it's read: its threads hear about each.
 export function groupUpload(g: GroupRow, dir = "") {
@@ -51,12 +48,6 @@ export function groupUpload(g: GroupRow, dir = "") {
 // on top, then the rest newest first, and the box to start one in it. Someone else sees the ones in it that they may
 // see.
 export function GroupTimeline({ g }: { g: GroupRow }) {
-  const q = useChrome((s) => s.q);
-  // Its threads, as its bar narrows them (by agent, workspace and status).
-  const ask = useHereAsk("group", g.id, q);
-  const feed = useFeedList(ask);
-  const st = feed?.counts.states || {};
-  const listed = (st.all || 0) + (st.hidden || 0) + (st.archived || 0);
   const canAdd = groupIn(g) && !g.archived;
   const empty = (
     <section className="card empty-card">
@@ -67,9 +58,8 @@ export function GroupTimeline({ g }: { g: GroupRow }) {
   return (
     <>
       <div data-key="composer">{canAdd ? <Composer group={g.id} /> : null}</div>
-      <div data-key="filters">{listed ? <ScopeBar name="group" bare acts={<GroupAddThread g={g} />} /> : null}</div>
-      <FeedCards feed={feed} />
-      <HereNone name="group" feed={feed} count={feed?.list.length || 0} none={empty} />
+      {/* Its threads, as its bar narrows them (by agent, workspace and status), as every feed shows. */}
+      <FeedStream name="group" id={g.id} acts={<GroupAddThread g={g} />} empty={(F) => <HereNone name="group" feed={F} count={0} none={empty} />} />
     </>
   );
 }
