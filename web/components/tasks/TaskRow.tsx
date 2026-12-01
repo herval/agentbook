@@ -369,7 +369,7 @@ export const EditBtn = ({ t }: { t: TaskRow }) =>
   );
 const SendBtn = ({ t }: { t: TaskRow }) =>
   t.done ? null : (
-    <button className="icon-btn" type="button" title="Send to an agent" aria-label="Send to an agent" onClick={() => sendTask(t)}>
+    <button className="icon-btn" type="button" title="Assign agent" aria-label="Assign agent" onClick={() => sendTask(t)}>
       <Icon name="send" />
     </button>
   );

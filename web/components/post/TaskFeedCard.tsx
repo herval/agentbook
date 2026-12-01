@@ -279,14 +279,10 @@ export function TaskFeedCard({ task: t }: { task: TaskRow }) {
 function TaskActs({ t }: { t: TaskRow }): ReactNode {
   return (
     <div className="post-acts">
-      <a href={taskHref(t)}>
-        <Icon name="tasks" />
-        Open task
-      </a>
       {t.done ? null : (
-        <button type="button" className={sentOn(t) ? undefined : "is-go"} onClick={() => sendTask(t)}>
+        <button type="button" className={sentOn(t) ? undefined : "is-go"} title="Fills the post box above, for an agent to start a thread on it" onClick={() => sendTask(t)}>
           <Icon name="send" />
-          {sentOn(t) ? "New thread" : "Send"}
+          Assign agent
         </button>
       )}
       {t.done && taskMine(t) ? (

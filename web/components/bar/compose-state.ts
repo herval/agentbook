@@ -207,13 +207,13 @@ export const visToSend = (agentId: string, vis: string) => (vis && vis !== (agen
 // bring in. Its one line of help says what happens to the link pasted.
 export const cloudKind = (ref: string) => (/task_[a-z]_[0-9a-z]+/i.test(ref) ? "codex" : /(session|cse)_[A-Za-z0-9]+/.test(ref) ? "claude" : "");
 
-// Sending a task to an agent (tasks.ts sendTask) picks its workspace and its agent in the composer, as the old
-// sendTask set S.wsPick and S.agentPick: kept once a thread starts with them.
+// Sending a task to an agent (tasks.ts sendTask) picks its workspace, its agent and, from the feed, its group in the
+// composer, as the old sendTask set S.wsPick and S.agentPick: kept once a thread starts with them.
 useSendTask.subscribe((s, prev) => {
   if (s.forTask && s.forTask !== prev.forTask) setComposeUi({ sheetOpen: true });
-  if (s.wsPick == null && s.agentPick == null) return;
-  useCompose.setState({ ...(s.wsPick != null ? { wsPick: s.wsPick } : {}), ...(s.agentPick != null ? { agentPick: s.agentPick } : {}) });
-  useSendTask.setState({ wsPick: null, agentPick: null });
+  if (s.wsPick == null && s.agentPick == null && s.pagePick == null) return;
+  useCompose.setState({ ...(s.wsPick != null ? { wsPick: s.wsPick } : {}), ...(s.agentPick != null ? { agentPick: s.agentPick } : {}), ...(s.pagePick != null ? { pagePick: s.pagePick } : {}) });
+  useSendTask.setState({ wsPick: null, agentPick: null, pagePick: null });
 });
 // A workspace's page starts its threads in it (the old route change's S.wsPick = S.route.id).
 let seenRoute = getApp().route;

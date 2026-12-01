@@ -38,10 +38,10 @@ const ui = () => useTasksUi.getState();
 export const setUi = (p: Partial<TasksUi>) => useTasksUi.setState(p);
 export const forgetTicked = () => setUi({ justDone: new Set() });
 
-// Sending a task to an agent fills the composer (sendTask): the task it's for, and the workspace and agent it picks.
-// The composer (core's) reads these, shows "For task" (ForTaskChip) and, once it starts the thread, tells the task
-// (POST /api/tasks/:id/send { launch, agent }).
-export const useSendTask = create<{ forTask: string | null; wsPick: string | null; agentPick: string | null }>(() => ({ forTask: null, wsPick: null, agentPick: null }));
+// Sending a task to an agent fills the composer (sendTask): the task it's for, and the workspace, agent and group
+// (pagePick, "group:<id>") it picks. The composer (core's) reads these, shows "For task" (ForTaskChip) and, once it
+// starts the thread, tells the task (POST /api/tasks/:id/send { launch, agent }).
+export const useSendTask = create<{ forTask: string | null; wsPick: string | null; agentPick: string | null; pagePick: string | null }>(() => ({ forTask: null, wsPick: null, agentPick: null, pagePick: null }));
 
 const data = () => getApp().data;
 const tasksOf = () => (data()?.tasks || []) as TaskRow[];
@@ -273,28 +273,40 @@ export async function todoLater(id: string) {
 export const linkThread = (task: string, postId: string, linked = true) => post(`/api/tasks/${encodeURIComponent(task)}/link`, linked ? { post: postId } : { post: postId, linked: false });
 export const linkPage = (task: string, page: string, linked = true) => post(`/api/tasks/${encodeURIComponent(task)}/page`, linked ? { page } : { page, linked: false });
 
-// Sending a task to an agent: the composer, filled with it. The task's text is the prompt; something you'd
-// started writing stays, with the task after it. One in a group of yours starts in it, from the group's page.
+// Assigning a task to an agent: the post box of the page you're on, filled with it. On the task's own page, that
+// page's box, which is the task's already. On the feed, the feed's, picking the task's group when it's in one of
+// yours. Elsewhere (Tasks), the group's page, or the feed. The task's text is the prompt; something you'd started
+// writing stays, with the task after it.
+const BOX = ".compose:not(.compose--task-new) textarea, .compose:not(.compose--task-new) [contenteditable]";
+const focusBox = () =>
+  requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>(BOX);
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.focus({ preventScroll: true });
+  });
 export function sendTask(task: TaskRow | undefined) {
   if (!task) return;
+  const route = getApp().route;
+  if (route.name === "task" && route.id === task.id) return focusBox();
   const g = task.group && groupById(task.group);
   const inGroup = !!g && groupMine(g) && !g.archived;
-  const dk = inGroup ? `group:${g.id}` : "launch";
+  const onFeed = route.name === "feed";
+  const toGroup = inGroup && !onFeed;
+  const dk = toGroup ? `group:${g.id}` : "launch";
   const draft = getDraft(dk).trim();
   const st = useSendTask.getState();
   setDraft(dk, !draft || draft === taskPrompt(taskById(st.forTask)) ? taskPrompt(task) : `${draft}\n\n${taskPrompt(task)}`);
   const next: Partial<typeof st> = { forTask: task.id };
   if (task.workspace && workspaces().some((w) => w.id === task.workspace)) next.wsPick = task.workspace;
+  if (inGroup && onFeed) next.pagePick = `group:${g.id}`;
   // Its agent, or the one it last went to. One that can't take it now leaves the composer's pick.
   const agent = task.agent || task.sent?.at(-1)?.agent;
   if (agent && (data()?.agents || []).some((a) => a.id === agent && startable(a) && !a.offline && !hiddenAgent(a))) next.agentPick = agent;
   else if (task.agent) toast(`${agentName(task.agent)} ${agentOf(task.agent).offline ? "is offline" : "can't take threads"}: pick another agent.`);
   useSendTask.setState(next);
-  const route = getApp().route;
-  const here = inGroup ? route.name === "group" && route.id === g.id && (route.tab || "group") === "group" : route.name === "feed";
-  if (!here) go(inGroup ? groupHref(g) : scopeHref("feed", SCOPED[route.name] ? route.scope : NO_SCOPE));
-  // The composer's box, once it's drawn.
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(".compose:not(.compose--task-new) textarea, .compose:not(.compose--task-new) [contenteditable]")?.focus());
+  const here = toGroup ? route.name === "group" && route.id === g.id && (route.tab || "group") === "group" : onFeed;
+  if (!here) go(toGroup ? groupHref(g) : scopeHref("feed", SCOPED[route.name] ? route.scope : NO_SCOPE));
+  focusBox();
 }
 // Every thread you could link to a task, the newest first.
 export const linkableThreads = (linked: Set<string>) =>
