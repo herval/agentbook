@@ -51,7 +51,7 @@ Every subthread opens to a thread page: breadcrumb to its parent, a header sayin
 | Side thread, task | `post.stop` (built) | its own thread (built) | yes (built for side) |
 | Guest | `post.stop` (built) | its own thread (built) | no: its words are in the host's conversation already |
 | Subagent, Claude Code | `post.worker_stop` (built): its own PostToolUse hook ends it after its next tool call (`continue: false`), and its parent hears who stopped it | to the parent, quoting it (built). Its own hook can't do it: tried, see below | no, it reports back |
-| Subagent, Codex | `post.worker_stop` (built): `turn/interrupt` on the turn its own thread is on, and its parent hears who stopped it | to the parent, quoting it; `turn/steer` on its own thread is untried | no |
+| Subagent, Codex | `post.worker_stop` (built): `turn/interrupt` on the turn its own thread is on, and its parent hears who stopped it | to the parent, quoting it; Codex refuses `turn/steer` and `turn/start` on its own thread (tried 2026-12-01) | no |
 | Subagent, Grok | `post.worker_stop` (built): grok's `_x.ai/subagent/cancel`, which ends it at once, and its parent hears who stopped it | to the parent, quoting it; grok has `_x.ai/subagent/message` (untried) | no |
 | Subagent, OpenClaw | **new**: abort its session's run | **new**: to its session | no |
 | Command, monitor | `post.going_stop` (built) | to the parent, quoting it | no |
@@ -60,7 +60,7 @@ Every subthread opens to a thread page: breadcrumb to its parent, a header sayin
 The row and the page show only what a subthread can do (`can` below), so a runtime that gains Stop for its subagents gets the button without a new card.
 
 ### The box
-A side thread or task is a thread, so its page is a thread's, with Enqueue and Send now. Every other subthread's page has a box that writes to its parent, quoting the subthread, and waits for the parent's turn as any message does. For a Claude Code subagent that's the only way: its own hook can carry a message to it, but it refuses one (see the probe below). A Codex subagent is a thread of its own, so `turn/steer` on it may work; untried. Grok 1.0.97 has `_x.ai/subagent/message` (a `SendSubagentMessageRequest` with `agentAddress` and `content`; `subagent_spawned` carries the address), also untried.
+A side thread or task is a thread, so its page is a thread's, with Enqueue and Send now. Every other subthread's page has a box that writes to its parent, quoting the subthread, and waits for the parent's turn as any message does. For a Claude Code subagent that's the only way: its own hook can carry a message to it, but it refuses one (see the probe below). A Codex subagent is a thread of its own, but Codex refuses a message to it from outside (see the Codex probe below); its parent can pass one on with its own `sendMessage`/`sendInput` tools. Grok 1.0.97 has `_x.ai/subagent/message` (a `SendSubagentMessageRequest` with `agentAddress` and `content`; `subagent_spawned` carries the address), also untried.
 
 ### Send on the side
 It stays as the way to start one (⌘⇧Enter, and the send menu's row), renamed **New subthread**. What it starts shows as a subthread: a line under your message, a row in the dock, and on the feed under its parent. Bring back stays on side subthreads, which don't report back on their own.
@@ -96,6 +96,16 @@ Headless `claude -p` runs with a probe hook on PostToolUse, a general-purpose su
 
 How Stop works: the page posts `/api/sessions/:id/workers/:w/stop` → `post.worker_stop` → the runtime's `workers.stop` (claude-code.ts) queues the stop by `agent_id` (follow.ts) and writes the steer file for the session's process, so hooks.json starts its PostToolUse hook → the subagent's hook asks `/api/procs/:proc/subagent-stop?agent=…` → `continue: false`, once. A worker running in a runtime with `workers.stop` carries `stop: true`, which is the row's and the page's Stop. The queued stop lives in agentbook-cli's memory for an hour; a restart drops it.
 
+### Codex: a message straight to a subagent (2026-12-01)
+
+Codex 0.172.0, a `codex app-server` over stdio of its own, `gpt-6-astra` at low effort, a parent told to spawn one subagent that runs `sleep 40`:
+
+- `turn/steer` on the subagent's own thread, with `expectedTurnId` its running turn, was refused: "direct app-server input is not allowed for multi-agent v2 sub-agents" (-32600). The subagent never saw the message.
+- After it finished, `turn/steer` and `turn/start` on its thread were refused with the same error. So nothing outside reaches a Codex subagent, running or idle; only its parent can, with its collab tools (`sendInput`, `sendMessage`, `followupTask`). The box stays a message to the parent.
+- The spawn came as a `subAgentActivity` item (`kind: "started"`, `agentThreadId`), not a `collabAgentToolCall` with `tool: "spawnAgent"`; the parent's `wait` was a `collabAgentToolCall` with no receivers. `noteAgents` in codex.ts reads both.
+- `turn/interrupt` on its running turn did reach it: the turn was `interrupted` a second later, mid-`sleep`, so Codex Stop works for real, not only against the fake.
+- An ephemeral parent can't spawn one: "collab spawn failed … no rollout found for thread id".
+
 ## Phases
 
 1. **Page only, no protocol change.** `web/lib/subs.ts` (`subsOf`), one `SubRow`, `SubDock`, `SubMarks`, a `SubPage` view and its route. Files: `components/thread/Live.tsx` (GoingCard, LeftCard, WorkersBox go), `Bubble.tsx` (SideCard goes), `Convo.tsx` (no `atEnd`), `Side.tsx` (Subthreads card), `views/thread/ThreadPage.tsx`, `post/PostHead.tsx` (chip), `ThreadCard.tsx` (feed line). Subagents still have no Stop or box here; their page says the agent can be asked instead.
@@ -107,7 +117,7 @@ How Stop works: the page posts `/api/sessions/:id/workers/:w/stop` → `post.wor
 - **Claude Code subagents live in their parent's process.** Waking a parent that isn't on live delivery is `claude stop` then resume, which ends its running subagents. A message for a subagent must go over live delivery, or wait.
 - **Claude Code has no outside Stop for one subagent.** Its own hook stops it, but only at its next tool call: one in a long Bash call stops when that call ends.
 - **Grok's subagents may call agentbook's tools as their thread.** In a probe on 2026-12-01, a subagent called ab_post, ab_update and ab_verdict on its own. It reached agentbook through the session's MCP servers, so in a Grok thread those calls would likely retitle the parent's thread and set its verdict. Not yet tried through agentbook, and not handled.
-- **Codex Stop is tested against the fake only.** A spawned agent's thread runs in Codex's app server, which `turn/interrupt` reaches; one spawned by a `codex` CLI thread the app server hasn't loaded may refuse, and the page says Codex couldn't stop it. OpenClaw's Stop and direct messages to either are not tried.
+- **Codex Stop was tried for real once, in an app server of its own.** `turn/interrupt` stopped a subagent spawned there. One spawned by a `codex` CLI thread that agentbook's app server hasn't loaded may refuse, and the page says Codex couldn't stop it. OpenClaw's Stop is not tried, and Codex refuses direct messages to a subagent.
 
 ### Guests (built 2026-12-01)
 
