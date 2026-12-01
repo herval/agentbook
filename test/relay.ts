@@ -105,6 +105,21 @@ try {
   check(signatureOf(back) === "s" && back.v === 1 && back.machine === "mLaptop", "and still has its signature after a restart");
   check(twice.status === 409, "the same signed command sent again isn't queued twice");
 
+  // A start that failed, then started on Retry, isn't a start that couldn't start: once its launch is too old to show
+  // on its own (ten minutes), the failed try mustn't come back as its card.
+  turnOn();
+  const start = (lid: string) => relay.command(D, "post.start", { lid, agent: "claude", prompt: "Review it?" }, { wait: 5000 });
+  answer = (c) => (c.kind === "post.start" ? { error: "Added folder not trusted", status: 500 } : { kind: c.kind });
+  await start("retried");
+  await start("refused");
+  await new Promise((r) => setTimeout(r, 5)); // the retry's `at` comes after the failure's
+  answer = (c) => ({ lid: c.args?.lid });
+  await start("retried");
+  const failed = relay.failedStarts(D).map((c) => c.args.lid);
+  check(!failed.includes("retried") && failed.includes("refused"), `a failed try a Retry started isn't a failed start, one nobody retried still is (${failed.join(", ")})`);
+  turnOff();
+  await new Promise((r) => setTimeout(r, 400)); // the stand-in's last wait for commands ends
+
   // Logged out: nothing of it stays.
   relay.forget(D);
   const gone = await relay.read(D, "read.folders", { path: "/x" });

@@ -249,9 +249,17 @@ export class RelayTables {
   cancelCommand(device: string, cid: string): boolean {
     return this.#q("update commands set state = 'cancelled' where cid = ? and device = ? and state = 'queued'").run(cid, device).changes > 0;
   }
-  // The starts (post.start) a machine answered since `since` (an ISO time): [{ cid, args, by, at, result }].
+  // The starts (post.start) a machine answered since `since` (an ISO time): [{ cid, args, by, at, result }], each
+  // launch's last try only. A Retry sent after it (answered or still on its way) takes its place, so a try that failed
+  // before one that started its thread isn't a start that couldn't start.
   doneStarts(device: string, since: Iso): DoneStart[] {
-    return (this.#q("select cid, args, by, at, result from commands where device = ? and kind = 'post.start' and state = 'done' and at > ?").all(device, since) as { cid: string; args: string; by: string | null; at: string; result: string | null }[]).map((c) => ({
+    return (
+      this.#q(
+        `select cid, args, by, at, result from commands c where device = ? and kind = 'post.start' and state = 'done' and at > ?
+           and not exists (select 1 from commands n where n.device = c.device and n.kind = 'post.start' and n.state != 'cancelled'
+             and json_extract(n.args, '$.lid') = json_extract(c.args, '$.lid') and n.at > c.at)`,
+      ).all(device, since) as { cid: string; args: string; by: string | null; at: string; result: string | null }[]
+    ).map((c) => ({
       cid: c.cid,
       args: JSON.parse(c.args),
       by: c.by,
