@@ -13,6 +13,7 @@
 // FAKE_CLAUDE_DIR/commands.json. Teleporting a cloud session registers it with agentbook. A folder named
 // "untrusted…" isn't trusted until $CLAUDE_CONFIG_DIR/.claude.json trusts it, as Claude Code's trust prompt does.
 // `--resume <id> --fork-session --bg` starts a new session with a copy of the other's transcript (a side thread).
+// While FAKE_CLAUDE_DIR/start-fails is there, a background session doesn't start, and says what it holds.
 // While FAKE_CLAUDE_DIR/logged-out is there, Claude Code has no login: a background session it starts or resumes stops
 // before its turn, listed as blocked and saved as "Login expired", and runs no hook.
 
@@ -216,6 +217,11 @@ if (args[0] === "attach") {
   };
   if (/untrusted/.test(process.cwd()) && !trusted()) {
     console.error(`Workspace not trusted. Run \`claude\` in ${process.cwd()} once and accept the trust prompt, then retry.`);
+    process.exit(1);
+  }
+  const fails = path.join(dir, "start-fails");
+  if (fs.existsSync(fails)) {
+    console.error(fs.readFileSync(fails, "utf8").trim());
     process.exit(1);
   }
   const list = load();

@@ -22,7 +22,7 @@ import { Avatar } from "../Avatar.tsx";
 import { Composer } from "../Composer.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
-import { ArchiveLaunch, TrustButton, untrustedStart } from "../ThreadRow.tsx";
+import { ArchiveLaunch, RetryLaunch, retriable, TrustButton, untrustedStart } from "../ThreadRow.tsx";
 import { Answered } from "../thread/guest-convo.tsx";
 import { AskBlock, askSpot, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
 import { Bubble, ROUTINE_HEAD, startedFrom, typedText, untrustedIn } from "../thread/Bubble.tsx";
@@ -405,9 +405,12 @@ function BarThread({ p, id, href }: { p: PageRec; id: string; href: (id?: string
                 title="Couldn't start this thread"
                 text={l.error}
                 actions={
-                  <ArchiveLaunch launch={l} className="btn btn--sm btn--line">
-                    Archive
-                  </ArchiveLaunch>
+                  <>
+                    {retriable(l) ? <RetryLaunch launch={l} /> : null}
+                    <ArchiveLaunch launch={l} className="btn btn--sm btn--line">
+                      Archive
+                    </ArchiveLaunch>
+                  </>
                 }
               />
             ) : (

@@ -779,6 +779,18 @@ try {
   const retryCall = calls().slice(beforeTrust).find((c) => c.env.AGENTBOOK_LAUNCH_ID === untrustedStart?.id);
   check(retried.status === 200 && trustedIn(path.join(HOME, "untrusted")) && !retriedStart?.error && retryCall?.cwd === fs.realpathSync(path.join(HOME, "untrusted")), "trusting its folder, as Claude Code's prompt would, starts the same session there again");
   check((await post(`/api/launches/${encodeURIComponent(untrustedStart.id)}/trust`, {})).status === 409, "and only once");
+  // Retry: one that couldn't start for another reason goes again as it went, on the same card.
+  check((await post(`/api/launches/${encodeURIComponent(failedStart.id)}/retry`, {})).status === 409, "an archived start isn't retried");
+  const plan: Json = await (await call(`${URL}/api/upload?draft=1&name=plan.txt`, { method: "POST", body: "the plan" })).json();
+  const later = path.join(HOME, "later");
+  await post("/api/launch", { prompt: "Start once it's there", root: later, agent: "claude", files: [plan.id] });
+  const laterStart = (await state()).launches.find((l) => l.root === later && l.error);
+  fs.mkdirSync(later);
+  const beforeRetry = calls().length;
+  const retriedLater = await post(`/api/launches/${encodeURIComponent(laterStart?.id)}/retry`, {});
+  const laterCall = calls().slice(beforeRetry).find((c) => c.env.AGENTBOOK_LAUNCH_ID === laterStart?.id);
+  check(retriedLater.status === 200 && !(await state()).launches.find((l) => l.id === laterStart?.id)?.error && laterCall?.cwd === fs.realpathSync(later) && laterCall.args[0].startsWith("Start once it's there") && laterCall.args[0].includes("plan.txt"), `Retry starts it again as it went, its folder, prompt and files, on the same card (${retriedLater.error || ""})`);
+  check((await post(`/api/launches/${encodeURIComponent(laterStart?.id)}/retry`, {})).status === 409, "and only once");
 
   // ---------- an idle background session is woken with what you send ----------
   runHook("UserPromptSubmit", { prompt: started.args[0], cwd: project }, env5);
@@ -1295,6 +1307,17 @@ try {
   fs.rmSync(hook);
   check(sour.status === 200 && sourStart?.error === "the checkout hook said no" && !fs.existsSync(path.join(shop, ".claude", "worktrees", "sour-grapes")) && !sh("branch", "--list", "worktree-sour-grapes").stdout.trim(), "a worktree whose checkout fails says why on its card, and leaves no folder or branch behind");
   check(beside.status === 200 && beside.branch === "worktree-side-quest", "though a worktree beside it still starts");
+  const sourAgain = await post(`/api/launches/${encodeURIComponent(sour.lid)}/retry`, {});
+  const sourCall = await startedIn("Sour grapes");
+  check(sourAgain.status === 200 && sourCall?.env.AGENTBOOK_LAUNCH_ID === sour.lid && fs.realpathSync(sourCall.cwd) === fs.realpathSync(path.join(shop, ".claude", "worktrees", "sour-grapes")), `Retry makes its worktree again, as the first try would have (${sourAgain.error || ""})`);
+  // One that couldn't start once its worktree was there starts in it again, not in a second one.
+  fs.writeFileSync(path.join(FAKE, "start-fails"), "claude: command not found");
+  const fence = await post("/api/launch", { prompt: "Paint the fence", root: shop, agent: "claude", worktree: true });
+  const fenceFailed = await until(async () => (await state()).launches.find((l) => l.id === fence.lid && l.error));
+  fs.rmSync(path.join(FAKE, "start-fails"));
+  const fenceAgain = await post(`/api/launches/${encodeURIComponent(fence.lid)}/retry`, {});
+  const fenceCall = await startedIn("Paint the fence");
+  check(fenceFailed?.error && fenceAgain.status === 200 && fs.realpathSync(fenceCall?.cwd || "/") === fs.realpathSync(fence.cwd) && !fs.existsSync(path.join(shop, ".claude", "worktrees", "paint-the-fence-2")), `Retry starts one whose worktree was made in that worktree (${fenceFailed?.error}; ${fenceAgain.error || ""})`);
 
   // A session that moves to a worktree (EnterWorktree), or switches branch where it is, says so on its post.
   const heron = { AGENTBOOK_PID: "910051", AGENTBOOK_LABEL: "heron" };

@@ -1143,5 +1143,6 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
   // says so instead of the start just going; archived, one goes.
   const failedStarts = (D: Device, ms = 600e3): DoneStart[] => tables.doneStarts(D.id, new Date(Date.now() - ms).toISOString()).filter((c) => c.result?.error);
   const archiveStart = (D: Device, lid: string): boolean => tables.archiveFailedStart(D.id, lid);
-  return { devices, device, load, fit, ownerOf, online, idOf, resolve, shadowed, twins, qualify, commitTo, ingest, hello, view, infoOf, command, startError, lifetimeOf, takeCommands, result, waiting, cancel, failedStarts, archiveStart, read, nudge, forget, destroy, forgetHomes, adopt, audits, newId: () => crypto.randomBytes(6).toString("hex") };
+  const lastStart = (D: Device, lid: string) => tables.lastStart(D.id, lid);
+  return { devices, device, load, fit, ownerOf, online, idOf, resolve, shadowed, twins, qualify, commitTo, ingest, hello, view, infoOf, command, startError, lifetimeOf, takeCommands, result, waiting, cancel, failedStarts, archiveStart, lastStart, read, nudge, forget, destroy, forgetHomes, adopt, audits, newId: () => crypto.randomBytes(6).toString("hex") };
 }

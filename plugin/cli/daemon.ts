@@ -3883,7 +3883,18 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     making.set(key, m);
     return m;
   }
-  commands["post.start"] = async (b, c = null) => {
+  // Retry, on the card of a start that couldn't start (POST /api/launches/:id/retry): the start it was, sent again as it
+  // went, to the same card, which goes back to starting. One that fails again before it's a start says why there.
+  commands["post.start"] = async (b) => {
+    if (!b.again) return startPost(b, null);
+    const l = state.launches[String(b.lid || "")];
+    if (!l?.error || l.archived || l.resume || l.teleport || l.side_of || l.agent !== b.agent || l.prompt !== str(b.prompt, 12000).trim()) return no(409, "That isn't a start that couldn't start.");
+    commit({ t: "launch.retry", lid: l.id }); // first, so a second tap finds it starting
+    const r = await startPost(b, l).catch((e) => no(500, e.message));
+    if ("error" in r && state.launches[l.id] && !state.launches[l.id].error) commit({ t: "launch.fail", lid: l.id, error: r.error });
+    return r;
+  };
+  async function startPost(b, again: Launch | null) {
     const prompt = str(b.prompt, 12000).trim();
     if (!prompt) return no(400, "Say what the agent should do.");
     if (!/^[\w-]{1,100}$/.test(String(b.lid || ""))) return no(400, "That isn't a launch id.");
@@ -3902,9 +3913,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const lid = b.lid;
     // The server sends a start again when agentbook-cli stopped before answering it (restarted while `claude --bg`
     // ran): the session Claude Code started for it then is its own, rather than a second one.
-    if (state.launches[lid]) {
-      const again = await startedAgain(state.launches[lid], b.note || null);
-      if (again) return again;
+    if (state.launches[lid] && !again) {
+      const started = await startedAgain(state.launches[lid], b.note || null);
+      if (started) return started;
     }
     if (inTemp) root = state.launches[lid]?.root || (await tempDir(agent));
     else if (ownDir && root) await trustHere(fs.realpathSync(root), agent);
@@ -3940,7 +3951,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     // Another branch, a new one, or a worktree: get the checkout ready first, refusing to switch a folder that
     // has uncommitted changes or another session working in it.
-    const branch = str(b.branch, 200).trim();
+    // Retried, after its worktree was made: there again, rather than in a second one.
+    const kept = again?.cwd && again.branch && b.worktree && !b.branch && !b.base && fs.existsSync(again.cwd) ? again.branch : "";
+    const branch = str(b.branch, 200).trim() || kept;
     const base = str(b.base, 200).trim();
     // On a shared machine the code in /work is everyone's, so a thread that wasn't told where to work gets a worktree
     // of its own: two people's agents don't edit the same files at once.
@@ -3994,7 +4007,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       commit({ t: "launch.fail", lid, error: e.message });
       return no(500, e.message);
     }
-  };
+  }
 
   // Writing on an ended post resumes its conversation in the background (`claude --resume … --bg`), with your
   // message as its next prompt. Its post comes back when it starts.

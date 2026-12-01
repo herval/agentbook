@@ -21,7 +21,7 @@ import { PageFeedCard } from "./post/PageFeedCard.tsx";
 import { TheirFeedCard } from "./people/TheirCard.tsx";
 import { GroupChip, GuestOfChip, PageChip, PostHead } from "./post/PostHead.tsx";
 import { Hl, marks, myRoutineHref, seen, startedFrom, useSearchTerms, useThreadGroup } from "./post/util.tsx";
-import { ArchiveLaunch, TrustButton, untrustedStart } from "./ThreadRow.tsx";
+import { ArchiveLaunch, RetryLaunch, retriable, TrustButton, untrustedStart } from "./ThreadRow.tsx";
 import { useChrome } from "../lib/chrome.ts";
 import { Bubble, peekOf, untrustedIn } from "./thread/Bubble.tsx";
 import { Cover } from "./thread/FileChip.tsx";
@@ -231,7 +231,18 @@ export function LaunchCard({ launch: l }: { launch: Launch }) {
       />
     );
   else if (l.error)
-    body = <ErrorBox title="Couldn't start this thread" text={l.error} actions={archiveBtn} />;
+    body = (
+      <ErrorBox
+        title="Couldn't start this thread"
+        text={l.error}
+        actions={
+          <>
+            {retriable(l) ? <RetryLaunch launch={l} /> : null}
+            {archiveBtn}
+          </>
+        }
+      />
+    );
   else if (l.waiting)
     body =
       !cloud?.waking && cloud?.error ? (

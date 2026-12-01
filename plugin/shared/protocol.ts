@@ -455,7 +455,7 @@ export const infoKind = (key: string): string | null => (key === "machine" || ke
 // terminal opening), so it's held the same way.
 const FILE_REF: Spec = { type: "object", fields: { id: ID, name: S(300), "size?": N, "sha?": S(80), "type?": S(120) } };
 export const COMMANDS: Record<string, CommandSpec> = {
-  "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(12000), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "ok?": OK } },
+  "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(12000), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "again?": B, "ok?": OK } },
   // `queue`: while its turn runs, it waits for the turn to end.
   "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(12000), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "ping?": PING_REF, "queue?": B, "command?": S(100), "ok?": OK } },
   "thread.ping_revoke": { steer: true, expires: 7 * 86400e3, fields: { ok: OK } },

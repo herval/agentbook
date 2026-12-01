@@ -147,6 +147,28 @@ export function TrustButton({ launch: l, className = "btn btn--sm btn--dark" }: 
     </button>
   );
 }
+// Retry: one that couldn't start for another reason (no `claude` command, git losing its connection) goes again as it
+// went, on the same card (POST /api/launches/:id/retry). Not a side thread's or a message's, which go again from their thread.
+export const retriable = (l: Launch) => !!l.error && !l.archived && !l.resume && !l.teleport && !l.side_of && !untrustedStart(l);
+export function RetryLaunch({ launch: l, className = "btn btn--sm btn--dark" }: { launch: Launch; className?: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      className={className}
+      type="button"
+      data-retry-launch={l.id}
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        const r = await post(`/api/launches/${encodeURIComponent(l.id)}/retry`, {});
+        if (!r.ok) setBusy(false);
+      }}
+    >
+      <Icon name="sync" />
+      {busy ? "Retrying…" : "Retry"}
+    </button>
+  );
+}
 export function ArchiveLaunch({ launch: l, className, children }: { launch: Launch; className?: string; children: React.ReactNode }) {
   const [busy, setBusy] = useState(false);
   return (

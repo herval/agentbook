@@ -259,6 +259,11 @@ export class RelayTables {
       result: c.result ? JSON.parse(c.result) : null,
     }));
   }
+  // The last start sent for a launch (by its id there), as it went, while it's kept (two days): what Retry sends again.
+  lastStart(device: string, lid: string): { args: Record<string, unknown>; result: { error?: string } | null } | null {
+    const c = this.#q("select args, result from commands where device = ? and kind = 'post.start' and json_extract(args, '$.lid') = ? order by at desc limit 1").get(device, String(lid)) as { args: string; result: string | null } | undefined;
+    return c ? { args: JSON.parse(c.args), result: c.result ? JSON.parse(c.result) : null } : null;
+  }
   // A start its machine refused (its answer has an error), by its launch's id, set aside. -> whether one was
   archiveFailedStart(device: string, lid: string): boolean {
     return this.#q("update commands set state = 'archived' where device = ? and kind = 'post.start' and state = 'done' and json_extract(args, '$.lid') = ? and json_extract(result, '$.error') is not null").run(device, String(lid)).changes > 0;

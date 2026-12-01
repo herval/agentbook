@@ -14,7 +14,7 @@ import type { Res, Viewer } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
 import { agentOfPost, deviceFor, isOwner, markAll, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { postOr404, seesPost } from "../core/follows.ts";
-import { readOf, signedOr428, steer } from "../core/commands.ts";
+import { canStart, readOf, signedOr428, steer } from "../core/commands.ts";
 import { news } from "../core/services.ts";
 import { aroundThread, threadDetail } from "./views.ts";
 import { prLooked, watchPrs } from "./prs.ts";
@@ -446,6 +446,26 @@ route("POST", "/api/sessions/:id/messages/:mid/trust", async (req, res, { params
   const l = /Workspace not trusted\. Run `claude` in /.test(m.failed?.error || "") && Object.values(p.D.store.state.launches).filter((x) => x.resume && x.post === p.local && UNTRUSTED.test(x.error || "") && !x.archived).at(-1);
   if (!l) return fail(res, 409, "It didn't fail for want of trust.");
   await steer(req, res, p.D, "folder.trust", trustArgs(l), { done: archiveWake(p.D, l) });
+});
+// Retry, on a start that couldn't start for any other reason (no `claude` command, git losing its connection): the
+// start it was, sent again as it went (its folder, worktree, files, mode, what its pages and tasks said), through its
+// gate and signed as the first was, to the same card, which goes back to starting. What it was is kept two days
+// (relay.ts prune); one older is a new thread to start. One its machine refused before it was a start there shows
+// from that answer, which this try's takes the place of.
+route("POST", "/api/launches/:id/retry", async (req, res, { params }) => {
+  const r = relay.resolve(params.id);
+  const D = r?.D || [...relay.devices.values()].find((x) => isOwner(req, x) && relay.lastStart(x, params.id));
+  if (!D) return fail(res, 404, "No such start.");
+  if (!isOwner(req, D)) return fail(res, 403, "Only an agent's owner can do that.");
+  const lid = r ? r.local : params.id;
+  const l = D.store.state.launches[lid];
+  const c = relay.lastStart(D, lid);
+  if (l ? !l.error || l.archived || l.resume || l.teleport || l.side_of : !c?.result?.error) return fail(res, 409, "Only a start that couldn't start goes again.");
+  if (!c) return fail(res, 410, "It's too long ago to start again as it went: start a new thread with what it said.");
+  if (relay.waiting(D).some((x) => x.kind === "post.start" && x.args.lid === lid)) return fail(res, 409, `It's on its way to ${D.name} again.`);
+  if (!canStart(res, D, String(c.args.agent))) return;
+  const { ok: _ok, again: _again, ...args } = c.args;
+  await steer(req, res, D, "post.start", { ...args, ...(l ? { again: true } : {}) }, { wait: 60e3, sending: () => !l && relay.archiveStart(D, lid), done: (x) => ({ ...x, lid: relay.idOf(D, String(x.lid || lid)) }) });
 });
 route("POST", "/api/sessions/:id/visibility", async (req, res, { params }) => {
   const b = await readBody<{ visibility?: string | null }>(req);
