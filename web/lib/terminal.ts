@@ -13,7 +13,7 @@
 import "@xterm/xterm/css/xterm.css";
 import { post } from "./api.ts";
 import { getApp } from "./store.ts";
-import { effectiveTheme } from "./theme.ts";
+import { effectiveTheme, onThemeChange } from "./theme.ts";
 import { createTyping } from "./typing.ts";
 import type { Typing } from "./typing.ts";
 
@@ -34,7 +34,7 @@ interface ThreadAt {
 interface XtermTerminal {
   cols: number;
   rows: number;
-  options: { cursorBlink?: boolean; disableStdin?: boolean };
+  options: { cursorBlink?: boolean; disableStdin?: boolean; theme?: object };
   loadAddon(addon: FitAddon): void;
   open(el: HTMLElement): void;
   onData(fn: (data: string) => void): void;
@@ -146,8 +146,7 @@ const THEME = {
 };
 
 // The same for the dark page: ink on card, the yellow used a little more quietly, and ANSI colors that read on it.
-// xterm is made once (openTerminal), so this is the theme it has while it is open; switching theme after that leaves
-// the open terminal as it was until it is opened again.
+// An open terminal changes with the page (onThemeChange, below termTheme).
 const DARK_THEME = {
   background: "#1a212b",
   foreground: "#e7ecf3",
@@ -175,6 +174,10 @@ const DARK_THEME = {
   scrollbarSliderHoverBackground: "rgba(231, 236, 243, 0.24)",
   scrollbarSliderActiveBackground: "rgba(231, 236, 243, 0.32)",
 };
+const termTheme = () => (effectiveTheme() === "dark" ? DARK_THEME : THEME);
+onThemeChange(() => {
+  if (dock) dock.term.options.theme = termTheme();
+});
 
 // What the page draws of the dock: the thread it's on and where its shell runs, hidden or maximized, what its line
 // says ("Reconnecting…"), how it ended, and whether what's typed waits for your passkey to sign.
@@ -283,7 +286,7 @@ const height = () => {
 async function mount(s: ThreadAt, t: TermInfo, { focus = false, min = false, max = store.get(KEY_MAX) === t.id } = {}) {
   const { Terminal, FitAddon } = await load();
   leaveTerminal();
-  const term = new Terminal({ fontFamily: '"Geist Mono", ui-monospace, "SF Mono", Menlo, monospace', fontSize: 13, lineHeight: 1.2, cursorBlink: true, scrollback: 5000, theme: effectiveTheme() === "dark" ? DARK_THEME : THEME, allowTransparency: false });
+  const term = new Terminal({ fontFamily: '"Geist Mono", ui-monospace, "SF Mono", Menlo, monospace', fontSize: 13, lineHeight: 1.2, cursorBlink: true, scrollback: 5000, theme: termTheme(), allowTransparency: false });
   const fit = new FitAddon();
   term.loadAddon(fit);
   dock = { post: s.id, machine: s.machine, tid: t.id, term, fit, el: null, first: { focus, min, max }, ws: null, min, max, ended: false, typing: null, size: null, epoch: null, seq: 0, tries: 0, since: 0 };

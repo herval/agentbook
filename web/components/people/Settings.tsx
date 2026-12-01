@@ -1,5 +1,5 @@
 // Your settings, on your profile (#/people/<you>/settings): a menu on the left that jumps to each, and each in its own
-// card: Threads, Passkeys, Connectors, Updates (agentbook on your machines),
+// card: Threads, App, Appearance (the theme), Passkeys, Connectors, Updates (agentbook on your machines),
 // Signing in (with Google), Signing out and Delete account. Agents are managed on the profile’s Agents tab.
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -19,6 +19,7 @@ import { Icon } from "../Icon.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import type { IconName } from "../Icon.tsx";
 import { InstallSettingsBox } from "../InstallApp.tsx";
+import { ThemeBox } from "../ThemePick.tsx";
 import { day } from "../agents/words.ts";
 import { copyText, useSessionKey } from "./signing.ts";
 
@@ -434,7 +435,7 @@ function DeleteBox() {
 export function SettingsNav({ username, sub, keys }: { username: string; sub?: string | null; keys: Passkeys | null }) {
   const connectors = useApp((s) => s.data?.connectors);
   const on = useSetNav((s) => s.on);
-  const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["app", "phone", "App"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signin", "lock", "Signing in"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
+  const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["app", "phone", "App"], ["appearance", "status", "Appearance"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signin", "lock", "Signing in"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
   const base = `${personHref(username, "settings")}`;
   const jump = (e: React.MouseEvent, k: string) => {
     e.preventDefault();
@@ -478,6 +479,9 @@ export function SettingsCards({ keys, reload }: { keys: Passkeys | null; reload:
       </div>
       <div>
         <InstallSettingsBox />
+      </div>
+      <div>
+        <ThemeBox />
       </div>
       <div>
         <PasskeysBox keys={keys} reload={reload} />

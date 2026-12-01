@@ -11,7 +11,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="agentbook">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1a212b" media="(prefers-color-scheme: dark)">
   <!-- Apply a pinned theme before the stylesheet paints, so a dark page never flashes light. No data-theme means
        System, which the CSS media query follows; lib/theme.ts owns the key and the toggle. -->
   <script src="/theme.js"></script>

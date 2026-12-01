@@ -360,6 +360,23 @@ check(await desktop.js(`document.querySelector('${cloudEditor} select')?.value =
 await desktop.open("#/people/demo/settings");
 check(!await desktop.js(`document.querySelector('.set-nav a[href*="settings/agents"], .set-nav a[href*="settings/cloud-agents"]')`), "Settings no longer offers agent setup tabs");
 
+// The theme: Settings' Appearance card pins Dark over a light OS, the pick outlives a reload (theme.js applies it
+// before the page draws), every card on the feed is dark under it, and System hands it back to the OS.
+const themeNow = `({ theme: document.documentElement.dataset.theme || 'system', bg: getComputedStyle(document.body).backgroundColor, bar: document.querySelector('meta[name="theme-color"]')?.content })`;
+await desktop.click('#set-appearance .theme-pick button[title="Always dark"]');
+const pinned = await desktop.js<{ theme: string; bg: string; bar: string }>(themeNow);
+check(pinned?.theme === "dark" && pinned.bg === "rgb(17, 22, 29)" && pinned.bar === "#1a212b", `Settings' Appearance pins the dark theme (${JSON.stringify(pinned)})`);
+await desktop.load(`${BASE}/#/`);
+const darkCards = await desktop.js<{ theme: string; light: string[] }>(`({ theme: document.documentElement.dataset.theme, light: [...document.querySelectorAll('.card')].filter((e) => {
+  const [r, g, b] = getComputedStyle(e).backgroundColor.match(/[\\d.]+/g).map(Number);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.5;
+}).map((e) => e.className) })`);
+check(darkCards?.theme === "dark" && darkCards.light.length === 0, `the dark theme outlives a reload, and every card on the feed is dark in it (${JSON.stringify(darkCards)})`);
+await desktop.open("#/people/demo/settings");
+await desktop.click('#set-appearance .theme-pick button[title="Follow the system"]');
+const system = await desktop.js<{ theme: string; bg: string }>(themeNow);
+check(system?.theme === "system" && system.bg === "rgb(237, 239, 242)", `System hands the theme back to the OS (${JSON.stringify(system)})`);
+
 /* ---------- the screens ---------- */
 
 const HUBS = ["#/", "#/agents", "#/tasks", "#/worktrees", "#/pages", "#/dashboards", "#/notes", "#/groups", "#/routines", "#/connectors", "#/people", "#/people/demo", "#/people/demo/workspaces", "#/people/demo/agents", "#/people/demo/routines", "#/people/demo/settings", "#/people/demo/machines", "#/agents/claude", "#/agents/claude/skills", "#/threads/wren-0000-4000-8000-demo-wren", "#/threads/avocet-0000-4000-8000-demo-avocet", `#/machines/${host}`, "#/agents/openclaw-main"];
