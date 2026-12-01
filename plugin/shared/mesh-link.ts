@@ -65,6 +65,14 @@ export function createAccountList({ home, login: given, log, unlinked }: { home:
   let askedAll: number[] = [];
   // Hellos taken, by their signatures and when they were made, so none is taken twice.
   const seen = new Map<string, number>();
+  // How the relay answers this machine, for Machines: when it last did, and what went wrong since when, if it didn't.
+  let relayOk: string | null = null;
+  let relayErr: { error: string; since: string } | null = null;
+  const answered = () => {
+    relayOk = new Date().toISOString();
+    relayErr = null;
+  };
+  const failed = (e: Error) => (relayErr = { error: e.message, since: relayErr?.since || new Date().toISOString() });
 
   function keep(l: MachineLogin) {
     login = l;
@@ -91,8 +99,10 @@ export function createAccountList({ home, login: given, log, unlinked }: { home:
       if (r.status !== 200 || typeof r.body.certificate !== "string") throw new Error(r.body.error || `HTTP ${r.status}`);
       keep({ ...login, certificate: r.body.certificate, expires_at: r.body.expires_at, name: r.body.name || login.name, machines: r.body.machines || [] });
       heard(r.body.machines);
+      answered();
       return true;
     } catch (e) {
+      failed(e);
       log(`mesh: couldn't renew this machine's certificate with the relay: ${e.message}`);
       return false;
     }
@@ -105,8 +115,10 @@ export function createAccountList({ home, login: given, log, unlinked }: { home:
       if (r.status === 403 && r.body.error === "unlinked") return (wentOff(r.body.revoked), null);
       if (r.status !== 200 || !Array.isArray(r.body.machines)) throw new Error(r.body.error || `HTTP ${r.status}`);
       heard(r.body.machines);
+      answered();
       return list.machines;
     } catch (e) {
+      failed(e);
       log(`mesh: couldn't ask the relay for your machines: ${e.message}`);
       return null;
     }
@@ -187,6 +199,8 @@ export function createAccountList({ home, login: given, log, unlinked }: { home:
     fresh: () => Date.now() - list.at < LIST_MS,
     renew,
     machinesNow,
+    // How the relay answers this machine: when it last did (`ok`), and what goes wrong since when (`error`, `since`).
+    relayState: () => ({ ok: relayOk, error: relayErr?.error ?? null, since: relayErr?.since ?? null }),
     admit,
     checkHello,
     checkAnswer,

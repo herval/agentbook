@@ -435,7 +435,16 @@ export interface PersonView {
   // Someone on another agentbook: their @handle and whether their door answers. Yours: your door.
   remote?: RemoteInfo | null;
   door?: DoorStatus;
+  // Yours, on this page's own machine: how it links your machines (server/mesh.ts status).
+  mesh?: MeshStatus;
   passkeys?: Passkeys | null;
+}
+// How this page's machine links your machines: how agentbook's relay answers it (when it last did, and what's gone
+// wrong since when), why iroh isn't up, and what wants a look, in a line (`trouble`, null when nothing does).
+export interface MeshStatus {
+  relay: { ok: string | null; error: string | null; since: string | null } | null;
+  iroh: string | null;
+  trouble: string | null;
 }
 // A machine of a person's, on their page: when it connected and was last seen, and whether it signs.
 export interface DeviceRow {
@@ -459,6 +468,8 @@ export interface Linked {
   // (null while they aren't connected).
   iroh?: boolean;
   path?: "direct" | "relay" | null;
+  // When it last linked with this one, since this page started.
+  linked_at?: string | null;
   why?: string;
 }
 // A machine on your account this page isn't linked with yet, and why (server/mesh.ts).
@@ -468,6 +479,9 @@ export interface NotLinkedRow {
   platform: string;
   seen: string | null;
   why: string;
+  // When it last linked with this page (since it started), and whether this page stopped trying: Retry tries again.
+  linked_at?: string | null;
+  gave_up?: boolean;
 }
 // A thread's steps as its machine read them (/steps): each tool call, message and note, and its plan.
 export interface Steps {

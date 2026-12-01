@@ -363,6 +363,8 @@ export interface PageData {
   unread_counts?: { total: number; needs: number; updates: number };
   images?: ImageSummary[];
   boxes?: BoxRow[];
+  // On this page's own person's: what wants a look in how this page's machine links their machines, or null.
+  mesh_trouble?: string | null;
 }
 
 // An agent, with what the chrome counts of its threads (server/side.ts) and where it runs.
@@ -759,7 +761,7 @@ export function queryUrl<P extends QueryPath>(path: P, input: QueryInput<P>): st
 }
 
 // Metadata beside the sidebar's ordered records; lists are assembled by the browser from those records.
-export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes">;
+export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble">;
 
 // Talks omit file_id, and messages shown through a guest identify their source thread.
 export type Message = Omit<StoredMessage, "file_id"> & { file_id?: string | null; guest?: string; agent?: string; to?: string[] };

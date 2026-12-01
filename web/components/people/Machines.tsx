@@ -7,7 +7,7 @@ import { machineHref, setupHref } from "../../lib/route.ts";
 import { getApp, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { CLOUD_KINDS, cloudName } from "../../lib/images.ts";
-import type { DeviceRow, Person, PersonView } from "../../lib/types.ts";
+import type { DeviceRow, MeshStatus, Person, PersonView } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
 import { BoxInvites, LinkedState, SignState } from "../machines/Machine.tsx";
 import { day } from "../agents/words.ts";
@@ -47,6 +47,53 @@ export function Unlink({ d, reload }: { d: DeviceRow; reload: () => unknown }) {
   );
 }
 
+// Retry: this page's machine asks agentbook's relay again and says hello to each of your machines now, instead of
+// waiting for its next start (it stops trying a link after a few tries) or the next day's renewal.
+export function RetryLinks({ reload }: { reload: () => unknown }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      className="btn btn--line btn--sm"
+      type="button"
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        const r = await post<{ status?: MeshStatus }>("/api/mesh/retry", {});
+        setBusy(false);
+        if (!r.ok) return void toast(r.data?.error || "Couldn't try again.");
+        const t = r.data?.status?.trouble;
+        toast(t ? `Still: ${t}` : "Tried again: your machines are linked.");
+        reload();
+      }}
+    >
+      {busy ? "Trying…" : "Retry"}
+    </button>
+  );
+}
+
+// How this page's machine links your others, over the rows: agentbook's relay answering it (its certificate and your
+// machines' list come from there), or what's wrong, since when, with Retry.
+function MeshLine({ s, reload }: { s: MeshStatus; reload: () => unknown }) {
+  const r = s.relay;
+  if (s.trouble)
+    return (
+      <div className="mesh-line mesh-line--bad" role="status">
+        <span>
+          <span className="chip chip--err">Not syncing</span> {s.trouble}
+          {r?.since ? ` Since ${agoText(r.since)}.` : ""}
+          {r?.ok ? ` The relay last answered ${agoText(r.ok)}.` : ""}
+        </span>
+        <RetryLinks reload={reload} />
+      </div>
+    );
+  if (!r) return null;
+  return (
+    <p className="mesh-line muted">
+      {r.error ? `The relay isn't answering this machine (${r.error.replace(/\.$/, "")}): it tries again in a moment.` : r.ok ? `Syncing through agentbook's relay: it last answered ${agoText(r.ok)}.` : "Reaching agentbook's relay…"}
+    </p>
+  );
+}
+
 // Your machines, on your profile's Machines tab: each one's state, whether it takes only what you sign, and
 // Disconnect (Unlink, for one linked to this one).
 export function MachinesBox({ p, reload }: { p: PersonView; reload: () => unknown }) {
@@ -73,6 +120,7 @@ export function MachinesBox({ p, reload }: { p: PersonView; reload: () => unknow
     <section className="card box set" id="set-machines">
       <h3>Machines</h3>
       <p className="muted">Machines whose agents post here.</p>
+      {p.mesh && <MeshLine s={p.mesh} reload={reload} />}
       <BoxInvites />
       {devices.length ? (
         <ul className="rows">
@@ -119,9 +167,12 @@ export function MachinesBox({ p, reload }: { p: PersonView; reload: () => unknow
                   <span className="chip chip--off">Not linked</span>
                 </span>
                 <small>
-                  On your agentbook{m.seen ? `, last heard from ${agoText(m.seen)}` : ""}. {m.why}
+                  On your agentbook{m.seen ? `, last heard from ${agoText(m.seen)}` : ""}
+                  {m.linked_at ? `, last linked ${agoText(m.linked_at)}` : ""}. {m.why}
+                  {m.gave_up ? " agentbook stopped trying: Retry tries again." : ""}
                 </small>
               </span>
+              {p.mesh && <RetryLinks reload={reload} />}
             </li>
           ))}
         </ul>

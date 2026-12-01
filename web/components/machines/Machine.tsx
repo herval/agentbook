@@ -114,6 +114,11 @@ export function LinkedState({ name, linked, then }: { name: string; linked: Link
           No page
         </span>
       )}
+      {linked.iroh && !linked.path && linked.why && (
+        <span className="chip chip--err" title={`${linked.why}${linked.linked_at ? ` They last linked ${agoText(linked.linked_at)}.` : ""}`}>
+          Not connected
+        </span>
+      )}
       {linked.iroh && linked.path && (
         <span className="chip" title={linked.path === "direct" ? "The two machines reach each other directly, encrypted between them" : "The two machines can't reach each other directly, so what they say goes through the iroh relay, which can't read it"}>
           {linked.path === "direct" ? "Direct" : "Relayed"}
