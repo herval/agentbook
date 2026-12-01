@@ -129,11 +129,11 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
       <span>Raw output</span>
     </label>
   ) : null;
-  // Its subthreads, where each started: a line each (what you sent on the side has its own, under it). Those
-  // started together, one block.
+  // Its subthreads, where each started: a line each (what you sent on the side has its own, under it; a guest's words
+  // are in the conversation already). Those started together, one block.
   const subs = useSubs(t);
   const ids = new Set(s.messages.map((m) => m.id));
-  const marked = subs.filter((x) => x.started && !(x.kind === "side" && x.from && ids.has(x.from)));
+  const marked = subs.filter((x) => x.started && x.kind !== "guest" && !(x.kind === "side" && x.from && ids.has(x.from)));
   const convo = [
     ...s.messages.map((m, i): Item => ({ at: m.at, agent: m.from !== "human", said: true, m, i })),
     ...(thinking ? workNotes : []).map((st): Item => ({ at: st.at, agent: true, say: st })),

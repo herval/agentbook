@@ -27,7 +27,7 @@ import { modesOf, modeWaits, ranOn, switchesHere, switchTo } from "./Switch.tsx"
 import { PR_CHIP, openPrLink, prReady, prsOf } from "./Results.tsx";
 import { loopAct, useLoopBusy } from "../post/Loops.tsx";
 import { SubsCard } from "./Subs.tsx";
-import { nestsUnder } from "../../lib/subs.ts";
+import { nestsUnder, parentOf } from "../../lib/subs.ts";
 
 // Copied, to paste in a terminal.
 async function copy(text: string) {
@@ -509,11 +509,11 @@ export function ThreadSide({ s }: { s: Thread }) {
   const detail = useApp((st) => (st.open?.detail?.id === s.id ? st.open.detail : null));
   // Its subthreads are in Subthreads; another thread's go under that one.
   const all = detail?.others || [];
-  const others = all.filter((r) => r.started_from !== s.id && !nestsUnder(r, (id) => all.some((o) => o.id === id)));
+  const others = all.filter((r) => parentOf(r) !== s.id && !nestsUnder(r, (id) => all.some((o) => o.id === id)));
   return (
     <>
       <AboutCard s={s} />
-      {/* Its subthreads: side threads, threads it started, subagents, what it left running; running first. */}
+      {/* Its subthreads: side threads, threads it started, guests, subagents, what it left running; running first. */}
       <SubsCard s={s} />
       {s.mine && <LoopsCard s={s} />}
       {s.mine && <ThreadRoutinesCard s={s} />}

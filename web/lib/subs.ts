@@ -1,12 +1,14 @@
 // A thread's subthreads: everything it set going beside it, in one shape, whatever made it. A side thread you started
-// from it (Send on the side, now New subthread), a thread it started (a Claude Desktop task), a subagent its agent
-// handed work to (plugin/cli/workers.ts), a command or a monitor it left running after its turn (`going`), and a
-// process it set running on its own (`left`, detached.ts). Each is one row wherever it shows (SubRow): where it
-// started in the conversation, the Subthreads dock by the reply box, the side column, the feed card's line. What it
-// can do (`can`) is what its row and its page offer: open it, stop it, write to it, bring its reply back.
+// from it (Send on the side, now New subthread), a thread it started (a Claude Desktop task), an agent you brought into
+// it by @-ing it (a guest, server/api/guests.ts), a subagent its agent handed work to (plugin/cli/workers.ts), a
+// command or a monitor it left running after its turn (`going`), and a process it set running on its own (`left`,
+// detached.ts). Each is one row wherever it shows (SubRow): where it started in the conversation, the Subthreads dock
+// by the reply box, the side column, the feed card's line. What it can do (`can`) is what its row and its page offer:
+// open it, stop it, write to it, bring its reply back.
+import { TALK_ID } from "../../plugin/shared/talks.ts";
 import type { Going, LaunchRow, Left, Message, Thread, Worker } from "./types.ts";
 
-export type SubKind = "side" | "task" | "subagent" | "command" | "monitor" | "process";
+export type SubKind = "side" | "task" | "guest" | "subagent" | "command" | "monitor" | "process";
 export type SubState = "starting" | "running" | "needs" | "idle" | "done" | "failed" | "stopped";
 export interface SubCan {
   // Where it opens: a thread's own page, a subagent's steps, a command's output, a process's line, or nowhere.
@@ -14,7 +16,8 @@ export interface SubCan {
   stop: boolean;
   // Who the box on its page writes to: the subthread itself, or its parent about it.
   say: "direct" | "parent" | null;
-  // Its reply can go back to its parent (a side thread, which doesn't report back on its own).
+  // Its reply can go back to its parent (a side thread, which doesn't report back on its own; a guest's words are in
+  // its parent's conversation already).
   back: boolean;
 }
 export interface Sub {
@@ -41,7 +44,7 @@ export interface Sub {
   can: SubCan;
 }
 
-export const SUB_KINDS: Record<SubKind, string> = { side: "Side thread", task: "Task", subagent: "Subagent", command: "Command", monitor: "Monitor", process: "Process" };
+export const SUB_KINDS: Record<SubKind, string> = { side: "Side thread", task: "Task", guest: "Guest", subagent: "Subagent", command: "Command", monitor: "Monitor", process: "Process" };
 export const runs = (x: Sub) => x.state === "starting" || x.state === "running" || x.state === "needs";
 
 const W_STATE: Record<string, SubState> = { running: "running", queued: "starting", done: "done", failed: "failed", "timed out": "failed", stopped: "stopped" };
@@ -68,9 +71,11 @@ export interface SubsIn {
   launches?: LaunchRow[] | null;
   // Its messages, for where each side thread started.
   messages?: Message[] | null;
+  // Its guests still in it, as its roster has them (with what each is doing now), with their rows.
+  guests?: Thread[] | null;
 }
 
-export function subsOf(t: Thread, { started, launches, messages }: SubsIn = {}): Sub[] {
+export function subsOf(t: Thread, { started, launches, messages, guests }: SubsIn = {}): Sub[] {
   const mine = t.mine !== false;
   const out: Sub[] = [];
   const workers = mine ? t.workers || [] : [];
@@ -98,6 +103,26 @@ export function subsOf(t: Thread, { started, launches, messages }: SubsIn = {}):
       from: side ? msgOf(r.launch) || msgOf((launches || []).find((l) => l.side_of === t.id && l.post === r.id)?.id) || sideFrom(sideMsgs, r) : null,
       thread: r,
       can: { open: "thread", stop: r.mine !== false && (!!r.busy || r.effective === "working"), say: r.mine !== false ? "direct" : null, back: side && !!reply },
+    });
+  }
+  // The agents you brought into it: threads of their own, whose words show in its conversation. One still starting
+  // has no thread to open yet.
+  for (const g of guests || []) {
+    if (g.id === t.id || out.some((x) => x.thread?.id === g.id)) continue;
+    const state: SubState = g.effective === "starting" ? "starting" : g.effective === "failed" ? "failed" : threadState(g);
+    const st = g.live?.step;
+    out.push({
+      id: g.id,
+      kind: "guest",
+      title: g.title || g.label || "A guest",
+      state,
+      started: (g as { at?: string }).at || g.started || "",
+      ended: state === "idle" ? g.updated || null : null,
+      now: state === "running" && st ? (st.kind === "say" ? firstPara(st.text) : st.title) || null : null,
+      result: (g as { error?: string | null }).error || null,
+      steps: state === "running" ? g.live?.steps ?? null : null,
+      thread: g,
+      can: { open: g.label ? "thread" : null, stop: mine && g.mine !== false && (!!g.busy || g.effective === "working"), say: g.label && mine ? "direct" : null, back: false },
     });
   }
   // What you sent on the side that hasn't become a thread yet: starting, or couldn't start.
@@ -175,6 +200,18 @@ export function subLine(x: Sub): string {
 }
 export const STATE_WORDS: Record<SubState, string> = { starting: "Starting", running: "Running", needs: "Needs you", idle: "Idle", done: "Done", failed: "Failed", stopped: "Stopped" };
 
-// A subthread that's a thread of its own (a side thread, a thread another started) has no card or row of its own
-// where its parent is listed too: its parent's has a line for it (SubsLine). Unless it needs you.
-export const nestsUnder = (r: Thread | null | undefined, listed: (id: string) => boolean) => !!r?.started_from && r.effective !== "needs" && !r.open_questions && listed(r.started_from);
+// The thread a subthread that's a thread of its own is under: the one it went on from or that started it, or the one
+// it's a guest in (not a thread of a person's own, whose guests are its agents; not once it was taken out).
+export function parentOf(r: Thread | null | undefined): string | null {
+  if (!r) return null;
+  if (r.started_from) return r.started_from;
+  const g = r.guest_of;
+  const host = !g ? null : typeof g === "string" ? g : g.removed || g.talk ? null : g.id;
+  return host && !TALK_ID.test(host) ? host : null;
+}
+// A subthread that's a thread of its own (a side thread, a thread another started, a guest) has no card or row of its
+// own where its parent is listed too: its parent's has a line for it (SubsLine). Unless it needs you.
+export const nestsUnder = (r: Thread | null | undefined, listed: (id: string) => boolean) => {
+  const p = parentOf(r);
+  return !!p && r.effective !== "needs" && !r.open_questions && listed(p);
+};

@@ -28,7 +28,6 @@ import { ArchiveLaunch, RetryLaunch, retriable, TrustButton, untrustedStart } fr
 import { useChrome } from "../lib/chrome.ts";
 import { Bubble, peekOf, untrustedIn } from "./thread/Bubble.tsx";
 import { Cover } from "./thread/FileChip.tsx";
-import { GuestLive } from "./thread/Guests.tsx";
 import { LiveLine } from "./thread/Live.tsx";
 import { SubsLine } from "./thread/Subs.tsx";
 import { nestsUnder } from "../lib/subs.ts";
@@ -173,7 +172,6 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
         )}
         <LiveLine s={s} />
         <SubsLine s={s} />
-        <GuestLive s={s} />
         {waiting && (
           <InConvo thread={s}>
             <WaitingElsewhere thread={s} />

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// A thread's subthreads (web/lib/subs.ts): one shape for side threads, threads it started, subagents, what it left
-// running after its turn and what it set running on its own; what each can do; the dock's order; and which threads go
-// under their parent on the feed and in the sidebar.
+// A thread's subthreads (web/lib/subs.ts): one shape for side threads, threads it started, guests, subagents, what it
+// left running after its turn and what it set running on its own; what each can do; the dock's order; and which
+// threads go under their parent on the feed and in the sidebar.
 // Run: node test/subs.ts
 
-import { dockOrder, nestsUnder, runs, subLine, subsOf } from "../web/lib/subs.ts";
+import { dockOrder, nestsUnder, parentOf, runs, subLine, subsOf } from "../web/lib/subs.ts";
 import type { Thread } from "../web/lib/types.ts";
 
 let failures = 0;
@@ -72,6 +72,24 @@ const listed = (ids: string[]) => (id: string) => ids.includes(id);
 check(nestsUnder(side, listed(["egret"])) && !nestsUnder(side, listed(["quail"])), "a side thread goes under its parent's card when its parent is on the feed, and has its own when not");
 check(!nestsUnder({ ...side, effective: "needs" } as Thread, listed(["egret"])) && !nestsUnder({ ...side, open_questions: 1 } as Thread, listed(["egret"])), "one that needs you keeps its own card");
 check(!nestsUnder(parent, listed(["egret"])), "a thread that isn't anyone's subthread stays");
+
+// Guests: an agent you @-ed into it, a thread of its own, whose words show in its conversation.
+const guests = [
+  { id: "plover", label: "plover", title: "Review the migration", agent: "codex", mine: true, effective: "working", busy: true, at: T(15), live: { step: { title: "Read db/migrate.sql" }, steps: 3 } },
+  { id: "tern", label: "tern", title: "Name the release", agent: "claude", mine: true, effective: "idle", at: T(16), updated: T(18) },
+  { id: "l9", agent: "claude", effective: "starting", at: T(28), label: null },
+  { id: "l8", agent: "grok", effective: "failed", error: "Grok isn't signed in", at: T(27), label: null },
+] as unknown as Thread[];
+const gs = subsOf(parent, { started: [side, task], launches: [], messages, guests } as never);
+const g = (id: string) => gs.find((x) => x.id === id);
+check(g("plover")?.kind === "guest" && g("plover").state === "running" && g("plover").now === "Read db/migrate.sql" && g("plover").steps === 3 && g("plover").can.stop && g("plover").can.open === "thread" && g("plover").can.say === "direct" && !g("plover").can.back, "a guest at work is a subthread: what it's on, its steps, Stop, and its own page and box");
+check(g("tern")?.state === "idle" && !g("tern").can.stop && g("tern").started === T(16), "a guest that's done its turn is idle, from when it joined");
+check(g("l9")?.state === "starting" && g("l9").can.open === null && g("l8")?.state === "failed" && g("l8").result === "Grok isn't signed in", "a guest still starting has no page to open yet; one that couldn't start says why");
+check(gs.filter((x) => x.kind === "guest").length === 4 && !subsOf({ ...parent, mine: false } as Thread, { guests }).some((x) => x.can.stop || x.can.say), "on a thread you don't own, its guests show, and nothing stops or takes a message");
+const guest = { id: "plover", label: "plover", guest_of: "egret", effective: "working" } as unknown as Thread;
+check(parentOf(guest) === "egret" && nestsUnder(guest, listed(["egret"])) && !nestsUnder({ ...guest, effective: "needs" } as Thread, listed(["egret"])), "a guest goes under the card of the thread it's in, unless it needs you");
+check(parentOf({ ...guest, guest_of: { id: "egret", label: "egret", agent: null, title: null, removed: T(20) } } as Thread) === null, "one taken out of the thread has its own card again");
+check(parentOf({ ...guest, guest_of: "t-0123456789ab" } as Thread) === null && parentOf({ ...guest, guest_of: { id: "t-0123456789ab", talk: true, label: null, agent: null, title: null, removed: null } } as Thread) === null, "an agent in a thread of your own isn't a subthread: it's that thread's agent");
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);

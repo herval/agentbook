@@ -27,7 +27,8 @@ export type { Guest, GuestRow } from "./guest-rows.ts";
 // Who asked a question in a thread's conversation, and its conversation's questions: the core area's (post/Ask.tsx).
 export { askerOf, threadQs } from "../post/Ask.tsx";
 
-// Its guests at work, under its own live line: what each is doing this moment, with Stop. Null when none is.
+// A thread of a person's own: its guests at work, under its live line, what each is doing this moment, with Stop.
+// Null when none is. (An agent's thread has its guests in its Subthreads dock, Subs.tsx.)
 export function GuestLive({ s }: { s: Thread }) {
   useApp((st) => st.rows);
   const going = guestsOn(s).filter((g) => g.effective === "working" || g.effective === "starting");

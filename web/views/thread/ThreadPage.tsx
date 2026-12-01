@@ -18,7 +18,7 @@ import { Icon } from "../../components/Icon.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
 import { ShellMsg } from "../../components/Shell.tsx";
 import { InConvo, WaitingElsewhere, threadQs, waitsElsewhere } from "../../components/post/Ask.tsx";
-import { GroupRef, NoteRef, PageRef, PostHead, guestsOn } from "../../components/post/PostHead.tsx";
+import { GroupRef, NoteRef, PageRef, PostHead } from "../../components/post/PostHead.tsx";
 import { Hl, myRoutineHref } from "../../components/post/util.tsx";
 import { Actions, PostTasks, ThreadTodos } from "../../components/thread/Actions.tsx";
 import { ROUTINE_HEAD, peekOf, startedFrom, typedText } from "../../components/thread/Bubble.tsx";
@@ -27,7 +27,7 @@ import { ChangesSection } from "../../components/thread/Changes.tsx";
 import { Convo, useThinking } from "../../components/thread/Convo.tsx";
 import { writable } from "../../components/thread/diff-view.tsx";
 import { Cover, FileChip, isPicFile } from "../../components/thread/FileChip.tsx";
-import { GuestLive, WithRow } from "../../components/thread/Guests.tsx";
+import { WithRow } from "../../components/thread/Guests.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { SubDock } from "../../components/thread/Subs.tsx";
 import { setThreadUi, resetThreadUi } from "../../components/thread/page-ui.ts";
@@ -192,7 +192,6 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
   const allSteps = steps?.steps || [];
   const shownSteps = allSteps.filter((st) => thinking || st.kind !== "say");
   const canWrite = writable(t, !!gone);
-  const guestsGoing = guestsOn(t).some((g) => g.effective === "working" || g.effective === "starting");
   const waiting = !openQs.length && waitsElsewhere(t);
   return (
     <div className="sess-shell">
@@ -279,7 +278,8 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
             <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} />
           </Keyed>
           <Keyed k="live">
-            {/* Its subthreads, by the reply box: those running, during its turn too, and those that ended, folded. */}
+            {/* Its subthreads, by the reply box: those running (its guests at work too), during its turn too, and those
+                that ended, folded. */}
             <div className="comments">
               <SubDock s={t} />
             </div>
@@ -295,11 +295,6 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
                 </InConvo>
               </div>
             ) : null}
-            {guestsGoing && (
-              <div className="comments">
-                <GuestLive s={t} />
-              </div>
-            )}
           </Keyed>
           <Keyed k="queue">
             {(queue.length > 0 || s.waiting?.length > 0) && (

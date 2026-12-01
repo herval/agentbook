@@ -8,6 +8,7 @@ import { post } from "../../lib/api.ts";
 import { ago, clock, hueVars, plural } from "../../lib/format.ts";
 import { allRows, threadRow, useApp } from "../../lib/store.ts";
 import { STATE_WORDS, SUB_KINDS, dockOrder, hrefOf, runs, subLine, subsOf } from "../../lib/subs.ts";
+import { guestHostId, guestsOn } from "../post/PostHead.tsx";
 import type { Sub, SubKind } from "../../lib/subs.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
@@ -22,7 +23,9 @@ import { sayToThread } from "./send.ts";
 import type { ThreadX } from "./types.ts";
 
 // A thread's subthreads as the page has them now: on its own page, the threads it started with their replies
-// (overlaid with their rows, which change live); anywhere else, the rows the page has.
+// (overlaid with their rows, which change live); anywhere else, the rows the page has. Its guests: its roster (on its
+// page and its feed card), with their rows, and the rows that say they're in it (where it has no roster). A thread
+// of a person's own has none: its guests are its agents, each with its line there (GuestLive).
 export function useSubs(s: Thread): Sub[] {
   const detail = useApp((st) => (st.open?.detail?.id === s.id ? (st.open.detail as ThreadDetail) : null));
   const rows = useApp((st) => st.rows);
@@ -32,11 +35,14 @@ export function useSubs(s: Thread): Sub[] {
     const live = (r: Thread) => ({ ...r, ...(rows[r.id] || more[r.id] || {}), reply: r.reply });
     const started = detail ? detail.startedThreads.map(live) : allRows({ rows, more } as never).filter((r) => r.started_from === s.id);
     const messages = detail ? detail.messages : (s.last_messages as Message[] | undefined) || [];
-    return subsOf(s, { started, launches, messages });
+    const roster = s.talk ? [] : guestsOn(detail || s);
+    const guests = roster.map((g) => ({ ...g, ...(rows[g.id] || more[g.id] || {}), live: g.live, at: (g as { at?: string }).at }) as Thread);
+    if (!s.talk) for (const r of allRows({ rows, more } as never)) if (guestHostId(r) === s.id && !guests.some((g) => g.id === r.id)) guests.push(r);
+    return subsOf(s, { started, launches, messages, guests });
   }, [s, detail, rows, more, launches]);
 }
 
-export const KIND_ICON: Record<SubKind, IconName> = { side: "side", task: "next", subagent: "bot", command: "terminal", monitor: "eye", process: "gauge" };
+export const KIND_ICON: Record<SubKind, IconName> = { side: "side", task: "next", guest: "agents", subagent: "bot", command: "terminal", monitor: "eye", process: "gauge" };
 const dotOf = (x: Sub) => (x.state === "needs" ? "wait" : runs(x) ? "run" : x.state === "done" ? "ok" : x.state === "failed" ? "error" : "off");
 // Its name on a row: a thread goes by its label too, as threads do.
 const nameOf = (x: Sub) => (x.thread ? `${x.thread.label}: ${x.title}` : x.title);
@@ -264,11 +270,12 @@ export function SideMark({ m, s }: { m: Message; s: Thread }) {
 }
 
 // On a card (the feed's, a page's threads bar): one line for those running, and for those of its own that replied
-// since you last looked (their cards are under this one now). One of them opens it; more open its parent's page.
+// since you last looked (their cards are under this one now; a guest's reply is on this one already). One of them
+// opens it; more open its parent's page.
 export function SubsLine({ s }: { s: Thread }) {
   const subs = useSubs(s);
   const on = subs.filter(runs);
-  const fresh = subs.filter((x) => !runs(x) && x.thread?.unread);
+  const fresh = subs.filter((x) => !runs(x) && x.kind !== "guest" && x.thread?.unread);
   if (!on.length && !fresh.length) return null;
   const name = (x: Sub) => (x.thread ? x.thread.label : x.title);
   const one = on.length + fresh.length === 1 ? on[0] || fresh[0] : null;

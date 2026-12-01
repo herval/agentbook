@@ -11,6 +11,7 @@ A thread can set five kinds of things going beside it. Each has its own data, it
 |---|---|---|---|---|---|---|
 | Side thread (Send on the side) | a real thread, `started_from` + `side_at`; launch on the message | `SideCard` under your message (Bubble.tsx), "Threads it started" (Side.tsx), its own feed card, the agent's "other threads" | its own page | yes | yes | no: Bring back, by hand |
 | Thread it started (Desktop task) | a real thread, `started_from` | "Threads it started", its own feed card, "from X" chip | its own page | yes | yes | no |
+| Guest (an agent you @-ed into it) | a real thread, `guest_of`; the host's `guests` roster | its words in the host's conversation, "With" under the header, `GuestLive` under the live line, its own feed card with a "guest in X" chip | its own page | yes | yes | its words show in the host; the host hears them with its next message |
 | Worker (subagent, every runtime) | `workers[]` (workers.ts) | `WorkersBox` at its launch (Convo.tsx); a running one moves to `GoingCard` once the turn ends (`atEnd`) | its steps, inline (`read.worker`) | **no** | **no** | yes |
 | Command / monitor (run_in_background, Monitor) | `going[]`, from Claude Code's job state or the transcript | `GoingCard` (Live.tsx), **only after the turn**: `goingOf` returns null while `busy` | its output, inline (`read.going`) | only if its output file is found (`out`) | n/a | yes |
 | Left running (`cmd &`, nohup) | `left[]` (detached.ts) | `LeftCard`, thread page only | nothing | yes (process group) | n/a | no |
@@ -48,6 +49,7 @@ Every subthread opens to a thread page: breadcrumb to its parent, a header sayin
 | Kind | Stop | The box | Bring back |
 |---|---|---|---|
 | Side thread, task | `post.stop` (built) | its own thread (built) | yes (built for side) |
+| Guest | `post.stop` (built) | its own thread (built) | no: its words are in the host's conversation already |
 | Subagent, Claude Code | `post.worker_stop` (built): its own PostToolUse hook ends it after its next tool call (`continue: false`), and its parent hears who stopped it | to the parent, quoting it (built). Its own hook can't do it: tried, see below | no, it reports back |
 | Subagent, Codex | `post.worker_stop` (built): `turn/interrupt` on the turn its own thread is on, and its parent hears who stopped it | to the parent, quoting it; `turn/steer` on its own thread is untried | no |
 | Subagent, Grok | `post.worker_stop` (built): grok's `_x.ai/subagent/cancel`, which ends it at once, and its parent hears who stopped it | to the parent, quoting it; grok has `_x.ai/subagent/message` (untried) | no |
@@ -106,6 +108,10 @@ How Stop works: the page posts `/api/sessions/:id/workers/:w/stop` → `post.wor
 - **Claude Code has no outside Stop for one subagent.** Its own hook stops it, but only at its next tool call: one in a long Bash call stops when that call ends.
 - **Grok's subagents may call agentbook's tools as their thread.** In a probe on 2026-12-01, a subagent called ab_post, ab_update and ab_verdict on its own. It reached agentbook through the session's MCP servers, so in a Grok thread those calls would likely retitle the parent's thread and set its verdict. Not yet tried through agentbook, and not handled.
 - **Codex Stop is tested against the fake only.** A spawned agent's thread runs in Codex's app server, which `turn/interrupt` reaches; one spawned by a `codex` CLI thread the app server hasn't loaded may refuse, and the page says Codex couldn't stop it. OpenClaw's Stop and direct messages to either are not tried.
+
+### Guests (built 2026-12-01)
+
+An agent you @ into a thread is a subthread of kind Guest: a row in the dock while it works (with Stop), in the side column's Subthreads, and on the feed under its host's card, unless it needs you. "With" under the header stays: it's who's in the conversation, where × takes one out. `GuestLive` stays only on a thread of a person's own (a talk), whose guests are its agents, not its subthreads. A guest gets no line where it started in the conversation (its words are there already), and doesn't count as "replied" on its host's card. One taken out has its own feed card again. `parentOf` in `web/lib/subs.ts` says which thread a thread of its own is under.
 
 ## Open questions
 
