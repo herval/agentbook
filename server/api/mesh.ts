@@ -2,7 +2,7 @@
 // page it reaches, by its certificate. Then each machine takes what you sign on the other's page once you OK that page
 // on its own (Sign once, keys.vouch).
 
-import { createMesh, type Unlinked } from "../mesh.ts";
+import { createMesh, type MeshStatus, type Unlinked } from "../mesh.ts";
 import { ACCOUNT, PUBLIC_URL } from "../config.ts";
 import { HOME } from "../../plugin/shared/home.ts";
 import { accounts, log, relay, storage } from "../core/state.ts";
@@ -15,6 +15,7 @@ import { deviceOf, logRefused } from "./cli.ts";
 import { firstAccountMade } from "./people.ts";
 import { terminals } from "./terminals.ts";
 import { meshChanged } from "../../plugin/shared/storage/peers.ts";
+import { pushLive } from "../core/services.ts";
 
 const mesh = createMesh({
   storage,
@@ -52,19 +53,31 @@ route("GET", "/api/cli/mesh/site", (req, res) => {
 // there (`takes`), whether it takes what you sign here (`signs`), whether they talk over iroh and how that goes now
 // (`path`: direct, or through the relay), and, for one this machine sends nothing to, why (`why`). Null for one that
 // isn't linked.
-export function linkedOf(req: Viewer, name: string): { url: string | null; takes: boolean; signs: boolean; iroh: boolean; path: "direct" | "relay" | null; why?: string } | null {
+export function linkedOf(req: Viewer, name: string): { url: string | null; takes: boolean; signs: boolean; iroh: boolean; path: "direct" | "relay" | null; linked_at: string | null; why?: string } | null {
   const p = mesh.list().find((x) => x.name === name);
   if (!p) return null;
   const why = mesh.whyOf(name);
   const own = mesh.machine() ? deviceFor(req, mesh.machine()) : null;
   const D = deviceFor(req, name);
   const sitesOf = (M) => (M && relay.infoOf(M)?.machine?.gate?.signed?.sites) || [];
-  return { url: p.site, takes: !!p.site && sitesOf(own).some((x) => x.origin === p.site), signs: sitesOf(D).some((x) => x.origin === new URL(PUBLIC_URL).origin), iroh: p.iroh, path: p.path, ...(why ? { why } : {}) };
+  return { url: p.site, takes: !!p.site && sitesOf(own).some((x) => x.origin === p.site), signs: sitesOf(D).some((x) => x.origin === new URL(PUBLIC_URL).origin), iroh: p.iroh, path: p.path, linked_at: mesh.linkedAt(name), ...(why ? { why } : {}) };
 }
 // Your account's machines this page isn't linked with yet, and why, for Machines.
 export const notLinked = (): Unlinked[] => mesh.others();
 // Why this machine isn't on iroh, when it should be (not installed), for Machines.
 export const irohWhyHere = (): string | null => mesh.irohWhy();
+// How this page's machine links your machines (the relay, iroh, and what wants a look), for Machines and the nav.
+export const meshStatus = (): MeshStatus => mesh.status();
+// Pages show what changed: the relay answered or didn't, or a link stopped trying.
+meshChanged.on("status", () => pushLive());
+meshChanged.on("changed", () => pushLive());
+// Retry, on Machines: a fresh certificate from the relay, and a hello to each of your machines, now.
+route("POST", "/api/mesh/retry", async (req, res) => {
+  if (!req.user || req.user.id !== ACCOUNT?.person) return fail(res, 403, "Only this page's own person links its machines.");
+  log(`mesh: trying again to link your machines, as @${viewerName(req)} said`);
+  const s = await mesh.retry();
+  ok(res, { status: s, not_linked: mesh.others() });
+});
 // Sign once: this machine takes what you sign on the page of `name`, a machine linked to it, from now on. Its gate
 // takes that signed by a passkey of yours it keeps (428 with what to sign), or, from its own page, as it takes
 // anything from it while it keeps none and its server is itself.

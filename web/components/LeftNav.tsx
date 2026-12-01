@@ -102,8 +102,9 @@ const NAV_TABS: { key: string; href: string; ico: IconName; label: string; on: (
 
 // The sidebar: Feed, and Agents, which folds your agents, each folding its open threads (up to 5, with a link to the
 // rest). Routines and Workspaces are tabs on your profile; Tasks and WIP, cards on top of the feed's right column;
-// People, Groups, Pages and Notes, rows between Feed and Agents (NAV_TABS). Machines aren't on it: an agent's dot says
-// its machine is off, and your profile's Machines tab lists them.
+// People, Groups, Pages and Notes, rows between Feed and Agents (NAV_TABS). Machines is on it only while this page's
+// machine isn't syncing your others (the relay doesn't answer it, or a link stopped trying): an agent's dot says its
+// machine is off, and your profile's Machines tab lists them.
 export function LeftNav() {
   const route = useRoute();
   const me = useApp((s) => s.me?.username || "");
@@ -137,6 +138,9 @@ export function LeftNav() {
       {NAV_TABS.map((t) => (
         <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me, data)} folded={folded} onFold={fold} />
       ))}
+      {data?.mesh_trouble && me ? (
+        <NavRow k="machines" href={personHref(me, "machines")} ico="laptop" label="Machines" title={`Not syncing: ${data.mesh_trouble}`} n={<span className="nav-unread-pill nav-unread-pill--sun">!</span>} on={r === "person" && route.tab === "machines" && route.id === me} folded={folded} onFold={fold} />
+      ) : null}
       <NavRow k="agents" href={personHref(me, "agents")} ico="bot" label="Agents" title="Your agents, each with its open threads" on={tab || (["agent", "skill", "routine"].includes(r) && !agents.holds)} fold="agents" sub={agents} folded={folded} onFold={fold} />
       <InstallSidebarLink />
     </ul>

@@ -80,6 +80,16 @@ export interface Unlinked {
   platform: string;
   seen: string | null;
   why: string;
+  // When this page last linked with it, and whether it stopped trying (LINK_TRIES went by): Retry tries again.
+  linked_at: string | null;
+  gave_up: boolean;
+}
+// How this page's machine is doing at linking your machines, for Machines and the nav's dot: how the relay answers it
+// (its certificate, and the account's machines, come from there), and whether something wants a look (`trouble`).
+export interface MeshStatus {
+  relay: { ok: string | null; error: string | null; since: string | null } | null;
+  iroh: string | null;
+  trouble: string | null;
 }
 
 // How often a machine renews its certificate (a week long), and hears of the account's machines, besides at start.
@@ -121,6 +131,13 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
   // Why one of the account's machines isn't linked yet, by its id, as linking to it last went.
   const why = new Map<string, string>();
   const linking = new Map<string, Promise<void>>();
+  // When each machine last linked with this one (either way), by its id, and the ones it stopped trying (LINK_TRIES).
+  const linkedAt = new Map<string, string>();
+  const gaveUp = new Set<string>();
+  const wasLinked = (id: string) => {
+    linkedAt.set(id, new Date().toISOString());
+    gaveUp.delete(id);
+  };
   let started = false;
   let said = false; // whether it said it's on the account, once
   // This machine's iroh endpoint, once it's up (start); null with none (not installed, or AGENTBOOK_IROH=0).
@@ -236,7 +253,10 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     const going = linking.get(m.id);
     if (going) return going;
     const p = link(m, key)
-      .then(() => void why.delete(m.id))
+      .then(() => {
+        why.delete(m.id);
+        wasLinked(m.id);
+      })
       .catch((e) => {
         why.set(m.id, e.message);
         log(`mesh: couldn't link to ${JSON.stringify(m.name)}: ${e.message}`);
@@ -244,6 +264,11 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
           setTimeout(() => {
             if (!off() && (again || !sendsTo(peers().byMachine(m.id))) && !acct?.machines().find((x) => x.id === m.id)?.revoked) void linkTo(m, key, { tries: tries + 1, again });
           }, RETRY_MS * 2 ** (tries - 1)).unref();
+        else {
+          gaveUp.add(m.id);
+          log(`mesh: stopped trying to link to ${JSON.stringify(m.name)} after ${LINK_TRIES} tries: Retry, on Machines, tries again`);
+          meshChanged.emit("status");
+        }
       })
       .finally(() => linking.delete(m.id));
     linking.set(m.id, p);
@@ -300,6 +325,8 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     // One that says no page has none now: nothing goes to it.
     const site = pageAddress(b.url);
     peers().put({ name: made.name, machine: cert.sub, key: irohKey, site });
+    why.delete(cert.sub);
+    wasLinked(cert.sub);
     log(`mesh: ${JSON.stringify(made.name)} linked to this machine over iroh, from ${irohKey.slice(0, 8)}…: ${site ? "each sends its threads to the other" : "it has no page, so it sends its threads here and none go to it"}`);
     meshChanged.emit("changed");
     const login = acct.login();
@@ -364,7 +391,32 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     } else if (!off() && tries < LINK_TRIES) {
       setTimeout(() => void onAccount(tries + 1, { again }), RETRY_MS * 2 ** (tries - 1)).unref();
     }
+    meshChanged.emit("status");
     reconcile({ again });
+  }
+  // What wants a look, in a line, or null: the relay not answering this machine for a while, or a machine it stopped
+  // trying to link. A relay that's only just gone quiet doesn't count (a renewal is tried again within minutes).
+  const TROUBLE_MS = 3 * 60e3;
+  function status(): MeshStatus {
+    const relay = acct ? acct.relayState() : null;
+    const iw = acct && !iroh && started ? irohWhy() || "iroh isn't up here" : null;
+    let trouble: string | null = null;
+    if (relay?.error && relay.since && Date.now() - Date.parse(relay.since) > TROUBLE_MS) trouble = `This machine can't reach agentbook's relay: ${relay.error.replace(/\.$/, "")}.`;
+    else if (iw) trouble = `This machine links to none of your others: ${iw}.`;
+    else {
+      const stuck = acct?.machines().filter((m) => gaveUp.has(m.id) && !m.revoked) || [];
+      if (stuck.length) trouble = `Can't link to ${stuck.map((m) => m.name).join(", ")}.`;
+    }
+    return { relay, iroh: iw, trouble };
+  }
+  // Tries again now, as if it had just started: a fresh certificate, then a hello to every machine on the account.
+  async function retry(): Promise<MeshStatus> {
+    if (!acct || off()) return status();
+    gaveUp.clear();
+    if (!started) await start();
+    else await onAccount(1, { again: true });
+    await Promise.all([...linking.values()].map((p) => p.catch(() => {})));
+    return status();
   }
   // Your account's machines this page isn't linked with, and why.
   function others(): Unlinked[] {
@@ -373,7 +425,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     return acct
       .machines()
       .filter((m) => m.id !== login.machine && !m.revoked && !peers().byMachine(m.id))
-      .map((m) => ({ id: m.id, name: m.name, platform: m.platform, seen: m.seen, why: off() ? "This machine was taken off your agentbook." : why.get(m.id) || (linking.has(m.id) ? "Linking now." : "Not linked yet: they link as either one next starts.") }));
+      .map((m) => ({ id: m.id, name: m.name, platform: m.platform, seen: m.seen, why: off() ? "This machine was taken off your agentbook." : why.get(m.id) || (linking.has(m.id) ? "Linking now." : "Not linked yet: they link as either one next starts."), linked_at: linkedAt.get(m.id) || null, gave_up: gaveUp.has(m.id) }));
   }
 
   // On the machine linked to: the page your passkeys sign on here, and their public halves, for a machine linked to
@@ -435,6 +487,13 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
 
   return {
     start,
+    status,
+    retry,
+    // When `name`, linked to this one, last linked with it (this run), or null.
+    linkedAt: (name: string): string | null => {
+      const id = peers().get(machineName(name))?.machine;
+      return (id && linkedAt.get(id)) || null;
+    },
     linked,
     refused,
     check,

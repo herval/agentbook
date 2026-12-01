@@ -55,6 +55,7 @@ export interface SideView extends FeedView {
   dismissed?: Record<string, string>;
   images?: PageData["images"];
   boxes?: PageData["boxes"];
+  mesh_trouble?: string | null;
 }
 // The chrome (sideOf): its records by `type:id`, each kind's keys in order, and what isn't a record.
 export type Side = Omit<SideQ, "watching">;
@@ -244,7 +245,7 @@ export function sideOf(v: SideView): Side {
 
   // `added`: the bell's notifications, each `seen` or not (main.ts, addedFor). `dismissed`:
   // the routines' failures they took off Needs you.
-  return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [] } };
+  return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [], mesh_trouble: v.mesh_trouble ?? null } };
 }
 
 // What changed between two answers: the records to put (new or different, as JSON says), the keys gone, and the

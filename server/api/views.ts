@@ -14,7 +14,7 @@ import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { routinesOfPage } from "../../plugin/shared/routines.ts";
 import { sessionDetail } from "../../plugin/shared/store.ts";
 import { COMMANDS } from "../../plugin/shared/protocol.ts";
-import { PREVIEW_URL } from "../config.ts";
+import { ACCOUNT, PREVIEW_URL } from "../config.ts";
 import type { FeedQ, LiveLine, TheirCard, Thread, ThreadCard, ThreadSnapshot } from "../../plugin/shared/api.ts";
 import type { User } from "../accounts.ts";
 import type { Device, QueuedCommand } from "../relay.ts";
@@ -31,6 +31,7 @@ import { ghFor, workspaceView } from "./prs.ts";
 import { titleOf } from "./cli.ts";
 import { cookieToken } from "./people.ts";
 import { boxOf, boxesFor } from "./machines.ts";
+import { meshStatus } from "./mesh.ts";
 import { messagesSeen, searchMessages } from "./queries.ts";
 import { feedMessageHits } from "./search.ts";
 import { namesFor, titleNamed } from "./workspaces.ts";
@@ -152,6 +153,8 @@ interface View {
   routines?: ReturnType<typeof routinesOf>;
   github?: "connector" | null;
   preview?: string;
+  // For this page's own person: what wants a look in how it links their machines (server/mesh.ts status), or null.
+  mesh_trouble?: string | null;
 }
 // What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, and
 // the messages each search found.
@@ -309,6 +312,7 @@ export function viewForReq(req: Viewer): View {
   v.machines = v.machines.filter((m) => m.here || m.mine || seen.has(m.name));
   // "This machine": your first that's on, else the one seen last.
   v.machine = firstMachine(yours)?.name || null;
+  if (req.user && req.user.id === ACCOUNT?.person) v.mesh_trouble = meshStatus().trouble;
   for (const m of v.machines) m.here = m.name === v.machine;
   // Pages: every page they may see.
   const agents = agentsById();
