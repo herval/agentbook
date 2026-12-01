@@ -27,6 +27,7 @@ import { Answered } from "../thread/guest-convo.tsx";
 import { AskBlock, askSpot, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
 import { Bubble, ROUTINE_HEAD, startedFrom, typedText, untrustedIn } from "../thread/Bubble.tsx";
 import { LiveLine, showsLive } from "../thread/Live.tsx";
+import { SubsLine } from "../thread/Subs.tsx";
 import { QueueTray, ReplyBox, WaitTray } from "../thread/ReplyBox.tsx";
 import { SwitchChips } from "../thread/Switch.tsx";
 import { barHref, barSort, barWhen, FILTERS, inFilter, onPageMachine, pageThreadIds, plainMentions, shelf } from "./pages.ts";
@@ -470,7 +471,10 @@ function BarThread({ p, id, href }: { p: PageRec; id: string; href: (id?: string
   const tools = (o.steps?.steps || []).filter((x) => x.kind === "tool");
   const waiting = !qs.some((q) => !q.answered) && waitsElsewhere(s);
   const now = showsLive(s) ? (
-    <LiveLine s={s} />
+    <>
+      <LiveLine s={s} />
+      <SubsLine s={s} />
+    </>
   ) : waiting ? (
     <InConvo thread={s}>
       <WaitingElsewhere thread={s} />

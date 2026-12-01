@@ -33,6 +33,8 @@ export function parseRoute(hash: string = location.hash): Route {
   // ?changes=<turn>: open on what that turn changed (a "Changed 3 files" line links there). ?ask=<question>: on
   // that question, in its conversation (Needs you's Answer links there). ?messages=all: at its whole conversation
   // (the feed's View all links there).
+  // A subthread that isn't a thread of its own (a subagent, a command it left running), under its parent.
+  if ((m = h.match(/^\/threads\/([^/?]+)\/sub\/([^?]+)/))) return { name: "sub", id: m[1], sub: m[2] };
   if ((m = h.match(/^\/(?:threads|posts|sessions)\/([^?]+)(?:\?(.*))?$/))) {
     const q = new URLSearchParams(m[2] || "");
     return { name: "session", id: m[1], changes: q.get("changes"), at: q.get("at"), ask: q.get("ask"), msg: q.get("msg"), file: q.get("file"), convo: q.get("messages") === "all" };

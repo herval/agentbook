@@ -531,13 +531,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     return { kind: a.kind, id: a.id, state: a.state, status: a.status, waiting_for: a.waitingFor || null };
   }
   const workersOf = (s: Session) => (!s || s.cloud ? [] : shownWorkers(rtOf(s)?.workers?.list(s.id)));
-  // What a session has going between its turns: its workers still going, and what it left running in the background
-  // (a shell watching a CI run, a monitor), as its runtime lists it (Claude Code's: what it lists for a background
-  // session, and for any other, what its transcript says). Its turn ended, but it's working on those, and hears back when they finish. A
-  // command is called what its step was.
+  // What a session has going beside its turns: what it left running in the background (a shell watching a CI run, a
+  // monitor), as its runtime lists it (Claude Code's: what it lists for a background session, and for any other, what
+  // its transcript says), from the call that started it, during its turn too, so the page can show it, read what it
+  // printed and stop it as soon as it starts; and once its turn is over, its workers still going. Its turn ended, but
+  // it's working on those, and hears back when they finish. A command is called what its step was.
   const leftFile = (s: Session, id) => leftRunning.outputFile({ transcript: s.transcript, sessionId: s.session_id, id });
   function goingOf(s: Session) {
-    if (!s || s.busy || s.cloud) return null;
+    if (!s || s.cloud) return null;
     const own = rtOf(s)?.going?.(s) || [];
     // A subagent Claude Code lists too (by its id for it, or its name) is the one worker.
     const ids = new Set(own.flatMap((x) => [x.id, x.title]));
@@ -550,7 +551,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       // A command or a monitor whose output this machine can read, and so stop (left-running.ts): its row says so.
       else if (leftFile(s, x.id)) x.out = true;
     }
-    const all = [...own, ...workersGoing(workers)];
+    // During its turn, a worker it started is in that turn (the page has it among its workers).
+    const all = [...own, ...(s.busy ? [] : workersGoing(workers))];
     return all.length ? all : null;
   }
   // Whether stopping this machine now would cut something off: a turn
@@ -650,7 +652,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     going?: ReturnType<typeof goingOf>;
     // What its agent set running on its own, which its runtime doesn't track: whatever it's doing, asleep or ended too.
     left?: Left[];
-    workers?: Omit<Worker, "agent" | "steps">[];
+    workers?: (Omit<Worker, "agent" | "steps"> & { stop?: boolean })[];
     runs?: ReturnType<typeof codeRuns.live>;
     // When agentbook next tries to pick up a turn an API error cut off, or "login".
     pickup?: string;
@@ -703,7 +705,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (left?.length) p.left = left;
       // The workers its agent started, going or lately ended, each with how it's going and its last step.
       const workers = workersOf(state.sessions[s.id]);
-      if (workers.length) p.workers = workers.map(({ agent, steps, ...w }) => w);
+      // One going says whether its runtime can stop it from here (`stop`).
+      const stops = !!rtOf(state.sessions[s.id])?.workers?.stop;
+      if (workers.length) p.workers = workers.map(({ agent, steps, ...w }) => (stops && w.state === "running" ? { ...w, stop: true } : w));
       // Its code blocks running now, with what they printed so far.
       const running = codeRuns.live(s.id);
       if (running) p.runs = running;
@@ -2281,6 +2285,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (r.error) return no(409, r.error);
     log(`${s.label}: stopped what it left running (${id}, "${String(g.title || "").slice(0, 80)}")${c?.by ? `, for @${c.by}` : ""}`);
     return {};
+  };
+  // One of its workers (a subagent), stopped where its runtime can: its thread goes on, and its agent hears who
+  // stopped it.
+  commands["post.worker_stop"] = async ({ post, id }, c) => {
+    const s = state.sessions[post];
+    if (!s) return no(404, "No such thread");
+    const stop = rtOf(s)?.workers?.stop;
+    if (!stop) return no(409, "Its runtime can't stop one of its subagents from here. Ask its agent to stop it.");
+    const r = await stop(post, String(id), c?.by);
+    return r.error ? no(409, r.error) : {};
   };
   // One its agent set running on its own (left): its process group ends, and its agent hears who stopped it, before
   // it would notice by itself, so it doesn't start it again.

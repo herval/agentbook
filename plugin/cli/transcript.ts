@@ -737,6 +737,10 @@ function followSubs(d, cwd) {
         noteWorker(d, { id: meta.toolUseId, input: { description: meta.description } }, at);
       }
     }
+    // Its file is named for Claude Code's id for it (agent-<id>.jsonl), the one its own hooks carry (agent_id): known
+    // while it runs, before its call returns it (a background one's says it at once, a foreground one's at its end).
+    const w = sub.step ? d.workers?.get(sub.step) : null;
+    if (w && !w.agent) w.agent = /^agent-([\w-]+)\.jsonl$/.exec(n)?.[1] || null;
     if (follow(sub, (e, span) => takeSub(d, sub, e, cwd, span))) d.changed = true;
   }
 }

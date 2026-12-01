@@ -1081,54 +1081,87 @@ body.compose-sheet-open { overflow: hidden; }
 .cmt-now { align-items: center; }
 .cmt-now > .live { flex: 1; min-width: 0; max-width: none; margin-top: 0; }
 .live-open { display: flex; flex: 0 1 auto; align-items: center; gap: 9px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.live-open > svg.i, .wk-btn > svg.i { flex: none; width: 15px; height: 15px; color: var(--ink-3); transition: transform 0.15s; }
-.live-open[aria-expanded="true"] > svg.i, .wk-btn[aria-expanded="true"] > svg.i { transform: rotate(180deg); }
+.live-open > svg.i { flex: none; width: 15px; height: 15px; color: var(--ink-3); transition: transform 0.15s; }
+.live-open[aria-expanded="true"] > svg.i { transform: rotate(180deg); }
 .live-open:hover b { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .cmt-trail { margin-bottom: -6px; }
 .cmt-trail > .av { visibility: hidden; }
 .cmt-trail .steps { margin-top: 0; }
 
-/* a thread's workers, in its conversation where it started them: a row each, opening to its own steps */
-.cmt-workers.is-more { margin-top: -4px; }
-.cmt-workers.is-more > .av { visibility: hidden; }
-.wk { padding: 7px 4px 4px; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line-2); }
-/* What it has going between its turns, by the reply box: a row each, in the live line's tint */
-.cmt-going { align-items: flex-start; }
-.cmt-going > .wk { flex: 1; min-width: 0; }
-.wk--now { background: color-mix(in srgb, var(--hue) 8%, var(--card)); box-shadow: none; }
-.wk--now button.wk-btn:hover { background: color-mix(in srgb, var(--hue) 14%, var(--card)); }
-.wk-h { margin: 0 10px 2px; color: var(--ink-3); font-size: 12.5px; font-weight: 600; }
-.wk ul { margin: 0; padding: 0; list-style: none; }
-.wk-btn { display: flex; align-items: flex-start; gap: 9px; width: 100%; padding: 6px 10px; border: 0; border-radius: 11px; background: none; color: inherit; font: inherit; text-align: left; }
-button.wk-btn { cursor: pointer; }
-button.wk-btn:hover { background: var(--well); }
-.wk-btn > .rt-dot { margin-top: 6px; }
-.wk-btn > svg.i { margin-top: 2px; }
-.wk-t { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.wk-t b, .wk-t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wk-t b { font-size: 14px; font-weight: 600; }
-.wk-t small { color: var(--ink-3); font-size: 12.5px; }
-.wk-row:not(.is-going) .wk-t b { color: var(--ink-2); font-weight: 500; }
-.wk-row.is-err .wk-t small { color: var(--red); }
-.wk-m { flex: none; margin-top: 1px; color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
+/* a thread's subthreads (Subs.tsx): one row for every kind, in the dock by the reply box and in the side column */
+.subs { padding: 3px; border-radius: 16px; background: color-mix(in srgb, var(--hue) 7%, var(--card)); }
+.subs-h { display: flex; align-items: center; gap: 5px; width: 100%; margin: 0; padding: 6px 10px; border: 0; border-radius: 12px; background: none; color: var(--ink-3); font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; }
+button.subs-h { cursor: pointer; }
+button.subs-h:hover { background: color-mix(in srgb, var(--hue) 13%, var(--card)); }
+.subs-h .n { color: var(--hue); }
+.subs-off { margin-left: auto; font-weight: 500; }
+.subs-h > svg.i { flex: none; width: 14px; height: 14px; transition: transform 0.15s; }
+.subs-h[aria-expanded="true"] > svg.i { transform: rotate(180deg); }
+.subs ul, .subs-rail { margin: 0; padding: 0; list-style: none; }
+.sr { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
+.sr-btn { display: flex; flex: 1; align-items: flex-start; gap: 9px; min-width: 0; padding: 6px 10px; border-radius: 12px; color: inherit; }
+a.sr-btn:hover { background: color-mix(in srgb, var(--hue) 13%, var(--card)); text-decoration: none; }
+.sr-btn > .rt-dot { flex: none; margin-top: 6px; }
+.sr-t { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.sr-t b, .sr-t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr-t b { font-size: 14px; font-weight: 600; }
+.sr-t small { color: var(--ink-3); font-size: 12.5px; }
+.sr-t small svg.i { width: 12px; height: 12px; margin: 0 4px -1px 0; }
+.sr-t small.err { color: var(--red); }
+.sr.is-ended .sr-t b { color: var(--ink-2); font-weight: 500; }
+.sr-m { flex: none; margin-top: 1px; color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
+.sr-stop { flex: none; }
+.sr-stop.btn--ic { padding: 5px 7px; }
+.subs-rail { margin: 0 -8px; }
+.subs-rail .sr-btn { padding: 6px 8px; }
+.subs-rail a.sr-btn:hover { background: var(--well); }
+/* on a phone, how long goes under what it's on, so its name has the line */
+@media (max-width: 600px) {
+  .sr-btn { flex-wrap: wrap; row-gap: 0; }
+  .sr-m { order: 1; flex-basis: 100%; margin: 0 0 0 17px; }
+}
+/* where each started, in the conversation: a line each, a link to it */
+.cmt-marks.is-more { margin-top: -4px; }
+.cmt-marks.is-more > .av { visibility: hidden; }
+.sub-marks { display: grid; gap: 1px; min-width: 0; }
+.sub-mark { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0 -8px; padding: 3px 8px; border-radius: 9px; color: var(--ink-2); font-size: 13.5px; }
+a.sub-mark:hover { background: var(--well); text-decoration: none; }
+.sub-mark-arr { flex: none; color: var(--ink-3); }
+.sub-mark .rt-dot { flex: none; }
+.sub-mark b { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.sub-mark small { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--ink-3); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.sub-mark small.err { color: var(--red); }
+.side-mark { margin-top: 6px; }
+.side-mark > .err-box { margin-top: 4px; margin-bottom: 4px; }
+.side-mark .st-said { margin: 2px 0 6px 22px; }
+.side-mark .st-acts { margin-left: 22px; }
+/* on a card: one line for those running, a link to them */
+.subs-line { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 6px 0 2px; padding: 7px 11px; border-radius: 12px; background: color-mix(in srgb, var(--hue) 7%, var(--card)); color: var(--ink-2); font-size: 13px; }
+.subs-line:hover { background: color-mix(in srgb, var(--hue) 13%, var(--card)); text-decoration: none; }
+.subs-line > .rt-dot { flex: none; }
+.subs-line b { flex: none; color: var(--ink); font-weight: 600; }
+.subs-line > span:last-child { min-width: 0; overflow: hidden; color: var(--ink-3); text-overflow: ellipsis; white-space: nowrap; }
+/* a subthread's page: a subagent's steps, the end of what a command printed */
+.sub-head { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13.5px; }
+.sub-of { display: flex; flex: 1; align-items: center; gap: 5px; min-width: 0; }
+.sub-of > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-of svg.i { flex: none; width: 14px; height: 14px; color: var(--ink-3); }
+.sub-head a { color: var(--ink); font-weight: 600; }
+.sub-about { margin-top: 2px; }
+.sub-result { padding: 8px 12px; border-radius: 10px; background: var(--well); }
+.sub-result.err { background: light-dark(#fbe9e5, color-mix(in srgb, var(--red) 14%, var(--card))); color: var(--red); }
+.sub-page .comments { margin-top: 14px; }
+.sub-steps .wk-steps, .sub-page .wk-out, .sub-page .wk-note { margin-left: 0; margin-right: 0; }
+.sub-note { font-size: 13.5px; }
+.sub-ask-note { margin: 4px 0 0 44px; font-size: 12.5px; }
 .wk-steps { margin: 0 12px 6px 27px; }
 .wk-note { margin: 0 12px 8px 27px; font-size: 13px; }
-.wk-line { display: flex; align-items: center; gap: 6px; padding-right: 8px; }
-.wk-line > .wk-btn { flex: 1; min-width: 0; }
-.wk-stop { flex: none; }
 .wk-out { margin: 0 12px 8px 27px; }
 .wk-out-box { display: flex; flex-direction: column-reverse; max-height: 320px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); overflow: auto; }
 .wk-out-box pre { margin: 0; padding: 8px 12px 10px; background: none; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .wk-out-note { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 5px 2px 0; font-size: 12.5px; }
 .wk-again { flex: none; padding: 0; border: 0; background: none; color: var(--ink-2); font: inherit; font-weight: 600; cursor: pointer; }
 .wk-again:hover:not(:disabled) { text-decoration: underline; }
-@media (max-width: 600px) { .wk-out { margin-left: 10px; } .wk-stop { padding: 6px 8px; } .wk-stop > span { display: none; } }
-/* on a phone, how it's going goes under what it's on, so its name has the line */
-@media (max-width: 600px) {
-  .wk-btn { flex-wrap: wrap; row-gap: 0; }
-  .wk-m { order: 1; flex-basis: 100%; margin: 0 0 0 17px; }
-  .wk-steps { margin-right: 4px; margin-left: 19px; }
-}
 
 .updates { margin-top: 10px; margin-bottom: 0; padding: 0; list-style: none; }
 .updates li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 14px; }
@@ -1663,9 +1696,6 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-in .text-box .icon-btn { width: 30px; height: 30px; margin: 4px 0; border-radius: 8px; }
 /* Sent on the side: the side thread it started, under what you wrote, as its row, with its
    latest reply and Bring back on the thread's own page. */
-.st-card { margin-top: 8px; padding: 2px 10px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
-.st-card .act-row { margin: 0 -6px; padding: 8px 6px; }
-.st-card .act-row b svg.i { width: 13px; height: 13px; margin: 0 5px -1px 0; color: var(--ink-3); }
 .st-said { margin: 0 0 6px; color: var(--ink-2); font-size: 13px; }
 .st-acts { display: flex; gap: 6px; margin-bottom: 4px; }
 .ended { margin: 4px 0 8px; font-size: 13.5px; }
@@ -1685,7 +1715,6 @@ svg.rs-price .low { fill: var(--green); }
 .post > .err-box { margin-top: 10px; margin-bottom: 10px; }
 .err-box--compact { margin-top: 6px; margin-bottom: 0; padding: 8px 10px; border-radius: 10px; gap: 6px; font-size: 13px; }
 .cmt-meta > .err-box { margin-top: 4px; margin-bottom: 2px; }
-.st-card > .err-box { margin-top: 2px; margin-bottom: 4px; }
 .err-box-head { display: flex; align-items: flex-start; gap: 8px; }
 .err-box-head > svg.i { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--red); }
 .err-box-head > span { min-width: 0; }

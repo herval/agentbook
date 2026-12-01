@@ -1,0 +1,77 @@
+#!/usr/bin/env node
+// A thread's subthreads (web/lib/subs.ts): one shape for side threads, threads it started, subagents, what it left
+// running after its turn and what it set running on its own; what each can do; the dock's order; and which threads go
+// under their parent on the feed and in the sidebar.
+// Run: node test/subs.ts
+
+import { dockOrder, nestsUnder, runs, subLine, subsOf } from "../web/lib/subs.ts";
+import type { Thread } from "../web/lib/types.ts";
+
+let failures = 0;
+const check = (cond: unknown, label: string): void => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
+  if (!cond) failures++;
+};
+const T = (min: number) => new Date(Date.parse("2026-12-01T10:00:00Z") + min * 60e3).toISOString();
+
+const parent = {
+  id: "egret",
+  label: "egret",
+  agent: "claude",
+  mine: true,
+  started: T(0),
+  updated: T(30),
+  workers: [
+    { id: "ea1", title: "Find N+1 queries", state: "running", started: T(1), n: 7, step: { title: "Benchmark the orders endpoint" } },
+    { id: "ea2", title: "Check the indexes", state: "done", started: T(1), ended: T(9), n: 4 },
+    { id: "ea3", title: "Profile the page", state: "failed", started: T(1), ended: T(5), error: "API Error: overloaded" },
+  ],
+  going: [
+    { id: "ea1", kind: "subagent", title: "Find N+1 queries", worker: "ea1" },
+    { id: "bash-9", kind: "shell", title: "Run the full test suite with four jobs", started: T(20), out: true },
+    { id: "mon-1", kind: "monitor", title: "Watch the deploy", started: T(21) },
+  ],
+  left: [{ id: "pg:4411", title: "Queue the render", started: T(22), now: "ffmpeg -i in.mov out.mp4" }],
+} as unknown as Thread;
+const side = { id: "ibis", label: "ibis", title: "Is marked safe?", agent: "claude", mine: true, started_from: "egret", side_at: T(10), launch: "l1", effective: "done", updated: T(14), reply: { text: "It needs one.\n\nRun DOMPurify.", at: T(14), verdict: { line: "It needs a sanitizer" } } } as unknown as Thread;
+const task = { id: "starling", label: "starling", title: "Draft the renewal", agent: "claude", started_from: "egret", effective: "working", busy: true, started: T(12) } as unknown as Thread;
+const other = { id: "kite", label: "kite", started_from: "someone-else", effective: "working" } as unknown as Thread;
+const messages = [{ id: "m1", from: "human", via: "side", launch: "l1", text: "Is marked safe?", at: T(10) }, { id: "m2", from: "human", via: "side", launch: "l2", text: "Look at the logs", at: T(25) }, { id: "m3", from: "human", via: "side", launch: "l3", text: "And the cache", at: T(26) }];
+const launches = [
+  { id: "l2", side_of: "egret", prompt: "Look at the logs", at: T(25) },
+  { id: "l3", side_of: "egret", prompt: "And the cache", at: T(26), error: "Workspace not trusted. Run `claude` in /x once and accept" },
+  { id: "l4", side_of: "kite", prompt: "Not this one", at: T(26) },
+];
+const subs = subsOf(parent, { started: [side, task, other], launches, messages } as never);
+const by = (id: string) => subs.find((x) => x.id === id);
+
+check(subs.length === 10, `every kind is one subthread: 3 subagents, a command, a monitor, a process, a side thread, a task, two starts (${subs.map((x) => x.id).join(", ")})`);
+check(by("w:ea1")?.kind === "subagent" && by("w:ea1").state === "running" && by("w:ea1").now === "Benchmark the orders endpoint" && by("w:ea1").steps === 7 && by("w:ea1").can.open === "steps", "a running subagent says what it's on and opens to its steps");
+check(!!by("w:ea1")?.going && !subs.some((x) => x.id === "g:ea1"), "what it left running that's a subagent is that subagent, not a second row");
+check(by("w:ea2")?.state === "done" && by("w:ea3")?.state === "failed" && by("w:ea3").result === "API Error: overloaded" && subLine(by("w:ea3")) === "API Error: overloaded", "one that ended says how, and why it failed");
+check(by("g:bash-9")?.kind === "command" && by("g:bash-9").can.stop && by("g:bash-9").can.open === "output" && by("g:bash-9").can.say === "parent", "a command it left running opens to its output and stops, and its box writes to its parent");
+check(by("g:mon-1")?.kind === "monitor" && !by("g:mon-1").can.stop && by("g:mon-1").can.open === null, "a monitor whose output its machine can't read can't be opened or stopped");
+check(by("p:pg:4411")?.kind === "process" && by("p:pg:4411").can.stop && by("p:pg:4411").now === "ffmpeg -i in.mov out.mp4", "a process it set running on its own says what runs in it, and stops");
+const s = by("ibis");
+check(s?.kind === "side" && s.state === "idle" && s.from === "m1" && s.result === "It needs a sanitizer" && s.can.back && s.can.open === "thread", "a side thread sits under what you sent, says its reply's line, and can bring it back");
+check(by("starling")?.kind === "task" && by("starling").state === "running" && by("starling").can.stop && !by("starling").can.back, "a thread it started is a task, running, which stops as any thread does");
+check(!subs.some((x) => x.thread?.id === "kite") && !subs.some((x) => x.launch?.id === "l4"), "another thread's subthreads aren't its");
+check(by("l:l2")?.state === "starting" && by("l:l2").from === "m2" && by("l:l3")?.state === "failed" && /not trusted/.test(by("l:l3").result || ""), "what you sent on the side that isn't a thread yet is starting, or couldn't start");
+
+const order = dockOrder(subs).map((x) => x.id);
+const firstEnded = order.findIndex((id) => !runs(subs.find((x) => x.id === id)));
+check(order.slice(0, firstEnded).every((id) => runs(subs.find((x) => x.id === id))) && order.slice(firstEnded).every((id) => !runs(subs.find((x) => x.id === id))), "the dock has those running first, then those that ended");
+check(order[0] === "w:ea1", "oldest running first");
+
+// Someone else's thread: what it has going shows, but its processes don't, and nothing opens or stops.
+const theirs = subsOf({ ...parent, mine: false } as Thread, { started: [], launches: [], messages: [] });
+check(theirs.length === 3 && !theirs.some((x) => x.kind === "process") && theirs.every((x) => !x.can.stop && x.can.open === null && x.can.say === null), "on a thread you don't own, what it has going shows, its processes don't, and nothing opens, stops or takes a message");
+
+// On the feed and in the sidebar: a subthread goes under its parent when that's listed too, unless it needs you.
+const listed = (ids: string[]) => (id: string) => ids.includes(id);
+check(nestsUnder(side, listed(["egret"])) && !nestsUnder(side, listed(["quail"])), "a side thread goes under its parent's card when its parent is on the feed, and has its own when not");
+check(!nestsUnder({ ...side, effective: "needs" } as Thread, listed(["egret"])) && !nestsUnder({ ...side, open_questions: 1 } as Thread, listed(["egret"])), "one that needs you keeps its own card");
+check(!nestsUnder(parent, listed(["egret"])), "a thread that isn't anyone's subthread stays");
+
+console.log(failures ? `\n${failures} failed` : "\nall passed");
+process.exit(failures ? 1 : 0);

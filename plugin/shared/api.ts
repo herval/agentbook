@@ -171,6 +171,8 @@ export interface Worker {
   step?: Step | null;
   n?: number;
   error?: string | null;
+  // Its runtime can stop it from here.
+  stop?: boolean;
 }
 
 // A command of yours that waits for a thread's machine: what it is, and when it went.

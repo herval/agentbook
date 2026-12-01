@@ -155,14 +155,14 @@ function SendSplit({
   const mainClass = `btn btn--dark q-main${showRecipient ? " send-to-agent" : !queueing ? " q-main--icon" : ""}`;
   const label = queueing ? (recipient ? `Enqueue for ${recipient}` : "Enqueue") : showRecipient ? (recipient ? `Send to ${recipient}` : "Choose who receives this draft") : "Send";
   const title = queueing
-    ? `${label} — goes in ${when} (Enter). Hold ${NOW_KEY.replace("+", "")} to send it now${side ? `, ${NOW_KEY}Shift to send it on the side` : ""}`
+    ? `${label} — goes in ${when} (Enter). Hold ${NOW_KEY.replace("+", "")} to send it now${side ? `, ${NOW_KEY}Shift to start a subthread with it` : ""}`
     : showRecipient && !recipient
       ? "That agent left. Choose who receives this draft."
       : side
-        ? `${label} (Enter). Hold ${NOW_KEY}Shift to send it on the side`
+        ? `${label} (Enter). Hold ${NOW_KEY}Shift to start a subthread with it`
         : `${label} (Enter)`;
   const menuLabel = hasPick ? "Send to or ways to send" : "Ways to send";
-  const sideNote = recipient ? `A new thread from ${recipient}` : "A new thread from here";
+  const sideNote = recipient ? `Goes on from ${recipient}, beside it` : "Goes on from here, beside this thread";
   return (
     <span
       className="q-split"
@@ -287,7 +287,7 @@ function SendSplit({
                       {row("now", "arrowUp", "Send now", "It reads this at its next step", `${NOW_KEY}↵`)}
                     </>
                   )}
-                  {side && row("side", "side", "Send on the side", sideNote, `${NOW_KEY}⇧↵`)}
+                  {side && row("side", "side", "New subthread", sideNote, `${NOW_KEY}⇧↵`)}
                 </>
               )}
             </>
@@ -302,7 +302,7 @@ function SendSplit({
               ) : (
                 row("now", "arrowUp", recipient ? `Send to ${recipient}` : "Send", recipient ? "Only this agent receives it" : "Send in this thread", "↵")
               )}
-              {side && row("side", "side", "Send on the side", sideNote, `${NOW_KEY}⇧↵`)}
+              {side && row("side", "side", "New subthread", sideNote, `${NOW_KEY}⇧↵`)}
             </>
           )}
         </div>
@@ -521,7 +521,7 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
   const receivers = replyThreads(current, text);
   const receiver = receivers.length === 1 ? receivers[0] : current;
   if (how === "side") {
-    if (receivers.length !== 1 || !sideOk(receiver)) return toast("Choose one recipient to send on the side.");
+    if (receivers.length !== 1 || !sideOk(receiver)) return toast("Choose one recipient to start a subthread from.");
     return sendSide(receiver, key, text, staged);
   }
   // A slash command its agent runs goes as one, and waits for a turn that's running to end; one it can't run from
@@ -557,8 +557,8 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
 }
 // On the side (sideOk): a side thread goes on from its conversation with this, and the thread never hears of it.
 async function sendSide(s: Thread, key: string, text: string, staged: File[]) {
-  if (!text) return toast("Say what the side thread should do.");
-  if (text.startsWith("/")) return toast("A side thread starts from words, not a slash command.");
+  if (!text) return toast("Say what the subthread should do.");
+  if (text.startsWith("/")) return toast("A subthread starts from words, not a slash command.");
   sending(key, true);
   setDraft(key, "");
   takeStaged(key);
@@ -567,7 +567,7 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[]) {
     const files = await sendStaged(staged, s.id);
     r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: saidWith(text, staged), files, side: true });
     if (r.ok) {
-      toast(r.data.queued ? waits(r.data, "the side thread starts") : "Sent on the side: a new thread goes on from here with it.");
+      toast(r.data.queued ? waits(r.data, "the subthread starts") : "Started a subthread: it goes on from here, beside this thread.");
       reloadThread();
     } else if (r.data?.lid) {
       reloadThread();

@@ -13,12 +13,13 @@ import { mine } from "./host.ts";
 import type { ClaudeHost, Route } from "./host.ts";
 import type { Pickup } from "./pickup.ts";
 import type { Supervisor } from "./supervisor.ts";
+import type { Follow } from "./follow.ts";
 
 // Visual mode, for every agent: what its sessions are told when they start (contextFor), and reminded of as each
 // turn starts.
 export const VISUAL_REMINDER = "agentbook, Visual mode: the person reads this turn's reply at a glance, on a phone. The answer in the first sentence, then only what changes their next move, in whole sentences, nothing twice, under 120 words unless they asked for detail. Right before it: ab_verdict (the one line, which the reply doesn't repeat; pass stage: 'done' only when all planned work is fully finished including merged with no pending tasks or recommendations left, else 'idle') and ab_suggest (what they'd say next). Other shapes only when text can't do it: ab_checks for a failed check, ab_todo with answers for a decision of theirs, ab_compare for pictures or numbers, ab_cards for alternatives, ab_draft for something to send.";
 
-export function createHooks(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "takingOver" | "asleep" | "listSoon"> & Pick<Pickup, "cutOff" | "dropCut" | "loginBack" | "pickable">, route: Route) {
+export function createHooks(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "takingOver" | "asleep" | "listSoon"> & Pick<Pickup, "cutOff" | "dropCut" | "loginBack" | "pickable"> & Pick<Follow, "takeSubStop">, route: Route) {
   const { state, commit, log, claude, started, uplink, postOf, readBody, ok, fail, str, slug, heard, localKeyOk, updateNote, startedElsewhere, launchInFlight, keepOff, keptOff, KEPT_OFF, OFF, offHello, loginLost, toldLoginLost, settlePermissions } = h;
   const { waking, takingOver, asleep, listSoon, cutOff, dropCut, loginBack, pickable } = cc;
 
@@ -149,6 +150,14 @@ export function createHooks(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "taki
     const lost = turn === "start" && !toldLoginLost.has(post) ? loginLost() : null;
     if (lost) toldLoginLost.add(post);
     ok(res, { ...(turn === "start" && sv.agent && mine(sv) ? { remind: VISUAL_REMINDER } : {}), ...(lost ? { login_lost: lost } : {}) });
+  });
+
+  // A subagent's PostToolUse hook, after each of its tool calls while a stop waits in its session: whether it's the
+  // one you stopped (`agent`: Claude Code's id for it). If so, the hook ends it there (continue: false).
+  route("GET", "/api/procs/:proc/subagent-stop", async (req, res, { params, query }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    ok(res, { stop: cc.takeSubStop(post, str(query.get("agent"), 200)) });
   });
 
   route("POST", "/api/procs/:proc/gone", async (req, res, { params }) => {

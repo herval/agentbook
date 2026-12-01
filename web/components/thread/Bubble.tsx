@@ -17,12 +17,11 @@ import { agentOf, allRows, getApp, threadRow, useApp } from "../../lib/store.ts"
 import { toast } from "../../lib/toast.ts";
 import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
-import { StatusChip } from "../Chips.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import type { MdRun } from "../Markdown.tsx";
-import { TrustButton, untrustedStart } from "../ThreadRow.tsx";
+
 import { ArtifactFrame, FileChip, artifactOf } from "./FileChip.tsx";
 import { together } from "./Guests.tsx";
 import { plainParts } from "./Plain.tsx";
@@ -33,7 +32,7 @@ import { getDraft } from "../../lib/hooks.ts";
 import { hasReplyPicker, replyMentions, replyPeople, setReplyTo } from "./guest-rows.ts";
 import "./Runs.tsx"; // sets mdActions.runs, wherever a message is drawn
 import { sayToThread } from "./send.ts";
-import { sideThreadOf } from "./side-of.ts";
+import { SideMark } from "./Subs.tsx";
 import { TurnRetryBox } from "./TurnRetryBox.tsx";
 import type { SaidMsg, ThreadX } from "./types.ts";
 import { TalkSentTo } from "../../views/thread/TalkPage.tsx";
@@ -182,97 +181,6 @@ export const sideOk = (s: Thread) => {
   if (!kindCaps(kind)?.side) return false;
   return runtimeOfRow(s).id === runtimeInfo(kind).id;
 };
-
-// A side thread's latest reply, brought back to the thread it was sent from (SideCard): as a message from you, which
-// waits for a turn that's running to end.
-async function bringBack(side: Thread, to: string, b: HTMLButtonElement) {
-  if (!side?.reply) return;
-  const text = `From my side thread ${side.label}${side.title && side.title !== side.label ? ` ("${side.title}")` : ""}, which went on from this conversation:\n\n${side.reply.text}`.slice(0, 12000);
-  b.disabled = true;
-  const t = threadRow(to) as ThreadX;
-  const r = await sayToThread(to, text, { queue: !!t && !!(t.busy || t.going?.length) && t.state !== "done" && !t.asleep && t.rt?.kind !== "cloud" && !t.rt?.remote, toastIt: false });
-  b.disabled = false;
-  if (!r.ok) return;
-  toast(r.data.queued ? waits(r.data, "it gets the reply") : `Sent ${side.label}'s reply to ${threadRow(to)?.label || "this thread"}.`);
-}
-// What you sent on the side, under it: the side thread it started as it is now (starting, couldn't start, or its row),
-// and on this thread's own page its latest reply, which Bring back sends this thread.
-function SideCard({ m, s }: { m: Message; s: Thread }) {
-  const launch = useApp((st) => (m.launch ? (st.data?.launches || []).find((x) => x.id === m.launch) : null));
-  const here = useApp((st) => (st.open?.detail?.id === s.id ? sideThreadOf(st.open.detail.startedThreads, m, s.id, launch) : null));
-  const row = useApp((st) => here || sideThreadOf(allRows(st), m, s.id, launch));
-  const l = row ? null : launch;
-  if (!row && !l) return null;
-  const reply = here?.reply;
-  const said = reply ? reply.verdict?.line || reply.text.split(/\n\s*\n/)[0] : "";
-  const back = reply && sideOk(s);
-  const untrusted = !row && !!l && untrustedStart(l);
-  const untrustedDir = untrusted ? untrustedIn(l.error) || l.cwd || l.root : null;
-  // Its name, as threads go by, and its own title once it has one other than what you sent.
-  const head = row ? (
-    <a className="act-row" href={`#/threads/${encodeURIComponent(row.id)}`}>
-      <Avatar agent={row.agent} size="av--sm" on={row.effective === "working" ? "active" : false} />
-      <span>
-        <b>
-          <Icon name="side" />
-          {row.label}
-        </b>
-        <small>{row.title && row.title !== m.text.split("\n")[0] ? row.title : "Side thread"}</small>
-      </span>
-      <StatusChip thread={row} />
-      <time>{ago(row.updated || row.started)}</time>
-    </a>
-  ) : (
-    <div className="act-row">
-      <Avatar agent={l.agent} size="av--sm" on={!l.error} />
-      <span>
-        <b>
-          <Icon name="side" />
-          Side thread
-        </b>
-        <small className={l.error ? "err" : undefined}>{l.error ? "Couldn't start" : l.waiting ? `Waits for ${l.waiting}` : "Going on from this conversation"}</small>
-      </span>
-      {l.error ? (
-        <span className="chip">Couldn't start</span>
-      ) : (
-        <span className="chip chip--live">
-          <i className="pulse" />
-          Starting
-        </span>
-      )}
-      <time>{ago(l.at)}</time>
-    </div>
-  );
-  return (
-    <div className="st-card">
-      {head}
-      {untrusted ? (
-        <ErrorBox
-          className="err-box--compact"
-          icon="lock"
-          title="Folder isn't trusted in Claude Code"
-          text={
-            <>
-              Claude Code won't start a side thread in <span className="path">{untrustedDir}</span> until you trust it.
-            </>
-          }
-          actions={s.mine !== false ? <TrustButton launch={l} /> : undefined}
-        />
-      ) : !row && l?.error ? (
-        <ErrorBox className="err-box--compact" title="Couldn't start side thread" text={l.error} />
-      ) : null}
-      {said && <p className="st-said q-clamp">{said}</p>}
-      {back && (
-        <div className="st-acts">
-          <button className="btn btn--sm" type="button" data-side-back={row.id} title="Send this thread its reply, as a message from you" onClick={(e) => bringBack(row, s.id, e.currentTarget)}>
-            <Icon name="undo" />
-            Bring back
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
 
 /* ---------- links as cards ---------- */
 // A web address an agent wrote: its page's title, what it's about, its site and its picture, read by the server
@@ -488,7 +396,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
   const via = by ? (
     <span className="via">started this thread</span>
   ) : m.via === "side" ? (
-    <span className="via">on the side</span>
+    <span className="via">new subthread</span>
   ) : g && !you ? (
     <span className="via">
       {s.talk ? "" : "guest · "}
@@ -581,7 +489,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
           {marked && files}
           {body}
           {!marked && files}
-          {m.via === "side" && <SideCard m={m} s={t} />}
+          {m.via === "side" && <SideMark m={m} s={t} />}
           {/* The web addresses its agent wrote, as cards, on its thread's page. */}
           {!you && !m.command && !raw && onPage && <LinkCards s={t} text={m.text} />}
         </div>

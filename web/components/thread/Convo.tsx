@@ -1,22 +1,24 @@
 // A thread's conversation on its page: its messages, what its agent said while it worked, its questions (and its
-// guests'), each under the message it goes with (askSpot), one still open answered right there, and the workers its
-// agent started, where it started them, and the edits it made, each with its diff. Over it, Thinking, Diffs and Raw
-// output; collapsed to its last three messages unless you ask for all of them.
+// guests'), each under the message it goes with (askSpot), one still open answered right there, a line for each
+// subthread its agent started, where it started it (what you sent on the side has its own, under it), and the edits
+// it made, each with its diff. Over it, Thinking, Diffs and Raw output; collapsed to its last three messages unless
+// you ask for all of them.
 import { usePref } from "../../lib/hooks.ts";
 import { clock } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { useChrome } from "../../lib/chrome.ts";
 import { loadOlder } from "../../lib/thread.ts";
-import type { Message, Question, Step, Thread, ThreadDetail, Worker } from "../../lib/types.ts";
+import type { Sub } from "../../lib/subs.ts";
+import type { Message, Question, Step, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { AskBlock, InConvo, askSpot, askerOf } from "../post/Ask.tsx";
 import { Bubble, peekOf } from "./Bubble.tsx";
 import { EditsBubble } from "./Changes.tsx";
 import { Answered } from "./guest-convo.tsx";
-import { WorkersBox, goingWorkers, workerGoing } from "./Live.tsx";
 import { setThreadUi, useThreadUi } from "./page-ui.ts";
 import { hasShape } from "./ReplyShape.tsx";
+import { SubMarks, useSubs } from "./Subs.tsx";
 
 // What its agent said while it worked: its words between your message and its reply, as its steps have them. Not
 // what it said last in a turn that's over (that's its reply), nor words its reply says again.
@@ -79,7 +81,7 @@ interface Item {
   i?: number;
   say?: Step;
   q?: Question;
-  workers?: Worker[];
+  subs?: Sub[];
   edits?: Step[];
 }
 
@@ -127,28 +129,32 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
       <span>Raw output</span>
     </label>
   ) : null;
-  // Its workers still going after its turn have their rows by the reply box (GoingCard), not where it started them.
-  const atEnd = new Set(goingWorkers(t));
+  // Its subthreads, where each started: a line each (what you sent on the side has its own, under it). Those
+  // started together, one block.
+  const subs = useSubs(t);
+  const ids = new Set(s.messages.map((m) => m.id));
+  const marked = subs.filter((x) => x.started && !(x.kind === "side" && x.from && ids.has(x.from)));
   const convo = [
     ...s.messages.map((m, i): Item => ({ at: m.at, agent: m.from !== "human", said: true, m, i })),
     ...(thinking ? workNotes : []).map((st): Item => ({ at: st.at, agent: true, say: st })),
     ...qs.map((x): Item => ({ at: askSpot(x, s.messages), agent: true, open: !x.answered, q: x })),
-    ...(s.mine ? s.workers || [] : []).map((w): Item => ({ at: w.started || s.started, agent: true, workers: [w] })),
+    ...marked.map((x): Item => ({ at: x.started, agent: true, subs: [x] })),
     ...(diffs ? edits : []).map((st): Item => ({ at: st.at, agent: true, edits: [st] })),
   ]
     .sort((a, b) => a.at.localeCompare(b.at))
-    // Workers started one after another share a box, and edits made one after another a bubble.
+    // Subthreads started one after another share a line, and edits made one after another a bubble.
     .reduce<Item[]>((list, c) => {
       const prev = list.at(-1);
-      if (c.workers && prev?.workers) prev.workers.push(...c.workers);
+      if (c.subs && prev?.subs) prev.subs.push(...c.subs);
       else if (c.edits && prev?.edits) prev.edits.push(...c.edits);
       else list.push(c);
       return list;
     }, []);
   // Collapsed as on the feed: its last three messages under "View all N messages", with what's still waiting wherever
-  // it is: a question still open, a worker still going. Whole while you search, so what you searched for shows.
+  // it is: a question still open. Whole while you search, so what you searched for shows. (A subthread still going is
+  // in the Subthreads dock by the reply box.)
   const cut = all || q || s.messages.length <= 3 ? 0 : convo.indexOf(convo.filter((c) => c.said).at(-3));
-  const shown = cut ? convo.filter((c, i) => i >= cut || c.open || c.m?.failed || c.workers?.some((w) => workerGoing(w) && !atEnd.has(w))) : convo;
+  const shown = cut ? convo.filter((c, i) => i >= cut || c.open || c.m?.failed) : convo;
   const more = cut ? (
     <button className="more-c" type="button" data-convo-all onClick={() => setThreadUi({ convoAll: true })}>
       View all {s.messages.length + (detail.earlier || 0)} messages
@@ -173,7 +179,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
         {shown.length ? (
           shown.map((c, i) => {
             const after = shown[i - 1]?.agent;
-            if (c.workers) return <WorkersBox key={`w:${c.workers[0].id}`} list={c.workers} s={t} more={after} atEnd={atEnd} />;
+            if (c.subs) return <SubMarks key={`sub:${c.subs[0].id}`} parent={t} list={c.subs} more={after} at={c.at} />;
             if (c.say) return <SayBubble key={`say:${c.say.id}`} st={c.say} s={s} more={after} />;
             if (c.edits) return <EditsBubble key={`ed:${c.edits[0].id}`} list={c.edits} s={s} more={after} canWrite={canWrite} />;
             if (c.q) return c.q.answered ? <Answered key={`q:${c.q.id}`} q={c.q} s={askerOf(c.q, t)} /> : (

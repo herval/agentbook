@@ -30,6 +30,8 @@ import { Bubble, peekOf, untrustedIn } from "./thread/Bubble.tsx";
 import { Cover } from "./thread/FileChip.tsx";
 import { GuestLive } from "./thread/Guests.tsx";
 import { LiveLine } from "./thread/Live.tsx";
+import { SubsLine } from "./thread/Subs.tsx";
+import { nestsUnder } from "../lib/subs.ts";
 import { QueueTray, ReplyBox, WaitTray } from "./thread/ReplyBox.tsx";
 import { PlanBar } from "./visual/PlanBar.tsx";
 import { TalkCard } from "../views/thread/TalkPage.tsx";
@@ -170,6 +172,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
           viewAll
         )}
         <LiveLine s={s} />
+        <SubsLine s={s} />
         <GuestLive s={s} />
         {waiting && (
           <InConvo thread={s}>
@@ -367,9 +370,12 @@ export function FeedMore({ feed }: { feed: FeedList | null }) {
 export function FeedCards({ feed }: { feed: FeedList | null }) {
   if (!feed) return null;
   const any = feed.list.some((k) => feed.records[k]);
+  // Subthreads go under their parent's card when it's on the feed too (not while you search).
+  const listed = new Set(feed.list);
+  const shown = feed.q ? feed.list : feed.list.filter((k) => !(k.startsWith("thread:") && nestsUnder(feed.records[k] as Thread, (id) => listed.has(`thread:${id}`))));
   return (
     <>
-      {feed.list.map((k) => (
+      {shown.map((k) => (
         <FeedCard key={k} k={k} record={feed.records[k]} />
       ))}
       {any && <FeedMore feed={feed} />}

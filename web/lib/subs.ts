@@ -1,0 +1,180 @@
+// A thread's subthreads: everything it set going beside it, in one shape, whatever made it. A side thread you started
+// from it (Send on the side, now New subthread), a thread it started (a Claude Desktop task), a subagent its agent
+// handed work to (plugin/cli/workers.ts), a command or a monitor it left running after its turn (`going`), and a
+// process it set running on its own (`left`, detached.ts). Each is one row wherever it shows (SubRow): where it
+// started in the conversation, the Subthreads dock by the reply box, the side column, the feed card's line. What it
+// can do (`can`) is what its row and its page offer: open it, stop it, write to it, bring its reply back.
+import type { Going, LaunchRow, Left, Message, Thread, Worker } from "./types.ts";
+
+export type SubKind = "side" | "task" | "subagent" | "command" | "monitor" | "process";
+export type SubState = "starting" | "running" | "needs" | "idle" | "done" | "failed" | "stopped";
+export interface SubCan {
+  // Where it opens: a thread's own page, a subagent's steps, a command's output, a process's line, or nowhere.
+  open: "thread" | "steps" | "output" | "process" | null;
+  stop: boolean;
+  // Who the box on its page writes to: the subthread itself, or its parent about it.
+  say: "direct" | "parent" | null;
+  // Its reply can go back to its parent (a side thread, which doesn't report back on its own).
+  back: boolean;
+}
+export interface Sub {
+  // Its address under its parent (#/threads/<parent>/sub/<id>): w:<worker>, g:<going>, p:<process>, l:<launch>, or
+  // for a thread of its own, that thread's id.
+  id: string;
+  kind: SubKind;
+  title: string;
+  state: SubState;
+  started: string;
+  ended?: string | null;
+  // What it's on now (its current step, what runs in it), and how it ended (its reply's line, its error).
+  now?: string | null;
+  result?: string | null;
+  // How many steps it took so far, where that's known.
+  steps?: number | null;
+  // The message it started under (what you sent on the side).
+  from?: string | null;
+  thread?: Thread;
+  launch?: LaunchRow;
+  worker?: Worker;
+  going?: Going;
+  left?: Left;
+  can: SubCan;
+}
+
+export const SUB_KINDS: Record<SubKind, string> = { side: "Side thread", task: "Task", subagent: "Subagent", command: "Command", monitor: "Monitor", process: "Process" };
+export const runs = (x: Sub) => x.state === "starting" || x.state === "running" || x.state === "needs";
+
+const W_STATE: Record<string, SubState> = { running: "running", queued: "starting", done: "done", failed: "failed", "timed out": "failed", stopped: "stopped" };
+const G_KIND: Record<string, SubKind> = { shell: "command", monitor: "monitor", subagent: "subagent" };
+export const subHref = (parent: string, id: string) => `#/threads/${encodeURIComponent(parent)}/sub/${encodeURIComponent(id)}`;
+export const hrefOf = (parent: string, x: Sub) => (x.thread ? `#/threads/${encodeURIComponent(x.thread.id)}` : subHref(parent, x.id));
+
+// The worker a `going` entry is: by the id its machine names (`worker`), else by its own, else (an older
+// agentbook-cli) a running subagent of that title.
+export const workerOf = (workers: Worker[], g: Going): Worker | null =>
+  workers.find((w) => w.id === (g.worker || g.id)) || (g.worker || g.kind !== "subagent" ? null : workers.find((w) => w.title === g.title && (w.state === "running" || w.state === "queued"))) || null;
+
+function threadState(r: Thread): SubState {
+  if (r.effective === "working") return "running";
+  if (r.effective === "needs") return "needs";
+  return "idle";
+}
+const firstPara = (t: string | null | undefined) => (t || "").split(/\n\s*\n/)[0].replace(/\s+/g, " ").trim() || null;
+
+export interface SubsIn {
+  // The threads it started, as its page has them (with their reply), or the rows the page has (a card's).
+  started?: Thread[] | null;
+  // Starts on their way (a side thread before its session is up, or one that couldn't start).
+  launches?: LaunchRow[] | null;
+  // Its messages, for where each side thread started.
+  messages?: Message[] | null;
+}
+
+export function subsOf(t: Thread, { started, launches, messages }: SubsIn = {}): Sub[] {
+  const mine = t.mine !== false;
+  const out: Sub[] = [];
+  const workers = mine ? t.workers || [] : [];
+  const sideMsgs = (messages || []).filter((m) => m.via === "side" && m.launch);
+  const msgOf = (lid?: string | null) => (lid ? sideMsgs.find((m) => m.launch === lid)?.id || null : null);
+
+  // Threads of its own: a side thread (side_at), or one it started.
+  const threads = (started || []).filter((r) => r.started_from === t.id && r.id !== t.id);
+  const named = new Set<string>();
+  for (const r of threads) {
+    const side = !!r.side_at;
+    const reply = r.reply;
+    const state = threadState(r);
+    if (r.launch) named.add(r.launch);
+    out.push({
+      id: r.id,
+      kind: side ? "side" : "task",
+      title: r.title || r.label || "A thread",
+      state,
+      started: r.side_at || r.started || "",
+      ended: state === "idle" ? r.updated || null : null,
+      result: reply ? reply.verdict?.line || firstPara(reply.text) : null,
+      // What you sent on the side: by its launch, which it keeps until it's written to (then it's the launch that
+      // became it), else by when it went on.
+      from: side ? msgOf(r.launch) || msgOf((launches || []).find((l) => l.side_of === t.id && l.post === r.id)?.id) || sideFrom(sideMsgs, r) : null,
+      thread: r,
+      can: { open: "thread", stop: r.mine !== false && (!!r.busy || r.effective === "working"), say: r.mine !== false ? "direct" : null, back: side && !!reply },
+    });
+  }
+  // What you sent on the side that hasn't become a thread yet: starting, or couldn't start.
+  for (const l of launches || []) {
+    if (l.side_of !== t.id || named.has(l.id) || (l.post && threads.some((r) => r.id === l.post)) || l.archived) continue;
+    out.push({ id: `l:${l.id}`, kind: "side", title: firstPara(l.prompt) || "Side thread", state: l.error ? "failed" : "starting", started: l.at || "", result: l.error || null, now: l.error ? null : l.waiting ? `Waits for ${l.waiting}` : l.step || null, from: msgOf(l.id), launch: l, can: { open: null, stop: false, say: null, back: false } });
+  }
+  // Its subagents.
+  for (const w of workers) {
+    const state = W_STATE[w.state || ""] || (w.ended ? "done" : "running");
+    out.push({
+      id: `w:${w.id}`,
+      kind: "subagent",
+      title: w.title || "A subagent",
+      state,
+      started: w.started || t.started || "",
+      ended: w.ended || null,
+      now: runsState(state) ? w.step?.title || null : null,
+      result: w.error || null,
+      steps: w.n ?? null,
+      worker: w,
+      // Its runtime says whether it can stop it from here (a Claude Code subagent, at its next tool call).
+      can: { open: w.n != null ? "steps" : null, stop: !!w.stop && state === "running", say: "parent", back: false },
+    });
+  }
+  // What it left running after its turn: a subagent already listed, or a command, a monitor.
+  for (const g of t.going || []) {
+    const w = workerOf(workers, g);
+    const have = w && out.find((x) => x.worker === w);
+    if (have) {
+      have.going = g;
+      if (!runs(have)) have.state = "running";
+      continue;
+    }
+    const kind = G_KIND[g.kind] || "command";
+    out.push({ id: `g:${g.id}`, kind, title: g.title || SUB_KINDS[kind], state: "running", started: g.started || t.updated || "", going: g, can: { open: mine && g.out ? "output" : null, stop: mine && !!g.out, say: mine ? "parent" : null, back: false } });
+  }
+  // What it set running on its own, which nothing tracks: its owner's to see and stop.
+  if (mine)
+    for (const p of t.left || []) out.push({ id: `p:${p.id}`, kind: "process", title: p.title, state: "running", started: p.started, now: p.now, left: p, can: { open: "process", stop: true, say: "parent", back: false } });
+  return out;
+}
+const runsState = (s: SubState) => s === "starting" || s === "running" || s === "needs";
+
+// A side thread whose launch the thread no longer names (it's been written to since): the message you sent on the
+// side within a moment of when it went on (it went on from this thread as you sent it).
+function sideFrom(msgs: Message[], r: Thread): string | null {
+  const at = Date.parse(r.side_at || "");
+  if (!Number.isFinite(at)) return null;
+  let best: string | null = null;
+  let off = 2000;
+  for (const m of msgs) {
+    const d = Math.abs(Date.parse(m.at) - at);
+    if (d <= off) [best, off] = [m.id, d];
+  }
+  return best;
+}
+
+// The dock's order: running first, oldest first; then the ended, newest first.
+export function dockOrder(list: Sub[]): Sub[] {
+  const on = list.filter(runs).sort((a, b) => a.started.localeCompare(b.started));
+  const off = list.filter((x) => !runs(x)).sort((a, b) => (b.ended || b.started).localeCompare(a.ended || a.started));
+  return [...on, ...off];
+}
+
+// One by its address.
+export const subById = (list: Sub[], id: string) => list.find((x) => x.id === id) || null;
+
+// What its row says it's doing: what it's on now, else how it ended, else its kind.
+export function subLine(x: Sub): string {
+  if (x.state === "starting") return x.now || "Starting";
+  if (x.state === "needs") return "Needs you";
+  if (runs(x)) return x.now || SUB_KINDS[x.kind];
+  return x.result || SUB_KINDS[x.kind];
+}
+export const STATE_WORDS: Record<SubState, string> = { starting: "Starting", running: "Running", needs: "Needs you", idle: "Idle", done: "Done", failed: "Failed", stopped: "Stopped" };
+
+// A subthread that's a thread of its own (a side thread, a thread another started) has no card or row of its own
+// where its parent is listed too: its parent's has a line for it (SubsLine). Unless it needs you.
+export const nestsUnder = (r: Thread | null | undefined, listed: (id: string) => boolean) => !!r?.started_from && r.effective !== "needs" && !r.open_questions && listed(r.started_from);

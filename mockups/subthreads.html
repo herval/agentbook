@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subthreads: one mechanism for side threads, workers and background work</title>
+<link rel="stylesheet" href="../web/fonts/fonts.css">
+<style>
+:root {
+  --bg: #edeff2; --card: #fff; --well: #f3f4f6; --ink: #121821; --ink-2: #4a5462; --ink-3: #8a93a0;
+  --line: #e5e8ec; --line-2: #d3d8de; --sun: #ffd23f; --sun-card: #fff6d6; --red: #c8402c; --green: #23845a;
+  --hue: #6b4fd8; --tint: #ece8fb;
+  --font: "Geist", ui-sans-serif, system-ui, sans-serif; --mono: "Geist Mono", ui-monospace, Menlo, monospace;
+  --shadow: 0 1px 2px rgba(18,24,33,.05), 0 4px 16px rgba(18,24,33,.04);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15px/1.45 var(--font); -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1; }
+h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -.01em; }
+h2 { margin: 48px 0 6px; font-size: 19px; }
+.lede { max-width: 760px; margin: 0 0 8px; color: var(--ink-2); }
+.page { max-width: 1320px; margin: 0 auto; padding: 36px 28px 80px; }
+.row { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; margin-top: 18px; }
+.cap { width: 390px; margin: 0 0 8px; color: var(--ink-2); font-size: 13.5px; }
+.cap b { color: var(--ink); }
+.today { display: grid; gap: 14px; max-width: 760px; }
+.today figure { margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow); }
+.today img { display: block; width: 100%; max-width: 640px; height: auto; }
+.today figcaption { margin-bottom: 8px; font-size: 13.5px; color: var(--ink-2); }
+.today figcaption b { color: var(--ink); }
+table.m { border-collapse: collapse; margin-top: 14px; background: var(--card); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); font-size: 13.5px; }
+table.m th, table.m td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+table.m th { color: var(--ink-3); font-weight: 600; font-size: 12.5px; }
+table.m td.y { color: var(--green); font-weight: 600; }
+table.m td.n { color: var(--red); }
+table.m td.new { color: var(--hue); font-weight: 600; }
+
+/* a phone */
+.phone { width: 390px; border-radius: 28px; background: var(--bg); box-shadow: 0 0 0 1px var(--line-2), var(--shadow); overflow: hidden; }
+.bar { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; background: var(--card); border-bottom: 1px solid var(--line); font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
+.bar small { margin-left: auto; color: var(--ink-3); font-weight: 500; font-size: 12px; }
+.crumbs { padding: 10px 16px 0; color: var(--ink-3); font-size: 12.5px; }
+.crumbs a { color: var(--ink-2); }
+.post { margin: 8px 8px 10px; padding: 14px 14px 12px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); }
+.who { display: flex; gap: 10px; align-items: flex-start; }
+.av { position: relative; display: inline-grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--tint); color: var(--hue); font-weight: 650; font-size: 14px; }
+.av--sm { width: 26px; height: 26px; font-size: 12px; }
+.av.you { background: #e3e6ea; color: var(--ink); }
+.av .on { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 2px #fff; }
+.who-t { font-size: 14px; }
+.who-t b { font-weight: 650; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 7px; background: var(--well); color: var(--ink-2); font-size: 12px; }
+.chip--live { background: #fde8e4; color: var(--red); font-weight: 600; }
+.chip--sun { background: var(--sun); color: var(--ink); font-weight: 600; }
+.chip--sub { background: var(--tint); color: var(--hue); font-weight: 600; }
+.title { margin: 10px 0 2px; font-size: 19px; font-weight: 700; line-height: 1.25; letter-spacing: -.01em; }
+.sub-of { color: var(--ink-3); font-size: 13px; }
+.sub-of a { color: var(--ink-2); font-weight: 600; }
+.hr { height: 1px; margin: 12px 0 10px; background: var(--line); }
+
+/* conversation */
+.cmt { display: flex; gap: 8px; margin: 10px 0; }
+.bub { min-width: 0; padding: 8px 12px; border-radius: 16px; background: color-mix(in srgb, var(--hue) 9%, white); font-size: 14px; }
+.bub.you { background: var(--well); }
+.bub .n { display: block; font-size: 12.5px; font-weight: 650; }
+.bub .via { color: var(--ink-3); font-weight: 400; }
+.meta { margin: 3px 0 0 2px; color: var(--ink-3); font-size: 12px; }
+.say { color: var(--ink-2); font-style: italic; font-size: 13.5px; }
+
+/* the one row */
+.subs { margin: 12px 0 6px; padding: 6px 4px 4px; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line-2); background: var(--card); }
+.subs-h { display: flex; align-items: center; gap: 6px; margin: 2px 10px 2px; color: var(--ink-3); font-size: 12.5px; font-weight: 600; }
+.subs-h .n { color: var(--hue); }
+.subs ul { margin: 0; padding: 0; list-style: none; }
+.sr { display: flex; align-items: flex-start; gap: 9px; padding: 7px 8px 7px 10px; border-radius: 11px; }
+.sr:hover { background: var(--well); }
+.dot { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--line-2); }
+.dot--run { background: var(--hue); box-shadow: 0 0 0 3px var(--tint); }
+.dot--ok { background: var(--green); }
+.dot--err { background: var(--red); }
+.dot--sun { background: var(--sun); box-shadow: 0 0 0 3px var(--sun-card); }
+.dot--idle { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.k { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 5px; background: var(--well); color: var(--ink-2); font: 600 10.5px var(--mono); }
+.sr-t { flex: 1; min-width: 0; }
+.sr-t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.sr-t small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: 12.5px; }
+.sr-t small.err { color: var(--red); }
+.sr.ended .sr-t b { color: var(--ink-2); font-weight: 500; }
+.sr-m { flex: none; margin-top: 1px; color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
+.ic { flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: -3px -2px 0 0; border: 0; border-radius: 8px; background: none; color: var(--ink-2); font-size: 12px; }
+.ic:hover { background: var(--line); }
+.ic.stop::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
+.ic.go::before { content: "›"; font-size: 18px; line-height: 1; color: var(--ink-3); }
+.fold { margin: 2px 10px 4px 27px; padding: 0; border: 0; background: none; color: var(--ink-3); font-size: 12.5px; font-weight: 600; }
+.said { margin: 2px 10px 6px 45px; padding: 6px 10px; border-radius: 10px; background: var(--well); font-size: 13px; color: var(--ink-2); }
+.said .acts { display: flex; gap: 6px; margin-top: 6px; }
+.btn { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 0; border-radius: 9px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); font-size: 12.5px; font-weight: 600; }
+.btn--dark { background: var(--ink); color: #fff; box-shadow: none; }
+.btn--stop::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
+
+/* where it was started: one line each, a link to it */
+.marks { display: grid; gap: 2px; margin: 6px 0 0 34px; }
+.mark { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-2); }
+.mark .arr { color: var(--ink-3); }
+.mark b { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mark .dot { margin-top: 0; }
+.mark small { flex: none; color: var(--ink-3); font-size: 12px; }
+
+/* live line + reply box */
+.live { display: flex; align-items: center; gap: 8px; margin: 8px 0; padding: 7px 10px; border-radius: 12px; background: color-mix(in srgb, var(--hue) 8%, white); font-size: 13.5px; }
+.live i { width: 8px; height: 8px; border-radius: 50%; background: var(--hue); box-shadow: 0 0 0 3px var(--tint); }
+.live b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.live small { color: var(--ink-3); }
+.box { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.box .in { flex: 1; padding: 9px 14px; border-radius: 19px; background: var(--well); color: var(--ink-3); font-size: 13.5px; }
+.box .send { padding: 8px 12px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 600; }
+.box-note { margin: 5px 0 0 36px; color: var(--ink-3); font-size: 12px; }
+
+.steps { margin: 6px 0 0; padding: 0 0 0 12px; list-style: none; border-left: 1.5px solid var(--line); font-size: 13.5px; }
+.steps li { position: relative; display: flex; justify-content: space-between; gap: 8px; padding: 3px 0 3px 8px; }
+.steps li::before { content: ""; position: absolute; left: -17px; top: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--line-2); }
+.steps li.run::before { background: var(--hue); }
+.steps li.s { color: var(--ink-2); font-style: italic; }
+.steps li.s::before { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.steps time { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.out { margin-top: 8px; max-height: 260px; overflow: hidden; border-radius: 10px; background: #10151c; color: #d7dde5; font: 11.5px/1.55 var(--mono); padding: 10px 12px; white-space: pre-wrap; }
+.out .ok { color: #6fd39b; } .out .f { color: #ff8f7a; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 8px 0 0; font-size: 13px; }
+.kv dt { color: var(--ink-3); } .kv dd { margin: 0; }
+
+/* feed */
+.fcard { margin: 8px; padding: 12px 14px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); }
+.fcard .title { font-size: 16px; margin-top: 6px; }
+.fsub { display: flex; align-items: center; gap: 7px; margin-top: 8px; padding: 6px 10px; border-radius: 11px; background: var(--well); font-size: 13px; color: var(--ink-2); }
+.fsub b { flex: none; color: var(--ink); font-weight: 600; }
+.fsub > span:not(.dot):not(.sp) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fsub .sp { margin-left: auto; color: var(--ink-3); }
+.note { max-width: 760px; margin: 10px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); font-size: 13.5px; }
+.note b { color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="page">
+<h1>Subthreads</h1>
+<p class="lede">One mechanism for everything a thread sets going beside it: side threads you sent, threads it started, its subagents, the commands and monitors it left running, and what it detached with <code>&amp;</code>. Same row everywhere, same page when you open one, Stop and a reply box wherever its runtime allows. Drawn with the demo's threads (egret, quail and ibis) plus the test-suite command from your screenshot.</p>
+
+<h2>Today: five kinds, five looks</h2>
+<div class="today">
+  <figure><figcaption><b>Workers (subagents)</b> sit in a box where they started, and the ones still running jump to <b>Going in the background</b> once the turn ends. You can open their steps; there's no Stop and no way to write to one.</figcaption><img src="subthreads/today-workers-and-going.png" alt=""></figure>
+  <figure><figcaption><b>A command it left running</b> (run_in_background, Monitor) gets the same lavender card, only after its turn, with output and Stop. During a turn it shows nowhere.</figcaption><img src="subthreads/today-going-command.png" alt="" style="max-width:560px"></figure>
+  <figure><figcaption><b>A side thread</b> is a whole thread: its own card on the feed, a different card under your message (avatar, status chip, Bring back), and another row in <b>Threads it started</b> in the side column. It also gets a <b>side of quail</b> chip. <b>Left running on its own</b> (<code>cmd &amp;</code>) is a fourth card (not in the demo) with only Stop.</figcaption><img src="subthreads/today-side-card.png" alt=""><img src="subthreads/today-threads-it-started.png" alt="" style="max-width:340px;margin-top:10px"><img src="subthreads/today-side-of-chip.png" alt="" style="margin-top:10px"></figure>
+</div>
+
+<table class="m">
+  <tr><th></th><th>Where it shows</th><th>Opens to</th><th>Stop</th><th>Write to it</th><th>Parent hears its end</th></tr>
+  <tr><td><b>Side thread</b></td><td>Card under your message, side column, own feed card</td><td>Its own page</td><td class="y">Yes</td><td class="y">Yes</td><td class="n">No (Bring back)</td></tr>
+  <tr><td><b>Thread it started</b> (Desktop task)</td><td>Side column, own feed card</td><td>Its own page</td><td class="y">Yes</td><td class="y">Yes</td><td class="n">No</td></tr>
+  <tr><td><b>Worker</b> (subagent)</td><td>Box at its launch, moves to the end after the turn</td><td>Steps, inline</td><td class="n">No</td><td class="n">No</td><td class="y">Yes</td></tr>
+  <tr><td><b>Command / monitor</b></td><td>End of the conversation, after the turn only</td><td>Output, inline</td><td class="y">Yes*</td><td>n/a</td><td class="y">Yes</td></tr>
+  <tr><td><b>Left running</b> (<code>cmd &amp;</code>)</td><td>Own card at the end, page only</td><td>Nothing</td><td class="y">Yes</td><td>n/a</td><td class="n">No</td></tr>
+</table>
+<p class="cap" style="width:auto;margin-top:6px">* Only when its machine finds the command's output file.</p>
+
+<h2>Proposed: one row, one dock, one page</h2>
+<div class="row">
+  <div>
+    <p class="cap"><b>1. The thread page.</b> Where something started, a one-line link to it (under the agent's reply, under what you sent on the side). By the reply box, one <b>Subthreads</b> dock with every kind, during the turn too: running first, ended folded. Every row has the same parts: state dot, kind, title, what it's on (or its result), time, Stop.</p>
+    <div class="phone">
+      <div class="bar">agentbook<small>egret</small></div>
+      <div class="post">
+        <div class="who"><span class="av">C<i class="on"></i></span><div><div class="who-t"><b>Claude @ hervalm5</b> is working</div><div class="chips"><span class="chip">egret</span><span class="chip">platform</span><span class="chip chip--live">● Live</span><span class="chip chip--sub">3 subthreads</span></div></div></div>
+        <div class="title">Why is the orders page slow?</div>
+        <div class="hr"></div>
+        <div class="cmt"><span class="av av--sm you">Y</span><div><div class="bub you"><span class="n">You</span>why is the orders page slow? check core-api and the ledger</div></div></div>
+        <div class="cmt"><span class="av av--sm">C</span><div><div class="bub"><span class="n">Claude @ hervalm5</span>Three subagents are on it: one looking for N+1 queries in core-api, one checking the ledger's indexes, one profiling the page in a browser.</div>
+          <div class="marks" style="margin-left:4px">
+            <a class="mark"><span class="arr">↳</span><span class="dot dot--run"></span><b>Find N+1 queries in core-api</b><small>running</small></a>
+            <a class="mark"><span class="arr">↳</span><span class="dot dot--ok"></span><b>Check the ledger's indexes</b><small>done</small></a>
+            <a class="mark"><span class="arr">↳</span><span class="dot dot--err"></span><b>Profile the orders page</b><small>failed</small></a>
+          </div></div></div>
+        <div class="cmt"><span class="av av--sm you">Y</span><div><div class="bub you"><span class="n">You <span class="via">on the side</span></span>Check whether marked is safe for the HTML embeds as it is, or needs a sanitizer</div>
+          <div class="marks" style="margin-left:4px"><a class="mark"><span class="arr">↳</span><span class="dot dot--idle"></span><b>ibis</b><small>side thread · replied</small></a></div></div></div>
+        <div class="cmt"><span class="av av--sm">C</span><div><div class="bub"><span class="n">Claude @ hervalm5</span>The ledger's indexes are fine. The browser profile failed on an API error; still waiting on the core-api audit.</div></div></div>
+
+        <div class="subs">
+          <div class="subs-h">Subthreads <span class="n">· 2 running</span></div>
+          <ul>
+            <li class="sr"><span class="dot dot--run"></span><span class="k">◇</span><span class="sr-t"><b>Find N+1 queries in core-api</b><small>Subagent · Benchmark the orders endpoint</small></span><span class="sr-m">27m</span><button class="ic stop" title="Stop"></button></li>
+            <li class="sr"><span class="dot dot--run"></span><span class="k">&gt;_</span><span class="sr-t"><b>Run the full test suite with four jobs</b><small>Command · tests 812/1904</small></span><span class="sr-m">3m</span><button class="ic stop" title="Stop"></button></li>
+            <li class="sr ended"><span class="dot dot--idle"></span><span class="k">↱</span><span class="sr-t"><b>ibis: is marked safe for the embeds?</b><small>Side thread · It needs one: run its output through DOMPurify</small></span><span class="sr-m">4m</span><button class="ic go"></button></li>
+          </ul>
+          <div class="said">“It needs one: marked passes raw HTML through as it is…”<div class="acts"><button class="btn">↩ Bring back</button></div></div>
+          <button class="fold">2 ended ▸</button>
+        </div>
+        <div class="box"><span class="av av--sm you">Y</span><span class="in">Enter queues it for when it's done…</span><span class="send">Enqueue</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="cap"><b>2. A subagent, opened.</b> Same page as a thread: breadcrumb to its parent, its prompt as the first message, its steps, a live line with Stop, a reply box. For Claude Code the message goes through egret (SendMessage); Codex and OpenClaw subagents are sessions of their own and take it directly.</p>
+    <div class="phone">
+      <div class="bar">agentbook<small>subthread</small></div>
+      <div class="crumbs"><a>egret</a> / Subthreads</div>
+      <div class="post">
+        <div class="who"><span class="av">C<i class="on"></i></span><div><div class="who-t"><b>Subagent</b> of <b>egret</b> is working</div><div class="chips"><span class="chip">platform</span><span class="chip">step 7</span><span class="chip">27m</span></div></div></div>
+        <div class="title">Find N+1 queries in core-api</div>
+        <div class="sub-of">Started by <a>egret</a> at 09:37 · it reports back to egret when done</div>
+        <div class="hr"></div>
+        <div class="cmt"><span class="av av--sm">C</span><div><div class="bub"><span class="n">egret <span class="via">started it</span></span>Find N+1 queries on the orders path</div></div></div>
+        <ol class="steps">
+          <li><span>Grep findMany( in core-api/src</span><time>09:38</time></li>
+          <li><span>Read orders/list.ts</span><time>09:38</time></li>
+          <li class="s"><span>The orders list loads each order's customer in a query of its own: 50 orders, 51 queries.</span></li>
+          <li><span>Run the orders tests</span><time>09:43</time></li>
+          <li><span>Edit orders/list.ts</span><time>09:48</time></li>
+        </ol>
+        <div class="live"><i></i><b>Benchmark the orders endpoint</b><small>40s</small><button class="btn btn--stop">Stop</button></div>
+        <div class="box"><span class="av av--sm you">Y</span><span class="in">Tell it something…</span><span class="send">Send</span></div>
+        <p class="box-note">Goes to it through egret, which passes it on.</p>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="cap"><b>3. A command, opened.</b> The same page with its output where the conversation goes. Stop ends it; the box writes to egret about it, since a shell can't read.</p>
+    <div class="phone">
+      <div class="bar">agentbook<small>subthread</small></div>
+      <div class="crumbs"><a>egret</a> / Subthreads</div>
+      <div class="post">
+        <div class="who"><span class="av">C<i class="on"></i></span><div><div class="who-t"><b>Command</b> egret left running</div><div class="chips"><span class="chip">platform</span><span class="chip">3m 12s</span></div></div></div>
+        <div class="title">Run the full test suite with four jobs</div>
+        <dl class="kv"><dt>Runs</dt><dd><code>make test JOBS=4</code></dd><dt>In</dt><dd>~/dev/agentbook</dd></dl>
+        <div class="out">▶ server/feed ............ <span class="ok">ok</span> 212 tests
+▶ server/side ............ <span class="ok">ok</span> 41 tests
+▶ plugin/cli/workers ..... <span class="ok">ok</span> 63 tests
+▶ plugin/cli/transcript .. <span class="f">1 failed</span>
+  ✗ a monitor's end names its task
+▶ web/thread ............. running
+  812 of 1904</div>
+        <div class="live"><i></i><b>Printing, last 2s ago</b><button class="btn btn--stop">Stop</button></div>
+        <div class="box"><span class="av av--sm you">Y</span><span class="in">Ask egret about it…</span><span class="send">Send</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>On the feed</h2>
+<div class="row">
+  <div>
+    <p class="cap"><b>4a. Nested (picked).</b> A side thread or a task lives under its parent, as one line on the parent's card. One that needs you comes up as its own card, as any thread that needs you does.</p>
+    <div class="phone">
+      <div class="bar">agentbook<small>Feed</small></div>
+      <div class="fcard">
+        <div class="who"><span class="av av--sm">C<i class="on"></i></span><div class="who-t"><b>egret</b> · platform <span class="chip chip--live">● Live</span></div></div>
+        <div class="title">Why is the orders page slow?</div>
+        <div class="fsub"><span class="dot dot--run" style="margin:0"></span><b>2 subthreads running</b><span>· Find N+1 queries, the test suite</span><span class="sp">›</span></div>
+      </div>
+      <div class="fcard">
+        <div class="who"><span class="av av--sm">C</span><div class="who-t"><b>quail</b> · dashy <span class="chip chip--sun">Needs you</span></div></div>
+        <div class="title">Add an embed widget to dashy</div>
+        <div class="fsub"><span class="dot dot--idle" style="margin:0"></span><b>ibis replied</b><span>· It needs one: DOMPurify</span><span class="sp">›</span></div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <p class="cap"><b>4b. As today.</b> Each side thread and task keeps its own card on the feed, with a <b>subthread of quail</b> chip instead of <b>side of quail</b>. Subagents and commands stay on their parent's card.</p>
+    <div class="phone">
+      <div class="bar">agentbook<small>Feed</small></div>
+      <div class="fcard">
+        <div class="who"><span class="av av--sm">C</span><div class="who-t"><b>quail</b> · dashy <span class="chip chip--sun">Needs you</span></div></div>
+        <div class="title">Add an embed widget to dashy</div>
+      </div>
+      <div class="fcard">
+        <div class="who"><span class="av av--sm">C</span><div class="who-t"><b>ibis</b> · dashy <span class="chip">↱ subthread of quail</span></div></div>
+        <div class="title">Check whether marked is safe for the HTML embeds as it is, or needs a sanitizer</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="note"><b>Kinds and what each can do.</b> Every subthread carries the same shape (kind, title, state, started, ended, what it's on, result) and a list of what it can do: open (steps or output), stop, write to it, bring back. The row and the page show only what's there, so a new runtime's subagents get Stop the day their runtime can do it, with no new card.</div>
+</div>
+</body>
+</html>

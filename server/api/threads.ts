@@ -244,6 +244,13 @@ route("POST", "/api/sessions/:id/going/:gid/stop", async (req, res, { params }) 
   if (!relay.online(p.D)) return fail(res, 503, `${p.D.name} is off.`, { offline: true });
   await steer(req, res, p.D, "post.going_stop", { post: p.local, id: str(params.gid, 80) });
 });
+// One of its workers (a subagent), stopped, on its machine: its owner's, as the rest of what it runs.
+route("POST", "/api/sessions/:id/workers/:w/stop", async (req, res, { params }) => {
+  const p = postOr404(req, res, params.id, "own");
+  if (!p) return;
+  if (!relay.online(p.D)) return fail(res, 503, `${p.D.name} is off.`, { offline: true });
+  await steer(req, res, p.D, "post.worker_stop", { post: p.local, id: str(params.w, 200) });
+});
 // Run a code block of one of its messages in its folder on its machine, as pasted into a terminal there (`block`:
 // which of the message's; `code`: what it says, which its machine finds in the message before it runs it); or stop
 // one that's running. What it prints shows under the block, and stays with the thread.

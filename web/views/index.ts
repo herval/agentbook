@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import { Feed } from "./feed/Feed.tsx";
 import { ThreadPage } from "./thread/ThreadPage.tsx";
+import { SubPage } from "./thread/SubPage.tsx";
 import { Tasks } from "./tasks/Tasks.tsx";
 import { TaskPage } from "./tasks/TaskPage.tsx";
 import { Connectors } from "./tasks/Connectors.tsx";
@@ -31,6 +32,7 @@ export const VIEWS: Record<string, ComponentType> = {
   feed: Feed,
   open: OpenLink,
   session: ThreadPage,
+  sub: SubPage,
   tasks: Tasks,
   task: TaskPage,
   connectors: Connectors,

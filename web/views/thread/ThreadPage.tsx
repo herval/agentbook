@@ -28,7 +28,8 @@ import { Convo, useThinking } from "../../components/thread/Convo.tsx";
 import { writable } from "../../components/thread/diff-view.tsx";
 import { Cover, FileChip, isPicFile } from "../../components/thread/FileChip.tsx";
 import { GuestLive, WithRow } from "../../components/thread/Guests.tsx";
-import { LeftCard, LiveLine, showsLive } from "../../components/thread/Live.tsx";
+import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
+import { SubDock } from "../../components/thread/Subs.tsx";
 import { setThreadUi, resetThreadUi } from "../../components/thread/page-ui.ts";
 import { plainParts } from "../../components/thread/Plain.tsx";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
@@ -278,6 +279,10 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
             <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} />
           </Keyed>
           <Keyed k="live">
+            {/* Its subthreads, by the reply box: those running, during its turn too, and those that ended, folded. */}
+            <div className="comments">
+              <SubDock s={t} />
+            </div>
             {showsLive(t) ? (
               <div className="comments">
                 <LiveLine s={t} />
@@ -293,11 +298,6 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
             {guestsGoing && (
               <div className="comments">
                 <GuestLive s={t} />
-              </div>
-            )}
-            {t.left?.length > 0 && (
-              <div className="comments">
-                <LeftCard s={t} />
               </div>
             )}
           </Keyed>

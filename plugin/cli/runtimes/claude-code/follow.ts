@@ -24,11 +24,18 @@ export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded">) {
   const STEER_DIR = path.join(CLI_HOME, "steer");
   const STEERS = new Set(["message.add", "message.release", "message.drop", "message.fail", "message.retry", "event.deliver", "outbox.ack", "session.status", "session.hello", "session.gone", "session.sleep"]);
   let steering: Set<string> | null = null; // the pids with a file there
+  // Subagents you stopped, by Claude Code's id for each (its hooks' agent_id), until the PostToolUse hook of its next
+  // tool call takes the stop and ends it there (takeSubStop): it runs in its session's process, which the same file
+  // lets that hook run in. A subagent that makes no call for an hour has ended some other way.
+  const subStops = new Map<string, { post: string; at: number }>();
   function syncSteer() {
     const want = new Set<string>();
+    for (const [agent, x] of subStops) if (Date.now() - x.at > 3600e3 || !state.sessions[x.post]) subStops.delete(agent);
+    const stopping = new Set([...subStops.values()].map((x) => x.post));
     for (const [proc, post] of Object.entries(state.procs)) {
       const s = state.sessions[post];
       const pid = /^[^:]+-(\d+)$/.exec(proc)?.[1];
+      if (pid && stopping.has(post) && !s?.asleep && s?.state !== "done") want.add(pid);
       if (pid && s?.busy && mine(s) && store.pending(post).some((o) => (o.event.type === "message" && !o.event.command) || o.event.type === "run" || o.event.type === "note")) want.add(pid);
     }
     try {
@@ -132,5 +139,17 @@ export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded">) {
     turnStopped(s.id);
   }
 
-  return { STEERS, syncSteer, saveSkills, saveRan, saveWhere, saveInterrupt, turnGoing };
+  const stopSub = (post: string, agent: string) => {
+    subStops.set(agent, { post, at: Date.now() });
+    syncSteer();
+  };
+  // Its hook asking: is this subagent to stop? Once: the stop is taken.
+  const takeSubStop = (post: string, agent: string) => {
+    if (subStops.get(agent)?.post !== post) return false;
+    subStops.delete(agent);
+    syncSteer();
+    return true;
+  };
+
+  return { STEERS, syncSteer, saveSkills, saveRan, saveWhere, saveInterrupt, turnGoing, stopSub, takeSubStop };
 }

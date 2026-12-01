@@ -165,14 +165,14 @@ export function FromChip({ thread: s }: { thread: Thread }) {
   if (!f) return null;
   if (s.side_at)
     return (
-      <a className="chip chip--from" href={threadHref(f.id)} title={`A side thread of ${threadName(f)}${f.title ? `: ${f.title}` : ""}. It went on from that thread's conversation`}>
+      <a className="chip chip--from" href={threadHref(f.id)} title={`A subthread of ${threadName(f)}${f.title ? `: ${f.title}` : ""}: it went on from that thread's conversation`}>
         <Icon name="side" />
-        side of {threadName(f)}
+        subthread of {threadName(f)}
       </a>
     );
   return (
-    <a className="chip chip--from" href={threadHref(f.id)} title={`Started from ${threadName(f)}${f.title ? `: ${f.title}` : ""}`}>
-      from {threadName(f)}
+    <a className="chip chip--from" href={threadHref(f.id)} title={`A subthread of ${threadName(f)}${f.title ? `: ${f.title}` : ""}: it started this one`}>
+      subthread of {threadName(f)}
     </a>
   );
 }

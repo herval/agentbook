@@ -1,5 +1,6 @@
 // The left column, and the menu below 1180px (the old page's leftNav): Feed; People, Groups, Pages, Dashboards and
 // Notes; and Agents, which folds your agents, each folding its open threads.
+import { nestsUnder } from "../lib/subs.ts";
 import { AddAgentButton } from "./agents/AddAgentDialog.tsx";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
@@ -262,9 +263,11 @@ function useAgentsNav(folded: Folded, fold: (key: string) => void): NavSub & { h
 // An agent's open threads, for its list in the sidebar: not ended, archived or hidden; the ones that need you first,
 // then the ones working, then the latest to move.
 const AGENT_FIRST: Record<string, number> = { needs: 0, working: 1 };
+// A subthread goes under its parent's row (its page has it), when that's listed too.
 const agentOpenThreads = (a: AgentRow, rows: Record<string, Thread>) =>
   Object.values(rows)
     .filter((s) => s.agent === a.id && !s.archived && !s.hidden && s.effective !== "done" && !s.finished)
+    .filter((s, _, all) => !nestsUnder(s, (id) => all.some((p) => p.id === id)))
     .sort((x, y) => (AGENT_FIRST[x.effective] ?? 2) - (AGENT_FIRST[y.effective] ?? 2) || String(y.updated || y.started).localeCompare(String(x.updated || x.started)));
 // Under an agent in the sidebar, its open threads, 5 at most, each opening its thread, and Show all with how many,
 // its profile, when there are more. The thread you're on shows too, and is lit; folded (`shut`), only that one.

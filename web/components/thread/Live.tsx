@@ -1,15 +1,15 @@
 // What a thread is doing right now, at the end of its conversation by the reply box (its live line, Stop, its latest
-// steps over it once opened), what it left running after its turn (goingCard), and the workers its agent handed work
-// to (its subagents), each a row that opens to its own steps, read from its machine.
+// steps over it once opened), and what a subthread's page reads from its machine: a subagent's steps, the end of what
+// a command printed (Subs.tsx has the rows).
 import { useEffect } from "react";
 import { create } from "zustand";
 import { drivenBy, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
-import { clock, dur, hueVars, plural } from "../../lib/format.ts";
+import { clock, plural } from "../../lib/format.ts";
 import { getApp, useApp } from "../../lib/store.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
-import type { Left, LiveLine as Live, Printed, Step, StepsRead, Thread, Worker } from "../../lib/types.ts";
+import type { LiveLine as Live, Printed, Step, StepsRead, Thread, Worker } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Since } from "../Time.tsx";
@@ -81,16 +81,9 @@ export function StopButton({ s, className = "btn btn--line btn--sm" }: { s: Thre
 // Its turn is over, but something it started runs on (a subagent, a shell watching a CI run, a monitor): it hears back
 // when that finishes.
 export const goingNow = (s: Thread) => (!s.busy && (s as ThreadX).going?.length ? (s as ThreadX).going : null);
-const WORKER_ENDS = { done: "Done", failed: "Failed", "timed out": "Timed out", stopped: "Stopped" };
 export const workerGoing = (w: Worker) => w.state === "running" || w.state === "queued";
-// The worker one of those is (workers.ts), where its machine says which (`worker`; an older agentbook-cli doesn't,
-// and its subagents go by their own id or by what they're called).
-const workerOfGoing = (s: Thread, g: Going) => (s.workers || []).find((w) => w.id === (g.worker || g.id)) || (g.worker || g.kind !== "subagent" ? null : (s.workers || []).find((w) => w.title === g.title && workerGoing(w))) || null;
-// The workers that card shows, which the conversation leaves to it while it does (the thread's page).
-export const goingWorkers = (s: Thread) => (showsLive(s) && goingNow(s) ? goingNow(s).map((g) => workerOfGoing(s, g)).filter(Boolean) : []);
-
 // What one of them printed, its end, as its machine read it when you opened it; Refresh reads it again.
-function readGoing(post: string, id: string) {
+export function readGoing(post: string, id: string) {
   const key = `${post}|${id}`;
   if (L().gout[key]?.loading) return;
   putIn("gout", key, { ...L().gout[key], loading: true });
@@ -101,7 +94,7 @@ function readGoing(post: string, id: string) {
     })
     .catch(() => putIn("gout", key, { ...L().gout[key], loading: false, error: "Couldn't read what it printed." }));
 }
-function GoingOut({ s, g }: { s: Thread; g: Going }) {
+export function GoingOut({ s, g }: { s: Thread; g: Going }) {
   const got = useLiveUi((u) => u.gout[`${s.id}|${g.id}`]);
   if (!got || (got.loading && got.text == null && !got.error)) return <p className="wk-note muted">Reading what it printed…</p>;
   if (got.error && got.text == null) return <p className="wk-note muted">{got.error}</p>;
@@ -124,157 +117,6 @@ function GoingOut({ s, g }: { s: Thread; g: Going }) {
     </div>
   );
 }
-// Each as a row of its own, as a side thread is shown, where one line named the first "and 2 more": what it's called,
-// what it's on, how long so far. A worker's row is the one its conversation gives it (WorkerRow), which opens to its
-// steps on its thread's own page, for its owner; a command or a monitor it left running has no steps to read.
-const GOING_KINDS = { shell: "A command it left running", monitor: "A monitor, watching", subagent: "A worker" };
-function GoingRow({ s, g, opens }: { s: Thread; g: Going; opens: boolean }) {
-  const key = `${s.id}|${g.id}`;
-  const open = useIsOpen(`g:${key}`);
-  const stopping = useLiveUi((u) => u.gout[key]?.stopping);
-  const w = workerOfGoing(s, g);
-  if (w) return <WorkerRow w={w} s={s} opens={opens} />;
-  const head = (
-    <>
-      <span className="rt-dot rt-dot--run" />
-      <span className="wk-t">
-        <b title={g.title}>{g.title}</b>
-        <small>{GOING_KINDS[g.kind] || "Left running"}</small>
-      </span>
-      {g.started && (
-        <span className="wk-m">
-          <Since since={g.started} />
-        </span>
-      )}
-    </>
-  );
-  // One whose output its machine can read (`out`) opens to the end of what it printed, and can be stopped: on its
-  // thread's own page, for its owner.
-  if (!opens || !g.out)
-    return (
-      <li className="wk-row is-going">
-        <div className="wk-btn">{head}</div>
-      </li>
-    );
-  return (
-    <li className="wk-row is-going">
-      <div className="wk-line">
-        <button
-          className="wk-btn"
-          type="button"
-          data-going={g.id}
-          aria-expanded={open}
-          title={open ? "Hide what it printed" : "See what it printed"}
-          onClick={() => {
-            toggleOpen(`g:${key}`);
-            if (!open) readGoing(s.id, g.id);
-          }}
-        >
-          {head}
-          <Icon name="down" />
-        </button>
-        <button
-          className="btn btn--line btn--sm wk-stop"
-          type="button"
-          data-going-stop={g.id}
-          title="Stop this command. The thread stays as it is, and its agent hears you stopped it."
-          disabled={stopping}
-          aria-label={stopping ? "Stopping" : "Stop this command"}
-          onClick={async () => {
-            putIn("gout", key, { ...L().gout[key], stopping: true });
-            const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/going/${encodeURIComponent(g.id)}/stop`, {});
-            // Stopped, its row goes when its machine next says what it has going; it stays "Stopping…" till then.
-            if (r.ok) toast("Stopped. Its agent hears you stopped it.");
-            else putIn("gout", key, { ...L().gout[key], stopping: false });
-          }}
-        >
-          <Icon name="stop" />
-          <span>{stopping ? "Stopping…" : "Stop"}</span>
-        </button>
-      </div>
-      {open && <GoingOut s={s} g={g} />}
-    </li>
-  );
-}
-function GoingCard({ s, going }: { s: Thread; going: Going[] }) {
-  const opens = useApp((st) => s.mine !== false && st.route.name === "session" && st.route.id === s.id);
-  return (
-    <div className="cmt cmt-now cmt-going">
-      <Avatar agent={s.agent} size="av--sm" />
-      <div className="wk wk--now">
-        <p className="wk-h">{going.length > 1 ? `${going.length} going in the background` : "Going in the background"}</p>
-        <ul>
-          {going.map((g) => (
-            <GoingRow key={g.id} s={s} g={g} opens={opens} />
-          ))}
-        </ul>
-      </div>
-    </div>
-  );
-}
-
-// What its agent set running on its own (`cmd &`, nohup: a render queued behind another, a dev server), which nothing
-// tracks: it runs on after its turn, after Stop, after the thread sleeps, and its agent doesn't hear when it ends. On
-// its page, for its owner, whatever the thread is doing: each row is what the call that started it was called, what
-// runs in it now, and for how long, and Stop ends all of it (its process group), on its machine.
-export function LeftCard({ s }: { s: Thread }) {
-  const left = s.left || [];
-  if (!left.length || s.mine === false) return null;
-  return (
-    <div className="cmt cmt-now cmt-going">
-      <Avatar agent={s.agent} size="av--sm" />
-      <div className="wk wk--now">
-        <p className="wk-h" title="Its agent started these in the background itself. They run on after its turn and after Stop, and it doesn't hear when they end.">
-          {left.length > 1 ? `${left.length} left running on their own` : "Left running on its own"}
-        </p>
-        <ul>
-          {left.map((g) => (
-            <LeftRow key={g.id} s={s} g={g} />
-          ))}
-        </ul>
-      </div>
-    </div>
-  );
-}
-function LeftRow({ s, g }: { s: Thread; g: Left }) {
-  const key = `${s.id}|${g.id}`;
-  const stopping = useLiveUi((u) => u.gout[key]?.stopping);
-  return (
-    <li className="wk-row is-going">
-      <div className="wk-line">
-        <div className="wk-btn">
-          <span className="rt-dot rt-dot--run" />
-          <span className="wk-t">
-            <b title={g.title}>{g.title}</b>
-            <small title={g.now}>{g.now}</small>
-          </span>
-          <span className="wk-m">
-            <Since since={g.started} />
-          </span>
-        </div>
-        <button
-          className="btn btn--line btn--sm wk-stop"
-          type="button"
-          data-left-stop={g.id}
-          title="Stop it, and everything it started. The thread stays as it is, and its agent hears you stopped it."
-          disabled={stopping}
-          aria-label={stopping ? "Stopping" : "Stop it"}
-          onClick={async () => {
-            putIn("gout", key, { ...L().gout[key], stopping: true });
-            const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/going/${encodeURIComponent(g.id)}/stop`, {});
-            // Stopped, its row goes when its machine next says what's running; it stays "Stopping…" till then.
-            if (r.ok) toast("Stopped. Its agent hears you stopped it.");
-            else putIn("gout", key, { ...L().gout[key], stopping: false });
-          }}
-        >
-          <Icon name="stop" />
-          <span>{stopping ? "Stopping…" : "Stop"}</span>
-        </button>
-      </div>
-    </li>
-  );
-}
-
 // Steps in a short list, as the conversation shows them (a worker's, or the latest of its agent's over its live line):
 // what it said, and each tool, the one still going with how long so far.
 export function StepLi({ st, going }: { st: Step; going: boolean }) {
@@ -380,8 +222,8 @@ export function LiveLine({ s }: { s: Thread }) {
       <StopButton s={s} />
     </span>
   ) : null;
-  const going = goingNow(s);
-  if (going) return <GoingCard s={s} going={going} />;
+  // Its turn is over and only its subthreads go on: the Subthreads dock (on its page) or line (on a card) says so.
+  if (goingNow(s)) return null;
   let line;
   if (!live?.step) {
     line = (
@@ -419,15 +261,13 @@ export function LiveLine({ s }: { s: Thread }) {
   );
 }
 
-/* ---------- its workers ---------- */
-// The workers its agent handed work to (its subagents, plugin/cli/workers.ts), which aren't threads of their own, in
-// its conversation where it started them: those started together, one box. Each row says how it's going and what it's
-// on, as its turn can be over while one renders for hours, and opens to its own steps, read from its machine
-// (useWorkerSteps). Those going, and those that ended in the last day.
+/* ---------- a subagent's steps ---------- */
+// A subagent its agent handed work to (plugin/cli/workers.ts) isn't a thread of its own: its page (SubPage) reads its
+// steps from its machine (useWorkerSteps).
 
 // The steps of a worker you opened, read from its machine: when you open it, and again as it starts another tool or
 // ends (what its row says changes with each).
-function useWorkerSteps(s: Thread, w: Worker, on: boolean) {
+export function useWorkerSteps(s: Thread, w: Worker, on: boolean) {
   const key = `${s.id}|${w.id}`;
   const v = `${w.n}|${w.state}|${w.step?.at || ""}`;
   useEffect(() => {
@@ -447,7 +287,7 @@ function useWorkerSteps(s: Thread, w: Worker, on: boolean) {
   return useLiveUi((u) => u.wsteps[key]);
 }
 const WORKER_SHOWN = 10;
-function WorkerSteps({ s, w, got }: { s: Thread; w: Worker; got: StepsRead | undefined }) {
+export function WorkerSteps({ s, w, got }: { s: Thread; w: Worker; got: StepsRead | undefined }) {
   const all_ = useIsOpen(`wa:${w.id}`);
   void s;
   if (!got?.steps) return <p className="wk-note muted">{got?.error ? got.error : "Reading its steps…"}</p>;
@@ -471,77 +311,5 @@ function WorkerSteps({ s, w, got }: { s: Thread; w: Worker; got: StepsRead | und
         <StepLi key={st.id || i} st={st} going={going && i === shown.length - 1} />
       ))}
     </ol>
-  );
-}
-// One worker's row. `opens`: it opens to its steps here (not on a card of the feed, which doesn't read them).
-export function WorkerRow({ w, s, opens = true }: { w: Worker; s: Thread; opens?: boolean }) {
-  const open = useIsOpen(`w:${w.id}`) && opens;
-  const got = useWorkerSteps(s, w, open);
-  // In minutes: it's drawn when the thread changes, not every second.
-  const long = (from: string, to: string) => dur(Date.parse(to) - Date.parse(from)).replace(/ \d\ds$/, "");
-  const going = workerGoing(w);
-  const took = !going && Date.parse(w.ended) - Date.parse(w.started) >= 1000 ? ` after ${long(w.started, w.ended)}` : ""; // not when its runtime only knows it was over
-  const meta =
-    w.state === "queued" ? (
-      "Queued"
-    ) : going ? (
-      <>
-        {w.n ? `step ${w.n} · ` : ""}
-        <Since since={w.started} />
-      </>
-    ) : (
-      `${WORKER_ENDS[w.state] || "Ended"}${took}`
-    );
-  const sub = going && w.step ? w.step.title : w.error || "";
-  const dot = going ? "run" : w.state === "done" ? "ok" : "error";
-  const head = (
-    <>
-      <span className={`rt-dot rt-dot--${dot}`} />
-      <span className="wk-t">
-        <b title={w.title}>{w.title}</b>
-        {sub && <small title={sub}>{sub}</small>}
-      </span>
-      <span className="wk-m">{meta}</span>
-    </>
-  );
-  // Its steps, where agentbook can read them (`n`: a Claude Code subagent's transcript, an OpenClaw one's history);
-  // else what it last started is all.
-  return (
-    <li className={`wk-row${going ? " is-going" : ""}${w.error ? " is-err" : ""}`}>
-      {opens && w.n != null ? (
-        <button className="wk-btn" type="button" data-worker={w.id} aria-expanded={open} title={open ? "Hide its steps" : "See its steps"} onClick={() => toggleOpen(`w:${w.id}`)}>
-          {head}
-          <Icon name="down" />
-        </button>
-      ) : (
-        <div className="wk-btn">{head}</div>
-      )}
-      {open && w.n != null && <WorkerSteps s={s} w={w} got={got} />}
-    </li>
-  );
-}
-// `atEnd`: those of them whose rows are by the reply box for now (GoingCard): counted here, not shown twice.
-export function WorkersBox({ list, s, more, atEnd = new Set() }: { list: Worker[]; s: Thread; more?: boolean; atEnd?: Set<Worker> }) {
-  const rows = list.filter((w) => !atEnd.has(w));
-  if (!rows.length) return null;
-  const n = list.filter(workerGoing).length;
-  const head = `${list.length > 1 ? `Started ${list.length} workers` : "Started a worker"}${n && list.length > 1 ? ` · ${n} going` : ""}`;
-  return (
-    <div className={`cmt cmt-agent cmt-workers${more ? " is-more" : ""}`} style={hueVars(s.agent)}>
-      <Avatar agent={s.agent} size="av--sm" />
-      <div className="cmt-wide">
-        <div className="wk">
-          <p className="wk-h">{head}</p>
-          <ul>
-            {rows.map((w) => (
-              <WorkerRow key={w.id} w={w} s={s} />
-            ))}
-          </ul>
-        </div>
-        <div className="cmt-meta">
-          <span>{clock(list[0].started)}</span>
-        </div>
-      </div>
-    </div>
   );
 }

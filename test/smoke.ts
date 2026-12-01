@@ -464,6 +464,20 @@ try {
   const w1 = auditing?.workers.find((w) => w.id === "w1");
   check(w1?.state === "running" && w1.title === "Audit the store" && w1.step.title === "Run the store tests", "a subagent in the background shows on its thread, with the tool it last started");
   check(auditing?.effective === "working" && auditing.going?.some((g) => g.title === "Audit the store") && auditing.workers.find((w) => w.id === "e4")?.state === "done", "and keeps its thread working after its turn; one that ran in the foreground is done");
+  // Stopped from agentbook: Claude Code can't stop one subagent from outside its process, so its own PostToolUse hook
+  // ends it after its next tool call (continue: false), once; its file names it (agent-c3d4), and its thread hears
+  // who stopped it, so it doesn't start it again.
+  check(w1?.stop === true, "one running says its runtime can stop it");
+  const wStop = await post("/api/sessions/sess-1/workers/w1/stop", {});
+  const steerFile = path.join(HOME, "cli", "steer", "910001");
+  check(wStop.status === 200 && (await until(() => fs.existsSync(steerFile), 3000)), `stopping it lets its session's PostToolUse hook run (${wStop.status} ${wStop.error || ""})`);
+  const subOther = runHook("PostToolUse", { agent_id: "e4", tool_name: "Bash", hook_event_name: "PostToolUse" }, env1);
+  const subEnded = runHook("PostToolUse", { agent_id: "c3d4", tool_name: "Bash", hook_event_name: "PostToolUse" }, env1);
+  const subAgain = runHook("PostToolUse", { agent_id: "c3d4", tool_name: "Bash", hook_event_name: "PostToolUse" }, env1);
+  check(!subOther.out && JSON.parse(subEnded.out || "{}").continue === false && !subAgain.out, "the hook of that subagent's next call ends it, once; another subagent's goes on");
+  check(await until(() => !fs.existsSync(steerFile), 3000), "and the session's hook stops running after every call once nothing waits for it");
+  const toldStop = await post("/api/sessions/sess-1/workers/nope/stop", {});
+  check(toldStop.status === 409, "one that isn't running can't be stopped");
   write(T1, { type: "user", message: { content: '<task-notification>\n<task-id>c3d4</task-id>\n<tool-use-id>w1</tool-use-id>\n<status>failed</status>\n<summary>Agent "Audit the store" failed: API Error: overloaded</summary>\n</task-notification>' } });
   const audited = await until(async () => {
     const d = await get("/api/sessions/sess-1");

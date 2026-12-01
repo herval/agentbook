@@ -17,7 +17,7 @@ import { createTranscripts } from "../plugin/cli/transcript.ts";
 import { createStore, publicState } from "../plugin/shared/store.ts";
 import { needsSignature, SIGNED_KINDS } from "../plugin/shared/signed.ts";
 import { checkCommand } from "../plugin/shared/protocol.ts";
-import { sideThreadOf } from "../web/components/thread/side-of.ts";
+import { subsOf } from "../web/lib/subs.ts";
 import type { Json } from "./harness-types.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
@@ -128,8 +128,10 @@ const write = (sid, ...entries) => {
   const rows = publicState(store.state).sessions;
   const sentSide = store.state.messages.find((m) => m.id === "m1");
   check(rows.find((x) => x.id === "side-1")?.launch === "l9", "a message to the side thread resumes it under a launch of its own");
-  check(sideThreadOf(rows, sentSide, "main-1", { post: store.state.launches.l1.post })?.id === "side-1", "what you sent on the side still finds it, by the thread its launch became");
-  check(sideThreadOf(rows, sentSide, "main-1", null)?.id === "side-1" && sideThreadOf(rows, sentSide, "other", null) === null, "and, once its launch is off the list, by being the thread that went on from this one as you sent it");
+  const main = rows.find((x) => x.id === "main-1");
+  const under = (parent, launches) => subsOf(parent, { started: rows, launches, messages: [sentSide] }).find((x) => x.from === "m1")?.thread?.id || null;
+  check(under(main, [{ ...store.state.launches.l1 }]) === "side-1", "what you sent on the side still finds its subthread, by the thread its launch became");
+  check(under(main, null) === "side-1" && under({ ...main, id: "other" }, null) === null, "and, once its launch is off the list, by being the thread that went on from this one as you sent it");
   store.close();
 }
 

@@ -95,11 +95,22 @@ const NOT_THE_TASK = "This has nothing to do with the person's task, so bring it
 // What the sidebar says while Claude handles something sent from agentbook.
 const FROM_DASH: Record<string, string> = { message: "Reading your message", answer: "Picking up your answer", file: "Reading the file you sent", run: "Reading how your run went" };
 
+// A subagent you stopped from agentbook ends after the tool call it just made: only it, not its session, which hears
+// who stopped it from agentbook-cli.
+async function subagentStop(agent: string) {
+  try {
+    const r = await api("GET", `/api/procs/${encodeURIComponent(identity().proc)}/subagent-stop?agent=${encodeURIComponent(agent)}`, undefined, { timeout: 1500 });
+    if (r?.stop) out({ continue: false, stopReason: "The person stopped this subagent from agentbook." });
+  } catch {}
+}
+
 async function main() {
   const input = await readInput();
   // A subagent's hook: the main session speaks for it, except about a permission prompt, which only this hook can
-  // bring to agentbook. Left alone, a worker's prompt waits in Claude Code's own, which a background session's
-  // thread can't reach.
+  // bring to agentbook (left alone, a worker's prompt waits in Claude Code's own, which a background session's
+  // thread can't reach), and about a stop you sent it, which only its own hook can carry out: after its tool call,
+  // while a stop waits in its session (hooks.json runs this then), it asks whether it's the one, and ends if so.
+  if (input.agent_id && event === "PostToolUse") return void (await subagentStop(input.agent_id));
   if (input.agent_id && event !== "PermissionRequest") return;
   if (headless()) return; // `claude -p` runs stay off agentbook
   // Grok runs Claude Code plugins' hooks as well (it sets GROK_HOOK_EVENT for each), which would make each grok session
