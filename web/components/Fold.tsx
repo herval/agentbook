@@ -1,6 +1,7 @@
 // A card's content folded in a list, once there's enough past `max` to be worth a click (so a card a few lines over
 // isn't folded for those lines). From its start, the default: its first `max` pixels, fading out, with Show more
-// under them. From its `end`, a conversation's: its last `max` pixels, the newest, fading in, with Show all over them,
+// under them. From its `end`, a conversation's: its last `max` pixels, the newest, fading in, or more when its newest
+// message is longer, so that message shows whole under the fade, never cut at its top; with Show all over them,
 // where `top` (View all N messages) goes once it's open, and `pin` (its newest reply's verdict) over them while what
 // `pinOf` names is folded away. Opened, it grows up, as a chat loads its older messages: the newest stay where they
 // were on screen, and the older come in over them. Measured as it's drawn and again whenever what it holds changes size
@@ -14,6 +15,8 @@ import { toggleOpenKey, useOpenKey } from "./thread/reply-state.ts";
 const SLACK = 120;
 // What ends this far into a folded conversation's fade is out of view.
 const FADED = 48;
+// How tall the fade over a folded conversation is (.post-fold--end's mask in agentbook.css).
+const FADE = 72;
 // How much of its conversation a card shows folded (`end`): its newest, as a chat opens on its latest.
 export const CONVO_PX = 432;
 
@@ -24,6 +27,7 @@ export function Fold({ id, max = 336, end = false, top = null, pin = null, pinOf
   const inner = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
   const [hid, setHid] = useState(false);
+  const [cap, setCap] = useState(max);
   // Where its bottom was on screen as it was opened from its end.
   const bottom = useRef<number | null>(null);
   const hidden = () => {
@@ -35,14 +39,18 @@ export function Fold({ id, max = 336, end = false, top = null, pin = null, pinOf
     const el = inner.current;
     if (!el) return;
     const check = () => {
-      setLong(el.offsetHeight > max + SLACK);
+      // Each of a conversation's messages is one element in it.
+      const newest = end ? (el.lastElementChild as HTMLElement | null) : null;
+      const h = Math.max(max, newest ? newest.offsetHeight + FADE : 0);
+      setCap(h);
+      setLong(el.offsetHeight > h + SLACK);
       setHid(hidden());
     };
     check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [max, pinOf]);
+  }, [max, end, pinOf]);
   // Folding or opening it moves what's in view.
   useLayoutEffect(() => setHid(hidden()));
   useLayoutEffect(() => {
@@ -70,7 +78,7 @@ export function Fold({ id, max = 336, end = false, top = null, pin = null, pinOf
         </div>
       )}
       {folded && hid && pin && <div className="post-fold-pin">{pin}</div>}
-      <div ref={box} className={`post-fold${end ? " post-fold--end" : ""}${folded ? " is-folded" : ""}`} style={folded ? { maxHeight: max } : undefined}>
+      <div ref={box} className={`post-fold${end ? " post-fold--end" : ""}${folded ? " is-folded" : ""}`} style={folded ? { maxHeight: cap } : undefined}>
         <div ref={inner} className="post-fold-in">
           {children}
         </div>
