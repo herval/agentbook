@@ -18,6 +18,7 @@ import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
 import { cleanScope, hasScope } from "./bar/scope.ts";
 import { InstallSidebarLink } from "./InstallApp.tsx";
+import { ThemePick } from "./ThemePick.tsx";
 
 // Which sections you've folded stays in this browser ("agentbook.sideFolded": `agents`, and `agent:<id>` for an
 // agent's threads).
@@ -133,17 +134,20 @@ export function LeftNav() {
     </span>
   ) : null;
   return (
-    <ul className="nav nav--top">
-      <NavRow k="feed" href={scopeHref("feed", feedHrefScope, feedFilter !== "all" ? feedFilter : null, feedSort !== "started" ? feedSort : null)} ico="home" label="Feed" n={feedBadge} on={r === "feed"} folded={folded} onFold={fold} />
-      {NAV_TABS.map((t) => (
-        <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me, data)} folded={folded} onFold={fold} />
-      ))}
-      {data?.mesh_trouble && me ? (
-        <NavRow k="machines" href={personHref(me, "machines")} ico="laptop" label="Machines" title={`Not syncing: ${data.mesh_trouble}`} n={<span className="nav-unread-pill nav-unread-pill--sun">!</span>} on={r === "person" && route.tab === "machines" && route.id === me} folded={folded} onFold={fold} />
-      ) : null}
-      <NavRow k="agents" href={personHref(me, "agents")} ico="bot" label="Agents" title="Your agents, each with its open threads" on={tab || (["agent", "skill", "routine"].includes(r) && !agents.holds)} fold="agents" sub={agents} folded={folded} onFold={fold} />
-      <InstallSidebarLink />
-    </ul>
+    <>
+      <ThemePick />
+      <ul className="nav nav--top">
+        <NavRow k="feed" href={scopeHref("feed", feedHrefScope, feedFilter !== "all" ? feedFilter : null, feedSort !== "started" ? feedSort : null)} ico="home" label="Feed" n={feedBadge} on={r === "feed"} folded={folded} onFold={fold} />
+        {NAV_TABS.map((t) => (
+          <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me, data)} folded={folded} onFold={fold} />
+        ))}
+        {data?.mesh_trouble && me ? (
+          <NavRow k="machines" href={personHref(me, "machines")} ico="laptop" label="Machines" title={`Not syncing: ${data.mesh_trouble}`} n={<span className="nav-unread-pill nav-unread-pill--sun">!</span>} on={r === "person" && route.tab === "machines" && route.id === me} folded={folded} onFold={fold} />
+        ) : null}
+        <NavRow k="agents" href={personHref(me, "agents")} ico="bot" label="Agents" title="Your agents, each with its open threads" on={tab || (["agent", "skill", "routine"].includes(r) && !agents.holds)} fold="agents" sub={agents} folded={folded} onFold={fold} />
+        <InstallSidebarLink />
+      </ul>
+    </>
   );
 }
 
