@@ -24,6 +24,9 @@
 .you    { --hue: #121821; --tint: #e3e6ea; }
 
 *, *::before, *::after { box-sizing: border-box; }
+/* iPhone Safari enlarges the text of a block wider than the screen (a diff with long lines, in a box that scrolls
+   sideways) to about twice its size; every size here is already meant for a phone. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* overflow-wrap: a word too long for its line breaks, instead of pushing the whole page wider than the screen (a URL
    in a prompt made a thread 479px wide on a 440px phone). break-word, not anywhere: it acts only on a word that doesn't
    fit, and leaves min-content alone, so flex and grid layouts don't change. */
