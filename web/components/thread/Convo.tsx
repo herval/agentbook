@@ -1,7 +1,7 @@
 // A thread's conversation on its page: its messages, what its agent said while it worked, its questions (and its
 // guests'), each under the message it goes with (askSpot), one still open answered right there, and the workers its
-// agent started, where it started them. Over it, Thinking and Raw output; collapsed to its last three messages
-// unless you ask for all of them.
+// agent started, where it started them, and the edits it made, each with its diff. Over it, Thinking, Diffs and Raw
+// output; collapsed to its last three messages unless you ask for all of them.
 import { usePref } from "../../lib/hooks.ts";
 import { clock } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
@@ -12,6 +12,7 @@ import { Avatar } from "../Avatar.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { AskBlock, InConvo, askSpot, askerOf } from "../post/Ask.tsx";
 import { Bubble, peekOf } from "./Bubble.tsx";
+import { EditsBubble } from "./Changes.tsx";
 import { Answered } from "./guest-convo.tsx";
 import { WorkersBox, goingWorkers, workerGoing } from "./Live.tsx";
 import { setThreadUi, useThreadUi } from "./page-ui.ts";
@@ -51,12 +52,19 @@ export function SayBubble({ st, s, more }: { st: Step; s: Thread | ThreadDetail;
   );
 }
 
-// What its page's Thinking and Raw output switches say, kept in this browser for every thread (agentbook.thinking,
-// agentbook.raw, "1" or "0" as the old page kept them): Thinking on unless turned off, Raw output off unless on.
+// What its page's Thinking, Diffs and Raw output switches say, kept in this browser for every thread
+// (agentbook.thinking, agentbook.diffs, agentbook.raw, "1" or "0" as the old page kept them): Thinking and Diffs on
+// unless turned off, Raw output off unless on.
 export function useThinking(): [boolean, (on: boolean) => void] {
   const [v, set] = usePref<string>("thinking", "1");
   return [v !== "0", (on) => set(on ? "1" : "0")];
 }
+export function useDiffsShown(): [boolean, (on: boolean) => void] {
+  const [v, set] = usePref<string>("diffs", "1");
+  return [v !== "0", (on) => set(on ? "1" : "0")];
+}
+// A step that changed files: an edit, a command that did, a subagent that did. A failed one changed nothing.
+const changedFiles = (st: Step) => st.kind !== "say" && !st.error && !!st.files?.length && !!st.at;
 export function useRaw(): [boolean, (on: boolean) => void] {
   const [v, set] = usePref<string>("raw", "0");
   return [v === "1", (on) => set(on ? "1" : "0")];
@@ -72,12 +80,14 @@ interface Item {
   say?: Step;
   q?: Question;
   workers?: Worker[];
+  edits?: Step[];
 }
 
 // The conversation: `s` with its messages (those queued left out), `steps` its steps (all of them, Thinking or not)
-// and `turn` the turn they're of, `qs` its questions and its guests'.
-export function Convo({ s, detail, steps, turn = 0, qs }: { s: ThreadDetail; detail: ThreadDetail; steps: Step[]; turn?: number; qs: Question[] }) {
+// and `turn` the turn they're of, `qs` its questions and its guests'. `canWrite`: its lines of diffs take comments.
+export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadDetail; detail: ThreadDetail; steps: Step[]; turn?: number; qs: Question[]; canWrite?: boolean }) {
   const [thinking, setThinking] = useThinking();
+  const [diffs, setDiffs] = useDiffsShown();
   const [raw, setRaw] = useRaw();
   const all = useThreadUi((u) => u.convoAll);
   const q = useChrome((c) => c.q);
@@ -98,6 +108,18 @@ export function Convo({ s, detail, steps, turn = 0, qs }: { s: ThreadDetail; det
       </span>
     </label>
   ) : null;
+  // Diffs, beside it, shows or hides each edit its agent made, with its diff, where it made it; off, it says how many it
+  // hides. Only on a thread whose agent changed files.
+  const edits = steps.filter(changedFiles);
+  const diffSw = edits.length ? (
+    <label className="switch switch--sm" title="Each edit its agent made, with its diff, where it made it. Kept in this browser, for every thread.">
+      <input type="checkbox" role="switch" data-diffs checked={diffs} onChange={(e) => setDiffs(e.currentTarget.checked)} />
+      <span className="track" aria-hidden="true" />
+      <span>
+        Diffs{!diffs ? <small>{edits.length} hidden</small> : null}
+      </span>
+    </label>
+  ) : null;
   const rawSw = s.messages.some(hasShape) ? (
     <label className="switch switch--sm" title="Its agent's replies as it wrote them, instead of their verdict, checks, cards and suggested replies. Kept in this browser, for every thread.">
       <input type="checkbox" role="switch" data-raw checked={raw} onChange={(e) => setRaw(e.currentTarget.checked)} />
@@ -112,9 +134,17 @@ export function Convo({ s, detail, steps, turn = 0, qs }: { s: ThreadDetail; det
     ...(thinking ? workNotes : []).map((st): Item => ({ at: st.at, agent: true, say: st })),
     ...qs.map((x): Item => ({ at: askSpot(x, s.messages), agent: true, open: !x.answered, q: x })),
     ...(s.mine ? s.workers || [] : []).map((w): Item => ({ at: w.started || s.started, agent: true, workers: [w] })),
+    ...(diffs ? edits : []).map((st): Item => ({ at: st.at, agent: true, edits: [st] })),
   ]
     .sort((a, b) => a.at.localeCompare(b.at))
-    .reduce<Item[]>((list, c) => (c.workers && list.at(-1)?.workers ? list.at(-1).workers.push(...c.workers) : list.push(c), list), []);
+    // Workers started one after another share a box, and edits made one after another a bubble.
+    .reduce<Item[]>((list, c) => {
+      const prev = list.at(-1);
+      if (c.workers && prev?.workers) prev.workers.push(...c.workers);
+      else if (c.edits && prev?.edits) prev.edits.push(...c.edits);
+      else list.push(c);
+      return list;
+    }, []);
   // Collapsed as on the feed: its last three messages under "View all N messages", with what's still waiting wherever
   // it is: a question still open, a worker still going. Whole while you search, so what you searched for shows.
   const cut = all || q || s.messages.length <= 3 ? 0 : convo.indexOf(convo.filter((c) => c.said).at(-3));
@@ -131,9 +161,10 @@ export function Convo({ s, detail, steps, turn = 0, qs }: { s: ThreadDetail; det
   const last = s.messages.length - 1;
   return (
     <>
-      {(thinkSw || rawSw) && (
+      {(thinkSw || diffSw || rawSw) && (
         <div className="convo-opts">
           {thinkSw}
+          {diffSw}
           {rawSw}
         </div>
       )}
@@ -144,6 +175,7 @@ export function Convo({ s, detail, steps, turn = 0, qs }: { s: ThreadDetail; det
             const after = shown[i - 1]?.agent;
             if (c.workers) return <WorkersBox key={`w:${c.workers[0].id}`} list={c.workers} s={t} more={after} atEnd={atEnd} />;
             if (c.say) return <SayBubble key={`say:${c.say.id}`} st={c.say} s={s} more={after} />;
+            if (c.edits) return <EditsBubble key={`ed:${c.edits[0].id}`} list={c.edits} s={s} more={after} canWrite={canWrite} />;
             if (c.q) return c.q.answered ? <Answered key={`q:${c.q.id}`} q={c.q} s={askerOf(c.q, t)} /> : (
                 <InConvo key={`q:${c.q.id}`} thread={askerOf(c.q, t)}>
                   <AskBlock q={c.q} />

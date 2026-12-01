@@ -1,5 +1,6 @@
 // What a thread changed, on its page: its Changes (the files its session changed, for the turn it's on or the whole
-// session, and its commits, each opening to its diff), a step's diff, and the "Changed 3 files" line a turn ends with.
+// session, and its commits, each opening to its diff), a step's diff, its edits in its conversation, and the "Changed
+// 3 files" line a turn ends with.
 // Any line of a diff takes a comment to the thread (diff-view.tsx).
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon.tsx";
@@ -8,7 +9,8 @@ import { clock, plural } from "../../lib/format.ts";
 import { useRoute } from "../../lib/route.ts";
 import { getApp, useApp } from "../../lib/store.ts";
 import { pickChanges } from "../../lib/thread.ts";
-import type { ChangedFile, Changes, Commit, Step, Thread, ThreadDetail } from "../../lib/types.ts";
+import type { ChangedFile, Changes, Commit, DiffFile, Step, Thread, ThreadDetail } from "../../lib/types.ts";
+import { Avatar } from "../Avatar.tsx";
 import { ChangeTiles } from "../visual/ChangeTiles.tsx";
 import { ReachOf } from "./diff-reach.tsx";
 import { ChgNotes, ChgSize, ChgTags, DiffView, PathParts, fetchDiff, toggleOpen, useDiffThread, useDiffs, useOpenKey, writable } from "./diff-view.tsx";
@@ -212,6 +214,86 @@ export function StepDiff({ st, s, canWrite }: { st: Step; s: Thread | ThreadDeta
         </div>
       ))}
     </>
+  );
+}
+
+// A run of its edits in its conversation (Convo's Diffs switch): each file each step changed, with its diff, the
+// diffs fetched only once the run scrolls near (a long turn has dozens). A run shows its first RUN edits, and a long
+// diff its first FOLD lines, until you ask for the rest. Its lines take comments as a step's do, but as diffs of
+// their own ("e:"), so the box opens only under the one you clicked.
+const RUN = 3;
+const FOLD = 12;
+export function EditsBubble({ list, s, more, canWrite }: { list: Step[]; s: Thread | ThreadDetail; more?: boolean; canWrite?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  const runKey = `ed:${list[0].id}`;
+  const all = useOpenKey(runKey);
+  useEffect(() => {
+    if (near || !box.current) return;
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setNear(true), { rootMargin: "600px 0px" });
+    io.observe(box.current);
+    return () => io.disconnect();
+  }, [near]);
+  const shown = all || list.length <= RUN + 1 ? list : list.slice(0, RUN);
+  return (
+    <div ref={box} className={`cmt cmt-agent cmt-edits${more ? " is-more" : ""}`}>
+      <Avatar agent={s.agent} size="av--sm" />
+      <div className="cmt-wide">
+        {shown.map((st) => (
+          <EditOf key={st.id} st={st} s={s} near={near} can={canWrite ?? writable(s as Thread)} />
+        ))}
+        {shown.length < list.length && (
+          <button className="ed-more ed-run" type="button" data-edits-all={list[0].id} onClick={() => toggleOpen(runKey, true)}>
+            Show {plural(list.length - shown.length, "more edit")}
+          </button>
+        )}
+        <div className="cmt-meta">
+          <span>{clock(list[0].at)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+function EditOf({ st, s, near, can }: { st: Step; s: Thread | ThreadDetail; near: boolean; can: boolean }) {
+  useDiffThread(s.id);
+  const key = stepKey(st);
+  const d = useDiffs((x) => x.diffs[key]);
+  useEffect(() => {
+    if (near) void fetchDiff(s.id, key, `/steps/${encodeURIComponent(st.id)}/diff`);
+  }, [near, key, s.id]);
+  const files: Partial<DiffFile>[] = d?.files?.length ? d.files : st.files || [];
+  return (
+    <>
+      {files.map((f) => (
+        <div className="ed-file" key={f.path}>
+          <p className="dv-file">
+            <span className="chg-path" title={f.path}>
+              <PathParts p={f.path} />
+            </span>
+            <ChgTags f={f} />
+            {f.nodiff ? null : <ChgSize add={f.add} del={f.del} />}
+          </p>
+          {d?.error ? <DiffView f={d} /> : d?.files ? <EditLines f={f} k={`e:${st.id}|${f.path}`} can={can} thread={s.id} /> : <DiffView f={null} />}
+        </div>
+      ))}
+    </>
+  );
+}
+// `k`: which diff it is ("e:<step>|<path>"): what its "Show all" opens and, when `can`, what its lines' comments
+// are on.
+function EditLines({ f, k, can, thread }: { f: Partial<DiffFile>; k: string; can: boolean; thread: string }) {
+  const all = useOpenKey(k);
+  const rows = ((f.hunks || []) as { lines: string[] }[]).reduce((n, h) => n + h.lines.length, 0);
+  const cut = rows > FOLD + 3 && !all;
+  return (
+    <div className={cut ? "ed-cut" : undefined}>
+      <DiffView f={f} at={can ? k : null} thread={thread} />
+      {cut && (
+        <button className="ed-more" type="button" data-edit-all={k} onClick={() => toggleOpen(k, true)}>
+          Show all {rows} lines
+        </button>
+      )}
+    </div>
   );
 }
 
