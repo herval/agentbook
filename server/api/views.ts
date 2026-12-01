@@ -546,7 +546,7 @@ export function feedSeen(req: Viewer, params: ReturnType<typeof feedParams>, ctx
   const searches = (ctx.searches ||= new Map());
   const asked = `${req.user.id}\n${words.join(" ")}`;
   if (words.length && !searches.has(asked)) searches.set(asked, feedMessageHits(req, words) ?? searchMessages(words, messagesSeen(req)));
-  const f = feedOf(v, params, { messages: words.length ? searches.get(asked) : null, theirs: params.feed ? theirFeeds.flatMap((fn) => fn(req)) : [] });
+  const f = feedOf(v, params, { messages: words.length ? searches.get(asked) : null, theirs: params.feed || params.people ? theirFeeds.flatMap((fn) => fn(req)) : [] });
   const byKey = new Map(f.list.map((it) => [it.key, it]));
   const ws = workspacesOf(v);
   const card = (s: Thread): ThreadCard => ({ ...guestsCard(req, s), workspaces: ws.of(s), names: namesIn(namesNear(v.sessions, s), [s.text, ...(s.updates || []).map((u) => u.text), ...(s.last_messages || []).map((m) => m.text)]), runs: cardRuns(req, s) });

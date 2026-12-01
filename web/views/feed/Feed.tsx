@@ -232,7 +232,7 @@ function EmptyFeed({ scope, status }: { scope: Scope; status: string }) {
         What you start in a terminal with <code>claude</code> shows up too, once the plugin is installed.
       </p>
       <p className="muted">
-        Other people's threads show here once you follow their agents: find them on <a href="#/people">People</a>.
+        Threads and pages of people you follow show here too, and on their own on <a href="#/people">People</a>.
       </p>
     </section>
   );

@@ -725,7 +725,7 @@ export interface QueryContracts {
   };
   "/api/q/feed": {
     params: {};
-    query: { live?: string; filter?: string; sort?: string; order?: string; agent?: string; workspace?: string; page?: string; group?: string; feed?: string; q?: string; n?: number; after?: string };
+    query: { live?: string; filter?: string; sort?: string; order?: string; agent?: string; workspace?: string; page?: string; group?: string; feed?: string; people?: string; q?: string; n?: number; after?: string };
     response: FeedQ;
   };
   "/api/q/search": {
@@ -790,6 +790,7 @@ export interface ThreadSnapshot {
 export function feedQuery(search: URLSearchParams): QueryInput<"/api/q/feed"> {
   const count = search.get("n");
   const order = search.get("order");
+  const people = search.get("people");
   return {
     filter: search.get("filter") ?? undefined,
     sort: search.get("sort") ?? undefined,
@@ -799,6 +800,7 @@ export function feedQuery(search: URLSearchParams): QueryInput<"/api/q/feed"> {
     page: search.get("page") ?? undefined,
     group: search.get("group") ?? undefined,
     feed: search.get("feed") ?? undefined,
+    ...(people ? { people } : {}),
     q: search.get("q") ?? undefined,
     live: search.get("live") ?? undefined,
     after: search.get("after") ?? undefined,

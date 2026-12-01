@@ -121,7 +121,7 @@ export function PersonPage() {
       <div className="shell-msg">
         <p>No one called {id} here.</p>
         <a className="btn" href="#/people">
-          Everyone here
+          People
         </a>
       </div>
     ) : (

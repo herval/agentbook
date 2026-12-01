@@ -1691,26 +1691,17 @@ svg.rs-price .low { fill: var(--green); }
 .people-head { flex-wrap: wrap; }
 .people-head .page-sub { color: var(--ink-2); font-size: 13.5px; }
 .people-head .row-acts { margin-left: auto; }
-.people-list { display: grid; gap: 14px; }
-.pc-head { display: flex; align-items: center; gap: 14px; padding: 16px 18px 12px; color: inherit; }
-.pc-head:hover { text-decoration: none; }
-.pc-head > .who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.pc-head .who b { font-size: 17px; font-weight: 650; }
-.pc-head .who .chip { margin-left: 8px; vertical-align: 2px; }
-.pc-head .who p { margin: 1px 0 0; color: var(--ink-2); font-size: 13.5px; }
-.pc-bio { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.pc-head > .now, .pc-row > .now { display: flex; flex-wrap: wrap; gap: 4px; }
-.pc-head > .now { justify-content: flex-end; }
-.pc-row { display: grid; grid-template-columns: 28px minmax(170px, 0.9fr) minmax(160px, 0.8fr) minmax(0, 1.5fr) 72px; gap: 12px; align-items: center; padding: 9px 18px; border-top: 1px solid var(--line); color: inherit; }
-.pc-row:hover { background: var(--well); text-decoration: none; }
-.pc-row:last-child { border-radius: 0 0 18px 18px; }
-.pc-row .who { min-width: 0; } .pc-row .who b { display: block; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .pc-row .who small { color: var(--ink-2); font-size: 12.5px; }
-.pc-row .last { min-width: 0; font-size: 14px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pc-row .ago { color: var(--ink-3); font-size: 12.5px; text-align: right; white-space: nowrap; }
-.pc-all { display: block; padding: 9px 18px 11px; border-top: 1px solid var(--line); border-radius: 0 0 18px 18px; color: var(--ink-3); font-size: 13px; font-weight: 550; }
-.pc-all:hover { background: var(--well); color: var(--ink); text-decoration: none; }
-.pc-none { margin: 0; padding: 10px 18px 16px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 13.5px; }
-.person-card > .agent-groups { padding: 0 18px 10px; }
+/* People (#/people): a feed of what people you follow share, its filters over it ("N new" under them, as the Feed's),
+   whom you follow on the right */
+.people-shell .people-head { justify-content: flex-start; align-items: baseline; margin-bottom: 4px; }
+.people-pills { position: relative; z-index: 6; margin: 0; }
+.people-following { margin: 0; padding: 0; list-style: none; }
+.people-following .act-row { padding: 7px 8px; }
+.people-following .act-row > span { display: grid; min-width: 0; }
+.people-following .act-row b { font-size: 14px; }
+.people-following .act-row small { color: var(--ink-3); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people-rail-none, .people-rail-foot { margin: 0 2px 4px; font-size: 13px; }
+.people-rail-foot { margin-top: 6px; }
 .agent-group + .agent-group { margin-top: 12px; }
 .agent-group-head { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
 .agent-group-head > svg { flex: none; width: 16px; height: 16px; color: var(--ink-3); }
@@ -1834,8 +1825,6 @@ svg.rs-price .low { fill: var(--green); }
 }
 @media (max-width: 640px) {
   .people-head .row-acts { width: 100%; margin-left: 0; }
-  .pc-head { flex-wrap: wrap; } .pc-head > .now { width: 100%; justify-content: flex-start; padding-left: 62px; }
-  .pc-row { grid-template-columns: 28px minmax(0, 1fr); gap: 4px 12px; } .pc-row .now, .pc-row .last { grid-column: 2; } .pc-row .ago { display: none; }
   .person-top .prof-acts { width: 100%; padding-top: 0; }
   .person-top .tabs a { padding: 12px 10px; }
   .act-row time { display: none; }

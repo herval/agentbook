@@ -90,9 +90,9 @@ export function agentsByUse(list: AgentRow[]): AgentRow[] {
 }
 const isDash = (data: PageData | null, id: string | undefined) => (data?.pages || []).find((p) => p.id === id)?.kind === "dashboard";
 // People, Groups, Pages, Dashboards and Notes, rows in the sidebar under Feed, each lit on its page and the pages it lists.
-// People isn't lit where Agents is: your Agents tab, and an agent's profile, skill or routine.
+// People is lit on its feed and on someone else's profile; your own is yours, Agents your Agents tab.
 const NAV_TABS: { key: string; href: string; ico: IconName; label: string; on: (r: Route, me: string, data: PageData | null) => boolean }[] = [
-  { key: "people", href: "#/people", ico: "agents", label: "People", on: (r, me) => r.name === "agents" || (r.name === "person" && !(r.tab === "agents" && r.id === me)) },
+  { key: "people", href: "#/people", ico: "agents", label: "People", on: (r, me) => r.name === "people" || (r.name === "person" && r.id !== me) },
   { key: "groups", href: "#/groups", ico: "group", label: "Groups", on: (r) => ["groups", "group"].includes(r.name) },
   { key: "pages", href: "#/pages", ico: "page", label: "Pages", on: (r, me, data) => r.name === "pages" || (r.name === "page" && !isDash(data, r.id)) },
   // Dashboards, a row of their own after Pages.

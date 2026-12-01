@@ -412,6 +412,14 @@ try {
   check(onFeed?.rec?.username === "alice" && onFeed.rec.agent?.name && onFeed.rec.last?.text === "AGENT-SAID the tests pass.", `her agent's thread is in bob's feed, read only, as her door sent it (${JSON.stringify(onFeed?.rec)?.slice(0, 300)})`);
   check(!!theirKey(onFeed?.keys || [], T.public) && !!theirKey(onFeed?.keys || [], P.public) && !theirKey(onFeed?.keys || [], T.private) && !theirKey(onFeed?.keys || [], P.private), "and her public thread and page, never her private ones");
   check(!!theirKey((await feedKeys("TALK-public")).keys, T.public) && !theirKey((await feedKeys("TALK-public")).keys, thread?.id), "searching his feed finds hers too");
+  // People (#/people): what the people bob follows share, and nothing of his own (a talk of his is on his feed).
+  const bobsOwn = (await post(bob, "/api/talks", { text: "BOB-OWN a talk of bob's" })).id;
+  const peopleKeys = async (qs = ""): Promise<string[]> => (await get(bob, `/api/q/feed?people=1&sort=activity&n=100${qs}`)).list || [];
+  const onPeople = await peopleKeys();
+  check(!!bobsOwn && (await feedKeys()).keys.includes(`thread:${bobsOwn}`) && !!theirKey(onPeople, T.public) && !!theirKey(onPeople, P.public) && !!theirKey(onPeople, thread?.id) && onPeople.every((k) => k.startsWith("their:")), `People has her public thread, page and her agent's thread, and nothing of bob's own (${onPeople.join(", ")})`);
+  const peoplePages = await peopleKeys("&filter=pages");
+  check(!!theirKey(peoplePages, P.public) && !theirKey(peoplePages, T.public), "People's Pages filter has her page alone");
+  check(!!theirKey(await peopleKeys("&q=TALK-public"), T.public) && !theirKey(await peopleKeys("&q=TALK-public"), P.public), "searching People finds hers");
   const offFeed = await post(bob, `/api/agents/${encodeURIComponent(agentThere?.ref)}/follow`, { follow: false });
   check(offFeed.status === 200 && offFeed.follow?.on === false, `bob takes it out of his feed (${offFeed.status} ${offFeed.error || ""})`);
   check((await has([thread?.id, thread?.agent])) && (await things()).agents?.find((a: Json) => a.id === thread?.agent)?.follow?.on === false, "it and its thread stay on his page, out of his feed");
@@ -421,6 +429,7 @@ try {
   const unfollowed = await post(bob, "/api/people/alice/follow", { follow: false });
   const keysUnfollowed = (await feedKeys()).keys;
   check(unfollowed.status === 200 && !keysUnfollowed.some((k) => k.startsWith("their:")) && (await has([T.public, thread?.id])), `bob unfollows alice: nothing of hers in his feed, all of it on her profile still (${unfollowed.status} ${unfollowed.error || ""})`);
+  check(!(await peopleKeys()).length, "nor on People");
   await post(bob, "/api/people/alice/follow", { follow: true });
   const keysBack = (await feedKeys()).keys;
   check(!!theirKey(keysBack, T.public) && !!theirKey(keysBack, thread?.id), "follows her again: it's all back");

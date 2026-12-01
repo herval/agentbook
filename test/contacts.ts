@@ -112,6 +112,8 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000): Promise<T> => {
 };
 const sees = async (who: Person, id: string) => (await who.get(`/api/sessions/${encodeURIComponent(id)}`)).status === 200;
 const inFeed = async (who: Person, id: string) => ((await who.get("/api/q/feed?feed=1&n=100")).list || []).includes(`thread:${id}`);
+// On People (#/people): what the people they follow share, nothing of their own.
+const onPeople = async (who: Person, id: string) => ((await who.get("/api/q/feed?people=1&sort=activity&n=100")).list || []).includes(`thread:${id}`);
 const bell = async (who: Person) => ((await stateOf(who.get)).added || []) as Json[];
 const contacts = async (who: Person) => (await who.get("/api/contacts")) as Json;
 const isContact = async (who: Person, of: string) => !!(await contacts(who)).contacts?.some((c) => c.user === of);
@@ -160,6 +162,7 @@ async function serverPart() {
     check((await alice.get("/api/people/herval")).contact?.following && (await isContact(alice, "herval")), "and she follows him");
     check((await bell(alice)).some((x) => x.kind === "contact" && x.by === "herval"), "her bell says he said yes");
     check((await sees(alice, "sess-a")) && (await inFeed(alice, "sess-a")) && !(await sees(alice, "sess-b")), "she sees his public thread, in her feed, and not his private one");
+    check((await onPeople(alice, "sess-a")) && !(await onPeople(herval, "sess-a")), "it's on her People too, and not on his: People has nothing of your own");
     check((await contact(alice, "herval", "ask")).status === 409, "asking again says they're contacts already");
 
     // Each asks the other: a contact, without anyone saying yes.
@@ -225,7 +228,7 @@ async function serverPart() {
     await contact(herval, "bob", "yes");
     await bob.post(`/api/agents/${claude}/follow`, { follow: false });
     await server.restart("agentbook-server");
-    check((await isContact(herval, "bob")) && (await bob.get(`/api/agents/${claude}`)).follow?.on === false && (await sees(bob, "sess-a")) && !(await inFeed(bob, "sess-a")), "after agentbook-server restarts, contacts and follows are as they were");
+    check((await isContact(herval, "bob")) && (await bob.get(`/api/agents/${claude}`)).follow?.on === false && (await sees(bob, "sess-a")) && !(await inFeed(bob, "sess-a")) && !(await onPeople(bob, "sess-a")), "after agentbook-server restarts, contacts and follows are as they were (an agent off his feed is off his People too)");
   } finally {
     server.kill("SIGKILL");
   }

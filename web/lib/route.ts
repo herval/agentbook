@@ -49,7 +49,9 @@ export function parseRoute(hash: string = location.hash): Route {
   if (/^\/worktrees\/?(?:\?.*)?$/.test(h)) return scoped("worktrees");
   // A pull request's or a branch's page is its worktree's, where an old #/wip/<its id> goes.
   if ((m = h.match(/^\/(wip|worktrees)\/([^/?]+)/))) return { name: "worktree", id: m[2], old: m[1] === "wip" };
-  if (/^\/(?:agents|people)\/?$/.test(h)) return { name: "agents" };
+  // People: what the people you follow share. #/agents, your agents, is your profile's Agents tab now (Agents.tsx).
+  if (/^\/people\/?$/.test(h)) return { name: "people" };
+  if (/^\/agents\/?$/.test(h)) return { name: "agents" };
   if (/^\/agents\/new\/?$/.test(h)) return { name: "connect", code: "" };
   if ((m = h.match(/^\/agents\/([^/]+)\/skills\/(.+)$/))) return { name: "skill", id: m[1], skill: m[2] };
   if ((m = h.match(/^\/agents\/([^/]+)\/routines\/(.+)$/))) return { name: "routine", id: m[1], job: m[2] };

@@ -31,6 +31,8 @@ export interface FeedThread {
   agent?: string | null;
   agents?: string[];
   talk?: boolean;
+  // Yours (a thread of your agents', a talk of yours) or someone else's on your page.
+  mine?: boolean | null;
   workspace?: string | null;
   machine?: string;
   root?: string | null;
@@ -138,6 +140,8 @@ export interface FeedParams {
   scope: Record<ScopeKey, string[]>;
   q: string;
   feed?: boolean;
+  // People's own feed (#/people): only what people you follow share with you, nothing of yours.
+  people?: boolean;
 }
 // What searching every message found (main.ts's searchMessages): the words some message has as typed, and, by
 // thread, the words its messages have as typed and with typos, and the message that has the most.
@@ -196,7 +200,8 @@ const hiddenAgent = (a: FeedView["agents"][number] | undefined) => !!a && a.mine
 
 // The address's narrowing: `?filter=working&sort=activity&agent=a,b&workspace=w&page=p&group=g&q=words`. `feed=1`: it's your feed,
 // so of others' threads only what reaches you (not in the view's `offFeed`: an agent you follow, what you're in); an agent's
-// profile, a group's or a workspace's page and a search list every thread you see.
+// profile, a group's or a workspace's page and a search list every thread you see. `people=1`: People's feed, only
+// others' things that reach your feed: contacts' from elsewhere (`theirs`), and others' threads on your page.
 export function feedParams(query: URLSearchParams | Record<string, string>): FeedParams {
   const get = (k: string): string => (isQuery(query) ? query.get(k) : query[k]) ?? "";
   const filter = FEED_FILTERS.includes(get("filter")) ? get("filter") : "all";
@@ -204,11 +209,11 @@ export function feedParams(query: URLSearchParams | Record<string, string>): Fee
   const sort: FeedSort = (FEED_SORTS as readonly string[]).includes(rawSort) ? (rawSort as FeedSort) : "started";
   const order = get("order") === "inbox" ? "inbox" : "";
   const scope = Object.fromEntries(SCOPE_KEYS.map((k) => [k, [...new Set(String(get(k)).split(",").filter(Boolean))].slice(0, 50)])) as Record<ScopeKey, string[]>;
-  return { filter, sort, ...(order ? { order } : {}), scope, q: String(get("q")).slice(0, 200), feed: get("feed") === "1" };
+  return { filter, sort, ...(order ? { order } : {}), scope, q: String(get("q")).slice(0, 200), feed: get("feed") === "1", ...(get("people") === "1" ? { people: true } : {}) };
 }
 const isQuery = (q: URLSearchParams | Record<string, string>): q is URLSearchParams => typeof q.get === "function";
 // The same, as a key: two pages asking for the same feed get the same answer.
-export const feedKey = ({ filter, sort = "started", order = "", scope, q, feed = false }: FeedParams): string => JSON.stringify([filter, order, SCOPE_KEYS.map((k) => [...scope[k]].sort()), q, ...(feed ? ["feed"] : []), ...(sort !== "started" ? [sort] : [])]);
+export const feedKey = ({ filter, sort = "started", order = "", scope, q, feed = false, people = false }: FeedParams): string => JSON.stringify([filter, order, SCOPE_KEYS.map((k) => [...scope[k]].sort()), q, ...(feed ? ["feed"] : []), ...(people ? ["people"] : []), ...(sort !== "started" ? [sort] : [])]);
 
 // What a search looks through of a thread, as the page did: its title, label, repo, branch, text, prompt, results
 // and latest messages. Every message is searched too (`messages`, main.ts's searchMessages).
@@ -351,7 +356,9 @@ export interface Feed<T = FeedThread, P = FeedPage, L = FeedLaunch, R extends Fe
   search: ReturnType<typeof searchOf>;
 }
 // `theirs`: contacts' things from other agentbooks that reach you, for your feed (never in the view, which agents read).
-export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V, { filter = "all", sort = "started", order = "", scope, q = "", feed = false }: FeedParams, { messages = null, theirs = [] }: { messages?: MessageHits | null; theirs?: R[] } = {}): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>> {
+// `people`: those, and others' threads on your page that reach your feed (People's feed): nothing of yours, and nothing
+// narrows them but status and search.
+export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V, { filter = "all", sort = "started", order = "", scope, q = "", feed = false, people = false }: FeedParams, { messages = null, theirs = [] }: { messages?: MessageHits | null; theirs?: R[] } = {}): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>> {
   const agents = new Map(v.agents.map((a) => [a.id, a]));
   const ws = workspacesOf(v);
   const search = q ? searchOf(v, q, messages) : null;
@@ -361,11 +368,14 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const inScope = <X>(by: Record<ScopeKey, (x: X) => string[]>, x: X, except: (k: ScopeKey) => boolean = () => false) => SCOPE_KEYS.every((k) => except(k) || !scope[k].length || by[k](x).some((id) => scope[k].includes(id)));
   // Not your hidden agents' threads, unless it's narrowed to one of them (its profile).
   // On your feed, of others' threads only what reaches you (not `offFeed`), unless you search.
-  const reaches = (s: FeedThread) => !feed || !!search || !v.offFeed?.has(s.id);
+  // On People's, someone else's on your page that reaches your feed, and nothing of yours (a talk is yours when it says
+  // so; a thread of an agent's unless it says it isn't).
+  const others = (s: FeedThread) => (s.talk ? !s.mine : s.mine === false);
+  const reaches = (s: FeedThread) => (people ? others(s) && !v.offFeed?.has(s.id) : !feed || !!search || !v.offFeed?.has(s.id));
   const items: ThreadIn<V>[] = [...v.sessions, ...(v.talks || [])].filter((s) => reaches(s) && (!search || search.finds(s)) && (!hiddenAgent(agents.get(s.agent)) || scope.agent.includes(s.agent)));
   const pageMatches = (p: FeedPage) => !search || search.pageFinds(p);
   // The pages it can show: none when narrowed to an agent, a workspace or a group (a page isn't in one).
-  const feedPages: PageIn<V>[] = scope.agent.length || scope.workspace.length || scope.group.length ? [] : (v.pages || []).filter((p) => (scope.page.length ? scope.page.includes(p.id) : p.followed) && pageMatches(p));
+  const feedPages: PageIn<V>[] = people || scope.agent.length || scope.workspace.length || scope.group.length ? [] : (v.pages || []).filter((p) => (scope.page.length ? scope.page.includes(p.id) : p.followed) && pageMatches(p));
   // An archived page, and one whose latest update you archived (`feed_archived`, until it changes), are under Archived.
   const away = (p: FeedPage) => !!p.archived || !!p.feed_archived;
   const shownPages = ["all", "pages"].includes(filter) ? feedPages.filter((p) => !away(p)) : filter === "archived" ? feedPages.filter(away) : [];
@@ -381,11 +391,11 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const narrowed = SCOPE_KEYS.some((k) => scope[k].length);
   const theirIn = (r: FeedTheir, f: string) => (r.type === "page" ? ["all", "pages"].includes(f) : f !== "pages" && f !== "tasks" && inFilter({ id: r.id, effective: r.state || "done", finished: !!r.finished }, f));
   // The inbox only handles local thread records. A read-only contact card has no triage actions.
-  const theirsShown = feed && order !== "inbox" && !narrowed ? theirs.filter((r) => !search || search.terms.every((t) => found(theirHay(r), t))) : [];
+  const theirsShown = (people || (feed && !narrowed)) && order !== "inbox" ? theirs.filter((r) => !search || search.terms.every((t) => found(theirHay(r), t))) : [];
   const theirList = theirsShown.filter((r) => theirIn(r, filter));
 
   const threads = filter === "pages" || filter === "tasks" ? [] : items.filter((s) => inFilter(s, filter) && inScope(of, s));
-  const launches: LaunchIn<V>[] = ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !l.post && !l.archived && inScope(launchOf, l)) : [];
+  const launches: LaunchIn<V>[] = !people && ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !l.post && !l.archived && inScope(launchOf, l)) : [];
   type Item = FeedItem<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>>;
   const listed: Exclude<Item, { kind: "launch" }>[] = [...threads.map((s) => ({ key: `thread:${s.id}`, kind: "thread" as const, x: s })), ...shownPages.map((p) => ({ key: `page:${p.id}`, kind: "page" as const, x: p })), ...shownTasks.map((t) => ({ key: `task:${t.id}`, kind: "task" as const, x: t })), ...theirList.map((r) => ({ key: `their:${r.id}`, kind: "their" as const, x: r }))];
   for (const it of listed) it.sort = order === "inbox" ? inboxSortKey(it as Exclude<FeedItem, { kind: "launch" }>) : sortKey(it as Exclude<FeedItem, { kind: "launch" }>, sort);
@@ -398,8 +408,9 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const states = ["all", "unread", "working", "needs", "idle", "done"];
   if (feedPages.some((p) => !away(p)) || theirsShown.some((r) => r.type === "page") || filter === "pages") states.push("pages");
   if (feedTasks.some((t) => !t.feed_archived) || filter === "tasks") states.push("tasks");
-  if (filter === "hidden" || v.sessions.some((s) => s.hidden && !s.archived)) states.push("hidden");
-  states.push("archived");
+  // Nothing of theirs is hidden or archived: People's feed has neither.
+  if (!people && (filter === "hidden" || v.sessions.some((s) => s.hidden && !s.archived))) states.push("hidden");
+  if (!people) states.push("archived");
   const counts = { states: Object.fromEntries(states.map((f) => [f, stateN(f)])), threads: threads.length + theirList.filter((r) => r.type === "thread").length, pages: shownPages.length + theirList.filter((r) => r.type === "page").length, tasks: shownTasks.length };
 
   // The agent and workspace menus: how many each would show, in the status picked, as the other menus narrow it.
@@ -431,7 +442,7 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
     }
   }
   // On the feed, a page's own card counts too.
-  if (!scope.agent.length && !scope.workspace.length) for (const p of v.pages || []) if (pageMatches(p) && (away(p) ? filter === "archived" : ["all", "pages"].includes(filter))) bump(menus.ctx, `page:${p.id}`);
+  if (!people && !scope.agent.length && !scope.workspace.length) for (const p of v.pages || []) if (pageMatches(p) && (away(p) ? filter === "archived" : ["all", "pages"].includes(filter))) bump(menus.ctx, `page:${p.id}`);
   return { list, counts, menus, search };
 }
 
