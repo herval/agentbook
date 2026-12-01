@@ -22,7 +22,7 @@ import { ThreadPeople, VisCorner, levelOf } from "../../components/Visibility.ts
 import { WsChip } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { Bubble, SaidText } from "../../components/thread/Bubble.tsx";
-import { Fold } from "../../components/Fold.tsx";
+import { CONVO_PX, Fold } from "../../components/Fold.tsx";
 import { GuestLive, PingToggle, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
 import { AskBlock, InConvo, askSpot } from "../../components/post/Ask.tsx";
 import { Actions } from "../../components/thread/Actions.tsx";
@@ -299,14 +299,23 @@ export function TalkCard({ thread: s }: { thread: Thread }) {
       <Actions thread={s} />
       {showComments && (
         <div className="comments">
-          {typeof s.messages === "number" && s.messages > msgs.length && (
-            <a className="more-c" href={href}>
-              View all {s.messages} replies
-            </a>
-          )}
-          {talkConvo(s, msgs, qs).map((c) => (
-            <Fragment key={c.key}>{c.node}</Fragment>
-          ))}
+          {(() => {
+            const viewAll =
+              typeof s.messages === "number" && s.messages > msgs.length ? (
+                <a className="more-c" href={href}>
+                  View all {s.messages} replies
+                </a>
+              ) : null;
+            const convo = talkConvo(s, msgs, qs);
+            if (!convo.length) return viewAll;
+            return (
+              <Fold id={`${s.id}:convo`} end max={CONVO_PX} top={viewAll}>
+                {convo.map((c) => (
+                  <Fragment key={c.key}>{c.node}</Fragment>
+                ))}
+              </Fold>
+            );
+          })()}
           <GuestLive s={s} />
           <TalkReplyBox s={s} msgs={msgs} />
         </div>

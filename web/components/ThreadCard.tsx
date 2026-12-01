@@ -14,7 +14,7 @@ import type { FeedList, LaunchRow as Launch, PageRow, Question, TheirCard, Threa
 import { webUrl, ago } from "../lib/format.ts";
 import { Avatar } from "./Avatar.tsx";
 import { ErrorBox } from "./ErrorBox.tsx";
-import { Fold } from "./Fold.tsx";
+import { CONVO_PX, Fold } from "./Fold.tsx";
 import { Icon } from "./Icon.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { askerOf, askSpot, AskBlock, InConvo, threadQs, WaitingElsewhere, waitsElsewhere } from "./post/Ask.tsx";
@@ -119,6 +119,12 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
   ].sort((a, b) => a.at.localeCompare(b.at));
   const waiting = !qs.some((q) => q.post === s.id) && waitsElsewhere(s);
   const n = typeof s.messages === "number" ? s.messages : 0;
+  const viewAll =
+    n > msgs.length ? (
+      <a className="more-c" href={threadHref(s.id, "messages=all")}>
+        View all {n} messages
+      </a>
+    ) : null;
   const isNeeds = qs.length > 0 || s.effective === "needs";
   const postStateCls = [
     "card post",
@@ -151,14 +157,15 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
       </Fold>
       <Actions thread={s} />
       <div className="comments">
-        {n > msgs.length && (
-          <a className="more-c" href={threadHref(s.id, "messages=all")}>
-            View all {n} messages
-          </a>
+        {convo.length ? (
+          <Fold id={`${s.id}:convo`} end max={CONVO_PX} top={viewAll}>
+            {convo.map((c) => (
+              <Frag key={c.key}>{c.el}</Frag>
+            ))}
+          </Fold>
+        ) : (
+          viewAll
         )}
-        {convo.map((c) => (
-          <Frag key={c.key}>{c.el}</Frag>
-        ))}
         <LiveLine s={s} />
         <GuestLive s={s} />
         {waiting && (

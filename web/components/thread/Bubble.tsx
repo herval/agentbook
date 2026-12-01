@@ -1,7 +1,7 @@
 // A message in a thread's conversation (the old page's bubble): yours or its agent's, a guest's, a routine's run, a
 // slash command's output, a file it sent; with what agentbook draws for a reply (its turn's shape, link cards, the
 // replies it suggests), a message that couldn't be delivered, and what you sent on the side.
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { agentName, drivenBy, inactiveAgent, kindCaps, postOwner, runtimeOfRow, typedIn } from "../../lib/agents.ts";
@@ -19,7 +19,6 @@ import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { StatusChip } from "../Chips.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
-import { useTaller } from "../Fold.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import type { MdRun } from "../Markdown.tsx";
@@ -64,9 +63,7 @@ function RoutineName({ rt, s }: { rt: NonNullable<Message["routine"]>; s: Thread
 // ab_verdict's folds under it, ShapedBody). Only when folding hides most of it: folded, it
 // shows about 8 lines, so it folds past 16, and a thread's last, what you open it to read, past 32.
 const folds = (m: Message, last: boolean) => (m.via === "terminal" || (m.from !== "human" && !m.command && !m.file_id)) && linesOf(m.text) > (last ? 32 : 16);
-// On a card in a list (`card`), a glance at its thread, any message folds once it's drawn taller than this, yours
-// too, and a reply's verdict and what it made with it: to about 4 lines (.cmt-brief in agentbook.css).
-const BRIEF_PX = 180;
+// On a card in a list (`card`) none folds on its own: the card's conversation folds as a whole, to its newest (Fold).
 
 // The folder Claude Code says it doesn't trust, in why it wouldn't start, wake or resume a session.
 export const untrustedIn = (error: string | null | undefined) => /Workspace not trusted\. Run `claude` in (.+?) once and accept/.exec(error || "")?.[1] || null;
@@ -391,22 +388,19 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
   const detailFiles = useApp((st) => (st.open?.detail?.id === s.id ? st.open.detail.files : null));
   const onPage = useApp((st) => st.route.name === "session" && st.route.id === s.id);
   const open = useMsgOpen(m.id);
-  const bub = useRef<HTMLDivElement>(null);
-  const tall = useTaller(bub, BRIEF_PX, card);
-  const brief = card ? "cmt-brief" : "";
   const rt = routineOfMsg(m, t);
   if (rt) {
     // Its prompt, the same every run: a long one folds, last or not.
     const text = m.text.replace(ROUTINE_HEAD, "");
-    const long = card ? tall : linesOf(text) > 16;
+    const long = !card && linesOf(text) > 16;
     const isOpen = long && open;
     return (
-      <div className={`cmt cmt-rt ${brief} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`}>
+      <div className={`cmt cmt-rt ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`}>
         <span className="av av--sm av--rt">
           <Icon name="repeat" />
         </span>
         <div className="cmt-wide">
-          <div ref={bub} className="cmt-bub">
+          <div className="cmt-bub">
             <b>
               <RoutineName rt={rt} s={t} /> <span className="via">a routine</span>
             </b>
@@ -430,10 +424,10 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
     const targetG = m.guest ? (s.guests || []).find((x) => x.id === m.guest) : null;
     const targetLabel = targetG?.label || (targetG ? agentName(targetG.agent) : s.label || agentName(s.agent));
     const fromPeer = together(t).find((x) => x.id === m.ping.from_post);
-    const long = card ? tall : linesOf(text) > 16;
+    const long = !card && linesOf(text) > 16;
     const isOpen = long && open;
     return (
-      <div className={`cmt cmt-rt cmt-ping ${brief} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={fromPeer ? hueVars(fromPeer.agent) : undefined}>
+      <div className={`cmt cmt-rt cmt-ping ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={fromPeer ? hueVars(fromPeer.agent) : undefined}>
         {fromPeer ? (
           <Avatar agent={fromPeer.agent} size="av--sm" />
         ) : (
@@ -442,7 +436,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
           </span>
         )}
         <div className="cmt-wide">
-          <div ref={bub} className="cmt-bub">
+          <div className="cmt-bub">
             <b>
               {m.ping.from_label} → {targetLabel}{" "}
               <span className="via">
@@ -570,16 +564,15 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
     </div>
   ) : null;
   // One with its turn's shape folds in it (ShapedBody), so what it made stays in view; a long one without, as before.
-  // On a card, any tall one folds whole.
-  const long = card ? !failure && tall : !failure && !shaped && folds(m, last);
+  const long = !card && !failure && !shaped && folds(m, last);
   const isOpen = long && open;
   const retry = failure && canAct && s.state === "idle" && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
   const picks = raw ? [] : (m.shape?.replies || []).filter((r) => !failure || r !== "Retry");
   return (
-    <div data-msg={m.id} className={`cmt ${you ? "" : "cmt-agent"} ${m.command && !you ? "cmt-cmd" : ""} ${shaped ? "cmt-shaped" : ""} ${framed ? "cmt-framed" : ""} ${brief} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={g ? hueVars(aid) : undefined}>
+    <div data-msg={m.id} className={`cmt ${you ? "" : "cmt-agent"} ${m.command && !you ? "cmt-cmd" : ""} ${shaped ? "cmt-shaped" : ""} ${framed ? "cmt-framed" : ""} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={g ? hueVars(aid) : undefined}>
       {you ? sender ? <PersonAvatar who={sender} /> : <YouAvatar /> : <Avatar agent={aid} size="av--sm" />}
       <div className="cmt-wide">
-        <div ref={bub} className={failure ? undefined : "cmt-bub"}>
+        <div className={failure ? undefined : "cmt-bub"}>
           {failure ? (
             <TurnRetryBox title={failure.title} text={failure.text} onRetry={retry ? () => sayToThread(s.id, "Retry", { toastIt: false }) : undefined} />
           ) : (
