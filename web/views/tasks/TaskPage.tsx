@@ -20,7 +20,7 @@ import { linked } from "../../components/thread/Plain.tsx";
 import { GroupChip, PgIco, WsChip } from "../../components/tasks/Chips.tsx";
 import { SetChanges, setChangesCount, setChgParts, setStory, TaskShipCard, type HistEvent } from "../../components/tasks/ShipCard.tsx";
 import { TaskEditForm, TaskFaces, TaskSource, TaskSourceNote, TaskTick } from "../../components/tasks/TaskRow.tsx";
-import { addTaskPerson, atNames, connectorName, deleteTask, editTask, groupById, leaveTask, linkableThreads, linkPage, linkThread, me, pageById, removeTaskPerson, setUi, taskById, taskMine, taskPageIds, taskPagesOf, taskPeople, taskStatus, threadsOnTask, useTasksUi } from "../../components/tasks/tasks.ts";
+import { addTaskPerson, atNames, connectorName, deleteTask, editTask, groupById, leaveTask, linkableThreads, linkPage, linkThread, me, pageById, removeTaskPerson, setUi, taskById, taskLaunches, taskMine, taskPageIds, taskPagesOf, taskPeople, taskStatus, threadsOnTask, useTasksUi } from "../../components/tasks/tasks.ts";
 import { post } from "../../lib/api.ts";
 import { shipOfTask, type TaskShip } from "../../components/worktrees/ship.ts";
 import { sessionById, useWorld } from "../../components/worktrees/wips.ts";
@@ -322,11 +322,7 @@ function TaskSharePanel({ t }: { t: TaskRow }) {
 // Its threads, a row each as in the feed, with its status chip and an × that unlinks it; the ones it just went out
 // as, starting; and Link a thread, which finds any thread of yours. The composer above them starts another on it.
 function TaskThreadsCard({ t, threads }: { t: TaskRow; threads: Thread[] }) {
-  const launches = useApp((s) => s.data?.launches);
-  const starting = (t.sent || [])
-    .filter((e) => !e.post)
-    .map((e) => (launches || []).find((l) => l.id === e.launch))
-    .filter(Boolean);
+  const starting = taskLaunches(t, useApp((s) => s.data?.launches));
   const more = linkableThreads(new Set(threads.map((s) => s.id)));
   const n = threads.length + starting.length;
   return (

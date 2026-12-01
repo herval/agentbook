@@ -13,13 +13,13 @@ import type { TaskRow, Thread } from "../../lib/types.ts";
 import { taskChanges, type TaskChange } from "../../../plugin/shared/task-changes.ts";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
-import { ThreadRow } from "../ThreadRow.tsx";
+import { LaunchRow, ThreadRow } from "../ThreadRow.tsx";
 import { TaskCorner } from "../Visibility.tsx";
 import { WsChip } from "../tasks/Chips.tsx";
 import { BrandIcon } from "../tasks/connectors.tsx";
 import { SetBar, ships } from "../tasks/Ship.tsx";
 import { TaskTick } from "../tasks/TaskRow.tsx";
-import { connectorName, me, pageById, sendTask, sentOn, taskMine, taskStatus, threadsOnTask, tickTask } from "../tasks/tasks.ts";
+import { connectorName, me, pageById, sendTask, sentOn, taskGoing, taskLaunches, taskMine, taskStatus, threadsOnTask, tickTask } from "../tasks/tasks.ts";
 import { linked } from "../thread/Plain.tsx";
 import { sessionById } from "../worktrees/wips.ts";
 import { landWord, setRest, shipOfTask } from "../worktrees/ship.ts";
@@ -28,8 +28,9 @@ import { Hl } from "./util.tsx";
 // Who made a change, as the card's head and its History say it: a thread (its agent's face), a person, or the
 // connector or GitHub that did it.
 type Who = { name: string; thread?: Thread | null; user?: string | null; brand?: string | null };
-// What each change says: on the card's head, of "a task"; in its History, of "it".
-type Said = { who: Who; head: string; line: string; cls?: string };
+// What each change says: on the card's head, of "a task"; in its History, of "it", a link to the thread it went to
+// (`to`) once there's one.
+type Said = { who: Who; head: string; line: string; cls?: string; to?: string | null };
 
 // A pull request as "#123": from its link, else from what was said of it ("You put #123 … in.").
 const prRef = (url?: string, text?: string) => (url?.match(/\/pull\/(\d+)/) ? `#${url.match(/\/pull\/(\d+)/)[1]}` : text?.match(/#\d+/)?.[0] || "a pull request");
@@ -53,7 +54,7 @@ export function saysOf(t: TaskRow, c: TaskChange): Said {
       return { who: personWho(owner), head: "added a task", line: "added it" };
     case "sent": {
       const to = agentName(c.agent) || "an agent";
-      return { who: personWho(c.user || owner), head: `sent a task to ${to}`, line: `sent it to ${to}` };
+      return { who: personWho(c.user || owner), head: `sent a task to ${to}`, line: `sent it to ${to}`, to: c.post && sessionById(c.post) ? c.post : null };
     }
     case "started":
       return { who: threadWho(c.post), head: "started on a task", line: "started on it" };
@@ -99,9 +100,20 @@ function WhoFace({ who }: { who: Who }) {
   );
 }
 
-// Where it stands, in a chip: Needs you, Live, With an agent, Done (To do says nothing).
+// Where it stands, in a chip: Needs you, Live, Starting, Couldn't start, With an agent, Done (To do says nothing).
 function StatusChip({ t }: { t: TaskRow }) {
+  useApp((s) => s.data?.launches);
   const st = taskStatus(t);
+  // Sent, and its newest launch has no thread yet: it's starting, or it couldn't.
+  const l = st.k === "with" ? taskGoing(t)?.l : null;
+  if (l?.error) return <span className="chip chip--off">Couldn't start</span>;
+  if (l && !l.waiting)
+    return (
+      <span className="chip chip--live">
+        <i className="pulse" />
+        Starting
+      </span>
+    );
   if (st.k === "needs") return <span className="chip chip--sun">Needs you</span>;
   if (st.k === "live")
     return (
@@ -149,18 +161,21 @@ function ShipLine({ t }: { t: TaskRow }) {
   );
 }
 
-// Its threads, the ones that need you first: three, then how many more. Not the thread that left it for you, which
-// its head names.
-function TaskThreads({ t }: { t: TaskRow }) {
-  const threads = threadsOnTask(t).filter((s) => s.id !== t.from);
-  if (!threads.length) return null;
-  const more = threads.length - 3;
+// Its threads, as its page has them: the ones it just went out as (starting, or that couldn't start), then the ones
+// that need you, the ones working, the latest; three, then how many more. The thread that left it for you only once
+// the head stops naming it.
+function TaskThreads({ t, named }: { t: TaskRow; named?: string | null }) {
+  const launches = taskLaunches(t, useApp((s) => s.data?.launches));
+  const threads = threadsOnTask(t).filter((s) => !(s.id === t.from && s.id === named));
+  const rows = [...launches.map((l) => ({ key: l.id, row: <LaunchRow launch={l} /> })), ...threads.map((s) => ({ key: s.id, row: <ThreadRow thread={s} /> }))];
+  if (!rows.length) return null;
+  const more = rows.length - 3;
   return (
     <>
       <ul className="act-list tk-threads tkf-threads">
-        {threads.slice(0, 3).map((s) => (
-          <li className="tk-thread" key={s.id}>
-            <ThreadRow thread={s} />
+        {rows.slice(0, 3).map((r) => (
+          <li className="tk-thread" key={r.key}>
+            {r.row}
           </li>
         ))}
       </ul>
@@ -192,7 +207,7 @@ function TaskCardHistory({ said }: { said: { c: TaskChange; s: Said }[] }) {
         {shown.map(({ c, s }, i) => (
           <li key={i} className={s.cls}>
             <span>
-              <b>{s.who.thread ? <a href={threadHref(s.who.thread.id)}>{s.who.name}</a> : s.who.name}</b> {s.line}
+              <b>{s.who.thread ? <a href={threadHref(s.who.thread.id)}>{s.who.name}</a> : s.who.name}</b> {s.to ? <a href={threadHref(s.to)}>{s.line}</a> : s.line}
             </span>
             <time title={new Date(c.at).toLocaleString()}>{agoText(c.at)}</time>
           </li>
@@ -268,7 +283,7 @@ export function TaskFeedCard({ task: t }: { task: TaskRow }) {
       <div className="tkf-in">
         {t.note?.trim() ? <p className="post-text tkf-note">{linked(noteHead(t.note))}</p> : null}
         <ShipLine t={t} />
-        <TaskThreads t={t} />
+        <TaskThreads t={t} named={thread?.id} />
         <TaskCardHistory said={said} />
       </div>
       <TaskActs t={t} />

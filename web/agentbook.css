@@ -1757,7 +1757,8 @@ svg.rs-price .low { fill: var(--green); }
 .feed-rows { padding: 6px 16px; }
 .feed-rows > div + div { border-top: 1px solid var(--line); }
 .feed-rows div.act-row:hover { background: none; }
-.act-row small.err { color: var(--red); }
+/* Why it couldn't start is the row's point: three lines of it, not one cut short on a phone. */
+.act-row small.err { display: -webkit-box; color: var(--red); white-space: normal; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .row-pin svg.i { width: 13px; height: 13px; margin: 0 4px -1px 0; color: var(--ink-3); }
 .act-row > span:not(.av):not(.chip):not(.pg-ico) { flex: 1; min-width: 0; }
 .act-row b { display: block; overflow: hidden; font-size: 14.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
@@ -3943,6 +3944,8 @@ button.chip--loop { border: 0; line-height: inherit; }
 .av--brand { display: grid; place-items: center; background: var(--bg); color: var(--ink-2); }
 .av--brand .src-ico, .av--brand svg { width: 18px; height: 18px; }
 .tkf-row { --hue: #2f62c4; --tint: #e6eefb; }
+/* Its red reason already says it couldn't start, and a phone needs the room for that reason. */
+.tkf-threads .launch-failed { display: none; }
 .tkf-row > .tick-box { margin: 0 5px; } /* where a thread's row has its face (28px) */
 .tkf-row > time { margin-left: auto; }
 .tkf-row-t { display: flex; flex: 1; flex-direction: column; min-width: 0; color: inherit; }

@@ -9,7 +9,7 @@ import { getDraft, setDraft } from "../../lib/hooks.ts";
 import { go, groupHref, NO_SCOPE, SCOPE_KEYS, scopeHref } from "../../lib/route.ts";
 import { agentOf, allRows, getApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { GroupRow, PageRow, Scope, TaskRow, Thread } from "../../lib/types.ts";
+import type { GroupRow, LaunchRow, PageRow, Scope, TaskRow, Thread } from "../../lib/types.ts";
 import { sessionById } from "../worktrees/wips.ts";
 import { saidAsked } from "../people/AskedElsewhere.tsx";
 
@@ -108,6 +108,12 @@ export function threadsOnTask(t: TaskRow): Thread[] {
   const list = [...new Set((t.posts || []).map((e) => e.post))].map(sessionById).filter(Boolean);
   return list.sort((a, b) => (WIP_FIRST[a.effective] ?? 2) - (WIP_FIRST[b.effective] ?? 2) || (b.updated || b.started || "").localeCompare(a.updated || a.started || ""));
 }
+// The launches it went out as that have no thread yet: starting, waiting for their machine, or that couldn't start.
+export const taskLaunches = (t: TaskRow, launches: LaunchRow[] | null | undefined): LaunchRow[] =>
+  (t.sent || [])
+    .filter((e) => !e.post)
+    .map((e) => (launches || []).find((l) => l.id === e.launch))
+    .filter(Boolean);
 // Where it stands, in a word, as the board's lanes say it: To do, With an agent (Live while one works on it, Needs
 // you when one waits for you), Done.
 export const TASK_WORDS = { todo: ["To do", "tasks"], with: ["With an agent", "send"], live: ["Live", ""], needs: ["Needs you", "hand"], done: ["Done", "check"] } as const;

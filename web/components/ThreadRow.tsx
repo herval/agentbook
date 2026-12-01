@@ -195,7 +195,7 @@ export function LaunchRow({ launch: l }: { launch: Launch }) {
   const host = useApp((st) => (l.guest_of ? threadRow(l.guest_of, st) : null));
   const title = l.teleport ? l.prompt.replace(/^https:\/\//, "") : plainMentions(l.prompt.split("\n")[0]);
   const chip = l.error ? (
-    <span className="chip">Couldn't start</span>
+    <span className="chip launch-failed">Couldn't start</span>
   ) : l.waiting ? (
     <span className="chip chip--off">Waits for {l.waiting}</span>
   ) : (
