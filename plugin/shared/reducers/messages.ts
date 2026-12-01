@@ -65,7 +65,7 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
       // A cron job's run with something to report moves its thread on the feed, as a change moves a page (feed.ts).
       const cron = op.routine?.why === "cron";
       if (cron) post.moved = op.when || now;
-      if (op.from === "human" && !cron && (text || files.length || op.file_id)) unarchive(post, op.when || now);
+      if (op.from === "human" && !op.routine && (text || files.length || op.file_id)) unarchive(post, op.when || now);
       // Only what you write on agentbook goes to the session. What reached it another way (typed in its
       // terminal, sent from Discord or Telegram) it already has, and a message that resumes a session is its
       // first prompt. Pages and widgets it names come with a note on what they showed then (mentions.ts).

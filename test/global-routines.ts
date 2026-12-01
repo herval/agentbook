@@ -173,6 +173,14 @@ try {
   check(msg && /Is the deploy done/.test(msg.text) && msg.from === "human", "a thread routine's run is a message to the thread, marked with it");
   const pending = await req("GET", "/api/procs/box-1/events");
   check(JSON.stringify(pending).includes("Is the deploy done"), "and it reaches the session, as what you write does");
+  await owner.post("/api/sessions/sess-a/flag", { archived: true });
+  r = await owner.post(`/api/routines/${deploy}/run`);
+  const again = await until(async () => {
+    const s = await owner.get("/api/sessions/sess-a");
+    return s.messages?.filter((m) => m.routine?.id === deploy).length >= 2 && s;
+  });
+  check(r.status === 200 && again?.archived, "a run on a thread you archived leaves it archived: you didn't write it");
+  await owner.post("/api/sessions/sess-a/flag", { archived: false });
 
   // You change it: the new prompt runs, again without an OK.
   r = await owner.post(`/api/routines/${deploy}`, { prompt: "Is the deploy done? Check CI too." });

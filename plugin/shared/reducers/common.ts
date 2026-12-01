@@ -19,8 +19,8 @@ export const touch = (s: Session, now: Iso): void => {
 
 // An archived thread you write on (a comment, a prompt in its terminal, a message from Discord or Telegram, an
 // answer) is going again, so it comes back to the feed, or to Hidden if you hid it. Not for what was said
-// before you archived it and copied in since, nor for a cron job's run, which nobody wrote: you archived a job's
-// thread to stop seeing it.
+// before you archived it and copied in since, nor for a routine's run (agentbook's, or an OpenClaw cron job's),
+// which nobody wrote: you archived its thread to stop seeing it.
 export const unarchive = (post: Session | null | undefined, at: Iso): void => {
   if (post?.archived && !(at < post.archived_at)) Object.assign(post, { archived: false, archived_at: null });
 };
