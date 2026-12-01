@@ -1,7 +1,8 @@
-// The head of a thread's card (postHead): its agent, what it's doing, and its chips (its label, its project and
-// branch, the page, group, tasks and note it's on, the thread that started it, when, its status, where it runs, its
-// loops, its guests, its routine), and who can see it in its corner.
-import { agentName, machineOf, postOwner, tildeOn, verb, workspaceIds, workspaces, wsWhere } from "../../lib/agents.ts";
+// The head of a thread's card (postHead): its name ("Claude firecrest": its agent's and its own), what it's doing,
+// and its chips (the machine it runs on, its project and branch, the page, group, tasks and note it's on, the thread
+// that started it, when, its status, where it runs, its loops, its guests, its routine), and who can see it in its
+// corner.
+import { machineOf, postOwner, threadName, tildeOn, verb, workspaceIds, workspaces, wsWhere } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
@@ -12,7 +13,7 @@ import { toast } from "../../lib/toast.ts";
 import type { GroupRow, NoteRow, PageRow, TaskRow, Thread, WorkspaceRow } from "../../lib/types.ts";
 import { ago, groupStyle, hueVars, pageStyle, plural } from "../../lib/format.ts";
 import { Avatar } from "../Avatar.tsx";
-import { StatusChip, WhereChip } from "../Chips.tsx";
+import { MachineChip, StatusChip, WhereChip } from "../Chips.tsx";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
@@ -153,8 +154,8 @@ export function GuestOfChip({ hostId }: { hostId: string | null | undefined }) {
     );
   }
   return (
-    <a className="chip chip--from" href={threadHref(host.id)} title={`A guest in ${host.label || "a thread"}${host.title ? `: ${host.title}` : ""}`}>
-      guest in {host.label || "a thread"}
+    <a className="chip chip--from" href={threadHref(host.id)} title={`A guest in ${host.label ? threadName(host) : "a thread"}${host.title ? `: ${host.title}` : ""}`}>
+      guest in {host.label ? threadName(host) : "a thread"}
     </a>
   );
 }
@@ -164,14 +165,14 @@ export function FromChip({ thread: s }: { thread: Thread }) {
   if (!f) return null;
   if (s.side_at)
     return (
-      <a className="chip chip--from" href={threadHref(f.id)} title={`A side thread of ${f.label}${f.title ? `: ${f.title}` : ""}. It went on from that thread's conversation`}>
+      <a className="chip chip--from" href={threadHref(f.id)} title={`A side thread of ${threadName(f)}${f.title ? `: ${f.title}` : ""}. It went on from that thread's conversation`}>
         <Icon name="side" />
-        side of {f.label}
+        side of {threadName(f)}
       </a>
     );
   return (
-    <a className="chip chip--from" href={threadHref(f.id)} title={`Started from ${f.label}${f.title ? `: ${f.title}` : ""}`}>
-      from {f.label}
+    <a className="chip chip--from" href={threadHref(f.id)} title={`Started from ${threadName(f)}${f.title ? `: ${f.title}` : ""}`}>
+      from {threadName(f)}
     </a>
   );
 }
@@ -437,7 +438,9 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
           </>
         )}
         <a href={agentHref(s.agent)}>
-          <b className={s.agent == null ? "redacted" : undefined}>{agentName(s.agent)}</b>
+          <b className={s.agent == null ? "redacted" : undefined}>
+            <Hl text={threadName(s)} />
+          </b>
           {agentOf(s.agent).offline && (
             <>
               {" "}
@@ -452,9 +455,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
               <Icon name="pin" />
             </span>
           )}
-          <span className="chip">
-            <Hl text={s.label} />
-          </span>
+          <MachineChip thread={s} />
           {s.repo && <WsChip ws={ws} name={<Hl text={s.repo} />} where={tildeOn(machineOf(s), s.root || "")} />}
           <PutChips thread={s} />
           {note && <NoteChip note={note} />}

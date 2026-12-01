@@ -3,7 +3,8 @@
 // around at the same time. Names repeat over time (from BIRDS in shared/ids.ts), and agentbook gives a new thread a name no
 // other open thread has (freeName in store.ts). If two fit, the one in the same project, then the one still open,
 // then the latest. The server works it out, over the threads the person may see, and sends what a thread's words
-// need with it: a card, the names its words use; a thread's page, every name around it.
+// need with it: a card, the names its words use; a thread's page, every name around it. A name its machine pinned to
+// a thread as it was written (`pins`, pinsOf in shared/reducers/sessions.ts) means that thread, whatever came since.
 
 import type { Iso } from "../plugin/shared/types.ts";
 import { reEsc } from "../plugin/shared/text.ts";
@@ -20,6 +21,7 @@ export interface Named {
   started?: Iso;
   updated?: Iso;
   ended?: Iso | null;
+  pins?: Record<string, string>;
 }
 // The thread a name means: enough to link to it.
 export interface NameRef {
@@ -50,6 +52,16 @@ export function namesNear(sessions: Named[], from: Named | null | undefined): Ma
     if (!had || better(s, had) > 0) best.set(s.label, s);
   }
   for (const [label, s] of best) names.set(label, { id: s.id, agent: s.agent ?? null, label: s.label, title: s.title || "" });
+  // What its machine pinned, of the threads the person may see.
+  const pins = Object.entries(from.pins || {});
+  if (pins.length) {
+    const want = new Set(pins.map(([, id]) => id));
+    const byId = new Map(sessions.filter((s) => want.has(s.id)).map((s) => [s.id, s]));
+    for (const [name, id] of pins) {
+      const s = byId.get(id);
+      if (s?.label) names.set(name, { id: s.id, agent: s.agent ?? null, label: s.label, title: s.title || "" });
+    }
+  }
   return names;
 }
 

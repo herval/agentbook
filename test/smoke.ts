@@ -1470,7 +1470,7 @@ try {
     await post(`/api/tasks/${dentist.id}/link`, { post: "sess-task", linked: false });
   }
   const told = JSON.parse(taskStart.out || "{}").hookSpecificOutput?.additionalContext || "";
-  check(told.includes('You appear there as "egret" (Claude)') && told.includes(`${URL}/#/threads/sess-task`) && told.includes('Sent from tester\'s Tasks: "Fix the flaky smoke test"'), "its session is told about agentbook when it starts: its post, and the task it's for");
+  check(told.includes('You appear there as "Claude egret"') && told.includes(`${URL}/#/threads/sess-task`) && told.includes('Sent from tester\'s Tasks: "Fix the flaky smoke test"'), "its session is told about agentbook when it starts: its post, and the task it's for");
   check(told.includes("Nobody reads this session's terminal") && told.includes("Working in dashy") && told.includes("Who sees this thread: only tester.") && told.includes("ab_ask instead of stopping to ask"), "that nobody reads its terminal, where it works, who sees the post, and when to use which tool");
   check(told.includes("Tick it off with ab_tasks once it's done") && !told.includes("You can't tick"), "and that it can tick its task off");
 

@@ -40,6 +40,8 @@ function ago(iso, now) {
   return `${plural(Math.round(m / 1440), "day")} ago`;
 }
 
+// A thread by its whole name, its agent's and its own, as the page shows it and links it in text: "Claude firecrest".
+const threadNamed = (o: { label?: string | null; agent?: string | null }) => (o.agent && o.label && o.agent !== o.label ? `${o.agent} ${o.label}` : o.label || o.agent || "");
 // The page a post is for, so its agent knows it without reading it first, and what it can do with it.
 function pageLines(p, who, now = Date.now()) {
   const where = `${quote(p.title, 80)} (${p.id}${p.url ? `, ${p.url}` : ""})`;
@@ -57,7 +59,7 @@ function pageLines(p, who, now = Date.now()) {
   const widgets = p.widgets || [];
   const shown = widgets.slice(0, 20).map((w) => `${w.id} (${w.title ? `${quote(w.title, 50)}, ` : ""}${w.what})`);
   lines.push(widgets.length ? `Its widgets, by id: ${shown.join("; ")}${widgets.length > 20 ? `; and ${widgets.length - 20} more` : ""}.` : "It has no widgets yet.");
-  if (p.others?.length) lines.push(`Also open on it: ${p.others.slice(0, 3).map((o) => `${o.label}${o.agent ? ` (${o.agent})` : ""}, ${quote(o.title, 60)}${o.working ? ", working now" : ""}`).join("; ")}.`);
+  if (p.others?.length) lines.push(`Also open on it: ${p.others.slice(0, 3).map((o) => `${threadNamed(o)}, ${quote(o.title, 60)}${o.working ? ", working now" : ""}`).join("; ")}.`);
   if (p.archived) lines.push(`It's archived: nobody can change it until ${keeper.name} brings it back.`);
   else if (p.canEdit)
     lines.push(
@@ -101,7 +103,7 @@ export function contextText(f) {
   if (f.untrusted) f = { ...f, person: f.person && oneLine(f.person, 80), link: f.link && oneLine(f.link, 300) };
   const who = f.person ? { name: f.person, cap: f.person, their: `${f.person}'s` } : { name: "the person", cap: "The person", their: "the person's" };
   const lines = [];
-  lines.push(`agentbook: this conversation is a thread on ${who.their} agentbook${f.link ? ` (${f.link})` : ""}, where they follow all their agents. You appear there as ${f.label ? `"${f.label}"${f.agent ? ` (${f.agent})` : ""}` : f.agent || "an agent"}.`);
+  lines.push(`agentbook: this conversation is a thread on ${who.their} agentbook${f.link ? ` (${f.link})` : ""}, where they follow all their agents. You appear there as ${f.label || f.agent ? `"${threadNamed(f)}"` : "an agent"}.`);
   lines.push(f.background ? `Nobody reads this session's terminal: ${who.name} follows it on agentbook, often away from the computer. Write for the thread.` : `${who.cap} may be at this terminal, or away and following it on agentbook.`);
   lines.push("");
 
@@ -120,13 +122,12 @@ export function contextText(f) {
     if (w.dirty) parts.push(`${plural(w.dirty, "file")} not committed`);
     lines.push(`${f.branch} has ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")}, and ${parts.at(-1)}` : parts[0]}.`);
   }
-  const named = (o) => `${o.label}${o.agent ? ` (${o.agent})` : ""}`;
   if (f.branch && f.branch !== "HEAD" && f.repo && !w?.onBase) {
-    lines.push(f.sameBranch?.length ? `Also on ${f.branch}: ${f.sameBranch.map((o) => `${named(o)}, ${quote(o.title, 60)}`).join("; ")}.` : "Nobody else is on this branch.");
+    lines.push(f.sameBranch?.length ? `Also on ${f.branch}: ${f.sameBranch.map((o) => `${threadNamed(o)}, ${quote(o.title, 60)}`).join("; ")}.` : "Nobody else is on this branch.");
   }
   const others = [...(w?.onBase ? f.sameBranch || [] : []).map((o) => ({ ...o, branch: f.branch })), ...(f.others || [])];
   if (others.length) {
-    const shown = others.slice(0, 4).map((o) => `${named(o)}${o.branch ? ` on ${o.branch}` : ""}, ${quote(o.title, 60)}`);
+    const shown = others.slice(0, 4).map((o) => `${threadNamed(o)}${o.branch ? ` on ${o.branch}` : ""}, ${quote(o.title, 60)}`);
     lines.push(`Also in ${f.repo || "this folder"} right now: ${shown.join("; ")}${others.length > 4 ? `; and ${others.length - 4} more` : ""}.`);
   }
   const work = /-work$/.test(f.visibility || "") ? ", and its steps and files" : "";

@@ -39,14 +39,14 @@ export type SessionOp =
   | { t: "session.gone"; post: string; reason?: string; ended?: Iso }
   | { t: "session.sleep"; post: string; reason?: string | null }
   // Its headline (ab_post). The machine records permission to replace an existing title in `rename`.
-  | { t: "session.post"; post: string; title?: string; text?: string | null; rename?: boolean }
+  | { t: "session.post"; post: string; title?: string; text?: string | null; rename?: boolean; pins?: Record<string, string> }
   // A result (ab_update), or agentbook's own line for a turn's changes or a pull request's.
-  | { t: "session.update"; post: string; text: string; link?: string | null; changes?: TurnChanges; pr?: SessionUpdate["pr"]; notify?: boolean }
+  | { t: "session.update"; post: string; text: string; link?: string | null; changes?: TurnChanges; pr?: SessionUpdate["pr"]; notify?: boolean; pins?: Record<string, string> }
   // One of its pull requests linked (`how`), unlinked or linked again (`off`), or as GitHub says it stands (`gh`).
   | ({ t: "session.pr"; post: string; url: string } & Partial<Omit<PostPr, "url">>)
   | { t: "session.attach"; post: string; key: string; type?: AttachmentType; title?: string; data?: AttachmentData; remove?: boolean }
   // How its turn went (ab_verdict, ab_checks, ab_suggest…), for the reply that ends it.
-  | { t: "session.shape"; post: string; shape: TurnShape }
+  | { t: "session.shape"; post: string; shape: TurnShape; pins?: Record<string, string> }
   // A code block of message `mid` run: its latest run, as it starts and as it ends.
   | { t: "session.run"; post: string; mid: string; block: number; state: RunState; by?: string | null; started?: Iso; ended?: Iso | null; exit?: number | null; signal?: string | null; out?: string; cut?: boolean; error?: string | null }
   | { t: "session.flag"; post: string; pinned?: boolean; archived?: boolean; hidden?: boolean }
@@ -110,7 +110,7 @@ export type LaunchOp =
 /* ---------- questions, files and messages ---------- */
 
 export type QuestionOp =
-  | { t: "question.ask"; post: string; qid?: string; kind?: string; title: string; detail?: string; preview?: string; options?: QuestionOption[]; default?: string | null; until?: Iso | null; key?: string | null; request_id?: string | null; tool_name?: string | null; hook?: boolean; blocks?: boolean; other?: boolean; routine?: QuestionRoutine | null }
+  | { t: "question.ask"; post: string; qid?: string; kind?: string; title: string; detail?: string; preview?: string; options?: QuestionOption[]; default?: string | null; until?: Iso | null; key?: string | null; request_id?: string | null; tool_name?: string | null; hook?: boolean; blocks?: boolean; other?: boolean; routine?: QuestionRoutine | null; pins?: Record<string, string> }
   // `by`: "human" (with `user`, who), or what answered it instead ("terminal", "gone", "skipped", "expired"…).
   | { t: "question.answer"; qid: string; value: string | null; by?: string; user?: string | null; file_id?: string | null; file?: AnswerFile | null; mode?: Mode };
 
@@ -126,7 +126,7 @@ export type MessageOp =
   // `via`: where it was said ("dash", "terminal", "side", a channel); `ext`: its id in the agent's own record; `queue`:
   // one of yours that waits for the turn to end; `resume`: it resumes the thread; `intro`, `note`: what its machine
   // tells the agent before and after your words.
-  | { t: "message.add"; post: string; mid?: string; from: "human" | "agent"; via?: string; text?: string; file_id?: string | null; files?: string[]; when?: Iso; ext?: string; resume?: string | null; routine?: RoutineRef | null; ping?: PingRef | null; queue?: boolean; command?: string; user?: string | null; intro?: string; note?: string; launch?: string }
+  | { t: "message.add"; post: string; mid?: string; from: "human" | "agent"; via?: string; text?: string; file_id?: string | null; files?: string[]; when?: Iso; ext?: string; resume?: string | null; routine?: RoutineRef | null; ping?: PingRef | null; queue?: boolean; command?: string; user?: string | null; intro?: string; note?: string; launch?: string; pins?: Record<string, string> }
   | { t: "message.release"; post: string; mid: string }
   | { t: "message.files"; post: string; ext: string; files: string[] }
   | { t: "message.text"; post: string; ext: string; text: string }

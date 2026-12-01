@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { agentName, postOwner } from "../lib/agents.ts";
+import { inCloud, postOwner, threadName, whereWords } from "../lib/agents.ts";
 import { post } from "../lib/api.ts";
 import { ago, pageStyle } from "../lib/format.ts";
 import { pageHref, threadHref } from "../lib/route.ts";
@@ -24,7 +24,7 @@ function guestInText(host: Thread | null): string {
     const t = host.title || "your thread";
     return `in ${t.length > 36 ? `${t.slice(0, 35)}…` : t}`;
   }
-  return `guest in ${host.label || "a thread"}`;
+  return `guest in ${host.label ? threadName(host) : "a thread"}`;
 }
 // A thread as a row: its agent, its title, who and where, its status, and when.
 export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Thread } & RowOpts) {
@@ -70,7 +70,9 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
       </a>
     );
   }
-  const where = [agent ? agentName(s.agent) : "", guestInText(host), repo && s.repo ? s.repo : "", s.mine === false ? `@${postOwner(s)}'s` : ""].filter(Boolean).join(" · ");
+  // Who and where: "Claude firecrest · hervalm5 · agentbook" (its own name is its title's when it has none).
+  const who = agent ? (s.title ? threadName(s) : agentOf(s.agent).name) : "";
+  const where = [who, agent && !inCloud(s) ? whereWords(s.agent) : "", guestInText(host), repo && s.repo ? s.repo : "", s.mine === false ? `@${postOwner(s)}'s` : ""].filter(Boolean).join(" · ");
   return (
     <a className={rowCls} href={threadHref(s.id)}>
       <Avatar agent={s.agent} size="av--sm" on={s.effective === "working" ? "active" : false} />
@@ -207,7 +209,7 @@ export function LaunchRow({ launch: l }: { launch: Launch }) {
       <Avatar agent={l.agent} size="av--sm" on={!l.error} />
       <span>
         <b>{title}</b>
-        <small className={l.error ? "err" : undefined}>{l.error ? l.error : [agentName(l.agent), guestInText(host), l.step || (l.root || "").split("/").pop()].filter(Boolean).join(" · ")}</small>
+        <small className={l.error ? "err" : undefined}>{l.error ? l.error : [agentOf(l.agent).name, whereWords(l.agent), guestInText(host), l.step || (l.root || "").split("/").pop()].filter(Boolean).join(" · ")}</small>
       </span>
       {chip}
       {untrustedStart(l) && <TrustButton launch={l} className="btn btn--sm btn--dark" />}

@@ -1,4 +1,5 @@
 import { BIRDS } from "../ids.ts";
+import { reEsc } from "../text.ts";
 import { isRuntimeId, RUNTIMES } from "../runtimes.ts";
 import { rekeyShip } from "../task-ship.ts";
 import { storedLevel } from "../visibility.ts";
@@ -63,6 +64,52 @@ export function freeName(state: Pick<State, "sessions">, op: { label?: string; n
     }
   }
 }
+
+// The threads a thread's words name, pinned as they're written, so a name links to the thread it meant then wherever
+// it shows later: agents name each other's threads by their names, the bird ("firecrest") or the whole name
+// ("Claude firecrest"), and the same bird comes back on another thread later, or on another machine at once. Over
+// this store's threads, the words' own thread (`self`) aside, where freeName keeps an open one's name its own: an
+// open one first, then the latest. Each name as written -> its thread's id; null when they name none. A name of
+// another machine's thread isn't here: the server works that one out (server/names.ts).
+export function pinsOf(state: Pick<State, "sessions" | "agents">, self: string, texts: unknown[]): Record<string, string> | null {
+  const text = texts.filter((t): t is string => typeof t === "string" && !!t).join("\n");
+  if (!text) return null;
+  const by = new Map<string, Session[]>();
+  for (const s of Object.values(state.sessions)) {
+    if (s.id === self || !s.label || !text.includes(s.label)) continue;
+    const name = state.agents[s.agent]?.name;
+    for (const k of [s.label, name && name !== s.label ? `${name} ${s.label}` : ""]) {
+      if (!k || !text.includes(k)) continue;
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(s);
+    }
+  }
+  if (!by.size) return null;
+  const re = new RegExp(`(^|[^\\w/.@-])(${[...by.keys()].sort((a, b) => b.length - a.length).map(reEsc).join("|")})(?![\\w/-])`, "g");
+  const open = (s: Session) => (s.state !== "done" && !s.archived ? 1 : 0);
+  const out: Record<string, string> = {};
+  for (const m of text.matchAll(re)) {
+    if (out[m[2]] || Object.keys(out).length >= 40) continue;
+    const best = by.get(m[2]).reduce((a, b) => ((open(b) - open(a) || String(b.updated).localeCompare(String(a.updated))) > 0 ? b : a));
+    out[m[2]] = best.id;
+  }
+  return Object.keys(out).length ? out : null;
+}
+// The words of an op that may name threads: what pinsOf reads. A turn's shape (ab_verdict, ab_cards…) by its text.
+export function pinTexts(op0: { t: string }): unknown[] | null {
+  const op = op0 as { t: string; [k: string]: unknown };
+  if (op.t === "message.add" || op.t === "session.update") return [op.text];
+  if (op.t === "session.post") return [op.title, op.text];
+  if (op.t === "question.ask") return [op.title, op.detail, op.preview];
+  if (op.t === "session.shape") return stringsIn(op.shape);
+  return null;
+}
+const stringsIn = (v: unknown, out: string[] = []): string[] => {
+  if (typeof v === "string") out.push(v);
+  else if (Array.isArray(v)) for (const x of v) stringsIn(x, out);
+  else if (v && typeof v === "object") for (const x of Object.values(v)) stringsIn(x, out);
+  return out;
+};
 
 export function applySession(state: State, op: SessionOp, ctx: ApplyContext): void {
   const { now, warm } = ctx;

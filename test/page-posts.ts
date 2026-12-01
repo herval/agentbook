@@ -109,7 +109,7 @@ try {
   // ---------- ahead of the page it worked out ----------
   await owner.post(`/api/pages/${list}/threads`, { post: "sess-a" });
   check((await pageOf("sess-a")) === list && !(await threadsOf(rel)).includes("sess-a") && (await threadsOf(list)).includes("sess-a"), "a thread put on another page is on that one, not the page it made");
-  check(/Also open on it: osprey \(Claude\), "Latency widgets"/.test((await lark.get("/context")).text || ""), "the page's other threads are told it's on it too");
+  check(/Also open on it: Claude osprey, "Latency widgets"/.test((await lark.get("/context")).text || ""), "the page's other threads are told it's on it too");
 
   // ---------- moving it ----------
   await owner.post(`/api/pages/${rel}/threads`, { post: "sess-b" });

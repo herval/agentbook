@@ -6,7 +6,7 @@
 // The box's own chips are HTML (a contenteditable box holds HTML, not React): chipHtml and guestChipHtml.
 // Ported from the old page (app.ts's mentions section, and "another thread, named in a message").
 import type React from "react";
-import { agentName, hiddenAgent, inactiveAgent, sortAgents, workspaces, wsWhere } from "./agents.ts";
+import { agentName, hiddenAgent, inactiveAgent, sortAgents, threadName, whereWords, workspaces, wsWhere } from "./agents.ts";
 import { esc, groupCss, groupStyle, hue, hueCss, hueVars, pageCss, pageStyle, plural, reEsc } from "./format.ts";
 import { registerInline } from "./markdown.ts";
 import type { MdContext } from "./markdown.ts";
@@ -552,7 +552,7 @@ function recOf(id: string | null | undefined): (Thread & { names?: Record<string
   const card = app.feed?.records[`thread:${id}`] as Thread | undefined;
   return (open as Thread) || card || threadRow(id) || null;
 }
-const nearby = new WeakMap<object, { names: Map<string, NameRef>; re: RegExp | null }>(); // names it came with -> them, with the pattern that finds them
+const nearby = new WeakMap<object, { names: Map<string, NameRef>; re: RegExp | null; data: unknown }>(); // names it came with -> them, with the pattern that finds them (and the agents' names it read them by)
 // The names a thread's words may use (`from`: its id), and the pattern that finds them; null when it has none.
 export function namesNear(from: string | null | undefined): { names: Map<string, NameRef>; re: RegExp | null } | null {
   const app = getApp();
@@ -561,7 +561,7 @@ export function namesNear(from: string | null | undefined): { names: Map<string,
   const got = open?.names || card?.names || recOf(from)?.names;
   if (!got || typeof got !== "object") return null;
   let near = nearby.get(got);
-  if (near) return near;
+  if (near && near.data === app.data) return near;
   const names = new Map<string, NameRef>();
   for (const [name, v] of Object.entries(got)) {
     if (v && typeof v === "object") names.set(name, v);
@@ -570,8 +570,14 @@ export function namesNear(from: string | null | undefined): { names: Map<string,
       names.set(name, { id: v, agent: r?.agent ?? null, label: r?.label || name, title: r?.title || "" });
     }
   }
+  // Each by its whole name too, its agent's and its own ("Claude firecrest"), as the page names threads: that's the
+  // link, rather than the bird after it.
+  for (const ref of [...names.values()]) {
+    const whole = ref.agent ? threadName(ref) : "";
+    if (whole && whole !== ref.label && !names.has(whole)) names.set(whole, ref);
+  }
   const re = names.size ? new RegExp(`(^|[^\\w/.@-])(${[...names.keys()].sort((a, b) => b.length - a.length).map(reEsc).join("|")})(?![\\w/-])`, "g") : null;
-  near = { names, re };
+  near = { names, re, data: app.data };
   nearby.set(got, near);
   return near;
 }
@@ -579,7 +585,7 @@ export function namesNear(from: string | null | undefined): { names: Map<string,
 export const threadNames = (from: string | null | undefined): RegExp | null => namesNear(from)?.re || null;
 export function ThreadLink({ s, name }: { s: NameRef; name: string }) {
   return (
-    <a className="md-link md-thread" href={threadHref(s.id)} style={hueVars(s.agent)} title={`${s.label} (${agentName(s.agent) || s.agent}): ${s.title || ""}`}>
+    <a className="md-link md-thread" href={threadHref(s.id)} style={hueVars(s.agent)} title={`${threadName(s)}${s.agent && whereWords(s.agent) ? ` on ${whereWords(s.agent)}` : ""}: ${s.title || ""}`}>
       {name}
     </a>
   );

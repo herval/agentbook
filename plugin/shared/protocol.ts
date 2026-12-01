@@ -83,6 +83,8 @@ const OBJ = (bytes = 64 * 1024): Spec => ({ type: "object", bytes });
 const OK = OBJ(64 * 1024);
 const ARR = (items: Spec, max = 100, bytes = 256 * 1024): Spec => ({ type: "array", items, max, bytes });
 const ID = S(300);
+// The threads an op's words name, pinned as they were written (pinsOf in reducers/sessions.ts): name -> thread id.
+const PINS: Spec = { type: "object", values: ID, bytes: 16 * 1024 };
 // A routine's run, on what it started (a launch, a message): the routine, by its id and name (routines.ts).
 const ROUTINE_REF: Spec = { type: "object", fields: { id: S(100), name: S(200), "why?": S(20) }, nullable: true };
 // A peer-to-peer ping between agents sharing a thread.
@@ -201,13 +203,13 @@ const SPECS = {
   "post.status": { t: "session.status", fields: { post: ID, "state?": S(40), "text?": S(400), "turn?": S(10), "transcript?": S(2000), "failed?": { type: "string", max: 40, nullable: true }, "app?": { type: "string", enum: ["desktop", "vscode"] } } },
   "post.gone": { t: "session.gone", fields: { post: ID, "reason?": S(200), "ended?": S(40) } },
   "post.sleep": { t: "session.sleep", fields: { post: ID, "reason?": S(200) } },
-  "post.post": { t: "session.post", fields: { post: ID, "title?": S(200), "text?": { type: "string", max: 8000, nullable: true }, "rename?": B } },
-  "post.update": { t: "session.update", fields: { post: ID, text: S(600), "link?": { type: "string", max: 2000, nullable: true }, "changes?": OBJ(16 * 1024), "pr?": OBJ(4096), "notify?": B } },
+  "post.post": { t: "session.post", fields: { post: ID, "title?": S(200), "text?": { type: "string", max: 8000, nullable: true }, "rename?": B, "pins?": PINS } },
+  "post.update": { t: "session.update", fields: { post: ID, text: S(600), "link?": { type: "string", max: 2000, nullable: true }, "changes?": OBJ(16 * 1024), "pr?": OBJ(4096), "notify?": B, "pins?": PINS } },
   "post.pr": { t: "session.pr", fields: { post: ID, url: S(500), "number?": N, "repo?": S(300), "how?": S(20), "at?": S(40), "off?": B, "gh?": { type: "object", bytes: 32 * 1024, nullable: true } } },
   "post.attach": { t: "session.attach", fields: { post: ID, key: S(60), "type?": S(20), "title?": S(200), "data?": OBJ(512 * 1024), "remove?": B } },
   // How its turn went, to show on the reply that ends it: its verdict, what it didn't check, the
   // replies it suggests. Each part replaces what the turn had of it; the reply takes them all (message.add).
-  "post.shape": { t: "session.shape", fields: { post: ID, shape: OBJ(96 * 1024) } },
+  "post.shape": { t: "session.shape", fields: { post: ID, shape: OBJ(96 * 1024), "pins?": PINS } },
   "post.where": { t: "session.where", fields: { post: ID, "cwd?": S(2000), "root?": S(2000), "repo?": S(300), "branch?": { type: "string", max: 300, nullable: true } } },
   "post.landed": { t: "session.landed", fields: { post: ID, branch: S(300) } },
   "post.skills": { t: "session.skills", fields: { post: ID, skills: ARR(OBJ(8192), 400, 512 * 1024) } },
@@ -235,11 +237,11 @@ const SPECS = {
   "launch.started": { t: "launch.started", fields: { lid: ID, session: S(200) } },
   "launch.retry": { t: "launch.retry", fields: { lid: ID } },
   "launch.failed": { t: "launch.fail", fields: { lid: ID, error: S(2000) } },
-  "question.ask": { t: "question.ask", fields: { post: ID, qid: ID, "kind?": S(20), title: S(600), "detail?": S(2000), "preview?": S(8000), "options?": ARR(OBJ(1024), 8), "default?": { type: "string", max: 400, nullable: true }, "until?": { type: "string", max: 40, nullable: true }, "key?": { type: "string", max: 120, nullable: true }, "request_id?": { type: "string", max: 40, nullable: true }, "tool_name?": { type: "string", max: 120, nullable: true }, "hook?": B, "blocks?": B, "other?": B }, makes: (op) => [["question", op.qid]] },
+  "question.ask": { t: "question.ask", fields: { post: ID, qid: ID, "kind?": S(20), title: S(600), "detail?": S(2000), "preview?": S(8000), "options?": ARR(OBJ(1024), 8), "default?": { type: "string", max: 400, nullable: true }, "until?": { type: "string", max: 40, nullable: true }, "key?": { type: "string", max: 120, nullable: true }, "request_id?": { type: "string", max: 40, nullable: true }, "tool_name?": { type: "string", max: 120, nullable: true }, "hook?": B, "blocks?": B, "other?": B, "pins?": PINS }, makes: (op) => [["question", op.qid]] },
   "question.answer": { t: "question.answer", fields: { qid: ID, value: { type: "any", bytes: 8192 }, "by?": S(20), "user?": { type: "string", max: 80, nullable: true }, "file_id?": { type: "string", max: 300, nullable: true }, "file?": { type: "object", bytes: 4096, nullable: true }, "mode?": { type: "string", enum: ["ask", "auto", "plan", "full"] } } },
   "file.add": { t: "file.add", fields: { fid: ID, "post?": { type: "string", max: 300, nullable: true }, from: S(20), name: S(300), "title?": S(300), "size?": N, "stored?": { type: "string", max: 400, nullable: true }, "blob?": { type: "string", max: 80, nullable: true }, "type?": { type: "string", max: 120, nullable: true }, "draft?": B, "embedded?": B, "pending?": B, "silent?": B, "remote?": ANY(4096), "artifact?": { type: "string", max: 300, nullable: true } }, makes: (op) => [["file", op.fid]] },
   "file.size": { t: "file.size", fields: { fid: ID, size: N } },
-  "message.add": { t: "message.add", fields: { post: ID, mid: ID, from: S(20), "via?": S(20), "text?": S(16000), "file_id?": { type: "string", max: 300, nullable: true }, "files?": ARR(ID, 50), "when?": S(40), "ext?": { type: "string", max: 300, nullable: true }, "resume?": { type: "string", max: 300, nullable: true }, "routine?": ROUTINE_REF, "ping?": PING_REF, "queue?": B, "command?": S(100), "user?": { type: "string", max: 80, nullable: true }, "launch?": ID }, makes: (op) => [["message", op.mid]] },
+  "message.add": { t: "message.add", fields: { post: ID, mid: ID, from: S(20), "via?": S(20), "text?": S(16000), "file_id?": { type: "string", max: 300, nullable: true }, "files?": ARR(ID, 50), "when?": S(40), "ext?": { type: "string", max: 300, nullable: true }, "resume?": { type: "string", max: 300, nullable: true }, "routine?": ROUTINE_REF, "ping?": PING_REF, "queue?": B, "command?": S(100), "user?": { type: "string", max: 80, nullable: true }, "launch?": ID, "pins?": PINS }, makes: (op) => [["message", op.mid]] },
   "message.files": { t: "message.files", fields: { post: ID, ext: S(300), files: ARR(ID, 50) } },
   "message.text": { t: "message.text", fields: { post: ID, ext: S(300), text: S(16000) } },
   "message.drop": { t: "message.drop", fields: { post: ID, mids: ARR(ID, 2000, 128 * 1024) } },
@@ -361,6 +363,7 @@ export const STATE: Record<string, Record<string, Spec>> = {
     "skills?": list({ type: "object" }),
     "loops?": list({ type: "object" }),
     "copies?": list({ type: "string", max: 1000 }),
+    "pins?": { type: "object", values: KEY, nullable: true },
   },
   agents: { id: KEY, name: KEY, "glyph?": T, "kind?": T, "host?": T, "version?": T, "created?": T, "hidden?": TB, "bio?": S(500), "avatar?": TO, "avatar_default?": TO },
   launches: {

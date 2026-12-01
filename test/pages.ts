@@ -96,7 +96,7 @@ async function stop() {
   const told = contextText({ kind: "claude-code", agent: "Claude", label: "wren", person: "herval", now, page, pages: [{ id: "reliability", title: "Reliability", version: 3 }, { id: "costs", title: "Costs", version: 1 }] });
   check(/herval started this thread from the page "Reliability" \(reliability, http:\/\/x\/#\/pages\/reliability\), so "this" or "it" means the page/.test(told), "an agent is told the page its post was written from, and that it's what \"this\" means");
   check(/v3, last changed 21 hours ago by heron \(Claude\), in "Build it": "Refreshed latency"/.test(told) && /keeps track of: "Prod health for the API"/.test(told) && /p95 \("p95 latency", a number, 412 ms\); slo \("SLOs", a table, 5 rows\)/.test(told), "and what's on it: its widgets, its last change, what it keeps track of");
-  check(/Also open on it: kite \(Claude\), "Keep it fresh", working now/.test(told), "and the other posts on it");
+  check(/Also open on it: Claude kite, "Keep it fresh", working now/.test(told), "and the other posts on it");
   check(/ab_page_write with page: "reliability" adds, changes, removes and reorders widgets/.test(told) && /herval can see and restore/.test(told), "and what it can do with it");
   check(/Keep it one page: put what you have in the widgets that are there before you add one/.test(told) && !/more than reads well/.test(told), "and to keep it one page");
   const big = contextText({ kind: "claude-code", agent: "Claude", person: "herval", now, page: { ...page, widgets: Array.from({ length: 24 }, (_, i) => ({ id: `w${i}`, title: `W${i}`, what: "a note" })) } });
@@ -346,7 +346,7 @@ try {
   const kite = agent("box-3");
   const ctx = (await kite.get("/context")).text || "";
   check(fromPage.status === 200 && /herval started this thread from the page "Reliability: platform" \(reliability-platform, http/.test(ctx), "a post written from a page is told which page \"this\" is");
-  check(/Its widgets, by id: n \(/.test(ctx) && /p95 \("p95 latency", a number, 388 ms\)/.test(ctx) && /last changed just now by @alice, by hand: "Added Notes"/.test(ctx) && /Also open on it: osprey \(Claude\), "New thread"/.test(ctx) && /You contribute to it/.test(ctx), "and what's on it, who changed it last, the other posts on it, and that it can change it");
+  check(/Its widgets, by id: n \(/.test(ctx) && /p95 \("p95 latency", a number, 388 ms\)/.test(ctx) && /last changed just now by @alice, by hand: "Added Notes"/.test(ctx) && /Also open on it: Claude osprey, "New thread"/.test(ctx) && /You contribute to it/.test(ctx), "and what's on it, who changed it last, the other posts on it, and that it can change it");
   check(/may be a question about it rather than a change/.test(ctx), "and that what it was asked may be a question, not a change");
   check((await owner.get(`/api/pages/${id}`)).posts.find((x) => x.post === "sess-page")?.versions === 0, "a thread started from a page is among its threads, though it changed nothing");
   await req("POST", "/api/hello", { body: { proc: "box-9", label: "wren", agent: "Claude", session_id: "sess-none", cwd: project } });

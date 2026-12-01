@@ -92,6 +92,9 @@ export interface Session {
   skill_uses?: Record<string, number>;
   // Its queue held: "stopped", "ended" or "you".
   queue_paused?: string;
+  // The threads its words name, each pinned as it was written (pinsOf in reducers/sessions.ts): the name as written
+  // ("firecrest", "Claude firecrest") -> the thread's id.
+  pins?: Record<string, string>;
   // The thread it was started from, and whether its person picked that (`from_by`).
   started_from?: string;
   from_by?: "you";

@@ -30,7 +30,7 @@ import { applyLaunch, helloLaunch } from "./reducers/launches.ts";
 import { applyMessage } from "./reducers/messages.ts";
 import { applyFile, applyQuestion, applyTodo } from "./reducers/questions.ts";
 import { applyServer } from "./reducers/server.ts";
-import { applySession, foldedInto, freeName, keepsNothing } from "./reducers/sessions.ts";
+import { applySession, foldedInto, freeName, keepsNothing, pinsOf, pinTexts } from "./reducers/sessions.ts";
 import { applyTask, applyWorkspace, linkPost } from "./reducers/tasks.ts";
 import type { ApplyContext } from "./reducers/common.ts";
 import type { Logged, Op, OpKind, OpOf } from "./ops.ts";
@@ -178,6 +178,9 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
     if (HISTORY_OPS.has(op.t)) warm(pid, Date.parse(now) || Date.now());
     else if (FILE_OPS.has(op.t)) warmFile(fid);
     const ctx: ApplyContext = { now, seq: op.seq, outbox, warm, filePath };
+    // The threads its words name, on its thread (pinned, above): the latest pin of a name is the one it keeps.
+    const pins = (op as { pins?: Record<string, string> }).pins;
+    if (pins && pid && state.sessions[pid]) state.sessions[pid].pins = { ...state.sessions[pid].pins, ...pins };
 
     switch (op.t) {
       case "session.hello":
@@ -510,7 +513,8 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
   // An op takes the next number, and the ids of what it makes are written on it (a message's, a question's, a file's:
   // a UUIDv7, ids.ts), so another store applying the same op makes the same things. Those from before are `m<seq>`,
   // `q<seq>` and `f<seq>`, which another machine's store numbered the same; a UUIDv7 never collides with another's.
-  const stamp = (op: Op): Op => {
+  const stamp = (op0: Op): Op => {
+    const op = pinned(op0);
     if (op.t === "message.add" && !op.mid) return { ...op, mid: uuidv7() };
     if (op.t === "question.ask" && !op.qid) return { ...op, qid: uuidv7() };
     if (op.t === "file.add" && !op.fid) return { ...op, fid: uuidv7() };
@@ -518,6 +522,14 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
     // which ones are open can differ for a moment, names it the same.
     if (op.t === "session.hello" && op.label && !op.named) return { ...op, label: freeName(state, op, op.session_id || op.proc), named: true };
     return op;
+  };
+  // The threads its words name, pinned to them as it's written (pinsOf), so each name stays a link to the thread it
+  // meant then; written on the op, as its ids are, so another store applying it pins the same.
+  const pinned = (op: Op): Op => {
+    const post = (op as { post?: string }).post;
+    const texts = !(op as { pins?: unknown }).pins && post ? pinTexts(op) : null;
+    const pins = texts && pinsOf(state, post, texts);
+    return pins ? ({ ...op, pins } as Op) : op;
   };
   // Logged before it's applied: one the log couldn't take (a full disk, a locked database) changes nothing, and its
   // error says so (`unsaved`), so what sent it can send it again. Past the log it's kept, whatever applying it does.

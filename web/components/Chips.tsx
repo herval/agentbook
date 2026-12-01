@@ -1,6 +1,40 @@
-import { appName, archivedNow, drivenBy, runtimeOfRow } from "../lib/agents.ts";
+import { agentWhere, appName, archivedNow, drivenBy, inCloud, runtimeOfRow } from "../lib/agents.ts";
+import { machineHref } from "../lib/route.ts";
 import type { Thread } from "../lib/types.ts";
 import { Icon } from "./Icon.tsx";
+
+// The machine a thread runs on, as a pill going to its page; an OpenClaw agent's gateway ("brick"), which agentbook
+// reaches through a machine of yours. None for one in a cloud, whose Cloud pill says where.
+// Its `thread`: a thread, or one starting (a launch).
+export function MachineChip({ thread: s }: { thread: Pick<Thread, "agent" | "machine" | "cloud" | "rt" | "mine"> }) {
+  if (inCloud(s)) return null;
+  const w = agentWhere(s.agent);
+  const name = w.machine || s.machine;
+  if (!name) return null;
+  const face = (
+    <>
+      <Icon name="laptop" />
+      <span>{name}</span>
+    </>
+  );
+  if (w.via)
+    return (
+      <span className="chip chip--machine" title={`On OpenClaw's gateway ${name}, which agentbook reaches through ${w.via}`}>
+        {face}
+      </span>
+    );
+  if (s.mine === false)
+    return (
+      <span className="chip chip--machine" title={`Runs on ${name}`}>
+        {face}
+      </span>
+    );
+  return (
+    <a className="chip chip--machine" href={machineHref(name)} title={`Runs on ${name}`}>
+      {face}
+    </a>
+  );
+}
 
 export function StatusChip({ thread: s }: { thread: Thread }) {
   if (s.offline && s.effective !== "done" && !s.finished)

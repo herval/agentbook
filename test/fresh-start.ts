@@ -111,7 +111,7 @@ try {
   const first = hook("UserPromptSubmit", { session_id: "t-work", prompt: "Fix the login bug" }, 930002);
   const work = await until(() => thread("t-work"));
   check(work?.state !== "done" && work?.prompt === "Fix the login bug", "its first prompt makes its thread");
-  check(first.stdout.includes("this conversation is a thread on") && first.stdout.includes(`You appear there as "${work?.label}"`), "and hands Claude what SessionStart would have said of it");
+  check(first.stdout.includes("this conversation is a thread on") && new RegExp(`You appear there as "(?:[^"]+ )?${work?.label}"`).test(first.stdout), "and hands Claude what SessionStart would have said of it");
   const second = hook("UserPromptSubmit", { session_id: "t-work", prompt: "and the tests" }, 930002);
   check(!second.stdout.includes("this conversation is a thread on"), "once: the next prompt doesn't say it again");
 

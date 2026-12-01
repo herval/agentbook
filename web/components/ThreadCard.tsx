@@ -1,7 +1,7 @@
 // app.ts postCard, launchCard and feedItems: a thread's card in a list (the Feed, an agent's, a workspace's or a
 // group's threads), a thread still starting, and a list's cards in order with Show more at its end.
 import { useState } from "react";
-import { agentName, postOwner, repoName } from "../lib/agents.ts";
+import { postOwner, repoName, threadName } from "../lib/agents.ts";
 import { feedMore, feedMoreBusy, nowOf } from "../lib/feed.ts";
 import { hueVars } from "../lib/format.ts";
 import { plainMentions } from "../lib/mentions.tsx";
@@ -13,6 +13,7 @@ import { agentOf, useApp } from "../lib/store.ts";
 import type { FeedList, LaunchRow as Launch, PageRow, Question, TaskRow, TheirCard, Thread } from "../lib/types.ts";
 import { webUrl, ago } from "../lib/format.ts";
 import { Avatar } from "./Avatar.tsx";
+import { MachineChip } from "./Chips.tsx";
 import { ErrorBox } from "./ErrorBox.tsx";
 import { CONVO_PX, Fold } from "./Fold.tsx";
 import { Icon } from "./Icon.tsx";
@@ -76,7 +77,7 @@ function HiddenHit({ s }: { s: Thread }) {
   if (!only.length) return null;
   const hit = serverFound(q)?.posts.get(s.id)?.hit;
   if (hit && !msgs.some((m) => m.id === hit.id)) {
-    const who = hit.from === "human" ? (s.mine === false ? `@${postOwner(s)}` : "You") : agentName(s.agent);
+    const who = hit.from === "human" ? (s.mine === false ? `@${postOwner(s)}` : "You") : threadName(s);
     return (
       <div className="post-hit">
         <b>{who}</b> {hit.from === "human" ? marks(hit.text, terms) : <Markdown text={hit.text} pics={postPics(s)} from={s.id} className="md-inline" />}
@@ -303,7 +304,7 @@ export function LaunchCard({ launch: l }: { launch: Launch }) {
       <header className="post-head">
         <Avatar agent={l.agent} />
         <div className="post-who">
-          <b>{agentName(l.agent)}</b>
+          <b>{agentOf(l.agent).name}</b>
           {agentOf(l.agent).offline && (
             <>
               {" "}
@@ -312,6 +313,7 @@ export function LaunchCard({ launch: l }: { launch: Launch }) {
           )}{" "}
           <span className="verb">{verb}</span>
           <div className="post-meta">
+            <MachineChip thread={l} />
             <span>{where}</span>
             <PageChip id={l.page} />
             {group && <GroupChip group={group} />}

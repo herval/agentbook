@@ -28,6 +28,24 @@ export const agentName = (id) => {
   const where = a.host || a.machine;
   return where ? `${a.name} @ ${where}` : a.name;
 };
+// Where an agent runs, apart from its name: its machine, or an OpenClaw agent's gateway (`machine`: "brick") and the
+// machine of yours agentbook reaches it through (`via`).
+export const agentWhere = (id): { machine: string; via: string } => {
+  const a = agentOf(id);
+  return { machine: a.host || a.machine || "", via: a.host && a.machine && a.host !== a.machine ? a.machine : "" };
+};
+export const whereWords = (id) => {
+  const w = agentWhere(id);
+  return w.via ? `${w.machine} via ${w.via}` : w.machine;
+};
+// A thread by its agent's name and its own, "Claude firecrest" (the machine goes apart, as a pill); its agent's
+// alone when it has no name of its own.
+export const threadName = (s: { agent?: string | null; label?: string | null }) => {
+  const name = agentOf(s.agent).name;
+  return s.label && s.label !== name ? `${name} ${s.label}` : name;
+};
+// A thread that runs in a cloud, not on a machine of yours: its Cloud pill says where.
+export const inCloud = (s: { cloud?: string | null; rt?: { kind?: string; remote?: unknown } | null }) => !!s.cloud || s.rt?.kind === "cloud" || !!s.rt?.remote;
 // Agents by name, so each agent's machines sit together, this machine's first.
 export const sortAgents = (list) => [...list].sort((a, b) => a.name.localeCompare(b.name) || Number(a.machine !== S.data?.machine) - Number(b.machine !== S.data?.machine) || String(a.machine).localeCompare(String(b.machine)));
 // What to say of something sent to a machine that hasn't answered: it's off (it waits for it to be back), or it's

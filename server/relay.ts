@@ -572,6 +572,8 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
       if (SKIP.has(k)) out[k] = v;
       else if (ID_KEYS.has(k) && typeof v === "string") out[k] = D.map.get(v) || v;
       else if (k === "files" && Array.isArray(v) && v.every((x) => typeof x === "string")) out[k] = v.map((x) => D.map.get(x) || x);
+      // The threads its words name (a thread's pins): name -> thread id.
+      else if (k === "pins" && v && typeof v === "object" && !Array.isArray(v)) out[k] = Object.fromEntries(Object.entries(v).map(([name, id]) => [name, typeof id === "string" ? D.map.get(id) || id : id]));
       else out[k] = qualify(D, v);
     }
     return out as T;
