@@ -64,6 +64,7 @@ export function TaskComposer({ scope }: { scope: Scope }) {
               <MenuPick
                 id="task-compose:where"
                 label="Where it goes"
+                what="page or group"
                 title={pg ? `On ${pg.title}: the page lists it with its tasks` : gr ? `In ${gr.name}: its threads are told about it` : "On your Tasks. Pick a page or a group to put it there too"}
                 face={
                   pg ? (

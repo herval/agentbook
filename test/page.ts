@@ -757,6 +757,8 @@ const mobileFabState = await iphone.js<{ fab: boolean; inline: boolean; gapBelow
 })()`);
 check(desktopInline, "desktop keeps the inline feed composer with no FAB");
 check(mobileFabState.fab && !mobileFabState.inline && mobileFabState.gapBelowHeader <= 30, `phone hides the inline feed composer behind a FAB so the feed starts right below the header (fab: ${mobileFabState.fab}, inline: ${mobileFabState.inline}, gap: ${mobileFabState.gapBelowHeader}px)`);
+// iOS scrolls the page under the sheet to make room for its keyboard, and leaves it there once the keyboard goes.
+const feedAt = await iphone.js<number>(`(scrollTo(0, 240), scrollY)`);
 await iphone.click("[data-compose-fab]");
 await sleep(150);
 const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth: number; whereTop: boolean; modeBottom: boolean; apronCovers: boolean }>(`(() => {
@@ -775,12 +777,31 @@ const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth:
 })()`);
 check(sheetOpened.open && sheetOpened.focused && sheetOpened.boxWidth > 300 && sheetOpened.whereTop && sheetOpened.modeBottom && sheetOpened.apronCovers, `tapping the FAB opens and focuses a full-width bottom sheet with destination on top, mode in the bottom rail, and a document-layer apron below it (open: ${sheetOpened.open}, focused: ${sheetOpened.focused}, width: ${sheetOpened.boxWidth}px, whereTop: ${sheetOpened.whereTop}, modeBottom: ${sheetOpened.modeBottom}, apronCovers: ${sheetOpened.apronCovers})`);
 await iphone.type(".compose--sheet [contenteditable]", "Draft saved across close");
+await iphone.js(`scrollTo(0, ${feedAt} + 400)`);
 await iphone.click(".compose-sheet-close");
 await sleep(120);
 const draftKept = await iphone.js<boolean>(`!document.querySelector('.compose--sheet') && !!document.querySelector('[data-compose-fab].has-draft')`);
 check(draftKept, "closing the sheet keeps the typed draft and marks the FAB");
+const feedBack = await iphone.js<number>(`scrollY`);
+check(feedAt > 0 && feedBack === feedAt, `closing the sheet puts the page back where it was before the keyboard moved it (${feedAt}px, now ${feedBack}px)`);
+
+// Enough groups that the sheet's Where it goes menu, and the feed's, get a box to find one in.
+await iphone.js(`Promise.all(["Atlas", "Beacon", "Cobalt", "Delta", "Ember"].map((name) => fetch("/api/groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })))`);
+await sleep(600);
 await iphone.click("[data-compose-fab]");
 await sleep(120);
+await iphone.click('.compose--sheet [data-pk$=":page"] > button');
+const whereFind = await iphone.js<{ focused: boolean; placeholder: string }>(`(() => {
+  const q = document.querySelector('.compose--sheet .pk-menu [data-pk-q]');
+  return { focused: !!q && document.activeElement === q, placeholder: q?.getAttribute('placeholder') || '' };
+})()`);
+check(whereFind.focused && whereFind.placeholder === "Find a page or group", `a sheet menu with a find box puts the cursor in it as it opens (${JSON.stringify(whereFind)})`);
+await iphone.cdp("Input.insertText", { text: "cobalt" });
+await iphone.click('.compose--sheet .pk-menu [data-pk-value^="group:"]:not([hidden])');
+const wherePicked = await iphone.js<{ editor: boolean; chip: string }>(`({ editor: document.activeElement === document.querySelector('.compose--sheet ab-box'), chip: document.querySelector('.compose--sheet [data-pk$=":page"] > button')?.getAttribute('aria-label') || '' })`);
+check(wherePicked.editor && wherePicked.chip === "Where it goes: Cobalt", `picking from it puts the cursor back in the message box (${JSON.stringify(wherePicked)})`);
+await iphone.click('.compose--sheet [data-pk$=":page"] > button');
+await iphone.click('.compose--sheet .pk-menu [data-pk-value=""]');
 const modeMenuFits = (await iphone.click('.compose--sheet [data-pk$=":mode"] > button')) && await iphone.js<boolean>(`(() => {
   const m = document.querySelector('.pk-menu');
   if (!m) return false;
@@ -793,13 +814,42 @@ await iphone.click('.pk-menu [data-pk-value="auto"]');
 await sleep(80);
 const focusAfterPick = await iphone.js<boolean>(`document.activeElement === document.querySelector('.compose--sheet ab-box')`);
 check(focusAfterPick, "picking an option in the bottom sheet keeps focus in the editor so the virtual keyboard stays up");
+// Its machine can take up to a minute to answer: the sheet closes as soon as the message is on its way.
+await iphone.js(`(() => {
+  const was = window.fetch;
+  window.__holdLaunch = new Promise((go) => (window.__letLaunch = go));
+  window.fetch = function (url, opts) {
+    return String(url).includes("/api/launch") ? window.__holdLaunch.then(() => was.call(this, url, opts)) : was.call(this, url, opts);
+  };
+})()`);
 await iphone.click(".compose--sheet [data-start]");
+const closedWhileSending = await iphone.js<boolean>(`!document.querySelector('.compose--sheet') && !!document.querySelector('[data-compose-fab]')`);
+check(closedWhileSending, "the bottom sheet closes as soon as Start is tapped, before the launch answers");
+await iphone.js(`window.__letLaunch()`);
 let sheetClosedAfterSend = false;
 for (let i = 0; i < 30 && !sheetClosedAfterSend; i++) {
   sheetClosedAfterSend = await iphone.js<boolean>(`!document.querySelector('.compose--sheet') && !!document.querySelector('[data-compose-fab]:not(.has-draft)')`);
   if (!sheetClosedAfterSend) await sleep(100);
 }
 check(sheetClosedAfterSend, "starting a thread from the bottom sheet launches it and closes the sheet");
+
+// A tap on one of the feed's filters puts the cursor in its find box, and the page doesn't move for it: a card on the
+// screen stays where it was (scrollY alone can change under it, as the thread just started lands above).
+const cardTop = `(() => {
+  const a = [...document.querySelectorAll('.posts article[data-thread]')].find((x) => x.getBoundingClientRect().top > 150);
+  return a ? { id: a.getAttribute('data-thread'), top: Math.round(a.getBoundingClientRect().top) } : null;
+})()`;
+await sleep(600);
+const feedFind = await iphone.js<{ x: number; y: number; card: { id: string; top: number } | null }>(`(() => {
+  scrollTo(0, 500);
+  const r = document.querySelector('.list-head .fb-title .fb-opt').getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, card: ${cardTop} };
+})()`);
+for (const type of ["mousePressed", "mouseReleased"]) await iphone.cdp("Input.dispatchMouseEvent", { type, x: feedFind.x, y: feedFind.y, button: "left", clickCount: 1 });
+await sleep(150);
+const feedFound = await iphone.js<{ focused: boolean; top: number | null }>(`({ focused: !!document.activeElement?.matches('.fb-menu .fb-find input'), top: document.querySelector('.posts article[data-thread="${feedFind.card?.id}"]') ? Math.round(document.querySelector('.posts article[data-thread="${feedFind.card?.id}"]').getBoundingClientRect().top) : null })`);
+check(feedFound.focused && !!feedFind.card && feedFound.top === feedFind.card.top, `tapping a feed filter focuses its find box without moving the page (${JSON.stringify({ ...feedFound, was: feedFind.card })})`);
+await iphone.js(`document.activeElement?.blur(); document.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); scrollTo(0, 0)`);
 
 /* ---------- feed sort selector & filter persistence ---------- */
 await desktop.load(`${BASE}/#/`);

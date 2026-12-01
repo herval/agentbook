@@ -1,8 +1,9 @@
 // app.ts scopeBar and hereNone: the filter bar that narrows the Feed, Tasks, Worktrees, an agent's, a workspace's or a
 // group's threads by status, agent, workspace, page and group; and what a list says when nothing's under what it
 // picks. What it reads and what picking does are bar/scope.ts's.
-import { Fragment, useCallback, useEffect } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { agentName, hiddenAgent, workspaces } from "../lib/agents.ts";
 import { setChrome, useChrome } from "../lib/chrome.ts";
 import { loadFeed } from "../lib/feed.ts";
@@ -213,7 +214,7 @@ function FbButton({ name, k, b, agents, pages, groups, title }: { name: ScopeNam
   const clear = () => (k === "status" ? b.setStatus(b.first) : b.narrow({ ...scope, [k]: [], ...(k === "page" ? { group: [] } : {}) }));
   return (
     <div className={`fb-f${set ? " is-set" : ""}${title ? " fb-title" : ""}`} ref={ref}>
-      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} title={set && names ? `${k === "page" ? "Just" : `${m.label}:`} ${names}` : m.tip} onClick={() => setBar({ open: open ? null : k, find: "" })}>
+      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} title={set && names ? `${k === "page" ? "Just" : `${m.label}:`} ${names}` : m.tip} onClick={() => flushSync(() => setBar({ open: open ? null : k, find: "" }))}>
         {face}
       </button>
       {set && (
@@ -235,6 +236,10 @@ function FbMenuBox({ name, k, b, list, pages, groups, clear }: { name: ScopeName
   const find = useBar((s) => s.find);
   const { scope, lens, F, status } = b;
   const close = () => setBar({ open: null });
+  // Its find box takes the focus as it opens, without moving the page: opened within the tap (flushSync in FbButton),
+  // so on a phone the keyboard comes up with it.
+  const findRef = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => findRef.current?.focus({ preventScroll: true }), []);
   const words = find.trim().toLowerCase();
   const fits = (text: string) => !words || text.toLowerCase().includes(words);
   const what = k === "page" ? "a page or a group" : `${k === "agent" ? "an" : "a"} ${m.label.toLowerCase()}`;
@@ -361,7 +366,7 @@ function FbMenuBox({ name, k, b, list, pages, groups, clear }: { name: ScopeName
           }}
         >
           <Icon name="search" />
-          <input value={find} onChange={(e) => setBar({ find: e.target.value })} placeholder={`Find ${what}`} aria-label={`Find ${what}`} autoComplete="off" spellCheck={false} autoFocus />
+          <input ref={findRef} value={find} onChange={(e) => setBar({ find: e.target.value })} placeholder={`Find ${what}`} aria-label={`Find ${what}`} autoComplete="off" spellCheck={false} />
         </form>
       )}
       <div className="fb-list">{rows}</div>

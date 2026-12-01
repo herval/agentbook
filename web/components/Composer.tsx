@@ -373,6 +373,9 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
   const sheetRef = useRef<HTMLElement>(null);
   const apronRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef<{ y: number; dy: number } | null>(null);
+  // Where the page was when the sheet opened: iOS scrolls it (about 400px) to make room for the keyboard, and leaves it
+  // there when the keyboard goes, so closing the sheet puts it back.
+  const pageY = useRef<number | null>(null);
   const closeSheet = useCallback((refocusFab = false) => {
     setComposeUi({ sheetOpen: false });
     if (refocusFab) requestAnimationFrame(() => fabRef.current?.focus({ preventScroll: true }));
@@ -435,6 +438,8 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
       ro?.disconnect();
       elNow?.removeEventListener("animationend", syncVv);
       document.body.classList.remove("compose-sheet-open");
+      if (pageY.current != null) window.scrollTo(0, pageY.current);
+      pageY.current = null;
       window.visualViewport?.removeEventListener("resize", syncVv);
       window.visualViewport?.removeEventListener("scroll", syncVv);
       window.removeEventListener("resize", syncVv);
@@ -486,6 +491,13 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
     const b = boxEl();
     if (b && document.activeElement === b && !b.value.trim()) b.blur();
   };
+  // The phone's sheet closes as soon as what's written is on its way, not once its machine answers (up to a minute).
+  // If it doesn't start, a toast says why and the draft comes back, under the pencil's dot.
+  const sheetSent = () => {
+    if (!asSheet) return;
+    boxEl()?.blur();
+    setComposeUi({ sheetOpen: false });
+  };
 
   // A thread of yours, the composer with You picked: the agents it names join it.
   const startYours = async () => {
@@ -496,12 +508,12 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
     const staged = takeStaged("launch");
     sending(draft, true);
     setDraft(draft, "");
+    sheetSent();
     let ok = false;
     try {
       ok = await startTalk(typed, staged, { workspace, visibility: vis });
       if (ok) {
         blurIfEmpty();
-        if (asSheet) setComposeUi({ sheetOpen: false });
         setCompose(workspace != null ? { wsPick: workspace } : {});
       }
     } finally {
@@ -584,6 +596,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
     const staged = takeStaged("launch");
     sending(draft, true);
     setDraft(draft, "");
+    sheetSent();
     if (forTask && !onTask) useSendTask.setState({ forTask: null });
     let ok = false;
     try {
@@ -598,7 +611,6 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
         // A post for a task: the task follows the session it starts.
         if (forTask && r.data.lid) void post(`/api/tasks/${encodeURIComponent(forTask)}/send`, { launch: r.data.lid, agent: agentIdNow });
         blurIfEmpty();
-        if (asSheet) setComposeUi({ sheetOpen: false });
         // The agent and workspace it went out with, even when the composer picked them for you; a task's, for it.
         if (onTask) setCompose((s) => ({ taskPicks: { ...s.taskPicks, [onTask.id]: { agent: agentIdNow, ws: wsNow ?? null } } }));
         else if (routine) setCompose((s) => ({ taskPicks: { ...s.taskPicks, [`routine:${routine.key}`]: { agent: agentIdNow, ws: wsNow ?? null } } }));
@@ -778,6 +790,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
       key="page"
       id={`${draft}:page`}
       label="Where it goes"
+      what="page or group"
       title={onto ? `On ${onto.title}: its agent is told it's about the page, and keeps it` : into ? `In ${into.name}: it's told the group's brief and the others in it, and shares its files` : "On your feed. Pick a page you follow, or a group, to start it there"}
       face={
         onto ? (
@@ -984,6 +997,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
           title={hasDraft ? "Resume draft thread" : "New thread"}
           onClick={() => {
             // Focus synchronously inside the tap gesture so iOS Safari opens the virtual keyboard on the first tap.
+            pageY.current = window.scrollY;
             flushSync(() => setComposeUi({ sheetOpen: true }));
             (boxRef.current as AbBox | null)?.focus();
           }}

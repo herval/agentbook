@@ -2,6 +2,7 @@
 // as the filter bar's and the composer's menus are.
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useDismiss } from "../lib/hooks.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -90,9 +91,15 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
           // The composer's box keeps the focus in Safari for a click on a button: out of it on desktop, so a pick
           // lands; in the mobile sheet, keep focus in the box so the virtual keyboard stays up.
           if (!keepFocus && !open && (document.activeElement as HTMLElement | null)?.matches?.("[data-launch] ab-box, [data-launch] input")) (document.activeElement as HTMLElement).blur();
-          if (open) close(!e.detail);
-          else setOpen(true);
-          if (keepFocus) restoreEditor();
+          if (open) {
+            close(!e.detail);
+            if (keepFocus) restoreEditor();
+            return;
+          }
+          // Drawn within the tap, so its find box takes the focus there: iOS opens the keyboard only for a focus
+          // inside the tap. A menu without one leaves the sheet's box focused.
+          flushSync(() => setOpen(true));
+          if (keepFocus && !opener.current?.parentElement?.querySelector("[data-pk-q]")) restoreEditor();
         }}
         onKeyDown={(e) => {
           if (open || !["ArrowDown", "ArrowUp"].includes(e.key)) return;
@@ -142,12 +149,16 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
   const valueOf = (r: MenuRow) => (r.make ? `${String(r.value).split(":")[0]}${typed.trim() ? `:${typed.trim()}` : ""}` : r.value);
   const rowsNow = () => [...(menu.current?.querySelectorAll<HTMLElement>("[data-pk-value]") || [])].filter((el) => !el.hidden && !el.getAttribute("aria-disabled"));
   // It opens with its find box focused, or else its pick (by keyboard), once it's placed: focused where it hangs below the
-  // window, before it flips up (a chip under a thread's reply box), the page would scroll to it.
+  // window, before it flips up (a chip under a thread's reply box), the page would scroll to it. The find box is at its
+  // top, so the page needn't move for it at all. In the phone's sheet only the find box takes the focus, so the
+  // keyboard stays up.
   useLayoutEffect(() => {
     const m = menu.current;
     if (!m) return;
     placePk(m);
-    if (!keepFocus) (m.querySelector<HTMLElement>("[data-pk-q]") || m.querySelector<HTMLElement>(".is-on") || rowsNow()[0])?.focus();
+    const q = m.querySelector<HTMLElement>("[data-pk-q]");
+    if (q) q.focus({ preventScroll: true });
+    else if (!keepFocus) (m.querySelector<HTMLElement>(".is-on") || rowsNow()[0])?.focus();
   }, []);
   return (
     <div
