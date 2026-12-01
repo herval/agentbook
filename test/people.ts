@@ -420,6 +420,16 @@ try {
   const peoplePages = await peopleKeys("&filter=pages");
   check(!!theirKey(peoplePages, P.public) && !theirKey(peoplePages, T.public), "People's Pages filter has her page alone");
   check(!!theirKey(await peopleKeys("&q=TALK-public"), T.public) && !theirKey(await peopleKeys("&q=TALK-public"), P.public), "searching People finds hers");
+  // Every kind she shares, each its own card: her public task on People alone, never on his Feed.
+  const peopleFeed = await get(bob, "/api/q/feed?people=1&sort=activity&n=100");
+  const taskKey = theirKey(peopleFeed.list || [], K.public);
+  check(!!taskKey && peopleFeed.records[taskKey]?.type === "task" && peopleFeed.records[taskKey].title === "TASK-public" && !theirKey(peopleFeed.list || [], K.private) && !theirKey((await feedKeys()).keys, K.public), `People has her public task, a card of its own, never her private one, and his Feed doesn't (${taskKey})`);
+  const tasksOnly = await peopleKeys("&filter=tasks");
+  check(tasksOnly.length > 0 && tasksOnly.every((k) => peopleFeed.records[k]?.type === "task") && (peopleFeed.counts?.states?.tasks || 0) === tasksOnly.length, `People's Tasks filter has her tasks alone, as many as it counts (${tasksOnly.join(", ")})`);
+  // Her agent's thread, as its card shows it: its agent, and who said each of its latest messages.
+  const agentCard = peopleFeed.records[theirKey(peopleFeed.list || [], thread?.id) || ""];
+  const said = agentCard?.convo?.at(-1);
+  check(!!agentCard?.agent?.name && said?.text === "AGENT-SAID the tests pass." && said.from === "agent" && said.who === agentCard.agent.name && agentCard.convo.some((m: Json) => m.from === "human" && m.who), `her agent's thread card names its agent and who said each of its latest messages (${JSON.stringify(agentCard?.convo)?.slice(0, 300)})`);
   const offFeed = await post(bob, `/api/agents/${encodeURIComponent(agentThere?.ref)}/follow`, { follow: false });
   check(offFeed.status === 200 && offFeed.follow?.on === false, `bob takes it out of his feed (${offFeed.status} ${offFeed.error || ""})`);
   check((await has([thread?.id, thread?.agent])) && (await things()).agents?.find((a: Json) => a.id === thread?.agent)?.follow?.on === false, "it and its thread stay on his page, out of his feed");
@@ -493,6 +503,12 @@ try {
   const theirGroup = (w: Who) => until(async () => (await get(w, "/api/people/alice/things")).groups?.find((g: Json) => g.id === gid));
   const bg = await theirGroup(bob);
   check(bg?.body?.name === "Ledger import" && bg.body.members.some((m: Json) => m.handle === "carol" && !m.username) && bg.body.members.some((m: Json) => m.you) && bg.body.threads.some((t: Json) => t.id === thread?.id && t.by === "alice" && t.username === "alice"), `bob's page has the group, who's in it (carol by her handle: he doesn't know her; and him) and alice's thread in it (${JSON.stringify(bg?.body)?.slice(0, 400)})`);
+  const groupCard = await until(async () => {
+    const f = await get(bob, "/api/q/feed?people=1&sort=activity&n=100&filter=groups");
+    const k = theirKey(f.list || [], gid);
+    return k ? f.records[k] : null;
+  });
+  check(groupCard?.type === "group" && groupCard.title === "Ledger import" && groupCard.members >= 2 && groupCard.threads?.some((t: Json) => t.id === thread?.id && t.by === "@alice"), `on bob's People, her group: its name, how many are in it, and her thread in it as hers (${JSON.stringify(groupCard)?.slice(0, 300)})`);
   const fullRefused = await post(alice, `/api/sessions/${encodeURIComponent(thread?.id)}/mode`, { mode: "full" });
   check(fullRefused.status === 403 && /another agentbook/.test(fullRefused.error || ""), `alice's thread in it can't go to Full access while they're in it (${fullRefused.status} ${fullRefused.error || ""})`);
 
@@ -597,6 +613,12 @@ try {
   });
   check(note, "her comment and her suggestion are on alice's note, as hers");
   check(await until(async () => (await get(carol, "/api/people/alice/things")).notes?.find((n: Json) => n.id === nid && n.body.comments?.some((c: Json) => c.by === "@carol"))), "and on carol's copy of it");
+  const noteCard = await until(async () => {
+    const f = await get(carol, "/api/q/feed?people=1&sort=activity&n=100&filter=notes");
+    const k = theirKey(f.list || [], nid);
+    return k && f.records[k].comments ? f.records[k] : null;
+  });
+  check(noteCard?.type === "note" && noteCard.title === "NOTE-shared" && /reads CSV/.test(noteCard.text || "") && noteCard.people?.includes("you") && noteCard.comments >= 1, `on carol's People, the note she's on: its text, her on it, and its comments counted (${JSON.stringify(noteCard)?.slice(0, 300)})`);
   await post(alice, `/api/notes/${nid}/people`, { user: "bob" });
   check(await until(async () => (await get(alice, `/api/spaces/note/${nid}/elsewhere`)).people?.some((x: Json) => x.username === "bob" && x.state === "asked")), "alice asks bob onto the note too: her page lists the ask");
   await until(async () => (await get(bob, "/api/people/alice/spaces")).spaces?.some((x: Json) => x.space === `note:${nid}`));

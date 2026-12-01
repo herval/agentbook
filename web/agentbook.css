@@ -5795,16 +5795,52 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .their-file { border-top: 1px solid var(--line); }
 .their-file > summary { display: flex; gap: 8px; align-items: baseline; padding: 5px 10px; cursor: pointer; font-size: 13px; }
 .their-file .dv { margin: 0 0 6px; }
-/* A contact's thread or page from another agentbook, on your feed, read only (people/TheirCard.tsx). */
+/* Something a contact on another agentbook shares with you, on your Feed and People, read only (people/TheirCard.tsx). */
 .their-card .post-meta .on { color: var(--ink-3); }
-.their-card-text { margin-top: 4px; color: var(--ink-2); font-size: 14px; }
-.their-card-last { margin-top: 8px; margin-bottom: 0; padding: 7px 10px; border-radius: 8px; background: var(--well); font-size: 13.5px; }
-/* Clamped inside the padding, so no part of a fourth line shows in it. */
-.their-card-last > span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.their-card-last b { margin-right: 6px; font-size: 13px; }
+.their-card .post-title svg.i { width: 17px; height: 17px; margin-right: 2px; color: var(--ink-3); vertical-align: -2px; }
+.their-card--task .post-title svg.i { color: var(--green); }
+/* Their face, with their agent's in its corner on a thread of an agent's. */
+.their-av { overflow: visible; }
+.their-av-agent { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: var(--card); box-shadow: 0 0 0 1.5px var(--card), inset 0 0 0 1px var(--line-2); color: var(--ink-2); font-size: 10.5px; font-style: normal; font-weight: 650; }
+.av--sm .their-av-agent { display: none; }
+.their-step { display: flex; gap: 8px; align-items: center; margin: 8px 0 0; color: var(--ink-2); font-size: 13.5px; }
+.their-step > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.their-step .pulse { background: var(--red); }
+.their-pr-list .chip { margin-left: auto; text-transform: capitalize; }
+.their-pr-list .muted { font-size: 12.5px; }
+.their-widgets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.their-widget { min-width: 0; padding: 10px 12px; border-radius: 10px; background: var(--well); }
+.their-widget.is-wide { grid-column: 1 / -1; }
+.their-widget > h3 { margin: 0 0 6px; color: var(--ink-2); font-size: 12.5px; font-weight: 600; }
+.their-rows { margin: 8px 0 0; padding: 0; list-style: none; }
+.their-rows .act-row { gap: 10px; margin: 0 -8px; padding: 6px 8px; }
+.their-rows .act-row svg.i { width: 16px; height: 16px; color: var(--ink-3); }
+.their-rows .act-row > span { display: grid; min-width: 0; }
+.their-rows .act-row b { overflow: hidden; font-size: 14px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.their-rows .act-row small { color: var(--ink-3); font-size: 12.5px; }
+.their-acts { display: flex; gap: 12px; align-items: center; }
+.their-acts a { color: var(--ink-2); font-size: 13.5px; font-weight: 550; }
+.their-acts .btn svg.i { width: 15px; height: 15px; }
+.their-card > .their-foot { margin: 8px 16px 8px; }
+.their-card .their-foot:empty { display: none; }
 .their-card-open { display: inline-flex; gap: 6px; align-items: center; margin-top: 10px; margin-bottom: 6px; color: var(--ink-3); font-size: 12.5px; text-decoration: none; }
 .their-card-open:hover { color: var(--ink-2); }
 .their-card-open svg { width: 14px; height: 14px; }
+@media (max-width: 560px) {
+  .their-widgets { grid-template-columns: minmax(0, 1fr); }
+}
+/* People on a phone, where the rail is a drawer: whom you follow, a face each, over the feed. */
+.people-strip { display: none; }
+@media (max-width: 860px) {
+  .people-strip { display: flex; gap: 14px; margin: 2px 0 10px; padding: 2px 2px 4px; overflow-x: auto; scrollbar-width: none; }
+  .people-strip::-webkit-scrollbar { display: none; }
+  .people-strip a { display: grid; flex: none; justify-items: center; gap: 4px; width: 56px; color: var(--ink-2); font-size: 12px; text-align: center; }
+  .people-strip a > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .people-strip .av { width: 44px; height: 44px; font-size: 17px; }
+  .people-pills { flex-wrap: nowrap; margin: 0 -12px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; }
+  .people-pills::-webkit-scrollbar { display: none; }
+  .people-pills button { flex: none; }
+}
 /* The people put on a thread, in About on its page (Visibility.tsx's ThreadPeople). */
 .privacy-people { display: flex; flex-direction: column; gap: 6px; margin: 10px 2px 0; }
 .privacy-who { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }

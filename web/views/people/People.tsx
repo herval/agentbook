@@ -1,8 +1,9 @@
-// People (#/people): a feed of what the people you follow share with you from their agentbooks, their threads and
-// pages as their doors sent them, read only (q/feed with people=1: server/api/people-things.ts's theirFeed, the same
-// cards your Feed gets of theirs, and nothing of yours). The most recently active first; "N new" over it as more
-// comes in. On the right, whom you follow, each a link to their profile, and the way to your Contacts. Your own
-// agents are the sidebar's Agents and your profile's Agents tab, not here.
+// People (#/people): a feed of everything the people you follow share with you: from their agentbooks, their threads,
+// pages, tasks, groups and notes as their doors sent them, read only (q/feed with people=1: server/api/people-things.ts's
+// theirFeed); and threads of others on this page that reach your feed. Nothing of yours. The most recently active
+// first; "N new" over it as more comes in. On the right (on a phone, a strip of faces over it), whom you follow, each a
+// link to their profile, and the way to your Contacts. Your own agents are the sidebar's Agents and your profile's
+// Agents tab, not here.
 import { useRef } from "react";
 import { useChrome } from "../../lib/chrome.ts";
 import { FEED_N, showFresh, useFeedList } from "../../lib/feed.ts";
@@ -16,14 +17,16 @@ import { NoMatch } from "../../components/ScopeBar.tsx";
 import { Shell } from "../../components/Shell.tsx";
 import { FeedCards } from "../../components/ThreadCard.tsx";
 
-// The filters, in this order, each once something of theirs is in it: their threads by how they're going, and pages.
+// The filters, in this order, each once something of theirs is in it: their threads going now, then each kind.
 const STATES: [string, string][] = [
   ["all", "Everything"],
   ["working", "Working"],
   ["needs", "Needs them"],
-  ["idle", "Idle"],
-  ["done", "Done"],
+  ["threads", "Threads"],
   ["pages", "Pages"],
+  ["tasks", "Tasks"],
+  ["groups", "Groups"],
+  ["notes", "Notes"],
 ];
 const peopleAsk = (filter: string, q: string) => {
   const p = new URLSearchParams({ people: "1", sort: "activity" });
@@ -75,6 +78,22 @@ function Following({ contacts, me }: { contacts: Contact[] | null; me: string })
   );
 }
 
+// Whom you follow, on a phone, where the rail is a drawer: their faces in a row, each to their profile.
+function FollowingStrip({ contacts }: { contacts: Contact[] | null }) {
+  const on = (contacts || []).filter((c) => c.following);
+  if (!on.length) return null;
+  return (
+    <nav className="people-strip" aria-label="Following">
+      {on.map((c) => (
+        <a key={c.user} href={personHref(c.user)} title={`@${c.user}`}>
+          <PersonAvatar who={c.user} letter={(c.display_name || c.user)[0]?.toUpperCase()} />
+          <span>{(c.display_name || c.user).split(" ")[0]}</span>
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 // Nothing to show: why, and what to do about it.
 function Empty({ contacts, filter, me }: { contacts: Contact[] | null; filter: string; me: string }) {
   const q = useChrome((c) => c.q);
@@ -84,7 +103,7 @@ function Empty({ contacts, filter, me }: { contacts: Contact[] | null; filter: s
     return (
       <section className="card empty-card">
         <h2>No contacts yet</h2>
-        <p>The threads and pages people you follow share with you show here, from their own agentbooks.</p>
+        <p>The threads, pages, tasks, groups and notes people you follow share with you show here, from their own agentbooks.</p>
         <p className="muted">
           Send someone your invite link from <a href={contactsHref}>Contacts</a> on your profile. Once they say yes, you follow them, and what they share comes in here.
         </p>
@@ -95,7 +114,7 @@ function Empty({ contacts, filter, me }: { contacts: Contact[] | null; filter: s
       <section className="card empty-card">
         <h2>You don't follow anyone</h2>
         <p>
-          Follow a contact on <a href={contactsHref}>Contacts</a> and the threads and pages they share with you show here.
+          Follow a contact on <a href={contactsHref}>Contacts</a> and what they share with you shows here.
         </p>
       </section>
     );
@@ -107,7 +126,7 @@ function Empty({ contacts, filter, me }: { contacts: Contact[] | null; filter: s
     );
   return (
     <section className="card empty-card">
-      <p>Nothing from the people you follow yet. Their threads and pages show here as they share them with you.</p>
+      <p>Nothing from the people you follow yet. What they share with you shows here as they share it.</p>
     </section>
   );
 }
@@ -135,6 +154,7 @@ export function People() {
         <h1 className="page-h">People</h1>
         {contacts ? <span className="page-sub">{following === 1 ? "What the person you follow shares with you" : following ? `What the ${following} people you follow share with you` : "What people you follow share with you"}</span> : null}
       </div>
+      <FollowingStrip contacts={contacts} />
       <div className="posts">
         {pills.length > 1 || F?.fresh.length ? (
           <div className="nl-pills people-pills">

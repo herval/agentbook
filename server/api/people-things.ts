@@ -230,6 +230,11 @@ export async function keepRecord(who: Who, it: Item): Promise<boolean> {
   const was = people().record(who.user_id, keyOf(it));
   if (passedOn && was && !was.item) return false;
   people().putRecord({ owner: who.user_id, rid: keyOf(it), type: it.type, v: it.v, body: JSON.stringify(body), space: it.space || null, author: by.acct, mentions: JSON.stringify((it.mentions || []).slice(0, 50)), seen: at, got: at, item: it.space || passedOn ? JSON.stringify(it) : null });
+  // Their own card: the emoji they picked is their avatar here too, everywhere your page shows them.
+  if (it.type === "person" && !passedOn) {
+    const emoji = typeof body.emoji === "string" && body.emoji ? body.emoji : null;
+    if ((accounts.byId(who.user_id)?.avatar?.emoji || null) !== emoji) accounts.setAvatar(who.user_id, emoji ? { emoji } : null);
+  }
   return true;
 }
 // Who someone elsewhere is on your page, by their account: you, someone your page has a row for, or null.
@@ -324,9 +329,15 @@ route("GET", "/api/people/:username/things/:id", (req, res, { params }) => {
 });
 
 // ---------- theirs on your feed ----------
-// Each contact's own threads and pages as feed cards (not what they pass on in a group or task), made again only once
-// something came or went (stamp). Whose each is (`owner`) and its agent there (`agent_id`) stay here.
+// Each contact's own things as cards (not what they pass on in a group or task), made again only once something came
+// or went (stamp): their threads and pages for your Feed, and on People their tasks, groups and notes too. Whose each
+// is (`owner`) and its agent there (`agent_id`) stay here.
 type Card = TheirCard & { owner: string; agent_id: string | null };
+const CARD_TYPES = new Set(["thread", "page", "task", "group", "note"]);
+// The widgets a card can draw from their data alone (none that loads a picture, runs a query or is theirs to act on).
+const DRAWN = new Set(["metric", "chart", "table", "list", "note", "doc", "link", "diagram"]);
+const clip = (t: unknown, n: number): string | null => (typeof t === "string" && t.trim() ? (t.length > n ? `${t.slice(0, n - 1)}…` : t) : null);
+const nameOf = (x: { you?: boolean; username?: string | null; handle?: string | null }) => (x.you ? "you" : `@${x.username || x.handle || "someone"}`);
 let cards: { stamp: string; list: Card[] } | null = null;
 function theirCards(): Card[] {
   const stamp = people().stamp();
@@ -335,23 +346,77 @@ function theirCards(): Card[] {
   for (const p of people().people()) {
     const u = accounts.byId(p.user_id);
     if (!u) continue;
-    const recs = people().records({ owner: u.id }).filter((r) => !r.space && !r.item);
+    const all = people().records({ owner: u.id });
+    const recs = all.filter((r) => !r.space && !r.item);
     const agents = new Map(recs.filter((r) => r.type === "agent").map((r) => [r.rid, JSON.parse(r.body)]));
     const card = recs.find((r) => r.type === "person");
-    const name = p.name || (card ? JSON.parse(card.body).name : null) || null;
+    const person = card ? JSON.parse(card.body) : {};
+    const name = p.name || person.name || null;
+    const titles = new Map(recs.filter((r) => r.type === "thread").map((r) => [r.rid, (JSON.parse(r.body).title as string) ?? null]));
+    // Each thread's latest turn they sent (its work: the step it's on), and how many comments people put on it.
+    const work = new Map<string, Record<string, any>>();
+    const comments = new Map<string, number>();
+    for (const r of all) {
+      if (r.type === "work" && !r.space) {
+        const b = JSON.parse(r.body);
+        const had = work.get(b.thread);
+        if (!had || (Number(b.turn) || 0) > (Number(had.turn) || 0)) work.set(b.thread, b);
+      } else if (r.type === "comment") {
+        const b = JSON.parse(r.body);
+        comments.set(b.thread, (comments.get(b.thread) || 0) + 1);
+      }
+    }
     for (const r of recs) {
-      if (r.type !== "thread" && r.type !== "page") continue;
-      const b = JSON.parse(r.body);
-      const base = { id: `${u.id}:${r.rid}`, rid: r.rid, username: u.username, name, title: b.title ?? null, owner: u.id };
+      if (!CARD_TYPES.has(r.type)) continue;
+      const b = withPeople(r.type, JSON.parse(r.body));
+      const base = { id: `${u.id}:${r.rid}`, rid: r.rid, username: u.username, name, avatar: person.emoji || null, owner: u.id, agent_id: null };
       if (r.type === "page") {
-        list.push({ ...base, type: "page", agent_id: null, text: b.about ?? null, emoji: b.emoji ?? null, version: b.version ?? null, updated: b.updated || r.got });
+        const widgets = (b.widgets || []).filter((w: Record<string, any>) => DRAWN.has(w.type)).slice(0, 3).map((w: Record<string, any>) => ({ id: w.id, type: w.type, title: w.title ?? null, width: w.width ?? null, data: w.data ?? null }));
+        list.push({ ...base, type: "page", title: b.title ?? null, text: b.about ?? null, emoji: b.emoji ?? null, version: b.version ?? null, widgets, updated: b.updated || r.got });
+        continue;
+      }
+      if (r.type === "task") {
+        list.push({ ...base, type: "task", title: b.title ?? null, text: clip(b.note, 600), done: !!b.done, done_at: b.done_at ?? null, people: (b.people || []).map(nameOf), prs: b.prs || [], threads: (b.threads || []).map((id: string) => ({ id, title: titles.get(id) ?? null })), updated: b.updated || r.got });
+        continue;
+      }
+      if (r.type === "group") {
+        list.push({ ...base, type: "group", title: b.name ?? null, text: clip(b.brief, 600), emoji: b.emoji || null, members: (b.members || []).length, notes: (b.notes || []).length, threads: (b.threads || []).slice(-4).reverse().map((t: Record<string, any>) => ({ id: t.id, title: t.title || null, by: nameOf(t) })), updated: b.updated || r.got });
+        continue;
+      }
+      if (r.type === "note") {
+        list.push({ ...base, type: "note", title: b.title ?? null, text: clip(b.text, 900), people: (b.people || []).map(nameOf), comments: (b.comments || []).length, updated: b.updated || r.got });
         continue;
       }
       const a = b.agent ? agents.get(b.agent) : null;
-      const last = (b.messages || []).at(-1);
-      // Who said its last message, as their page names them: their agent, or a person by the handle they go by.
-      const from = last ? (last.from === "human" ? last.user || name || u.username : a?.name || "Their agent") : null;
-      list.push({ ...base, type: "thread", agent_id: b.agent || null, text: b.headline ?? null, state: b.state ?? null, ...(b.finished ? { finished: true } : {}), busy: !!b.busy, agent: a ? { name: a.name ?? null, emoji: a.emoji ?? null } : null, last: last ? { from, text: String(last.text ?? "").slice(0, 280), at: last.at ?? null } : null, messages: (b.messages || []).length + (b.earlier || 0), started: b.started || r.got, updated: b.updated || r.got });
+      // Who said each of its latest messages, as their page names them: their agent, or a person by the handle they go by.
+      const who = (m: Record<string, any>) => (m.from === "human" ? m.user || name || u.username : a?.name || "Their agent");
+      const msgs = (b.messages || []) as Record<string, any>[];
+      const convo = msgs.slice(-3).map((m) => ({ id: m.id ?? null, from: m.from === "human" ? ("human" as const) : ("agent" as const), who: who(m), text: String(m.text ?? "").slice(0, 1200), at: m.at ?? null }));
+      const last = msgs.at(-1);
+      const w = work.get(r.rid);
+      const step = b.busy || b.state === "working" ? clip((w?.steps || []).at(-1)?.title, 140) : null;
+      list.push({
+        ...base,
+        type: "thread",
+        agent_id: b.agent || null,
+        title: b.title ?? null,
+        text: b.headline ?? null,
+        state: b.state ?? null,
+        ...(b.finished ? { finished: true } : {}),
+        busy: !!b.busy,
+        talk: !!b.talk,
+        agent: a ? { name: a.name ?? null, emoji: a.emoji ?? null } : null,
+        last: last ? { from: who(last), text: String(last.text ?? "").slice(0, 280), at: last.at ?? null } : null,
+        convo,
+        messages: msgs.length + (b.earlier || 0),
+        updates: (b.updates || []).slice(-3).map((x: Record<string, any>) => ({ text: String(x.text ?? ""), at: x.at ?? null })),
+        plan: b.plan || [],
+        prs: b.prs || [],
+        step,
+        comments: comments.get(r.rid) || 0,
+        started: b.started || r.got,
+        updated: b.updated || r.got,
+      });
     }
   }
   cards = { stamp, list };

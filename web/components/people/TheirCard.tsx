@@ -1,16 +1,48 @@
-// A contact's thread or page from another agentbook, on your feed (server/api/people-things.ts's theirFeed), as their
-// door sent it: read only. It opens on their profile, where its conversation and work are; nothing here steers it.
+// What a contact on another agentbook shares with you, as cards (server/api/people-things.ts's theirCards), as their
+// door sent it: their threads and pages on your Feed, and on People their tasks, groups and notes too. Each says
+// whose it is and opens on their profile, where all of it is. Nothing here steers anything of theirs: a comment on a
+// thread of theirs goes to their page, for them and everyone who sees it, and never to its agent. Their text is drawn
+// as markdown with its pictures as links, so nothing loads from an address they picked.
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { post } from "../../lib/api.ts";
 import { ago, plural } from "../../lib/format.ts";
 import { personHref, theirThingHref } from "../../lib/route.ts";
-import type { TheirCard } from "../../lib/types.ts";
-import { PersonAvatar } from "../Avatar.tsx";
+import { toast } from "../../lib/toast.ts";
+import type { TheirCard, TheirSaid, Widget } from "../../lib/types.ts";
+import { CONVO_PX, Fold } from "../Fold.tsx";
 import { Icon } from "../Icon.tsx";
+import { Markdown } from "../Markdown.tsx";
+import { WidgetBody } from "../pages/widgets.tsx";
 import { Hl } from "../post/util.tsx";
+import { PlanBar } from "../visual/PlanBar.tsx";
+
+const enc = encodeURIComponent;
+const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+// A picture in their text, as a link to it (`![a](u)` and `![a][r]` both).
+const unpictured = (v: unknown): unknown =>
+  typeof v === "string" ? v.replace(/!\[/g, "[") : Array.isArray(v) ? v.map(unpictured) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unpictured(x)])) : v;
+const Text = ({ text, className = "post-text md" }: { text: string | null | undefined; className?: string }) => (text ? <Markdown className={className} text={String(unpictured(text))} /> : null);
+const firstName = (c: TheirCard) => (c.name || c.username).split(" ")[0];
+// People elsewhere are grey, as on their profile: their colour is their own page's to pick.
+const THEIRS = { "--hue": "#4a5462", "--tint": "#eef0f3" } as CSSProperties;
+
+// Their avatar: the emoji they picked, or their letter; on a thread of an agent's, that agent's in its corner.
+function TheirAvatar({ c, size = "" }: { c: TheirCard; size?: string }) {
+  const face = c.avatar ? EMOJI.test(c.avatar) ? <span className="em">{c.avatar}</span> : c.avatar : (c.name || c.username)[0]?.toUpperCase();
+  const agent = c.type === "thread" && !c.talk ? c.agent : null;
+  return (
+    <span className={`av their-av ${size}`} style={THEIRS} title={`@${c.username}`}>
+      {face}
+      {agent ? <i className="their-av-agent" title={agent.name || "Their agent"}>{agent.emoji || (agent.name || "?")[0].toUpperCase()}</i> : null}
+    </span>
+  );
+}
 
 // How a thread of theirs is going, as their page said it last; nothing for one that's waiting for a prompt.
 function TheirState({ c }: { c: TheirCard }) {
+  if (c.type === "task") return c.done ? <span className="chip">Done</span> : null;
   if (c.type !== "thread") return null;
-  if (c.state === "needs") return <span className="chip chip--sun">Needs them</span>;
+  if (c.state === "needs") return <span className="chip chip--sun">Needs {firstName(c)}</span>;
   if (c.state === "working" || c.state === "waiting" || c.busy)
     return (
       <span className="chip chip--live">
@@ -18,62 +50,306 @@ function TheirState({ c }: { c: TheirCard }) {
         Working
       </span>
     );
+  if (c.finished) return <span className="chip">Done</span>;
   return null;
 }
-const verbOf = (c: TheirCard) => (c.type === "page" ? (c.version === 1 ? "made a page" : "updated a page") : c.agent?.name ? `has ${c.agent.name} on a thread` : "has a thread");
+
+// What they did, after their name.
+function verbOf(c: TheirCard): ReactNode {
+  if (c.type === "page") return c.version === 1 ? "made a page" : "updated a page";
+  if (c.type === "task") return c.done ? "finished a task" : "has a task";
+  if (c.type === "group") return "has a group";
+  if (c.type === "note") return "has a note";
+  if (c.talk || !c.agent?.name) return "has a thread";
+  const agent = <b>{c.agent.name}</b>;
+  if (c.state === "working" || c.state === "waiting" || c.busy) return <>has {agent} working on a thread</>;
+  return <>has {agent} on a thread</>;
+}
+
+function TheirHead({ c }: { c: TheirCard }) {
+  return (
+    <header className="post-head">
+      <a href={personHref(c.username)}>
+        <TheirAvatar c={c} />
+      </a>
+      <div className="post-who">
+        <a href={personHref(c.username)}>
+          <b>{c.name || `@${c.username}`}</b>
+        </a>{" "}
+        <span className="verb">{verbOf(c)}</span>
+        <div className="post-meta">
+          <a className="on" href={personHref(c.username)} title="On their agentbook">
+            @{c.username}
+          </a>
+          <TheirState c={c} />
+          <span>{ago(c.updated || c.started)}</span>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function TheirTitle({ c, children }: { c: TheirCard; children?: ReactNode }) {
+  return (
+    <h2 className="post-title">
+      <a href={theirThingHref(c.username, c.rid)}>
+        {children}
+        <Hl text={c.title || "Untitled"} />
+      </a>
+    </h2>
+  );
+}
+
+// Its pull requests, each to GitHub.
+function TheirPrs({ prs }: { prs: TheirCard["prs"] }) {
+  if (!prs?.length) return null;
+  return (
+    <ul className="updates their-pr-list">
+      {prs.slice(0, 3).map((p) => (
+        <li key={p.url} className={`pr-line${p.state === "merged" ? " merged" : ""}`}>
+          <Icon name="pr" />
+          <span>
+            <a href={p.url} target="_blank" rel="noopener">
+              {p.number ? `#${p.number} ` : ""}
+              {p.title || p.url}
+            </a>
+            {p.repo ? <span className="muted"> · {p.repo}</span> : null}
+          </span>
+          {p.state ? <span className="chip">{p.state}</span> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// One of a thread's latest messages, as the feed draws a message: their agent's tinted, a person's plain.
+function Said({ m, c }: { m: TheirSaid; c: TheirCard }) {
+  const agent = m.from === "agent";
+  return (
+    <div className={`cmt${agent ? " cmt-agent" : ""}`}>
+      {agent ? (
+        <span className="av av--sm" style={THEIRS}>
+          {c.agent?.emoji ? <span className="em">{c.agent.emoji}</span> : (m.who || "?")[0].toUpperCase()}
+        </span>
+      ) : (
+        <TheirAvatar c={{ ...c, type: "note" }} size="av--sm" />
+      )}
+      <div className="cmt-wide">
+        <div className="cmt-bub">
+          <b>{m.who}</b>
+          <Text text={m.text} className="md" />
+        </div>
+        {m.at ? (
+          <div className="cmt-meta">
+            <span>{ago(m.at)}</span>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+// A comment on a thread of theirs: it goes to their page, and everyone who sees the thread reads it; its agent doesn't.
+function CommentBox({ c }: { c: TheirCard }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    const r = await post(`/api/people/${enc(c.username)}/things/${enc(c.rid)}/comments`, { text: text.trim() });
+    setBusy(false);
+    if (!r.ok) return;
+    setText("");
+    setOpen(false);
+    toast(`Sent to ${firstName(c)}'s agentbook.`);
+  };
+  if (!open)
+    return (
+      <div className="their-acts">
+        <button className="btn btn--sm btn--line" type="button" onClick={() => setOpen(true)}>
+          <Icon name="comment" />
+          Comment
+        </button>
+        {c.comments ? <a href={theirThingHref(c.username, c.rid)}>{plural(c.comments, "comment")}</a> : null}
+      </div>
+    );
+  return (
+    <div className="their-send">
+      <textarea value={text} rows={2} autoFocus placeholder={`Comment for ${firstName(c)} and everyone who sees this thread; its agent doesn't get it`} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => (e.key === "Enter" && (e.metaKey || e.ctrlKey) ? void send() : e.key === "Escape" ? setOpen(false) : null)} />
+      <button className="btn btn--sm" type="button" disabled={!text.trim() || busy} onClick={send}>
+        Comment
+      </button>
+    </div>
+  );
+}
+
+function ThreadOf({ c }: { c: TheirCard }) {
+  const href = theirThingHref(c.username, c.rid);
+  const convo = c.convo || [];
+  const plan = c.plan || [];
+  const showPlan = !c.finished && plan.some((t) => t.status !== "completed");
+  const more = (c.messages || 0) > convo.length ? (
+    <a className="more-c" href={href}>
+      View all {c.messages} messages
+    </a>
+  ) : null;
+  return (
+    <>
+      <TheirTitle c={c} />
+      <Fold id={`their:${c.id}`}>
+        <Text text={c.text} />
+        {c.step ? (
+          <p className="their-step">
+            <i className="pulse" />
+            <span>{c.step}</span>
+          </p>
+        ) : null}
+        {showPlan ? <PlanBar plan={plan.map((t) => ({ text: t.text, status: (t.status || "pending") as "pending" }))} /> : null}
+        {c.updates?.length ? (
+          <ul className="updates">
+            {c.updates.map((u, i) => (
+              <li key={i}>
+                <Icon name="check" />
+                <span>{String(unpictured(u.text))}</span>
+                {u.at ? <time>{ago(u.at)}</time> : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <TheirPrs prs={c.prs} />
+      </Fold>
+      <div className="comments">
+        {convo.length ? (
+          <Fold id={`their:${c.id}:convo`} end max={CONVO_PX} top={more}>
+            {convo.map((m, i) => (
+              <Said key={m.id || i} m={m} c={c} />
+            ))}
+          </Fold>
+        ) : (
+          more
+        )}
+        <CommentBox c={c} />
+      </div>
+    </>
+  );
+}
+
+const DRAWN = new Set(["metric", "chart", "table", "list", "note", "doc", "link", "diagram"]);
+function PageOf({ c }: { c: TheirCard }) {
+  const widgets = (c.widgets || []).filter((w) => DRAWN.has(w.type));
+  return (
+    <>
+      <TheirTitle c={c}>{c.emoji || "📄"} </TheirTitle>
+      <Fold id={`their:${c.id}`}>
+        <Text text={c.text} />
+        {widgets.length ? (
+          <div className="their-widgets">
+            {widgets.map((w) => (
+              <section key={w.id} className={`their-widget${w.width === "full" || w.width === "two-thirds" || w.type === "table" || w.type === "chart" ? " is-wide" : ""}`}>
+                {w.title ? <h3>{w.title}</h3> : null}
+                <WidgetBody w={{ type: w.type as Widget["type"], title: w.title || "", data: unpictured(w.data || {}) as never }} />
+              </section>
+            ))}
+          </div>
+        ) : null}
+      </Fold>
+      <a className="their-card-open" href={theirThingHref(c.username, c.rid)}>
+        <Icon name="page" />
+        {c.version ? `Version ${c.version}` : "Open it"}
+      </a>
+    </>
+  );
+}
+
+// A task's, a group's threads: a row each, to it on their profile.
+function ThreadRows({ c, rows }: { c: TheirCard; rows: TheirCard["threads"] }) {
+  if (!rows?.length) return null;
+  return (
+    <ul className="their-rows">
+      {rows.map((t) => (
+        <li key={t.id}>
+          <a className="act-row" href={theirThingHref(c.username, t.id)}>
+            <Icon name="steps" />
+            <span>
+              <b>{t.title || "A thread"}</b>
+              {t.by ? <small>{t.by}</small> : null}
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TaskOf({ c }: { c: TheirCard }) {
+  const threads = c.threads || [];
+  return (
+    <>
+      <TheirTitle c={c}>
+        <Icon name={c.done ? "check" : "tasks"} />{" "}
+      </TheirTitle>
+      <Fold id={`their:${c.id}`}>
+        <Text text={c.text} />
+        <TheirPrs prs={c.prs} />
+        <ThreadRows c={c} rows={threads.slice(0, 4)} />
+      </Fold>
+      <p className="their-foot">
+        {[c.done && c.done_at ? `Done ${ago(c.done_at)} ago` : null, c.people?.length ? `With ${c.people.join(", ")}` : null, threads.length > 4 ? plural(threads.length, "thread") : null].filter(Boolean).join(" · ")}
+      </p>
+    </>
+  );
+}
+
+function GroupOf({ c }: { c: TheirCard }) {
+  return (
+    <>
+      <TheirTitle c={c}>{c.emoji ? `${c.emoji} ` : <Icon name="group" />} </TheirTitle>
+      <Fold id={`their:${c.id}`}>
+        <Text text={c.text} />
+        <ThreadRows c={c} rows={c.threads} />
+      </Fold>
+      <p className="their-foot">{[c.members ? plural(c.members, "person", "people") : null, c.notes ? plural(c.notes, "note") : null].filter(Boolean).join(" · ")}</p>
+    </>
+  );
+}
+
+function NoteOf({ c }: { c: TheirCard }) {
+  return (
+    <>
+      <TheirTitle c={c}>
+        <Icon name="note" />{" "}
+      </TheirTitle>
+      <Fold id={`their:${c.id}`}>
+        <Text text={c.text} />
+      </Fold>
+      <p className="their-foot">{[c.people?.length ? `On it: ${c.people.join(", ")}` : null, c.comments ? plural(c.comments, "comment") : null].filter(Boolean).join(" · ")}</p>
+    </>
+  );
+}
 
 export function TheirFeedCard({ card: c }: { card: TheirCard }) {
-  const href = theirThingHref(c.username, c.rid);
+  const body = c.type === "page" ? <PageOf c={c} /> : c.type === "task" ? <TaskOf c={c} /> : c.type === "group" ? <GroupOf c={c} /> : c.type === "note" ? <NoteOf c={c} /> : <ThreadOf c={c} />;
   return (
-    <article className="card post their-card">
-      <header className="post-head">
-        <a href={personHref(c.username)}>
-          <PersonAvatar who={c.username} size="" letter={(c.name || c.username)[0]?.toUpperCase()} />
-        </a>
-        <div className="post-who">
-          <b>{c.name || `@${c.username}`}</b> <span className="verb">{verbOf(c)}</span>
-          <div className="post-meta">
-            <a className="on" href={personHref(c.username)}>
-              @{c.username}, on their agentbook
-            </a>
-            <TheirState c={c} />
-            <span>{ago(c.updated || c.started)}</span>
-          </div>
-        </div>
-      </header>
-      <h2 className="post-title">
-        <a href={href}>
-          {c.type === "page" ? `${c.emoji || "📄"} ` : ""}
-          <Hl text={c.title || (c.type === "page" ? "A page" : "A thread")} />
-        </a>
-      </h2>
-      {c.text ? <p className="post-text their-card-text">{c.text}</p> : null}
-      {c.last ? (
-        <p className="their-card-last">
-          <span>
-            <b>{c.last.from}</b> {c.last.text}
-          </span>
-        </p>
-      ) : null}
-      <a className="their-card-open" href={href}>
-        <Icon name="eye" />
-        Read only{c.messages ? `, ${plural(c.messages, "message")}` : ""}
-      </a>
+    <article className={`card post their-card their-card--${c.type}${c.type === "thread" && c.state === "needs" ? " post--ask" : ""}`} style={THEIRS} data-their={c.id}>
+      <TheirHead c={c} />
+      {body}
     </article>
   );
 }
 
+const ICON: Record<TheirCard["type"], string> = { thread: "", page: "📄", task: "☑️", group: "👥", note: "📝" };
 // The same, as one row of the compact feed.
 export function TheirRowLine({ card: c }: { card: TheirCard }) {
   return (
     <a className="act-row" href={theirThingHref(c.username, c.rid)}>
-      <PersonAvatar who={c.username} letter={(c.name || c.username)[0]?.toUpperCase()} />
+      <TheirAvatar c={c} />
       <span>
         <b>
-          {c.type === "page" ? `${c.emoji || "📄"} ` : ""}
-          <Hl text={c.title || (c.type === "page" ? "A page" : "A thread")} />
+          {c.type === "page" ? `${c.emoji || ICON.page} ` : ICON[c.type] ? `${ICON[c.type]} ` : ""}
+          <Hl text={c.title || "Untitled"} />
         </b>
-        <small>{[c.agent?.name, `@${c.username}, on their agentbook`].filter(Boolean).join(" · ")}</small>
+        <small>{[c.type === "thread" ? c.agent?.name : null, `@${c.username}, on their agentbook`].filter(Boolean).join(" · ")}</small>
       </span>
       <TheirState c={c} />
       <time>{ago(c.updated || c.started)}</time>

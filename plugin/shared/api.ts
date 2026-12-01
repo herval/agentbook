@@ -193,26 +193,56 @@ export interface Records {
   [key: `task:${string}`]: TaskRow;
   [key: string]: ThreadCard | PageRow | LaunchRow | Message | TheirCard | TaskRow;
 }
-// A thread or page a contact on another agentbook published to you, on your feed (server/api/people-things.ts's
-// theirFeed), as their door sent it: read only, opened on their profile (`rid`, its id on their page).
+// Something a contact on another agentbook shares with you, as their door sent it (server/api/people-things.ts's
+// theirCards): read only, opened on their profile (`rid`, its id on their page). Your Feed gets their threads and
+// pages; People (#/people) gets every kind. `avatar`: the emoji they picked, if they did.
 export interface TheirCard {
   id: string;
   rid: string;
-  type: "thread" | "page";
+  type: "thread" | "page" | "task" | "group" | "note";
   username: string;
   name: string | null;
+  avatar?: string | null;
   title: string | null;
   text: string | null;
+  // A thread: how it stands, its agent there, its latest messages (`convo`, the last of them `last`; `messages`, how
+  // many it has), its results, plan and pull requests, the step it's on while it works, and how many comments people
+  // put on it.
   state?: string | null;
   finished?: boolean;
   busy?: boolean;
+  talk?: boolean;
   agent?: { name: string | null; emoji: string | null } | null;
   last?: { from: string | null; text: string; at: string | null } | null;
+  convo?: TheirSaid[];
   messages?: number;
+  updates?: { text: string; at: string | null }[];
+  plan?: { text: string; status?: string }[];
+  prs?: { url: string; title: string | null; state: string | null; number: number | null; repo: string | null }[];
+  step?: string | null;
+  comments?: number;
+  // A page: its emoji, version and a few of its widgets.
   emoji?: string | null;
   version?: number | null;
+  widgets?: { id: string; type: string; title: string | null; width: string | null; data: unknown }[];
+  // A task: done or not, who's on it, its threads; a group: its threads, how many people and notes; a note: who's
+  // on it, how many comments.
+  done?: boolean;
+  done_at?: string | null;
+  people?: string[];
+  threads?: { id: string; title: string | null; by?: string | null }[];
+  members?: number;
+  notes?: number;
   started?: string | null;
   updated?: string | null;
+}
+// One of a thread's latest messages, on its card: who said it (their agent, or a person by the name they go by).
+export interface TheirSaid {
+  id: string | null;
+  from: "human" | "agent";
+  who: string;
+  text: string;
+  at: string | null;
 }
 
 // What a thread is doing now, as its live line shows it: its latest step, how many, and its plan.

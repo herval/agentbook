@@ -100,8 +100,8 @@ const COMMIT = shape({ short: text(12), subject: text(300), at: when, add: count
 // handle they go by (what to call them).
 const WHO = shape({ acct: text(64), handle: text(30) });
 export const FIELDS: Record<RecordType, Record<string, Field>> = {
-  // You: your @handle, name and bio.
-  person: { handle: text(30), name: text(80), bio: text(500) },
+  // You: your @handle, name, bio, and the emoji you picked as your avatar (a picture of yours never goes).
+  person: { handle: text(30), name: text(80), bio: text(500), emoji: text(16) },
   // An agent: its name, its runtime, its glyph or emoji, a line about it, the name of the machine it's on, and
   // whether it's working now.
   agent: { name: text(80), kind: text(40), glyph: text(8), emoji: text(16), bio: text(500), machine: text(80), working: yes },
@@ -152,7 +152,7 @@ export function rec(type: RecordType, id: string, body: Record<string, unknown>,
 
 // ---------- what each type of record says ----------
 export function personRecord(u: User, handle: string): Rec {
-  return rec("person", "me", { handle, name: u.display_name || u.username, bio: u.bio || "" });
+  return rec("person", "me", { handle, name: u.display_name || u.username, bio: u.bio || "", ...(u.avatar?.emoji ? { emoji: u.avatar.emoji } : {}) });
 }
 type Row = Record<string, any>;
 export function agentRecord(a: Row): Rec {

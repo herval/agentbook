@@ -18,7 +18,9 @@ import { found, haystack, searchWords, typoBudget } from "../plugin/shared/searc
 import type { Message } from "../plugin/shared/api.ts";
 import type { Iso, UnreadReason } from "../plugin/shared/types.ts";
 
-export const FEED_FILTERS: string[] = ["all", "unread", "working", "needs", "idle", "done", "pages", "tasks", "hidden", "archived"];
+export const FEED_FILTERS: string[] = ["all", "unread", "working", "needs", "idle", "done", "pages", "tasks", "hidden", "archived", ...["threads", "groups", "notes"]];
+// People's kinds of thing, beside its threads by how they stand: every thread, and contacts' tasks, groups and notes.
+const KINDS = ["tasks", "groups", "notes"];
 export const FEED_SORTS = ["started", "activity", "needs", "oldest"] as const;
 export type FeedSort = (typeof FEED_SORTS)[number];
 export const SCOPE_KEYS = ["agent", "workspace", "page", "group"] as const;
@@ -96,12 +98,14 @@ export interface FeedTask {
 // your feed alone, read only. `state`: a thread's, as their page says it.
 export interface FeedTheir {
   id: string;
-  type: "thread" | "page";
+  type: "thread" | "page" | "task" | "group" | "note";
   title?: string | null;
   text?: string | null;
   state?: string | null;
   finished?: boolean;
   last?: { text?: string | null } | null;
+  convo?: { text?: string | null }[];
+  updates?: { text?: string | null }[];
   started?: Iso | null;
   updated?: Iso | null;
 }
@@ -225,7 +229,7 @@ function hayOf(s: FeedThread): Hay {
   return h;
 }
 const pageHay = (p: FeedPage): Hay => haystack([p.title, p.about, p.last?.summary].filter(Boolean).join(" "));
-const theirHay = (r: FeedTheir): Hay => haystack([r.title, r.text, r.last?.text].filter(Boolean).join(" "));
+const theirHay = (r: FeedTheir): Hay => haystack([r.title, r.text, r.last?.text, ...(r.convo || []).map((m) => m.text), ...(r.updates || []).map((u) => u.text)].filter(Boolean).join(" "));
 const taskHay = (t: FeedTask): Hay => haystack([t.text, t.note, t.source?.key, t.source?.title].filter(Boolean).join(" "));
 
 // Workspaces, each with its checkouts on every machine, and the ones each thread ran in (or below): as app.js's
@@ -389,12 +393,16 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
 
   // A contact's from elsewhere: on your feed while nothing narrows it, a thread by how it's going, as yours are.
   const narrowed = SCOPE_KEYS.some((k) => scope[k].length);
-  const theirIn = (r: FeedTheir, f: string) => (r.type === "page" ? ["all", "pages"].includes(f) : f !== "pages" && f !== "tasks" && inFilter({ id: r.id, effective: r.state || "done", finished: !!r.finished }, f));
+  // Your Feed has their threads and pages; People has every kind, each under its own filter too.
+  const theirIn = (r: FeedTheir, f: string) =>
+    f === "all" || (r.type === "page" ? f === "pages" : r.type === "thread" ? f === "threads" || (f !== "pages" && !KINDS.includes(f) && inFilter({ id: r.id, effective: r.state || "done", finished: !!r.finished }, f)) : f === `${r.type}s`);
   // The inbox only handles local thread records. A read-only contact card has no triage actions.
-  const theirsShown = (people || (feed && !narrowed)) && order !== "inbox" ? theirs.filter((r) => !search || search.terms.every((t) => found(theirHay(r), t))) : [];
+  const theirsShown = (people || (feed && !narrowed)) && order !== "inbox" ? theirs.filter((r) => (people || r.type === "thread" || r.type === "page") && (!search || search.terms.every((t) => found(theirHay(r), t)))) : [];
   const theirList = theirsShown.filter((r) => theirIn(r, filter));
 
-  const threads = filter === "pages" || filter === "tasks" ? [] : items.filter((s) => inFilter(s, filter) && inScope(of, s));
+  // "threads" (People's): every thread; tasks (yours on the Feed, theirs on People), pages, groups and notes have none.
+  const threadsIn = (f: string) => (f === "pages" || KINDS.includes(f) ? [] : items.filter((s) => isThread(s, f === "threads" ? "all" : f) && inScope(of, s)));
+  const threads = threadsIn(filter);
   const launches: LaunchIn<V>[] = !people && ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !l.post && !l.archived && inScope(launchOf, l)) : [];
   type Item = FeedItem<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>>;
   const listed: Exclude<Item, { kind: "launch" }>[] = [...threads.map((s) => ({ key: `thread:${s.id}`, kind: "thread" as const, x: s })), ...shownPages.map((p) => ({ key: `page:${p.id}`, kind: "page" as const, x: p })), ...shownTasks.map((t) => ({ key: `task:${t.id}`, kind: "task" as const, x: t })), ...theirList.map((r) => ({ key: `their:${r.id}`, kind: "their" as const, x: r }))];
@@ -404,10 +412,11 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
 
   // The status menu: how many each would show as the other menus narrow it. Pages, once some page could show;
   // Hidden, once something is.
-  const stateN = (f: string) => (f === "pages" ? feedPages.filter((p) => !away(p)).length : f === "tasks" ? feedTasks.filter((t) => !t.feed_archived).length : items.filter((s) => isThread(s, f) && inScope(of, s)).length) + theirsShown.filter((r) => theirIn(r, f)).length;
-  const states = ["all", "unread", "working", "needs", "idle", "done"];
-  if (feedPages.some((p) => !away(p)) || theirsShown.some((r) => r.type === "page") || filter === "pages") states.push("pages");
-  if (feedTasks.some((t) => !t.feed_archived) || filter === "tasks") states.push("tasks");
+  const stateN = (f: string) => (f === "pages" ? feedPages.filter((p) => !away(p)).length : f === "tasks" ? feedTasks.filter((t) => !t.feed_archived).length : threadsIn(f).length) + theirsShown.filter((r) => theirIn(r, f)).length;
+  // People's: its threads by how they go, then each kind.
+  const states = people ? ["all", "working", "needs", "threads", "pages", ...KINDS] : ["all", "unread", "working", "needs", "idle", "done"];
+  if (!people && (feedPages.some((p) => !away(p)) || theirsShown.some((r) => r.type === "page") || filter === "pages")) states.push("pages");
+  if (!people && (feedTasks.some((t) => !t.feed_archived) || filter === "tasks")) states.push("tasks");
   // Nothing of theirs is hidden or archived: People's feed has neither.
   if (!people && (filter === "hidden" || v.sessions.some((s) => s.hidden && !s.archived))) states.push("hidden");
   if (!people) states.push("archived");
