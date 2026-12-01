@@ -342,7 +342,8 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   // A contact's from elsewhere: on your feed while nothing narrows it, a thread by how it's going, as yours are.
   const narrowed = SCOPE_KEYS.some((k) => scope[k].length);
   const theirIn = (r: FeedTheir, f: string) => (r.type === "page" ? ["all", "pages"].includes(f) : f !== "pages" && inFilter({ id: r.id, effective: r.state || "done", finished: !!r.finished }, f));
-  const theirsShown = feed && !narrowed ? theirs.filter((r) => !search || search.terms.every((t) => found(theirHay(r), t))) : [];
+  // The inbox only handles local thread records. A read-only contact card has no triage actions.
+  const theirsShown = feed && order !== "inbox" && !narrowed ? theirs.filter((r) => !search || search.terms.every((t) => found(theirHay(r), t))) : [];
   const theirList = theirsShown.filter((r) => theirIn(r, filter));
 
   const threads = filter === "pages" ? [] : items.filter((s) => inFilter(s, filter) && inScope(of, s));

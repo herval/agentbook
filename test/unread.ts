@@ -85,3 +85,13 @@ test("feedOf filters unread threads and orders Inbox with Needs you floated abov
   );
   assert.equal(f.counts.states.unread, 2);
 });
+
+test("the Needs you inbox excludes read-only contact cards from its thread count", () => {
+  const view = { agents: [], sessions: [{ id: "local", effective: "needs" }] };
+  const theirs = [{ id: "remote", type: "thread" as const, state: "needs" }];
+  const params = feedParams({ filter: "needs", feed: "1" });
+  assert.equal(feedOf(view, params, { theirs }).counts.threads, 2);
+  const inbox = feedOf(view, { ...params, order: "inbox" }, { theirs });
+  assert.equal(inbox.counts.threads, 1);
+  assert.deepEqual(inbox.list.map((item) => item.key), ["thread:local"]);
+});

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { agentName } from "../../lib/agents.ts";
+import { feedMore } from "../../lib/feed.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
 import { setPref } from "../../lib/hooks.ts";
 import { markRead, markUnread, useUnreadCounts } from "../../lib/read.ts";
@@ -14,6 +15,7 @@ import type { FeedList, Message, Question, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
+import { FeedMore } from "../../components/ThreadCard.tsx";
 import { AskBlock, threadQs } from "../../components/post/Ask.tsx";
 import { guestsOn } from "../../components/post/PostHead.tsx";
 import { dismiss, useBellLists } from "../../components/bar/bell.ts";
@@ -43,11 +45,12 @@ export const useInboxUi = create<InboxUiState>(() => ({
   undo: null,
 }));
 
-function buildInboxItems(F: FeedList | null, failed: Failing[], later: string[], status = "all"): InboxItem[] {
+function buildInboxItems(F: FeedList | null, failed: Failing[], later: string[], status = "all") {
   const laterSet = new Set(later);
   const laterRank = new Map(later.map((k, i) => [k, i]));
   const raw: InboxItem[] = [];
-  const customStatus = status !== "all" && status !== "unread" && status !== "needs";
+  const unreadOnly = status === "all" || status === "unread";
+  const customStatus = !unreadOnly && status !== "needs";
 
   for (const k of F?.list || []) {
     if (!k.startsWith("thread:")) continue;
@@ -57,7 +60,7 @@ function buildInboxItems(F: FeedList | null, failed: Failing[], later: string[],
     const isNeeds = t.effective === "needs" || (t.open_questions || 0) > 0;
     if (!customStatus) {
       if (status === "needs" && !isNeeds) continue;
-      if ((status === "all" || status === "unread") && !t.unread) continue;
+      if (unreadOnly && !t.unread) continue;
     }
     const lastMsg = (t.last_messages || []).at(-1);
     const sub =
@@ -94,7 +97,7 @@ function buildInboxItems(F: FeedList | null, failed: Failing[], later: string[],
   }
 
   // Float Needs you above passive updates; cycled Later items move to the back of their group.
-  return raw.sort((a, b) => {
+  raw.sort((a, b) => {
     const aNeeds = a.needs ? 0 : 1;
     const bNeeds = b.needs ? 0 : 1;
     if (aNeeds !== bNeeds) return aNeeds - bNeeds;
@@ -104,16 +107,20 @@ function buildInboxItems(F: FeedList | null, failed: Failing[], later: string[],
     if (aLater && bLater) return (laterRank.get(a.key) ?? 0) - (laterRank.get(b.key) ?? 0);
     return 0;
   });
+  // With more pages to come, count all matching threads plus the routine cards in this deck.
+  const threads = unreadOnly ? F?.counts.states.unread : F?.counts.threads;
+  const remaining = F?.next && threads != null ? threads + (customStatus ? 0 : failed.length) : raw.length;
+  return { items: raw, remaining };
 }
 
-function useInboxItems(F: FeedList | null, status = "all"): { items: InboxItem[]; current: InboxItem | null; index: number } {
+function useInboxItems(F: FeedList | null, status = "all"): { items: InboxItem[]; current: InboxItem | null; index: number; remaining: number } {
   const selected = useInboxUi((s) => s.selected);
   const later = useInboxUi((s) => s.later);
   const { failed } = useBellLists();
-  const items = useMemo(() => buildInboxItems(F, failed, later, status), [F, failed, later, status]);
+  const { items, remaining } = useMemo(() => buildInboxItems(F, failed, later, status), [F, failed, later, status]);
   const idx = selected ? items.findIndex((x) => x.key === selected) : -1;
   const index = idx >= 0 ? idx : 0;
-  return { items, current: items[index] || null, index };
+  return { items, current: items[index] || null, index, remaining };
 }
 
 function latestNotableMessage(s: Thread): Message | null {
@@ -298,12 +305,18 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
 }
 
 export function InboxDeck({ feed, status = "all" }: { feed: FeedList | null; status?: string }) {
-  const { items, current, index } = useInboxItems(feed, status);
+  const { items, current, index, remaining } = useInboxItems(feed, status);
   const undo = useInboxUi((s) => s.undo);
   const counts = useUnreadCounts();
   const topRef = useRef<HTMLElement | null>(null);
   const backRef = useRef<HTMLElement | null>(null);
   const [dragState, setDragState] = useState<{ dx: number; dir: "read" | "later" | null }>({ dx: 0, dir: null });
+
+  // Keep the three-card stack filled even when triage never scrolls the page.
+  const nextPage = items.length < 3 && items.length < remaining ? feed?.next : null;
+  useEffect(() => {
+    if (nextPage) feedMore();
+  }, [nextPage, feed?.ask]);
 
   const advanceAfter = (key: string) => {
     const next = items.find((x, i) => i > index && x.key !== key) || items.find((x) => x.key !== key) || null;
@@ -492,9 +505,17 @@ export function InboxDeck({ feed, status = "all" }: { feed: FeedList | null; sta
   const stampOpacity = Math.min(1, Math.max(0, (Math.abs(dragState.dx) - 8) / 48));
   const stampScale = 0.88 + stampOpacity * 0.14;
 
+  if (!feed && !current) return null;
   return (
     <div className="inbox-deck">
-      {!current ? (
+      {feed && (
+        <div className="inbox-remaining" role="status">
+          <span key={remaining}>{remaining}</span> left
+        </div>
+      )}
+      {!current && nextPage ? (
+        <FeedMore feed={feed} />
+      ) : !current ? (
         <section className="card inbox-empty">
           <div className="inbox-empty-ico">
             <Icon name="check" />

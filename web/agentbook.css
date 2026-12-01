@@ -5921,10 +5921,16 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 
 /* Unified Inbox Card Deck (Desktop center column + Phone swipe deck) */
 .feed-shell--inbox, .feed-shell--inbox .posts { overflow-x: clip; overscroll-behavior-x: none; }
+.feed-shell--inbox .feed-new { right: 0; left: auto; transform: none; }
 .inbox-deck { display: flex; flex-direction: column; gap: 10px; overflow-x: clip; overscroll-behavior-x: none; }
+.inbox-remaining { color: var(--ink); text-align: center; font-size: 16px; font-weight: 650; line-height: 20px; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-remaining span { display: inline-block; animation: inbox-count-in 160ms ease-out; }
+  @keyframes inbox-count-in { from { opacity: 0.45; transform: translateY(-3px); } }
+}
 
 .inbox-stack-wrap { padding-bottom: 14px; overflow-x: clip; overscroll-behavior-x: none; }
-.inbox-stack { position: relative; min-height: 360px; height: min(600px, calc(100dvh - 235px)); }
+.inbox-stack { position: relative; min-height: 360px; height: min(600px, calc(100dvh - 265px)); }
 .inbox-card {
   position: absolute;
   inset: 0;
@@ -6044,6 +6050,6 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .inbox-empty-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 
 @media (max-width: 720px) {
-  .inbox-stack { height: calc(100dvh - 225px); min-height: 320px; }
+  .inbox-stack { height: calc(100dvh - 255px); min-height: 320px; }
   .triage-kbd { display: none; }
 }
