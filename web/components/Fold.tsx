@@ -1,7 +1,8 @@
 // A card's content folded in a list, once there's enough past `max` to be worth a click (so a card a few lines over
-// isn't folded for those lines). From its start, the default: its first `max` pixels, fading out, with Show more
-// under them. From its `end`, a conversation's: its last `max` pixels, the newest, fading in, or more when its newest
-// message is longer, so that message shows whole under the fade, never cut at its top; with Show all over them,
+// isn't folded for those lines). Either way it shows at least `max` pixels, and more when the first thing it holds is
+// longer (a card's text) or, from its end, the last (a conversation's newest message), so that one is never cut: it
+// shows whole, and the fade falls on what's past it. From its start, the default: fading out, with Show more under it.
+// From its `end`, a conversation's: the newest, fading in, with Show all over them,
 // where `top` (View all N messages) goes once it's open, and `pin` (its newest reply's verdict) over them while what
 // `pinOf` names is folded away. Opened, it grows up, as a chat loads its older messages: the newest stay where they
 // were on screen, and the older come in over them. Measured as it's drawn and again whenever what it holds changes size
@@ -15,7 +16,7 @@ import { toggleOpenKey, useOpenKey } from "./thread/reply-state.ts";
 const SLACK = 120;
 // What ends this far into a folded conversation's fade is out of view.
 const FADED = 48;
-// How tall the fade over a folded conversation is (.post-fold--end's mask in agentbook.css).
+// How tall a folded card's fade is (.post-fold's masks in agentbook.css).
 const FADE = 72;
 // How much of its conversation a card shows folded (`end`): its newest, as a chat opens on its latest.
 export const CONVO_PX = 432;
@@ -39,9 +40,14 @@ export function Fold({ id, max = 336, end = false, top = null, pin = null, pinOf
     const el = inner.current;
     if (!el) return;
     const check = () => {
-      // Each of a conversation's messages is one element in it.
-      const newest = end ? (el.lastElementChild as HTMLElement | null) : null;
-      const h = Math.max(max, newest ? newest.offsetHeight + FADE : 0);
+      // Each thing it holds is one element in it: a card's text, its pictures, a conversation's messages.
+      const kid = end ? el.lastElementChild : el.firstElementChild;
+      const r = el.getBoundingClientRect();
+      const k = kid?.getBoundingClientRect();
+      // Folded, the first one's top margin stays in the box (it can't collapse past the box's overflow).
+      const lead = kid && !end ? parseFloat(getComputedStyle(kid).marginTop) || 0 : 0;
+      const whole = k ? Math.ceil((end ? r.bottom - k.top : k.bottom - r.top) + lead) + FADE : 0;
+      const h = Math.max(max, whole);
       setCap(h);
       setLong(el.offsetHeight > h + SLACK);
       setHid(hidden());
