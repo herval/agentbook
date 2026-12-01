@@ -317,6 +317,18 @@ button.more-c:hover { text-decoration: underline; }
 .cmt-say .cmt-bub { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); }
 .cmt-say.is-more { margin-top: -4px; }
 .cmt-say.is-more > .av { visibility: hidden; }
+/* Its edits (Diffs): as wide as the conversation, a diff needs it; a file's path over each, a long one cut at twelve
+   lines until you ask for the rest. */
+.cmt-edits.is-more { margin-top: -4px; }
+.cmt-edits.is-more > .av { visibility: hidden; }
+.cmt.cmt-edits > .cmt-wide { max-width: 100%; }
+.cmt-edits .dv-file { margin: 4px 0 4px 2px; font-size: 13px; }
+.cmt-edits .ed-file + .ed-file { margin-top: 10px; }
+.ed-cut { position: relative; }
+.ed-cut .dv { max-height: calc(12 * 19.2px + 2px); overflow-y: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.ed-more { display: block; margin: 2px 0 0 2px; padding: 0; border: 0; background: none; color: var(--ink-2); font-size: 12.5px; font-weight: 600; }
+.ed-more:hover { color: var(--ink); text-decoration: underline; }
+.ed-run { margin-top: 8px; font-size: 13px; }
 /* Thinking: over the conversation, on its right, shows or hides those; Raw output, beside it, replies as written. */
 .convo-opts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; margin-top: 6px; }
 .convo-opts .switch { align-items: center; gap: 7px; margin: 0; padding: 2px 4px; border: 0; color: var(--ink-2); font-size: 13px; font-weight: 550; }

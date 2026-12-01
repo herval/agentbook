@@ -275,7 +275,7 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
             <Actions thread={t} watch={false} />
           </Keyed>
           <Keyed k="convo">
-            <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} />
+            <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} />
           </Keyed>
           <Keyed k="live">
             {showsLive(t) ? (
