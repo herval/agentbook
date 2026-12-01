@@ -33,6 +33,7 @@ import { PlanBar } from "./visual/PlanBar.tsx";
 import { TalkCard } from "../views/thread/TalkPage.tsx";
 import { Actions, FilesRow, Summary, ThreadTodos } from "./thread/Actions.tsx";
 import { Attachment, PrCards, Updates } from "./thread/Results.tsx";
+import { verdictPin } from "./thread/ReplyShape.tsx";
 
 // Who asked for a thread: you, its owner, the routine it's a run of, or the thread that started it (a Claude Desktop
 // session that started another).
@@ -158,7 +159,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
       <Actions thread={s} />
       <div className="comments">
         {convo.length ? (
-          <Fold id={`${s.id}:convo`} end max={CONVO_PX} top={viewAll}>
+          <Fold id={`${s.id}:convo`} end max={CONVO_PX} top={viewAll} {...verdictPin(msgs)}>
             {convo.map((c) => (
               <Frag key={c.key}>{c.el}</Frag>
             ))}

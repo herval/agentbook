@@ -378,6 +378,32 @@ const markClass = (id: string) => `rs-m-${String(id).replace(/[^\w-]/g, "_")}`;
 
 /* ---------- the reply ---------- */
 
+// A reply's verdict: its chip and its line.
+function VerdictLine({ v }: { v: NonNullable<TurnShape["verdict"]> }) {
+  return (
+    <p className="verdict">
+      <span className={`vchip vchip--${v.kind}`}>{VERDICT_WORD[v.kind] || v.kind}</span>
+      <b>
+        <Hl text={v.line} />
+      </b>
+    </p>
+  );
+}
+// The newest verdict among a card's messages, kept in view over its folded conversation once the fold hides it in its
+// reply (Fold's `pin`).
+export function verdictPin(msgs: Message[]): { pin: ReactNode; pinOf: string } | null {
+  const m = msgs.findLast((x) => hasShape(x) && !!x.shape.verdict);
+  if (!m) return null;
+  return {
+    pin: (
+      <div className="md">
+        <VerdictLine v={m.shape.verdict} />
+      </div>
+    ),
+    pinOf: `[data-msg="${CSS.escape(m.id)}"] .verdict`,
+  };
+}
+
 // A reply with its turn's shape: text first. Its verdict, a chip and a line; then the reply as written (a long one: its
 // first paragraph, the rest under "The rest, 120 words"); then only what text can't do: what it made for you (pictures,
 // cards, times, drafts, a chart, a diagram, with their buttons when `act`: it's the thread's latest and it takes a
@@ -416,12 +442,7 @@ export function ShapedBody({ m, s, text, runs, act, card = false }: { m: Message
   const moreRun = useMemo(() => runs && { ...runs, first: codeBlockCount(lead) }, [runs?.post, runs?.mid, runs?.play, lead]);
   const head = v ? (
     <div className="md">
-      <p className="verdict">
-        <span className={`vchip vchip--${v.kind}`}>{VERDICT_WORD[v.kind] || v.kind}</span>
-        <b>
-          <Hl text={v.line} />
-        </b>
-      </p>
+      <VerdictLine v={v} />
     </div>
   ) : null;
   const insideYours = plan.anchor === "todos" && plan.kind === "todos";

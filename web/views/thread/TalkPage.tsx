@@ -23,6 +23,7 @@ import { WsChip } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { Bubble, SaidText } from "../../components/thread/Bubble.tsx";
 import { CONVO_PX, Fold } from "../../components/Fold.tsx";
+import { verdictPin } from "../../components/thread/ReplyShape.tsx";
 import { GuestLive, PingToggle, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
 import { AskBlock, InConvo, askSpot } from "../../components/post/Ask.tsx";
 import { Actions } from "../../components/thread/Actions.tsx";
@@ -309,7 +310,7 @@ export function TalkCard({ thread: s }: { thread: Thread }) {
             const convo = talkConvo(s, msgs, qs);
             if (!convo.length) return viewAll;
             return (
-              <Fold id={`${s.id}:convo`} end max={CONVO_PX} top={viewAll}>
+              <Fold id={`${s.id}:convo`} end max={CONVO_PX} top={viewAll} {...verdictPin(msgs)}>
                 {convo.map((c) => (
                   <Fragment key={c.key}>{c.node}</Fragment>
                 ))}
