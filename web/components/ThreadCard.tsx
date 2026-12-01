@@ -10,7 +10,7 @@ import { machineHref, threadHref } from "../lib/route.ts";
 import { found, haystack, hits, excerpt } from "../lib/search.ts";
 import { serverFound } from "../lib/feed.ts";
 import { agentOf, useApp } from "../lib/store.ts";
-import type { FeedList, LaunchRow as Launch, PageRow, Question, TheirCard, Thread } from "../lib/types.ts";
+import type { FeedList, LaunchRow as Launch, PageRow, Question, TaskRow, TheirCard, Thread } from "../lib/types.ts";
 import { webUrl, ago } from "../lib/format.ts";
 import { Avatar } from "./Avatar.tsx";
 import { ErrorBox } from "./ErrorBox.tsx";
@@ -19,6 +19,7 @@ import { Icon } from "./Icon.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { askerOf, askSpot, AskBlock, InConvo, threadQs, WaitingElsewhere, waitsElsewhere } from "./post/Ask.tsx";
 import { PageFeedCard } from "./post/PageFeedCard.tsx";
+import { TaskFeedCard } from "./post/TaskFeedCard.tsx";
 import { TheirFeedCard } from "./people/TheirCard.tsx";
 import { GroupChip, GuestOfChip, PageChip, PostHead } from "./post/PostHead.tsx";
 import { Hl, marks, myRoutineHref, seen, startedFrom, useSearchTerms, useThreadGroup } from "./post/util.tsx";
@@ -340,6 +341,7 @@ export function FeedCard({ k, record }: { k: string; record: FeedList["records"]
   if (k.startsWith("launch:")) return <LaunchCard launch={record as Launch} />;
   if (k.startsWith("page:")) return <PageFeedCard page={record as PageRow} />;
   if (k.startsWith("their:")) return <TheirFeedCard card={record as TheirCard} />;
+  if (k.startsWith("task:")) return <TaskFeedCard task={record as TaskRow} />;
   return null;
 }
 // Show more, at a list's end while it has more.

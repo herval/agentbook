@@ -25,7 +25,7 @@ export const HERE: Record<HereName, (ScopeKey | "status")[]> = { agent: ["worksp
 export const isHere = (name: string): name is HereName => name in HERE;
 
 // The feed's statuses: the ones the server counted (Pages once a page could show, Hidden once something is).
-export const FEED_KEYS = ["all", ...FILTERS.map(([k]) => k), "pages"];
+export const FEED_KEYS = ["all", ...FILTERS.map(([k]) => k), "pages", "tasks"];
 export const FEED_SORTS = ["started", "activity", "needs", "oldest"] as const;
 export type FeedSort = (typeof FEED_SORTS)[number];
 const HERE_KEYS = ["all", ...FILTERS.map(([k]) => k)];
@@ -101,7 +101,7 @@ export function lensOf(name: ScopeName, F: FeedList | null, status: string): Len
   if (name === "feed")
     return {
       keys: FEED_KEYS,
-      states: () => ([["all", "Any status"], ...FILTERS.slice(0, 5), ["pages", "Pages"], ...FILTERS.slice(5)] as [string, string][]).filter(([k]) => !["pages", "hidden"].includes(k) || k === status || (!!F && k in F.counts.states)),
+      states: () => ([["all", "Any status"], ...FILTERS.slice(0, 5), ["pages", "Pages"], ["tasks", "Tasks"], ...FILTERS.slice(5)] as [string, string][]).filter(([k]) => !["pages", "tasks", "hidden"].includes(k) || k === status || (!!F && k in F.counts.states)),
     };
   if (name === "tasks") return tasksLens as unknown as Lens;
   if (name === "worktrees") return worktreesLens as unknown as Lens;

@@ -69,12 +69,14 @@ export function applyServer(state: State, op: ServerOp, now: Iso): void {
       break;
     }
     case "feed.archive": {
-      // A page's update a person archived off their feed (server only): `moved` is when the page last moved up the
-      // feed, so its next change is news again and shows. `on: false` brings it back. Their newest 200.
-      if (!op.user || !op.page) break;
+      // A page's update, or a task's card (`task`, kept as "task:<id>"), a person archived off their feed (server only):
+      // `moved` is when it last moved up the feed, so its next change is news again and shows. `on: false` brings it
+      // back. Their newest 200.
+      const key = op.task ? `task:${op.task}` : op.page;
+      if (!op.user || !key) break;
       const mine = ((state.feed_archived ||= {})[op.user] ||= {});
-      delete mine[op.page];
-      if (op.on !== false) mine[op.page] = op.moved || "";
+      delete mine[key];
+      if (op.on !== false) mine[key] = op.moved || "";
       for (const k of Object.keys(mine).slice(0, -200)) delete mine[k];
       break;
     }

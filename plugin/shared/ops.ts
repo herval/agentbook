@@ -216,7 +216,7 @@ export type ServerOp =
   | { t: "thread.read_all"; user: string; posts?: string[]; at?: string }
   | { t: "news.add"; user: string; items: Omit<NewsItem, "at">[] }
   // A page's update archived off a person's feed (`moved`: when the page last moved up it), or back (`on: false`).
-  | { t: "feed.archive"; user: string; page: string; moved?: string; on?: boolean }
+  | { t: "feed.archive"; user: string; page?: string; task?: string; moved?: string; on?: boolean }
   // A thread started on a routine from its page (`key`, which routine; `lid`, the start it went out as).
   | { t: "routine.thread"; key: string; lid: string; agent?: string | null; user?: string | null }
   | ({ t: "prefs.set"; user: string } & { [K in "auto_archive" | "private_terminals" | "agent_thread_titles"]?: boolean })

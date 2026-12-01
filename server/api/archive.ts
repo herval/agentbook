@@ -206,10 +206,17 @@ route("POST", "/api/launches/:id/archive", (req, res, { params }) => {
 // And so is archiving a page's update off your feed: its card goes under Archived until the page changes again
 // (a routine's quiet refresh doesn't count, as it doesn't move the card). The page isn't archived: it stays in Pages
 // and the sidebar, followed, and its agents keep it up to date.
+// A task's card the same way: off your feed until the task changes again. The task stays on your Tasks as it is.
 route("POST", "/api/feed/archive", async (req, res) => {
-  const b = await readBody<{ page?: string; archived?: boolean }>(req);
-  const id = str(b.page, 200);
+  const b = await readBody<{ page?: string; task?: string; archived?: boolean }>(req);
   if (!req.user) return fail(res, 403, "A person archives what's on their feed, not a machine.");
+  if (b.task) {
+    const t = viewForReq(req).tasks.find((x) => x.id === str(b.task, 200));
+    if (!t) return fail(res, 404, "No such task");
+    commit({ t: "feed.archive", user: req.user.id, task: t.id, on: b.archived !== false, moved: t.moved || t.at || "" });
+    return ok(res);
+  }
+  const id = str(b.page, 200);
   const p = viewForReq(req).pages.find((x) => x.id === id);
   if (!p) return fail(res, 404, "No such page");
   commit({ t: "feed.archive", user: req.user.id, page: id, on: b.archived !== false, moved: p.moved || p.updated || "" });

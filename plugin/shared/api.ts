@@ -1,6 +1,6 @@
 // JSON contracts and query URLs shared by agentbook-server and its browser. No server or DOM imports.
 // Browser state belongs in web/lib/types.ts; stored records belong in shared/types.ts.
-import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, Workspace } from "./types.ts";
+import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, Workspace } from "./types.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
 import type { Term } from "./search.ts";
 
@@ -190,7 +190,8 @@ export interface Records {
   [key: `launch:${string}`]: LaunchRow;
   [key: `message:${string}`]: Message;
   [key: `their:${string}`]: TheirCard;
-  [key: string]: ThreadCard | PageRow | LaunchRow | Message | TheirCard;
+  [key: `task:${string}`]: TaskRow;
+  [key: string]: ThreadCard | PageRow | LaunchRow | Message | TheirCard | TaskRow;
 }
 // A thread or page a contact on another agentbook published to you, on your feed (server/api/people-things.ts's
 // theirFeed), as their door sent it: read only, opened on their profile (`rid`, its id on their page).
@@ -284,11 +285,12 @@ export interface FeedQ {
   thread_rows?: Thread[];
 }
 
-// How many the feed has: in each status, and threads and pages in all.
+// How many the feed has: in each status, and threads, pages and tasks in all.
 export interface FeedCounts {
   states: Record<string, number>;
   threads: number;
   pages: number;
+  tasks?: number;
 }
 
 // One of a thread's steps (plugin/cli/drivers/steps.ts's): something it said ("say"), or a tool it used, in turn
@@ -454,7 +456,8 @@ export type NoteRow = Omit<Note, "text" | "comments" | "suggestions" | "people">
 export type GroupRow = Partial<Omit<Group, "members">> & { id: string; members?: Partial<GroupMember>[] } & { mine?: boolean; posts?: number; files?: number; last_file?: GroupFile | null; notes?: number };
 
 // A task, with its owner's username, and the parts of it that are WIPs when it ships more than one.
-export type TaskRow = Task & { mine?: boolean; on?: boolean; owner_name?: string; parts?: SharedPart[] };
+// `moved`: when its card last moved up the feed (task-changes.ts); `feed_archived`: you archived that card since.
+export type TaskRow = Task & { mine?: boolean; on?: boolean; owner_name?: string; parts?: SharedPart[]; moved?: Iso | null; feed_archived?: boolean };
 
 // A pull request or a branch of a task or a workspace shared with you, as its owner's page has it (sharedWips): the
 // threads on it, and how its branch stands on the machine that has it (`where`).

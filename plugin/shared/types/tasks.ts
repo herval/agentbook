@@ -45,6 +45,8 @@ export interface Task {
   done_by?: DoneBy | null;
   done_post?: string | null;
   done_user?: string | null;
+  // Its latest reopening, after it was done: by you (`user`), an agent's thread (`post`) or its connector ("sync").
+  reopened?: { at: Iso; by: "you" | "agent" | "sync"; post?: string | null; user?: string | null } | null;
   // Where it was sent, and the threads linked to it.
   sent: TaskSent[];
   posts: TaskPost[];

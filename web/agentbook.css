@@ -3928,6 +3928,42 @@ button.chip--loop { border: 0; line-height: inherit; }
 .pg-more svg.i { width: 15px; height: 15px; color: var(--ink-3); }
 .pg-post .post-acts { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 4px; }
 
+/* a task on the feed (TaskFeedCard): its tick box beside its title, the rest under the title */
+.tk-post { --hue: #2f62c4; --tint: #e6eefb; }
+.chip--task { background: var(--tint); color: var(--hue); font-weight: 600; }
+.chip--task svg.i, .post-meta .chip--landed svg.i { width: 13px; height: 13px; }
+.tkf-title { display: flex; align-items: flex-start; gap: 10px; }
+.tkf-title .tick-box { width: 20px; height: 20px; margin-top: 2px; border-radius: 6px; font-size: 11px; }
+.tk-post.is-done .tick-box, .tkf-row.is-done .tick-box { border-color: var(--green); background: var(--green); }
+.tk-post.is-done .tkf-title a { color: var(--ink-2); }
+.tkf-in { padding-left: 30px; }
+.tkf-note { margin: 0; color: var(--ink-2); white-space: pre-line; }
+.tkf-in .wp-prog { margin-top: 10px; }
+.tkf-in .wp-prog .wp-bar { flex: 0 1 160px; }
+.tkf-in .wp-prog .wp-bar i { height: 6px; }
+.tkf-threads { margin-top: 8px; }
+.tkf-threads .act-row { padding: 7px 8px; }
+.tkf-more { margin: 2px 0 0; color: var(--ink-3); font-size: 13px; }
+.tkf-more a { color: var(--ink-2); font-weight: 600; }
+.tkf-hist { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.tkf-hist .tk-hist { margin: 2px 0 0; }
+.tkf-hist .tk-hist li { padding: 4px 0; border-top: 0; }
+.tkf-hist .tk-hist b { color: var(--ink); font-weight: 600; }
+.tk-post .post-acts { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 4px; }
+.tk-post .post-acts button, .tk-post .post-acts a { white-space: nowrap; }
+.post-acts .is-go { color: var(--hue); }
+.av--brand { display: grid; place-items: center; background: var(--bg); color: var(--ink-2); }
+.av--brand .src-ico, .av--brand svg { width: 18px; height: 18px; }
+.tkf-row { --hue: #2f62c4; --tint: #e6eefb; }
+.tkf-row > .tick-box { margin: 0 5px; } /* where a thread's row has its face (28px) */
+.tkf-row > time { margin-left: auto; }
+.tkf-row-t { display: flex; flex: 1; flex-direction: column; min-width: 0; color: inherit; }
+.tkf-row-t:hover { text-decoration: none; }
+.tkf-row-t b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.tkf-row-t small { overflow: hidden; color: var(--ink-3); text-overflow: ellipsis; white-space: nowrap; }
+.tkf-row-t .chip--task { padding: 0 6px; font-size: 11.5px; }
+.tkf-row.is-done .tkf-row-t b { color: var(--ink-2); }
+
 /* every page */
 .pg-live { min-width: 0; color: inherit; }
 .pg-live > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

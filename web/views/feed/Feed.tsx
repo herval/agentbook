@@ -10,7 +10,7 @@ import { ago, hueVars, pageStyle } from "../../lib/format.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { NO_SCOPE, pageHref, SCOPE_KEYS, threadHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
-import type { FeedList, LaunchRow as Launch, PageRow, Scope, TheirCard, Thread } from "../../lib/types.ts";
+import type { FeedList, LaunchRow as Launch, PageRow, Scope, TaskRow, TheirCard, Thread } from "../../lib/types.ts";
 import { Avatar } from "../../components/Avatar.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
@@ -20,6 +20,7 @@ import { TasksCard } from "../../components/TasksCard.tsx";
 import { FeedCards, FeedMore } from "../../components/ThreadCard.tsx";
 import { LaunchRow, PageRowLine, ThreadRow } from "../../components/ThreadRow.tsx";
 import { TheirRowLine } from "../../components/people/TheirCard.tsx";
+import { TaskRowLine } from "../../components/post/TaskFeedCard.tsx";
 import { feedAsk, feedScope, feedSort, feedStatus } from "../../components/bar/scope.ts";
 import type { FeedSort } from "../../components/bar/scope.ts";
 import { FILTERS } from "../../components/pages/pages.ts";
@@ -133,6 +134,7 @@ function compactRows(F: FeedList | null): ReactNode[] {
     .map(([k, rec]) => {
       if (k.startsWith("page:")) return { key: k, el: <PageRowLine page={rec as unknown as PageRow} /> };
       if (k.startsWith("their:")) return { key: k, el: <TheirRowLine card={rec as TheirCard} /> };
+      if (k.startsWith("task:")) return { key: k, el: <TaskRowLine task={rec as TaskRow} /> };
       return { key: k, el: <ThreadRow thread={rec as Thread} /> };
     });
   // Each in a box of its own (Keyed), as the stylesheet rules a line between them.
@@ -183,6 +185,20 @@ function EmptyFeed({ scope, status }: { scope: Scope; status: string }) {
       </section>
     );
   }
+  if (status === "tasks")
+    return (
+      <section className="card empty-card">
+        <p>
+          {q || narrowed ? "No tasks match." : <>No tasks on your feed. Add one in <a href="#/tasks">Tasks</a>, and its card moves up here each time it changes.</>}
+          {narrowed && (
+            <>
+              {" "}
+              <ClearAll name="feed" />
+            </>
+          )}
+        </p>
+      </section>
+    );
   if (status !== "all")
     return (
       <section className="card empty-card">

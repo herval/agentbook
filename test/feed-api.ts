@@ -314,7 +314,44 @@ try {
   await settled();
   check(same((await owner.get("/api/q/feed?filter=done")).list, ["thread:sess-1"]), "ticking off its For you to-do makes it Done again");
 
-  for (const s of [page, hers]) s.close();
+  // ---------- tasks on the feed: a card each, which moves up when the task changes ----------
+  const mine = stream(owner.cookie, "feed-page-0009");
+  await until(() => mine.id);
+  check((await owner.get(`/api/q/feed?feed=1&n=5&live=${mine.id}`)).watching, "your own feed, watched");
+  seen = mine.events.length;
+  const tA = (await owner.post("/api/tasks", { text: "Write the TASKCARD notes" })).id;
+  await sleep(20);
+  const tB = (await owner.post("/api/tasks", { text: "Second task" })).id;
+  await settled();
+  const withTasks = await owner.get("/api/q/feed?feed=1");
+  check(same(withTasks.list.slice(0, 2), [`task:${tB}`, `task:${tA}`]) && withTasks.records[`task:${tA}`]?.text === "Write the TASKCARD notes" && !!withTasks.records[`task:${tA}`]?.moved, "a task you add is a card on top of your feed, newest first");
+  check(!withTasks.list.includes(`task:${todoAdded.id}`), "but not a thread's own to-do");
+  check(mine.events.slice(seen).some((e) => e.data.new?.includes(`task:${tB}`)), "a page watching your feed hears it's new at the top");
+  const onlyTasks = await owner.get("/api/q/feed?feed=1&filter=tasks");
+  check(same(onlyTasks.list, [`task:${tB}`, `task:${tA}`]) && withTasks.counts.states.tasks === 2, "the Tasks status lists tasks alone, counted");
+  check(!(await owner.get("/api/q/feed?feed=1&filter=idle")).list.some((k) => k.startsWith("task:")) && !(await owner.get("/api/q/feed?feed=1&order=inbox")).list.some((k) => k.startsWith("task:")), "no thread status lists them, nor the Inbox");
+  check(same((await owner.get("/api/q/feed?feed=1&q=TASKCARD")).list, [`task:${tA}`]), "a search finds one by its words");
+  check(!(await owner.get("/api/q/feed?feed=1&agent=claude")).list.some((k) => k.startsWith("task:")), "narrowed to an agent, a task not for it isn't there");
+  check(!(await alice.get("/api/q/feed?feed=1")).list.some((k) => k.startsWith("task:")), "nobody else sees your tasks");
+  check(!(await owner.get("/api/q/feed")).list.some((k) => k.startsWith("task:")), "and they're on your own feed alone, not a profile's or a group's list");
+  await owner.post(`/api/tasks/${tA}`, { note: "only words changed" });
+  await settled();
+  check((await owner.get("/api/q/feed?feed=1")).list[0] === `task:${tB}`, "editing its words doesn't move it up");
+  await owner.post(`/api/tasks/${tA}/done`, { done: true });
+  await settled();
+  const ticked = await owner.get("/api/q/feed?feed=1");
+  check(ticked.list[0] === `task:${tA}` && ticked.records[`task:${tA}`].done === true, "ticking one off moves it back on top, done");
+  check((await owner.post("/api/feed/archive", { task: tA, archived: true })).status === 200, "you archive a task's card off your feed");
+  await settled();
+  const off = await owner.get("/api/q/feed?feed=1");
+  check(!off.list.includes(`task:${tA}`) && (await owner.get("/api/q/feed?feed=1&filter=archived")).list.includes(`task:${tA}`) && off.counts.states.tasks === 1, "it's under Archived, not counted with the rest");
+  check((await alice.post("/api/feed/archive", { task: tA, archived: true })).status === 404, "nobody else archives your task's card");
+  await owner.post(`/api/tasks/${tA}/done`, { done: false });
+  await settled();
+  const back = await owner.get("/api/q/feed?feed=1");
+  check(back.list[0] === `task:${tA}` && back.records[`task:${tA}`].done === false && !!back.records[`task:${tA}`].reopened?.at, "reopening it is news: it's back on top, with when it was reopened");
+
+  for (const s of [page, hers, mine]) s.close();
 } finally {
   server.kill();
 }

@@ -128,6 +128,8 @@ export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
       if (!t) break;
       const was = t.done;
       Object.assign(t, tick(op, now));
+      // Reopened: when and by whom, which moves its card up the feed as ticking it off did (task-changes.ts).
+      if (was && !t.done) t.reopened = { at: now, by: op.by ? "agent" : "you", post: op.by || null, user: op.user || null };
       if (was !== t.done) taskNews(state, t, t.done ? "done" : "undone", op, now);
       break;
     }
@@ -140,7 +142,10 @@ export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
       if (op.text) t.text = op.text;
       if (op.note !== undefined) t.note = op.note || null;
       if (op.source) t.source = { ...t.source, ...op.source };
-      if (typeof op.done === "boolean" && op.done !== t.done) Object.assign(t, { done: op.done, done_at: op.done ? now : null, done_by: op.done ? "sync" : null, done_post: null });
+      if (typeof op.done === "boolean" && op.done !== t.done) {
+        if (!op.done) t.reopened = { at: now, by: "sync", post: null, user: null };
+        Object.assign(t, { done: op.done, done_at: op.done ? now : null, done_by: op.done ? "sync" : null, done_post: null });
+      }
       break;
     }
     case "task.move": {
