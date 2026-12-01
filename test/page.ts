@@ -926,6 +926,20 @@ await desktop.js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key
 const wbUp = await wbWait(`${wb.rows[0]}|${wb.rows[0]}`);
 check(wbUp === `${wb.rows[0]}|${wb.rows[0]}`, `↑ opens the Workbench row above (${wbUp})`);
 await desktop.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen');`);
+// Workbench is for a computer's screen: a phone with it picked shows cards, and its view menu leaves it out.
+await iphone.js(`localStorage.setItem('agentbook.feedView', 'workbench')`);
+await iphone.load(`${BASE}/#/`);
+let wbPhone = { wb: true, cards: 0 };
+for (let i = 0; i < 50; i++) {
+  wbPhone = await iphone.js<typeof wbPhone>(`({ wb: !!document.querySelector('.wb, .feed-shell--wb'), cards: document.querySelectorAll('article[data-thread]').length })`);
+  if (!wbPhone.wb && wbPhone.cards) break;
+  await sleep(100);
+}
+await iphone.click('.fb-show .fb-opt');
+await sleep(150);
+const wbPhoneMenu = await iphone.js<string[]>(`[...document.querySelectorAll('.fb-show .fb-row')].map((el) => el.textContent?.trim() || '')`);
+check(!wbPhone.wb && wbPhone.cards > 0 && wbPhoneMenu.length > 0 && !wbPhoneMenu.includes("Workbench"), `a phone with Workbench picked shows cards, and its view menu has no Workbench (${JSON.stringify({ ...wbPhone, menu: wbPhoneMenu })})`);
+await iphone.js(`localStorage.removeItem('agentbook.feedView')`);
 
 /* ---------- "Just you" posts: mobile composer header, feed card actions, page archive/pin, and guest replies ---------- */
 await iphone.load(`${BASE}/#/`);

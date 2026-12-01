@@ -64,9 +64,10 @@ export function hereAsk(name: HereName, id: string, here: Scope = NO_SCOPE, filt
   return p.toString();
 }
 // How a feed shows (agentbook.feedView), on every page with one: cards, compact rows, pictures, or (the Feed's alone)
-// the inbox and the workbench (views/feed/Workbench.tsx).
+// the inbox and the workbench (views/feed/Workbench.tsx). The workbench is for a computer's screen (`wide`): on a
+// phone, one picked there shows as cards.
 export type FeedView = "cards" | "compact" | "inbox" | "pictures" | "workbench";
-export const feedViewOf = (v: string, feed = true): FeedView => (v === "compact" || v === "pictures" || (feed && (v === "inbox" || v === "workbench")) ? v : "cards");
+export const feedViewOf = (v: string, feed = true, wide = true): FeedView => (v === "compact" || v === "pictures" || (feed && (v === "inbox" || (wide && v === "workbench"))) ? v : "cards");
 // A here page's sort: the one this browser kept for feeds (agentbook.feedSort); only the Feed's address says one.
 export const hereSort = (kept: string): FeedSort => ((FEED_SORTS as readonly string[]).includes(kept) ? (kept as FeedSort) : "started");
 // The ask of a feed's list (FeedStream.tsx), as its bar has it: the Feed's (its address's scope, status and sort, else

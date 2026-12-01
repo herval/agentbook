@@ -6298,7 +6298,7 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 
 /* ---------- the Feed as a workbench (views/feed/Workbench.tsx) ---------- */
 /* The window's whole width under the top bar: the bar's filters on a line, then the rail, the open thread's
-   conversation and what it made, each scrolling on its own. On a phone, the rail alone, in the page. */
+   conversation and what it made, each scrolling on its own. A computer's screen only: a phone shows cards. */
 .feed-shell--wb { display: flex; flex-direction: column; max-width: none; height: calc(100dvh - 60px); padding: 0; gap: 0; }
 .feed-shell--wb > main.feed { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 0; }
 .feed-shell--wb .list-head { flex: none; padding: 0 10px 0 12px; border-bottom: 1px solid var(--line); }
@@ -6361,9 +6361,4 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .chg-head .seg { margin-left: auto; }
 @media (max-width: 1180px) {
   .wb { grid-template-columns: 260px minmax(0, 1fr) 320px; }
-}
-@media (max-width: 860px) {
-  .feed-shell--wb { height: auto; padding: 0 12px 60px; }
-  .wb, .wb--phone { display: block; }
-  .wb-rail { overflow: visible; padding: 4px 0 20px; border-right: 0; }
 }

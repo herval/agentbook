@@ -4,12 +4,11 @@
 // their diffs, its results, and About this thread.
 // In the rail a thread that needs you comes first, with what it asks under its title; then those working, those
 // unread, the rest; those done fold under "N done". The open thread (agentbook.wbOpen) and the right pane's tab
-// (agentbook.wbTab) are kept in this browser; ↑ ↓ move through the rail. Below 860px it's the rail alone, each row
-// opening the thread's page.
+// (agentbook.wbTab) are kept in this browser; ↑ ↓ move through the rail. It's for a computer's screen: on a phone
+// the Feed shows cards instead (bar/scope.ts feedViewOf).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { threadName, workspaces } from "../../lib/agents.ts";
-import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { useReadInView } from "../../lib/read.ts";
@@ -112,7 +111,7 @@ function PrMark({ t }: { t: Thread }) {
   );
 }
 
-function RailRow({ t, on, phone, pick }: { t: Thread; on: boolean; phone: boolean; pick: (id: string) => void }) {
+function RailRow({ t, on, pick }: { t: Thread; on: boolean; pick: (id: string) => void }) {
   const row = useApp((st) => threadRow(t.id, st)) as AskingThread | undefined;
   const qs = useApp((st) => st.data?.questions);
   const lane = laneOf(t);
@@ -150,12 +149,6 @@ function RailRow({ t, on, phone, pick }: { t: Thread; on: boolean; phone: boolea
       </span>
     </>
   );
-  if (phone)
-    return (
-      <a className={cls} href={threadHref(t.id)} style={hueVars(t.agent)}>
-        {body}
-      </a>
-    );
   return (
     <button className={cls} type="button" data-wb-row={t.id} aria-current={on ? "true" : undefined} style={hueVars(t.agent)} onClick={() => pick(t.id)}>
       {body}
@@ -163,7 +156,7 @@ function RailRow({ t, on, phone, pick }: { t: Thread; on: boolean; phone: boolea
   );
 }
 
-function RailGroup({ g, open, phone, pick }: { g: Group; open: string; phone: boolean; pick: (id: string) => void }) {
+function RailGroup({ g, open, pick }: { g: Group; open: string; pick: (id: string) => void }) {
   // Its done threads fold, unless the open one is among them.
   const [unfold, setUnfold] = useState(false);
   const showDone = unfold || g.done.some((t) => t.id === open);
@@ -175,11 +168,11 @@ function RailGroup({ g, open, phone, pick }: { g: Group; open: string; phone: bo
         {needs ? <span className="wb-gn">{needs}</span> : null}
       </p>
       {g.live.map((t) => (
-        <RailRow key={t.id} t={t} on={t.id === open} phone={phone} pick={pick} />
+        <RailRow key={t.id} t={t} on={t.id === open} pick={pick} />
       ))}
       {g.done.length ? (
         showDone ? (
-          g.done.map((t) => <RailRow key={t.id} t={t} on={t.id === open} phone={phone} pick={pick} />)
+          g.done.map((t) => <RailRow key={t.id} t={t} on={t.id === open} pick={pick} />)
         ) : (
           <button className="wb-fold" type="button" onClick={() => setUnfold(true)}>
             {g.done.length} done
@@ -194,7 +187,6 @@ function RailGroup({ g, open, phone, pick }: { g: Group; open: string; phone: bo
 const shownOf = (groups: Group[], open: string) => groups.flatMap((g) => [...g.live, ...(g.done.some((t) => t.id === open) ? g.done : [])]);
 
 export function Workbench({ feed: F, none }: { feed: FeedList | null; none: ReactNode }) {
-  const phone = useMedia(NARROW);
   const [by, setBy] = usePref("wbGroup", "workspace");
   const [kept, setOpen] = usePref("wbOpen", "");
   useApp((st) => st.data?.workspaces); // its groups' names
@@ -208,7 +200,6 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
   const at = useRef({ shown, open });
   at.current = { shown, open };
   useEffect(() => {
-    if (phone) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       const el = e.target as HTMLElement | null;
@@ -222,7 +213,7 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phone]);
+  }, []);
   // The open thread's row stays in view: the rail scrolls to it, never the page (scrollIntoView would scroll both).
   const rail = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -243,22 +234,19 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
           Status
         </button>
       </span>
-      {!phone && (
-        <button className={`btn btn--sm${writing ? " is-on" : ""}`} type="button" title="Start a thread" onClick={() => setOpen("new")}>
-          <Icon name="plus" />
-          New
-        </button>
-      )}
+      <button className={`btn btn--sm${writing ? " is-on" : ""}`} type="button" title="Start a thread" onClick={() => setOpen("new")}>
+        <Icon name="plus" />
+        New
+      </button>
     </div>
   );
   const list = (
     <div className="wb-rail" ref={rail}>
       {head}
-      {groups.length ? groups.map((g) => <RailGroup key={g.key} g={g} open={open} phone={phone} pick={pick} />) : F ? none || <p className="wb-note muted">No threads here.</p> : <p className="wb-note muted">Loading…</p>}
+      {groups.length ? groups.map((g) => <RailGroup key={g.key} g={g} open={open} pick={pick} />) : F ? none || <p className="wb-note muted">No threads here.</p> : <p className="wb-note muted">Loading…</p>}
       <FeedMore feed={F} />
     </div>
   );
-  if (phone) return <div className="wb wb--phone">{list}</div>;
   return (
     <div className="wb">
       {list}

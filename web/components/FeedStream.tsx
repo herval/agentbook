@@ -6,7 +6,7 @@
 import { useRef } from "react";
 import type { ReactNode } from "react";
 import { agentName } from "../lib/agents.ts";
-import { useChrome } from "../lib/chrome.ts";
+import { NARROW, useChrome, useMedia } from "../lib/chrome.ts";
 import { FEED_N, showFresh, useFeedList } from "../lib/feed.ts";
 import { ago, hueVars, pageStyle } from "../lib/format.ts";
 import { usePref } from "../lib/hooks.ts";
@@ -154,7 +154,7 @@ export function FeedStream({ name, id = "", title, acts, empty, always = false }
   const q = useChrome((c) => c.q);
   const [viewKept] = usePref("feedView", "cards");
   const [sortKept] = usePref("feedSort", "started");
-  const view = feedViewOf(viewKept, name === "feed");
+  const view = feedViewOf(viewKept, name === "feed", !useMedia(NARROW));
   const sort: FeedSort = name === "feed" ? feedSort(route, sortKept) : hereSort(sortKept);
   const ask = useStreamAsk(name, id, view, q);
   const bar = useBarSet(name);
