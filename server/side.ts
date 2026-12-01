@@ -244,8 +244,9 @@ export function sideOf(v: SideView): Side {
   const unread_counts = { total: needsTotal + unreadUpdates, needs: needsTotal, updates: unreadUpdates };
 
   // `added`: the bell's notifications, each `seen` or not (main.ts, addedFor). `dismissed`:
-  // the routines' failures they took off Needs you.
-  return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [], mesh_trouble: v.mesh_trouble ?? null } };
+  // the routines' failures they took off Needs you. `mesh_trouble`: only for the page's own person (views.ts), and
+  // null rather than left out once it clears, since the page merges `data` into what it had.
+  return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [], ...(v.mesh_trouble !== undefined ? { mesh_trouble: v.mesh_trouble } : {}) } };
 }
 
 // What changed between two answers: the records to put (new or different, as JSON says), the keys gone, and the
