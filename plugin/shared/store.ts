@@ -45,6 +45,10 @@ export const FILES_DIR = process.env.AGENTBOOK_FILES || path.join(CLI_HOME, "fil
 export const DB_FILE = path.join(HOME, STORAGE_FILE);
 export const CLI_DB_BEFORE = path.join(CLI_HOME, "agentbook.db");
 const CHECKPOINT_MS = Number(process.env.AGENTBOOK_CHECKPOINT_MS || 5000);
+// A start is on the page for 10 minutes, and then its thread is. One that couldn't start stays, with its Retry, as
+// long as its server keeps the start it sent (server/relay.ts's prune), which is what Retry sends again: two days,
+// unless it's archived first.
+export const FAILED_START_KEPT_MS = 2 * 86400e3;
 // How long a machine's log keeps an op its server has (AGENTBOOK_LOG_DAYS, a day at least): long enough that a server
 // restored from a backup up to a week old gets back what it lost (uplink.ts). Its server keeps them for good.
 const ACKED_DAYS = Math.max(1, Number(process.env.AGENTBOOK_LOG_DAYS) || 7);
@@ -756,7 +760,7 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
     sessions,
     folders: Object.values(folders).sort((a, b) => b.last.localeCompare(a.last)),
     questions: state.questions.filter((q) => !q.answered || Date.parse(q.answered) > recent),
-    launches: Object.values(state.launches).filter((l) => Date.now() - Date.parse(l.at) < 600e3),
+    launches: Object.values(state.launches).filter((l) => Date.now() - Date.parse(l.at) < (l.error && !l.archived && !l.post ? FAILED_START_KEPT_MS : 600e3)),
     pages: Object.values(state.pages).map((p) => pageSummary(p, state)).sort((a, b) => b.updated.localeCompare(a.updated)),
     groups: Object.values(state.groups).map((g) => groupSummary(state, g)).sort((a, b) => b.updated.localeCompare(a.updated)),
   };

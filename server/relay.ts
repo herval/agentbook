@@ -27,7 +27,7 @@ import path from "node:path";
 import { COMMANDS, INFO, MIN_PROTOCOL, READS, check, infoKind, opFrom, OPS, PROTOCOL, stateFrom } from "../plugin/shared/protocol.ts";
 import { machineName } from "../plugin/shared/ids.ts";
 import { cloudSessionId, codexTaskId } from "../plugin/shared/cloud-refs.ts";
-import { createStore, publicState, type Store } from "../plugin/shared/store.ts";
+import { createStore, FAILED_START_KEPT_MS, publicState, type Store } from "../plugin/shared/store.ts";
 import type { MachineState, OpSpec } from "../plugin/shared/protocol.ts";
 import type { Avatar, CodeRun, Iso, Loop, RoutineRef } from "../plugin/shared/types.ts";
 import type { OpKind, OpOf } from "../plugin/shared/ops.ts";
@@ -1044,7 +1044,8 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     onChange(D);
   }
   // What's kept of commands done (a page routine's run carries its code) and of reads a machine answered goes after
-  // a while: two days for commands, sixty for reads (asked again while the machine is on).
+  // a while: two days for commands (a start that couldn't start shows that long, FAILED_START_KEPT_MS, as Retry sends
+  // this copy again), sixty for reads (asked again while the machine is on).
   let pruned = 0;
   function prune() {
     pruned = Date.now();
@@ -1139,9 +1140,9 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     return true;
   }
 
-  // Starts a machine refused once it took them (its gate, a folder it couldn't use), for a little while, so the page
-  // says so instead of the start just going; archived, one goes.
-  const failedStarts = (D: Device, ms = 600e3): DoneStart[] => tables.doneStarts(D.id, new Date(Date.now() - ms).toISOString()).filter((c) => c.result?.error);
+  // Starts a machine refused once it took them (its gate, a folder it couldn't use), while Retry can send them again, so
+  // the page says so instead of the start just going; archived, one goes.
+  const failedStarts = (D: Device, ms = FAILED_START_KEPT_MS): DoneStart[] => tables.doneStarts(D.id, new Date(Date.now() - ms).toISOString()).filter((c) => c.result?.error);
   const archiveStart = (D: Device, lid: string): boolean => tables.archiveFailedStart(D.id, lid);
   const lastStart = (D: Device, lid: string) => tables.lastStart(D.id, lid);
   return { devices, device, load, fit, ownerOf, online, idOf, resolve, shadowed, twins, qualify, commitTo, ingest, hello, view, infoOf, command, startError, lifetimeOf, takeCommands, result, waiting, cancel, failedStarts, archiveStart, lastStart, read, nudge, forget, destroy, forgetHomes, adopt, audits, newId: () => crypto.randomBytes(6).toString("hex") };
