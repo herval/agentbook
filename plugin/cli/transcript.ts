@@ -7,7 +7,7 @@
 // Pictures the agent saw (a screenshot it took, an image it read) stay in the transcript, inside the tool's
 // result: the digest counts them on their step, and reads them back when someone looks.
 
-import { textOf } from "../shared/text.ts";
+import { textOf, typedPart } from "../shared/text.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -226,6 +226,29 @@ function noteRan(d, e, text) {
 
 // The images in a tool's result: a screenshot (Chrome, computer use), a picture it Read, one an MCP tool made.
 const imagesIn = (b) => (Array.isArray(b?.content) ? b.content.filter((x) => x?.type === "image" && x.source?.type === "base64" && typeof x.source.data === "string") : []);
+
+// The pictures pasted into a prompt in the terminal, where its text says "[Image #1]": which prompt, and where in the
+// transcript, for the message the prompt hook copied, which got its text only (pasted).
+function notePasted(d, blocks, at, span) {
+  if (!span || !Array.isArray(blocks) || !blocks.some((b) => b?.type === "image")) return;
+  const text = blocks.filter((b) => b?.type === "text").map((b) => b.text || "").join("\n");
+  (d.pasted ||= []).push({ text: typedPart(text), at, span: { file: d.file, ...span } });
+  if (d.pasted.length > 20) d.pasted.shift();
+}
+const lineAt = (span) => {
+  try {
+    const buf = Buffer.alloc(span.len);
+    const fd = fs.openSync(span.file, "r");
+    try {
+      fs.readSync(fd, buf, 0, span.len, span.at);
+    } finally {
+      fs.closeSync(fd);
+    }
+    return JSON.parse(buf.toString("utf8"));
+  } catch {
+    return null;
+  }
+};
 
 // Count a result's images on its step (a subagent's on the step that started it), and remember where they are.
 function noteImages(d, step, n, span) {
@@ -497,7 +520,10 @@ function take(d, e, cwd, span) {
   if (e.type === "system" && e.subtype === "scheduled_task_fire") return void (d.fire = e);
   // A notice queued for it (when what it left running stopped), and one handed to it mid-turn.
   if (e.type === "queue-operation") return void (e.operation === "enqueue" && noticesIn(d, e.content, e.timestamp));
-  if (e.type === "attachment" && e.attachment?.type === "queued_command") return void noticesIn(d, e.attachment.prompt, e.timestamp);
+  if (e.type === "attachment" && e.attachment?.type === "queued_command") {
+    notePasted(d, e.attachment.prompt, e.timestamp, span);
+    return void noticesIn(d, e.attachment.prompt, e.timestamp);
+  }
   if (e.isSidechain) return; // a subagent's own steps; its start shows as one step
   if (e.cwd) d.cwd = e.cwd; // where the session is now: it may have moved (EnterWorktree, cd)
   const at = e.timestamp || new Date().toISOString();
@@ -509,6 +535,7 @@ function take(d, e, cwd, span) {
     noticesIn(d, textOf(content), at);
     if (isInterrupt(e)) return void (d.interrupted = at);
     if (isPrompt(e)) {
+      notePasted(d, content, at, span);
       d.interrupted = null;
       d.calls?.clear(); // a call the last turn never got an answer to isn't one it's making now
       for (const sp of d.spawns?.values() || []) sp.done ||= at;
@@ -869,6 +896,18 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
       return imagesIn(b).map((x) => ({ type: x.source.media_type, data: x.source.data }));
     });
   }
+  // The pictures pasted into its newest prompt that says `text` (as the prompt hook had it), since `since` (ISO):
+  // [{ type, data }], data in base64; [] until the transcript has that prompt.
+  function pasted(s, text, since) {
+    const d = digest(s);
+    if (!d) return [];
+    follow(d, (e, span) => take(d, e, s.cwd, span));
+    const want = typedPart(text);
+    const p = (d.pasted || []).findLast((x) => x.text === want && x.at >= since);
+    const e = p && lineAt(p.span);
+    const blocks = e?.attachment?.prompt || e?.message?.content;
+    return (Array.isArray(blocks) ? blocks : []).filter((x) => x?.type === "image" && x.source?.type === "base64" && typeof x.source.data === "string").map((x) => ({ type: x.source.media_type, data: x.source.data }));
+  }
   // Where those images are on this machine, when their results said: the screenshots it saved, the pictures it Read.
   const pictures = (s) => [...(digest(s)?.pictures || [])];
 
@@ -927,5 +966,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { digest, poll, live, interrupted, caller, wrapUp, snapshot, skills, images, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => delete digests[key] };
+  return { digest, poll, live, interrupted, caller, wrapUp, snapshot, skills, images, pasted, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => delete digests[key] };
 }

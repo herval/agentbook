@@ -1834,10 +1834,37 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (box.ask && !text.includes(box.ask)) text = str(`${text}\n\n${box.ask}`, 12000);
     }
     if (from === "agent" && via === "terminal" && answeredOnDash(post) && !state.sessions[post]?.shape) return ok(res, { skipped: "answered on agentbook" });
-    commit({ t: "message.add", post, from, via, text });
+    // Pictures pasted into the prompt in the terminal ("[Image #1]" where each went) aren't in what the hook sends.
+    const pasted = from === "human" && via === "terminal" && /\[Image #\d+\]/.test(text) ? `pasted:${crypto.randomUUID()}` : null;
+    commit({ t: "message.add", post, from, via, text, ...(pasted ? { ext: pasted } : {}) });
     if (from === "agent") keepPictures(post, b.text);
+    // Not when the store left it out (the prompt agentbook started the thread with, already on it).
+    if (pasted && state.messages.some((m) => m.post === post && m.ext === pasted)) attachPasted(post, pasted, text, new Date(Date.now() - 60e3).toISOString());
     ok(res);
   });
+
+  // A prompt's pasted pictures, as files on the message the hook copied, from the session's transcript: Claude Code
+  // writes the prompt there as the hook returns, or a moment after.
+  async function attachPasted(post: string, ext: string, text: string, since: string) {
+    const nums = [...text.matchAll(/\[Image #(\d+)\]/g)].map((m) => m[1]);
+    for (const ms of [200, 500, 1000, 2000, 4000, 8000]) {
+      await new Promise((r) => setTimeout(r, ms));
+      const s = state.sessions[post];
+      if (!s) return;
+      const pictures = transcripts.pasted(s, text, since);
+      if (!pictures.length) continue;
+      const files: string[] = [];
+      for (const [i, p] of pictures.entries()) {
+        const buf = Buffer.from(p.data, "base64");
+        const name = `image-${nums[i] || i + 1}.${String(p.type).split("/")[1]?.replace("jpeg", "jpg") || "png"}`;
+        const blob = await blobPut(buf, p.type);
+        const op = commit({ t: "file.add", post, from: "human", name, title: name, size: buf.length, stored: storeFile(buf, name), ...(blob ? { blob } : {}) });
+        if (op?.fid) files.push(op.fid);
+      }
+      if (files.length) commit({ t: "message.files", post, ext, files });
+      return;
+    }
+  }
 
   // How its turn went, for the reply that ends it: its verdict and gist (ab_verdict), what it
   // checked (ab_checks), what the person would likely say next (ab_suggest), what it drafted (ab_draft), cards
