@@ -397,11 +397,12 @@ export function viewForReq(req: Viewer): View {
   v.notes = req.user ? Object.values(state.notes).filter((n) => noteSeen(req, n)).map((n) => noteFor(req, n, nk)).sort((a, b) => b.updated.localeCompare(a.updated)) : [];
   v.workspaces = req.user ? Object.values(state.workspaces).filter((w) => w.owner === req.user.id).map((w) => workspaceView(w, v.sessions)) : [];
   v.tasks = req.user ? tasksFor(req.user.id, v) : [];
-  // When each last moved up the feed (task-changes.ts), and whether you archived its card since (`feed_archived`).
+  // When each last moved up the feed (task-changes.ts), and whether its card is off it (`feed_archived`): ticked off
+  // (until it's reopened), or archived by you since it last moved.
   for (const t of v.tasks) {
     const moved = taskMoved(t);
     const off = put[`task:${t.id}`];
-    Object.assign(t, { moved }, off != null && off >= (moved || "") ? { feed_archived: true } : {});
+    Object.assign(t, { moved }, t.done || (off != null && off >= (moved || "")) ? { feed_archived: true } : {});
   }
   // A thread with an open For you to-do on itself still has pending work, so it stays Idle until that's ticked off.
   const openThreadTodos = new Set(Object.values(state.tasks || {}).filter((t) => t.scope === "thread" && !t.done && !t.removed && t.from).map((t) => t.from));

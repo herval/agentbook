@@ -488,7 +488,8 @@ export type NoteRow = Omit<Note, "text" | "comments" | "suggestions" | "people">
 export type GroupRow = Partial<Omit<Group, "members">> & { id: string; members?: Partial<GroupMember>[] } & { mine?: boolean; posts?: number; files?: number; last_file?: GroupFile | null; notes?: number };
 
 // A task, with its owner's username, and the parts of it that are WIPs when it ships more than one.
-// `moved`: when its card last moved up the feed (task-changes.ts); `feed_archived`: you archived that card since.
+// `moved`: when its card last moved up the feed (task-changes.ts); `feed_archived`: it's ticked off, or you archived
+// that card since.
 export type TaskRow = Task & { mine?: boolean; on?: boolean; owner_name?: string; parts?: SharedPart[]; moved?: Iso | null; feed_archived?: boolean };
 
 // A pull request or a branch of a task or a workspace shared with you, as its owner's page has it (sharedWips): the

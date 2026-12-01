@@ -217,8 +217,10 @@ function TaskCardHistory({ said }: { said: { c: TaskChange; s: Said }[] }) {
   );
 }
 
+const OFF_FEED = "Done: its card is under Archived now, till it's reopened.";
+
 // Archiving a task's card is yours alone: it goes under Archived until the task changes again. The task stays on
-// your Tasks as it is.
+// your Tasks as it is. A ticked-off one is under Archived already, till it's reopened.
 function TaskArchiveBtn({ t }: { t: TaskRow }) {
   const [busy, setBusy] = useState(false);
   const off = !!t.feed_archived;
@@ -275,7 +277,7 @@ export function TaskFeedCard({ task: t }: { task: TaskRow }) {
         <TaskCorner task={t} />
       </header>
       <h2 className="post-title tkf-title">
-        <TaskTick t={t} title />
+        <TaskTick t={t} title doneSays={OFF_FEED} />
         <a href={taskHref(t)}>
           <Hl text={t.text} />
         </a>
@@ -292,6 +294,7 @@ export function TaskFeedCard({ task: t }: { task: TaskRow }) {
 }
 
 function TaskActs({ t }: { t: TaskRow }): ReactNode {
+  if (t.done && !taskMine(t)) return null;
   return (
     <div className="post-acts">
       {t.done ? null : (
@@ -306,7 +309,7 @@ function TaskActs({ t }: { t: TaskRow }): ReactNode {
           Reopen
         </button>
       ) : null}
-      <TaskArchiveBtn t={t} />
+      {t.done ? null : <TaskArchiveBtn t={t} />}
     </div>
   );
 }
@@ -319,7 +322,7 @@ export function TaskRowLine({ task: t }: { task: TaskRow }) {
   const at = t.moved || last?.at || t.at;
   return (
     <div className={`act-row tkf-row${t.done ? " is-done" : ""}`}>
-      <TaskTick t={t} />
+      <TaskTick t={t} doneSays={OFF_FEED} />
       <a className="tkf-row-t" href={taskHref(t)}>
         <b>
           <Hl text={t.text} />

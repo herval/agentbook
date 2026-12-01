@@ -11,8 +11,8 @@
 // update you archived is under Archived until it changes again.
 // Tasks show on your feed alone (not an agent's profile, a group's or a workspace's list): yours and the ones shared
 // with you, each a card that moves up when the task changes (task-changes.ts), by its own agent, workspace, pages and
-// group. Not a thread's own to-dos, which are on its card, nor in the Inbox's order. One whose card you archived is
-// under Archived until it changes again.
+// group. Not a thread's own to-dos, which are on its card, nor in the Inbox's order. One ticked off is under Archived
+// until it's reopened; one whose card you archived, until it changes again.
 
 import { found, haystack, searchWords, typoBudget } from "../plugin/shared/search.ts";
 import type { Message } from "../plugin/shared/api.ts";
@@ -77,7 +77,7 @@ export interface FeedPage {
   moved?: Iso;
 }
 // A task, yours or shared with you (the view's tasks): what the feed reads of it. `moved`: when its card last moved
-// up (task-changes.ts); `feed_archived`: you archived its card since.
+// up (task-changes.ts); `feed_archived`: it's ticked off, or you archived its card since.
 export interface FeedTask {
   id: string;
   text?: string | null;

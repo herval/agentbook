@@ -340,16 +340,17 @@ try {
   await owner.post(`/api/tasks/${tA}/done`, { done: true });
   await settled();
   const ticked = await owner.get("/api/q/feed?feed=1");
-  check(ticked.list[0] === `task:${tA}` && ticked.records[`task:${tA}`].done === true, "ticking one off moves it back on top, done");
-  check((await owner.post("/api/feed/archive", { task: tA, archived: true })).status === 200, "you archive a task's card off your feed");
+  const shelf = await owner.get("/api/q/feed?feed=1&filter=archived");
+  check(!ticked.list.includes(`task:${tA}`) && shelf.list[0] === `task:${tA}` && shelf.records[`task:${tA}`].done === true && shelf.records[`task:${tA}`].feed_archived === true && ticked.counts.states.tasks === 1, "ticking one off puts its card under Archived, done, not counted with the rest");
+  check((await owner.post("/api/feed/archive", { task: tB, archived: true })).status === 200, "you archive an open task's card off your feed");
   await settled();
   const off = await owner.get("/api/q/feed?feed=1");
-  check(!off.list.includes(`task:${tA}`) && (await owner.get("/api/q/feed?feed=1&filter=archived")).list.includes(`task:${tA}`) && off.counts.states.tasks === 1, "it's under Archived, not counted with the rest");
-  check((await alice.post("/api/feed/archive", { task: tA, archived: true })).status === 404, "nobody else archives your task's card");
+  check(!off.list.some((k) => k.startsWith("task:")) && (await owner.get("/api/q/feed?feed=1&filter=archived")).list.includes(`task:${tB}`) && !off.counts.states.tasks, "it's under Archived too");
+  check((await alice.post("/api/feed/archive", { task: tB, archived: true })).status === 404, "nobody else archives your task's card");
   await owner.post(`/api/tasks/${tA}/done`, { done: false });
   await settled();
   const back = await owner.get("/api/q/feed?feed=1");
-  check(back.list[0] === `task:${tA}` && back.records[`task:${tA}`].done === false && !!back.records[`task:${tA}`].reopened?.at, "reopening it is news: it's back on top, with when it was reopened");
+  check(back.list[0] === `task:${tA}` && back.records[`task:${tA}`].done === false && !back.records[`task:${tA}`].feed_archived && !!back.records[`task:${tA}`].reopened?.at, "reopening it is news: it's back on top, with when it was reopened");
 
   for (const s of [page, hers, mine]) s.close();
 } finally {

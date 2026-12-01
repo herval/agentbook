@@ -22,7 +22,8 @@ import { atNames, cancelEdit, connectorName, deleteTask, editTask, groupById, me
 
 // A task's tick box: a button for its owner, only a mark for anyone else. `title`: whether the button says what it does
 // on hover too. Someone else's says, on a tap too (a phone has no hover), that its owner ticks it off.
-export function TaskTick({ t, title = false }: { t: TaskRow; title?: boolean }) {
+// `doneSays`: what to say once you tick it off (the feed's card, which goes under Archived).
+export function TaskTick({ t, title = false, doneSays }: { t: TaskRow; title?: boolean; doneSays?: string }) {
   const now = t.done ? "Done" : "Not done";
   if (!taskMine(t)) {
     const says = `${now}. Only @${t.owner_name || "its owner"} ticks it off.`;
@@ -34,7 +35,16 @@ export function TaskTick({ t, title = false }: { t: TaskRow; title?: boolean }) 
   }
   const act = t.done ? "Not done" : "Done";
   return (
-    <button className="tick-box" type="button" aria-label={act} title={title ? act : undefined} onClick={() => void tickTask(t, !t.done)}>
+    <button
+      className="tick-box"
+      type="button"
+      aria-label={act}
+      title={title ? act : undefined}
+      onClick={async () => {
+        const res = await tickTask(t, !t.done);
+        if (doneSays && !t.done && res.ok) toast(doneSays);
+      }}
+    >
       {t.done ? "✓" : ""}
     </button>
   );
