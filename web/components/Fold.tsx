@@ -2,8 +2,9 @@
 // isn't folded for those lines). From its start, the default: its first `max` pixels, fading out, with Show more
 // under them. From its `end`, a conversation's: its last `max` pixels, the newest, fading in, with Show all over them,
 // where `top` (View all N messages) goes once it's open, and `pin` (its newest reply's verdict) over them while what
-// `pinOf` names is folded away. Measured as it's drawn and again whenever what it holds changes size (a picture
-// loading, a new message). Opened stays open while you're on the page, as a long message does.
+// `pinOf` names is folded away. Opened, it grows up, as a chat loads its older messages: the newest stay where they
+// were on screen, and the older come in over them. Measured as it's drawn and again whenever what it holds changes size
+// (a picture loading, a new message). Opened stays open while you're on the page, as a long message does.
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "./Icon.tsx";
@@ -23,6 +24,8 @@ export function Fold({ id, max = 336, end = false, top = null, pin = null, pinOf
   const inner = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
   const [hid, setHid] = useState(false);
+  // Where its bottom was on screen as it was opened from its end.
+  const bottom = useRef<number | null>(null);
   const hidden = () => {
     const marks = pinOf ? inner.current?.querySelectorAll(pinOf) : null;
     const last = marks?.[marks.length - 1];
@@ -42,9 +45,17 @@ export function Fold({ id, max = 336, end = false, top = null, pin = null, pinOf
   }, [max, pinOf]);
   // Folding or opening it moves what's in view.
   useLayoutEffect(() => setHid(hidden()));
+  useLayoutEffect(() => {
+    const was = bottom.current;
+    bottom.current = null;
+    if (was !== null && box.current) window.scrollBy(0, box.current.getBoundingClientRect().bottom - was);
+  }, [open]);
   const folded = long && !open;
   const btn = long ? (
-    <button className={`md-fold post-fold-btn${open ? " is-open" : ""}`} type="button" aria-expanded={open} onClick={() => toggleOpenKey(key)}>
+    <button className={`md-fold post-fold-btn${open ? " is-open" : ""}`} type="button" aria-expanded={open} onClick={() => {
+        if (end && !open && box.current) bottom.current = box.current.getBoundingClientRect().bottom;
+        toggleOpenKey(key);
+      }}>
       {open ? "Show less" : end ? "Show all" : "Show more"}
       <Icon name={end ? "up" : "down"} />
     </button>
