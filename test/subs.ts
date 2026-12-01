@@ -4,8 +4,8 @@
 // threads go under their parent on the feed and in the sidebar.
 // Run: node test/subs.ts
 
-import { dockOrder, nestsUnder, parentOf, runs, subLine, subsOf } from "../web/lib/subs.ts";
-import type { Thread } from "../web/lib/types.ts";
+import { dockOrder, nestsUnder, parentOf, runs, saidRuns, subLine, subsOf } from "../web/lib/subs.ts";
+import type { Step, Thread } from "../web/lib/types.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -90,6 +90,15 @@ const guest = { id: "plover", label: "plover", guest_of: "egret", effective: "wo
 check(parentOf(guest) === "egret" && nestsUnder(guest, listed(["egret"])) && !nestsUnder({ ...guest, effective: "needs" } as Thread, listed(["egret"])), "a guest goes under the card of the thread it's in, unless it needs you");
 check(parentOf({ ...guest, guest_of: { id: "egret", label: "egret", agent: null, title: null, removed: T(20) } } as Thread) === null, "one taken out of the thread has its own card again");
 check(parentOf({ ...guest, guest_of: "t-0123456789ab" } as Thread) === null && parentOf({ ...guest, guest_of: { id: "t-0123456789ab", talk: true, label: null, agent: null, title: null, removed: null } } as Thread) === null, "an agent in a thread of your own isn't a subthread: it's that thread's agent");
+
+// A subagent's card in the conversation: what it said, each on its own, and the tool steps between in runs that fold;
+// while it works, the step it's on out of its run, so it shows.
+const st = (id: string, kind = "tool") => ({ id, kind, title: id, text: id }) as Step;
+const shape = (rs: ReturnType<typeof saidRuns>) => rs.map((r) => ("said" in r ? `"${r.said.id}"` : r.tools.map((x) => x.id).join("+"))).join(" ");
+const worked = [st("a"), st("b"), st("c"), st("found", "say"), st("d"), st("e"), st("f")];
+check(shape(saidRuns(worked, false)) === 'a+b+c "found" d+e+f', "what a subagent said stands on its own, with the tool steps between in runs");
+check(shape(saidRuns(worked, true)) === 'a+b+c "found" d+e f', "while it works, the step it's on is out of its run");
+check(shape(saidRuns([st("x", "say"), st("y")], true)) === '"x" y' && saidRuns([], true).length === 0, "a run of one stays one, and no steps are no runs");
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);

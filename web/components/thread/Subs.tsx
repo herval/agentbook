@@ -1,7 +1,8 @@
 // A thread's subthreads on the page (lib/subs.ts has what they are): one row for every kind (SubRow), the Subthreads
-// dock by the reply box (SubDock), a one-line link where each started in the conversation (SubMarks), the line on a
-// card (SubsLine), and the side column's list (SubsCard). Each row opens the subthread: a thread of its own opens its
-// page, a subagent, a command or a process opens its page under its parent (SubPage).
+// dock by the reply box (SubDock), a card where each started in the conversation that opens in place (SubMarks,
+// SideMark, SubCard.tsx), the line on a card (SubsLine), and the side column's list (SubsCard). A row opens its card
+// when the conversation shows it, else the subthread's page: a thread of its own opens its page, a subagent, a
+// command or a process its page under its parent (SubPage).
 import { useMemo, useState } from "react";
 import { waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
@@ -20,6 +21,7 @@ import { Since } from "../Time.tsx";
 import { TrustButton, untrustedStart } from "../ThreadRow.tsx";
 import { sideOk, untrustedIn } from "./Bubble.tsx";
 import { sayToThread } from "./send.ts";
+import { SubCard, openSubCard } from "./SubCard.tsx";
 import type { ThreadX } from "./types.ts";
 
 // A thread's subthreads as the page has them now: on its own page, the threads it started with their replies
@@ -43,7 +45,7 @@ export function useSubs(s: Thread): Sub[] {
 }
 
 export const KIND_ICON: Record<SubKind, IconName> = { side: "side", task: "next", guest: "agents", subagent: "bot", command: "terminal", monitor: "eye", process: "gauge" };
-const dotOf = (x: Sub) => (x.state === "needs" ? "wait" : runs(x) ? "run" : x.state === "done" ? "ok" : x.state === "failed" ? "error" : "off");
+export const dotOf = (x: Sub) => (x.state === "needs" ? "wait" : runs(x) ? "run" : x.state === "done" ? "ok" : x.state === "failed" ? "error" : "off");
 // Its name on a row: a thread goes by its label too, as threads do.
 const nameOf = (x: Sub) => (x.thread ? `${x.thread.label}: ${x.title}` : x.title);
 
@@ -99,7 +101,7 @@ export function BringBack({ parent, x }: { parent: Thread; x: Sub }) {
 }
 
 // How long it's run, or how it ended and when.
-function SubMeta({ x }: { x: Sub }) {
+export function SubMeta({ x }: { x: Sub }) {
   if (x.state === "starting") return <span className="sr-m">{x.launch?.at ? <Since since={x.launch.at} /> : "Starting"}</span>;
   if (runs(x))
     return (
@@ -138,7 +140,7 @@ export function SubRow({ parent, x }: { parent: Thread; x: Sub }) {
   return (
     <li className={`sr${runs(x) ? " is-on" : " is-ended"}`} data-sub={x.id}>
       {href ? (
-        <a className="sr-btn" href={href}>
+        <a className="sr-btn" href={href} onClick={(e) => openSubCard(x.id) && e.preventDefault()}>
           {head}
         </a>
       ) : (
@@ -211,15 +213,15 @@ export function SubMark({ parent, x }: { parent: Thread; x: Sub }) {
     </span>
   );
 }
-// Those its agent started together, under its avatar, as its own line in the conversation.
+// Those its agent started together, under its avatar, as its own line in the conversation: a card each.
 export function SubMarks({ parent, list, more, at }: { parent: Thread; list: Sub[]; more?: boolean; at: string }) {
   return (
     <div className={`cmt cmt-agent cmt-marks${more ? " is-more" : ""}`} style={hueVars(parent.agent)}>
       <Avatar agent={parent.agent} size="av--sm" />
       <div className="cmt-wide">
-        <div className="sub-marks">
+        <div className="subx-list">
           {list.map((x) => (
-            <SubMark key={x.id} parent={parent} x={x} />
+            <SubCard key={x.id} parent={parent} x={x} />
           ))}
         </div>
         <div className="cmt-meta">
@@ -230,20 +232,23 @@ export function SubMarks({ parent, list, more, at }: { parent: Thread; list: Sub
   );
 }
 
-// What you sent on the side, under it: the subthread it started, starting, running or replied, or why it couldn't
-// start; and on the thread's own page, its reply, which Bring back sends this thread.
-export function SideMark({ m, s }: { m: Message; s: Thread }) {
+// What you sent on the side, under it: the subthread it started, as a card with its messages once it's a thread
+// (`card`: on a feed card, where it starts closed), else a line while it starts, or why it couldn't start.
+export function SideMark({ m, s, card = false }: { m: Message; s: Thread; card?: boolean }) {
   const subs = useSubs(s);
   const x = subs.find((y) => y.kind === "side" && (y.from === m.id || (!!m.launch && (y.launch?.id === m.launch || y.thread?.launch === m.launch))));
   if (!x) return null;
   const l = x.launch;
   const untrusted = !!l && untrustedStart(l);
-  const said = x.thread?.reply ? x.result : null;
   return (
     <div className="side-mark">
-      <div className="sub-marks">
-        <SubMark parent={s} x={x} />
-      </div>
+      {x.thread ? (
+        <SubCard parent={s} x={x} skip={m.text} card={card} />
+      ) : (
+        <div className="sub-marks">
+          <SubMark parent={s} x={x} />
+        </div>
+      )}
       {untrusted ? (
         <ErrorBox
           className="err-box--compact"
@@ -259,12 +264,6 @@ export function SideMark({ m, s }: { m: Message; s: Thread }) {
       ) : l?.error ? (
         <ErrorBox className="err-box--compact" title="Couldn't start the subthread" text={l.error} />
       ) : null}
-      {said && <p className="st-said q-clamp">{said}</p>}
-      {said && x.can.back && sideOk(s) && (
-        <div className="st-acts">
-          <BringBack parent={s} x={x} />
-        </div>
-      )}
     </div>
   );
 }

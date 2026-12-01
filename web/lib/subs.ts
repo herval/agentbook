@@ -6,7 +6,7 @@
 // by the reply box, the side column, the feed card's line. What it can do (`can`) is what its row and its page offer:
 // open it, stop it, write to it, bring its reply back.
 import { TALK_ID } from "../../plugin/shared/talks.ts";
-import type { Going, LaunchRow, Left, Message, Thread, Worker } from "./types.ts";
+import type { Going, LaunchRow, Left, Message, Step, Thread, Worker } from "./types.ts";
 
 export type SubKind = "side" | "task" | "guest" | "subagent" | "command" | "monitor" | "process";
 export type SubState = "starting" | "running" | "needs" | "idle" | "done" | "failed" | "stopped";
@@ -62,7 +62,7 @@ function threadState(r: Thread): SubState {
   if (r.effective === "needs") return "needs";
   return "idle";
 }
-const firstPara = (t: string | null | undefined) => (t || "").split(/\n\s*\n/)[0].replace(/\s+/g, " ").trim() || null;
+export const firstPara = (t: string | null | undefined) => (t || "").split(/\n\s*\n/)[0].replace(/\s+/g, " ").trim() || null;
 
 export interface SubsIn {
   // The threads it started, as its page has them (with their reply), or the rows the page has (a card's).
@@ -190,6 +190,22 @@ export function dockOrder(list: Sub[]): Sub[] {
 
 // One by its address.
 export const subById = (list: Sub[], id: string) => list.find((x) => x.id === id) || null;
+
+// A subagent's steps as its card in the conversation shows them: what it said, each on its own, and the tool steps
+// between in runs, which fold. While it works, the step it's on is a run of its own at the end, so it shows.
+export type SaidRun = { said: Step } | { tools: Step[] };
+export function saidRuns(steps: Step[], going: boolean): SaidRun[] {
+  const out: SaidRun[] = [];
+  for (const st of steps) {
+    const last = out.at(-1);
+    if (st.kind === "say") out.push({ said: st });
+    else if (last && "tools" in last) last.tools.push(st);
+    else out.push({ tools: [st] });
+  }
+  const last = out.at(-1);
+  if (going && last && "tools" in last && last.tools.length > 1) out.push({ tools: [last.tools.pop()] });
+  return out;
+}
 
 // What its row says it's doing: what it's on now, else how it ended, else its kind.
 export function subLine(x: Sub): string {

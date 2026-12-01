@@ -32,7 +32,7 @@ One concept, **subthread**: anything a thread set going that runs beside it. One
 State dot, kind glyph, title, what it's on now (its current step, its last printed line) or its result once ended, time, and Stop. The same row in every place below. Tapping it opens the subthread.
 
 ### Where rows show
-- **Where it started, in the conversation:** one line per subthread, `↳ ● Title · state`, under the agent message that launched it (workers) or under what you sent on the side. A link, not a second set of controls. Replaces `WorkersBox` and `SideCard`.
+- **Where it started, in the conversation:** a card per subthread that opens in place (`SubCard.tsx`, built 2026-12-01), under the agent message that launched it (workers) or under what you sent on the side. Closed, it's one line: title, kind, state, Stop while it runs, and how it ended. One that runs or needs you starts open. Open, a subagent shows what it said, each line on its own, with the tool steps between folded ("3 steps"), and the step it's on; a box writes to its parent about it. A side thread shows its last three messages, its open question answered in place, what it's on while it works, and a box that writes to it directly. A row in the dock or the side column opens the card there instead of the subthread's page, which stays a click away (↗). Replaces `WorkersBox` and `SideCard`.
 - **The dock, by the reply box:** one "Subthreads · N running" box above the live line, during the turn too. Running first, ended folded ("2 ended ▸"). Replaces `GoingCard` and `LeftCard`, and ends the jump to the end.
 - **The side column:** "Subthreads", all of them, one sorted list. Replaces "Threads it started".
 - **The feed card:** one line on the parent, "2 subthreads running · Find N+1 queries, the test suite". Side threads and tasks nest there too, with no feed card of their own; one that needs you comes up as its own card, as any thread that needs you does (herval picked this, 2026-12-01).
@@ -63,7 +63,7 @@ The row and the page show only what a subthread can do (`can` below), so a runti
 A side thread or task is a thread, so its page is a thread's, with Enqueue and Send now. Every other subthread's page has a box that writes to its parent, quoting the subthread, and waits for the parent's turn as any message does. For a Claude Code subagent that's the only way: its own hook can carry a message to it, but it refuses one (see the probe below). A Codex subagent is a thread of its own, but Codex refuses a message to it from outside (see the Codex probe below); its parent can pass one on with its own `sendMessage`/`sendInput` tools. Grok 1.0.97 has `_x.ai/subagent/message` (a `SendSubagentMessageRequest` with `agentAddress` and `content`; `subagent_spawned` carries the address), also untried.
 
 ### Send on the side
-It stays as the way to start one (⌘⇧Enter, and the send menu's row), renamed **New subthread**. What it starts shows as a subthread: a line under your message, a row in the dock, and on the feed under its parent. Bring back stays on side subthreads, which don't report back on their own.
+It stays as the way to start one (⌘⇧Enter, and the send menu's row), renamed **New subthread**. What it starts shows as a subthread: a card under your message, a row in the dock, and on the feed under its parent. Bring back stays on side subthreads, which don't report back on their own.
 
 ## Data shape
 

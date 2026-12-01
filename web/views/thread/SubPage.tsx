@@ -3,7 +3,7 @@
 // own page instead. Laid out as a thread's page is: where it's from, what it is, what it did (a subagent's steps, the
 // end of what a command printed, what runs in a process), a live line with Stop while it runs, and a box, which for
 // these writes to its parent about it (Claude Code's subagents hear only from their parent).
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { agentName } from "../../lib/agents.ts";
 import { clock, hueVars } from "../../lib/format.ts";
 import { agentHref, threadHref, useRoute } from "../../lib/route.ts";
@@ -11,13 +11,12 @@ import { STATE_WORDS, SUB_KINDS, runs, subById } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import { useOpenThread } from "../../lib/thread.ts";
 import type { Thread, ThreadDetail } from "../../lib/types.ts";
-import { Avatar, YouAvatar } from "../../components/Avatar.tsx";
+import { Avatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { ShellMsg } from "../../components/Shell.tsx";
 import { Since } from "../../components/Time.tsx";
-import { GoingOut, WorkerSteps, readGoing, useWorkerSteps } from "../../components/thread/Live.tsx";
-import { queues } from "../../components/thread/ReplyBox.tsx";
-import { sayToThread } from "../../components/thread/send.ts";
+import { WorkerSteps, useWorkerSteps } from "../../components/thread/Live.tsx";
+import { SubAsk, SubOutput } from "../../components/thread/SubCard.tsx";
 import { KIND_ICON, SubStop, SubsCard, useSubs } from "../../components/thread/Subs.tsx";
 
 export function SubPage() {
@@ -127,16 +126,6 @@ function SubSteps({ t, x }: { t: Thread; x: Sub }) {
     </div>
   );
 }
-// The end of what a command or a monitor printed, read when the page opens; Refresh reads it again.
-function SubOutput({ t, x }: { t: Thread; x: Sub }) {
-  const g = x.going;
-  useEffect(() => {
-    if (g.out) readGoing(t.id, g.id);
-  }, [t.id, g.id, g.out]);
-  if (!g.out) return <p className="muted sub-note">Its machine can't read what it prints.</p>;
-  return <GoingOut s={t} g={g} />;
-}
-
 // While it runs: what it's on, for how long, and Stop.
 function SubLive({ t, x }: { t: Thread; x: Sub }) {
   if (!runs(x)) return null;
@@ -153,53 +142,5 @@ function SubLive({ t, x }: { t: Thread; x: Sub }) {
         </span>
       </div>
     </div>
-  );
-}
-
-// The box: to its parent, about it, as a message from you (which waits for a turn that's running to end).
-function SubAsk({ t, x }: { t: Thread; x: Sub }) {
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const what = SUB_KINDS[x.kind].toLowerCase();
-  const send = async () => {
-    const said = text.trim();
-    if (!said || sending) return;
-    setSending(true);
-    const r = await sayToThread(t.id, `About your ${what} "${x.title}":\n\n${said}`, { queue: queues(t) });
-    setSending(false);
-    if (r.ok) setText("");
-  };
-  return (
-    <form
-      className="cmt-form sub-ask"
-      data-sub-ask={x.id}
-      onSubmit={(e) => {
-        e.preventDefault();
-        void send();
-      }}
-    >
-      <div className="cmt-in">
-        <YouAvatar />
-        <div className="text-box">
-          <textarea
-            rows={1}
-            value={text}
-            placeholder={`Ask ${t.label} about this ${what}`}
-            aria-label={`Ask ${t.label} about this ${what}`}
-            onChange={(e) => setText(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-          />
-          <button className="btn btn--dark reply-send" type="submit" aria-label={`Send to ${t.label}`} title={`Send to ${t.label}`} disabled={!text.trim() || sending}>
-            <Icon name="arrowUp" />
-          </button>
-        </div>
-      </div>
-      <p className="sub-ask-note muted">Goes to {t.label}, quoting this {what}.</p>
-    </form>
   );
 }

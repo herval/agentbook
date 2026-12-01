@@ -489,10 +489,10 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
           {marked && files}
           {body}
           {!marked && files}
-          {m.via === "side" && <SideMark m={m} s={t} />}
           {/* The web addresses its agent wrote, as cards, on its thread's page. */}
           {!you && !m.command && !raw && onPage && <LinkCards s={t} text={m.text} />}
         </div>
+        {m.via === "side" && <SideMark m={m} s={t} card={card} />}
         <div className="cmt-meta">
           <span>{clock(m.at)}</span>
           {g && you && <span className="cmt-to">to {toG} only</span>}
