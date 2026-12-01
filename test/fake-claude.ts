@@ -12,6 +12,7 @@
 // `claude -p --input-format stream-json` answers the SDK's `initialize` with the slash commands in
 // FAKE_CLAUDE_DIR/commands.json. Teleporting a cloud session registers it with agentbook. A folder named
 // "untrusted…" isn't trusted until $CLAUDE_CONFIG_DIR/.claude.json trusts it, as Claude Code's trust prompt does.
+// A new background session refuses an --add-dir folder that .claude.json doesn't trust either (Claude Code 2.1.333).
 // `--resume <id> --fork-session --bg` starts a new session with a copy of the other's transcript (a side thread).
 // While FAKE_CLAUDE_DIR/start-fails is there, a background session doesn't start, and says what it holds.
 // While FAKE_CLAUDE_DIR/logged-out is there, Claude Code has no login: a background session it starts or resumes stops
@@ -208,15 +209,22 @@ if (args[0] === "attach") {
   process.stdin.on("end", () => process.exit(0));
   process.on("SIGHUP", () => process.exit(0));
 } else if (args.includes("--bg")) {
-  const trusted = () => {
+  const trusted = (at = process.cwd()) => {
     try {
-      return JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json"), "utf8")).projects[process.cwd()].hasTrustDialogAccepted === true;
+      return JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json"), "utf8")).projects[at].hasTrustDialogAccepted === true;
     } catch {
       return false;
     }
   };
   if (/untrusted/.test(process.cwd()) && !trusted()) {
     console.error(`Workspace not trusted. Run \`claude\` in ${process.cwd()} once and accept the trust prompt, then retry.`);
+    process.exit(1);
+  }
+  // Waking a background session it lists skips the check, as Claude Code's does.
+  const woken = args.includes("--resume") && !args.includes("--fork-session") && load().some((x) => x.sessionId === args[args.indexOf("--resume") + 1] && x.kind === "background");
+  const added = args.filter((_, i) => args[i - 1] === "--add-dir").find((d) => !trusted(fs.realpathSync(d)));
+  if (added && !woken) {
+    console.error(`Added folder not trusted: ${added}. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start \`claude\` there once and accept the trust prompt.`);
     process.exit(1);
   }
   const fails = path.join(dir, "start-fails");

@@ -33,6 +33,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CLI_HOME } from "../../shared/store.ts";
+import { trustFolder } from "../claude-trust.ts";
 import { isPluginDir, pluginCopy } from "../plugin-copy.ts";
 import { cleanEnv as cleanEnvOf, PERMISSION_MODES, PLUGIN_ROOT } from "../../lib/common.ts";
 import type { Mode } from "../../shared/runtimes.ts";
@@ -281,6 +282,20 @@ function saveDirs(id: string, dirs: string[]) {
   if (!dirs?.length) return;
   saveFlags(id, (saved) => [...saved, ...dirArgs(dirs.filter((d) => !saved.some((f, i) => saved[i - 1] === "--add-dir" && f === d)))]);
 }
+// Claude Code (since 2.1.333) won't start a background session with an --add-dir folder it doesn't trust ("Added folder
+// not trusted"), and nobody ever ran `claude` in a group's folder to accept its prompt: agentbook made it. Trust keeps
+// a folder's own instructions and settings out, and a group's sync never writes a hidden name or an instructions file
+// there (group-files.ts), so agentbook trusts a group's folder itself, in the config the session runs on. Only those.
+const GROUPS_DIR = path.join(CLI_HOME, "groups");
+async function trustGroupDirs(dirs: string[], log: (line: string) => void) {
+  for (const d of dirs) {
+    if (path.dirname(d) !== GROUPS_DIR) continue;
+    await trustFolder(d).then(
+      (was) => was && log(`claude: trusted ${d} in Claude Code`),
+      (e) => log(`claude: couldn't trust ${d} in Claude Code: ${e.message}`),
+    );
+  }
+}
 // A session on agentbook's plugin folder, or on a copy of it, wakes on a copy of it as it is now.
 function savePlugin(id: string) {
   if (!process.env.AGENTBOOK_PLUGIN_DIR && !currentAgentConfig()) return;
@@ -494,6 +509,7 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
     if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(`No folder at ${cwd}`);
     const env = cleanEnv({ AGENTBOOK_LAUNCH_ID: lid, ...(label ? { AGENTBOOK_LABEL: label } : {}) });
     const flags = [...IN_PLACE, ...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : []), ...modeArgs(mode), ...dirArgs(dirs)];
+    await trustGroupDirs(dirs, log);
     const r = backgrounded(await run([asArg(prompt), "--bg", ...pluginArgs(), ...flags, ...toolArgs()], { cwd, env }));
     refresh();
     return r;
@@ -636,6 +652,7 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
         log(`claude: couldn't switch ${a.id}: ${switchError}`);
       }
     } else for (const name of ["--model", "--effort"]) if (picks[name]) flags.push(name, picks[name]);
+    await trustGroupDirs(dirs, log);
     const r = backgrounded(await run([asArg(prompt), "--resume", sessionId, "--bg", ...flags], { cwd, env }));
     if (r.copy) log(`claude --resume ${sessionId} started a copy as ${r.id}: ${r.copy}`);
     refresh();
@@ -673,6 +690,7 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
     const env = cleanEnv({ AGENTBOOK_LAUNCH_ID: lid });
     const kept = keep("--permission-mode");
     const flags = [...IN_PLACE, ...keep("--model"), ...keep("--effort"), ...(kept.length ? kept : modeArgs(mode)), ...dirArgs(dirs)];
+    await trustGroupDirs(dirs, log);
     const r = backgrounded(await run([asArg(prompt), "--resume", sessionId, "--fork-session", "--bg", ...pluginArgs(), ...flags, ...toolArgs()], { cwd, env }));
     refresh();
     return r;

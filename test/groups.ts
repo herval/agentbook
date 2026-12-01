@@ -226,6 +226,13 @@ try {
   check((await owner.get(`/api/groups/${id}`)).wips?.length === 1 && /herval took the branch fix-sync in erp-sync \("Retry the sync"\) out of the group/.test(await prompted(osprey)), "one taken out is gone, and its threads hear so, by what it was");
 
   // ---------- starting a thread in it ----------
+  // In a workspace, it gets the group's folder with --add-dir, which Claude Code refuses when it doesn't trust it. Before
+  // the start below, nothing has trusted it yet.
+  fs.mkdirSync(path.join(HOME, "claude"), { recursive: true });
+  fs.writeFileSync(path.join(FAKE, "next.txt"), "sess-proj");
+  const inProject = await owner.post("/api/launch", { prompt: "Review it", agent: "claude", group: id, root: project });
+  const trust = JSON.parse(fs.readFileSync(path.join(HOME, "claude", ".claude.json"), "utf8")).projects || {};
+  check(inProject.status === 200 && trust[fs.realpathSync(path.join(HOME, "cli", "groups", id))]?.hasTrustDialogAccepted === true && !trust[fs.realpathSync(project)], "a thread started in a group in a workspace starts: agentbook trusts the group's folder in Claude Code, and only that");
   fs.writeFileSync(path.join(FAKE, "next.txt"), "sess-new");
   const launched = await owner.post("/api/launch", { prompt: "Write the release notes", agent: "claude", group: id });
   const call = fs
