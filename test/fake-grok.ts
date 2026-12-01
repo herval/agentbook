@@ -6,9 +6,11 @@
 // (yoloMode), and ending its turn (`cancelled`) on a Deny; its modes as `_meta` on session/new, load and resume, where a
 // resume or a load of a session it has open turns auto on but never off, and a closed session loads asking; its model and reasoning effort as config options
 // set with plain strings, each model with its own efforts; its slash commands; its own notifications
-// (_x.ai/session_notification: background_tasks, task_completed, turn_completed); and each session's updates kept in
-// GROK_HOME/sessions/<folder>/<session>/updates.jsonl, but for sessions in a folder named no-log. A command it runs in
-// the background outlives its turn, and when it ends grok wakes by itself, with no prompt. `grok --version`,
+// (_x.ai/session_notification: background_tasks, task_completed, turn_completed, subagent_spawned, subagent_finished);
+// and each session's updates kept in GROK_HOME/sessions/<folder>/<session>/updates.jsonl, but for sessions in a folder
+// named no-log. A command it runs in the background outlives its turn, and when it ends grok wakes by itself, with no
+// prompt. A subagent it starts in the background is a session of its own, which _x.ai/subagent/cancel stops (grok
+// 1.0.97's, seen for real on 2026-12-01). `grok --version`,
 // `grok update [--check --json]` and `grok login --device-auth` answer too. No x.ai account or model call is involved.
 
 import crypto from "node:crypto";
@@ -154,6 +156,52 @@ async function background(id: string, s, text: string) {
   return "end_turn";
 }
 
+// A subagent started in the background (spawn_subagent, `subagent <description> until <release>`): its call returns its
+// id at once, grok says it started (subagent_spawned) and sends what it does as a session of its own, logged as any
+// session. It reads a file, then waits for FAKE_GROK_DIR/<release> to exist, says what it found and finishes; or for
+// _x.ai/subagent/cancel, when it finishes cancelled. Neither wakes the thread that started it.
+const subs = new Map<string, { parent: string; status: string | null; stop?: () => void }>();
+function subagent(id: string, s, text: string) {
+  const description = /^subagent (.+?)(?: until \S+)?$/.exec(text)?.[1] || "Look around";
+  const release = path.join(dir, /until (\S+)/.exec(text)?.[1] || "release");
+  const sub = `01a2${crypto.randomUUID().slice(4)}`;
+  const call = `call-${crypto.randomUUID()}-0`;
+  const input = { description, prompt: `Do this: ${description}`, background: true };
+  emit(id, s, { sessionUpdate: "tool_call", toolCallId: call, title: "spawn_subagent", rawInput: input, _meta: { ...meta("spawn_subagent", "task"), subagentBackground: true } });
+  emit(id, s, { sessionUpdate: "tool_call_update", toolCallId: call, kind: "other", title: description, locations: [], rawInput: { variant: "Task", prompt: input.prompt, description, run_in_background: true, task_id: null }, _meta: meta("spawn_subagent", "task") });
+  notice(id, s, { sessionUpdate: "subagent_spawned", subagent_id: sub, parent_session_id: id, child_session_id: sub, subagent_type: "general-purpose", description, model: s.model });
+  emit(id, s, { sessionUpdate: "tool_call_update", toolCallId: call, status: "completed", content: [{ type: "content", content: { type: "text", text: `Subagent started in background.\nsubagent_id: ${sub}\ndescription: ${description}` } }] });
+  say(id, s, `Started a subagent: ${description}.`);
+  const kid = { cwd: s.cwd, history: [] };
+  const entry: { parent: string; status: string | null; stop?: () => void } = { parent: id, status: null };
+  subs.set(sub, entry);
+  (async () => {
+    await sleep(50);
+    emit(sub, kid, { sessionUpdate: "user_message_chunk", content: { type: "text", text: input.prompt } });
+    const read = `call-${crypto.randomUUID()}-0`;
+    emit(sub, kid, { sessionUpdate: "tool_call", toolCallId: read, title: "read_file", rawInput: { target_file: path.join(s.cwd, "NOTES.md") }, _meta: meta("read_file", "read") });
+    emit(sub, kid, { sessionUpdate: "tool_call_update", toolCallId: read, status: "completed", content: [{ type: "content", content: { type: "text", text: "1→three notes" } }] });
+    const cancelled = await new Promise<boolean>((resolve) => {
+      entry.stop = () => resolve(true);
+      (async () => {
+        while (!fs.existsSync(release) && !entry.status) await sleep(100);
+        resolve(false);
+      })();
+    });
+    if (cancelled) {
+      entry.status = "cancelled";
+      notice(sub, kid, { sessionUpdate: "turn_completed", stop_reason: "cancelled" });
+      notice(id, s, { sessionUpdate: "subagent_finished", subagent_id: sub, child_session_id: sub, status: "cancelled", error: "Subagent was cancelled", tool_calls: 1, will_wake: false });
+      return;
+    }
+    entry.status = "completed";
+    say(sub, kid, "Found 3 notes.");
+    notice(sub, kid, { sessionUpdate: "turn_completed", stop_reason: "end_turn" });
+    notice(id, s, { sessionUpdate: "subagent_finished", subagent_id: sub, child_session_id: sub, status: "completed", output: "Found 3 notes.", tool_calls: 1, will_wake: false });
+  })();
+  return "end_turn";
+}
+
 async function prompt(id: string, s, text: string, promptId: string) {
   const u = { sessionUpdate: "user_message_chunk", content: { type: "text", text } };
   s.history.push(u);
@@ -165,6 +213,7 @@ async function prompt(id: string, s, text: string, promptId: string) {
     process.exit(12);
   }
   if (/^background/.test(text)) return background(id, s, text);
+  if (/^subagent/.test(text)) return subagent(id, s, text);
   if (/^\/compact/.test(text)) {
     say(id, s, "Compacted the conversation.");
     return "end_turn";
@@ -290,6 +339,14 @@ input.on("line", async (line) => {
         if (s) s.cancelled = true;
         s?.cancel?.();
         return;
+      // Its answer is inside `result`, as grok's extension methods' are.
+      case "_x.ai/subagent/cancel": {
+        const e = subs.get(p.subagentId);
+        const outcome = !e || e.parent !== p.sessionId ? { kind: "not_found" } : e.status ? { kind: "already_finished", status: e.status } : { kind: "cancelled" };
+        if (outcome.kind === "cancelled") e.stop();
+        result = { result: { subagentId: p.subagentId, cancelled: outcome.kind === "cancelled", outcome } };
+        break;
+      }
       case "session/close":
         sessions.delete(p.sessionId);
         result = {};

@@ -23,9 +23,14 @@
 // - A command it runs in the background outlives its turn: grok lists those (background_tasks), and the thread lists
 //   them as going on. When one ends with `will_wake`, grok carries on by itself with no prompt running, a turn of its
 //   own that its turn_completed ends.
+// - Its subagents (spawn_subagent, in the background unless it waits) are the thread's workers (workers.ts). grok
+//   says each one's start and end (subagent_spawned, subagent_finished, in its log too), and sends what one does as a
+//   session of its own (its child_session_id), whose tool calls are the worker's last step and whose log is its steps.
+//   Stop is grok's _x.ai/subagent/cancel, which ends it at once; the thread that spawned it goes on. Seen for real
+//   with grok 1.0.97 on 2026-12-01.
 // - grok is agentbook's child, so a turn running when agentbook stops (a commit's self-reload) stops with it, and so
-//   do the background tasks it left (grok-going.json). As agentbook starts again, that session is loaded and told to
-//   carry on, or that it won't hear from those tasks, and the Allow/Deny asks it left are closed.
+//   do the background tasks and subagents it left (grok-going.json). As agentbook starts again, that session is
+//   loaded and told to carry on, or that it won't hear from those, and the Allow/Deny asks it left are closed.
 // - grok runs Claude Code's plugins' hooks too, agentbook's among them, which stay out of its sessions (hooks/hook.ts),
 //   and loads their MCP servers, which the session's own "agentbook" server replaces by its name.
 // - Its app updates here with `grok update`, once `grok update --check` says a newer one is out (runtime-update.ts).
@@ -42,9 +47,11 @@ import { CARRY_ON, createAcp, tasksCut } from "../kit/acp.ts";
 import type { AcpServer } from "../kit/acp.ts";
 import { poll } from "../kit/poll.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
-import { addSay, addTool, blank, liveOf, short, summaryOf, toolDone } from "../kit/steps.ts";
+import { addSay, addTool, blank, liveOf, short, summaryOf, toolDone, toolTitle } from "../kit/steps.ts";
 import type { DriverDigest, Step } from "../kit/steps.ts";
 import type { Going, Models, Runtime, RuntimeContext, SlashCommand, SlashCommands, StartRequest } from "../runtime.ts";
+import { going as workerGoing, settle, stateOf } from "../../workers.ts";
+import type { Worker } from "../../workers.ts";
 import { grokHome, readUpdates } from "./log.ts";
 import { bookTool, outputOf, toolOf } from "./tools.ts";
 
@@ -120,10 +127,22 @@ interface Conv {
   own?: { began: number; timer?: ReturnType<typeof setTimeout> } | null;
   // The background tasks it has running, as grok lists them.
   tasks: Map<string, Going>;
+  // Its subagents, by grok's subagent_id, and the session each works in (its child_session_id).
+  subs: Map<string, Worker>;
+  kids: Map<string, string>;
   // The mode its session is in now, as agentbook last set it.
   mode?: Mode | null;
   // An ask of this turn's denied: grok ends its turn on one, as a Stop does (its stop reason `cancelled`).
   denied?: boolean;
+}
+
+const fresh = (replay: Conv["replay"] = null): Conv => ({ digest: blank(), busy: false, reply: "", segment: null, calls: new Map(), replay, tasks: new Map(), subs: new Map(), kids: new Map() });
+// What _x.ai/subagent/cancel answers, inside its `result`: outcome cancelled, already_finished (with its status) or
+// not_found.
+interface CancelReply {
+  subagentId?: string;
+  cancelled?: boolean;
+  outcome?: { kind?: string; status?: string };
 }
 
 const isModel = (o: ConfigOption) => o.category === "model" || o.id === "model";
@@ -225,9 +244,30 @@ function fold(c: Conv, u: Record<string, any>, at: string, cwd: string | undefin
     case "session_info_update":
       if (u.title) d.ai_title = short(u.title, 120);
       return true;
+    case "subagent_spawned":
+    case "subagent_finished":
+      return noteSub(c, u, at);
     default:
       return false; // its thoughts never become steps or replies
   }
+}
+
+// One of its subagents starting (again, for one it resumes) or ending, live or from its log, as a worker.
+function noteSub(c: Conv, u: Record<string, any>, at: string): boolean {
+  const id = typeof u.subagent_id === "string" && u.subagent_id ? u.subagent_id : null;
+  if (!id) return false;
+  if (u.sessionUpdate === "subagent_spawned") {
+    const w: Worker = c.subs.get(id) || { id, title: "", state: "running", started: at, ended: null, error: null, step: null, n: 0 };
+    w.title = short(String(u.description || u.subagent_type || "Subagent"), 200);
+    settle(w, "running", at);
+    c.subs.set(id, w);
+    if (typeof u.child_session_id === "string" && /^[\w-]+$/.test(u.child_session_id)) c.kids.set(id, u.child_session_id);
+    return true;
+  }
+  const w = c.subs.get(id);
+  if (!w) return false;
+  settle(w, stateOf(u.status) || (u.error ? "failed" : "done"), at, u.error ? short(String(u.error), 300) : null);
+  return true;
 }
 
 // The grok command: AGENTBOOK_GROK_BIN, else grok on PATH, else where its installer puts it, for an agentbook whose
@@ -247,9 +287,11 @@ export function createGrok(): Runtime {
     if (Array.isArray(saved?.list) && saved.list.every((m) => typeof m?.id === "string")) models = saved;
   } catch {}
   const posts = new Map<string, Conv>();
+  // Its subagents' own sessions, by their id: the thread and the subagent each is, for what grok sends of it.
+  const kidSessions = new Map<string, { thread: string; sub: string }>();
   const post = (id: string) => ctx.state.sessions[id];
   const conv = (id: string): Conv => {
-    if (!posts.has(id)) posts.set(id, { digest: blank(), busy: false, reply: "", segment: null, calls: new Map(), replay: null, tasks: new Map() });
+    if (!posts.has(id)) posts.set(id, fresh());
     return posts.get(id);
   };
   const changed = (id: string, save = false) => ctx.emit({ e: "changed", thread: id, ...(save ? { save } : {}) });
@@ -266,8 +308,21 @@ export function createGrok(): Runtime {
     if (c.busy) return;
     const records = readUpdates(id, post(id)?.cwd);
     if (!records?.length) return;
-    const r: Conv = { digest: blank(), busy: false, reply: "", segment: null, calls: new Map(), replay: "fold", tasks: new Map() };
-    for (const x of records) if (x.method === "session/update" || NOTICES.has(x.method)) fold(r, x.update, x.at, post(id)?.cwd, true);
+    const r = fresh("fold");
+    let last: string | null = null;
+    for (const x of records)
+      if (x.method === "session/update" || NOTICES.has(x.method)) {
+        fold(r, x.update, x.at, post(id)?.cwd, true);
+        last = x.at || last;
+      }
+    // Its subagents as its log says them, but for those known live: one still going when grok last wrote stopped
+    // with grok, agentbook's child, as agentbook restarted.
+    for (const [k, w] of r.subs) {
+      if (c.subs.has(k)) continue;
+      if (workerGoing(w)) settle(w, "stopped", last, "It stopped when agentbook restarted.");
+      c.subs.set(k, w);
+      if (r.kids.has(k)) c.kids.set(k, r.kids.get(k));
+    }
     const d = r.digest;
     if (!d.steps.length) return;
     d.model ||= c.digest.model;
@@ -320,6 +375,8 @@ export function createGrok(): Runtime {
   function onUpdate(p: { sessionId?: string; update?: Record<string, any>; _meta?: Record<string, any> }) {
     const id = p.sessionId;
     const u = p.update;
+    const kid = id && kidSessions.get(id);
+    if (kid && u && !p._meta?.isReplay) return kidUpdate(kid.thread, kid.sub, u);
     // Its slash commands come as a session starts, before agentbook knows its id: the folder's skills are among them.
     if (u?.sessionUpdate === "available_commands_update") {
       commands = commandsOf(u.availableCommands);
@@ -343,7 +400,19 @@ export function createGrok(): Runtime {
     if (fold(c, u, new Date().toISOString(), post(id)?.cwd, replaying) && !replaying) changed(id, u.sessionUpdate === "session_info_update" && !!u.title);
   }
 
-  // Its own notifications: the background tasks it has running, a turn it started by itself ending, its model.
+  // What one of its subagents does, as grok sends its session: each tool it calls is its worker's last step.
+  function kidUpdate(id: string, sub: string, u: Record<string, any>) {
+    const w = posts.get(id)?.subs.get(sub);
+    if (!w || !workerGoing(w) || u.sessionUpdate !== "tool_call") return;
+    const t = toolOf(u);
+    if (t.quiet) return;
+    w.step = { title: toolTitle(t.name, t.args, post(id)?.cwd), at: new Date().toISOString() };
+    w.n = (w.n || 0) + 1;
+    changed(id);
+  }
+
+  // Its own notifications: the background tasks it has running, its subagents starting and ending, a turn it started
+  // by itself ending, its model.
   function onNotice(method: string, p: Record<string, any>) {
     if (method === "_x.ai/models/update") {
       const m = modelsOf({ models: p as ModelState });
@@ -363,6 +432,17 @@ export function createGrok(): Runtime {
         const next = new Map<string, Going>(running.map((t) => [String(t.task_id), { id: String(t.task_id), kind: t.kind === "bash" ? "shell" : t.kind || "task", title: short(String(t.description || t.command || "Background task"), 200), started: t.started_at || null }]));
         if (JSON.stringify([...next.keys()]) === JSON.stringify([...c.tasks.keys()])) return;
         c.tasks = next;
+        keepGoing();
+        changed(id);
+        return;
+      }
+      case "subagent_spawned":
+      case "subagent_finished": {
+        const ms = Number(p._meta?.agentTimestampMs);
+        if (!noteSub(c, u, new Date(Number.isFinite(ms) && ms > 0 ? ms : Date.now()).toISOString())) return;
+        const kid = c.kids.get(u.subagent_id);
+        if (kid && u.sessionUpdate === "subagent_spawned") kidSessions.set(kid, { thread: id, sub: u.subagent_id });
+        else if (kid) kidSessions.delete(kid);
         keepGoing();
         changed(id);
         return;
@@ -416,12 +496,18 @@ export function createGrok(): Runtime {
     onExit: (why) => {
       lastError = why;
       dropAsks();
+      const at = new Date().toISOString();
       for (const [id, c] of posts) {
         c.mode = null;
+        const subs = [...c.subs.values()].filter(workerGoing);
+        for (const w of subs) settle(w, "stopped", at, short(why, 300));
+        const left = [c.tasks.size ? `background ${c.tasks.size === 1 ? "task" : "tasks"}` : "", subs.length ? (subs.length === 1 ? "subagent" : "subagents") : ""].filter(Boolean).join(" and ");
         if (c.own) ownEnded(id, { why });
-        else if (c.tasks.size && !c.busy) ctx.emit({ e: "turn.end", thread: id, text: `${why.replace(/\.$/, "")}, and the background ${c.tasks.size === 1 ? "task" : "tasks"} it left running with it. Send a message to go on.` });
+        else if (left && !c.busy) ctx.emit({ e: "turn.end", thread: id, text: `${why.replace(/\.$/, "")}, and the ${left} it left running with it. Send a message to go on.` });
+        else if (subs.length) changed(id);
         c.tasks.clear();
       }
+      kidSessions.clear();
       keepGoing();
     },
   });
@@ -592,10 +678,12 @@ export function createGrok(): Runtime {
     ended(id, began);
   }
 
-  // Each thread's background tasks, kept on disk as well, for when agentbook stops: they stop with grok, its child.
+  // Each thread's background tasks and subagents going, kept on disk as well, for when agentbook stops: they stop with
+  // grok, its child.
+  const leftOf = (c: Conv): Going[] => [...c.tasks.values(), ...[...c.subs.values()].filter(workerGoing).map((w) => ({ id: w.id, kind: "subagent", title: w.title, started: w.started }))];
   let kept = "";
   function keepGoing() {
-    const all = JSON.stringify(Object.fromEntries([...posts].filter(([, c]) => c.tasks.size).map(([id, c]) => [id, [...c.tasks.values()]])));
+    const all = JSON.stringify(Object.fromEntries([...posts].map(([id, c]) => [id, leftOf(c)] as const).filter(([, l]) => l.length)));
     if (all === kept) return;
     kept = all;
     try {
@@ -683,10 +771,58 @@ export function createGrok(): Runtime {
       await p.reset();
     }
   }
+  // Its subagents (workers.ts), each with its last step while it's going.
+  const subsOf = (id: string): Worker[] => [...(posts.get(id)?.subs.values() || [])].map((w) => (workerGoing(w) ? { ...w } : { ...w, step: null }));
+  // A subagent's steps, from its own session's log (log.ts), as a thread's are after a restart: read when you open it
+  // on its thread's page. Its latest SUB_STEPS; with no log, the last one it started.
+  const SUB_STEPS = 40;
+  async function subSteps(id: string, sub: string) {
+    const c = posts.get(id);
+    const w = c?.subs.get(sub);
+    if (!w) return null;
+    const cwd = post(id)?.cwd;
+    const r = fresh("fold");
+    for (const x of readUpdates(c.kids.get(sub) || sub, cwd) || []) if (x.method === "session/update") fold(r, x.update, x.at, cwd, true);
+    const d = r.digest;
+    if (!d.steps.length) return { steps: w.step ? [{ id: `${w.id}:last`, at: w.step.at, kind: "tool", title: w.step.title }] : [], n: w.n || 0 };
+    if (d.tools > (w.n || 0)) w.n = d.tools;
+    return { steps: d.steps.slice(-SUB_STEPS).map(({ id, kind, at, tool, title, text, done, error }) => ({ id, kind, at, tool, title, text, done, error })), n: d.tools };
+  }
+  // Stopping one: grok's _x.ai/subagent/cancel, which ends it at once. The thread that spawned it goes on, and hears
+  // from agentbook-cli who stopped it.
+  async function stopSub(id: string, sub: string) {
+    const w = posts.get(id)?.subs.get(sub);
+    if (!w || !workerGoing(w)) return { error: "It isn't running anymore." };
+    const a = acp.current();
+    if (!a) return { error: `${NAME} isn't running here, so neither is it.` };
+    let r: (CancelReply & { result?: CancelReply }) | null;
+    try {
+      r = await a.rpc.call<CancelReply & { result?: CancelReply }>("_x.ai/subagent/cancel", { sessionId: id, subagentId: sub });
+    } catch (e) {
+      return { error: `${NAME} couldn't stop it: ${e.message}` };
+    }
+    const o = r?.result || r;
+    const at = new Date().toISOString();
+    if (!o?.cancelled) {
+      const kind = o?.outcome?.kind;
+      // What grok says of it is so: it isn't going.
+      if (kind === "already_finished") settle(w, stateOf(o.outcome.status) || "done", at);
+      else if (kind === "not_found") settle(w, "stopped", at, `${NAME} no longer had it.`);
+      if (kind === "already_finished" || kind === "not_found") {
+        keepGoing();
+        changed(id);
+      }
+      return { error: kind === "already_finished" ? "It had just finished." : kind === "not_found" ? `${NAME} no longer had it running.` : `${NAME} didn't stop it${kind ? ` (${kind})` : ""}.` };
+    }
+    settle(w, "stopped", at);
+    keepGoing();
+    changed(id);
+    return { title: w.title, now: true };
+  }
   const run = (args: string[], timeout = 30e3) =>
     new Promise<string>((resolve, reject) => execFile(bin() || "grok", args, { env: env(), timeout, maxBuffer: 1 << 20 }, (e, out) => (e ? reject(e) : resolve(String(out)))));
   const readVersion = async () => /(\d+\.\d+\.\d+[\w.-]*)/.exec(await run(["--version"], 10e3).catch(() => ""))?.[1] || null;
-  const busyHere = () => [...posts.values()].some((c) => c.busy || c.sending || c.tasks.size);
+  const busyHere = () => [...posts.values()].some((c) => c.busy || c.sending || c.tasks.size || [...c.subs.values()].some(workerGoing));
 
   return {
     id: AGENT,
@@ -760,6 +896,7 @@ export function createGrok(): Runtime {
     summary: (s) => summaryOf(posts.get(s.id)?.digest, s),
     working: (id) => !!posts.get(id)?.busy,
     going: (s) => [...(posts.get(s.id)?.tasks.values() || [])],
+    workers: { list: subsOf, steps: subSteps, stop: stopSub },
     blocked: () => (!enabled ? "Grok is off on this machine." : !bin() ? MISSING : null),
     resumeCommand: () => null, // its ACP process has the session open; a terminal grok on it too would be two writers
     models: { list: () => models },
@@ -779,7 +916,7 @@ export function createGrok(): Runtime {
         if (typeof v !== "string") throw new Error("grok update --check didn't say its newest version");
         return v;
       },
-      wait: () => (busyHere() ? "A Grok turn or background task is running here, and the update restarts grok, which would cut it off. Update once it ends." : null),
+      wait: () => (busyHere() ? "A Grok turn, background task or subagent is running here, and the update restarts grok, which would cut it off. Update once it ends." : null),
       async run(output, signal) {
         await runCommand(bin() || "grok", ["update"], { output, signal, env: env() });
         version = (await readVersion()) || version;

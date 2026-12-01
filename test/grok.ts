@@ -3,7 +3,8 @@
 // at once in the session grok has open, Allow/Deny, agentbook's tools, models with their own effort levels, slash
 // commands, held messages, Stop, steps after a restart (from grok's updates.jsonl), loading a session again (its
 // replay, when there's no log), a turn a restart cut off picked up again, background tasks and the turn grok starts by
-// itself when one ends, signing in to x.ai with a device code, and updating grok. The shapes are grok 1.0.89's.
+// itself when one ends, subagents as its thread's workers (their steps from their own sessions, Stop), signing in to
+// x.ai with a device code, and updating grok. The shapes are grok 1.0.89's, and its subagents' 1.0.97's.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -285,10 +286,47 @@ try {
   await send(`/api/sessions/${id}/stop`);
   check((await idle(id)) && acp("session/cancel").length > cancels, "Stop cancels a turn grok started by itself, and the thread is idle");
 
+  // Its subagents: each a worker of its thread, with what its own session did as its steps, and Stop.
+  const workerOf = async (title: string) => (await detail(id)).workers?.find((w) => w.title === title);
+  await write(id, "subagent Survey the notes until surveyed");
+  await said(id, "Started a subagent: Survey the notes.");
+  const surveying = await until(async () => {
+    const w = await workerOf("Survey the notes");
+    return w?.step && !(await thread())?.busy && w;
+  });
+  check(surveying?.state === "running" && /NOTES\.md/.test(surveying.step.title) && surveying.n === 1 && surveying.stop === true, "a subagent grok starts in the background is a worker of its thread: running, its last step the one its own session took, with Stop");
+  const surveyWait = await thread();
+  check(surveyWait?.effective === "working" && surveyWait.going?.some((g) => g.kind === "subagent" && g.title === "Survey the notes"), "and it keeps its thread working once the turn ends, listed as going on");
+  fs.writeFileSync(path.join(fake, "surveyed"), "");
+  const surveyed = await until(async () => {
+    const w = await workerOf("Survey the notes");
+    return w?.state === "done" && w;
+  });
+  check(surveyed && !surveyed.step && !surveyed.stop && (await idle(id)), "when it finishes, its worker is done, without Stop, and the thread is idle");
+  const surveySteps = await get(`/api/sessions/${id}/workers/${surveyed?.id}/steps`);
+  check(surveySteps.steps?.some((s) => s.kind === "tool" && /NOTES\.md/.test(s.title) && s.done) && surveySteps.steps.some((s) => s.kind === "say" && s.text === "Found 3 notes.") && surveySteps.n === 1, "its steps are its own session's, from grok's log: what it ran and what it said");
+
+  await write(id, "subagent Map the modules until mapped");
+  await said(id, "Started a subagent: Map the modules.");
+  const mapping = await until(async () => {
+    const w = await workerOf("Map the modules");
+    return w?.step && w;
+  });
+  const stopping = await send(`/api/sessions/${id}/workers/${mapping?.id}/stop`);
+  const cancel = acp("_x.ai/subagent/cancel").at(-1)?.params;
+  check(stopping.status === 200 && cancel?.sessionId === id && cancel.subagentId === mapping?.id && (await workerOf("Map the modules"))?.state === "stopped", "Stop on one is grok's _x.ai/subagent/cancel, for its thread's session, and it shows stopped at once");
+  const heard = await until(() => acp("session/prompt").find((c) => c.params.sessionId === id && c.params.prompt.some((x) => /stopped your subagent "Map the modules" from agentbook/.test(x.text || ""))));
+  check(heard && !heard.params.prompt.some((x) => /ends after the tool call/.test(x.text || "")) && (await idle(id)), "its thread hears who stopped it, which happened at once, and goes on");
+  check((await workerOf("Map the modules"))?.error === "Subagent was cancelled" && (await send(`/api/sessions/${id}/workers/${mapping?.id}/stop`)).status === 409, "grok saying it was cancelled leaves it stopped, and a second Stop says it isn't running anymore");
+
+  await write(id, "subagent Sweep the logs until never");
+  await said(id, "Started a subagent: Sweep the logs.");
   await write(id, "background build until never");
-  await until(async () => !(await thread())?.busy && (await thread())?.going?.length);
+  await until(async () => !(await thread())?.busy && (await thread())?.going?.length === 2);
   await server.restart("agentbook-cli");
-  check(await said(id, `Done: ${tasksCut(["npm run build"])}`), "a restart, which stops grok and its background tasks, picks the thread up by itself, telling grok it won't hear from that task");
+  check(await said(id, `Done: ${tasksCut(["npm run build", "Sweep the logs"])}`), "a restart, which stops grok with its background tasks and subagents, picks the thread up by itself, telling grok it won't hear from them");
+  const swept = await workerOf("Sweep the logs");
+  check(swept?.state === "stopped" && swept.error === "It stopped when agentbook restarted." && !swept.stop && (await workerOf("Survey the notes"))?.state === "done", "after the restart, its subagents are as grok's log says, the one cut off stopped");
   await idle(id);
 
   // Signing in to x.ai, from Settings → Agents: a code confirmed there.
