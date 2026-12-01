@@ -7,15 +7,30 @@
 // A process killed outright (SIGKILL, as test/all.ts stops one that runs too long) does neither: with
 // AGENTBOOK_TEST_TMP_LIST set, each folder's path is added to that file as soon as it's made, for whoever started the
 // process to settle with settleListed().
+//
+// What the test left running that names those folders is stopped once it's gone (harness-reap.ts): by test/all.ts,
+// which started it, or else by a process this starts as it ends.
 
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { reapLater } from "./harness-reap.ts";
 
 const DAY_MS = 24 * 3600e3;
 const made = new Set<string>();
 const LIST = process.env.AGENTBOOK_TEST_TMP_LIST;
+// test/all.ts, which stops what this left running (it has the list), unless it's gone first: Ctrl-C stops both.
+const RUNNER = LIST ? Number(process.env.AGENTBOOK_TEST_RUNNER) || 0 : 0;
+const runnerThere = () => {
+  if (!RUNNER) return false;
+  try {
+    process.kill(RUNNER, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 const KEEP_ALL = process.env.AGENTBOOK_TEST_KEEP_TMP === "1";
 // The folders kept from failed runs, a line each: when, a tab, where.
 const KEPT = path.join(os.tmpdir(), "agentbook-test-kept");
@@ -80,10 +95,14 @@ try {
   dropOldKept();
 } catch {}
 
-process.on("exit", (code) => settle([...made], code === 0));
+process.on("exit", (code) => {
+  if (!runnerThere()) reapLater([...made]);
+  settle([...made], code === 0);
+});
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   const onSignal = () => {
     if (process.listenerCount(signal) > 1) return; // the process handles it, and ends through "exit" above
+    reapLater([...made]);
     settle([...made], false);
     made.clear();
     // Ended by the signal still, as a parent watching for it expects.
@@ -95,11 +114,12 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 
 // The folders a process listed in AGENTBOOK_TEST_TMP_LIST, once it's gone: removed if it passed, kept a day if not.
 export function settleListed(list: string, passed: boolean) {
-  let dirs: string[];
+  settle(listed(list).filter((d) => fs.existsSync(d)), passed);
+}
+export function listed(list: string): string[] {
   try {
-    dirs = fs.readFileSync(list, "utf8").split("\n").filter(Boolean);
+    return fs.readFileSync(list, "utf8").split("\n").filter(Boolean);
   } catch {
-    return;
+    return [];
   }
-  settle(dirs.filter((d) => fs.existsSync(d)), passed);
 }

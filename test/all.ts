@@ -10,7 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SLOTS } from "./harness-ports.ts";
-import { settleListed } from "./harness-tmp.ts";
+import { stopLeftovers } from "./harness-reap.ts";
+import { listed, settleListed } from "./harness-tmp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const JOBS = Math.min(SLOTS, Math.max(1, Number(process.env.AGENTBOOK_TEST_JOBS) || os.availableParallelism()));
@@ -30,14 +31,17 @@ function run(test, slot = 0) {
   // when it was stopped instead. The newest Claude Code and Codex aren't looked up on npm (runtime-update.ts): port 9
   // here refuses at once.
   const made = path.join(tmp, `${test}.${runs++}.tmp-list`); // a run of its own, so a retry that passes leaves the failed one kept
-  const child = spawn(process.execPath, ["--import", path.join(here, "harness-strip.ts"), "--import", path.join(here, "harness-tmp.ts"), `test/${test}`], { cwd: path.dirname(here), stdio: ["ignore", out, out], env: { ...process.env, AGENTBOOK_TEST_SLOT: String(slot), AGENTBOOK_TEST_TMP_LIST: made, AGENTBOOK_NPM_REGISTRY: process.env.AGENTBOOK_NPM_REGISTRY || "http://127.0.0.1:9" } });
+  const child = spawn(process.execPath, ["--import", path.join(here, "harness-strip.ts"), "--import", path.join(here, "harness-tmp.ts"), `test/${test}`], { cwd: path.dirname(here), stdio: ["ignore", out, out], env: { ...process.env, AGENTBOOK_TEST_SLOT: String(slot), AGENTBOOK_TEST_TMP_LIST: made, AGENTBOOK_TEST_RUNNER: String(process.pid), AGENTBOOK_NPM_REGISTRY: process.env.AGENTBOOK_NPM_REGISTRY || "http://127.0.0.1:9" } });
   const limit = setTimeout(() => {
     fs.writeSync(out, `\nStopped after ${LIMIT_MS / 1000}s.\n`);
     child.kill("SIGKILL");
   }, LIMIT_MS);
   return new Promise((resolve) => {
-    child.on("exit", (code) => {
+    child.on("exit", async (code) => {
       clearTimeout(limit);
+      // Before its slot's next test takes the same ports. Named in its output, as each is one to fix.
+      const left = await stopLeftovers(listed(made));
+      if (left.length) fs.writeSync(out, `\nStill running after it ended, so stopped:${left.map((l) => `\n  ${l.pid} ${l.command}`).join("")}\n`);
       if (code === 0) passed.add(made);
       if (code === 0 || code === null) settleListed(made, code === 0); // one that failed kept its own
       fs.closeSync(out);
