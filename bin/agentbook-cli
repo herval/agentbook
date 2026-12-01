@@ -16,6 +16,9 @@
 # agentbook-cli help | --version             what it can do, and which version this is: no daemon or login needed
 # AGENTBOOK_CHANNEL=1 tells agentbook a session has the channel (Claude Code hides its own flags).
 here="$(cd "$(dirname "$0")/.." && pwd)"
+# Claude Code's installer puts claude in ~/.local/bin, which a shell without its login startup files (a command over
+# ssh) doesn't have on PATH: after what's there. plugin/cli/main.mjs does the same, for what starts it directly.
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="${PATH:+$PATH:}$HOME/.local/bin"; export PATH ;; esac
 # Here, as no Node can't say it at all (plugin/cli/main.mjs says it for one too old).
 node_ok() {
   case "$1" in

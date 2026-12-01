@@ -53,6 +53,17 @@ try {
   const dev = /^channel=1 plugin_dir=(\S+) --plugin-dir (\S+) --dangerously-load-development-channels plugin:agentbook@inline -c$/.exec(lastCall());
   check(dev?.[1] === path.join(SHIP, "plugin") && dev[2].startsWith(path.join(DATA, "cli", "plugin-copies") + path.sep), `and loads the plugin from a copy of this folder's (${lastCall()})`);
   check(fs.existsSync(path.join(dev?.[2] || "", ".claude-plugin", "plugin.json")), "which is really there");
+  // A PATH without ~/.local/bin, as a command over ssh has: Node alone, in a folder of its own, so no other claude is
+  // on it (this machine's real one may be beside its Node).
+  const sshHome = path.join(BASE, "over-ssh");
+  const nodeOnly = path.join(BASE, "node-only");
+  fs.mkdirSync(path.join(sshHome, ".local", "bin"), { recursive: true });
+  fs.mkdirSync(nodeOnly);
+  fs.symlinkSync(process.execPath, path.join(nodeOnly, "node"));
+  fs.copyFileSync(path.join(bin, "claude"), path.join(sshHome, ".local", "bin", "claude"));
+  fs.chmodSync(path.join(sshHome, ".local", "bin", "claude"), 0o755);
+  const thin = spawnSync(CLI, ["claude", "-p", "over ssh"], { env: { ...env, HOME: sshHome, PATH: `${nodeOnly}:/usr/bin:/bin` }, encoding: "utf8", timeout: 30000 });
+  check(thin.status === 0 && lastCall().endsWith("plugin:agentbook@agentbook -p over ssh"), `with ~/.local/bin off PATH, it still finds the claude Claude Code's installer put there (${(thin.stderr || lastCall()).trim()})`);
 
   // Only where bin/agentbook is: this test can ship without it.
   if (HAS_OLD) {

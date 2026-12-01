@@ -39,6 +39,11 @@ if (!process.env.AGENTBOOK_HOME) {
   } catch {}
   if (home) process.env.AGENTBOOK_HOME = home;
 }
+// Claude Code's installer puts `claude` in ~/.local/bin, and a login shell's startup files put that on PATH. Started
+// without one (a command over ssh, launchd), the CLI couldn't start a single Claude session: "Claude Code isn't
+// installed here". It goes after what's on PATH already, for everything the CLI runs.
+const localBin = path.join(os.homedir(), ".local", "bin");
+if (!(process.env.PATH || "").split(path.delimiter).includes(localBin)) process.env.PATH = [process.env.PATH, localBin].filter(Boolean).join(path.delimiter);
 const bundle = new URL("../agentbook.mjs", import.meta.url);
 if (fs.existsSync(bundle)) {
   // What V8 makes of it is kept on disk (in the system's temp folder) for the next start.
