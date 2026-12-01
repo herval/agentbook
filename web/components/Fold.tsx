@@ -14,9 +14,9 @@ const SLACK = 120;
 // What ends this far into a folded conversation's fade is out of view.
 const FADED = 48;
 // How much of its conversation a card shows folded (`end`): its newest, as a chat opens on its latest.
-export const CONVO_PX = 360;
+export const CONVO_PX = 432;
 
-export function Fold({ id, max = 280, end = false, top = null, pin = null, pinOf = null, children }: { id: string; max?: number; end?: boolean; top?: ReactNode; pin?: ReactNode; pinOf?: string | null; children: ReactNode }) {
+export function Fold({ id, max = 336, end = false, top = null, pin = null, pinOf = null, children }: { id: string; max?: number; end?: boolean; top?: ReactNode; pin?: ReactNode; pinOf?: string | null; children: ReactNode }) {
   const key = `fold:${id}`;
   const open = useOpenKey(key);
   const box = useRef<HTMLDivElement>(null);
