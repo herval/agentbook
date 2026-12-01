@@ -49,7 +49,7 @@ Every subthread opens to a thread page: breadcrumb to its parent, a header sayin
 |---|---|---|---|
 | Side thread, task | `post.stop` (built) | its own thread (built) | yes (built for side) |
 | Subagent, Claude Code | `post.worker_stop` (built): its own PostToolUse hook ends it after its next tool call (`continue: false`), and its parent hears who stopped it | to the parent, quoting it (built). Its own hook can't do it: tried, see below | no, it reports back |
-| Subagent, Codex | not yet: `turn/interrupt` on its thread's running turn | not yet: `turn/steer` on its thread | no |
+| Subagent, Codex | `post.worker_stop` (built): `turn/interrupt` on the turn its own thread is on, and its parent hears who stopped it | to the parent, quoting it; `turn/steer` on its own thread is untried | no |
 | Subagent, OpenClaw | **new**: abort its session's run | **new**: to its session | no |
 | Command, monitor | `post.going_stop` (built) | to the parent, quoting it | no |
 | Left running | `post.going_stop` with `pg:` (built) | to the parent, quoting it | no |
@@ -57,7 +57,7 @@ Every subthread opens to a thread page: breadcrumb to its parent, a header sayin
 The row and the page show only what a subthread can do (`can` below), so a runtime that gains Stop for its subagents gets the button without a new card.
 
 ### The box
-A subthread's page has the same reply box as a thread, with Enqueue and Send now where its kind takes them. A side thread or task is a thread, so nothing changes there. A Codex subagent is a Codex thread, so both work as they do on any Codex thread. A Claude Code subagent's tool calls run Claude Code's hooks with its `agent_id` (plugin/hooks/hook.ts drops them today), so Send now can reach it at its next tool call the way it reaches a main session mid-turn (follow.ts's steer files); Enqueue, for after it's done, goes through its parent. A command, a monitor or a process has no box of its own: the page's box is the parent's, quoting the subthread.
+A side thread or task is a thread, so its page is a thread's, with Enqueue and Send now. Every other subthread's page has a box that writes to its parent, quoting the subthread, and waits for the parent's turn as any message does. For a Claude Code subagent that's the only way: its own hook can carry a message to it, but it refuses one (see the probe below). A Codex subagent is a thread of its own, so `turn/steer` on it may work; untried.
 
 ### Send on the side
 It stays as the way to start one (⌘⇧Enter, and the send menu's row), renamed **New subthread**. What it starts shows as a subthread: a line under your message, a row in the dock, and on the feed under its parent. Bring back stays on side subthreads, which don't report back on their own.
@@ -96,14 +96,14 @@ How Stop works: the page posts `/api/sessions/:id/workers/:w/stop` → `post.wor
 ## Phases
 
 1. **Page only, no protocol change.** `web/lib/subs.ts` (`subsOf`), one `SubRow`, `SubDock`, `SubMarks`, a `SubPage` view and its route. Files: `components/thread/Live.tsx` (GoingCard, LeftCard, WorkersBox go), `Bubble.tsx` (SideCard goes), `Convo.tsx` (no `atEnd`), `Side.tsx` (Subthreads card), `views/thread/ThreadPage.tsx`, `post/PostHead.tsx` (chip), `ThreadCard.tsx` (feed line). Subagents still have no Stop or box here; their page says the agent can be asked instead.
-2. **Machine side.** Built: `goingOf` lists background work during the turn too; Claude Code subagents stop (`post.worker_stop`). Not built: the post view carrying `subs` (the page still builds them from `workers`, `going`, `left`), one `read.sub`/`post.sub_stop` in place of today's commands, Codex and OpenClaw subagents' Stop.
+2. **Machine side.** Built: `goingOf` lists background work during the turn too; Claude Code and Codex subagents stop (`post.worker_stop`, each runtime's `workers.stop`; agentbook-cli writes the note to the parent). Not built: the post view carrying `subs` (the page still builds them from `workers`, `going`, `left`), one `read.sub`/`post.sub_stop` in place of today's commands, OpenClaw subagents' Stop.
 3. **Feed nesting.** The feed leaves out a thread with `started_from` whose parent is on it, unless it needs you; the parent's card gets the subthreads line. The same goes for the agent's "other threads" list and the sidebar's threads under each agent.
 
 ## Risks
 
 - **Claude Code subagents live in their parent's process.** Waking a parent that isn't on live delivery is `claude stop` then resume, which ends its running subagents. A message for a subagent must go over live delivery, or wait.
 - **Claude Code has no outside Stop for one subagent.** Its own hook stops it, but only at its next tool call: one in a long Bash call stops when that call ends.
-- **Codex and OpenClaw direct Stop and messages are not tried yet.** Their subagents are threads and sessions of their own (codex.ts `spawnedBy`, openclaw.ts `sessions_spawn`), so it should work; it needs a test on each.
+- **Codex Stop is tested against the fake only.** A spawned agent's thread runs in Codex's app server, which `turn/interrupt` reaches; one spawned by a `codex` CLI thread the app server hasn't loaded may refuse, and the page says Codex couldn't stop it. OpenClaw's Stop and direct messages to either are not tried.
 
 ## Open questions
 

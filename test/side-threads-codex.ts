@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Side threads on a Codex thread: sending on the side forks the thread through Codex's
-// app-server (thread/fork) into a side thread of its own, named after what you sent, whose first turn is what you
-// sent, while the thread works on, untouched. Against test/fake-codex.ts.
+// Subthreads of a Codex thread. Side threads: sending on the side forks the thread through Codex's app-server
+// (thread/fork) into a side thread of its own, named after what you sent, whose first turn is what you sent, while
+// the thread works on, untouched. Subagents: one it spawned stops from agentbook (turn/interrupt on its own thread),
+// and its thread hears who stopped it. Against test/fake-codex.ts.
 // Run: node test/side-threads-codex.ts
 
 import fs from "node:fs";
@@ -87,7 +88,24 @@ const codexLog = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8").split(
 const calls = (method, from = 0) => codexLog().slice(from).filter((e) => e.method === method);
 const thread = (id) => get(`/api/sessions/${id}`);
 
-const fakeCodex = spawnTied(process.execPath, [path.join(TEST, "fake-codex.ts"), SOCK, LOG, project], { stdio: "ignore" });
+// A thread with a subagent it spawned that's working: its own thread, on a turn that's running.
+const at = Math.floor(Date.now() / 1000);
+const THREADS = path.join(HOME, "codex-threads.json");
+fs.writeFileSync(
+  THREADS,
+  JSON.stringify([
+    { id: "th-boss", name: "Audit the checkout", turns: [{ id: "tu-b1", status: "completed", startedAt: at - 120, completedAt: at - 100, items: [
+      { type: "userMessage", id: "b1", content: [{ type: "text", text: "Audit the checkout" }] },
+      { type: "collabAgentToolCall", id: "b2", tool: "spawnAgent", status: "completed", senderThreadId: "th-boss", receiverThreadIds: ["th-agent-run"], prompt: "Load-test the checkout", agentsStates: { "th-agent-run": { status: "running" } } },
+      { type: "agentMessage", id: "b3", text: "A subagent is load-testing it." },
+    ] }] },
+    { id: "th-agent-run", source: { subAgent: { thread_spawn: { parent_thread_id: "th-boss", agent_nickname: "loader" } } }, turns: [{ id: "tu-r1", status: "inProgress", startedAt: at - 100, items: [
+      { type: "userMessage", id: "r1", content: [{ type: "text", text: "Load-test the checkout" }] },
+      { type: "commandExecution", id: "r2", command: "/bin/zsh -lc 'k6 run checkout.js'", commandActions: [], cwd: project, status: "inProgress" },
+    ] }] },
+  ]),
+);
+const fakeCodex = spawnTied(process.execPath, [path.join(TEST, "fake-codex.ts"), SOCK, LOG, project], { stdio: "ignore", env: { ...process.env, FAKE_CODEX_THREADS: THREADS } });
 await until(() => fs.existsSync(SOCK), 3000);
 const server = spawnAgentbook({ env, stdio: process.env.DEBUG ? "inherit" : "ignore" });
 try {
@@ -135,6 +153,20 @@ try {
   check(row?.launch === sent.lid && row.reply?.text === `Done: ${text}`, "and the side thread under it, with its reply");
   const mine = await thread(SIDE);
   check((mine.messages || []).filter((m) => m.from === "human").map((m) => m.text).join("|") === text, "on the side thread, what you sent is its first message, once");
+
+  // ---------- a subagent it spawned, stopped ----------
+  await get("/api/sessions/th-boss/steps"); // its calls, read from Codex as its page opens
+  const loader = await until(async () => (await thread("th-boss")).workers?.find((w) => w.id === "th-agent-run"));
+  check(loader?.state === "running" && loader.stop === true, "a subagent it spawned that's working says it can be stopped from here");
+  const m2 = codexLog().length;
+  const stopped = await post("/api/sessions/th-boss/workers/th-agent-run/stop");
+  const interrupt = calls("turn/interrupt", m2)[0];
+  check(stopped.status === 200 && interrupt?.params.threadId === "th-agent-run" && interrupt.params.turnId === "tu-r1", `stopping it interrupts the turn its own thread is on (${stopped.status} ${stopped.error || ""})`);
+  check(!calls("turn/interrupt", m2).some((e) => e.params.threadId === "th-boss"), "not the thread that spawned it");
+  check((await thread("th-boss")).workers?.find((w) => w.id === "th-agent-run")?.state === "stopped", "it shows stopped at once");
+  const told = await until(() => [...calls("turn/start", m2), ...calls("turn/steer", m2)].find((e) => e.params.threadId === "th-boss" && JSON.stringify(e.params.input || "").includes('stopped your subagent \\"Load-test the checkout\\" from agentbook')));
+  check(!!told && !/ends after the tool call/.test(JSON.stringify(told.params.input)), "and its thread hears who stopped it, so it doesn't start it again");
+  check((await post("/api/sessions/th-boss/workers/th-agent-run/stop")).status === 409, "a second Stop says it isn't running anymore");
 } finally {
   server.kill();
   fakeCodex.kill();

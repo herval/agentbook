@@ -336,9 +336,10 @@ export interface Runtime {
   // "agent" doesn't), the list, and a command run as a call of its own.
   commands?: { ready?(s: Session): Promise<true | "terminal" | "agent"> | true | "terminal" | "agent"; list(s: Session): Promise<SlashCommands>; run?(thread: string, text: string, command: string): Promise<unknown> };
   // Its workers, and one's steps when it keeps them apart from the list's.
-  // `stop`: stop one that's going, where the runtime can (a Claude Code subagent at its next tool call); `by` is
-  // who asked. Its agent hears it was stopped, not that it failed.
-  workers?: { list(thread: string): Worker[]; steps?(thread: string, worker: string): Promise<unknown>; stop?(thread: string, worker: string, by?: string): Promise<{ error?: string }> };
+  // `stop`: stop one that's going, where the runtime can: `now` when it has stopped (a Codex agent's turn,
+  // interrupted), else it ends after the step it's on (a Claude Code subagent, by its own hook). agentbook-cli tells its
+  // agent who stopped it, so it doesn't take it for a failure and start it again.
+  workers?: { list(thread: string): Worker[]; steps?(thread: string, worker: string): Promise<unknown>; stop?(thread: string, worker: string): Promise<{ error: string } | { title: string; now: boolean }> };
   files?: {
     // A file a thread names, when it's read through the runtime (its files aren't on this disk).
     read?(s: Session, p: string): Promise<RuntimeFile>;

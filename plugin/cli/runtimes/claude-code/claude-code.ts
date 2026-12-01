@@ -268,17 +268,14 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     workers: {
       list: (post) => (session(post) ? workers(session(post)) : []),
       // A subagent runs in its session's process, which nothing outside it can stop one subagent of: its own
-      // PostToolUse hook ends it after its next tool call (follow.ts's stop, hooks.ts's subagent-stop). Its session
-      // hears who stopped it, so it doesn't take the empty report for a failure and start it again.
-      stop: async (post, id, by) => {
+      // PostToolUse hook ends it after its next tool call (follow.ts's stop, hooks.ts's subagent-stop).
+      stop: async (post, id) => {
         const s = session(post);
         const w = s ? (transcripts.workers(s) as (Worker & { agent?: string | null })[]).find((x) => x.id === id) : null;
         if (!s || !w || !workerGoing(w)) return { error: "It isn't running anymore." };
         if (!w.agent) return { error: "agentbook can't tell which of its subagents that is yet. Try again in a moment." };
         cc.stopSub(post, w.agent);
-        commit({ t: "event.deliver", post, event: { type: "note", text: `${by ? `@${by}` : "The person"} stopped your subagent "${String(w.title).slice(0, 200)}" from agentbook: it ends after the tool call it's on. It didn't fail, so don't start it again unless they ask.` } });
-        log(`${s.label}: stopping its subagent "${String(w.title).slice(0, 80)}" (${w.agent})${by ? `, for @${by}` : ""}`);
-        return {};
+        return { title: w.title, now: false };
       },
     },
     files: {

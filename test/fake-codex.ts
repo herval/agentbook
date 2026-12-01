@@ -61,6 +61,7 @@ interface Params {
   input?: { type: string; text?: string }[];
   clientUserMessageId?: string;
   expectedTurnId?: string;
+  turnId?: string;
   target?: { type?: string; instructions?: string; branch?: string; sha?: string };
   objective?: string;
   status?: string;
@@ -299,9 +300,13 @@ async function handle(c: Client, m: RpcMessage) {
     }
     case "mcpServerStatus/list":
       return reply({ data: [{ name: "agentbook", authStatus: "unsupported", runtimeStatus: "connected", tools: { ab_update: {}, ab_post: {}, ab_ask: {} }, toolsError: null, resources: [], resourceTemplates: [] }, { name: "linear", authStatus: "notLoggedIn", runtimeStatus: "authenticationRequired", tools: {}, toolsError: null, resources: [], resourceTemplates: [] }], nextCursor: null });
-    case "turn/interrupt":
+    case "turn/interrupt": {
       turns.get(p.threadId)?.interrupt();
+      // One no turn here runs (a spawned agent's, a test's thread): its turn as Codex leaves it.
+      const running = t?.turns?.find((x) => x.id === p.turnId && x.status === "inProgress");
+      if (running) Object.assign(running, { status: "interrupted", completedAt: now() });
       return reply({});
+    }
     case "model/list":
       if (process.env.FAKE_CODEX_MODELS_READY && !fs.existsSync(process.env.FAKE_CODEX_MODELS_READY)) return reply({ data: [], nextCursor: null });
       if (modelFailures-- > 0) return send(c, { id: m.id, error: { code: -32000, message: "Model catalog not ready" } });

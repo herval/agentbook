@@ -2293,8 +2293,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!s) return no(404, "No such thread");
     const stop = rtOf(s)?.workers?.stop;
     if (!stop) return no(409, "Its runtime can't stop one of its subagents from here. Ask its agent to stop it.");
-    const r = await stop(post, String(id), c?.by);
-    return r.error ? no(409, r.error) : {};
+    const r = await stop(post, String(id));
+    if ("error" in r) return no(409, r.error);
+    const title = String(r.title || "A subagent").slice(0, 200);
+    commit({ t: "event.deliver", post, event: { type: "note", text: `${c?.by ? `@${c.by}` : "The person"} stopped your subagent "${title}" from agentbook${r.now ? "" : ": it ends after the tool call it's on"}. It didn't fail, so don't start it again unless they ask.` } });
+    log(`${s.label}: stopping its subagent "${title.slice(0, 80)}"${c?.by ? `, for @${c.by}` : ""}`);
+    return {};
   };
   // One its agent set running on its own (left): its process group ends, and its agent hears who stopped it, before
   // it would notice by itself, so it doesn't start it again.

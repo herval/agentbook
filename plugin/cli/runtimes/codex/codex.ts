@@ -255,6 +255,23 @@ export function createCodex(): Runtime {
       } else settle(w, stateOf(st.status), at, st.status === "errored" && st.message ? short(st.message, 300) : null);
     }
   }
+  // Stopping one: Codex interrupts the turn its thread is on, as Stop does any thread's. The thread that spawned it
+  // goes on, and hears from agentbook-cli who stopped it.
+  async function stopWorker(id: string, child: string) {
+    const w = threads.get(id)?.workers?.get(child);
+    if (!w || !workerGoing(w)) return { error: "It isn't running anymore." };
+    const t = (await call<CodexThreadReply>("thread/read", { threadId: child, includeTurns: true }).catch(() => null))?.thread;
+    const turn = [...(t?.turns || [])].reverse().find((x) => stateOf(x.status) === "running");
+    if (!turn) return { error: t ? "Codex says it isn't working on anything right now." : "Codex has no thread for it." };
+    const failed = await call("turn/interrupt", { threadId: child, turnId: turn.id }).then(
+      () => null,
+      (e) => e.message,
+    );
+    if (failed) return { error: `Codex couldn't stop it: ${failed}` };
+    settle(w, "stopped", new Date().toISOString());
+    changed(id);
+    return { title: w.title, now: true };
+  }
   // A spawned agent's own events, when Codex sends them: the step it's on.
   function agentEvent(id: string, child: string, method: string, p) {
     const w = thread(id).workers?.get(child);
@@ -900,7 +917,7 @@ export function createCodex(): Runtime {
     fork: { side },
     models: { list: () => modelReader.get() },
     commands: { list: (s) => commands.list(s), run: (id, text, name) => commands.run(id, text, name) },
-    workers: { list: workersOf, steps: workerStepsOf },
+    workers: { list: workersOf, steps: workerStepsOf, stop: stopWorker },
     routines,
     limits: { read: (agent) => (agent === AGENT && enabled ? limits() : null) },
     threadOf: postOf,
