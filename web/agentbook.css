@@ -6295,3 +6295,75 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
   .inbox-stack { height: calc(100dvh - 255px); min-height: 320px; }
   .triage-kbd { display: none; }
 }
+
+/* ---------- the Feed as a workbench (views/feed/Workbench.tsx) ---------- */
+/* The window's whole width under the top bar: the bar's filters on a line, then the rail, the open thread's
+   conversation and what it made, each scrolling on its own. On a phone, the rail alone, in the page. */
+.feed-shell--wb { display: flex; flex-direction: column; max-width: none; height: calc(100dvh - 60px); padding: 0; gap: 0; }
+.feed-shell--wb > main.feed { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 0; }
+.feed-shell--wb .list-head { flex: none; padding: 0 10px 0 12px; border-bottom: 1px solid var(--line); }
+.wb { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr) minmax(340px, 0.72fr); }
+.wb-rail { min-height: 0; overflow-y: auto; padding: 8px 8px 28px; border-right: 1px solid var(--line); overscroll-behavior: contain; }
+.wb-rail-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 4px; }
+.wb-rail-h .btn svg.i { width: 14px; height: 14px; }
+.wb-group { margin-top: 4px; }
+.wb-gh { display: flex; align-items: center; gap: 6px; margin: 0; padding: 10px 8px 4px; color: var(--ink-2); font-size: 12px; font-weight: 650; }
+.wb-gn { min-width: 17px; padding: 0 5px; border-radius: 9px; background: var(--sun); color: var(--on-sun); font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; }
+.wb-row { display: flex; align-items: flex-start; gap: 9px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.wb-row:hover { background: var(--hover); text-decoration: none; }
+.wb-row.is-on { background: var(--card); box-shadow: 0 0 0 1px var(--line), var(--shadow); }
+.wb-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.wb-main b { overflow: hidden; color: var(--ink-2); font-size: 13.5px; font-weight: 500; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.wb-row.is-unread .wb-main b, .wb-row--needs .wb-main b, .wb-row.is-on .wb-main b { color: var(--ink); font-weight: 620; }
+.wb-main b svg.i { width: 12px; height: 12px; margin-right: 3px; color: var(--ink-3); vertical-align: -1px; }
+.wb-main small { display: flex; gap: 8px; min-width: 0; overflow: hidden; color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.wb-main small > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wb-ask { color: var(--sun-ink); font-weight: 550; }
+.wb-files { flex: none; }
+.wb-br { display: inline-flex; align-items: center; gap: 3px; min-width: 0; font-family: var(--mono); font-size: 11.5px; }
+.wb-br svg.i { flex: none; width: 12px; height: 12px; }
+.wb-meta { flex: none; display: grid; justify-items: end; gap: 3px; color: var(--ink-3); font-size: 11.5px; }
+.wb-row.is-unread time { color: var(--ink); font-weight: 600; }
+.wb-pr { display: inline-flex; align-items: center; gap: 2px; padding: 0 5px; border-radius: 5px; background: var(--well); color: var(--ink-2); font: 500 11px/17px var(--mono); white-space: nowrap; }
+.wb-pr svg.i { width: 11px; height: 11px; }
+.wb-pr--open { background: color-mix(in srgb, var(--green) 13%, transparent); color: var(--green); }
+.wb-pr--fail { background: color-mix(in srgb, var(--red) 13%, transparent); color: var(--red); }
+.wb-pr--merged { background: color-mix(in srgb, light-dark(#6a3fc4, #b9a0f0) 13%, transparent); color: light-dark(#6a3fc4, #b9a0f0); }
+/* how it's going: needs you, working, idle, its machine off, done */
+.wb-st { flex: none; display: grid; place-items: center; width: 14px; height: 18px; }
+.wb-st::before { content: ""; box-sizing: border-box; width: 9px; height: 9px; border: 1.6px solid var(--ink-3); border-radius: 50%; }
+.wb-st--needs::before { border: 0; background: var(--sun); box-shadow: 0 0 0 3px var(--sun-card), 0 0 0 4px var(--sun-edge); }
+.wb-st--live::before { width: 11px; height: 11px; border: 2px solid color-mix(in srgb, var(--red) 22%, transparent); border-top-color: var(--red); animation: goto-spin 0.9s linear infinite; }
+.wb-st--off::before { border-style: dashed; border-color: var(--line-2); }
+.wb-st--done::before { width: 10px; height: 6px; border: solid var(--green); border-width: 0 0 2px 2px; border-radius: 0; transform: translateY(-2px) rotate(-45deg); }
+.wb-fold { display: block; margin: 2px 0 0 31px; padding: 4px 0; border: 0; background: none; color: var(--ink-3); font-size: 12.5px; }
+.wb-fold:hover { color: var(--ink); }
+.wb-note { margin: 0; padding: 18px 20px; font-size: 13.5px; }
+/* the open thread: its head, its conversation, the box to write to it */
+.wb-mid { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--card); }
+.wb-head { flex: none; padding: 14px 20px 10px; border-bottom: 1px solid var(--line); }
+.wb-title { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.3; }
+.wb-title a { color: inherit; }
+.wb-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0 0; color: var(--ink-2); font-size: 12.5px; }
+.wb-chat { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px 12px; overscroll-behavior: contain; }
+.wb-post { padding-top: 4px; }
+.wb-reply { flex: none; margin: 0; padding: 10px 20px 14px; border-top: 1px solid var(--line); }
+.wb-new { grid-column: span 2; gap: 12px; padding: 18px 20px; overflow-y: auto; }
+.wb-new > * { width: 100%; max-width: 760px; }
+/* what it made: its pull request, its changes, its results, About */
+.wb-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); }
+.wb-tabs { flex: none; display: flex; gap: 2px; padding: 6px 10px 0; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+.wb-tabs button { display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px; padding: 7px 10px 9px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink-2); font-size: 13px; font-weight: 550; white-space: nowrap; }
+.wb-tabs button:hover { color: var(--ink); }
+.wb-tabs button.is-on { border-bottom-color: var(--ink); color: var(--ink); }
+.wb-pane { flex: 1; min-height: 0; display: grid; align-content: start; gap: 12px; overflow-y: auto; padding: 12px 14px 28px; overscroll-behavior: contain; }
+.chg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 13px; }
+.chg-head .seg { margin-left: auto; }
+@media (max-width: 1180px) {
+  .wb { grid-template-columns: 260px minmax(0, 1fr) 320px; }
+}
+@media (max-width: 860px) {
+  .feed-shell--wb { height: auto; padding: 0 12px 60px; }
+  .wb, .wb--phone { display: block; }
+  .wb-rail { overflow: visible; padding: 4px 0 20px; border-right: 0; }
+}

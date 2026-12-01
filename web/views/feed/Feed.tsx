@@ -107,6 +107,14 @@ function EmptyFeed({ status }: { status: string }) {
 export function Feed() {
   const [viewKept] = usePref("feedView", "cards");
   const view = feedViewOf(viewKept);
+  // The Workbench is the window's whole width: the menu goes behind ☰, as on a thread's page, and the right column
+  // leaves (what needs you is first in its rail).
+  if (view === "workbench")
+    return (
+      <Shell left={false} className="shell feed-shell feed-shell--wb">
+        <FeedStream name="feed" always empty={(_F, status) => <EmptyFeed status={status} />} />
+      </Shell>
+    );
   return (
     <Shell
       className={`shell feed-shell${view === "inbox" ? " feed-shell--inbox" : ""}`}

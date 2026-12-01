@@ -897,6 +897,36 @@ for (let i = 0; i < 30; i++) {
 check(!afterClear.includes("agent=") && !afterClear.includes("workspace=") && !afterClear.includes("status=") && afterClear.includes("sort=oldest"), `Clear all clears saved filters on reload while keeping sort (${afterClear})`);
 await desktop.js(`localStorage.removeItem('agentbook.feedScope'); localStorage.removeItem('agentbook.feedFilter'); localStorage.removeItem('agentbook.feedSort'); localStorage.removeItem('agentbook.feedView');`);
 
+// Workbench, from the view menu: the feed's threads in a rail, one open in the middle; a row opens its thread, ↑ the one
+// above it.
+await desktop.load(`${BASE}/#/`);
+await desktop.click('.fb-show .fb-opt');
+const wbPicked = await desktop.click('.fb-show .fb-row:nth-child(5)');
+let wb = { rows: [] as string[], title: "", view: "" as string | null };
+for (let i = 0; i < 50; i++) {
+  wb = await desktop.js<typeof wb>(`({ rows: [...document.querySelectorAll('.wb-rail [data-wb-row]')].map((el) => el.getAttribute('data-wb-row') || ''), title: document.querySelector('.wb-mid .wb-title')?.textContent?.trim() || '', view: localStorage.getItem('agentbook.feedView') })`);
+  if (wb.rows.length > 1 && wb.title) break;
+  await sleep(100);
+}
+check(wbPicked && wb.view === "workbench" && wb.rows.length > 1 && !!wb.title, `Workbench, picked from the view menu, lists the feed's threads in a rail and opens one (${JSON.stringify({ ...wb, rows: wb.rows.length })})`);
+const wbOn = () => desktop.js<string>(`(localStorage.getItem('agentbook.wbOpen') || '') + '|' + (document.querySelector('.wb-rail [aria-current]')?.getAttribute('data-wb-row') || '')`);
+const wbWait = async (want: string) => {
+  let on = "";
+  for (let i = 0; i < 40; i++) {
+    on = await wbOn();
+    if (on === want) break;
+    await sleep(100);
+  }
+  return on;
+};
+await desktop.click(`.wb-rail [data-wb-row="${wb.rows[1]}"]`);
+const wbClicked = await wbWait(`${wb.rows[1]}|${wb.rows[1]}`);
+check(wbClicked === `${wb.rows[1]}|${wb.rows[1]}`, `a Workbench rail row opens its thread (${wbClicked})`);
+await desktop.js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))`);
+const wbUp = await wbWait(`${wb.rows[0]}|${wb.rows[0]}`);
+check(wbUp === `${wb.rows[0]}|${wb.rows[0]}`, `↑ opens the Workbench row above (${wbUp})`);
+await desktop.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen');`);
+
 /* ---------- "Just you" posts: mobile composer header, feed card actions, page archive/pin, and guest replies ---------- */
 await iphone.load(`${BASE}/#/`);
 await iphone.click("[data-compose-fab]");

@@ -85,8 +85,9 @@ function ChgCommit({ c, thread, can }: { c: Commit & { add?: number; del?: numbe
 // The post's Changes: the files its session changed, for the turn it's on or the whole session, and its commits.
 // ?changes=<turn> (a "Changed 3 files" line links there) opens it on that turn and scrolls to it; &file=<path> (one of
 // its tiles) opens that file's diff. `canWrite`: you can write to it (the page's check, with its folder's), so its
-// lines take comments; by default, as writable() says.
-export function ChangesSection({ s, canWrite }: { s: ThreadDetail; canWrite?: boolean }) {
+// lines take comments; by default, as writable() says. `bare`: without its folding heading, its count and turns on a
+// line of their own (Workbench's Changes tab), and saying so when nothing changed.
+export function ChangesSection({ s, canWrite, bare = false }: { s: ThreadDetail; canWrite?: boolean; bare?: boolean }) {
   const c = useApp((st) => (st.open?.id === s.id ? st.open.chg : null));
   const route = useRoute();
   useDiffThread(s.id);
@@ -106,7 +107,8 @@ export function ChangesSection({ s, canWrite }: { s: ThreadDetail; canWrite?: bo
     want.current = undefined;
     requestAnimationFrame(() => document.getElementById("changes")?.scrollIntoView({ block: "start" }));
   }, [c]);
-  if (!c || (!c.files.length && !c.commits.length && c.scope === "all")) return null;
+  if (!c) return bare ? <p className="chg-note">Loading what it changed…</p> : null;
+  if (!c.files.length && !c.commits.length && c.scope === "all") return bare ? <p className="chg-note">Nothing changed in this session.</p> : null;
   const can = canWrite ?? writable(s);
   const latest = String(c.latest);
   const earlier = c.scope !== "all" && c.scope !== latest;
@@ -144,21 +146,14 @@ export function ChangesSection({ s, canWrite }: { s: ThreadDetail; canWrite?: bo
       ))}
     </ul>
   );
-  return (
-    <Sec
-      k="changes"
-      label="Changes"
-      id="changes"
-      acts={seg}
-      count={
-        t.files ? (
-          <>
-            <span className="muted">{plural(t.files, "file")}</span>
-            <ChgSize add={t.add} del={t.del} />
-          </>
-        ) : null
-      }
-    >
+  const count = t.files ? (
+    <>
+      <span className="muted">{plural(t.files, "file")}</span>
+      <ChgSize add={t.add} del={t.del} />
+    </>
+  ) : null;
+  const body = (
+    <>
       {!c.files.length && !c.commits.length && <p className="chg-note">Nothing changed in {c.scope === "all" ? "this session" : c.scope === latest ? (s.effective === "working" ? "this turn yet" : "the last turn") : "that turn"}.</p>}
       {own.length ? list(own) : null}
       {away.length ? (
@@ -177,6 +172,21 @@ export function ChangesSection({ s, canWrite }: { s: ThreadDetail; canWrite?: bo
           </ul>
         </>
       ) : null}
+    </>
+  );
+  if (bare)
+    return (
+      <>
+        <p className="chg-head">
+          {count}
+          {seg}
+        </p>
+        {body}
+      </>
+    );
+  return (
+    <Sec k="changes" label="Changes" id="changes" acts={seg} count={count}>
+      {body}
     </Sec>
   );
 }

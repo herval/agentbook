@@ -21,6 +21,7 @@ import { LaunchRow, PageRowLine, ThreadRow } from "./ThreadRow.tsx";
 import { feedSort, feedViewOf, hereSort, useStreamAsk } from "./bar/scope.ts";
 import type { FeedSort, HereName } from "./bar/scope.ts";
 import { InboxDeck } from "../views/feed/InboxDeck.tsx";
+import { Workbench } from "../views/feed/Workbench.tsx";
 import { TheirRowLine } from "./people/TheirCard.tsx";
 import { TaskRowLine } from "./post/TaskFeedCard.tsx";
 import { fileData, isPicFile, openOnClick } from "./thread/FileChip.tsx";
@@ -157,7 +158,7 @@ export function FeedStream({ name, id = "", title, acts, empty, always = false }
   const sort: FeedSort = name === "feed" ? feedSort(route, sortKept) : hereSort(sortKept);
   const ask = useStreamAsk(name, id, view, q);
   const bar = useBarSet(name);
-  // Compact, Pictures and Inbox ask for 100 at a time, Cards 20.
+  // Compact, Pictures, Inbox and Workbench ask for 100 at a time, Cards 20.
   const nAt = useRef<{ ask: string; n: number } | null>(null);
   if (nAt.current?.ask !== ask) nAt.current = { ask, n: view !== "cards" ? 100 : FEED_N };
   const n = nAt.current.n;
@@ -178,6 +179,13 @@ export function FeedStream({ name, id = "", title, acts, empty, always = false }
       <>
         {head(true)}
         <InboxDeck feed={F} status={bar.status} />
+      </>
+    );
+  if (view === "workbench")
+    return (
+      <>
+        {head(true)}
+        <Workbench feed={F} none={none} />
       </>
     );
   if (view === "pictures") {

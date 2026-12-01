@@ -441,13 +441,15 @@ function FeedSortMenu({ sort, onPick }: { sort: FeedSort; onPick: (s: FeedSort) 
 }
 
 // How the feed shows, at the bar's end: one button, the icon of the view it shows, with no label, and a menu of the
-// views: a row of buttons was distracting. Inbox is the Feed's alone (`inbox`).
+// views: a row of buttons was distracting. Inbox and Workbench are the Feed's alone (`inbox`).
 const FEED_VIEWS: [FeedView, IconName, string][] = [
   ["cards", "cards", "Cards"],
   ["compact", "steps", "Compact"],
   ["inbox", "inbox", "Inbox"],
   ["pictures", "image", "Pictures"],
+  ["workbench", "split", "Workbench"],
 ];
+const FEED_ONLY: FeedView[] = ["inbox", "workbench"];
 function FeedViewMenu({ F, inbox }: { F: FeedList | null; inbox: boolean }) {
   const [kept, setView] = usePref("feedView", "cards");
   const on = feedViewOf(kept, inbox);
@@ -459,18 +461,18 @@ function FeedViewMenu({ F, inbox }: { F: FeedList | null; inbox: boolean }) {
   const pick = (k: FeedView) => {
     setView(k);
     close();
-    // Compact and Pictures show more at a time: the rest of their first hundred come.
+    // Compact, Pictures and Workbench show more at a time: the rest of their first hundred come.
     if (k !== "cards" && k !== "inbox" && F?.ask && F.next && F.list.length < 100) loadFeed(F.ask, { more: true, n: 100 - F.list.length });
   };
   return (
     <div className="fb-f fb-show" ref={ref}>
-      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Show as ${label}`} title={`${label}: show the feed as cards, compact rows, inbox or pictures`} onClick={() => setBar({ open: open ? null : "view", find: "" })}>
+      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Show as ${label}`} title={`${label}: show the feed as cards, compact rows, inbox, pictures or a workbench`} onClick={() => setBar({ open: open ? null : "view", find: "" })}>
         <Icon name={ico} />
       </button>
       {open && (
         <div className="fb-menu" role="menu" aria-label="Show as">
           <div className="fb-list">
-            {FEED_VIEWS.filter(([k]) => inbox || k !== "inbox").map(([k, i, l]) => (
+            {FEED_VIEWS.filter(([k]) => inbox || !FEED_ONLY.includes(k)).map(([k, i, l]) => (
               <button key={k} className={`fb-row fb-row--one${on === k ? " is-on" : ""}`} type="button" role="menuitemradio" aria-checked={on === k} onClick={() => pick(k)}>
                 <span className="fb-mark">
                   <Icon name={i} />

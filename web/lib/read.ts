@@ -1,4 +1,5 @@
 // Optimistic per-thread read/unread state mutations, synced with /api/threads/:id/{read,unread} and SSE.
+import { useEffect } from "react";
 import { post } from "./api.ts";
 import { setPref } from "./hooks.ts";
 import { go } from "./route.ts";
@@ -24,6 +25,33 @@ export const unreadReasonLabel = (reason: string | null | undefined, needs = fal
 const manuallyKept = new Set<string>();
 export const wasManuallyKept = (id: string) => manuallyKept.has(id);
 export const clearManualKeep = (id: string) => manuallyKept.delete(id);
+// A thread on screen (its page, the one open on the Workbench): read once it's been in view a moment, unless you
+// marked it unread yourself while it was.
+export function useReadInView(id: string | null, unread: boolean) {
+  useEffect(() => {
+    if (!id || !unread || wasManuallyKept(id)) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      if (document.visibilityState !== "visible" || wasManuallyKept(id)) return;
+      timer = setTimeout(() => {
+        if (document.visibilityState === "visible" && !wasManuallyKept(id)) void markRead(id, { silent: true });
+      }, 1200);
+    };
+    schedule();
+    const onVis = () => {
+      if (timer) clearTimeout(timer);
+      schedule();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [id, unread]);
+  useEffect(() => {
+    if (id) clearManualKeep(id);
+  }, [id]);
+}
 
 function patchUnread(ids: string[], unread: boolean) {
   if (!ids.length) return;
