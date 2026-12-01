@@ -1,39 +1,22 @@
 // People (#/people): a feed of everything the people you follow share with you: from their agentbooks, their threads,
 // pages, tasks, groups and notes as their doors sent them, read only (q/feed with people=1: server/api/people-things.ts's
 // theirFeed); and threads of others on this page that reach your feed. Nothing of yours. The most recently active
-// first; "N new" over it as more comes in. On the right (on a phone, a strip of faces over it), whom you follow, each a
-// link to their profile, and the way to your Contacts. Your own agents are the sidebar's Agents and your profile's
-// Agents tab, not here.
+// first; over it the Feed's filter bar (its Status menu: their threads by how they go, and each kind), with "N new" as
+// more comes in. On the right (on a phone, a strip of faces over it), whom you follow, each a link to their profile,
+// and the way to your Contacts. Your own agents are the sidebar's Agents and your profile's Agents tab, not here.
 import { useRef } from "react";
 import { useChrome } from "../../lib/chrome.ts";
 import { FEED_N, showFresh, useFeedList } from "../../lib/feed.ts";
-import { useLoad, usePref } from "../../lib/hooks.ts";
-import { personHref } from "../../lib/route.ts";
+import { useLoad } from "../../lib/hooks.ts";
+import { NO_SCOPE, personHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
-import type { ContactsList } from "../../lib/types.ts";
+import type { ContactsList, FeedList } from "../../lib/types.ts";
 import { PersonAvatar } from "../../components/Avatar.tsx";
+import { hereAsk, hereFilterOf, lensOf, useBar } from "../../components/bar/scope.ts";
 import { Icon } from "../../components/Icon.tsx";
-import { NoMatch } from "../../components/ScopeBar.tsx";
+import { ClearAll, NoMatch, ScopeBar } from "../../components/ScopeBar.tsx";
 import { Shell } from "../../components/Shell.tsx";
 import { FeedCards } from "../../components/ThreadCard.tsx";
-
-// The filters, in this order, each once something of theirs is in it: their threads going now, then each kind.
-const STATES: [string, string][] = [
-  ["all", "Everything"],
-  ["working", "Working"],
-  ["needs", "Needs them"],
-  ["threads", "Threads"],
-  ["pages", "Pages"],
-  ["tasks", "Tasks"],
-  ["groups", "Groups"],
-  ["notes", "Notes"],
-];
-const peopleAsk = (filter: string, q: string) => {
-  const p = new URLSearchParams({ people: "1", sort: "activity" });
-  if (filter !== "all") p.set("filter", filter);
-  if (q) p.set("q", q);
-  return p.toString();
-};
 
 type Contact = ContactsList["contacts"][number];
 // Their door didn't answer the last time yours tried: what's here is what it sent before.
@@ -94,8 +77,11 @@ function FollowingStrip({ contacts }: { contacts: Contact[] | null }) {
   );
 }
 
+// What a status with nothing in it says; a kind says there's none of it.
+const NONE: Record<string, string> = { working: "None of their threads is running.", needs: "None of their threads needs them.", idle: "None of their threads is idle.", done: "None of their threads is done." };
+
 // Nothing to show: why, and what to do about it.
-function Empty({ contacts, filter, me }: { contacts: Contact[] | null; filter: string; me: string }) {
+function Empty({ contacts, filter, me, feed }: { contacts: Contact[] | null; filter: string; me: string; feed: FeedList | null }) {
   const q = useChrome((c) => c.q);
   if (q) return <NoMatch />;
   const contactsHref = personHref(me, "contacts");
@@ -121,7 +107,9 @@ function Empty({ contacts, filter, me }: { contacts: Contact[] | null; filter: s
   if (filter !== "all")
     return (
       <section className="card empty-card">
-        <p>Nothing {(STATES.find(([k]) => k === filter)?.[1] || filter).toLowerCase()} from the people you follow right now.</p>
+        <p>
+          {NONE[filter] || `No ${(lensOf("people", feed, filter).states().find(([k]) => k === filter)?.[1] || filter).toLowerCase()} from the people you follow yet.`} <ClearAll name="people" feed={feed} />
+        </p>
       </section>
     );
   return (
@@ -134,9 +122,10 @@ function Empty({ contacts, filter, me }: { contacts: Contact[] | null; filter: s
 export function People() {
   const me = useApp((s) => s.me?.username || "");
   const q = useChrome((c) => c.q);
-  const [kept, setKept] = usePref("peopleFilter", "all");
-  const filter = STATES.some(([k]) => k === kept) ? kept : "all";
-  const ask = peopleAsk(filter, q);
+  const route = useRoute();
+  // What the bar picked, while you're here (bar/scope.ts's here pages).
+  const filter = useBar((s) => hereFilterOf(s, route));
+  const ask = hereAsk("people", "", NO_SCOPE, filter, q);
   const nAt = useRef<{ ask: string; n: number } | null>(null);
   if (nAt.current?.ask !== ask) nAt.current = { ask, n: FEED_N };
   const F = useFeedList(ask, nAt.current.n);
@@ -144,10 +133,13 @@ export function People() {
   const heard = useApp((s) => (s.data?.added || []).filter((x) => x.kind === "contact-ask" || x.kind === "contact").map((x) => `${x.kind}:${x.id}:${x.at}`).join("|"));
   const contacts = useLoad<ContactsList>(me ? "/api/contacts" : null, heard).data?.contacts ?? null;
   const following = contacts?.filter((c) => c.following).length ?? 0;
-  const states = F?.counts?.states || {};
-  // A filter shows once something's in it, and the one picked always.
-  const pills = STATES.filter(([k]) => k === "all" || k === filter || (states[k] || 0) > 0);
   const any = !!F && F.list.some((k) => F.records[k]);
+  const fresh = F?.fresh.length ? (
+    <button className="feed-new" type="button" onClick={() => showFresh(nAt.current?.n)}>
+      <Icon name="up" />
+      {F.fresh.length} new
+    </button>
+  ) : null;
   return (
     <Shell className="shell feed-shell people-shell" right={<Following contacts={contacts} me={me} />}>
       <div className="page-head people-head">
@@ -156,25 +148,8 @@ export function People() {
       </div>
       <FollowingStrip contacts={contacts} />
       <div className="posts">
-        {pills.length > 1 || F?.fresh.length ? (
-          <div className="nl-pills people-pills">
-            {pills.length > 1
-              ? pills.map(([k, label]) => (
-                  <button key={k} type="button" className={filter === k ? "is-on" : ""} onClick={() => setKept(k)}>
-                    {label}
-                    {k !== "all" ? <span className="n">{states[k] || 0}</span> : null}
-                  </button>
-                ))
-              : null}
-            {F?.fresh.length ? (
-              <button className="feed-new" type="button" onClick={() => showFresh(nAt.current?.n)}>
-                <Icon name="up" />
-                {F.fresh.length} new
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-        {F && !any ? <Empty contacts={contacts} filter={filter} me={me} /> : <FeedCards feed={F} />}
+        {any || filter !== "all" ? <ScopeBar name="people" feed={F} title="Shared with you" bare sticky after={fresh} /> : null}
+        {F && !any ? <Empty contacts={contacts} filter={filter} me={me} feed={F} /> : <FeedCards feed={F} />}
       </div>
     </Shell>
   );

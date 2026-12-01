@@ -14,14 +14,14 @@ import { inScope, tasksLens } from "../tasks/tasks.ts";
 import { worktreesLens } from "../worktrees/wips.ts";
 import { getCompose, setCompose } from "./compose.ts";
 
-export type ScopeName = "feed" | "tasks" | "worktrees" | "agent" | "workspace" | "group";
+export type ScopeName = "feed" | "tasks" | "worktrees" | "agent" | "workspace" | "group" | "people";
 export type ScopeKey = (typeof SCOPE_KEYS)[number];
-export type HereName = "agent" | "workspace" | "group";
+export type HereName = "agent" | "workspace" | "group" | "people";
 export const SCOPED: Record<string, boolean> = { feed: true, tasks: true, worktrees: true };
 // An agent's threads, a workspace's and a group's have the bar too, as the server lists them (q/feed, narrowed to
 // the page): the feed's menus but the one the page already is, and the status. What's picked lasts while you're
-// on that page (hereScope, filter).
-export const HERE: Record<HereName, (ScopeKey | "status")[]> = { agent: ["workspace", "status"], workspace: ["agent", "status"], group: ["agent", "workspace", "status"] };
+// on that page (hereScope, filter). People (#/people) has the status alone: their agents and workspaces aren't yours.
+export const HERE: Record<HereName, (ScopeKey | "status")[]> = { agent: ["workspace", "status"], workspace: ["agent", "status"], group: ["agent", "workspace", "status"], people: ["status"] };
 export const isHere = (name: string): name is HereName => name in HERE;
 
 // The feed's statuses: the ones the server counted (Pages once a page could show, Hidden once something is).
@@ -29,6 +29,9 @@ export const FEED_KEYS = ["all", ...FILTERS.map(([k]) => k), "pages", "tasks"];
 export const FEED_SORTS = ["started", "activity", "needs", "oldest"] as const;
 export type FeedSort = (typeof FEED_SORTS)[number];
 const HERE_KEYS = ["all", ...FILTERS.map(([k]) => k)];
+// People's: their threads by how they go, then each kind of thing they share (server/feed.ts's people states).
+const PEOPLE_STATES: [string, string][] = [["all", "Everything"], ["working", "Running"], ["needs", "Needs them"], ["idle", "Idle"], ["done", "Done"], ["threads", "Threads"], ["pages", "Pages"], ["tasks", "Tasks"], ["groups", "Groups"], ["notes", "Notes"]];
+const PEOPLE_KINDS = ["threads", "pages", "tasks", "groups", "notes"];
 
 // What the bar keeps while you're on a screen: the menu open (fbOpen) and what's typed in its find box (fbFind),
 // and on an agent's, a workspace's or a group's page, what its bar narrows its threads to (hereScope, filter), for
@@ -47,12 +50,16 @@ const hereKey = (r: Pick<Route, "name" | "id">) => `${r.name}/${r.id || ""}`;
 export const hereScopeOf = (s: BarUi, r: Pick<Route, "name" | "id">) => (s.at === hereKey(r) ? s.here : NO_SCOPE);
 export const hereFilterOf = (s: BarUi, r: Pick<Route, "name" | "id">) => (s.at === hereKey(r) ? s.filter : "all");
 
-// A list's ask (q/feed's query) on an agent's, a workspace's or a group's page, as its bar narrows it.
+// A list's ask (q/feed's query) on an agent's, a workspace's or a group's page, as its bar narrows it; People's is
+// everything the people you follow share, the most recently active first (it has no id).
 export function hereAsk(name: HereName, id: string, here: Scope = NO_SCOPE, filter = "all", q = ""): string {
   const p = new URLSearchParams();
   if (filter !== "all") p.set("filter", filter);
   for (const k of HERE[name]) if (k !== "status" && here[k].length) p.set(k, here[k].join(","));
-  p.set(name, id);
+  if (name === "people") {
+    p.set("people", "1");
+    p.set("sort", "activity");
+  } else p.set(name, id);
   if (q) p.set("q", q);
   return p.toString();
 }
@@ -102,6 +109,12 @@ export function lensOf(name: ScopeName, F: FeedList | null, status: string): Len
     return {
       keys: FEED_KEYS,
       states: () => ([["all", "Any status"], ...FILTERS.slice(0, 5), ["pages", "Pages"], ["tasks", "Tasks"], ...FILTERS.slice(5)] as [string, string][]).filter(([k]) => !["pages", "tasks", "hidden"].includes(k) || k === status || (!!F && k in F.counts.states)),
+    };
+  if (name === "people")
+    return {
+      keys: PEOPLE_STATES.map(([k]) => k),
+      // A kind once something of it is there (or it's picked).
+      states: () => PEOPLE_STATES.filter(([k]) => !PEOPLE_KINDS.includes(k) || k === status || (F?.counts.states[k] || 0) > 0),
     };
   if (name === "tasks") return tasksLens as unknown as Lens;
   if (name === "worktrees") return worktreesLens as unknown as Lens;

@@ -424,6 +424,7 @@ try {
   const peopleFeed = await get(bob, "/api/q/feed?people=1&sort=activity&n=100");
   const taskKey = theirKey(peopleFeed.list || [], K.public);
   check(!!taskKey && peopleFeed.records[taskKey]?.type === "task" && peopleFeed.records[taskKey].title === "TASK-public" && !theirKey(peopleFeed.list || [], K.private) && !theirKey((await feedKeys()).keys, K.public), `People has her public task, a card of its own, never her private one, and his Feed doesn't (${taskKey})`);
+  check(["all", "working", "needs", "idle", "done", "threads", "pages", "tasks", "groups", "notes"].every((k) => k in (peopleFeed.counts?.states || {})) && !("archived" in peopleFeed.counts.states) && peopleFeed.counts.states.all === (peopleFeed.list || []).length, `People's counts are what the Feed's Status menu reads: its statuses and each kind, none hidden or archived (${JSON.stringify(peopleFeed.counts?.states)})`);
   const tasksOnly = await peopleKeys("&filter=tasks");
   check(tasksOnly.length > 0 && tasksOnly.every((k) => peopleFeed.records[k]?.type === "task") && (peopleFeed.counts?.states?.tasks || 0) === tasksOnly.length, `People's Tasks filter has her tasks alone, as many as it counts (${tasksOnly.join(", ")})`);
   // Her agent's thread, as its card shows it: its agent, and who said each of its latest messages.

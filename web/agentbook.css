@@ -1694,7 +1694,6 @@ svg.rs-price .low { fill: var(--green); }
 /* People (#/people): a feed of what people you follow share, its filters over it ("N new" under them, as the Feed's),
    whom you follow on the right */
 .people-shell .people-head { justify-content: flex-start; align-items: baseline; margin-bottom: 4px; }
-.people-pills { position: relative; z-index: 6; margin: 0; }
 .people-following { margin: 0; padding: 0; list-style: none; }
 .people-following .act-row { padding: 7px 8px; }
 .people-following .act-row > span { display: grid; min-width: 0; }
@@ -5837,9 +5836,6 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
   .people-strip a { display: grid; flex: none; justify-items: center; gap: 4px; width: 56px; color: var(--ink-2); font-size: 12px; text-align: center; }
   .people-strip a > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .people-strip .av { width: 44px; height: 44px; font-size: 17px; }
-  .people-pills { flex-wrap: nowrap; margin: 0 -12px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; }
-  .people-pills::-webkit-scrollbar { display: none; }
-  .people-pills button { flex: none; }
 }
 /* The people put on a thread, in About on its page (Visibility.tsx's ThreadPeople). */
 .privacy-people { display: flex; flex-direction: column; gap: 6px; margin: 10px 2px 0; }

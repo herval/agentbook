@@ -414,7 +414,7 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   // Hidden, once something is.
   const stateN = (f: string) => (f === "pages" ? feedPages.filter((p) => !away(p)).length : f === "tasks" ? feedTasks.filter((t) => !t.feed_archived).length : threadsIn(f).length) + theirsShown.filter((r) => theirIn(r, f)).length;
   // People's: its threads by how they go, then each kind.
-  const states = people ? ["all", "working", "needs", "threads", "pages", ...KINDS] : ["all", "unread", "working", "needs", "idle", "done"];
+  const states = people ? ["all", "working", "needs", "idle", "done", "threads", "pages", ...KINDS] : ["all", "unread", "working", "needs", "idle", "done"];
   if (!people && (feedPages.some((p) => !away(p)) || theirsShown.some((r) => r.type === "page") || filter === "pages")) states.push("pages");
   if (!people && (feedTasks.some((t) => !t.feed_archived) || filter === "tasks")) states.push("tasks");
   // Nothing of theirs is hidden or archived: People's feed has neither.

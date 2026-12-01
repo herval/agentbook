@@ -59,7 +59,7 @@ const GrIco = ({ g }: { g: GroupRow }) => (
   </span>
 );
 
-const MARKS: Record<string, string> = { unread: "unread", working: "live", live: "live", with: "live", needs: "needs", idle: "ring", todo: "ring", done: "i:check", clear: "i:check", stuck: "i:x", ready: "i:check", review: "i:eye", branch: "i:branch", pages: "i:page", hidden: "i:eyeOff", archived: "i:archive" };
+const MARKS: Record<string, string> = { unread: "unread", working: "live", live: "live", with: "live", needs: "needs", idle: "ring", todo: "ring", done: "i:check", clear: "i:check", stuck: "i:x", ready: "i:check", review: "i:eye", branch: "i:branch", pages: "i:page", hidden: "i:eyeOff", archived: "i:archive", threads: "i:steps", tasks: "i:tasks", groups: "i:group", notes: "i:note" };
 function Mark({ f }: { f: string }) {
   const m = MARKS[f] || "i:status";
   return <span className="fb-mark">{m.startsWith("i:") ? <Icon name={m.slice(2) as IconName} /> : <i className={`fb-dot fb-dot--${m}`} />}</span>;
@@ -549,7 +549,8 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
   const feedHead = name === "feed";
   const keys = hideFilters ? [] : ((H ? HERE[name] : ["page", "agent", "workspace", "status"]) as ("status" | "agent" | "workspace" | "page")[]).filter((k) => !(feedHead && k === "page"));
   // A page's threads say just the number, beside "Threads"; Tasks and Worktrees say what kind.
-  const count = feedHead || hideFilters ? "" : H ? (b.F && b.F.ask === hereAsk(name, route.id, b.here, b.status, q) ? String(b.F.counts.threads) : "") : fbCount(name, b.lens, scope, b.status);
+  // People's: everything it shows, of every kind.
+  const count = feedHead || hideFilters ? "" : H ? (b.F && b.F.ask === hereAsk(name, route.id, b.here, b.status, q) ? String(name === "people" ? b.F.counts.states[b.status] || 0 : b.F.counts.threads) : "") : fbCount(name, b.lens, scope, b.status);
   const H1 = h1 ? "h1" : "h2";
   return (
     <div className={`list-head${bare ? " list-head--bare" : ""}${sticky ? " is-sticky" : ""}`} role="group" aria-label="Filters">
