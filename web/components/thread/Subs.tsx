@@ -1,14 +1,14 @@
-// A thread's subthreads on the page (lib/subs.ts has what they are): one row for every kind (SubRow), the Subthreads
-// dock by the reply box (SubDock), a card where each started in the conversation that opens in place (SubMarks,
-// SideMark, SubCard.tsx), the line on a card (SubsLine), and the side column's list (SubsCard). A row opens its card
-// when the conversation shows it, else the subthread's page: a thread of its own opens its page, a subagent, a
-// command or a process its page under its parent (SubPage).
+// A thread's subthreads on the page (lib/subs.ts has what they are): one row for every kind (SubRow), a card where
+// each started in the conversation that opens in place (SubMarks, SideMark, SubCard.tsx), the Subthreads dock by the
+// reply box for those with no card (SubDock), the line on a card (SubsLine), and the side column's list (SubsCard). A
+// row opens its card when the conversation shows it, else the subthread's page: a thread of its own opens its page, a
+// subagent, a command or a process its page under its parent (SubPage).
 import { useMemo, useState } from "react";
 import { waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, clock, hueVars, plural } from "../../lib/format.ts";
 import { allRows, threadRow, useApp } from "../../lib/store.ts";
-import { STATE_WORDS, SUB_KINDS, dockOrder, hrefOf, runs, subLine, subsOf } from "../../lib/subs.ts";
+import { STATE_WORDS, SUB_KINDS, dockOrder, hasCard, hrefOf, runs, subLine, subsOf } from "../../lib/subs.ts";
 import { guestHostId, guestsOn } from "../post/PostHead.tsx";
 import type { Sub, SubKind } from "../../lib/subs.ts";
 import { toast } from "../../lib/toast.ts";
@@ -151,12 +151,13 @@ export function SubRow({ parent, x }: { parent: Thread; x: Sub }) {
   );
 }
 
-// The Subthreads dock, by the reply box, while any runs (during its turn too): those running, then those that ended,
-// folded. With none running it's gone: each has its line where it started, and the side column lists them all.
+// The Subthreads dock, by the reply box: what runs with no card in the conversation (a guest), during its turn too,
+// then those that ended, folded. A subthread with a card has its Stop there, so it isn't here twice. With none
+// running it's gone: the side column lists them all.
 export function SubDock({ s }: { s: Thread }) {
   const subs = useSubs(s);
   const [open, setOpen] = useState(false);
-  const list = dockOrder(subs);
+  const list = dockOrder(subs.filter((x) => !hasCard(x)));
   const on = list.filter(runs);
   if (!on.length) return null;
   const off = list.filter((x) => !runs(x));
@@ -232,9 +233,9 @@ export function SubMarks({ parent, list, more, at }: { parent: Thread; list: Sub
   );
 }
 
-// What you sent on the side, under it: the subthread it started, as a card with its messages once it's a thread
-// (`card`: on a feed card, where it starts closed), else a line while it starts, or why it couldn't start.
-export function SideMark({ m, s, card = false }: { m: Message; s: Thread; card?: boolean }) {
+// What you sent on the side, under it: the subthread it started, as a card with its messages once it's a thread,
+// else a line while it starts, or why it couldn't start.
+export function SideMark({ m, s }: { m: Message; s: Thread }) {
   const subs = useSubs(s);
   const x = subs.find((y) => y.kind === "side" && (y.from === m.id || (!!m.launch && (y.launch?.id === m.launch || y.thread?.launch === m.launch))));
   if (!x) return null;
@@ -243,7 +244,7 @@ export function SideMark({ m, s, card = false }: { m: Message; s: Thread; card?:
   return (
     <div className="side-mark">
       {x.thread ? (
-        <SubCard parent={s} x={x} skip={m.text} card={card} />
+        <SubCard parent={s} x={x} skip={m.text} />
       ) : (
         <div className="sub-marks">
           <SubMark parent={s} x={x} />

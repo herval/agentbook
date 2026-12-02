@@ -181,6 +181,10 @@ function sideFrom(msgs: Message[], r: Thread): string | null {
   return best;
 }
 
+// It has a card where it started in the conversation (SubMarks, or SideMark under what you sent on the side): all
+// but a guest, whose words are there already, and one with no start to place it by. What has a card isn't in the dock.
+export const hasCard = (x: Sub) => !!x.started && x.kind !== "guest";
+
 // The dock's order: running first, oldest first; then the ended, newest first.
 export function dockOrder(list: Sub[]): Sub[] {
   const on = list.filter(runs).sort((a, b) => a.started.localeCompare(b.started));

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Subthreads opening in place, in a real browser, on the demo (test/demo.ts): where each started in the conversation
-// is a card. egret's running subagent starts open, with what it said on its own and the tool steps between folded,
-// Stop, and a box to egret about it; one that ended is a line with how it ended, and opens on a click; a row in the
-// side column opens its card instead of its page. quail's side thread ibis is a card under what you sent on the side,
-// with its reply; open, its messages, and a box that writes to ibis itself.
+// is a card, which starts closed, and the Subthreads dock leaves it out. egret's running subagent has Stop on its line;
+// open, what it said on its own with the tool steps between folded, and a box to egret about it; one that ended is a
+// line with how it ended, and opens on a click; a row in the side column opens its card instead of its page. quail's
+// side thread ibis is a card under what you sent on the side, with its reply; open, its messages, and a box that
+// writes to ibis itself.
 // Run: node test/subthreads-ui.ts   (needs Chrome: CHROME=<path> if it isn't where Chrome usually is)
 
 import { type ChildProcess, spawnSync } from "node:child_process";
@@ -138,7 +139,10 @@ await sleep(1500);
 
 const EGRET = "egret-0000-4000-8000-demo-egret";
 check(await load(`/threads/${EGRET}`, `document.querySelectorAll('#convo [data-sub-card]').length === 3`), "egret's three subagents are a card each where they started");
-check(await open("w:ea1"), "the one running starts open");
+check(!(await open("w:ea1")) && (await js(`!!document.querySelector('[data-sub-card="w:ea1"] .subx-h [data-sub-stop="w:ea1"]')`)), "the one running starts closed, with Stop on its line");
+check(await js(`!document.querySelector('[data-subs]')`), "no Subthreads dock: each has its card, so none shows twice");
+await click('[data-sub-card="w:ea1"] [data-sub-toggle]');
+check(await open("w:ea1"), "a click opens it");
 check(await until(`!!document.querySelector('[data-sub-card="w:ea1"] li.said')`), "it reads its steps when it opens");
 const said = await text('[data-sub-card="w:ea1"] li.said');
 check(said.includes("50 orders, 51 queries"), "what it said shows on its own");

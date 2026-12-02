@@ -1,9 +1,9 @@
 // A subthread where it started in the conversation (SubMarks, SideMark), as a card that opens in place, so what it's
 // doing and what it said read there without its own page. Open, it has a subagent's own words with the tool steps
 // between them folded, what a command printed, what runs in a process, or a thread of its own's latest messages with
-// its question still open; and the box, which writes to it when it takes messages, else to its parent about it. One
-// running or needing you starts open; one that ended is a line with how it ended, and a click opens it. On a feed
-// card it starts closed. Its own page (SubPage, or a thread's) is a link away for all of it.
+// its question still open; and the box, which writes to it when it takes messages, else to its parent about it. It
+// starts closed, a line with its state, Stop while it runs and how it ended; a click opens it. Its own page (SubPage,
+// or a thread's) is a link away for all of it.
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { query } from "../../lib/api.ts";
@@ -53,10 +53,9 @@ function lineOf(x: Sub, open: boolean): string {
   return say && say !== kind ? `${kind} · ${say}` : kind;
 }
 
-// `skip`: what you sent on the side, shown over it already, which its thread starts with. `card`: on a feed card.
-export function SubCard({ parent, x, skip, card = false }: { parent: Thread; x: Sub; skip?: string; card?: boolean }) {
-  const picked = useCards((s) => s.open[x.id]);
-  const open = picked ?? (!card && (runs(x) || x.state === "needs"));
+// `skip`: what you sent on the side, shown over it already, which its thread starts with.
+export function SubCard({ parent, x, skip }: { parent: Thread; x: Sub; skip?: string }) {
+  const open = useCards((s) => s.open[x.id]) ?? false;
   const href = x.can.open ? hrefOf(parent.id, x) : null;
   const name = x.thread ? x.thread.label : x.title;
   const toggle = () => setOpen(x.id, !open);

@@ -8,6 +8,7 @@ import { clock } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { useChrome } from "../../lib/chrome.ts";
 import { loadOlder } from "../../lib/thread.ts";
+import { hasCard, runs } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import type { Message, Question, Step, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
@@ -134,7 +135,9 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
   // are in the conversation already). Those started together, one block.
   const subs = useSubs(t);
   const ids = new Set(s.messages.map((m) => m.id));
-  const marked = subs.filter((x) => x.started && x.kind !== "guest" && !(x.kind === "side" && x.from && ids.has(x.from)));
+  const marked = subs.filter((x) => hasCard(x) && !(x.kind === "side" && x.from && ids.has(x.from)));
+  // What you sent on the side whose subthread is still going: its card is under it.
+  const going = new Set(subs.filter((x) => x.kind === "side" && runs(x) && x.from).map((x) => x.from));
   const known = knownFiles(s, s.files);
   const convo = [
     ...s.messages.map((m, i): Item => ({ at: m.at, agent: m.from !== "human", said: true, m, i })),
@@ -156,10 +159,10 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
       return list;
     }, []);
   // Collapsed as on the feed: its last three messages under "View all N messages", with what's still waiting wherever
-  // it is: a question still open. Whole while you search, so what you searched for shows. (A subthread still going is
-  // in the Subthreads dock by the reply box.)
+  // it is: a question still open, a subthread still going (its card, which the Subthreads dock leaves to it). Whole
+  // while you search, so what you searched for shows.
   const cut = all || q || s.messages.length <= 3 ? 0 : convo.indexOf(convo.filter((c) => c.said).at(-3));
-  const shown = cut ? convo.filter((c, i) => i >= cut || c.open || c.m?.failed) : convo;
+  const shown = cut ? convo.filter((c, i) => i >= cut || c.open || c.m?.failed || c.subs?.some(runs) || (c.m && going.has(c.m.id))) : convo;
   const more = cut ? (
     <button className="more-c" type="button" data-convo-all onClick={() => setThreadUi({ convoAll: true })}>
       View all {s.messages.length + (detail.earlier || 0)} messages
