@@ -90,28 +90,26 @@ interface Item {
 
 // Thinking, Diffs and Raw output, over its conversation (on its page, at the end of its actions' row; ConvoOpts): buttons
 // that stay pressed while on.
-// Thinking shows or hides what its agent said while it worked, here and in its steps, on every thread; off, it says
-// how many it hides. Only on a thread whose agent said anything while it worked. Diffs, beside it, shows or hides each
-// edit its agent made, with its diff, where it made it; off, it says how many it hides. Only on a thread whose agent
-// changed files. Raw output shows its agent's replies as it wrote them, instead of what agentbook draws for them (their
+// Thinking shows or hides what its agent said while it worked, here and in its steps, on every thread. Only on a
+// thread whose agent said anything while it worked. Diffs, beside it, shows or hides each edit its agent made, with its
+// diff, where it made it. Only on a thread whose agent changed files. Raw output shows its agent's replies as it wrote them, instead of what agentbook draws for them (their
 // verdict, checks, cards, drafts, charts, suggested replies). Only on a thread with a reply that has any. All three kept
 // in this browser.
-export function ConvoOpts({ s, steps, turn = 0 }: { s: ThreadDetail; steps: Step[]; turn?: number }) {
+export function ConvoOpts({ s, steps }: { s: ThreadDetail; steps: Step[] }) {
   const [thinking, setThinking] = useThinking();
   const [diffs, setDiffs] = useDiffsShown();
   const [raw, setRaw] = useRaw();
-  const workNotes = saidWhileWorking(s, { steps, turn });
   const thinkSw = steps.some((st) => st.kind === "say") ? (
     <button type="button" aria-pressed={thinking} data-thinking title="What its agent said while it worked, between your message and its reply, here and in its steps. Kept in this browser, for every thread." onClick={() => setThinking(!thinking)}>
       <Icon name="comment" />
-      Thinking{!thinking && workNotes.length ? <small>{workNotes.length} hidden</small> : null}
+      Thinking
     </button>
   ) : null;
   const edits = steps.filter(changedFiles);
   const diffSw = edits.length ? (
     <button type="button" aria-pressed={diffs} data-diffs title="Each edit its agent made, with its diff, where it made it. Kept in this browser, for every thread." onClick={() => setDiffs(!diffs)}>
       <Icon name="diff" />
-      Diffs{!diffs ? <small>{edits.length} hidden</small> : null}
+      Diffs
     </button>
   ) : null;
   const rawSw = s.messages.some(hasShape) ? (
@@ -132,7 +130,7 @@ export function ConvoOpts({ s, steps, turn = 0 }: { s: ThreadDetail; steps: Step
 
 // The conversation: `s` with its messages (those queued left out), `steps` its steps (all of them, Thinking or not)
 // and `turn` the turn they're of, `qs` its questions and its guests'. `canWrite`: its lines of diffs take comments.
-// `opts`: its switches over it (ConvoOpts); off where they go elsewhere, as on its page, in its actions' row.
+// `opts`: its buttons over it (ConvoOpts); off where they go elsewhere, as on its page, in its actions' row.
 export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }: { s: ThreadDetail; detail: ThreadDetail; steps: Step[]; turn?: number; qs: Question[]; canWrite?: boolean; opts?: boolean }) {
   const [thinking] = useThinking();
   const [diffs] = useDiffsShown();
@@ -186,7 +184,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
   const last = said.length - 1;
   return (
     <>
-      {opts && <ConvoOpts s={s} steps={steps} turn={turn} />}
+      {opts && <ConvoOpts s={s} steps={steps} />}
       <div className="comments" id="convo">
         {more}
         {shown.length ? (
