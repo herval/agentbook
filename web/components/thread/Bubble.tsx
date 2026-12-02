@@ -391,7 +391,8 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
       {by.label}
     </a>
   ) : (
-    agentName(aid)
+    // Its own agent's by the thread's whole name, its bird too; a guest's by its agent's, its thread's in `via`.
+    agentName(aid, g ? null : s.label)
   );
   // In a thread of yours every agent is one: its thread is enough.
   const via = by ? (
