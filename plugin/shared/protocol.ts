@@ -578,9 +578,9 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // Who else may steer one of its agents: its owner's passkey signs giving it; taking it
   // back needs no signature.
   "openclaw.pair": { steer: true, secret: true, expires: 600e3, fields: { "disconnect?": B, "admin?": B, "setup_code?": S(8000), "url?": S(500), "token?": S(500), "password?": S(500) } },
-  // An agent that runs on its vendor's computers (Claude Agent, Devin), connected on this machine: its key and what
+  // An agent that runs on its vendor's computers (Claude Agent, Devin) or a Rivet endpoint, connected on this machine: its key and what
   // goes with it stay here and never come back out.
-  "remote.connect": { steer: true, secret: true, expires: 600e3, fields: { vendor: S(20), "disconnect?": B, "key?": S(500), "org?": S(200), "github_token?": S(500), "budget?": S(20) } },
+  "remote.connect": { steer: true, secret: true, expires: 600e3, fields: { vendor: S(20), "disconnect?": B, "key?": S(500), "org?": S(200), "github_token?": S(500), "budget?": S(20), "url?": S(500), "actor?": S(100) } },
   // A bot of yours (shared/bots.ts): added, with its key in the answer and nowhere else; changed, its webhook's key (from
   // its maker, for the machine to call it with) among what comes; told what you said under a post of its; and the
   // address bots call this machine at, put on the internet or taken off it.
