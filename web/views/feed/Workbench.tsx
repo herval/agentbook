@@ -35,6 +35,7 @@ import type { AskingThread } from "../../components/bar/bell.ts";
 import { InConvo, WaitingElsewhere, threadQs, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import "../../components/thread/card-parts.tsx";
+import { ArchiveIcon } from "../../components/thread/Actions.tsx";
 import { ChangesSection } from "../../components/thread/Changes.tsx";
 import { Convo, ConvoOpts } from "../../components/thread/Convo.tsx";
 import { ChgSize, writable } from "../../components/thread/diff-view.tsx";
@@ -510,6 +511,7 @@ function WbChat({ detail }: { detail: ThreadDetail }) {
         </p>
         <span className="wb-acts">
           <ConvoOpts s={s} steps={allSteps} />
+          <ArchiveIcon s={t} />
           <a className="icon-btn" href={threadHref(s.id)} title="Open its page" aria-label="Open its page" onClick={(e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && toPage()}>
             <Icon name="maximize" />
           </a>
