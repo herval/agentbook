@@ -6388,6 +6388,15 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-row { display: flex; align-items: flex-start; gap: 8px; width: 100%; margin-bottom: 1px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .wb-row:hover { background: var(--wb-hover); text-decoration: none; }
 .wb-row.is-on { background: var(--wb-fill); }
+/* Archive, on the row you point at: over its time. */
+.wb-rowbox { position: relative; }
+.wb-arch { position: absolute; top: 4px; right: 4px; display: none; place-items: center; width: 24px; height: 22px; border: 0; border-radius: 6px; background: none; color: var(--ink-3); cursor: pointer; }
+.wb-arch svg.i { width: 14px; height: 14px; }
+.wb-arch:hover { background: var(--well); color: var(--ink); }
+.wb-rowbox:hover .wb-arch, .wb-arch:focus-visible { display: grid; }
+.wb-rowbox:hover .wb-row { background: var(--wb-hover); }
+.wb-rowbox:hover .wb-row.is-on { background: var(--wb-fill); }
+.wb-rowbox:hover .wb-meta time, .wb-rowbox:has(.wb-arch:focus-visible) .wb-meta time { visibility: hidden; }
 .wb-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .wb-main b { overflow: hidden; color: var(--ink-2); font-size: 13px; font-weight: 500; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 .wb-row.is-unread .wb-main b, .wb-row--needs .wb-main b, .wb-row.is-on .wb-main b { color: var(--ink); font-weight: 600; }

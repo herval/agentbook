@@ -979,6 +979,25 @@ const wbLinkedHash = await wbHash();
 await desktop.js(`history.back()`);
 const wbBackTo = await wbWait(`${wb.rows[0]}|${wb.rows[0]}`);
 check(wbAddr.includes(`open=${wb.rows[0]}`) && wbLinked === `${wb.rows[2]}|${wb.rows[2]}` && wbLinkedHash.startsWith("#/?") && wbLinkedHash.includes(`open=${wb.rows[2]}`) && wbBackTo === `${wb.rows[0]}|${wb.rows[0]}`, `the Workbench's open thread is in the address, a thread's address opens it there, and Back goes to the one before (${JSON.stringify({ wbAddr, wbLinked, wbLinkedHash, wbBackTo })})`);
+// A rail row's Archive (shown on hover) archives its thread, and archiving the open one opens the row below it. The
+// request is answered here, so the demo's threads stay as they are for what follows.
+const wbArch = await desktop.js<{ shown: boolean; sent: string }>(`(async () => {
+  const box = document.querySelector('[data-wb-archive="${wb.rows[0]}"]');
+  const real = window.fetch;
+  let sent = '';
+  window.fetch = async (u, o) => {
+    if (!String(u).endsWith('/flag')) return real(u, o);
+    sent = String(u) + ' ' + (o && o.body);
+    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  box?.click();
+  for (let i = 0; i < 40 && !sent; i++) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 200));
+  window.fetch = real;
+  return { shown: !!box && getComputedStyle(box).display === 'none', sent };
+})()`);
+const wbAfter = await wbWait(`${wb.rows[1]}|${wb.rows[1]}`);
+check(wbArch.shown && wbArch.sent === `/api/sessions/${encodeURIComponent(wb.rows[0])}/flag {"archived":true}` && wbAfter === `${wb.rows[1]}|${wb.rows[1]}`, `a Workbench row's Archive, hidden until you point at it, archives its thread and opens the row below (${JSON.stringify({ ...wbArch, wbAfter })})`);
 // A thread started from its New thread opens there at once, while it starts (the launch is answered here, so the
 // demo gets no new thread).
 await desktop.click(".wb-newbtn");

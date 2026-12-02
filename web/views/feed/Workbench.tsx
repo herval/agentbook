@@ -46,6 +46,7 @@ import { PrCards, prsOf } from "../../components/thread/Results.tsx";
 import { ThreadSide } from "../../components/thread/Side.tsx";
 import { SubDock } from "../../components/thread/Subs.tsx";
 import { SwitchChips } from "../../components/thread/Switch.tsx";
+import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
 import { AssetsPane } from "../../components/thread/Assets.tsx";
 import { PreviewPane } from "../../components/thread/Preview.tsx";
 import { TermPane } from "../../components/thread/TermDock.tsx";
@@ -145,7 +146,7 @@ function PrMark({ t }: { t: Thread }) {
   );
 }
 
-function RailRow({ t, on, pick }: { t: Thread; on: boolean; pick: (id: string) => void }) {
+function RailRow({ t, on, pick, archive }: { t: Thread; on: boolean; pick: (id: string) => void; archive: (t: Thread) => void }) {
   const row = useApp((st) => threadRow(t.id, st)) as AskingThread | undefined;
   const qs = useApp((st) => st.data?.questions);
   const lane = laneOf(t);
@@ -183,14 +184,23 @@ function RailRow({ t, on, pick }: { t: Thread; on: boolean; pick: (id: string) =
       </span>
     </>
   );
+  // Archive shows on the row you point at, over its time, as Conductor's rows do.
+  const label = t.archived ? "Unarchive" : "Archive";
   return (
-    <button className={cls} type="button" data-wb-row={t.id} aria-current={on ? "true" : undefined} style={hueVars(t.agent)} onClick={() => pick(t.id)}>
-      {body}
-    </button>
+    <div className="wb-rowbox">
+      <button className={cls} type="button" data-wb-row={t.id} aria-current={on ? "true" : undefined} style={hueVars(t.agent)} onClick={() => pick(t.id)}>
+        {body}
+      </button>
+      {archivable(t) && (
+        <button className="wb-arch" type="button" data-wb-archive={t.id} title={label} aria-label={`${label} ${t.title || t.label || "this thread"}`} onClick={() => archive(t)}>
+          <Icon name="archive" />
+        </button>
+      )}
+    </div>
   );
 }
 
-function RailGroup({ g, by, open, pick, folded, fold }: { g: Group; by: string; open: string; pick: (id: string) => void; folded: boolean; fold: (key: string, on: boolean) => void }) {
+function RailGroup({ g, by, open, pick, archive, folded, fold }: { g: Group; by: string; open: string; pick: (id: string) => void; archive: (t: Thread) => void; folded: boolean; fold: (key: string, on: boolean) => void }) {
   // Its done threads fold, unless the open one is among them. The whole group folds under its name, as Conductor's
   // repositories do.
   const [unfold, setUnfold] = useState(false);
@@ -206,10 +216,10 @@ function RailGroup({ g, by, open, pick, folded, fold }: { g: Group; by: string; 
         {shut ? <span className="wb-gcount">{g.live.length + g.done.length}</span> : null}
         <Icon name="caret" />
       </button>
-      {shut ? null : g.live.map((t) => <RailRow key={t.id} t={t} on={t.id === open} pick={pick} />)}
+      {shut ? null : g.live.map((t) => <RailRow key={t.id} t={t} on={t.id === open} pick={pick} archive={archive} />)}
       {shut ? null : g.done.length ? (
         showDone ? (
-          g.done.map((t) => <RailRow key={t.id} t={t} on={t.id === open} pick={pick} />)
+          g.done.map((t) => <RailRow key={t.id} t={t} on={t.id === open} pick={pick} archive={archive} />)
         ) : (
           <button className="wb-fold" type="button" onClick={() => setUnfold(true)}>
             {g.done.length} done
@@ -306,6 +316,14 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
     followHash();
   };
   const pick = (id: string) => setOpen(id);
+  // Archiving a row takes it off the rail: the open one's, the row below it opens (else the one above), as in a mail
+  // inbox.
+  const archive = async (t: Thread) => {
+    const rows = shown.filter((id) => !id.startsWith("launch:"));
+    const at = rows.indexOf(t.id);
+    const next = rows[at + 1] || rows[at - 1] || "";
+    if ((await archiveThread(t.id, !t.archived)) && t.id === open) setOpen(next, true);
+  };
   // The address says what's open once the rail has loaded (a bare #/ gets it written in), and this browser keeps
   // what the address says (Back, a link).
   const loaded = !!F;
@@ -380,7 +398,7 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
             ))}
           </section>
         ) : null}
-        {groups.length ? groups.map((g) => <RailGroup key={g.key} g={g} by={by} open={open} pick={pick} folded={folded.includes(g.key)} fold={fold} />) : F ? none || <p className="wb-note muted">No threads here.</p> : <p className="wb-note muted">Loading…</p>}
+        {groups.length ? groups.map((g) => <RailGroup key={g.key} g={g} by={by} open={open} pick={pick} archive={archive} folded={folded.includes(g.key)} fold={fold} />) : F ? none || <p className="wb-note muted">No threads here.</p> : <p className="wb-note muted">Loading…</p>}
         <FeedMore feed={F} />
       </div>
       <Grip which="rail" box={box} width={railW} setWidth={setRailW} />

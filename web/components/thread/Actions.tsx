@@ -72,23 +72,28 @@ async function cleanUp(c: CleanBranch) {
   else if (r.ok) toast(`Deleted ${c.branch}${r.data.removed ? ", and its worktree" : ""}.`);
   return r.ok;
 }
-// Pin (yours alone), Hide or Archive it, or put it back.
-async function setFlag(id: string, flag: string, on: boolean) {
+// Pin (yours alone), Hide or Archive it, or put it back; whether it took.
+async function setFlag(id: string, flag: string, on: boolean): Promise<boolean> {
   if (flag === "pinned") {
     const r = await post("/api/pins", { post: id, pinned: on });
     // Pinned threads go on top of the feed: it's asked for again, to put it there.
     if (r.ok && getApp().route.name === "feed") reloadFeed();
-    return;
+    return r.ok;
   }
   if (flag === "archived" && isTalkId(id)) {
     await talkArchive(id, !on);
-    return;
+    return true;
   }
   const r = await post<{ slept?: boolean; cleans?: string; clean?: CleanBranch }>(`/api/sessions/${encodeURIComponent(id)}/flag`, { [flag]: on });
   if (r.ok && flag === "archived") toast(on ? `Archived${r.data.slept ? ", and its agent put to sleep" : ""}. ${r.data.cleans ? `Its worktree goes too: everything on ${r.data.cleans} is on main. ` : ""}Pick Archived under Threads to find it.` : threadRow(id)?.hidden ? "It's back under Hidden." : "It's back in the feed.");
   if (r.ok && on && r.data.clean) await cleanUp(r.data.clean);
   if (r.ok && flag === "hidden") toast(on ? "Hidden: it keeps going, off the feed. Pick Hidden under Threads to find it." : "It's back in the feed.");
+  return r.ok;
 }
+// Archive it or put it back, as its Archive button does: the Workbench's rail rows have one too.
+export const archiveThread = (id: string, on: boolean) => setFlag(id, "archived", on);
+// Whether it has Archive (its owner's alone; one you stopped following comes back by following it again).
+export const archivable = (s: Thread) => s.mine !== false && !s.off;
 // Stop following it, or follow it again: its machine keeps its session off agentbook, and
 // it's archived with what it had. Its session goes on where it is either way.
 async function setOff(s: Thread, off: boolean) {
@@ -178,7 +183,7 @@ export function Actions({ thread: s, watch = true, opts }: { thread: Thread; wat
   // An archived thread isn't pinned (archiving unpins it), so it has no Pin, as it has no Hide.
   const pin = s.archived && !s.pinned ? null : <Flag s={s} k="pinned" on={!!s.pinned} label={s.pinned ? "Pinned" : "Pin"} icon="pin" />;
   // One you stopped following comes back by following it again, not by Unarchive.
-  const archive = s.off ? <OffButton s={s} className="" /> : <Flag s={s} k="archived" on={!!s.archived} label={s.archived ? "Unarchive" : "Archive"} icon="archive" />;
+  const archive = !archivable(s) ? <OffButton s={s} className="" /> : <Flag s={s} k="archived" on={!!s.archived} label={s.archived ? "Unarchive" : "Archive"} icon="archive" />;
   const hide = s.talk || s.archived ? null : <Flag s={s} k="hidden" on={!!s.hidden} label={s.hidden ? "Unhide" : "Hide"} icon="eyeOff" />;
   const look = watch ? (
     <a href={threadHref(s.id)}>
