@@ -1001,6 +1001,26 @@ for (let i = 0; i < 30 && !wbStarted.includes("launch"); i++) {
 }
 const wbStartPane = await desktop.js<boolean>(`!document.querySelector('.wb-new') && !!document.querySelector('.wb-starting')`);
 check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started from the Workbench's New thread opens there while it starts (${JSON.stringify({ wbStarted, wbStartPane })})`);
+// A thread started on a workspace's page stays there, where it shows while it starts: not off to the Feed, which is
+// the Workbench while it's the view picked.
+await desktop.open("#/people/demo/workspaces");
+const wsHref = await desktop.js<string>(`document.querySelector('a[href^="#/workspaces/"]')?.getAttribute('href') || ''`);
+await desktop.open(wsHref);
+await desktop.type("[data-launch] [contenteditable]", "Tidy the README intro");
+await desktop.js(`(() => {
+  const was = window.fetch;
+  window.fetch = function (url, opts) {
+    if (String(url).includes("/api/launch")) {
+      window.fetch = was;
+      return Promise.resolve(new Response(JSON.stringify({ ok: true, lid: "wstest" }), { headers: { "content-type": "application/json" } }));
+    }
+    return was.call(this, url, opts);
+  };
+})()`);
+await desktop.click("[data-launch] [data-start]");
+await sleep(500);
+const wsStayed = await desktop.js<{ hash: string; wb: boolean; box: string }>(`({ hash: location.hash, wb: !!document.querySelector('.feed-shell--wb'), box: document.querySelector('[data-launch] [contenteditable]')?.textContent || '' })`);
+check(!!wsHref && wsStayed.hash === wsHref && !wsStayed.wb && !wsStayed.box, `a thread started on a workspace's page stays there, not the Workbench (${JSON.stringify({ wsHref, ...wsStayed })})`);
 await desktop.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen'); localStorage.removeItem('agentbook.wbSide'); localStorage.removeItem('agentbook.wbTab');`);
 // Workbench is for a computer's screen: a phone with it picked shows cards, and its view menu leaves it out.
 await iphone.js(`localStorage.setItem('agentbook.feedView', 'workbench')`);

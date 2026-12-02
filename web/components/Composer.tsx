@@ -631,8 +631,9 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
         else if (groupId) toast(`Started. ${who} is on it in ${groupById(groupId)?.name || "the group"}${onTasks}, told its brief and who else is there.`);
         else toast(r.data.cloning ? "It's cloned first, then it starts." : r.data.making ? `Its worktree is made first, on ${r.data.branch}, then it starts.` : `Started. ${who} is on it${onTasks}${r.data.branch && pickedBranch ? `, on ${r.data.branch}` : ""}.`);
         onStarted?.(r.data.lid);
-        // From an agent's page, or a task's, it stays there: the thread shows up on it, starting.
-        if (!["feed", "group", "agent", "task", "routine", "myroutine"].includes(route.name) && !own) go(scopeHref("feed", route.scope || NO_SCOPE));
+        // From an agent's page, a task's or a workspace's, it stays there: the thread shows up on it, starting. Not off
+        // to the Feed, which may be the Workbench.
+        if (!["feed", "group", "agent", "task", "routine", "myroutine", "workspace"].includes(route.name) && !own) go(scopeHref("feed", route.scope || NO_SCOPE));
       }
     } catch (err) {
       toast(err.message);
