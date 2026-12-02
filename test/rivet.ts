@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Agentbook, spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
-import { ACTOR, fakeRivet, NAMESPACE, TOKEN } from "./fake-rivet.ts";
+import { ACTOR, fakeRivet, NAMESPACE, POOL, TOKEN } from "./fake-rivet.ts";
 import type { Json } from "./harness-types.ts";
 import { parseEndpoint } from "../plugin/cli/runtimes/rivet/rivet.ts";
 import { RUNTIMES } from "../plugin/shared/runtimes.ts";
@@ -99,8 +99,8 @@ try {
   check(!fs.existsSync(path.join(HOME, "cli", "rivet.json")) || !fs.readFileSync(path.join(HOME, "cli", "rivet.json"), "utf8").includes("sk_wrong"), "neither is kept");
   // The endpoint in Rivet's own form: its namespace and token come out of it, and the address kept has neither.
   const withCreds = rivet.url.replace("http://", `http://${NAMESPACE}:${TOKEN}@`);
-  const ok = await post("/api/remote-agents", { vendor: "rivet", url: withCreds, actor: ACTOR });
-  check(ok.status === 200 && ok.connection?.connected && ok.connection.url === rivet.url && ok.connection.namespace === NAMESPACE && ok.connection.actor === ACTOR && ok.connection.token === true, "the right one connects, its namespace and token taken out of the endpoint");
+  const ok = await post("/api/remote-agents", { vendor: "rivet", url: withCreds, actor: ACTOR, pool: POOL });
+  check(ok.status === 200 && ok.connection?.connected && ok.connection.url === rivet.url && ok.connection.namespace === NAMESPACE && ok.connection.actor === ACTOR && ok.connection.pool === POOL && ok.connection.token === true, "the right one connects, its namespace and token taken out of the endpoint");
   check(!JSON.stringify(ok).includes(TOKEN), "and the answer doesn't carry the token");
   check(rivet.calls.some((c) => c.path === "/actors" && c.auth === `Bearer ${TOKEN}` && c.query.namespace === NAMESPACE && c.query.name === ACTOR), "connecting reads the control plane's list of its actors, which makes nothing");
   const file = path.join(HOME, "cli", "rivet.json");
@@ -117,7 +117,7 @@ try {
   const key = String(id || "");
   const a = rivet.actors.get(key);
   check(/^agentbook-[0-9a-f-]{36}$/.test(key) && !!a, "a thread starts an actor of its own, keyed by its id");
-  check(actions(key, "harness.root")[0]?.query["rvt-method"] === "getOrCreate" && actions(key, "harness.root")[0]?.query["rvt-pool"] === "default" && actions(key, "harness.root")[0]?.token === TOKEN, "made with getOrCreate in the default pool, with its token");
+  check(actions(key, "harness.root")[0]?.query["rvt-method"] === "getOrCreate" && actions(key, "harness.root")[0]?.query["rvt-runner"] === POOL && actions(key, "harness.root")[0]?.query["rvt-crash-policy"] === "sleep" && actions(key, "harness.root")[0]?.token === TOKEN, "made with getOrCreate on its pool's runners, asleep after a crash, with its token");
   check(a?.submitted[0]?.content === "Write isPalindrome and test it" && a.submitted[0].requestId === lid && a.submitted[0].type === "input", "your prompt is submitted to its root conversation, deduped by its start");
   const t = await thread(id);
   check(t?.rt?.name === "Rivet" && t.rt.remote && t.state === "working", `its thread is working (${JSON.stringify({ state: t?.state, rt: t?.rt })})`);
@@ -189,7 +189,7 @@ try {
       child.stdin.end(input);
     });
   check((await cli(["connect", "rivet", "--url", withCreds])).status !== 0, "agentbook-cli refuses a token in --url, where a shell's history would keep it");
-  const viaCli = await cli(["connect", "rivet", "--url", rivet.url.replace("http://", `http://${NAMESPACE}@`), "--actor", ACTOR], `${TOKEN}\n`);
+  const viaCli = await cli(["connect", "rivet", "--url", rivet.url.replace("http://", `http://${NAMESPACE}@`), "--actor", ACTOR, "--pool", POOL], `${TOKEN}\n`);
   check(viaCli.status === 0 && /rivet is connected/.test(viaCli.stdout) && !viaCli.stdout.includes(TOKEN), `and connects with its token on stdin (${viaCli.stdout.trim() || viaCli.stderr.trim()})`);
   const off = await post("/api/remote-agents", { vendor: "rivet", disconnect: true });
   check(off.connection?.connected === false && !fs.readFileSync(file, "utf8").includes(TOKEN), "disconnecting forgets the token");
