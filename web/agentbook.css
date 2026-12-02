@@ -1707,6 +1707,7 @@ svg.rs-price .low { fill: var(--green); }
 .q-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 6px; background: var(--well); color: var(--ink-2); font-size: 11.5px; font-weight: 650; vertical-align: 1px; }
 .q-acts { display: flex; flex: none; opacity: 0; transition: opacity 0.12s; }
 .cmt-queued:hover .q-acts, .cmt-queued:focus-within .q-acts { opacity: 1; }
+@media (hover: none) { .q-acts { opacity: 1; } }
 .q-acts .icon-btn { width: 28px; height: 28px; border-radius: 8px; }
 .q-acts .icon-btn svg.i { width: 15px; height: 15px; }
 .q-more { margin-left: 36px; color: var(--ink-2); font-size: 13px; font-weight: 600; }
@@ -1749,15 +1750,15 @@ svg.rs-price .low { fill: var(--green); }
 .q-div { height: 1px; margin: 5px 4px; background: var(--line); }
 .q-note { padding: 4px 9px 6px; color: var(--ink-3); font-size: 12px; font-weight: 500; }
 /* Where there's little room beside the text (a page's threads bar, a phone), Enqueue is its clock and Send now its
-   arrow; the placeholder and the menu say the words. A phone has no hover, so a queued message is tapped to
-   edit, and the box does the rest. */
+   arrow; the placeholder and the menu say the words. A queued message keeps Send now and Remove beside it, and
+   is tapped to edit. A queue's Send next and Clear have no icon, so they keep their words. */
 .bar-reply .q-split .q-lbl { display: none; }
 .bar-reply .q-main:not(.send-to-agent) { padding: 0 6px 0 10px; }
 @media (max-width: 600px) {
   .q-split .q-lbl { display: none; }
   .q-main:not(.send-to-agent) { padding: 0 6px 0 10px; }
-  .q-acts { display: none; }
-  .q-btns .q-lbl { display: none; }
+  .q-acts [data-queue-edit] { display: none; }
+  .q-btns .btn:has(svg.i) .q-lbl { display: none; }
 }
 .cmt-in { align-items: flex-end; }
 .cmt-form .cmt-in > .av--sm { margin-bottom: 5px; }
