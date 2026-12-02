@@ -129,7 +129,7 @@ function Flag({ s, k, on, label, icon }: { s: Thread; k: string; on: boolean; la
 // Archive or Unarchive as an icon, pressed while archived: in the Workbench's top bar. Not on someone else's thread,
 // nor on one you stopped following (that comes back by Follow again, on its page).
 export function ArchiveIcon({ s }: { s: Thread }) {
-  if (s.mine === false || s.off) return null;
+  if (!archivable(s)) return null;
   const label = s.archived ? "Unarchive" : "Archive";
   return (
     <button className={`icon-btn${s.archived ? " is-on" : ""}`} type="button" aria-pressed={!!s.archived} data-flag="archived" title={s.archived ? "Unarchive it: back in the feed" : "Archive it"} aria-label={label} onClick={() => setFlag(s.id, "archived", !s.archived)}>
