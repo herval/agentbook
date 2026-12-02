@@ -28,7 +28,7 @@ import { ArchiveLaunch, RetryLaunch, retriable, TrustButton, untrustedStart } fr
 import { useChrome } from "../lib/chrome.ts";
 import { Bubble, peekOf, untrustedIn } from "./thread/Bubble.tsx";
 import { LiveLine } from "./thread/Live.tsx";
-import { joinPics, knownFiles } from "./thread/msg-pics.ts";
+import { foldPics, knownFiles } from "./thread/msg-pics.ts";
 import { SubsLine } from "./thread/Subs.tsx";
 import { nestsUnder } from "../lib/subs.ts";
 import { QueueTray, ReplyBox, WaitTray } from "./thread/ReplyBox.tsx";
@@ -105,7 +105,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
   // A card from the feed's records has its open questions with it.
   const own = (s as Thread & { questions?: Question[] }).questions;
   const qs = threadQs(s, Array.isArray(own) ? own : allQs || []).filter((q) => !q.answered);
-  const msgs = joinPics(s.last_messages || [], knownFiles(s));
+  const msgs = foldPics(s.last_messages || [], knownFiles(s));
   const plan = live?.plan || s.plan;
   const showPlan = s.effective !== "done" && plan?.length && plan.some((t) => t.status !== "completed");
   // Its latest messages, with a question still open among them, as on its page.

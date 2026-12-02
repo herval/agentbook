@@ -5141,9 +5141,10 @@ del.sg .mchip { text-decoration: line-through; }
 .cover--page { margin-top: 14px; }
 .cover--page.cover--1 .cv-p img { max-height: 520px; }
 .cv-more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(18, 24, 33, 0.48); color: #fff; font-size: 20px; font-weight: 700; }
-/* A message's pictures, in its bubble: a bubble fits its words, which would squeeze them, so it takes a picture's width. */
-.cmt-pics .cmt-bub { width: min(100%, 520px); }
-.cover--msg { margin-top: 6px; border-radius: 10px; }
+/* A message's pictures, in its bubble: a bubble fits its words, which would squeeze them, so it's at least a picture
+   wide. The pictures don't widen it themselves (contain), or a big screenshot would stretch every bubble to the edge. */
+.cmt-pics .cmt-bub { min-width: min(100%, 520px); }
+.cover--msg { contain: inline-size; margin-top: 8px; border-radius: 10px; }
 .cover--msg.cover--1 .cv-p img { max-height: 340px; }
 .cv-cap { margin: 4px 2px 0; color: var(--ink-3); font-size: 12.5px; }
 

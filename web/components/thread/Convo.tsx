@@ -18,7 +18,7 @@ import { Bubble, peekOf } from "./Bubble.tsx";
 import { EditsBubble } from "./Changes.tsx";
 import { Answered } from "./guest-convo.tsx";
 import { setThreadUi, useThreadUi } from "./page-ui.ts";
-import { joinPic, knownFiles } from "./msg-pics.ts";
+import { foldPics, knownFiles } from "./msg-pics.ts";
 import { hasShape } from "./ReplyShape.tsx";
 import { SubMarks, useSubs } from "./Subs.tsx";
 
@@ -138,30 +138,28 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
   const marked = subs.filter((x) => hasCard(x) && !(x.kind === "side" && x.from && ids.has(x.from)));
   // What you sent on the side whose subthread is still going: its card is under it.
   const going = new Set(subs.filter((x) => x.kind === "side" && runs(x) && x.from).map((x) => x.from));
-  const known = knownFiles(s, s.files);
+  // Its agent's pictures in its replies (msg-pics.ts).
+  const said = foldPics(s.messages, knownFiles(s, s.files));
   const convo = [
-    ...s.messages.map((m, i): Item => ({ at: m.at, agent: m.from !== "human", said: true, m, i })),
+    ...said.map((m, i): Item => ({ at: m.at, agent: m.from !== "human", said: true, m, i })),
     ...(thinking ? workNotes : []).map((st): Item => ({ at: st.at, agent: true, say: st })),
     ...qs.map((x): Item => ({ at: askSpot(x, s.messages), agent: true, open: !x.answered, q: x })),
     ...marked.map((x): Item => ({ at: x.started, agent: true, subs: [x] })),
     ...(diffs ? edits : []).map((st): Item => ({ at: st.at, agent: true, edits: [st] })),
   ]
     .sort((a, b) => a.at.localeCompare(b.at))
-    // Subthreads started one after another share a line, edits made one after another a bubble, and so do pictures
-    // sent one after another.
+    // Subthreads started one after another share a line, and edits made one after another a bubble.
     .reduce<Item[]>((list, c) => {
       const prev = list.at(-1);
-      const pics = c.m && prev?.m ? joinPic(prev.m, c.m, known) : null;
       if (c.subs && prev?.subs) prev.subs.push(...c.subs);
       else if (c.edits && prev?.edits) prev.edits.push(...c.edits);
-      else if (pics) Object.assign(prev, { m: pics, i: c.i });
       else list.push(c);
       return list;
     }, []);
   // Collapsed as on the feed: its last three messages under "View all N messages", with what's still waiting wherever
   // it is: a question still open, a subthread still going (its card, which the Subthreads dock leaves to it). Whole
   // while you search, so what you searched for shows.
-  const cut = all || q || s.messages.length <= 3 ? 0 : convo.indexOf(convo.filter((c) => c.said).at(-3));
+  const cut = all || q || said.length <= 3 ? 0 : convo.indexOf(convo.filter((c) => c.said).at(-3));
   const shown = cut ? convo.filter((c, i) => i >= cut || c.open || c.m?.failed || c.subs?.some(runs) || (c.m && going.has(c.m.id))) : convo;
   const more = cut ? (
     <button className="more-c" type="button" data-convo-all onClick={() => setThreadUi({ convoAll: true })}>
@@ -172,7 +170,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
       Show earlier messages
     </button>
   ) : null;
-  const last = s.messages.length - 1;
+  const last = said.length - 1;
   return (
     <>
       {(thinkSw || diffSw || rawSw) && (

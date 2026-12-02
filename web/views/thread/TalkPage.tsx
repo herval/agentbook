@@ -29,6 +29,7 @@ import { AskBlock, InConvo, askSpot } from "../../components/post/Ask.tsx";
 import { Actions } from "../../components/thread/Actions.tsx";
 import { Cover, FileChip, isPicFile } from "../../components/thread/FileChip.tsx";
 import type { FileLike } from "../../components/thread/FileChip.tsx";
+import { foldPics, knownFiles } from "../../components/thread/msg-pics.ts";
 import { Answered } from "../../components/thread/guest-convo.tsx";
 import { setTalkTo, talkRows, talkTarget, talkToNow, useTalkTo } from "../../components/thread/guest-rows.ts";
 import type { Guest } from "../../components/thread/guest-rows.ts";
@@ -234,8 +235,10 @@ function TalkReplyBox({ s, msgs }: { s: Thread; msgs: Message[] }) {
   );
 }
 
-// Its conversation: its messages and what its agents ask, each question under the message it goes with (askSpot).
-function talkConvo(s: Thread, msgs: Message[], qs: Question[], { page = false } = {}) {
+// Its conversation: its messages, its agents' pictures in their replies (msg-pics.ts), and what its agents ask, each
+// question under the message it goes with (askSpot).
+function talkConvo(s: Thread, said: Message[], qs: Question[], { page = false } = {}) {
+  const msgs = foldPics(said, knownFiles(s, Array.isArray(s.files) ? s.files : null));
   return [
     ...msgs.map((m, i) => ({ at: m.at, key: `m:${m.id}`, node: page ? <Bubble m={m} s={s} last={i === msgs.length - 1} quick={i === msgs.length - 1} frames /> : <Bubble m={m} s={s} card /> })),
     ...qs.map((q) => ({

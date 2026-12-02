@@ -19,7 +19,7 @@ import { Hl } from "../post/util.tsx";
 import { taskMine, tickTask } from "../tasks/tasks.ts";
 import { Diagram } from "../visual/Diagram.tsx";
 import { peekOf } from "./Bubble.tsx";
-import { fileData, openOnClick } from "./FileChip.tsx";
+import { fileData, isPicFile, openOnClick } from "./FileChip.tsx";
 import { linked } from "./Plain.tsx";
 import { Attachment } from "./Results.tsx";
 import { planReplyChoices } from "./reply-choices.ts";
@@ -65,7 +65,8 @@ const ATT_ICON: Record<string, IconName> = { note: "note", table: "grid", metric
 // Changes line (opening that turn's diffs; one file, in the viewer, as it is now, its diff a button away), the pull
 // requests it opened (on GitHub), what it attached or changed of what it keeps in view (ab_attach: opened under the
 // row, where the reply that says "attached to the thread" is read; a link, where it goes), and the files it sent (in
-// the viewer). Nothing the agent writes: agentbook's data, matched to the turn by time.
+// the viewer), but for pictures, which its conversation shows as themselves (msg-pics.ts). Nothing the agent writes:
+// agentbook's data, matched to the turn by time.
 function ThingsRow({ s, t, mid }: { s: Thread; t: { from: string; to: string } | null; mid: string }) {
   const files = useApp((st) => (st.open?.detail?.id === s.id ? (st.open.detail as ThreadDetail).files : null)) || s.last_files || [];
   const opened = useReply((st) => st.open);
@@ -114,7 +115,7 @@ function ThingsRow({ s, t, mid }: { s: Thread; t: { from: string; to: string } |
     );
   }
   for (const f of (Array.isArray(files) ? files : []) as FileRecord[])
-    if (f.from !== "human" && !f.embedded && within(f.at, t))
+    if (f.from !== "human" && !f.embedded && !(isPicFile(f) && !f.draft) && within(f.at, t))
       chips.push(
         <a className="chip rc-thing" href={`/api/files/${f.id}`} target="_blank" rel="noopener" key={`f${f.id}`} {...fileData(f)} onClick={openOnClick}>
           <Icon name="file" />
@@ -411,7 +412,8 @@ export function verdictPin(msgs: Message[]): { pin: ReactNode; pinOf: string } |
 // it took and what it read for you, and the checks, last and small. A gist from an older plugin isn't drawn: the text
 // is there.
 // On a card (`card`) its text isn't folded in it: the card's conversation folds as a whole, to its newest (Fold).
-export function ShapedBody({ m, s, text, runs, act, card = false }: { m: Message; s: Thread; text: string; runs: MdRun | null; act: boolean; card?: boolean }) {
+// `pics`: the pictures its agent sent in its turn (msg-pics.ts), under its words, first of what its turn made.
+export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }: { m: Message; s: Thread; text: string; runs: MdRun | null; act: boolean; card?: boolean; pics?: ReactNode }) {
   const sh: TurnShape = m.shape || {};
   const v = sh.verdict;
   const open = useMsgOpen(m.id);
@@ -449,6 +451,7 @@ export function ShapedBody({ m, s, text, runs, act, card = false }: { m: Message
   const bar = plan.batch ? <ChoicesBar cx={cx} plan={plan} inside={insideYours} /> : null;
   const after = (
     <>
+      {pics}
       {(sh.drafts || []).map((d, i) => (
         <DraftCard cx={cx} d={d} i={i} key={`d${i}`} />
       ))}

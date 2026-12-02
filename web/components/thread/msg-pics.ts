@@ -1,6 +1,7 @@
-// A thread's pictures show on the messages they came with, not over its conversation: one you attached on yours, one
-// its agent sent (ab_file, one picture a call) on a message of its own. Pictures sent one after another, alone, by the
-// same sender share one message, so a run of screenshots reads as one bubble, not one each.
+// A thread's pictures show on the messages they came with, not over its conversation. Those its agent sends on their
+// own (ab_file, one picture a call) go in its reply: the next thing it says, with nothing from anyone else between.
+// Until it says it, they wait in a message of their own, one for all of them. Yours stay on the message you sent them
+// with, or, sent alone one after another, share one.
 import { isPicture } from "../../../plugin/shared/life.ts";
 import type { FileRecord, Message, Thread, ThreadDetail } from "../../lib/types.ts";
 
@@ -24,19 +25,32 @@ function picsOf(m: Message, known: Map<string, KnownFile>): Message["files"] | n
   return m.files?.length && m.files.every(isPicture) ? m.files : null;
 }
 
-// `m` joined to `prev` when both are pictures alone from the same sender: the first's message, with all of them as its
-// files. Null when they stay apart.
-export function joinPic(prev: Message, m: Message, known: Map<string, KnownFile>): Message | null {
-  if (prev.from !== m.from || prev.user !== m.user) return null;
-  const a = picsOf(prev, known);
-  const b = a && picsOf(m, known);
-  return b ? { ...prev, file_id: null, files: [...a, ...b] } : null;
-}
+// Who said it: you (or whoever sent it), its agent, or a guest's.
+const senderOf = (m: Message) => {
+  const g = m as Message & { guest?: string | null; agent?: string | null };
+  return `${m.from}|${m.user || ""}|${g.guest || ""}|${g.agent || ""}`;
+};
+// A message of its agent's its pictures can go in: words, not a command's output, a file or one that didn't go.
+const takesPics = (m: Message) => m.from !== "human" && !!m.text && !m.file_id && !m.command && !m.queued && !m.failed && m.via !== "side";
 
-export const joinPics = (msgs: Message[], known: Map<string, KnownFile>): Message[] =>
-  msgs.reduce<Message[]>((out, m) => {
-    const joined = out.length ? joinPic(out[out.length - 1], m, known) : null;
-    if (joined) out[out.length - 1] = joined;
-    else out.push(m);
-    return out;
-  }, []);
+export function foldPics(msgs: Message[], known: Map<string, KnownFile>): Message[] {
+  const out: Message[] = [];
+  let held: Message | null = null;
+  for (const m of msgs) {
+    const pics = picsOf(m, known);
+    if (pics && held && senderOf(held) === senderOf(m)) {
+      held = { ...held, files: [...held.files, ...pics] };
+      continue;
+    }
+    if (held && held.from !== "human" && senderOf(held) === senderOf(m) && takesPics(m)) {
+      out.push({ ...m, files: [...(m.files || []), ...held.files] });
+      held = null;
+      continue;
+    }
+    if (held) out.push(held);
+    held = pics ? { ...m, file_id: null, files: pics } : null;
+    if (!pics) out.push(m);
+  }
+  if (held) out.push(held);
+  return out;
+}

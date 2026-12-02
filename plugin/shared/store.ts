@@ -616,14 +616,36 @@ export const fileOf = (state: Pick<State, "cold" | "files">, fid: string): FileR
 // copies, which nothing changes. `posts`: only those threads'.
 export const outOfMemory = <P extends HistoryPart>(state: Pick<State, "cold">, part: P, posts: Set<string> | null = null): State[P] => state.cold?.rows(part, posts) || [];
 // What the feed shows of a thread's history: how many messages (not those queued) and files (not those in a page
-// or not sent yet), the latest few of each, its latest pictures (its card's cover) and its life (its strip). Kept for
-// a thread whose history is out of memory.
-const COVER = 7;
+// or not sent yet), the latest few of each, its latest pictures (the Pictures view's, and what its card's latest
+// messages' pictures are) and its life (its strip). Kept for a thread whose history is out of memory.
+const COVER = 12;
 function feedOf(messages: Message[] = [], files: FileRecord[] = [], questions: Question[] = [], s: Session | null = null): FeedSummary {
   const said = messages.filter((m) => !m.queued);
   const shown = files.filter((f) => !f.embedded && !f.pending);
   const pics = shown.filter(isPicture);
-  return { messages: said.length, last_messages: said.slice(-3), files: shown.length, last_files: shown.slice(0, 3), pictures: pics.length, last_pictures: pics.slice(0, COVER), life: s ? lifeOf(s, { messages, questions, files: shown }) : null };
+  return { messages: said.length, last_messages: latestSaid(said, shown), files: shown.length, last_files: shown.slice(0, 3), pictures: pics.length, last_pictures: pics.slice(0, COVER), life: s ? lifeOf(s, { messages, questions, files: shown }) : null };
+}
+// Its latest messages, as its card shows them: its last three, and the pictures its agent sent on their own in their
+// turns, which its card shows in its replies (web/components/thread/msg-pics.ts), up to COVER of them.
+export function latestSaid(said: Message[], files: FileRecord[]): Message[] {
+  const pics = new Set(files.filter(isPicture).map((f) => f.id));
+  let i = said.length;
+  let n = 0;
+  let extra = 0;
+  let oldest: Message | null = null;
+  for (; i > 0; i--) {
+    const m = said[i - 1];
+    if (m.from !== "human" && !m.text && m.file_id && pics.has(m.file_id)) {
+      // Before the oldest of the three, only when that's the reply they go in.
+      if (extra >= COVER || (n >= 3 && oldest?.from === "human")) break;
+      extra++;
+    } else {
+      if (n >= 3) break;
+      n++;
+      oldest = m;
+    }
+  }
+  return said.slice(i);
 }
 
 // Its pictures, newest first: as kept when its history went out of memory, or from its files.
@@ -729,7 +751,7 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
     // the messages it shows from the server, cardRuns).
     const { skills, skill_uses, runs, ...rest } = s;
     const work = s.state !== "done" && !s.asleep ? going(s) : null;
-    const said = out ? out.last_messages : msgs.slice(-3);
+    const said = out ? out.last_messages : latestSaid(msgs, filesBy[s.id] || []);
     const how = stateOf(s, open[s.id], work?.length, said);
     return {
       ...rest,

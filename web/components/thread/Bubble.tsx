@@ -418,7 +418,15 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
   let shaped = false;
   let framed = false;
   const known = knownFiles(s, detailFiles);
-  let pictured = false;
+  // Your marks on a picture: the copy with them on it, as a picture, over what you said about each.
+  const marked = you && !!m.files?.length && MARKS_HEAD.test(m.text || "") && marksQuote(typedText(m.text));
+  const fileOf = (f: Message["files"][number]) => ({ ...f, title: known.get(f.id)?.title || f.name, from: m.from, post: s.id }) as unknown as Parameters<typeof FileChip>[0]["f"];
+  // Its pictures as themselves (in a reply, those its agent sent on their own in its turn: msg-pics.ts), its other
+  // files as chips.
+  const pics = marked ? [] : (m.files || []).filter(isPicFile);
+  const chips = marked ? [] : (m.files || []).filter((f) => !isPicFile(f));
+  const picsNode = pics.length > 0 ? <Cover pics={pics.map(fileOf)} count={pics.length} msg /> : null;
+  let pictured = pics.length > 0;
   if (m.file_id) {
     const f = known.get(m.file_id);
     // A claude.ai artifact's copy shows as its page on the thread's own page (`frames`), a chip anywhere else. A
@@ -457,25 +465,19 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
         <SaidText text={text} s={t} />
       )
     ) : shaped ? (
-      <ShapedBody m={m} s={t} text={text} runs={runs} act={canAct} card={card} />
+      <ShapedBody m={m} s={t} text={text} runs={runs} act={canAct} card={card} pics={picsNode} />
     ) : text ? (
       <Markdown text={text} peek={peekOf(t)} pics={postPics(s)} from={s.id} run={runs} />
     ) : raw && !failure && hasShape(m) ? (
       <p className="muted">It wrote nothing, only what agentbook draws.</p>
     ) : null;
   }
-  // Your marks on a picture: the copy with them on it, as a picture, over what you said about each.
-  const marked = you && !!m.files?.length && MARKS_HEAD.test(m.text || "") && marksQuote(typedText(m.text));
-  const fileOf = (f: Message["files"][number]) => ({ ...f, title: known.get(f.id)?.title || f.name, from: m.from, post: s.id }) as unknown as Parameters<typeof FileChip>[0]["f"];
-  // Its pictures as themselves, its other files as chips.
-  const pics = marked ? [] : (m.files || []).filter(isPicFile);
-  const chips = marked ? [] : (m.files || []).filter((f) => !isPicFile(f));
-  if (pics.length) pictured = true;
+  // A reply with its turn's shape has its pictures under its words, with what else its turn made (ShapedBody).
   const files = marked ? (
     <div className="msg-files marks-sent">{m.files.map((f) => (isImage(f.name) ? <MarkedPic key={f.id} f={fileOf(f)} /> : <FileChip key={f.id} f={fileOf(f)} />))}</div>
-  ) : pics.length || chips.length ? (
+  ) : (picsNode && !shaped) || chips.length ? (
     <>
-      {pics.length > 0 && <Cover pics={pics.map(fileOf)} count={pics.length} msg />}
+      {!shaped && picsNode}
       {chips.length > 0 && (
         <div className="msg-files">
           {chips.map((f) => (
@@ -485,8 +487,9 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
       )}
     </>
   ) : null;
-  // One with its turn's shape folds in it (ShapedBody), so what it made stays in view; a long one without, as before.
-  const long = !card && !failure && !shaped && folds(m, last);
+  // One with its turn's shape folds in it (ShapedBody), so what it made stays in view; a long one without, as before,
+  // unless it has pictures, which its fold would hide.
+  const long = !card && !failure && !shaped && !pics.length && folds(m, last);
   const isOpen = long && open;
   const retry = failure && canAct && s.state === "idle" && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
   const picks = raw ? [] : (m.shape?.replies || []).filter((r) => !failure || r !== "Retry");
