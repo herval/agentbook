@@ -6473,7 +6473,24 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-tabs button { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--ink-3); font-size: 13px; font-weight: 550; white-space: nowrap; }
 .wb-tabs button:hover { background: var(--wb-hover); color: var(--ink); }
 .wb-tabs button.is-on { background: var(--wb-fill); color: var(--ink); }
-.wb-pane { flex: 1; min-height: 0; display: grid; align-content: start; gap: 12px; overflow-y: auto; padding: 12px 14px 28px; overscroll-behavior: contain; }
+/* One column as wide as the pane: a long line (a subthread's command) wraps or ends in … instead of widening it. */
+.wb-pane { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; overflow-y: auto; padding: 12px 14px 28px; overscroll-behavior: contain; }
+/* About: the thread page's side column (ThreadSide) without its cards. Its parts one under another, a line between
+   them, headed like Assets' (the first needs none: the tab says About), and its buttons small, on a row that wraps. */
+.wb-pane--about { gap: 0; padding: 0 18px 28px; }
+.wb-pane--about .rail-card { padding: 14px 0; border-radius: 0; background: none; box-shadow: none; }
+.wb-pane--about .rail-card + .rail-card { border-top: 1px solid var(--line); }
+.wb-pane--about .rail-card:first-child > .rail-h { display: none; }
+.wb-pane--about .rail-h { margin: 0 0 8px; color: var(--ink-2); font-size: 12.5px; font-weight: 600; }
+.wb-pane--about .rail-h a { font-size: 12px; }
+.wb-pane--about .kv { gap: 7px 14px; font-size: 13px; }
+.wb-pane--about .muted { margin: 0; font-size: 13px; }
+.wb-pane--about .privacy-people { margin: 12px 0 0; }
+.wb-pane--about .privacy-people .opt { margin: 0 0 0 -7px; }
+.wb-pane--about .act-row b { font-size: 13.5px; }
+.wb-pane--about .side-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.wb-pane--about .side-acts .btn { width: auto; gap: 6px; padding: 5px 10px; border-radius: 8px; font-size: 12.5px; }
+.wb-pane--about .side-acts .btn svg.i { width: 14px; height: 14px; }
 /* Its terminal and its preview fill the pane, edge to edge. */
 .wb-pane--terminal, .wb-pane--preview { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
 .term-pane { display: flex; flex: 1; flex-direction: column; min-height: 0; }
