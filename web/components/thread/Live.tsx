@@ -139,26 +139,29 @@ export function StepLi({ st, going }: { st: Step; going: boolean }) {
   );
 }
 
-// A card's live line opened to its steps: read from its machine then, and again as it starts another or ends one.
-function useCardSteps(s: Thread, on: boolean): StepsRead | null {
-  const live = useNowOf(s.id);
-  const v = `${live?.steps}|${live?.step?.at || ""}|${!!live?.step?.done}`;
-  const got = useLiveUi((u) => u.lsteps[s.id]);
+// A thread's steps, read from its machine while `on`, and again when `v` (what it's doing now) changes.
+export function useStepsOf(id: string, v: string, on: boolean): StepsRead | null {
+  const got = useLiveUi((u) => u.lsteps[id]);
   useEffect(() => {
-    if (!on || L().lsteps[s.id]?.v === v) return;
-    putIn("lsteps", s.id, { ...L().lsteps[s.id], v });
-    fetch(`/api/sessions/${encodeURIComponent(s.id)}/steps`)
+    if (!on || L().lsteps[id]?.v === v) return;
+    putIn("lsteps", id, { ...L().lsteps[id], v });
+    fetch(`/api/sessions/${encodeURIComponent(id)}/steps`)
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
-        const was = L().lsteps[s.id];
-        putIn("lsteps", s.id, res.ok ? { ...body, v } : { ...was, error: was?.steps ? null : body.error || "Couldn't read its steps." });
+        const was = L().lsteps[id];
+        putIn("lsteps", id, res.ok ? { ...body, v } : { ...was, error: was?.steps ? null : body.error || "Couldn't read its steps." });
       })
       .catch(() => {
-        const was = L().lsteps[s.id];
-        putIn("lsteps", s.id, { ...was, error: was?.steps ? null : "Couldn't read its steps." });
+        const was = L().lsteps[id];
+        putIn("lsteps", id, { ...was, error: was?.steps ? null : "Couldn't read its steps." });
       });
-  }, [on, v, s.id]);
+  }, [on, v, id]);
   return got || null;
+}
+export const liveV = (live: Live | null | undefined) => `${live?.steps}|${live?.step?.at || ""}|${!!live?.step?.done}`;
+// A card's live line opened to its steps: read from its machine then, and again as it starts another or ends one.
+function useCardSteps(s: Thread, on: boolean): StepsRead | null {
+  return useStepsOf(s.id, liveV(useNowOf(s.id)), on);
 }
 // Its latest steps, over its live line once you open it: what you'd see scrolling by in its terminal. On its page
 // and in a threads bar, the ones those keep as they come; on a card, read when you open it.

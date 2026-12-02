@@ -7,8 +7,8 @@ import { useMemo, useState } from "react";
 import { waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, clock, hueVars, plural } from "../../lib/format.ts";
-import { allRows, threadRow, useApp } from "../../lib/store.ts";
-import { STATE_WORDS, SUB_KINDS, dockOrder, hasCard, hrefOf, runs, subLine, subsOf } from "../../lib/subs.ts";
+import { agentOf, allRows, threadRow, useApp } from "../../lib/store.ts";
+import { STATE_WORDS, SUB_KINDS, dockOrder, fullName, hasCard, hrefOf, runs, subLine, subsOf } from "../../lib/subs.ts";
 import { guestHostId, guestsOn } from "../post/PostHead.tsx";
 import type { Sub, SubKind } from "../../lib/subs.ts";
 import { toast } from "../../lib/toast.ts";
@@ -40,14 +40,12 @@ export function useSubs(s: Thread): Sub[] {
     const roster = s.talk ? [] : guestsOn(detail || s);
     const guests = roster.map((g) => ({ ...g, ...(rows[g.id] || more[g.id] || {}), live: g.live, at: (g as { at?: string }).at }) as Thread);
     if (!s.talk) for (const r of allRows({ rows, more } as never)) if (guestHostId(r) === s.id && !guests.some((g) => g.id === r.id)) guests.push(r);
-    return subsOf(s, { started, launches, messages, guests });
+    return subsOf(s, { started, launches, messages, guests, agentName: (id) => agentOf(id).name });
   }, [s, detail, rows, more, launches]);
 }
 
 export const KIND_ICON: Record<SubKind, IconName> = { side: "side", task: "next", guest: "agents", subagent: "bot", command: "terminal", monitor: "eye", process: "gauge" };
 export const dotOf = (x: Sub) => (x.state === "needs" ? "wait" : runs(x) ? "run" : x.state === "done" ? "ok" : x.state === "failed" ? "error" : "off");
-// Its name on a row: a thread goes by its label too, as threads do.
-const nameOf = (x: Sub) => (x.thread ? `${x.thread.label}: ${x.title}` : x.title);
 
 // Stop, on the row and on its page: a thread of its own stops as any thread does, a command, a monitor or a process
 // through its parent's machine. Stopped, its row goes (or ends) when that machine next says so.
@@ -62,7 +60,7 @@ export function SubStop({ parent, x, big = false }: { parent: Thread; x: Sub; bi
       type="button"
       data-sub-stop={x.id}
       disabled={stopping}
-      title={x.thread ? `Stop ${x.thread.label}` : x.left ? "Stop it, and everything it started. Its agent hears you stopped it." : x.worker ? "Stop this subagent after the step it's on. Its agent hears you stopped it." : "Stop it. Its agent hears you stopped it."}
+      title={x.thread ? `Stop ${x.name}` : x.left ? "Stop it, and everything it started. Its agent hears you stopped it." : x.worker ? "Stop this subagent after the step it's on. Its agent hears you stopped it." : "Stop it. Its agent hears you stopped it."}
       aria-label={stopping ? "Stopping" : "Stop"}
       onClick={async (e) => {
         e.preventDefault();
@@ -129,7 +127,7 @@ export function SubRow({ parent, x }: { parent: Thread; x: Sub }) {
     <>
       <span className={`rt-dot rt-dot--${dotOf(x)}`} />
       <span className="sr-t">
-        <b title={nameOf(x)}>{nameOf(x)}</b>
+        <b title={fullName(x)}>{fullName(x)}</b>
         <small className={x.state === "failed" ? "err" : undefined} title={line}>
           {line === kind ? kind : `${kind} · ${line}`}
         </small>
@@ -151,9 +149,9 @@ export function SubRow({ parent, x }: { parent: Thread; x: Sub }) {
   );
 }
 
-// The Subthreads dock, by the reply box: what runs with no card in the conversation (a guest), during its turn too,
-// then those that ended, folded. A subthread with a card has its Stop there, so it isn't here twice. With none
-// running it's gone: the side column lists them all.
+// The Subthreads dock, by the reply box: what runs with no card in the conversation (one with no start to place it
+// by), during its turn too, then those that ended, folded. A subthread with a card has its Stop there, so it isn't
+// here twice. With none running it's gone: the side column lists them all.
 export function SubDock({ s }: { s: Thread }) {
   const subs = useSubs(s);
   const [open, setOpen] = useState(false);
@@ -198,7 +196,7 @@ export function SubMark({ parent, x }: { parent: Thread; x: Sub }) {
         ↳
       </span>
       <span className={`rt-dot rt-dot--${dotOf(x)}`} />
-      <b title={nameOf(x)}>{x.thread ? x.thread.label : x.title}</b>
+      <b title={fullName(x)}>{x.name}</b>
       <small className={x.state === "failed" ? "err" : undefined} title={say}>
         {x.thread ? `${SUB_KINDS[x.kind]} · ${say}` : say}
       </small>
@@ -214,11 +212,13 @@ export function SubMark({ parent, x }: { parent: Thread; x: Sub }) {
     </span>
   );
 }
-// Those its agent started together, under its avatar, as its own line in the conversation: a card each.
+// Those its agent started together, under its avatar, as its own line in the conversation: a card each. A guest's
+// is under its own agent's.
 export function SubMarks({ parent, list, more, at }: { parent: Thread; list: Sub[]; more?: boolean; at: string }) {
+  const agent = list[0]?.kind === "guest" ? list[0].thread?.agent || parent.agent : parent.agent;
   return (
-    <div className={`cmt cmt-agent cmt-marks${more ? " is-more" : ""}`} style={hueVars(parent.agent)}>
-      <Avatar agent={parent.agent} size="av--sm" />
+    <div className={`cmt cmt-agent cmt-marks${more ? " is-more" : ""}`} style={hueVars(agent)}>
+      <Avatar agent={agent} size="av--sm" />
       <div className="cmt-wide">
         <div className="subx-list">
           {list.map((x) => (
@@ -277,7 +277,7 @@ export function SubsLine({ s }: { s: Thread }) {
   const on = subs.filter(runs);
   const fresh = subs.filter((x) => !runs(x) && x.kind !== "guest" && x.thread?.unread);
   if (!on.length && !fresh.length) return null;
-  const name = (x: Sub) => (x.thread ? x.thread.label : x.title);
+  const name = (x: Sub) => x.name;
   const one = on.length + fresh.length === 1 ? on[0] || fresh[0] : null;
   const head = on.length ? `${plural(on.length, "subthread")} running` : `${fresh.map(name).join(", ")} replied`;
   const rest = [on.map(name).join(", "), on.length && fresh.length ? `${fresh.map(name).join(", ")} replied` : ""].filter(Boolean).join(" · ");

@@ -131,11 +131,12 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
       <span>Raw output</span>
     </label>
   ) : null;
-  // Its subthreads, where each started: a line each (what you sent on the side has its own, under it; a guest's words
-  // are in the conversation already). Those started together, one block.
+  // Its subthreads, where each started: a card each (what you sent on the side has its own, under it; a guest's is
+  // under what you first wrote to it, its words in the conversation already). Those started together, one block.
   const subs = useSubs(t);
   const ids = new Set(s.messages.map((m) => m.id));
   const marked = subs.filter((x) => hasCard(x) && !(x.kind === "side" && x.from && ids.has(x.from)));
+  const placed = (x: Sub) => (x.kind === "guest" && s.messages.find((m) => m.guest === x.thread.id && m.from === "human")?.at) || x.started;
   // What you sent on the side whose subthread is still going: its card is under it.
   const going = new Set(subs.filter((x) => x.kind === "side" && runs(x) && x.from).map((x) => x.from));
   // Its agent's pictures in its replies (msg-pics.ts).
@@ -144,14 +145,15 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
     ...said.map((m, i): Item => ({ at: m.at, agent: m.from !== "human", said: true, m, i })),
     ...(thinking ? workNotes : []).map((st): Item => ({ at: st.at, agent: true, say: st })),
     ...qs.map((x): Item => ({ at: askSpot(x, s.messages), agent: true, open: !x.answered, q: x })),
-    ...marked.map((x): Item => ({ at: x.started, agent: true, subs: [x] })),
+    ...marked.map((x): Item => ({ at: placed(x), agent: true, subs: [x] })),
     ...(diffs ? edits : []).map((st): Item => ({ at: st.at, agent: true, edits: [st] })),
   ]
     .sort((a, b) => a.at.localeCompare(b.at))
-    // Subthreads started one after another share a line, and edits made one after another a bubble.
+    // Subthreads its agent started one after another share a line (a guest's is its own), and edits made one after
+    // another a bubble.
     .reduce<Item[]>((list, c) => {
       const prev = list.at(-1);
-      if (c.subs && prev?.subs) prev.subs.push(...c.subs);
+      if (c.subs && prev?.subs && c.subs[0].kind !== "guest" && prev.subs[0].kind !== "guest") prev.subs.push(...c.subs);
       else if (c.edits && prev?.edits) prev.edits.push(...c.edits);
       else list.push(c);
       return list;

@@ -255,8 +255,8 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
             <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} />
           </Keyed>
           <Keyed k="live">
-            {/* Its subthreads, by the reply box: those running (its guests at work too), during its turn too, and those
-                that ended, folded. */}
+            {/* Its subthreads with no card in the conversation, by the reply box: those running, during its turn too,
+                and those that ended, folded. */}
             <div className="comments">
               <SubDock s={t} />
             </div>

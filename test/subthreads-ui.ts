@@ -190,6 +190,62 @@ for (let i = 0; i < 50 && !landed; i++) {
 check(landed, "what you write there goes to ibis itself");
 check(await until(`(document.querySelector('[data-sub-card="${IBIS}"] .subx-chat')?.innerText || '').includes("Does DOMPurify keep the frame's links?")`), "and shows in its card");
 
+/* ---------- egret: a guest you brought in ---------- */
+
+// An agent you @ in egret's box joins it as a guest, a thread of its own: while it starts it goes by its agent's name,
+// then it's a card under what you wrote to it, which opens to what it said and did, with a box that writes to it.
+const HOME = /Demo agentbook ready.*data in (\S+)\)/.exec(demoLog)?.[1] || "";
+const PIPER = "piper-0000-4000-8000-demo-piper";
+const ASKED = "@Claude is the orders index migration safe to run on a big table?";
+fs.writeFileSync(path.join(HOME, "fake-claude", "next.txt"), PIPER);
+const brought = await js<Json>(`fetch('/api/sessions/${EGRET}/guests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: 'claude', text: ${JSON.stringify(ASKED)} }) }).then((r) => r.json())`);
+check(brought?.ok && brought.guest, "@-ing an agent in egret brings it in");
+check(await load(`/threads/${EGRET}`, `!!document.querySelector('#convo [data-sub-card="${brought.guest}"]')`), "a guest still starting has a card in the conversation");
+check((await text(`[data-sub-card="${brought.guest}"] .subx-t b`)) === "Claude" && (await text(`[data-sub-card="${brought.guest}"] .subx-t small`)).includes("Guest"), "it goes by its agent's name while it starts");
+check(await js(`![...document.querySelectorAll('[data-sub-card], [data-sub]')].some((el) => /\\bnull\\b/.test(el.innerText))`), "no 'null' for a name anywhere");
+check(await js(`!document.querySelector('[data-subs]')`), "and no Subthreads dock: its card is in the conversation");
+
+// It's up: its session says hello, with a turn in its transcript (what it said, between tool steps).
+const at = (ago: number) => new Date(Date.now() - ago * 1000).toISOString();
+const turn = [
+  { type: "user", timestamp: at(60), message: { content: ASKED } },
+  { type: "assistant", timestamp: at(55), message: { content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "db/migrate/0042_orders_index.sql" } }] } },
+  { type: "user", timestamp: at(54), message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } },
+  { type: "assistant", timestamp: at(50), message: { content: [{ type: "text", text: "It builds the index without CONCURRENTLY, so it locks writes." }] } },
+  { type: "assistant", timestamp: at(45), message: { content: [{ type: "tool_use", id: "t2", name: "Grep", input: { pattern: "CONCURRENTLY" } }] } },
+  { type: "user", timestamp: at(44), message: { content: [{ type: "tool_result", tool_use_id: "t2", content: "ok" }] } },
+  { type: "assistant", timestamp: at(40), message: { content: [{ type: "tool_use", id: "t3", name: "Read", input: { file_path: "db/migrate/0041_users.sql" } }] } },
+  { type: "user", timestamp: at(39), message: { content: [{ type: "tool_result", tool_use_id: "t3", content: "ok" }] } },
+];
+const tfile = path.join(HOME, "piper.jsonl");
+fs.writeFileSync(tfile, turn.map((e) => JSON.stringify(e)).join("\n") + "\n");
+const api = (p: string, body: unknown) => fetch(BASE + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+const platform = path.join(HOME, "dev", "platform");
+await api("/api/hello", { proc: "demo-piper", label: "piper", agent: "Claude", session_id: PIPER, transcript: tfile, cwd: platform, root: platform, host: "hervalm5", pid: 1010 });
+await api("/api/procs/demo-piper/messages", { from: "human", via: "terminal", text: ASKED, at: at(60) });
+await api("/api/procs/demo-piper/status", { state: "working", turn: "start" });
+check(await load(`/threads/${EGRET}`, `!!document.querySelector('#convo [data-sub-card="${PIPER}"]')`), "once it's up, its card is its thread's");
+check((await text(`[data-sub-card="${PIPER}"] .subx-t b`)) === "piper", "it goes by its thread's label");
+check(await js(`(() => { const card = document.querySelector('#convo [data-sub-card="${PIPER}"]').closest('.cmt'); const prev = card.previousElementSibling; return !!prev?.matches('[data-msg]') && prev.innerText.includes('orders index migration'); })()`), "its card is right under what you wrote to it");
+check(!(await open(PIPER)) && (await js(`!!document.querySelector('[data-sub-card="${PIPER}"] .subx-h [data-sub-stop="${PIPER}"]')`)), "it starts closed, with Stop on its line while it works");
+await click(`[data-sub-card="${PIPER}"] [data-sub-toggle]`);
+check(await until(`!!document.querySelector('[data-sub-card="${PIPER}"] li.said')`), "open, it reads its steps");
+check((await text(`[data-sub-card="${PIPER}"] li.said`)).includes("without CONCURRENTLY"), "what it said shows on its own, as a subagent's does");
+const gbox = `[data-sub-card="${PIPER}"] [data-sub-ask="${PIPER}"] textarea`;
+check((await js<string>(`document.querySelector(${JSON.stringify(gbox)})?.placeholder`)) === "Write to piper", "its box writes to piper");
+await click(gbox);
+await cdp("Input.insertText", { text: "Split it into its own migration" });
+await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+let toGuest = false;
+for (let i = 0; i < 50 && !toGuest; i++) {
+  await sleep(200);
+  const q = await js<Json>(`fetch('/api/q/thread/${PIPER}?n=5').then((r) => r.json())`);
+  toGuest = !!q?.messages?.some((k: string) => q.records[k]?.text === "Split it into its own migration");
+}
+check(toGuest, "what you write there goes to piper itself");
+if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from((await cdp("Page.captureScreenshot", { format: "png", clip: await js(`(() => { const r = document.querySelector('[data-sub-card="${PIPER}"]').closest('.cmt').previousElementSibling.getBoundingClientRect(); const b = document.querySelector('[data-sub-card="${PIPER}"]').getBoundingClientRect(); return { x: r.left - 10, y: r.top + scrollY - 10, width: Math.max(r.width, b.width) + 60, height: b.bottom - r.top + 20, scale: 1 }; })()`) })).result.data, "base64"));
+
 check(!errors.length, `no error on the page${errors.length ? `: ${errors[0]}` : ""}`);
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);

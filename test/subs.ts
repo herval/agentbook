@@ -4,7 +4,7 @@
 // threads go under their parent on the feed and in the sidebar.
 // Run: node test/subs.ts
 
-import { dockOrder, hasCard, nestsUnder, parentOf, runs, saidRuns, subLine, subsOf } from "../web/lib/subs.ts";
+import { dockOrder, fullName, hasCard, nestsUnder, parentOf, runs, saidRuns, subLine, subsOf } from "../web/lib/subs.ts";
 import type { Step, Thread } from "../web/lib/types.ts";
 
 let failures = 0;
@@ -80,12 +80,16 @@ const guests = [
   { id: "l9", agent: "claude", effective: "starting", at: T(28), label: null },
   { id: "l8", agent: "grok", effective: "failed", error: "Grok isn't signed in", at: T(27), label: null },
 ] as unknown as Thread[];
-const gs = subsOf(parent, { started: [side, task], launches: [], messages, guests } as never);
+const NAMES: Record<string, string> = { claude: "Claude", grok: "Grok", codex: "Codex" };
+const gs = subsOf(parent, { started: [side, task], launches: [], messages, guests, agentName: (id: string) => NAMES[id] } as never);
 const g = (id: string) => gs.find((x) => x.id === id);
 check(g("plover")?.kind === "guest" && g("plover").state === "running" && g("plover").now === "Read db/migrate.sql" && g("plover").steps === 3 && g("plover").can.stop && g("plover").can.open === "thread" && g("plover").can.say === "direct" && !g("plover").can.back, "a guest at work is a subthread: what it's on, its steps, Stop, and its own page and box");
 check(g("tern")?.state === "idle" && !g("tern").can.stop && g("tern").started === T(16), "a guest that's done its turn is idle, from when it joined");
 check(g("l9")?.state === "starting" && g("l9").can.open === null && g("l8")?.state === "failed" && g("l8").result === "Grok isn't signed in", "a guest still starting has no page to open yet; one that couldn't start says why");
-check(!hasCard(g("plover")) && hasCard(by("w:ea1")) && hasCard(by("g:bash-9")) && hasCard(by("ibis")), "a guest has no card in the conversation, so the dock has it; everything else has one, so the dock doesn't");
+check(hasCard(g("plover")) && hasCard(g("l9")) && hasCard(by("w:ea1")) && hasCard(by("g:bash-9")) && hasCard(by("ibis")), "a guest has a card in the conversation, as everything else does, so the dock has none of them");
+check(fullName(g("plover")) === "plover: Review the migration" && g("plover").name === "plover", "a guest goes by its thread's label, and what it's about");
+check(g("l9").name === "Claude" && fullName(g("l9")) === "Claude" && !fullName(g("l9")).includes("null"), "a guest still starting has no label yet: it goes by its agent's name");
+check(fullName(by("w:ea1")) === by("w:ea1").title && fullName(by("ibis")).startsWith("ibis: "), "a subagent goes by what it's doing; a side thread by its label and title");
 check(gs.filter((x) => x.kind === "guest").length === 4 && !subsOf({ ...parent, mine: false } as Thread, { guests }).some((x) => x.can.stop || x.can.say), "on a thread you don't own, its guests show, and nothing stops or takes a message");
 const guest = { id: "plover", label: "plover", guest_of: "egret", effective: "working" } as unknown as Thread;
 check(parentOf(guest) === "egret" && nestsUnder(guest, listed(["egret"])) && !nestsUnder({ ...guest, effective: "needs" } as Thread, listed(["egret"])), "a guest goes under the card of the thread it's in, unless it needs you");

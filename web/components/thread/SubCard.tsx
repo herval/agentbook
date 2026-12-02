@@ -1,7 +1,8 @@
 // A subthread where it started in the conversation (SubMarks, SideMark), as a card that opens in place, so what it's
-// doing and what it said read there without its own page. Open, it has a subagent's own words with the tool steps
-// between them folded, what a command printed, what runs in a process, or a thread of its own's latest messages with
-// its question still open; and the box, which writes to it when it takes messages, else to its parent about it. It
+// doing and what it said read there without its own page. Open, it has a subagent's or a guest's own words with the
+// tool steps between them folded (a guest's replies are in the conversation already), what a command printed, what
+// runs in a process, or a thread of its own's latest messages with its question still open; and the box, which
+// writes to it when it takes messages, else to its parent about it. It
 // starts closed, a line with its state, Stop while it runs and how it ended; a click opens it. Its own page (SubPage,
 // or a thread's) is a link away for all of it.
 import { useEffect, useState } from "react";
@@ -10,15 +11,15 @@ import { query } from "../../lib/api.ts";
 import { clock } from "../../lib/format.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
-import { SUB_KINDS, firstPara, hrefOf, runs, saidRuns, subLine } from "../../lib/subs.ts";
+import { SUB_KINDS, firstPara, fullName, hrefOf, runs, saidRuns, subLine } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
-import type { LiveLine, Message, Step, Thread } from "../../lib/types.ts";
+import type { LiveLine, Message, Step, StepsRead, Thread } from "../../lib/types.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { Since } from "../Time.tsx";
 import { AskBlock } from "../post/Ask.tsx";
-import { GoingOut, StepLi, readGoing, useWorkerSteps, workerGoing } from "./Live.tsx";
+import { GoingOut, StepLi, liveV, readGoing, useStepsOf, useWorkerSteps, workerGoing } from "./Live.tsx";
 import { queues } from "./ReplyBox.tsx";
 import { sayToThread } from "./send.ts";
 import { BringBack, SubMeta, SubStop, dotOf } from "./Subs.tsx";
@@ -49,7 +50,8 @@ export function openSubCard(id: string): boolean {
 // that a thread of its own replied. How it ended is beside it (SubMeta), and under it.
 function lineOf(x: Sub, open: boolean): string {
   const kind = SUB_KINDS[x.kind];
-  const say = runs(x) ? (open && !x.thread ? null : subLine(x)) : x.thread?.reply && x.state === "idle" ? "Replied" : null;
+  const steps = !x.thread || (x.kind === "guest" && x.state !== "starting");
+  const say = runs(x) ? (open && steps ? null : subLine(x)) : x.thread?.reply && x.state === "idle" ? "Replied" : null;
   return say && say !== kind ? `${kind} · ${say}` : kind;
 }
 
@@ -57,20 +59,19 @@ function lineOf(x: Sub, open: boolean): string {
 export function SubCard({ parent, x, skip }: { parent: Thread; x: Sub; skip?: string }) {
   const open = useCards((s) => s.open[x.id]) ?? false;
   const href = x.can.open ? hrefOf(parent.id, x) : null;
-  const name = x.thread ? x.thread.label : x.title;
   const toggle = () => setOpen(x.id, !open);
   return (
     <div className={`subx${runs(x) ? " is-on" : ""}${open ? " is-open" : ""}`} data-sub-card={x.id}>
       <div className="subx-h">
         <button className="subx-t" type="button" aria-expanded={open} data-sub-toggle={x.id} onClick={toggle} title={open ? "Close it" : "Open it here"}>
           <span className={`rt-dot rt-dot--${dotOf(x)}`} />
-          <b title={x.thread ? `${x.thread.label}: ${x.title}` : x.title}>{name}</b>
+          <b title={fullName(x)}>{x.name}</b>
           <small>{lineOf(x, open)}</small>
           <SubMeta x={x} />
         </button>
         <SubStop parent={parent} x={x} big={open} />
         {href && (
-          <a className="subx-open btn btn--ic btn--sm" href={href} title={x.thread ? `Open ${x.thread.label}` : "Open it on its own page"} aria-label="Open it on its own page">
+          <a className="subx-open btn btn--ic btn--sm" href={href} title={x.thread ? `Open ${x.name}` : "Open it on its own page"} aria-label="Open it on its own page">
             <Icon name="external" />
           </a>
         )}
@@ -90,6 +91,8 @@ function SubOpen({ parent, x, skip }: { parent: Thread; x: Sub; skip?: string })
     <div className="subx-body">
       {x.worker ? (
         <SubSaid t={parent} x={x} />
+      ) : x.kind === "guest" ? (
+        <GuestSaid x={x} />
       ) : x.going ? (
         <SubOutput t={parent} x={x} />
       ) : x.left ? (
@@ -103,7 +106,7 @@ function SubOpen({ parent, x, skip }: { parent: Thread; x: Sub; skip?: string })
       ) : null}
       {!x.thread && x.result && runs(x) && <p className="subx-res">{x.result}</p>}
       {toParent && <SubAsk t={parent} x={x} compact />}
-      {x.thread && x.can.say === "direct" && <SubBox to={x.thread} label={x.thread.label} placeholder={`Write to ${x.thread.label}`} compact />}
+      {x.thread && x.can.say === "direct" && <SubBox to={x.thread} label={x.name} placeholder={`Write to ${x.name}`} compact />}
       {x.can.back && (
         <div className="st-acts">
           <BringBack parent={parent} x={x} />
@@ -113,18 +116,28 @@ function SubOpen({ parent, x, skip }: { parent: Thread; x: Sub; skip?: string })
   );
 }
 
-/* ---------- a subagent: its words, with the steps between them folded ---------- */
+/* ---------- a subagent or a guest: its words, with the steps between them folded ---------- */
 
-const RUNS_SHOWN = 6;
 function SubSaid({ t, x }: { t: Thread; x: Sub }) {
   const w = x.worker;
   const got = useWorkerSteps(t, w, w.n != null);
+  if (w.n == null) return <p className="muted sub-note">Its steps aren't kept where agentbook can read them.{x.now ? ` It's on: ${x.now}` : ""}</p>;
+  return <SaidSteps x={x} got={got} going={workerGoing(w)} />;
+}
+// A guest's: its own thread's latest turn, read when its card opens and again as it goes on.
+function GuestSaid({ x }: { x: Sub }) {
+  const r = x.thread;
+  const got = useStepsOf(r.id, `${liveV(r.live)}|${r.effective || ""}`, x.state !== "starting");
+  if (x.state === "starting") return <p className="wk-note muted">{x.now || "Starting…"}</p>;
+  return <SaidSteps x={x} got={got} going={runs(x) && x.state !== "needs"} />;
+}
+
+const RUNS_SHOWN = 6;
+function SaidSteps({ x, got, going }: { x: Sub; got: StepsRead | null | undefined; going: boolean }) {
   const [all, setAll] = useState(false);
   const [unfolded, setUnfolded] = useState<Set<number>>(() => new Set());
-  if (w.n == null) return <p className="muted sub-note">Its steps aren't kept where agentbook can read them.{x.now ? ` It's on: ${x.now}` : ""}</p>;
   if (!got?.steps) return <p className="wk-note muted">{got?.error || "Reading its steps…"}</p>;
   if (!got.steps.length) return <p className="wk-note muted">{got.gone ? "Its history is gone: OpenClaw doesn't keep it anymore." : "No steps yet."}</p>;
-  const going = workerGoing(w);
   const list = saidRuns(got.steps, going);
   const from = all ? 0 : Math.max(0, list.length - RUNS_SHOWN);
   const before = (got.n || 0) - got.steps.filter((st) => st.kind === "tool").length; // its machine keeps its latest only

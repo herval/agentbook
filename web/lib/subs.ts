@@ -25,6 +25,8 @@ export interface Sub {
   // for a thread of its own, that thread's id.
   id: string;
   kind: SubKind;
+  // What it goes by: a thread of its own's label (or, while it starts, its agent's name), else what it's about.
+  name: string;
   title: string;
   state: SubState;
   started: string;
@@ -73,9 +75,11 @@ export interface SubsIn {
   messages?: Message[] | null;
   // Its guests still in it, as its roster has them (with what each is doing now), with their rows.
   guests?: Thread[] | null;
+  // An agent's name, for a guest whose thread is still starting (it has no label yet).
+  agentName?: (id: string | null | undefined) => string;
 }
 
-export function subsOf(t: Thread, { started, launches, messages, guests }: SubsIn = {}): Sub[] {
+export function subsOf(t: Thread, { started, launches, messages, guests, agentName }: SubsIn = {}): Sub[] {
   const mine = t.mine !== false;
   const out: Sub[] = [];
   const workers = mine ? t.workers || [] : [];
@@ -90,10 +94,12 @@ export function subsOf(t: Thread, { started, launches, messages, guests }: SubsI
     const reply = r.reply;
     const state = threadState(r);
     if (r.launch) named.add(r.launch);
+    const title = r.title || r.label || "A thread";
     out.push({
       id: r.id,
       kind: side ? "side" : "task",
-      title: r.title || r.label || "A thread",
+      name: r.label || title,
+      title,
       state,
       started: r.side_at || r.started || "",
       ended: state === "idle" ? r.updated || null : null,
@@ -111,10 +117,12 @@ export function subsOf(t: Thread, { started, launches, messages, guests }: SubsI
     if (g.id === t.id || out.some((x) => x.thread?.id === g.id)) continue;
     const state: SubState = g.effective === "starting" ? "starting" : g.effective === "failed" ? "failed" : threadState(g);
     const st = g.live?.step;
+    const name = g.label || agentName?.(g.agent) || "A guest";
     out.push({
       id: g.id,
       kind: "guest",
-      title: g.title || g.label || "A guest",
+      name,
+      title: g.title || name,
       state,
       started: (g as { at?: string }).at || g.started || "",
       ended: state === "idle" ? g.updated || null : null,
@@ -128,15 +136,18 @@ export function subsOf(t: Thread, { started, launches, messages, guests }: SubsI
   // What you sent on the side that hasn't become a thread yet: starting, or couldn't start.
   for (const l of launches || []) {
     if (l.side_of !== t.id || named.has(l.id) || (l.post && threads.some((r) => r.id === l.post)) || l.archived) continue;
-    out.push({ id: `l:${l.id}`, kind: "side", title: firstPara(l.prompt) || "Side thread", state: l.error ? "failed" : "starting", started: l.at || "", result: l.error || null, now: l.error ? null : l.waiting ? `Waits for ${l.waiting}` : l.step || null, from: msgOf(l.id), launch: l, can: { open: null, stop: false, say: null, back: false } });
+    const title = firstPara(l.prompt) || "Side thread";
+    out.push({ id: `l:${l.id}`, kind: "side", name: title, title, state: l.error ? "failed" : "starting", started: l.at || "", result: l.error || null, now: l.error ? null : l.waiting ? `Waits for ${l.waiting}` : l.step || null, from: msgOf(l.id), launch: l, can: { open: null, stop: false, say: null, back: false } });
   }
   // Its subagents.
   for (const w of workers) {
     const state = W_STATE[w.state || ""] || (w.ended ? "done" : "running");
+    const title = w.title || "A subagent";
     out.push({
       id: `w:${w.id}`,
       kind: "subagent",
-      title: w.title || "A subagent",
+      name: title,
+      title,
       state,
       started: w.started || t.started || "",
       ended: w.ended || null,
@@ -158,11 +169,12 @@ export function subsOf(t: Thread, { started, launches, messages, guests }: SubsI
       continue;
     }
     const kind = G_KIND[g.kind] || "command";
-    out.push({ id: `g:${g.id}`, kind, title: g.title || SUB_KINDS[kind], state: "running", started: g.started || t.updated || "", going: g, can: { open: mine && g.out ? "output" : null, stop: mine && !!g.out, say: mine ? "parent" : null, back: false } });
+    const title = g.title || SUB_KINDS[kind];
+    out.push({ id: `g:${g.id}`, kind, name: title, title, state: "running", started: g.started || t.updated || "", going: g, can: { open: mine && g.out ? "output" : null, stop: mine && !!g.out, say: mine ? "parent" : null, back: false } });
   }
   // What it set running on its own, which nothing tracks: its owner's to see and stop.
   if (mine)
-    for (const p of t.left || []) out.push({ id: `p:${p.id}`, kind: "process", title: p.title, state: "running", started: p.started, now: p.now, left: p, can: { open: "process", stop: true, say: "parent", back: false } });
+    for (const p of t.left || []) out.push({ id: `p:${p.id}`, kind: "process", name: p.title, title: p.title, state: "running", started: p.started, now: p.now, left: p, can: { open: "process", stop: true, say: "parent", back: false } });
   return out;
 }
 const runsState = (s: SubState) => s === "starting" || s === "running" || s === "needs";
@@ -181,9 +193,12 @@ function sideFrom(msgs: Message[], r: Thread): string | null {
   return best;
 }
 
-// It has a card where it started in the conversation (SubMarks, or SideMark under what you sent on the side): all
-// but a guest, whose words are there already, and one with no start to place it by. What has a card isn't in the dock.
-export const hasCard = (x: Sub) => !!x.started && x.kind !== "guest";
+// Its name on a row: a thread goes by its label too, as threads do (while one starts, by its agent's name alone).
+export const fullName = (x: Sub) => (x.title && x.title !== x.name ? `${x.name}: ${x.title}` : x.name);
+
+// It has a card where it started in the conversation (SubMarks, SideMark under what you sent on the side, or, for a
+// guest, under what you wrote to it): all but one with no start to place it by. What has a card isn't in the dock.
+export const hasCard = (x: Sub) => !!x.started;
 
 // The dock's order: running first, oldest first; then the ended, newest first.
 export function dockOrder(list: Sub[]): Sub[] {
