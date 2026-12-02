@@ -12,6 +12,7 @@ import { hasCard, runs } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import type { Message, Question, Step, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
+import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { AskBlock, InConvo, askSpot, askerOf } from "../post/Ask.tsx";
 import { Bubble, peekOf } from "./Bubble.tsx";
@@ -87,7 +88,8 @@ interface Item {
   edits?: Step[];
 }
 
-// Thinking, Diffs and Raw output, over its conversation (on its page, at the end of its actions' row; ConvoOpts).
+// Thinking, Diffs and Raw output, over its conversation (on its page, at the end of its actions' row; ConvoOpts): buttons
+// that stay pressed while on.
 // Thinking shows or hides what its agent said while it worked, here and in its steps, on every thread; off, it says
 // how many it hides. Only on a thread whose agent said anything while it worked. Diffs, beside it, shows or hides each
 // edit its agent made, with its diff, where it made it; off, it says how many it hides. Only on a thread whose agent
@@ -100,30 +102,23 @@ export function ConvoOpts({ s, steps, turn = 0 }: { s: ThreadDetail; steps: Step
   const [raw, setRaw] = useRaw();
   const workNotes = saidWhileWorking(s, { steps, turn });
   const thinkSw = steps.some((st) => st.kind === "say") ? (
-    <label className="switch switch--sm" title="What its agent said while it worked, between your message and its reply, here and in its steps. Kept in this browser, for every thread.">
-      <input type="checkbox" role="switch" data-thinking checked={thinking} onChange={(e) => setThinking(e.currentTarget.checked)} />
-      <span className="track" aria-hidden="true" />
-      <span>
-        Thinking{!thinking && workNotes.length ? <small>{workNotes.length} hidden</small> : null}
-      </span>
-    </label>
+    <button type="button" aria-pressed={thinking} data-thinking title="What its agent said while it worked, between your message and its reply, here and in its steps. Kept in this browser, for every thread." onClick={() => setThinking(!thinking)}>
+      <Icon name="comment" />
+      Thinking{!thinking && workNotes.length ? <small>{workNotes.length} hidden</small> : null}
+    </button>
   ) : null;
   const edits = steps.filter(changedFiles);
   const diffSw = edits.length ? (
-    <label className="switch switch--sm" title="Each edit its agent made, with its diff, where it made it. Kept in this browser, for every thread.">
-      <input type="checkbox" role="switch" data-diffs checked={diffs} onChange={(e) => setDiffs(e.currentTarget.checked)} />
-      <span className="track" aria-hidden="true" />
-      <span>
-        Diffs{!diffs ? <small>{edits.length} hidden</small> : null}
-      </span>
-    </label>
+    <button type="button" aria-pressed={diffs} data-diffs title="Each edit its agent made, with its diff, where it made it. Kept in this browser, for every thread." onClick={() => setDiffs(!diffs)}>
+      <Icon name="diff" />
+      Diffs{!diffs ? <small>{edits.length} hidden</small> : null}
+    </button>
   ) : null;
   const rawSw = s.messages.some(hasShape) ? (
-    <label className="switch switch--sm" title="Its agent's replies as it wrote them, instead of their verdict, checks, cards and suggested replies. Kept in this browser, for every thread.">
-      <input type="checkbox" role="switch" data-raw checked={raw} onChange={(e) => setRaw(e.currentTarget.checked)} />
-      <span className="track" aria-hidden="true" />
-      <span>Raw output</span>
-    </label>
+    <button type="button" aria-pressed={raw} data-raw title="Its agent's replies as it wrote them, instead of their verdict, checks, cards and suggested replies. Kept in this browser, for every thread." onClick={() => setRaw(!raw)}>
+      <Icon name="code" />
+      Raw output
+    </button>
   ) : null;
   if (!thinkSw && !diffSw && !rawSw) return null;
   return (
