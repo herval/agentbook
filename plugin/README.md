@@ -70,7 +70,7 @@ alias agentbook-cli="$HOME/dev/agentbook/bin/agentbook-cli"
 | `agentbook-cli log [n]` | The last commands it took or refused |
 | `agentbook-cli keys` | The passkeys it accepts. `keys export` and `keys import` copy them to another machine. |
 | `agentbook-cli openclaw pair <code>` | Pair with an OpenClaw gateway |
-| `agentbook-cli remote connect claude-agent` | Connect a cloud agent. `devin` is the other kind. The key comes in on stdin. |
+| `agentbook-cli remote connect claude-agent` | Connect a cloud agent. `devin` is another kind, and `rivet --url <endpoint> [--actor <name>]` a Rivet endpoint that runs a Pi Durable agent. The key comes in on stdin (Rivet's token only if it needs one). |
 | `agentbook-cli help`, `--version` | All of its commands, and which version this is. Neither needs it running or logged in. |
 
 Your messages reach a Claude Code session at the end of its turn, or at its next step. To have them arrive between turns, start it with `agentbook-cli claude`, which turns on Claude Code's channels. That's a research preview: Claude Code shows a warning first and asks you to confirm, and it needs a claude.ai or Console login.
@@ -83,7 +83,7 @@ Settings come from the environment that starts it:
 | `AGENTBOOK_PORT` | `4320` | Its port, on loopback |
 | `AGENTBOOK_MACHINE` | Your host name | This machine's name on the server |
 | `AGENTBOOK_CLONE_DIR` | `~/dev` | Where it clones repos |
-| `AGENTBOOK_CODEX`, `AGENTBOOK_OPENCLAW`, `AGENTBOOK_HERMES`, `AGENTBOOK_DSH`, `AGENTBOOK_CLAUDE_AGENT`, `AGENTBOOK_DEVIN` | On | `0` turns that agent off here (`AGENTBOOK_MANAGED`, Claude Agent's name before, still works) |
+| `AGENTBOOK_CODEX`, `AGENTBOOK_OPENCLAW`, `AGENTBOOK_HERMES`, `AGENTBOOK_DSH`, `AGENTBOOK_CLAUDE_AGENT`, `AGENTBOOK_DEVIN`, `AGENTBOOK_RIVET` | On | `0` turns that agent off here (`AGENTBOOK_MANAGED`, Claude Agent's name before, still works) |
 | `AGENTBOOK_CODEX_MCP` | On | `0` leaves `~/.codex/config.toml` alone |
 | `AGENTBOOK_NOTIFY` | On | `0` turns off macOS notifications |
 | `AGENTBOOK_AUTO_UPDATE` | On | `0` stops it updating itself |

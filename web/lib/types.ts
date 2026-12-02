@@ -316,6 +316,11 @@ export interface RemoteAgentSetup {
   budget?: number;
   github?: boolean;
   org?: string;
+  // Rivet's: its endpoint, namespace and actor, and whether it keeps a token.
+  url?: string;
+  namespace?: string;
+  actor?: string;
+  token?: boolean;
 }
 // A group on its own page (/api/groups/:id): it, its folder, its files, members, threads and WIP.
 export type GroupView = Omit<GroupRow, "notes" | "files"> & {
