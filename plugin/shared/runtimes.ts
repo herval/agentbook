@@ -3,7 +3,7 @@
 // agent's kind or a thread's runtime, and never compare a runtime's name: a new runtime is an entry here and an
 // adapter in plugin/cli/runtimes/, and nothing else needs to know its name.
 
-export type RuntimeId = "claude-code" | "codex" | "openclaw" | "hermes" | "dsh" | "antigravity" | "grok" | "acp" | "claude-agent" | "devin" | "claude-cloud" | "codex-cloud";
+export type RuntimeId = "claude-code" | "codex" | "openclaw" | "hermes" | "dsh" | "antigravity" | "grok" | "acp" | "claude-agent" | "devin" | "rivet" | "claude-cloud" | "codex-cloud";
 
 export interface RuntimeInstall {
   state: "available" | "installing" | "installed" | "failed";
@@ -113,7 +113,7 @@ export interface RuntimeCaps {
 // for what isn't secret, what it is now (`now`).
 export interface SetupField {
   // What it's sent as.
-  key: "key" | "org" | "github_token" | "budget";
+  key: "key" | "org" | "github_token" | "budget" | "url" | "actor" | "pool";
   label: string;
   // Small, after its label: "optional", "only if the key has several".
   note?: string;
@@ -333,6 +333,29 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
       about: "A service user's key, from Devin's settings. Only threads you start from agentbook show here. {machine} keeps the key: while it's asleep Devin goes on working, and its threads catch up after. Your prompts and repos go to Devin.",
       where: "In Devin's cloud",
       row: [{ key: "budget", set: "up to {v} ACUs a thread", unset: "no limit on a thread" }],
+    },
+  },
+  // Pi Durable agents that run as Rivet Actors (@rivet-dev/pi), on a Rivet endpoint: each thread an actor of its own,
+  // working in that actor's files (or its sandbox), not in a folder or a repo here.
+  rivet: {
+    id: "rivet",
+    name: "Rivet",
+    procs: ["rivet"],
+    caps: { ...LOCAL, discovers: "own", where: "own", localFiles: false, attach: "upload", tools: "none", writesPages: false, guests: false, routines: false },
+    about: "Pi agent on Rivet",
+    setup: {
+      fields: [
+        { key: "url", label: "Endpoint", now: "url", placeholder: "http://localhost:6420", required: true },
+        { key: "key", label: "Token", note: "if the endpoint asks for one", secret: true, saved: "token", placeholder: "sk_…" },
+        { key: "actor", label: "Actor name", note: "optional", now: "actor", placeholder: "agent" },
+        { key: "pool", label: "Pool", note: "optional", now: "pool", placeholder: "default" },
+      ],
+      about: "A Rivet endpoint that runs a [pi() actor](https://rivet.dev/ecosystem/pi-durable/): http://localhost:6420 for a local registry.start(), or [Rivet's form](https://rivet.dev/docs/endpoints/), https://namespace:token@host. The actor's name is the one in setup({ use: { … } }), agent unless you named it otherwise, and its pool is the poolName its runner registers, default unless it set one. Only threads you start from agentbook show here, each an actor of its own. {machine} keeps the token: while it's asleep the actor goes on working, and its threads catch up after. Your prompts go to that endpoint.",
+      where: "On Rivet",
+      row: [
+        { key: "url", set: "at {v}" },
+        { key: "actor", set: "actor {v}" },
+      ],
     },
   },
   "claude-cloud": {

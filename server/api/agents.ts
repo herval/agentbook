@@ -94,7 +94,7 @@ route("POST", "/api/openclaw", async (req, res, { query }) => {
   else if (b.admin) args.admin = true;
   await steer(req, res, D, "openclaw.pair", args, { done: (r) => { const { ok: _, ...rest } = r; return rest; } });
 });
-// A machine's connection to the agents that run on their vendor's computers (Claude Agent, Devin): its key is relayed
+// A machine's connection to the agents that run on their vendor's computers (Claude Agent, Devin) or a Rivet endpoint: its key is relayed
 // to the machine and never kept here.
 route("GET", "/api/remote-agents", async (req, res, { query }) => {
   const D = deviceFor(req, query.get("machine"));
@@ -102,11 +102,11 @@ route("GET", "/api/remote-agents", async (req, res, { query }) => {
   await readOf(res, D, "read.remote", {});
 });
 route("POST", "/api/remote-agents", async (req, res, { query }) => {
-  const b = await readBody<{ machine?: string; vendor?: string; key?: string; org?: string; github_token?: string; budget?: string; disconnect?: boolean }>(req);
+  const b = await readBody<{ machine?: string; vendor?: string; key?: string; org?: string; github_token?: string; budget?: string; url?: string; actor?: string; pool?: string; disconnect?: boolean }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
   if (!D) return fail(res, 403, "Only a machine's owner can do that.");
   const args: Record<string, unknown> = { vendor: str(b.vendor, 20) };
-  for (const k of ["key", "org", "github_token", "budget"]) if (b[k] != null && (b[k] !== "" || k === "github_token")) args[k] = str(b[k], 500);
+  for (const k of ["key", "org", "github_token", "budget", "url", "actor", "pool"]) if (b[k] != null && (b[k] !== "" || k === "github_token")) args[k] = str(b[k], 500);
   if (b.disconnect) args.disconnect = true;
   await steer(req, res, D, "remote.connect", args, { done: (r) => { const { ok: _, ...rest } = r; return rest; } });
 });

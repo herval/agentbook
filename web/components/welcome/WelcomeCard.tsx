@@ -293,7 +293,7 @@ function Pick({ h, rt, machine, here, first, fullscreen, name, username, onPicke
           )}
           {!fullscreen && (
             <div className="ob-more">
-              <b>In the cloud:</b> Claude Agent, Devin · connect them any time, from <a href={setupHref(username, "cloud")}>Agents</a>
+              <b>In the cloud:</b> Claude Agent, Devin, Rivet · connect them any time, from <a href={setupHref(username, "cloud")}>Agents</a>
             </div>
           )}
         </>

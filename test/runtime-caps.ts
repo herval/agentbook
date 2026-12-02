@@ -52,13 +52,13 @@ check(
   all
     .filter((r) => r.setup)
     .map((r) => r.id)
-    .join(",") === "claude-agent,devin",
-  "Claude Agent and Devin are connected by a key, on Settings → Agents",
+    .join(",") === "claude-agent,devin,rivet",
+  "Claude Agent, Devin and Rivet are connected by a key, on Settings → Agents",
 );
 
 // The words the page said of each kind of agent, now its runtime's.
-const KINDS = { "claude-code": "Coding agent in Claude Code", codex: "Coding agent in Codex", openclaw: "Agent in OpenClaw", hermes: "Agent in Hermes", dsh: "Agent in DeepSeek Harness", antigravity: "Coding agent in Antigravity CLI", grok: "Coding agent in Grok CLI", acp: "Coding agent over ACP", "claude-agent": "Agent in Anthropic's cloud", devin: "Agent in Devin's cloud" };
-const KIND_SHORT = { "claude-code": "Claude Code", codex: "Codex", openclaw: "OpenClaw", hermes: "Hermes", dsh: "DeepSeek Harness", antigravity: "Antigravity", grok: "Grok", acp: "ACP Agent", "claude-agent": "Claude Agent", devin: "Devin" };
+const KINDS = { "claude-code": "Coding agent in Claude Code", codex: "Coding agent in Codex", openclaw: "Agent in OpenClaw", hermes: "Agent in Hermes", dsh: "Agent in DeepSeek Harness", antigravity: "Coding agent in Antigravity CLI", grok: "Coding agent in Grok CLI", acp: "Coding agent over ACP", "claude-agent": "Agent in Anthropic's cloud", devin: "Agent in Devin's cloud", rivet: "Pi agent on Rivet" };
+const KIND_SHORT = { "claude-code": "Claude Code", codex: "Codex", openclaw: "OpenClaw", hermes: "Hermes", dsh: "DeepSeek Harness", antigravity: "Antigravity", grok: "Grok", acp: "ACP Agent", "claude-agent": "Claude Agent", devin: "Devin", rivet: "Rivet" };
 const agents = all.filter((r) => r.about);
 check(JSON.stringify(Object.fromEntries(agents.map((r) => [r.id, r.about]))) === JSON.stringify(KINDS), "each kind of agent is what it was, in the same order");
 check(JSON.stringify(Object.fromEntries(agents.map((r) => [r.id, r.name]))) === JSON.stringify(KIND_SHORT), "and so is each one's name");

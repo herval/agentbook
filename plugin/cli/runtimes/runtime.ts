@@ -1,5 +1,5 @@
 // What a runtime is to agentbook-cli: an adapter for one agent framework (Claude Code, Codex,
-// OpenClaw, Hermes, dsh, Antigravity, Claude Agent, Devin, and Claude Code's and Codex's clouds) that knows that framework and
+// OpenClaw, Hermes, dsh, Antigravity, Claude Agent, Devin, Rivet, and Claude Code's and Codex's clouds) that knows that framework and
 // nothing of agentbook's store. It says what happened as events (RuntimeContext.emit), and the threads core
 // (threads.ts) turns them into ops; it does what the core asks (start, send, answer, interrupt) and answers what the
 // daemon reads (a thread's steps, its workers, its files). What only some runtimes do is a facet: an object when it
@@ -235,6 +235,10 @@ export interface SetupValues {
   org?: string;
   github_token?: string;
   budget?: number | null;
+  // Rivet's endpoint, the name of its pi() actor, and the pool its runner registers.
+  url?: string;
+  actor?: string;
+  pool?: string;
 }
 // A slash command a thread can run: its name (without the slash), what it takes (`hint`, and `takes`: "req" for an
 // argument it needs, "opt" for one it may have), and where it's from (built in, a skill's, a plugin's).

@@ -2,7 +2,7 @@ import { isRuntimeId, RUNTIMES } from "../../plugin/shared/runtimes.ts";
 import type { AgentRow } from "./types.ts";
 
 export function isCloudRuntime(kind: unknown): boolean {
-  return isRuntimeId(kind) && RUNTIMES[kind].caps.where === "repo" && !RUNTIMES[kind].caps.localFiles;
+  return isRuntimeId(kind) && (RUNTIMES[kind].caps.where === "repo" || !!RUNTIMES[kind].setup) && !RUNTIMES[kind].caps.localFiles;
 }
 
 // A cloud agent's machine holds credentials. Its threads run in the vendor's cloud.

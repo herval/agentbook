@@ -81,7 +81,7 @@ export const GO_SCREENS: [string, string, IconName, () => string, string, string
   ["connectors", "Connectors", "plug", () => connectorsHref(), "github linear datadog boat integrations", "Your settings"],
   ["settings", "Your settings", "gear", () => myTab("settings"), "account signing in passkeys", "Your profile"],
   ["connect", "Add agents", "plus", () => myTab("agents") + "?open=add", "machine agents install provider openclaw gateway"],
-  ["cloud-agents", "Cloud agents", "cloud", () => myTab("agents") + "?open=cloud", "connect api keys key token devin claude agent"],
+  ["cloud-agents", "Cloud agents", "cloud", () => myTab("agents") + "?open=cloud", "connect api keys key token devin claude agent rivet pi durable"],
   ["addws", "Add a workspace", "plus", () => "#/workspaces/new", "repo folder"],
 ];
 // An icon in a round well, a row's face when it has no avatar or emoji of its own.
