@@ -1,7 +1,7 @@
 // #/ : the Feed (app.ts renderFeed). The composer, and the feed as the server lists it (q/feed), as every page with a
 // feed shows one (FeedStream.tsx); on the right, what's coming up and your tasks.
 import { agentName } from "../../lib/agents.ts";
-import { NARROW, useChrome, useMedia } from "../../lib/chrome.ts";
+import { useChrome } from "../../lib/chrome.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { SCOPE_KEYS } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
@@ -106,7 +106,7 @@ function EmptyFeed({ status }: { status: string }) {
 
 export function Feed() {
   const [viewKept] = usePref("feedView", "cards");
-  const view = feedViewOf(viewKept, true, !useMedia(NARROW));
+  const view = feedViewOf(viewKept);
   // The Workbench is the window's whole width: the menu goes behind ☰, as on a thread's page, and the right column
   // leaves (what needs you is first in its rail).
   if (view === "workbench")

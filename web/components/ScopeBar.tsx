@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from "react
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { agentName, hiddenAgent, workspaces } from "../lib/agents.ts";
-import { NARROW, setChrome, useChrome, useMedia } from "../lib/chrome.ts";
+import { setChrome, useChrome } from "../lib/chrome.ts";
 import { loadFeed } from "../lib/feed.ts";
 import { groupStyle, pageStyle, plural } from "../lib/format.ts";
 import { useDismiss, usePref } from "../lib/hooks.ts";
@@ -441,8 +441,7 @@ function FeedSortMenu({ sort, onPick }: { sort: FeedSort; onPick: (s: FeedSort) 
 }
 
 // How the feed shows, at the bar's end: one button, the icon of the view it shows, with no label, and a menu of the
-// views: a row of buttons was distracting. Inbox and Workbench are the Feed's alone (`inbox`), and Workbench is for a
-// computer's screen: a phone's menu leaves it out.
+// views: a row of buttons was distracting. Inbox and Workbench are the Feed's alone (`inbox`).
 const FEED_VIEWS: [FeedView, IconName, string][] = [
   ["cards", "cards", "Cards"],
   ["compact", "steps", "Compact"],
@@ -453,8 +452,7 @@ const FEED_VIEWS: [FeedView, IconName, string][] = [
 const FEED_ONLY: FeedView[] = ["inbox", "workbench"];
 function FeedViewMenu({ F, inbox }: { F: FeedList | null; inbox: boolean }) {
   const [kept, setView] = usePref("feedView", "cards");
-  const wide = !useMedia(NARROW);
-  const on = feedViewOf(kept, inbox, wide);
+  const on = feedViewOf(kept, inbox);
   const open = useBar((s) => s.open === "view");
   const close = useCallback(() => setBar({ open: null }), []);
   const ref = useDismiss<HTMLDivElement>(open, close);
@@ -474,7 +472,7 @@ function FeedViewMenu({ F, inbox }: { F: FeedList | null; inbox: boolean }) {
       {open && (
         <div className="fb-menu" role="menu" aria-label="Show as">
           <div className="fb-list">
-            {FEED_VIEWS.filter(([k]) => (inbox || !FEED_ONLY.includes(k)) && (wide || k !== "workbench")).map(([k, i, l]) => (
+            {FEED_VIEWS.filter(([k]) => inbox || !FEED_ONLY.includes(k)).map(([k, i, l]) => (
               <button key={k} className={`fb-row fb-row--one${on === k ? " is-on" : ""}`} type="button" role="menuitemradio" aria-checked={on === k} onClick={() => pick(k)}>
                 <span className="fb-mark">
                   <Icon name={i} />

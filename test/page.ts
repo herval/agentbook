@@ -1041,20 +1041,48 @@ await sleep(500);
 const wsStayed = await desktop.js<{ hash: string; wb: boolean; box: string }>(`({ hash: location.hash, wb: !!document.querySelector('.feed-shell--wb'), box: document.querySelector('[data-launch] [contenteditable]')?.textContent || '' })`);
 check(!!wsHref && wsStayed.hash === wsHref && !wsStayed.wb && !wsStayed.box, `a thread started on a workspace's page stays there, not the Workbench (${JSON.stringify({ wsHref, ...wsStayed })})`);
 await desktop.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen'); localStorage.removeItem('agentbook.wbSide'); localStorage.removeItem('agentbook.wbTab');`);
-// Workbench is for a computer's screen: a phone with it picked shows cards, and its view menu leaves it out.
-await iphone.js(`localStorage.setItem('agentbook.feedView', 'workbench')`);
+// Workbench on a phone: the open thread's conversation, the rail and the right pane each a drawer. The rail's button
+// opens the rail, picking a thread there shuts it and opens the thread; ▥ opens the right pane, a tap beside it shuts it.
+await iphone.js(`localStorage.setItem('agentbook.feedView', 'workbench'); localStorage.removeItem('agentbook.wbOpen');`);
 await iphone.load(`${BASE}/#/`);
-let wbPhone = { wb: true, cards: 0 };
-for (let i = 0; i < 50; i++) {
-  wbPhone = await iphone.js<typeof wbPhone>(`({ wb: !!document.querySelector('.wb, .feed-shell--wb'), cards: document.querySelectorAll('article[data-thread]').length })`);
-  if (!wbPhone.wb && wbPhone.cards) break;
-  await sleep(100);
-}
+const wbPhoneSeen = () => iphone.js<{ wb: string; title: string; railOpen: boolean; railInert: boolean; side: boolean; scrim: boolean; open: string; rows: string[] }>(`({
+  wb: document.querySelector('.wb')?.className || '',
+  title: document.querySelector('.wb-mid .wb-title')?.textContent?.trim() || '',
+  railOpen: !!document.querySelector('.wb-railbox.is-open'),
+  railInert: !!document.querySelector('.wb-railbox')?.inert,
+  side: !!document.querySelector('.wb-side'),
+  scrim: !!document.querySelector('.wb-scrim'),
+  open: document.querySelector('.wb-rail [aria-current]')?.getAttribute('data-wb-row') || '',
+  rows: [...document.querySelectorAll('.wb-rail [data-wb-row]')].map((el) => el.getAttribute('data-wb-row') || ''),
+})`);
+const wbPhoneWait = async (ok: (v: Awaited<ReturnType<typeof wbPhoneSeen>>) => boolean) => {
+  let v = await wbPhoneSeen();
+  for (let i = 0; i < 40 && !ok(v); i++) {
+    await sleep(100);
+    v = await wbPhoneSeen();
+  }
+  return v;
+};
+const wbP0 = await wbPhoneWait((v) => !!v.title && v.rows.length > 2);
+check(wbP0.wb.includes("wb--raildrawer") && wbP0.wb.includes("wb--sidedrawer") && !!wbP0.title && wbP0.railInert && !wbP0.railOpen && !wbP0.side, `a phone with Workbench picked shows the open thread, its rail and right pane as shut drawers (${JSON.stringify({ ...wbP0, rows: wbP0.rows.length })})`);
+await iphone.click(".wb-railbtn");
+const wbP1 = await wbPhoneWait((v) => v.railOpen);
+await sleep(300); // it slides in
+const wbPick = wbP0.rows.find((r) => r !== wbP0.open && !r.startsWith("launch:")) || "";
+await iphone.click(`.wb-rail [data-wb-row="${wbPick}"]`);
+const wbP2 = await wbPhoneWait((v) => !v.railOpen && v.open === wbPick);
+check(wbP1.railOpen && !wbP1.railInert && wbP1.scrim && !wbP2.railOpen && wbP2.railInert && wbP2.open === wbPick, `on a phone the Workbench's rail opens from its button, and picking a thread there shuts it and opens the thread (${JSON.stringify({ opened: wbP1.railOpen, picked: wbPick, open: wbP2.open, shut: !wbP2.railOpen })})`);
+await iphone.click('.wb-acts [aria-label="Right pane"]');
+const wbP3 = await wbPhoneWait((v) => v.side);
+await sleep(300);
+// beside the drawer: the scrim's strip at the screen's left edge
+for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await iphone.cdp("Input.dispatchMouseEvent", { type, x: 10, y: 500, button: "left", clickCount: type === "mouseMoved" ? 0 : 1 });
+const wbP4 = await wbPhoneWait((v) => !v.side);
 await iphone.click('.fb-show .fb-opt');
 await sleep(150);
 const wbPhoneMenu = await iphone.js<string[]>(`[...document.querySelectorAll('.fb-show .fb-row')].map((el) => el.textContent?.trim() || '')`);
-check(!wbPhone.wb && wbPhone.cards > 0 && wbPhoneMenu.length > 0 && !wbPhoneMenu.includes("Workbench"), `a phone with Workbench picked shows cards, and its view menu has no Workbench (${JSON.stringify({ ...wbPhone, menu: wbPhoneMenu })})`);
-await iphone.js(`localStorage.removeItem('agentbook.feedView')`);
+check(wbP3.side && wbP3.scrim && !wbP4.side && !wbP4.scrim && wbPhoneMenu.includes("Workbench"), `on a phone ▥ opens the Workbench's right pane as a drawer, a tap beside it shuts it, and the view menu has Workbench (${JSON.stringify({ opened: wbP3.side, shut: !wbP4.side, menu: wbPhoneMenu })})`);
+await iphone.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen');`);
 
 /* ---------- "Just you" posts: mobile composer header, feed card actions, page archive/pin, and guest replies ---------- */
 await iphone.load(`${BASE}/#/`);

@@ -12,12 +12,15 @@
 // bell, a link) opens the thread in it (route.ts followHash); a thread started from its New thread opens in it at
 // once, as launch:<id> until it has its thread. This browser keeps the open thread too (agentbook.wbOpen), for a
 // bare #/, and the right pane's tab (wbTab), whether it shows (wbSide), the widths (wbRailW, wbSideW) and the folded
-// groups (wbFolded); ↑ ↓ move through the rail. It's for a computer's screen: on a phone the Feed shows cards
-// instead (bar/scope.ts feedViewOf).
+// groups (wbFolded); ↑ ↓ move through the rail.
+// A narrower window has the right pane as a drawer over the conversation (SIDE_DRAWER), and a phone the rail too
+// (NARROW): ▥ opens the pane's, the list button at the head's start the rail's, and they shut when you pick something
+// in them, tap beside them or press Esc.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { agentName, threadName, workspaces } from "../../lib/agents.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
+import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { useReadInView } from "../../lib/read.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
@@ -279,8 +282,46 @@ function Grip({ which, box, width, setWidth }: { which: "rail" | "side"; box: Re
   );
 }
 
-// Whether the right pane shows: ▥ in the thread's head hides it and brings it back.
-export const useWbSide = () => usePref("wbSide", true);
+// Below this the right pane is a drawer over the conversation; below NARROW (a phone) the rail is one too.
+export const SIDE_DRAWER = "(max-width: 1180px)";
+// Which drawers are open, for now: a drawer starts shut.
+let drawers = { rail: false, side: false };
+const drawerSubs = new Set<() => void>();
+const setDrawers = (d: Partial<typeof drawers>) => {
+  drawers = { ...drawers, ...d };
+  drawerSubs.forEach((f) => f());
+};
+const onDrawers = (f: () => void) => {
+  drawerSubs.add(f);
+  return () => void drawerSubs.delete(f);
+};
+const useDrawers = () => useSyncExternalStore(onDrawers, () => drawers);
+// Whether the right pane shows, and showing or hiding it (▥ in the thread's head): this browser keeps it where it's a
+// column, and a drawer is open only until you shut it or pick a thread.
+export function useWbSide(): [boolean, (on: boolean) => void] {
+  const [kept, keep] = usePref("wbSide", true);
+  const drawn = useMedia(SIDE_DRAWER);
+  const d = useDrawers();
+  return drawn ? [d.side, (on) => setDrawers({ side: on })] : [kept, keep];
+}
+// The rail's drawer, on a phone: the button at the start of the open thread's head.
+function RailButton() {
+  if (!useMedia(NARROW)) return null;
+  return (
+    <button className="icon-btn wb-railbtn" type="button" title="Threads" aria-label="Show the threads" onClick={() => setDrawers({ rail: true, side: false })}>
+      <Icon name="sidebar" />
+    </button>
+  );
+}
+// A head with just that button, for a pane with no thread in it (a new one, one loading): on a phone only.
+function BareHead() {
+  if (!useMedia(NARROW)) return null;
+  return (
+    <header className="wb-head wb-head--bare">
+      <RailButton />
+    </header>
+  );
+}
 
 export function Workbench({ feed: F, none }: { feed: FeedList | null; none: ReactNode }) {
   const [by, setBy] = usePref("wbGroup", "workspace");
@@ -293,6 +334,9 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
   const [railW, setRailW] = usePref("wbRailW", RAIL.base);
   const [sideW, setSideW] = usePref("wbSideW", SIDE.base);
   const [side] = useWbSide();
+  const sideDrawn = useMedia(SIDE_DRAWER);
+  const railDrawn = useMedia(NARROW);
+  const drawn = useDrawers();
   useApp((st) => st.data?.workspaces); // its groups' names
   const groups = groupsOf(F, by);
   const starting = startingOf(F);
@@ -315,7 +359,11 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
     history.replaceState(null, "", href);
     followHash();
   };
-  const pick = (id: string) => setOpen(id);
+  // Picking in the rail's drawer shuts it, to show what you picked.
+  const pick = (id: string) => {
+    setOpen(id);
+    setDrawers({ rail: false });
+  };
   // Archiving a row takes it off the rail: the open one's, the row below it opens (else the one above), as in a mail
   // inbox.
   const archive = async (t: Thread) => {
@@ -344,6 +392,7 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
   at.current = { shown, current, setOpen };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && (drawers.rail || drawers.side)) return setDrawers({ rail: false, side: false });
       if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       const el = e.target as HTMLElement | null;
       if (el?.closest("input, textarea, select, [contenteditable], .xterm, [role=menu]")) return;
@@ -369,7 +418,7 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
   }, [current, all.length]);
   const head = (
     <div className="wb-rail-h">
-      <button className={`wb-newbtn${writing ? " is-on" : ""}`} type="button" title="Start a thread" aria-current={writing ? "true" : undefined} onClick={() => setOpen("new")}>
+      <button className={`wb-newbtn${writing ? " is-on" : ""}`} type="button" title="Start a thread" aria-current={writing ? "true" : undefined} onClick={() => pick("new")}>
         <Icon name="pencil" />
         New thread
       </button>
@@ -383,8 +432,9 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
       </span>
     </div>
   );
+  const railShut = railDrawn && !drawn.rail;
   const list = (
-    <div className="wb-railbox">
+    <div className={`wb-railbox${railDrawn && drawn.rail ? " is-open" : ""}`} inert={railShut} aria-hidden={railShut || undefined}>
       {head}
       <div className="wb-rail" ref={rail}>
         {starting.length ? (
@@ -405,11 +455,15 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
     </div>
   );
   const sized = { "--wb-rail": `${clampW(railW, RAIL)}px`, "--wb-side": `${clampW(sideW, SIDE)}px` } as React.CSSProperties;
+  const scrim = (railDrawn && drawn.rail) || (sideDrawn && side && !!open);
+  const cls = `wb${side && open && !sideDrawn ? "" : " wb--noside"}${sideDrawn ? " wb--sidedrawer" : ""}${railDrawn ? " wb--raildrawer" : ""}`;
   return (
-    <div className={`wb${side && open ? "" : " wb--noside"}`} ref={box} style={sized}>
+    <div className={cls} ref={box} style={sized}>
       {list}
+      {scrim ? <div className="wb-scrim" aria-hidden="true" onClick={() => setDrawers({ rail: false, side: false })} /> : null}
       {writing ? (
         <div className="wb-mid wb-new">
+          <BareHead />
           <div className="wb-new-in">
             <h2 className="wb-title wb-hello">Start a thread</h2>
             <Composer onStarted={(lid) => setOpen(lid ? `launch:${lid}` : "")} />
@@ -421,7 +475,8 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
         <WbOpen key={open} id={open} grip={<Grip which="side" box={box} width={sideW} setWidth={setSideW} />} />
       ) : (
         <div className="wb-mid">
-          <p className="wb-note muted">Pick a thread on the left.</p>
+          <BareHead />
+          <p className="wb-note muted">{railDrawn ? "Pick a thread from the list." : "Pick a thread on the left."}</p>
         </div>
       )}
     </div>
@@ -439,6 +494,7 @@ function WbLaunch({ id, feed: F, onThread }: { id: string; feed: FeedList | null
   return (
     <div className="wb-mid" style={l ? hueVars(l.agent) : undefined}>
       <header className="wb-head">
+        <RailButton />
         <h2 className="wb-title">{l ? plainMentions(l.prompt.split("\n")[0]) : "New thread"}</h2>
         {l ? (
           <p className="wb-sub">
@@ -470,12 +526,14 @@ function WbOpen({ id, grip }: { id: string; grip: ReactNode }) {
   if (!detail)
     return (
       <div className="wb-mid">
+        <BareHead />
         <p className="wb-note muted">{o?.gone ? "This thread isn't on agentbook any more." : "Loading…"}</p>
       </div>
     );
   if (detail.talk)
     return (
       <div className="wb-mid">
+        <BareHead />
         <p className="wb-note">
           <b>{detail.title}</b> is a thread of yours with several agents. <a href={threadHref(detail.id)}>Open it</a>
         </p>
@@ -513,6 +571,7 @@ function WbChat({ detail }: { detail: ThreadDetail }) {
   return (
     <div className="wb-mid" style={hueVars(s.agent)}>
       <header className="wb-head">
+        <RailButton />
         <h2 className="wb-title" title={s.title || s.label}>
           <Hl text={s.title || s.label} />
         </h2>
@@ -585,6 +644,7 @@ function WbSide({ detail, grip }: { detail: ThreadDetail; grip: ReactNode }) {
   const chg = useApp((st) => (st.open?.id === detail.id ? st.open.chg : null));
   const steps = useApp((st) => (st.open?.id === detail.id ? st.open.steps : null));
   const [kept, setTab] = usePref<string>("wbTab", "");
+  const [, setSide] = useWbSide();
   const t = { ...detail, files: detail.files || [] } as unknown as ThreadX;
   const prs = prsOf(t);
   const changed = !!chg && (chg.files.length > 0 || chg.commits.length > 0 || chg.totals.files > 0);
@@ -621,6 +681,9 @@ function WbSide({ detail, grip }: { detail: ThreadDetail; grip: ReactNode }) {
             {extra}
           </button>
         ))}
+        <button className="icon-btn wb-drawer-x" type="button" title="Close" aria-label="Close the pane" onClick={() => setSide(false)}>
+          <Icon name="x" />
+        </button>
       </div>
       <div className={`wb-pane wb-pane--${tab}`}>
         {tab === "pr" ? (

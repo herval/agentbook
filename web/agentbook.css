@@ -6345,7 +6345,8 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 /* Laid out as Conductor and Claude's desktop app are: the window's whole height under the top bar and the feed's
    filters, and the page itself never scrolls. The threads on a tinted rail, the open one's conversation in a centred
    column with its box floating at its foot, and what it made in a pane on the right. The rail and the pane get wider
-   or narrower by their edges (--wb-rail, --wb-side), and the pane hides behind ▥. A computer's screen only. */
+   or narrower by their edges (--wb-rail, --wb-side), and the pane hides behind ▥. A narrower window has the pane as a
+   drawer over the conversation (.wb--sidedrawer), and a phone the rail too (.wb--raildrawer). */
 body:has(.feed-shell--wb) { height: 100dvh; overflow: hidden; }
 body:has(.feed-shell--wb) #root { display: flex; flex-direction: column; height: 100dvh; }
 body:has(.feed-shell--wb) #root > [data-view] { display: flex; flex: 1; flex-direction: column; min-height: 0; }
@@ -6548,3 +6549,33 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-pane .as-files { margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 .chg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 13px; }
 .chg-head .seg { margin-left: auto; }
+
+/* The drawers: below 1180px the right pane slides over the conversation from the right, below 860px (a phone) the
+   rail from the left too; a scrim behind shuts them. */
+.wb { position: relative; }
+.wb-railbtn, .wb-tabs .wb-drawer-x { display: none; }
+.wb-scrim { position: absolute; inset: 0; z-index: 30; background: rgba(18, 24, 33, 0.28); animation: wb-fade 0.16s ease-out; }
+@keyframes wb-fade { from { opacity: 0; } }
+@keyframes wb-from-right { from { transform: translateX(100%); } }
+.wb--sidedrawer .wb-side { position: absolute; top: 0; right: 0; bottom: 0; z-index: 40; width: min(var(--wb-side), 92%); border-left: 0; box-shadow: -10px 0 32px rgba(18, 24, 33, 0.16); animation: wb-from-right 0.2s ease-out; }
+.wb--sidedrawer .wb-tabs .wb-drawer-x { position: sticky; right: 0; display: grid; flex: none; width: 30px; height: 30px; margin-left: auto; background: var(--card); box-shadow: -10px 0 8px var(--card); }
+.wb--sidedrawer .wb-drawer-x svg.i { width: 16px; height: 16px; }
+.wb--raildrawer { grid-template-columns: minmax(0, 1fr); }
+.wb--raildrawer .wb-railbox { position: absolute; top: 0; bottom: 0; left: 0; z-index: 40; width: min(340px, 86%); border-right: 0; box-shadow: 10px 0 32px rgba(18, 24, 33, 0.16); transform: translateX(-104%); transition: transform 0.2s ease-out; }
+.wb--raildrawer .wb-railbox.is-open { transform: none; }
+.wb--raildrawer .wb-grip { display: none; }
+.wb--raildrawer .wb-new { grid-column: 1 / -1; }
+.wb--raildrawer .wb-railbtn { display: grid; flex: none; width: 34px; height: 34px; margin-left: -4px; }
+.wb--raildrawer .wb-railbtn svg.i { width: 18px; height: 18px; }
+.wb--raildrawer .wb-head { gap: 6px; padding: 0 6px 0 10px; }
+.wb--raildrawer .wb-sub :is(.wb-who, .wb-br) { display: none; }
+.wb--raildrawer .wb-chat { padding: 4px 14px 12px; }
+.wb--raildrawer .wb-reply { padding: 0 8px 8px; }
+.wb--raildrawer .wb-chat .cmt:has(> .av.you) > .cmt-wide { max-width: 90%; }
+.wb--raildrawer .wb-new-in { padding: 8vh 14px 28px; }
+.wb--raildrawer .wb-note { padding: 20px 16px; }
+/* no pointer to hover with: a row's Archive shows all along, over its time */
+@media (hover: none) {
+  .wb-arch { display: grid; }
+  .wb-rowbox .wb-meta time { visibility: hidden; }
+}
