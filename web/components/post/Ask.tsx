@@ -45,14 +45,25 @@ export const answerQ = (id: string, body: { value?: string; skip?: boolean; mode
 const useMulti = create<Record<string, string[]>>(() => ({}));
 
 // What a question is about, as it is (the command, the message to send, the link to open), with its URLs as links:
-// every kind of question shows it, not only a yes/no.
-const AskPreview = ({ q }: { q: Question }) =>
+// every kind of question shows it, not only a yes/no, and still once it's answered (Answered).
+export const AskPreview = ({ q }: { q: Question }) =>
   q.preview ? (
     <pre className="cmd">
       <LinkUrls text={q.preview} />
     </pre>
   ) : null;
-const Detail = ({ q }: { q: Question }) => (q.detail ? <p className="ask-text">{q.detail}</p> : null);
+export const Detail = ({ q }: { q: Question }) => (q.detail ? <p className="ask-text">{q.detail}</p> : null);
+// What a question offers to pick, as its buttons say and the answer it sends: a permission prompt's Allow and Deny,
+// an approval's two (Approve and Reject unless it named them), or its options.
+export const choicesOf = (q: Question): { label: string; value: string; detail?: string | null }[] =>
+  q.kind === "permission"
+    ? [
+        { label: "Allow", value: "allow" },
+        { label: "Deny", value: "deny" },
+      ]
+    : q.kind === "approve"
+      ? [q.options[0]?.label || "Approve", q.options[1]?.label || "Reject"].map((x) => ({ label: x, value: x }))
+      : (q.options || []).map((o) => ({ label: o.label, value: o.label, detail: o.detail }));
 
 export function AskBlock({ q }: { q: Question }) {
   const s = useThreadRow(q.post);
@@ -106,7 +117,7 @@ export function AskBlock({ q }: { q: Question }) {
       </>
     );
   } else if (q.kind === "approve") {
-    const [yes, no] = [q.options[0]?.label || "Approve", q.options[1]?.label || "Reject"];
+    const [yes, no] = choicesOf(q).map((c) => c.label);
     body = (
       <>
         <Detail q={q} />

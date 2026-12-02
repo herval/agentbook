@@ -1,44 +1,59 @@
-// PRIVATE to the talk page (views/thread/TalkPage.tsx), until the thread's conversation has one of its own: a
-// question answered (or closed), in the conversation, with what you picked or said. Ported from the old page's answered().
+// A question answered (or closed), in the conversation (Convo, the talk page, a page's bar): the question as it was
+// asked, with what you picked or said. Ported from the old page's answered().
 import { agentName, typedIn } from "../../lib/agents.ts";
 import { clock, hueVars } from "../../lib/format.ts";
 import type { Question, Thread } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
+import { AskPreview, choicesOf, Detail } from "../post/Ask.tsx";
+
+// Why it closed with no answer of yours.
+const closedBy = (q: Question, s: Thread) =>
+  q.by === "skipped" ? "You skipped this" : q.by === "terminal" ? `Answered in ${typedIn(s)}` : q.by === "gone" ? "Closed when the agent finished" : q.by === "stopped" ? "Closed when you stopped it" : q.by === "archived" ? "Closed when you archived it" : q.by === "comment" ? "You wrote to it instead" : q.by === "replaced" ? "It asked again" : q.by === "expired" ? `Left to ${typedIn(s)} after a day` : "Closed";
+
+// Whether you picked this one: several at once are sent joined by ", " (AskBlock).
+const isPicked = (q: Question, value: string) => q.value != null && (q.value === value || (q.kind === "multi" && `, ${q.value}, `.includes(`, ${value}, `)));
 
 export function Answered({ q, s }: { q: Question; s: Thread }) {
-  const value = q.value ?? (q.by === "skipped" ? "You skipped this" : q.by === "terminal" ? `Answered in ${typedIn(s)}` : q.by === "gone" ? "Closed when the agent finished" : q.by === "stopped" ? "Closed when you stopped it" : q.by === "archived" ? "Closed when you archived it" : "Closed");
-  // Set aside by what you wrote on the post instead of answering.
-  const aside =
-    q.by === "comment" ? (
-      <p className="answer">
-        <span className="muted">You wrote to it instead</span>
-      </p>
-    ) : null;
-  const opts = q.options?.length ? (
-    <>
-      <div className="poll">
-        {q.options.map((o) => (
-          <span className={`poll-opt ${o.label === q.value ? "is-picked" : ""}`} key={o.label}>
-            <b>{o.label}</b>
-            {o.label === q.value && <span className="pick">{q.by === "default" ? "Its pick, when time ran out" : "You picked this"}</span>}
-          </span>
-        ))}
-      </div>
-      {aside}
-    </>
-  ) : (
-    aside || <p className="answer">{q.kind === "permission" ? (q.value === "allow" ? (q.by === "mode" ? "Allowed, as it moves to Full access" : "You allowed it") : q.value === "deny" ? "You denied it" : value) : q.by === "skipped" ? <span className="muted">{value}</span> : <b>{value}</b>}</p>
-  );
+  const choices = choicesOf(q);
+  const picked = choices.filter((c) => isPicked(q, c.value));
+  // Who picked it, on the option picked: you, the default when time ran out, a switch to Full access that let
+  // through what it was asking, or you with Allow + Auto.
+  const note = q.by === "default" ? "Its pick, when time ran out" : q.by === "mode" ? "As it moved to Full access" : q.mode ? `You picked this, with ${q.mode === "auto" ? "Auto" : q.mode}` : "You picked this";
+  // What it got that isn't one of them: your own words, a file's name; or why it closed without an answer.
+  const said = q.value != null && !picked.length ? <b>{q.value}</b> : q.value == null ? <span className="muted">{closedBy(q, s)}</span> : null;
   return (
-    <div className="cmt cmt-agent" style={hueVars(s.agent)}>
+    <div className="cmt cmt-agent" style={hueVars(s.agent)} data-answered={q.id}>
       <Avatar agent={s.agent} size="av--sm" />
       <div className="cmt-wide">
         <div className="cmt-bub cmt-ask">
           <b>
-            {agentName(s.agent)} <span className="via">asked you</span>
+            {agentName(s.agent)} <span className="via">{q.kind === "permission" ? `wanted to use ${q.tool_name || "a tool"}` : "asked you"}</span>
           </b>
-          <p>{q.title}</p>
-          {opts}
+          {/* A permission prompt's title (“Allow Bash?”) is what its Allow and Deny say, as on the open one. */}
+          {q.kind !== "permission" && <p>{q.title}</p>}
+          {/* What it said of it and the command (the message, the amount) it showed; a routine's OK keeps its code to
+              the routine's page. */}
+          {!q.routine && (
+            <>
+              <Detail q={q} />
+              <AskPreview q={q} />
+            </>
+          )}
+          {choices.length > 0 && (
+            <div className={`poll${q.kind === "permission" || q.kind === "approve" ? " poll--pair" : ""}`}>
+              {choices.map((c) => {
+                const on = isPicked(q, c.value);
+                return (
+                  <span className={`poll-opt${on ? " is-picked" : ""}`} key={c.value}>
+                    <b>{c.label}</b>
+                    {c.detail && <small>{c.detail}</small>}
+                    {on && <span className="pick">{note}</span>}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+          {said && <p className="answer">{said}</p>}
         </div>
         <div className="cmt-meta">
           <span>{clock(q.asked)}</span>
