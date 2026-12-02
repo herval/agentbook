@@ -1,7 +1,7 @@
 // A thread's conversation on its page: its messages, what its agent said while it worked, its questions (and its
 // guests'), each under the message it goes with (askSpot), one still open answered right there, a line for each
 // subthread its agent started, where it started it (what you sent on the side has its own, under it), and the edits
-// it made, each with its diff. Over it, Thinking, Diffs and Raw output; collapsed to its last three messages unless
+// it made, each with its diff. Over it (on its page, in its actions' row), Thinking, Diffs and Raw output; collapsed to its last three messages unless
 // you ask for all of them.
 import { usePref } from "../../lib/hooks.ts";
 import { clock } from "../../lib/format.ts";
@@ -87,21 +87,17 @@ interface Item {
   edits?: Step[];
 }
 
-// The conversation: `s` with its messages (those queued left out), `steps` its steps (all of them, Thinking or not)
-// and `turn` the turn they're of, `qs` its questions and its guests'. `canWrite`: its lines of diffs take comments.
-export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadDetail; detail: ThreadDetail; steps: Step[]; turn?: number; qs: Question[]; canWrite?: boolean }) {
+// Thinking, Diffs and Raw output, over its conversation (on its page, at the end of its actions' row; ConvoOpts).
+// Thinking shows or hides what its agent said while it worked, here and in its steps, on every thread; off, it says
+// how many it hides. Only on a thread whose agent said anything while it worked. Diffs, beside it, shows or hides each
+// edit its agent made, with its diff, where it made it; off, it says how many it hides. Only on a thread whose agent
+// changed files. Raw output shows its agent's replies as it wrote them, instead of what agentbook draws for them (their
+// verdict, checks, cards, drafts, charts, suggested replies). Only on a thread with a reply that has any. All three kept
+// in this browser.
+export function ConvoOpts({ s, steps, turn = 0 }: { s: ThreadDetail; steps: Step[]; turn?: number }) {
   const [thinking, setThinking] = useThinking();
   const [diffs, setDiffs] = useDiffsShown();
   const [raw, setRaw] = useRaw();
-  const all = useThreadUi((u) => u.convoAll);
-  const q = useChrome((c) => c.q);
-  const t = s as unknown as Thread;
-  // Thinking, over it, shows or hides what its agent said while it worked, here and in its steps, on every thread;
-  // off, it
-  // says how many it hides. Only on a thread whose agent said anything while it worked.
-  // Raw output, beside it, shows its agent's replies as it wrote them, instead of what agentbook draws for them (their
-  // verdict, checks, cards, drafts, charts, suggested replies); kept in this browser too. Only on a thread with a reply
-  // that has any.
   const workNotes = saidWhileWorking(s, { steps, turn });
   const thinkSw = steps.some((st) => st.kind === "say") ? (
     <label className="switch switch--sm" title="What its agent said while it worked, between your message and its reply, here and in its steps. Kept in this browser, for every thread.">
@@ -112,8 +108,6 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
       </span>
     </label>
   ) : null;
-  // Diffs, beside it, shows or hides each edit its agent made, with its diff, where it made it; off, it says how many it
-  // hides. Only on a thread whose agent changed files.
   const edits = steps.filter(changedFiles);
   const diffSw = edits.length ? (
     <label className="switch switch--sm" title="Each edit its agent made, with its diff, where it made it. Kept in this browser, for every thread.">
@@ -131,6 +125,28 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
       <span>Raw output</span>
     </label>
   ) : null;
+  if (!thinkSw && !diffSw && !rawSw) return null;
+  return (
+    <div className="convo-opts">
+      {thinkSw}
+      {diffSw}
+      {rawSw}
+    </div>
+  );
+}
+
+// The conversation: `s` with its messages (those queued left out), `steps` its steps (all of them, Thinking or not)
+// and `turn` the turn they're of, `qs` its questions and its guests'. `canWrite`: its lines of diffs take comments.
+// `opts`: its switches over it (ConvoOpts); off where they go elsewhere, as on its page, in its actions' row.
+export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }: { s: ThreadDetail; detail: ThreadDetail; steps: Step[]; turn?: number; qs: Question[]; canWrite?: boolean; opts?: boolean }) {
+  const [thinking] = useThinking();
+  const [diffs] = useDiffsShown();
+  const [raw] = useRaw();
+  const all = useThreadUi((u) => u.convoAll);
+  const q = useChrome((c) => c.q);
+  const t = s as unknown as Thread;
+  const workNotes = saidWhileWorking(s, { steps, turn });
+  const edits = steps.filter(changedFiles);
   // Its subthreads, where each started: a card each (what you sent on the side has its own, under it; a guest's is
   // under what you first wrote to it, its words in the conversation already). Those started together, one block.
   const subs = useSubs(t);
@@ -175,13 +191,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
   const last = said.length - 1;
   return (
     <>
-      {(thinkSw || diffSw || rawSw) && (
-        <div className="convo-opts">
-          {thinkSw}
-          {diffSw}
-          {rawSw}
-        </div>
-      )}
+      {opts && <ConvoOpts s={s} steps={steps} turn={turn} />}
       <div className="comments" id="convo">
         {more}
         {shown.length ? (

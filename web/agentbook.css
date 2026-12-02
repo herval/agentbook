@@ -410,6 +410,14 @@ button.more-c:hover { text-decoration: underline; }
 .ed-run { margin-top: 8px; font-size: 13px; }
 /* Thinking: over the conversation, on its right, shows or hides those; Raw output, beside it, replies as written. */
 .convo-opts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; margin-top: 6px; }
+/* On a thread's page they end its actions' row, whose buttons keep to their words instead of sharing its width. */
+.post-acts--opts { align-items: center; }
+.post-acts--opts > button, .post-acts--opts > a { flex: none; padding: 7px 12px; }
+.post-acts--opts > .convo-opts { margin: 0 0 0 auto; }
+/* On a phone they don't fit beside them: a line of their own, under them and lined up with them. */
+@media (max-width: 640px) {
+  .post-acts--opts > .convo-opts { flex-basis: 100%; justify-content: flex-start; margin: 0; padding-left: 8px; }
+}
 .convo-opts .switch { align-items: center; gap: 7px; margin: 0; padding: 2px 4px; border: 0; color: var(--ink-2); font-size: 13px; font-weight: 550; }
 .convo-opts .switch small { display: inline; margin: 0 0 0 6px; font-size: 12px; font-weight: 500; }
 .cmt > .cmt-wide { flex: 1; min-width: 0; max-width: 88%; }

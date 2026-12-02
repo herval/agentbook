@@ -1,6 +1,7 @@
 // A thread's buttons (Pin, Watch, Stop, Hide, Archive, and its branch's Delete once it all landed), what its turn
 // ended with (how long it worked, its steps, its files), its card's files that aren't on the messages it shows, the
 // to-dos it keeps for you, and on its page the tasks it's on.
+import type { ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { ago, dur, firstLine, isTalkId, plural, webUrl } from "../../lib/format.ts";
 import { setDraft } from "../../lib/hooks.ts";
@@ -159,7 +160,9 @@ export async function applyCloud(e: React.MouseEvent<HTMLButtonElement>, id: str
   if (r.data?.cmd) await navigator.clipboard?.writeText(r.data.cmd).catch(() => {});
 }
 
-export function Actions({ thread: s, watch = true }: { thread: Thread; watch?: boolean }) {
+// `opts`: on its page, its conversation's switches (ConvoOpts), at the row's end, its buttons kept to their words.
+export function Actions({ thread: s, watch = true, opts }: { thread: Thread; watch?: boolean; opts?: ReactNode }) {
+  const row = opts ? "post-acts post-acts--opts" : "post-acts";
   const stop = !s.talk && stoppable(s) && !showsLive(s) ? <StopButton s={s} className="" /> : null;
   // An archived thread isn't pinned (archiving unpins it), so it has no Pin, as it has no Hide.
   const pin = s.archived && !s.pinned ? null : <Flag s={s} k="pinned" on={!!s.pinned} label={s.pinned ? "Pinned" : "Pin"} icon="pin" />;
@@ -174,25 +177,27 @@ export function Actions({ thread: s, watch = true }: { thread: Thread; watch?: b
   ) : null;
   // Steering is its owner's alone; anyone who can see a post can pin it for themselves, and watch it.
   if (s.mine === false) {
-    if (!pin && !look) return null;
+    if (!pin && !look && !opts) return null;
     return (
-      <div className="post-acts">
+      <div className={row}>
         {pin}
         {look}
+        {opts}
       </div>
     );
   }
   if (s.talk)
     return (
-      <div className="post-acts">
+      <div className={row}>
         {pin}
         {look}
         {archive}
+        {opts}
       </div>
     );
   if (s.rt?.kind === "cloud")
     return (
-      <div className="post-acts">
+      <div className={row}>
         {pin}
         {look}
         <a className="act" href={webUrl(s.rt.url) || "#"} target="_blank" rel="noopener">
@@ -212,16 +217,18 @@ export function Actions({ thread: s, watch = true }: { thread: Thread; watch?: b
         )}
         {hide}
         {archive}
+        {opts}
       </div>
     );
   return (
-    <div className="post-acts">
+    <div className={row}>
       {pin}
       {look}
       {stop}
       {hide}
       {archive}
       <DropButton s={s} />
+      {opts}
     </div>
   );
 }

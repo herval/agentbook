@@ -24,7 +24,7 @@ import { Actions, PostTasks, ThreadTodos } from "../../components/thread/Actions
 import { ROUTINE_HEAD, peekOf, startedFrom, typedText } from "../../components/thread/Bubble.tsx";
 import "../../components/thread/card-parts.tsx";
 import { ChangesSection } from "../../components/thread/Changes.tsx";
-import { Convo, useThinking } from "../../components/thread/Convo.tsx";
+import { Convo, ConvoOpts, useThinking } from "../../components/thread/Convo.tsx";
 import { writable } from "../../components/thread/diff-view.tsx";
 import { FileChip } from "../../components/thread/FileChip.tsx";
 import { WithRow } from "../../components/thread/Guests.tsx";
@@ -245,14 +245,15 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
           <Keyed k="people">
             <PeopleLane id={t.id} mine={detail.mine !== false} />
           </Keyed>
-          {/* Its actions (Pin, Hide, Archive), then its conversation, collapsed to its last three, and the box to
-              reply, in the page, on a phone as on a computer, its actions before the messages. No life strip or
-              steps-and-files line over them, as its card on the feed has: its Steps, Time and Changes say the same. */}
+          {/* Its actions (Pin, Hide, Archive) with its conversation's switches (Thinking, Diffs, Raw output) at the
+              row's end, then its conversation, collapsed to its last three, and the box to reply, in the page, on a
+              phone as on a computer, its actions before the messages. No life strip or steps-and-files line over
+              them, as its card on the feed has: its Steps, Time and Changes say the same. */}
           <Keyed k="acts">
-            <Actions thread={t} watch={false} />
+            <Actions thread={t} watch={false} opts={<ConvoOpts s={s} steps={allSteps} turn={steps?.turn} />} />
           </Keyed>
           <Keyed k="convo">
-            <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} />
+            <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} opts={false} />
           </Keyed>
           <Keyed k="live">
             {/* Its subthreads with no card in the conversation, by the reply box: those running, during its turn too,
