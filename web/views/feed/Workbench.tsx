@@ -36,7 +36,7 @@ import { InConvo, WaitingElsewhere, threadQs, waitsElsewhere } from "../../compo
 import { Hl } from "../../components/post/util.tsx";
 import "../../components/thread/card-parts.tsx";
 import { ChangesSection } from "../../components/thread/Changes.tsx";
-import { Convo } from "../../components/thread/Convo.tsx";
+import { Convo, ConvoOpts } from "../../components/thread/Convo.tsx";
 import { ChgSize, writable } from "../../components/thread/diff-view.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
@@ -509,6 +509,7 @@ function WbChat({ detail }: { detail: ThreadDetail }) {
           <PrMark t={t} />
         </p>
         <span className="wb-acts">
+          <ConvoOpts s={s} steps={allSteps} />
           <a className="icon-btn" href={threadHref(s.id)} title="Open its page" aria-label="Open its page" onClick={(e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && toPage()}>
             <Icon name="maximize" />
           </a>
@@ -526,7 +527,7 @@ function WbChat({ detail }: { detail: ThreadDetail }) {
         }}
       >
         <article className="post post--full wb-post">
-          <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} />
+          <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} opts={false} />
           <div className="comments">
             <SubDock s={t} />
           </div>

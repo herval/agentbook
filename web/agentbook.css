@@ -6422,7 +6422,14 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-sub { flex: 0 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 50%; margin: 0; overflow: hidden; color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
 .wb-sub > * { flex: none; }
 .wb-sub > .wb-who { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.wb-acts { flex: none; display: flex; gap: 2px; margin-left: auto; }
+.wb-acts { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
+/* Thinking, Diffs and Raw output: icons like the bar's own (their words in their tooltips and for screen readers),
+   filled while on, a line between them and Open and the right pane. */
+.wb-acts > .convo-opts { display: contents; }
+.wb-acts > .convo-opts::after { content: ""; flex: none; width: 1px; height: 18px; margin: 0 6px; background: var(--line-2); }
+.wb-acts .convo-opts button { justify-content: center; width: 30px; height: 30px; padding: 0; gap: 0; color: var(--ink-3); font-size: 0; }
+.wb-acts .convo-opts button:hover, .wb-acts .convo-opts button[aria-pressed="true"] { color: var(--ink); }
+.wb-acts .convo-opts button svg.i { width: 16px; height: 16px; }
 .wb-acts .icon-btn { width: 30px; height: 30px; color: var(--ink-3); }
 .wb-acts .icon-btn:hover, .wb-acts .icon-btn.is-on { color: var(--ink); }
 .wb-acts .icon-btn svg.i { width: 16px; height: 16px; }

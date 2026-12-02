@@ -88,8 +88,8 @@ interface Item {
   edits?: Step[];
 }
 
-// Thinking, Diffs and Raw output, over its conversation (on its page, at the end of its actions' row; ConvoOpts): buttons
-// that stay pressed while on.
+// Thinking, Diffs and Raw output, over its conversation (on its page, at the end of its actions' row; in the Workbench,
+// in its top bar; ConvoOpts): buttons that stay pressed while on.
 // Thinking shows or hides what its agent said while it worked, here and in its steps, on every thread. Only on a
 // thread whose agent said anything while it worked. Diffs, beside it, shows or hides each edit its agent made, with its
 // diff, where it made it. Only on a thread whose agent changed files. Raw output shows its agent's replies as it wrote them, instead of what agentbook draws for them (their
@@ -130,7 +130,8 @@ export function ConvoOpts({ s, steps }: { s: ThreadDetail; steps: Step[] }) {
 
 // The conversation: `s` with its messages (those queued left out), `steps` its steps (all of them, Thinking or not)
 // and `turn` the turn they're of, `qs` its questions and its guests'. `canWrite`: its lines of diffs take comments.
-// `opts`: its buttons over it (ConvoOpts); off where they go elsewhere, as on its page, in its actions' row.
+// `opts`: its buttons over it (ConvoOpts); off where they go elsewhere, as on its page (its actions' row) or in the
+// Workbench (its top bar).
 export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }: { s: ThreadDetail; detail: ThreadDetail; steps: Step[]; turn?: number; qs: Question[]; canWrite?: boolean; opts?: boolean }) {
   const [thinking] = useThinking();
   const [diffs] = useDiffsShown();
