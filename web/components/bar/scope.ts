@@ -186,7 +186,8 @@ export function scopePicks(sc: Scope) {
 // link keeps it).
 export function narrowTo(name: "feed" | "tasks" | "worktrees", sc: Scope, status: string | null, sort: string | null = null) {
   scopePicks(sc);
-  const href = scopeHref(name, sc, status, sort);
+  // The Workbench's open thread stays in the Feed's address.
+  const href = scopeHref(name, sc, status, sort, name === "feed" ? getApp().route?.open || null : null);
   if (location.hash !== href) {
     history.replaceState(null, "", href);
     followHash();

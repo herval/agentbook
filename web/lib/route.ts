@@ -12,12 +12,14 @@ export function scopeOf(qs: string): Scope {
   return Object.fromEntries(SCOPE_KEYS.map((k) => [k, [...new Set((q.get(k) || "").split(",").filter(Boolean))]])) as Scope;
 }
 export const NO_SCOPE: Scope = { agent: [], workspace: [], page: [], group: [] };
-// The Feed's, Tasks' or Worktrees' address, narrowed to `scope`, with a status (and on Feed, sort) when picked.
+// The Feed's, Tasks' or Worktrees' address, narrowed to `scope`, with a status (and on Feed, sort) when picked, and
+// on the Feed the thread the Workbench has open (`open`: a thread's id, launch:<id> while it starts, or new).
 const SCOPED = { feed: "#/", tasks: "#/tasks", worktrees: "#/worktrees" };
-export function scopeHref(name: "feed" | "tasks" | "worktrees", scope: Scope = NO_SCOPE, status: string | null = null, sort: string | null = null): string {
+export function scopeHref(name: "feed" | "tasks" | "worktrees", scope: Scope = NO_SCOPE, status: string | null = null, sort: string | null = null, open: string | null = null): string {
   const q = SCOPE_KEYS.filter((k) => scope[k]?.length).map((k) => `${k}=${scope[k].map(encodeURIComponent).join(",")}`);
   if (status && status !== "all") q.push(`status=${encodeURIComponent(status)}`);
   if (name === "feed" && sort && sort !== "started") q.push(`sort=${encodeURIComponent(sort)}`);
+  if (name === "feed" && open) q.push(`open=${encodeURIComponent(open)}`);
   return `${SCOPED[name]}${q.length ? `?${q.join("&")}` : ""}`;
 }
 
@@ -40,11 +42,11 @@ export function parseRoute(hash: string = location.hash): Route {
     return { name: "session", id: m[1], changes: q.get("changes"), at: q.get("at"), ask: q.get("ask"), msg: q.get("msg"), file: q.get("file"), convo: q.get("messages") === "all" };
   }
   // The Feed, Tasks and Worktrees say what the filter bar narrows them to: ?agent=<ids>&workspace=<ids>&page=<ids>, and
-  // &status=<status> (and on the Feed, &sort=<sort>).
+  // &status=<status> (and on the Feed, &sort=<sort>, and &open=<thread> for the Workbench's open thread).
   const qs = hash.match(/\?(.*)$/)?.[1] || "";
   const scoped = (name: string) => {
     const q = new URLSearchParams(qs);
-    return { name, scope: scopeOf(qs), status: q.get("status"), ...(name === "feed" ? { sort: q.get("sort") } : {}) };
+    return { name, scope: scopeOf(qs), status: q.get("status"), ...(name === "feed" ? { sort: q.get("sort"), open: q.get("open") } : {}) };
   };
   // WIPs are tasks now: an old link to them, or to one, goes to Tasks.
   if (/^\/wip(?:\/w-[^/?]*)?\/?(?:\?.*)?$/.test(h)) return scoped("tasks");
@@ -144,9 +146,23 @@ export function go(href: string) {
   if (location.hash === href || (href === "#/" && !location.hash)) return;
   location.hash = href;
 }
+// While the Workbench shows (views/feed/Workbench.tsx says so), a thread's address opens the thread in it, from ⌘K,
+// the bell or a link alike: the address becomes the Feed's with &open=<thread>. Not one that asks for its page
+// (toPage, its ↗), a turn's changes, a file or a step of it, which only its page shows.
+let inWorkbench = false;
+export const threadsOpenInWorkbench = (on: boolean) => void (inWorkbench = on);
+let toPageNext = false;
+export const toPage = () => void (toPageNext = true);
+
 // The address changed (a link, Back, go()): the route follows it.
 export function followHash() {
-  const route = parseRoute();
+  let route = parseRoute();
+  const was = getApp().route;
+  if (inWorkbench && !toPageNext && route.name === "session" && route.id && !route.changes && !route.file && !route.at && was?.name === "feed") {
+    history.replaceState(null, "", scopeHref("feed", was.scope || NO_SCOPE, was.status ?? null, was.sort ?? null, route.id));
+    route = parseRoute();
+  }
+  toPageNext = false;
   setApp({ route });
 }
 export const useRoute = () => useApp((s) => s.route);

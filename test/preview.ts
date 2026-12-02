@@ -50,7 +50,7 @@ try {
   const side = JSON.parse((await get("/api/q/side", undefined, cookie)).body);
   check(side.data?.preview === PREVIEW, "the page knows where previews are");
   const page = await get("/", undefined, cookie);
-  check(page.headers["content-security-policy"]?.includes(`frame-src 'self' http://preview.localhost:${PORT}`), "and may frame them from there, and nowhere else but itself");
+  check(page.headers["content-security-policy"]?.includes(`frame-src 'self' http://localhost:* http://127.0.0.1:* http://preview.localhost:${PORT}`), "and may frame them from there, and nowhere else but itself and servers on this computer (the Workbench's Preview)");
 
   const file = JSON.parse((await get("/api/sessions/s1/file?path=page.html", undefined, cookie)).body);
   check(file.kind === "html" && file.peek?.id, `a post's HTML comes back with a preview link (${JSON.stringify(file).slice(0, 120)})`);

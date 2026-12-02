@@ -16,7 +16,8 @@ const PAGE_CSP = [
   "img-src 'self' data: blob: https: http:",
   `media-src 'self'${PREVIEW_URL ? ` ${new URL(PREVIEW_URL).origin}` : ""}`,
   "connect-src 'self'",
-  `frame-src 'self'${PREVIEW_URL ? ` ${new URL(PREVIEW_URL).origin}` : ""}`,
+  // A thread's server on your machine, as the Workbench's Preview frames it (web/components/thread/Preview.tsx).
+  `frame-src 'self' http://localhost:* http://127.0.0.1:*${PREVIEW_URL ? ` ${new URL(PREVIEW_URL).origin}` : ""}`,
   "worker-src 'none'",
   "object-src 'none'",
   "base-uri 'none'",

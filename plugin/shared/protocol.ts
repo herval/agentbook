@@ -612,6 +612,9 @@ export const READS: Record<string, CommandSpec> = {
   "read.worker": { keep: "last", owner: false, fields: { post: ID, worker: S(300) } },
   // The end of what a command it left running has printed. Not kept: it's only of use as it is now.
   "read.going": { owner: true, fields: { post: ID, id: S(80) } },
+  // The servers it has running on its machine (ports listening from its folder), for the Workbench's Preview. Not
+  // kept: it's only of use as it is now.
+  "read.ports": { owner: true, fields: { post: ID } },
   "read.changes": { keep: "last", owner: false, fields: { post: ID, "scope?": S(40) } },
   "read.change_file": { keep: "last", owner: false, fields: { post: ID, path: S(2000), "scope?": S(40) } },
   "read.step_diff": { keep: "last", owner: false, fields: { post: ID, step: S(200) } },

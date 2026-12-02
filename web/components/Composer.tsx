@@ -57,7 +57,8 @@ import { groupStyle, pageStyle } from "../lib/format.ts";
 // `routine`: a routine's page, for a thread on it (routine-threads.ts): an agent's own ("<agent>/<job>", with `agent`
 // its agent), or one of agentbook's (its id), with its agent picked to start with and what you pick there kept for it
 // alone. It starts with no workspace unless you pick one, and goes on your feed.
-// `onStarted`: told once a thread starts from it (an agent's routine's page reads its threads again).
+// `onStarted`: told once a thread starts from it, with its launch's id when it has one (an agent's routine's page
+// reads its threads again; the Workbench opens it).
 export interface ComposerProps {
   agent?: string;
   page?: string | null;
@@ -71,7 +72,7 @@ export interface ComposerProps {
   routine?: string | null;
   // On phones (<= 560px), collapse behind a bottom-right FAB that opens a full-width bottom sheet.
   sheet?: boolean;
-  onStarted?: () => void;
+  onStarted?: (lid?: string) => void;
 }
 
 const ADD_WS = "~add"; // the workspace picker's last row
@@ -356,7 +357,7 @@ type Model = Exclude<ReturnType<typeof composeModel>, { kind: "empty" }>;
 
 // The composer's form: the box, its buttons (pull from the cloud, attach, who can see it), the line under it naming who
 // or what it brings in, the cloud box, "For task", what's attached, and the options with Start thread.
-function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolean; onStarted?: () => void }) {
+function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolean; onStarted?: (lid?: string) => void }) {
   const { agentId, bar, dash, box, task, wip, routine, page, group, canYou, you, places, circles, onto, into, pg, grp, agentGroups, machineGroup, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
   const [text] = useDraft(draft);
   const on = useComposeUi((s) => !!s.sending[draft]);
@@ -629,7 +630,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
         // From the group's page it stays there: the thread shows up in its timeline, starting.
         else if (groupId) toast(`Started. ${who} is on it in ${groupById(groupId)?.name || "the group"}${onTasks}, told its brief and who else is there.`);
         else toast(r.data.cloning ? "It's cloned first, then it starts." : r.data.making ? `Its worktree is made first, on ${r.data.branch}, then it starts.` : `Started. ${who} is on it${onTasks}${r.data.branch && pickedBranch ? `, on ${r.data.branch}` : ""}.`);
-        onStarted?.();
+        onStarted?.(r.data.lid);
         // From an agent's page, or a task's, it stays there: the thread shows up on it, starting.
         if (!["feed", "group", "agent", "task", "routine", "myroutine"].includes(route.name) && !own) go(scopeHref("feed", route.scope || NO_SCOPE));
       }

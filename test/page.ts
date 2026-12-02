@@ -904,7 +904,7 @@ await desktop.click('.fb-show .fb-opt');
 const wbPicked = await desktop.click('.fb-show .fb-row:nth-child(5)');
 let wb = { rows: [] as string[], title: "", view: "" as string | null };
 for (let i = 0; i < 50; i++) {
-  wb = await desktop.js<typeof wb>(`({ rows: [...document.querySelectorAll('.wb-rail [data-wb-row]')].map((el) => el.getAttribute('data-wb-row') || ''), title: document.querySelector('.wb-mid .wb-title')?.textContent?.trim() || '', view: localStorage.getItem('agentbook.feedView') })`);
+  wb = await desktop.js<typeof wb>(`({ rows: [...document.querySelectorAll('.wb-rail [data-wb-row]:not([data-wb-row^="launch:"])')].map((el) => el.getAttribute('data-wb-row') || ''), title: document.querySelector('.wb-mid .wb-title')?.textContent?.trim() || '', view: localStorage.getItem('agentbook.feedView') })`);
   if (wb.rows.length > 1 && wb.title) break;
   await sleep(100);
 }
@@ -925,7 +925,83 @@ check(wbClicked === `${wb.rows[1]}|${wb.rows[1]}`, `a Workbench rail row opens i
 await desktop.js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))`);
 const wbUp = await wbWait(`${wb.rows[0]}|${wb.rows[0]}`);
 check(wbUp === `${wb.rows[0]}|${wb.rows[0]}`, `↑ opens the Workbench row above (${wbUp})`);
-await desktop.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen');`);
+// ▥ in the open thread's head hides the right pane and brings it back, and the page itself never scrolls.
+const wbPane = () => desktop.js<{ side: boolean; scrolls: boolean }>(`({ side: !!document.querySelector('.wb-side'), scrolls: document.documentElement.scrollHeight > innerHeight + 1 })`);
+const wbPaneWait = async (side: boolean) => {
+  let p = await wbPane();
+  for (let i = 0; i < 30 && p.side !== side; i++) {
+    await sleep(100);
+    p = await wbPane();
+  }
+  return p;
+};
+const wbShown = await wbPaneWait(true);
+await desktop.click('.wb-acts button[aria-pressed]');
+const wbHidden = await wbPaneWait(false);
+await desktop.click('.wb-acts button[aria-pressed]');
+const wbBack = await wbPaneWait(true);
+check(wbShown.side && !wbHidden.side && wbBack.side && !wbShown.scrolls, `▥ hides the Workbench's right pane and brings it back, and the page doesn't scroll (${JSON.stringify({ wbShown, wbHidden, wbBack })})`);
+// Its right pane has its assets, its terminal and a preview of what it has running, as tabs, and no Results: the
+// terminal opens in the pane, not docked under the conversation.
+const wbTabs = await desktop.js<string[]>(`[...document.querySelectorAll('.wb-tabs [data-wb-tab]')].map((el) => el.getAttribute('data-wb-tab') || '')`);
+let wbTerm = "";
+let wbPrev = "";
+let wbAssets = "";
+if (wbTabs.includes("assets")) {
+  await desktop.click('.wb-tabs [data-wb-tab="assets"]');
+  for (let i = 0; i < 30 && !wbAssets; i++) {
+    wbAssets = await desktop.js<string>(`document.querySelector('.wb-pane--assets .assets') ? 'assets' : document.querySelector('.wb-pane--assets .pv-none') ? 'none' : ''`);
+    if (!wbAssets) await sleep(100);
+  }
+}
+if (wbTabs.includes("terminal")) {
+  await desktop.click('.wb-tabs [data-wb-tab="terminal"]');
+  for (let i = 0; i < 30 && !wbTerm; i++) {
+    wbTerm = await desktop.js<string>(`document.querySelector('.wb-pane .term-pane') ? 'pane' : document.querySelector('.wb-pane .term-none [data-terminal]') ? 'button' : ''`);
+    if (!wbTerm) await sleep(100);
+  }
+  wbTerm += (await desktop.js<boolean>(`!!document.querySelector('.term-dock')`)) ? "+dock" : "";
+  await desktop.click('.wb-tabs [data-wb-tab="preview"]');
+  for (let i = 0; i < 50 && !wbPrev; i++) {
+    wbPrev = await desktop.js<string>(`document.querySelector('.wb-pane [data-pv-frame]') ? 'frame' : document.querySelector('.wb-pane [data-pv-again]') ? 'none' : ''`);
+    if (!wbPrev) await sleep(100);
+  }
+  await desktop.js(`localStorage.removeItem('agentbook.wbTab')`);
+}
+check(wbTabs.includes("assets") && !!wbAssets && wbTabs.includes("terminal") && wbTabs.includes("preview") && !wbTabs.includes("results") && (wbTerm === "pane" || wbTerm === "button") && !!wbPrev, `the Workbench's right pane has Assets, Terminal and Preview tabs and no Results, its terminal in the pane (${JSON.stringify({ wbTabs, wbAssets, wbTerm, wbPrev })})`);
+// The open thread is in the address; a thread's address (⌘K, the bell, a link) opens it in the Workbench, and Back
+// goes to the one before.
+const wbHash = () => desktop.js<string>(`decodeURIComponent(location.hash)`);
+const wbAddr = await wbHash();
+await desktop.js(`location.hash = '#/threads/${wb.rows[2]}'`);
+const wbLinked = await wbWait(`${wb.rows[2]}|${wb.rows[2]}`);
+const wbLinkedHash = await wbHash();
+await desktop.js(`history.back()`);
+const wbBackTo = await wbWait(`${wb.rows[0]}|${wb.rows[0]}`);
+check(wbAddr.includes(`open=${wb.rows[0]}`) && wbLinked === `${wb.rows[2]}|${wb.rows[2]}` && wbLinkedHash.startsWith("#/?") && wbLinkedHash.includes(`open=${wb.rows[2]}`) && wbBackTo === `${wb.rows[0]}|${wb.rows[0]}`, `the Workbench's open thread is in the address, a thread's address opens it there, and Back goes to the one before (${JSON.stringify({ wbAddr, wbLinked, wbLinkedHash, wbBackTo })})`);
+// A thread started from its New thread opens there at once, while it starts (the launch is answered here, so the
+// demo gets no new thread).
+await desktop.click(".wb-newbtn");
+await desktop.type(".wb-new [data-launch] [contenteditable]", "Tidy the README intro");
+await desktop.js(`(() => {
+  const was = window.fetch;
+  window.fetch = function (url, opts) {
+    if (String(url).includes("/api/launch")) {
+      window.fetch = was;
+      return Promise.resolve(new Response(JSON.stringify({ ok: true, lid: "wbtest" }), { headers: { "content-type": "application/json" } }));
+    }
+    return was.call(this, url, opts);
+  };
+})()`);
+await desktop.click(".wb-new [data-start]");
+let wbStarted = "";
+for (let i = 0; i < 30 && !wbStarted.includes("launch"); i++) {
+  wbStarted = await wbHash();
+  if (!wbStarted.includes("launch")) await sleep(100);
+}
+const wbStartPane = await desktop.js<boolean>(`!document.querySelector('.wb-new') && !!document.querySelector('.wb-starting')`);
+check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started from the Workbench's New thread opens there while it starts (${JSON.stringify({ wbStarted, wbStartPane })})`);
+await desktop.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen'); localStorage.removeItem('agentbook.wbSide'); localStorage.removeItem('agentbook.wbTab');`);
 // Workbench is for a computer's screen: a phone with it picked shows cards, and its view menu leaves it out.
 await iphone.js(`localStorage.setItem('agentbook.feedView', 'workbench')`);
 await iphone.load(`${BASE}/#/`);

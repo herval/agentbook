@@ -8,7 +8,9 @@
 // browser holds at most six to a server, and each open agentbook tab keeps one), and it picks up again by itself
 // after the server or its machine restarts.
 // xterm.js draws it (@xterm/xterm, its stylesheet in app.css), loaded as a thread of yours shows. The page draws the
-// dock around it (components/thread/TermDock.tsx, from dockView()); this drives xterm, its socket and its size.
+// dock around it (components/thread/TermDock.tsx, from dockView()); this drives xterm, its socket and its size. In the
+// Workbench it's a tab of the right pane instead (views/feed/Workbench.tsx's TermPane, attachDock's `inline`): it fills
+// the pane, never hidden or maximized, and the page keeps its own height.
 
 import "@xterm/xterm/css/xterm.css";
 import { post } from "./api.ts";
@@ -57,8 +59,10 @@ interface Dock {
   tid: string;
   term: XtermTerminal;
   fit: FitAddon;
-  // The dock the page drew for it, once it has (attachDock), and how it was to show then.
+  // The dock the page drew for it, once it has (attachDock), and how it was to show then. `inline`: in a pane, which
+  // sizes it (the Workbench's).
   el: HTMLElement | null;
+  inline: boolean;
   first: { focus: boolean; min: boolean; max: boolean };
   ws: WebSocket | null;
   min: boolean;
@@ -205,10 +209,10 @@ function show(o: Partial<DockView> | null) {
   view = o && view ? { ...view, ...o } : (o as DockView | null);
   for (const fn of watchers) fn();
 }
-// The thread whose page is up, where its terminal shows.
+// The thread whose page is up, where its terminal shows: its page, or the Workbench with it open.
 const here = (): string | null => {
   const r = getApp().route;
-  return r.name === "session" ? r.id : null;
+  return r.name === "session" ? r.id : r.name === "feed" ? r.open || null : null;
 };
 for (const ev of ["resize", "scroll"]) window.visualViewport?.addEventListener(ev, fillWindow);
 
@@ -289,7 +293,7 @@ async function mount(s: ThreadAt, t: TermInfo, { focus = false, min = false, max
   const term = new Terminal({ fontFamily: '"Geist Mono", ui-monospace, "SF Mono", Menlo, monospace', fontSize: 13, lineHeight: 1.2, cursorBlink: true, scrollback: 5000, theme: termTheme(), allowTransparency: false });
   const fit = new FitAddon();
   term.loadAddon(fit);
-  dock = { post: s.id, machine: s.machine, tid: t.id, term, fit, el: null, first: { focus, min, max }, ws: null, min, max, ended: false, typing: null, size: null, epoch: null, seq: 0, tries: 0, since: 0 };
+  dock = { post: s.id, machine: s.machine, tid: t.id, term, fit, el: null, inline: false, first: { focus, min, max }, ws: null, min, max, ended: false, typing: null, size: null, epoch: null, seq: 0, tries: 0, since: 0 };
   const d = dock;
   d.typing = createTyping((m) => d.ws?.readyState === WebSocket.OPEN && (d.ws.send(JSON.stringify(m)), true));
   term.onData((data) => type(d, data));
@@ -297,17 +301,24 @@ async function mount(s: ThreadAt, t: TermInfo, { focus = false, min = false, max
   show({ post: s.id, machine: s.machine, tid: t.id, cwd: t.cwd, shell: t.shell, min, max, state: "", ended: null, lease: false });
 }
 // The dock the page drew for the terminal: xterm goes in its screen, and its socket opens. `el` is the dock,
-// `screen` where xterm draws. It's done once a dock; a dock the page takes away leaves it (leaveTerminal).
-export function attachDock(el: HTMLElement, screen: HTMLElement) {
+// `screen` where xterm draws; `inline`, a pane that sizes it (the Workbench's), where it's never hidden or maximized.
+// It's done once a dock; a dock the page takes away leaves it (leaveTerminal).
+export function attachDock(el: HTMLElement, screen: HTMLElement, { inline = false } = {}) {
   const d = dock;
   if (!d || d.el) return;
   d.el = el;
+  d.inline = inline;
   d.term.open(screen);
   // What's typed is the shell's: the page's own keys (shortcuts, Esc, pasting files into a box) stay out of it.
   for (const ev of ["keydown", "keyup", "keypress", "paste"]) el.addEventListener(ev, (e) => e.stopPropagation());
-  sizeTo(height());
-  setMin(d.first.min);
-  setMax(d.first.max);
+  if (inline) {
+    d.min = d.max = false;
+    show({ min: false, max: false });
+  } else {
+    sizeTo(height());
+    setMin(d.first.min);
+    setMax(d.first.max);
+  }
   d.ro = new ResizeObserver(() => refit(d));
   d.ro.observe(screen);
   listen(d);
@@ -407,6 +418,8 @@ function type(d: Dock, data: string) {
 let refitTimer: ReturnType<typeof setTimeout> = null;
 function refit(d: Dock) {
   if (d !== dock || d.min) return;
+  // Out of sight (a pane folded away): it keeps the size it had, so the shell doesn't hear of a 1-row window.
+  if (d.el && !d.el.offsetWidth) return;
   try {
     d.fit.fit();
   } catch {
@@ -423,6 +436,7 @@ function refit(d: Dock) {
 }
 
 function sizeTo(h: number) {
+  if (dock.inline) return;
   const px = Math.round(Math.max(160, Math.min(window.innerHeight - 100, h)));
   if (dock.el) dock.el.style.height = `${px}px`;
   dock.h = px;
@@ -430,6 +444,11 @@ function sizeTo(h: number) {
 }
 function setMin(min: boolean) {
   const d = dock;
+  // In a pane it's never hidden: showing it is giving it the keys.
+  if (d.inline) {
+    d.term.focus();
+    return;
+  }
   d.min = min;
   show({ min });
   document.body.classList.toggle("has-term", !min);
@@ -446,6 +465,7 @@ function restore() {
 }
 function setMax(max: boolean) {
   const d = dock;
+  if (d.inline) return;
   d.max = max;
   show({ max });
   if (max) store.set(KEY_MAX, d.tid);
@@ -462,7 +482,7 @@ function setMax(max: boolean) {
 // the browser pans the page to show the cursor, which can take the bar out of view: it keeps to what's left in view,
 // its head included. Pinched in, it stays the window's size.
 function fillWindow() {
-  if (!dock?.max || !dock.el) return;
+  if (!dock?.max || !dock.el || dock.inline) return;
   const v = window.visualViewport;
   const seen = v?.scale === 1;
   const bar = document.querySelector(".top")?.getBoundingClientRect().bottom || 0;
@@ -496,7 +516,7 @@ export async function termAgain() {
 // Its top edge resizes it (`grip` the edge, pressed); a double-click maximizes it.
 export function termGrip(grip: HTMLElement, e: PointerEvent) {
   const d = dock;
-  if (!d || d.min) return;
+  if (!d || d.min || d.inline) return;
   e.preventDefault();
   grip.setPointerCapture(e.pointerId);
   const from = e.clientY;

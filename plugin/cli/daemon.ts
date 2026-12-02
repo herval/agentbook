@@ -56,6 +56,7 @@ import { createGate, real, retiredThread } from "./gate.ts";
 import { pinOf } from "./signatures.ts";
 import { createRoutineRunner } from "./routines.ts";
 import { createPidWatch } from "./pid-watch.ts";
+import { serversIn } from "./ports.ts";
 import { createRuns } from "./runs.ts";
 import { createTerminals } from "./terminals.ts";
 import { installedByClaude } from "./uninstall.ts";
@@ -2269,6 +2270,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     } catch (e) {
       return no(500, `Couldn't read what it printed: ${e.message}`);
     }
+  };
+  // The servers it has running here (a dev server it started): what listens on a TCP port from its folder (ports.ts),
+  // for the Workbench's Preview. Every thread's folder counts, so a worktree's server isn't the main checkout's too.
+  reads["read.ports"] = async ({ post }) => {
+    const s = state.sessions[post];
+    if (!s) return no(404, "No such thread");
+    const folder = s.cloud ? "" : s.cwd || s.root;
+    if (!folder) return { ports: [] };
+    const folders = Object.values(state.sessions)
+      .filter((x) => !x.cloud)
+      .map((x) => x.cwd || x.root)
+      .filter(Boolean);
+    return { ports: await serversIn(folder, { folders, spare: [process.pid] }) };
   };
   // Stop one of them: its processes end, its thread stays as it is. Its agent hears who stopped it before Claude Code
   // tells it the command ended, so it doesn't take it for a crash and start it again.

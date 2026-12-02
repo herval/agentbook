@@ -50,9 +50,11 @@ async function runCode(at: CodeRunAt) {
     const was = (now.runs || []).filter((x) => !(x.message === at.mid && x.block === at.block));
     setRuns(now.id, [...was, { message: at.mid, block: at.block, state: "running", started: new Date().toISOString(), out: "", cut: false } as RunSeen]);
   }
-  // It runs in the thread's terminal: on its page, that shows, so what it asks for can be answered there.
+  // It runs in the thread's terminal: on its page, that shows, so what it asks for can be answered there (in the
+  // Workbench, its right pane's Terminal tab).
   const { route, open } = getApp();
-  if (res.ok && !stop && res.data.terminal && route.name === "session" && route.id === at.post && open?.detail) resumeTerminal(open.detail, { show: true });
+  const shown = route.name === "session" ? route.id : route.name === "feed" ? route.open : null;
+  if (res.ok && !stop && res.data.terminal && shown === at.post && open?.detail) resumeTerminal(open.detail, { show: true });
 }
 
 function RunHead({ r, t }: { r: RunSeen; t: Thread }) {

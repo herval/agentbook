@@ -231,6 +231,12 @@ route("POST", "/api/sessions/:id/stop", async (req, res, { params }) => {
   const b = await readBody<{ force?: boolean }>(req).catch((): { force?: boolean } => ({}));
   await steer(req, res, p.D, "post.stop", { post: p.local, ...(b.force === true ? { force: true } : {}) });
 });
+// The servers it has running on its machine (a dev server it started): the ports listening from its folder, read from
+// its machine now, for the Workbench's Preview. Its owner's only, as its terminal is.
+route("GET", "/api/sessions/:id/ports", async (req, res, { params }) => {
+  const p = postOr404(req, res, params.id, "own");
+  if (p) await readOf(res, p.D, "read.ports", { post: p.local });
+});
 // A command it left running in the background (a dev server, a shell watching a CI run, a monitor), by Claude Code's
 // id for it: the end of what it has printed, read from its machine now, and stopping it. Its owner's only: what a
 // command prints is nobody else's to read.
