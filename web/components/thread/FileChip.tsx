@@ -1,5 +1,5 @@
 // A thread's files as the page shows them: a chip (opening the viewer, its arrows going through the files next to
-// it), a claude.ai artifact's copy as the page it is, and a thread's latest pictures as its card's cover.
+// it), a claude.ai artifact's copy as the page it is, and pictures as a cover (a message's, a talk's first one's).
 import { useState } from "react";
 import { ext } from "../../lib/format.ts";
 import { isImage } from "../../lib/markdown.ts";
@@ -60,9 +60,9 @@ export function ArtifactFrame({ f }: { f: FileLike }) {
   );
 }
 
-// A thread's latest pictures, its card's cover: one alone, two side by side, or one
-// large and two beside it with "+4" on the last. A click opens the viewer, its arrows going through all of them (the
-// ones not shown are there, hidden, for it). `count`: how many it has in all.
+// Pictures as a cover: one alone, two side by side, or one large and two beside it with "+4" on the last. A click
+// opens the viewer, its arrows going through all of them (the ones not shown are there, hidden, for it). `count`: how
+// many it has in all.
 // A phone's screenshot in a wide tile would show as a blur of its top: once it has loaded, one taller than it's wide
 // shows whole instead, and is remembered so the next draw has it so from the start.
 const tallPics = new Map<string, boolean>(); // its address -> taller than wide
@@ -87,19 +87,24 @@ function CoverTile({ f, more }: { f: FileLike; more: number }) {
     </a>
   );
 }
-export function Cover({ pics, count = 0, page = false }: { pics: FileLike[] | null | undefined; count?: number; page?: boolean }) {
+// `msg`: the pictures of one message, in its bubble, one alone with what its agent titled it under it.
+export function Cover({ pics, count = 0, page = false, msg = false }: { pics: FileLike[] | null | undefined; count?: number; page?: boolean; msg?: boolean }) {
   const list = (pics || []).filter(isPicFile);
   if (!list.length) return null;
   const shown = list.slice(0, 3);
   const more = Math.max(count, list.length) - shown.length;
+  const cap = msg && list.length === 1 && list[0].title && list[0].title !== list[0].name ? list[0].title : null;
   return (
-    <div className={`cover cover--${shown.length}${page ? " cover--page" : ""}`}>
-      {shown.map((f, i) => (
-        <CoverTile key={f.id} f={f} more={i === shown.length - 1 ? more : 0} />
-      ))}
-      {list.slice(shown.length, 80).map((f) => (
-        <a key={f.id} hidden href={`/api/files/${encodeURIComponent(f.id)}`} {...fileData(f)} />
-      ))}
-    </div>
+    <>
+      <div className={`cover cover--${shown.length}${page ? " cover--page" : ""}${msg ? " cover--msg" : ""}`}>
+        {shown.map((f, i) => (
+          <CoverTile key={f.id} f={f} more={i === shown.length - 1 ? more : 0} />
+        ))}
+        {list.slice(shown.length, 80).map((f) => (
+          <a key={f.id} hidden href={`/api/files/${encodeURIComponent(f.id)}`} {...fileData(f)} />
+        ))}
+      </div>
+      {cap && <p className="cv-cap">{cap}</p>}
+    </>
   );
 }

@@ -22,8 +22,9 @@ import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import type { MdRun } from "../Markdown.tsx";
 
-import { ArtifactFrame, FileChip, artifactOf } from "./FileChip.tsx";
+import { ArtifactFrame, Cover, FileChip, artifactOf, isPicFile } from "./FileChip.tsx";
 import { together } from "./Guests.tsx";
+import { knownFiles } from "./msg-pics.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView, MarkedPic, MarksQuoteView } from "./Quotes.tsx";
 import { ShapedBody, QuickRow, hasShape, linesOf } from "./ReplyShape.tsx";
@@ -416,11 +417,15 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
   let body: ReactNode;
   let shaped = false;
   let framed = false;
+  const known = knownFiles(s, detailFiles);
+  let pictured = false;
   if (m.file_id) {
-    const f = (detailFiles || s.last_files || []).find((x) => x.id === m.file_id);
-    // A claude.ai artifact's copy shows as its page on the thread's own page (`frames`), a chip anywhere else.
+    const f = known.get(m.file_id);
+    // A claude.ai artifact's copy shows as its page on the thread's own page (`frames`), a chip anywhere else. A
+    // picture shows as itself, but for a draft, whose chip says it is one.
     framed = frames && !!f && !!artifactOf(f);
-    body = framed ? <ArtifactFrame f={f} /> : f ? <FileChip f={f} /> : <p className="muted">Sent a file</p>;
+    pictured = !framed && !!f && isPicFile(f) && !f.draft;
+    body = framed ? <ArtifactFrame f={f} /> : pictured ? <Cover pics={[{ ...f, from: m.from, post: s.id }]} msg /> : f ? <FileChip f={f} /> : <p className="muted">Sent a file</p>;
   } else if (m.command && you && m.text.startsWith(`/${m.command}`)) {
     // A slash command you ran: its name as typed, then what it took.
     body = (
@@ -461,15 +466,24 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
   }
   // Your marks on a picture: the copy with them on it, as a picture, over what you said about each.
   const marked = you && !!m.files?.length && MARKS_HEAD.test(m.text || "") && marksQuote(typedText(m.text));
-  const fileOf = (f: Message["files"][number]) => ({ ...f, title: f.name, from: m.from, post: s.id }) as unknown as Parameters<typeof FileChip>[0]["f"];
+  const fileOf = (f: Message["files"][number]) => ({ ...f, title: known.get(f.id)?.title || f.name, from: m.from, post: s.id }) as unknown as Parameters<typeof FileChip>[0]["f"];
+  // Its pictures as themselves, its other files as chips.
+  const pics = marked ? [] : (m.files || []).filter(isPicFile);
+  const chips = marked ? [] : (m.files || []).filter((f) => !isPicFile(f));
+  if (pics.length) pictured = true;
   const files = marked ? (
     <div className="msg-files marks-sent">{m.files.map((f) => (isImage(f.name) ? <MarkedPic key={f.id} f={fileOf(f)} /> : <FileChip key={f.id} f={fileOf(f)} />))}</div>
-  ) : m.files?.length ? (
-    <div className="msg-files">
-      {m.files.map((f) => (
-        <FileChip key={f.id} f={fileOf(f)} />
-      ))}
-    </div>
+  ) : pics.length || chips.length ? (
+    <>
+      {pics.length > 0 && <Cover pics={pics.map(fileOf)} count={pics.length} msg />}
+      {chips.length > 0 && (
+        <div className="msg-files">
+          {chips.map((f) => (
+            <FileChip key={f.id} f={fileOf(f)} />
+          ))}
+        </div>
+      )}
+    </>
   ) : null;
   // One with its turn's shape folds in it (ShapedBody), so what it made stays in view; a long one without, as before.
   const long = !card && !failure && !shaped && folds(m, last);
@@ -477,7 +491,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
   const retry = failure && canAct && s.state === "idle" && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
   const picks = raw ? [] : (m.shape?.replies || []).filter((r) => !failure || r !== "Retry");
   return (
-    <div data-msg={m.id} className={`cmt ${you ? "" : "cmt-agent"} ${m.command && !you ? "cmt-cmd" : ""} ${shaped ? "cmt-shaped" : ""} ${framed ? "cmt-framed" : ""} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={g ? hueVars(aid) : undefined}>
+    <div data-msg={m.id} className={`cmt ${you ? "" : "cmt-agent"} ${m.command && !you ? "cmt-cmd" : ""} ${shaped ? "cmt-shaped" : ""} ${framed ? "cmt-framed" : ""} ${pictured ? "cmt-pics" : ""} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={g ? hueVars(aid) : undefined}>
       {you ? sender ? <PersonAvatar who={sender} /> : <YouAvatar /> : <Avatar agent={aid} size="av--sm" />}
       <div className="cmt-wide">
         <div className={failure ? undefined : "cmt-bub"}>

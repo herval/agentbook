@@ -17,6 +17,7 @@ import { Bubble, peekOf } from "./Bubble.tsx";
 import { EditsBubble } from "./Changes.tsx";
 import { Answered } from "./guest-convo.tsx";
 import { setThreadUi, useThreadUi } from "./page-ui.ts";
+import { joinPic, knownFiles } from "./msg-pics.ts";
 import { hasShape } from "./ReplyShape.tsx";
 import { SubMarks, useSubs } from "./Subs.tsx";
 
@@ -134,6 +135,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
   const subs = useSubs(t);
   const ids = new Set(s.messages.map((m) => m.id));
   const marked = subs.filter((x) => x.started && x.kind !== "guest" && !(x.kind === "side" && x.from && ids.has(x.from)));
+  const known = knownFiles(s, s.files);
   const convo = [
     ...s.messages.map((m, i): Item => ({ at: m.at, agent: m.from !== "human", said: true, m, i })),
     ...(thinking ? workNotes : []).map((st): Item => ({ at: st.at, agent: true, say: st })),
@@ -142,11 +144,14 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite }: { s: ThreadD
     ...(diffs ? edits : []).map((st): Item => ({ at: st.at, agent: true, edits: [st] })),
   ]
     .sort((a, b) => a.at.localeCompare(b.at))
-    // Subthreads started one after another share a line, and edits made one after another a bubble.
+    // Subthreads started one after another share a line, edits made one after another a bubble, and so do pictures
+    // sent one after another.
     .reduce<Item[]>((list, c) => {
       const prev = list.at(-1);
+      const pics = c.m && prev?.m ? joinPic(prev.m, c.m, known) : null;
       if (c.subs && prev?.subs) prev.subs.push(...c.subs);
       else if (c.edits && prev?.edits) prev.edits.push(...c.edits);
+      else if (pics) Object.assign(prev, { m: pics, i: c.i });
       else list.push(c);
       return list;
     }, []);

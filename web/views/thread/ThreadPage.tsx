@@ -26,7 +26,7 @@ import "../../components/thread/card-parts.tsx";
 import { ChangesSection } from "../../components/thread/Changes.tsx";
 import { Convo, useThinking } from "../../components/thread/Convo.tsx";
 import { writable } from "../../components/thread/diff-view.tsx";
-import { Cover, FileChip, isPicFile } from "../../components/thread/FileChip.tsx";
+import { FileChip } from "../../components/thread/FileChip.tsx";
 import { WithRow } from "../../components/thread/Guests.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { SubDock } from "../../components/thread/Subs.tsx";
@@ -196,7 +196,6 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
                 <Markdown text={s.text} peek={peekOf(t)} pics={postPics(t)} from={s.id} />
               </div>
             )}
-            <Cover pics={s.files.filter(isPicFile)} count={0} page />
             {s.prompt && s.prompt !== s.title && (
               <p className="post-text muted">
                 <AskedBy s={t} />: “{plainParts(promptText(t).slice(0, 400), { from: s.id })}”

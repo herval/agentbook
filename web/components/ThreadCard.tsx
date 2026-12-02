@@ -27,8 +27,8 @@ import { Hl, marks, myRoutineHref, seen, startedFrom, useSearchTerms, useThreadG
 import { ArchiveLaunch, RetryLaunch, retriable, TrustButton, untrustedStart } from "./ThreadRow.tsx";
 import { useChrome } from "../lib/chrome.ts";
 import { Bubble, peekOf, untrustedIn } from "./thread/Bubble.tsx";
-import { Cover } from "./thread/FileChip.tsx";
 import { LiveLine } from "./thread/Live.tsx";
+import { joinPics, knownFiles } from "./thread/msg-pics.ts";
 import { SubsLine } from "./thread/Subs.tsx";
 import { nestsUnder } from "../lib/subs.ts";
 import { QueueTray, ReplyBox, WaitTray } from "./thread/ReplyBox.tsx";
@@ -94,9 +94,9 @@ function HiddenHit({ s }: { s: Thread }) {
   );
 }
 
-// A thread's card: its head, title and what it's about, what it's done (pictures, plan, updates, pull requests,
-// to-dos, attachments, files, its turn's summary and buttons), and its latest messages with a question still open
-// among them, what it's doing now, and the box to write to it.
+// A thread's card: its head, title and what it's about, what it's done (plan, updates, pull requests, to-dos,
+// attachments, files, its turn's summary and buttons), and its latest messages, with their pictures and a question
+// still open among them, what it's doing now, and the box to write to it.
 export function ThreadCard({ thread: s }: { thread: Thread }) {
   const allQs = useApp((st) => st.data?.questions);
   const live = useApp(() => nowOf(s.id));
@@ -105,7 +105,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
   // A card from the feed's records has its open questions with it.
   const own = (s as Thread & { questions?: Question[] }).questions;
   const qs = threadQs(s, Array.isArray(own) ? own : allQs || []).filter((q) => !q.answered);
-  const msgs = s.last_messages || [];
+  const msgs = joinPics(s.last_messages || [], knownFiles(s));
   const plan = live?.plan || s.plan;
   const showPlan = s.effective !== "done" && plan?.length && plan.some((t) => t.status !== "completed");
   // Its latest messages, with a question still open among them, as on its page.
@@ -148,7 +148,6 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
       <Fold id={s.id}>
         {s.text && <Markdown text={s.text} peek={peekOf(s)} pics={postPics(s)} from={s.id} className="post-text md" />}
         <HiddenHit s={s} />
-        <Cover pics={s.last_pictures} count={s.pictures} />
         {showPlan ? <PlanBar plan={plan} /> : null}
         <Updates thread={s} />
         <PrCards thread={s} feed />
@@ -156,7 +155,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
         {Object.entries(s.attachments || {}).map(([k, a]) => (
           <Attachment key={k} a={a} s={s} />
         ))}
-        <FilesRow thread={s} />
+        <FilesRow thread={s} shown={msgs} />
         <Summary thread={s} />
       </Fold>
       <Actions thread={s} />

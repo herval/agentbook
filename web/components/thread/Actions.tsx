@@ -1,6 +1,6 @@
 // A thread's buttons (Pin, Watch, Stop, Hide, Archive, and its branch's Delete once it all landed), what its turn
-// ended with (how long it worked, its steps, its files), its card's files that aren't in its cover, the to-dos it
-// keeps for you, and on its page the tasks it's on.
+// ended with (how long it worked, its steps, its files), its card's files that aren't on the messages it shows, the
+// to-dos it keeps for you, and on its page the tasks it's on.
 import { post } from "../../lib/api.ts";
 import { ago, dur, firstLine, isTalkId, plural, webUrl } from "../../lib/format.ts";
 import { setDraft } from "../../lib/hooks.ts";
@@ -8,7 +8,7 @@ import { go, taskHref, threadHref } from "../../lib/route.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import { reloadFeed } from "../../lib/feed.ts";
 import { toast } from "../../lib/toast.ts";
-import type { CleanBranch, TaskRow, Thread } from "../../lib/types.ts";
+import type { CleanBranch, Message, TaskRow, Thread } from "../../lib/types.ts";
 import { runtimeOfRow, waits } from "../../lib/agents.ts";
 import { talkArchive } from "../../views/thread/talk.ts";
 import { Icon } from "../Icon.tsx";
@@ -18,7 +18,7 @@ import { Opt } from "../tasks/Chips.tsx";
 import { TaskFaces, TaskTick } from "../tasks/TaskRow.tsx";
 import { atNames, linkThread, me, taskMine, taskPeople, todoLater } from "../tasks/tasks.ts";
 import { cleanBranch, cleanableBranch, dropLabel, dropTitle, useWorld } from "../worktrees/wips.ts";
-import { FileChip, isPicFile } from "./FileChip.tsx";
+import { FileChip } from "./FileChip.tsx";
 import { StopButton, showsLive, stoppable } from "./Live.tsx";
 import { Sec } from "./Sec.tsx";
 import { openCloudPull } from "../bar/compose-state.ts";
@@ -26,10 +26,10 @@ import { SureButton } from "../people/Settings.tsx";
 
 /* ---------- its files, and what its turn ended with ---------- */
 
-// Its card's files that aren't in its cover.
-export function FilesRow({ thread: s }: { thread: Thread }) {
-  const shown = new Set((s.last_pictures || []).filter(isPicFile).slice(0, 3).map((f) => f.id));
-  const files = (s.last_files || []).filter((f) => !shown.has(f.id) && !(s.last_pictures?.length && isPicFile(f)));
+// Its card's latest files that aren't on the messages it shows (`shown`).
+export function FilesRow({ thread: s, shown = [] }: { thread: Thread; shown?: Message[] }) {
+  const on = new Set(shown.flatMap((m) => [m.file_id, ...(m.files || []).map((f) => f.id)]));
+  const files = (s.last_files || []).filter((f) => !on.has(f.id));
   if (!files.length) return null;
   return (
     <div className="files-row">

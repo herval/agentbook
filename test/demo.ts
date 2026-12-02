@@ -819,8 +819,8 @@ await post(`${petrel}/status`, { state: "working", turn: "start" });
 await post(`${petrel}/messages`, { from: "agent", at: at(150), text: "Lists render as bullets now, in the board's renderWidget." });
 await post(`${petrel}/status`, { state: "idle", turn: "end" });
 
-// avocet: makes dashy's embeds look right on phones, with what it saw as pictures: its
-// screenshots lead its card and the Pictures view, its replies compare before and after, three layouts, both
+// avocet: makes dashy's embeds look right on phones, with what it saw as pictures: its screenshots on the message
+// that sent them and in the Pictures view, its replies compare before and after, three layouts, both
 // sizes and the numbers that moved, it draws how an embed reaches the board, and links read as cards. Its long turn
 // has enough steps for "Where the time went", a plan for the plan bar, and a question that kept it waiting.
 const SHOTS = path.join(HOME, "shots");
@@ -890,7 +890,7 @@ const avocet = await session({
 await post(`${avocet}/post`, { title: "Embeds that look right on phones", text: "Embeds were cut off on phones, and sites that refuse frames showed a blank box. Now they fit, and those sites get a link card." });
 await post(`${avocet}/status`, { state: "working", turn: "start" });
 await post(`${avocet}/messages`, { from: "human", via: "terminal", text: "embeds look off on phones and some sites are just a blank box. make them look right, and tell me which sites we can't embed", at: at(3700) });
-// Its screenshots, as files on the thread: they lead its card in the feed.
+// Its screenshots, as files on the thread: one after another, they share a message, before its reply.
 for (const [file, title] of [[AVOCET.blank, "Board: embeds blank where sites refuse frames"], [AVOCET.before, "Phone: the embed cut off"], [AVOCET.desk, "Board after, desktop"], [AVOCET.after, "Phone after"]]) {
   await post(`${avocet}/files`, { name: path.basename(file), title, content_base64: fs.readFileSync(file).toString("base64") });
 }
