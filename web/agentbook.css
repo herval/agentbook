@@ -416,14 +416,15 @@ button.more-c:hover { text-decoration: underline; }
 .convo-opts button[aria-pressed="true"] { background: var(--well); color: var(--ink); }
 /* On a thread's page they end its actions' row, each a button of it, the buttons kept to their words and spaced out
    across its width. */
-.post-acts--opts { align-items: center; justify-content: space-between; container-type: inline-size; }
+.post-acts--opts { align-items: center; justify-content: space-between; column-gap: 0; container-type: inline-size; }
 .post-acts--opts > button, .post-acts--opts > a { flex: none; padding: 7px 12px; white-space: nowrap; }
 .post-acts--opts > .convo-opts { display: contents; }
 .post-acts--opts .convo-opts button { white-space: nowrap; }
-/* Where their words don't fit on one line (a phone), their icons alone: still one line. The words stay for screen
-   readers. */
+/* Where their words don't fit on one line (a phone), Thinking, Diffs and Raw output their icons alone (the words stay
+   for screen readers), and Pin, Hide and Archive their words, closer together: still one line. */
 @container (max-width: 600px) {
-  .post-acts--opts > button, .post-acts--opts > a, .post-acts--opts .convo-opts button { gap: 0; padding: 8px 10px; font-size: 0; }
+  .post-acts--opts > button, .post-acts--opts > a { gap: 4px; padding: 7px 6px; }
+  .post-acts--opts .convo-opts button { gap: 0; padding: 8px 6px; font-size: 0; }
 }
 .cmt > .cmt-wide { flex: 1; min-width: 0; max-width: 88%; }
 /* Answered: a message like its others, in the agent's color; only the open one is yellow. */
