@@ -113,7 +113,7 @@ export interface RuntimeCaps {
 // for what isn't secret, what it is now (`now`).
 export interface SetupField {
   // What it's sent as.
-  key: "key" | "org" | "github_token" | "budget" | "url" | "actor";
+  key: "key" | "org" | "github_token" | "budget" | "url" | "actor" | "pool";
   label: string;
   // Small, after its label: "optional", "only if the key has several".
   note?: string;
@@ -348,8 +348,9 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
         { key: "url", label: "Endpoint", now: "url", placeholder: "http://localhost:6420", required: true },
         { key: "key", label: "Token", note: "if the endpoint asks for one", secret: true, saved: "token", placeholder: "sk_…" },
         { key: "actor", label: "Actor name", note: "optional", now: "actor", placeholder: "agent" },
+        { key: "pool", label: "Pool", note: "optional", now: "pool", placeholder: "default" },
       ],
-      about: "A Rivet endpoint that runs a [pi() actor](https://rivet.dev/ecosystem/pi-durable/): http://localhost:6420 for a local registry.start(), or [Rivet's form](https://rivet.dev/docs/endpoints/), https://namespace:token@host. The actor's name is the one in setup({ use: { … } }), agent unless you named it otherwise. Only threads you start from agentbook show here, each an actor of its own. {machine} keeps the token: while it's asleep the actor goes on working, and its threads catch up after. Your prompts go to that endpoint.",
+      about: "A Rivet endpoint that runs a [pi() actor](https://rivet.dev/ecosystem/pi-durable/): http://localhost:6420 for a local registry.start(), or [Rivet's form](https://rivet.dev/docs/endpoints/), https://namespace:token@host. The actor's name is the one in setup({ use: { … } }), agent unless you named it otherwise, and its pool is the poolName its runner registers, default unless it set one. Only threads you start from agentbook show here, each an actor of its own. {machine} keeps the token: while it's asleep the actor goes on working, and its threads catch up after. Your prompts go to that endpoint.",
       where: "On Rivet",
       row: [
         { key: "url", set: "at {v}" },

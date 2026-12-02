@@ -11,6 +11,8 @@ import type { Json } from "./harness-types.ts";
 export const TOKEN = "sk_fake0rivet0token0for0the0tests0123";
 export const NAMESPACE = "acme";
 export const ACTOR = "coder";
+// The pool its runner registers (Hive's is "hive-pi"): RivetKit places a new actor with rvt-runner=<pool>.
+export const POOL = "coders";
 const ROOT = 1;
 
 interface Entry {
@@ -27,7 +29,7 @@ export interface FakeActor {
   submitted: Json[];
 }
 
-export async function fakeRivet({ token = TOKEN, namespace = NAMESPACE, actor = ACTOR }: { token?: string | null; namespace?: string; actor?: string } = {}) {
+export async function fakeRivet({ token = TOKEN, namespace = NAMESPACE, actor = ACTOR, pool = POOL }: { token?: string | null; namespace?: string; actor?: string; pool?: string } = {}) {
   const calls: { method: string; path: string; query: Record<string, string>; body: Json; token: string | undefined; auth: string | undefined }[] = [];
   const actors = new Map<string, FakeActor>();
   let seq = 0; // entry, task and submission ids, as Pi Durable numbers them
@@ -67,7 +69,8 @@ export async function fakeRivet({ token = TOKEN, namespace = NAMESPACE, actor = 
     let a = actors.get(key);
     if (!a) {
       if (q.get("rvt-method") !== "getOrCreate") return send(404, { group: "actor", code: "not_found", message: "Actor not found" });
-      if (q.get("rvt-pool") !== "default") return send(400, { group: "guard", code: "query_invalid_params", message: "getOrCreate needs rvt-pool" });
+      if (!q.get("rvt-runner")) return send(400, { group: "guard", code: "query_invalid_params", message: "getOrCreate needs rvt-runner" });
+      if (q.get("rvt-runner") !== pool) return send(400, { group: "actor", code: "no_runners_available", message: `No runners in pool ${q.get("rvt-runner")}` });
       actors.set(key, (a = { key, entries: [], live: {}, submitted: [] }));
     }
     const args = (body?.args || []) as Json[];

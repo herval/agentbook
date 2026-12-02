@@ -21,10 +21,12 @@ export interface Kept {
   agent_id?: string;
   environment_id?: string;
   vault_id?: string;
-  // Rivet's endpoint (with no credentials in it), its namespace and the name of its pi() actor; its token is `key`.
+  // Rivet's endpoint (with no credentials in it), its namespace, the name of its pi() actor and the pool its runner
+  // registers; its token is `key`.
   url?: string;
   namespace?: string;
   actor?: string;
+  pool?: string;
 }
 export function keptFile(name: string) {
   const file = () => path.join(HOME, "cli", `${name}.json`);

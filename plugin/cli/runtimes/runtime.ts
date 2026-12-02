@@ -235,9 +235,10 @@ export interface SetupValues {
   org?: string;
   github_token?: string;
   budget?: number | null;
-  // Rivet's endpoint, and the name of its pi() actor.
+  // Rivet's endpoint, the name of its pi() actor, and the pool its runner registers.
   url?: string;
   actor?: string;
+  pool?: string;
 }
 // A slash command a thread can run: its name (without the slash), what it takes (`hint`, and `takes`: "req" for an
 // argument it needs, "opt" for one it may have), and where it's from (built in, a skill's, a plugin's).

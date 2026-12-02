@@ -26,6 +26,7 @@ const AGENT = "rivet";
 const NAME = "Rivet";
 const ACTOR = "agent"; // the name Rivet's quickstart gives a pi() actor in setup({ use: { agent } })
 const NAMESPACE = "default";
+const POOL = "default"; // the pool a runner registers unless setup({ … }) names one (Hive's is "hive-pi")
 const POLL_MS = () => Number(process.env.AGENTBOOK_RIVET_POLL_MS || 1500);
 const RETRY_MS = () => POLL_MS() * 10;
 const LOOK_AGAIN_MS = 10e3; // opening a thread looks again, at most this often
@@ -96,7 +97,7 @@ export function createRivet(): Runtime {
   const log = (line: string) => ctx?.log(line);
   const off = offBy("AGENTBOOK_RIVET");
   const enabled = !off;
-  const kept = keptFile(AGENT); // { url, namespace, actor, key: its token }
+  const kept = keptFile(AGENT); // { url, namespace, actor, pool, key: its token }
   const convs = new Map<string, Conv>(); // post -> what's been read of its conversation
   let lastError: string | null = null;
 
@@ -113,12 +114,16 @@ export function createRivet(): Runtime {
   };
   const settling = (c: Conv) => Date.now() - c.asked < SETTLE_MS();
 
-  // One action of the actor keyed `key`. `create`: get it or create it (a start), else only get it, so a thread whose
-  // actor is gone says so instead of starting over empty.
+  // One action of the actor keyed `key`. `create`: get it or create it (a start) on the pool's runners, asleep rather
+  // than destroyed after a crash (RivetKit's own client sends the same), else only get it, so a thread whose actor is
+  // gone says so instead of starting over empty.
   async function action<T = unknown>(key: string, name: string, args: unknown[], { create = false, timeout = 30e3, use = kept.read() }: { create?: boolean; timeout?: number; use?: Kept } = {}): Promise<T> {
     if (!use.url) throw new Error(`${NAME} isn't connected on this machine: add its endpoint on Add agents.`);
     const q = new URLSearchParams({ "rvt-namespace": use.namespace || NAMESPACE, "rvt-method": create ? "getOrCreate" : "get", "rvt-key": key });
-    if (create) q.set("rvt-pool", "default");
+    if (create) {
+      q.set("rvt-runner", use.pool || POOL);
+      q.set("rvt-crash-policy", "sleep");
+    }
     const url = `${use.url}/gateway/${encodeURIComponent(use.actor || ACTOR)}/action/${encodeURIComponent(name)}?${q}`;
     const r = await callApi(NAME, url, { method: "POST", headers: use.key ? { "x-rivet-token": use.key } : {}, body: { args }, timeout });
     return r?.output as T;
@@ -129,7 +134,7 @@ export function createRivet(): Runtime {
   const announce = () => ctx.emit({ e: "agent", agent: AGENT, name: NAME, kind: AGENT, host: where() });
   // Connect this machine: the endpoint (its namespace and token in it, or apart), tried right here by listing the
   // agent's actors, which reads nothing and makes nothing, and is refused for a wrong token or namespace.
-  async function configure({ disconnect, url, key, actor }: SetupValues) {
+  async function configure({ disconnect, url, key, actor, pool }: SetupValues) {
     const was = kept.read();
     if (disconnect) {
       kept.write({});
@@ -139,8 +144,9 @@ export function createRivet(): Runtime {
     const raw = url || was.url;
     if (!raw) throw new Error("Give its endpoint, such as http://localhost:6420.");
     const e = parseEndpoint(raw);
-    const use: Kept = { url: e.url, namespace: e.namespace || (url ? undefined : was.namespace), key: key || e.token || (url ? undefined : was.key), actor: actor || was.actor };
+    const use: Kept = { url: e.url, namespace: e.namespace || (url ? undefined : was.namespace), key: key || e.token || (url ? undefined : was.key), actor: actor || was.actor, pool: pool || was.pool };
     if (use.actor && !/^[\w.-]{1,100}$/.test(use.actor)) throw new Error("The actor's name is the one in setup({ use: { … } }): letters, digits, dots, dashes and underscores.");
+    if (use.pool && !/^[\w.-]{1,100}$/.test(use.pool)) throw new Error("The pool is the poolName its runner registers: letters, digits, dots, dashes and underscores.");
     const q = new URLSearchParams({ namespace: use.namespace || NAMESPACE, name: use.actor || ACTOR, limit: "1" });
     await callApi(NAME, `${use.url}/actors?${q}`, { headers: use.key ? { authorization: `Bearer ${use.key}` } : {}, timeout: 15e3 }).catch((err) => {
       // A token or namespace it refuses, or no answer at all, is no connection; anything else is a Rivet that answered.
@@ -154,7 +160,7 @@ export function createRivet(): Runtime {
   // What Settings → Agents shows of it: the fields its form (RUNTIMES.rivet.setup) names, and never the token.
   function connection() {
     const c = kept.read();
-    return { connected: !!c.url, url: c.url || null, namespace: c.url ? c.namespace || NAMESPACE : null, actor: c.url ? c.actor || ACTOR : null, token: !!c.key, error: lastError };
+    return { connected: !!c.url, url: c.url || null, namespace: c.url ? c.namespace || NAMESPACE : null, actor: c.url ? c.actor || ACTOR : null, pool: c.url ? c.pool || POOL : null, token: !!c.key, error: lastError };
   }
 
   /* ---------- its conversation, read ---------- */

@@ -549,7 +549,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   "openclaw.pair": { steer: true, secret: true, expires: 600e3, fields: { "disconnect?": B, "admin?": B, "setup_code?": S(8000), "url?": S(500), "token?": S(500), "password?": S(500) } },
   // An agent that runs on its vendor's computers (Claude Agent, Devin) or a Rivet endpoint, connected on this machine: its key and what
   // goes with it stay here and never come back out.
-  "remote.connect": { steer: true, secret: true, expires: 600e3, fields: { vendor: S(20), "disconnect?": B, "key?": S(500), "org?": S(200), "github_token?": S(500), "budget?": S(20), "url?": S(500), "actor?": S(100) } },
+  "remote.connect": { steer: true, secret: true, expires: 600e3, fields: { vendor: S(20), "disconnect?": B, "key?": S(500), "org?": S(200), "github_token?": S(500), "budget?": S(20), "url?": S(500), "actor?": S(100), "pool?": S(100) } },
   "agent.create": { steer: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: ["claude-code", "codex", "hermes", "dsh"] }, name: S(80), "config_dir?": S(4096) } },
   "runtime.install": { steer: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: INSTALLABLE } } },
   // A runtime's app updated by its own update command (plugin/cli/runtime-update.ts): only its name crosses.

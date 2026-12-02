@@ -3321,7 +3321,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (b.budget && !(Number(b.budget) > 0)) return no(400, "A thread's budget is an amount in dollars.");
     if (!d.health().enabled) return no(409, `${d.info.name} is off on this machine.`);
     try {
-      return { connection: await d.setup.configure({ disconnect: !!b.disconnect, key: str(b.key, 500).trim() || undefined, org: str(b.org, 200).trim() || undefined, github_token: b.github_token === undefined ? undefined : str(b.github_token, 500).trim(), budget: b.budget === undefined ? undefined : str(b.budget, 20).trim(), url: str(b.url, 500).trim() || undefined, actor: str(b.actor, 100).trim() || undefined }) };
+      return { connection: await d.setup.configure({ disconnect: !!b.disconnect, key: str(b.key, 500).trim() || undefined, org: str(b.org, 200).trim() || undefined, github_token: b.github_token === undefined ? undefined : str(b.github_token, 500).trim(), budget: b.budget === undefined ? undefined : str(b.budget, 20).trim(), url: str(b.url, 500).trim() || undefined, actor: str(b.actor, 100).trim() || undefined, pool: str(b.pool, 100).trim() || undefined }) };
     } catch (e) {
       return no(e.status === 401 || e.status === 403 ? 403 : 502, e.message);
     }

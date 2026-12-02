@@ -97,9 +97,10 @@ interface RemoteSaid {
   org?: string;
   github?: boolean;
   budget?: number | null;
-  // Rivet's endpoint and actor.
+  // Rivet's endpoint, actor and pool.
   url?: string | null;
   actor?: string | null;
+  pool?: string | null;
   error?: string | null;
 }
 
@@ -600,7 +601,7 @@ async function stopServer(server: string, print: Print) {
 // key comes in on stdin (never an argument, which a process list and a shell's history would keep) and doesn't pass
 // through the server. Rivet's token is optional (a local endpoint takes none), and its endpoint is an argument with no
 // credentials in it.
-const REMOTE_USAGE = "usage: agentbook-cli remote [status | connect claude-agent [--budget <dollars>] | connect devin [--org <id>] [--budget <ACUs>] | connect rivet --url <endpoint> [--actor <name>] | off <kind>]; the key comes in on stdin, with a GitHub token on the next line if Claude Agent is to push (Rivet's token, if it needs one)";
+const REMOTE_USAGE = "usage: agentbook-cli remote [status | connect claude-agent [--budget <dollars>] | connect devin [--org <id>] [--budget <ACUs>] | connect rivet --url <endpoint> [--actor <name>] [--pool <name>] | off <kind>]; the key comes in on stdin, with a GitHub token on the next line if Claude Agent is to push (Rivet's token, if it needs one)";
 // The runtimes connected by a key (shared/runtimes.ts, those with a `setup` form), by id.
 const KEYED = Object.values(RUNTIMES)
   .filter((r) => r.setup)
@@ -610,7 +611,7 @@ async function remoteCommand([sub, vendor, ...args]: string[]) {
   if (!sub || sub === "status") {
     const r = await daemon<Partial<Record<RuntimeId, RemoteSaid>>>("GET", "/local/remote");
     if (!r) return none;
-    return KEYED.filter((k) => r[k]).map((k): [string, RemoteSaid] => [k, r[k]]).map(([k, c]) => `${k}: ${c.connected ? "connected" : "not connected"}${c.org ? ` (organization ${c.org})` : ""}${c.github ? ", with a GitHub token" : ""}${c.budget ? `, $${c.budget} a thread` : ""}${c.url ? ` (${c.url}, actor ${c.actor})` : ""}${c.error ? `: ${c.error}` : ""}`).join("\n");
+    return KEYED.filter((k) => r[k]).map((k): [string, RemoteSaid] => [k, r[k]]).map(([k, c]) => `${k}: ${c.connected ? "connected" : "not connected"}${c.org ? ` (organization ${c.org})` : ""}${c.github ? ", with a GitHub token" : ""}${c.budget ? `, $${c.budget} a thread` : ""}${c.url ? ` (${c.url}, actor ${c.actor}, pool ${c.pool})` : ""}${c.error ? `: ${c.error}` : ""}`).join("\n");
   }
   if (!KEYED.includes(vendor as RuntimeId) || !["connect", "off"].includes(sub)) throw new Error(REMOTE_USAGE);
   const send = async (body: object) => {
@@ -630,7 +631,7 @@ async function remoteCommand([sub, vendor, ...args]: string[]) {
     if (/^[a-z]+:\/\/[^/@]*:[^/@]*@/i.test(url)) throw new Error("Leave the token out of --url, so it stays out of your shell's history: pipe it in instead.");
     // Its token, if it needs one, on stdin.
     const key = process.stdin.isTTY ? "" : (await new Response(process.stdin).text()).split("\n")[0].trim();
-    await send({ vendor, url, ...(key ? { key } : {}), ...(opt("--actor") ? { actor: opt("--actor") } : {}) });
+    await send({ vendor, url, ...(key ? { key } : {}), ...(opt("--actor") ? { actor: opt("--actor") } : {}), ...(opt("--pool") ? { pool: opt("--pool") } : {}) });
     return `rivet is connected on this machine. Start a thread with it from agentbook.`;
   }
   if (process.stdin.isTTY) throw new Error("Pipe its key in, so it stays out of your shell's history: pbpaste | agentbook-cli remote connect " + vendor);
