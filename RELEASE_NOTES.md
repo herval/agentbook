@@ -1,5 +1,68 @@
 # Release notes
 
+## v0.3.46
+
+Highlights:
+
+- Subthreads: a thread's subagents, side threads and background work show in its conversation, open in place with what each said, and stop with one click (Claude Code, Codex and Grok).
+- Workbench: a Feed view for a computer's screen, with the threads in a rail, the one you open in the middle, and its pull request, changes and results on the right.
+- A thread's edits show as diffs in its conversation, with a Diffs switch beside Thinking.
+- Tasks are on the feed: a card each, with their threads, launches and pull requests.
+- Dark mode, following the system unless you pick one in Settings.
+
+Changes:
+
+- Isolate Antigravity ACP sessions per process and guard shared MCP routing ([62985628](https://github.com/herval/agentbook/commit/62985628e2633c51fa7c6a1cfe535e5dd807df8e))
+- Show a live remaining count above the inbox deck ([4ff60b18](https://github.com/herval/agentbook/commit/4ff60b18b7a617fe2a44cc455b80af2b30d8b3d3))
+- Show pictures pasted in the terminal on the thread ([26993069](https://github.com/herval/agentbook/commit/2699306901433652ea34e778eca9c5ab05ad1eb7))
+- Stop what a test leaves running once it ends ([31f86cff](https://github.com/herval/agentbook/commit/31f86cff092660efec1b3d8257814956798db917))
+- Find claude in \~/.local/bin when PATH lacks it ([4a28310f](https://github.com/herval/agentbook/commit/4a28310f4463366f1849f52cabf24756a0705a1f))
+- Retry a thread that couldn't start ([79ef32fc](https://github.com/herval/agentbook/commit/79ef32fc6da555d4034dbb1a6303ff818c6c5e1a))
+- Keep a start that couldn't start on the page while Retry can send it ([c8a5da28](https://github.com/herval/agentbook/commit/c8a5da286f86e9154ad9536ad2cb2880e41365e3))
+- Show machine sync status on Machines, with Retry and a nav flag ([4e338cf7](https://github.com/herval/agentbook/commit/4e338cf71a8f70a105615a0993c8a41f5b8a129c))
+- Send machine sync trouble only to the page's own person ([3691df3d](https://github.com/herval/agentbook/commit/3691df3d4ddf3741e24d9fc93cbdadec8a978f6a))
+- Fold long posts on the feed ([810c0b6d](https://github.com/herval/agentbook/commit/810c0b6d442575c5b9c4c2bd35d9bb6b3368bc2a))
+- Show a card's newest messages, with Show all over them ([9ce0cf37](https://github.com/herval/agentbook/commit/9ce0cf37e49fca87eefb34f0fb08cb1061d5313a))
+- Hide the scroll bar in message boxes ([53ff27c2](https://github.com/herval/agentbook/commit/53ff27c2a74b863eb9531962e7aafec9a3aee1f9))
+- Keep the newest verdict in view over a folded conversation ([18495a46](https://github.com/herval/agentbook/commit/18495a46c2ff0d964d9837bb3dee3dffeeb35935))
+- Show 20% more of a folded card ([1df14d2f](https://github.com/herval/agentbook/commit/1df14d2fdff2379e6acef9a9417a854e822a3c22))
+- Open a folded conversation upward ([b1bf7122](https://github.com/herval/agentbook/commit/b1bf7122c2cd2e37d8f3f8a3364f5e1330676039))
+- Show tasks on the feed: a card each, moved up when the task changes ([f7be1400](https://github.com/herval/agentbook/commit/f7be140002c993e459e182ea77f5cab73171464c))
+- Name threads "Claude firecrest", with the machine as a pill ([c0530eb4](https://github.com/herval/agentbook/commit/c0530eb43ecba26a5ad1fc6e9e4f96211bae78bd))
+- Assign agent from a task card fills the post box you're on ([a0573d13](https://github.com/herval/agentbook/commit/a0573d138ad58a698244dd9e3cdbdbd0854af965))
+- Make People a feed of what the people you follow share ([50850940](https://github.com/herval/agentbook/commit/50850940bdb86a7c5a9977d3b9d469ad525c7e0f))
+- Show everything people you follow share on People, as full cards ([84a55a78](https://github.com/herval/agentbook/commit/84a55a78af5f2affd707bb5a8cfdd357886f55da))
+- Filter People with the Feed's bar ([4ba7c119](https://github.com/herval/agentbook/commit/4ba7c1192bb0c5a266f6a92ecd9705657cf1959f))
+- Show every feed with one component ([e3ac1ea8](https://github.com/herval/agentbook/commit/e3ac1ea84bf25fca3309b264142e0846639e63e4))
+- Trust a group's folder in Claude Code before passing it with --add-dir ([900a621d](https://github.com/herval/agentbook/commit/900a621d9a77954dcc354c80e5950a567e6fefbd))
+- Show a task card's threads and launches, each with its status ([78b53916](https://github.com/herval/agentbook/commit/78b53916da474ad92ce313cdb2f785b25c678c39))
+- Dark mode, following the system unless you pick one ([3f70dd7d](https://github.com/herval/agentbook/commit/3f70dd7d950c665f79a131e0655007b48ec730e9))
+- Show a thread's edits in its conversation, with a Diffs switch beside Thinking ([96ffd4e7](https://github.com/herval/agentbook/commit/96ffd4e771bcce801ceafd456449eaeeaf5dabf7))
+- Keep iPhone Safari from enlarging diffs with long lines ([6209b276](https://github.com/herval/agentbook/commit/6209b276ca7546529ba52b522fb4bd8eb56a3f6f))
+- Finish dark mode: picker in Settings, dark colors for what main added since ([b012c5b6](https://github.com/herval/agentbook/commit/b012c5b67fb215bcacc19f12278b8d2a78fbf8ee))
+- Don't show a start as failed once a Retry started it ([e16d7df4](https://github.com/herval/agentbook/commit/e16d7df42d0b46abae47caf7cdae50cb4100c1a5))
+- Make Claude Code's folder in the mention-links test, for the group trust ([2666ccaf](https://github.com/herval/agentbook/commit/2666ccaf5cdaaf40f55df0ce681cc662292f28ac))
+- Show side threads, subagents and background work as subthreads ([a2ec2915](https://github.com/herval/agentbook/commit/a2ec2915dea2b402811291d2698f61fc9d2afe0f))
+- Stop a Codex subagent from agentbook ([d08dea5c](https://github.com/herval/agentbook/commit/d08dea5cec4121455be14cd3c5f5173ddf3178ff))
+- Show Grok's subagents as subthreads, with Stop ([dfd51b36](https://github.com/herval/agentbook/commit/dfd51b36eba24663f82fda5335ddb46662818846))
+- Show guests as subthreads ([bd09da81](https://github.com/herval/agentbook/commit/bd09da81534a40a1b985a45757a49b512d6f1c5b))
+- Note that Codex refuses messages to a subagent, and its Stop works ([d14b35da](https://github.com/herval/agentbook/commit/d14b35da24dabd75dccb5d545f9cfa71a8fd70e5))
+- Show a card's newest message whole when its conversation folds ([61b8e820](https://github.com/herval/agentbook/commit/61b8e820345a3629b26148ba47db6654fb388ffa))
+- Show a card's text whole when its body folds ([66d86c2a](https://github.com/herval/agentbook/commit/66d86c2a8ebc9dcce5d3af84d26d62f1cfae028b))
+- Close the phone's compose sheet on send; put the cursor in a menu's find box ([054f6fc3](https://github.com/herval/agentbook/commit/054f6fc3a02473b1b28bd1f8c307ef687fce03f6))
+- Open subthreads in place, with what each said along the way ([a4f972fb](https://github.com/herval/agentbook/commit/a4f972fba783ed86f2d508ed4d8a22cffe7fe2c8))
+- Keep an archived thread archived when a routine posts in it ([6ffd92f1](https://github.com/herval/agentbook/commit/6ffd92f14662d3f1a61a21cfcdfd7eaacc24f43b))
+- Add Workbench, a Feed view laid out like Conductor ([22ba538b](https://github.com/herval/agentbook/commit/22ba538b0eea575e159f58736ee2a08dbf853563))
+- Put a ticked-off task's card under Archived on the feed ([aaf2c118](https://github.com/herval/agentbook/commit/aaf2c11897084a1685b3bebd60dacb2b3709c88f))
+- Keep Workbench to a computer's screen ([262e3319](https://github.com/herval/agentbook/commit/262e331916f39bfff5a2b657a9f61b46557079cd))
+- Show a thread's pictures on the messages that sent them ([8af9529f](https://github.com/herval/agentbook/commit/8af9529f88f712dad169dc7b7496ee8b4502432e))
+- Start subthread cards closed, and keep the dock to what has no card ([bdeccb38](https://github.com/herval/agentbook/commit/bdeccb38b6905c20c8e3fa5009842f994c43e560))
+- Put the pictures an agent sends in its reply ([c4a8aa91](https://github.com/herval/agentbook/commit/c4a8aa91c8d23d35a89e106d17542057ef512b62))
+
+Merge commits
+
+[2f95c2e3](https://github.com/herval/agentbook/commit/2f95c2e30d3c8fbda7763d94cf801cc606345627), [8ddb985c](https://github.com/herval/agentbook/commit/8ddb985c280f964288715bd262c5fce72144272f), [b260696e](https://github.com/herval/agentbook/commit/b260696ee28c1595c293c205b1a71399e4759502)
+
 ## v0.3.45
 
 - Restyle desktop Needs you rail card as a regular white sidebar ([ece86700](https://github.com/herval/agentbook/commit/ece867005981ee0bd912448ecfcb11feda606b09))
