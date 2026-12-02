@@ -346,7 +346,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     setup: {
       fields: [
         { key: "url", label: "Endpoint", now: "url", placeholder: "http://localhost:6420", required: true },
-        { key: "key", label: "Token", note: "not needed for a local one", secret: true, saved: "token", placeholder: "sk_…" },
+        { key: "key", label: "Token", note: "if the endpoint asks for one", secret: true, saved: "token", placeholder: "sk_…" },
         { key: "actor", label: "Actor name", note: "optional", now: "actor", placeholder: "agent" },
       ],
       about: "A Rivet endpoint that runs a [pi() actor](https://rivet.dev/ecosystem/pi-durable/): http://localhost:6420 for a local registry.start(), or [Rivet's form](https://rivet.dev/docs/endpoints/), https://namespace:token@host. The actor's name is the one in setup({ use: { … } }), agent unless you named it otherwise. Only threads you start from agentbook show here, each an actor of its own. {machine} keeps the token: while it's asleep the actor goes on working, and its threads catch up after. Your prompts go to that endpoint.",
