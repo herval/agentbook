@@ -652,9 +652,27 @@ button.more-c:hover { text-decoration: underline; }
 .steps time { margin-left: auto; padding-left: 10px; color: var(--ink-3); font-size: 12.5px; font-weight: 400; white-space: nowrap; }
 .steps .more { color: var(--ink-3); font-size: 13px; font-style: normal; }
 .steps .more::before { display: none; }
-.step-pics { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; padding: 1px 6px; border: 0; border-radius: 6px; background: var(--well); color: var(--ink-2); font-size: 12px; font-weight: 600; vertical-align: 1px; cursor: pointer; }
-.step-pics:hover { background: var(--line); color: var(--ink); }
-.step-pics svg { width: 13px; height: 13px; }
+/* What a step names, by name (StepName.tsx): the file or page, its folder or host after it, quieter; the picture it
+   saw, small, at the row's end. On a phone a file's folder gives way (a page keeps its host: its port is the news). */
+.sp-name { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; }
+span.sp-name { cursor: inherit; }
+a.sp-name:hover, button.sp-name:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.steps li.run .sp-name, .live .sp-name { font-weight: inherit; }
+.sp-name > svg.i { width: 14px; height: 14px; margin: 0 4px 0 1px; color: var(--ink-3); vertical-align: -2px; }
+.sp-dir { margin-left: 2px; color: var(--ink-3); font-size: 12.5px; font-style: normal; font-weight: 400; }
+.sp-thumb { position: relative; flex: none; align-self: center; width: 64px; height: 40px; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: var(--well); cursor: zoom-in; }
+.sp-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.sp-thumb:hover { border-color: var(--line-2); box-shadow: 0 1px 4px rgba(18, 24, 33, 0.12); }
+.sp-n { position: absolute; right: 2px; bottom: 2px; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 78%, transparent); color: var(--on-ink); font-size: 10.5px; font-weight: 600; line-height: 15px; }
+.steps li.has-thumb { align-items: center; }
+.steps li.has-thumb > .sp-thumb { margin-left: auto; }
+.steps li.has-thumb > .sp-thumb + time { margin-left: 0; }
+.steps li.has-thumb::before { top: 50%; margin-top: -4px; }
+.live .sp-thumb { width: 34px; height: 21px; border-radius: 4px; }
+.live .sp-n { display: none; }
+@media (max-width: 560px) {
+  button.sp-name + .sp-dir, .live .sp-dir, .live .sp-thumb { display: none; }
+}
 .shots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
 .shot { display: block; min-width: 0; border-radius: 10px; background: var(--well); overflow: hidden; }
 .shot:hover { text-decoration: none; }

@@ -326,7 +326,9 @@ export interface FeedCounts {
 }
 
 // One of a thread's steps (plugin/cli/drivers/steps.ts's): something it said ("say"), or a tool it used, in turn
-// `turn`. A tool's `done`: when it ended; `error`: why it failed; `images`: how many pictures its result held.
+// `turn`. A tool's `done`: when it ended; `error`: why it failed; `images`: how many pictures its result held; `path`:
+// the file it read or changed, or `url`: the page it read or went to, with `page`, that page's title as its result
+// said (transcript.ts stepLink), which its row shows by name.
 export interface Step {
   id: string;
   kind: string;
@@ -339,6 +341,9 @@ export interface Step {
   error?: string | null;
   images?: number;
   files?: { path: string; kind: string; add: number; del: number }[];
+  path?: string;
+  url?: string;
+  page?: string;
 }
 
 // A routine as the page lists it (plugin/shared/routines.ts's routineSummary): its record, how it runs in words, an

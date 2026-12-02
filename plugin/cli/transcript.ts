@@ -39,6 +39,38 @@ export const said = (s, n = 4000) => {
 // The step a session is on, for the live line: of what it said, just its first line.
 export const liveStep = (st) => (st?.kind === "say" ? { ...st, text: short(st.text.split("\n")[0], 300) } : st);
 
+// A browser's tool that goes to a page (Claude in Chrome's, the built-in browser's, Playwright's, Chrome DevTools'),
+// by the last part of its name.
+const BROWSE = /(?:^|__)(?:navigate|browser_navigate|navigate_page|new_page)$/;
+const webUrl = (u) => (typeof u === "string" && /^https?:\/\/[^\s]+$/i.test(u) && u.length <= 2000 ? u : null);
+// What a step names that its row can show by name: the file it read or changed (`path`, absolute) or the page it
+// read or went to (`url`). The page shows the file's name and the page's title, opens them, and the rest of the title
+// says what it did with them ("Read", "Edit", "Open").
+export function stepLink(name, input: ToolInput = {}) {
+  const p = ["Read", "Edit", "MultiEdit", "Write"].includes(name) ? input.file_path : name === "NotebookEdit" ? input.notebook_path : null;
+  if (typeof p === "string" && path.isAbsolute(p)) return { path: p };
+  const url = name === "WebFetch" || BROWSE.test(String(name || "")) ? webUrl(input.url) : null;
+  return url ? { url } : {};
+}
+// The title of the page a browser went to, as its result says: Claude in Chrome lists its tabs (`tabId 7: "Title"
+// ("https://…")`), Playwright says "Page Title: …". Chrome names a tab by its address until the page has loaded.
+export function pageTitles(text): [string, string][] {
+  const t = String(text || "");
+  const out: [string, string][] = [];
+  for (const m of t.matchAll(/tabId \d+: "([^"\n]{1,300})" \("([^"\n]{1,2000})"\)/g)) if (m[1] !== m[2]) out.push([m[2], m[1]]);
+  const pw = /^- Page URL: (\S+)\s*$\n^- Page Title: (.+)$/m.exec(t);
+  if (pw && pw[2].trim()) out.push([pw[1], pw[2].trim()]);
+  return out;
+}
+// A step that went to a page gets the page's title once a result names it: its own, or a later one from the same
+// browser (Chrome's navigate often answers before the page has its title).
+const sameUrl = (a, b) => a === b || a.replace(/\/$/, "") === b.replace(/\/$/, "");
+function notePages(d, text) {
+  if (!d.opened?.length) return;
+  for (const [url, title] of pageTitles(text))
+    for (const st of d.opened) if (!st.page && sameUrl(st.url, url)) st.page = short(title, 120);
+}
+
 // One line for a tool call, in the same voice as Claude Code's Bash descriptions ("Run the tests").
 // ab_search and ab_thread_read, under whatever name an agent has them (mcp__plugin_agentbook_agentbook__ab_search,
 // mcp__agentbook__ab_search, ab_search): the agentbook tools that are steps, on every agent.
@@ -135,6 +167,7 @@ export function describeTool(name, input: ToolInput = {}, cwd = "") {
         const [, server = "", tool = ""] = name.split("__");
         // Chrome's and computer use's screenshots, whichever tool takes them.
         if (input.action === "screenshot" || /(^|_)screenshot$/.test(tool)) return "Take a screenshot";
+        if (BROWSE.test(name) && webUrl(input.url)) return `Open ${short(host(input.url), 60)}`;
         return `Use ${server.replace(/^plugin_[^_]+_/, "").replace(/^claude_ai_/, "")} ${tool.replace(/_mcp$/, "").replace(/[-_]/g, " ")}`;
       }
       return `Use ${name}`;
@@ -553,6 +586,7 @@ function take(d, e, cwd, span) {
         if (!b.is_error) noteScheduler(d, call, e.toolUseResult, at);
       }
       workerResult(d, b, e.toolUseResult, at);
+      if (d.opened?.length) notePages(d, typeof b.content === "string" ? b.content : (Array.isArray(b.content) ? b.content : []).map((x) => (x?.type === "text" ? x.text || "" : "")).join("\n"));
       d.calls?.delete(b.tool_use_id);
       spawnDone(d, b.tool_use_id, at);
       const step = d.byId?.get(b.tool_use_id);
@@ -601,8 +635,12 @@ function take(d, e, cwd, span) {
     noteWrapUp(d, b);
     if (b.name === "Bash") noteSpawn(d, b, at, describeTool(b.name, b.input, cwd));
     if (QUIET(b.name)) continue;
-    const step = { id: b.id, turn: d.turn, at, kind: "tool", tool: b.name, title: describeTool(b.name, b.input, cwd) };
+    const step = { id: b.id, turn: d.turn, at, kind: "tool", tool: b.name, title: describeTool(b.name, b.input, cwd), ...stepLink(b.name, b.input) };
     d.steps.push(step);
+    if (step.url && BROWSE.test(b.name)) {
+      (d.opened ||= []).push(step);
+      if (d.opened.length > 20) d.opened.shift();
+    }
     (d.byId ||= new Map()).set(b.id, step);
     d.tools++;
   }
@@ -634,7 +672,7 @@ function takeSub(d, sub, e, cwd, span) {
       if (w && b.type === "text" && b.text?.trim()) workerStep(w, { id: `${w.id}:say:${at}`, at, kind: "say", text: said(b.text, 1000) });
       if (b.type !== "tool_use") continue;
       if (w) w.step = { title: describeTool(b.name, b.input, cwd), at };
-      if (w && !QUIET(b.name)) workerStep(w, { id: b.id, at, kind: "tool", tool: b.name, title: w.step.title });
+      if (w && !QUIET(b.name)) workerStep(w, { id: b.id, at, kind: "tool", tool: b.name, title: w.step.title, ...stepLink(b.name, b.input) });
       sub.names.set(b.id, b.name);
       noteCommand(d, b, at);
       noteRead(d, b);

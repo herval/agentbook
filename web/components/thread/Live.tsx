@@ -15,6 +15,7 @@ import { Icon } from "../Icon.tsx";
 import { Since } from "../Time.tsx";
 import { setThreadUi } from "./page-ui.ts";
 import { unfoldSec } from "./Sec.tsx";
+import { StepThumb, StepWords } from "./StepName.tsx";
 import type { Going, ThreadX } from "./types.ts";
 
 // What's open here (a worker's steps `w:`, all of them `wa:`, the live line's `l:`, a command's output `g:`), what was
@@ -118,8 +119,9 @@ export function GoingOut({ s, g }: { s: Thread; g: Going }) {
   );
 }
 // Steps in a short list, as the conversation shows them (a worker's, or the latest of its agent's over its live line):
-// what it said, and each tool, the one still going with how long so far.
-export function StepLi({ st, going }: { st: Step; going: boolean }) {
+// what it said, and each tool, the one still going with how long so far: the file or page it names by name, the
+// picture it saw small at its end (StepName.tsx), when `thread` (whose they are) and `all` (its steps) are given.
+export function StepLi({ st, going, thread, all }: { st: Step; going: boolean; thread?: string; all?: Step[] }) {
   if (st.kind === "say")
     return (
       <li className="say">
@@ -128,12 +130,14 @@ export function StepLi({ st, going }: { st: Step; going: boolean }) {
       </li>
     );
   const run = going && !st.done && !st.error;
+  const thumb = all && thread && st.images ? <StepThumb thread={thread} st={st} all={all} /> : null;
   return (
-    <li className={st.error ? "err" : run ? "run" : ""}>
+    <li className={[st.error ? "err" : run ? "run" : "", thumb ? "has-thumb" : ""].filter(Boolean).join(" ")}>
       <span>
-        {st.title}
+        <StepWords thread={thread} st={st} all={all} />
         {st.error && <small>{st.error}</small>}
       </span>
+      {thumb}
       {run ? <Since since={st.at} /> : <time>{clock(st.at)}</time>}
     </li>
   );
@@ -208,7 +212,7 @@ function LiveSteps({ s }: { s: Thread }) {
         <ol className="steps">
           {more && <li className="more">{more}</li>}
           {shown.map((st, i) => (
-            <StepLi key={st.id || i} st={st} going={i === shown.length - 1} />
+            <StepLi key={st.id || i} st={st} going={i === shown.length - 1} thread={s.id} all={all} />
           ))}
         </ol>
       </div>
@@ -238,7 +242,7 @@ export function LiveLine({ s }: { s: Thread }) {
     );
   } else {
     const st = live.step;
-    const text = st.kind === "say" ? st.text.split("\n")[0] : st.title;
+    const text = st.kind === "say" ? st.text.split("\n")[0] : <StepWords thread={s.id} st={st} plain />;
     // A click opens it to its latest steps, over it, as they come.
     line = (
       <div className="live">
@@ -248,6 +252,7 @@ export function LiveLine({ s }: { s: Thread }) {
           <span className="muted live-n">step {live.steps}</span>
           <Icon name="down" />
         </button>
+        {st.kind === "tool" && <StepThumb thread={s.id} st={st} all={[st]} />}
         {!st.done && <Since since={st.at} />}
         {stop}
       </div>
@@ -292,7 +297,6 @@ export function useWorkerSteps(s: Thread, w: Worker, on: boolean) {
 const WORKER_SHOWN = 10;
 export function WorkerSteps({ s, w, got }: { s: Thread; w: Worker; got: StepsRead | undefined }) {
   const all_ = useIsOpen(`wa:${w.id}`);
-  void s;
   if (!got?.steps) return <p className="wk-note muted">{got?.error ? got.error : "Reading its steps…"}</p>;
   const all = got.steps;
   if (!all.length) return <p className="wk-note muted">{got.gone ? "Its history is gone: OpenClaw doesn't keep it anymore." : "No steps yet."}</p>;
@@ -311,7 +315,7 @@ export function WorkerSteps({ s, w, got }: { s: Thread; w: Worker; got: StepsRea
         <li className="more">{plural(before, "earlier step")} not kept</li>
       ) : null}
       {shown.map((st, i) => (
-        <StepLi key={st.id || i} st={st} going={going && i === shown.length - 1} />
+        <StepLi key={st.id || i} st={st} going={going && i === shown.length - 1} thread={s.id} />
       ))}
     </ol>
   );

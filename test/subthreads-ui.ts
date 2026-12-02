@@ -149,7 +149,7 @@ check(said.includes("50 orders, 51 queries"), "what it said shows on its own");
 check(await js(`[...document.querySelectorAll('[data-sub-card="w:ea1"] [data-sub-fold]')].map((b) => b.innerText.trim()).join('|') === '3 steps|3 steps'`), "the tool steps between what it said fold, three and three");
 check(await js(`!!document.querySelector('[data-sub-card="w:ea1"] li.run')?.innerText.includes('Benchmark the orders endpoint')`), "the step it's on shows, out of its run");
 await click('[data-sub-card="w:ea1"] [data-sub-fold]');
-check((await text('[data-sub-card="w:ea1"] .subx-steps')).includes("Read core-api/src/orders/list.ts"), "a folded run opens on a click");
+check((await text('[data-sub-card="w:ea1"] .subx-steps')).includes("Read list.ts core-api/src/orders"), "a folded run opens on a click, each file by name, its folder after it");
 check(await js(`!!document.querySelector('[data-sub-card="w:ea1"] [data-sub-stop="w:ea1"]') && document.querySelector('[data-sub-card="w:ea1"] [data-sub-ask] textarea')?.placeholder === 'Ask egret about this subagent'`), "it has Stop, and a box to egret about it");
 
 check(!(await open("w:ea2")) && !(await js(`!!document.querySelector('[data-sub-card="w:ea2"] .subx-body')`)), "one that ended starts closed");

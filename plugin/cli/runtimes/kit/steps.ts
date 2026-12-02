@@ -1,9 +1,10 @@
 // What runtimes that keep a thread's steps themselves share (OpenClaw's, Hermes's, dsh's, Claude Agent's, Devin's): a
 // post's steps (its digest), what the page shows of them, and the names of their tools in words.
 
+import path from "node:path";
 import { argEdits, COMMITS, filesChanged, noteEdit } from "../../changes.ts";
 import { notePrs } from "../../../shared/prs.ts";
-import { describeTool, liveStep, said, SEEN_TOOL, seenTitle } from "../../transcript.ts";
+import { describeTool, liveStep, said, SEEN_TOOL, seenTitle, stepLink } from "../../transcript.ts";
 import type { PlanItem, PostPr, Session } from "../../../shared/types.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import type { KeptEdit as Edit, NewEdit } from "../../../shared/diff.ts";
@@ -26,6 +27,10 @@ export interface Step {
   images?: number;
   // The files it changed, and by how many lines (noteEdit).
   files?: { path: string; kind: string; add: number; del: number }[];
+  // The file it read or changed, or the page it read or went to (transcript.ts stepLink), and that page's title.
+  path?: string;
+  url?: string;
+  page?: string;
 }
 
 // An edit a post made, as noteEdit (plugin/shared/diff.ts) keeps it: the file (`abs`, and `path` as the page shows
@@ -103,7 +108,7 @@ export function addSay(d: Digest, { id, at, text }: { id: string; at: string | n
 // `args`: what the tool was asked, as an object or its JSON.
 export function addTool(d: DriverDigest, { id, at, name, args, cwd }: { id: string; at: string | null; name: string; args: unknown; cwd?: string }) {
   if (d.byId.has(id)) return d.byId.get(id);
-  const step: Step = { id, turn: d.turn, at, kind: "tool", tool: name, title: toolTitle(name, args, cwd) };
+  const step: Step = { id, turn: d.turn, at, kind: "tool", tool: name, title: toolTitle(name, args, cwd), ...toolLink(name, args, cwd) };
   d.steps.push(step);
   d.byId.set(id, step);
   d.tools++;
@@ -176,6 +181,16 @@ const ALIASES = {
   web_fetch: ["WebFetch", (a) => ({ url: a.url })],
   web_extract: ["WebFetch", (a) => ({ url: Array.isArray(a.urls) ? a.urls[0] : a.url })],
 };
+// What a tool call names that its row can show by name (transcript.ts stepLink), in the words Claude Code's tools use;
+// a path relative to its folder made whole.
+export function toolLink(name, args, cwd = "") {
+  const a = parsed(args);
+  const alias = ALIASES[String(name || "").toLowerCase()];
+  const l = alias ? stepLink(alias[0], alias[1](a)) : stepLink(name, a);
+  if (l.path || !alias || alias[0] === "Bash") return l;
+  const p = alias[1](a).file_path;
+  return typeof p === "string" && p && cwd && path.isAbsolute(cwd) ? stepLink(alias[0], { file_path: path.resolve(cwd, p) }) : l;
+}
 export function toolTitle(name, args, cwd = "") {
   let a = args;
   if (typeof a === "string") {

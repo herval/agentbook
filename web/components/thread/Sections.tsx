@@ -13,33 +13,29 @@ import { toggleOpen, useOpenKey } from "./diff-view.tsx";
 import { useLiveUi } from "./Live.tsx";
 import { setThreadUi, useThreadUi } from "./page-ui.ts";
 import { Sec } from "./Sec.tsx";
+import { StepThumb, StepWords } from "./StepName.tsx";
 
 const STEPS_SHOWN = 12;
 const SHOTS = 8; // shown until you ask for all
 
-// One of its steps: what it said, or a tool, the one still running with how long so far. A step that saw pictures
-// opens them in the viewer; one that changed files says how much, and opens to what it changed.
+// One of its steps: what it said, or a tool, the one still running with how long so far. The file or page it names
+// by name, and the picture it saw small at its end, which opens the viewer (StepName.tsx); one that changed files says
+// how much, and opens to what it changed.
 function StepItem({ st, s, all, running, canWrite }: { st: Step; s: ThreadDetail; all: Step[]; running: boolean; canWrite: boolean }) {
   const open = useOpenKey(`s:${st.id}`);
   if (st.kind === "say") return <li className="say">{(st.text || "").split("\n")[0]}</li>;
   const cls = st.error ? "err" : running ? "run" : "";
   const when = running ? <Since since={st.at} /> : <time>{clock(st.at)}</time>;
-  const pics =
-    st.images > 0 ? (
-      <button className="step-pics" type="button" data-shot={`${st.id}/0`} title={st.images > 1 ? `See its ${st.images} images` : "See its image"} onClick={() => openShot(s.id, `${st.id}/0`, all)}>
-        <Icon name="image" />
-        {st.images > 1 ? st.images : ""}
-      </button>
-    ) : null;
+  const pics = st.images > 0 ? <StepThumb thread={s.id} st={st} all={all} /> : null;
   const files = st.files || [];
   if (!files.length)
     return (
-      <li className={cls}>
+      <li className={[cls, pics ? "has-thumb" : ""].filter(Boolean).join(" ")}>
         <span>
-          {st.title}
-          {pics}
+          <StepWords thread={s.id} st={st} all={all} />
           {st.error && <small>{st.error}</small>}
         </span>
+        {pics}
         {when}
       </li>
     );
@@ -49,7 +45,7 @@ function StepItem({ st, s, all, running, canWrite }: { st: Step; s: ThreadDetail
     <li className={`${cls} has-chg ${open ? "is-open" : ""}`}>
       <button className="step-chg" type="button" data-step-diff={st.id} aria-expanded={open} onClick={() => toggleOpen(`s:${st.id}`)}>
         <span>
-          {st.title}
+          <StepWords thread={s.id} st={st} plain />
           {st.error && <small>{st.error}</small>}
         </span>
         <ChgSize add={add} del={del} />

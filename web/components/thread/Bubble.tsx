@@ -1,9 +1,7 @@
 // A message in a thread's conversation (the old page's bubble): yours or its agent's, a guest's, a routine's run, a
 // slash command's output, a file it sent; with what agentbook draws for a reply (its turn's shape, link cards, the
 // replies it suggests), a message that couldn't be delivered, and what you sent on the side.
-import { useEffect } from "react";
 import type { ReactNode } from "react";
-import { create } from "zustand";
 import { agentName, drivenBy, inactiveAgent, kindCaps, postOwner, runtimeOfRow, typedIn } from "../../lib/agents.ts";
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
@@ -24,6 +22,7 @@ import type { MdRun } from "../Markdown.tsx";
 
 import { ArtifactFrame, Cover, FileChip, artifactOf, isPicFile } from "./FileChip.tsx";
 import { together } from "./Guests.tsx";
+import { useLinkSeen } from "./link-seen.ts";
 import { knownFiles } from "./msg-pics.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView, MarkedPic, MarksQuoteView } from "./Quotes.tsx";
@@ -187,15 +186,6 @@ export const sideOk = (s: Thread) => {
 // A web address an agent wrote: its page's title, what it's about, its site and its picture, read by the server
 // (unfurl.ts) the first time it's shown. Not a pull request (it has its own card), a picture, or agentbook itself.
 // Three a message at most; one whose page can't be read stays a link in the text.
-interface LinkSeen {
-  title?: string;
-  text?: string;
-  site?: string;
-  image?: string;
-  error?: boolean;
-}
-// "thread url" -> undefined (not asked), null (asked), its card, or { error }
-const useLinks = create<Record<string, LinkSeen | null>>(() => ({}));
 const LINK_RE = /\bhttps?:\/\/[^\s<>()"'`\]]+[^\s<>()"'`\].,;:!?*_]/g;
 function linksIn(text: string): string[] {
   const t = String(text || "").replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "").replace(/!\[[^\]]*\]\([^)]*\)/g, "");
@@ -216,15 +206,7 @@ function linksIn(text: string): string[] {
   return out;
 }
 function LinkCard({ s, url }: { s: Thread; url: string }) {
-  const key = `${s.id} ${url}`;
-  const c = useLinks((st) => st[key]);
-  useEffect(() => {
-    if (useLinks.getState()[key] !== undefined) return;
-    useLinks.setState({ [key]: null });
-    fetch(`/api/sessions/${encodeURIComponent(s.id)}/link?url=${encodeURIComponent(url)}`)
-      .then(async (res) => useLinks.setState({ [key]: res.ok ? await res.json() : { error: true } }))
-      .catch(() => useLinks.setState({ [key]: { error: true } }));
-  }, [key]);
+  const c = useLinkSeen(s.id, url);
   if (c?.error || (c && !c.title && !c.text)) return null;
   const host = url.replace(/^https?:\/\//, "").split(/[/?#]/)[0].replace(/^www\./, "");
   return (

@@ -18,6 +18,7 @@ export interface SentStep {
   title?: string;
   turn?: number;
   at?: Iso | null;
+  url?: string;
 }
 // What a post changed in a scope, as its machine sent it: each file it changed with its hunks (diff.ts's capped:
 // `more`, the lines left out), their totals, and its commits. A step's scope ("s:<id>") has only its files.

@@ -358,6 +358,8 @@ const T = {
   title: (text: string) => ({ type: "ai-title", aiTitle: text }),
   pr: (repo: string, n: number, ago: number) => ({ type: "pr-link", prNumber: n, prUrl: `https://github.com/${repo}/pull/${n}`, prRepository: repo, timestamp: at(ago) }),
   took: (ms: number) => ({ type: "system", subtype: "turn_duration", durationMs: ms }),
+  // A result with words and a picture: a screenshot it took, a picture it Read.
+  seen: (id: string, text: string, png: Buffer, ago: number) => ({ type: "user", timestamp: at(ago), message: { content: [{ type: "tool_result", tool_use_id: id, content: [...(text ? [{ type: "text", text }] : []), { type: "image", source: { type: "base64", media_type: "image/png", data: png.toString("base64") } }] }] } }),
   // A loop's fire: Claude Code notes it, then sends its prompt as a turn of its own.
   fire: (task: string, prompt: string, cron: string, ago: number) => [{ type: "system", subtype: "scheduled_task_fire", timestamp: at(ago), content: "Running scheduled task", cron, prompt, taskId: task, taskKind: null }, { type: "user", isMeta: true, turnOrigin: "scheduled", scheduledTaskId: task, timestamp: at(ago - 1), message: { role: "user", content: prompt } }],
   plan: (id: string, todos: { content: string; status: string; activeForm: string }[], ago: number) => ({ type: "assistant", timestamp: at(ago), message: { model: "claude-opus-5-5", content: [{ type: "tool_use", id, name: "TodoWrite", input: { todos } }] } }),
@@ -568,7 +570,15 @@ const finch = await session({
     { type: "user", timestamp: at(3504), message: { content: [{ type: "tool_result", tool_use_id: "fl2", content: "Scheduled recurring job 9c3d7e1b (53 8 * * *)." }] }, toolUseResult: { id: "9c3d7e1b", humanSchedule: "53 8 * * *", recurring: true, durable: false } },
     ...T.fire("5e1f0c2a", "check CI on #16613 and fix what broke", "7,37 * * * *", 2700), T.say("CI is red on #16613: unit (core-api) fails on a fixture the eval still imports. Kept it; pushed.", 2600),
     ...T.fire("5e1f0c2a", "check CI on #16613 and fix what broke", "7,37 * * * *", 900), T.say("CI is green on #16613. Nothing to fix.", 860),
-    T.prompt("open the next PR", 200), T.tool("f2", "Bash", { command: "gh pr create", description: "Open pull request 2 of 3" }, 64),
+    T.prompt("open the next PR", 200),
+    // What it names, by name on its steps: a file, a page it opened in the browser (its title from the browser), the
+    // screenshot it took and a picture it read, small on their rows.
+    T.tool("fr1", "Read", { file_path: path.join(DEV, "platform", "core-api", "tests", "fixtures", "pricing.py") }, 190), T.ok("fr1", 189),
+    T.tool("fb1", "mcp__claude-in-chrome__navigate", { url: "http://localhost:8040/coverage/core-api", tabId: 7 }, 160),
+    { type: "user", timestamp: at(159), message: { content: [{ type: "tool_result", tool_use_id: "fb1", content: [{ type: "text", text: 'Navigated to http://localhost:8040/coverage/core-api\n\nTab Context:\n- Executed on tabId: 7\n- Available tabs:\n  • tabId 7: "core-api · coverage" ("http://localhost:8040/coverage/core-api")' }] }] } },
+    T.tool("fb2", "mcp__claude-in-chrome__computer", { action: "screenshot", tabId: 7 }, 150), T.seen("fb2", "Successfully captured screenshot", banner({ w: 960, h: 600, accent: "#6a4fd1" }), 149),
+    T.tool("fr2", "Read", { file_path: "/tmp/core-api-shots/before-after.png" }, 120), T.seen("fr2", "", banner({ w: 960, h: 600, accent: "#2f9e6e" }), 119),
+    T.tool("f2", "Bash", { command: "gh pr create", description: "Open pull request 2 of 3" }, 64),
   ],
 });
 await post(`${finch}/post`, { title: "Cut dead tests from core-api", text: "About 20k of the suite's 253k lines can go now, and 8k more can collapse into parametrized tests. Three pull requests." });

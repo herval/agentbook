@@ -315,13 +315,23 @@ route("GET", "/api/sessions/:id/picture", async (req, res, { params, query }) =>
 });
 // A web address its agent wrote, as a card: its page's title, description, site and
 // whether it has a picture, which /link/picture serves through the picture proxy. Only an address the thread's own
-// words have, as for its pictures.
+// words have, as for its pictures, or a page one of its steps read or went to, for whoever sees its steps: as the
+// server keeps them, or, for a step it hasn't been sent yet (the page shows one as soon as it starts), as its machine
+// has them.
+async function stepWent(req: Viewer, p: PostRef, url: string): Promise<boolean> {
+  if (!seesWork(req, p)) return false;
+  const has = (steps: { url?: string }[] | undefined) => !!steps?.some((st) => st.url === url);
+  if (has(work.steps(p.D, p.local)?.steps)) return true;
+  if (!relay.online(p.D)) return false;
+  const r = (await relay.read(p.D, "read.steps", { post: p.local }, { wait: 5000 })) as ReadAnswer<{ steps?: { url?: string }[] }>;
+  return !r.error && has(r.data?.steps);
+}
 async function linkOf(req: Viewer, res: Res, params, query: URLSearchParams) {
   const p = postOr404(req, res, params.id);
   if (!p) return null;
   const s = sessionDetail(p.D.store.state, p.local);
   const url = String(query.get("url") || "");
-  if (!/^https?:\/\//i.test(url) || url.length > 2000 || !names(postWords(detailFor(s, p.agent, p.mine, ownerName(p.D))), url)) return void fail(res, 404, "This thread has no such link.");
+  if (!/^https?:\/\//i.test(url) || url.length > 2000 || !(names(postWords(detailFor(s, p.agent, p.mine, ownerName(p.D))), url) || (await stepWent(req, p, url)))) return void fail(res, 404, "This thread has no such link.");
   try {
     return { p, card: await unfurl.card(url) };
   } catch (e) {

@@ -259,6 +259,15 @@ try {
   check(turn2 && !turn2.files.some((x) => x.path === "a.js") && turn2.latest === 2, "a turn's changes are that turn's only");
   const auto = await get("/api/sessions/sess-a/changes");
   check(auto.scope === "2" && auto.turns > 1, "while it runs, the post opens on the turn it's on");
+
+  // ---------- what its steps name, which its rows show by name (test/step-names.ts has the rest) ----------
+  write(T, use("w1", "WebFetch", { url: "http://127.0.0.1:9/docs", prompt: "what changed" }), done("w1", {}, "Nothing much."));
+  const fetched = await until(async () => (await get("/api/sessions/sess-a/steps")).steps?.find((x) => x.id === "w1"));
+  check(fetched?.url === "http://127.0.0.1:9/docs" && (await get("/api/sessions/sess-a/steps")).steps?.find((x) => x.id === "e1")?.path === file("a.js"), "a step keeps the page or file it named, on the page's side too");
+  const link = (u: string) => get(`/api/sessions/sess-a/link?url=${encodeURIComponent(u)}`);
+  const asked = await link("http://127.0.0.1:9/docs");
+  check(asked.status === 403, `the page a step read may be asked for its title (this one isn't on the public internet, so it isn't read) (${asked.status} ${asked.error})`);
+  check((await link("http://127.0.0.1:9/other")).status === 404, "a page no step read and no message names isn't");
 } finally {
   server.kill();
 }

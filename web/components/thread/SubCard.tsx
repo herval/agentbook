@@ -122,18 +122,20 @@ function SubSaid({ t, x }: { t: Thread; x: Sub }) {
   const w = x.worker;
   const got = useWorkerSteps(t, w, w.n != null);
   if (w.n == null) return <p className="muted sub-note">Its steps aren't kept where agentbook can read them.{x.now ? ` It's on: ${x.now}` : ""}</p>;
-  return <SaidSteps x={x} got={got} going={workerGoing(w)} />;
+  return <SaidSteps x={x} got={got} going={workerGoing(w)} thread={t.id} />;
 }
 // A guest's: its own thread's latest turn, read when its card opens and again as it goes on.
 function GuestSaid({ x }: { x: Sub }) {
   const r = x.thread;
   const got = useStepsOf(r.id, `${liveV(r.live)}|${r.effective || ""}`, x.state !== "starting");
   if (x.state === "starting") return <p className="wk-note muted">{x.now || "Starting…"}</p>;
-  return <SaidSteps x={x} got={got} going={runs(x) && x.state !== "needs"} />;
+  return <SaidSteps x={x} got={got} going={runs(x) && x.state !== "needs"} thread={r.id} pics />;
 }
 
 const RUNS_SHOWN = 6;
-function SaidSteps({ x, got, going }: { x: Sub; got: StepsRead | null | undefined; going: boolean }) {
+// `thread`: whose steps they are, for the files and pages they name; `pics`: the pictures they saw are its own (a
+// guest's thread's), not counted on the step that started it (a subagent's).
+function SaidSteps({ x, got, going, thread, pics = false }: { x: Sub; got: StepsRead | null | undefined; going: boolean; thread?: string; pics?: boolean }) {
   const [all, setAll] = useState(false);
   const [unfolded, setUnfolded] = useState<Set<number>>(() => new Set());
   if (!got?.steps) return <p className="wk-note muted">{got?.error || "Reading its steps…"}</p>;
@@ -158,7 +160,7 @@ function SaidSteps({ x, got, going }: { x: Sub; got: StepsRead | null | undefine
         if ("said" in r) return <Said key={r.said.id || `s${i}`} st={r.said} />;
         const last = i === list.length - 1;
         // A run of one shows as it is; so does one with an error in it, and one you opened.
-        if (r.tools.length === 1 || unfolded.has(i) || r.tools.some((st) => st.error)) return r.tools.map((st, k) => <StepLi key={st.id || `${i}.${k}`} st={st} going={going && last && k === r.tools.length - 1} />);
+        if (r.tools.length === 1 || unfolded.has(i) || r.tools.some((st) => st.error)) return r.tools.map((st, k) => <StepLi key={st.id || `${i}.${k}`} st={st} going={going && last && k === r.tools.length - 1} thread={thread} all={pics ? got.steps : undefined} />);
         return (
           <li key={`f${i}`} className="more subx-fold">
             <button type="button" data-sub-fold={i} onClick={() => unfold(i)} title={r.tools.map((st) => st.title).join("\n")}>

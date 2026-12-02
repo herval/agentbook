@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- Each option at a phone's width (390px), side by side: phone.html?v=today,a,b -->
+<meta charset="utf-8">
+<title>Step previews on a phone (mock)</title>
+<style>
+body { display: flex; gap: 24px; margin: 0; padding: 16px; background: #dfe3ea; font: 600 14px system-ui; }
+figure { margin: 0; } figcaption { margin: 0 0 8px; }
+iframe { display: block; width: 390px; border: 0; border-radius: 24px; background: #fff; }
+</style>
+<script>
+const vs = (new URLSearchParams(location.search).get("v") || "today,a,b").split(",");
+const H = { today: "Today", a: "A. Small picture on the row", b: "B. Picture under the row" };
+const ht = +(new URLSearchParams(location.search).get("h") || 820);
+document.write(vs.map((v) => `<figure><figcaption>${H[v]}</figcaption><iframe src="index.html?only=${v}&phone" height="${ht}"></iframe></figure>`).join(""));
+</script>
