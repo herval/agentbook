@@ -163,11 +163,13 @@ export function ModeRow({ s }: { s: Thread }) {
 // The thread one was started from, in About on its page, where its owner picks it: for a thread nothing says it of
 // (Claude Desktop says which session started one only for its tasks). Any thread they see but itself and the ones it
 // started; the server refuses one further down. "None" takes it off.
-export function FromRow({ s }: { s: Thread }) {
+// `brief`: only when it was started from one, without the picker's "Pick a thread".
+export function FromRow({ s, brief = false }: { s: Thread; brief?: boolean }) {
   const f = useStartedFrom(s);
   const started = useApp((st) => (st.open?.detail?.id === s.id ? st.open.detail.startedThreads : null));
   useApp((st) => st.rows);
   useApp((st) => st.more);
+  if (brief && !f) return null;
   if (s.mine === false)
     return f ? (
       <>
@@ -253,7 +255,10 @@ function ProjectRow({ s }: { s: Thread }) {
   );
 }
 
-function AboutCard({ s }: { s: Thread }) {
+// `brief`: in the Workbench, whose top bar has its agent, its name, its branch, its pull request and Archive, and whose
+// tabs have its pull request and its terminal. Left out there: those, who it's posted as, how it hears you, the people
+// on it, and Stop following, all on its page.
+function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
   const driven = drivenBy(s);
   const bg = s.rt?.kind === "background";
   const resume = driven ? s.rt.resume || "" : s.session_id ? `cd ${s.cwd || s.root || "."} && claude --resume ${s.session_id}` : "";
@@ -267,15 +272,19 @@ function AboutCard({ s }: { s: Thread }) {
     <section className="card rail-card">
       <h3 className="rail-h">About this thread</h3>
       <dl className="kv">
-        <dt>Agent</dt>
-        <dd>
-          <a href={agentHref(s.agent)}>
-            <b className={s.agent == null ? "redacted" : undefined}>{agentName(s.agent)}</b>
-          </a>
-        </dd>
-        <dt>Posted as</dt>
-        <dd>{s.label}</dd>
-        <PrsRow s={s} />
+        {!brief && (
+          <>
+            <dt>Agent</dt>
+            <dd>
+              <a href={agentHref(s.agent)}>
+                <b className={s.agent == null ? "redacted" : undefined}>{agentName(s.agent)}</b>
+              </a>
+            </dd>
+            <dt>Posted as</dt>
+            <dd>{s.label}</dd>
+            <PrsRow s={s} />
+          </>
+        )}
         <ProjectRow s={s} />
         <dt>Started</dt>
         <dd>
@@ -284,7 +293,7 @@ function AboutCard({ s }: { s: Thread }) {
         </dd>
         <ModelRow s={s} />
         <ModeRow s={s} />
-        <FromRow s={s} />
+        <FromRow s={s} brief={brief} />
         {s.machine ? (
           <>
             <dt>Machine</dt>
@@ -326,17 +335,17 @@ function AboutCard({ s }: { s: Thread }) {
             <dd title="Nothing of its session comes here since. The session itself goes on.">Stopped {dayTime(s.off)}</dd>
           </>
         ) : null}
-        {s.state !== "done" && !driven && !inCloud && !s.off && s.mine !== false ? (
+        {!brief && s.state !== "done" && !driven && !inCloud && !s.off && s.mine !== false ? (
           <>
             <dt>Delivery</dt>
             <dd>{s.channel ? "Live" : bg ? "Between turns, and wakes it when idle" : "At the end of each turn"}</dd>
           </>
         ) : null}
       </dl>
-      {s.mine !== false && <ThreadPeople s={s} />}
+      {s.mine !== false && !brief && <ThreadPeople s={s} />}
       {s.mine !== false && (
         <div className="side-acts">
-          <TermButton s={s} />
+          {!brief && <TermButton s={s} />}
           {inCloud &&
             (cloud.caps.applies ? (
               <>
@@ -367,11 +376,13 @@ function AboutCard({ s }: { s: Thread }) {
               Copy the resume command
             </button>
           )}
-          <button className="btn btn--line" type="button" data-pr-link={s.id} onClick={() => openPrLink(s.id)}>
-            <Icon name="link" />
-            Link a pull request
-          </button>
-          <OffButton s={s} />
+          {(!brief || !prsOf(s).length) && (
+            <button className="btn btn--line" type="button" data-pr-link={s.id} onClick={() => openPrLink(s.id)}>
+              <Icon name="link" />
+              Link a pull request
+            </button>
+          )}
+          {!brief && <OffButton s={s} />}
         </div>
       )}
     </section>
@@ -468,11 +479,12 @@ function LoopsCard({ s }: { s: Thread }) {
 /* ---------- the routines that write to it ---------- */
 
 // The routines tied to a thread: each run is a message to it, from the routine. "Repeat…" makes one.
-function ThreadRoutinesCard({ s }: { s: Thread }) {
+// `brief`: only the routines there are, without Repeat….
+function ThreadRoutinesCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
   const data = useApp((st) => st.data);
   const list = myRoutines(data).filter((r) => (r.links || []).some((l) => l.kind === "thread" && l.id === s.id));
   const canResume = s.state !== "done" || !!kindCaps(agentOf(s.agent).kind)?.resumes;
-  if (!list.length && !canResume) return null;
+  if (!list.length && (brief || !canResume)) return null;
   return (
     <section className="card rail-card">
       <h3 className="rail-h">
@@ -495,29 +507,32 @@ function ThreadRoutinesCard({ s }: { s: Thread }) {
       ) : (
         <p className="muted">Nothing writes to it on a schedule.</p>
       )}
-      <div className="side-acts">
-        <a className="btn btn--line" href={`#/routines/new?thread=${encodeURIComponent(s.id)}`}>
-          <Icon name="repeat" />
-          Repeat…
-        </a>
-      </div>
+      {!brief && (
+        <div className="side-acts">
+          <a className="btn btn--line" href={`#/routines/new?thread=${encodeURIComponent(s.id)}`}>
+            <Icon name="repeat" />
+            Repeat…
+          </a>
+        </div>
+      )}
     </section>
   );
 }
 
-export function ThreadSide({ s }: { s: Thread }) {
+// `brief`: the Workbench's About (AboutCard), without its agent's other threads (its rail lists them).
+export function ThreadSide({ s, brief = false }: { s: Thread; brief?: boolean }) {
   const detail = useApp((st) => (st.open?.detail?.id === s.id ? st.open.detail : null));
   // Its subthreads are in Subthreads; another thread's go under that one.
   const all = detail?.others || [];
   const others = all.filter((r) => parentOf(r) !== s.id && !nestsUnder(r, (id) => all.some((o) => o.id === id)));
   return (
     <>
-      <AboutCard s={s} />
+      <AboutCard s={s} brief={brief} />
       {/* Its subthreads: side threads, threads it started, guests, subagents, what it left running; running first. */}
       <SubsCard s={s} />
       {s.mine && <LoopsCard s={s} />}
-      {s.mine && <ThreadRoutinesCard s={s} />}
-      {others.length > 0 && (
+      {s.mine && <ThreadRoutinesCard s={s} brief={brief} />}
+      {!brief && others.length > 0 && (
         <section className="card rail-card">
           <h3 className="rail-h">
             {agentName(s.agent)}'s other threads <a href={`#/agents/${s.agent}`}>See all</a>

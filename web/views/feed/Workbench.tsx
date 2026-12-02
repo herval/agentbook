@@ -616,7 +616,7 @@ function WbSide({ detail, grip }: { detail: ThreadDetail; grip: ReactNode }) {
         ) : tab === "preview" ? (
           <PreviewPane s={t} />
         ) : (
-          <ThreadSide s={t} />
+          <ThreadSide s={t} brief />
         )}
       </div>
     </aside>

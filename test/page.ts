@@ -936,9 +936,9 @@ const wbPaneWait = async (side: boolean) => {
   return p;
 };
 const wbShown = await wbPaneWait(true);
-await desktop.click('.wb-acts button[aria-pressed]');
+await desktop.click('.wb-acts button[aria-label="Right pane"]');
 const wbHidden = await wbPaneWait(false);
-await desktop.click('.wb-acts button[aria-pressed]');
+await desktop.click('.wb-acts button[aria-label="Right pane"]');
 const wbBack = await wbPaneWait(true);
 check(wbShown.side && !wbHidden.side && wbBack.side && !wbShown.scrolls, `▥ hides the Workbench's right pane and brings it back, and the page doesn't scroll (${JSON.stringify({ wbShown, wbHidden, wbBack })})`);
 // Its right pane has its assets, its terminal and a preview of what it has running, as tabs, and no Results: the

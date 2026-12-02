@@ -6489,6 +6489,11 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-pane--about .privacy-people .opt { margin: 0 0 0 -7px; }
 .wb-pane--about .act-row b { font-size: 13.5px; }
 .wb-pane--about .side-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.wb-pane--about .side-acts:empty { display: none; }
+.wb-pane--about .loops .loop-name { font-size: 13.5px; }
+.wb-pane--about .loops .rt-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.wb-pane--about .loops .rt-acts .btn { flex: none; width: auto; gap: 6px; padding: 5px 10px; border-radius: 8px; font-size: 12.5px; }
+.wb-pane--about .loops .rt-acts .btn svg.i { width: 14px; height: 14px; }
 .wb-pane--about .side-acts .btn { width: auto; gap: 6px; padding: 5px 10px; border-radius: 8px; font-size: 12.5px; }
 .wb-pane--about .side-acts .btn svg.i { width: 14px; height: 14px; }
 /* Its terminal and its preview fill the pane, edge to edge. */
