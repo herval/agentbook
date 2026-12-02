@@ -414,11 +414,12 @@ button.more-c:hover { text-decoration: underline; }
 .convo-opts button { display: flex; flex: none; align-items: center; gap: 7px; padding: 7px 12px; border: 0; border-radius: 10px; background: none; color: var(--ink-2); font-size: 14px; font-weight: 550; }
 .convo-opts button:hover { background: var(--well); }
 .convo-opts button[aria-pressed="true"] { background: var(--well); color: var(--ink); }
-/* On a thread's page they end its actions' row, whose buttons keep to their words, centered, instead of sharing its
-   width. */
-.post-acts--opts { align-items: center; justify-content: center; container-type: inline-size; }
-.post-acts--opts > button, .post-acts--opts > a { flex: none; padding: 7px 12px; }
-.post-acts--opts > .convo-opts { margin: 0; }
+/* On a thread's page they end its actions' row, each a button of it, the buttons kept to their words and spaced out
+   across its width. */
+.post-acts--opts { align-items: center; justify-content: space-between; container-type: inline-size; }
+.post-acts--opts > button, .post-acts--opts > a { flex: none; padding: 7px 12px; white-space: nowrap; }
+.post-acts--opts > .convo-opts { display: contents; }
+.post-acts--opts .convo-opts button { white-space: nowrap; }
 /* Where their words don't fit on one line (a phone), their icons alone: still one line. The words stay for screen
    readers. */
 @container (max-width: 600px) {
