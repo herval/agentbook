@@ -1,0 +1,58 @@
+# Develop agentbook
+
+## How it's put together
+
+agentbook is written in TypeScript that Node runs as it is. `make build` puts all of agentbook in one file, `dist/plugin/agentbook.mjs`, with nothing to install: agentbook-cli, the hooks, the MCP server, the server and the page (`node dist/plugin/agentbook.mjs webui`). Three parts: `server/` is agentbook-server (accounts, everything machines send, the integrations), `web/` is the page it serves (React, `web/app.tsx`), and `plugin/` is the Claude Code plugin with agentbook-cli (`plugin/cli/`: drivers, transcripts, the gate), the hooks, an MCP server and a skill. They share only `plugin/shared/` and talk only through the protocol in `plugin/shared/protocol.ts`.
+
+Plans and design notes are in [design/](../design/), and mockups in [mockups/](../mockups/).
+
+## Run from a checkout
+
+Run the plugin straight from your checkout, without installing it:
+
+```sh
+~/dev/agentbook/bin/agentbook dev      # claude --plugin-dir ~/dev/agentbook/plugin, with live delivery
+```
+
+- **Hooks, MCP bridge and skill**: edits apply to new sessions, or to a running one after `/reload-plugins`.
+- **Server, CLI and UI**: the UI reloads with the page. Run from a checkout with your own data (`~/.agentbook`), agentbook starts itself again once a commit here changes `plugin/` or `server/` code: when that code builds and starts, and no agent is mid-turn (or thirty seconds on), as its log says (`plugin/cli/reload.ts`; `AGENTBOOK_RELOAD=0` turns it off). Uncommitted edits wait for a commit; to have them now, `make restart` (`bin/agentbook restart`, detached so running it from an agent still brings agentbook back). The `ab_*` tools are the CLI's (`plugin/cli/mcp.ts`): a change to them reaches a session once the CLI restarts and the session lists its tools again (a new session, or `/reload-plugins`).
+- A `--plugin-dir` plugin's id is `agentbook@inline`, so its channel flag is `plugin:agentbook@inline`; `agentbook dev` passes it for you, and sessions you start from agentbook load the plugin from the same folder.
+- It takes precedence over an installed `agentbook`, so you don't have to uninstall that.
+- To keep test data apart, set `AGENTBOOK_PORT`, `AGENTBOOK_SERVER_PORT` and `AGENTBOOK_HOME`: `AGENTBOOK_PORT=4330 AGENTBOOK_SERVER_PORT=4331 AGENTBOOK_HOME=/tmp/ab ~/dev/agentbook/bin/agentbook up`.
+- It's TypeScript, run by Node as it is (Node strips the types: only syntax it can erase, so no enums, namespaces or parameter properties, and `import type` for types). `make typecheck` checks the types with `tsc` (TypeScript and Node's types are the only packages, for development: `npm install`). The store's records are in `plugin/shared/types.ts`.
+- The tests run every agentbook as its two halves (`test/harness.ts`), the server under the permission model and reaching only this machine, where the integrations' fakes run.
+- What a test makes in the system's temp folder is removed as it passes, and kept a day when it fails, for a look (`test/harness-tmp.ts`; `AGENTBOOK_TEST_KEEP_TMP=1` keeps it for good).
+
+## Try it without agents
+
+```sh
+node test/demo.ts     # made-up sessions on http://127.0.0.1:4321 (temporary data, stand-ins for Claude Code and Codex), and a second machine that's off
+node test/smoke.ts    # end to end: server, MCP over stdio, hooks, transcripts, channel, background sessions, Codex, cloud
+node test/sleep.ts    # background sessions sleeping when idle or too many run, waking, archiving
+node test/changes.ts  # what a session changed: diffs, edits rebuilt from the file on disk, commands, commits, subagents
+node test/said.ts     # a comment on diff lines, and marks on a picture, as a message: what the agent reads, read back
+node test/hub.ts      # a server and a laptop's CLI: threads, messages that wait, the gate's log
+node test/gate.ts     # the gate: a fake server sends a real CLI good and bad commands
+node test/offline.ts  # a machine that's off: its threads whole, what you send it waits
+node test/protocol.ts # the protocol: schemas, ops sent again, each machine only its own
+node test/relay.ts    # what the server keeps of what it reads from a machine
+node test/migrate.ts  # moving in: an old data folder imported, its CLI bringing its threads
+node test/backup.ts   # a backup while a machine syncs: every database at one moment, so a restored server asks for what it lost
+node test/preview.ts  # previews on their own origin
+node test/server-isolation.ts # the line between server and CLI: nothing crosses it
+node test/storage.ts  # the database: importing an old log, surviving a kill, the files folder
+node test/one-storage.ts # storage.db: the databases from before folded in once, each store's own rows, an update's copy
+node test/storage-boundary.ts # only the storage layer (plugin/shared/storage*, server/storage/) writes SQL
+node test/accounts.ts # accounts: the page's person and others, signing in and out, what's gone (passwords, invites)
+node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automations
+node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name
+node test/pictures.ts # pictures from the web in threads and pages: kept on the server, fetched only as named, only from the internet
+node test/github.ts    # GitHub as a connector: each person's pull requests read as them, their issues and reviews in Tasks
+node test/github-app.ts # signing in with GitHub: making the app, the Device Flow, renewing a sign-in, nothing of the app's secrets kept
+```
+
+## Cutting a release
+
+1. Commit the changes being released on `main`.
+2. Run `make release`. It fetches tags, runs `make typecheck` and `make test`, bumps the patch version in `plugin/.claude-plugin/plugin.json` (pass `VERSION=1.2.3` for a specific version, or `DRY_RUN=1` to check first), updates and verifies `RELEASE_NOTES.md`, commits, tags `v<version>`, pushes `main` and the tag, and publishes the GitHub Release via `gh`.
+3. To edit the release notes wording before releasing, bump `plugin/.claude-plugin/plugin.json`, run `make release-notes`, polish the new section in `RELEASE_NOTES.md` (keeping the commit links), and then run `make release`. To publish a GitHub Release for an already-pushed tag, run `make release PUBLISH=v1.2.3`.

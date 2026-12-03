@@ -303,7 +303,7 @@ function UpdatesBox() {
             let say: ReactNode;
             let act: ReactNode = null;
             let failedBox: ReactNode = null;
-            if (!m.cli || !u) say = "Its agentbook is from before it could update itself: update it there (README, Update).";
+            if (!m.cli || !u) say = "Its agentbook is from before it could update itself: update it there (docs/install.md, Update).";
             else if (u.state === "updating") say = `Updating to ${to} now.`;
             else if (u.mode === "none") say = `Not updated from here: ${u.why || "it isn't an install"}.`;
             else if (u.state === "failed") {

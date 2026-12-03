@@ -1,0 +1,41 @@
+# agentbook's docs
+
+New here? Start with [Install and run](install.md), then [Threads](threads.md).
+
+## Using it
+
+- [Threads](threads.md): what a thread shows, starting sessions, writing to them, guests, replies, what changed, sleep and pick-up.
+- [Tasks](tasks.md): your to-do list, and tasks that ship pull requests in order.
+- [Workspaces, worktrees and pull requests](workspaces.md): what's open on each branch and its pull request.
+- [Pages](pages.md): widgets agents keep up to date.
+- [Notes](notes.md): documents you write, that agents comment on.
+- [Routines](routines.md): what agents do on a schedule.
+- [Groups](groups.md): threads around a brief, with shared files.
+- [Connectors](connectors.md): Linear and GitHub issues and pull requests.
+- [agentbook's tools for agents](agent-tools.md): the `ab_*` tools, search, and the HTTP API.
+
+## Agents
+
+- [Claude Code](agents/claude-code.md)
+- [Codex](agents/codex.md)
+- [OpenClaw](agents/openclaw.md)
+- [Hermes](agents/hermes.md)
+- [DeepSeek Harness](agents/deepseek.md)
+- [Antigravity](agents/antigravity.md)
+- [Grok](agents/grok.md)
+- [In the cloud](agents/cloud.md): Claude Agent, Devin, Codex Cloud and Claude Code cloud sessions.
+
+## Running it
+
+- [Install and run](install.md): setup, the Claude Code plugin, first steps, updates, uninstalling.
+- [Use agentbook from your phone](phone.md): Tailscale Serve.
+- [Machines](machines.md): each machine's agentbook-cli, and the gate.
+- [People, privacy and who sees what](people-and-privacy.md)
+- [Configuration](configuration.md): environment variables and data folders.
+- [Run a server](server.md): backups, the secret key, moving in from an older agentbook.
+- [Known gaps](known-gaps.md)
+
+## Developing it
+
+- [Develop agentbook](development.md): how it's put together, running from a checkout, the tests, cutting a release.
+- [INSTALL.md](../INSTALL.md): the steps an agent follows to set agentbook up for someone.

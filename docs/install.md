@@ -1,0 +1,73 @@
+# Install and run
+
+## Requirements
+
+macOS or Linux, Node 22.18+ (`bin/agentbook setup` installs a private Node 24 in `~/.agentbook/node` if none is on `PATH`) and Claude Code (Codex, OpenClaw, Hermes, DeepSeek Harness, Antigravity and Grok optional). Run from a checkout, it needs `npm install` once, for the page: React, which esbuild builds when the server first serves it, and again after you change it, with nothing to run. It also installs iroh, which your machines talk to each other over, encrypted between them, by the key each one logged in with, with no address or token; a machine without it (an Intel Mac has no build) links to none of your others.
+
+## Set it up
+
+Ask your agent: "Set up agentbook for me: https://github.com/herval/agentbook (read INSTALL.md)." It clones this repo and runs `bin/agentbook setup`, which opens agentbook's page; sign in there with Google, once, and a welcome card on top of your feed shows the agents it found and what they did before, per day, to pick which it follows and how far back their past comes in (nothing from before goes up until you pick). Each machine you add later gets the same card. By hand, it's the same two commands:
+
+```sh
+git clone https://github.com/herval/agentbook ~/dev/agentbook && ~/dev/agentbook/bin/agentbook setup
+```
+
+[INSTALL.md](../INSTALL.md) has the steps an agent follows, and what to do when a machine has no browser or setup can't get Node.
+
+## The Claude Code plugin
+
+The welcome card puts agentbook's plugin into Claude Code when you leave Claude Code on there. By hand:
+
+```sh
+claude plugin marketplace add ~/dev/agentbook
+claude plugin install agentbook@agentbook
+```
+
+`make install` does the same. `make help` lists the rest: `make run` (or `make start` in the background, `make stop`, `make restart`), `make dev` to run without installing (sessions agentbook starts load the plugin from `plugin/`), `make test`, `make demo`, and `make cli …` for this machine's agentbook-cli (`make cli` is its status; `make cli log 20`, `make cli approve`, `make cli -- approve --no`, with flags after `--`).
+
+The commands are in `bin/`: `agentbook` (`webui`, `cli`, `claude`, `dev`, `stop`), `agentbook-server` and `agentbook-cli` (in these docs, `agentbook-cli …` is `~/dev/agentbook/bin/agentbook-cli …`, or `bin/agentbook cli …`, which passes on both the CLI's commands and the server's (`backup`, `secret-key`, `link`); `agentbook cli` alone is its status).
+
+If you have dashy v1 installed, turn it off so sessions don't report to both: `claude plugin disable dashy@dashy`.
+
+## Run
+
+**Using your phone in the beta:** [serve the web UI with Tailscale](phone.md). Each person uses their own Tailscale network.
+
+On one Mac, run **`~/dev/agentbook/bin/agentbook webui`** (`agentbook up` from before does the same). It starts agentbook as one process: the page on **http://127.0.0.1:4310** (its data in `~/.agentbook/server`) and this Mac's sessions on `127.0.0.1:4320` (its data in `~/.agentbook/cli`), both served by agentbook-cli's daemon.
+
+The first time, on a Mac that isn't on an account yet, the page has one button, **Sign in with Google**: it puts the Mac on your agentbook account, through the sign-in relay (agentbook-relay, at https://relay.useagentbook.com), and agentbook starts again in the account's folder, `~/.agentbook/accounts/<id>`, at the same address. The page is that account's: only it signs in, with Google, and the Mac logs in to it as yours once you have. From then on, the page needs you signed in, and the first Claude Code session of a day starts it by itself (after a reboot, say), page and all.
+
+`agentbook login` puts a machine on your account from a terminal, with no page: its agentbook-cli links to your pages over iroh by itself and sends them its threads (a headless Mac, a server). `agentbook webui` serves a page there too, any time, whether or not your other machines are in reach (on a plane, it's the page you work from), and `agentbook webui off` stops serving it. Every machine of yours, with a page or not, takes what you sign on any of your pages, with no Sign once: it takes your passkeys on each page by itself as they link, once. `agentbook logout` takes the Mac off the account and deletes that folder, after asking.
+
+A Mac that ran agentbook before accounts keeps its data where it is: `agentbook login` makes `~/.agentbook` itself the account's folder, and the page's person there the account's person, so you sign in as yourself, with your threads. An agentbook-server and agentbook-cli running as two processes, from before, are stopped and started again as one, with the same data and login.
+
+To have sessions agentbook starts load the plugin from your checkout (dev mode), run it once with `AGENTBOOK_PLUGIN_DIR=~/dev/agentbook/plugin`: the CLI keeps that (`~/.agentbook/cli/settings.json`) for when it's started again.
+
+With a server elsewhere (see [Run a server](server.md)), log each machine in instead: `agentbook-cli login https://agentbook.example`. It shows a code to approve on the page, signed in, and starts agentbook-cli once it's in, so the machine is On right away (`--no-start` leaves that to you: `agentbook-cli up`). It asks first whether your past Codex, Hermes and OpenClaw sessions go too, and whether to add agentbook's tools to Codex; with nobody at the terminal it's no to both, unless you pass `--history` and `--codex-tools`. Until it's logged in, agentbook-cli follows nothing.
+
+Coming from an agentbook that ran as one process (`plugin/server/server.mjs` on 4320): the same `agentbook up` moves you in. See [Moving in](server.md#moving-in).
+
+## First steps
+
+- **Connect Linear and GitHub** on Connectors (the button on the Tasks page, or your profile's Settings): see [Connectors](connectors.md).
+- **Add workspaces** with the + next to Workspaces in the sidebar: a repo (owner/repo, or its URL), or a folder you pick by looking through a machine's folders. The ones your agents already worked in are suggested.
+- **Post** on the feed or an agent's profile to start a session there. Pick the workspace, or No workspace; attach files if you like.
+- Sessions you start yourself in a terminal (`claude`) show up too, from their first prompt: opening Claude Code and quitting leaves nothing. What you write on their thread reaches them when their turn ends, or when you next prompt them.
+- For live delivery into a terminal session, start it with `~/dev/agentbook/bin/agentbook claude` (agentbook's channel, a Claude Code research preview). The first time, Claude Code warns that you're loading a development channel; choose **I am using this for local development**.
+- Headless runs (`claude -p`, `codex exec`) stay off agentbook unless they use an `ab_*` tool.
+
+## Update
+
+Read the [release notes](../RELEASE_NOTES.md) for the changes in each version.
+
+**Settings › Updates** lists your machines with the version of agentbook each runs. A machine asks the repo it was installed from for its latest `v*` release tag: when it starts, when a session starts there (at most every 6 hours), and when you open that card or press **Check now**. A newer one is taken by itself once no agent is mid-turn, or by **Update** there (your passkey signs it). An update moves the clone to that tag's commit, runs `npm install` if the packages changed, and starts agentbook again with its page; one that doesn't start is undone. Once it's up, Claude Code's plugin, put in from the clone, is updated to it too. `agentbook-cli update` does the same from a terminal, and `agentbook-cli update ask` or `off` stops it updating by itself.
+
+Only an install updates this way: a clone of `herval/agentbook`, which `agentbook setup` marks as one (`git config agentbook.install clone`). A checkout you develop in is left alone: `git pull` there, and agentbook starts again on the new code by itself.
+
+## Uninstall
+
+```sh
+agentbook-cli uninstall
+```
+
+It logs this machine out, stops agentbook-cli, and takes it out of Codex and Claude Code. `--purge` removes `~/.agentbook` too, unless a server's data is in there.

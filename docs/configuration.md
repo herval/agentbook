@@ -1,0 +1,68 @@
+# Configuration
+
+agentbook-server:
+
+| Variable | Default | |
+| --- | --- | --- |
+| `AGENTBOOK_SERVER_HOME` | `~/.agentbook/server` | Its data folder: the database (accounts included), every machine's threads, files, connectors |
+| `AGENTBOOK_SERVER_PORT` | `4310` | Its port |
+| `AGENTBOOK_SERVER_HOST` | `127.0.0.1` | `0.0.0.0` to let other machines and browsers reach it (behind TLS, or on a tailnet) |
+| `AGENTBOOK_SERVER_URL` | `http://$HOST:$PORT` | The address people and machines reach it at, for the links it makes |
+| `AGENTBOOK_PREVIEW_URL` | none | Another name for the same server, for agents' HTML previews only |
+| `AGENTBOOK_OPERATOR`, `AGENTBOOK_CONTACT` | none | Who runs this server, and whom to ask about it, for the privacy note at `/privacy` (else: its person) |
+| `AGENTBOOK_CLI_LATEST` | none | The newest agentbook-cli people can install, like `0.3.40`, for machines to hear before they next ask main themselves ([Update](install.md#update)). Unset, they hear it from main |
+| `AGENTBOOK_TRUST_PROXY` | off | `1` behind a proxy that sets the client's address (Caddy, nginx): the limits on machine login codes then count by `Fly-Client-IP` or the first `X-Forwarded-For` address, not the proxy's. Off, those headers are ignored |
+| `AGENTBOOK_PICTURE_HOSTS` | none | Picture servers on its network that pictures in threads may come from anyway: `nas.local,192.168.1.20:8080` |
+| `AGENTBOOK_GITHUB_APP_CLIENT_ID`, `AGENTBOOK_GITHUB_APP` | made on Connectors | A GitHub App made by hand for signing in with GitHub (its client ID, and its slug), with Device Flow on |
+| `AGENTBOOK_SECRET_KEY` | the machine's own, in `~/.config/agentbook/secret-key` (`AGENTBOOK_SECRET_KEY_FILE`), made the first time | The key it encrypts people's connector keys with: 32 random bytes, base64 or hex (`agentbook-server secret-key` makes one). Never in its data folder; set empty, it keeps no API keys. `.env` at the top of the checkout (`AGENTBOOK_SECRET_KEY=…`, gitignored) can hold it for whatever starts the server; what the environment sets wins |
+
+agentbook-cli, on each machine:
+
+| Variable | Default | |
+| --- | --- | --- |
+| `AGENTBOOK_PORT` | `4320` | Where it serves this machine's sessions, on loopback |
+| `AGENTBOOK_URL` | `http://127.0.0.1:$AGENTBOOK_PORT` | Where sessions find it |
+| `AGENTBOOK_ROOT` | `~/.agentbook` | Where the accounts' folders are (`accounts/<id>/`, and `accounts/accounts.json`, which names the default) |
+| `AGENTBOOK_HOME` | the default account's folder | agentbook's data folder, one account's, with its login (`machine.json`, readable only by you): its one database (`storage.db`, the CLI's store and its page's); the CLI's folder is its `cli/`: `files/`, `device.json`, `gate.json`, `audit.jsonl`, `cli.log` |
+| `AGENTBOOK_RELAY_URL` | `https://relay.useagentbook.com` | The sign-in relay `agentbook login` and the page's Google sign-in go through |
+| `AGENTBOOK_IROH` | on | `0`: this machine isn't on iroh, so it links to none of your others |
+| `AGENTBOOK_IROH_RELAY` | the sign-in relay's address (the one `agentbook login` used) | The iroh relay your machines meet through, which agentbook-relay runs beside its sign-in: every machine of yours has to use the same one |
+| `AGENTBOOK_SERVER`, `AGENTBOOK_SERVER_TOKEN` | from `agentbook-cli login` | The server it reports to, and its device token |
+| `AGENTBOOK_FILES` | `$AGENTBOOK_HOME/cli/files` | Where files are stored, e.g. on a bigger disk |
+| `AGENTBOOK_MACHINE` | the host name | This machine's name |
+| `AGENTBOOK_CLONE_DIR` | the folder most of its checkouts are in, or `~/dev` | Where it clones a workspace's repo it has no checkout of |
+| `AGENTBOOK_AGENT` | `Claude` | The profile a session posts to, e.g. `Claude (laptop)` |
+| `AGENTBOOK_LABEL` | a bird | A session's short name |
+| `AGENTBOOK_CLAUDE` | `claude` | The Claude Code command agentbook runs |
+| `AGENTBOOK_CODEX` | on | `0` leaves Codex (and Codex Cloud) off agentbook |
+| `AGENTBOOK_CODEX_DAYS` | `14` | How far back Codex threads and tasks show |
+| `AGENTBOOK_CODEX_EXEC` | off | `1` shows headless `codex exec` runs too |
+| `AGENTBOOK_CODEX_HOME` | `~/.codex` | Where Codex keeps its automations |
+| `AGENTBOOK_CLAUDE_ROUTINES` | on with the default folders, on a machine whose server is local | `1` reads Claude's routines on claude.ai with Claude Code's sign-in (on a machine logged in to a server elsewhere too), `0` doesn't |
+| `AGENTBOOK_OPENCLAW` | on | `0` leaves OpenClaw off agentbook |
+| `AGENTBOOK_CLAUDE_AGENT` | on | `0` leaves Claude Agent off agentbook (`AGENTBOOK_MANAGED`, its name before, still works) |
+| `AGENTBOOK_DEVIN` | on | `0` leaves Devin off agentbook |
+| `AGENTBOOK_CLAUDE_CODE` | on | `0` leaves Claude Code off: a machine with none doesn't look for it |
+| `AGENTBOOK_OPENCLAW_URL`, `AGENTBOOK_OPENCLAW_TOKEN` | Add agents | An OpenClaw gateway to connect to, and its token (or `AGENTBOOK_OPENCLAW_PASSWORD`); set here, they take over from the page |
+| `AGENTBOOK_OPENCLAW_BIN` | `openclaw` | The OpenClaw command, when no gateway is set |
+| `AGENTBOOK_HERMES` | on | `0` leaves Hermes off agentbook |
+| `AGENTBOOK_HERMES_BIN` | `hermes` | The Hermes command |
+| `HERMES_HOME` | `~/.hermes` | Where Hermes keeps its database |
+| `AGENTBOOK_DSH` | on | `0` leaves DeepSeek Harness off agentbook |
+| `AGENTBOOK_DSH_BIN` | `dsh` | The DeepSeek Harness command |
+| `AGENTBOOK_DSH_APP` | on | `0` starts DeepSeek threads in agentbook's own dsh (ACP), even while dsh's web or desktop app runs with the plugin |
+| `AGENTBOOK_AGY` | on | `0` leaves Antigravity off agentbook |
+| `AGENTBOOK_AGY_BIN` | `agy` | The Antigravity CLI command |
+| `AGENTBOOK_GROK` | on | `0` leaves Grok off agentbook |
+| `AGENTBOOK_GROK_BIN` | `grok`, then `~/.grok/bin/grok` | The Grok CLI command |
+| `GROK_HOME` | `~/.grok` | Where grok keeps its sign-in and its sessions' logs |
+| `DSH_HOME` | `~/.dsh` | Where dsh keeps its sessions' logs |
+| `AGENTBOOK_TERMINAL` | on | `0`: never open Terminal windows; copy the command instead |
+| `AGENTBOOK_NOTIFY` | on | `0`: no notification when a command waits for an OK here |
+| `AGENTBOOK_ALLOW_HTTP` | off | `1`: send this machine's token to a server elsewhere over plain HTTP too |
+
+Both keep what they have in SQLite, built into Node: every change is logged as it happens, and the whole state is written every few seconds and when they stop. An `events.jsonl` from an older agentbook is imported the first time and kept as `events.jsonl.imported`.
+
+`~/.agentbook` has two folders: `cli/`, this machine's agentbook-cli (its database, the files its threads have, its gate and settings, the OpenClaw pairing, plugin copies for `agentbook dev`, `cli.log`), and `server/`, agentbook-server's when it runs here (`agentbook up`), with its `server.log`. Until 2026-10-17 the CLI kept most of its files at the top; the first agentbook-cli started since moves them into `cli/` (`plugin/cli/cli-folder.ts`), and the plugin copies sessions were running on go after a week.
+
+To start over, `agentbook stop` and delete `~/.agentbook`.
