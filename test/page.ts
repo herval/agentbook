@@ -851,6 +851,25 @@ const feedFound = await iphone.js<{ focused: boolean; top: number | null }>(`({ 
 check(feedFound.focused && !!feedFind.card && feedFound.top === feedFind.card.top, `tapping a feed filter focuses its find box without moving the page (${JSON.stringify({ ...feedFound, was: feedFind.card })})`);
 await iphone.js(`document.activeElement?.blur(); document.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); scrollTo(0, 0)`);
 
+/* ---------- a page's threads on a phone: their box opens the feed's sheet ---------- */
+// A box to type in inside the bar's own sheet went off screen once the keyboard came up, leaving the bar blank above it.
+await iphone.load(`${BASE}/#/pages/reliability-platform/threads`);
+const barBox = await iphone.js<{ box: boolean; editor: boolean; fab: boolean }>(`({ box: !!document.querySelector('.pg-bar .bar-foot [data-compose-open]'), editor: !!document.querySelector('.pg-bar ab-box'), fab: !!document.querySelector('[data-compose-fab]') })`);
+check(barBox.box && !barBox.editor && !barBox.fab, `a page's threads on a phone end in a box that opens the composer, with nothing to type in inside the bar and no FAB (${JSON.stringify(barBox)})`);
+await iphone.click(".pg-bar [data-compose-open]");
+await sleep(150);
+const barSheet = await iphone.js<{ open: boolean; focused: boolean; over: boolean; ph: string }>(`(() => {
+  const sheet = document.querySelector('.compose--sheet[role="dialog"]');
+  const box = document.querySelector('.compose--sheet ab-box');
+  return { open: !!sheet, focused: !!box && document.activeElement === box, over: !!sheet && +getComputedStyle(sheet).zIndex > +getComputedStyle(document.querySelector('.pg-bar')).zIndex, ph: box?.getAttribute('data-ph') || '' };
+})()`);
+check(barSheet.open && barSheet.focused && barSheet.over && barSheet.ph === "Ask about it, or @ a widget…", `tapping it opens the feed's bottom sheet over the bar, its box focused and asking about the page (${JSON.stringify(barSheet)})`);
+await iphone.type(".compose--sheet [contenteditable]", "Which panel is slowest?");
+await iphone.click(".compose-sheet-close");
+await sleep(120);
+const barDraft = await iphone.js<{ sheet: boolean; said: string }>(`({ sheet: !!document.querySelector('.compose--sheet'), said: document.querySelector('.pg-bar [data-compose-open]')?.textContent?.trim() || '' })`);
+check(!barDraft.sheet && barDraft.said === "Which panel is slowest?", `closed, the bar's box shows what's written so far (${JSON.stringify(barDraft)})`);
+
 /* ---------- feed sort selector & filter persistence ---------- */
 await desktop.load(`${BASE}/#/`);
 const orderOf = () => desktop.js<string[]>(`[...document.querySelectorAll('.posts article[data-thread]')].map((el) => el.getAttribute('data-thread') || '')`);

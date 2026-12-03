@@ -19,7 +19,7 @@ import type { AgentRow, GroupRow, PageData, PageRow, Route, TaskRow } from "../l
 import { Avatar, YouAvatar } from "./Avatar.tsx";
 import { CloudBox } from "./bar/compose-cloud.tsx";
 import type { PullFrom } from "./bar/compose-cloud.tsx";
-import { branchRequest, cloneTitle, cloudOf, composeAgents, launchBranch, launchEffort, launchMode, launchModel, launchVis, pickedGroup, postGroups, postPages, putBack, sending, setComposeUi, useComposeUi, visToSend, wantBranches, withBranches, writesPage } from "./bar/compose-state.ts";
+import { branchRequest, cloneTitle, cloudOf, composeAgents, FEED_DRAFT, launchBranch, launchEffort, launchMode, launchModel, launchVis, pickedGroup, postGroups, postPages, putBack, sending, setComposeUi, useComposeUi, visToSend, wantBranches, withBranches, writesPage } from "./bar/compose-state.ts";
 import type { LaunchItem, Project } from "./bar/compose-state.ts";
 import { setCompose, setComposeMode, useCompose } from "./bar/compose.ts";
 import type { ComposePicks } from "./bar/compose.ts";
@@ -29,7 +29,7 @@ import { MenuPick } from "./MenuPick.tsx";
 import type { MenuRow } from "./MenuPick.tsx";
 import { MsgBox } from "./MsgBox.tsx";
 import type { AbBox } from "./MsgBox.tsx";
-import { barHref, pageById, writesPages } from "./pages/pages.ts";
+import { barHref, pageById, plainMentions, writesPages } from "./pages/pages.ts";
 import { bumpRoutines, routineAgent } from "./routines/routines.ts";
 import { ForTaskChip } from "./tasks/Lists.tsx";
 import { oneOf, taskById, taskPrompt, useSendTask } from "./tasks/tasks.ts";
@@ -70,7 +70,9 @@ export interface ComposerProps {
   box?: string;
   dash?: boolean;
   routine?: string | null;
-  // On phones (<= 560px), collapse behind a bottom-right FAB that opens a full-width bottom sheet.
+  // On phones (<= 560px), collapse behind a bottom-right FAB that opens a full-width bottom sheet; in a page's threads
+  // bar (`bar`), behind a box in its place that opens it, since the bar is a sheet itself there and the keyboard
+  // pushes a box inside it off screen.
   sheet?: boolean;
   onStarted?: (lid?: string) => void;
 }
@@ -261,7 +263,7 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   const pick = you ? "~you" : agentId || (agents.some((a) => a.id === agentPick) ? agentPick : agents.find((a) => pg && pg !== "new" && a.id === pg.by?.agent)?.id || agents[0]?.id) || "claude";
   const agentGroups = groupAgents(agentId ? data.agents.filter((a) => a.id === agentId) : agents, data.machine);
   const machineGroup = agentGroups.find((g) => g.agents.some((a) => a.id === pick));
-  const draft = task ? `task:${task.id}` : wip ? `wip:${wip.id}` : routine ? `routine:${routine.key}` : page ? (page === "new" && dash ? "dash:new" : `page:${page === "new" ? "new" : page.id}`) : group ? `group:${group.id}` : "launch";
+  const draft = task ? `task:${task.id}` : wip ? `wip:${wip.id}` : routine ? `routine:${routine.key}` : page ? (page === "new" && dash ? "dash:new" : `page:${page === "new" ? "new" : page.id}`) : group ? `group:${group.id}` : FEED_DRAFT;
   const machine = agentOf(pick).machine || data.machine;
   const folders = !you && !wip && agentOf(pick).folders !== false;
   // An agent that runs in its vendor's cloud has no folder here: it clones one of your repos there, or starts empty.
@@ -362,7 +364,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
   const [text] = useDraft(draft);
   const on = useComposeUi((s) => !!s.sending[draft]);
   const cloudOpen = useComposeUi((s) => s.cloudOpen);
-  const sheetOpen = useComposeUi((s) => s.sheetOpen);
+  const sheetOpen = useComposeUi((s) => s.sheetOpen === draft);
   const drawer = useChrome((s) => s.drawer);
   const phone = useMedia(PHONE);
   const asSheet = sheet && phone;
@@ -377,17 +379,18 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
   // Where the page was when the sheet opened: iOS scrolls it (about 400px) to make room for the keyboard, and leaves it
   // there when the keyboard goes, so closing the sheet puts it back.
   const pageY = useRef<number | null>(null);
+  const shutSheet = useCallback(() => useComposeUi.setState((s) => (s.sheetOpen === draft ? { sheetOpen: null } : s)), [draft]);
   const closeSheet = useCallback((refocusFab = false) => {
-    setComposeUi({ sheetOpen: false });
+    shutSheet();
     if (refocusFab) requestAnimationFrame(() => fabRef.current?.focus({ preventScroll: true }));
-  }, []);
+  }, [shutSheet]);
   // Reset sheet state if the viewport widens, a navigation drawer opens, or this composer unmounts.
   useEffect(() => {
-    if ((!asSheet || drawer) && sheetOpen) setComposeUi({ sheetOpen: false });
-  }, [asSheet, drawer, sheetOpen]);
+    if ((!asSheet || drawer) && sheetOpen) shutSheet();
+  }, [asSheet, drawer, sheetOpen, shutSheet]);
   useEffect(() => () => {
-    if (sheet) setComposeUi({ sheetOpen: false });
-  }, [sheet]);
+    if (sheet) shutSheet();
+  }, [sheet, shutSheet]);
   // While the mobile compose sheet is open: lock page scroll, keep the sheet flush above the virtual keyboard,
   // focus the message box, and dismiss on Escape (after any open picker menu handles Escape first).
   useEffect(() => {
@@ -497,7 +500,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
   const sheetSent = () => {
     if (!asSheet) return;
     boxEl()?.blur();
-    setComposeUi({ sheetOpen: false });
+    shutSheet();
   };
 
   // A thread of yours, the composer with You picked: the agents it names join it.
@@ -934,60 +937,85 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
   );
 
   if (asSheet) {
-    return createPortal(
-      sheetOpen ? (
-        <>
-          <div className="compose-sheet-scrim" aria-hidden="true" onClick={() => closeSheet(false)} />
-          <div ref={apronRef} className="compose-sheet-apron" aria-hidden="true" />
-          <section ref={sheetRef} className="card compose compose--rail compose--sheet" role="dialog" aria-modal="true" aria-label="New thread">
-            <form
-              data-launch=""
-              data-task={task?.id}
-              data-wip={wip?.id}
-              data-routine={routine?.job}
-              onSubmit={(e) => {
-                e.preventDefault();
-                void start();
-              }}
-            >
-              <div className="compose-sheet-top" onTouchStart={onDragStart} onTouchMove={onDragMove} onTouchEnd={onDragEnd}>
-                <div className="compose-sheet-grab" aria-hidden="true" />
-                <div className="compose-sheet-head">
-                  <div className="compose-sheet-picks">
-                    {agentChip}
-                    {whereChip}
-                  </div>
-                  <button className="compose-sheet-close" type="button" aria-label="Close" title="Close" onClick={() => closeSheet(true)}>
-                    <Icon name="x" />
-                  </button>
+    const openSheet = () => {
+      // Focus synchronously inside the tap gesture so iOS Safari opens the virtual keyboard on the first tap.
+      pageY.current = window.scrollY;
+      flushSync(() => setComposeUi({ sheetOpen: draft }));
+      (boxRef.current as AbBox | null)?.focus();
+    };
+    const popup = sheetOpen ? (
+      <>
+        <div className="compose-sheet-scrim" aria-hidden="true" onClick={() => closeSheet(false)} />
+        <div ref={apronRef} className="compose-sheet-apron" aria-hidden="true" />
+        <section ref={sheetRef} className="card compose compose--rail compose--sheet" role="dialog" aria-modal="true" aria-label="New thread">
+          <form
+            data-launch=""
+            data-task={task?.id}
+            data-wip={wip?.id}
+            data-routine={routine?.job}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void start();
+            }}
+          >
+            <div className="compose-sheet-top" onTouchStart={onDragStart} onTouchMove={onDragMove} onTouchEnd={onDragEnd}>
+              <div className="compose-sheet-grab" aria-hidden="true" />
+              <div className="compose-sheet-head">
+                <div className="compose-sheet-picks">
+                  {agentChip}
+                  {whereChip}
                 </div>
-              </div>
-              <div className="compose-sheet-body">
-                <div className="text-box">{msgBox}</div>
-                {extras}
-              </div>
-              {sheetLine.length ? (
-                <div className="compose-bar">
-                  <div className="compose-opts">
-                    <div className="launch-opts" role="group" aria-label="Where it goes, and where and how it runs">
-                      {sheetLine}
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-              <div className="compose-sheet-foot">
-                {cloudBtn}
-                {attachBtn}
-                <VisCorner kind="launch" id={pick} level={vis} words={words} label keepFocus cls=" vis-corner--sheet" onPick={(lv) => setCompose((s) => ({ visPick: { ...s.visPick, [pick]: lv } }))} />
-                <button className="compose-send compose-send--pill" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
-                  <span>{on ? "Starting…" : "Start"}</span>
-                  <Icon name="arrowUp" />
+                <button className="compose-sheet-close" type="button" aria-label="Close" title="Close" onClick={() => closeSheet(true)}>
+                  <Icon name="x" />
                 </button>
               </div>
-            </form>
+            </div>
+            <div className="compose-sheet-body">
+              <div className="text-box">{msgBox}</div>
+              {extras}
+            </div>
+            {sheetLine.length ? (
+              <div className="compose-bar">
+                <div className="compose-opts">
+                  <div className="launch-opts" role="group" aria-label="Where it goes, and where and how it runs">
+                    {sheetLine}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+            <div className="compose-sheet-foot">
+              {cloudBtn}
+              {attachBtn}
+              <VisCorner kind="launch" id={pick} level={vis} words={words} label keepFocus cls=" vis-corner--sheet" onPick={(lv) => setCompose((s) => ({ visPick: { ...s.visPick, [pick]: lv } }))} />
+              <button className="compose-send compose-send--pill" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
+                <span>{on ? "Starting…" : "Start"}</span>
+                <Icon name="arrowUp" />
+              </button>
+            </div>
+          </form>
+        </section>
+      </>
+    ) : null;
+    // In a page's threads bar: what you'd write in, where it was, which opens the sheet over the bar. What's written
+    // so far shows in it.
+    if (bar) {
+      const said = text.trim() ? plainMentions(text.trim().split("\n")[0]) : "";
+      return (
+        <>
+          {popup ? createPortal(popup, document.body) : null}
+          <section className="card compose compose--rail">
+            <button ref={fabRef} className={`text-box compose-open${hasDraft ? " has-draft" : ""}`} type="button" data-compose-open="" aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={openSheet}>
+              <span className="compose-open-t">{said || placeholder}</span>
+              <span className="compose-send" aria-hidden="true">
+                <Icon name="arrowUp" />
+              </span>
+            </button>
           </section>
         </>
-      ) : (
+      );
+    }
+    return createPortal(
+      popup || (
         <button
           ref={fabRef}
           className={`compose-fab${hasDraft ? " has-draft" : ""}`}
@@ -997,12 +1025,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
           aria-haspopup="dialog"
           aria-expanded={false}
           title={hasDraft ? "Resume draft thread" : "New thread"}
-          onClick={() => {
-            // Focus synchronously inside the tap gesture so iOS Safari opens the virtual keyboard on the first tap.
-            pageY.current = window.scrollY;
-            flushSync(() => setComposeUi({ sheetOpen: true }));
-            (boxRef.current as AbBox | null)?.focus();
-          }}
+          onClick={openSheet}
         >
           <Icon name="pencil" />
           {hasDraft ? <span className="compose-fab-dot" aria-hidden="true" /> : null}

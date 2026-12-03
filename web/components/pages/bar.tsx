@@ -251,7 +251,7 @@ function BarFoot({ p }: { p: PageRec }) {
     return <p className="bar-foot bar-note muted">Only the people who keep it (@{p.owner} and its contributors) start threads on it, for now.</p>;
   return (
     <div className="bar-foot">
-      <Composer page={p.id} bar />
+      <Composer page={p.id} bar sheet />
     </div>
   );
 }

@@ -3830,6 +3830,13 @@ button.chip--loop { border: 0; line-height: inherit; }
 .bar-foot .compose:not(:focus-within):not(:has(.pk-menu)):has(ab-box:empty) .compose-bar { display: none; }
 .bar-foot .compose-bar { align-items: center; margin-top: 8px; padding-top: 8px; }
 .bar-foot .compose-opts { flex: 1 1 100%; }
+/* on a phone, the box that opens the feed's sheet over the bar: the keyboard pushed a box inside the bar off screen */
+.compose-open { width: 100%; align-items: center; border: 0; color: var(--ink-3); font: inherit; text-align: left; cursor: text; }
+.compose-open.has-draft { color: var(--ink); }
+/* focused again as the sheet closes: it isn't being typed in, so not the box's editing ring */
+.compose-open:focus-within { box-shadow: none; background: var(--well); }
+.compose-open:focus-visible { outline: 2px solid var(--line-2); outline-offset: 2px; }
+.compose-open-t { flex: 1; min-width: 0; padding: 10px 4px 10px 14px; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .bar-body { padding: 12px 12px 10px; overflow-wrap: anywhere; }
 .bar-body .ask { padding: 10px 12px; }
 .bar-body .ask-acts .btn { padding: 7px 12px; }
