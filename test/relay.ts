@@ -117,6 +117,19 @@ try {
   await start("retried");
   const failed = relay.failedStarts(D).map((c) => c.args.lid);
   check(!failed.includes("retried") && failed.includes("refused"), `a failed try a Retry started isn't a failed start, one nobody retried still is (${failed.join(", ")})`);
+  // Nor is one Trust started: that goes as folder.trust, so the failed try stays its launch's last start. Its launch
+  // on the machine says how it went, and an archived one stays archived.
+  answer = (c) => ({ error: "Workspace not trusted. Run `claude` in /w once and accept the trust prompt, then retry.", status: 500 });
+  for (const lid of ["trusted", "put-away"]) {
+    await start(lid);
+    D.store.ingest({ t: "launch.add", lid, agent: "claude", root: "/w", prompt: "Review it?" });
+    D.store.ingest({ t: "launch.fail", lid, error: "Workspace not trusted. Run `claude` in /w once and accept the trust prompt, then retry." });
+  }
+  D.store.ingest({ t: "launch.retry", lid: "trusted" });
+  D.store.ingest({ t: "launch.started", lid: "trusted", session: "s-trusted" });
+  D.store.ingest({ t: "launch.archive", lid: "put-away" });
+  const failedNow = relay.failedStarts(D).map((c) => c.args.lid);
+  check(!failedNow.includes("trusted") && !failedNow.includes("put-away") && failedNow.includes("refused"), `a failed try whose launch then started on Trust, or was archived, isn't a failed start (${failedNow.join(", ")})`);
   turnOff();
   await new Promise((r) => setTimeout(r, 400)); // the stand-in's last wait for commands ends
 
