@@ -4,7 +4,7 @@
 // their diffs, its assets (what it made that isn't code, what it sent you, the pictures it saw), its terminal (a shell
 // in its folder), a preview of the server it has running, and About this thread.
 // In the rail a thread that needs you comes first, with what it asks under its title; then those working, those
-// unread, the rest; those done fold under "N done", and a group folds under its name. It looks the way Conductor
+// unread, the rest, and those done last; a group folds under its name. It looks the way Conductor
 // and Claude's desktop app do: the conversation in a centred column with no avatars (yours in a bubble on the right,
 // the agent's as plain text), its box a card floating at its foot, a new thread's box in the middle of the window.
 // The rail and the right pane are dragged wider by their edges, and ▥ in the thread's head hides the pane.
@@ -206,10 +206,7 @@ function RailRow({ t, on, pick, archive }: { t: Thread; on: boolean; pick: (id: 
 }
 
 function RailGroup({ g, by, open, pick, archive, folded, fold }: { g: Group; by: string; open: string; pick: (id: string) => void; archive: (t: Thread) => void; folded: boolean; fold: (key: string, on: boolean) => void }) {
-  // Its done threads fold, unless the open one is among them. The whole group folds under its name, as Conductor's
-  // repositories do.
-  const [unfold, setUnfold] = useState(false);
-  const showDone = unfold || g.done.some((t) => t.id === open);
+  // The whole group folds under its name, as Conductor's repositories do.
   const needs = g.live.filter(needsYou).length;
   const shut = folded;
   return (
@@ -221,23 +218,13 @@ function RailGroup({ g, by, open, pick, archive, folded, fold }: { g: Group; by:
         {shut ? <span className="wb-gcount">{g.live.length + g.done.length}</span> : null}
         <Icon name="caret" />
       </button>
-      {shut ? null : g.live.map((t) => <RailRow key={t.id} t={t} on={t.id === open} pick={pick} archive={archive} />)}
-      {shut ? null : g.done.length ? (
-        showDone ? (
-          g.done.map((t) => <RailRow key={t.id} t={t} on={t.id === open} pick={pick} archive={archive} />)
-        ) : (
-          <button className="wb-fold" type="button" onClick={() => setUnfold(true)}>
-            {g.done.length} done
-          </button>
-        )
-      ) : null}
+      {shut ? null : [...g.live, ...g.done].map((t) => <RailRow key={t.id} t={t} on={t.id === open} pick={pick} archive={archive} />)}
     </section>
   );
 }
 
 // What the rail shows, in its order, for ↑ ↓: what's folded left out.
-const shownOf = (groups: Group[], open: string, folded: string[]) =>
-  groups.flatMap((g) => (folded.includes(g.key) ? [] : [...g.live, ...(g.done.some((t) => t.id === open) ? g.done : [])]));
+const shownOf = (groups: Group[], folded: string[]) => groups.flatMap((g) => (folded.includes(g.key) ? [] : [...g.live, ...g.done]));
 
 // The rail's and the right pane's widths, dragged by their edges as in Conductor; a double click puts one back.
 const RAIL = { min: 200, max: 460, base: 272 };
@@ -350,7 +337,7 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
   // while it's listed; else the first.
   const open = writing || launch ? "" : asked || (all.some((t) => t.id === kept) ? kept : groups.flatMap((g) => g.live)[0]?.id || all[0]?.id || "");
   const current = writing || launch ? want : open;
-  const shown = [...starting.map((l) => `launch:${l.id}`), ...shownOf(groups, open, folded).map((t) => t.id)];
+  const shown = [...starting.map((l) => `launch:${l.id}`), ...shownOf(groups, folded).map((t) => t.id)];
   // Open something: a click is a step Back can undo, ↑ ↓ and what follows by itself replace it.
   const setOpen = (id: string, replace = false) => {
     keep(id);

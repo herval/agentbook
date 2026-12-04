@@ -6429,8 +6429,6 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-st--live::before { width: 11px; height: 11px; border: 2px solid color-mix(in srgb, var(--red) 22%, transparent); border-top-color: var(--red); animation: goto-spin 0.9s linear infinite; }
 .wb-st--off::before { border-style: dashed; border-color: var(--line-2); }
 .wb-st--done::before { width: 10px; height: 6px; border: solid var(--green); border-width: 0 0 2px 2px; border-radius: 0; transform: translateY(-2px) rotate(-45deg); }
-.wb-fold { display: block; margin: 0 0 0 30px; padding: 4px 0; border: 0; background: none; color: var(--ink-3); font-size: 12px; }
-.wb-fold:hover { color: var(--ink); }
 .wb-note { margin: 0; padding: 18px 20px; font-size: 13.5px; }
 /* the open thread: a slim head, its conversation in a centred column, the box to write to it floating at its foot */
 .wb-mid { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--card); }
