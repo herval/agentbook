@@ -54,8 +54,8 @@ import { PreviewPane } from "../../components/thread/Preview.tsx";
 import { TermPane } from "../../components/thread/TermDock.tsx";
 import type { ThreadX } from "../../components/thread/types.ts";
 
-// An edit in the conversation shows whole up to about this many lines; a longer one (a new file), its first this many.
-const WB_FOLD = 40;
+// An edit in the conversation shows its first this many lines, with Show all for the rest.
+const WB_FOLD = 12;
 
 type Lane = "needs" | "live" | "idle" | "done";
 const LANES: [Lane, string][] = [

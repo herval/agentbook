@@ -233,8 +233,8 @@ export function StepDiff({ st, s, canWrite }: { st: Step; s: Thread | ThreadDeta
 // their own ("e:"), so the box opens only under the one you clicked.
 const RUN = 3;
 const FOLD = 12;
-// Where the code is the point (the Workbench's conversation), a diff shows this many lines before its "Show all", cut
-// at a whole line rather than fading out.
+// In the Workbench's conversation, a diff shows this many lines before its "Show all", cut at a whole line rather
+// than fading out.
 export const EditFold = createContext<number | null>(null);
 export function EditsBubble({ list, s, more, canWrite }: { list: Step[]; s: Thread | ThreadDetail; more?: boolean; canWrite?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
