@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { post } from "../lib/api.ts";
 import { plural } from "../lib/format.ts";
 import { useDismiss } from "../lib/hooks.ts";
+import { onScreen, putFixed } from "../lib/screen.ts";
 import { agentOf, getApp, setApp, useAgent, useApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
 import type { AgentRow, AgentSeen, GroupRow, Thread, Visibility, WorkspaceRow } from "../lib/types.ts";
@@ -98,10 +99,8 @@ export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {
     const r = b.getBoundingClientRect();
     const w = el.offsetWidth;
     const h = el.offsetHeight;
-    const vvTop = visualViewport?.offsetTop || 0;
-    const vh = Math.min(innerHeight, vvTop + (visualViewport?.height || innerHeight));
-    el.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
-    el.style.top = `${r.bottom + 6 + h > vh - 8 ? Math.max(vvTop + 8, r.top - h - 6) : r.bottom + 6}px`;
+    const s = onScreen(); // above a phone's keyboard, wherever it panned the page to (lib/screen.ts)
+    putFixed(el, Math.max(s.left + 8, Math.min(r.right - w, s.right - w - 8)), r.bottom + 6 + h > s.bottom - 8 ? Math.max(s.top + 8, r.top - h - 6) : r.bottom + 6);
     if (!keepFocus) el.querySelector<HTMLElement>(".is-on")?.focus({ preventScroll: true });
   }, [open, pop, keepFocus]);
   useEffect(() => {

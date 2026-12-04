@@ -13,6 +13,7 @@ import { waits } from "../../lib/agents.ts";
 import { plural } from "../../lib/format.ts";
 import { isImage } from "../../lib/markdown.ts";
 import { marksText } from "../../lib/said.ts";
+import { onScreen, putFixed } from "../../lib/screen.ts";
 import { getApp, threadRow } from "../../lib/store.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
@@ -286,29 +287,22 @@ export function MarksPop() {
     const el = pop.current;
     const pin = el && el.closest("dialog")?.querySelector(`.mark[data-mark="${i}"]`);
     if (!pin) return;
-    // Worked out from the screen's corner. With a phone's keyboard up, iOS reads the mark from the part of the page it
-    // panned to but puts a fixed box by the page itself, the pan apart: a box put by the mark's numbers alone went
-    // that far up, off the screen, at the first letter typed. Where the box lands at 0, 0 says how the two differ.
-    el.style.left = el.style.top = "0px";
-    const o = el.getBoundingClientRect();
-    const vv = visualViewport;
-    const [dx, dy] = [vv?.offsetLeft || 0, vv?.offsetTop || 0];
-    const [W, H] = [vv?.width || innerWidth, vv?.height || innerHeight];
-    const at = pin.getBoundingClientRect();
-    const r = { left: at.left - o.left - dx, right: at.right - o.left - dx, top: at.top - o.top - dy, bottom: at.bottom - o.top - dy, width: at.width };
+    // By what's on screen, not the window: with a phone's keyboard up, a box put by the mark's numbers alone went up
+    // by the keyboard's pan, off the screen, at the first letter typed (lib/screen.ts).
+    const s = onScreen();
+    const r = pin.getBoundingClientRect();
     const w = el.offsetWidth;
     const h = el.offsetHeight;
-    const fit = (n: number, size: number, room: number) => Math.max(8, Math.min(n, room - size - 8));
+    const fit = (n: number, size: number, from: number, to: number) => Math.max(from + 8, Math.min(n, to - size - 8));
     let left: number;
     let top: number;
-    if (r.right + 10 + w <= W - 8) [left, top] = [r.right + 10, fit(r.top - 10, h, H)];
-    else if (r.left - 10 - w >= 8) [left, top] = [r.left - 10 - w, fit(r.top - 10, h, H)];
+    if (r.right + 10 + w <= s.right - 8) [left, top] = [r.right + 10, fit(r.top - 10, h, s.top, s.bottom)];
+    else if (r.left - 10 - w >= s.left + 8) [left, top] = [r.left - 10 - w, fit(r.top - 10, h, s.top, s.bottom)];
     else {
-      left = fit(r.left + r.width / 2 - w / 2, w, W);
-      top = r.bottom + 10 + h <= H - 8 ? r.bottom + 10 : fit(r.top - 10 - h, h, H);
+      left = fit(r.left + r.width / 2 - w / 2, w, s.left, s.right);
+      top = r.bottom + 10 + h <= s.bottom - 8 ? r.bottom + 10 : fit(r.top - 10 - h, h, s.top, s.bottom);
     }
-    el.style.left = `${left + dx}px`;
-    el.style.top = `${top + dy}px`;
+    putFixed(el, left, top);
   };
   useLayoutEffect(place);
   // Its box stays beside its mark as the window changes, the picture scrolls, or a phone's keyboard comes and goes.

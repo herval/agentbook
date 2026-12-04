@@ -4,6 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { useDismiss } from "../lib/hooks.ts";
+import { onScreen, putFixed } from "../lib/screen.ts";
 import { Icon } from "./Icon.tsx";
 
 // A row of a menu (menu1): a pick, with what shows of it; or, between groups, a divider ("" for a line), or a hint.
@@ -260,24 +261,27 @@ function placePk(m: HTMLElement) {
 }
 
 function placeIn(m: HTMLElement, scroller: HTMLElement | null) {
-  const vvTop = visualViewport?.offsetTop || 0;
-  const vh = Math.min(innerHeight, vvTop + (visualViewport?.height || innerHeight));
-  const box = { left: 0, top: vvTop, right: innerWidth, bottom: vh };
+  const box = onScreen(); // above a phone's keyboard, wherever it panned the page to (lib/screen.ts)
   const at = m.parentElement.getBoundingClientRect();
   if (scroller) {
     m.classList.add("pk-menu--fixed");
-    Object.assign(m.style, { left: `${at.left}px`, top: `${at.bottom + 6}px` }); // under its word, as it would be in its column
+    putFixed(m, at.left, at.bottom + 6); // under its word, as it would be in its column
   }
   if (!m.closest(".compose--sheet")) box.top = Math.max(box.top, document.querySelector(".top")?.getBoundingClientRect().bottom || 0);
   const r = m.getBoundingClientRect();
   const right = Math.min(box.right - 8, m.closest(".card")?.getBoundingClientRect().right ?? Infinity);
-  m.style.left = `${(scroller ? at.left : 0) + Math.max(box.left + 8 - r.left, Math.min(0, right - r.right))}px`;
+  m.style.left = `${(scroller ? parseFloat(m.style.left) : 0) + Math.max(box.left + 8 - r.left, Math.min(0, right - r.right))}px`;
   const up = r.bottom > box.bottom - 8 && at.top - box.top > box.bottom - at.bottom;
   if (up) {
     m.classList.add("pk-menu--up");
-    if (scroller) Object.assign(m.style, { top: "auto", bottom: `${innerHeight - at.top + 6}px` });
+    if (scroller) m.style.bottom = "auto"; // put by its top, below, once it's as tall as it'll be
   }
   const over = r.height - ((up ? at.top - box.top : box.bottom - at.bottom) - 14); // 6px from its word, 8 from the edge
   const list = over > 0 && m.querySelector<HTMLElement>(".fb-list");
   if (list) list.style.maxHeight = `${Math.max(120, list.getBoundingClientRect().height - over)}px`;
+  // Floating over its word: its bottom 6px above it.
+  if (up && scroller) {
+    const now = m.getBoundingClientRect();
+    putFixed(m, now.left, at.top - 6 - now.height);
+  }
 }
