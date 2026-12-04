@@ -273,8 +273,8 @@ export function MarksBody({ f, url }: { f: ViewerFile; url: string }) {
 }
 
 // The open mark's box, beside its mark on the side with room; on a screen too narrow for that (a phone), under it, or
-// over it near the bottom. Never over the mark, and inside the window. In it, Enter is Done (Shift+Enter a new line),
-// ⌘Enter sends them all, and Esc closes the box rather than the viewer.
+// over it near the bottom. Never over the mark, and inside what's on screen, so above a phone's keyboard. In it, Enter
+// is Done (Shift+Enter a new line), ⌘Enter sends them all, and Esc closes the box rather than the viewer.
 export function MarksPop() {
   useViewer((s) => s.rev);
   const i = useViewer((s) => s.markOpen);
@@ -286,30 +286,43 @@ export function MarksPop() {
     const el = pop.current;
     const pin = el && el.closest("dialog")?.querySelector(`.mark[data-mark="${i}"]`);
     if (!pin) return;
-    const r = pin.getBoundingClientRect();
+    // Worked out from the screen's corner. With a phone's keyboard up, iOS reads the mark from the part of the page it
+    // panned to but puts a fixed box by the page itself, the pan apart: a box put by the mark's numbers alone went
+    // that far up, off the screen, at the first letter typed. Where the box lands at 0, 0 says how the two differ.
+    el.style.left = el.style.top = "0px";
+    const o = el.getBoundingClientRect();
+    const vv = visualViewport;
+    const [dx, dy] = [vv?.offsetLeft || 0, vv?.offsetTop || 0];
+    const [W, H] = [vv?.width || innerWidth, vv?.height || innerHeight];
+    const at = pin.getBoundingClientRect();
+    const r = { left: at.left - o.left - dx, right: at.right - o.left - dx, top: at.top - o.top - dy, bottom: at.bottom - o.top - dy, width: at.width };
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     const fit = (n: number, size: number, room: number) => Math.max(8, Math.min(n, room - size - 8));
     let left: number;
     let top: number;
-    if (r.right + 10 + w <= innerWidth - 8) [left, top] = [r.right + 10, fit(r.top - 10, h, innerHeight)];
-    else if (r.left - 10 - w >= 8) [left, top] = [r.left - 10 - w, fit(r.top - 10, h, innerHeight)];
+    if (r.right + 10 + w <= W - 8) [left, top] = [r.right + 10, fit(r.top - 10, h, H)];
+    else if (r.left - 10 - w >= 8) [left, top] = [r.left - 10 - w, fit(r.top - 10, h, H)];
     else {
-      left = fit(r.left + r.width / 2 - w / 2, w, innerWidth);
-      top = r.bottom + 10 + h <= innerHeight - 8 ? r.bottom + 10 : fit(r.top - 10 - h, h, innerHeight);
+      left = fit(r.left + r.width / 2 - w / 2, w, W);
+      top = r.bottom + 10 + h <= H - 8 ? r.bottom + 10 : fit(r.top - 10 - h, h, H);
     }
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
+    el.style.left = `${left + dx}px`;
+    el.style.top = `${top + dy}px`;
   };
   useLayoutEffect(place);
-  // Its box stays beside its mark as the window changes or the picture scrolls.
+  // Its box stays beside its mark as the window changes, the picture scrolls, or a phone's keyboard comes and goes.
   useEffect(() => {
     if (!p) return;
     addEventListener("resize", place);
     addEventListener("marks:place", place);
+    visualViewport?.addEventListener("resize", place);
+    visualViewport?.addEventListener("scroll", place);
     return () => {
       removeEventListener("resize", place);
       removeEventListener("marks:place", place);
+      visualViewport?.removeEventListener("resize", place);
+      visualViewport?.removeEventListener("scroll", place);
     };
   });
   // Opened: what's in it ready to go on.
