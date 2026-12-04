@@ -41,7 +41,7 @@ import { pageMine, pageOwner, pageOwnerName, pageSeen, threadPages } from "./pag
 import { noteFor, noteKnown, noteSeen } from "./notes.ts";
 import { routineState, routines, routinesOf } from "./routines.ts";
 import { groupSeen, groupsOf } from "./groups.ts";
-import { guestPost, guestsCard, hostHears, withGuests } from "./guests.ts";
+import { guestFiles, guestPost, guestsCard, hostHears, withGuests } from "./guests.ts";
 import { talkConversation, talkOf, talkQuestions, talkRecord, talkSeen } from "./talks.ts";
 import { shipPartsOf } from "./task-ship.ts";
 import { UI_STAMP } from "./static.ts";
@@ -644,7 +644,7 @@ export function threadSeen(req: Viewer, id: string): ThreadSnapshot | null {
     const questions = talkQuestions(req, tk);
     const messages = talkConversation(req, tk);
     const unread = unreadForThread(req, { ...record, last_messages: messages.slice(-6) }, questions);
-    return { record: { ...record, ...(unread || {}), pinned: !!pinnedAt, pinned_at: pinnedAt, questions }, messages, live: null, runs: null, work: false };
+    return { record: { ...record, ...(unread || {}), pinned: !!pinnedAt, pinned_at: pinnedAt, questions, files: guestFiles(req, messages) }, messages, live: null, runs: null, work: false };
   }
   const t = threadDetail(req, id);
   if (!t) return null;

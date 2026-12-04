@@ -10,7 +10,7 @@ import { postForGroup } from "../../plugin/shared/groups.ts";
 import { conversationOf, fileOf, sessionDetail } from "../../plugin/shared/store.ts";
 import { capsOf, RUNTIMES } from "../../plugin/shared/runtimes.ts";
 import type { User } from "../accounts.ts";
-import type { Message, Thread, ThreadPayload, ThreadPingState } from "../../plugin/shared/api.ts";
+import type { FileView, Message, Thread, ThreadPayload, ThreadPingState } from "../../plugin/shared/api.ts";
 import type { Device } from "../relay.ts";
 import type { Agent, Iso, Message as StoredMessage, PingOkEnvelope, PingRef, PingTarget, Question, SignedPingOk, ThreadGuest } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
@@ -18,6 +18,7 @@ import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { Answer, Asker, PostRef, ReadAnswer, StepsAnswer } from "../core/types.ts";
 import { agentRef, isOwner, ownerOf, postRef, takesFolders, viewerName } from "../core/refs.ts";
+import { fileForOthers } from "../policy.ts";
 import { postOr404, seesPost, sharedOf, threadPeople } from "../core/follows.ts";
 import { canStart, keysOf, linkedHere, needsKeys, signingOf, steer } from "../core/commands.ts";
 import { live } from "../core/services.ts";
@@ -304,6 +305,8 @@ export function withGuests(req: Viewer, p: PostRef, d: ThreadPayload): ThreadPay
     if (isOwner(req, gp.D) && !g.removed) asks.push(...relay.qualify(gp.D, st.questions.filter((q) => q.post === gp.local)).map((q) => ({ ...q, guest: gp.id, agent: g.agent })));
   }
   out.messages = byTime([...(d.messages || [])], theirs);
+  const files = guestFiles(req, theirs);
+  if (files.length) out.files = [...(d.files || []), ...files];
   out.questions = [...(d.questions || []), ...asks];
   return out;
 }
@@ -312,7 +315,20 @@ export function guestsCard(req: Viewer, s: Thread): Thread {
   if (!guestsOf(state, s.id).length) return s;
   const theirs: Message[] = [];
   for (const { g, gp } of guestsShown(req, s.id)) theirs.push(...guestSaid({ ...g, after: "none" }, gp, sinceJoined(g, conversationOf(gp.D.store.state, gp.local)).slice(-3)));
-  return { ...s, guests: guestRoster(req, s.id), last_messages: byTime([...(s.last_messages || [])], theirs).slice(-3) };
+  const last = byTime([...(s.last_messages || [])], theirs).slice(-3);
+  const files = guestFiles(req, last);
+  return { ...s, guests: guestRoster(req, s.id), last_messages: last, ...(files.length ? { last_files: [...(s.last_files || []), ...files] } : {}) };
+}
+// The files guests' messages among `msgs` sent (an ab_file of theirs is a message naming its file): they're their own
+// threads' files, not the one they're shown in, whose page would otherwise only say each sent one.
+export function guestFiles(req: Viewer, msgs: Message[]): FileView[] {
+  const out: FileView[] = [];
+  for (const m of msgs) {
+    const r = m.guest && m.file_id ? relay.resolve(m.file_id) : null;
+    const f = r && fileOf(r.D.store.state, r.local);
+    if (f) out.push(relay.qualify(r.D, isOwner(req, r.D) ? f : fileForOthers(f)));
+  }
+  return out;
 }
 // What a session is told about the conversation it's in (context.ts puts it after its own lines): that it's a guest
 // in a thread, or that its thread has guests. null when neither.

@@ -186,6 +186,14 @@ try {
   await owner.post("/api/sessions/guest-ibis-1/messages", { text: "use the draft" });
   const toldFiles = await taken(guest);
   check(/swallow \(Claude\) sent draft\.md \(file [^)]+\)/.test(toldFiles) && /ab_thread_read\(\{ file \}\)/.test(toldFiles), "and hears of a file handed over with its next message", toldFiles);
+  await guest.post("/files", { name: "plan.md", title: "The plan", content_base64: Buffer.from("# Plan\n").toString("base64") });
+  await sleep(50);
+  detail = await owner.get("/api/sessions/sess-host");
+  const sentMsg = detail.messages.find((m) => m.guest && m.file_id);
+  const sentFile = sentMsg && (detail.files || []).find((f) => f.id === sentMsg.file_id);
+  check(sentFile?.name === "plan.md" && sentFile.title === "The plan", "a file a guest sends is among the thread's files, so its message shows it", JSON.stringify({ sentMsg, files: detail.files }).slice(0, 400));
+  const hostCard = (await owner.get("/api/q/feed?filter=all&n=100")).records?.["thread:sess-host"];
+  check((hostCard?.last_files || []).some((f) => f.id === sentMsg?.file_id), "and on the thread's card, while its message is among the last", JSON.stringify(hostCard?.last_files));
 
   // ---------- taken out ----------
   check((await owner.post("/api/sessions/sess-host/guests", { remove: "guest-ibis-1" })).status === 200, "a guest can be taken out of the thread");

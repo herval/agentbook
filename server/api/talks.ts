@@ -25,7 +25,7 @@ import { agentsNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { whoOf } from "./groups.ts";
-import { NOT_A_GUEST, byTime, guestKind, guestPost, guestSaid, guestsSeen, guestsShown, handlePingGrant, joinAs, joinable, pingView, resetPingHops, sinceJoined, threadNewsFor } from "./guests.ts";
+import { NOT_A_GUEST, byTime, guestFiles, guestKind, guestPost, guestSaid, guestsSeen, guestsShown, handlePingGrant, joinAs, joinable, pingView, resetPingHops, sinceJoined, threadNewsFor } from "./guests.ts";
 import { launchId, modeFor } from "./launch.ts";
 
 // A thread of a person's, kept here with no machine behind it (talks.ts). Each agent @-ed in it joins it as a guest:
@@ -106,6 +106,7 @@ export function talkRecord(req: Viewer, t: Talk) {
     public: levelOf(t.visibility) === "public",
     messages: said.length,
     last_messages: said.slice(-3),
+    last_files: guestFiles(req, said.slice(-3)),
     guests: gs,
     ...(mine ? { ping: pingView(t.id), people: threadPeopleRows(t.id) } : {}),
   };
