@@ -6466,7 +6466,16 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-chat .cmt-agent .cmt-bub > b { margin-bottom: 3px; color: var(--ink-3); font-size: 12px; font-weight: 600; }
 .wb-chat .cmt-agent .cmt-bub .md { font-size: 14.5px; line-height: 1.6; }
 .wb-chat .cmt-agent .md code { background: var(--well); }
+/* What an agent's message holds is the card's colour, to stand out from its bubble; with no bubble here, it's the well's. */
+.wb-chat .cmt-agent .cmt-bub .file, .wb-chat .cmt-agent .cmt-bub > .att-note { background: var(--well); }
+.wb-chat .cmt-agent .cmt-bub .file { max-width: 460px; }
+.wb-chat .cmt-agent .cmt-bub .file:hover { background: var(--hover); }
+.wb-chat .cmt-agent .mchip { background: color-mix(in srgb, var(--hue) 11%, var(--well)); }
 .wb-chat .cmt-agent .cmt-meta { margin-left: 0; }
+/* A diff's long lines wrap, under where its text starts, rather than going on past its right edge. */
+.wb-chat .dv-t { width: 100%; }
+.wb-chat .dv-t td.code { padding-left: calc(6px + 1.6ch); text-indent: -1.6ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-chat .dv-t td.code .sign { text-indent: 0; }
 .wb-reply { flex: none; padding: 0 24px 16px; }
 .wb-replycard { max-width: 780px; margin: 0 auto; padding: 4px 6px 4px 4px; gap: 0; border: 1px solid var(--line-2); border-radius: 18px; background: var(--card); box-shadow: 0 2px 12px rgba(18, 24, 33, 0.06); }
 .wb-replycard:focus-within { border-color: var(--ink-3); }

@@ -39,7 +39,7 @@ import { InConvo, WaitingElsewhere, threadQs, waitsElsewhere } from "../../compo
 import { Hl } from "../../components/post/util.tsx";
 import "../../components/thread/card-parts.tsx";
 import { ArchiveIcon, archivable, archiveThread } from "../../components/thread/Actions.tsx";
-import { ChangesSection } from "../../components/thread/Changes.tsx";
+import { ChangesSection, EditFold } from "../../components/thread/Changes.tsx";
 import { Convo, ConvoOpts } from "../../components/thread/Convo.tsx";
 import { ChgSize, writable } from "../../components/thread/diff-view.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
@@ -53,6 +53,9 @@ import { AssetsPane } from "../../components/thread/Assets.tsx";
 import { PreviewPane } from "../../components/thread/Preview.tsx";
 import { TermPane } from "../../components/thread/TermDock.tsx";
 import type { ThreadX } from "../../components/thread/types.ts";
+
+// An edit in the conversation shows whole up to about this many lines; a longer one (a new file), its first this many.
+const WB_FOLD = 40;
 
 type Lane = "needs" | "live" | "idle" | "done";
 const LANES: [Lane, string][] = [
@@ -605,7 +608,9 @@ function WbChat({ detail }: { detail: ThreadDetail }) {
         }}
       >
         <article className="post post--full wb-post">
-          <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} opts={false} />
+          <EditFold.Provider value={WB_FOLD}>
+            <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} opts={false} />
+          </EditFold.Provider>
           <div className="comments">
             <SubDock s={t} />
           </div>

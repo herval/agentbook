@@ -2,7 +2,7 @@
 // session, and its commits, each opening to its diff), a step's diff, its edits in its conversation, and the "Changed
 // 3 files" line a turn ends with.
 // Any line of a diff takes a comment to the thread (diff-view.tsx).
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon.tsx";
 import { Ago } from "../Time.tsx";
 import { clock, plural } from "../../lib/format.ts";
@@ -233,6 +233,9 @@ export function StepDiff({ st, s, canWrite }: { st: Step; s: Thread | ThreadDeta
 // their own ("e:"), so the box opens only under the one you clicked.
 const RUN = 3;
 const FOLD = 12;
+// Where the code is the point (the Workbench's conversation), a diff shows this many lines before its "Show all", cut
+// at a whole line rather than fading out.
+export const EditFold = createContext<number | null>(null);
 export function EditsBubble({ list, s, more, canWrite }: { list: Step[]; s: Thread | ThreadDetail; more?: boolean; canWrite?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
@@ -293,11 +296,12 @@ function EditOf({ st, s, near, can }: { st: Step; s: Thread | ThreadDetail; near
 // are on.
 function EditLines({ f, k, can, thread }: { f: Partial<DiffFile>; k: string; can: boolean; thread: string }) {
   const all = useOpenKey(k);
+  const clean = useContext(EditFold);
   const rows = ((f.hunks || []) as { lines: string[] }[]).reduce((n, h) => n + h.lines.length, 0);
-  const cut = rows > FOLD + 3 && !all;
+  const cut = rows > (clean || FOLD) + 3 && !all;
   return (
-    <div className={cut ? "ed-cut" : undefined}>
-      <DiffView f={f} at={can ? k : null} thread={thread} />
+    <div className={cut && !clean ? "ed-cut" : undefined}>
+      <DiffView f={f} at={can ? k : null} thread={thread} max={cut && clean ? clean : undefined} />
       {cut && (
         <button className="ed-more" type="button" data-edit-all={k} onClick={() => toggleOpen(k, true)}>
           Show all {rows} lines

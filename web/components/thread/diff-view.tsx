@@ -141,7 +141,8 @@ type Row = { gap: string } | { k: number; c: string; o: number | ""; n: number |
 // gap between hunks saying where the next one starts. Changes without line numbers just run on.
 // `at`: which diff it is on a thread's page you can write to ("f:<path>", "s:<step>|<path>", "c:<sha>|<path>"), whose
 // lines a click comments on (the box under them); null, and its lines take no clicks.
-export function DiffView({ f, at = null, thread = null }: { f: (Asking & Partial<DiffFile>) | null | undefined; at?: string | null; thread?: string | null }) {
+// `max`: only its first that many lines.
+export function DiffView({ f, at = null, thread = null, max }: { f: (Asking & Partial<DiffFile>) | null | undefined; at?: string | null; thread?: string | null; max?: number }) {
   const dvc = useDiffs((s) => s.dvc);
   const tbl = useRef<HTMLTableElement>(null);
   if (!f) return <p className="dv-wait">Loading the diff…</p>;
@@ -154,6 +155,7 @@ export function DiffView({ f, at = null, thread = null }: { f: (Asking & Partial
   const rows: Row[] = [];
   let k = 0;
   (f.hunks as Hunk[]).forEach((h, i) => {
+    if (max != null && k >= max) return;
     const numbered = h.oldStart != null;
     let o = h.oldStart || 0;
     let n = h.newStart || 0;
@@ -162,6 +164,7 @@ export function DiffView({ f, at = null, thread = null }: { f: (Asking & Partial
     if (o === 0 && h.oldLines) o = 1;
     if (n === 0 && h.newLines) n = 1;
     for (const l of h.lines) {
+      if (max != null && k >= max) break;
       const c = l[0];
       if (c === "\\") continue;
       rows.push({ k: k++, c, o: numbered && c !== "+" ? o++ : "", n: numbered && c !== "-" ? n++ : "", text: l.slice(1) });
