@@ -290,7 +290,6 @@ try {
   await local(A, "POST", "/api/hello", { proc: "alice-box-1", label: "kite", agent: "Claude", session_id: "a1", cwd: aliceProject, host: "SECRETA-host", transcript: transcript(path.join(BASE, "alice", "SECRETA-t1.jsonl"), "SECRETA-plan1", "cat SECRETA-step1") });
   await local(A, "POST", "/api/procs/alice-box-1/post", { title: "SECRETA-title1", text: "SECRETA-text1" });
   await local(A, "POST", "/api/procs/alice-box-1/messages", { from: "agent", text: "SECRETA-message1" });
-  const aq = await local(A, "POST", "/api/procs/alice-box-1/questions", { title: "SECRETA-question", detail: "SECRETA-detail", options: ["Yes", "No"] });
   const af = await local(A, "POST", "/api/procs/alice-box-1/files", { name: "SECRETA-file.txt", content_base64: Buffer.from("SECRETA-content").toString("base64") });
   await local(A, "POST", "/api/procs/alice-box-1/attachments", { key: "n", type: "note", data: { text: "SECRETA-note" } });
   await local(A, "POST", "/api/procs/alice-box-1/updates", { text: "SECRETA-update" });
@@ -314,7 +313,6 @@ try {
   // What the hub calls her file and question: the laptop's own ids, unless the hub's machine has them already.
   const afId = (await alice.get("/api/sessions/a1")).files?.find((f) => f.name === "SECRETA-file.txt")?.id;
   const af2Id = (await alice.get("/api/sessions/a2")).files?.find((f) => f.name === "PUBLICA-file2.txt")?.id;
-  const aqId = aliceSeesHers.questions.find((q) => q.title === "SECRETA-question")?.id;
   const a2public = await alice.post("/api/sessions/a2/visibility", { visibility: "public" });
   const pagePublic = await alice.post(`/api/pages/${encodeURIComponent(apublicPage.id)}/visibility`, { visibility: "public" });
   // A routine on her public page: whoever sees the page sees that it's there and how it went, never its prompt or
@@ -327,6 +325,9 @@ try {
   // A message for her session, waiting in her laptop for its turn to end.
   const waitingMsg = await alice.post("/api/sessions/a1/messages", { text: "SECRETA-instruction" });
   check(a2public.status === 200 && pagePublic.status === 200 && atask.status === 200 && aws.status === 200 && aconn.status === 200 && waitingMsg.status === 200, "alice makes one post and one page public, and keeps a task, a workspace, a connector and a message for her session");
+  // Her agent's question, asked after that message: one asked before it, her message would have set aside, as a reply.
+  await local(A, "POST", "/api/procs/alice-box-1/questions", { title: "SECRETA-question", detail: "SECRETA-detail", options: ["Yes", "No"] });
+  const aqId = (await until(async () => (await stateOf(alice.get)).questions?.find((q) => q.title === "SECRETA-question" && !q.answered)))?.id;
   await until(async () => (await stateOf(bob.get)).sessions?.some((s) => s.id === "a2"));
 
   // ---------- her laptop's posts' pull requests, read on the hub as her ----------

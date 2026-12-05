@@ -94,7 +94,7 @@ import { createDetached } from "./detached.ts";
 import { createFileKeep } from "./file-keep.ts";
 import type { stayUp } from "./crash.ts";
 import type { Worker } from "./workers.ts";
-import type { FileRecord, Launch, Loop, OutboxEntry, PostPr, Session } from "../shared/types.ts";
+import type { FileRecord, Launch, Loop, Message, OutboxEntry, PostPr, Question, Session } from "../shared/types.ts";
 import type { Logged, Op, OpKind, OpOf } from "../shared/ops.ts";
 import { CODE_ROOT } from "../shared/bundle.ts";
 
@@ -925,11 +925,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
 
   // A post's queue: messages of yours that wait for its turn to end, in order. The
   // next one goes in once the turn is over and nothing holds it: the queue isn't paused (Stop, an ended session, or
-  // you), its agent isn't waiting on an answer from you, and nothing else of yours is on its way to it (that goes
-  // first, and makes a turn of its own). It goes as any message does to an idle session: as its next prompt.
+  // you), its agent hasn't asked you something since you wrote it (`holds`), and nothing else of yours is on its way to
+  // it (that goes first, and makes a turn of its own). It goes as any message does to an idle session: as its next
+  // prompt.
   const queueOf = (post: string) => state.messages.filter((m) => m.post === post && m.queued);
   // A question its agent asked you, not an OK a routine asks on its thread (server/api/routines.ts), which it doesn't wait on.
-  const asksYou = (post: string) => state.questions.some((q) => q.post === post && !q.answered && q.kind !== "permission" && !q.hook && !q.routine);
+  const asking = (q: Question) => !q.answered && q.kind !== "permission" && !q.hook && !q.routine;
+  // What holds a queued message: a question asked after you wrote it, which you may want to answer first. One asked
+  // before it, your reply sets aside as it goes in. A routine's run, a ping or a slash command isn't a reply: any
+  // question holds it.
+  const reply = (m: Message) => m.from === "human" && !m.routine && !m.ping && !m.command;
+  const holds = (post: string, m: Message) => state.questions.some((q) => q.post === post && asking(q) && (!reply(m) || Date.parse(q.asked) > Date.parse(m.at)));
   // Work it has going between its turns (a shell pushing or watching CI, a monitor, a subagent), which the page shows
   // as working: it hears back when that's done, in a turn of its own, and what you queue waits for that turn too. As
   // its runtime says this moment, when it can (goingOf's list can be a refresh old).
@@ -940,8 +946,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   function releaseNext(post: string) {
     const s = state.sessions[post];
     const [next] = queueOf(post);
-    if (!next || !s || s.busy || s.state === "done" || s.queue_paused || asksYou(post) || goingNow(s)) return;
+    if (!next || !s || s.busy || s.state === "done" || s.queue_paused || holds(post, next) || goingNow(s)) return;
     if (store.pending(post).some((o) => o.event.type !== "permission")) return;
+    if (reply(next)) setAside(post);
     commit({ t: "message.release", post, mid: next.id });
   }
   // One of them sent now: it goes at once, as Send now's do (an ended thread its runtime resumes resumes with it), and
@@ -954,7 +961,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       commit({ t: "message.drop", post: s.id, mids: [m.id] });
       return resume(s, m.text, (m.files || []).map((f) => f.id), note || null);
     }
-    setAside(s.id);
+    setAside(s.id, { asks: reply(m) });
     commit({ t: "message.release", post: s.id, mid: m.id });
     return {};
   }
@@ -1518,9 +1525,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // Writing to a post whose turn is stopped on you (a permission prompt, Claude's questions, Codex's and
   // OpenClaw's) sets what it asked aside, as Esc does in a terminal, so what you wrote reaches it now rather than
   // after an answer: a permission is denied, a question goes unanswered. Claude's hook hands Claude what you wrote
-  // as the reason; a driver's agent gets it right after. ab_ask's polls don't stop a turn, so they stay open.
-  function setAside(post: string) {
-    for (const q of state.questions) if (q.post === post && !q.answered && (q.kind === "permission" || q.hook || q.blocks)) commit({ t: "question.answer", qid: q.id, value: q.kind === "permission" ? "deny" : null, by: "comment" });
+  // as the reason; a driver's agent gets it right after.
+  // `asks`: a reply of yours closes what its agent asked with ab_ask too, unanswered, as Skip does: left open, it kept
+  // the thread in Needs you while its agent went on with your reply, and held what you'd queued. Its agent hears that
+  // you replied instead, right before your reply. A slash command isn't a reply, so it leaves those open.
+  function setAside(post: string, { asks = true } = {}) {
+    for (const q of state.questions) if (q.post === post && !q.answered && (q.kind === "permission" || q.hook || q.blocks || (asks && !q.routine))) commit({ t: "question.answer", qid: q.id, value: q.kind === "permission" ? "deny" : null, by: "comment" });
   }
 
 
@@ -2816,7 +2826,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // running (Claude Code's and Codex's; OpenClaw queues one itself).
     const between = command && rtOf(s)?.info.caps.commands === "wait";
     const waits = ((queue || between) && s.busy && !s.cloud) || (queue && goingNow(s));
-    if (!routine && !ping && !waits) setAside(post);
+    if (!routine && !ping && !waits) setAside(post, { asks: !command });
+    // Queued while its agent waits in ab_ask for your answer: the wait ends now, with word that you replied instead, so
+    // its turn can end and your reply go in, rather than after the wait runs out.
+    if (waits && !routine && !ping && !command) for (const q of state.questions) if (q.post === post && asking(q) && mcp.awaited(q.id)) commit({ t: "question.answer", qid: q.id, value: null, by: "comment" });
     // `note`: what the pages and widgets it names showed, which its agent gets with it (the thread keeps what you wrote).
     commit({ t: "message.add", post, from: "human", via: ping ? "ping" : "dash", text, files, ...(note && !command && !ping ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}) });
     if (waits) return { held: true };

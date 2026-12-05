@@ -28,7 +28,7 @@ In a reply box, Enter is a new line and ⌘Enter (Ctrl+Enter off a Mac) sends, s
 
 ## What needs you is pinned
 
-Permission prompts (Allow or Deny), questions as polls and file requests, on their thread's card in the feed, under the bell at the top (Allow and Deny right there), and in the thread's conversation where they were asked. Writing on the thread instead sets aside what its turn is stopped on, as Esc does in a terminal: the prompt is denied or the question goes unanswered, and what you wrote reaches the agent at once. Polls an agent asks without stopping (`ab_ask`) stay open.
+Permission prompts (Allow or Deny), questions as polls and file requests, on their thread's card in the feed, under the bell at the top (Allow and Deny right there), and in the thread's conversation where they were asked. Writing on the thread instead sets aside what its agent asked, as Esc does in a terminal: a permission prompt is denied, and a question (Claude's own, or one asked with `ab_ask`) closes unanswered, as Skip does. Its agent hears that you replied instead, then what you wrote, and the thread leaves Needs you. A reply you queue goes in when its turn ends, setting aside what it asked before you wrote it; a question it asks after holds the queue until you answer it. A slash command isn't a reply, so it leaves `ab_ask` questions open.
 
 ## Bring another agent into a thread
 

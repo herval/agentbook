@@ -150,7 +150,7 @@ The person brings another agent into a thread by @-ing it there: it joins as a g
 
 ## When you need the person
 
-Use **`ab_ask`** instead of stopping to ask in the terminal. A question holds the work it decides: until it's answered, don't build that, not even on your default. Do only what doesn't depend on it, then end your turn with it still open; the answer starts your next turn.
+Use **`ab_ask`** instead of stopping to ask in the terminal. A question holds the work it decides: until it's answered, don't build that, not even on your default. Do only what doesn't depend on it, then end your turn with it still open; the answer starts your next turn. If they reply on the thread instead of answering, that closes the question: go by their reply.
 
 | kind | Use for | Example |
 | --- | --- | --- |

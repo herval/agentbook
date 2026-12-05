@@ -152,6 +152,7 @@ function channelEvent(e: OutboxEvent): { content: string; meta: Record<string, s
     if (e.skipped) {
       meta.skipped = "true";
       if (e.by === "archived") meta.archived = "true";
+      if (e.by === "comment") return { content: "The person replied instead of answering this question, which closed it. Go by their reply.", meta };
       return { content: `The person ${e.by === "archived" ? "archived this thread, which closed this question unanswered" : "skipped this question"}. Decide yourself if it's safe to, or carry on without it.`, meta };
     }
     if (e.file) meta.path = e.file.path;

@@ -867,14 +867,15 @@ try {
   const pushOut = JSON.parse((await pushing).out || "{}").hookSpecificOutput?.decision;
   check(pushOut?.behavior === "deny" && /instead of answering whether you may use Bash/.test(pushOut.message) && /open a PR instead/.test(pushOut.message), "a comment while a permission prompt waits denies it, with what you wrote as the reason");
   let qs5 = (await state()).questions;
-  check(qs5.find((q) => q.id === pushQ.id)?.by === "comment" && !qs5.find((q) => q.id === poll5.id)?.answered && !/open a PR/.test(runHook("UserPromptSubmit", { prompt: "carry on", cwd: project }, env5b).out), "the prompt closes, an ab_ask poll (which doesn't stop the turn) stays open, and the comment isn't handed over twice");
+  check(qs5.find((q) => q.id === pushQ.id)?.by === "comment" && qs5.find((q) => q.id === poll5.id)?.by === "comment", "the prompt closes, and so does an ab_ask poll, as Skip would: your reply stands in for its answer");
+  check(/The person replied instead of answering your question "Ship it Friday\?", which closed it\. Go by their reply\.\n[\s\S]*- Message from the person: Don't force-push/.test(pushOut.message), "its agent hears that, before what you wrote");
+  check((await state()).sessions.find((x) => x.id === "sess-5").effective !== "needs" && !/open a PR|Ship it Friday/.test(runHook("UserPromptSubmit", { prompt: "carry on", cwd: project }, env5b).out), "the post stops needing you, and nothing is handed over twice");
   const asking2 = runHookAsync("PermissionRequest", { tool_name: "AskUserQuestion", tool_input: { questions: [{ question: "Squash or merge?", header: "Merge", options: [{ label: "Squash" }, { label: "Merge" }] }] }, tool_use_id: "toolu_ask2" }, env5b);
   await until(async () => (await state()).questions.find((q) => q.post === "sess-5" && q.hook && !q.answered), 8000);
   await post("/api/sessions/sess-5/messages", { text: "Rebase it onto main" });
   const ask2Out = JSON.parse((await asking2).out || "{}").hookSpecificOutput?.decision;
   qs5 = (await state()).questions.filter((q) => q.post === "sess-5" && !q.answered);
-  check(ask2Out?.behavior === "deny" && /instead of answering your question/.test(ask2Out.message) && /Rebase it onto main/.test(ask2Out.message) && qs5.length === 1 && qs5[0].id === poll5.id, "and so does one while Claude's question waits");
-  await post(`/api/questions/${poll5.id}/answer`, { skip: true });
+  check(ask2Out?.behavior === "deny" && /instead of answering your question/.test(ask2Out.message) && /Rebase it onto main/.test(ask2Out.message) && !qs5.length, "and so does one while Claude's question waits");
   runHook("UserPromptSubmit", { prompt: "go on", cwd: project }, env5b);
   const expiring = runHookAsync("PermissionRequest", { tool_name: "Bash", tool_input: { command: "make deploy" }, tool_use_id: "toolu_3" }, { ...env5b, AGENTBOOK_PERMISSION_WAIT_MS: "1500" });
   await expiring;

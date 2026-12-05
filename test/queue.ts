@@ -184,13 +184,14 @@ try {
   check(!(await detail()).queue_paused, "and the queue isn't paused any more");
   prompt("after the pause");
 
-  // ---------- a question it asked you holds the queue ----------
+  // ---------- a question it asks after you queued something holds the queue ----------
   const mcp = async (name: string, args: Record<string, unknown>) => ((await (await fetch(`${URL}/api/mcp?proc=${HOST}-${PID}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) })).json()) as Json).result;
-  await mcp("ab_ask", { question: "Squash it before it lands?", options: ["Squash", "Keep them"], wait_seconds: 0 });
   await post(`/api/sessions/${S}/messages`, { text: "then open the PR", queue: true });
+  await sleep(20);
+  await mcp("ab_ask", { question: "Squash it before it lands?", options: ["Squash", "Keep them"], wait_seconds: 0 });
   stop("Asked you about squashing.");
   await sleep(600);
-  check(JSON.stringify(await queued()) === JSON.stringify(["then open the PR"]), "while its question waits for you, the queue waits too");
+  check(JSON.stringify(await queued()) === JSON.stringify(["then open the PR"]), "while a question it asked after you queued that waits for you, the queue waits too");
   const q = (await stateOf(get)).questions.find((x) => x.post === S && !x.answered);
   await post(`/api/questions/${q.id}/answer`, { value: "Squash" });
   await sleep(600);
@@ -199,6 +200,32 @@ try {
   stop("Squashed.");
   check(await until(async () => (await waiting()).includes("then open the PR")), "and the queue after that turn");
   prompt("then open the PR");
+
+  // ---------- a reply you queue after its question goes in anyway, and sets the question aside ----------
+  await mcp("ab_ask", { question: "Tag a release too?", options: ["Tag it", "Not yet"], wait_seconds: 0 });
+  await sleep(20);
+  await post(`/api/sessions/${S}/messages`, { text: "skip the release, just merge", queue: true });
+  stop("Opened the PR, and asked about a release.");
+  check(await until(async () => (await waiting()).includes("skip the release, just merge")), "a reply you queue after its question goes in when the turn ends, with no answer");
+  const tag = (await stateOf(get)).questions.find((x) => x.post === S && x.title === "Tag a release too?");
+  const told = (await get(`/api/procs/${HOST}-${PID}/events`)).events.map((e) => e.event);
+  check(tag?.by === "comment" && told.length === 2 && told[0].type === "answer" && told[0].skipped && told[1].text === "skip the release, just merge", "and closes the question, which its agent hears you replied instead of answering, before your reply");
+  check((await detail()).effective !== "needs", "so the thread doesn't need you any more");
+  const said = prompt("skip the release, just merge").out || "";
+  check(/The person replied instead of answering your question "Tag a release too\?"/.test(said), "its session gets that word with your reply as its prompt");
+
+  // ---------- a reply you queue while it waits in ab_ask ends the wait ----------
+  const asking = mcp("ab_ask", { question: "Delete the old branch?", options: ["Delete it", "Keep it"], wait_seconds: 60 });
+  await until(async () => (await stateOf(get)).questions.find((x) => x.post === S && x.title === "Delete the old branch?" && !x.answered));
+  const t0 = Date.now();
+  await post(`/api/sessions/${S}/messages`, { text: "keep it, and merge", queue: true });
+  const asked = await asking;
+  check(Date.now() - t0 < 15000 && /^The person replied instead of answering, which closed question [\w-]+\. Go by their reply/.test(asked?.content?.[0]?.text), "a reply you queue while it waits in ab_ask ends the wait at once, saying so");
+  check(JSON.stringify(await queued()) === JSON.stringify(["keep it, and merge"]), "and your reply still waits for the turn to end");
+  stop("Kept the branch.");
+  check(await until(async () => (await waiting()).includes("keep it, and merge")), "where it goes in");
+  check(!(await get(`/api/procs/${HOST}-${PID}/events`)).events.some((e) => e.event.type === "answer"), "without word of the question again: ab_ask said it");
+  prompt("keep it, and merge");
 
   // ---------- queued when it's done: it goes now ----------
   stop("PR open.");

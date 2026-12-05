@@ -81,13 +81,16 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
     }
     case "message.release": {
       // A queued message going in: out of the queue, and moved to now, after the reply it waited for, saying it
-      // waited (`waited`). Its outbox entry goes out like any message's.
+      // waited (`waited`). Its outbox entry goes out like any message's, moved to now too: after what went in as it
+      // was released (word that it set a question aside, which its agent hears first).
       const i = state.messages.findIndex((m) => m.post === op.post && m.id === op.mid && m.queued);
       if (i < 0) break;
       const { queued: _, ...m } = state.messages[i];
       state.messages.splice(i, 1);
       state.messages.push({ ...m, at: now, waited: true });
-      for (const o of state.outbox) if (o.post === op.post && o.mid === op.mid && o.held) Object.assign(o, { held: false, at: now });
+      // New records, as the message's is, so they keep their new place when the store is read again.
+      const went = state.outbox.filter((o) => o.post === op.post && o.mid === op.mid && o.held);
+      if (went.length) state.outbox = [...state.outbox.filter((o) => !went.includes(o)), ...went.map((o) => ({ ...o, held: false, at: now }))];
       unpause(state, op.post);
       if (post) touch(post, now);
       break;

@@ -690,7 +690,7 @@ function ran(e: RunEvent): string {
 
 // How describe() tells an agent about an answer to its question, whoever answered it: agentbook's words, which the
 // question shows answered, never a message of yours.
-export const ANSWER_WORDS = /^(The person answered "|The person skipped your question "|Your question "[\s\S]*" timed out, so its default answer applies: |The person archived this thread, which closed your question ")/;
+export const ANSWER_WORDS = /^(The person answered "|The person skipped your question "|The person replied instead of answering your question "|Your question "[\s\S]*" timed out, so its default answer applies: |The person archived this thread, which closed your question ")/;
 
 // Plain-language lines for events from agentbook, for hooks and ab_inbox.
 // A group's news for one of its threads, in agentbook's words.
@@ -702,6 +702,8 @@ export function describe(event: OutboxEvent | GroupNews): string {
   switch (event.type) {
     case "answer":
       if (event.by === "archived") return `The person archived this thread, which closed your question "${event.question}" unanswered. Decide yourself if it's safe to, or carry on without it.`;
+      // Their reply comes right after this, as a message of theirs.
+      if (event.by === "comment") return `The person replied instead of answering your question "${event.question}", which closed it. Go by their reply.`;
       if (event.skipped) return `The person skipped your question "${event.question}". Decide yourself if it's safe to, or carry on without it.`;
       if (event.by === "default") return `Your question "${event.question}" timed out, so its default answer applies: ${event.value}`;
       if (event.file) return `The person answered "${event.question}" with a file: ${event.file.name}, saved at ${event.file.path} (read it from there)`;

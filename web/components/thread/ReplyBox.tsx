@@ -722,7 +722,12 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
 // into your box, out of the queue) and Remove on hover; clicking one edits it. The line above says when they go, or
 // what holds them. `compact` (a card in the feed): the next one, with the same buttons, and how many more.
 export function QueueTray({ s, queue, compact = false }: { s: Thread; queue: Message[]; compact?: boolean }) {
-  const asks = useApp((st) => (st.data?.questions || []).some((q) => q.post === s.id && !q.answered && q.kind !== "permission" && !q.hook && !q.routine));
+  // Its agent's question holds the next one only when it was asked after you wrote that: one asked before, your reply
+  // sets aside as it goes in (as the machine does: releaseNext in cli/daemon.ts). A routine's run, a ping or a slash
+  // command isn't a reply, and waits for any.
+  const head = queue?.[0];
+  const reply = !!head && !head.routine && !head.ping && !head.command;
+  const asks = useApp((st) => (st.data?.questions || []).some((q) => q.post === s.id && !q.answered && q.kind !== "permission" && !q.hook && !q.routine && (!reply || Date.parse(q.asked) > Date.parse(head.at))));
   if (!queue?.length || s.mine === false) return null;
   const op = (name: string, mid?: string) => async (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();

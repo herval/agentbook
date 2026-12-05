@@ -72,6 +72,8 @@ export default tool({
           await ackAnswer(id, call);
           if (q.by === "gone" || q.by === "replaced") return text(`Question ${id} was closed without an answer.`);
           if (q.by === "skipped") return text("The person skipped the question. Decide yourself if it's safe to, or carry on without it.");
+          // They wrote on the thread instead: sent now, it reaches the agent at its next step; queued, once its turn ends.
+          if (q.by === "comment") return text(`The person replied instead of answering, which closed question ${id}. Go by their reply, not your default: it reaches you at your next step, or starts your next turn once you end this one.`);
           if (q.by === "archived") return text("The person archived this thread, which closed the question unanswered. Decide yourself if it's safe to, or carry on without it.");
           if (q.by === "default") return text(`No answer in time, so the default applies: ${q.value}`);
           if (q.file) return text(`The person sent a file: ${q.file.name} (${q.file.size} bytes), saved at ${q.file.path}`);

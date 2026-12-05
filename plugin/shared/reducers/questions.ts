@@ -51,7 +51,8 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
       } else if (q.kind === "permission") {
         if (op.by !== "terminal" && op.value) deliver(state, ctx, q.post, { type: "permission", request_id: q.request_id, behavior: op.value === "allow" ? "allow" : "deny" });
       } else if (op.by !== "terminal" && op.by !== "gone") {
-        deliver(state, ctx, q.post, { type: "answer", question_id: q.id, key: q.key, question: q.title, value: op.value, by: q.by, skipped: op.by === "skipped" || op.by === "archived", file: op.file || null });
+        // Closed unanswered: skipped, archived, or set aside by a reply of yours (`comment`), which comes right after.
+        deliver(state, ctx, q.post, { type: "answer", question_id: q.id, key: q.key, question: q.title, value: op.value, by: q.by, skipped: op.by === "skipped" || op.by === "archived" || op.by === "comment", file: op.file || null });
       }
       const s = state.sessions[q.post];
       // Its last open question answered, a session that was waiting on you carries on.
