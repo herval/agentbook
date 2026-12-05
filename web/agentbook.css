@@ -427,6 +427,10 @@ button.more-c:hover { text-decoration: underline; }
 @container (max-width: 600px) {
   .post-acts--opts > button, .post-acts--opts > a { gap: 4px; padding: 7px 5px; }
   .post-acts--opts .convo-opts button { gap: 0; padding: 8px 5px; font-size: 0; }
+  /* One action alone, as an archived thread's Unarchive is, takes the room up to the toggles instead of sitting at
+     the left with a gap after it; the toggles, pushed together on the right, keep 4px apart. */
+  .post-acts--opts:not(:has(> :is(button, a) ~ :is(button, a))) > :is(button, a) { flex: 1; }
+  .post-acts--opts:not(:has(> :is(button, a) ~ :is(button, a))) .convo-opts button + button { margin-left: 4px; }
 }
 .cmt > .cmt-wide { flex: 1; min-width: 0; max-width: 88%; }
 /* Answered: a message like its others, in the agent's color; only the open one is yellow. */
