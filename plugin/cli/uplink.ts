@@ -104,7 +104,11 @@ export interface Transport {
 export interface UplinkOptions {
   store: Store;
   transport: Transport;
-  info?: () => Record<string, unknown>;
+  // `sending`: to a peer, the seq of the last op in the batch this info goes with (what that page will have of this
+  // machine once it takes the batch, info and all).
+  info?: (sending?: { peer: string; upTo: number }) => Record<string, unknown>;
+  // How far its server has got: every op up to `seq` it has, or doesn't take (skipped for it, as not its kind).
+  onReached?: (seq: number) => void;
   onCommand?: (c: Command) => unknown;
   epoch: string;
   onFresh?: () => void;
@@ -134,7 +138,7 @@ interface InfoDiff {
   more: boolean;
 }
 
-export function createUplink({ store, transport, info = () => ({}), onCommand, epoch, onFresh = () => {}, historyFrom = () => 0, version = null, onOwner = () => {}, onPrefs = () => {}, onLatest = () => {}, onConnect = () => {}, onSignedOut = () => {}, clean = redactDeep, log = () => {}, retryMs = RETRY_MS, retryMaxMs = RETRY_MAX_MS, peer = null, whole = !peer }: UplinkOptions) {
+export function createUplink({ store, transport, info = () => ({}), onCommand, epoch, onFresh = () => {}, historyFrom = () => 0, version = null, onOwner = () => {}, onPrefs = () => {}, onLatest = () => {}, onConnect = () => {}, onSignedOut = () => {}, onReached = () => {}, clean = redactDeep, log = () => {}, retryMs = RETRY_MS, retryMaxMs = RETRY_MAX_MS, peer = null, whole = !peer }: UplinkOptions) {
   let cursor: number | null = null; // the server's: the last op it has
   let scanned = 0; // the last op looked at here (ops that stay on the machine are skipped)
   let connected = false;
@@ -342,8 +346,8 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
 
   // The info keys that changed since they were last sent (null for one that's gone), as many as fit in `room`, or one
   // at least if it `must` (a batch with nothing else in it). `more`: there are others, for the next batch.
-  function infoDiff(room: number, must: boolean): InfoDiff | null {
-    const now = info() || {};
+  function infoDiff(room: number, must: boolean, upTo: number | null = null): InfoDiff | null {
+    const now = (peer && upTo != null ? info({ peer, upTo }) : info()) || {};
     const out: Record<string, unknown> = {};
     let size = 0;
     let any = false;
@@ -407,11 +411,12 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
       if (o) ops.push(o), (bytes += size);
       if (ops.length >= fitOps) break;
     }
-    const changed = infoDirty ? infoDiff(fitBytes - bytes, !ops.length) : null;
+    const changed = infoDirty ? infoDiff(fitBytes - bytes, !ops.length, ops.length ? last : null) : null;
     infoDirty = !!changed?.more;
     const diff = changed && Object.keys(changed.out).length ? changed : null;
     if (!ops.length && !diff) {
       scanned = last;
+      if (cursor !== null) onReached(Math.max(cursor, last));
       return;
     }
     let r: Pushed;
@@ -428,6 +433,7 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
     cursor = r.acked ?? cursor;
     scanned = last;
     ack(cursor);
+    onReached(ops.length ? cursor : Math.max(cursor, last));
     forgetWork(cursor);
     if (diff) for (const [k, v] of Object.entries(diff.out)) v === null ? sentInfo.delete(k) : sentInfo.set(k, JSON.stringify(v));
     say(true);

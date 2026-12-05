@@ -360,7 +360,10 @@ try {
 
   // ---------- unlinking ----------
   // With alpha off, from beta's page: the relay takes alpha off the account; alpha's page doesn't hear.
-  const offUnlink = await post(B, "/api/mesh/alpha/unlink", {});
+  // One whose last word was that a hub lacked some of it is unlinked on a second press (`sure`), as Machines does.
+  const firstPress = await post(B, "/api/mesh/alpha/unlink", {});
+  if (firstPress.status === 409) check(firstPress.sure === true && /alpha is off/.test(firstPress.error || ""), `alpha's last word was that a hub lacked some of it, so beta's page asks first (${firstPress.error})`);
+  const offUnlink = firstPress.status === 409 ? await post(B, "/api/mesh/alpha/unlink", { sure: true }) : firstPress;
   check(offUnlink.status === 200 && offUnlink.unlinked === "alpha" && offUnlink.told === false, `beta's page unlinks alpha while alpha is off, and says alpha's page didn't hear (${offUnlink.status} ${offUnlink.error || JSON.stringify(offUnlink)})`);
   check(relay.machines(relay.person.acct).find((m) => m.name === "alpha")?.revoked, "the relay has alpha off the account");
   check(!(await linkedOn(B, "alpha")) && !rows("beta").includes("alpha"), "alpha's gone from beta's machines, and beta sends it nothing more");

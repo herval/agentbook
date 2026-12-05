@@ -631,11 +631,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // What each page it sends to has of it (by its name: your hubs', design/hubs-and-spokes.md): how many of its changes
   // it hasn't taken yet, and when it last had all of them.
   const caughtUp = new Map<string, string>();
-  function sentNow(): Record<string, { behind: number; all_at: string | null }> {
+  // How far each page's uplink has got (uplink.ts onReached): past its ops held, the ones it skips for that page.
+  const reachedBy = new Map<string, number>();
+  const reached = (peer: string, seq: number) => void reachedBy.set(peer, seq);
+  // `sending`: the batch this goes with, to that page, which has what's in it once it has this.
+  function sentNow(sending?: { peer: string; upTo: number }): Record<string, { behind: number; all_at: string | null }> {
     const seq = store.state.seq;
     const out: Record<string, { behind: number; all_at: string | null }> = {};
     for (const [name, at] of Object.entries(store.held())) {
-      const behind = Math.max(0, seq - at);
+      const got = Math.max(at, reachedBy.get(name) ?? 0, sending?.peer === name ? sending.upTo : 0);
+      const behind = Math.max(0, seq - got);
       if (!behind) caughtUp.set(name, new Date().toISOString());
       out[name] = { behind, all_at: caughtUp.get(name) || null };
     }
@@ -696,10 +701,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     [post: `post:${string}`]: PostInfo;
     [agent: `agent:${string}`]: AgentInfo;
   }
-  function info() {
+  function info(sending?: { peer: string; upTo: number }) {
     const out: Info = {};
     const clones = cloneDir();
-    out.machine = { name: MACHINE, os: `${os.platform()} ${os.release()}`, home: os.homedir(), clone_dir: clones, drivers: driverHealth(), cli: VERSION || "unknown", update: updateInfo({ latest, install: INSTALL }), gate: gate.summary(), sent: sentNow(), history: history.standing(), ...(SEAT ? { seat: SEAT.name, shares: sharesHere(SEAT.name), secrets: Object.keys(seatSecrets()).sort(), ...(sharesHere(SEAT.name) ? { seats: Object.keys(seatsIn()?.seats || {}).sort() } : {}) } : {}) };
+    out.machine = { name: MACHINE, os: `${os.platform()} ${os.release()}`, home: os.homedir(), clone_dir: clones, drivers: driverHealth(), cli: VERSION || "unknown", update: updateInfo({ latest, install: INSTALL }), gate: gate.summary(), sent: sentNow(sending), history: history.standing(), ...(SEAT ? { seat: SEAT.name, shares: sharesHere(SEAT.name), secrets: Object.keys(seatSecrets()).sort(), ...(sharesHere(SEAT.name) ? { seats: Object.keys(seatsIn()?.seats || {}).sort() } : {}) } : {}) };
     // In a cloud sandbox (its server says so): whether stopping it now would cut something off.
     // And how its image's script went, when it ran one here (an Update).
     if (prefs.cloud) {
@@ -4630,6 +4635,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     onCommand,
     fresh,
     info,
+    reached,
     start,
     historyFrom,
     // Whether an agent here is mid-turn, as an update waits for it not to be (reload.ts too).

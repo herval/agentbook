@@ -173,7 +173,7 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
       const keys = () => void takeKeys?.(w.name);
       const own = mesh ? { onOwner: (u) => uplink === main && cli.setOwner(u), onPrefs: (p) => uplink === main && cli.setPrefs(p), onConnect: () => (keys(), uplink === main && cli.connected()) } : { onConnect: keys };
       // A hub with nothing of this machine yet (just made one): its threads' work goes again too, for it.
-      const uplink = createUplink({ store: cli.store, transport, info: cli.info, onSignedOut, onCommand: (c) => cli.onCommand(c, { peer: w.name, url: w.site }), onFresh: cli.fresh, historyFrom: cli.historyFrom, version: VERSION, clean: cli.clean, epoch: epochOf(cli.store), peer: w.name, whole: true, ...own, log: (line) => log(`${w.name}: ${line}`) });
+      const uplink = createUplink({ store: cli.store, transport, info: cli.info, onSignedOut, onCommand: (c) => cli.onCommand(c, { peer: w.name, url: w.site }), onFresh: cli.fresh, historyFrom: cli.historyFrom, version: VERSION, clean: cli.clean, epoch: epochOf(cli.store), peer: w.name, whole: true, onReached: (seq) => cli.reached(w.name, seq), ...own, log: (line) => log(`${w.name}: ${line}`) });
       peers.set(w.name, { ...w, uplink });
       uplink.start();
       log(`sending this machine's threads to ${w.name} ${mesh ? "" : "too, "}over iroh, with their work: it's a hub`);

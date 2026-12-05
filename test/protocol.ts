@@ -18,7 +18,7 @@ const check = (cond: unknown, label: string): void => {
 
 // ---------- every kind has a schema ----------
 check(Object.entries(OPS).every(([k, o]) => o.t && o.fields && typeof o.fields === "object"), `every op kind says what it is and what it takes (${Object.keys(OPS).length} kinds)`);
-check(Object.entries(COMMANDS).every(([, c]) => c.fields && c.steer && c.expires > 0), `every command takes only its fields, steers its machine, and runs out of time waiting for one that's off (${Object.keys(COMMANDS).length} kinds)`);
+check(Object.entries(COMMANDS).every(([, c]) => c.fields && (c.steer || c.signed_inside) && c.expires > 0), `every command takes only its fields, steers its machine (or carries its own signature), and runs out of time waiting for one that's off (${Object.keys(COMMANDS).length} kinds)`);
 check(Object.values(READS).every((r) => r.fields && typeof r.owner === "boolean"), `every read takes only its fields and says whether only the machine's owner may ask (${Object.keys(READS).length} kinds)`);
 
 // ---------- a bad op is refused ----------

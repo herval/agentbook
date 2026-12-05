@@ -67,6 +67,9 @@ export interface OpSpec {
 export interface CommandSpec {
   fields: Fields;
   steer?: boolean;
+  // Signed in its own args, by your passkey, which the machine checks whoever hands it on (mesh.hubs): not steering,
+  // so no owner's signature on the command itself.
+  signed_inside?: boolean;
   expires?: number;
   secret?: boolean;
   now?: boolean;
@@ -547,7 +550,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // Which of your machines are hubs, signed once for all of them (shared/signed.ts, HubList): this machine sends its
   // threads to those from now on, and to no other machine but its own page's. Any page of yours hands it on, as it's
   // the signature that counts, not who sends it (design/hubs-and-spokes.md).
-  "mesh.hubs": { steer: false, expires: 7 * 86400e3, fields: { list: OBJ(64 * 1024) } },
+  "mesh.hubs": { steer: false, signed_inside: true, expires: 7 * 86400e3, fields: { list: OBJ(64 * 1024) } },
   // Who else may steer one of its agents: its owner's passkey signs giving it; taking it
   // back needs no signature.
   "openclaw.pair": { steer: true, secret: true, expires: 600e3, fields: { "disconnect?": B, "admin?": B, "setup_code?": S(8000), "url?": S(500), "token?": S(500), "password?": S(500) } },
