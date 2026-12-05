@@ -1,0 +1,506 @@
+#!/bin/bash
+# agentbook-sandbox: the sandboxed installation (docs/sandbox.md). agentbook, and every agent it starts, runs in a
+# macOS VM on this Mac, made and run with Lume (https://cua.ai/docs/lume), with nothing of this Mac shared into it.
+# Its page reaches you through this Mac: an SSH tunnel to the VM's loopback, published on your tailnet by Tailscale
+# Serve, so the VM itself holds no Tailscale login. Run it on the Mac, as yourself, no sudo.
+#
+#   agentbook-sandbox create [--cpu N] [--memory 8GB] [--disk-size 100GB] [--image NAME:TAG] [--storage S]
+#                            [--machine NAME]
+#                            make the VM and set it up (a 21 GB download the first time); safe to run again
+#   agentbook-sandbox login          put the VM on your agentbook account: open its link anywhere and say yes
+#   agentbook-sandbox serve [--port 4410] | serve off   its page on your tailnet, at https://<this Mac>:4410
+#   agentbook-sandbox claude-login   sign Claude Code in, in the VM
+#   agentbook-sandbox start | stop | restart | status | ssh [COMMAND] | vnc | autostart on|off | delete
+#
+# Every command takes --name N for a VM other than "agentbook". What it keeps for each VM (its SSH key, the VM
+# user's password, the port) is in ~/.agentbook-sandbox/<name>/. Launchd jobs here run a copy of this script kept
+# in ~/.agentbook-sandbox/bin, which create, serve and autostart refresh, as macOS keeps them from reading files on
+# an external drive.
+set -uo pipefail
+
+ROOT="${AGENTBOOK_SANDBOX_HOME:-$HOME/.agentbook-sandbox}"
+DEFAULT_IMAGE="macos-tahoe-vanilla:latest"
+# What a pull of it takes: Lume downloads and unpacks the image in the temp folder (about 25 GB, its disk being
+# sparse), then moves it to its storage location. Moved within a drive it stays that size; copied to another drive,
+# Lume writes the disk whole, its 100 GB of it (seen with Lume 0.7.2, onto an external drive).
+PULL_GB=30
+DISK_GB=100
+VM_PAGE_PORT=4310 # agentbook's page in the VM, on its loopback
+SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
+GUEST="$(cd "$(dirname "$SELF")/.." && pwd -P)/scripts/sandbox-guest.sh"
+COPY="$ROOT/bin/agentbook-sandbox"
+LUME="${LUME:-}"
+TS="${TAILSCALE:-}"
+
+die() { echo "agentbook-sandbox: $*" >&2; exit 1; }
+say() { echo "$*"; }
+
+# --- arguments: the command, then its options, --name among them
+CMD="${1:-help}"
+[ $# -gt 0 ] && shift
+NAME=agentbook
+ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --name) [ $# -ge 2 ] || die "--name needs a value"; NAME="$2"; shift 2 ;;
+    --name=*) NAME="${1#--name=}"; shift ;;
+    *) ARGS+=("$1"); shift ;;
+  esac
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
+[[ "$NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "a VM's name is letters, digits, dots, dashes and underscores: not '$NAME'"
+DIR="$ROOT/$NAME"
+KEY="$DIR/key"
+LABEL="local.agentbook-sandbox.$NAME"
+AGENTS="$HOME/Library/LaunchAgents"
+TUNNEL_PLIST="$AGENTS/$LABEL.tunnel.plist"
+AUTO_PLIST="$AGENTS/$LABEL.autostart.plist"
+
+setting() { sed -n "s/^$1=//p" "$DIR/settings" 2>/dev/null | tail -1; }
+set_setting() {
+  mkdir -p "$DIR" && chmod 700 "$ROOT" "$DIR"
+  local tmp="$DIR/settings.$$"
+  { grep -v "^$1=" "$DIR/settings" 2>/dev/null; [ -z "$2" ] || printf '%s=%s\n' "$1" "$2"; } > "$tmp"
+  chmod 600 "$tmp" && mv "$tmp" "$DIR/settings"
+}
+VM_USER="$(setting user)"; VM_USER="${VM_USER:-lume}"
+VM_PW="$(setting password)"; VM_PW="${VM_PW:-lume}"
+# What the VM is called, as a computer and on your agentbook account: this Mac's name, then "sandbox" (or the VM's name).
+default_machine() {
+  local mac; mac="$(scutil --get LocalHostName 2>/dev/null || hostname -s)"
+  mac="$(printf '%s' "$mac" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9-' '-')"
+  if [ "$NAME" = agentbook ]; then echo "$mac-sandbox"; else echo "$mac-$NAME"; fi
+}
+MACHINE="$(setting machine)"; MACHINE="${MACHINE:-$(default_machine)}"
+STORAGE="$(setting storage)"
+PORT="$(setting port)"; PORT="${PORT:-4410}"
+
+# --- Lume
+find_lume() {
+  [ -n "$LUME" ] || LUME="$(setting lume)"
+  [ -n "$LUME" ] && [ -x "$LUME" ] || LUME="$(command -v lume 2>/dev/null || true)"
+  [ -n "$LUME" ] || { [ -x "$HOME/.local/bin/lume" ] && LUME="$HOME/.local/bin/lume"; }
+  [ -n "$LUME" ] && [ -x "$LUME" ] && return 0
+  die "Lume isn't installed here. Install it (https://cua.ai/docs/lume), then run this again:
+  curl -fsSL https://raw.githubusercontent.com/trycua/cua/main/libs/lume/scripts/install.sh | bash -s -- --no-background-service"
+}
+lume_vm() { "$LUME" "$@" ${STORAGE:+--storage "$STORAGE"}; } # lume, with the VM's storage
+vm_json() { lume_vm get "$NAME" -f json 2>/dev/null; }
+vm_field() { vm_json | plutil -extract "0.$1" raw -o - - 2>/dev/null; }
+exists() { vm_json | plutil -extract 0.name raw -o - - >/dev/null 2>&1; }
+running() { [ "$(vm_field status)" = running ]; }
+vm_ip() {
+  local json ip
+  json="$(vm_json)"
+  # Lume can't be asked (a launchd job kept from the drive it's on): the address the VM had last.
+  [ -n "$json" ] || { setting ip; return 0; }
+  ip="$(printf '%s' "$json" | plutil -extract 0.ipAddress raw -o - - 2>/dev/null)"
+  [ -z "$ip" ] || [ "$ip" = "$(setting ip)" ] || set_setting ip "$ip"
+  echo "$ip"
+}
+
+# Where Lume keeps the VMs of storage location S (a name from `lume config get`, or a path), or of its default.
+storage_path() {
+  local s="$1" p
+  case "$s" in /*) echo "$s"; return 0 ;; "~"*) echo "$HOME${s#\~}"; return 0 ;; esac
+  p="$("$LUME" config get 2>/dev/null | sed -n 's/^ *- \([^:]*\): \(.*\)$/\1	\2/p' | awk -F'\t' -v s="$s" '(s == "" && $2 ~ / \(default\)$/) || (s != "" && $1 == s) { sub(/ \(default\)$/, "", $2); print $2; exit }')"
+  case "$p" in "~"*) p="$HOME${p#\~}" ;; esac
+  echo "$p"
+}
+existing() { local p="$1"; while [ ! -e "$p" ] && [ "$p" != / ]; do p="$(dirname "$p")"; done; echo "$p"; }
+free_gb() { df -k "$(existing "$1")" 2>/dev/null | tail -1 | awk '{print int($4 / 1048576)}'; }
+same_drive() { [ "$(stat -f %d "$(existing "$1")")" = "$(stat -f %d "$(existing "$2")")" ]; }
+# Before a pull: room for it where Lume downloads it, and where it keeps it. A drive it filled up would take down
+# whatever else runs there (another VM, say).
+check_room() {
+  local tmp="${TMPDIR:-/tmp}" dest free
+  dest="$(storage_path "$STORAGE")"
+  [ -n "$dest" ] || die "Lume has no storage location '${STORAGE:-(default)}' (lume config get lists them)."
+  free="$(free_gb "$tmp")"
+  [ "${free:-0}" -ge "$PULL_GB" ] || die "Lume downloads the image to $tmp's drive, which has $free GB free: it needs $PULL_GB. Free some space there first."
+  same_drive "$tmp" "$dest" && return 0
+  free="$(free_gb "$dest")"
+  [ "${free:-0}" -ge "$((DISK_GB + 5))" ] || die "VMs go in $dest, on another drive than the download: Lume copies the VM's $DISK_GB GB disk there whole, and it has $free GB free. Use a storage location on $tmp's drive (--storage; lume config get lists them), or make room."
+}
+
+# --- SSH into the VM, with this VM's own key. Its host key is kept by name, as a VM's address can change.
+SSH_OPTS=(-i "$KEY" -o IdentitiesOnly=yes -o "UserKnownHostsFile=$DIR/known_hosts" -o "HostKeyAlias=agentbook-sandbox-$NAME" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o LogLevel=ERROR)
+vssh() { # leading -x options are ssh's
+  local ip opts=()
+  ip="$(vm_ip)"; [ -n "$ip" ] || die "the VM '$NAME' isn't running (agentbook-sandbox start)"
+  while [ $# -gt 0 ] && [ "${1#-}" != "$1" ]; do opts+=("$1"); [ "$1" = -o ] && { shift; opts+=("$1"); }; shift; done
+  ssh "${SSH_OPTS[@]}" ${opts[@]+"${opts[@]}"} "$VM_USER@$ip" "$@"
+}
+key_works() { [ -f "$KEY" ] && vssh -o BatchMode=yes true 2>/dev/null; }
+tty_flag() { [ -t 0 ] && [ -t 1 ] && echo -t || echo -T; }
+# The guest half (scripts/sandbox-guest.sh), copied in fresh each time, then run there.
+guest() {
+  [ -f "$GUEST" ] || die "$GUEST is missing: run agentbook-sandbox from agentbook's checkout."
+  vssh -o BatchMode=yes 'cat > ~/.agentbook-sandbox-guest.sh && chmod 755 ~/.agentbook-sandbox-guest.sh' < "$GUEST" || die "couldn't copy the setup script into the VM"
+  local q="" a
+  for a in "$@"; do q="$q $(printf '%q' "$a")"; done
+  vssh -o BatchMode=yes "bash ~/.agentbook-sandbox-guest.sh$q"
+}
+need_vm() {
+  find_lume
+  exists || die "there's no VM named '$NAME': agentbook-sandbox create makes it."
+  running || die "the VM '$NAME' isn't running: agentbook-sandbox start"
+  key_works || die "can't log in to the VM '$NAME' with its key ($KEY): agentbook-sandbox create sets that up."
+}
+
+# --- Tailscale, on this Mac
+find_tailscale() {
+  [ -n "$TS" ] || TS="$(command -v tailscale 2>/dev/null || true)"
+  [ -n "$TS" ] || { [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ] && TS=/Applications/Tailscale.app/Contents/MacOS/Tailscale; }
+  [ -n "$TS" ] && [ -x "$TS" ] || die "Tailscale isn't on this Mac (https://tailscale.com/download): its page goes on your tailnet through it."
+}
+tailnet_name() { "$TS" status --json 2>/dev/null | plutil -extract Self.DNSName raw -o - - 2>/dev/null | sed 's/\.$//'; }
+
+# --- the copy launchd runs
+install_copy() {
+  [ "$SELF" = "$COPY" ] && return 0
+  mkdir -p "$ROOT/bin" "$ROOT/scripts"
+  install -m 755 "$SELF" "$COPY"
+  [ -f "$GUEST" ] && install -m 644 "$GUEST" "$ROOT/scripts/sandbox-guest.sh"
+}
+plist_head() {
+  cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+EOF
+}
+xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+load_agent() { launchctl bootout "gui/$(id -u)/$1" 2>/dev/null; launchctl bootstrap "gui/$(id -u)" "$2"; }
+unload_agent() { launchctl bootout "gui/$(id -u)/$1" 2>/dev/null; rm -f "$2"; }
+agent_on() { launchctl print "gui/$(id -u)/$1" >/dev/null 2>&1; }
+
+# --- commands
+cmd_create() {
+  local cpu="" memory="" disk="" image="$DEFAULT_IMAGE" storage="$STORAGE" user="$VM_USER" pw="$VM_PW" machine="$MACHINE" pub i
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --cpu) cpu="${2:-}"; shift 2 ;;
+      --memory) memory="${2:-}"; shift 2 ;;
+      --disk-size) disk="${2:-}"; shift 2 ;;
+      --image) image="${2:-}"; shift 2 ;;
+      --storage) storage="${2:-}"; shift 2 ;;
+      --user) user="${2:-}"; shift 2 ;;
+      --password) pw="${2:-}"; shift 2 ;;
+      --machine) machine="${2:-}"; shift 2 ;;
+      *) die "create doesn't take '$1' (agentbook-sandbox help)" ;;
+    esac
+  done
+  [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || die "Lume runs macOS VMs on Apple silicon Macs only."
+  [ -f "$GUEST" ] || die "$GUEST is missing: run agentbook-sandbox from agentbook's checkout."
+  find_lume
+  case "$machine" in ""|*[!A-Za-z0-9-]*) die "--machine takes letters, digits and dashes only." ;; esac
+  STORAGE="$storage"; VM_USER="$user"; VM_PW="$pw"; MACHINE="$machine"
+  set_setting storage "$STORAGE"; set_setting user "$VM_USER"; set_setting password "$VM_PW"; set_setting machine "$MACHINE"
+  set_setting lume "$LUME" # for launchd's jobs, whose PATH doesn't have it
+  if exists; then
+    say "The VM '$NAME' is there already: going on with its setup."
+    [ -z "$cpu$memory$disk" ] || say "(--cpu, --memory and --disk-size only apply to a new VM: lume set $NAME … changes one that's stopped.)"
+  else
+    check_room
+    say "Pulling $image into a new VM, '$NAME'. The first time it's a 21 GB download: this takes a while."
+    lume_vm pull "$image" "$NAME" || die "lume pull $image failed"
+    ssh-keygen -R "agentbook-sandbox-$NAME" -f "$DIR/known_hosts" >/dev/null 2>&1
+    rm -f "$DIR/known_hosts.old"
+    if [ -n "$cpu$memory$disk" ]; then
+      lume_vm set "$NAME" ${cpu:+--cpu "$cpu"} ${memory:+--memory "$memory"} ${disk:+--disk-size "$disk"} || die "lume set failed"
+    fi
+  fi
+  cmd_start
+  [ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N '' -C "agentbook-sandbox@$(hostname -s)" -f "$KEY" || die "ssh-keygen failed"
+  if ! key_works; then
+    say "Putting this Mac's key for the VM in it (as $VM_USER)…"
+    pub="$(cat "$KEY.pub")"
+    for i in $(seq 1 30); do
+      "$LUME" ssh "$NAME" -u "$VM_USER" -p "$VM_PW" ${STORAGE:+--storage "$STORAGE"} \
+        "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && (grep -qxF '$pub' ~/.ssh/authorized_keys || echo '$pub' >> ~/.ssh/authorized_keys)" >/dev/null 2>&1 && break
+      sleep 4
+    done
+    key_works || die "couldn't log in to the VM with its key. Is $VM_USER's password '$VM_PW'? (create --user U --password P)"
+  fi
+  say "Setting the VM up…"
+  printf '%s\n' "$VM_PW" | guest setup "$MACHINE" || die "the VM's setup stopped (above). Fix that, then run agentbook-sandbox create again."
+  install_copy
+  if ! guest on-screen; then
+    say "Restarting the VM, for $VM_USER to log in to its screen…"
+    cmd_stop >/dev/null && cmd_start >/dev/null || exit 1
+    for i in $(seq 1 45); do guest on-screen && break; sleep 2; done
+    guest on-screen || die "$VM_USER isn't logged in to the VM's screen after its restart: agentbook-sandbox vnc shows it."
+    say "  $VM_USER is logged in to the VM's screen"
+  fi
+  say ""
+  say "The VM '$NAME' is ready. Next:"
+  say "  agentbook-sandbox login          put it on your agentbook account"
+  say "  agentbook-sandbox serve          its page on your tailnet"
+  say "  agentbook-sandbox claude-login   sign Claude Code in, in the VM"
+}
+
+cmd_start() {
+  local wait=1 i ip=""
+  [ "${1:-}" = --no-wait ] && wait=0
+  find_lume
+  exists || die "there's no VM named '$NAME': agentbook-sandbox create makes it."
+  if running; then
+    say "The VM '$NAME' is running."
+  else
+    say "Starting the VM '$NAME'…"
+    # Nothing of this Mac's is shared in (no --shared-dir): that's the sandbox.
+    lume_vm run "$NAME" --detach --display none >/dev/null 2>&1 || die "lume run $NAME failed: see ~/Library/Logs/lume/$NAME.log"
+  fi
+  [ "$wait" = 1 ] || return 0
+  for i in $(seq 1 60); do ip="$(vm_field ipAddress)"; [ -n "$ip" ] && break; sleep 2; done
+  [ -n "$ip" ] || die "the VM started, but has no address after two minutes: agentbook-sandbox vnc shows its screen."
+  set_setting ip "$ip"
+  for i in $(seq 1 60); do nc -z -G 2 "$ip" 22 >/dev/null 2>&1 && break; sleep 2; done
+  nc -z -G 2 "$ip" 22 >/dev/null 2>&1 || die "the VM is at $ip, but SSH doesn't answer there: agentbook-sandbox vnc shows its screen."
+  say "The VM '$NAME' is up, at $ip."
+}
+
+cmd_stop() {
+  find_lume
+  exists || die "there's no VM named '$NAME'."
+  running || { say "The VM '$NAME' isn't running."; return 0; }
+  say "Shutting the VM '$NAME' down (agentbook in it stops too)…"
+  local i
+  # macOS's own shutdown first, which lets agentbook save what it has; then Lume's, then pulling the plug.
+  if key_works; then
+    printf '%s\n' "$VM_PW" | vssh -o BatchMode=yes "sudo -S -p '' shutdown -h now" >/dev/null 2>&1
+    for i in $(seq 1 45); do running || break; sleep 2; done
+  fi
+  running && { lume_vm stop "$NAME" --timeout 60 >/dev/null 2>&1 || lume_vm stop "$NAME" --force >/dev/null 2>&1; }
+  running && die "the VM '$NAME' is still running." || say "Stopped."
+}
+
+cmd_login() {
+  need_vm
+  if guest signed-in; then
+    say "The VM '$NAME' is on your agentbook account already."
+  else
+    say "Open the link below on any device, sign in with Google, and say yes to the code."
+    vssh "$(tty_flag)" 'PATH="$HOME/.local/bin:$PATH"; ~/dev/agentbook/bin/agentbook login --no-start --name '"$(printf '%q' "$MACHINE")" || die "the login didn't finish: run agentbook-sandbox login again."
+  fi
+  guest start || exit 1
+  [ -n "$(setting url)" ] && say "Its page: $(setting url)" || say "Next: agentbook-sandbox serve, for its page on your tailnet."
+}
+
+cmd_claude_login() {
+  need_vm
+  if printf '%s\n' "$VM_PW" | guest claude-signed-in; then
+    say "Claude Code is signed in, in the VM '$NAME'."
+    return 0
+  fi
+  say "Claude Code prints a link: open it anywhere, sign in, and paste the code it shows you back here."
+  # Over SSH the login keychain, where Claude Code keeps its login, has to be unlocked first.
+  vssh -t "security unlock-keychain -p $(printf '%q' "$VM_PW") ~/Library/Keychains/login.keychain-db 2>/dev/null; ~/.local/bin/claude auth login"
+}
+
+cmd_serve() {
+  local port="$PORT" name json url pid
+  case "${1:-}" in
+    off) shift; cmd_serve_off; return ;;
+    --port) port="${2:-}"; shift 2 ;;
+    "") ;;
+    *) die "serve takes --port N, or off" ;;
+  esac
+  [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "--port takes a port number"
+  need_vm
+  find_tailscale
+  name="$(tailnet_name)"
+  [ -n "$name" ] || die "Tailscale isn't connected on this Mac (tailscale status)."
+  json="$("$TS" serve status --json 2>/dev/null || true)"
+  if printf '%s' "$json" | grep -Eq "\"$port\" *:" && ! printf '%s' "$json" | grep -Eq "\"Proxy\" *: *\"http://127.0.0.1:$port\""; then
+    die "port $port is taken on your tailnet by another Tailscale Serve route (tailscale serve status): pick another, serve --port N."
+  fi
+  pid="$(lsof -nP -iTCP@127.0.0.1:"$port" -sTCP:LISTEN -t 2>/dev/null | head -1)"
+  if [ -n "$pid" ] && ! { agent_on "$LABEL.tunnel" && [ "$port" = "$PORT" ]; }; then
+    die "something else listens on 127.0.0.1:$port here ($(ps -o comm= -p "$pid" 2>/dev/null)): pick another port, serve --port N."
+  fi
+  PORT="$port"; set_setting port "$PORT"
+  install_copy
+  mkdir -p "$AGENTS" "$HOME/Library/Logs"
+  { plist_head; cat <<EOF
+    <!-- agentbook-sandbox: this Mac's 127.0.0.1:$PORT is agentbook's page in the VM '$(xml "$NAME")', over SSH -->
+    <key>Label</key><string>$LABEL.tunnel</string>
+    <key>ProgramArguments</key>
+    <array><string>$(xml "$COPY")</string><string>tunnel</string><string>--name</string><string>$(xml "$NAME")</string></array>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>ThrottleInterval</key><integer>10</integer>
+    <key>StandardOutPath</key><string>$(xml "$HOME/Library/Logs/agentbook-sandbox-$NAME-tunnel.log")</string>
+    <key>StandardErrorPath</key><string>$(xml "$HOME/Library/Logs/agentbook-sandbox-$NAME-tunnel.log")</string>
+</dict>
+</plist>
+EOF
+  } > "$TUNNEL_PLIST"
+  load_agent "$LABEL.tunnel" "$TUNNEL_PLIST" || die "launchctl couldn't load $TUNNEL_PLIST"
+  local i; for i in $(seq 1 20); do curl -s -m 2 -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 1; done
+  "$TS" serve --bg --https="$PORT" "http://127.0.0.1:$PORT" >/dev/null || die "tailscale serve failed: Serve needs MagicDNS and HTTPS certificates on (https://login.tailscale.com/admin/dns)."
+  url="https://$name"; [ "$PORT" = 443 ] || url="$url:$PORT"
+  set_setting url "$url"
+  # The page takes changes only from its own address, so it has to know it (docs/phone.md).
+  guest url "$url" || die "couldn't set the page's address in the VM"
+  if curl -fsS -m 10 -o /dev/null "$url/api/health" 2>/dev/null; then
+    say "Its page is on your tailnet: $url"
+  else
+    say "Its page should be at $url, but it doesn't answer yet: agentbook-sandbox status says why."
+  fi
+  guest signed-in || say "The VM isn't on your agentbook account yet: agentbook-sandbox login."
+}
+
+cmd_serve_off() {
+  find_lume
+  if [ -n "$(setting url)" ] || agent_on "$LABEL.tunnel"; then
+    find_tailscale
+    "$TS" serve --https="$PORT" off >/dev/null 2>&1 || true
+  fi
+  unload_agent "$LABEL.tunnel" "$TUNNEL_PLIST"
+  set_setting url ""
+  if exists && running && key_works; then guest url off >/dev/null || true; fi
+  say "The VM '$NAME' is off your tailnet."
+}
+
+# For the tunnel's launchd job: forwards this Mac's 127.0.0.1:PORT to the page on the VM's loopback, until either
+# end goes; launchd starts it again.
+cmd_tunnel() {
+  local ip
+  find_lume
+  ip="$(vm_ip)"
+  [ -n "$ip" ] || { echo "$(date '+%F %T') the VM '$NAME' isn't running"; sleep 20; exit 1; }
+  exec ssh "${SSH_OPTS[@]}" -N -o BatchMode=yes -o ExitOnForwardFailure=yes -L "127.0.0.1:$PORT:127.0.0.1:$VM_PAGE_PORT" "$VM_USER@$ip"
+}
+
+cmd_status() {
+  local st ip url
+  find_lume
+  exists || { say "There's no VM named '$NAME' (agentbook-sandbox create)."; return 1; }
+  st="$(vm_field status)"; ip="$(vm_field ipAddress)"
+  say "VM '$NAME': ${st:-unknown}${ip:+ at $ip}"
+  say "autostart: $(agent_on "$LABEL.autostart" && echo on || echo off)"
+  url="$(setting url)"
+  if [ -n "$url" ]; then
+    say "tunnel: $(agent_on "$LABEL.tunnel" && echo "on, 127.0.0.1:$PORT here" || echo "off (agentbook-sandbox serve)")"
+    say "tailnet: $url ($(curl -fsS -m 5 -o /dev/null "$url/api/health" 2>/dev/null && echo answers || echo "doesn't answer"))"
+  else
+    say "tailnet: not served (agentbook-sandbox serve)"
+  fi
+  [ "$st" = running ] || return 0
+  if key_works; then printf '%s\n' "$VM_PW" | guest status | sed 's/^/in the VM, /'; else say "in the VM: can't log in with its key yet (agentbook-sandbox create)"; fi
+}
+
+cmd_ssh() {
+  need_vm
+  if [ $# -eq 0 ]; then vssh -t; else vssh "$@"; fi
+}
+
+cmd_vnc() {
+  local url pw
+  find_lume
+  running || die "the VM '$NAME' isn't running: agentbook-sandbox start"
+  url="$(vm_field vncUrl)"; pw="$(printf '%s' "$url" | sed -E 's#^vnc://:([^@]*)@.*#\1#')"
+  [ -n "$pw" ] && printf '%s' "$pw" | pbcopy && say "The VNC password is on the clipboard: paste it if Screen Sharing asks. $VM_USER's password in the VM is '$VM_PW'."
+  lume_vm attach "$NAME" --display vnc
+}
+
+cmd_autostart() {
+  find_lume
+  case "${1:-status}" in
+    on)
+      install_copy
+      mkdir -p "$AGENTS" "$HOME/Library/Logs"
+      { plist_head; cat <<EOF
+    <!-- agentbook-sandbox: start the VM '$(xml "$NAME")' when you log in to this Mac (waits up to 10 minutes for its disk) -->
+    <key>Label</key><string>$LABEL.autostart</string>
+    <key>ProgramArguments</key>
+    <array><string>/bin/sh</string><string>-c</string><string>for i in \$(seq 1 300); do "\$0" start --name "\$1" --no-wait &amp;&amp; exit 0; sleep 2; done; exit 1</string><string>$(xml "$COPY")</string><string>$(xml "$NAME")</string></array>
+    <key>RunAtLoad</key><true/>
+    <!-- lume run --detach leaves the VM running in the background: launchd leaves it be -->
+    <key>AbandonProcessGroup</key><true/>
+    <key>StandardOutPath</key><string>$(xml "$HOME/Library/Logs/agentbook-sandbox-$NAME-autostart.log")</string>
+    <key>StandardErrorPath</key><string>$(xml "$HOME/Library/Logs/agentbook-sandbox-$NAME-autostart.log")</string>
+</dict>
+</plist>
+EOF
+      } > "$AUTO_PLIST"
+      load_agent "$LABEL.autostart" "$AUTO_PLIST" || die "launchctl couldn't load $AUTO_PLIST"
+      say "Autostart on: the VM '$NAME' starts when you log in to this Mac, and agentbook in it when it's up." ;;
+    off) unload_agent "$LABEL.autostart" "$AUTO_PLIST"; say "Autostart off (the VM itself wasn't stopped)." ;;
+    status) agent_on "$LABEL.autostart" && say "autostart: on" || say "autostart: off" ;;
+    *) die "usage: agentbook-sandbox autostart on|off" ;;
+  esac
+}
+
+cmd_delete() {
+  local yes=0 typed
+  [ "${1:-}" = --yes ] && yes=1
+  find_lume
+  exists || [ -d "$DIR" ] || die "there's no VM named '$NAME'."
+  if [ "$yes" = 0 ]; then
+    [ -t 0 ] || die "nothing was deleted: run agentbook-sandbox delete --yes to go on without being asked."
+    read -r -p "This deletes the VM '$NAME' and everything in it. Type its name to go on: " typed
+    [ "$typed" = "$NAME" ] || die "nothing was deleted."
+  fi
+  # Off your account first, so your pages don't keep a machine that's gone.
+  if exists && running && key_works && guest signed-in; then
+    vssh -o BatchMode=yes '~/dev/agentbook/bin/agentbook logout --yes' || say "(couldn't take it off your account: unlink '$NAME' from your page's Settings › Machines.)"
+  fi
+  cmd_serve_off >/dev/null 2>&1
+  unload_agent "$LABEL.autostart" "$AUTO_PLIST"
+  if exists; then
+    running && { lume_vm stop "$NAME" --force >/dev/null 2>&1 || true; }
+    lume_vm delete "$NAME" --force || die "lume delete $NAME failed"
+  fi
+  rm -rf "$DIR"
+  say "The VM '$NAME' is gone."
+}
+
+usage() {
+  cat <<'EOF'
+agentbook-sandbox: agentbook in a macOS VM on this Mac (Lume), its page on your tailnet. docs/sandbox.md says more.
+
+  agentbook-sandbox create [--cpu N] [--memory 8GB] [--disk-size 100GB] [--image NAME:TAG] [--storage S]
+                           [--machine NAME] [--user lume --password lume]
+        make the VM from a prebuilt Lume image (macos-tahoe-vanilla, a 21 GB download) and set it up: this Mac's
+        key in it, SSH with keys only, no sleep, automatic login, Xcode's command line tools, Claude Code, and
+        agentbook in ~/dev/agentbook. --machine names it, on your account too (<this Mac>-sandbox). Safe to run
+        again: it goes on from where it stopped.
+  agentbook-sandbox login          put the VM on your agentbook account (a link and a code, to open on any device),
+                                   then start agentbook there
+  agentbook-sandbox serve [--port 4410]
+                                   its page on your tailnet, at https://<this Mac's tailnet name>:4410: an SSH tunnel
+                                   to the VM, kept up by launchd, and Tailscale Serve on this Mac
+  agentbook-sandbox serve off      take it off your tailnet
+  agentbook-sandbox claude-login   sign Claude Code in, in the VM
+  agentbook-sandbox start | stop | restart
+  agentbook-sandbox status         the VM, its tunnel and address, and agentbook and Claude Code in it
+  agentbook-sandbox ssh [COMMAND]  a shell (or one command) in the VM
+  agentbook-sandbox vnc            the VM's screen
+  agentbook-sandbox autostart on|off   start the VM when you log in to this Mac
+  agentbook-sandbox delete [--yes] take the VM off your account, then delete it
+
+Every command takes --name N, for a VM other than "agentbook".
+EOF
+}
+
+case "$CMD" in
+  create) cmd_create "$@" ;;
+  login) cmd_login ;;
+  serve) cmd_serve "$@" ;;
+  claude-login) cmd_claude_login ;;
+  start) cmd_start "$@" ;;
+  stop) cmd_stop ;;
+  restart) cmd_stop && cmd_start ;;
+  status) cmd_status ;;
+  ssh) cmd_ssh "$@" ;;
+  vnc) cmd_vnc ;;
+  autostart) cmd_autostart "$@" ;;
+  delete) cmd_delete "$@" ;;
+  tunnel) cmd_tunnel ;;
+  help|-h|--help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

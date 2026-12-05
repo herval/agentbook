@@ -1,0 +1,252 @@
+#!/bin/bash
+# agentbook-sandbox's half inside the VM. bin/agentbook-sandbox copies it in and runs it over SSH, as the VM's user
+# (the image's `lume`); nobody runs it by hand. Each command does what's left to do, so running one again is safe.
+#
+#   setup      keep the VM awake, take SSH keys only, install Xcode's command line tools (git), Claude Code, and
+#              agentbook: a clone in ~/dev/agentbook, set up with nothing started. Then the LaunchAgent that starts
+#              agentbook's page when the VM's user logs in to its screen. The VM user's password comes on stdin's
+#              first line, for sudo, never as an argument.
+#   start      start agentbook in the VM's desktop session, through that LaunchAgent: started over SSH instead, it
+#              couldn't read Claude Code's login in the keychain. Does nothing to one that's running.
+#   restart    stop agentbook, then start it as above (after its .env changed).
+#   url URL    the page's address on the tailnet, as AGENTBOOK_SERVER_URL in the clone's .env, then restart.
+#              `url off` takes it out.
+#   signed-in  exit 0 when this VM is on an agentbook account.
+#   status     one line each: the account, the page, Claude Code's login, the address.
+set -uo pipefail
+
+DIR="${AGENTBOOK_DIR:-$HOME/dev/agentbook}"
+REPO="${AGENTBOOK_REPO:-https://github.com/herval/agentbook}"
+LABEL=local.agentbook.webui
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+LOG="$HOME/Library/Logs/agentbook-webui.log"
+PAGE="http://127.0.0.1:${AGENTBOOK_SERVER_PORT:-4310}"
+# Over SSH, PATH has only the system's folders.
+PATH="$HOME/.local/bin:${PATH:-/usr/bin:/bin:/usr/sbin:/sbin}:/opt/homebrew/bin:/usr/local/bin"
+export PATH
+
+say() { echo "  $*"; }
+die() { echo "in the VM: $*" >&2; exit 1; }
+[ "$(uname -s)" = Darwin ] || die "this is for a macOS VM (this is $(uname -s))."
+
+SUDO_PW=""
+as_root() { printf '%s\n' "$SUDO_PW" | sudo -S -p '' "$@"; }
+
+signed_in() {
+  [ -f "$HOME/.agentbook/machine.json" ] && return 0
+  local f
+  for f in "$HOME"/.agentbook/accounts/*/machine.json; do [ -f "$f" ] && return 0; done
+  return 1
+}
+page_up() { curl -fsS -m 3 -o /dev/null "$PAGE/api/health" 2>/dev/null; }
+# Up as the page a machine not on an account yet shows: what agentbook started as before agentbook login, which
+# doesn't start it again by itself.
+first_run_page() { curl -fsS -m 3 "$PAGE/api/health" 2>/dev/null | grep -q '"firstRun": *true'; }
+# Up, and signed in if this machine is.
+page_ready() { page_up && ! { signed_in && first_run_page; }; }
+
+keep_awake() {
+  as_root pmset -a sleep 0 displaysleep 0 disksleep 0 >/dev/null 2>&1 || say "couldn't turn sleep off (pmset)"
+  defaults -currentHost write com.apple.screensaver idleTime -int 0
+  say "never sleeps, no screen saver"
+}
+
+# The VM's name as a computer, which agentbook takes for its own.
+computer_name() {
+  local n="$1"
+  [ -n "$n" ] || return 0
+  if [ "$(scutil --get LocalHostName 2>/dev/null)" != "$n" ]; then
+    as_root scutil --set ComputerName "$n" && as_root scutil --set LocalHostName "$n" && as_root scutil --set HostName "$n" || die "couldn't name the VM $n (scutil)"
+  fi
+  say "named $n"
+}
+
+on_screen() { [ "$(stat -f %Su /dev/console 2>/dev/null)" = "$(id -un)" ]; }
+
+# The password as /etc/kcpassword keeps it for automatic login: XORed with macOS's key, padded with zeros to a
+# multiple of 12 bytes.
+kcpassword() {
+  local LC_ALL=C key=(125 137 82 35 210 188 221 234 163 185 31) pw="$1" n i c len
+  n=${#pw}; len=$(( (n / 12 + 1) * 12 ))
+  for ((i = 0; i < len; i++)); do
+    c=0; [ "$i" -lt "$n" ] && c=$(printf '%d' "'${pw:i:1}")
+    printf "\\$(printf '%03o' $(( c ^ key[i % 11] )))"
+  done
+}
+
+# agentbook runs in the desktop session, where Claude Code reads its login from the keychain: so this user logs in to
+# the VM's screen by itself at each start. Prebuilt images don't all do that (macos-tahoe-vanilla doesn't).
+# What System Settings writes for it; sysadminctl -autologin fails over SSH on macOS 26 (SACSetAutoLoginPassword
+# error:22).
+auto_login() {
+  local me tmp; me="$(id -un)"
+  if [ "$(defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser 2>/dev/null)" != "$me" ] || [ ! -f /etc/kcpassword ]; then
+    [ "$(fdesetup isactive 2>/dev/null)" = true ] && die "FileVault is on in the VM, and macOS logs nobody in by itself then: turn it off (agentbook-sandbox vnc, System Settings › Privacy & Security), then run agentbook-sandbox create again."
+    tmp="$(mktemp)"
+    kcpassword "$SUDO_PW" > "$tmp"
+    as_root install -m 600 -o root -g wheel "$tmp" /etc/kcpassword || { rm -f "$tmp"; die "couldn't write /etc/kcpassword"; }
+    rm -f "$tmp"
+    as_root defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser -string "$me" || die "couldn't turn automatic login on for $me"
+  fi
+  if on_screen; then say "$me logs in to the VM's screen by itself"; else say "$me logs in to the VM's screen by itself, from its next start"; fi
+}
+
+# Keys only: anything else on this Mac's VM network (another VM) could otherwise log in with the image's
+# well-known password. Only once this user has a key, which bin/agentbook-sandbox has just logged in with.
+keys_only() {
+  local conf=/etc/ssh/sshd_config.d/010-agentbook-sandbox.conf
+  [ -s "$HOME/.ssh/authorized_keys" ] || die "no key in ~/.ssh/authorized_keys: not turning SSH passwords off."
+  if [ ! -f "$conf" ]; then
+    # Through a file: as_root's stdin is the password, so a command run with it can't read anything else there.
+    local tmp; tmp="$(mktemp)"
+    printf '%s\n' "# agentbook-sandbox: SSH with keys only (scripts/sandbox-guest.sh)" "PasswordAuthentication no" "KbdInteractiveAuthentication no" > "$tmp"
+    as_root install -m 644 -o root -g wheel "$tmp" "$conf" || { rm -f "$tmp"; die "couldn't write $conf"; }
+    rm -f "$tmp"
+  fi
+  # A config sshd can't read would keep everyone out: take it out again.
+  as_root sshd -t >/dev/null 2>&1 || { as_root rm -f "$conf"; die "sshd wouldn't take $conf, so it's out again"; }
+  if as_root sshd -T 2>/dev/null | grep -qi '^passwordauthentication no'; then say "SSH takes keys only"; else say "SSH may still take passwords: check $conf"; fi
+}
+
+# What Homebrew's installer does: the placeholder file makes softwareupdate list the tools.
+command_line_tools() {
+  # Not /usr/bin/git: that's a stub that's there without the tools too.
+  local tools; tools="$(xcode-select -p 2>/dev/null)"
+  if [ -n "$tools" ] && [ -x "$tools/usr/bin/git" ]; then
+    say "Xcode command line tools: there"
+    return 0
+  fi
+  say "installing Xcode's command line tools (git), a few minutes…"
+  local placeholder=/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress label
+  as_root touch "$placeholder"
+  label="$(softwareupdate -l 2>/dev/null | grep -B 1 -E 'Command Line Tools' | awk -F'*' '/^ *\*/ {print $2}' | sed -e 's/^ *Label: //' -e 's/^ *//' | sort -V | tail -n1)"
+  if [ -z "$label" ]; then
+    as_root rm -f "$placeholder"
+    die "softwareupdate lists no Command Line Tools. Install them in the VM (agentbook-sandbox vnc, then xcode-select --install) and run agentbook-sandbox create again."
+  fi
+  as_root softwareupdate -i "$label" >/dev/null || { as_root rm -f "$placeholder"; die "softwareupdate couldn't install $label"; }
+  as_root xcode-select --switch /Library/Developer/CommandLineTools
+  as_root rm -f "$placeholder"
+  /usr/bin/git --version >/dev/null 2>&1 || die "git still doesn't run after installing $label"
+  say "Xcode command line tools: $label"
+}
+
+claude_code() {
+  if [ -x "$HOME/.local/bin/claude" ]; then say "Claude Code: there"; return 0; fi
+  say "installing Claude Code…"
+  curl -fsSL https://claude.ai/install.sh | bash >/dev/null || die "Claude Code's installer failed"
+  [ -x "$HOME/.local/bin/claude" ] || die "Claude Code's installer ran, but there's no ~/.local/bin/claude"
+  say "Claude Code: $("$HOME/.local/bin/claude" --version 2>/dev/null | head -1)"
+}
+
+install_agentbook() {
+  if [ -d "$DIR/.git" ]; then
+    say "agentbook: $DIR is there (it updates itself from release tags)"
+  else
+    mkdir -p "$(dirname "$DIR")"
+    git clone --quiet "$REPO" "$DIR" || die "couldn't clone $REPO"
+    say "agentbook: cloned $REPO into $DIR"
+  fi
+  "$DIR/bin/agentbook" setup --no-start | sed 's/^/  /' || die "agentbook setup failed"
+}
+
+launch_agent() {
+  mkdir -p "$(dirname "$PLIST")" "$(dirname "$LOG")"
+  cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- agentbook's page and this VM's sessions, started when its user logs in to its screen (agentbook-sandbox) -->
+    <key>Label</key><string>$LABEL</string>
+    <key>ProgramArguments</key>
+    <array><string>$DIR/bin/agentbook</string><string>webui</string><string>--no-open</string></array>
+    <key>EnvironmentVariables</key>
+    <dict><key>PATH</key><string>$PATH</string></dict>
+    <key>RunAtLoad</key><true/>
+    <!-- agentbook webui starts agentbook in the background and returns: launchd leaves that running -->
+    <key>AbandonProcessGroup</key><true/>
+    <key>StandardOutPath</key><string>$LOG</string>
+    <key>StandardErrorPath</key><string>$LOG</string>
+</dict>
+</plist>
+EOF
+  say "LaunchAgent $LABEL: starts agentbook when $(id -un) logs in"
+}
+
+start() {
+  [ -f "$PLIST" ] || die "no $PLIST: run agentbook-sandbox create first."
+  local gui="gui/$(id -u)" i
+  if page_ready; then say "agentbook is running: its page at $PAGE in the VM"; return 0; fi
+  if page_up; then say "agentbook is up from before the login: starting it again"; "$DIR/bin/agentbook" stop >/dev/null 2>&1; fi
+  launchctl bootout "$gui/$LABEL" 2>/dev/null
+  if ! launchctl bootstrap "$gui" "$PLIST" 2>/dev/null; then
+    die "$(id -un) isn't logged in to the VM's screen, so agentbook can't start there. Turn automatic login on for $(id -un) (agentbook-sandbox vnc, then System Settings › Users & Groups), or log in there, then run this again."
+  fi
+  for i in $(seq 1 60); do page_ready && { say "agentbook is running: its page at $PAGE in the VM"; return 0; }; sleep 1; done
+  die "agentbook didn't answer at $PAGE within a minute: see $LOG and ~/.agentbook/cli/cli.log in the VM."
+}
+
+restart() {
+  "$DIR/bin/agentbook" stop >/dev/null 2>&1
+  start
+}
+
+set_url() {
+  local env="$DIR/.env" url="${1:-}"
+  [ -n "$url" ] || die "usage: url URL | url off"
+  touch "$env"
+  if [ "$(sed -n 's/^AGENTBOOK_SERVER_URL=//p' "$env" | tail -1)" = "$url" ] || { [ "$url" = off ] && ! grep -q '^AGENTBOOK_SERVER_URL=' "$env"; }; then
+    say "the page's address in $env is as it was"
+    if signed_in; then start; fi
+    return 0
+  fi
+  grep -v '^AGENTBOOK_SERVER_URL=' "$env" > "$env.tmp"
+  [ "$url" = off ] || echo "AGENTBOOK_SERVER_URL=$url" >> "$env.tmp"
+  mv "$env.tmp" "$env"
+  [ "$url" = off ] && say "AGENTBOOK_SERVER_URL is out of $env" || say "AGENTBOOK_SERVER_URL=$url in $env"
+  if signed_in; then restart; else say "not on an account yet, so not started"; fi
+}
+
+# Claude Code keeps its login in the login keychain, which an SSH session sees locked until it's unlocked with the
+# user's password: so the password comes on stdin here too.
+claude_signed_in() {
+  [ -n "$SUDO_PW" ] && security unlock-keychain -p "$SUDO_PW" "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null
+  "$HOME/.local/bin/claude" auth status 2>/dev/null | grep -q '"loggedIn": *true'
+}
+
+status() {
+  local url
+  if signed_in; then echo "account: on your agentbook"; else echo "account: not on one yet (agentbook-sandbox login)"; fi
+  if page_up; then echo "page: running at $PAGE in the VM"; else echo "page: not answering at $PAGE in the VM"; fi
+  if [ -x "$HOME/.local/bin/claude" ]; then
+    claude_signed_in && echo "Claude Code: signed in" || echo "Claude Code: not signed in (agentbook-sandbox claude-login)"
+  else
+    echo "Claude Code: not installed"
+  fi
+  url="$(sed -n 's/^AGENTBOOK_SERVER_URL=//p' "$DIR/.env" 2>/dev/null | tail -1)"
+  echo "address: ${url:-none set (agentbook-sandbox serve)}"
+}
+
+case "${1:-}" in
+  setup)
+    IFS= read -r SUDO_PW || true
+    as_root true 2>/dev/null || die "sudo didn't take the VM user's password (agentbook-sandbox create --password …)."
+    computer_name "${2:-}"
+    keep_awake
+    auto_login
+    keys_only
+    command_line_tools
+    claude_code
+    install_agentbook
+    launch_agent
+    if signed_in; then start; fi ;;
+  start) start ;;
+  restart) restart ;;
+  url) set_url "${2:-}" ;;
+  signed-in) signed_in ;;
+  on-screen) on_screen ;;
+  status) IFS= read -r -t 2 SUDO_PW || true; status ;;
+  claude-signed-in) IFS= read -r -t 2 SUDO_PW || true; claude_signed_in ;;
+  *) die "usage: sandbox-guest.sh setup [NAME]|start|restart|url URL|url off|signed-in|on-screen|claude-signed-in|status" ;;
+esac

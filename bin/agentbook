@@ -1,9 +1,10 @@
 #!/bin/sh
-# agentbook setup [--no-open|--login]  the first time, from a clone (an agent can run it, INSTALL.md): installs a
-#                                private Node 24 in ~/.agentbook/node if Node 22.18+ isn't on PATH, installs
+# agentbook setup [--no-open|--login|--no-start]  the first time, from a clone (an agent can run it, INSTALL.md):
+#                                installs a private Node 24 in ~/.agentbook/node if Node 22.18+ isn't on PATH, installs
 #                                agentbook's packages, then starts it as agentbook webui does (or agentbook login with
-#                                --login). Its page says the rest: sign in with Google, then pick the agents it follows
-#                                and how much of their past comes in.
+#                                --login; nothing with --no-start, for a machine set up for later, as
+#                                bin/agentbook-sandbox does in its VM). Its page says the rest: sign in with Google, then
+#                                pick the agents it follows and how much of their past comes in.
 # agentbook webui [--no-open]    agentbook on this machine, as one process: its page on 127.0.0.1:4310 (data in
 #                                ~/.agentbook/server) and this machine's sessions (hooks, MCP, on 4320; data in
 #                                ~/.agentbook/cli). On the first run, Sign in with Google puts it on your account.
@@ -169,6 +170,10 @@ case "$1" in
       else
         (cd "$here" && npm install --no-audit --no-fund --loglevel=error) || exit 1
       fi
+    fi
+    if [ "$1" = "--no-start" ]; then
+      echo "agentbook is installed here. agentbook login puts this machine on your account; agentbook webui starts it."
+      exit 0
     fi
     if [ "$1" = "--login" ]; then
       shift

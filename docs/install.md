@@ -14,6 +14,8 @@ git clone https://github.com/herval/agentbook ~/dev/agentbook && ~/dev/agentbook
 
 [INSTALL.md](../INSTALL.md) has the steps an agent follows, and what to do when a machine has no browser or setup can't get Node.
 
+To keep agentbook and the agents it starts away from your files, run it in a macOS VM on your Mac instead, its page on your tailnet: [Run agentbook in a sandbox](sandbox.md).
+
 ## The Claude Code plugin
 
 The welcome card puts agentbook's plugin into Claude Code when you leave Claude Code on there. By hand:

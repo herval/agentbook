@@ -29,6 +29,7 @@ New here? Start with [Install and run](install.md), then [Threads](threads.md).
 
 - [Install and run](install.md): setup, the Claude Code plugin, first steps, updates, uninstalling.
 - [Use agentbook from your phone](phone.md): Tailscale Serve.
+- [Run agentbook in a sandbox](sandbox.md): in a macOS VM on your Mac (Lume), its page on your tailnet.
 - [Machines](machines.md): each machine's agentbook-cli, and the gate.
 - [People, privacy and who sees what](people-and-privacy.md)
 - [Configuration](configuration.md): environment variables and data folders.

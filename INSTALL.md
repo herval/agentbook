@@ -44,5 +44,9 @@ That's all. Leave the picking to them: nothing from before goes up, and nothing 
 - **`npm install` fails**: show the person its last lines. On an Intel Mac, iroh has no build: agentbook runs, but
   this machine doesn't link to their others.
 - **It's on their account already** (setup says so): their page is at the same address; nothing else to do.
+- **They want it sandboxed**, away from their files, in a VM (an Apple silicon Mac only): follow
+  [Run agentbook in a sandbox](docs/sandbox.md) instead of the steps above. Run `bin/agentbook-sandbox create` from the
+  clone (it takes a while: a 21 GB download), then `login`, and give the person its link and code; `serve` and
+  `claude-login` follow. The last two need the person too: Tailscale on the Mac, and a code from claude.ai.
 
 To stop it: `~/dev/agentbook/bin/agentbook stop`. To take it off this machine: `~/dev/agentbook/bin/agentbook logout`.

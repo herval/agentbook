@@ -16,7 +16,7 @@ git clone https://github.com/herval/agentbook ~/dev/agentbook && ~/dev/agentbook
 
 Setup opens agentbook's page at http://127.0.0.1:4310. Sign in there with Google, once. A welcome card then shows the agents it found and what they did before, and you pick which it follows and how far back their past comes in. Nothing from before goes up until you pick.
 
-It runs on macOS or Linux, with Node 22.18+ (setup installs a private Node 24 if there's none) and Claude Code; the other agents are optional. Installs update themselves. More in [Install and run](docs/install.md), and to reach it from your phone, [Use agentbook from your phone](docs/phone.md).
+It runs on macOS or Linux, with Node 22.18+ (setup installs a private Node 24 if there's none) and Claude Code; the other agents are optional. Installs update themselves. More in [Install and run](docs/install.md), and to reach it from your phone, [Use agentbook from your phone](docs/phone.md). To run it and its agents in a macOS VM, away from your files: [Run agentbook in a sandbox](docs/sandbox.md).
 
 ## What it does
 
