@@ -18,7 +18,7 @@ import { LinkUrls } from "../post/Ask.tsx";
 import { Opt } from "../tasks/Chips.tsx";
 import { TaskFaces, TaskTick } from "../tasks/TaskRow.tsx";
 import { atNames, linkThread, me, taskMine, taskPeople, todoLater } from "../tasks/tasks.ts";
-import { cleanBranch, cleanableBranch, dropLabel, dropTitle, useWorld } from "../worktrees/wips.ts";
+import { cleanBranch, cleanableBranch, dropLabel, dropTitle, useCleanable } from "../worktrees/wips.ts";
 import { FileChip } from "./FileChip.tsx";
 import { StopButton, showsLive, stoppable } from "./Live.tsx";
 import { Sec } from "./Sec.tsx";
@@ -139,8 +139,7 @@ export function ArchiveIcon({ s }: { s: Thread }) {
 }
 // Its branch, once everything on it is on main and nothing goes on there: Delete branch (or worktree).
 function DropButton({ s }: { s: Thread }) {
-  useWorld();
-  const w = cleanableBranch(s);
+  const w = useCleanable(s);
   if (!w) return null;
   return (
     <button

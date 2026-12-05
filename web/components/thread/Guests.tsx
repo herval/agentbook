@@ -7,7 +7,7 @@ import { post } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { hueVars, isTalkId } from "../../lib/format.ts";
 import { go, threadHref } from "../../lib/route.ts";
-import { agentOf, getApp, threadRecord, threadRow, useApp } from "../../lib/store.ts";
+import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, TaskRow, Thread } from "../../lib/types.ts";
@@ -249,11 +249,11 @@ export function toHintText(threadId: string | null, text: string, { talk = false
   return [sent.length ? `To ${sent.join(" and ")} only` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} ${target} as ${asIs.length > 1 ? "they are" : "it is"}` : "", joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} ${target}, ${joins.length > 1 ? "each in a thread of its own" : "in a thread of its own"}${where}` : "", linkHint(threadId, text)].filter(Boolean).join(" · ");
 }
 export function ToHint({ threadId, text, talk = false, picked = null }: { threadId: string | null; text: string; talk?: boolean; picked?: string | null }) {
-  // What it says changes with the thread, its guests, its parent conversation, and who a thread of yours's reply goes to.
-  useApp((st) => (threadId ? st.rows : st.data));
-  useApp((st) => (threadId ? threadRecord(threadId, st) : null));
+  // What it says changes with the thread, its guests, its parent conversation, and who a thread of yours's reply goes
+  // to: worked out as the page changes, it draws again only when what it says does (it drew on every update of the rows,
+  // under every card's box, saying nothing).
   useTalkTo((st) => (threadId ? st.to[threadId] : null));
-  const hint = toHintText(threadId, text, { talk, picked });
+  const hint = useApp(() => toHintText(threadId, text, { talk, picked }));
   return (
     <p className="to-hint" hidden={!hint}>
       {hint}

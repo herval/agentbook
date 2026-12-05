@@ -8,6 +8,7 @@ import { ago, plural } from "../../lib/format.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { create } from "zustand";
+import { useShallow } from "zustand/react/shallow";
 import type { AgentRow, ChangedFile, Commit, GhPull, Thread } from "../../lib/types.ts";
 import type { PrCard } from "../../../plugin/shared/types.ts";
 
@@ -371,6 +372,30 @@ export function cleanableBranch(s: Thread | null | undefined) {
   const w = wips().find((x) => x.machine === machineOf(s) && x.root === s.root && x.branch === s.branch);
   return wipCleanable(w) && (w.worked || s.archived) ? w : null;
 }
+// The same for a component: it draws again when its button would change (another branch, or none), not on every update
+// of the chrome as useWorld does, which drew every card's button again on each.
+export function useCleanable(s: Thread | null | undefined): Wip | null {
+  useBump((b) => b.n);
+  useApp(() => {
+    const w = cleanableBranch(s);
+    return w ? `${w.machine}\0${w.root}\0${w.branch}\0${w.worktree || ""}\0${w.base}` : null;
+  });
+  return cleanableBranch(s);
+}
+// A pull request's WIP (prWips), by its link, for a component: it draws again when what a card shows of it changes
+// (its page, its title, how it stands), not on every update of the chrome.
+export function usePrWip(url: string): Wip | null {
+  const find = () => prWips().find((o) => o.pr.url.toLowerCase() === url.toLowerCase()) || null;
+  useBump((b) => b.n);
+  useApp(
+    useShallow(() => {
+      const x = find();
+      return x ? [x.id, x.rid, x.title, x.pr.state, prWhy(x.pr)] : NO_WIP;
+    }),
+  );
+  return find();
+}
+const NO_WIP: unknown[] = [];
 export const dropLabel = (w: Wip) => (w.worktree ? "Delete worktree" : "Delete branch");
 export const dropTitle = (w: Wip) => `Everything on ${w.branch} is on ${w.base}: removes ${w.worktree ? "its worktree and its branch" : "its branch"}`;
 // WIP's Clean up, for the branch of the thread a button's on (its machine checks it all again).

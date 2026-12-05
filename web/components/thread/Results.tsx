@@ -25,7 +25,7 @@ import { CheckDots } from "../visual/CheckDots.tsx";
 import { Diagram } from "../visual/Diagram.tsx";
 import { PlanBar } from "../visual/PlanBar.tsx";
 import { InlineMd } from "../worktrees/PageText.tsx";
-import { prWhy, prWips, useWorld, wipHref } from "../worktrees/wips.ts";
+import { prWhy, usePrWip, wipHref } from "../worktrees/wips.ts";
 import { LinkCards, peekOf } from "./Bubble.tsx";
 import { ChangeLine } from "./Changes.tsx";
 import { Sec, unfoldSec, useSecOpen } from "./Sec.tsx";
@@ -215,9 +215,8 @@ async function prUnlink(e: React.MouseEvent<HTMLButtonElement>, s: Thread, url: 
 }
 
 function PrCardOf({ s, p, feed }: { s: Thread; p: PostPr; feed: boolean }) {
-  useWorld();
+  const x = usePrWip(p.url);
   const g = ghOf(p.gh);
-  const x = prWips().find((o) => o.pr.url.toLowerCase() === p.url.toLowerCase());
   const href = x ? wipHref(x) : webUrl(p.url) || "#";
   const out = x ? {} : { target: "_blank", rel: "noopener" };
   const how = PR_HOW[p.how] || "";
@@ -385,8 +384,7 @@ export function PrLinkForm({ s }: { s: Thread }) {
 
 // A line agentbook wrote when one of the post's pull requests changed: its number links to it.
 function PrLine({ u }: { u: Thread["updates"][number] }) {
-  useWorld();
-  const x = prWips().find((o) => o.pr.url.toLowerCase() === u.pr.url.toLowerCase());
+  const x = usePrWip(u.pr.url);
   const n = `#${Number(u.pr.number) || ""}`;
   const at = u.text.indexOf(n);
   const link = (

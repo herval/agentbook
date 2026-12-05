@@ -5,6 +5,7 @@
 // or that its folder is gone and what puts it back.
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
+import { useShallow } from "zustand/react/shallow";
 import { drivenBy, machineOf, postOwner, runtimeOfRow, tildeOn, waits } from "../../lib/agents.ts";
 import { pickFile, post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
@@ -26,7 +27,7 @@ import { resumable, sideOk, typedText, untrustedIn } from "./Bubble.tsx";
 import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { FileChip } from "./FileChip.tsx";
 import { ToHint, guestParent, guestRows, sendToGuests } from "./Guests.tsx";
-import { guestWords, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyTargets, replyThreads, setReplyTo, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
+import { guestWords, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setReplyTo, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView } from "./Quotes.tsx";
 import { sentToast } from "./send.ts";
@@ -589,10 +590,11 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
   const busy = useSending((x) => !!x[key]);
   const phone = useMedia("(max-width: 600px)");
   useReplyTo((st) => st.to[s.id]);
-  useApp((st) => st.rows);
   const how = useRef<"queue" | "now" | "side">("queue");
   // What's in the box now: the hint under it follows it.
   const [draft] = useDraft(key);
+  // What the helpers below read of the page, item by item (replyReads), not every update of the rows.
+  useApp(useShallow((st) => replyReads(s, draft, st)));
   const named = replyMentions(s.id, draft);
   const targets = replyTargets(s, draft);
   const receivers = replyThreads(s, draft);

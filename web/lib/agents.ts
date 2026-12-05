@@ -124,9 +124,13 @@ export const repoName = (key) => String(key || "").replace(/^github\.com\//, "")
 export const onGitHub = (ws) => /^github\.com\/[^/]+\/[^/]+$/.test(ws?.repo || "");
 // The GitHub repo a workspace can be cloned from: its own, or for a folder, its checkout's remote.
 export const gitHubOf = (w) => [w.repo, ...w.checkouts.map((c) => c.remote)].find((repo) => onGitHub({ repo })) || "";
-export let wsMemo = { data: null, list: [] };
+// Kept while what it's made of is: the page's data is a new object on every update of the chrome, which made every
+// workspace new each time, and drew again what found one in them (every card's head).
+export let wsMemo = { key: [] as unknown[], list: [] };
 export function workspaces() {
-  if (wsMemo.data === S.data) return wsMemo.list;
+  if (!S.data) return [];
+  const key = [S.data.workspaces, S.data.folders, S.data.cloning, S.data.machine];
+  if (key.every((x, i) => x === wsMemo.key[i]) && wsMemo.key.length) return wsMemo.list;
   const folders = S.data.folders || [];
   const list = (S.data.workspaces || []).map((w) => {
     const given = (machine, root) => w.folders.some((f) => f.machine === machine && f.path === root);
@@ -138,7 +142,7 @@ export function workspaces() {
     // Its threads running (`live`) and when it was last worked in (`used`) are the server's.
     return { ...w, checkouts, cloning, live: w.live || 0, used: w.used || w.created || "" };
   });
-  wsMemo = { data: S.data, list };
+  wsMemo = { key, list };
   return list;
 }
 export const workspaceIds = (s) => s?.workspaces || [];

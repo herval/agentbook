@@ -6,7 +6,7 @@ import { Avatar } from "../Avatar.tsx";
 import { Icon, type IconName } from "../Icon.tsx";
 import { TreeCorner } from "../Visibility.tsx";
 import { tasksOfPart } from "./ship.ts";
-import { cleanableBranch, cleanBranch, dropLabel, dropTitle, tilde, useWorld, wipCleanable, wipHref, wipStatus, wipWhy, wipWs, wipWsName, type Wip, type WipSt } from "./wips.ts";
+import { cleanBranch, dropLabel, dropTitle, tilde, useCleanable, wipCleanable, wipHref, wipStatus, wipWhy, wipWs, wipWsName, type Wip, type WipSt } from "./wips.ts";
 import { create } from "zustand";
 import { useState, type ReactNode } from "react";
 import type { Thread } from "../../lib/types.ts";
@@ -60,8 +60,7 @@ export function DropButton({ w, className = "btn btn--line btn--sm wl-drop" }: {
 // A thread's card's Delete worktree / Delete branch (the old dropButton): its branch, once nothing is left on it and
 // the thread is done (cleanableBranch); none otherwise.
 export function ThreadDropButton({ s }: { s: Thread }) {
-  useWorld();
-  const w = cleanableBranch(s);
+  const w = useCleanable(s);
   return w ? <DropButton w={w} className="" /> : null;
 }
 

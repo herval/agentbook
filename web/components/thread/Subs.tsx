@@ -7,9 +7,11 @@ import { useMemo, useState } from "react";
 import { waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, clock, hueVars, plural } from "../../lib/format.ts";
-import { agentOf, allRows, threadRow, useApp } from "../../lib/store.ts";
+import { agentOf, threadRow, useApp, type AppState } from "../../lib/store.ts";
+import { useShallow } from "zustand/react/shallow";
 import { STATE_WORDS, SUB_KINDS, dockOrder, fullName, hasCard, hrefOf, runs, subLine, subsOf } from "../../lib/subs.ts";
-import { guestHostId, guestsOn } from "../post/PostHead.tsx";
+import { guestsOn } from "../post/PostHead.tsx";
+import { rowsKin } from "./guest-rows.ts";
 import type { Sub, SubKind } from "../../lib/subs.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
@@ -28,21 +30,26 @@ import type { ThreadX } from "./types.ts";
 // (overlaid with their rows, which change live); anywhere else, the rows the page has. Its guests: its roster (on its
 // page and its feed card), with their rows, and the rows that say they're in it (where it has no roster). A thread
 // of a person's own has none: its guests are its agents, each with its line there (GuestLive).
+//
+// It reads only the rows it shows (each kept while the rows are shallow-equal), so a card draws again when one of them
+// changes, not on every update of the rows as it did on every card.
 export function useSubs(s: Thread): Sub[] {
   const detail = useApp((st) => (st.open?.detail?.id === s.id ? (st.open.detail as ThreadDetail) : null));
-  const rows = useApp((st) => st.rows);
-  const more = useApp((st) => st.more);
   const launches = useApp((st) => st.data?.launches);
+  const roster = s.talk ? NONE : guestsOn(detail || s);
+  const rowOf = (st: AppState, id: string) => st.rows[id] || st.more[id];
+  const started = useApp(useShallow((st) => (detail ? detail.startedThreads.map((r) => rowOf(st, r.id)) : rowsKin(st).started.get(s.id) || NONE)));
+  const rostered = useApp(useShallow((st) => roster.map((g) => rowOf(st, g.id))));
+  const hosted = useApp(useShallow((st) => (s.talk ? NONE : rowsKin(st).guests.get(s.id) || NONE)));
   return useMemo(() => {
-    const live = (r: Thread) => ({ ...r, ...(rows[r.id] || more[r.id] || {}), reply: r.reply });
-    const started = detail ? detail.startedThreads.map(live) : allRows({ rows, more } as never).filter((r) => r.started_from === s.id);
+    const live = detail ? detail.startedThreads.map((r, i) => ({ ...r, ...(started[i] || {}), reply: r.reply })) : (started as Thread[]);
     const messages = detail ? detail.messages : (s.last_messages as Message[] | undefined) || [];
-    const roster = s.talk ? [] : guestsOn(detail || s);
-    const guests = roster.map((g) => ({ ...g, ...(rows[g.id] || more[g.id] || {}), live: g.live, at: (g as { at?: string }).at }) as Thread);
-    if (!s.talk) for (const r of allRows({ rows, more } as never)) if (guestHostId(r) === s.id && !guests.some((g) => g.id === r.id)) guests.push(r);
-    return subsOf(s, { started, launches, messages, guests, agentName: (id) => agentOf(id).name });
-  }, [s, detail, rows, more, launches]);
+    const guests = roster.map((g, i) => ({ ...g, ...(rostered[i] || {}), live: g.live, at: (g as { at?: string }).at }) as Thread);
+    for (const r of hosted) if (!guests.some((g) => g.id === r.id)) guests.push(r);
+    return subsOf(s, { started: live, launches, messages, guests, agentName: (id) => agentOf(id).name });
+  }, [s, detail, launches, started, rostered, hosted]); // roster comes from s and detail
 }
+const NONE: never[] = [];
 
 export const KIND_ICON: Record<SubKind, IconName> = { side: "side", task: "next", guest: "agents", subagent: "bot", command: "terminal", monitor: "eye", process: "gauge" };
 export const dotOf = (x: Sub) => (x.state === "needs" ? "wait" : runs(x) ? "run" : x.state === "done" ? "ok" : x.state === "failed" ? "error" : "off");

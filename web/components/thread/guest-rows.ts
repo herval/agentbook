@@ -3,7 +3,7 @@
 // sends to them.
 import { create } from "zustand";
 import { DEFAULT_KIND, hiddenAgent, kindCaps, sortAgents, workspaces } from "../../lib/agents.ts";
-import { agentOf, allRows, getApp, threadRow } from "../../lib/store.ts";
+import { agentOf, allRows, getApp, threadRow, type AppState } from "../../lib/store.ts";
 import type { AgentSeen, Message, Thread } from "../../lib/types.ts";
 import type { SaidMsg } from "./types.ts";
 import { guestHostId, guestsOn, guestWords, together } from "../post/PostHead.tsx";
@@ -38,10 +38,23 @@ const dataOf = () => getApp().data;
 // The machine an agent or a thread runs on: this one when it doesn't say, none for a cloud thread.
 const machineOf = (x: { machine?: string | null; cloud?: unknown }) => (x.cloud ? null : x.machine || dataOf()?.machine || null);
 // The chrome's small rows don't carry a guest roster. Address replies from the open conversation or its feed card.
-export const threadForReply = (id: string) => {
-  const s = getApp();
-  return (s.open?.detail?.id === id ? s.open.detail : null) || (s.feed?.records[`thread:${id}`] as Thread) || threadRow(id);
-};
+export const threadForReply = (id: string, s: AppState = getApp()) => (s.open?.detail?.id === id ? s.open.detail : null) || (s.feed?.records[`thread:${id}`] as Thread) || threadRow(id, s);
+
+// The rows that say they went on from a thread (started_from), and those that say they're guests in one (guestHostId),
+// by that thread, in the rows' order: worked out once per state of the rows, not by every card or box that asks.
+let kin: { rows: AppState["rows"]; more: AppState["more"]; started: Map<string, Thread[]>; guests: Map<string, Thread[]> } | null = null;
+export function rowsKin(st: AppState = getApp()) {
+  if (kin?.rows === st.rows && kin.more === st.more) return kin;
+  const started = new Map<string, Thread[]>();
+  const guests = new Map<string, Thread[]>();
+  const add = (m: Map<string, Thread[]>, k: string, r: Thread) => (m.get(k) || m.set(k, []).get(k)).push(r);
+  for (const r of allRows(st)) {
+    if (r.started_from) add(started, r.started_from, r);
+    const host = guestHostId(r);
+    if (host) add(guests, host, r);
+  }
+  return (kin = { rows: st.rows, more: st.more, started, guests });
+}
 
 // A host thread's active roster, combining any hydrated `guests` with the chrome's rows and starting launches so
 // guest-thread reply boxes see the full parent conversation even when the host isn't open or on the feed.
@@ -50,8 +63,7 @@ function hostWithGuests(hostId: string, self?: Thread | null): Thread | null {
   if (!base || base.mine === false) return null;
   const byId = new Map<string, Thread>();
   for (const g of guestsOn(base)) byId.set(g.id, g);
-  for (const r of allRows()) {
-    if (guestHostId(r) !== base.id) continue;
+  for (const r of rowsKin().guests.get(base.id) || []) {
     const prev = byId.get(r.id);
     byId.set(r.id, prev ? { ...prev, ...r, rt: prev.rt ?? r.rt, going: prev.going ?? r.going } : r);
   }
@@ -133,6 +145,9 @@ export function joinRows(s: Thread | null, words: string[], menu = false): Guest
 export const targetName = (t: string) => (t.startsWith("join:") ? threadRow(t.slice(5))?.label || "a thread" : agentOf(t.slice(t.indexOf(":") + 1)).name);
 // The @addresses in a thread's box, with `host` when its own agent is named. With none, replyTargets uses the picker.
 export function boxTargets(id: string, text: string): { to: string[]; host: boolean } {
+  // No @, nobody named: every reply box asks on each render (three times), and the rows are every running thread you
+  // have, filtered and sorted, which made the feed's 20 boxes most of what a live update cost.
+  if (!text?.includes("@")) return { to: [], host: false };
   const rows = guestRows(id, []);
   const to: string[] = [];
   for (const name of namesIn(text, rows.map((r) => r.name))) {
@@ -164,6 +179,28 @@ export function replyTargets(s: Thread, text: string): { to: string[]; host: boo
   if (named.to.length || named.host) return named;
   const recipient = replyPerson(s);
   return !recipient ? null : recipient.id === s.id ? { to: [], host: true } : { to: [`thread:${recipient.id}`], host: false };
+}
+// What a thread's reply box reads of the page for `text` (ReplyBox's helpers: who's in it, who it goes to, how each
+// is doing, their agents), as a list compared item by item: the box draws again when one of them changes, not on every
+// update of the rows as every box on the feed did. With an @ in it, all the rows: a name is matched against every
+// thread you have running.
+export function replyReads(s: Thread, text: string, st: AppState = getApp()): unknown[] {
+  if (text?.includes("@") && !text.startsWith("/")) return [st.rows, st.more, st.feed, st.open, st.data?.agents, st.data?.launches];
+  const on = guestsOn(s);
+  const out: unknown[] = [threadForReply(s.id, st), ...on.map((g) => threadForReply(g.id, st))];
+  const agents = new Set([s.agent, ...on.map((g) => g.agent)]);
+  const hid = s.mine === false || s.talk ? null : guestHostId(s);
+  if (hid) {
+    const host = threadForReply(hid, st);
+    const theirs = rowsKin(st).guests.get(hid) || [];
+    out.push(host, st.data?.launches, ...theirs, ...guestsOn(host).map((g) => threadForReply(g.id, st)));
+    for (const x of [host, ...theirs, ...guestsOn(host)]) if (x) agents.add(x.agent);
+  }
+  for (const id of agents) {
+    const a = agentOf(id, st.data);
+    out.push(a.name, a.kind, a.inactive, a.hidden, a.offline);
+  }
+  return out;
 }
 // The actual receivers, for their queue state and command support; a new agent has no thread yet.
 export function replyThreads(s: Thread, text: string): Thread[] {
@@ -199,6 +236,8 @@ export function talkRows(s: Thread | null, words: string[], menu = false): Guest
   return [...inIt, ...bring, ...joinRows(s, words, menu)].filter((r) => hit(r.hay));
 }
 export function talkNamed(text: string, s: Thread | null): string[] {
+  // No @, nobody named (and no rows to build: boxTargets says why).
+  if (!text?.includes("@")) return [];
   const rows = talkRows(s, []);
   const ws = s?.workspace ? workspaces().find((w) => w.id === s.workspace) : null;
   const to: string[] = [];

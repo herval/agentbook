@@ -1,6 +1,7 @@
 // app.ts postCard, launchCard and feedItems: a thread's card in a list (the Feed, an agent's, a workspace's or a
 // group's threads), a thread still starting, and a list's cards in order with Show more at its end.
-import { useState } from "react";
+import { memo, useState } from "react";
+import { useNow } from "../lib/hooks.ts";
 import { postOwner, repoName, threadName } from "../lib/agents.ts";
 import { feedMore, feedMoreBusy, nowOf } from "../lib/feed.ts";
 import { hueVars } from "../lib/format.ts";
@@ -337,7 +338,11 @@ export function LaunchCard({ launch: l }: { launch: Launch }) {
   );
 }
 
-export function FeedCard({ k, record }: { k: string; record: FeedList["records"][string] | undefined }) {
+// Memoized: a feed update changes a card or two, and keeps every other record as it was, so only those draw again (each
+// card's own store subscriptions still redraw it when what it shows changes).
+// `minute` draws every card again once a minute, for what says how long ago (a card used to draw again on each update of
+// any card).
+export const FeedCard = memo(function FeedCard({ k, record }: { k: string; record: FeedList["records"][string] | undefined; minute?: number }) {
   if (!record) return null;
   if (k.startsWith("thread:")) return <ThreadCard thread={record as Thread} />;
   if (k.startsWith("launch:")) return <LaunchCard launch={record as Launch} />;
@@ -345,7 +350,7 @@ export function FeedCard({ k, record }: { k: string; record: FeedList["records"]
   if (k.startsWith("their:")) return <TheirFeedCard card={record as TheirCard} />;
   if (k.startsWith("task:")) return <TaskFeedCard task={record as TaskRow} />;
   return null;
-}
+});
 // Show more, at a list's end while it has more.
 export function FeedMore({ feed }: { feed: FeedList | null }) {
   const [, again] = useState(0);
@@ -365,6 +370,7 @@ export function FeedMore({ feed }: { feed: FeedList | null }) {
 }
 // A list's cards (q/feed's records, lib/feed.ts), threads starting on top, and Show more while there's more.
 export function FeedCards({ feed }: { feed: FeedList | null }) {
+  const minute = useNow(60_000);
   if (!feed) return null;
   const any = feed.list.some((k) => feed.records[k]);
   // Subthreads go under their parent's card when it's on the feed too (not while you search).
@@ -373,7 +379,7 @@ export function FeedCards({ feed }: { feed: FeedList | null }) {
   return (
     <>
       {shown.map((k) => (
-        <FeedCard key={k} k={k} record={feed.records[k]} />
+        <FeedCard key={k} k={k} record={feed.records[k]} minute={minute} />
       ))}
       {any && <FeedMore feed={feed} />}
     </>

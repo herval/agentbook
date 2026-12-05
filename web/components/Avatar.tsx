@@ -8,6 +8,15 @@ const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
 // An agent's letter. Agents that share one get two letters, except the one that had it first; Claude always keeps
 // its "C".
 export function glyph(id: string, data = getApp().data): string {
+  // Kept per state of the chrome: every avatar asks on each update of the page (Avatar's selector), not only when it draws.
+  const seen = data ? glyphs.get(data) || glyphs.set(data, new Map()).get(data) : null;
+  if (seen?.has(id)) return seen.get(id);
+  const g = glyphOf(id, data);
+  seen?.set(id, g);
+  return g;
+}
+const glyphs = new WeakMap<object, Map<string, string>>();
+function glyphOf(id: string, data: ReturnType<typeof getApp>["data"]): string {
   const a = agentOf(id, data);
   const first = (a.name || "?")[0].toUpperCase();
   const before = (data?.agents || []).filter((x) => x.name !== a.name && seniority(x, data) < seniority(a, data) && (x.name || "?")[0].toUpperCase() === first);
@@ -25,7 +34,11 @@ function Face({ pic, src, letter }: { pic: { image?: string; emoji?: string } | 
 // An agent's avatar, with a dot in its corner: green when `on` is true or "active", a green ring when "idle", grey when
 // "offline". `size`: "av--sm", "av--lg", …
 export function Avatar({ agent, size = "", on = false }: { agent: string | null | undefined; size?: string; on?: boolean | string }) {
-  const data = useApp((s) => s.data);
+  // What it shows of its agent, each by itself: an agent's record changes on each of its threads' turns (its `used`),
+  // and the page's data on every update, which drew every avatar on the page again.
+  const image = useApp((st) => (agent == null ? null : avatarOf(agentOf(agent, st.data))?.image || null));
+  const emoji = useApp((st) => (agent == null ? null : avatarOf(agentOf(agent, st.data))?.emoji || null));
+  const letter = useApp((st) => (agent == null ? "" : glyph(agent, st.data)));
   const dot = !on ? null : on === true || on === "active" ? <i className="on" /> : <i className={`on on--${on}`} />;
   if (agent == null)
     return (
@@ -34,10 +47,10 @@ export function Avatar({ agent, size = "", on = false }: { agent: string | null 
         {dot}
       </span>
     );
-  const pic = avatarOf(agentOf(agent, data));
+  const pic = image ? { image } : emoji ? { emoji } : null;
   return (
-    <span className={`av ${size}${pic?.image ? " av--pic" : ""}`} style={hueVars(agent)}>
-      <Face pic={pic} src={pic?.image ? avatarUrl(agent, pic) : undefined} letter={glyph(agent, data)} />
+    <span className={`av ${size}${image ? " av--pic" : ""}`} style={hueVars(agent)}>
+      <Face pic={pic} src={image ? avatarUrl(agent, { image }) : undefined} letter={letter} />
       {dot}
     </span>
   );

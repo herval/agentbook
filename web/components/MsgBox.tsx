@@ -14,6 +14,7 @@ import { useDraft } from "../lib/hooks.ts";
 import { agentNamed, boxHtml, chipHtml, groupNamed, guestChipHtml, isAgentPick, mentioned, mentionRows, noteNamed, taskNamed, threadNamed, wsNamed } from "../lib/mentions.tsx";
 import type { AgentPick, MentionRow, Named } from "../lib/mentions.tsx";
 import { takeRows, useApp } from "../lib/store.ts";
+import { useShallow } from "zustand/react/shallow";
 import type { Thread } from "../lib/types.ts";
 import { MentionPop } from "./bar/mention-pop.tsx";
 import { stage } from "./thread/staged.tsx";
@@ -209,14 +210,15 @@ function atQuery(): { node: Text; start: number; end: number; q: string } | null
   return m && !m[2].endsWith("/") ? { node, start: sel.anchorOffset - m[2].length - 1, end: sel.anchorOffset, q: m[2] } : null;
 }
 
+const NO_CHROME: unknown[] = [];
 // The box. Its text is the draft's as you type; when the draft changes from elsewhere (emptied once it's sent, put
 // back when it didn't go, filled in by a task), the box is drawn again from it.
 export function MsgBox(p: MsgBoxProps) {
   const ref = useRef<AbBox | null>(null);
   const [draft, setDraftV] = useDraft(p.draft);
-  const data = useApp((s) => s.data);
-  const rows = useApp((s) => s.rows);
-  const more = useApp((s) => s.more);
+  // The chrome its text names things from (below), for a box with something in it: every empty box on the feed drew
+  // again on each update of the page's data or rows.
+  const chrome = useApp(useShallow((s) => (draft ? [s.data, s.rows, s.more] : NO_CHROME)));
   // The page a box is about: the one its thread starts on or is on, or the page you're on.
   const routePage = useApp((s) => (s.route.name === "page" ? s.route.id || null : null));
   const here = p.page !== undefined ? (p.page && p.page !== "new" ? p.page : null) : routePage;
@@ -252,7 +254,7 @@ export function MsgBox(p: MsgBoxProps) {
     if (!el || !draft || document.activeElement === el || el.querySelector("[data-to]")) return;
     const html = boxHtml(draft);
     if (el.innerHTML !== html) el.innerHTML = html;
-  }, [data, rows, more]);
+  }, [chrome]);
   useEffect(() => {
     if (p.autoFocus && ref.current) {
       ref.current.focus();

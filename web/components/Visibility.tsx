@@ -8,7 +8,7 @@ import { post } from "../lib/api.ts";
 import { plural } from "../lib/format.ts";
 import { useDismiss } from "../lib/hooks.ts";
 import { onScreen, putFixed } from "../lib/screen.ts";
-import { agentOf, getApp, setApp, useAgent, useApp } from "../lib/store.ts";
+import { agentOf, getApp, setApp, useApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
 import type { AgentRow, AgentSeen, GroupRow, Thread, Visibility, WorkspaceRow } from "../lib/types.ts";
 import { groupMine, groupPeople } from "./groups/groups.ts";
@@ -27,7 +27,7 @@ export const LEVEL_WORDS: Record<Visibility, string> = { private: "only you", pu
 export const THEIR_LEVEL_WORDS: Record<Visibility, string> = { private: "its owner and the people they put on it", public: "its owner's contacts" };
 // A level as it's kept: "followers", from before there were contacts, is public; anything else, or nothing, private.
 export const levelOf = (v: unknown): Visibility => (v === "followers" ? "public" : LEVELS.includes(v as never) ? (v as Visibility) : "private");
-export const postLevel = (s: { visibility?: Visibility | null; agent?: string | null }, a: AgentSeen = agentOf(s.agent)): Visibility => (s.visibility ? levelOf(s.visibility) : a?.visibility === "public" ? "public" : "private");
+export const postLevel = (s: { visibility?: Visibility | null; agent?: string | null }, a: Pick<AgentSeen, "visibility"> | null = agentOf(s.agent)): Visibility => (s.visibility ? levelOf(s.visibility) : a?.visibility === "public" ? "public" : "private");
 
 const capFirst = (t: string) => String(t || "").replace(/^./, (c) => c.toUpperCase());
 // A class added to the corner's own: " vis-corner--sm" as the old page passed it, or without its space.
@@ -307,9 +307,10 @@ async function setVisOf(d: VisWrite, visibility: Visibility): Promise<Visibility
 // Each kind's corner. A thread of an agent's: yours, its level (its own, else its agent's), and the people you put on
 // it see it while it's private; someone else's, how you see it.
 export function ThreadCorner({ s, cls = "" }: { s: Thread; cls?: string }) {
-  const a = useAgent(s.agent);
+  // Only its agent's level: its record changes on each of its threads' turns, which drew every card's corner again.
+  const has = useApp((st) => (agentOf(s.agent, st.data).visibility === "public" ? "public" : "private"));
   if (s.mine === false) return <VisCorner kind="thread" id={s.id} level={s.public ? "public" : "private"} mine={false} cls={cls} tip={s.public ? "Public: you see it as their contact" : "Private: they put you on it"} />;
-  return <VisCorner kind="thread" id={s.id} level={postLevel(s, a)} cls={cls} has={a.visibility === "public" ? "public" : "private"} words={{ private: s.people?.length ? "you and the people you put on it" : "only you" }} />;
+  return <VisCorner kind="thread" id={s.id} level={postLevel(s, { visibility: has })} cls={cls} has={has} words={{ private: s.people?.length ? "you and the people you put on it" : "only you" }} />;
 }
 // A thread of your own (a talk): the people you put on it see it while it's private.
 export const TalkCorner = ({ s, cls = "", label = false }: { s: Pick<Thread, "id" | "visibility" | "mine" | "people">; cls?: string; label?: boolean }) => <VisCorner kind="talk" id={s.id} level={s.visibility} mine={s.mine !== false} cls={cls} label={label} words={{ private: s.people?.length ? "you and the people you put on it" : "only you" }} />;

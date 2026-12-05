@@ -9,6 +9,8 @@ import { markRead, markUnread } from "../../lib/read.ts";
 import { agentHref, go, groupHref, noteHref, pageHref, personHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
 import { copyShareLink } from "../../lib/links.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
+import { useMemo } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, NoteRow, PageRow, TaskRow, Thread, WorkspaceRow } from "../../lib/types.ts";
 import { ago, groupStyle, hueVars, pageStyle, plural } from "../../lib/format.ts";
@@ -64,13 +66,15 @@ function branchWip(s: Thread): BranchWip | null {
 // was deleted. Until then it ends with what the sidebar's WIP row says: "4 ±" files not committed, "↑2"
 // commits not on main, or how its pull request stands.
 export function BranchChip({ thread: s }: { thread: Thread }) {
-  const folders = useApp((st) => st.data?.folders);
-  useApp((st) => st.rows);
-  const w = s.mine !== false ? branchWip(s) : null;
+  // What it says of its worktree, field by field, and whether its branch is gone from its folder: it draws again when
+  // those change, not on every update of the rows or the folders (whose rows change on every turn).
+  const w = useApp(useShallow(() => (s.mine !== false ? branchWip(s) : null)));
+  const gone = useApp((st) => {
+    const f = s.mine !== false && s.root ? (st.data?.folders || []).find((x) => x.root === s.root && machineOf(x) === machineOf(s)) : null;
+    return !!f && Array.isArray(f.branches) && f.branch !== s.branch && !f.branches.some((b) => b.name === s.branch);
+  });
   const name = <Hl text={s.branch} />;
   if (!w) {
-    const f = s.mine !== false && s.root ? (folders || []).find((x) => x.root === s.root && machineOf(x) === machineOf(s)) : null;
-    const gone = !!f && Array.isArray(f.branches) && f.branch !== s.branch && !f.branches.some((b) => b.name === s.branch);
     if (gone && s.landed === s.branch)
       return (
         <span className="chip chip--branch chip--landed" title={`${s.branch}, cleaned up once everything on it was on main`}>
@@ -395,10 +399,15 @@ export function PutChips({ thread: s }: { thread: Thread }) {
   );
 }
 function PutMenu({ thread: s }: { thread: Thread }) {
-  useApp((st) => st.data);
+  // Only the lists it offers (each kept until its own kind changes): the page's data changes on every update, which
+  // drew every card's menu again, up to 200 tasks each, shut.
+  const tasks = useApp((st) => st.data?.tasks);
+  const groups = useApp((st) => st.data?.groups);
+  const pages = useApp((st) => st.data?.pages);
+  const rows = useMemo(() => putRows(s), [s, tasks, groups, pages]);
   return (
     <>
-      <MenuPick id={`put:${s.id}`} label="Task, group or page" title="Add it to a task, a group or a page" face={<Icon name="plus" />} rows={putRows(s)} none find what="task, group or page" btnClass="put-add" menuClass="put-menu" unpick onPick={(v) => putPick(s, v)} />
+      <MenuPick id={`put:${s.id}`} label="Task, group or page" title="Add it to a task, a group or a page" face={<Icon name="plus" />} rows={rows} none find what="task, group or page" btnClass="put-add" menuClass="put-menu" unpick onPick={(v) => putPick(s, v)} />
     </>
   );
 }
@@ -420,8 +429,18 @@ export function GuestFaces({ thread: s }: { thread: Thread }) {
 
 // `page`: its card in a list, which names the note it's about and its guests; its own view shows those in full under
 // its title and head. Both have its tasks, page and group as chips, with + to put it in one.
+const NO_WS: unknown[] = [];
 export function PostHead({ thread: s, page = false }: { thread: Thread; page?: boolean }) {
-  const ws = useApp(() => workspaces().find((w) => w.id === workspaceIds(s)[0]));
+  // Its workspace, as its chip says it (WsChip): a workspace is made anew whenever its folders change, which they do
+  // on its threads' turns, and drew every card's head again.
+  const wsOf = () => workspaces().find((w) => w.id === workspaceIds(s)[0]);
+  useApp(
+    useShallow(() => {
+      const w = wsOf();
+      return w ? [w.id, w.name, w.repo, wsWhere(w)] : NO_WS;
+    }),
+  );
+  const ws = wsOf();
   const note = useThreadNote(page ? s.id : null);
   const owner = postOwner(s);
   return (
