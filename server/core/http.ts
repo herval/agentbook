@@ -1,4 +1,5 @@
 import path from "node:path";
+import zlib from "node:zlib";
 import { COLORS } from "../../plugin/shared/pages.ts";
 import { PREVIEW_URL, PUBLIC_URL } from "../config.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -28,11 +29,23 @@ const MAX_BODY = 80 * 1024 * 1024;
 
 /* ---------- helpers ---------- */
 
-// `body`: what's sent as JSON, or with another `type`, its text or bytes.
+// `body`: what's sent as JSON, or with another `type`, its text or bytes. JSON of a kilobyte or more goes compressed
+// to a browser that takes it (brotli, else gzip): the sidebar's answer with a thousand threads is about 900 KB of JSON
+// and 50 KB compressed, which a phone feels. Compressed here and now (a millisecond or two for that one), so the
+// answer still goes out before send returns, as an uncompressed one does.
+const SQUEEZE_FROM = 1024;
 export function send(res: Res, status: number, body: unknown, type = "application/json") {
   const data = type !== "application/json" && (typeof body === "string" || Buffer.isBuffer(body)) ? body : JSON.stringify(body);
-  res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff" });
-  res.end(data);
+  const head = { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff" };
+  const accepts = String(res.req?.headers?.["accept-encoding"] || "");
+  const how = type === "application/json" && Buffer.byteLength(data) >= SQUEEZE_FROM ? (/\bbr\b/.test(accepts) ? "br" : /\bgzip\b/.test(accepts) ? "gzip" : null) : null;
+  if (!how) {
+    res.writeHead(status, head);
+    return void res.end(data);
+  }
+  const out = how === "br" ? zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }) : zlib.gzipSync(data, { level: 4 });
+  res.writeHead(status, { ...head, "content-encoding": how, vary: "accept-encoding" });
+  res.end(out);
 }
 export const ok = (res: Res, body: unknown = { ok: true }) => send(res, 200, body);
 export const fail = (res: Res, status: number, error: string, extra: object = {}) => send(res, status, { error, ...extra });

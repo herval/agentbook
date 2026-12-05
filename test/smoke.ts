@@ -206,6 +206,12 @@ try {
   check(first.code === 0 && /this conversation is a thread on/.test(first.out) && /osprey/.test(first.out), "its first prompt registers the session and adds context");
   check(/Visual mode is on/.test(first.out) && /ab_verdict/.test(first.out), "Visual mode: the session is told to show how its turns went");
   let s = await state();
+  const sideAs = async (enc: string) => {
+    const r = await fetch(URL + "/api/q/side", { headers: { cookie: COOKIE, "accept-encoding": enc } });
+    return { enc: r.headers.get("content-encoding"), records: JSON.stringify(((await r.json().catch(() => null)) as Json)?.records ?? null) };
+  };
+  const [sideBr, sideGz, sidePlain] = await Promise.all([sideAs("br, gzip"), sideAs("gzip"), sideAs("identity")]);
+  check(sideBr.enc === "br" && sideGz.enc === "gzip" && !sidePlain.enc && sidePlain.records !== "null" && sideBr.records === sidePlain.records && sideGz.records === sidePlain.records, "the page's data goes compressed to a browser that takes it (brotli, else gzip), and plain to one that doesn't");
   let p1 = s.sessions.find((x) => x.id === "sess-1");
   check(p1 && p1.agent === "claude" && p1.label === "osprey" && p1.repo === "dashy" && s.agents.find((a) => a.id === "claude")?.name === "Claude", "the session is a post on Claude's profile, keyed by Claude Code's session id");
 
