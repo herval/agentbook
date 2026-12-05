@@ -104,8 +104,9 @@ export function untilText(iso) {
   if (d.toDateString() === new Date().toDateString()) return hm;
   return d.toDateString() === new Date(Date.now() + 86400e3).toDateString() ? `tomorrow at ${hm}` : `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} at ${hm}`;
 }
-// Register the credential on this page. Settings shows which machines still need to approve it.
-export async function makePasskey() {
+// Register the credential on this page. Settings shows which machines still need to approve it. `quiet`: no toast once
+// it's saved, for one who says what comes of it themselves (PasskeyAsk).
+export async function makePasskey({ quiet = false } = {}) {
   const off = passkeysOff();
   if (off) return toast(off), false;
   const o = await post<{ challenge: string; user: { id: string; name: string; displayName: string }; exclude?: string[] }>("/api/passkeys/options", {});
@@ -134,6 +135,7 @@ export async function makePasskey() {
   const ua = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || (/iPhone|iPad/.test(navigator.userAgent) ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : /Mac/.test(navigator.userAgent) ? "Mac" : /Windows/.test(navigator.userAgent) ? "Windows" : "this device");
   const made = await post<{ spread?: string[] }>("/api/passkeys", { id: cred.id, alg: r.getPublicKeyAlgorithm?.(), spki: b64u(spki), name: `Passkey on ${ua}`, clientDataJSON: b64u(r.clientDataJSON) });
   if (!made.ok) return false;
+  if (quiet) return true;
   toast(made.data.spread?.length ? "Passkey saved. In Settings → Passkeys, approve it for each machine that still needs it." : "Passkey saved.");
   return true;
 }

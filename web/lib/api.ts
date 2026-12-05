@@ -1,3 +1,4 @@
+import { askPasskeyFor } from "./passkey-ask.ts";
 import { sessionEnd, signCommand } from "./passkeys.ts";
 import { go, personHref } from "./route.ts";
 import { getApp } from "./store.ts";
@@ -48,7 +49,8 @@ export async function post(url: string, body?: object): Promise<Reply> {
     if (!res.ok && sig.session && /browser's key/.test(data.error || "")) sessionEnd();
   }
   if (res.status === 401) signedOut();
-  else if (!res.ok) toast(data.error || `Something went wrong (HTTP ${res.status})`);
+  // One that didn't go as you have no passkey on this page to sign it with asks you to make one.
+  else if (!res.ok && !(data.needs_passkey && askPasskeyFor(data.needs_passkey))) toast(data.error || `Something went wrong (HTTP ${res.status})`);
   return { ok: res.ok, data };
 }
 

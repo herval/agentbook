@@ -188,7 +188,7 @@ try {
 
   // ---------- steering delta from alpha's page: what you sign there, with no Sign once ----------
   const none = await post(A, "/api/sessions/delta-1/messages", { text: "and the lint" });
-  check(none.status === 409 && /no passkey on alpha's page/.test(String(none.error)) && none.needs_passkey, `with no passkey on alpha's page, a message to delta's thread says to make one (${none.status} ${none.error})`);
+  check(none.status === 409 && /no passkey on alpha's page/.test(String(none.error)) && none.needs_passkey === "delta", `with no passkey on alpha's page, a message to delta's thread says to make one (${none.status} ${none.error})`);
   const onA = { origin: `http://localhost:${A_PORT}`, rpId: "localhost" };
   const phone = makePasskey(-7, "phone on alpha");
   const options = await post(A, "/api/passkeys/options", {});

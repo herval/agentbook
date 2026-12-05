@@ -21,6 +21,9 @@ export interface Said {
   stuck?: string;
   // No passkey signed it.
   passkey?: boolean;
+  // The machine that takes it only signed, when you have no passkey on this page to sign with: the page asks you to
+  // make one (PasskeyAsk).
+  needs_passkey?: string;
   // What a machine of yours that keeps your passkeys takes only signed (428): what to sign, the passkeys it takes,
   // and for how many hours a browser's key may sign for it (signCommand).
   sign?: { machine?: string };

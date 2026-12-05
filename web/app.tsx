@@ -5,6 +5,7 @@ import { FileViewer } from "./components/FileViewer.tsx";
 import { Goto } from "./components/Goto.tsx";
 import { Icon, IconSprite } from "./components/Icon.tsx";
 import { InstallBanner, InstallDialog } from "./components/InstallApp.tsx";
+import { PasskeyAsk } from "./components/people/PasskeyAsk.tsx";
 import { LeftNav } from "./components/LeftNav.tsx";
 import { Toaster } from "./components/Toaster.tsx";
 import { TopBar } from "./components/TopBar.tsx";
@@ -60,7 +61,13 @@ function SignedIn() {
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, []);
-  if (onboarding) return <Onboarding />;
+  if (onboarding)
+    return (
+      <>
+        <Onboarding />
+        <PasskeyAsk />
+      </>
+    );
   return (
     <>
       <TopBar />
@@ -91,6 +98,7 @@ function SignedIn() {
       <AddWsDialog />
       <AddAgentDialog />
       <InstallDialog />
+      <PasskeyAsk />
     </>
   );
 }

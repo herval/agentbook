@@ -2,6 +2,7 @@
 // the server says you're out (a 401, the stream closed with 4401).
 import { getJSON, loader } from "./api.ts";
 import { closeLive, openLive } from "./live.ts";
+import { askPasskeyAtSignIn } from "./passkey-ask.ts";
 import { followHash } from "./route.ts";
 import { clearSide } from "./side.ts";
 import { getApp, setApp } from "./store.ts";
@@ -48,6 +49,7 @@ export async function boot() {
   } catch {}
   loadPeople();
   openLive();
+  void askPasskeyAtSignIn();
 }
 
 export function signedOut() {

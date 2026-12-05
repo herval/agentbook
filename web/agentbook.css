@@ -6115,6 +6115,12 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
   .install-copy span { font-size: 0.78125rem; }
 }
 
+/* Make a passkey for this page (PasskeyAsk): after signing in on a page where you have none. */
+.modal--passkey .passkey-ask-head { display: inline-flex; align-items: center; gap: 10px; }
+.passkey-ask-ico { display: inline-grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--well); color: var(--ink-2); }
+.passkey-ask-ico svg.i { width: 16px; height: 16px; }
+.modal--passkey .install-lead code { font-size: 0.78125rem; }
+
 /* ---------- Unread state + Feed view switcher + Inbox card deck ---------- */
 
 :root {

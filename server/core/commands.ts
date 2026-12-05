@@ -97,13 +97,13 @@ export async function signedOr428(req: Req, res: Res, D: Device, kind: string, a
     const r = (await relay.command(D, "keys.fetch", {}, { by, wait: 15e3 })) as Answer;
     need = toSign(D, kind, args, by, wait);
     if (!need) {
-      fail(res, r?.queued ? 409 : r?.status || 409, takesNot(D.name, row.site, r), keysOf(req.user.id).length ? {} : { needs_passkey: true });
+      fail(res, r?.queued ? 409 : r?.status || 409, takesNot(D.name, row.site, r), keysOf(req.user.id).length ? {} : { needs_passkey: D.name });
       return false;
     }
   }
   // One whose server is elsewhere that keeps none of your keys yet takes it from nobody (its gate refuses it).
   if (!need && needsKeys(D) && needsSignature({ kind, args }, SIGNED_KINDS)) {
-    fail(res, 409, `${D.name} takes this only signed with your passkey, and keeps none of yours yet: turn on Signing for it in Machines, on your profile.`, { needs_keys: D.name });
+    fail(res, 409, `${D.name} takes this only signed with your passkey, and keeps none of yours yet: turn on Signing for it in Machines, on your profile.`, { needs_keys: D.name, ...(keysOf(req.user.id).length ? {} : { needs_passkey: D.name }) });
     return false;
   }
   if (!need) return null;

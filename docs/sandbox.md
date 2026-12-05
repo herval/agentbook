@@ -53,8 +53,9 @@ bin/agentbook-sandbox autostart on
 5. **`autostart on`** starts the VM whenever you log in to the Mac; agentbook starts in it as it comes up.
 
 Then open the address `serve` printed, on any device on your tailnet, and sign in with the Google account you logged
-the VM in with. A passkey belongs to one site, so this page wants one of its own: see step 4 of
-[Use agentbook from your phone](phone.md).
+the VM in with. A passkey signs only on the address it was made on, so this page wants one of its own: it asks you to
+make it as you first sign in there (Settings → Passkeys makes one later too). See step 4 of
+[Use agentbook from your phone](phone.md) for a phone's.
 
 Other agents (Codex, OpenClaw, …) go in the way they would on any Mac: `bin/agentbook-sandbox ssh` is a shell in the
 VM, as its user.

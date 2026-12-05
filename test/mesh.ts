@@ -236,7 +236,7 @@ try {
 
   // ---------- steering from the other machine's page ----------
   const said = await post(B, "/api/sessions/alpha-1/messages", { text: "and the lint" });
-  check(said.status === 409 && said.needs_passkey && /no passkey on beta's page/.test(String(said.error)), `a message from beta's page to alpha's thread waits for a passkey of yours on beta's page (${said.status} ${said.error})`);
+  check(said.status === 409 && said.needs_passkey === "alpha" && /no passkey on beta's page/.test(String(said.error)), `a message from beta's page to alpha's thread waits for a passkey of yours on beta's page (${said.status} ${said.error})`);
   const unsigned = await post(B, "/api/sessions/alpha-1/messages", { text: "and the lint", signed: { envelope: { v: 1, kind: "post.deliver" }, sig: {} } });
   check(unsigned.status >= 400 && unsigned.status !== 200, "and nothing beta's page sends gets it there meanwhile");
   // (It runs in a terminal, which only a press of Esc there stops: what alpha answers says it got there.)
