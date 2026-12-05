@@ -14,7 +14,7 @@ import { createStore, publicState } from "../plugin/shared/store.ts";
 import { ATTACHABLE, cleanData, widgetDocs } from "../plugin/shared/widgets.ts";
 import { postForOthers } from "../server/policy.ts";
 import { parseHead } from "../server/integrations/unfurl.ts";
-import { blocksOf, cellNumber, checkDotsOf, diagramParts, layoutDiagram, lifeLayout, miniChartOf, miniTableBars, movedOf, pickedOf, planParts, stepKind, sortedRows, sortsAsNumber, tableBars, tableOrder, tableSort, thumbWidgets, tilesOf, timelineOf, widgetSpan } from "../web/lib/visual.ts";
+import { blocksOf, cellNumber, checkDotsOf, diagramParts, layoutDiagram, miniChartOf, miniTableBars, movedOf, pickedOf, planParts, stepKind, sortedRows, sortsAsNumber, tableBars, tableOrder, tableSort, thumbWidgets, tilesOf, timelineOf, widgetSpan } from "../web/lib/visual.ts";
 import { describe } from "../plugin/shared/pages.ts";
 
 let failures = 0;
@@ -110,11 +110,6 @@ check("dots" in miniSc && /h0M.*h0/.test(miniSc.dots) && "line" in miniSt && /^0
 // ---------- 1, 4, 5, 6: what the page draws ----------
 const bar = planParts([{ text: "Read", status: "completed" }, { text: "Draw", now: "Drawing the strip", status: "in_progress" }, { text: "Ship", status: "pending" }]);
 check(bar.done === 1 && bar.total === 3 && bar.now === "Drawing the strip" && bar.segs.join() === "d,n," && planParts([]) === null && planParts([{ text: "Ship", status: "pending" }]).next === "Ship", "a plan as a bar: how far, the step it's on, a segment each");
-const strip = lifeLayout(life, { start: T(0), end: T(80) });
-check(strip.work.length === 2 && strip.wait.length === 1 && strip.groups.length === 4 && strip.shown === 3 && strip.groups[3].marks.some((m) => m.t === "Now the phone"), "its life as a strip: its stretches, its wait, a mark each, the latest's words under it");
-check(strip.waited === 28 * 60e3 && strip.worked === 45 * 60e3, "and how long it worked and waited");
-const picked = lifeLayout(life, { start: T(0), end: T(80), pick: 0 });
-check(picked.shown === 0 && picked.groups[0].marks.at(-1).t === "Shipped the card" && lifeLayout(life, { start: T(0), end: T(80), pick: 9 }).shown === 3, "a mark you pick shows its words (one that isn't there, the latest)");
 const tiles = tilesOf({ files: 5, tiles: [{ path: "server/ui/app.js", add: 120, del: 40 }, { path: "test/visual.ts", add: 30, del: 0 }] });
 check(tiles.tiles.length === 2 && !tiles.tiles[0].test && tiles.tiles[1].test && tiles.tiles[0].a === "75.00%" && tiles.tiles[0].name === "app.js" && tiles.more === 3 && Number(tiles.tiles[0].grow) > Number(tiles.tiles[1].grow), "a change as tiles: each as wide as it changed, green for added, a test outlined, the rest counted");
 check(tilesOf({ files: 3, add: 2 }) === null, "a change from before tiles draws none");

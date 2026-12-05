@@ -312,8 +312,6 @@ export function ThreadCorner({ s, cls = "" }: { s: Thread; cls?: string }) {
   if (s.mine === false) return <VisCorner kind="thread" id={s.id} level={s.public ? "public" : "private"} mine={false} cls={cls} tip={s.public ? "Public: you see it as their contact" : "Private: they put you on it"} />;
   return <VisCorner kind="thread" id={s.id} level={postLevel(s, { visibility: has })} cls={cls} has={has} words={{ private: s.people?.length ? "you and the people you put on it" : "only you" }} />;
 }
-// A thread of your own (a talk): the people you put on it see it while it's private.
-export const TalkCorner = ({ s, cls = "", label = false }: { s: Pick<Thread, "id" | "visibility" | "mine" | "people">; cls?: string; label?: boolean }) => <VisCorner kind="talk" id={s.id} level={s.visibility} mine={s.mine !== false} cls={cls} label={label} words={{ private: s.people?.length ? "you and the people you put on it" : "only you" }} />;
 // A page: its contributors see it too.
 export const PageCorner = ({ page, cls = "" }: { page: { id: string; visibility?: Visibility | null; mine?: boolean }; cls?: string }) => <VisCorner kind="page" id={page.id} level={page.visibility} mine={!!page.mine} cls={cls} words={{ private: "you and its contributors", public: "you, its contributors and your contacts" }} />;
 // A group: the people in it see it; an archived one's stays as it was.

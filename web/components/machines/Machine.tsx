@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { agentMachine } from "../../lib/agent-groups.ts";
-import { agentName, sortAgents, tildeOn } from "../../lib/agents.ts";
+import { tildeOn } from "../../lib/agents.ts";
 import { agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { untilText, signMachine } from "../../lib/passkeys.ts";
@@ -15,15 +15,10 @@ import { connectorsHref, go, threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { CloudView, ImageSummary } from "../../lib/images.ts";
-import type { BoxRow, MachineBoxes, MachineUsage, MachineView, Thread, Linked } from "../../lib/types.ts";
-import { Avatar } from "../Avatar.tsx";
-import { StatusChip } from "../Chips.tsx";
+import type { BoxRow, MachineBoxes, MachineUsage, MachineView, Linked } from "../../lib/types.ts";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
-import { AgentListRow } from "../agents/AgentList.tsx";
-import { busyFirst } from "../agents/words.ts";
 import { UpdateButton } from "./Image.tsx";
-import { AddAgentButton } from "../agents/AddAgentDialog.tsx";
 import { OUTCOME, boatDollars, day, kindWords, machineTime } from "./words.ts";
 
 const enc = encodeURIComponent;
@@ -131,69 +126,6 @@ export function LinkedState({ name, linked, then }: { name: string; linked: Link
         </Act>
       )}
     </>
-  );
-}
-
-// The head: on or off, its agentbook-cli and how that updates, when it logged in, what's on it, where it clones.
-export function MachineHead({ m, reload }: { m: MachineFull; reload: Reload }) {
-  const all = useApp((s) => s.data?.agents);
-  const agents = all ? all.filter((a) => a.mine !== false && agentMachine(a) === m.name).length : m.agents || 0;
-  return (
-    <section className="card box machine-head">
-      <h1 className="page-h">
-        <Icon name="laptop" /> {m.name} {m.online ? <span className="chip chip--done">On</span> : <span className="chip chip--off">{`Off${m.seen ? `, since ${agoText(m.seen)}` : ""}`}</span>}
-      </h1>
-      <dl className="kv">
-        {m.cli && (
-          <>
-            <dt>agentbook-cli</dt>
-            <dd>
-              {m.cli}
-              {m.os ? `, on ${m.os}` : ""}
-              <MachineUpdate m={m} reload={reload} />
-            </dd>
-          </>
-        )}
-        {m.since && (
-          <>
-            <dt>Logged in</dt>
-            <dd>{day(m.since)}</dd>
-          </>
-        )}
-        <dt>On it</dt>
-        <dd>
-          {plural(agents, "agent")}, {plural(m.posts || 0, "thread")}
-        </dd>
-        {m.clone_dir && (
-          <>
-            <dt>Clones into</dt>
-            <dd>
-              <code>{tildeOn(m.name, m.clone_dir)}</code>
-            </dd>
-          </>
-        )}
-      </dl>
-      {!m.online && <p className="muted">Its threads show what it did. What you send it waits until it's back: messages for a week, a start for an hour, a stop for a minute.</p>}
-    </section>
-  );
-}
-
-export function MachineAgents({ m }: { m: MachineFull }) {
-  const all = useApp((s) => s.data?.agents);
-  const agents = sortAgents((all || []).filter((a) => a.mine !== false && agentMachine(a) === m.name)).sort(busyFirst);
-  return (
-    <section className="card box machine-agents">
-      <h3>
-        <span>Agents <small>{plural(agents.length, "agent")}</small></span>
-        <AddAgentButton machine={m.name} className="btn btn--sm"><Icon name="plus" />Add agents</AddAgentButton>
-      </h3>
-      <p className="muted agent-activation-note">Deactivate prevents new threads and hides the agent from your sidebar and feed. Existing threads continue, and its requests still reach you.</p>
-      {!all ? <p className="muted">Loading agents…</p> : agents.length ? (
-        <ul className="act-list">
-          {agents.map((a) => <AgentListRow key={a.id} agent={a} manage />)}
-        </ul>
-      ) : <p className="list-empty">No agents on this machine yet.</p>}
-    </section>
   );
 }
 
@@ -790,49 +722,6 @@ export function BoxInvites() {
         </li>
       ))}
     </ul>
-  );
-}
-
-// Its threads that are running, the one worked on last first, each opening its thread. While it's off, nobody
-// knows what runs on it (its threads say "Off").
-export function MachineThreads({ m }: { m: MachineFull }) {
-  const rows = useApp((s) => s.rows);
-  const here = useApp((s) => s.data?.machine);
-  if (!m.online) return null;
-  const live = Object.values(rows)
-    .filter((s: Thread) => s.effective === "working" && !s.archived && !s.hidden && (s.machine || here) === m.name)
-    .sort((a, b) => (b.updated || "").localeCompare(a.updated || ""));
-  if (!live.length)
-    return (
-      <section className="card box">
-        <h3>Running on it</h3>
-        <p className="muted">Nothing right now.</p>
-      </section>
-    );
-  return (
-    <section className="card box">
-      <h3>
-        Running on it<span className="n">{live.length}</span>
-      </h3>
-      <ul className="rows">
-        {live.map((s) => (
-          <li key={s.id}>
-            <Avatar agent={s.agent} size="av--sm" on="active" />
-            <span>
-              <a href={threadHref(s.id)}>
-                <b>{s.title || s.label}</b>
-              </a>
-              <small>
-                {s.label}, {agentName(s.agent)}
-                {s.repo ? `, in ${s.repo}` : ""}
-                {s.updated ? `, ${agoText(s.updated)}` : ""}
-              </small>
-            </span>
-            <StatusChip thread={s} />
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

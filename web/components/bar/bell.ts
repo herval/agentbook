@@ -11,7 +11,7 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
-import { agentHref, personHref, routineHref, taskHref } from "../../lib/route.ts";
+import { agentHref, routineHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { Added, PageData, Question, RoutineRow, Thread } from "../../lib/types.ts";
 
@@ -44,19 +44,11 @@ export interface Failing {
   agent: string | null;
 }
 
-export const VERDICT_WORD: Record<string, string> = { done: "Done", found: "Found it", needs_you: "Needs you", partly: "Partly", blocked: "Blocked", nothing: "Nothing found" };
-const ADDED_WORDS: Record<string, string> = { task: "added you to the task", group: "put you in", page: "made you a contributor of", thread: "put you on" };
-// Someone who asks to be your contact (`contact-ask`, with what they said as `text`) or said yes to yours (`contact`)
-// is said of you, with no title.
-export const ABOUT_YOU = new Set(["contact-ask", "contact"]);
-export const addedWords = (x: BellLine) => (x.kind === "contact-ask" ? "asks to be your contact" : x.kind === "contact" ? "said yes: you're contacts" : ADDED_WORDS[x.kind]);
-export const addedHref = (x: BellLine, me: string) => (x.kind === "task" ? taskHref(x.id) : x.kind === "contact" ? personHref(x.id) : x.kind === "contact-ask" ? personHref(me || "", "contacts") : `#/${x.kind}s/${encodeURIComponent(x.id)}`);
 export const addedKey = (x: BellLine) => `new:${x.kind}:${x.news || ""}:${x.id}:${x.by || ""}`;
 export const freshKey = (x: BellLine) => `${addedKey(x)}@${x.at}`;
 // A kind this page doesn't know (the server is newer than the page, until it reloads) isn't drawn as another kind's
 // line.
 const ADDED_KINDS = new Set(["news", "archived", "task", "group", "page", "thread", "contact-ask", "contact"]);
-export const tookText = (mins: number) => (mins >= 60 ? `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ""}` : `${mins} min`);
 export const ASKING_WORDS: Record<string, string> = { blocked: "is blocked", needs_you: "needs you", stopped: "stopped" };
 
 // What the bell keeps in this page: the notifications that were new when it opened (`fresh`, their keys, marked with a
@@ -76,11 +68,6 @@ export function dismiss(key: string, at: string | null | undefined) {
   const when = at || "";
   useBell.setState((b) => ({ dismissed: { ...b.dismissed, [key]: when } }));
   return post("/api/bell/dismiss", { key, at: when });
-}
-// Clear notifications: every line of news and of what someone put you in, off the bell. What needs you stays.
-export function clearAdded(list: BellLine[]) {
-  useBell.setState((b) => ({ cleared: new Set([...b.cleared, ...list.map(freshKey)]) }));
-  return post("/api/bell/clear", {});
 }
 
 // What you dismissed: the chrome's, and what you dismissed here since, whichever is later.

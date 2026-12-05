@@ -6,10 +6,9 @@ import { Avatar } from "../Avatar.tsx";
 import { Icon, type IconName } from "../Icon.tsx";
 import { TreeCorner } from "../Visibility.tsx";
 import { tasksOfPart } from "./ship.ts";
-import { cleanBranch, dropLabel, dropTitle, tilde, useCleanable, wipCleanable, wipHref, wipStatus, wipWhy, wipWs, wipWsName, type Wip, type WipSt } from "./wips.ts";
+import { cleanBranch, dropLabel, dropTitle, tilde, wipCleanable, wipHref, wipStatus, wipWhy, wipWs, wipWsName, type Wip, type WipSt } from "./wips.ts";
 import { create } from "zustand";
 import { useState, type ReactNode } from "react";
-import type { Thread } from "../../lib/types.ts";
 
 export function ChgSize({ add = 0, del = 0 }: { add?: number; del?: number }) {
   if (!add && !del) return null;
@@ -56,12 +55,6 @@ export function DropButton({ w, className = "btn btn--line btn--sm wl-drop" }: {
       {dropLabel(w)}
     </button>
   );
-}
-// A thread's card's Delete worktree / Delete branch (the old dropButton): its branch, once nothing is left on it and
-// the thread is done (cleanableBranch); none otherwise.
-export function ThreadDropButton({ s }: { s: Thread }) {
-  const w = useCleanable(s);
-  return w ? <DropButton w={w} className="" /> : null;
 }
 
 // One pull request or branch in a list: where it stands, its title, and under it its workspace (`ws`), its number or

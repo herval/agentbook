@@ -1,5 +1,5 @@
 // What makes threads and pages visual, worked out from what agentbook keeps: a plan as a bar,
-// a thread's life as a strip, a turn's change as tiles, a pull request's checks as dots, numbers that moved, bars in
+// a turn's change as tiles, a pull request's checks as dots, numbers that moved, bars in
 // a table, a diagram's boxes and arrows, where a thread's time went, a page as a thumbnail. Pure: what to draw and
 // where, which web/components/visual/ draws, and test/visual.ts checks.
 
@@ -39,7 +39,7 @@ export function cellNumber(v: Cell): number | null {
   return (m[1] === "-" || m[1] === "−" ? -1 : 1) * n * k;
 }
 
-/* ---------- 4: a plan as a bar, a thread's life as a strip ---------- */
+/* ---------- 4: a plan as a bar ---------- */
 
 // "3 of 5 · Opening the pull request", its steps a bar each: done filled ("d"), the one it's on moving ("n"); `now`,
 // the step it's on (in its own words while it's at it), else `next`, the one to come; `title`, every step a line.
@@ -63,77 +63,6 @@ export function planParts(plan: (Pick<PlanItem, "text" | "status"> & { now?: str
     next: next ? next.text : null,
     title: plan.map((t) => `${t.status === "completed" ? "✓" : t.status === "in_progress" ? "→" : "·"} ${t.text}`).join("\n"),
   };
-}
-
-// A mark on a thread's life: its class, its icon and what it's called.
-export const MARK: Record<string, { cls: string; ico: string; word: string }> = {
-  merge: { cls: "pr", ico: "merge", word: "Merged" },
-  pr: { cls: "pr", ico: "pr", word: "Pull request" },
-  result: { cls: "ok", ico: "check", word: "Result" },
-  pic: { cls: "pic", ico: "image", word: "Pictures" },
-  you: { cls: "you", ico: "comment", word: "You" },
-};
-const RANK = ["merge", "pr", "result", "pic", "you"];
-// Marks closer than this (of the strip's width) are one, its most telling kind on top.
-const NEAR = 2.2;
-
-// Its life, start to now (or its end): when it worked (its color), waited on you (yellow), and a mark for each
-// result, pull request, picture and message of yours. The mark you picked (`pick`) shows its words under it; the
-// latest, until you pick.
-// life: its stretches of work and of waiting on you ([start, end], end null while it goes on), and its marks.
-export interface Life {
-  work?: [When, When | null][];
-  wait?: [When, When | null][];
-  marks?: { at: When; k: string; t: string }[];
-}
-// A stretch on the strip: from `l` (% of its width), `w` wide; `live` while it goes on.
-export interface Seg {
-  l: number;
-  w: number;
-  live?: boolean;
-}
-// Marks that would sit on each other, as one: where, its most telling kind, and what each says.
-export interface MarkGroup {
-  at: number;
-  k: string;
-  words: string;
-  marks: Life["marks"];
-}
-export interface LifeLayout {
-  work: Seg[];
-  wait: Seg[];
-  groups: MarkGroup[];
-  shown: number;
-  worked: number;
-  waited: number;
-}
-export function lifeLayout(life: Life, { start, end, live = false, pick = null, worked = null, now = Date.now() }: { start?: When; end?: When; live?: boolean; pick?: number | null; worked?: number | null; now?: number } = {}): LifeLayout | null {
-  const t0 = ms(start);
-  const t1 = Math.max(ms(end), t0 + 60e3);
-  if (!life || !Number.isFinite(t0) || !Number.isFinite(t1)) return null;
-  const x = (t: When): number => ((Math.min(Math.max(ms(t), t0), t1) - t0) / (t1 - t0)) * 100;
-  const seg = (a: When, b: When | null, isLive = false): Seg => {
-    const l = x(a);
-    const r = b == null ? 100 : x(b);
-    return { l, w: Math.max(r - l, 0.8), ...(isLive ? { live: true } : {}) };
-  };
-  const work = (life.work || []).map(([a, b]) => seg(a, b, b == null && live));
-  const wait = (life.wait || []).map(([a, b]) => seg(a, b ?? (live ? null : end)));
-  // Marks in groups, a group where they'd sit on each other.
-  const groups: MarkGroup[] = [];
-  for (const m of [...(life.marks || [])].sort((a, b) => ms(a.at) - ms(b.at))) {
-    const at = x(m.at);
-    const g = groups.at(-1);
-    if (g && at - g.at < NEAR) g.marks.push(m);
-    else groups.push({ at, k: "", words: "", marks: [m] });
-  }
-  for (const g of groups) {
-    g.k = RANK.find((r) => g.marks.some((m) => m.k === r)) || "result";
-    g.words = g.marks.map((m) => `${MARK[m.k]?.word || ""}: ${m.t}`).join("\n");
-  }
-  const shown = pick != null && groups[pick] ? pick : groups.length - 1;
-  const total = (list: [When, When | null][], open: boolean): number => list.reduce((n, [a, b]) => n + ((b == null ? (open ? now : ms(a)) : ms(b)) - ms(a)), 0);
-  return { work, wait, groups, shown, worked: worked ?? total(life.work || [], live), waited: total(life.wait || [], live) };
 }
 
 /* ---------- 5: a turn's change as tiles, a pull request's checks as dots ---------- */

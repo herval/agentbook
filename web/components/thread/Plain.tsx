@@ -58,12 +58,3 @@ export function plainParts(text: string, cx: MdContext = {}): ReactNode[] {
   return parts.flatMap((p, i) => (typeof p === "string" ? linked(p, `u${i}-`) : [p]));
 }
 
-export function Plain({ text, from = null, className = "plain", children }: { text: string; from?: string | null; className?: string; children?: ReactNode }) {
-  if (!text && !children) return null;
-  return (
-    <p className={className}>
-      {children}
-      {plainParts(text, { from, peek: null, pics: null })}
-    </p>
-  );
-}
