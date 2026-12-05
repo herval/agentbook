@@ -69,6 +69,8 @@ export interface RoutinesHost {
   postLine?: (r: Routine, out: CheckedRun) => void;
   launch: (r: Routine, c: RoutineCode, why: string) => Promise<{ lid?: string; post?: string } | null | undefined>;
   busy?: (r: Routine) => string | null;
+  // Whether it fires on this page, of all the pages that keep it (core/machines.ts).
+  firesHere?: (r: Routine) => boolean;
   log?: (line: string) => void;
 }
 
@@ -78,10 +80,10 @@ export interface RoutinesHost {
 //   a version; `postLine(r, out)`: a code run's line on its thread;
 // - `launch(r, version, why)`: an agent run, started: { lid } for a new session, { post } for a message to its
 //   thread. Throws when it can't start. `busy(r)`: why an agent routine can't run now (its last run is still
-//   working), or null;
+//   working), or null; `firesHere(r)`: whether this page is the one it fires on (design/hubs-and-spokes.md);
 // - `threadOf(id)`: a thread, by the page's id, wherever it is.
 export type Routines = ReturnType<typeof createRoutines>;
-export function createRoutines({ state, threadOf = () => null, commit, exec, checkWrite, writePage, postLine = () => {}, launch, busy = () => null, log = () => {} }: RoutinesHost) {
+export function createRoutines({ state, threadOf = () => null, commit, exec, checkWrite, writePage, postLine = () => {}, launch, busy = () => null, firesHere = () => true, log = () => {} }: RoutinesHost) {
   const running = new Map<string, { at: Iso; why: string }>(); // rid -> { at, why }
   const tested = new Map<string, TestRun>(); // hash of code, reach and keeps -> a test run, for the OK when it's saved unchanged
 
@@ -206,7 +208,7 @@ export function createRoutines({ state, threadOf = () => null, commit, exec, che
   // once, not once for every run it missed.
   function tick(): void {
     const due = Object.values(state.routines)
-      .filter((r) => r.on && r.live_v && !running.has(r.id) && (!r.page || (state.pages[r.page] && !state.pages[r.page].archived)) && (!r.thread || threadOf(r.thread)))
+      .filter((r) => r.on && r.live_v && !running.has(r.id) && firesHere(r) && (!r.page || (state.pages[r.page] && !state.pages[r.page].archived)) && (!r.thread || threadOf(r.thread)))
       .filter((r) => nextAt(r) != null && nextAt(r) <= Date.now())
       .sort((a, b) => nextAt(a) - nextAt(b));
     for (const r of due.slice(0, Math.max(0, AT_ONCE - running.size))) run(r.id).catch((e) => log(`routine ${r.id}: ${e.message}`));

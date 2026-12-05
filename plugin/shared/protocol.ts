@@ -632,6 +632,9 @@ export const READS: Record<string, CommandSpec> = {
   // Whether a newer agentbook is out, which the machine asks the repo it was installed from (plugin/cli/update.ts),
   // within: how old an answer it may give rather than asking again. Not kept: its info says it too.
   "read.update": { owner: true, fields: { "within?": N } },
+  // How many of its changes each page it sends to (its hubs') hasn't taken yet; with `wait`, once they've all taken
+  // everything, or a minute on: before it's deleted, so nothing it had is lost (design/hubs-and-spokes.md). Not kept.
+  "read.sent": { owner: true, fields: { "wait?": B } },
 };
 
 // A command or a read, checked as the CLI receives it: null when it's fine, else why not.

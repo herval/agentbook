@@ -14,6 +14,7 @@ import type { Device } from "../relay.ts";
 import type { ExecArgs } from "../routines.ts";
 import type { Page, PasskeySignature, Routine, RoutineCode, RoutineOkEnvelope } from "../../plugin/shared/types.ts";
 import { accounts, commit, firstAdmin, log, relay, state, store } from "../core/state.ts";
+import { firesHere } from "../core/machines.ts";
 import { fail, ok, readBody, route, slug, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { Answer, Asker } from "../core/types.ts";
@@ -232,7 +233,7 @@ export function unremoveRoutines() {
     log(`routine ${rid}: deleted ${gone.at}, back as archived`);
   }
 }
-export const routines = createRoutines({ state, threadOf, commit, exec: (args) => routineExec(args), checkWrite: routineCheck, writePage: routineWrite, postLine: routineLine, launch: routineLaunch, busy: routineBusy, log });
+export const routines = createRoutines({ state, threadOf, commit, exec: (args) => routineExec(args), checkWrite: routineCheck, writePage: routineWrite, postLine: routineLine, launch: routineLaunch, busy: routineBusy, firesHere, log });
 // An OK, a switch turned on: whatever is due now runs without waiting for the next tick.
 store.onChange((op) => {
   if (["routine.ok", "routine.on"].includes(op.t)) setTimeout(routines.tick, 100).unref?.();

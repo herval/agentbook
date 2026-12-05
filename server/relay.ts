@@ -126,6 +126,8 @@ export type MachineInfo = {
   cli?: string;
   update?: unknown;
   gate?: GateSummary;
+  // What each page it sends to (your hubs', by name) hasn't taken of it yet, and when it last had all of it.
+  sent?: Record<string, { behind: number; all_at: string | null }>;
   // Its agents' past, for the welcome card (plugin/cli/history.ts).
   history?: "pending" | "importing" | "imported" | "picked";
   seat?: string;

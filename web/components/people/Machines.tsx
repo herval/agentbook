@@ -31,13 +31,16 @@ export function Disconnect({ d, reload }: { d: DeviceRow; reload: () => unknown 
 // Unlink one of your machines linked to this one (server/mesh.ts): it's taken off your agentbook, so no page of yours
 // gets its threads or sends it commands after. It asks first, and says when its page didn't hear (it does once it's
 // back).
+// Unlink: the machine first sends your hubs what it hasn't yet (a minute at most). One that can't (it's off, or still
+// sending) says what it would keep back, and goes on a second press.
 export function Unlink({ d, reload }: { d: DeviceRow; reload: () => unknown }) {
+  const [anyway, setAnyway] = useState(false);
   return (
     <SureButton
-      ask="Unlink it?"
+      ask={anyway ? "Unlink anyway?" : "Unlink it?"}
       run={async () => {
-        const r = await post<{ unlinked?: string; told?: boolean }>(`/api/mesh/${encodeURIComponent(d.name)}/unlink`, {});
-        if (!r.ok) return void toast(r.data?.error || `Couldn't unlink ${d.name}.`);
+        const r = await post<{ unlinked?: string; told?: boolean; sure?: boolean }>(`/api/mesh/${encodeURIComponent(d.name)}/unlink`, anyway ? { sure: true } : {});
+        if (!r.ok) return void (r.data?.sure && setAnyway(true));
         toast(r.data?.told ? `${d.name} is off your agentbook now.` : `${d.name} is off your agentbook now. Its page didn't hear: it hears once it's back.`);
         reload();
       }}
@@ -45,6 +48,12 @@ export function Unlink({ d, reload }: { d: DeviceRow; reload: () => unknown }) {
       Unlink
     </SureButton>
   );
+}
+// How much of a machine your hubs don't have yet, as it last said: nothing when they have all of it.
+export function SentLine({ d }: { d: DeviceRow }) {
+  const short = Object.entries(d.sent || {}).filter(([, x]) => x.behind > 0);
+  if (!short.length) return null;
+  return <small className="muted">{short.map(([hub, x]) => `${x.behind} change${x.behind === 1 ? "" : "s"} not on ${hub} yet`).join(" · ")}</small>;
 }
 
 // Retry: this page's machine asks agentbook's relay again and says hello to each of your machines now, instead of
@@ -185,6 +194,7 @@ export function MachinesBox({ p, reload }: { p: PersonView; reload: () => unknow
                   connected {day(d.created)}
                   {d.last_seen ? `, last seen ${agoText(d.last_seen)}` : ""}
                 </small>
+                <SentLine d={d} />
               </span>
               {hubs && idOf(d.name) && hubs.machines.length > 1 && <HubSwitch hubs={hubs} id={idOf(d.name)} reload={reload} />}
               {d.linked ? <LinkedState name={d.name} linked={d.linked} then={reload} /> : d.signs == null ? null : <SignState name={d.name} signs={d.signs} here={!!d.server_here} then={reload} />}

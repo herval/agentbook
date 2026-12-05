@@ -1,6 +1,6 @@
 # Hubs and spokes
 
-A proposal, 2026-12-05. Nothing here is built yet.
+A proposal, 2026-12-05, built on branch worktree-rightnow the same day (docs/machines.md, "Hubs and spokes", says how it works). Where the build differs from this proposal, "As built" below says so.
 
 Every machine on your account gets a role. A **hub** gets everything from every machine. A **spoke** gets only what belongs to itself: its page, and its agents, see only its own agents' threads and the pages, routines, notes and tasks that belong to it. What a spoke has still goes to every hub.
 
@@ -115,3 +115,13 @@ Threads first (1–3, small; hubs get work and files from part 2), then records 
 5. **Records travel**: the `records` uplink between pages (to hubs, and to a record's own machine's page), later change wins, both versions kept on a clash of ids, routines firing on one page. test/mesh.ts: a page made on the spoke shows on both hubs; one made on a hub never reaches the spoke.
 6. **Deleting a spoke**: flush to every hub, then unlink; how far each machine is behind, in Machines; a removed machine's routines paused. test/mesh.ts: delete the spoke, and each hub still opens its threads' steps, diffs and files.
 7. **Docs**: a section in docs/machines.md.
+
+## As built
+
+- **No list signed yet means every machine with a page is a hub**, not "every machine is a spoke": a fresh account's machines still link and sync as before, and the first list you sign decides from then on. The upgrade record (the peers a machine sent to before) is written once, only on a machine that had sent to some.
+- **A list travels only signed.** A page hands a list to its own machine as from its own page, which a machine that keeps no passkeys takes at its word; so a page passes on another machine's list only when it's signed, and Hub/Spoke in Machines always asks for your passkey.
+- **A machine with no list checks the first one** against the signing page's passkeys, read from that page just for that check and never kept (gate.ts `firstKeys`); one that keeps a list checks only against pages whose passkeys it already took.
+- **A spoke's page answers another machine's uplink with 409**, not 403, so that machine tries again later rather than counting itself signed out.
+- **Records travel as snapshots**, not ops: each page keeps a cursor into its own log per page it sends to, and sends the records changed since then, each whole with its latest 20 rows of each kind (versions, code, runs, a group's notes, files and events). `changed` on each record decides which change is later. Pages, notes, groups and routines are only ever archived, which travels as a change; a task deleted for good travels as a tombstone (`gone`, with its machine stamped on task.remove).
+- **Unlinking flushes first**, from Machines and from `agentbook unlink` alike: the machine reports how far each hub is behind it (`read.sent`, and `sent` in its info for when it's off); one still behind after a minute, or off, is unlinked only on a second press or `--yes`. Its routines are turned off on every page as it goes.
+- **Not built yet**: the bytes of pictures on pages and of groups' files travelling with records; a pageless hub's page at its tailnet address (it starts on loopback); moving a record to another machine.

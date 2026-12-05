@@ -470,6 +470,8 @@ export interface DeviceRow {
   // it), whether this page's machine takes what you sign there, whether it takes what you sign here, and, for one
   // this machine sends nothing to, why.
   linked?: Linked;
+  // What each of your hubs' pages hasn't taken of it yet, by the hub's name, and when it last had all of it.
+  sent?: Record<string, { behind: number; all_at: string | null }>;
 }
 export interface Linked {
   url: string | null;

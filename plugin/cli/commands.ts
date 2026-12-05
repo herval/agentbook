@@ -913,8 +913,10 @@ function privateCommand([to]: string[]) {
 const version = () => `agentbook-cli ${VERSION || "(version unknown)"}`;
 async function unlink(args: string[]) {
   const [name] = args.filter((a) => !a.startsWith("--"));
-  if (!name) throw new Error("usage: agentbook unlink <machine>: one of your machines linked to this one, which it takes off your agentbook");
-  const r = await daemon<{ unlinked?: string; told?: boolean }>("POST", "/local/mesh/unlink", { name });
+  if (!name) throw new Error("usage: agentbook unlink <machine> [--yes]: one of your machines linked to this one, which it takes off your agentbook once your hubs have all of it (--yes: even when they don't)");
+  // Your hubs keep what it sent them: it sends what it hasn't yet first (a minute at most); --yes unlinks it all the
+  // same when they still lack some.
+  const r = await daemon<{ unlinked?: string; told?: boolean }>("POST", "/local/mesh/unlink", { name, sure: args.includes("--yes") });
   if (!r) throw new Error("agentbook isn't running on this machine: run agentbook webui, then unlink again.");
   if (r.error) throw new Error(r.error);
   return `Unlinked ${r.unlinked}: it's off your agentbook, so no page of yours shows its new threads or sends it commands now.${r.told ? "" : ` ${r.unlinked}'s page didn't hear (it's off, or can't be reached): it drops your other machines as it next hears from the relay.`}`;
@@ -942,7 +944,8 @@ Running it:
   agentbook-cli up, down, restart        Start, stop, or restart the background process
   agentbook-cli webui [--no-open]        agentbook on this machine alone: its page too, from the same process
   agentbook-cli webui off                No page here: its threads go to your other machines' pages
-  agentbook-cli unlink <machine>         Take one of your machines off your agentbook: no page of yours gets its threads after
+  agentbook-cli unlink <machine>         Take one of your machines off your agentbook: no page of yours gets its threads after.
+                                         Your hubs keep what it sent: it sends what it hasn't first (--yes: unlink anyway)
   agentbook-cli run                      The background process, in this terminal
   agentbook-cli update                   Take what main has now
   agentbook-cli update auto|ask|off      Whether it updates by itself (auto, unless you say), and update status

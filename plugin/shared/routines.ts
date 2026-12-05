@@ -91,7 +91,7 @@ export interface LineDiff {
 type Running = { has(rid: string): boolean } | null | undefined;
 // The ops applyRoutine applies (below).
 export type RoutineOp =
-  | (RoutineInput & { t: "routine.write"; rid: string; machine?: string | null; owner?: string | null; page?: string | null; thread?: string | null; by?: By | null; summary?: string; test?: RoutineTest | null })
+  | (RoutineInput & { t: "routine.write"; rid: string; machine?: string | null; home?: string | null; owner?: string | null; page?: string | null; thread?: string | null; by?: By | null; summary?: string; test?: RoutineTest | null })
   | { t: "routine.test"; rid: string; v: number; test: RoutineTest | null }
   | { t: "routine.ok"; rid: string; v: number; use?: boolean; by?: By | null; signed?: SignedRoutineOk | null }
   | { t: "routine.signed"; rid: string; v: number; signed?: SignedRoutineOk | null }

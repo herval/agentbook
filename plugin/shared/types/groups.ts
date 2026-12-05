@@ -7,6 +7,10 @@ export interface Group {
   // The machine it belongs to (design/hubs-and-spokes.md): its id on its person's agentbook account. A hub's page
   // keeps every machine's; a spoke's, its own only. Null: the page's own machine (or one not on an account).
   machine?: string | null;
+  // When it last changed, on any page (design/hubs-and-spokes.md): pages send each other a record's changes, and the
+  // later one wins. `alias`: its id on the page it came from, when that id was another record's here.
+  changed?: string;
+  alias?: string;
   id: string;
   owner: string | null;
   name: string;

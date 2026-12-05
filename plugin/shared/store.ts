@@ -33,7 +33,7 @@ import { applyServer } from "./reducers/server.ts";
 import { applySession, foldedInto, freeName, keepsNothing, pinsOf, pinTexts } from "./reducers/sessions.ts";
 import { applyTask, applyWorkspace, linkPost } from "./reducers/tasks.ts";
 import type { ApplyContext } from "./reducers/common.ts";
-import type { Logged, Op, OpKind, OpOf, RecordKind } from "./ops.ts";
+import type { Logged, Op, OpKind, OpOf, RecordKind, RecordRows } from "./ops.ts";
 import type { FeedSummary, FileRecord, HistoryPart, Iso, Message, OutboxEntry, Page, Question, Session, SessionFailure, State } from "./types.ts";
 
 // The data folder, and where files are kept in it (or elsewhere, e.g. on a bigger disk).
@@ -89,6 +89,41 @@ export interface StoreOptions {
 // acknowledged, however old (setAcked), and prunes what it has once it's a week old (ACKED_DAYS), not 30 days.
 // Its storage: `storage`; else one of its own whose database is `file` (tests); else this machine's (DB_FILE), as
 // agentbook-cli's store, with what its database from before storage.db had (`was`: CLI_DB_BEFORE) folded in once.
+// The record an op changes, if it changes one that belongs to a machine: [its part of the state, its id].
+const BY_PREFIX: Record<string, [RecordKind, string]> = { page: ["pages", "pid"], note: ["notes", "nid"], routine: ["routines", "rid"], group: ["groups", "gid"], task: ["tasks", "tid"] };
+export function recordOf(op: { t: string }): [RecordKind, string] | null {
+  const o = op as unknown as Record<string, unknown>;
+  if (op.t === "record.put" || op.t === "record.machine") return typeof o.id === "string" ? [o.kind as RecordKind, o.id] : null;
+  const by = BY_PREFIX[op.t.slice(0, op.t.indexOf("."))];
+  return by && typeof o[by[1]] === "string" ? [by[0], o[by[1]] as string] : null;
+}
+// The rows that hang off each kind of record, by the field that names it.
+export const RECORD_ROWS: Record<RecordKind, [RecordRows, string][]> = { pages: [["page_versions", "page"]], notes: [["note_versions", "note"]], routines: [["routine_code", "routine"], ["routine_runs", "routine"]], groups: [["group_notes", "group"], ["group_files", "group"], ["group_events", "group"]], tasks: [] };
+// A record from another page (record.put): the later change wins, and its rows are kept with the ones here. A row
+// with the same id as one here but made at another time (a version two pages each made) is kept too, its id told
+// apart by when.
+function putRecord(state: State, op: Extract<Op, { t: "record.put" }>) {
+  const recs = state[op.kind] as Record<string, { changed?: string }> | undefined;
+  if (!recs) return;
+  const here = recs[op.id];
+  const got = op.record as { changed?: string } | null | undefined;
+  if (got && (!here || String(got.changed || "") > String(here.changed || ""))) recs[op.id] = { ...got, id: op.id } as never;
+  for (const [part, field] of RECORD_ROWS[op.kind] || []) {
+    const rows = op.rows?.[part];
+    if (!rows?.length || !Array.isArray(state[part])) continue;
+    const list = state[part] as unknown as Record<string, unknown>[];
+    const at = new Map(list.map((r) => [String(r.id), r]));
+    for (const r of rows) {
+      const mine = at.get(String(r.id));
+      if (mine && mine.at === r.at) continue;
+      const row = { ...r, [field]: op.id, ...(mine ? { id: `${r.id}~${Date.parse(String(r.at)) || 0}` } : {}) };
+      if (mine && at.has(String(row.id))) continue;
+      list.push(row);
+      at.set(String(row.id), row);
+    }
+    list.sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
+  }
+}
 // The op that makes each record that belongs to a machine, and its field for the record's id: it says `machine` as
 // it's made (server/core/machines.ts stamps it).
 export const MADE: Record<string, [RecordKind, string]> = { "page.create": ["pages", "pid"], "task.add": ["tasks", "tid"], "note.create": ["notes", "nid"], "routine.write": ["routines", "rid"], "group.create": ["groups", "gid"] };
@@ -388,6 +423,9 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
         if (rec) rec.machine = op.machine ?? null;
         break;
       }
+      case "record.put":
+        putRecord(state, op);
+        break;
       // Logged only to go up to the server (ops.ts's WorkOp, AuditOp); no state here.
       case "post.steps":
       case "post.images":
@@ -399,11 +437,19 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
         // A kind a reducer handles but this list misses would otherwise do nothing, silently.
         op satisfies never;
     }
-    // A record just made: the machine it belongs to, as its op says (design/hubs-and-spokes.md).
+    // A record just made: the machine it belongs to, as its op says (design/hubs-and-spokes.md), and the page it was
+    // made on (`home`). Any record changed: when, for the pages that send each other its changes (server/records.ts).
     const made = MADE[op.t];
+    const o = op as unknown as Record<string, unknown>;
     if (made && "machine" in op) {
-      const rec = (state[made[0]] as Record<string, { machine?: string | null }> | undefined)?.[(op as unknown as Record<string, string>)[made[1]]];
-      if (rec && rec.machine === undefined) rec.machine = (op as { machine?: string | null }).machine ?? null;
+      const rec = (state[made[0]] as Record<string, { machine?: string | null; home?: string | null }> | undefined)?.[o[made[1]] as string];
+      if (rec && rec.machine === undefined) rec.machine = (o.machine as string | null) ?? null;
+      if (rec && "home" in op && rec.home === undefined) rec.home = (o.home as string | null) ?? null;
+    }
+    const touched = recordOf(op);
+    if (touched && op.t !== "record.put") {
+      const rec = (state[touched[0]] as Record<string, { changed?: string }> | undefined)?.[touched[1]];
+      if (rec) rec.changed = now;
     }
   }
 

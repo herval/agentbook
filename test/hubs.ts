@@ -176,6 +176,27 @@ try {
   const everywhere = async (t: string) => !!(await threadOn(A, t)) && !!(await threadOn(B, t)) && !!(await threadOn(C, t));
   check(await until(async () => (await everywhere("alpha-1")) && (await everywhere("beta-1")) && (await everywhere("gamma-1")), 60e3), "with no hubs signed, every page has every machine's threads");
   check(await until(async () => (await stepsOn(C, "alpha-1")) > 0, 20e3), "with their work, sent as it happens: every page is a hub then");
+  // ---------- records travel page to page (server/records.ts) ----------
+  const pagesOn = async (base: string) => ((await page(base)).pages || []) as Json[];
+  const pageOn = async (base: string, id: string) => (await pagesOn(base)).find((p) => p.id === id) || null;
+  const plans = await post(A, "/api/pages", { title: "Alpha plans" });
+  check(plans.status === 200, "herval makes a page by hand on alpha's page");
+  check(await until(async () => (await pageOn(B, plans.id)) && (await pageOn(C, plans.id)), 20e3), "it shows on beta's and gamma's pages: with no hubs signed, every page gets every record");
+  const edited = await post(B, `/api/pages/${plans.id}/write`, { title: "Alpha plans, from beta" });
+  check(edited.status === 200, `herval changes it on beta's page (${edited.status} ${edited.error || ""})`);
+  check(await until(async () => (await pageOn(A, plans.id))?.title === "Alpha plans, from beta", 20e3), "and alpha's page has the change: the later one wins");
+  const [sameA, sameB] = await Promise.all([post(A, "/api/pages", { title: "Same name" }), post(B, "/api/pages", { title: "Same name" })]);
+  check(sameA.id && sameA.id === sameB.id, `two pages made at once on alpha's and beta's pages, with one id (${sameA.id}, ${sameB.id})`);
+  const both = async (base: string) => (await pagesOn(base)).filter((p) => p.title === "Same name").length === 2;
+  check(await until(async () => (await both(A)) && (await both(B)), 20e3), "are kept both, on each page: the one that came under a new id");
+  const taskOn = async (base: string, text: string) => ((await page(base)).tasks || []).find((t: Json) => t.text === text) || null;
+  const task = await post(A, "/api/tasks", { text: "Check alpha's disk" });
+  check(task.status === 200, `herval adds a task on alpha's page (${task.status} ${task.error || ""})`);
+  const onB = await until(() => taskOn(B, "Check alpha's disk"), 20e3);
+  check(!!onB, "it's on beta's page too");
+  const del = onB ? await post(B, `/api/tasks/${onB.id}/delete`, {}) : { status: 0 };
+  check(del.status === 200, `herval deletes it on beta's page (${del.status})`);
+  check(await until(async () => !(await taskOn(A, "Check alpha's disk")) && !(await taskOn(C, "Check alpha's disk")), 20e3), "and it's gone from alpha's and gamma's pages too");
   const before = await hubsOf(A);
   check(before && !before.signed && before.here === "hub" && before.can && before.machines.length === 3 && before.machines.every((m: Json) => m.hub), `alpha's Machines has all three as hubs, none signed yet (${JSON.stringify(before)})`);
 
@@ -197,6 +218,7 @@ try {
   check(await until(() => !!(/dropped 2 other machines' threads/.test(logOf("gamma"))), 20e3), "gamma's page drops the other two machines' threads");
   check(!(await threadOn(C, "alpha-1")) && !(await threadOn(C, "beta-1")) && !!(await threadOn(C, "gamma-1")), "so its feed has only gamma's own");
   check((await get(C, "/api/sessions/alpha-1")).status === 404, "and alpha's thread doesn't open there");
+  check(!(await pageOn(C, plans.id)), "and it drops alpha's page too: every record of another machine's goes");
   const onSpoke = await hubsOf(C);
   check(onSpoke?.here === "spoke" && !onSpoke.can, `gamma's Machines says it's a spoke, and changes nothing (${JSON.stringify(onSpoke)})`);
   const fromSpoke = await post(C, "/api/mesh/hubs", { hubs: [id.alpha, id.beta, id.gamma] });
@@ -210,6 +232,11 @@ try {
   check(await until(async () => (await stepsOn(A, "gamma-2")) > 0 && (await stepsOn(B, "gamma-2")) > 0, 20e3), "with its work, as it happens");
   await sleep(3000);
   check(!(await threadOn(C, "alpha-2")), "but alpha's new thread never reaches gamma's page");
+  const gammaNotes = await post(C, "/api/pages", { title: "Gamma notes" });
+  check(await until(async () => (await pageOn(A, gammaNotes.id)) && (await pageOn(B, gammaNotes.id)), 20e3), "a page made on gamma's page reaches both hubs");
+  const alphaLater = await post(A, "/api/pages", { title: "Alpha later" });
+  check(await until(() => pageOn(B, alphaLater.id), 20e3), "one made on alpha's page after reaches beta");
+  check(!(await pageOn(C, alphaLater.id)), "but never gamma");
   check(/stopped sending this machine's threads to gamma: it's a spoke/.test(logOf("alpha")) && /stopped sending this machine's threads to gamma: it's a spoke/.test(logOf("beta")), "alpha and beta stopped sending to gamma, and say why");
 
   // ---------- what gamma can't do ----------
@@ -230,8 +257,24 @@ try {
   check(made2.status === 200, `herval makes gamma a hub again, signed on alpha's page (${made2.status} ${made2.error || ""})`);
   check(await until(async () => (await threadOn(C, "alpha-1")) && (await threadOn(C, "alpha-2")) && (await threadOn(C, "beta-1")), 40e3), "and gamma's page fills in with every machine's threads");
   check(await until(async () => (await stepsOn(C, "alpha-2")) > 0, 20e3), "with their work");
+  check(await until(async () => (await pageOn(C, plans.id)) && (await pageOn(C, alphaLater.id)), 20e3), "and every machine's pages");
   const after = await hubsOf(C);
   check(after?.here === "hub" && after.can && after.machines.every((m: Json) => m.hub), `gamma's Machines says all three are hubs (${JSON.stringify(after?.machines?.map((m: Json) => m.hub))})`);
+
+  // ---------- gamma deleted: its data stays on the hubs ----------
+  const routineAsk = await post(A, "/api/routines", { name: "Gamma check", prompt: "Is gamma's build green?", thread: "gamma-1", schedule: "manual" });
+  const routine = routineAsk.status === 428 ? await post(A, "/api/routines", { name: "Gamma check", prompt: "Is gamma's build green?", thread: "gamma-1", schedule: "manual", signed: { envelope: routineAsk.sign, sig: signPayload(phone, routineAsk.sign, onA) } }) : routineAsk;
+  check(routine.status === 200 && routine.id, `a routine on alpha's page for gamma's thread (${routine.status} ${routine.error || ""})`);
+  const routineOn = async (base: string) => ((await page(base)).routines || []).find((r: Json) => r.id === routine.id) || null;
+  check(await until(() => routineOn(B), 20e3), "it's on beta's page too");
+  const rowOf = async (name: string) => ((await get(A, "/api/devices")).devices || []).find((d: Json) => d.name === name) || null;
+  check(await until(async () => (await rowOf("gamma"))?.sent && Object.values((await rowOf("gamma")).sent).every((x: Json) => x.behind === 0), 20e3), `alpha's Machines says each hub has all of gamma (${JSON.stringify((await rowOf("gamma"))?.sent)})`);
+  const gone = await post(A, "/api/mesh/gamma/unlink", {});
+  check(gone.status === 200 && gone.unlinked === "gamma", `herval unlinks gamma while it's on: it had sent everything, so it goes at once (${gone.status} ${gone.error || ""})`);
+  for (const [name, base] of [["alpha", A], ["beta", B]] as const) {
+    check(await until(async () => (await stepsOn(base, "gamma-1")) > 0 && (await stepsOn(base, "gamma-2")) > 0, 20e3), `${name}'s page still opens gamma's threads, with their work`);
+  }
+  check(await until(async () => (await routineOn(A))?.on === false && (await routineOn(B))?.on === false, 20e3), `and gamma's routine is off on both, kept (${JSON.stringify(await routineOn(A))})`);
 } finally {
   for (const p of procs) p.kill();
   await sleep(500);

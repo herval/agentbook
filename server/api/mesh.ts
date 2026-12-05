@@ -8,6 +8,7 @@ import { HOME } from "../../plugin/shared/home.ts";
 import { accounts, blobs, log, relay, storage, store } from "../core/state.ts";
 import { ownMachine, sayHubs, sayOwnMachine, upgrade } from "../core/machines.ts";
 import { purgeRecords } from "../purge.ts";
+import { createRecords, RECORDS_PATH } from "../records.ts";
 import { dashboards, search } from "../core/services.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
@@ -199,6 +200,26 @@ function dropOthers(): number {
   pushLive();
   return gone.length;
 }
+// ---------- records, page to page (server/records.ts) ----------
+const isHub = (m: string) => {
+  const list = gateHubs(ownDevice())?.machines;
+  return !list || list.includes(m);
+};
+const records = createRecords({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub });
+// What changed while this page was off, and to pages linked since.
+setTimeout(() => records.soon(0), 5000).unref();
+meshChanged.on("changed", () => records.soon());
+// Another page of yours sends this one records: taken from a hub's whatever machine they're of, from any other page
+// its own machine's only.
+route("POST", RECORDS_PATH, async (req, res) => {
+  const D = deviceOf(req, res);
+  if (!D) return;
+  const row = mesh.get(D.name);
+  if (!row?.machine || !row.site) return fail(res, 403, "Only another page of yours linked to this one sends it records.");
+  const b = await readBody<{ records?: unknown }>(req).catch((): { records?: unknown } => ({}));
+  ok(res, { took: records.take(b.records, { machine: row.machine, hub: isHub(row.machine) }) });
+});
+
 // Another machine of yours hands this page your hubs, over iroh: this page's machine takes them if they're newer and
 // you signed them, and tells the rest.
 route("POST", HUBS_PATH, async (req, res) => {
@@ -251,6 +272,12 @@ route("POST", "/api/mesh/hubs", async (req, res) => {
 function unlinkHere(name: string): boolean {
   const row = mesh.forget(name);
   if (!row) return false;
+  records.forget(name);
+  // Its routines stop firing: they ran its agents, or on its page. They stay, off, until they're moved to another
+  // machine (design/hubs-and-spokes.md).
+  const theirs = row.machine ? Object.values(store.state.routines || {}).filter((r) => r.machine === row.machine && r.on) : [];
+  for (const r of theirs) store.commit({ t: "routine.on", rid: r.id, on: false });
+  if (theirs.length) log(`mesh: ${theirs.length} routine${theirs.length === 1 ? "" : "s"} of ${JSON.stringify(row.name)} off, as it's unlinked`);
   const d = accounts.deviceNamed(row.name);
   if (d) {
     accounts.revokeDevice(d.id, d.user_id);
@@ -272,11 +299,38 @@ export async function unlink(name: string, by: string): Promise<{ unlinked: stri
   log(`mesh: unlinked ${JSON.stringify(row.name)}, as @${by} said${told ? ", and its page did too" : `: its page didn't hear, so it drops this machine as it next hears from the relay`}`);
   return { unlinked: row.name, told };
 }
+// What every hub has of a machine, as it says (its info, or asked now, waiting for them a minute at most while it's
+// on): the hubs it hasn't sent everything yet, how many changes each lacks, and when each last had all of it.
+type Sent = Record<string, { behind: number; all_at: string | null }>;
+async function sentOf(D: Device, wait: boolean): Promise<{ sent: Sent | null; asked: boolean }> {
+  if (relay.online(D)) {
+    const r = (await relay.read(D, "read.sent", { wait }, { wait: 75e3 })) as { data?: { sent?: Sent } };
+    if (r?.data?.sent) return { sent: r.data.sent, asked: true };
+  }
+  return { sent: (relay.infoOf(D)?.machine?.sent as Sent | undefined) || null, asked: false };
+}
+// Unlinks a machine once your hubs have everything it sends them, so its threads, work and files stay on each of them:
+// first it sends what it hasn't yet, while it's on. One that still lacks some (it's off, or didn't finish in a minute)
+// is unlinked only when you say so again (`sure`), as what it kept back goes with it.
+async function unlinkSent(D: Device | null, name: string, by: string, sure: boolean): Promise<{ unlinked: string; told: boolean } | { short: string; sent: Sent }> {
+  if (!sure && D) {
+    const { sent, asked } = await sentOf(D, true);
+    const short = Object.entries(sent || {}).filter(([, x]) => x.behind > 0);
+    if (short.length) {
+      const said = short.map(([hub, x]) => `${hub} lacks ${x.behind} change${x.behind === 1 ? "" : "s"}${x.all_at ? ` since ${x.all_at.slice(0, 16).replace("T", " ")} UTC` : ""}`).join("; ");
+      return { short: `${asked ? `${name} hasn't sent everything to your hubs yet` : `${name} is off, and hadn't sent everything to your hubs`}: ${said}. Unlink it anyway, and that stays on ${name} only?`, sent };
+    }
+  }
+  return unlink(name, by);
+}
 // Unlink, from a linked machine's row in Machines.
 route("POST", "/api/mesh/:name/unlink", async (req, res, { params }) => {
   const D = deviceFor(req, params.name);
   if (!D || ownerOf(D)?.id !== req.user.id || !mesh.get(D.name)) return fail(res, 404, `${params.name} isn't a machine of yours linked to this one.`);
-  ok(res, await unlink(D.name, viewerName(req)));
+  const b = await readBody<{ sure?: boolean }>(req).catch((): { sure?: boolean } => ({}));
+  const r = await unlinkSent(D, D.name, viewerName(req), !!b.sure);
+  if (r && "short" in r) return fail(res, 409, r.short, { sure: true, sent: r.sent });
+  ok(res, r);
 });
 // The other page unlinks this machine, with its token here: this page does the same, and asks the relay, which has
 // most likely taken this machine off your account (then it drops every machine it was linked to).
@@ -301,4 +355,12 @@ meshChanged.on("person", () => void mesh.nudge());
 export const setMachine = (name: string) => mesh.setMachine(name);
 // The machines it's linked to.
 export const meshPeers = () => mesh.list();
-export const unlinkMesh = async (name: string) => (await unlink(name, "this machine's owner")) || Promise.reject(Object.assign(new Error(`${name} isn't linked to this machine.`), { status: 404 }));
+// From agentbook unlink on this machine: `sure` (--yes) unlinks one whose hubs lack some of it.
+export async function unlinkMesh(name: string, sure = false) {
+  const row = mesh.get(name);
+  if (!row) throw Object.assign(new Error(`${name} isn't linked to this machine.`), { status: 404 });
+  const d = accounts.deviceNamed(row.name);
+  const r = await unlinkSent((d && relay.devices.get(d.id)) || null, row.name, "this machine's owner", sure);
+  if (r && "short" in r) throw Object.assign(new Error(`${r.short} Run agentbook unlink ${row.name} --yes for that.`), { status: 409 });
+  return r || Promise.reject(Object.assign(new Error(`${name} isn't linked to this machine.`), { status: 404 }));
+}

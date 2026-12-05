@@ -113,7 +113,7 @@ export const isSessionRoute = (method, pathname) => SESSION_ROUTES.some((re) => 
 // `unlink(name)`: it takes one of your machines off your account, through the page it serves.
 // `takeKeys(name)`: it takes your passkeys on the page of the linked machine `name` (page-keys.ts).
 // `pages()`: with no page of its own, the pages it's linked to and the machines it isn't, for `status`.
-export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]), faults = null, page = () => null, unlink = null, takeKeys = null, pages = () => null }: { machine?: string; faults?: ReturnType<typeof stayUp> | null; page?: () => string | null; unlink?: ((name: string) => Promise<unknown>) | null; takeKeys?: ((name: string) => Promise<unknown>) | null; pages?: () => unknown } = {}) {
+export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]), faults = null, page = () => null, unlink = null, takeKeys = null, pages = () => null }: { machine?: string; faults?: ReturnType<typeof stayUp> | null; page?: () => string | null; unlink?: ((name: string, sure?: boolean) => Promise<unknown>) | null; takeKeys?: ((name: string) => Promise<unknown>) | null; pages?: () => unknown } = {}) {
   const MACHINE = machine;
   // Its log keeps every op its server hasn't acknowledged, however old (uplink.ts).
   const store = createStore({ acks: true, moveCorrupt: true });
@@ -628,6 +628,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // What the page shows of this machine that its store doesn't have: each post's runtime and what it's doing this
   // moment, each agent's extras, the machine's folders, and the machine itself. Keys are replaced whole when they
   // change (see uplink.ts).
+  // What each page it sends to has of it (by its name: your hubs', design/hubs-and-spokes.md): how many of its changes
+  // it hasn't taken yet, and when it last had all of them.
+  const caughtUp = new Map<string, string>();
+  function sentNow(): Record<string, { behind: number; all_at: string | null }> {
+    const seq = store.state.seq;
+    const out: Record<string, { behind: number; all_at: string | null }> = {};
+    for (const [name, at] of Object.entries(store.held())) {
+      const behind = Math.max(0, seq - at);
+      if (!behind) caughtUp.set(name, new Date().toISOString());
+      out[name] = { behind, all_at: caughtUp.get(name) || null };
+    }
+    return out;
+  }
   interface MachineInfo {
     name: string;
     os: string;
@@ -637,6 +650,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     cli: string;
     update: ReturnType<typeof updateInfo>;
     gate: ReturnType<typeof gate.summary>;
+    // What each of your hubs' pages hasn't taken of it yet (sentNow).
+    sent?: Record<string, { behind: number; all_at: string | null }>;
     // Its agents' past, for the welcome card (history.ts).
     history?: ReturnType<typeof history.standing>;
     // A seat's: its name, whether it shares the machine's code, its secrets' names, and the machine's seats.
@@ -684,7 +699,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   function info() {
     const out: Info = {};
     const clones = cloneDir();
-    out.machine = { name: MACHINE, os: `${os.platform()} ${os.release()}`, home: os.homedir(), clone_dir: clones, drivers: driverHealth(), cli: VERSION || "unknown", update: updateInfo({ latest, install: INSTALL }), gate: gate.summary(), history: history.standing(), ...(SEAT ? { seat: SEAT.name, shares: sharesHere(SEAT.name), secrets: Object.keys(seatSecrets()).sort(), ...(sharesHere(SEAT.name) ? { seats: Object.keys(seatsIn()?.seats || {}).sort() } : {}) } : {}) };
+    out.machine = { name: MACHINE, os: `${os.platform()} ${os.release()}`, home: os.homedir(), clone_dir: clones, drivers: driverHealth(), cli: VERSION || "unknown", update: updateInfo({ latest, install: INSTALL }), gate: gate.summary(), sent: sentNow(), history: history.standing(), ...(SEAT ? { seat: SEAT.name, shares: sharesHere(SEAT.name), secrets: Object.keys(seatSecrets()).sort(), ...(sharesHere(SEAT.name) ? { seats: Object.keys(seatsIn()?.seats || {}).sort() } : {}) } : {}) };
     // In a cloud sandbox (its server says so): whether stopping it now would cut something off.
     // And how its image's script went, when it ran one here (an Update).
     if (prefs.cloud) {
@@ -1268,7 +1283,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!unlink) return fail(res, 409, "This machine doesn't serve its own page, so it's linked to no other machine.");
     const b = await readBody(req);
     try {
-      ok(res, await unlink(String(b.name || "")));
+      ok(res, await unlink(String(b.name || ""), b.sure === true));
     } catch (e) {
       fail(res, e.status || 500, e.message);
     }
@@ -2243,6 +2258,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   };
 
   // Every step of a session, read from its transcript.
+  // Before it's deleted: whether every hub has all of it, waiting a minute at most for them to (`wait`).
+  reads["read.sent"] = async ({ wait = false }) => {
+    const end = Date.now() + (wait ? 60e3 : 0);
+    let sent = sentNow();
+    while (wait && Object.values(sent).some((x) => x.behind > 0) && Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 250));
+      sent = sentNow();
+    }
+    return { sent };
+  };
   reads["read.steps"] = async ({ post }) => {
     const s = state.sessions[post];
     if (!s) return no(404, "No such thread");

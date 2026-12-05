@@ -30,7 +30,9 @@ export const devicesOf = (uid: string) =>
     // Whether it signs, once it said (its gate's summary); null for one that hasn't connected yet.
     const g = D && relay.infoOf(D)?.machine?.gate;
     const linked = linkedOf({ user: { id: uid } } as Viewer, d.name);
-    return { ...d, online: !!D && relay.online(D), signs: g ? !!signingOf(D) : null, server_here: g?.server_here === true, ...(linked ? { linked } : {}) };
+    // What your hubs haven't taken of it yet, as it last said (design/hubs-and-spokes.md).
+    const sent = D && relay.infoOf(D)?.machine?.sent;
+    return { ...d, online: !!D && relay.online(D), signs: g ? !!signingOf(D) : null, server_here: g?.server_here === true, ...(linked ? { linked } : {}), ...(sent ? { sent } : {}) };
   });
 route("GET", "/api/devices", (req, res) => ok(res, { devices: devicesOf(req.user.id) }));
 // What a machine of yours lets this server make it do (its gate, which only the machine changes), and what its gate

@@ -536,6 +536,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     refused,
     check,
     hubsIn,
+    peerFetch,
     spreadHubs,
     // Your account's machines, as the relay lists them (not the ones taken off it), and this one's id there.
     machines: (): { id: string; name: string; platform: string }[] => (acct ? acct.machines().filter((m) => !m.revoked).map((m) => ({ id: m.id, name: m.name, platform: m.platform })) : []),

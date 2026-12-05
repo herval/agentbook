@@ -192,9 +192,9 @@ export function createPage({ url = pageUrl(), grace = false, log = () => {} }: {
     machine = name;
     tell();
   }
-  async function unlink(name: string) {
+  async function unlink(name: string, sure = false) {
     if (!hosting || !mod.unlinkMesh) throw Object.assign(new Error("This machine doesn't serve its own page here, so it's linked to no other machine."), { status: 409 });
-    return mod.unlinkMesh(name);
+    return mod.unlinkMesh(name, sure);
   }
 
   return { keep, logIn, setMachine, unlink, hosting: () => (hosting ? at.origin : null) };

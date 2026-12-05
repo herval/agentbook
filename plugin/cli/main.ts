@@ -259,7 +259,7 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
   else await keepPage(link);
   const machine = machineName(link?.name || process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]);
   const noPage = (why: string) => Promise.reject(Object.assign(new Error(why), { status: 409 }));
-  cli = createCli({ machine, faults, page: () => page?.hosting() || firstRun?.url || null, unlink: (name) => (page ? page.unlink(name) : noPage("This machine doesn't serve its own page: unlink it from one of your pages, in Machines, or agentbook unlink there.")), takeKeys: (name) => takeKeys!(name), pages: () => mesh?.list() ?? null });
+  cli = createCli({ machine, faults, page: () => page?.hosting() || firstRun?.url || null, unlink: (name, sure) => (page ? page.unlink(name, sure) : noPage("This machine doesn't serve its own page: unlink it from one of your pages, in Machines, or agentbook unlink there.")), takeKeys: (name) => takeKeys!(name), pages: () => mesh?.list() ?? null });
   takeKeys = createPageKeys({ peers: () => cli.store.storage.use(PeerTables), log, keeps: (from) => cli.keepsSite(from), take: (from, site) => cli.takeSite(from, site) });
   page?.setMachine(machine);
   // On your account, with no page here and no server elsewhere: it links to your pages by itself.

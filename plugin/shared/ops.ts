@@ -172,7 +172,8 @@ export type TaskOp =
   | { t: "task.person"; tid: string; user: string; remove?: boolean; by?: string | null; rank?: number }
   | { t: "task.visibility"; tid: string; visibility?: Visibility; show_work?: boolean }
   // `forget`: a connector's task goes too, rather than staying out of sight so its issue doesn't come back.
-  | { t: "task.remove"; tid: string; forget?: boolean }
+  // `machine`: the one it belonged to (core/machines.ts stamps it), so its removal reaches the pages that had it.
+  | { t: "task.remove"; tid: string; forget?: boolean; machine?: string | null }
   | { t: "task.restore"; tid: string }
   // Sent to an agent (`launch`, the start it went out as).
   | { t: "task.send"; tid: string; launch: string; agent?: string | null; user?: string | null }
@@ -208,6 +209,8 @@ type CloudPatch = { [K in "v" | "image" | "secrets" | "setting" | "setup_error" 
 
 // The records that belong to a machine, by their part of the state.
 export type RecordKind = "pages" | "tasks" | "notes" | "routines" | "groups";
+// The rows that hang off them.
+export type RecordRows = "page_versions" | "note_versions" | "routine_code" | "routine_runs" | "group_notes" | "group_files" | "group_events";
 export type ServerOp =
   // A person's bell: opened, cleared, or one line taken off it (`key`; `failed`, when what it was about happened).
   | { t: "bell.seen"; user: string }
@@ -229,6 +232,10 @@ export type ServerOp =
   // Which machine a record belongs to (design/hubs-and-spokes.md): set as it's made (the op that makes it says
   // `machine`), and for one from before machines had records, once, by the page as it upgrades.
   | { t: "record.machine"; kind: RecordKind; id: string; machine: string | null }
+  // A record from another page of its person's (server/records.ts), whole as it is there (`record`), under its id here,
+  // with the rows that hang off it (`rows`: versions, code, runs, a group's notes, files and events), from the
+  // machine whose page sent it (`from`). The later change wins; rows are kept from both.
+  | { t: "record.put"; kind: RecordKind; id: string; record?: Record<string, unknown> | null; rows?: Partial<Record<RecordRows, Record<string, unknown>[]>>; from?: string | null }
   // The cloud sandbox a machine runs in: linked (`connector`, `sandbox`; `made`, by agentbook, from an image), its
   // GitHub sign-in turned on or off, what changed on one agentbook made (`patch`), or none (unlinked).
   | ({ t: "machine.cloud"; device: string; connector?: string; sandbox?: string; github?: boolean; made?: boolean; setting?: boolean; patch?: CloudPatch } & Partial<Pick<MachineCloud, "kind" | "image" | "v" | "size" | "env" | "env_name" | "secrets">>)

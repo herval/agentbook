@@ -76,9 +76,26 @@ function makerOf(op: Op): Maker | null {
 // An op about to be committed: one that makes a record says its machine, unless it says one already (a record that
 // came from another page, as it was made there).
 export function stamp<T extends Op>(op: T): T {
+  // A task deleted for good: whose it was, as it goes from every page that has it (server/records.ts).
+  if (op.t === "task.remove" && !("machine" in op)) {
+    const t = state.tasks?.[(op as Extract<Op, { t: "task.remove" }>).tid];
+    return t ? { ...op, machine: recordMachine(t) } : op;
+  }
   if (!MADE[op.t] || "machine" in op) return op;
   const who = makerOf(op);
-  return who ? { ...op, machine: machineFor(who) } : op;
+  if (!who) return op;
+  return { ...op, machine: machineFor(who), ...(op.t === "routine.write" ? { home: own().id } : {}) };
+}
+// Whether a routine fires on this page: one page only, or it would fire once on each hub that keeps it. The page of
+// the machine it belongs to; for a machine with no page, the page it was made on (where that machine's agents ask).
+// One whose machine this page doesn't know of any more (removed from your account) doesn't fire anywhere.
+export function firesHere(r: { machine?: string | null; home?: string | null }): boolean {
+  const self = own().id;
+  const m = r.machine ?? null;
+  if (!self || !m || m === self) return true;
+  const row = storage.use(PeerTables).byMachine(m);
+  if (!row) return false;
+  return !row.site && (r.home ?? self) === self;
 }
 
 stampWith(stamp as <T>(op: T) => T);
