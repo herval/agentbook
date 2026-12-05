@@ -7,6 +7,9 @@ export type PageColor = "purple" | "teal" | "red" | "amber" | "blue" | "pink" | 
 // A page of widgets agents and people keep up to date (pages.ts), or a dashboard of panels that hold queries.
 export interface Page {
   id: string;
+  // The machine it belongs to (design/hubs-and-spokes.md): its id on its person's agentbook account. A hub's page
+  // keeps every machine's; a spoke's, its own only. Null: the page's own machine (or one not on an account).
+  machine?: string | null;
   title: string;
   emoji: string;
   color: PageColor | null;

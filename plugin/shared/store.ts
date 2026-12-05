@@ -33,7 +33,7 @@ import { applyServer } from "./reducers/server.ts";
 import { applySession, foldedInto, freeName, keepsNothing, pinsOf, pinTexts } from "./reducers/sessions.ts";
 import { applyTask, applyWorkspace, linkPost } from "./reducers/tasks.ts";
 import type { ApplyContext } from "./reducers/common.ts";
-import type { Logged, Op, OpKind, OpOf } from "./ops.ts";
+import type { Logged, Op, OpKind, OpOf, RecordKind } from "./ops.ts";
 import type { FeedSummary, FileRecord, HistoryPart, Iso, Message, OutboxEntry, Page, Question, Session, SessionFailure, State } from "./types.ts";
 
 // The data folder, and where files are kept in it (or elsewhere, e.g. on a bigger disk).
@@ -89,6 +89,9 @@ export interface StoreOptions {
 // acknowledged, however old (setAcked), and prunes what it has once it's a week old (ACKED_DAYS), not 30 days.
 // Its storage: `storage`; else one of its own whose database is `file` (tests); else this machine's (DB_FILE), as
 // agentbook-cli's store, with what its database from before storage.db had (`was`: CLI_DB_BEFORE) folded in once.
+// The op that makes each record that belongs to a machine, and its field for the record's id: it says `machine` as
+// it's made (server/core/machines.ts stamps it).
+export const MADE: Record<string, [RecordKind, string]> = { "page.create": ["pages", "pid"], "task.add": ["tasks", "tid"], "note.create": ["notes", "nid"], "routine.write": ["routines", "rid"], "group.create": ["groups", "gid"] };
 export function createStore({ storage = null, scope = "cli", file = null, was, filesDir = FILES_DIR, outbox = true, legacy = true, acks = false, moveCorrupt = false }: StoreOptions = {}) {
   const own = !storage && !file;
   storage = (storage || (file ? Storage.at(file, { moveCorrupt }) : Storage.open(HOME, { moveCorrupt }))).hold();
@@ -380,6 +383,11 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "private.off":
         applyServer(state, op, now);
         break;
+      case "record.machine": {
+        const rec = (state[op.kind] as Record<string, { machine?: string | null }> | undefined)?.[op.id];
+        if (rec) rec.machine = op.machine ?? null;
+        break;
+      }
       // Logged only to go up to the server (ops.ts's WorkOp, AuditOp); no state here.
       case "post.steps":
       case "post.images":
@@ -390,6 +398,12 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       default:
         // A kind a reducer handles but this list misses would otherwise do nothing, silently.
         op satisfies never;
+    }
+    // A record just made: the machine it belongs to, as its op says (design/hubs-and-spokes.md).
+    const made = MADE[op.t];
+    if (made && "machine" in op) {
+      const rec = (state[made[0]] as Record<string, { machine?: string | null }> | undefined)?.[(op as unknown as Record<string, string>)[made[1]]];
+      if (rec && rec.machine === undefined) rec.machine = (op as { machine?: string | null }).machine ?? null;
     }
   }
 

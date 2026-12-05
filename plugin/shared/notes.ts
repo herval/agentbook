@@ -33,7 +33,7 @@ interface NoteSaid {
 }
 // The ops applyNote applies, each on the note `nid`.
 export type NoteOp =
-  | { t: "note.create"; nid: string; title?: string; emoji?: string; parent?: string | null; owner?: string | null; by: By; made?: string | null; workspace?: string | null; page?: string | null; text?: string; visibility?: unknown; hand?: boolean }
+  | { t: "note.create"; nid: string; machine?: string | null; title?: string; emoji?: string; parent?: string | null; owner?: string | null; by: By; made?: string | null; workspace?: string | null; page?: string | null; text?: string; visibility?: unknown; hand?: boolean }
   | { t: "note.write"; nid: string; by: By; hand?: boolean; text?: string; title?: string; emoji?: string; parent?: string | null; workspace?: string | null; page?: string | null }
   | { t: "note.archive"; nid: string; archived?: boolean; by?: By }
   | { t: "note.visibility"; nid: string; visibility: unknown }

@@ -159,7 +159,7 @@ interface TaskBy {
 }
 export type TaskOp =
   // One of your tasks, or one put back by Undo as it was (store.ts's apply says what each field is for).
-  | ({ t: "task.add"; tid: string; owner: string; text: string; note?: string | null; workspace?: string | null; agent?: string | null; rank?: number; added?: Iso; done?: boolean; done_at?: Iso | null; sent?: TaskSent[]; posts?: TaskPost[]; pages?: (string | (Pick<TaskPage, "page"> & Partial<TaskPage>))[]; page?: string; group?: string | null; from?: string; source?: TaskSource; answers?: Task["answers"]; scope?: "thread" | null; later?: boolean } & TaskBy)
+  | ({ t: "task.add"; tid: string; machine?: string | null; owner: string; text: string; note?: string | null; workspace?: string | null; agent?: string | null; rank?: number; added?: Iso; done?: boolean; done_at?: Iso | null; sent?: TaskSent[]; posts?: TaskPost[]; pages?: (string | (Pick<TaskPage, "page"> & Partial<TaskPage>))[]; page?: string; group?: string | null; from?: string; source?: TaskSource; answers?: Task["answers"]; scope?: "thread" | null; later?: boolean } & TaskBy)
   | ({ t: "task.edit"; tid: string; text?: string; note?: string | null; workspace?: string | null; agent?: string | null; page?: string | null; group?: string | null } & TaskBy)
   // Ticked off (`done`, true unless false): by `by`, an agent's thread, or by you (`user`).
   | ({ t: "task.done"; tid: string; done?: boolean; user?: string | null } & TaskBy)
@@ -206,6 +206,8 @@ export type FollowOp =
 // What changed on a cloud machine agentbook made: as its record has it, or false or null to take a flag or an error off.
 type CloudPatch = { [K in "v" | "image" | "secrets" | "setting" | "setup_error" | "updating" | "gone" | "login"]?: MachineCloud[K] | false | null };
 
+// The records that belong to a machine, by their part of the state.
+export type RecordKind = "pages" | "tasks" | "notes" | "routines" | "groups";
 export type ServerOp =
   // A person's bell: opened, cleared, or one line taken off it (`key`; `failed`, when what it was about happened).
   | { t: "bell.seen"; user: string }
@@ -224,6 +226,9 @@ export type ServerOp =
   | { t: "auto.archived"; user: string; posts: { post: string; why?: string | null; title?: string | null }[]; skipped?: boolean }
   // Private terminals: threads off every list while it's on (`posts`), or back (`clear`).
   | { t: "private.off"; user: string; posts?: string[]; clear?: boolean }
+  // Which machine a record belongs to (design/hubs-and-spokes.md): set as it's made (the op that makes it says
+  // `machine`), and for one from before machines had records, once, by the page as it upgrades.
+  | { t: "record.machine"; kind: RecordKind; id: string; machine: string | null }
   // The cloud sandbox a machine runs in: linked (`connector`, `sandbox`; `made`, by agentbook, from an image), its
   // GitHub sign-in turned on or off, what changed on one agentbook made (`patch`), or none (unlinked).
   | ({ t: "machine.cloud"; device: string; connector?: string; sandbox?: string; github?: boolean; made?: boolean; setting?: boolean; patch?: CloudPatch } & Partial<Pick<MachineCloud, "kind" | "image" | "v" | "size" | "env" | "env_name" | "secrets">>)

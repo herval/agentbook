@@ -258,6 +258,35 @@ try {
   // ---------- its sessions' agentbook tools ask alpha's page ----------
   const show = await call(D, "/api/show").catch(() => null);
   check(show?.status === 200, `delta's sessions ask alpha's page what only a page knows (${show?.status})`);
+
+  // ---------- records have machines; delta made a spoke sees only its own (design/hubs-and-spokes.md) ----------
+  const fromDelta = async (method: string, p: string, body?: unknown): Promise<Json> => {
+    const b = body === undefined ? "" : JSON.stringify(body);
+    const r = await fetch(D + p, { method, headers: { "content-type": "application/json", [AUTH_HEADER]: signRequest(dKey, method, p, b).auth }, ...(body === undefined ? {} : { body: b }) }).catch(() => null);
+    return r ? { status: r.status, ...((await r.json().catch(() => ({}))) as Json) } : { status: 0 };
+  };
+  const byDelta = await fromDelta("POST", `/api/procs/${dProc}/pages`, { title: "Delta notes" });
+  check(byDelta.status === 200 && byDelta.id, `delta's agent makes a page, on alpha's page (${byDelta.status} ${byDelta.error || ""})`);
+  const byHand = await post(A, "/api/pages", { title: "Alpha plans" });
+  check(byHand.status === 200 && byHand.id, "and herval makes one by hand on alpha's page");
+  const pageOn = async (id: string) => (await get(A, `/api/pages/${id}`)).page || (await get(A, `/api/pages/${id}`));
+  check((await pageOn(byDelta.id)).machine === loginOf("delta").machine, `delta's agent's page is delta's (${(await pageOn(byDelta.id)).machine})`);
+  check((await pageOn(byHand.id)).machine === loginOf("alpha").machine, `the one made by hand on alpha's page is alpha's (${(await pageOn(byHand.id)).machine})`);
+  const listed = async () => ((await fromDelta("GET", `/api/procs/${dProc}/pages`)).pages || []).map((x: Json) => x.id);
+  check((await listed()).includes(byHand.id), "before any hubs are signed, delta's agents see both");
+  const hubsAsk = await post(A, "/api/mesh/hubs", { hubs: [loginOf("alpha").machine] });
+  const hubsMade = hubsAsk.status === 428 ? await post(A, "/api/mesh/hubs", { hubs: [loginOf("alpha").machine], signed: { envelope: hubsAsk.sign, sig: signPayload(laptop, hubsAsk.sign, onA) } }) : hubsAsk;
+  check(hubsMade.status === 200, `herval makes alpha the only hub, signed on alpha's page: delta is a spoke (${hubsMade.status} ${hubsMade.error || ""})`);
+  check(await until(async () => (await get(A, "/api/people/herval")).hubs?.machines?.find((m: Json) => m.name === "delta")?.hub === false, 20e3), "alpha's Machines has delta as a spoke");
+  check(await until(async () => !(await listed()).includes(byHand.id), 20e3), "delta's agents no longer see alpha's page");
+  check((await listed()).includes(byDelta.id), "but still see delta's own");
+  const readOther = await fromDelta("GET", `/api/procs/${dProc}/pages/${byHand.id}`);
+  check(readOther.status === 404, `nor read alpha's, as if it weren't there (${readOther.status} ${readOther.error})`);
+  const writeOther = await fromDelta("POST", `/api/procs/${dProc}/pages`, { page: byHand.id, title: "Mine now" });
+  check(writeOther.status === 404 && (await pageOn(byHand.id)).title === "Alpha plans", `nor write it (${writeOther.status} ${writeOther.error})`);
+  const feed = await call(D, "/api/show").catch(() => null);
+  check(feed && feed.status !== 200, `nor see the feed of every machine's threads (${feed?.status})`);
+  check((await threadOn("delta-1")), "alpha's page still has delta's threads: it's a hub");
   const status = spawnSync(process.execPath, [MAIN, "status"], { env: envD, encoding: "utf8", timeout: 30e3 });
   check(/no page of its own: it sends this machine's threads to alpha \(http:\/\/localhost:\d+/.test(status.stdout), `agentbook cli status on delta lists alpha (${status.stdout.split("\n").find((l) => /no page/.test(l))})`);
   const off = spawnSync(process.execPath, [MAIN, "webui", "off"], { env: envD, encoding: "utf8", timeout: 30e3 });

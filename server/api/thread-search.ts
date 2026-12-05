@@ -17,6 +17,7 @@ import { str } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
 import type { Asker } from "../core/types.ts";
 import { allPosts, ownerOf, postRef } from "../core/refs.ts";
+import { spokeAsking } from "../core/machines.ts";
 import { seesPost, seesWork, sharedOf } from "../core/follows.ts";
 import { threadSeen, viewForReq } from "./views.ts";
 import { titleOf } from "./cli.ts";
@@ -160,7 +161,9 @@ export function searchThreadsFor(D: Device, o: User, me: Asker, b) {
   if (b.workspace && !place) return { error: `No workspace of yours called "${str(b.workspace, 60)}". Leave out workspace to search them all.`, status: 404 };
   const reach = searchReach(D, o, me, b.post, ask);
   const candidates = candidateThreadsFor(ask.words);
-  const threads = [...v.sessions, ...(v.talks || [])].filter((s) => (!candidates || candidates.has(s.id)) && reach.quick(s.id) && (!ask.since || String(s.updated) >= ask.since) && (!by || (s.talk ? (s.agents || []).includes(by.id) : s.agent === by.id)) && (!place || ws.of(s).includes(place.id)));
+  // A spoke's agents find only its own threads (design/hubs-and-spokes.md).
+  const only = spokeAsking(D) ? D : null;
+  const threads = [...v.sessions, ...(only ? [] : v.talks || [])].filter((s) => (!only || postRef(s.id)?.D === only) && (!candidates || candidates.has(s.id)) && reach.quick(s.id) && (!ask.since || String(s.updated) >= ask.since) && (!by || (s.talk ? (s.agents || []).includes(by.id) : s.agent === by.id)) && (!place || ws.of(s).includes(place.id)));
   const messages = messagesOfThreads(threads.map((s) => s.id));
   const found = findThreads(threads.map((s) => searchThread(s, v, o)), (id) => messages.get(id), ask.words).filter((x) => reach.found(x.t.id));
   log("search:", me.post, `${ask.words.length} words, ${found.length} found of ${threads.length}, ${Math.round(performance.now() - t0)} ms`);

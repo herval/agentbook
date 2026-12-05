@@ -194,7 +194,7 @@ try {
   check(await until(() => kept(A, "alpha"), 15e3), "alpha's gate keeps the list");
   check(await until(() => kept(B, "beta"), 20e3), "beta's gate takes it from alpha's page, checked against alpha's page's passkeys");
   check(await until(() => kept(C, "gamma"), 20e3), "and so does gamma's, the spoke");
-  check(await until(() => !!(/dropped what it kept of 2 other machines/.test(logOf("gamma"))), 20e3), "gamma's page drops the other two machines' threads");
+  check(await until(() => !!(/dropped 2 other machines' threads/.test(logOf("gamma"))), 20e3), "gamma's page drops the other two machines' threads");
   check(!(await threadOn(C, "alpha-1")) && !(await threadOn(C, "beta-1")) && !!(await threadOn(C, "gamma-1")), "so its feed has only gamma's own");
   check((await get(C, "/api/sessions/alpha-1")).status === 404, "and alpha's thread doesn't open there");
   const onSpoke = await hubsOf(C);

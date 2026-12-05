@@ -46,7 +46,7 @@ export interface PageWrite {
 }
 // The ops applyPage applies (above).
 export type PageOp =
-  | { t: "page.create"; pid: string; title: string; emoji?: string; color?: PageColor | null; about?: string; visibility?: unknown; by: By; owner?: string | null; contributors?: PageContributor[]; kind?: string; dash?: PageDash; widgets?: WidgetWritten[]; summary?: string; hand?: boolean }
+  | { t: "page.create"; pid: string; machine?: string | null; title: string; emoji?: string; color?: PageColor | null; about?: string; visibility?: unknown; by: By; owner?: string | null; contributors?: PageContributor[]; kind?: string; dash?: PageDash; widgets?: WidgetWritten[]; summary?: string; hand?: boolean }
   | (PageWrite & { t: "page.write"; pid: string; by: By; summary?: string; hand?: boolean; quiet?: boolean })
   | { t: "page.restore"; pid: string; v: number; by: By }
   | { t: "page.visibility"; pid: string; visibility?: unknown; show_work?: unknown }

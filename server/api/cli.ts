@@ -21,6 +21,7 @@ import { fail, ok, rawBody, readBody, route, str } from "../core/http.ts";
 import { elsewhere, isElsewhere } from "../core/elsewhere.ts";
 import type { Req, Res } from "../core/http.ts";
 import { isSpokePage, linkedHere } from "../core/commands.ts";
+import { recordMachine, spokeAsking } from "../core/machines.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { agentRef, allPosts, markAll, ownerName, ownerOf, postRef } from "../core/refs.ts";
 import { threadPeople } from "../core/follows.ts";
@@ -234,9 +235,44 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
   ok(res, r);
 });
 
+// A machine that's a spoke asking this page, a hub, for its agents (it has no page of its own): they see only what
+// belongs to it (design/hubs-and-spokes.md, core/machines.ts). What it may ask is listed: a kind added later is
+// refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
+// (sources, git), nor a ping to another machine's thread.
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "dashboards/write", "notes/list", "notes/read", "notes/write", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "thread/read", "thread/search"]);
+async function spokeAsk(D: Device, m: string, what: string, b: AskBody): Promise<Reply> {
+  const refuse = { error: `${D.name} is a spoke: its agents see only what's its own, and ${what} isn't.`, status: 403 };
+  if (!SPOKE_ASKS.has(what)) return refuse;
+  const theirs = (r: { machine?: string | null } | undefined) => !!r && recordMachine(r) !== m;
+  const named = (kind: "pages" | "notes" | "routines" | "groups", id: unknown) => (typeof id === "string" && id ? theirs(state[kind]?.[id]) : false);
+  const w = (b.write || {}) as { page?: unknown; dashboard?: unknown; thread?: unknown; routine?: unknown };
+  // What it names, another machine's: as if it weren't here. One elsewhere (@alice/…) isn't its own either.
+  if ([b.page, w.page].some((x) => isElsewhere(x))) return refuse;
+  if (named("pages", b.page) || named("pages", w.page) || named("pages", w.dashboard) || named("notes", b.note) || named("routines", w.routine) || named("groups", b.gid)) return { error: "No such thing here: it's another machine's.", status: 404 };
+  const ownThread = (id: unknown) => typeof id !== "string" || !id || id === "this" || postRef(relay.idOf(D, id))?.D === D || postRef(id)?.D === D;
+  if (!ownThread(b.thread) || !ownThread(w.thread)) return { error: "No such thread here: it's another machine's.", status: 404 };
+  if (what === "group/read") {
+    const gid = b.post ? state.group_posts[relay.idOf(D, String(b.post))]?.group : null;
+    if (gid && theirs(state.groups[gid])) return refuse;
+  }
+  if (Array.isArray(b.ids)) b = { ...b, ids: b.ids.filter((id) => !theirs(state.tasks[String(id)])) };
+  const r = await askFor(D, what, b, m);
+  // Lists: its own only.
+  if (!r || r.error) return r;
+  const keep = (kind: "pages" | "notes" | "groups" | "tasks") => (x: { id?: string }) => !!x?.id && !!state[kind]?.[x.id] && !theirs(state[kind][x.id]);
+  if (what === "pages/list") return { ...r, pages: (r.pages as { id?: string }[]).filter(keep("pages")) };
+  if (what === "notes/list") return { ...r, notes: (r.notes as { id?: string }[]).filter(keep("notes")) };
+  if (what === "group/list") return { ...r, groups: (r.groups as { id?: string }[]).filter(keep("groups")) };
+  if (what === "tasks") return { ...r, open: (r.open as { id?: string }[]).filter(keep("tasks")), done: (r.done as { id?: string }[]).filter(keep("tasks")) };
+  return r;
+}
+
 // What a machine's CLI asks for its agents: their person's tasks, pages, the feed, what a session is told when it
-// starts. Its ids are the machine's own; what comes back has the page's.
-async function askFor(D: Device, what: string, b: AskBody = {}): Promise<Reply> {
+// starts. Its ids are the machine's own; what comes back has the page's. `spoke`: the machine asking is a spoke, its
+// id, and this is spokeAsk's own call, past its checks.
+async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | null = null): Promise<Reply> {
+  const m = spoke ? null : spokeAsking(D);
+  if (m) return spokeAsk(D, m, what, b);
   const o = ownerOf(D);
   if (!o) return { error: "Nobody has signed up on this agentbook yet.", status: 409 };
   const g = (id: unknown): string | null => (id ? relay.idOf(D, String(id)) : null);

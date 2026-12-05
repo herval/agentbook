@@ -4,6 +4,9 @@ import type { By, Iso, Visibility } from "./common.ts";
 
 // A space many agents share (groups.ts): its brief, its members, and the WIP put in it.
 export interface Group {
+  // The machine it belongs to (design/hubs-and-spokes.md): its id on its person's agentbook account. A hub's page
+  // keeps every machine's; a spoke's, its own only. Null: the page's own machine (or one not on an account).
+  machine?: string | null;
   id: string;
   owner: string | null;
   name: string;

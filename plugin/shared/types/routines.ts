@@ -5,6 +5,9 @@ import type { PageChange } from "./pages.ts";
 
 // What runs on a schedule (routines.ts): code agentbook runs with no model, or a prompt an agent runs.
 export interface Routine {
+  // The machine it belongs to (design/hubs-and-spokes.md): its id on its person's agentbook account. A hub's page
+  // keeps every machine's; a spoke's, its own only. Null: the page's own machine (or one not on an account).
+  machine?: string | null;
   id: string;
   kind: "code" | "agent";
   owner?: string | null;

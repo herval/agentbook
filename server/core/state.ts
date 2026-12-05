@@ -35,6 +35,12 @@ export const storage = Storage.open(STORAGE_ROOT);
 storage.adopt(path.join(SERVER_HOME, "agentbook.db"), { scope: "server", globals: PAGE_TABLES, log });
 // What the server keeps that isn't a machine's: tasks, workspaces, pages and their routines.
 export const store = createStore({ storage, scope: "server", filesDir: path.join(SERVER_HOME, "files"), outbox: false, legacy: false });
+// What every op this page commits goes through first: an op that makes a record says which machine it belongs to
+// (core/machines.ts, stamp).
+let beforeCommit: <T>(op: T) => T = (op) => op;
+export const stampWith = (f: typeof beforeCommit) => void (beforeCommit = f);
+const commitRaw = store.commit;
+store.commit = ((op) => commitRaw(beforeCommit(op))) as typeof store.commit;
 export const { state, commit } = store;
 export const FILES_DIR = store.filesDir;
 keepAvatarsIn(storage.files(AVATARS_DIR));

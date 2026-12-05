@@ -30,6 +30,9 @@ export interface Workspace {
 }
 // One of a person's tasks: its title (`text`) and body (`note`), its threads, pages and group, and what it ships.
 export interface Task {
+  // The machine it belongs to (design/hubs-and-spokes.md): its id on its person's agentbook account. A hub's page
+  // keeps every machine's; a spoke's, its own only. Null: the page's own machine (or one not on an account).
+  machine?: string | null;
   id: string;
   owner: string;
   text: string;

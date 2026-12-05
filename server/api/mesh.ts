@@ -5,7 +5,10 @@
 import { createMesh, type MeshStatus, type Unlinked } from "../mesh.ts";
 import { ACCOUNT, PUBLIC_URL } from "../config.ts";
 import { HOME } from "../../plugin/shared/home.ts";
-import { accounts, blobs, log, relay, storage } from "../core/state.ts";
+import { accounts, blobs, log, relay, storage, store } from "../core/state.ts";
+import { ownMachine, sayHubs, sayOwnMachine, upgrade } from "../core/machines.ts";
+import { purgeRecords } from "../purge.ts";
+import { dashboards, search } from "../core/services.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
 import { deviceFor, ownerOf, viewerName } from "../core/refs.ts";
@@ -157,6 +160,16 @@ export function hubsView(): HubsView | null {
   const here = machines[0].hub ? "hub" : "spoke";
   return { signed: h?.at || null, here, can: here === "hub", machines };
 }
+// This page's own machine, for what belongs to it (core/machines.ts); what was made before records had machines says
+// whose it is, once its machine says hello here (its id known).
+sayOwnMachine(() => ({ id: mesh.self(), name: mesh.machine() }));
+sayHubs(() => gateHubs(ownDevice())?.machines || null);
+let upgraded = false;
+meshChanged.on("hello", (name: string) => {
+  if (upgraded || !name || name !== mesh.machine() || !mesh.self()) return;
+  upgraded = true;
+  upgrade();
+});
 // Whether this page's machine is a spoke, by a list it keeps (with none, it's as before there were hubs: not one).
 const spokeHere = (): boolean => !!gateHubs(ownDevice()) && hubsView()?.here === "spoke";
 sayIfSpoke(spokeHere);
@@ -166,15 +179,23 @@ sayIfSpoke(spokeHere);
 function dropOthers(): number {
   if (!spokeHere()) return 0;
   const gone: string[] = [];
+  const posts = new Set<string>();
   for (const row of storage.use(PeerTables).list()) {
     const d = accounts.deviceFor({ name: row.name });
     if (!d) continue;
-    relay.destroy(d.id);
+    for (const p of relay.destroy(d.id).posts) posts.add(p);
     terminals.forget(d.id);
+    search.dropDevice(d.id);
     gone.push(d.id);
   }
   const bytes = blobs.forgetDevices(gone);
-  if (gone.length) log(`mesh: this page's machine is a spoke now, so it dropped what it kept of ${gone.length} other machine${gone.length === 1 ? "" : "s"}${bytes ? ` and ${bytes} file${bytes === 1 ? "" : "s"} only they sent` : ""}`);
+  // And every record that belongs to another machine (core/machines.ts), with the links to the threads that went.
+  const self = ownMachine();
+  const records = purgeRecords({ store, keep: (m) => m === null || m === self, posts });
+  search.rebuildServerScope();
+  dashboards.tidyAll(store.state.pages);
+  const what = [gone.length && `${gone.length} other machine${gone.length === 1 ? "" : "s"}' threads`, bytes && `${bytes} file${bytes === 1 ? "" : "s"} only they sent`, ...Object.entries(records).filter(([, n]) => n).map(([k, n]) => `${n} of their ${k}`)].filter(Boolean);
+  if (what.length) log(`mesh: this page's machine is a spoke now, so it dropped ${what.join(", ")}`);
   pushLive();
   return gone.length;
 }

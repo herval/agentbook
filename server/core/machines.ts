@@ -1,0 +1,105 @@
+// Which machine each record belongs to (design/hubs-and-spokes.md): a page (dashboards too), note, group, routine or
+// task is one machine's, by its id on its person's agentbook account, as threads are their agent's machine's. A hub's
+// page keeps every machine's; a spoke's keeps its own only, and a machine that's a spoke and has no page of its own
+// asks a hub only of what's its own (machineView).
+//
+// - Who made it says whose it is: an agent's record is its agent's machine's; a routine, its agent's or its thread's;
+//   a task linked to a thread, that thread's; anything made by hand on a page, that page's own machine's.
+// - Stamped as it's made: every op that makes a record says `machine` (stamp, on this page's commit), so the log has
+//   it and a record never changes machines by itself. One made before records had machines gets one, once, by the
+//   same rules, as the page first runs this (upgrade).
+// - Null: this page's own machine, on a page not on an agentbook account (it has no id to say), or whose own machine
+//   the record turned out to be before it knew its id.
+
+import type { Op } from "../../plugin/shared/ops.ts";
+import type { RecordKind } from "../../plugin/shared/ops.ts";
+import { MADE } from "../../plugin/shared/store.ts";
+import { PeerTables } from "../../plugin/shared/storage/peers.ts";
+import type { Device } from "../relay.ts";
+import { agentRef, postRef } from "./refs.ts";
+import { commit, log, stampWith, state, storage } from "./state.ts";
+
+// This page's own machine: its id on the account and its name, as server/api/mesh.ts knows them (sayOwnMachine).
+let own: () => { id: string | null; name: string | null } = () => ({ id: null, name: null });
+export const sayOwnMachine = (f: typeof own) => void (own = f);
+export const ownMachine = (): string | null => own().id;
+
+// The machines that are hubs, as this page's own machine keeps the list you signed (server/api/mesh.ts, sayHubs);
+// null with none signed yet, when every machine with a page is one.
+let hubs: () => string[] | null = () => null;
+export const sayHubs = (f: typeof hubs) => void (hubs = f);
+// A machine asking this page for its agents that's a spoke, and so sees only what's its own here (a machine with no
+// page of its own asks a hub): its id. Null for this page's own machine, a hub, someone else's machine, and any
+// machine while no list is signed.
+export function spokeAsking(D: Device): string | null {
+  const m = machineOfDevice(D);
+  const list = hubs();
+  if (!m || !list || m === own().id || list.includes(m)) return null;
+  return m;
+}
+// A machine of this page's, by its device here: its id on the account. This page's own, or one linked to it
+// (server/mesh.ts); null for any other (someone else's machine, logged in to this page with a token).
+export function machineOfDevice(D: Device | null | undefined): string | null {
+  if (!D) return null;
+  const o = own();
+  if (o.name && D.name === o.name) return o.id;
+  return storage.use(PeerTables).get(D.name)?.machine || null;
+}
+// The machine a record belongs to, by who made it: the thread it's for, else the agent that made it, else this
+// page's own machine (made by hand here).
+export function machineFor({ post = null, agent = null }: { post?: string | null; agent?: string | null }): string | null {
+  const p = post ? postRef(post) : null;
+  if (p) return machineOfDevice(p.D) ?? own().id;
+  const a = agent ? agentRef(agent) : null;
+  if (a) return machineOfDevice(a.D) ?? own().id;
+  return own().id;
+}
+// A record's machine, as a spoke's view and the hubs' sending read it: null is this page's own.
+export const recordMachine = (r: { machine?: string | null } | null | undefined): string | null => r?.machine ?? own().id;
+
+// What the op that makes a record says of who made it.
+type Maker = { post?: string | null; agent?: string | null };
+function makerOf(op: Op): Maker | null {
+  switch (op.t) {
+    case "page.create":
+    case "group.create":
+      return { post: op.by?.post || null, agent: op.by?.agent || null };
+    case "note.create":
+      return { post: op.by?.post || null, agent: op.made || op.by?.agent || null };
+    case "routine.write":
+      return state.routines?.[op.rid] ? null : { post: op.thread || op.by?.post || null, agent: op.agent || op.by?.agent || null };
+    case "task.add":
+      return { post: op.posts?.[0]?.post || op.sent?.find((s) => s.post)?.post || null, agent: op.agent || null };
+  }
+  return null;
+}
+// An op about to be committed: one that makes a record says its machine, unless it says one already (a record that
+// came from another page, as it was made there).
+export function stamp<T extends Op>(op: T): T {
+  if (!MADE[op.t] || "machine" in op) return op;
+  const who = makerOf(op);
+  return who ? { ...op, machine: machineFor(who) } : op;
+}
+
+stampWith(stamp as <T>(op: T) => T);
+
+// The records from before machines had records: each gets its machine once, by the same rules, as they were made.
+// Only once this page knows its own machine (it's on an account), so none is stamped as nobody's. -> how many.
+export function upgrade(): number {
+  if (!own().id) return 0;
+  let n = 0;
+  const each = (kind: RecordKind, who: (r) => Maker) => {
+    for (const [id, r] of Object.entries((state[kind] || {}) as Record<string, { machine?: string | null }>)) {
+      if (r.machine !== undefined) continue;
+      commit({ t: "record.machine", kind, id, machine: machineFor(who(r)) });
+      n++;
+    }
+  };
+  each("pages", (p) => ({ post: p.by?.post, agent: p.by?.agent || p.contributors?.find((c) => c.role === "made" && c.agent)?.agent }));
+  each("notes", (x) => ({ post: x.by?.post, agent: x.made || x.by?.agent }));
+  each("groups", (g) => ({ post: g.by?.post, agent: g.by?.agent }));
+  each("routines", (r) => ({ post: r.thread, agent: r.agent || r.by?.agent }));
+  each("tasks", (t) => ({ post: t.posts?.[0]?.post || t.sent?.find((s) => s.post)?.post, agent: t.agent }));
+  if (n) log(`machines: ${n} record${n === 1 ? "" : "s"} from before records had machines now say whose they are`);
+  return n;
+}

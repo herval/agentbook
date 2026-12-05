@@ -50,7 +50,7 @@ export interface GroupReader {
 type WipGiven = Pick<GroupWip, "id" | "kind" | "title" | "ref" | "repo"> & { url?: string | null };
 // The ops applyGroup applies (below).
 export type GroupOp =
-  | { t: "group.create"; gid: string; owner?: string | null; name: string; emoji?: string; brief?: string; by?: By | null; visibility?: unknown; members?: { agent?: string; user?: string }[] }
+  | { t: "group.create"; gid: string; machine?: string | null; owner?: string | null; name: string; emoji?: string; brief?: string; by?: By | null; visibility?: unknown; members?: { agent?: string; user?: string }[] }
   | { t: "group.edit"; gid: string; name?: string; emoji?: string; brief?: string | null; by?: By | null }
   // `by`: the username of whoever did it.
   | { t: "group.member"; gid: string; who?: { agent?: string; user?: string } | null; remove?: boolean; by?: string | null }

@@ -165,3 +165,37 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
   log(`deleted @${accounts.byId(uid)?.username || uid}'s data: ${Object.entries(gone).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", ") || "nothing kept here"}`);
   return gone;
 }
+
+// A page whose machine became a spoke (design/hubs-and-spokes.md) keeps only what belongs to its own machine: every
+// other machine's pages (dashboards too), notes, groups, routines and tasks go, with what hangs off them (versions,
+// code, runs, a group's notes and files), and the links to threads it dropped (`posts`, their machines' gone with
+// relay.destroy). `keep`: whether a record's machine is its own (null: the page's own). The ops that made them go
+// from the log too. -> how many of each went.
+export function purgeRecords({ store, keep, posts = new Set<string>() }: { store: Store; keep: (machine: string | null) => boolean; posts?: Set<string> }) {
+  const s = store.state;
+  const not = (r: { machine?: string | null } | undefined) => !!r && !keep(r.machine ?? null);
+  const pages = new Set(pick(s.pages, not));
+  drop(s.pages, [...pages]);
+  keepUnless(s, "page_versions", (v) => pages.has(v.page));
+  drop(s.page_posts, Object.keys(s.page_posts || {}).filter((k) => pages.has(s.page_posts[k]?.page) || posts.has(k)));
+  const routines = new Set(pick(s.routines, (r) => not(r) || pages.has(r.page) || posts.has(r.thread)));
+  drop(s.routines, [...routines]);
+  keepUnless(s, "routine_code", (c) => routines.has(c.routine));
+  keepUnless(s, "routine_runs", (x) => routines.has(x.routine));
+  const groups = new Set(pick(s.groups, not));
+  drop(s.groups, [...groups]);
+  for (const part of ["group_notes", "group_files", "group_events"] as const) keepUnless(s, part, (x) => groups.has(x.group));
+  drop(s.group_posts, Object.keys(s.group_posts || {}).filter((k) => groups.has(s.group_posts[k]?.group) || posts.has(k)));
+  const notes = new Set(pick(s.notes, not));
+  drop(s.notes, [...notes]);
+  keepUnless(s, "note_versions", (v) => notes.has(v.note));
+  const tasks = pick(s.tasks, not);
+  drop(s.tasks, tasks);
+  for (const t of Object.values(s.tasks || {})) if (Array.isArray(t.posts)) t.posts = t.posts.filter((p) => !posts.has(p.post));
+  // What was about the threads that went.
+  drop(s.thread_guests, pick(s.thread_guests, (g) => posts.has(g.post)));
+  for (const part of ["thread_seen", "thread_pings", "thread_people", "auto_archived", "private_off"] as const) drop(s[part], Object.keys(s[part] || {}).filter((k) => posts.has(k)));
+  store.checkpoint(true);
+  store.pruneLog(0);
+  return { pages: pages.size, notes: notes.size, groups: groups.size, routines: routines.size, tasks: tasks.length };
+}

@@ -4,6 +4,9 @@ import type { By, Iso, Visibility } from "./common.ts";
 
 // A document a person writes in agentbook (notes.ts), with the comments on its words and the edits agents suggest.
 export interface Note {
+  // The machine it belongs to (design/hubs-and-spokes.md): its id on its person's agentbook account. A hub's page
+  // keeps every machine's; a spoke's, its own only. Null: the page's own machine (or one not on an account).
+  machine?: string | null;
   id: string;
   title: string;
   emoji: string;
