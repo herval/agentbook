@@ -96,7 +96,7 @@ export function HubSwitch({ hubs, id, reload }: { hubs: HubsView; id: string; re
     : m.hub
       ? "A hub: it gets every machine's threads, with their work and files, and their pages, notes, routines and tasks"
       : "A spoke: it keeps only its own threads and records, and gets nothing of your other machines'";
-  if (!hubs.can) return <span className={`chip${m.hub && !unset ? " chip--done" : ""}`} title={`${tip}. Change it on a hub's page.`}>{unset ? "Not set" : m.hub ? "Hub" : "Spoke"}</span>;
+  if (!hubs.can) return <span data-role className={`chip${m.hub && !unset ? " chip--done" : ""}`} title={`${tip}. Change it on a hub's page.`}>{unset ? "Not set" : m.hub ? "Hub" : "Spoke"}</span>;
   const change = async () => {
     const want = unset ? [id] : hubs.machines.filter((x) => (x.id === id ? !x.hub : x.hub)).map((x) => x.id);
     if (!want.length) return void toast("Keep at least one hub: it's where your machines' threads are kept.");
@@ -110,7 +110,7 @@ export function HubSwitch({ hubs, id, reload }: { hubs: HubsView; id: string; re
     reload();
   };
   return (
-    <button className={`chip chip--btn${m.hub && !unset ? " chip--done" : ""}`} type="button" disabled={busy} title={`${tip}. ${unset ? "Make it your hub" : m.hub ? "Make it a spoke" : "Make it a hub"}.`} onClick={change}>
+    <button data-role className={`chip chip--btn${m.hub && !unset ? " chip--done" : ""}`} type="button" disabled={busy} title={`${tip}. ${unset ? "Make it your hub" : m.hub ? "Make it a spoke" : "Make it a hub"}.`} onClick={change}>
       {busy ? "Signing…" : sure ? (unset ? `Make ${m.name} your hub? The others become spokes` : `Make it a spoke? Its page drops the others' threads`) : unset ? "Not set" : m.hub ? "Hub" : "Spoke"}
     </button>
   );

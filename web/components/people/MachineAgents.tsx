@@ -27,7 +27,7 @@ import type { RoutineListRow } from "../routines/routines.ts";
 import { openAddWs } from "../workspaces/addws.ts";
 import { wipGroups } from "../worktrees/wips.ts";
 import type { Ws } from "../worktrees/wips.ts";
-import { Disconnect, Unlink } from "./Machines.tsx";
+import { Disconnect, HubSwitch, SentLine, Unlink } from "./Machines.tsx";
 
 const enc = encodeURIComponent;
 
@@ -689,6 +689,9 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
     const d = person?.devices?.find((x) => x.name === name);
     return !!(m?.online ?? d?.online);
   }).length;
+  // Each machine's role (design/hubs-and-spokes.md), on its card: by its id on your account.
+  const hubs = person?.hubs && person.hubs.machines.length > 1 ? person.hubs : null;
+  const idOf = (name: string) => hubs?.machines.find((m) => m.name === name)?.id || null;
 
   return (
     <div className="machine-agents">
@@ -698,6 +701,15 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
           <p className="muted">
             {plural(names.length, "machine")} · {onlineCount} online
           </p>
+          {hubs && (
+            <p className="muted" data-hubs-note>
+              {hubs.here === "spoke"
+                ? "This machine is a spoke: its page keeps only its own threads. Change roles on a hub's page."
+                : hubs.signed
+                  ? "Hubs get every machine's threads and work; a spoke keeps only its own. A new machine is a spoke until you make it a hub."
+                  : "No hub yet: every page gets your machines' threads, without their work. Press Not set on a machine to make it your hub."}
+            </p>
+          )}
         </div>
         <div className="row-acts">
           <a className="btn btn--dark" href={setupHref(username, "machine")}>
@@ -717,6 +729,7 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
         const waiting = machine?.waiting || 0;
         const hasMeta = !!(machine?.os || machine?.cli || (machine?.seen && !online));
         const runsDoor = person?.door?.machine === name && (person.door.state === "up" || person.door.state === "elsewhere");
+        const hubId = idOf(name);
 
         return (
           <section className={`card machine-card${folded[name] ? " is-folded" : ""}`} key={name} aria-label={name}>
@@ -729,6 +742,7 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
                   <span>{name}</span>
                   {machineStatusChip(online, cloud)}
                   {name === data?.machine && <span className="chip">This machine</span>}
+                  {hubs && hubId && <HubSwitch hubs={hubs} id={hubId} reload={reload} />}
                   {cloud && <MachineCloudChip cloud={cloud} />}
                   {runsDoor && (
                     <span className="chip" title="People on other agentbooks reach you through your door, which runs on this machine.">
@@ -762,6 +776,7 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
                   <small className="muted">
                     {plural(local.length, "agent")} · {plural(spaces.length, "workspace")}
                   </small>
+                  {device && <SentLine d={device} />}
                 </div>
               </div>
               <div className="row-acts">
