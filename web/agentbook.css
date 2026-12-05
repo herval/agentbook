@@ -1730,7 +1730,7 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-waiting .btn { flex: none; }
 .q-clamp { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 /* Reply box send controls: always a dark primary button (matching the composer), expanding into a split pill
-   when queueing or Send on the side is available. Holding ⌘ previews Send now while working; ⌘⇧ previews On the side. */
+   when queueing or Send on the side is available. Holding ⌥ previews Send now while working; ⌘⇧ previews On the side. */
 .cmt-in .text-box .reply-send { display: inline-grid; flex: none; place-items: center; width: 30px; height: 30px; margin: 4px 1px 4px 2px; padding: 0; border-radius: 50%; }
 .cmt-in .text-box .reply-send svg.i { width: 15px; height: 15px; stroke-width: 2.3; }
 .q-split { position: relative; display: flex; flex: none; max-width: 65%; margin: 4px 1px 4px 2px; }
@@ -1742,11 +1742,10 @@ svg.rs-price .low { fill: var(--green); }
 .q-face--now { transform: translateY(80%); opacity: 0; }
 .now-held .is-queueing:is(:focus-within, :hover) .q-face { transform: translateY(-80%); opacity: 0; }
 .now-held .is-queueing:is(:focus-within, :hover) .q-face--now { transform: none; opacity: 1; }
-/* With Shift too, where the thread takes messages on the side: On the side comes in instead. */
+/* ⌘⇧ held, where the thread takes messages on the side: On the side comes in instead. */
 .q-face--side { transform: translateY(80%); opacity: 0; }
-.now-held.side-held .is-queueing:is(:focus-within, :hover) .q-main:has(.q-face--side) .q-face--now { transform: translateY(-80%); opacity: 0; }
-.now-held.side-held .has-side:not(.is-queueing):is(:focus-within, :hover) .q-main:has(.q-face--side) .q-face:not(.q-face--side) { transform: translateY(-80%); opacity: 0; }
-.now-held.side-held :is(.is-queueing, .has-side):is(:focus-within, :hover) .q-face--side { transform: none; opacity: 1; }
+.side-held .has-side:is(:focus-within, :hover) .q-main:has(.q-face--side) .q-face:not(.q-face--side) { transform: translateY(-80%); opacity: 0; }
+.side-held .has-side:is(:focus-within, :hover) .q-face--side { transform: none; opacity: 1; }
 .q-caret { height: 30px; padding: 0 8px 0 6px; border-radius: 0 15px 15px 0; box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.18); }
 .q-caret svg.i { transition: transform 0.15s; }
 .q-caret[aria-expanded="true"] svg.i { transform: rotate(180deg); }

@@ -1,7 +1,7 @@
 // The Tasks page's box for a new task, on top of the list and the board alike: the feed's composer, for a task, and
-// N gets you there. Its first line is the task's title, the rest its body (Shift+Enter for a new line). Under it,
+// N gets you there. Its first line is the task's title, the rest its body (Enter for a new line). Under it,
 // the composer's menus: where it goes (your Tasks, a page of yours, or a group), who it's for and in which
-// workspace. Add task (or Enter) puts it on top of your list, and the box is ready for the next, with the same
+// workspace. Add task (or ⌘Enter) puts it on top of your list, and the box is ready for the next, with the same
 // picks. On Tasks narrowed to a page or a group it starts out going there, and to a workspace or an agent, as theirs.
 import { useState } from "react";
 import { agentName, workspaces } from "../../lib/agents.ts";

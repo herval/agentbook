@@ -3,7 +3,7 @@
 // page: Changes, a step's diff and a commit's share it.
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
-import { MsgBox } from "../MsgBox.tsx";
+import { MsgBox, NOW_KEY, nowKey, sendKey } from "../MsgBox.tsx";
 import { post } from "../../lib/api.ts";
 import { drivenBy, kindCaps, runtimeOfRow, waits } from "../../lib/agents.ts";
 import { plural } from "../../lib/format.ts";
@@ -119,9 +119,6 @@ const resumable = (s: Thread) => !!s.session_id && (!!kindCaps(agentOf(s.agent).
 export const writable = (s: Thread | null | undefined, folderGone = false): boolean => !!s && !s.talk && s.mine !== false && !(s.rt?.kind === "cloud" && !runtimeOfRow(s).caps.replies) && !s.rt?.blocked && !(s.state === "done" && !resumable(s)) && !((s.state === "done" || s.asleep) && folderGone);
 // While its turn runs, what you write waits for it to end.
 export const queues = (s: Thread | null | undefined) => !!s && !!(s.busy || (s as ThreadX).going?.length) && s.state !== "done" && !s.asleep && s.rt?.kind !== "cloud" && !s.rt?.remote;
-const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-export const NOW_KEY = MAC ? "⌘" : "Ctrl+"; // Send now's key
-export const nowKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (MAC ? e.metaKey : e.ctrlKey);
 const phoneWide = () => matchMedia("(max-width: 600px)").matches;
 
 /* ---------- a diff ---------- */
@@ -263,7 +260,7 @@ function DvcRow({ sel }: { sel: Dvc }) {
   const where = dvcWhere(sel.lines);
   const later = queues(s);
   const name = s?.label || "it";
-  // ⌘Enter or ⌥Enter sends it now, while its turn runs: heard before the box hears Enter.
+  // ⌘Enter sends it (Enqueue, while its turn runs), ⌥Enter sends it now: heard before the box hears it.
   const now = useRef(false);
   return (
     <tr className="dv-cmt">
@@ -272,12 +269,12 @@ function DvcRow({ sel }: { sel: Dvc }) {
           className="rp-form dvc-form"
           data-dvc={sel.at}
           onKeyDownCapture={(e) => {
-            if (e.key === "Enter") now.current = nowKey(e) || e.altKey;
+            if (e.key === "Enter") now.current = nowKey(e);
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
-            // Enter sends it, Shift+Enter is a new line (unless the box sent it already), Esc closes it.
-            if (e.key === "Enter" && !e.shiftKey && !e.defaultPrevented) {
+            // ⌘Enter or ⌥Enter sends it (unless the box sent it already), Enter is a new line, Esc closes it.
+            if (e.key === "Enter" && !e.shiftKey && (sendKey(e) || nowKey(e)) && !e.defaultPrevented) {
               e.preventDefault();
               return void dvcSend(sel, getDraft(draft), now.current);
             }

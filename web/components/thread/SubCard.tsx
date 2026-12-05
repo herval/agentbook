@@ -16,6 +16,7 @@ import type { Sub } from "../../lib/subs.ts";
 import type { LiveLine, Message, Step, StepsRead, Thread } from "../../lib/types.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
+import { sendKey } from "../MsgBox.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { Since } from "../Time.tsx";
 import { AskBlock } from "../post/Ask.tsx";
@@ -303,7 +304,8 @@ export function SubBox({ to, label, id, wrap = (said) => said, placeholder, note
             aria-label={placeholder}
             onChange={(e) => setText(e.currentTarget.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              // ⌘Enter sends; Enter is a new line.
+              if (e.key === "Enter" && sendKey(e) && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void send();
               }

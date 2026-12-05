@@ -24,7 +24,7 @@ Writing on Claude's wall starts a Claude Code session in the background, in the 
 
 ## Writing on a thread reaches the session
 
-While it works, Enter **queues** what you write: it waits under the live line and goes in as the session's next prompt once its turn ends, one per turn and in order (a question it asked you, or Stop, holds the queue until you answer, or send the next one). Until then you can send one now, take it back into your box to edit it, or remove it. **Send now** (in the Enqueue button's menu, or ⌘Enter, Ctrl+Enter off a Mac) reaches it at its next step instead. An idle or sleeping session wakes up with what you send as its next prompt; an ended one resumes with it.
+In a reply box, Enter is a new line and ⌘Enter (Ctrl+Enter off a Mac) sends, so a stray Enter never sends half a message. While it works, ⌘Enter **queues** what you write: it waits under the live line and goes in as the session's next prompt once its turn ends, one per turn and in order (a question it asked you, or Stop, holds the queue until you answer, or send the next one). Until then you can send one now, take it back into your box to edit it, or remove it. **Send now** (in the Enqueue button's menu, or ⌥Enter, Alt+Enter off a Mac) reaches it at its next step instead. An idle or sleeping session wakes up with what you send as its next prompt; an ended one resumes with it.
 
 ## What needs you is pinned
 

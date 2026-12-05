@@ -1,6 +1,6 @@
 // app.ts msgBox and the <ab-box> it was: the box you write a message in, with @ to name a page, a widget, a note, a
 // workspace, a task, a group or an agent (each a chip in the text, lib/mentions.tsx), pasted pictures, and its draft
-// kept by `draft` (lib/hooks.ts useDraft). ⌘Enter / Enter sends, as the old box did.
+// kept by `draft` (lib/hooks.ts useDraft). Enter is a new line, so a stray one never sends: ⌘Enter sends.
 /* A message box: what you write to an agent in. It's contenteditable, so a page or a widget you name shows as a
    chip, and it keeps a textarea's ways: `value` is its text with each chip as its token, and setting it makes the
    chips again, so drafts, sending and clearing work as they do for a textarea. It takes plain text only: pasting
@@ -27,8 +27,8 @@ declare module "react" {
   }
 }
 
-// What a box's Enter says beyond its text: ⌘Enter (Ctrl+Enter off a Mac) or ⌥Enter, Send now, where a box queues
-// while its thread works.
+// What a box's send says beyond its text: ⌥Enter (Alt+Enter off a Mac), Send now, where a box queues while its
+// thread works.
 export interface SendHow {
   now: boolean;
 }
@@ -41,11 +41,12 @@ export interface MsgBoxProps {
   // The page the box is about, for what a bare @widget names: the one its thread starts on or is on. Left out, the
   // page you're on; "new" (a page to make) is none.
   page?: string | null;
-  // Enter sends (Shift+Enter is a new line): its text, chips as their tokens, untrimmed; whoever sends checks it's
-  // not empty (files may go without words). Without onSend, Enter is a new line too.
+  // ⌘Enter (Ctrl+Enter off a Mac) sends, and ⌥Enter sends now; Enter, with Shift or without, is a new line. It gets
+  // its text, chips as their tokens, untrimmed; whoever sends checks it's not empty (files may go without words).
+  // Without onSend, every Enter is a new line.
   onSend?: (text: string, how: SendHow) => void;
   autoFocus?: boolean;
-  // Keys, before the box's own (Enter sends): calling preventDefault keeps them from it. The @ list's keys come first.
+  // Keys, before the box's own (⌘Enter sends): calling preventDefault keeps them from it. The @ list's keys come first.
   onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void;
   // After each change to the box: its text, and the box (a thread's box shows its slash commands, who it's to).
   onInput?: (text: string, box: HTMLElement) => void;
@@ -73,6 +74,13 @@ export interface AbBox extends HTMLElement {
 }
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+// The keys a box sends with. Enter is a new line, as Shift+Enter is, so a stray one (on a phone's keyboard, or
+// mid-thought) never sends: ⌘Enter (Ctrl+Enter off a Mac) sends, as the box's button does (Enqueue, while its thread
+// works), and ⌥Enter (Alt+Enter) sends it now. Each as the box, its menus and its hints spell it.
+export const SEND_KEY = MAC ? "⌘" : "Ctrl+";
+export const sendKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (MAC ? e.metaKey : e.ctrlKey);
+export const NOW_KEY = MAC ? "⌥" : "Alt+";
+export const nowKey = (e: { altKey: boolean }) => e.altKey;
 
 // A box's text: its words, each chip as its token (an agent's, as its name), its lines as they show.
 export function boxText(el: Node): string {
@@ -383,7 +391,8 @@ export function MsgBox(p: MsgBoxProps) {
     else mentionOpen();
     p.onInput?.(text, el);
   };
-  // The @ list's keys come first, then the caller's, then Enter sends.
+  // The @ list's keys come first, then the caller's, then ⌘Enter (or ⌥Enter) sends; Enter alone is the browser's,
+  // a new line.
   const keyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (mp && !e.nativeEvent.isComposing) {
       const n = mp.rows.length;
@@ -400,9 +409,9 @@ export function MsgBox(p: MsgBoxProps) {
     }
     p.onKeyDown?.(e);
     if (e.defaultPrevented || !p.onSend) return;
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (sendKey(e) || nowKey(e))) {
       e.preventDefault();
-      p.onSend(boxText(e.currentTarget), { now: (MAC ? e.metaKey : e.ctrlKey) || e.altKey });
+      p.onSend(boxText(e.currentTarget), { now: nowKey(e) });
     }
   };
   // Pasted text comes in plain, the tokens in it as chips. Files are attached, text beside them still comes in, and

@@ -19,7 +19,7 @@ import type { Held, Message, Thread } from "../../lib/types.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
-import { MsgBox } from "../MsgBox.tsx";
+import { MsgBox, NOW_KEY, SEND_KEY, nowKey, sendKey } from "../MsgBox.tsx";
 import { kindWords } from "../machines/words.ts";
 import { NextBar } from "../post/Loops.tsx";
 import { resumable, sideOk, typedText, untrustedIn } from "./Bubble.tsx";
@@ -49,37 +49,45 @@ function putBack(key: string, text: string) {
 // background, or a thread driven by a runtime that takes them (shared/runtimes.ts, `commands`: OpenClaw's, Codex's).
 // Its machine says which (Commands.tsx); this is only for the box's placeholder.
 const runsCommands = (s: Thread) => s.rt?.kind === "background" || !!drivenBy(s)?.caps.commands;
-// While its turn runs, what you write can wait for the turn to end: Enqueue (Enter)
-// holds it for after this turn, Send now (⌘Enter, Ctrl+Enter off a Mac, or ⌥Enter) sends it at once, as Send does.
+// While its turn runs, what you write can wait for the turn to end: Enqueue (⌘Enter, Ctrl+Enter off a Mac)
+// holds it for after this turn, Send now (⌥Enter, Alt+Enter off a Mac) sends it at once, as Send does.
 // So while it works on something between turns (`going`: a shell pushing or watching CI, a subagent), which the page
 // shows as working too: then it goes in once that's done and the turn it hears back in ends.
 // Not in the cloud, whose turns agentbook can't see.
 export const queues = (s: Thread) => !!(s.busy || (s as ThreadX).going?.length) && s.state !== "done" && !s.asleep && s.rt?.kind !== "cloud" && !s.rt?.remote;
-const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
-const NOW_KEY = MAC ? "⌘" : "Ctrl+"; // Send now's key, as the box and its menu spell it
-const nowKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (MAC ? e.metaKey : e.ctrlKey);
-
-// Holding Send now's key (⌘, Ctrl off a Mac) a moment turns Enqueue into Send now, in the box you're in or over,
-// and with Shift too, turns the button into On the side where the thread takes that.
-// Not when it comes with another key (⌘V, ⌘A), and not once the window loses it (⌘Tab).
-let nowHeld: ReturnType<typeof setTimeout> | null = null;
-const nowLetGo = () => {
-  clearTimeout(nowHeld);
-  nowHeld = null;
+// Holding a way to send's keys a moment shows it on the button of the box you're in or over: Send now's (⌥, Alt off
+// a Mac) turns Enqueue into Send now, and On the side's (⌘⇧, Ctrl+Shift off a Mac) turns the button into On the
+// side, where the thread takes that. ⌘ alone is Send's own, as the button is. Not when they come with another key
+// (⌥V, ⌘⇧A), and not once the window loses them (⌘Tab).
+const MODS = ["Alt", "Meta", "Control", "Shift"];
+let held: ReturnType<typeof setTimeout> | null = null;
+let heldAs = "";
+const letGo = () => {
+  clearTimeout(held);
+  held = null;
+  heldAs = "";
   document.body.classList.remove("now-held", "side-held");
 };
+// What the keys down now show, if anything.
+const heldFor = (e: KeyboardEvent) =>
+  sendKey(e) && e.shiftKey && !e.altKey && document.querySelector(".has-side") ? "side-held" : nowKey(e) && !e.shiftKey && !e.metaKey && !e.ctrlKey && document.querySelector(".is-queueing") ? "now-held" : "";
+const hold = (e: KeyboardEvent) => {
+  const as = heldFor(e);
+  if (as === heldAs) return;
+  letGo();
+  if (!as) return;
+  heldAs = as;
+  held = setTimeout(() => document.body.classList.add(as), 150);
+};
 document.addEventListener("keydown", (e) => {
-  if (e.key === (MAC ? "Meta" : "Control")) {
-    if (!e.repeat && !nowHeld && document.querySelector(".is-queueing, .has-side")) nowHeld = setTimeout(() => document.body.classList.add("now-held"), 150);
-    document.body.classList.toggle("side-held", e.shiftKey);
-  } else if (e.key === "Shift") document.body.classList.toggle("side-held", nowKey(e));
-  else if (e.key !== "Enter" && nowHeld) nowLetGo();
+  if (!MODS.includes(e.key)) {
+    if (e.key !== "Enter" && heldAs) letGo();
+  } else if (!e.repeat) hold(e);
 });
 document.addEventListener("keyup", (e) => {
-  if (e.key === (MAC ? "Meta" : "Control")) nowLetGo();
-  else if (e.key === "Shift") document.body.classList.remove("side-held");
+  if (MODS.includes(e.key)) hold(e);
 });
-window.addEventListener("blur", nowLetGo);
+window.addEventListener("blur", letGo);
 
 interface SendRecipient {
   id: string;
@@ -91,7 +99,7 @@ interface SendRecipient {
 }
 
 // Dark split send button used whenever there is more than one way to send or more than one agent in the thread:
-// switching recipients ("Send to <agent>"), working (Enqueue / Send now), or Send on the side. Holding ⌘ previews
+// switching recipients ("Send to <agent>"), working (Enqueue / Send now), or Send on the side. Holding ⌥ previews
 // Send now while working, and ⌘⇧ previews On the side wherever `side` is enabled.
 // Each menu row calls `onPick` or `onRecipient` directly instead of submitting the form, because closing the menu
 // removes the clicked button before the browser dispatches a submit event.
@@ -155,12 +163,12 @@ function SendSplit({
   const mainClass = `btn btn--dark q-main${showRecipient ? " send-to-agent" : !queueing ? " q-main--icon" : ""}`;
   const label = queueing ? (recipient ? `Enqueue for ${recipient}` : "Enqueue") : showRecipient ? (recipient ? `Send to ${recipient}` : "Choose who receives this draft") : "Send";
   const title = queueing
-    ? `${label} — goes in ${when} (Enter). Hold ${NOW_KEY.replace("+", "")} to send it now${side ? `, ${NOW_KEY}Shift to start a subthread with it` : ""}`
+    ? `${label} — goes in ${when} (${SEND_KEY}Enter). Hold ${NOW_KEY.replace("+", "")} to send it now${side ? `, ${SEND_KEY}Shift to start a subthread with it` : ""}`
     : showRecipient && !recipient
       ? "That agent left. Choose who receives this draft."
       : side
-        ? `${label} (Enter). Hold ${NOW_KEY}Shift to start a subthread with it`
-        : `${label} (Enter)`;
+        ? `${label} (${SEND_KEY}Enter). Hold ${SEND_KEY}Shift to start a subthread with it`
+        : `${label} (${SEND_KEY}Enter)`;
   const menuLabel = hasPick ? "Send to or ways to send" : "Ways to send";
   const sideNote = recipient ? `Goes on from ${recipient}, beside it` : "Goes on from here, beside this thread";
   return (
@@ -190,9 +198,8 @@ function SendSplit({
         aria-label={label}
         disabled={off}
         onClick={(e) => {
-          if (!nowKey(e)) return;
-          if (e.shiftKey && side) onHow("side");
-          else if (queueing) onHow("now");
+          if (sendKey(e) && e.shiftKey && side) onHow("side");
+          else if (nowKey(e) && queueing) onHow("now");
         }}
       >
         {queueing ? (
@@ -283,11 +290,11 @@ function SendSplit({
                   <div className="q-div" role="separator" />
                   {queueing && (
                     <>
-                      {row("queue", "clock", "Enqueue", `It goes in ${when}`, "↵")}
+                      {row("queue", "clock", "Enqueue", `It goes in ${when}`, `${SEND_KEY}↵`)}
                       {row("now", "arrowUp", "Send now", "It reads this at its next step", `${NOW_KEY}↵`)}
                     </>
                   )}
-                  {side && row("side", "side", "New subthread", sideNote, `${NOW_KEY}⇧↵`)}
+                  {side && row("side", "side", "New subthread", sideNote, `${SEND_KEY}⇧↵`)}
                 </>
               )}
             </>
@@ -296,13 +303,13 @@ function SendSplit({
               {showRecipient && mentioned && <div className="q-note">Chosen by @mention</div>}
               {queueing ? (
                 <>
-                  {row("queue", "clock", "Enqueue", `It goes in ${when}`, "↵")}
+                  {row("queue", "clock", "Enqueue", `It goes in ${when}`, `${SEND_KEY}↵`)}
                   {row("now", "arrowUp", "Send now", "It reads this at its next step", `${NOW_KEY}↵`)}
                 </>
               ) : (
-                row("now", "arrowUp", recipient ? `Send to ${recipient}` : "Send", recipient ? "Only this agent receives it" : "Send in this thread", "↵")
+                row("now", "arrowUp", recipient ? `Send to ${recipient}` : "Send", recipient ? "Only this agent receives it" : "Send in this thread", `${SEND_KEY}↵`)
               )}
-              {side && row("side", "side", "New subthread", sideNote, `${NOW_KEY}⇧↵`)}
+              {side && row("side", "side", "New subthread", sideNote, `${SEND_KEY}⇧↵`)}
             </>
           )}
         </div>
@@ -636,7 +643,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
   const q = receivers.some(queues);
   const gone = (done || receiver.asleep) && !!gone_;
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
-  const placeholder = !targets ? "Choose who receives this draft" : gone ? "Put its folder back to write to it" : q ? (wide && !phone ? `Enter queues it for ${between ? "when it's done" : "after this turn"} · ${NOW_KEY}Enter sends it now` : between ? "Waits until it's done…" : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write to it (it answers on claude.ai)…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : runsCommands(receiver) ? "Reply to this thread, or / for commands…" : "Reply to this thread…";
+  const placeholder = !targets ? "Choose who receives this draft" : gone ? "Put its folder back to write to it" : q ? (wide && !phone ? `${SEND_KEY}Enter queues it for ${between ? "when it's done" : "after this turn"} · ${NOW_KEY}Enter sends it now` : between ? "Waits until it's done…" : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write to it (it answers on claude.ai)…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : runsCommands(receiver) ? "Reply to this thread, or / for commands…" : "Reply to this thread…";
   const off = busy || gone || !targets || !!unavailable;
   const sideTo = receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
   const go = (h: "queue" | "now" | "side", text?: string) => {
@@ -651,9 +658,9 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
         className={`cmt-form${q ? " is-queueing" : ""}${sideTo ? " has-side" : ""}${gone ? " is-off" : ""}`}
         data-comment={s.id}
         onKeyDownCapture={(e) => {
-          // ⌘⇧Enter (Ctrl+Shift+Enter off a Mac) sends on the side, where the box has that; MsgBox's Enter sends, and
-          // says whether ⌘Enter (Ctrl+Enter off a Mac) or ⌥Enter asked to send it now.
-          if (e.key !== "Enter" || e.nativeEvent.isComposing || !e.shiftKey || !nowKey(e) || !sideTo) return;
+          // ⌘⇧Enter (Ctrl+Shift+Enter off a Mac) sends on the side, where the box has that; MsgBox's ⌘Enter sends,
+          // and says whether it was ⌥Enter, Send now.
+          if (e.key !== "Enter" || e.nativeEvent.isComposing || !e.shiftKey || !sendKey(e) || !sideTo) return;
           if (!(e.target as Element).closest?.(".text-box")) return;
           e.preventDefault();
           e.stopPropagation();
@@ -693,7 +700,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
                 }}
               />
             ) : (
-              <button className={`btn btn--dark reply-send${showRecipient ? " send-to-agent" : ""}`} type="submit" aria-label={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} title={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} disabled={off}>
+              <button className={`btn btn--dark reply-send${showRecipient ? " send-to-agent" : ""}`} type="submit" aria-label={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} title={`${showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} (${SEND_KEY}Enter)`} disabled={off}>
                 <Icon name="arrowUp" />
                 {showRecipient && <span>Send to {recipient || "…"}</span>}
               </button>

@@ -11,6 +11,7 @@ import type { Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { StatusChip } from "../Chips.tsx";
 import { Icon } from "../Icon.tsx";
+import { SEND_KEY, sendKey } from "../MsgBox.tsx";
 import { TrustButton, untrustedStart } from "../ThreadRow.tsx";
 import { untrustedIn } from "../thread/Bubble.tsx";
 import { when } from "../groups/groups.ts";
@@ -335,8 +336,8 @@ function NoteLive({ c }: { c: NoteComment }) {
   }
   return null;
 }
-// A comment's box: what's typed in it is kept (by comment) while the rail is drawn again. Enter sends it, Shift-Enter
-// is a new line, Esc closes it; @ lists the agents and threads to ask, and what it can name.
+// A comment's box: what's typed in it is kept (by comment) while the rail is drawn again. ⌘Enter sends it, Enter is
+// a new line, Esc closes it; @ lists the agents and threads to ask, and what it can name.
 function NBox({ id, ph }: { id: string; ph: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -350,7 +351,7 @@ function NBox({ id, ph }: { id: string; ph: string }) {
     noteTyped(box, e.nativeEvent as InputEvent, null);
   };
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === "Enter" && sendKey(e) && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       return void noteSend(id);
     }
@@ -369,7 +370,7 @@ function NBox({ id, ph }: { id: string; ph: string }) {
   return (
     <div className="cc-box">
       <div ref={ref} className="nbox" contentEditable suppressContentEditableWarning role="textbox" aria-label={ph} data-nbox={id} data-ph={ph} onInput={input} onKeyDown={key} onPaste={paste} />
-      <button className="icon-btn" type="button" title="Send (Enter)" aria-label="Send" onClick={() => noteSend(id)}>
+      <button className="icon-btn" type="button" title={`Send (${SEND_KEY}Enter)`} aria-label="Send" onClick={() => noteSend(id)}>
         <Icon name="send" />
       </button>
     </div>
