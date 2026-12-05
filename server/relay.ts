@@ -569,13 +569,24 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     return full;
   }
   // A machine's value (a view, a post), with its ids as the page knows them. Only ids the machine made change.
+  // (It walks every thread a machine has, with its latest messages, for each view of it: a value that isn't an object
+  // is taken as it is, without a call for it.)
   function qualify<T>(D: Device, value: T): T {
-    if (Array.isArray(value)) return value.map((v) => qualify(D, v)) as T;
+    if (Array.isArray(value)) {
+      const out = new Array(value.length);
+      for (let i = 0; i < value.length; i++) {
+        const v = value[i];
+        out[i] = v !== null && typeof v === "object" ? qualify(D, v) : v;
+      }
+      return out as T;
+    }
     if (!value || typeof value !== "object") return value;
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (SKIP.has(k)) out[k] = v;
-      else if (ID_KEYS.has(k) && typeof v === "string") out[k] = D.map.get(v) || v;
+    const from = value as Record<string, unknown>;
+    for (const k of Object.keys(from)) {
+      const v = from[k];
+      if (v === null || typeof v !== "object") out[k] = ID_KEYS.has(k) && typeof v === "string" ? D.map.get(v) || v : v;
+      else if (SKIP.has(k)) out[k] = v;
       else if (k === "files" && Array.isArray(v) && v.every((x) => typeof x === "string")) out[k] = v.map((x) => D.map.get(x) || x);
       // The threads its words name (a thread's pins): name -> thread id.
       else if (k === "pins" && v && typeof v === "object" && !Array.isArray(v)) out[k] = Object.fromEntries(Object.entries(v).map(([name, id]) => [name, typeof id === "string" ? D.map.get(id) || id : id]));

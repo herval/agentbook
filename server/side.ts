@@ -65,7 +65,8 @@ export const ROW = ["id", "agent", "label", "title", "state", "effective", "fini
 type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>>;
 export function rowOf(s: RowFields & { id: string }, ws: Workspaces | null): Thread {
   const out: Thread = { workspaces: ws ? ws.of(s) : [], id: s.id };
-  for (const k of ROW) if (s[k] !== undefined) Object.assign(out, { [k]: s[k] });
+  const into = out as unknown as Record<string, unknown>;
+  for (const k of ROW) if (s[k] !== undefined) into[k] = s[k];
   return out;
 }
 
@@ -250,12 +251,13 @@ export function sideOf(v: SideView): Side {
 }
 
 // What changed between two answers: the records to put (new or different, as JSON says), the keys gone, and the
-// kinds whose order changed. `had`: key -> JSON of what was sent.
-export function sideDiff(had: Map<string, string>, side: Pick<Side, "records">): { put: Record<string, unknown>; del: string[] } {
+// kinds whose order changed. `had`: key -> JSON of what was sent. `json`: how to say a record as JSON (live.ts says
+// each once per push, so a person's pages showing the same sidebar share it).
+export function sideDiff(had: Map<string, string>, side: Pick<Side, "records">, json1: (r: unknown) => string = JSON.stringify): { put: Record<string, unknown>; del: string[] } {
   const put: Record<string, unknown> = {};
   const del: string[] = [];
   for (const [k, r] of Object.entries(side.records)) {
-    const json = JSON.stringify(r);
+    const json = json1(r);
     if (had.get(k) !== json) {
       put[k] = r;
       had.set(k, json);

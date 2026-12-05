@@ -31,23 +31,47 @@ export interface NameRef {
   title: string;
 }
 
-const endOf = (s: Named) => (s.state === "done" ? Date.parse(s.ended || s.updated) : Date.now());
+// When a thread ended, or NaN while it's open (it's around until now).
+const endedOf = (s: Named) => (s.state === "done" ? Date.parse(s.ended || s.updated) : NaN);
+// Each thread's start and end as numbers, once per list (a view's threads): every card on the feed asks for the names
+// around it, over every thread, and parsing both times of each for each card was most of what a feed update cost.
+const spans = new WeakMap<Named[], { n: number; first: Named; last: Named; start: Float64Array; ended: Float64Array }>();
+function spansOf(sessions: Named[]) {
+  const n = sessions.length;
+  const had = spans.get(sessions);
+  if (had && had.n === n && had.first === sessions[0] && had.last === sessions[n - 1]) return had;
+  const out = { n, first: sessions[0], last: sessions[n - 1], start: new Float64Array(n), ended: new Float64Array(n) };
+  for (let i = 0; i < n; i++) {
+    out.start[i] = Date.parse(sessions[i].started);
+    out.ended[i] = endedOf(sessions[i]);
+  }
+  spans.set(sessions, out);
+  return out;
+}
 
 // Each name around `from` (a thread, as the view has it), and the thread it means: name -> { id, agent, label, title }.
 export function namesNear(sessions: Named[], from: Named | null | undefined): Map<string, NameRef> {
   const names = new Map<string, NameRef>();
   if (!from?.id) return names;
+  const now = Date.now();
   const start = Date.parse(from.started);
-  const end = endOf(from);
-  const rank = (s: Named): [number, number, string] => [s.root && s.root === from.root ? 1 : 0, s.archived ? 0 : 1, s.updated || ""];
+  const fromEnded = endedOf(from);
+  const end = Number.isNaN(fromEnded) ? now : fromEnded;
+  // The same project, then still open, then the latest (ISO times compare as strings).
   const better = (a: Named, b: Named) => {
-    const x = rank(a);
-    const y = rank(b);
-    return x[0] - y[0] || x[1] - y[1] || String(x[2]).localeCompare(String(y[2]));
+    const root = (a.root && a.root === from.root ? 1 : 0) - (b.root && b.root === from.root ? 1 : 0);
+    if (root) return root;
+    const open = (a.archived ? 0 : 1) - (b.archived ? 0 : 1);
+    if (open) return open;
+    const x = a.updated || "";
+    const y = b.updated || "";
+    return x < y ? -1 : x > y ? 1 : 0;
   };
   const best = new Map<string, Named>();
-  for (const s of sessions) {
-    if (s.id === from.id || !s.label || Date.parse(s.started) > end || endOf(s) < start) continue;
+  const t = spansOf(sessions);
+  for (let i = 0; i < sessions.length; i++) {
+    const s = sessions[i];
+    if (s.id === from.id || !s.label || t.start[i] > end || (Number.isNaN(t.ended[i]) ? now : t.ended[i]) < start) continue;
     const had = best.get(s.label);
     if (!had || better(s, had) > 0) best.set(s.label, s);
   }
@@ -69,8 +93,13 @@ export function namesNear(sessions: Named[], from: Named | null | undefined): Ma
 // address), as an object.
 export function namesIn(names: Map<string, NameRef>, texts: unknown[]): Record<string, NameRef> {
   if (!names.size) return {};
-  const re = new RegExp(`(^|[^\\w/.@-])(${[...names.keys()].sort((a, b) => b.length - a.length).map(reEsc).join("|")})(?![\\w/-])`, "g");
+  // Only the names its words have at all go in the pattern: one made of every name around it (hundreds, with many
+  // threads open) was made again for each card on every update.
+  const words = texts.map((t) => String(t || "")).filter(Boolean);
+  const some = [...names.keys()].filter((n) => words.some((w) => w.includes(n)));
+  if (!some.length) return {};
+  const re = new RegExp(`(^|[^\\w/.@-])(${some.sort((a, b) => b.length - a.length).map(reEsc).join("|")})(?![\\w/-])`, "g");
   const out: Record<string, NameRef> = {};
-  for (const t of texts) for (const m of String(t || "").matchAll(re)) out[m[2]] = names.get(m[2]);
+  for (const t of words) for (const m of t.matchAll(re)) out[m[2]] = names.get(m[2]);
   return out;
 }

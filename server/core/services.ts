@@ -4,7 +4,6 @@
 
 import path from "node:path";
 import { createLive } from "../live.ts";
-import { sideOf } from "../side.ts";
 import { createConnectors } from "../integrations/connectors.ts";
 import { createDashboards } from "../dashboards.ts";
 import { createSecrets } from "../secrets.ts";
@@ -17,7 +16,7 @@ import { createSearch } from "../search.ts";
 import { PUBLIC_URL, SERVER_HOME } from "../config.ts";
 import { accounts, commit, firstAdmin, log, relay, state, storage, store } from "./state.ts";
 import { keptOff, ownerOf } from "./refs.ts";
-import { feedSeen, signedInNow, threadSeen, viewOnce } from "../api/views.ts";
+import { feedSeen, sideOnce, signedInNow, threadSeen } from "../api/views.ts";
 import { boxMates, cloudLink, cloudPayer } from "../api/machines.ts";
 import { taskId } from "../api/tasks.ts";
 import { pageOwner } from "../api/pages.ts";
@@ -30,22 +29,33 @@ export let news: ReturnType<typeof createNews> | null = null; // threads' news f
 // What changed goes to the open pages (live.ts) 80 ms later; what's only what threads are doing this moment (a
 // step, which machines send all the time while their agents work) at most once a second. `all`: what changed isn't
 // a machine's (the relay says which of its things changed: liveHeard), so the pages look again at all they show.
+// A push waits twice as long as the last one took after it ended, so pushes take at most a third of the server's
+// time however busy it gets (with thousands of threads one takes tens of milliseconds, and machines report several
+// times a second): what changed meanwhile goes in the next one.
 const PUSH_MS = 80;
 const STEPS_MS = 1000;
 let pushTimer = null;
 let pushDue = 0;
 let pushedAt = 0;
+let pushEnded = 0;
+let pushTook = 0;
 export function pushLive({ steps = false, all = true } = {}) {
   if (all) live.mark({ all: true });
-  const due = Math.max(Date.now() + PUSH_MS, steps ? pushedAt + STEPS_MS : 0);
+  const due = Math.max(Date.now() + PUSH_MS, steps ? pushedAt + STEPS_MS : 0, pushEnded + 2 * pushTook);
   if (pushTimer && pushDue <= due) return;
   clearTimeout(pushTimer);
   pushDue = due;
   pushTimer = setTimeout(() => {
     pushTimer = null;
     pushedAt = Date.now();
+    const t = performance.now();
     // What each person may see, made once however many of their pages look.
-    live.flush({ views: new Map() });
+    try {
+      live.flush({ views: new Map() });
+    } finally {
+      pushTook = performance.now() - t;
+      pushEnded = Date.now();
+    }
   }, due - Date.now());
 }
 // Full-text search index over server entities and device transcripts (search.db).
@@ -58,7 +68,7 @@ store.onChange((op) => {
 });
 
 // Each open page's own stream of what changed in what it shows.
-export const live = createLive({ threadOf: threadSeen, deviceOf: (id) => relay.resolve(id)?.D.id || null, feedOf: feedSeen, sideOf: (req, ctx) => sideOf(viewOnce(req, ctx)), whoIs: signedInNow });
+export const live = createLive({ threadOf: threadSeen, deviceOf: (id) => relay.resolve(id)?.D.id || null, feedOf: feedSeen, sideOf: sideOnce, whoIs: signedInNow });
 
 // Connectors (Linear, …) fill their owner's Tasks. Each is one person's own, with their own API key, and everyone's
 // are kept in the database, their keys sealed with AGENTBOOK_SECRET_KEY; see connectors.ts and secrets.ts.

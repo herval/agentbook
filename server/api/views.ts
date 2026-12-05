@@ -4,7 +4,7 @@
 import path from "node:path";
 import { agentPublic, detailFor, pageFor, viewFor } from "../policy.ts";
 import { feedOf, feedParams } from "../feed.ts";
-import { rowOf } from "../side.ts";
+import { rowOf, sideOf, type Side } from "../side.ts";
 import { namesIn, namesNear } from "../names.ts";
 import { workspacesOf } from "../feed.ts";
 import { bellLine } from "../news.ts";
@@ -157,11 +157,13 @@ interface View {
   // For this page's own person: what wants a look in how it links their machines (server/mesh.ts status), or null.
   mesh_trouble?: string | null;
 }
-// What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, and
-// the messages each search found.
+// What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, their
+// sidebar, the cards their feeds show (by person, then by the thread each is of), and the messages each search found.
 interface PushMemo {
   who?: Map<string, User | null>;
   views?: Map<string, View>;
+  sides?: Map<string, Side>;
+  cards?: Map<string, WeakMap<object, FeedQ["records"][string]>>;
   searches?: Map<string, ReturnType<typeof searchMessages>>;
 }
 const isStart = <C extends { kind: string; args: Record<string, unknown> }>(c: C): c is C & { args: StartArgs } => c.kind === "post.start";
@@ -535,6 +537,12 @@ export function viewOnce(req: Viewer, ctx: PushMemo = {}): View {
   if (!views.has(req.user.id)) views.set(req.user.id, viewForReq(req));
   return views.get(req.user.id);
 }
+// A person's sidebar (side.ts), made once per push from their view, however many of their pages show it.
+export function sideOnce(req: Viewer, ctx: PushMemo = {}): Side {
+  const sides = (ctx.sides ||= new Map<string, Side>());
+  if (!sides.has(req.user.id)) sides.set(req.user.id, sideOf(viewOnce(req, ctx)));
+  return sides.get(req.user.id);
+}
 // Contacts' things from other agentbooks that reach a person's feed (./people-things.ts): kept out of the view, which
 // agents read.
 export const theirFeeds: ((req: Viewer) => TheirCard[])[] = [];
@@ -553,12 +561,18 @@ export function feedSeen(req: Viewer, params: ReturnType<typeof feedParams>, ctx
   const card = (s: Thread): ThreadCard => ({ ...guestsCard(req, s), workspaces: ws.of(s), names: namesIn(namesNear(v.sessions, s), [s.text, ...(s.updates || []).map((u) => u.text), ...(s.last_messages || []).map((m) => m.text)]), runs: cardRuns(req, s) });
   const open = new Map<string, Question[]>();
   for (const q of v.questions) if (!q.answered) open.set(q.post, [...(open.get(q.post) || []), q]);
+  // A thread's card, once per push for each person, however many of their pages show it (by the view's own thread,
+  // which their pages' feeds share).
+  const cards = (ctx.cards ||= new Map()).get(req.user.id) || ctx.cards.set(req.user.id, new WeakMap()).get(req.user.id);
   const record = (k: string): FeedQ["records"][string] | null => {
     const it = byKey.get(k);
     if (!it) return null;
+    if (it.kind !== "thread") return it.x;
+    if (cards.has(it.x)) return cards.get(it.x);
     // A thread of a person's own is its card already; what it asks is its guests'.
-    if (it.kind === "thread" && it.x.talk) return { ...it.x, questions: (it.x.guests || []).filter((g) => !g.removed).flatMap((g) => open.get(g.id) || []) };
-    return it.kind === "thread" ? { ...card(it.x), questions: open.get(it.x.id) || [] } : it.x;
+    const r = it.x.talk ? { ...it.x, questions: (it.x.guests || []).filter((g) => !g.removed).flatMap((g) => open.get(g.id) || []) } : { ...card(it.x), questions: open.get(it.x.id) || [] };
+    cards.set(it.x, r);
+    return r;
   };
   return { ...f, record, live: (id: string) => v.live[id] ?? null };
 }

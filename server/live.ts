@@ -380,9 +380,18 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
     dirty = fresh();
     if (!pages.size || (!d.all && !d.devices.size && !d.threads.size)) return;
     check(ctx);
+    // Each record as JSON once in this push: a person's pages get the same records (sideOf and feedOf make them once
+    // for all of them), and nothing changes them while it runs.
+    const said = new WeakMap<object, string>();
+    const json = (r: unknown) => {
+      if (r === null || typeof r !== "object") return JSON.stringify(r ?? null);
+      let j = said.get(r);
+      if (j === undefined) said.set(r, (j = JSON.stringify(r)));
+      return j;
+    };
     for (const p of pages.values()) {
-      if (d.view && p.slots.has("side") && sideOf) flushSide(p, p.slots.get("side"), ctx);
-      if (d.view && p.slots.has("feed") && feedOf) flushFeed(p, p.slots.get("feed"), ctx);
+      if (d.view && p.slots.has("side") && sideOf) flushSide(p, p.slots.get("side"), ctx, json);
+      if (d.view && p.slots.has("feed") && feedOf) flushFeed(p, p.slots.get("feed"), ctx, json);
       const s = p.slots.get("open");
       if (!s || !(d.all || d.threads.has(s.id) || d.devices.has(deviceOf(s.id)))) continue;
       const t = threadOf(p.req, s.id);
@@ -428,9 +437,9 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
   }
 
   // The chrome a page shows, made again: what's different from what it has.
-  function flushSide(p: LivePage<R>, s: SideSlot, ctx: C) {
+  function flushSide(p: LivePage<R>, s: SideSlot, ctx: C, json: (r: unknown) => string) {
     const side = sideOf(p.req, ctx);
-    const { put, del } = sideDiff(s.had, side);
+    const { put, del } = sideDiff(s.had, side, json);
     const out: SideEvent = { v: s.v };
     if (Object.keys(put).length) out.put = put;
     if (del.length) out.del = del;
@@ -452,7 +461,7 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
   // The feed a page shows, made again: the cards it shows stay where they are and change in place; one that left it
   // goes; a thread takes the place of the start it came from; a start goes on top. What else came in above where it
   // has got to is new: the page says how many, and asks for them.
-  function flushFeed(p: LivePage<R>, s: FeedSlot, ctx: C) {
+  function flushFeed(p: LivePage<R>, s: FeedSlot, ctx: C, json1: (r: unknown) => string) {
     const f = feedOf(p.req, s.params, ctx);
     const listed = new Map(f.list.map((it) => [it.key, it]));
     const out: FeedEvent = { v: s.v };
@@ -482,7 +491,7 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
     for (const k of s.sent.keys()) if (!has.has(k)) s.sent.delete(k);
     for (const k of shown) {
       const r = f.record(k);
-      const json = JSON.stringify(r ?? null);
+      const json = json1(r);
       if (s.sent.get(k) === json) continue;
       s.sent.set(k, json);
       (out.records ||= {})[k] = r;
