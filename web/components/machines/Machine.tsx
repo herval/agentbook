@@ -77,8 +77,8 @@ export function SignState({ name, signs, here, then }: { name: string; signs: bo
     );
   if (here)
     return (
-      <span className="chip sign-chip" title="Its server is on it, so it takes what that server sends unsigned">
-        Its own server
+      <span className="chip sign-chip" title="It runs its own agentbook page, and takes what that page sends without your passkey">
+        Runs its own page
       </span>
     );
   return (
@@ -950,7 +950,7 @@ export function MachineGate({ m, reload }: { m: MachineFull; reload: Reload }) {
               )
             </>
           ) : g.server_here ? (
-            "not needed from its own page: its server is on it"
+            "not needed: its own page runs on it"
           ) : (
             <>
               not yet: it takes nothing that can run something until it keeps your passkeys <SignState name={m.name} signs={false} here={false} then={reload} />

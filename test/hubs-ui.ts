@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Your machines' roles on the Machines tab, in a real browser (web/components/people/MachineAgents.tsx, HubSwitch in
-// Machines.tsx; design/hubs-and-spokes.md). With no list signed, each card says Not set; pressing one asks "Make it
-// your hub?", and a second press asks this page to sign [it]. Signed, each card says Hub or Spoke, a machine your hubs
-// lack changes of says so, and a spoke's page shows its role without a button.
+// Machines.tsx; design/hubs-and-spokes.md). Each card has two options, Hub and Spoke. With no list signed neither is
+// picked, and picking Hub asks this page to sign [that machine] (your passkey is the confirmation). Signed, the card's
+// role is picked; a machine your hubs lack changes of says so; the last hub can't be made a spoke; and a spoke's page
+// shows the roles without letting you change them. The chips say what they mean in plain words.
 // What the page is answered about your machines is the browser's (Fetch), as a page linked to others has them:
 // test/hubs.ts checks what the server says and does for real.
 // Run: node test/hubs-ui.ts
@@ -124,10 +125,14 @@ async function connectChrome() {
   };
 }
 
-// A machine's card, and its role chip's text and whether it's a button.
+// A machine's card; its role options, the role they show (hub, spoke or unset), and pressing one.
 const card = (name: string) => `document.querySelector('.machine-card[aria-label=${JSON.stringify(name)}]')`;
-const chip = (name: string) => `(${card(name)}?.querySelector('.machine-card-title [data-role]') || null)`;
-const chipText = (name: string) => `${chip(name)}?.textContent || ''`;
+const seg = (name: string) => `${card(name)}?.querySelector('.row-acts [data-role]')`;
+const roleOf = (name: string) => `${seg(name)}?.dataset.role || ''`;
+const options = (name: string) => `[...(${seg(name)}?.querySelectorAll('button') || [])].map((b) => b.textContent + (b.getAttribute('aria-checked') === 'true' ? '*' : '') + (b.disabled ? '-' : '')).join(' ')`;
+const press = (name: string, label: string) => `[...(${seg(name)}?.querySelectorAll('button') || [])].find((b) => b.textContent === ${JSON.stringify(label)})?.click()`;
+const cardText = (name: string) => `${card(name)}?.textContent || ''`;
+const TOAST = "document.querySelector('.toast')?.textContent || ''";
 const NOTE = "document.querySelector('[data-hubs-note]')?.textContent || ''";
 
 try {
@@ -141,11 +146,12 @@ try {
   const at = new Date().toISOString();
   const devices = [
     { id: "d1", name: "hervalm5", created: at, online: true },
-    { id: "d2", name: "brick-3-sandbox", created: at, online: true },
+    { id: "d2", name: "brick-3-sandbox", created: at, online: true, signs: false, server_here: true },
     { id: "d3", name: "brick-3-herval", created: at, online: true, sent: { hervalm5: { behind: 3, all_at: null } } },
   ];
   let hubs: Json = { signed: null, here: "hub", can: true, machines: [{ id: "m1", name: "hervalm5", hub: true, page: true }, { id: "m2", name: "brick-3-sandbox", hub: true, page: true }, { id: "m3", name: "brick-3-herval", hub: false, page: false }] };
-  fakes.set("GET /api/people/herval", () => ({ json: { ...real, status: undefined, cookie: undefined, devices, hubs } }));
+  const door = { ...(real.door || {}), machine: "brick-3-sandbox", state: "up" };
+  fakes.set("GET /api/people/herval", () => ({ json: { ...real, status: undefined, cookie: undefined, devices, hubs, door } }));
   const signed: Json[] = [];
   fakes.set("POST /api/mesh/hubs", (body) => {
     const b = JSON.parse(body || "{}");
@@ -157,33 +163,48 @@ try {
   const browser = await connectChrome();
   const tab = await browser.openTab(cookie);
 
-  // ---------- no list signed: Not set on each card ----------
+  // ---------- no list signed: Hub and Spoke on each card, neither picked ----------
   await tab.go("#/people/herval/machines");
   check(await until(() => tab.js(`!!${card("brick-3-herval")}`)), "the Machines tab has a card for each machine");
-  check(await until(async () => (await tab.js(chipText("hervalm5"))) === "Not set"), `hervalm5's card says Not set (${await tab.js(chipText("hervalm5"))})`);
-  check((await tab.js(chipText("brick-3-sandbox"))) === "Not set" && (await tab.js(chipText("brick-3-herval"))) === "Not set", "and so do the others");
-  check(/No hub yet/.test(String(await tab.js(NOTE))), `the tab says no hub is picked yet (${await tab.js(NOTE)})`);
-  check(/3 changes not on hervalm5 yet/.test(String(await tab.js(`${card("brick-3-herval")}?.textContent || ''`))), "a machine says how many changes a hub lacks");
-  await tab.shot("hubs-not-set");
+  check(await until(async () => (await tab.js(options("hervalm5"))) === "Hub Spoke"), `hervalm5's card offers Hub and Spoke, neither picked (${await tab.js(options("hervalm5"))})`);
+  check((await tab.js(roleOf("brick-3-sandbox"))) === "unset" && (await tab.js(roleOf("brick-3-herval"))) === "unset", "and so do the others");
+  check(/No hub picked yet/.test(String(await tab.js(NOTE))), `the tab says no hub is picked yet (${await tab.js(NOTE)})`);
+  check(/3 changes not on hervalm5 yet/.test(String(await tab.js(cardText("brick-3-herval")))), "a machine says how many changes a hub lacks");
+  const sandbox = String(await tab.js(cardText("brick-3-sandbox")));
+  check(/Contacts reach you here/.test(sandbox) && /Runs its own page/.test(sandbox) && !/door|Its own server/.test(sandbox), `its chips say what they mean (${sandbox.slice(0, 120)})`);
+  await tab.shot("hubs-unset");
 
-  // ---------- pick hervalm5: asks, then signs [it] ----------
-  await tab.js(`${chip("hervalm5")}.click()`);
-  check(await until(async () => /Make hervalm5 your hub\? The others become spokes/.test(String(await tab.js(chipText("hervalm5"))))), "the first press asks to make it your hub");
-  check(!signed.length, "and signs nothing yet");
-  await tab.shot("hubs-make-hub");
-  await tab.js(`${chip("hervalm5")}.click()`);
-  check(await until(() => Promise.resolve(signed.length === 1)), "the second press asks this page to sign the list");
+  // ---------- Hub on hervalm5: one press asks this page to sign [it] ----------
+  await tab.js(press("hervalm5", "Hub"));
+  check(await until(() => Promise.resolve(signed.length === 1)), "picking Hub asks this page to sign the list");
   check(JSON.stringify(signed[0]?.hubs) === JSON.stringify(["m1"]), `with hervalm5 alone on it (${JSON.stringify(signed[0])})`);
-  check(await until(async () => (await tab.js(chipText("hervalm5"))) === "Hub"), `then hervalm5 says Hub (${await tab.js(chipText("hervalm5"))})`);
-  check(await until(async () => (await tab.js(chipText("brick-3-sandbox"))) === "Spoke" && (await tab.js(chipText("brick-3-herval"))) === "Spoke"), "and the others Spoke");
+  check(await until(async () => (await tab.js(options("hervalm5"))) === "Hub* Spoke"), `then hervalm5 has Hub picked (${await tab.js(options("hervalm5"))})`);
+  check(await until(async () => (await tab.js(roleOf("brick-3-sandbox"))) === "spoke" && (await tab.js(roleOf("brick-3-herval"))) === "spoke"), "and the others Spoke");
   check(/A new machine is a spoke/.test(String(await tab.js(NOTE))), `the tab says what hubs and spokes are (${await tab.js(NOTE)})`);
   await tab.shot("hubs-signed");
 
-  // ---------- a spoke's page: its role, no button ----------
+  // On a phone, too: the options fit on each card.
+  const phone = await browser.openTab(cookie, 390, 844);
+  await phone.go("#/people/herval/machines");
+  check(await until(async () => (await phone.js(`(${seg("brick-3-herval")}?.getBoundingClientRect().right || 999) <= 390`)) === true), "on a phone the options fit on the card");
+  await phone.shot("hubs-phone");
+
+  // ---------- your only hub can't become a spoke ----------
+  await tab.js(press("hervalm5", "Spoke"));
+  check(await until(async () => /Keep at least one hub/.test(String(await tab.js(TOAST)))), "Spoke on your only hub says to keep one");
+  check(signed.length === 1, "and signs nothing");
+
+  // ---------- Hub on a second machine: both on the list ----------
+  await tab.js(press("brick-3-sandbox", "Hub"));
+  check(await until(() => Promise.resolve(signed.length === 2)), "Hub on another machine signs again");
+  check(JSON.stringify(signed[1]?.hubs) === JSON.stringify(["m1", "m2"]), `with both hubs on it (${JSON.stringify(signed[1])})`);
+  check(await until(async () => (await tab.js(roleOf("brick-3-sandbox"))) === "hub"), "and brick-3-sandbox is a hub");
+
+  // ---------- a spoke's page: the roles, not to change ----------
   hubs = { ...hubs, here: "spoke", can: false };
   await tab.go("#/people/herval/machines");
   check(await until(async () => /This machine is a spoke/.test(String(await tab.js(NOTE)))), "a spoke's page says it's a spoke");
-  check((await tab.js(`!!${card("hervalm5")}?.querySelector('.machine-card-title .chip--btn')`)) === false && (await tab.js(chipText("hervalm5"))) === "Hub", "and shows each role without a button");
+  check(await until(async () => (await tab.js(options("hervalm5"))) === "Hub*- Spoke-"), `and shows each role, not to change (${await tab.js(options("hervalm5"))})`);
 } finally {
   ws?.close();
   try {

@@ -706,8 +706,8 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
               {hubs.here === "spoke"
                 ? "This machine is a spoke: its page keeps only its own threads. Change roles on a hub's page."
                 : hubs.signed
-                  ? "Hubs get every machine's threads and work; a spoke keeps only its own. A new machine is a spoke until you make it a hub."
-                  : "No hub yet: every page gets your machines' threads, without their work. Press Not set on a machine to make it your hub."}
+                  ? "A hub gets every machine's threads and work; a spoke keeps only its own. A new machine is a spoke until you make it a hub."
+                  : "No hub picked yet: every page gets your machines' threads, without their work. Pick Hub on the machine that should keep everything; the others become spokes."}
             </p>
           )}
         </div>
@@ -742,14 +742,13 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
                   <span>{name}</span>
                   {machineStatusChip(online, cloud)}
                   {name === data?.machine && <span className="chip">This machine</span>}
-                  {hubs && hubId && <HubSwitch hubs={hubs} id={hubId} reload={reload} />}
                   {cloud && <MachineCloudChip cloud={cloud} />}
                   {runsDoor && (
-                    <span className="chip" title="People on other agentbooks reach you through your door, which runs on this machine.">
-                      Runs your door
+                    <span className="chip" title="People on other agentbooks reach you through this machine: your invite link points here.">
+                      Contacts reach you here
                     </span>
                   )}
-                  {device?.linked ? <LinkedState name={device.name} linked={device.linked} then={reload} /> : device?.signs != null ? <SignState name={device.name} signs={device.signs} here={!!device.server_here} then={reload} /> : null}
+                  {device?.linked ? <LinkedState name={device.name} linked={device.linked} then={reload} /> : device?.signs != null && name !== data?.machine ? <SignState name={device.name} signs={device.signs} here={!!device.server_here} then={reload} /> : null}
                 </h3>
                 {hasMeta && (
                   <div className="machine-meta">
@@ -780,6 +779,7 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
                 </div>
               </div>
               <div className="row-acts">
+                {hubs && hubId && <HubSwitch hubs={hubs} id={hubId} reload={reload} />}
                 {cloud && !online && !cloud.waking && <WakeButton name={name} reload={reload} />}
                 {device && (device.linked ? <Unlink d={device} reload={reload} /> : <Disconnect d={device} reload={reload} />)}
                 <FoldButton name={name} folded={!!folded[name]} onToggle={() => setFolded((old) => ({ ...old, [name]: !old[name] }))} />

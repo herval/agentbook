@@ -80,39 +80,48 @@ export function RetryLinks({ reload }: { reload: () => unknown }) {
   );
 }
 
-// A machine's role (design/hubs-and-spokes.md): a hub gets every machine's threads; a spoke keeps only its own. On a
-// hub's page it switches, with one passkey signature for all your machines; making a machine a spoke asks first, as its
-// page then drops every other machine's threads.
+// A machine's role (design/hubs-and-spokes.md), as two options: a hub gets every machine's threads, with their work;
+// a spoke keeps only its own. With no list signed yet, neither is picked; picking Hub then makes that machine your one
+// hub, the others spokes until you make them hubs too. Your passkey signs the new list for all your machines, which is
+// the confirmation. On a spoke's page it only shows the role.
 export function HubSwitch({ hubs, id, reload }: { hubs: HubsView; id: string; reload: () => unknown }) {
   const m = hubs.machines.find((x) => x.id === id);
-  const [sure, setSure] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"hub" | "spoke" | null>(null);
   if (!m) return null;
-  // None signed yet: your machines share as they did before there were hubs, and the first one you pick is your hub,
-  // the others spokes until you make them hubs too.
-  const unset = !hubs.signed;
-  const tip = unset
-    ? "Not set: until you pick a hub, every page gets your machines' threads, without their work, and nothing else"
-    : m.hub
-      ? "A hub: it gets every machine's threads, with their work and files, and their pages, notes, routines and tasks"
-      : "A spoke: it keeps only its own threads and records, and gets nothing of your other machines'";
-  if (!hubs.can) return <span data-role className={`chip${m.hub && !unset ? " chip--done" : ""}`} title={`${tip}. Change it on a hub's page.`}>{unset ? "Not set" : m.hub ? "Hub" : "Spoke"}</span>;
-  const change = async () => {
-    const want = unset ? [id] : hubs.machines.filter((x) => (x.id === id ? !x.hub : x.hub)).map((x) => x.id);
+  const role = !hubs.signed ? null : m.hub ? "hub" : "spoke";
+  const tips = {
+    hub: "Hub: gets every machine's threads, with their work and files, and their pages, notes, routines and tasks",
+    spoke: "Spoke: keeps only its own threads and records, and gets nothing of your other machines'",
+  };
+  const pick = async (to: "hub" | "spoke") => {
+    if (to === role || busy) return;
+    const want =
+      to === "hub" ? (role === null ? [id] : hubs.machines.filter((x) => x.hub || x.id === id).map((x) => x.id)) : hubs.machines.filter((x) => x.hub && x.id !== id).map((x) => x.id);
     if (!want.length) return void toast("Keep at least one hub: it's where your machines' threads are kept.");
-    if ((unset || m.hub) && !sure) return setSure(true);
-    setBusy(true);
+    setBusy(to);
     const r = await post<{ hubs?: string[] }>("/api/mesh/hubs", { hubs: want });
-    setBusy(false);
-    setSure(false);
+    setBusy(null);
     if (!r.ok) return;
-    toast(unset ? `${m.name} is your hub now: your other machines are spokes until you make them hubs.` : m.hub ? `${m.name} is a spoke now: it keeps only its own threads.` : `${m.name} is a hub now: it gets every machine's threads.`);
+    toast(to === "spoke" ? `${m.name} is a spoke now: it keeps only its own threads.` : role === null ? `${m.name} is your hub now. Your other machines are spokes.` : `${m.name} is a hub now: it gets every machine's threads.`);
     reload();
   };
   return (
-    <button data-role className={`chip chip--btn${m.hub && !unset ? " chip--done" : ""}`} type="button" disabled={busy} title={`${tip}. ${unset ? "Make it your hub" : m.hub ? "Make it a spoke" : "Make it a hub"}.`} onClick={change}>
-      {busy ? "Signing…" : sure ? (unset ? `Make ${m.name} your hub? The others become spokes` : `Make it a spoke? Its page drops the others' threads`) : unset ? "Not set" : m.hub ? "Hub" : "Spoke"}
-    </button>
+    <div className="seg" role="radiogroup" aria-label={`${m.name}'s role`} data-role={role || "unset"}>
+      {(["hub", "spoke"] as const).map((r) => (
+        <button
+          key={r}
+          type="button"
+          role="radio"
+          aria-checked={role === r}
+          className={role === r ? "is-on" : ""}
+          disabled={!hubs.can || !!busy}
+          title={hubs.can ? tips[r] : `${tips[r]}. Change it on a hub's page.`}
+          onClick={() => pick(r)}
+        >
+          {busy === r ? "Signing…" : r === "hub" ? "Hub" : "Spoke"}
+        </button>
+      ))}
+    </div>
   );
 }
 
