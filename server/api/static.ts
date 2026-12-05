@@ -1,5 +1,7 @@
+import crypto from "node:crypto";
 import { WEB as GITHUB_WEB } from "../integrations/github-app.ts";
 import { sent, webAssets, webStamp } from "../web-assets.ts";
+import type { WebAsset } from "../web-assets.ts";
 import { CONTACT, OPERATOR, PREVIEW_URL, PUBLIC_URL } from "../config.ts";
 import { fail } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
@@ -53,16 +55,31 @@ export async function serveStatic(req: Req, res: Res, pathname) {
   }
   const a = assets.get(file);
   if (!a) return fail(res, 404, "Not found");
-  // Fonts are kept a day, and a page widget's sandboxed frame (an opaque origin) may read them: they're public.
+  // Fonts are kept a day, and a page widget's sandboxed frame (an opaque origin) may read them: they're public. The
+  // rest is asked for again on every load (no-cache), and what the browser already has comes back as a 304 by its tag:
+  // the code is 2 MB (660 KB sent), which a phone fetched and compiled again each time it opened the page.
   const out = sent(a, req.headers["accept-encoding"]);
+  const fonts = file.startsWith("fonts/");
+  const tag = `"${tagOf(a)}${out.gzip ? "-gz" : ""}"`;
+  const cache = { "cache-control": fonts ? "public, max-age=86400" : "no-cache", etag: tag, vary: "accept-encoding" };
+  if (!fonts && req.headers["if-none-match"] === tag) {
+    res.writeHead(304, cache);
+    return res.end();
+  }
   res.writeHead(200, {
     "content-type": a.type,
-    "cache-control": file.startsWith("fonts/") ? "public, max-age=86400" : "no-store",
+    ...cache,
     ...(out.gzip ? { "content-encoding": "gzip" } : {}),
-    vary: "accept-encoding",
     ...head,
-    ...(file.startsWith("fonts/") ? { "access-control-allow-origin": "*" } : {}),
+    ...(fonts ? { "access-control-allow-origin": "*" } : {}),
     "referrer-policy": "same-origin",
   });
   res.end(out.body);
+}
+// A file's tag: its body's hash, made once per build (a rebuilt file is a new WebAsset, with a new tag).
+const tags = new WeakMap<WebAsset, string>();
+function tagOf(a: WebAsset): string {
+  let t = tags.get(a);
+  if (!t) tags.set(a, (t = crypto.createHash("sha256").update(a.body).digest("base64url").slice(0, 22)));
+  return t;
 }

@@ -181,6 +181,9 @@ try {
   const appRes = await fetch(URL + "/app.js");
   const appJs = await appRes.text();
   check(appRes.ok && /^text\/javascript/.test(appRes.headers.get("content-type")) && appJs.length > 100_000 && !/^import /m.test(appJs) && /src="\/app\.js"/.test(await (await fetch(URL + "/")).text()), "the page goes out as one script, built from web/, with none of its types");
+  const appTag = appRes.headers.get("etag");
+  const appAgain = await fetch(URL + "/app.js", { headers: { "if-none-match": appTag || "" } });
+  check(appRes.headers.get("cache-control") === "no-cache" && !!appTag && appAgain.status === 304 && !(await appAgain.text()), "a browser that has the script asks again on each load and gets a 304, not all of it");
   check((await fetch(URL + "/api/q/side")).status === 401, "the page's data needs someone signed in");
   const setup = await fetch(URL + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "tester" }) });
   COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
