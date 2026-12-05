@@ -167,8 +167,6 @@ check((await text('[data-sub-card="w:ea3"] .subx-steps')).includes("Executable d
 
 /* ---------- quail: a side thread ---------- */
 
-// ⌘Enter sends (Ctrl+Enter off a Mac): Enter alone is a new line. CDP's modifiers: 4 is Meta, 2 Control.
-const SEND_MOD = process.platform === "darwin" ? 4 : 2;
 const QUAIL = "quail-0000-4000-8000-demo-quail";
 const IBIS = "ibis-0000-4000-8000-demo-ibis";
 check(await load(`/threads/${QUAIL}`, `!!document.querySelector('.side-mark [data-sub-card="${IBIS}"]')`), "what you sent on the side has its thread's card under it");
@@ -181,8 +179,8 @@ const box = `[data-sub-card="${IBIS}"] [data-sub-ask="${IBIS}"] textarea`;
 check((await js<string>(`document.querySelector(${JSON.stringify(box)})?.placeholder`)) === "Write to ibis", "its box writes to ibis");
 await click(box);
 await cdp("Input.insertText", { text: "Does DOMPurify keep the frame's links?" });
-await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: SEND_MOD });
-await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: SEND_MOD });
+await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
 let landed = false;
 for (let i = 0; i < 50 && !landed; i++) {
   await sleep(200);
@@ -237,8 +235,8 @@ const gbox = `[data-sub-card="${PIPER}"] [data-sub-ask="${PIPER}"] textarea`;
 check((await js<string>(`document.querySelector(${JSON.stringify(gbox)})?.placeholder`)) === "Write to piper", "its box writes to piper");
 await click(gbox);
 await cdp("Input.insertText", { text: "Split it into its own migration" });
-await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: SEND_MOD });
-await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: SEND_MOD });
+await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
 let toGuest = false;
 for (let i = 0; i < 50 && !toGuest; i++) {
   await sleep(200);
@@ -248,39 +246,31 @@ for (let i = 0; i < 50 && !toGuest; i++) {
 check(toGuest, "what you write there goes to piper itself");
 if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from((await cdp("Page.captureScreenshot", { format: "png", clip: await js(`(() => { const r = document.querySelector('[data-sub-card="${PIPER}"]').closest('.cmt').previousElementSibling.getBoundingClientRect(); const b = document.querySelector('[data-sub-card="${PIPER}"]').getBoundingClientRect(); return { x: r.left - 10, y: r.top + scrollY - 10, width: Math.max(r.width, b.width) + 60, height: b.bottom - r.top + 20, scale: 1 }; })()`) })).result.data, "base64"));
 
-/* ---------- a reply box: Enter is a new line, ⌘Enter sends ---------- */
+/* ---------- a reply box: Enter sends on a computer, and is a new line on a phone ---------- */
 
 const rbox = `form[data-comment="${EGRET}"] ab-box`;
+const enter = async () => {
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+  await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+};
+const boxValue = () => js<string>(`document.querySelector(${JSON.stringify(rbox)}).value`);
 check(await load(`/threads/${EGRET}`, `!!document.querySelector(${JSON.stringify(rbox)})`), "egret has its reply box");
 await click(rbox);
 await cdp("Input.insertText", { text: "Check the index first" });
-await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
-await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+await enter();
+check(await until(`!document.querySelector(${JSON.stringify(rbox)}).value`), "on a computer, Enter sends it");
+// A finger for a pointer, as a phone's: (pointer: coarse).
+await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+check(await js(`matchMedia("(pointer: coarse)").matches`), "touch, as a phone has it");
+await click(rbox);
+await cdp("Input.insertText", { text: "Check the index first" });
+await enter();
 await cdp("Input.insertText", { text: "then run it" });
 await sleep(400);
-check((await js<string>(`document.querySelector(${JSON.stringify(rbox)}).value`)) === "Check the index first\nthen run it", "Enter in a reply box is a new line, and doesn't send it");
-await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: SEND_MOD });
-await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: SEND_MOD });
-check(await until(`!document.querySelector(${JSON.stringify(rbox)}).value`), "⌘Enter sends it");
-
-// While it works, ⌘Enter is Enqueue, as the button is, and ⌥Enter Send now: holding ⌥ shows Send now on the button,
-// ⌘ alone shows nothing. CDP's modifiers: 1 is Alt.
-const pform = `form[data-comment="${PIPER}"]`;
-const mod = (type: string, key: string, code: string, vk: number, modifiers: number) => cdp("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk, modifiers });
-check(await load(`/threads/${PIPER}`, `!!document.querySelector('${pform}.is-queueing ab-box')`), "piper, working, queues what you write");
-await click(`${pform} ab-box`);
-await mod("rawKeyDown", "Alt", "AltLeft", 18, 1);
-check(await until(`document.body.classList.contains('now-held')`, 2e3), "holding ⌥ shows Send now on its button");
-await mod("keyUp", "Alt", "AltLeft", 18, 0);
-check(await until(`!document.body.classList.contains('now-held')`, 2e3), "and letting go of it puts Enqueue back");
-const [cmdKey, cmdCode, cmdVk] = SEND_MOD === 4 ? ["Meta", "MetaLeft", 91] : ["Control", "ControlLeft", 17];
-await mod("rawKeyDown", cmdKey, cmdCode, cmdVk, SEND_MOD);
-await sleep(400);
-check(await js(`!document.body.classList.contains('now-held') && !document.body.classList.contains('side-held')`), "holding ⌘ alone leaves the button as it is");
-await mod("keyUp", cmdKey, cmdCode, cmdVk, 0);
-await click(`${pform} [data-send-menu]`);
-const kbd = (how: string) => text(`${pform} .q-menu [data-how="${how}"] kbd`);
-check((await kbd("queue")) === (SEND_MOD === 4 ? "⌘↵" : "Ctrl+↵") && (await kbd("now")) === (SEND_MOD === 4 ? "⌥↵" : "Alt+↵"), "its menu says ⌘↵ for Enqueue and ⌥↵ for Send now");
+check((await boxValue()) === "Check the index first\nthen run it", "on a phone, Enter is a new line, and doesn't send it");
+await click(`form[data-comment="${EGRET}"] button[type="submit"]`);
+check(await until(`!document.querySelector(${JSON.stringify(rbox)}).value`), "and its Send button sends it");
+await cdp("Emulation.setTouchEmulationEnabled", { enabled: false });
 
 check(!errors.length, `no error on the page${errors.length ? `: ${errors[0]}` : ""}`);
 console.log(failures ? `\n${failures} failed` : "\nall passed");

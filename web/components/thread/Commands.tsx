@@ -1,7 +1,7 @@
 // / at the start of a thread's reply box: what its agent can run from here, in a popup
 // over the box, one list: what starts with what you typed first, then what has it in its name, then in what it does.
-// Each says what it takes and where it's from. ↑ ↓ move, Tab or Enter adds it to the box to write what it takes,
-// ⌘Enter runs it (or adds it, when it needs something), Esc closes. A line under the box (CmdNote) says when it won't go as it is.
+// Each says what it takes and where it's from. ↑ ↓ move, Tab adds it to the box to write what it takes, Enter runs it
+// (or adds it, when it needs something, or on a phone or a tablet, where Enter doesn't send: enterSends), Esc closes. A line under the box (CmdNote) says when it won't go as it is.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -13,7 +13,7 @@ import { setDraft, useDraft } from "../../lib/hooks.ts";
 import { agentOf, threadRow } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { Icon } from "../Icon.tsx";
-import { SEND_KEY, sendKey } from "../MsgBox.tsx";
+import { enterSends } from "../MsgBox.tsx";
 
 // A command a thread's agent can run: its name, what it does, what it takes (`hint`; `takes` "req" when it needs it),
 // and where it's from (built in, a plugin's, the project's). One it can't run from here says why (`why`).
@@ -168,7 +168,7 @@ export function CmdNote({ threadId, draftKey, working = false }: { threadId: str
 }
 
 // The list of what a thread's agent can run, over its box while the box holds "/" and a name being typed. It finds the
-// box as the .text-box in the form it's drawn in. `onRun`: what ⌘Enter does with "/name" (the form sends by default).
+// box as the .text-box in the form it's drawn in. `onRun`: what Enter does with "/name" (the form sends by default).
 export function CmdPop({ threadId, draftKey, onRun }: { threadId: string; draftKey: string; onRun?: (text: string) => void }) {
   const [text] = useDraft(draftKey);
   const anchor = useRef<HTMLSpanElement>(null);
@@ -207,7 +207,7 @@ export function CmdPop({ threadId, draftKey, onRun }: { threadId: string; draftK
   // A new name typed: the first it can run is picked.
   useEffect(() => setSel(0), [q]);
 
-  // Tab or Enter: "/name " in the box, to write what it takes. ⌘Enter: run it, unless it needs something.
+  // Tab: "/name " in the box, to write what it takes. Enter: run it, unless it needs something.
   const pick = (i: number, run: boolean) => {
     const c = rows[i];
     if (!c || c.isOff) return;
@@ -218,7 +218,7 @@ export function CmdPop({ threadId, draftKey, onRun }: { threadId: string; draftK
     setTimeout(() => (onRun ? onRun(`/${c.name}`) : form?.requestSubmit()));
   };
 
-  // Its keys come first, before ⌘Enter sends.
+  // Its keys come first, before Enter sends.
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => {
@@ -227,10 +227,10 @@ export function CmdPop({ threadId, draftKey, onRun }: { threadId: string; draftK
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && ok.length) {
         const i = ok.indexOf(at);
         setSel(ok[(i + (e.key === "ArrowDown" ? 1 : -1) + ok.length) % ok.length]);
-      } else if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && ok.includes(at)) pick(at, e.key === "Enter" && sendKey(e));
+      } else if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && ok.includes(at)) pick(at, e.key === "Enter" && enterSends(e));
       else if (e.key === "Escape") setShut(text);
       // A name it doesn't have, half typed, doesn't go: a space after it sends it as words.
-      else if (e.key === "Enter" && !e.shiftKey && data?.runs && q) {
+      else if (e.key === "Enter" && !e.shiftKey && data?.runs && q && enterSends(e)) {
         /* stays */
       } else return;
       e.preventDefault();
@@ -352,8 +352,8 @@ export function CmdPop({ threadId, draftKey, onRun }: { threadId: string; draftK
         </div>
         <div className="mp-keys">
           <span>↑↓ move</span>
-          <span>Enter adds it</span>
-          <span>{SEND_KEY}Enter runs it</span>
+          <span>Tab adds it</span>
+          <span>Enter runs it</span>
           <span>Esc closes</span>
         </div>
       </>

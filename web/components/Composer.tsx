@@ -27,7 +27,7 @@ import { groupById, groupIn, groupMine } from "./groups/groups.ts";
 import { Icon } from "./Icon.tsx";
 import { MenuPick } from "./MenuPick.tsx";
 import type { MenuRow } from "./MenuPick.tsx";
-import { MsgBox, SEND_KEY } from "./MsgBox.tsx";
+import { MsgBox } from "./MsgBox.tsx";
 import type { AbBox } from "./MsgBox.tsx";
 import { barHref, pageById, plainMentions, writesPages } from "./pages/pages.ts";
 import { bumpRoutines, routineAgent } from "./routines/routines.ts";
@@ -987,7 +987,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
               {cloudBtn}
               {attachBtn}
               <VisCorner kind="launch" id={pick} level={vis} words={words} label keepFocus cls=" vis-corner--sheet" onPick={(lv) => setCompose((s) => ({ visPick: { ...s.visPick, [pick]: lv } }))} />
-              <button className="compose-send compose-send--pill" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : `Start thread (${SEND_KEY}Enter)`}>
+              <button className="compose-send compose-send--pill" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
                 <span>{on ? "Starting…" : "Start"}</span>
                 <Icon name="arrowUp" />
               </button>
@@ -1054,7 +1054,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
             {cloudBtn}
             {attachBtn}
             <VisCorner kind="launch" id={pick} level={vis} words={words} cls=" vis-corner--box" onPick={(lv) => setCompose((s) => ({ visPick: { ...s.visPick, [pick]: lv } }))} />
-            <button className="compose-send" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : `Start thread (${SEND_KEY}Enter)`}>
+            <button className="compose-send" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
               <Icon name="arrowUp" />
             </button>
           </div>

@@ -19,8 +19,7 @@ import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
 import { markSet, markUrl, marks, marksChanged, useViewer } from "../../lib/viewer.ts";
 import type { ViewerFile } from "../../lib/viewer.ts";
-import { NOW_KEY, nowKey, sendKey } from "../MsgBox.tsx";
-import { queues, writable } from "./diff-view.tsx";
+import { NOW_KEY, nowKey, queues, writable } from "./diff-view.tsx";
 import { setStaged, stagedMarks, stagedOf } from "./staged.tsx";
 
 const V = useViewer.getState;
@@ -357,10 +356,10 @@ export function MarksPop() {
         }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
-          if (e.key === "Enter" && (sendKey(e) || nowKey(e))) {
+          if (e.key === "Enter" && (nowKey(e) || e.altKey)) {
             e.preventDefault();
             closeMarks();
-            return void marksSend(nowKey(e));
+            return void marksSend(true);
           }
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
