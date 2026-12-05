@@ -39,26 +39,26 @@ const BASE_CSS = `
 }
 *, *::before, *::after { box-sizing: border-box; }
 html { background: transparent; }
-body { display: flow-root; margin: 0; color: var(--ink); font: 400 15px/1.45 var(--font); -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1; overflow-wrap: anywhere; }
+body { display: flow-root; margin: 0; color: var(--ink); font: 400 0.9375rem/1.45 var(--font); -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1; overflow-wrap: anywhere; }
 h1, h2, h3, h4 { margin: 0 0 8px; font-weight: 650; line-height: 1.25; }
-h1 { font-size: 20px; } h2 { font-size: 17px; } h3 { font-size: 15px; } h4 { font-size: 14px; }
+h1 { font-size: 1.25rem; } h2 { font-size: 1.0625rem; } h3 { font-size: 0.9375rem; } h4 { font-size: 0.875rem; }
 p { margin: 0 0 10px; }
 small, .muted { color: var(--ink-3); }
 a { color: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
 code { font-family: var(--mono); font-size: 0.88em; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 13px; border: 0; border-radius: 10px; background: var(--well); color: var(--ink); font: 550 14px var(--font); cursor: pointer; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 13px; border: 0; border-radius: 10px; background: var(--well); color: var(--ink); font: 550 0.875rem var(--font); cursor: pointer; }
 button:hover { background: #e8eaee; }
 button.primary { background: var(--ink); color: #fff; }
 button.primary:hover { background: #2a3442; }
 button:disabled { opacity: 0.5; cursor: default; }
-input, select, textarea { min-width: 0; padding: 7px 10px; border: 0; border-radius: 9px; background: var(--well); color: var(--ink); font: 400 14px var(--font); outline: none; }
+input, select, textarea { min-width: 0; padding: 7px 10px; border: 0; border-radius: 9px; background: var(--well); color: var(--ink); font: 400 0.875rem var(--font); outline: none; }
 input:focus, select:focus, textarea:focus { background: #fff; box-shadow: inset 0 0 0 1.5px var(--ink); }
 input[type="range"] { padding: 0; background: none; accent-color: var(--ink); }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--ink); }
-label { color: var(--ink-2); font-size: 13px; font-weight: 550; }
-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-th { color: var(--ink-3); font-size: 12.5px; font-weight: 550; text-align: left; }
+label { color: var(--ink-2); font-size: 0.8125rem; font-weight: 550; }
+table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+th { color: var(--ink-3); font-size: 0.78125rem; font-weight: 550; text-align: left; }
 th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 svg { max-width: 100%; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
@@ -145,7 +145,7 @@ export function widgetDocument(w: { title?: string | null; data?: { html?: unkno
   const d = w.data || {};
   const html = String(d.html || "") || '<p class="muted">Nothing in it yet.</p>';
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="text-scale" content="scale">
 <title>${String(w.title || "Widget").replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"))}</title>
 <style>${FONT_CSS}${BASE_CSS}</style>
 <script type="application/json" id="agentbook-data">${jsonIn(d.data)}</script>

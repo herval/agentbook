@@ -290,7 +290,9 @@ const height = () => {
 async function mount(s: ThreadAt, t: TermInfo, { focus = false, min = false, max = store.get(KEY_MAX) === t.id } = {}) {
   const { Terminal, FitAddon } = await load();
   leaveTerminal();
-  const term = new Terminal({ fontFamily: '"Geist Mono", ui-monospace, "SF Mono", Menlo, monospace', fontSize: 13, lineHeight: 1.2, cursorBlink: true, scrollback: 5000, theme: termTheme(), allowTransparency: false });
+  // 13px at the usual 16px rem, and more where the phone's text is bigger (agentbook.css sizes its text in rem).
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const term = new Terminal({ fontFamily: '"Geist Mono", ui-monospace, "SF Mono", Menlo, monospace', fontSize: Math.round((13 * rem) / 16), lineHeight: 1.2, cursorBlink: true, scrollback: 5000, theme: termTheme(), allowTransparency: false });
   const fit = new FitAddon();
   term.loadAddon(fit);
   dock = { post: s.id, machine: s.machine, tid: t.id, term, fit, el: null, inline: false, first: { focus, min, max }, ws: null, min, max, ended: false, typing: null, size: null, epoch: null, seq: 0, tries: 0, since: 0 };
