@@ -216,10 +216,13 @@ const here = (): string | null => {
 };
 for (const ev of ["resize", "scroll"]) window.visualViewport?.addEventListener(ev, fillWindow);
 
+// xterm.js, built on its own beside the page's code (lib/xterm.ts), by its path: esbuild leaves an import of a name
+// it can't see alone, so it isn't bundled into app.js.
+const XTERM_JS = "/xterm.js";
 function load(): Promise<Xterm> {
   if (xterm) return Promise.resolve(xterm);
   loading ||= (async () => {
-    const [{ Terminal }, { FitAddon }] = (await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")])) as unknown as [Pick<Xterm, "Terminal">, Pick<Xterm, "FitAddon">];
+    const { Terminal, FitAddon } = (await import(XTERM_JS)) as Xterm;
     // Its cells are measured once: the page's mono font first.
     await document.fonts?.load?.('13px "Geist Mono"').catch(() => {});
     xterm = { Terminal, FitAddon };

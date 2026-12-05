@@ -181,6 +181,9 @@ try {
   const appRes = await fetch(URL + "/app.js");
   const appJs = await appRes.text();
   check(appRes.ok && /^text\/javascript/.test(appRes.headers.get("content-type")) && appJs.length > 100_000 && !/^import /m.test(appJs) && /src="\/app\.js"/.test(await (await fetch(URL + "/")).text()), "the page goes out as one script, built from web/, with none of its types");
+  const xtermRes = await fetch(URL + "/xterm.js");
+  const xtermJs = await xtermRes.text();
+  check(xtermRes.ok && /^text\/javascript/.test(xtermRes.headers.get("content-type")) && /xterm-helper-textarea/.test(xtermJs) && !/xterm-helper-textarea/.test(appJs) && appJs.includes('"/xterm.js"'), "xterm.js goes out on its own, for the page to load once a terminal may show, not inside its script");
   const appTag = appRes.headers.get("etag");
   const appAgain = await fetch(URL + "/app.js", { headers: { "if-none-match": appTag || "" } });
   check(appRes.headers.get("cache-control") === "no-cache" && !!appTag && appAgain.status === 304 && !(await appAgain.text()), "a browser that has the script asks again on each load and gets a 304, not all of it");

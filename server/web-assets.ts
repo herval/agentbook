@@ -46,7 +46,8 @@ function newest(dir = WEB): number {
   return n;
 }
 
-// Build the page from web/ into memory: app.js and app.css from web/main.tsx, and the files served as they are.
+// Build the page from web/ into memory: app.js and app.css from web/main.tsx, xterm.js from web/lib/xterm.ts (which
+// the page loads only once a terminal may show), and the files served as they are.
 // Always as it's sent to a browser, minified and with React's production build (the development one is eight times
 // the size, too much for a phone on every load). `map`: with its source map beside it (app.js.map), which only
 // devtools asks for, for a server run from the source. `dir`: written into that folder too, for a server that can't
@@ -54,7 +55,7 @@ function newest(dir = WEB): number {
 export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?: string } = {}): Promise<WebAssets> {
   const esbuild = await import("esbuild");
   const out = await esbuild.build({
-    entryPoints: { app: path.join(WEB, "main.tsx") },
+    entryPoints: { app: path.join(WEB, "main.tsx"), xterm: path.join(WEB, "lib", "xterm.ts") },
     bundle: true,
     format: "esm",
     platform: "browser",
@@ -126,6 +127,6 @@ export function sent(a: WebAsset, accepts: string | undefined): { body: Buffer; 
 // Which page code this server hands out (each page hears it, and one that loaded older code loads again).
 export async function webStamp(): Promise<string> {
   const assets = await webAssets();
-  if (built && !built.stamp) built.stamp = crypto.createHash("sha256").update(assets.get("app.js")?.body || "").digest("hex").slice(0, 12);
+  if (built && !built.stamp) built.stamp = crypto.createHash("sha256").update(assets.get("app.js")?.body || "").update(assets.get("xterm.js")?.body || "").digest("hex").slice(0, 12);
   return built?.stamp || "";
 }
