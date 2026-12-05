@@ -1,0 +1,246 @@
+#!/usr/bin/env node
+// Hubs and spokes (design/hubs-and-spokes.md): three machines of one person's, alpha, beta and gamma, each one process
+// (`agentbook webui`) with its own data folder and ports, linked over iroh as test/mesh.ts links them. With no list of
+// hubs yet, every page gets every machine's threads, as before there were hubs. Then herval, on alpha's page, makes
+// gamma a spoke: one passkey signature for all three machines. Each takes the list (gamma too, though it's the one
+// losing out), alpha and beta stop sending to gamma, and gamma's page drops their threads, so it has only its own;
+// gamma's threads still go to both hubs, with their work, as they happen. A spoke's page can't change the list, nor
+// can gamma make itself a hub with a list nobody signed, nor hand on one older than the one kept. Made a hub again,
+// gamma's page fills in with everything.
+// Run: node test/hubs.ts
+
+import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
+import { fakeRelay } from "./fake-relay.ts";
+import { HUBS_PATH } from "../plugin/shared/mesh-link.ts";
+import type { MachineLogin } from "../plugin/shared/machine-login.ts";
+import { makeIroh } from "../plugin/shared/iroh.ts";
+import { hubsEnvelope } from "../plugin/shared/signed.ts";
+import { hubPage } from "../plugin/cli/webui.ts";
+import { stateOf } from "./harness-state.ts";
+import { sql } from "./harness-sql.ts";
+import type { Json } from "./harness-types.ts";
+import { makePasskey, signPayload } from "./fake-passkey.ts";
+import type { Passkey } from "./fake-passkey.ts";
+
+const TEST = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.join(path.resolve(TEST, ".."), "plugin");
+const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-hubs-")));
+const A_PORT = await freePort(6650, 40);
+const B_PORT = await freePort(6695, 40);
+const C_PORT = await freePort(6740, 40);
+const A = `http://127.0.0.1:${A_PORT}`;
+const B = `http://127.0.0.1:${B_PORT}`;
+const C = `http://127.0.0.1:${C_PORT}`;
+const IROH_DIR = path.join(BASE, "iroh");
+const project = path.join(BASE, "dev", "app");
+fs.mkdirSync(project, { recursive: true });
+
+const relay = await fakeRelay();
+relay.person = { sub: "google:777", acct: crypto.randomUUID(), email: "herval@example.com", name: "Herval" };
+const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, AGENTBOOK_LINK_RETRY_MS: "1000", AGENTBOOK_PEER_REFUSED_MS: "1000", HOME: path.join(BASE, "person"), CLAUDE_CONFIG_DIR: path.join(BASE, "person", ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR };
+for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_SERVER", "AGENTBOOK_SERVER_URL", "AGENTBOOK_SERVER_HOME", "CLAUDE_JOB_DIR"]) delete common[k];
+const machineEnv = (name: string, port: number): NodeJS.ProcessEnv => {
+  const home = path.join(BASE, name);
+  fs.mkdirSync(path.join(home, "cli"), { recursive: true });
+  fs.writeFileSync(path.join(home, "cli", "gate.json"), JSON.stringify({ folders: [BASE], starts_per_hour: 1000 }));
+  return { ...common, AGENTBOOK_PORT: String(port), AGENTBOOK_HOME: home, AGENTBOOK_MACHINE: name, AGENTBOOK_CLONE_DIR: path.join(home, "clones"), AGENTBOOK_URL: `http://localhost:${port}` };
+};
+const env = { alpha: machineEnv("alpha", A_PORT), beta: machineEnv("beta", B_PORT), gamma: machineEnv("gamma", C_PORT) };
+const loginOf = (name: string): MachineLogin => JSON.parse(fs.readFileSync(path.join(BASE, name, "machine.json"), "utf8"));
+function logIn(e: NodeJS.ProcessEnv): Promise<{ status: number | null; out: string }> {
+  return new Promise((resolve) => {
+    const child = spawnTied(process.execPath, [path.join(ROOT, "cli", "main.mjs"), "login", "--no-open", "--no-start"], { env: e, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    let answered = false;
+    const take = (b: Buffer) => {
+      out += b;
+      const code = /\b([B-Z]{4}-[B-Z]{4})\b/.exec(out)?.[1];
+      if (code && !answered) {
+        answered = true;
+        setTimeout(() => relay.approve(code, relay.person.acct), 50);
+      }
+    };
+    child.stdout.on("data", take);
+    child.stderr.on("data", take);
+    child.on("exit", (status) => resolve({ status, out }));
+  });
+}
+// A call over iroh as the machine `as` (its key), to `to`'s page. Its own endpoint's file is put back after.
+async function overIrohAs(as: MachineLogin, to: MachineLogin, p: string, body: unknown): Promise<Json> {
+  const file = path.join(IROH_DIR, `${as.key.x}.json`);
+  const was = fs.existsSync(file) ? fs.readFileSync(file) : null;
+  const node = await makeIroh({ key: as.key, admit: async () => true, log: () => {}, how: { mode: "local", dir: IROH_DIR }, serve: (s) => s.destroy() });
+  try {
+    const r = await node.fetch(to.key.x, p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: r.status, ...((await r.json().catch(() => ({}))) as Json) };
+  } catch (e) {
+    return { status: 0, error: e.cause?.code || e.message };
+  } finally {
+    await node.close();
+    if (was) fs.writeFileSync(file, was);
+  }
+}
+
+let failures = 0;
+const check = (cond: unknown, label: string) => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
+  if (!cond) failures++;
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async <T>(fn: () => T | Promise<T>, ms = 10e3): Promise<T> => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v || Date.now() > end) return v;
+    await sleep(150);
+  }
+};
+const jar: Record<string, string> = {};
+const call = (base: string, p: string, opts: RequestInit & { headers?: Record<string, string> } = {}) => fetch(base + p, { ...opts, headers: { ...(jar[base] ? { cookie: jar[base] } : {}), ...(opts.headers || {}) }, signal: AbortSignal.timeout(40e3) });
+const get = async (base: string, p: string): Promise<Json> => {
+  const r = await call(base, p).catch(() => null);
+  return r ? { status: r.status, ...((await r.json().catch(() => ({}))) as Json) } : { status: 0 };
+};
+const post = async (base: string, p: string, body: unknown): Promise<Json> => {
+  const r = await call(base, p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  return r ? { status: r.status, ...((await r.json().catch(() => ({}))) as Json) } : { status: 0 };
+};
+const healthy = (base: string) => until(async () => (await fetch(base + "/api/health").catch(() => null))?.ok, 20e3);
+const signIn = async (base: string) => {
+  const r = await fetch(base + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  jar[base] = (r.headers.get("set-cookie") || "").split(";")[0];
+  return r.ok;
+};
+const page = (base: string) => stateOf((p) => get(base, p));
+const threadOn = async (base: string, id: string) => (await page(base)).sessions?.find((s: Json) => s.id === id || s.session_id === id) || null;
+const stepsOn = async (base: string, id: string) => (await get(base, `/api/sessions/${id}/steps`)).steps?.length || 0;
+const hook = (e: NodeJS.ProcessEnv, event: string, input: Json, pid: string) =>
+  spawnSync(process.execPath, [path.join(ROOT, "hooks", "hook.ts"), event], { input: JSON.stringify(input), env: { ...e, CLAUDE_PLUGIN_ROOT: ROOT, CLAUDE_CODE_ENTRYPOINT: "cli", AGENTBOOK_URL: `http://127.0.0.1:${e.AGENTBOOK_PORT}`, AGENTBOOK_PID: pid, AGENTBOOK_LABEL: "wren" }, encoding: "utf8", timeout: 30e3 });
+// A turn with a step in it (a command it ran): work its machine sends to its hubs as it happens.
+function turn(e: NodeJS.ProcessEnv, session: string, pid: string, prompt: string) {
+  const T = path.join(BASE, `${session}.jsonl`);
+  const at = new Date().toISOString();
+  const lines = [
+    { type: "user", timestamp: at, message: { role: "user", content: prompt } },
+    { type: "assistant", timestamp: at, message: { role: "assistant", content: [{ type: "tool_use", id: "tu1", name: "Bash", input: { command: "npm test" } }] } },
+    { type: "user", timestamp: at, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tu1", content: "all passed" }] } },
+    { type: "assistant", timestamp: at, message: { role: "assistant", content: [{ type: "text", text: "The tests pass." }] } },
+  ];
+  fs.writeFileSync(T, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  hook(e, "SessionStart", { session_id: session, cwd: project, source: "startup", transcript_path: T }, pid);
+  hook(e, "UserPromptSubmit", { session_id: session, prompt, cwd: project, transcript_path: T }, pid);
+  hook(e, "Stop", { session_id: session, cwd: project, transcript_path: T, last_assistant_message: "The tests pass." }, pid);
+}
+const logOf = (name: string) => fs.readFileSync(path.join(BASE, `${name}.log`), "utf8");
+const peerRows = (name: string) => sql(path.join(BASE, name, "storage.db")).prepare("select * from peers").all() as { name: string; machine: string; key: string | null; site: string | null }[];
+const sends = (from: string, to: string) => peerRows(from).some((r) => r.name === to && r.key);
+const gateOf = async (base: string, name: string) => (await get(base, `/api/machines/${name}`)).gate || null;
+const hubsOf = async (base: string) => (await get(base, "/api/people/herval")).hubs || null;
+
+// ---------- a machine's page, as the list says (main.ts, pageForHub) ----------
+const at = { me: "m1", mesh: true, page: false, started: false };
+check(hubPage({ ...at, hubs: ["m1", "m2"] }) === "start", "a machine with no page, on the list of hubs, starts one");
+check(hubPage({ ...at, hubs: null }) === null && hubPage({ ...at, hubs: ["m2"] }) === null, "not with no list signed, nor as a spoke");
+check(hubPage({ ...at, mesh: false, page: true, hubs: ["m1"] }) === null, "one with a page keeps it as a hub");
+check(hubPage({ ...at, mesh: false, page: true, started: true, hubs: ["m2"] }) === "stop", "made a spoke, a page it started for being a hub stops");
+check(hubPage({ ...at, mesh: false, page: true, started: false, hubs: ["m2"] }) === null, "but not one agentbook webui started");
+
+for (const name of ["alpha", "beta", "gamma"] as const) {
+  const r = await logIn(env[name]);
+  if (r.status !== 0) throw new Error(`agentbook login on ${name}: ${r.out}`);
+}
+const procs: ReturnType<typeof spawnAgentbook>[] = [];
+const start = (name: keyof typeof env) => {
+  const out = fs.openSync(path.join(BASE, `${name}.log`), "a");
+  procs.push(spawnAgentbook({ env: env[name], stdio: ["ignore", out, out] }));
+};
+try {
+  for (const name of ["alpha", "beta", "gamma"] as const) start(name);
+  check((await healthy(A)) && (await healthy(B)) && (await healthy(C)), "alpha, beta and gamma run, each with its page");
+  check(await signIn(A), "herval on alpha's page");
+  const id = { alpha: loginOf("alpha").machine, beta: loginOf("beta").machine, gamma: loginOf("gamma").machine };
+  const linked = () => sends("alpha", "beta") && sends("alpha", "gamma") && sends("beta", "alpha") && sends("beta", "gamma") && sends("gamma", "alpha") && sends("gamma", "beta");
+  check(await until(linked, 30e3), "each links to the other two by itself, over iroh");
+  check((await signIn(B)) && (await signIn(C)), "and herval on beta's and gamma's pages");
+
+  // ---------- no hubs signed yet: every page gets everything, as before there were hubs ----------
+  turn(env.alpha, "alpha-1", "970001", "on alpha");
+  turn(env.beta, "beta-1", "970002", "on beta");
+  turn(env.gamma, "gamma-1", "970003", "on gamma");
+  const everywhere = async (t: string) => !!(await threadOn(A, t)) && !!(await threadOn(B, t)) && !!(await threadOn(C, t));
+  check(await until(async () => (await everywhere("alpha-1")) && (await everywhere("beta-1")) && (await everywhere("gamma-1")), 60e3), "with no hubs signed, every page has every machine's threads");
+  check(await until(async () => (await stepsOn(C, "alpha-1")) > 0, 20e3), "with their work, sent as it happens: every page is a hub then");
+  const before = await hubsOf(A);
+  check(before && !before.signed && before.here === "hub" && before.can && before.machines.length === 3 && before.machines.every((m: Json) => m.hub), `alpha's Machines has all three as hubs, none signed yet (${JSON.stringify(before)})`);
+
+  // ---------- gamma made a spoke, on alpha's page: one signature for all three ----------
+  const onA = { origin: `http://localhost:${A_PORT}`, rpId: "localhost" };
+  const phone: Passkey = makePasskey(-7, "phone on alpha");
+  const o = await post(A, "/api/passkeys/options", {});
+  const clientDataJSON = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: o.challenge, origin: onA.origin })).toString("base64url");
+  check((await post(A, "/api/passkeys", { id: phone.record.id, alg: phone.record.alg, spki: phone.record.spki, name: phone.record.name, clientDataJSON })).status === 200, "a passkey of herval's on alpha's page");
+  const want = { hubs: [id.alpha, id.beta] };
+  const ask = await post(A, "/api/mesh/hubs", want);
+  check(ask.status === 428 && ask.sign?.kind === "mesh.hubs" && !ask.sign.machine && ask.sign.hubs?.length === 2, `making gamma a spoke asks herval's passkey to sign the list, for no one machine (${ask.status} ${ask.error || ""})`);
+  const made = await post(A, "/api/mesh/hubs", { ...want, signed: { envelope: ask.sign, sig: signPayload(phone, ask.sign, onA) } });
+  check(made.status === 200 && made.hubs?.length === 2, `signed, alpha takes it (${made.status} ${made.error || ""})`);
+  const kept = async (base: string, name: string) => (await gateOf(base, name))?.hubs?.at === ask.sign.at;
+  check(await until(() => kept(A, "alpha"), 15e3), "alpha's gate keeps the list");
+  check(await until(() => kept(B, "beta"), 20e3), "beta's gate takes it from alpha's page, checked against alpha's page's passkeys");
+  check(await until(() => kept(C, "gamma"), 20e3), "and so does gamma's, the spoke");
+  check(await until(() => !!(/dropped what it kept of 2 other machines/.test(logOf("gamma"))), 20e3), "gamma's page drops the other two machines' threads");
+  check(!(await threadOn(C, "alpha-1")) && !(await threadOn(C, "beta-1")) && !!(await threadOn(C, "gamma-1")), "so its feed has only gamma's own");
+  check((await get(C, "/api/sessions/alpha-1")).status === 404, "and alpha's thread doesn't open there");
+  const onSpoke = await hubsOf(C);
+  check(onSpoke?.here === "spoke" && !onSpoke.can, `gamma's Machines says it's a spoke, and changes nothing (${JSON.stringify(onSpoke)})`);
+  const fromSpoke = await post(C, "/api/mesh/hubs", { hubs: [id.alpha, id.beta, id.gamma] });
+  check(fromSpoke.status === 409 && /spoke/.test(String(fromSpoke.error)), `nor does gamma's page make gamma a hub (${fromSpoke.status} ${fromSpoke.error})`);
+
+  // ---------- after: hubs get everything, the spoke only its own ----------
+  turn(env.alpha, "alpha-2", "970004", "on alpha, after");
+  turn(env.gamma, "gamma-2", "970005", "on gamma, after");
+  check(await until(() => threadOn(B, "alpha-2"), 20e3), "alpha's new thread reaches beta, a hub");
+  check(await until(async () => (await threadOn(A, "gamma-2")) && (await threadOn(B, "gamma-2")), 20e3), "gamma's new thread reaches both hubs");
+  check(await until(async () => (await stepsOn(A, "gamma-2")) > 0 && (await stepsOn(B, "gamma-2")) > 0, 20e3), "with its work, as it happens");
+  await sleep(3000);
+  check(!(await threadOn(C, "alpha-2")), "but alpha's new thread never reaches gamma's page");
+  check(/stopped sending this machine's threads to gamma: it's a spoke/.test(logOf("alpha")) && /stopped sending this machine's threads to gamma: it's a spoke/.test(logOf("beta")), "alpha and beta stopped sending to gamma, and say why");
+
+  // ---------- what gamma can't do ----------
+  // A list nobody signed, handed to beta's page over iroh by gamma (as a spoke's agents could, with its key).
+  const unsigned = { envelope: hubsEnvelope([id.alpha, id.beta, id.gamma]) };
+  const self = await overIrohAs(loginOf("gamma"), loginOf("beta"), HUBS_PATH, { list: unsigned });
+  check(self.status === 200 && self.took === false, `gamma can't make itself a hub with a list nobody signed (${self.status} ${JSON.stringify(self)})`);
+  check(await kept(B, "beta"), "beta keeps the list herval signed");
+  // The first list, signed, handed on again once a newer one is kept: no newer, so nothing.
+  const older = { envelope: hubsEnvelope([id.alpha, id.beta, id.gamma], new Date(Date.parse(ask.sign.at) - 60e3).toISOString()), sig: signPayload(phone, hubsEnvelope([id.alpha, id.beta, id.gamma], new Date(Date.parse(ask.sign.at) - 60e3).toISOString()), onA) };
+  const replay = await overIrohAs(loginOf("gamma"), loginOf("beta"), HUBS_PATH, { list: older });
+  check(replay.status === 200 && replay.took === false && (await kept(B, "beta")), `nor with one herval signed before the one beta keeps (${JSON.stringify(replay)})`);
+
+  // ---------- gamma a hub again: its page fills in ----------
+  const back = { hubs: [id.alpha, id.beta, id.gamma] };
+  const ask2 = await post(A, "/api/mesh/hubs", back);
+  const made2 = ask2.status === 428 ? await post(A, "/api/mesh/hubs", { ...back, signed: { envelope: ask2.sign, sig: signPayload(phone, ask2.sign, onA) } }) : ask2;
+  check(made2.status === 200, `herval makes gamma a hub again, signed on alpha's page (${made2.status} ${made2.error || ""})`);
+  check(await until(async () => (await threadOn(C, "alpha-1")) && (await threadOn(C, "alpha-2")) && (await threadOn(C, "beta-1")), 40e3), "and gamma's page fills in with every machine's threads");
+  check(await until(async () => (await stepsOn(C, "alpha-2")) > 0, 20e3), "with their work");
+  const after = await hubsOf(C);
+  check(after?.here === "hub" && after.can && after.machines.every((m: Json) => m.hub), `gamma's Machines says all three are hubs (${JSON.stringify(after?.machines?.map((m: Json) => m.hub))})`);
+} finally {
+  for (const p of procs) p.kill();
+  await sleep(500);
+  await relay.close();
+}
+
+if (failures) console.log(`\n${failures} failed (logs in ${BASE})`);
+else {
+  console.log("\nAll checks passed");
+  fs.rmSync(BASE, { recursive: true, force: true });
+}
+process.exit(failures ? 1 : 0);

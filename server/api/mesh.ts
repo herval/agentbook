@@ -5,16 +5,19 @@
 import { createMesh, type MeshStatus, type Unlinked } from "../mesh.ts";
 import { ACCOUNT, PUBLIC_URL } from "../config.ts";
 import { HOME } from "../../plugin/shared/home.ts";
-import { accounts, log, relay, storage } from "../core/state.ts";
+import { accounts, blobs, log, relay, storage } from "../core/state.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
 import { deviceFor, ownerOf, viewerName } from "../core/refs.ts";
-import { keysOf } from "../core/commands.ts";
+import { keysOf, sayIfSpoke } from "../core/commands.ts";
 import type { Answer, SignedBody } from "../core/types.ts";
 import { deviceOf, logRefused } from "./cli.ts";
 import { firstAccountMade } from "./people.ts";
 import { terminals } from "./terminals.ts";
-import { meshChanged } from "../../plugin/shared/storage/peers.ts";
+import { meshChanged, PeerTables } from "../../plugin/shared/storage/peers.ts";
+import { HUBS_PATH } from "../../plugin/shared/mesh-link.ts";
+import { canonical, hubsEnvelope, isHubsEnvelope, type HubList } from "../../plugin/shared/signed.ts";
+import type { Device } from "../relay.ts";
 import { pushLive } from "../core/services.ts";
 
 const mesh = createMesh({
@@ -26,6 +29,7 @@ const mesh = createMesh({
   account: ACCOUNT,
   adopted: firstAccountMade,
   dropped: (name) => void unlinkHere(name),
+  hubs: { newest: newestHubs, take: takeHubs },
   log,
 });
 
@@ -100,6 +104,122 @@ route("POST", "/api/mesh/:name/vouch", async (req, res, { params }) => {
   if (r?.error) return fail(res, r.status || 409, r.error);
   log(`mesh: ${own.name} takes what's signed on ${site.origin} (${site.keys.length} key${site.keys.length === 1 ? "" : "s"}), as @${viewerName(req)} said`);
   ok(res, { takes: site.origin, keys: site.keys.length });
+});
+
+// ---------- your hubs (design/hubs-and-spokes.md) ----------
+// Every machine sends its threads to your hubs and to no other: each keeps the list you last signed (its gate), and
+// this page hands it to its own machine, which checks it, and on to every machine linked to this one.
+
+// This page's own machine, as connected here: the one whose name its daemon said.
+function ownDevice(): Device | null {
+  const name = mesh.machine();
+  return name ? [...relay.devices.values()].find((d) => d.name === name) || null : null;
+}
+// What a machine's gate says of your hubs: the machines it sends to (ids on the relay), when you signed that list
+// (null: the ones it sent to before there were hubs), and the list as you signed it. Null before it keeps any.
+type GateHubs = { machines: string[]; at: string | null; list?: HubList };
+const gateHubs = (D: Device | null): GateHubs | null => (D && (relay.infoOf(D)?.machine?.gate?.hubs as GateHubs | undefined)) || null;
+// The newest list this page's machine keeps, signed, to hand on.
+function newestHubs(): HubList | null {
+  const h = gateHubs(ownDevice());
+  return h?.list?.sig ? h.list : null;
+}
+// A list from another machine of yours, for this page's machine to take, as its gate checks it: signed only, since it
+// comes to its machine as from its own page, which a machine that keeps no passkeys takes at its word. -> whether it
+// took it.
+async function takeHubs(list: HubList): Promise<boolean> {
+  const D = ownDevice();
+  if (!D || !relay.online(D) || !list?.sig) return false;
+  const r = (await relay.command(D, "mesh.hubs", { list }, { wait: 15e3 })) as Answer;
+  if (r?.error && !/no newer/.test(r.error)) log(`mesh: ${D.name} didn't take your hubs: ${r.error}`);
+  const took = !r?.error && !r?.queued;
+  if (took) setTimeout(dropOthers, 1000).unref();
+  return took;
+}
+// Your machines' roles, for Machines: each machine on your account (by its id on the relay, and its name), a hub or a
+// spoke as this page's machine has them; with no list yet, every machine with a page is a hub, as before there were
+// hubs. `signed`: when you signed the list (null: you haven't yet). `here`: this page's own machine's role. `can`: you
+// change them here (on a hub's page only: a spoke's page hands nothing on that the others would take).
+export interface HubsView {
+  signed: string | null;
+  here: "hub" | "spoke";
+  can: boolean;
+  machines: { id: string; name: string; hub: boolean; page: boolean }[];
+}
+export function hubsView(): HubsView | null {
+  const self = mesh.self();
+  if (!self) return null;
+  const h = gateHubs(ownDevice());
+  const peers = storage.use(PeerTables);
+  const page = (id: string) => id === self || !!peers.byMachine(id)?.site;
+  const all = [{ id: self, name: mesh.machine() || "this machine" }, ...mesh.machines().filter((m) => m.id !== self).map((m) => ({ id: m.id, name: peers.byMachine(m.id)?.name || m.name }))];
+  const machines = all.map((m) => ({ ...m, page: page(m.id), hub: h ? h.machines.includes(m.id) : page(m.id) }));
+  const here = machines[0].hub ? "hub" : "spoke";
+  return { signed: h?.at || null, here, can: here === "hub", machines };
+}
+// Whether this page's machine is a spoke, by a list it keeps (with none, it's as before there were hubs: not one).
+const spokeHere = (): boolean => !!gateHubs(ownDevice()) && hubsView()?.here === "spoke";
+sayIfSpoke(spokeHere);
+// This page's machine became a spoke: every other machine's threads this page kept go, with their work and the bytes
+// only they sent (as deleting a machine's data does: relay.destroy), so its disk has nothing but its own. Each one
+// stays linked and listed in Machines, and has nothing more sent here (they send only to hubs). -> how many went.
+function dropOthers(): number {
+  if (!spokeHere()) return 0;
+  const gone: string[] = [];
+  for (const row of storage.use(PeerTables).list()) {
+    const d = accounts.deviceFor({ name: row.name });
+    if (!d) continue;
+    relay.destroy(d.id);
+    terminals.forget(d.id);
+    gone.push(d.id);
+  }
+  const bytes = blobs.forgetDevices(gone);
+  if (gone.length) log(`mesh: this page's machine is a spoke now, so it dropped what it kept of ${gone.length} other machine${gone.length === 1 ? "" : "s"}${bytes ? ` and ${bytes} file${bytes === 1 ? "" : "s"} only they sent` : ""}`);
+  pushLive();
+  return gone.length;
+}
+// Another machine of yours hands this page your hubs, over iroh: this page's machine takes them if they're newer and
+// you signed them, and tells the rest.
+route("POST", HUBS_PATH, async (req, res) => {
+  const D = deviceOf(req, res);
+  if (!D) return;
+  if (!mesh.get(D.name)) return fail(res, 403, "Only a machine linked to this one hands it your hubs.");
+  const b = await readBody<{ list?: HubList }>(req).catch((): { list?: HubList } => ({}));
+  if (!isHubsEnvelope(b?.list?.envelope)) return fail(res, 400, "That isn't a list of hubs.");
+  ok(res, { took: await mesh.hubsIn(b.list, D.name) });
+});
+// Which of your machines are hubs (`hubs`: their ids on the relay), signed once by your passkey for all of them. This
+// page's machine takes it first (428 with what to sign, when it keeps your passkeys), then every machine linked to it.
+// Only on a hub's page: a spoke's page has none of the others' threads, nor do they take what it hands them unsigned.
+route("POST", "/api/mesh/hubs", async (req, res) => {
+  if (!req.user || req.user.id !== ACCOUNT?.person) return fail(res, 403, "Only this page's own person says which of their machines are hubs.");
+  const b = await readBody<SignedBody & { hubs?: unknown }>(req).catch((): SignedBody & { hubs?: unknown } => ({}));
+  const self = mesh.self();
+  const own = ownDevice();
+  if (!self || !own) return fail(res, 409, "This page's machine isn't on your agentbook account, so it has no other machines to say this of.");
+  if (!relay.online(own)) return fail(res, 409, `${own.name} is off: try again once it's back.`);
+  const view = hubsView();
+  if (!view?.can) return fail(res, 409, `${own.name} is a spoke: say which machines are hubs on a hub's page.`);
+  const known = new Set([self, ...mesh.machines().map((m) => m.id)]);
+  if (!Array.isArray(b.hubs) || !b.hubs.every((id) => typeof id === "string" && known.has(id))) return fail(res, 400, "Name your machines by their ids on your account.");
+  const want = hubsEnvelope(b.hubs as string[]);
+  if (!want.hubs.length) return fail(res, 400, "Keep at least one hub: it's where your machines' threads are kept.");
+  // Signed always: your other machines take it only signed, whether or not this one keeps your passkeys.
+  const keys = keysOf(req.user.id);
+  if (!keys.length) return fail(res, 409, "Make a passkey first, in Settings → Passkeys: your machines take a list of hubs only when your passkey signs it.");
+  if (!b.signed) return fail(res, 428, "Your machines take this once your passkey signs it.", { sign: want, keys });
+  const e = b.signed.envelope as unknown;
+  if (!isHubsEnvelope(e) || canonical(e.hubs) !== canonical(want.hubs) || Math.abs(Date.now() - Date.parse(e.at)) > 5 * 60e3) return fail(res, 409, "That's signed for another list, or too long ago: try again.");
+  const list: HubList = { envelope: e, sig: b.signed.sig as HubList["sig"] };
+  const r = (await relay.command(own, "mesh.hubs", { list }, { by: viewerName(req), wait: 15e3 })) as Answer;
+  if (r?.error) return fail(res, r.status || 409, r.error);
+  if (r?.queued) return fail(res, 409, `${own.name} didn't answer in time: try again.`);
+  mesh.spreadHubs(list);
+  setTimeout(dropOthers, 1000).unref();
+  const names = Object.fromEntries([[self, own.name], ...mesh.machines().map((m) => [m.id, m.name])]);
+  log(`mesh: your hubs are ${list.envelope.hubs.map((id) => names[id] || id).join(", ")} now, as @${viewerName(req)} signed`);
+  pushLive();
+  ok(res, { hubs: list.envelope.hubs, at: list.envelope.at });
 });
 
 // ---------- unlinking ----------

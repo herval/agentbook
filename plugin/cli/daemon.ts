@@ -12,7 +12,8 @@ import type { AgentConfig } from "../shared/agent-config.ts";
 import { agentDirectory, bindAgentConfig, canonicalAgentDirectory, currentAgentConfig, defaultAgentDirectory, isDefaultAgentConfig, withAgentConfig } from "./agent-context.ts";
 import { createClaudeProfiles } from "./claude-profiles.ts";
 import { readPageKeys } from "./page-keys.ts";
-import { PeerTables } from "../shared/storage/peers.ts";
+import { meshChanged, PeerTables } from "../shared/storage/peers.ts";
+import { signedOrigin, type HubList } from "../shared/signed.ts";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -198,7 +199,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const changes = createChanges({ load: transcripts.load });
   let uplink = null; // set once the server is known (setUplink)
   // Your other machines' pages it sends its threads to as well (main.ts keepPeers): what changes goes to them too.
-  let peerUplinks: () => { infoChanged(): void; flush(ms?: number): Promise<void> }[] = () => [];
+  let peerUplinks: () => { infoChanged(): void; flush(ms?: number): Promise<void>; blobPut?(buf: Buffer, type?: string): Promise<string> }[] = () => [];
   const runtimeInstalls = createRuntimeInstaller({ cliHome: CLI_HOME, changed: () => pageChanged(), log, installed: (kind) => {
     if (!state.agents[kind]) commit({ t: "agent.hello", agent: kind, agent_name: kind === "dsh" ? "DeepSeek" : RUNTIMES[kind].name, kind });
   } });
@@ -2701,8 +2702,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
 
   /* ---------- a post's work, up to the server (work.ts) ---------- */
 
-  // Bytes kept on the server, by their sha256: the sha, or null when the server can't be reached now.
+  // Bytes kept on the server, by their sha256: the sha, or null when the server can't be reached now. Each of your hubs
+  // gets them too (design/hubs-and-spokes.md), without waiting on it: one that's off reads them from here once it's
+  // back and someone opens them, as long as this machine is there.
   async function blobPut(buf: Buffer, type?: string) {
+    for (const u of peerUplinks()) if (u !== uplink && u.blobPut) u.blobPut(buf, type).catch((e) => log(`couldn't send a file's bytes to a hub: ${e.message}`));
     if (!uplink?.blobPut) return null;
     try {
       return await uplink.blobPut(buf, type);
@@ -2994,6 +2998,38 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     pageChanged();
     await Promise.all([uplink, ...peerUplinks()].map((u) => u?.flush()));
   }
+  /* ---------- your hubs: the machines this one sends its threads to (design/hubs-and-spokes.md) ---------- */
+
+  // A list of hubs its gate checked: this machine sends to those from now on (plugin/cli/main.ts, keepPeers), and its
+  // page hears so with its gate's summary.
+  commands["mesh.hubs"] = async ({ list }) => {
+    const h = gate.applyHubs(list as HubList);
+    meshChanged.emit("changed");
+    await keysSaid();
+    return { hubs: h.machines, at: h.at };
+  };
+  // For a machine that keeps no list of hubs yet (new since there were hubs), your passkeys on the linked page the
+  // list was signed on, as that page says them now, to check it by: only for that, and never kept (gate.ts, check).
+  async function firstKeysOf(list) {
+    if (gate.hubs()) return [];
+    const origin = signedOrigin(list?.sig);
+    const row = origin ? store.storage.use(PeerTables).list().find((r) => r.site === origin) : null;
+    if (!row || gate.siteOf({ peer: row.name, url: origin })) return [];
+    const got = await readPageKeys(row);
+    return "error" in got ? [] : [{ keys: got.keys, origin: got.origin, rpId: got.rp_id }];
+  }
+  // A list of hubs from anywhere but its page's commands (another machine's hello, a page passing it on over iroh): taken
+  // as a command would be, through the gate, when it's newer than the one kept. Quietly nothing when it isn't.
+  // -> { hubs, at }, null when it's no newer, or { error, status }.
+  async function takeHubs(list: HubList | null | undefined, from: { peer?: string; url?: string } = {}) {
+    const kept = gate.hubs();
+    const at = list?.envelope?.at;
+    if (typeof at !== "string" || (kept?.at && !(Date.parse(at) > Date.parse(kept.at)))) return null;
+    const now = Date.now();
+    const c = { cid: `hubs-${crypto.randomBytes(6).toString("base64url")}`, kind: "mesh.hubs", args: { list }, by: owner?.username || null, at: new Date(now).toISOString(), expires: new Date(now + 600e3).toISOString() };
+    return onCommand(c, from);
+  }
+
   // Your answer to one of its questions: an option, words, a file, or skipping it.
   commands["post.answer"] = async ({ post, qid, value = null, skip = false, archived = false, user = null, file = null, mode = null }) => {
     const q = state.questions.find((x) => x.id === qid && x.post === post);
@@ -4377,7 +4413,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // `from.peer`: it came from another machine of its person's page (linked: server/mesh.ts), not its own server's;
   // `from.url`: that page's address.
   async function onCommand(c, from: { peer?: string; url?: string } = {}) {
-    const refused = await gate.check(c, { owner: owner?.username || null, elsewhere: !!from.peer, from: from.peer ? from : null });
+    const firstKeys = c.kind === "mesh.hubs" ? await firstKeysOf(c.args?.list) : [];
+    const refused = await gate.check(c, { owner: owner?.username || null, elsewhere: !!from.peer, from: from.peer ? from : null, firstKeys });
     if (refused) return no(refused.status, `agentbook-cli refused it: ${refused.error}`);
     const fn = commands[c.kind] || reads[c.kind];
     if (!fn) return no(501, `agentbook-cli doesn't do ${c.kind} yet`);
@@ -4578,6 +4615,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     },
     // Whether it keeps keys for the page of a linked machine of its person's.
     keepsSite: (from: { peer: string; url: string }) => !!gate.siteOf(from),
+    // Your hubs, as this machine keeps them (gate.ts, Hubs), or null before it knows any; the record, once, on a machine
+    // that ran before there were hubs; and a list from another machine or page, taken when it's newer (takeHubs).
+    hubs: () => gate.hubs(),
+    recordHubs: (machines: string[]) => gate.recordHubs(machines),
+    takeHubs,
     // Your passkeys on a page of yours, as it said them (page-keys.ts, gate.takeSite).
     async takeSite(from: { peer: string; url: string }, site: { origin: string; rp_id: string; keys: unknown[] }) {
       const r = gate.takeSite(from, site);

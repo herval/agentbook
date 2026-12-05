@@ -17,6 +17,11 @@ export const PAGE_ORIGIN = new URL(PUBLIC_URL).origin;
 // Another machine of its person's, linked to this one (linked: server/mesh.ts): it checks what comes from this page as
 // from elsewhere, against the keys it took for this page when you OK'd it on that machine's own page (keys.vouch).
 export const linkedHere = (D: Device) => !!storage.use(PeerTables).get(D.name);
+// Whether this page's own machine is a spoke (design/hubs-and-spokes.md): then this page keeps no other machine's
+// threads, and takes none from them. Said by api/mesh.ts, which knows its machine's hubs.
+let spoke: () => boolean = () => false;
+export const isSpokePage = (): boolean => spoke();
+export const sayIfSpoke = (f: () => boolean) => void (spoke = f);
 // A machine of yours that keeps your passkeys says so in its gate's summary: its id for what's signed for it, the
 // page its keys sign on, and the kinds it takes only signed. Null for one that keeps none. Another machine of yours
 // linked to this one: the keys it took for this page, or null until it took any.

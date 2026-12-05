@@ -56,8 +56,9 @@ const WORK = new Set(Object.keys(OPS).filter((k) => OPS[k].work || OPS[k].audit)
 // applies (Private terminals), said the same way. `onLatest(version)`: the newest agentbook-cli, if it says one, said
 // the same way. `onConnect()`: it has just connected.
 // `peer`: the page is another machine of this person's (linked: server/mesh.ts), by its name, not the server this
-// machine logs in to. It gets the threads but not their work (the page asks this machine for it, as for any thread
-// whose work wasn't sent), and the log keeps what it hasn't got (store.hold) as it does for its server.
+// machine logs in to. The log keeps what it hasn't got (store.hold) as it does for its server. `whole`: it gets the
+// threads' work too (steps, pictures, changes) and files' bytes, as a hub does (design/hubs-and-spokes.md); without it,
+// only the threads, and the page asks this machine for their work, as for any thread whose work wasn't sent.
 const STATE_RETRY_MS = 5 * 60e3;
 
 // A command or a read from the server, to do here: `cid`, its id; `args`, what it was asked with (`post`: the thread
@@ -121,6 +122,7 @@ export interface UplinkOptions {
   retryMs?: number;
   retryMaxMs?: number;
   peer?: string | null;
+  whole?: boolean;
 }
 export type Uplink = ReturnType<typeof createUplink>;
 // An op as it goes up (protocol.ts's opTo).
@@ -132,7 +134,7 @@ interface InfoDiff {
   more: boolean;
 }
 
-export function createUplink({ store, transport, info = () => ({}), onCommand, epoch, onFresh = () => {}, historyFrom = () => 0, version = null, onOwner = () => {}, onPrefs = () => {}, onLatest = () => {}, onConnect = () => {}, onSignedOut = () => {}, clean = redactDeep, log = () => {}, retryMs = RETRY_MS, retryMaxMs = RETRY_MAX_MS, peer = null }: UplinkOptions) {
+export function createUplink({ store, transport, info = () => ({}), onCommand, epoch, onFresh = () => {}, historyFrom = () => 0, version = null, onOwner = () => {}, onPrefs = () => {}, onLatest = () => {}, onConnect = () => {}, onSignedOut = () => {}, clean = redactDeep, log = () => {}, retryMs = RETRY_MS, retryMaxMs = RETRY_MAX_MS, peer = null, whole = !peer }: UplinkOptions) {
   let cursor: number | null = null; // the server's: the last op it has
   let scanned = 0; // the last op looked at here (ops that stay on the machine are skipped)
   let connected = false;
@@ -397,7 +399,7 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
     let bytes = 0;
     for (const op of store.since(scanned)) {
       const sent = leftOut.has(op.seq) ? null : opTo(op);
-      const o = sent && !(peer && WORK.has(sent.kind)) ? clean(sent) : null;
+      const o = sent && !(!whole && WORK.has(sent.kind)) ? clean(sent) : null;
       const size = o ? JSON.stringify(o).length : 0;
       // A batch stays well under what the server reads at once (one op bigger than that goes alone).
       if (ops.length && bytes + size > fitBytes) break;
@@ -542,10 +544,11 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
 
   // A post's work (its steps, pictures, changes) and the gate's log are the server's to keep: once it has them,
   // they go from here (the gate's own log stays in cli/audit.jsonl).
+  // A hub that hasn't got them yet (store.hold) keeps them in the log until it has.
   function forgetWork(upTo: number) {
     if (peer) return;
     try {
-      store.tables.dropOps(upTo, [...WORK]);
+      store.tables.dropOps(Math.min(upTo, ...Object.values(store.held?.() || {})), [...WORK]);
     } catch {}
   }
 

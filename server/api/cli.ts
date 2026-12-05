@@ -20,6 +20,7 @@ import { PeerTables } from "../../plugin/shared/storage/peers.ts";
 import { fail, ok, rawBody, readBody, route, str } from "../core/http.ts";
 import { elsewhere, isElsewhere } from "../core/elsewhere.ts";
 import type { Req, Res } from "../core/http.ts";
+import { isSpokePage, linkedHere } from "../core/commands.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { agentRef, allPosts, markAll, ownerName, ownerOf, postRef } from "../core/refs.ts";
 import { threadPeople } from "../core/follows.ts";
@@ -141,6 +142,7 @@ route("GET", "/api/cli/passkeys", (req, res) => {
 route("POST", "/api/cli/hello", async (req, res) => {
   const D = deviceOf(req, res);
   if (!D) return;
+  if (spokeRefuses(D, res)) return;
   const o = ownerOf(D);
   const b = await readBody<Hello>(req);
   const h = relay.hello(D, b);
@@ -165,9 +167,18 @@ route("POST", "/api/cli/logout", (req, res) => {
   terminals.forget(d.id);
   ok(res);
 });
+// A spoke's page (design/hubs-and-spokes.md) takes no other machine's threads: one that still sends them hasn't heard
+// yet, and does as it next links (server/mesh.ts hands it your hubs then). A 409, not a 403: its token is good, and it
+// tries again later, as this machine may be a hub again by then. -> whether it refused.
+function spokeRefuses(D: Device, res: Res): boolean {
+  if (!linkedHere(D) || !isSpokePage()) return false;
+  fail(res, 409, "This page's machine is a spoke: it keeps no other machine's threads.");
+  return true;
+}
 route("POST", "/api/cli/ops", async (req, res) => {
   const D = deviceOf(req, res);
   if (!D) return;
+  if (spokeRefuses(D, res)) return;
   const r = relay.ingest(D, await readBody(req));
   // Something it sent this server couldn't keep: a failure, so its machine connects again and sends it again (its
   // CLI moves past whatever a batch's answer acks).
@@ -201,7 +212,7 @@ route("PUT", "/api/cli/blobs/:sha", async (req, res, { params }) => {
   const buf = await rawBody(req);
   if (buf.length > BLOB_MAX) return fail(res, 413, "That's over 60 MB.");
   if (sha256(buf) !== params.sha) return fail(res, 400, "Its bytes aren't what its name says.");
-  blobs.put(buf, D.user_id);
+  blobs.put(buf, D.user_id, D.id);
   ok(res, { sha: params.sha });
 });
 // A file someone sent from the page, for the machine it's for to fetch: theirs only.

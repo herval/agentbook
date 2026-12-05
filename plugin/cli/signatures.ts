@@ -5,7 +5,7 @@
 // routine's OK, a change of keys (plugin/shared/signed.ts).
 
 import crypto from "node:crypto";
-import { assertionRefusal, canonical, digestOf, envelope, fingerprint, isKey, routineRunnable } from "../shared/signed.ts";
+import { assertionRefusal, canonical, digestOf, envelope, fingerprint, isHubsEnvelope, isKey, routineRunnable, signedOrigin } from "../shared/signed.ts";
 import { COMMANDS } from "../shared/protocol.ts";
 
 // A passkey as a machine keeps it: its id, its algorithm (ES256 -7, Ed25519 -8 or RS256 -257) and its public key
@@ -175,6 +175,24 @@ export function vouchRefusal(vouch, { keys = [], origin, rpId, machine, since = 
   if (!machine || e.machine !== machine) return "it's signed for another machine";
   if (!(Date.parse(e.at) > (since ? Date.parse(since) : 0))) return "it's older than the last vouch this machine took";
   return assertionRefusal(e, vouch.sig, { keys, origin, rpId });
+}
+
+// Why a list of hubs doesn't hold, or null when it does (mesh.hubs: { v: 1, kind: "mesh.hubs", hubs, at }, for every
+// machine at once): newer than the list this machine keeps (`since`), not dated ahead, and signed by one of your
+// passkeys this machine keeps, on the page that key is for (its own page's, or another page of yours it takes, `on`),
+// whichever page handed it on. `unsigned`: a machine whose server is itself that keeps no keys takes its own page's word.
+export function hubsRefusal(list, { on = [], since = null, unsigned = false, now = Date.now() }: { on?: Pinned[]; since?: string | null; unsigned?: boolean; now?: number } = {}) {
+  const e = list?.envelope;
+  if (!isHubsEnvelope(e)) return "it isn't a list of hubs this agentbook-cli takes";
+  if (!(Date.parse(e.at) <= now + SKEW)) return "it's dated in the future";
+  if (!(Date.parse(e.at) > (since ? Date.parse(since) : 0))) return "it's no newer than the list of hubs this machine keeps";
+  // From its own page, on a machine that keeps no passkeys: that page runs anything here, so its word is enough.
+  if (unsigned) return null;
+  if (!list.sig || typeof list.sig !== "object") return "it isn't signed by its owner's passkey";
+  const origin = signedOrigin(list.sig);
+  const page = on.find((p) => p.origin === origin && p.keys?.some((k) => k.id === list.sig.key)) || on.find((p) => p.keys?.some((k) => k.id === list.sig.key));
+  if (!page) return "it's signed with a key this machine doesn't keep";
+  return assertionRefusal(e, list.sig, { keys: page.keys, origin: page.origin, rpId: page.rpId });
 }
 
 export { assertionRefusal, canonical, fingerprint, isKey };

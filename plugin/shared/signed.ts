@@ -9,6 +9,8 @@
 // - keys.change, adding or taking off a key: { v: 1, kind: "keys.change", add, remove, at }, for every machine of theirs.
 // - keys.vouch, taking what's signed on another page of theirs, as they link another machine:
 //   { v: 1, kind: "keys.vouch", machine, name, site: { origin, rp_id, keys }, at }, for one machine.
+// - mesh.hubs, which of their machines are hubs: { v: 1, kind: "mesh.hubs", hubs: [relay ids], at }, for every machine
+//   of theirs at once (design/hubs-and-spokes.md). Each machine sends its threads to those and to no other.
 
 import { sha256Bytes } from "./hash.ts";
 import crypto from "node:crypto";
@@ -37,6 +39,41 @@ export interface SignedCommand {
 // The kinds a machine takes only when they're signed, once it keeps its owner's keys (gate.json can say otherwise):
 // each can run something, lose work, or tell an agent something as its owner.
 export const SIGNED_KINDS = ["post.start", "post.deliver", "post.side", "post.answer", "post.notify", "folder.trust", "folder.restore", "workspace.clone", "wip.discard", "wip.clean", "cloud.pull", "post.apply", "post.run", "page_routine.run", "routine.do", "openclaw.pair", "remote.connect", "term.open", "term.lease", "claude.login", "cloud.setup", "seat.secret", "cli.update", "agent.create", "runtime.install", "runtime.update", "runtime.configure", "runtime.login", "acp.install", "acp.configure", "acp.update", "history.pick"];
+
+// Which of your machines are hubs, as your passkey signed it (mesh.hubs): their ids on the relay, sorted, and when.
+// Every machine sends its threads, and every page its records, to these and to no other machine (a spoke gets only
+// what's its own). `sig` is left out only where a machine that keeps no passkeys takes its own page's word.
+export interface HubsEnvelope {
+  v: 1;
+  kind: "mesh.hubs";
+  hubs: string[];
+  at: Iso;
+}
+export interface HubList {
+  envelope: HubsEnvelope;
+  sig?: PasskeySignature;
+}
+// The most machines a list names, and the longest id.
+export const HUBS_MAX = 200;
+// Whether `e` is a list of hubs as one is signed: ids, each once, sorted (so the same list is the same bytes on every
+// page), and a date.
+export const isHubsEnvelope = (e: unknown): e is HubsEnvelope => {
+  const x = e as Partial<HubsEnvelope> | null;
+  if (!x || typeof x !== "object" || x.v !== 1 || x.kind !== "mesh.hubs" || typeof x.at !== "string" || !Number.isFinite(Date.parse(x.at))) return false;
+  if (!Array.isArray(x.hubs) || x.hubs.length > HUBS_MAX || !x.hubs.every((h) => typeof h === "string" && !!h && h.length <= 120)) return false;
+  return x.hubs.every((h, i) => i === 0 || x.hubs[i - 1] < h);
+};
+// A list of hubs to sign, from ids in any order.
+export const hubsEnvelope = (hubs: string[], at: Iso = new Date().toISOString()): HubsEnvelope => ({ v: 1, kind: "mesh.hubs", hubs: [...new Set(hubs)].sort(), at });
+// The page a passkey's signature was made on, as its client data says, or null.
+export function signedOrigin(sig: Partial<PasskeySignature> | null | undefined): string | null {
+  try {
+    const o = JSON.parse(Buffer.from(String(sig?.clientDataJSON || ""), "base64url").toString("utf8"))?.origin;
+    return typeof o === "string" ? o : null;
+  } catch {
+    return null;
+  }
+}
 
 // What's signed of a command: these fields and nothing else, so what a server adds to one can't change what's checked.
 export const ENVELOPE = ["v", "machine", "cid", "kind", "args", "by", "at", "expires"];

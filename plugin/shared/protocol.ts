@@ -544,6 +544,10 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // To a machine with no page of its own, from one of its person's pages: take your passkeys on that page from it,
   // as it keeps none of them (plugin/cli/mesh.ts). It asks that page itself, so this carries nothing.
   "keys.fetch": { steer: true, expires: 600e3, fields: {} },
+  // Which of your machines are hubs, signed once for all of them (shared/signed.ts, HubList): this machine sends its
+  // threads to those from now on, and to no other machine but its own page's. Any page of yours hands it on, as it's
+  // the signature that counts, not who sends it (design/hubs-and-spokes.md).
+  "mesh.hubs": { steer: false, expires: 7 * 86400e3, fields: { list: OBJ(64 * 1024) } },
   // Who else may steer one of its agents: its owner's passkey signs giving it; taking it
   // back needs no signature.
   "openclaw.pair": { steer: true, secret: true, expires: 600e3, fields: { "disconnect?": B, "admin?": B, "setup_code?": S(8000), "url?": S(500), "token?": S(500), "password?": S(500) } },

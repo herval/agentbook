@@ -3715,6 +3715,8 @@ button.run-head:hover, a.run-head:hover { background: var(--well); text-decorati
 .run-open { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; font-size: 0.8125rem; }
 .run-open svg.i { width: 13px; height: 13px; }
 button.chip--loop { border: 0; line-height: inherit; }
+/* A machine's role in Machines (Hub or Spoke): a chip you press to switch it, on a hub's page. */
+button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family: inherit; }
 /* what it does next, last in its results: not done yet, so in grey */
 .updates .next-line > span { min-width: 0; }
 .updates .next-line svg.i, .updates .next-k { color: var(--ink-3); }

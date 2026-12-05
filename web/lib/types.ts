@@ -428,6 +428,8 @@ export interface PersonView {
   workspaces?: { id: string; name: string; repo: string | null; visibility: Visibility }[];
   devices?: DeviceRow[];
   not_linked?: NotLinkedRow[];
+  // Which of your machines are hubs (design/hubs-and-spokes.md), on your own page.
+  hubs?: HubsView | null;
   // Why this machine isn't on iroh, when it should be (not installed): it links to your others over HTTP.
   iroh_why?: string | null;
   // How you and they stand: contacts, or one asking the other (null on your own).
@@ -447,6 +449,15 @@ export interface MeshStatus {
   trouble: string | null;
 }
 // A machine of a person's, on their page: when it connected and was last seen, and whether it signs.
+// Your machines' roles: each one (by its id on your account) a hub, which gets every machine's threads, or a spoke,
+// which keeps only its own; when you signed that (null: not yet, and every machine with a page is a hub); this page's
+// own machine's role, and whether you change them here (on a hub's page).
+export interface HubsView {
+  signed: string | null;
+  here: "hub" | "spoke";
+  can: boolean;
+  machines: { id: string; name: string; hub: boolean; page: boolean }[];
+}
 export interface DeviceRow {
   id: string;
   name: string;

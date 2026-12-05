@@ -6,7 +6,8 @@
 // both machines' threads; a thread's work stays on its machine and is read from it when opened; what can run
 // something from the other machine's page is refused unless it's signed (gate.ts) by a passkey on that page, which
 // each machine takes from the other by itself, with no Sign once, and once only (page-keys.ts); and with alpha off, beta still
-// shows alpha's thread and its conversation, and says its work can't be read. Then unlinking: from beta's page with
+// shows alpha's thread, its conversation and its work, which alpha sent it as it happened (with no hubs signed, every
+// page is a hub: test/hubs.ts). Then unlinking: from beta's page with
 // alpha off (alpha drops beta as the relay tells it, once it's back); a third machine logging in, which links by
 // itself; and `agentbook unlink` with both on.
 // All over iroh, as your machines link: each page's endpoint on 127.0.0.1 with no relay
@@ -338,6 +339,8 @@ try {
   // A second thread on alpha, which beta never opens.
   turn(envA, "alpha-2", "960003", "and the build");
   check(await until(() => threadOn(B, "alpha-2")), "a second thread on alpha shows in beta's feed too");
+  // Its work goes to beta as it happens, as to alpha's own page: beta is a hub (none signed yet, so every page is one).
+  check(await until(async () => (await get(B, "/api/sessions/alpha-2/steps")).steps?.length, 20e3), "with its work, which alpha sends beta as it happens");
 
   // ---------- alpha off ----------
   const linkedOn = async (base: string, name: string) => ((await get(base, "/api/devices")).devices || []).find((d: Json) => d.name === name) || null;
@@ -353,7 +356,7 @@ try {
   const asOf = await get(B, "/api/sessions/alpha-1/steps");
   check(asOf.status === 200 && asOf.steps?.length === steps.steps?.length, "and the work it read from alpha while it was on, as it was then");
   const off = await get(B, "/api/sessions/alpha-2/steps");
-  check(off.status >= 400 && off.offline && !off.steps, `but not the work of the one it never opened, which never left alpha (${off.status} ${off.error})`);
+  check(off.status === 200 && off.steps?.length, `and the work of the one it never opened: alpha sent it, as beta is a hub (${off.status} ${off.error || off.steps?.length})`);
 
   // ---------- unlinking ----------
   // With alpha off, from beta's page: the relay takes alpha off the account; alpha's page doesn't hear.

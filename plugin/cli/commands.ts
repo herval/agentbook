@@ -523,6 +523,8 @@ async function webui(args: string[], { print }: { print: Print }) {
   const link = saved();
   if (link && !isLocal({ ...link, url: link.server })) throw new Error(`This machine is logged in to ${link.server}, where its page is. To have its page here instead: agentbook cli logout, then agentbook webui.`);
   keepPageFrom();
+  // Started by you now, it's yours: made a spoke later, it keeps running (main.ts, pageForHub).
+  fs.rmSync(path.join(HOME, "cli", "page-for-hub"), { force: true });
   // The server's own checkout, or this bundle, when the server is in it (build.ts).
   const repo = serverRepo();
   const bundled = !repo && bundledServer() ? BUNDLE_FILE : null;

@@ -28,11 +28,12 @@ export function createBlobs({ storage, files }: { storage: Storage; files: Files
 
   const file = (sha: string): string | null => (SHA.test(String(sha)) ? files.path(sha) : null);
   const has = (sha: string): boolean => SHA.test(String(sha)) && files.exists(sha);
-  // Keep bytes, sent by `user` (a person's id): their sha256.
-  function put(buf: Buffer, user: string | null = null): string {
+  // Keep bytes, sent by `user` (a person's id), from their machine `device` (its id here), if from one: their sha256.
+  function put(buf: Buffer, user: string | null = null, device: string | null = null): string {
     const sha = sha256(buf);
     if (!has(sha)) files.write(sha, buf);
     if (user) tables.addSender(sha, String(user));
+    if (device) tables.addSender(sha, `device:${device}`);
     return sha;
   }
   // Keep bytes someone sent from the page: { id, name, size, sha, type }.
@@ -64,5 +65,19 @@ export function createBlobs({ storage, files }: { storage: Storage; files: Files
     }
     return n;
   }
-  return { put, upload, uploadOf, uploadsWith, theirs, ref, read, has, file, forget, remove: (sha: string) => has(sha) && files.remove(sha) };
+  // Machines whose threads this page doesn't keep any more (it became a spoke: design/hubs-and-spokes.md): the bytes they
+  // sent go, unless another machine sent them too, or someone uploaded them from the page. Bytes kept before machines
+  // were on record as senders stay. -> how many went.
+  function forgetDevices(ids: string[]): number {
+    const but = ids.map((id) => `device:${id}`);
+    let n = 0;
+    for (const id of but)
+      for (const sha of tables.forgetUser(id)) {
+        if (tables.sentByAnotherMachine(sha, but) || tables.uploaded(sha) || !has(sha)) continue;
+        files.remove(sha);
+        n++;
+      }
+    return n;
+  }
+  return { put, upload, uploadOf, uploadsWith, theirs, ref, read, has, file, forget, forgetDevices, remove: (sha: string) => has(sha) && files.remove(sha) };
 }

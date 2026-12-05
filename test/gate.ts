@@ -15,7 +15,7 @@ import { trustFolder } from "../plugin/cli/claude-trust.ts";
 import { createGate, retiredThread } from "../plugin/cli/gate.ts";
 import { type Passkey, makePasskey, signPayload } from "./fake-passkey.ts";
 import type { Json } from "./harness-types.ts";
-import { digestOf, routineRunnable } from "../plugin/shared/signed.ts";
+import { digestOf, hubsEnvelope, routineRunnable } from "../plugin/shared/signed.ts";
 import { spawnTied, testPort } from "./harness.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
@@ -557,6 +557,52 @@ try {
   check(!refused(await send("post.sleep", { post, reason: "Done" }, "alice")), "its owner still can");
 
   // ---------- the log ----------
+  // ---------- your hubs (mesh.hubs, design/hubs-and-spokes.md): which machines it sends its threads to ----------
+  // Signed once for every machine of yours, and handed on by any page: the signature counts, not who hands it on.
+  const hubsHome = path.join(BASE, "hubs");
+  const hubsGate = createGate({ home: hubsHome, hosted: () => false });
+  const hubsWhy = async (list: unknown, { elsewhere = false, firstKeys = [] }: { elsewhere?: boolean; firstKeys?: { keys: unknown[]; origin: string; rpId: string }[] } = {}) => (await hubsGate.check({ cid: `g${++n}`, kind: "mesh.hubs", args: { list }, by: null, at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice", elsewhere, firstKeys: firstKeys as never }))?.error || "";
+  const secsAgo = (s: number) => new Date(Date.now() - s * 1000).toISOString();
+  check(hubsGate.hubs() === null && hubsGate.summary().hubs === null, "a new machine keeps no list of hubs (it sends to every page of yours, as before, until one reaches it)");
+  check(!(await hubsWhy({ envelope: hubsEnvelope(["m-hub"], secsAgo(60)) })), "a machine whose server is itself that keeps no keys takes its own page's word for its hubs");
+  check(/another machine|isn't signed/.test(await hubsWhy({ envelope: hubsEnvelope(["m-spoke"], secsAgo(50)) }, { elsewhere: true })), "but never an unsigned list from another machine of yours: a spoke can't make itself a hub");
+  check(/isn't a list of hubs/.test(await hubsWhy({ envelope: { ...hubsEnvelope(["m-a", "m-b"], secsAgo(40)), hubs: ["m-b", "m-a"] } })), "a list whose ids aren't sorted isn't one (the same list is the same bytes on every page)");
+  check(/isn't a list of hubs/.test(await hubsWhy({ envelope: { v: 1, kind: "mesh.hubs", hubs: "m-a", at: secsAgo(40) } })), "nor one that isn't a list");
+  hubsGate.importKeys({ keys: [passkey.record], origin: site.origin, rp_id: site.rpId });
+  hubsGate.applyHubs({ envelope: hubsEnvelope(["m-hub"], secsAgo(60)) });
+  const signedHubs = (hubs: string[], at: string, key = passkey, on = site) => {
+    const e = hubsEnvelope(hubs, at);
+    return { envelope: e, sig: signPayload(key, e, on) };
+  };
+  check(/isn't signed/.test(await hubsWhy({ envelope: hubsEnvelope(["m-hub", "m-spoke"], secsAgo(30)) })), "once it keeps your passkeys, an unsigned list is refused, even from its own page");
+  check(/doesn't keep/.test(await hubsWhy(signedHubs(["m-hub", "m-spoke"], secsAgo(30), makePasskey(-7)))), "and one signed by a key it doesn't keep");
+  const list1 = signedHubs(["m-hub", "m-laptop"], secsAgo(30));
+  check(!(await hubsWhy(list1)), "a list your passkey signed on its page goes through");
+  check(!(await hubsWhy(list1, { elsewhere: true })), "from wherever it comes: another page of yours hands it on as it is");
+  hubsGate.applyHubs(list1 as never);
+  check(hubsGate.hubs()?.machines.join() === "m-hub,m-laptop" && hubsGate.summary().hubs?.at === list1.envelope.at, `it sends to those from then on, and says so to its page (${JSON.stringify(hubsGate.summary().hubs)})`);
+  check(/no newer/.test(await hubsWhy(list1)), "the same list can't be sent again");
+  check(/no newer/.test(await hubsWhy(signedHubs(["m-hub", "m-spoke"], secsAgo(45)))), "nor an older one: a spoke that was a hub can't hand back the list it was one on");
+  check(/in the future/.test(await hubsWhy(signedHubs(["m-hub"], new Date(Date.now() + 3600e3).toISOString()))), "nor one dated ahead, which nothing could replace");
+  const there2 = { origin: "https://beta.example", rpId: "beta.example" };
+  const betaPhone = makePasskey(-7, "alice's phone on beta");
+  check(/doesn't keep/.test(await hubsWhy(signedHubs(["m-beta"], secsAgo(20), betaPhone, there2), { elsewhere: true, firstKeys: [{ keys: [betaPhone.record], origin: there2.origin, rpId: there2.rpId }] })), "a machine that keeps a list checks the next against the keys it keeps, not ones a page says just now");
+  hubsGate.vouch({ envelope: { v: 1, kind: "keys.vouch", machine: hubsGate.machineId(), name: "beta", site: { origin: there2.origin, rp_id: there2.rpId, keys: [betaPhone.record] }, at: secsAgo(25) } });
+  check(!(await hubsWhy(signedHubs(["m-beta", "m-hub"], secsAgo(20), betaPhone, there2), { elsewhere: true })), "one signed on another page of yours, by a key it takes there, goes through");
+  check(/signed on https:\/\/agentbook\.example/.test(await hubsWhy(signedHubs(["m-beta", "m-hub"], secsAgo(15), betaPhone, site), { elsewhere: true })), "but not that key's signature made on another page");
+  // New since there were hubs: no list yet, and maybe no keys for the page it was signed on. It checks that first one
+  // against your passkeys as that page says them, and keeps none of them.
+  const newGate = createGate({ home: path.join(BASE, "hubs-new"), hosted: () => true });
+  const newWhy = async (list: unknown, firstKeys: { keys: unknown[]; origin: string; rpId: string }[] = []) => (await newGate.check({ cid: `g${++n}`, kind: "mesh.hubs", args: { list }, by: null, at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice", elsewhere: true, firstKeys: firstKeys as never }))?.error || "";
+  const firstList = signedHubs(["m-hub"], secsAgo(10), betaPhone, there2);
+  check(/doesn't keep/.test(await newWhy(firstList)), "a new machine with no keys for the page a list was signed on can't check it by itself");
+  check(!(await newWhy(firstList, [{ keys: [betaPhone.record], origin: there2.origin, rpId: there2.rpId }])), "with your passkeys as that page says them, it takes its first list");
+  check(newGate.summary().signed === null, "and keeps none of those keys: they check that list and nothing else");
+  // Upgrading: the machines it sent to before there were hubs are its hubs until you sign a list.
+  const oldGate = createGate({ home: path.join(BASE, "hubs-old") });
+  check(oldGate.recordHubs(["m-b", "m-a", "m-a"])?.machines.join() === "m-a,m-b" && oldGate.hubs()?.at === null, "a machine that ran before there were hubs keeps the ones it sent to then");
+  check(oldGate.recordHubs(["m-c"]) === null && oldGate.hubs()?.machines.join() === "m-a,m-b", "once only");
+  check(!(await oldGate.check({ cid: `g${++n}`, kind: "mesh.hubs", args: { list: { envelope: hubsEnvelope(["m-a"], secsAgo(5)) } }, by: null, at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice" })), "and the first list you sign replaces it");
   const lines = fs.readFileSync(path.join(HOME, "cli", "audit.jsonl"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l));
   check(lines.some((l) => l.outcome === "refused" && l.kind === "shell.run") && lines.some((l) => l.outcome === "ran" && l.kind === "post.start") && lines.some((l) => l.outcome === "asked") && lines.some((l) => l.outcome === "approved"), `every command is in the machine's log, run or refused (${lines.length} lines)`);
   await until(() => audits.length >= lines.length, 5000);

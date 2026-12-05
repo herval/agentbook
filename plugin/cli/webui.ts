@@ -36,6 +36,15 @@ const GRACE_MS = Number(process.env.AGENTBOOK_PAGE_GRACE_MS || 3000);
 const SERVER_ONLY = ["AGENTBOOK_SECRET_KEY"];
 
 // The page's address here when this machine isn't logged in to it yet: AGENTBOOK_SERVER_PORT (4310), on loopback.
+// A hub needs a page, where your other machines' threads are kept (design/hubs-and-spokes.md). What a machine does
+// about its page as the list of hubs you signed changes: one with no page (`mesh`) on it starts one, as agentbook
+// webui does ("start"); one that started its page for that (`started`) and is off the list stops it ("stop"); one
+// agentbook webui started keeps it. `me`: its id on your account; `hubs`: the list its gate keeps, signed (null: none).
+export function hubPage({ me, hubs, mesh, page, started }: { me: string | null; hubs: string[] | null; mesh: boolean; page: boolean; started: boolean }): "start" | "stop" | null {
+  if (!me || !hubs) return null;
+  if (hubs.includes(me)) return mesh && !page ? "start" : null;
+  return page && started ? "stop" : null;
+}
 export const pageUrl = () => `http://127.0.0.1:${Number(process.env.AGENTBOOK_SERVER_PORT || 4310)}`;
 // The checkout of agentbook whose server this serves the page with: this code's own, else the one `agentbook webui`
 // last ran from (cli/settings.json, `page_from`). Null when there's neither. -> its folder

@@ -33,7 +33,8 @@ import { checkCommand, COMMANDS, READS } from "../shared/protocol.ts";
 import { needsSignature, SIGNED_KINDS } from "../shared/signed.ts";
 import { PING_MAX_HOPS_LIMIT, pingHeader } from "../shared/guests.ts";
 import { unwatched } from "../shared/routines.ts";
-import { changeRefusal, fingerprint, isKey, okRefusal, pinOf, pingOkRefusal, SESSION_HOURS, signatureRefusal, vouchRefusal } from "./signatures.ts";
+import { changeRefusal, fingerprint, hubsRefusal, isKey, okRefusal, pinOf, pingOkRefusal, SESSION_HOURS, signatureRefusal, vouchRefusal } from "./signatures.ts";
+import type { HubList } from "../shared/signed.ts";
 import type { Passkey } from "./signatures.ts";
 import type { AuditLine } from "../shared/ops.ts";
 import type { HistoryPick } from "../shared/history.ts";
@@ -49,6 +50,16 @@ export interface Site {
   name?: string;
   at: string;
   keys_at?: string;
+}
+// The machines this one sends its threads to besides its own page (design/hubs-and-spokes.md), by their ids on the
+// relay: your hubs, as your passkey last signed them (`list`, kept as it came, to hand on), or, on a machine that ran
+// before there were hubs, the machines it sent to then (`at` null), so upgrading changes nothing until you sign a list.
+// Only the newest signed list replaces it (hubsRefusal). A machine not on it is a spoke here: it gets nothing. With no
+// list at all (new on an account where none is signed yet), every page is a hub, as before (plugin/cli/main.ts).
+export interface Hubs {
+  machines: string[];
+  at: string | null;
+  list?: HubList;
 }
 // A page's address, as a site is kept by: its origin, or null.
 const originOf = (u) => {
@@ -101,6 +112,7 @@ export interface GateSettings {
   codex_tools?: boolean;
   private_terminals?: boolean;
   update?: string;
+  hubs?: Hubs;
 }
 // A post's own folders and the files it touched, or `elsewhere` for one whose files are on another machine;
 // `retired`: a thread retiredThread says is.
@@ -536,7 +548,9 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
   // the folders a listing may show; `c.args.roots`: only the shared ones).
   // `elsewhere`: it came from another machine of its person's (linked: server/mesh.ts), checked as one from a server on
   // another machine is, whatever this machine's own server is; `from`: that machine's page (siteFrom).
-  async function check(c, { owner = null, elsewhere = false, from = null }: { owner?: string | null; elsewhere?: boolean; from?: From } = {}) {
+  // `firstKeys`: your passkeys on a linked page, as that page said them just now, for a list of hubs signed there to
+  // reach a machine that keeps no list yet (one new since there were hubs): never kept, and never for anything else.
+  async function check(c, { owner = null, elsewhere = false, from = null, firstKeys = [] }: { owner?: string | null; elsewhere?: boolean; from?: From; firstKeys?: { keys: Passkey[]; origin: string; rpId: string }[] } = {}) {
     const away = elsewhere || hosted();
     const refuse = (why, status = 403) => {
       const r = typeof why === "string" ? { error: why, status } : why;
@@ -613,6 +627,13 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       const target = c.args.change?.envelope?.machine;
       if (target !== undefined && target !== machineId()) return refuse("this passkey change is for another machine");
       const why = fromSite ? changeRefusal(c.args.change, { keys: fromSite.keys, origin: fromSite.origin, rpId: fromSite.rp_id, since: fromSite.keys_at || null }) : s.keys.length ? changeRefusal(c.args.change, { ...pinned, since: s.keys_at || null }) : "this machine keeps no keys to change yet";
+      if (why) return refuse(why);
+    }
+    // Your hubs, signed once for every machine of yours: by a key this machine keeps, for its own page or another page
+    // of yours, whichever page hands it on; or, on a machine whose server is itself that keeps no keys, as its page says.
+    if (c.kind === "mesh.hubs") {
+      const on = [...(s.keys.length ? [pinned] : []), ...s.sites.map((x) => ({ keys: x.keys, origin: x.origin, rpId: x.rp_id })), ...(s.hubs ? [] : firstKeys)];
+      const why = hubsRefusal(c.args.list, { on, since: s.hubs?.at || null, unsigned: !away && !s.keys.length });
       if (why) return refuse(why);
     }
     // Taking another page's signatures is its own page's to say: signed by a key it keeps, or, by a machine whose server
@@ -715,7 +736,30 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
         machine: machineId(),
         // Whether its server is on this machine: then it takes commands unsigned while it keeps no keys.
         server_here: !hosted(),
+        // The machines it sends its threads to, by their ids on the relay, and when that list was signed (null: the
+        // ones it sent to before there were hubs); null before it knows any.
+        // `list`: as you signed it, for its page to hand to your other machines.
+        hubs: s.hubs ? { machines: s.hubs.machines, at: s.hubs.at, ...(s.hubs.list ? { list: s.hubs.list } : {}) } : null,
       };
+    },
+    // The machines it sends its threads to (Hubs), or null before it knows any: a machine new since there were hubs,
+    // until a list you signed reaches it.
+    hubs: (): Hubs | null => settings().hubs || null,
+    // A list of hubs its gate checked (mesh.hubs): this machine sends to those from now on.
+    applyHubs(list: HubList): Hubs {
+      const hubs = { machines: [...list.envelope.hubs], at: list.envelope.at, list };
+      save({ hubs });
+      log(`gate: sends its threads to ${hubs.machines.length} hub${hubs.machines.length === 1 ? "" : "s"} now, as you signed on ${hubs.at}`);
+      return hubs;
+    },
+    // On a machine that ran before there were hubs, the first time it runs with them: the machines it sent to then
+    // (`machines`) are its hubs until you sign a list, so nothing changes. Once only: a list already kept stays.
+    recordHubs(machines: string[]): Hubs | null {
+      if (settings().hubs) return null;
+      const hubs = { machines: [...new Set(machines)].sort(), at: null };
+      save({ hubs });
+      log(`gate: sends its threads to the ${hubs.machines.length} machine${hubs.machines.length === 1 ? "" : "s"} it sent them to before there were hubs, until you sign which are`);
+      return hubs;
     },
     pathRefusal,
     machineId,

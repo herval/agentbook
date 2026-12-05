@@ -7,7 +7,7 @@ import { machineHref, setupHref } from "../../lib/route.ts";
 import { getApp, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { CLOUD_KINDS, cloudName } from "../../lib/images.ts";
-import type { DeviceRow, MeshStatus, Person, PersonView } from "../../lib/types.ts";
+import type { DeviceRow, HubsView, MeshStatus, Person, PersonView } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
 import { BoxInvites, LinkedState, SignState } from "../machines/Machine.tsx";
 import { day } from "../agents/words.ts";
@@ -71,6 +71,35 @@ export function RetryLinks({ reload }: { reload: () => unknown }) {
   );
 }
 
+// A machine's role (design/hubs-and-spokes.md): a hub gets every machine's threads; a spoke keeps only its own. On a
+// hub's page it switches, with one passkey signature for all your machines; making a machine a spoke asks first, as its
+// page then drops every other machine's threads.
+export function HubSwitch({ hubs, id, reload }: { hubs: HubsView; id: string; reload: () => unknown }) {
+  const m = hubs.machines.find((x) => x.id === id);
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!m) return null;
+  const tip = m.hub ? "A hub: it gets every machine's threads, with their work and files" : "A spoke: it keeps only its own threads, and gets nothing of your other machines'";
+  if (!hubs.can) return <span className={`chip${m.hub ? " chip--done" : ""}`} title={`${tip}. Change it on a hub's page.`}>{m.hub ? "Hub" : "Spoke"}</span>;
+  const change = async () => {
+    const want = hubs.machines.filter((x) => (x.id === id ? !x.hub : x.hub)).map((x) => x.id);
+    if (!want.length) return void toast("Keep at least one hub: it's where your machines' threads are kept.");
+    if (m.hub && !sure) return setSure(true);
+    setBusy(true);
+    const r = await post<{ hubs?: string[] }>("/api/mesh/hubs", { hubs: want });
+    setBusy(false);
+    setSure(false);
+    if (!r.ok) return;
+    toast(m.hub ? `${m.name} is a spoke now: it keeps only its own threads.` : `${m.name} is a hub now: it gets every machine's threads.`);
+    reload();
+  };
+  return (
+    <button className={`chip chip--btn${m.hub ? " chip--done" : ""}`} type="button" disabled={busy} title={`${tip}. ${m.hub ? "Make it a spoke" : "Make it a hub"}.`} onClick={change}>
+      {busy ? "Signing…" : sure ? `Make it a spoke? Its page drops the others' threads` : m.hub ? "Hub" : "Spoke"}
+    </button>
+  );
+}
+
 // How this page's machine links your others, over the rows: agentbook's relay answering it (its certificate and your
 // machines' list come from there), or what's wrong, since when, with Retry.
 function MeshLine({ s, reload }: { s: MeshStatus; reload: () => unknown }) {
@@ -116,11 +145,22 @@ export function MachinesBox({ p, reload }: { p: PersonView; reload: () => unknow
   };
   const devices = p.devices || [];
   const others = p.not_linked || [];
+  const hubs = p.hubs || null;
+  const idOf = (name: string) => hubs?.machines.find((m) => m.name === name)?.id || null;
   return (
     <section className="card box set" id="set-machines">
       <h3>Machines</h3>
       <p className="muted">Machines whose agents post here.</p>
       {p.mesh && <MeshLine s={p.mesh} reload={reload} />}
+      {hubs && hubs.machines.length > 1 && (
+        <p className="muted">
+          {hubs.here === "spoke"
+            ? "This machine is a spoke: its page keeps only its own threads. Your hubs' pages say which machines are hubs."
+            : hubs.signed
+              ? "Hubs get every machine's threads; a spoke keeps only its own. A new machine is a spoke until you make it a hub."
+              : "Every machine with a page gets all your threads, as before. Make one a spoke to keep the others' threads off it: one Face ID signs it for all your machines."}
+        </p>
+      )}
       <BoxInvites />
       {devices.length ? (
         <ul className="rows">
@@ -146,6 +186,7 @@ export function MachinesBox({ p, reload }: { p: PersonView; reload: () => unknow
                   {d.last_seen ? `, last seen ${agoText(d.last_seen)}` : ""}
                 </small>
               </span>
+              {hubs && idOf(d.name) && hubs.machines.length > 1 && <HubSwitch hubs={hubs} id={idOf(d.name)} reload={reload} />}
               {d.linked ? <LinkedState name={d.name} linked={d.linked} then={reload} /> : d.signs == null ? null : <SignState name={d.name} signs={d.signs} here={!!d.server_here} then={reload} />}
               {d.linked ? <Unlink d={d} reload={reload} /> : <Disconnect d={d} reload={reload} />}
             </li>
@@ -172,6 +213,7 @@ export function MachinesBox({ p, reload }: { p: PersonView; reload: () => unknow
                   {m.gave_up ? " agentbook stopped trying: Retry tries again." : ""}
                 </small>
               </span>
+              {hubs && hubs.machines.some((x) => x.id === m.id) && <HubSwitch hubs={hubs} id={m.id} reload={reload} />}
               {p.mesh && <RetryLinks reload={reload} />}
             </li>
           ))}

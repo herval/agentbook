@@ -32,7 +32,7 @@ import { createUplink, epochOf, httpTransport, irohTransport } from "./uplink.ts
 import { irohNode } from "../shared/iroh.ts";
 import type { Uplink } from "./uplink.ts";
 import { meshChanged, PeerTables } from "../shared/storage/peers.ts";
-import { canHost, createPage, isLocal, pageUrl } from "./webui.ts";
+import { canHost, createPage, hubPage, isLocal, pageUrl } from "./webui.ts";
 import { BUNDLED } from "../shared/bundle.ts";
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -110,10 +110,13 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
     return true;
   }
 
-  // Your other machines (server/mesh.ts): this machine's threads go to the page of each one it's linked to too,
-  // without their work, which that page asks this machine for. What it asks is checked as from elsewhere (gate.ts), by
-  // its page's address (`site`) or its name. Over iroh, while this process has iroh up (../shared/iroh.ts), with no
-  // token: the connection is this machine. A machine with no page (`site` null) gets nothing.
+  // Your other machines (server/mesh.ts): this machine's threads go to the page of each of your hubs too
+  // (design/hubs-and-spokes.md), whole, with their work and files' bytes, as to its own page, so a hub keeps all of it
+  // even once this machine is gone. A machine that isn't a hub (a spoke) gets none of them: the list is this machine's
+  // own (gate.ts, Hubs), signed by your passkey, so no other machine can put itself on it. What a hub's page asks is
+  // checked as from elsewhere (gate.ts), by its page's address (`site`) or its name. Over iroh, while this process has
+  // iroh up (../shared/iroh.ts), with no token: the connection is this machine. A machine with no page (`site` null)
+  // gets nothing.
   // With no page of its own (mesh), the first of them is also where its sessions' agentbook tools ask what only a
   // page knows (tasks, pages, the feed), and says whose machine this is.
   const peers = new Map<string, { site: string; key: string; uplink: Uplink }>();
@@ -124,13 +127,27 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
     let want: { name: string; site: string; key: string }[];
     let linked: string[];
     const node = irohNode();
+    let rows: ReturnType<PeerTables["list"]>;
     try {
-      const rows = cli.store.storage.use(PeerTables).list();
+      rows = cli.store.storage.use(PeerTables).list();
       linked = rows.map((r) => r.name);
-      want = node ? rows.filter((r) => r.key && r.site).map((r) => ({ name: r.name, site: r.site, key: r.key })) : [];
     } catch (e) {
       return log(`couldn't read the machines this one is linked to: ${e.message}`);
     }
+    // Running with hubs for the first time, on a machine that sent to others before: those are its hubs until you sign
+    // which are, so upgrading changes nothing, and a machine linked after it is a spoke to it. Once only.
+    if (!cli.hubs() && !cli.store.tables.meta("hubs_from")) {
+      const held = cli.store.held();
+      const had = rows.filter((r) => r.machine && r.name in held).map((r) => r.machine);
+      if (had.length) cli.recordHubs(had);
+      cli.store.tables.setMeta("hubs_from", new Date().toISOString());
+    }
+    // With no list at all (a machine new on an account where you've signed none yet), every page is a hub, as before
+    // there were hubs; the first list it hears of (as it links, server/mesh.ts) decides from then on.
+    const kept = cli.hubs();
+    const hubs = new Set(kept?.machines || []);
+    const isHub = (r: { machine: string | null } | undefined) => !kept || (!!r?.machine && hubs.has(r.machine));
+    want = node ? rows.filter((r) => r.key && r.site && isHub(r)).map((r) => ({ name: r.name, site: r.site, key: r.key })) : [];
     for (const [name, p] of peers) {
       if (want.some((w) => w.name === name && w.site === p.site && w.key === p.key)) {
         // Linked again with nothing new to send by (the same key): one more try, if its page refused it.
@@ -139,11 +156,13 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
       }
       p.uplink.stop();
       peers.delete(name);
+      const row = rows.find((r) => r.name === name);
+      if (row && !isHub(row)) log(`stopped sending this machine's threads to ${name}: it's a spoke`);
       // Unlinked, not linked again: this machine takes nothing more signed on its page.
       if (!linked.includes(name)) cli.unlinked({ peer: name, url: p.site }).catch((e) => log(`couldn't stop taking what's signed on ${name}'s page: ${e.message}`));
     }
-    // One unlinked: the log keeps nothing more for it.
-    for (const name of Object.keys(cli.store.held())) if (!linked.includes(name)) cli.store.hold(name, null);
+    // One unlinked, or no hub (any more): the log keeps nothing more for it.
+    for (const name of Object.keys(cli.store.held())) if (!linked.includes(name) || !isHub(rows.find((r) => r.name === name))) cli.store.hold(name, null);
     for (const w of want) {
       if (peers.has(w.name)) continue;
       // Its page refusing this machine, and still a while later with nothing new meanwhile: it unlinked this machine,
@@ -153,10 +172,11 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
       const transport = irohTransport({ node, key: w.key, name: w.name });
       const keys = () => void takeKeys?.(w.name);
       const own = mesh ? { onOwner: (u) => uplink === main && cli.setOwner(u), onPrefs: (p) => uplink === main && cli.setPrefs(p), onConnect: () => (keys(), uplink === main && cli.connected()) } : { onConnect: keys };
-      const uplink = createUplink({ store: cli.store, transport, info: cli.info, onSignedOut, onCommand: (c) => cli.onCommand(c, { peer: w.name, url: w.site }), historyFrom: cli.historyFrom, version: VERSION, clean: cli.clean, epoch: epochOf(cli.store), peer: w.name, ...own, log: (line) => log(`${w.name}: ${line}`) });
+      // A hub with nothing of this machine yet (just made one): its threads' work goes again too, for it.
+      const uplink = createUplink({ store: cli.store, transport, info: cli.info, onSignedOut, onCommand: (c) => cli.onCommand(c, { peer: w.name, url: w.site }), onFresh: cli.fresh, historyFrom: cli.historyFrom, version: VERSION, clean: cli.clean, epoch: epochOf(cli.store), peer: w.name, whole: true, ...own, log: (line) => log(`${w.name}: ${line}`) });
       peers.set(w.name, { ...w, uplink });
       uplink.start();
-      log(`sending this machine's threads to ${w.name} ${mesh ? "" : "too, "}over iroh`);
+      log(`sending this machine's threads to ${w.name} ${mesh ? "" : "too, "}over iroh, with their work: it's a hub`);
     }
     if (mesh) {
       const [name, first] = [...peers.entries()][0] || [];
@@ -168,6 +188,27 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
     }
   }
   meshChanged.on("changed", () => keepPeers());
+
+  // Made a hub with no page here, it starts one (agentbook webui's, on loopback), where your other machines' threads
+  // are kept, and its agents ask it from then on; made a spoke again, a page it started for that stops (agentbook webui
+  // serves it again, with what it kept). HUB_PAGE says it started it, so one agentbook webui started is never stopped.
+  const HUB_PAGE = path.join(CLI_HOME, "page-for-hub");
+  function pageForHub() {
+    const kept = cli?.hubs();
+    const what = hubPage({ me: machineLogin(HOME)?.machine || null, hubs: kept?.list?.sig ? kept.machines : null, mesh: !!mesh, page: !!page, started: fs.existsSync(HUB_PAGE) });
+    if (what === "start") {
+      if (!canHost()) return log("this machine is a hub now, but there's no agentbook-server next to its agentbook-cli to serve a page: install agentbook here, then agentbook webui");
+      fs.writeFileSync(HUB_PAGE, `${new Date().toISOString()}\n`);
+      log(`this machine is a hub now: it starts its page, at ${pageUrl()}, where your other machines' threads are kept`);
+      startAgain({ argv: [...process.execArgv, process.argv[1], "run", "--webui"] });
+    } else if (what === "stop") {
+      fs.rmSync(HUB_PAGE, { force: true });
+      fs.rmSync(path.join(CLI_HOME, "device.json"), { force: true });
+      log("this machine is a spoke again: the page it started for being a hub stops (what it kept stays, for agentbook webui to serve again)");
+      startAgain({ argv: [...process.execArgv, process.argv[1], "run"] });
+    }
+  }
+  meshChanged.on("changed", () => pageForHub());
 
   const server = http.createServer(async (req, res) => {
     // An unsigned startup response looks like an impostor to local clients; a closed connection is retryable.
@@ -222,7 +263,23 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
   takeKeys = createPageKeys({ peers: () => cli.store.storage.use(PeerTables), log, keeps: (from) => cli.keepsSite(from), take: (from, site) => cli.takeSite(from, site) });
   page?.setMachine(machine);
   // On your account, with no page here and no server elsewhere: it links to your pages by itself.
-  if (!link && !page && !firstRun && machineLogin(HOME)) mesh = createCliMesh({ home: HOME, peers: () => cli.store.storage.use(PeerTables), machine, log, owner: (u) => cli.setOwner(u) });
+  if (!link && !page && !firstRun && machineLogin(HOME))
+    mesh = createCliMesh({
+      home: HOME,
+      peers: () => cli.store.storage.use(PeerTables),
+      machine,
+      log,
+      owner: (u) => cli.setOwner(u),
+      hubs: {
+        newest: () => (cli.hubs()?.list?.sig ? cli.hubs().list : null),
+        take: async (list, from) => {
+          const r = await cli.takeHubs(list, from);
+          return !!r && !("error" in r);
+        },
+      },
+    });
+  // On the list of hubs since it last ran, with no page yet (its start failed, or it was off as the list came).
+  if (mesh) setTimeout(pageForHub, 2000).unref();
   // Its folder only its person reads, its database (just opened, maybe just made) included.
   keepPrivate({ home: HOME, filesDir: FILES_DIR, log });
   console.log(`agentbook-cli is running at http://${host}:${port} as ${machine}, ${link ? `logged in to ${link.url}` : mesh ? "with no page here: it sends its threads to your pages" : "not logged in to a server yet"}  (data in ${CLI_HOME})`);

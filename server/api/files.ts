@@ -120,7 +120,7 @@ route("GET", "/api/files/:id", async (req, res, { params, query }) => {
 // A whole file that came from its machine is kept, so it opens without it next time.
 function keepWhole(D: Device, f: FileRecord, got: MediaAnswer, buf: Buffer) {
   if (got.status !== 200 || got.headers?.["content-range"] || buf.length !== (got.size ?? buf.length)) return;
-  const sha = blobs.put(buf, D.user_id);
+  const sha = blobs.put(buf, D.user_id, D.id);
   D.store.commit({ t: "file.blob", fid: f.id, blob: sha, size: buf.length });
 }
 // Thread file `f` of machine `D`, whole: the server's copy, or its machine's (kept here from then on). Who may have it

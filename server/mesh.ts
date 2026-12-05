@@ -41,7 +41,8 @@ import { meshChanged, PeerTables } from "../plugin/shared/storage/peers.ts";
 import type { PeerRow } from "../plugin/shared/storage/peers.ts";
 import { machineName } from "../plugin/shared/ids.ts";
 import { machineLogin, relayCall } from "../plugin/shared/machine-login.ts";
-import { createAccountList, hello, LINK_PATH, pageAddress, SITE_PATH, UNLINK_PATH, type Failed } from "../plugin/shared/mesh-link.ts";
+import { createAccountList, hello, HUBS_PATH, LINK_PATH, pageAddress, SITE_PATH, UNLINK_PATH, type Failed } from "../plugin/shared/mesh-link.ts";
+import type { HubList } from "../plugin/shared/signed.ts";
 import { irohWhy, startIroh, type IrohInit, type IrohNode } from "../plugin/shared/iroh.ts";
 import type { MachineLogin, RelayMachine } from "../plugin/shared/machine-login.ts";
 import type { Storage } from "../plugin/shared/storage.ts";
@@ -65,6 +66,8 @@ export interface Linked {
   name: string;
   url: string | null;
   person: Person | null;
+  // The newest list of your hubs it keeps, signed (design/hubs-and-spokes.md).
+  hubs?: HubList | null;
 }
 // Where your passkeys sign on a page, and their public halves, as that page says.
 export interface Site {
@@ -113,10 +116,14 @@ interface MeshDeps {
   adopted(): void;
   // A linked machine is off your account: this page drops it (unlinkHere).
   dropped(name: string): void;
+  // Your hubs (design/hubs-and-spokes.md): the newest list this page's machine keeps, signed, to hand on as it says
+  // hello; and a list from another machine of yours, for this page's machine to take, as its gate checks it. -> whether
+  // it took it (it was newer, and signed by your passkey).
+  hubs?: { newest(): HubList | null; take(list: HubList): Promise<boolean> };
   log(line: string): void;
 }
 
-export function createMesh({ storage, accounts, adopt, publicUrl, home, account, adopted, dropped, log }: MeshDeps) {
+export function createMesh({ storage, accounts, adopt, publicUrl, home, account, adopted, dropped, hubs = null, log }: MeshDeps) {
   let machine: string | null = null; // this machine's name, as its daemon says it (setMachine)
   const peers = () => storage.use(PeerTables);
   const people = () => storage.use(AccountTables);
@@ -280,7 +287,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
   // reached), so it needn't link back.
   async function link(m: RelayMachine, key: string): Promise<void> {
     if (!iroh) throw new Error(`This machine links to none of your others: ${irohWhy() || "iroh isn't up here"}.`);
-    const { body, authorization } = hello(acct!.login(), m.id, { url: ownSite, person: personOf(personHere()) });
+    const { body, authorization } = hello(acct!.login(), m.id, { url: ownSite, person: personOf(personHere()), hubs: hubs?.newest() || null });
     let r: Response;
     try {
       r = await iroh.fetch(key, LINK_PATH, { method: "POST", headers: { "content-type": "application/json", authorization }, body, signal: AbortSignal.timeout(15e3) });
@@ -296,6 +303,8 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     const made = deviceHere(peers().byMachine(m.id)?.name ?? machineName(cert.name), p.id);
     if (!made) throw new Error("Too many machines are waiting to log in here: try again in a few minutes.");
     const site = pageAddress(got.url);
+    // Its hubs first, if they're newer: this machine sends to it as they say from its first send.
+    if (got.hubs) await soon(hubsIn(got.hubs, made.name));
     peers().put({ name: made.name, machine: m.id, key, site });
     log(`mesh: linked to ${JSON.stringify(made.name)} over iroh: ${site ? "each sends its threads to the other" : "it has no page, so it sends its threads here and none go to it"}`);
     meshChanged.emit("changed");
@@ -322,15 +331,44 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     const made = deviceHere(name, p.id);
     if (!made) return { error: "Too many machines are waiting to log in here: try again in a few minutes.", status: 429 };
     // This machine sends to it over the same connection, as the machine this answer says (link): neither links back.
-    // One that says no page has none now: nothing goes to it.
+    // One that says no page has none now: nothing goes to it. Its hubs first, if they're newer.
     const site = pageAddress(b.url);
+    if (b.hubs) await soon(hubsIn(b.hubs as HubList, made.name));
     peers().put({ name: made.name, machine: cert.sub, key: irohKey, site });
     why.delete(cert.sub);
     wasLinked(cert.sub);
     log(`mesh: ${JSON.stringify(made.name)} linked to this machine over iroh, from ${irohKey.slice(0, 8)}…: ${site ? "each sends its threads to the other" : "it has no page, so it sends its threads here and none go to it"}`);
     meshChanged.emit("changed");
     const login = acct.login();
-    return { certificate: login.certificate, name: login.name, url: ownSite, person: personOf(personHere()) };
+    return { certificate: login.certificate, name: login.name, url: ownSite, person: personOf(personHere()), hubs: hubs?.newest() || null };
+  }
+
+  // ---------- your hubs (design/hubs-and-spokes.md) ----------
+  // What a hello waits for of taking the other's hubs: a moment, not its whole answer.
+  const soon = <T>(p: Promise<T>) => Promise.race([p, new Promise<void>((r) => setTimeout(r, 5000).unref())]);
+  // A list of your hubs, from another machine of yours (`from`: its name) or signed on this page: this page's machine
+  // takes it if it's newer and signed by your passkey (its gate), and then every machine linked to this one hears it
+  // too, over iroh, but the one it came from. Each takes it once, so it goes round once. -> whether it was taken here.
+  async function hubsIn(list: HubList, from: string | null = null): Promise<boolean> {
+    if (!hubs) return false;
+    let took = false;
+    try {
+      took = await hubs.take(list);
+    } catch (e) {
+      log(`mesh: this machine didn't take your hubs${from ? ` from ${JSON.stringify(from)}` : ""}: ${e.message}`);
+    }
+    if (!took) return false;
+    spreadHubs(list, from);
+    return true;
+  }
+  // Tells every machine linked to this one your hubs, over iroh, but `from`.
+  function spreadHubs(list: HubList, from: string | null = null) {
+    for (const row of peers().list()) {
+      if (row.name === from || !sendsTo(row)) continue;
+      void peerFetch(row, HUBS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ list }), signal: AbortSignal.timeout(15e3) })
+        .then((r) => r.ok || log(`mesh: ${JSON.stringify(row.name)} didn't take your hubs (${r.status})`))
+        .catch((e) => log(`mesh: couldn't tell ${JSON.stringify(row.name)} your hubs: ${e.cause?.message || e.message}`));
+    }
   }
 
   // Its page refuses this machine, as the key `key` (plugin/cli/main.ts): it dropped this machine, or lost it. The relay
@@ -497,6 +535,11 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     linked,
     refused,
     check,
+    hubsIn,
+    spreadHubs,
+    // Your account's machines, as the relay lists them (not the ones taken off it), and this one's id there.
+    machines: (): { id: string; name: string; platform: string }[] => (acct ? acct.machines().filter((m) => !m.revoked).map((m) => ({ id: m.id, name: m.name, platform: m.platform })) : []),
+    self: (): string | null => acct?.login().machine || null,
     takeOff,
     others,
     site,

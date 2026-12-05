@@ -6,15 +6,18 @@
 // - It says hello to each machine on the account, as it starts and as it renews its certificate daily, saying it has
 //   no page (`url` null), so no page sends it threads; and it answers their hellos the same way. A machine that answers
 //   with no page either isn't kept: two machines with no page have nothing to send each other.
-// - Its iroh endpoint answers the hello and an unlink, and nothing else: whatever else is asked of it comes as a
-//   command, over the uplink it keeps to that page, which its gate checks as from elsewhere.
+// - Its iroh endpoint answers the hello, your hubs and an unlink, and nothing else: whatever else is asked of it comes as
+//   a command, over the uplink it keeps to that page, which its gate checks as from elsewhere.
 // - It takes what you sign on any page of yours, as every machine does (page-keys.ts).
+// - Your hubs (design/hubs-and-spokes.md) go with each hello, both ways, and its endpoint takes them from any machine of
+//   yours, then hands them on to the rest: each machine keeps the newest list you signed, and sends only to those.
 
 import http from "node:http";
 import { machineName } from "../shared/ids.ts";
 import { irohServe, irohWhy, startIroh, type IrohNode, type IrohSocket } from "../shared/iroh.ts";
 import { machineLogin, type RelayMachine } from "../shared/machine-login.ts";
-import { createAccountList, hello, LINK_PATH, pageAddress, UNLINK_PATH, type AccountList, type Failed } from "../shared/mesh-link.ts";
+import { createAccountList, hello, HUBS_PATH, LINK_PATH, pageAddress, UNLINK_PATH, type AccountList, type Failed } from "../shared/mesh-link.ts";
+import { isHubsEnvelope, type HubList } from "../shared/signed.ts";
 import { meshChanged, PeerTables } from "../shared/storage/peers.ts";
 import type { PeerRow } from "../shared/storage/peers.ts";
 
@@ -33,9 +36,12 @@ interface Deps {
   log: (line: string) => void;
   // A page said whose machine this is (its person's username).
   owner: (username: string) => void;
+  // Your hubs: the newest list this machine keeps, signed, to hand on; and one from another machine of yours (`from`),
+  // for its gate to check. -> whether it took it (newer, and signed by your passkey).
+  hubs?: { newest(): HubList | null; take(list: HubList, from: { peer: string; url: string | null }): Promise<boolean> };
 }
 
-export function createCliMesh({ home, peers, machine, log, owner }: Deps) {
+export function createCliMesh({ home, peers, machine, log, owner, hubs = null }: Deps) {
   const login = machineLogin(home);
   let acct: AccountList | null = null;
   let iroh: IrohNode | null = null;
@@ -55,6 +61,23 @@ export function createCliMesh({ home, peers, machine, log, owner }: Deps) {
   function unlinkedHere(revoked?: string) {
     log(`mesh: the relay says this machine was taken off your agentbook${revoked ? ` on ${revoked.slice(0, 10)}` : ""}, so it drops every page it was linked to. agentbook logout deletes what's left of it here; agentbook login puts it back`);
     for (const row of peers().list()) drop(row, `unlinked from ${JSON.stringify(row.name)}`);
+  }
+
+  // ---------- your hubs ----------
+  // What a hello waits for of taking the other's hubs: a moment, not its whole answer.
+  const soon = <T>(p: Promise<T>) => Promise.race([p, new Promise<void>((r) => setTimeout(r, 5000).unref())]);
+  // A list from another machine of yours (`from`: its row): taken if it's newer and signed, then handed to the rest.
+  async function hubsIn(list: unknown, from: { name: string; site: string | null }): Promise<boolean> {
+    if (!hubs || !isHubsEnvelope((list as HubList | null)?.envelope)) return false;
+    const took = await hubs.take(list as HubList, { peer: from.name, url: from.site }).catch(() => false);
+    if (!took) return false;
+    for (const row of peers().list()) {
+      if (row.name === from.name || !row.key || !iroh) continue;
+      void iroh
+        .fetch(row.key, HUBS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ list }), signal: AbortSignal.timeout(15e3) })
+        .catch((e) => log(`mesh: couldn't tell ${JSON.stringify(row.name)} your hubs: ${e.cause?.message || e.message}`));
+    }
+    return true;
   }
 
   // ---------- its pages ----------
@@ -112,14 +135,14 @@ export function createCliMesh({ home, peers, machine, log, owner }: Deps) {
   // The hello to `m`, dialed by its key: this machine's certificate, no page and no person. A page's answer links it.
   async function link(m: RelayMachine, key: string): Promise<void> {
     if (!iroh || !acct) throw new Error(`This machine links to none of your others: ${irohWhy() || "iroh isn't up here"}.`);
-    const { body, authorization } = hello(acct.login(), m.id, { url: null, person: null });
+    const { body, authorization } = hello(acct.login(), m.id, { url: null, person: null, hubs: hubs?.newest() || null });
     let r: Response;
     try {
       r = await iroh.fetch(key, LINK_PATH, { method: "POST", headers: { "content-type": "application/json", authorization }, body, signal: AbortSignal.timeout(15e3) });
     } catch (e) {
       throw new Error(`This machine can't reach ${m.name} over iroh (${e.cause?.message || e.cause?.code || e.message}).`);
     }
-    const got = (await r.json().catch(() => ({}))) as { certificate?: string; url?: string | null; person?: unknown; error?: string };
+    const got = (await r.json().catch(() => ({}))) as { certificate?: string; url?: string | null; person?: unknown; hubs?: unknown; error?: string };
     if (!r.ok) throw new Error(got.error || `${m.name} answered ${r.status}.`);
     const cert = await acct.checkAnswer(got.certificate, m, key);
     const site = pageAddress(got.url);
@@ -128,6 +151,8 @@ export function createCliMesh({ home, peers, machine, log, owner }: Deps) {
       if (row) drop(row, `${JSON.stringify(row.name)} has no page now, so this machine sends it nothing`);
       throw Object.assign(new Error(`${m.name} has no page either: run agentbook webui on one of them.`), { final: true });
     }
+    // Its hubs first, if they're newer: this machine sends to it as they say from its first send.
+    if (got.hubs) await soon(hubsIn(got.hubs, { name: peers().byMachine(m.id)?.name ?? machineName(cert.name), site }));
     const kept = keep(cert, key, site);
     if ("error" in kept) throw Object.assign(new Error(kept.error), { final: true });
     ownerOf(got.person);
@@ -142,11 +167,12 @@ export function createCliMesh({ home, peers, machine, log, owner }: Deps) {
     }
     const site = pageAddress(h.body.url);
     if (!site) return { error: "Neither machine has a page, so they have nothing to send each other: run agentbook webui on one of them.", status: 409 };
+    if (h.body.hubs) await soon(hubsIn(h.body.hubs, { name: peers().byMachine(h.cert.sub)?.name ?? machineName(h.cert.name), site }));
     const kept = keep(h.cert, irohKey, site);
     if ("error" in kept) return kept;
     ownerOf(h.body.person);
     const l = acct.login();
-    return { certificate: l.certificate, name: l.name, url: null, person: null };
+    return { certificate: l.certificate, name: l.name, url: null, person: null, hubs: hubs?.newest() || null };
   }
 
   // ---------- its iroh endpoint ----------
@@ -170,6 +196,15 @@ export function createCliMesh({ home, peers, machine, log, owner }: Deps) {
         const r = await linked(req.headers.authorization, await text(), key);
         if ("error" in r) log(`mesh: link refused (${r.status}: ${r.error})`);
         return "error" in r ? answer(r.status, { error: r.error }) : answer(200, r);
+      }
+      if (req.method === "POST" && path === HUBS_PATH) {
+        const row = key ? peers().byKey(key) : null;
+        if (!row) return answer(403, { error: "Only a machine linked to this one hands it your hubs." });
+        let b: { list?: unknown } = {};
+        try {
+          b = JSON.parse(await text());
+        } catch {}
+        return answer(200, { took: await hubsIn(b.list, row) });
       }
       if (req.method === "POST" && path === UNLINK_PATH) {
         const row = key ? peers().byKey(key) : null;

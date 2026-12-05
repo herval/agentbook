@@ -52,6 +52,11 @@ export class BlobTables {
   known(sha: string): boolean {
     return !!this.#db.prepare("select 1 from blob_senders where sha = ?").get(sha) || this.uploaded(sha);
   }
+  // Whether a machine other than those in `but` (as `device:<id>`) is on record as having sent these bytes.
+  sentByAnotherMachine(sha: string, but: string[]): boolean {
+    const rows = this.#db.prepare("select user from blob_senders where sha = ? and user like 'device:%'").all(sha) as { user: string }[];
+    return rows.some((r) => !but.includes(r.user));
+  }
   // A person's uploads and what they're on record as having sent, gone. -> the sha256s they had sent or uploaded.
   forgetUser(user: string): string[] {
     const shas = new Set([...(this.#db.prepare("select sha from blob_senders where user = ?").all(user) as { sha: string }[]), ...(this.#db.prepare("select sha from uploads where owner = ?").all(user) as { sha: string }[])].map((r) => r.sha));

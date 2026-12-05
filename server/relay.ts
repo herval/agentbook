@@ -149,6 +149,9 @@ export type GateSummary = {
   signed?: { machine?: string; origin?: string; rp_id?: string; kinds?: string[]; keys?: { name: string | null; fingerprint: string }[]; sessions?: number; sites?: { origin: string; name?: string | null; keys: { name: string | null; fingerprint: string }[] }[] } | null;
   machine?: string;
   server_here?: boolean;
+  // The machines it sends its threads to (design/hubs-and-spokes.md), by their ids on the relay, when you signed that
+  // list (null: the ones it sent to before there were hubs), and the list as you signed it. Null before it keeps any.
+  hubs?: { machines: string[]; at: string | null; list?: import("../plugin/shared/signed.ts").HubList } | null;
 };
 // Its folders (each with the repo it's a checkout of, and its branches' work), and the repos it's cloning.
 export type FoldersInfo = {

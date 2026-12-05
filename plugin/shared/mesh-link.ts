@@ -11,6 +11,8 @@ import type { MachineClaims } from "./relay-verify.ts";
 export const LINK_PATH = "/api/cli/mesh/link";
 export const SITE_PATH = "/api/cli/mesh/site";
 export const UNLINK_PATH = "/api/cli/mesh/unlink";
+// Your hubs, signed (shared/signed.ts, HubList), as one machine of yours hands them to another (design/hubs-and-spokes.md).
+export const HUBS_PATH = "/api/cli/mesh/hubs";
 // How long the relay's list of the account's machines is taken as it is, for one that links or connects here.
 const LIST_MS = 5 * 60e3;
 
@@ -23,6 +25,8 @@ export interface HelloBody {
   to: string;
   url: string | null;
   person: unknown;
+  // The newest list of your hubs the machine saying hello keeps, signed, for the other to take if it's newer.
+  hubs?: unknown;
 }
 
 // A page's address as given: http(s), no path, no trailing slash. Null for anything else.
@@ -44,8 +48,8 @@ export function linkInput(at: number, to: string, body: string): Buffer {
 }
 
 // The hello to machine `to`, as `login`'s machine sends it: its body and Authorization header.
-export function hello(login: MachineLogin, to: string, said: { url: string | null; person: unknown }): { body: string; authorization: string } {
-  const body = JSON.stringify({ certificate: login.certificate, to, url: said.url, person: said.person } satisfies HelloBody);
+export function hello(login: MachineLogin, to: string, said: { url: string | null; person: unknown; hubs?: unknown }): { body: string; authorization: string } {
+  const body = JSON.stringify({ certificate: login.certificate, to, url: said.url, person: said.person, ...(said.hubs ? { hubs: said.hubs } : {}) } satisfies HelloBody);
   const at = Math.floor(Date.now() / 1000);
   const sig = crypto.sign(null, linkInput(at, to, body), machineKey(login)).toString("base64url");
   return { body, authorization: `Agentbook machine=${login.machine}, at=${at}, sig=${sig}` };
