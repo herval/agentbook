@@ -11,6 +11,9 @@
 #   restart    stop agentbook, then start it as above (after its .env changed).
 #   url URL    the page's address on the tailnet, as AGENTBOOK_SERVER_URL in the clone's .env, then restart.
 #              `url off` takes it out.
+#   clones DIR agentbook's dev folder, where it lists checkouts and clones (AGENTBOOK_CLONE_DIR): DIR, a folder of
+#              the Mac's shared into the VM (agentbook-sandbox share), then restart. `clones off`: ~/dev again.
+#   share-seen DIR   exit 0 when DIR, shared in from the Mac, is there to read.
 #   signed-in  exit 0 when this VM is on an agentbook account.
 #   status     one line each: the account, the page, Claude Code's login, the address.
 set -uo pipefail
@@ -150,7 +153,14 @@ install_agentbook() {
   "$DIR/bin/agentbook" setup --no-start | sed 's/^/  /' || die "agentbook setup failed"
 }
 
+xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+# The dev folder the LaunchAgent gives agentbook, if any (set_clones).
+plist_clones() { [ -f "$PLIST" ] && plutil -extract EnvironmentVariables.AGENTBOOK_CLONE_DIR raw -o - "$PLIST" 2>/dev/null; }
+
+# The LaunchAgent, with CLONES (default: the dev folder it gives agentbook now) as AGENTBOOK_CLONE_DIR.
 launch_agent() {
+  local clones="${1-$(plist_clones)}" more=""
+  [ -z "$clones" ] || more="<key>AGENTBOOK_CLONE_DIR</key><string>$(xml "$clones")</string>"
   mkdir -p "$(dirname "$PLIST")" "$(dirname "$LOG")"
   cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -162,7 +172,7 @@ launch_agent() {
     <key>ProgramArguments</key>
     <array><string>$DIR/bin/agentbook</string><string>webui</string><string>--no-open</string></array>
     <key>EnvironmentVariables</key>
-    <dict><key>PATH</key><string>$PATH</string></dict>
+    <dict><key>PATH</key><string>$PATH</string>$more</dict>
     <key>RunAtLoad</key><true/>
     <!-- agentbook webui starts agentbook in the background and returns: launchd leaves that running -->
     <key>AbandonProcessGroup</key><true/>
@@ -208,6 +218,27 @@ set_url() {
   if signed_in; then restart; else say "not on an account yet, so not started"; fi
 }
 
+# agentbook's dev folder: in the LaunchAgent's environment, which agentbook and the sessions it starts take (the
+# clone's .env is its page's only). A shared folder shows up a little after the VM starts: waited for.
+set_clones() {
+  local want="${1:-}" i
+  [ -n "$want" ] || die "usage: clones DIR | clones off"
+  [ "$want" = off ] && want=""
+  if [ -n "$want" ]; then
+    for i in $(seq 1 30); do share_seen "$want" && break; sleep 1; done
+    share_seen "$want" || die "$want isn't in the VM: a folder is shared in when the VM starts (agentbook-sandbox restart)."
+  fi
+  if [ "$(plist_clones)" = "$want" ]; then
+    say "agentbook's dev folder is as it was: ${want:-$HOME/dev}"
+    if signed_in; then start; fi
+    return 0
+  fi
+  launch_agent "$want"
+  say "agentbook's dev folder: ${want:-$HOME/dev}"
+  if signed_in; then restart; else say "not on an account yet, so not started"; fi
+}
+share_seen() { [ -d "$1" ] && ls "$1" >/dev/null 2>&1; }
+
 # Claude Code keeps its login in the login keychain, which an SSH session sees locked until it's unlocked with the
 # user's password: so the password comes on stdin here too.
 claude_signed_in() {
@@ -216,7 +247,7 @@ claude_signed_in() {
 }
 
 status() {
-  local url
+  local url dev
   if signed_in; then echo "account: on your agentbook"; else echo "account: not on one yet (agentbook-sandbox login)"; fi
   if page_up; then echo "page: running at $PAGE in the VM"; else echo "page: not answering at $PAGE in the VM"; fi
   if [ -x "$HOME/.local/bin/claude" ]; then
@@ -226,6 +257,10 @@ status() {
   fi
   url="$(sed -n 's/^AGENTBOOK_SERVER_URL=//p' "$DIR/.env" 2>/dev/null | tail -1)"
   echo "address: ${url:-none set (agentbook-sandbox serve)}"
+  dev="$(plist_clones)"
+  if [ -z "$dev" ]; then echo "dev folder: $HOME/dev"
+  elif share_seen "$dev"; then echo "dev folder: $dev, shared in from the Mac"
+  else echo "dev folder: $dev, which isn't shared in now (agentbook-sandbox restart)"; fi
 }
 
 case "${1:-}" in
@@ -244,9 +279,11 @@ case "${1:-}" in
   start) start ;;
   restart) restart ;;
   url) set_url "${2:-}" ;;
+  clones) set_clones "${2:-}" ;;
+  share-seen) share_seen "${2:-}" ;;
   signed-in) signed_in ;;
   on-screen) on_screen ;;
   status) IFS= read -r -t 2 SUDO_PW || true; status ;;
   claude-signed-in) IFS= read -r -t 2 SUDO_PW || true; claude_signed_in ;;
-  *) die "usage: sandbox-guest.sh setup [NAME]|start|restart|url URL|url off|signed-in|on-screen|claude-signed-in|status" ;;
+  *) die "usage: sandbox-guest.sh setup [NAME]|start|restart|url URL|url off|clones DIR|clones off|share-seen DIR|signed-in|on-screen|claude-signed-in|status" ;;
 esac

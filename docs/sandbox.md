@@ -3,7 +3,8 @@
 The agents agentbook starts run commands on the machine they're on, as you. The sandboxed installation puts agentbook,
 and every agent it starts, in a macOS virtual machine on your Mac instead, made and run with
 [Lume](https://cua.ai/docs/lume). Nothing of your Mac is shared into it: not your files, not your keychain, not your
-Tailscale login. Its page reaches you through the Mac, on your tailnet, at `https://<your Mac's tailnet name>:4410`.
+Tailscale login, unless you [share it a folder](#your-dev-folder-shared-in) for its workspaces. Its page reaches you
+through the Mac, on your tailnet, at `https://<your Mac's tailnet name>:4410`.
 
 `bin/agentbook-sandbox` does all of it, from your Mac. The VM is one more machine on your agentbook account: its threads
 show on your other pages too, and the [gate](machines.md) applies there as on any machine.
@@ -68,6 +69,7 @@ VM, as its user.
 | `agentbook-sandbox start`, `stop`, `restart` | Start the VM (agentbook starts in it), or shut it down, macOS's way first. |
 | `agentbook-sandbox ssh [command]` | A shell, or one command, in the VM. |
 | `agentbook-sandbox vnc` | The VM's screen, with its VNC password on your clipboard. The VM's user is `lume`, password `lume`. |
+| `agentbook-sandbox share DIR`, `share off` | A folder of your Mac's as the VM's dev folder, or none again ([below](#your-dev-folder-shared-in)). |
 | `agentbook-sandbox serve off` | Take its page off your tailnet. |
 | `agentbook-sandbox autostart off` | Stop starting the VM when you log in. |
 | `agentbook-sandbox delete` | Take the VM off your account, then delete it and everything in it. |
@@ -76,6 +78,27 @@ Every command takes `--name N`, for a VM other than `agentbook`: several sandbox
 
 agentbook in the VM updates itself from release tags, as an install does anywhere. macOS updates in the VM are yours
 to run, over `vnc`.
+
+## Your dev folder, shared in
+
+agentbook in the VM keeps its workspaces in the VM's own `~/dev`. To have its agents work on the checkouts you already
+have on the Mac instead, share their folder:
+
+```sh
+agentbook-sandbox share ~/dev
+```
+
+The VM starts again with that folder in it, read-write, at `/Volumes/My Shared Files/dev`, and agentbook there takes it
+for its dev folder (`AGENTBOOK_CLONE_DIR`, in its LaunchAgent): it lists the checkouts in it when you pick a workspace,
+and clones into it. Files the VM writes there are yours on the Mac. `create --share DIR` does the same from the start,
+and `share off` takes the folder out again, restarting the VM. One folder at a time. agentbook's own install in the VM
+stays in its `~/dev/agentbook`, apart from any checkout of agentbook in the shared folder.
+
+A folder on an external drive takes one more thing for `autostart`: macOS lets a job that launchd starts read an
+external drive only if its program may. `autostart on` asks launchd which of the Mac's shells may read the shared
+folder and runs that one. If none may, it says so: give `/bin/bash` Full Disk Access (System Settings › Privacy &
+Security), then run `autostart on` again. If the drive isn't up yet when you log in, autostart waits for it, up to ten
+minutes, and starts nothing without it.
 
 ## How it's put together
 
@@ -97,8 +120,8 @@ which `create`, `serve` and `autostart on` refresh. Logs: `~/Library/Logs/agentb
 
 ## What it keeps out, and what it doesn't
 
-The VM can't read or change your Mac's files, keychain or logins, or the settings of the agents on your Mac. What it
-can still reach:
+The VM can't read or change your Mac's files (but a folder you share), keychain or logins, or the settings of the
+agents on your Mac. What it can still reach:
 
 - **The network.** The VM is behind the Mac's NAT: it reaches the internet, your local network, and anything on the
   Mac that listens on every interface (not what listens only on the Mac's loopback, such as agentbook on your Mac).
@@ -107,6 +130,8 @@ can still reach:
   a sign-in; Tailscale's access controls are where to narrow it.
 - **What you give it.** Claude Code's login, and any token you put in the VM (a GitHub one, say), are there for the
   agents in it to use.
+- **The folder you share.** Its agents can read, change and delete anything in it, including the checkouts that other
+  agents on the Mac work on, and what you keep in them (a `.env` with keys, say).
 - **Your agentbook.** It's a machine on your account: it sends its threads to your pages, and your pages can ask it to
   run things, through its gate, as any of your machines.
 - **Its screen.** While the VM runs, Lume serves its screen over VNC on every interface of the Mac, with a password
@@ -119,5 +144,7 @@ can still reach:
 - **`login` or `start` says `lume` isn't logged in to the VM's screen**: open `vnc`, log in as `lume` (password `lume`),
   and turn on automatic login for it in System Settings › Users & Groups. Then run the command again.
 - **`serve` says the port is taken** by another Tailscale Serve route or something on the Mac: `serve --port N`.
+- **`start` says the shared folder isn't there**: its drive isn't connected or mounted yet. Connect it, or
+  `share off` to start without it.
 - **The page doesn't answer** on the tailnet: `agentbook-sandbox status`. If the VM runs but the page doesn't,
   `agentbook-sandbox ssh 'tail -n 40 ~/Library/Logs/agentbook-webui.log'` says why.

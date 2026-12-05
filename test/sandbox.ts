@@ -3,7 +3,9 @@
 // that write down what they're asked: the VM is pulled once, into the storage asked for, and started with nothing of
 // the Mac shared in; the VM user's password reaches the guest's setup on stdin; serve refuses a port another route
 // has, then makes the tunnel's launchd job and the Serve route and tells the VM its address; the tunnel forwards the
-// page on the VM's loopback; delete asks first, takes the VM off the account, and removes everything it made.
+// page on the VM's loopback; share starts the VM again with one folder of the Mac's in it, for agentbook there to
+// keep its workspaces in, and autostart's job runs a shell launchd lets read it; delete asks first, takes the VM off
+// the account, and removes everything it made.
 // macOS only (plutil reads Lume's JSON). Run: node test/sandbox.ts
 
 import assert from "node:assert/strict";
@@ -48,7 +50,8 @@ case "$cmd" in
        st="$(cat "$S/vm")"; ip=null; [ "$st" = running ] && ip='"192.168.64.9"'
        printf '[\\n  {\\n    "name" : "%s",\\n    "status" : "%s",\\n    "ipAddress" : %s,\\n    "vncUrl" : "vnc:\\\\/\\\\/:pw-x@127.0.0.1:5901"\\n  }\\n]\\n' "$1" "$st" "$ip" ;;
   pull) echo stopped > "$S/vm" ;;
-  run) echo running > "$S/vm"; [ -f "$S/auto-login" ] && touch "$S/on-screen" ;;
+  run) echo running > "$S/vm"; [ -f "$S/auto-login" ] && touch "$S/on-screen"
+       rm -f "$S/shared"; while [ $# -gt 0 ]; do [ "$1" = --shared-dir ] && echo "$2" > "$S/shared"; shift; done ;;
   stop) echo stopped > "$S/vm" ;;
   delete) rm -f "$S/vm" ;;
   ssh) touch "$S/key-in" ;;
@@ -73,6 +76,7 @@ case "$cmd" in
       setup*) IFS= read -r pw; echo "$pw" > "$S/setup-password"; touch "$S/auto-login" ;;
       on-screen) [ -f "$S/on-screen" ]; exit $? ;;
       signed-in) [ -f "$S/signed-in" ]; exit $? ;;
+      share-seen*) [ -f "$S/shared" ]; exit $? ;;
       status) echo "account: on your agentbook" ;;
     esac
     exit 0 ;;
@@ -93,7 +97,12 @@ fake(
   "launchctl",
   `echo "launchctl $*" >> "$S/log"
 case "$1" in
-  bootstrap) touch "$S/loaded-$(basename "$3" .plist)" ;;
+  bootstrap) touch "$S/loaded-$(basename "$3" .plist)"
+    # A job that only checks whether its shell may read a folder: the shells in "$S/reads" may.
+    case "$3" in *.probe.plist)
+      sh="$(plutil -extract ProgramArguments.0 raw -o - "$3")"; out="$(plutil -extract StandardOutPath raw -o - "$3")"
+      grep -qxF "$sh" "$S/reads" 2>/dev/null && echo yes > "$out" || echo no > "$out" ;;
+    esac ;;
   bootout) [ -f "$S/loaded-\${2##*/}" ] || exit 3; rm -f "$S/loaded-\${2##*/}" ;;
   print) [ -f "$S/loaded-\${2##*/}" ]; exit $? ;;
 esac
@@ -233,6 +242,61 @@ const agents = path.join(HOME, "Library", "LaunchAgents");
   console.log("PASS  autostart on loads a job that starts the VM from the copy");
 }
 
+// share: a folder of the Mac's in the VM, as agentbook's dev folder there. The VM starts again with it, and the job
+// that starts it at login runs a shell launchd lets read it (here /bin/bash, not /bin/sh).
+{
+  const autostart = () => fs.readFileSync(path.join(agents, "local.agentbook-sandbox.agentbook.autostart.plist"), "utf8");
+  const nope = run("share", path.join(HOME, "nope"));
+  assert.equal(nope.code, 1);
+  assert.match(nope.out, /isn't a folder here/);
+  assert.ok(!/^share=/m.test(settings()));
+
+  const dev = path.join(HOME, "2T", "dev");
+  fs.mkdirSync(dev, { recursive: true });
+  const real = fs.realpathSync(dev);
+  fs.writeFileSync(path.join(STATE, "reads"), "/bin/bash\n");
+  const runs = lines(/^lume run/).length;
+  const r = run("share", dev);
+  assert.equal(r.code, 0, r.out);
+  assert.match(settings(), new RegExp(`^share=${real}$`, "m"));
+  assert.match(r.out, /Restarting the VM 'agentbook', to share/);
+  assert.equal(lines(/^lume run/).length, runs + 1);
+  assert.equal(lines(/^lume run/).at(-1), `lume run agentbook --detach --display none --shared-dir ${real} --storage ext`);
+  assert.equal(guestCalls().at(-1), "clones /Volumes/My\\ Shared\\ Files/dev", "agentbook in the VM keeps its workspaces there");
+  assert.match(autostart(), /<array><string>\/bin\/bash<\/string><string>-c<\/string>/, "autostart runs a shell launchd lets read it");
+  assert.ok(!fs.readdirSync(path.join(ROOT, "agentbook")).some((f) => /probe/.test(f)), "the probe's job and its output are gone");
+  assert.match(run("status").out, new RegExp(`shared: ${real}, at /Volumes/My Shared Files/dev in the VM`));
+
+  const same = run("share", dev);
+  assert.equal(same.code, 0, same.out);
+  assert.equal(lines(/^lume run/).length, runs + 1, "shared already: not restarted");
+
+  fs.writeFileSync(path.join(STATE, "reads"), "");
+  const denied = run("autostart", "on");
+  assert.equal(denied.code, 1);
+  assert.match(denied.out, /doesn't let a launchd job read .*Full Disk Access/);
+  fs.writeFileSync(path.join(STATE, "reads"), "/bin/bash\n");
+  assert.equal(run("autostart", "on").code, 0);
+
+  // Its drive isn't up: the VM isn't started without it.
+  assert.equal(run("stop").code, 0);
+  fs.renameSync(dev, `${dev}.away`);
+  const away = run("start");
+  assert.equal(away.code, 1);
+  assert.match(away.out, /isn't there \(is its drive connected\?\)/);
+  assert.equal(lines(/^lume run/).length, runs + 1);
+  fs.renameSync(`${dev}.away`, dev);
+  assert.equal(run("start").code, 0);
+
+  const off = run("share", "off");
+  assert.equal(off.code, 0, off.out);
+  assert.ok(!/^share=/m.test(settings()));
+  assert.equal(guestCalls().at(-1), "clones off");
+  assert.equal(lines(/^lume run/).at(-1), "lume run agentbook --detach --display none --storage ext", "started again with nothing shared");
+  assert.match(autostart(), /<array><string>\/bin\/sh<\/string>/);
+  console.log("PASS  share starts the VM with the folder in it, as agentbook's dev folder there, and autostart with a shell that may read it");
+}
+
 // ssh COMMAND: what it's given on stdin reaches the command in the VM whole (the check that the key works takes none).
 {
   const bytes = "x".repeat(200000) + "\nend\n";
@@ -304,4 +368,24 @@ const agents = path.join(HOME, "Library", "LaunchAgents");
   assert.match(guest("start").stdout, /agentbook is running/);
   assert.equal(lines(/^agentbook stop/).length, 2, "and leaves it be once it's signed in");
   console.log("PASS  start starts agentbook again when it's still on its first-run page after a login");
+
+  // The dev folder: in the LaunchAgent's environment, which agentbook takes when it's started again.
+  const plist = path.join(GHOME, "Library", "LaunchAgents", "local.agentbook.webui.plist");
+  const shared = path.join(GHOME, "My Shared Files", "dev");
+  fs.mkdirSync(shared, { recursive: true });
+  const clones = guest("clones", shared);
+  assert.equal(clones.status, 0, clones.stderr);
+  const cloneDir = () => spawnSync("plutil", ["-extract", "EnvironmentVariables.AGENTBOOK_CLONE_DIR", "raw", "-o", "-", plist], { encoding: "utf8" }).stdout.trim();
+  assert.equal(cloneDir(), shared);
+  assert.equal(lines(/^agentbook stop/).length, 3, "started again, to take it");
+  assert.match(guest("status").stdout, new RegExp(`dev folder: ${shared}, shared in from the Mac`));
+  assert.equal(guest("clones", shared).status, 0);
+  assert.equal(lines(/^agentbook stop/).length, 3, "the same folder restarts nothing");
+  assert.equal(guest("share-seen", shared).status, 0);
+  assert.equal(guest("share-seen", path.join(GHOME, "nope")).status, 1);
+  assert.equal(guest("clones", "off").status, 0);
+  assert.equal(cloneDir(), "");
+  assert.match(fs.readFileSync(plist, "utf8"), /<key>PATH<\/key>/);
+  assert.match(guest("status").stdout, new RegExp(`dev folder: ${GHOME}/dev`));
+  console.log("PASS  the guest gives agentbook its dev folder through the LaunchAgent, restarting it only when it changes");
 }
