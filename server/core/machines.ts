@@ -25,7 +25,7 @@ export const sayOwnMachine = (f: typeof own) => void (own = f);
 export const ownMachine = (): string | null => own().id;
 
 // The machines that are hubs, as this page's own machine keeps the list you signed (server/api/mesh.ts, sayHubs);
-// null with none signed yet, when every machine with a page is one.
+// null with none signed yet, when your machines share as they did before there were hubs.
 let hubs: () => string[] | null = () => null;
 export const sayHubs = (f: typeof hubs) => void (hubs = f);
 // A machine asking this page for its agents that's a spoke, and so sees only what's its own here (a machine with no
@@ -90,6 +90,8 @@ export function stamp<T extends Op>(op: T): T {
 // the machine it belongs to; for a machine with no page, the page it was made on (where that machine's agents ask).
 // One whose machine this page doesn't know of any more (removed from your account) doesn't fire anywhere.
 export function firesHere(r: { machine?: string | null; home?: string | null }): boolean {
+  // With no list signed, records stay where they are, so each fires where it is, as before there were hubs.
+  if (!hubs()) return true;
   const self = own().id;
   const m = r.machine ?? null;
   if (!self || !m || m === self) return true;

@@ -47,8 +47,10 @@ interface Deps {
   // Your other machines' pages, linked to this one, and a call to one over iroh.
   peers: () => PeerRow[];
   fetch: (row: PeerRow, path: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<Response>;
-  // Whether a machine is a hub, as the list this page's machine keeps says (every one, with none signed).
+  // Whether a machine is a hub, as the list this page's machine keeps says.
   isHub: (machine: string) => boolean;
+  // Whether this page's machine keeps a list you signed: with none, no record goes anywhere (as before there were hubs).
+  listed: () => boolean;
 }
 
 const recordsOf = (kind: RecordKind) => (state[kind] || {}) as unknown as Record<string, Rec>;
@@ -64,7 +66,7 @@ function travelling(kind: RecordKind, id: string): Travelling | null {
   return { kind, id: r.alias || id, record: { ...r, machine: recordMachine(r) }, rows };
 }
 
-export function createRecords({ peers, fetch, isHub }: Deps) {
+export function createRecords({ peers, fetch, isHub, listed }: Deps) {
   // Each page's cursor: the seq of this page's log it took up to, and whether it was a hub then (one made a hub since
   // gets everything it didn't before).
   const sent: Record<string, { seq: number; hub: boolean }> = (() => {
@@ -120,7 +122,8 @@ export function createRecords({ peers, fetch, isHub }: Deps) {
       const { upTo, hub, items } = due(row);
       for (let i = 0; i < items.length; i += BATCH) {
         const r = await fetch(row, RECORDS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ records: items.slice(i, i + BATCH) }), signal: AbortSignal.timeout(30e3) });
-        if (!r.ok) throw new Error(`its page answered ${r.status}`);
+        if (r.status === 409) throw new Error("its machine keeps no list of hubs you signed yet");
+      if (!r.ok) throw new Error(`its page answered ${r.status}`);
       }
       if (sent[row.name]?.seq !== upTo || sent[row.name]?.hub !== hub) {
         sent[row.name] = { seq: upTo, hub };
@@ -139,6 +142,7 @@ export function createRecords({ peers, fetch, isHub }: Deps) {
     if (timer) return;
     timer = setTimeout(() => {
       timer = null;
+      if (!listed()) return;
       for (const row of pages()) void sendTo(row);
     }, ms);
     timer.unref?.();

@@ -64,6 +64,7 @@ import "./api/open.ts";
 import "./api/signin.ts";
 import "./api/test-people.ts";
 import "./api/upgrades.ts";
+import { hubsHeard } from "./api/mesh.ts";
 export { logInMachine } from "./api/people.ts";
 
 // What goes between you and people elsewhere, once every module is loaded.
@@ -91,6 +92,7 @@ whenRelay({
       noteSharesMemo.clear();
     }
     liveHeard(D, op, info);
+    if (info?.includes("machine")) hubsHeard(D);
     search.hearDevice(D, op);
     pushLive({ steps, all: false });
     groupsHear(D, op);

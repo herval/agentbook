@@ -169,19 +169,38 @@ try {
   check(await until(linked, 30e3), "each links to the other two by itself, over iroh");
   check((await signIn(B)) && (await signIn(C)), "and herval on beta's and gamma's pages");
 
-  // ---------- no hubs signed yet: every page gets everything, as before there were hubs ----------
+  // ---------- no hubs signed yet: every page gets every machine's threads, without their work, as before ----------
   turn(env.alpha, "alpha-1", "970001", "on alpha");
   turn(env.beta, "beta-1", "970002", "on beta");
   turn(env.gamma, "gamma-1", "970003", "on gamma");
   const everywhere = async (t: string) => !!(await threadOn(A, t)) && !!(await threadOn(B, t)) && !!(await threadOn(C, t));
   check(await until(async () => (await everywhere("alpha-1")) && (await everywhere("beta-1")) && (await everywhere("gamma-1")), 60e3), "with no hubs signed, every page has every machine's threads");
-  check(await until(async () => (await stepsOn(C, "alpha-1")) > 0, 20e3), "with their work, sent as it happens: every page is a hub then");
-  // ---------- records travel page to page (server/records.ts) ----------
+  check(/sending this machine's threads to beta (too, )?over iroh, without their work: no hubs are signed yet/.test(logOf("alpha")) && !/sending this machine's threads to \w+ (too, )?over iroh, with their work/.test(logOf("alpha")), "without their work: nobody has made any machine a hub");
   const pagesOn = async (base: string) => ((await page(base)).pages || []) as Json[];
   const pageOn = async (base: string, id: string) => (await pagesOn(base)).find((p) => p.id === id) || null;
   const plans = await post(A, "/api/pages", { title: "Alpha plans" });
   check(plans.status === 200, "herval makes a page by hand on alpha's page");
-  check(await until(async () => (await pageOn(B, plans.id)) && (await pageOn(C, plans.id)), 20e3), "it shows on beta's and gamma's pages: with no hubs signed, every page gets every record");
+  await sleep(6000);
+  check(!(await pageOn(B, plans.id)) && !(await pageOn(C, plans.id)), "it stays on alpha's page: no record travels before you sign which machines are hubs");
+  const before = await hubsOf(A);
+  check(before && !before.signed && before.here === "hub" && before.can && before.machines.length === 3, `alpha's Machines has none signed yet, and lets herval pick (${JSON.stringify(before)})`);
+
+  // ---------- all three made hubs, on alpha's page: one signature for every machine ----------
+  const onA = { origin: `http://localhost:${A_PORT}`, rpId: "localhost" };
+  const phone: Passkey = makePasskey(-7, "phone on alpha");
+  const o = await post(A, "/api/passkeys/options", {});
+  const clientDataJSON = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: o.challenge, origin: onA.origin })).toString("base64url");
+  check((await post(A, "/api/passkeys", { id: phone.record.id, alg: phone.record.alg, spki: phone.record.spki, name: phone.record.name, clientDataJSON })).status === 200, "a passkey of herval's on alpha's page");
+  const all = { hubs: [id.alpha, id.beta, id.gamma] };
+  const ask0 = await post(A, "/api/mesh/hubs", all);
+  check(ask0.status === 428 && ask0.sign?.kind === "mesh.hubs" && !ask0.sign.machine && ask0.sign.hubs?.length === 3, `making them hubs asks herval's passkey to sign the list, for no one machine (${ask0.status} ${ask0.error || ""})`);
+  const made0 = await post(A, "/api/mesh/hubs", { ...all, signed: { envelope: ask0.sign, sig: signPayload(phone, ask0.sign, onA) } });
+  check(made0.status === 200 && made0.hubs?.length === 3, `signed, alpha takes it (${made0.status} ${made0.error || ""})`);
+  const keptAt = async (base: string, name: string, at: string) => (await gateOf(base, name))?.hubs?.at === at;
+  check(await until(async () => (await keptAt(A, "alpha", ask0.sign.at)) && (await keptAt(B, "beta", ask0.sign.at)) && (await keptAt(C, "gamma", ask0.sign.at)), 20e3), "each machine's gate takes it, beta's and gamma's checked against alpha's page's passkeys");
+  check(await until(() => /sending this machine's threads to gamma (too, )?over iroh, with their work: it's a hub/.test(logOf("alpha")), 20e3), "and they send each other their threads whole now, with their work");
+  check(await until(async () => (await pageOn(B, plans.id)) && (await pageOn(C, plans.id)), 20e3), "alpha's page reaches beta's and gamma's: records travel between hubs");
+  // ---------- records travel page to page (server/records.ts) ----------
   const edited = await post(B, `/api/pages/${plans.id}/write`, { title: "Alpha plans, from beta" });
   check(edited.status === 200, `herval changes it on beta's page (${edited.status} ${edited.error || ""})`);
   check(await until(async () => (await pageOn(A, plans.id))?.title === "Alpha plans, from beta", 20e3), "and alpha's page has the change: the later one wins");
@@ -197,23 +216,18 @@ try {
   const del = onB ? await post(B, `/api/tasks/${onB.id}/delete`, {}) : { status: 0 };
   check(del.status === 200, `herval deletes it on beta's page (${del.status})`);
   check(await until(async () => !(await taskOn(A, "Check alpha's disk")) && !(await taskOn(C, "Check alpha's disk")), 20e3), "and it's gone from alpha's and gamma's pages too");
-  const before = await hubsOf(A);
-  check(before && !before.signed && before.here === "hub" && before.can && before.machines.length === 3 && before.machines.every((m: Json) => m.hub), `alpha's Machines has all three as hubs, none signed yet (${JSON.stringify(before)})`);
+  const allHubs = await hubsOf(A);
+  check(allHubs?.signed && allHubs.machines.every((m: Json) => m.hub), `alpha's Machines has all three as hubs, signed (${JSON.stringify(allHubs?.machines?.map((m: Json) => m.hub))})`);
 
-  // ---------- gamma made a spoke, on alpha's page: one signature for all three ----------
-  const onA = { origin: `http://localhost:${A_PORT}`, rpId: "localhost" };
-  const phone: Passkey = makePasskey(-7, "phone on alpha");
-  const o = await post(A, "/api/passkeys/options", {});
-  const clientDataJSON = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: o.challenge, origin: onA.origin })).toString("base64url");
-  check((await post(A, "/api/passkeys", { id: phone.record.id, alg: phone.record.alg, spki: phone.record.spki, name: phone.record.name, clientDataJSON })).status === 200, "a passkey of herval's on alpha's page");
+  // ---------- gamma made a spoke, on alpha's page ----------
   const want = { hubs: [id.alpha, id.beta] };
   const ask = await post(A, "/api/mesh/hubs", want);
-  check(ask.status === 428 && ask.sign?.kind === "mesh.hubs" && !ask.sign.machine && ask.sign.hubs?.length === 2, `making gamma a spoke asks herval's passkey to sign the list, for no one machine (${ask.status} ${ask.error || ""})`);
+  check(ask.status === 428 && ask.sign?.kind === "mesh.hubs" && ask.sign.hubs?.length === 2, `making gamma a spoke asks herval's passkey again (${ask.status} ${ask.error || ""})`);
   const made = await post(A, "/api/mesh/hubs", { ...want, signed: { envelope: ask.sign, sig: signPayload(phone, ask.sign, onA) } });
   check(made.status === 200 && made.hubs?.length === 2, `signed, alpha takes it (${made.status} ${made.error || ""})`);
-  const kept = async (base: string, name: string) => (await gateOf(base, name))?.hubs?.at === ask.sign.at;
+  const kept = (base: string, name: string) => keptAt(base, name, ask.sign.at);
   check(await until(() => kept(A, "alpha"), 15e3), "alpha's gate keeps the list");
-  check(await until(() => kept(B, "beta"), 20e3), "beta's gate takes it from alpha's page, checked against alpha's page's passkeys");
+  check(await until(() => kept(B, "beta"), 20e3), "beta's gate takes it from alpha's page");
   check(await until(() => kept(C, "gamma"), 20e3), "and so does gamma's, the spoke");
   check(await until(() => !!(/dropped 2 other machines' threads/.test(logOf("gamma"))), 20e3), "gamma's page drops the other two machines' threads");
   check(!(await threadOn(C, "alpha-1")) && !(await threadOn(C, "beta-1")) && !!(await threadOn(C, "gamma-1")), "so its feed has only gamma's own");

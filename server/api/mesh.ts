@@ -122,7 +122,11 @@ function ownDevice(): Device | null {
 // What a machine's gate says of your hubs: the machines it sends to (ids on the relay), when you signed that list
 // (null: the ones it sent to before there were hubs), and the list as you signed it. Null before it keeps any.
 type GateHubs = { machines: string[]; at: string | null; list?: HubList };
-const gateHubs = (D: Device | null): GateHubs | null => (D && (relay.infoOf(D)?.machine?.gate?.hubs as GateHubs | undefined)) || null;
+// Only a list you signed counts: with none, your machines share as before there were hubs (threads only, every page).
+const gateHubs = (D: Device | null): GateHubs | null => {
+  const h = D ? (relay.infoOf(D)?.machine?.gate?.hubs as GateHubs | undefined) : null;
+  return h?.list?.sig ? h : null;
+};
 // The newest list this page's machine keeps, signed, to hand on.
 function newestHubs(): HubList | null {
   const h = gateHubs(ownDevice());
@@ -201,21 +205,31 @@ function dropOthers(): number {
   return gone.length;
 }
 // ---------- records, page to page (server/records.ts) ----------
-const isHub = (m: string) => {
-  const list = gateHubs(ownDevice())?.machines;
-  return !list || list.includes(m);
-};
-const records = createRecords({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub });
+// Only once you've signed which machines are hubs: until then no record leaves the page it's on, as before.
+const listedHubs = () => gateHubs(ownDevice())?.machines || null;
+const isHub = (m: string) => !!listedHubs()?.includes(m);
+const records = createRecords({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub, listed: () => !!listedHubs() });
 // What changed while this page was off, and to pages linked since.
 setTimeout(() => records.soon(0), 5000).unref();
 meshChanged.on("changed", () => records.soon());
+// This page's machine said something of itself (relay info, server/main.ts): a list you signed newly kept there, so
+// records start going, or go to the hubs it adds.
+let hubsAt: string | null = null;
+export function hubsHeard(D: Device): void {
+  if (!D || D.id !== ownDevice()?.id) return;
+  const at = gateHubs(D)?.at || null;
+  if (at === hubsAt) return;
+  hubsAt = at;
+  if (at) records.soon(1000);
+}
 // Another page of yours sends this one records: taken from a hub's whatever machine they're of, from any other page
-// its own machine's only.
+// its own machine's only. With no list signed here yet, none: the sender tries again later, once one is.
 route("POST", RECORDS_PATH, async (req, res) => {
   const D = deviceOf(req, res);
   if (!D) return;
   const row = mesh.get(D.name);
   if (!row?.machine || !row.site) return fail(res, 403, "Only another page of yours linked to this one sends it records.");
+  if (!listedHubs()) return fail(res, 409, "This page's machine keeps no list of hubs you signed yet: records travel once it does.");
   const b = await readBody<{ records?: unknown }>(req).catch((): { records?: unknown } => ({}));
   ok(res, { took: records.take(b.records, { machine: row.machine, hub: isHub(row.machine) }) });
 });

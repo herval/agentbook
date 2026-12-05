@@ -88,23 +88,30 @@ export function HubSwitch({ hubs, id, reload }: { hubs: HubsView; id: string; re
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!m) return null;
-  const tip = m.hub ? "A hub: it gets every machine's threads, with their work and files" : "A spoke: it keeps only its own threads, and gets nothing of your other machines'";
-  if (!hubs.can) return <span className={`chip${m.hub ? " chip--done" : ""}`} title={`${tip}. Change it on a hub's page.`}>{m.hub ? "Hub" : "Spoke"}</span>;
+  // None signed yet: your machines share as they did before there were hubs, and the first one you pick is your hub,
+  // the others spokes until you make them hubs too.
+  const unset = !hubs.signed;
+  const tip = unset
+    ? "Not set: until you pick a hub, every page gets your machines' threads, without their work, and nothing else"
+    : m.hub
+      ? "A hub: it gets every machine's threads, with their work and files, and their pages, notes, routines and tasks"
+      : "A spoke: it keeps only its own threads and records, and gets nothing of your other machines'";
+  if (!hubs.can) return <span className={`chip${m.hub && !unset ? " chip--done" : ""}`} title={`${tip}. Change it on a hub's page.`}>{unset ? "Not set" : m.hub ? "Hub" : "Spoke"}</span>;
   const change = async () => {
-    const want = hubs.machines.filter((x) => (x.id === id ? !x.hub : x.hub)).map((x) => x.id);
+    const want = unset ? [id] : hubs.machines.filter((x) => (x.id === id ? !x.hub : x.hub)).map((x) => x.id);
     if (!want.length) return void toast("Keep at least one hub: it's where your machines' threads are kept.");
-    if (m.hub && !sure) return setSure(true);
+    if ((unset || m.hub) && !sure) return setSure(true);
     setBusy(true);
     const r = await post<{ hubs?: string[] }>("/api/mesh/hubs", { hubs: want });
     setBusy(false);
     setSure(false);
     if (!r.ok) return;
-    toast(m.hub ? `${m.name} is a spoke now: it keeps only its own threads.` : `${m.name} is a hub now: it gets every machine's threads.`);
+    toast(unset ? `${m.name} is your hub now: your other machines are spokes until you make them hubs.` : m.hub ? `${m.name} is a spoke now: it keeps only its own threads.` : `${m.name} is a hub now: it gets every machine's threads.`);
     reload();
   };
   return (
-    <button className={`chip chip--btn${m.hub ? " chip--done" : ""}`} type="button" disabled={busy} title={`${tip}. ${m.hub ? "Make it a spoke" : "Make it a hub"}.`} onClick={change}>
-      {busy ? "Signing…" : sure ? `Make it a spoke? Its page drops the others' threads` : m.hub ? "Hub" : "Spoke"}
+    <button className={`chip chip--btn${m.hub && !unset ? " chip--done" : ""}`} type="button" disabled={busy} title={`${tip}. ${unset ? "Make it your hub" : m.hub ? "Make it a spoke" : "Make it a hub"}.`} onClick={change}>
+      {busy ? "Signing…" : sure ? (unset ? `Make ${m.name} your hub? The others become spokes` : `Make it a spoke? Its page drops the others' threads`) : unset ? "Not set" : m.hub ? "Hub" : "Spoke"}
     </button>
   );
 }

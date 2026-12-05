@@ -52,10 +52,10 @@ export interface Site {
   keys_at?: string;
 }
 // The machines this one sends its threads to besides its own page (design/hubs-and-spokes.md), by their ids on the
-// relay: your hubs, as your passkey last signed them (`list`, kept as it came, to hand on), or, on a machine that ran
-// before there were hubs, the machines it sent to then (`at` null), so upgrading changes nothing until you sign a list.
-// Only the newest signed list replaces it (hubsRefusal). A machine not on it is a spoke here: it gets nothing. With no
-// list at all (new on an account where none is signed yet), every page is a hub, as before (plugin/cli/main.ts).
+// relay: your hubs, as your passkey last signed them (`list`, kept as it came, to hand on). Only the newest signed list
+// replaces it (hubsRefusal). A machine not on it is a spoke here: it gets nothing. With no list signed yet, your
+// machines share as they did before there were hubs: every page gets every machine's threads, without their work, and
+// no records travel (plugin/cli/main.ts, server/records.ts).
 export interface Hubs {
   machines: string[];
   at: string | null;
@@ -736,29 +736,18 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
         machine: machineId(),
         // Whether its server is on this machine: then it takes commands unsigned while it keeps no keys.
         server_here: !hosted(),
-        // The machines it sends its threads to, by their ids on the relay, and when that list was signed (null: the
-        // ones it sent to before there were hubs); null before it knows any.
+        // Your hubs, by their ids on the relay, and when you signed the list; null before a signed one reaches it.
         // `list`: as you signed it, for its page to hand to your other machines.
-        hubs: s.hubs ? { machines: s.hubs.machines, at: s.hubs.at, ...(s.hubs.list ? { list: s.hubs.list } : {}) } : null,
+        hubs: s.hubs?.list?.sig ? { machines: s.hubs.machines, at: s.hubs.at, list: s.hubs.list } : null,
       };
     },
-    // The machines it sends its threads to (Hubs), or null before it knows any: a machine new since there were hubs,
-    // until a list you signed reaches it.
-    hubs: (): Hubs | null => settings().hubs || null,
+    // Your hubs (Hubs), or null until a list you signed reaches it. Only a signed one counts.
+    hubs: (): Hubs | null => (settings().hubs?.list?.sig ? settings().hubs : null),
     // A list of hubs its gate checked (mesh.hubs): this machine sends to those from now on.
     applyHubs(list: HubList): Hubs {
       const hubs = { machines: [...list.envelope.hubs], at: list.envelope.at, list };
       save({ hubs });
       log(`gate: sends its threads to ${hubs.machines.length} hub${hubs.machines.length === 1 ? "" : "s"} now, as you signed on ${hubs.at}`);
-      return hubs;
-    },
-    // On a machine that ran before there were hubs, the first time it runs with them: the machines it sent to then
-    // (`machines`) are its hubs until you sign a list, so nothing changes. Once only: a list already kept stays.
-    recordHubs(machines: string[]): Hubs | null {
-      if (settings().hubs) return null;
-      const hubs = { machines: [...new Set(machines)].sort(), at: null };
-      save({ hubs });
-      log(`gate: sends its threads to the ${hubs.machines.length} machine${hubs.machines.length === 1 ? "" : "s"} it sent them to before there were hubs, until you sign which are`);
       return hubs;
     },
     pathRefusal,

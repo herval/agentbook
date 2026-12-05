@@ -598,11 +598,9 @@ try {
   check(/doesn't keep/.test(await newWhy(firstList)), "a new machine with no keys for the page a list was signed on can't check it by itself");
   check(!(await newWhy(firstList, [{ keys: [betaPhone.record], origin: there2.origin, rpId: there2.rpId }])), "with your passkeys as that page says them, it takes its first list");
   check(newGate.summary().signed === null, "and keeps none of those keys: they check that list and nothing else");
-  // Upgrading: the machines it sent to before there were hubs are its hubs until you sign a list.
+  // Upgrading: a machine keeps no list until you sign one, so it shares as it did before there were hubs.
   const oldGate = createGate({ home: path.join(BASE, "hubs-old") });
-  check(oldGate.recordHubs(["m-b", "m-a", "m-a"])?.machines.join() === "m-a,m-b" && oldGate.hubs()?.at === null, "a machine that ran before there were hubs keeps the ones it sent to then");
-  check(oldGate.recordHubs(["m-c"]) === null && oldGate.hubs()?.machines.join() === "m-a,m-b", "once only");
-  check(!(await oldGate.check({ cid: `g${++n}`, kind: "mesh.hubs", args: { list: { envelope: hubsEnvelope(["m-a"], secsAgo(5)) } }, by: null, at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice" })), "and the first list you sign replaces it");
+  check(oldGate.hubs() === null && oldGate.summary().hubs === null, "a machine that ran before there were hubs keeps no list until you sign one");
   const lines = fs.readFileSync(path.join(HOME, "cli", "audit.jsonl"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l));
   check(lines.some((l) => l.outcome === "refused" && l.kind === "shell.run") && lines.some((l) => l.outcome === "ran" && l.kind === "post.start") && lines.some((l) => l.outcome === "asked") && lines.some((l) => l.outcome === "approved"), `every command is in the machine's log, run or refused (${lines.length} lines)`);
   await until(() => audits.length >= lines.length, 5000);

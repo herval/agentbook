@@ -4649,7 +4649,6 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // Your hubs, as this machine keeps them (gate.ts, Hubs), or null before it knows any; the record, once, on a machine
     // that ran before there were hubs; and a list from another machine or page, taken when it's newer (takeHubs).
     hubs: () => gate.hubs(),
-    recordHubs: (machines: string[]) => gate.recordHubs(machines),
     takeHubs,
     // Your passkeys on a page of yours, as it said them (page-keys.ts, gate.takeSite).
     async takeSite(from: { peer: string; url: string }, site: { origin: string; rp_id: string; keys: unknown[] }) {

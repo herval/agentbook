@@ -118,7 +118,7 @@ Threads first (1–3, small; hubs get work and files from part 2), then records 
 
 ## As built
 
-- **No list signed yet means every machine with a page is a hub**, not "every machine is a spoke": a fresh account's machines still link and sync as before, and the first list you sign decides from then on. The upgrade record (the peers a machine sent to before) is written once, only on a machine that had sent to some.
+- **No list signed yet means your machines share as before there were hubs**: every page gets every machine's threads without their work, no record travels, and each routine fires where it is. The first list you sign decides from then on (Machines says Not set, and the first machine you press becomes your hub, the others spokes). Only a signed list counts anywhere. An unsigned upgrade record (the machines a machine sent to before) was built and dropped before landing: it left the machine itself off its own list, so its page took itself for a spoke and refused every other machine's threads.
 - **A list travels only signed.** A page hands a list to its own machine as from its own page, which a machine that keeps no passkeys takes at its word; so a page passes on another machine's list only when it's signed, and Hub/Spoke in Machines always asks for your passkey.
 - **A machine with no list checks the first one** against the signing page's passkeys, read from that page just for that check and never kept (gate.ts `firstKeys`); one that keeps a list checks only against pages whose passkeys it already took.
 - **A spoke's page answers another machine's uplink with 409**, not 403, so that machine tries again later rather than counting itself signed out.

@@ -119,7 +119,7 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
   // gets nothing.
   // With no page of its own (mesh), the first of them is also where its sessions' agentbook tools ask what only a
   // page knows (tasks, pages, the feed), and says whose machine this is.
-  const peers = new Map<string, { site: string; key: string; uplink: Uplink }>();
+  const peers = new Map<string, { site: string; key: string; whole: boolean; uplink: Uplink }>();
   let main: Uplink | null = null;
   const REFUSED_MS = Number(process.env.AGENTBOOK_PEER_REFUSED_MS || 30e3);
   function keepPeers() {
@@ -134,28 +134,24 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
     } catch (e) {
       return log(`couldn't read the machines this one is linked to: ${e.message}`);
     }
-    // Running with hubs for the first time, on a machine that sent to others before: those are its hubs until you sign
-    // which are, so upgrading changes nothing, and a machine linked after it is a spoke to it. Once only.
-    if (!cli.hubs() && !cli.store.tables.meta("hubs_from")) {
-      const held = cli.store.held();
-      const had = rows.filter((r) => r.machine && r.name in held).map((r) => r.machine);
-      if (had.length) cli.recordHubs(had);
-      cli.store.tables.setMeta("hubs_from", new Date().toISOString());
-    }
-    // With no list at all (a machine new on an account where you've signed none yet), every page is a hub, as before
-    // there were hubs; the first list it hears of (as it links, server/mesh.ts) decides from then on.
+    // With no list signed yet, every page gets this machine's threads without their work, as before there were hubs;
+    // the first list you sign (it reaches this machine as it links, server/mesh.ts) decides from then on, and the hubs
+    // on it get them whole.
     const kept = cli.hubs();
+    const whole = !!kept;
     const hubs = new Set(kept?.machines || []);
     const isHub = (r: { machine: string | null } | undefined) => !kept || (!!r?.machine && hubs.has(r.machine));
     want = node ? rows.filter((r) => r.key && r.site && isHub(r)).map((r) => ({ name: r.name, site: r.site, key: r.key })) : [];
+    let madeWhole = false;
     for (const [name, p] of peers) {
-      if (want.some((w) => w.name === name && w.site === p.site && w.key === p.key)) {
+      if (want.some((w) => w.name === name && w.site === p.site && w.key === p.key) && p.whole === whole) {
         // Linked again with nothing new to send by (the same key): one more try, if its page refused it.
         if (p.uplink.status().signed_out) void p.uplink.tryAgain();
         continue;
       }
       p.uplink.stop();
       peers.delete(name);
+      if (whole && !p.whole) madeWhole = true;
       const row = rows.find((r) => r.name === name);
       if (row && !isHub(row)) log(`stopped sending this machine's threads to ${name}: it's a spoke`);
       // Unlinked, not linked again: this machine takes nothing more signed on its page.
@@ -173,11 +169,14 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
       const keys = () => void takeKeys?.(w.name);
       const own = mesh ? { onOwner: (u) => uplink === main && cli.setOwner(u), onPrefs: (p) => uplink === main && cli.setPrefs(p), onConnect: () => (keys(), uplink === main && cli.connected()) } : { onConnect: keys };
       // A hub with nothing of this machine yet (just made one): its threads' work goes again too, for it.
-      const uplink = createUplink({ store: cli.store, transport, info: cli.info, onSignedOut, onCommand: (c) => cli.onCommand(c, { peer: w.name, url: w.site }), onFresh: cli.fresh, historyFrom: cli.historyFrom, version: VERSION, clean: cli.clean, epoch: epochOf(cli.store), peer: w.name, whole: true, onReached: (seq) => cli.reached(w.name, seq), ...own, log: (line) => log(`${w.name}: ${line}`) });
-      peers.set(w.name, { ...w, uplink });
+      const uplink = createUplink({ store: cli.store, transport, info: cli.info, onSignedOut, onCommand: (c) => cli.onCommand(c, { peer: w.name, url: w.site }), onFresh: cli.fresh, historyFrom: cli.historyFrom, version: VERSION, clean: cli.clean, epoch: epochOf(cli.store), peer: w.name, whole, onReached: (seq) => cli.reached(w.name, seq), ...own, log: (line) => log(`${w.name}: ${line}`) });
+      peers.set(w.name, { ...w, whole, uplink });
       uplink.start();
-      log(`sending this machine's threads to ${w.name} ${mesh ? "" : "too, "}over iroh, with their work: it's a hub`);
+      log(`sending this machine's threads to ${w.name} ${mesh ? "" : "too, "}over iroh, ${whole ? "with their work: it's a hub" : "without their work: no hubs are signed yet"}`);
     }
+    // A page that had them without their work, a hub now: the last two weeks' work goes to it too (and again to the
+    // others, which take what they have already).
+    if (madeWhole) cli.fresh();
     if (mesh) {
       const [name, first] = [...peers.entries()][0] || [];
       if (first?.uplink !== main) {
