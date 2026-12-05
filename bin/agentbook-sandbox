@@ -131,7 +131,8 @@ vssh() { # leading -x options are ssh's
   while [ $# -gt 0 ] && [ "${1#-}" != "$1" ]; do opts+=("$1"); [ "$1" = -o ] && { shift; opts+=("$1"); }; shift; done
   ssh "${SSH_OPTS[@]}" ${opts[@]+"${opts[@]}"} "$VM_USER@$ip" "$@"
 }
-key_works() { [ -f "$KEY" ] && vssh -o BatchMode=yes true 2>/dev/null; }
+# -n: ssh reads its stdin otherwise, and this check runs before `ssh COMMAND`, whose stdin is for the command.
+key_works() { [ -f "$KEY" ] && vssh -n -o BatchMode=yes true 2>/dev/null; }
 tty_flag() { [ -t 0 ] && [ -t 1 ] && echo -t || echo -T; }
 # The guest half (scripts/sandbox-guest.sh), copied in fresh each time, then run there.
 guest() {

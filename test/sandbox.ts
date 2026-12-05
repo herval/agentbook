@@ -62,7 +62,9 @@ fake(
   `echo "ssh $*" >> "$S/log"
 cmd="\${@: -1}"
 case "$cmd" in
-  true) [ -f "$S/key-in" ] && exit 0 || exit 255 ;;
+  # As ssh does, it reads its stdin unless it's told -n.
+  true) case " $* " in *" -n "*) ;; *) cat > /dev/null ;; esac; [ -f "$S/key-in" ] && exit 0 || exit 255 ;;
+  "cat > ~/copied") cat > "$S/copied"; exit 0 ;;
   "cat > ~/.agentbook-sandbox-guest.sh"*) cat > "$S/guest.sh"; exit 0 ;;
   "bash ~/.agentbook-sandbox-guest.sh "*)
     sub="\${cmd#bash ~/.agentbook-sandbox-guest.sh }"
@@ -229,6 +231,15 @@ const agents = path.join(HOME, "Library", "LaunchAgents");
   assert.match(plist, new RegExp(`<string>${ROOT}/bin/agentbook-sandbox</string><string>agentbook</string>`));
   assert.match(run("status").out, /autostart: on/);
   console.log("PASS  autostart on loads a job that starts the VM from the copy");
+}
+
+// ssh COMMAND: what it's given on stdin reaches the command in the VM whole (the check that the key works takes none).
+{
+  const bytes = "x".repeat(200000) + "\nend\n";
+  const r = spawnSync(SCRIPT, ["ssh", "cat > ~/copied"], { env, encoding: "utf8", input: bytes });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(path.join(STATE, "copied"), "utf8"), bytes, "all of it");
+  console.log("PASS  ssh COMMAND hands the command all of its stdin");
 }
 
 // delete: asks first; then off the account, off the tailnet, the VM and what was kept for it gone
