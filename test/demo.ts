@@ -280,7 +280,9 @@ if (!process.env.FAKE_OPENCLAW_DIR) {
           job("morning", "Morning briefing", { kind: "cron", expr: "0 8 * * 1-5" }, "Give me a short morning briefing: the weather in Lisbon, my calendar for today, and anything I asked you to keep an eye on (notes/watching.md). Three lines at most.", { nextRunAtMs: nextMorning.getTime(), lastRunAtMs: mornings[0], lastRunStatus: "ok", lastDurationMs: 41000 }, { delivery: { mode: "announce", channel: "telegram" } }),
           job("fares", "Flight price watch", { kind: "every", everyMs: 4 * H }, "Check TAP's fare from Lisbon to Tokyo, Nov 3 to 17. Tell me only if it drops under €800.", { nextRunAtMs: now + 4 * H - (now % (4 * H)), lastRunAtMs: now - 4 * H + 15 * 60e3, lastRunStatus: "error", lastError: "web_fetch: 429 Too Many Requests", lastDurationMs: 9000, consecutiveErrors: 2 }, { delivery: { mode: "announce", channel: "telegram" } }),
           job("inbox", "Weekly inbox sweep", { kind: "cron", expr: "0 17 * * 5" }, "Go through my inbox: archive newsletters and receipts, and list what needs me.", { lastRunAtMs: friday.getTime(), lastRunStatus: "ok", lastDurationMs: 95000 }, { enabled: false }),
-          { id: "dreaming", agentId: "main", declarationKey: "memory-dreaming", name: "Memory dreaming", enabled: true, createdAtMs: now - 60 * D, updatedAtMs: now - 60 * D, schedule: { kind: "cron", expr: "0 3 * * *" }, sessionTarget: "isolated", wakeMode: "next-heartbeat", payload: { kind: "systemEvent", text: "Consolidate today's memories." }, state: { lastRunAtMs: now - (now % D) + 3 * H - D, lastRunStatus: "ok" } },
+          // A one-off that ran: OpenClaw keeps it, switched off.
+          job("dentist", "Dentist reminder", { kind: "at", at: new Date(now - 9 * D).toISOString() }, "Remind me to book the dentist for after the trip.", { lastRunAtMs: now - 9 * D, lastRunStatus: "ok", lastDurationMs: 6000 }, { enabled: false }),
+          { id: "dreaming", declarationKey: "memory-core:memory-dreaming-promotion", name: "Memory dreaming", enabled: true, createdAtMs: now - 60 * D, updatedAtMs: now - 60 * D, schedule: { kind: "cron", expr: "0 3 * * *" }, sessionTarget: "isolated", wakeMode: "next-heartbeat", payload: { kind: "systemEvent", text: "Consolidate today's memories." }, state: { lastRunAtMs: now - (now % D) + 3 * H - D, lastRunStatus: "ok" } },
         ],
         runs,
       },
@@ -1270,6 +1272,8 @@ for (const [name, about, schedule, keeps, code] of [["Latency, live", "p95 by se
   const ospreyPost = (await stateOf((p) => call("GET", p))).sessions.find((x) => x.label === "osprey")?.id;
   await post("/api/routines", { name: "Weekly reliability review", prompt: "Go over the week on the reliability page: what got worse, which incidents are still open, and whether the SIEM sinks work landed. Write the review as the page's note, and say in one line what needs me.", agent: "claude", root: DEV, links: [{ kind: "page", id: rel.id }, ...(ospreyPost ? [{ kind: "thread", id: ospreyPost }] : [])], schedule: "0 10 * * 1" });
   await post("/api/routines", { name: "Triage GitHub notifications", prompt: "Go through my unread GitHub notifications. Mark the noise read, and list the ones that need me, one line each, with a link.", agent: "claude", root: DEV, schedule: "manual" });
+  // One of agentbook's that Pato (OpenClaw) runs: on Pato's profile beside its cron jobs.
+  await post("/api/routines", { name: "Weekend plans", prompt: "What's on in Lisbon this weekend (concerts, markets, the weather), and one dinner idea near Príncipe Real. Five lines at most.", agent: "openclaw-main", schedule: "0 10 * * 6" });
 }
 
 const exp = await post(`${codexAt}/pages`, {

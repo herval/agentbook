@@ -632,6 +632,8 @@ export interface AgentCron {
   url?: string | null;
   acts?: string[];
   created?: string | null;
+  // One of agentbook's it runs: a version waits for your OK.
+  waiting?: boolean;
 }
 // One routine of an agent's, open: it, its runs, and the threads started on it.
 export interface CronJob {

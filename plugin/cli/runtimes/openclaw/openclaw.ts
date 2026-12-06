@@ -1669,16 +1669,22 @@ export function createOpenClaw(): Runtime {
   // profile knows what it has; a routine's runs are asked for when a page wants them. Each run is a session
   // of its own (unless the routine runs in a session that's a post), kept off the feed.
   const payloadText = (p: CronPayload = {}) => (p.kind === "agentTurn" ? p.message : p.kind === "systemEvent" ? p.text : p.kind === "command" ? (p.argv || []).join(" ") : p.kind === "script" ? p.script : "");
+  // Upkeep OpenClaw sets up itself: a heartbeat, what it keeps in names of its own (heartbeat:, heartbeat-task:,
+  // skill-collection-review:, as its system-owned-declaration has them), or a job declared for no agent (a plugin's,
+  // like memory-core's dreaming, or its backup). A job declared for an agent (Clio's clioai-carousel-every-2-days, on
+  // brick) is that agent's routine.
+  const upkeep = (j) => j.payload?.kind === "heartbeat" || /^(heartbeat|heartbeat-task|skill-collection-review):/.test(j.declarationKey || "") || (!!j.declarationKey && !j.agentId && !j.owner?.agentId);
   function routineOf(j) {
     const st = j.state || {};
     const d = j.delivery;
     return {
       id: j.id,
-      agent: agentId(j.agentId || (j.sessionKey ? keyAgent(j.sessionKey) : defaultAgent)),
+      // Whose it is as OpenClaw has it (effectiveAgentId, since 2026.9), or as it works that out.
+      agent: agentId(j.effectiveAgentId || j.agentId || (j.sessionKey ? keyAgent(j.sessionKey) : defaultAgent)),
       name: j.displayName || j.name,
       description: j.description || "",
       enabled: j.enabled !== false,
-      builtin: !!j.declarationKey, // upkeep OpenClaw sets up itself
+      builtin: upkeep(j),
       kind: j.payload?.kind || null, // agentTurn (a prompt), systemEvent, command, script, heartbeat
       what: String(payloadText(j.payload) || ""),
       model: j.payload?.model || null,
@@ -1734,10 +1740,11 @@ export function createOpenClaw(): Runtime {
   }
 
   // What an agent's profile shows of its routines before you open them: how many, the next run, how many
-  // failed last time. null: none to show (it isn't OpenClaw's, or the gateway has no cron).
+  // failed last time. null: none to show (it isn't OpenClaw's, or the gateway has no cron). A one-off that ran
+  // isn't one: OpenClaw keeps it, switched off, with its runs.
   function routinesOf(id) {
     if (!jobs) return null;
-    const mine = jobs.filter((j) => j.agent === id && !j.builtin);
+    const mine = jobs.filter((j) => j.agent === id && !j.builtin && !(j.schedule?.kind === "at" && !j.enabled && j.last));
     const next = mine.map((j) => j.next).filter(Boolean).sort()[0] || null;
     const last = mine.map((j) => j.last).filter(Boolean).sort().at(-1) || null;
     return { n: mine.length, paused: mine.filter((j) => !j.enabled).length, failing: mine.filter((j) => j.enabled && j.status === "error").length, failed: failedRoutines(mine), running: mine.filter((j) => j.running).length, next, last };

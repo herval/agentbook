@@ -42,9 +42,36 @@ export const routineAgent = (r: Pick<RoutineRow, "kind" | "agent" | "thread" | "
 export const shortPath = (p: string | null | undefined) => (p || "").replace(getApp().data?.home || /^$/, "~");
 export const capFirst = (t: string | null | undefined) => String(t || "").replace(/^./, (c) => c.toUpperCase());
 export const routineWhereUrl = (id: string, job = "") => `/api/agents/${encodeURIComponent(id)}/routines${job ? `/${encodeURIComponent(job)}` : ""}`;
-// An agent's routine opens its page; a loop opens the post it runs in.
+// An agent's routine opens its page; a loop opens the post it runs in; one of agentbook's that it runs, its page on
+// Routines.
 export const agentRoutineHref = (agentId: string, job: string) => `#/agents/${encodeURIComponent(agentId)}/routines/${encodeURIComponent(job)}`;
-export const routineLink = (agentId: string, r: Pick<AgentCron, "group" | "post" | "url" | "id">) => (r.group === "loop" && r.post ? `#/threads/${encodeURIComponent(r.post)}` : r.group === "loop" && r.url ? r.url : agentRoutineHref(agentId, r.id));
+export const routineLink = (agentId: string, r: Pick<AgentCron, "group" | "post" | "url" | "id">) => (r.group === "loop" && r.post ? `#/threads/${encodeURIComponent(r.post)}` : (r.group === "loop" || r.group === "agentbook") && r.url ? r.url : agentRoutineHref(agentId, r.id));
+// A one-off that has run: OpenClaw keeps an "at" job once it ran, switched off, so it isn't paused but done.
+export const ranOnce = (r: Pick<AgentCron, "schedule" | "enabled" | "last">) => r.schedule?.kind === "at" && !r.enabled && !!r.last;
+// agentbook's routines an agent runs (its agent routines, but the archived), as rows beside its own scheduler's on
+// its profile: what it does on a schedule is both.
+export function agentbookRoutinesOf(agentId: string, routines: RoutineRow[] | null | undefined): AgentCron[] {
+  return (routines || [])
+    .filter((r) => !r.archived && r.kind === "agent" && routineAgent(r) === agentId)
+    .map((r) => ({
+      id: r.id,
+      agent: agentId,
+      name: r.name,
+      description: r.about || "",
+      what: r.about || firstLine(r.prompt),
+      enabled: !!(r.live_v && r.on),
+      waiting: !!r.waiting,
+      schedule: r.every,
+      next: r.live_v && r.on ? r.next : null,
+      running: r.running ? r.last?.at || r.created : null,
+      last: r.last?.at || null,
+      status: r.last ? (r.last.skipped ? "skipped" : r.last.ok ? "ok" : "error") : null,
+      error: r.last?.error || null,
+      failing: r.fails || 0,
+      group: "agentbook",
+      url: `#/routines/${encodeURIComponent(r.id)}`,
+    }));
+}
 // What a routine's Ask … to fix it sends: its thread's title. Its agent is told the rest with it (routine-threads.ts).
 export const FIX_ASK = "It's failing: find out why, and fix it.";
 
@@ -101,9 +128,10 @@ export const byRowRank = (a: RoutineListRow, b: RoutineListRow) => rowRank(a) - 
 // Every row of the list, agentbook's and the agents' own, in one shape.
 export function routineRows(routines: RoutineRow[], ext: Record<string, AgentCron[]> | null): RoutineListRow[] {
   const mine = routines.filter((r) => !r.archived).map((r) => rowOfRoutine(r));
+  // Not OpenClaw's upkeep, nor one-offs that ran (its profile keeps those, folded).
   const theirs = Object.entries(ext || {}).flatMap(([agentId, list]) =>
     list
-      .filter((x) => !x.builtin)
+      .filter((x) => !x.builtin && !ranOnce(x))
       .map((x): RoutineListRow => {
         // Where it lives: Claude Code's /loop, the Claude app (its Cowork tasks), or its runtime's own scheduler
         // (shared/runtimes.ts: "claude.ai", "Codex app").
@@ -117,7 +145,7 @@ export function routineRows(routines: RoutineRow[], ext: Record<string, AgentCro
           when: capFirst(scheduleWords(x.schedule)),
           next: x.enabled ? x.next : null,
           waiting: false,
-          failing: x.status === "error",
+          failing: !!x.enabled && x.status === "error", // one paused after it failed is paused
           running: !!x.running,
           off: !x.enabled,
           manual: false,

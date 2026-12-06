@@ -6,10 +6,11 @@ import { routineWhen } from "../lib/agents.ts";
 import { agoText, plural } from "../lib/format.ts";
 import { useThreadRow } from "../lib/store.ts";
 import type { AgentCron } from "../lib/types.ts";
-import { routineLink } from "./routines/routines.ts";
+import { ranOnce, routineLink } from "./routines/routines.ts";
 import { Icon } from "./Icon.tsx";
 
-// How a routine stands, when that's worth a chip: running, paused, or its last run failed.
+// How a routine stands, when that's worth a chip: running, waiting for your OK, paused, or its last run failed. A
+// one-off that ran isn't paused: it's done.
 export function RoutineChip({ routine: r }: { routine: AgentCron }) {
   if (r.running)
     return (
@@ -18,7 +19,8 @@ export function RoutineChip({ routine: r }: { routine: AgentCron }) {
         Running
       </span>
     );
-  if (!r.enabled) return <span className="chip">Paused</span>;
+  if (r.waiting) return <span className="chip chip--rt-off">Needs your OK</span>;
+  if (!r.enabled && !ranOnce(r)) return <span className="chip">Paused</span>;
   if (r.status === "error") return <span className="chip chip--bad">{r.failing > 1 ? `Failed ${r.failing} times in a row` : "Last run failed"}</span>;
   return null;
 }

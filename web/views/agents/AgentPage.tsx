@@ -2,7 +2,7 @@
 // can see it; then its tabs: About (its facts, usage, routines, workspace
 // and files, two columns of cards), its Threads (its wall's composer, and its threads as the server lists them),
 // Worktrees, Files, Skills and Routines. A contact's has whether it's in your feed instead.
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { agentName, inactiveAgent, presence, startable } from "../../lib/agents.ts";
 import { hueVars, model, plural } from "../../lib/format.ts";
@@ -18,6 +18,7 @@ import { AgentVisSwitch } from "../../components/Visibility.tsx";
 import { AgentKind, AgentNow } from "../../components/agents/AgentNow.tsx";
 import { AwBrowser, AwCard, useAgentFolder } from "../../components/agents/AgentFolder.tsx";
 import { RoutinesCard, RoutinesTab } from "../../components/agents/AgentRoutines.tsx";
+import { agentbookRoutinesOf } from "../../components/routines/routines.ts";
 import { agentWips, AgentWorktrees } from "../../components/agents/AgentWorktrees.tsx";
 import { AgentAvatarPicker } from "../../components/agents/AvatarPicker.tsx";
 import { AgentHeading } from "../../components/agents/AgentName.tsx";
@@ -91,6 +92,9 @@ function focusComposer(tries = 10) {
   card.classList.add("is-flash");
 }
 
+// An agent with no scheduler of its own (none to read): its list is agentbook's routines it runs.
+const NO_ROUTINES: CronJobs = { routines: [] };
+
 export function AgentPage() {
   const route = useRoute();
   const username = useApp((s) => s.me?.username);
@@ -100,15 +104,19 @@ export function AgentPage() {
   // What the chrome doesn't have: its files and skills, and whether it's in your feed (a contact's). Read again when
   // its threads' files change.
   const view = useLoad<AgentView>(id ? `/api/agents/${enc(id)}` : null, a?.thread_files ?? null);
-  // Its routines; read again when one changed, started or finished.
+  // Its routines, its own scheduler's (read again when one changed, started or finished) and agentbook's it runs.
   const routines = useLoad<CronJobs>(a?.routines ? `/api/agents/${enc(id)}/routines` : null, JSON.stringify(a?.routines || null));
+  const allRoutines = useApp((s) => s.data?.routines);
+  const ours = useMemo(() => (a && a.mine !== false ? agentbookRoutinesOf(a.id, allRoutines) : []), [a?.id, a?.mine, allRoutines]);
+  const ownRoutines = a?.routines ? routines.data : NO_ROUTINES;
+  const hasRoutines = !!a?.routines || ours.length > 0;
   const limits = useLimits(a);
   const folder = useAgentFolder(a);
   // A Worktrees tab only on an agent with some.
   const trees = a ? agentWips(a.id) : [];
   const reading = (data?.folders || []).some((x) => x.sessions && !("wip" in x));
   // A tab it doesn't have, at its address (Worktrees once git's read and it has none, Routines with none): its threads.
-  const gone = !!a && ((route.tab === "worktrees" && !trees.length && !reading) || (route.tab === "routines" && !a.routines));
+  const gone = !!a && ((route.tab === "worktrees" && !trees.length && !reading) || (route.tab === "routines" && !hasRoutines));
   useEffect(() => {
     if (!gone) return;
     history.replaceState(null, "", agentHref(id));
@@ -198,7 +206,7 @@ export function AgentPage() {
           {trees.length > 0 && tabLink("worktrees", "Worktrees", openTrees || null)}
           {tabLink("files", "Files", files.length + awFiles)}
           {tabLink("skills", "Skills", skills.length)}
-          {a.routines && tabLink("routines", "Routines", a.routines.n)}
+          {hasRoutines && tabLink("routines", "Routines", (a.routines?.n || 0) + ours.length)}
         </nav>
       </div>
     </section>
@@ -269,7 +277,7 @@ export function AgentPage() {
         <div>
           <LimitsCard agent={a} limits={limits} />
         </div>
-        <div>{a.routines?.n ? <RoutinesCard agent={a} routines={routines.data} /> : null}</div>
+        <div>{a.routines?.n || ours.length ? <RoutinesCard agent={a} routines={ownRoutines} ours={ours} /> : null}</div>
         <div>{a.workspace ? <AwCard agent={a} folder={folder} /> : null}</div>
         <div>
           {files.length > 0 && (
@@ -289,7 +297,7 @@ export function AgentPage() {
     );
 
   let main: ReactNode = null;
-  if (tab === "routines" && a.routines) main = <RoutinesTab agent={a} routines={routines.data} />;
+  if (tab === "routines" && hasRoutines) main = <RoutinesTab agent={a} routines={ownRoutines} ours={ours} />;
   else if (tab === "worktrees")
     main = (
       <div>

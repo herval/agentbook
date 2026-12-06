@@ -192,6 +192,7 @@ export function scheduleWords(s) {
   if (!s) return "No schedule";
   if (s.kind === "every") return everyWords(s.everyMs);
   if (s.kind === "at") return s.at ? `Once, ${dayTime(s.at)}` : "Once";
+  if (s.kind === "manual") return "When you run it";
   if (s.kind === "on-exit") return "When a command it watches ends";
   if (s.kind === "stream") return "When a command it watches prints something";
   if (s.kind === "paced") return "When Claude picks, each time";

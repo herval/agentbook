@@ -3605,7 +3605,7 @@ a.task-text { cursor: pointer; }
 
 .chip--bad { background: #fbe9e6; color: var(--red-ink); font-weight: 600; }
 .skill-ico--off { background: var(--well); color: var(--ink-3); }
-.skill p.rt-title { flex-wrap: nowrap; align-items: baseline; }
+.skill p.rt-title { align-items: baseline; row-gap: 2px; } /* wraps: on a phone a chip squeezed the name to a few letters a line */
 .rt-title > .chip, .rt-title > .skill-used { flex: none; }
 .skill small.rt-what { display: -webkit-box; overflow: hidden; color: var(--ink-3); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .rt-upkeep { display: flex; align-items: center; gap: 6px; margin: 12px 0 2px; padding: 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 0.84375rem; font-weight: 600; }
