@@ -1,6 +1,7 @@
 // What you set on a thread or an agent travels to your other machines' pages (plugin/shared/marks.ts): archived and
-// hidden on a thread, hidden and its name on an agent. Each page keeps those on its copy of the machine's store, which
-// nothing sends on, so without this a thread archived on one page stayed in the feed of every other.
+// hidden on a thread; hidden, its name, its picture and its bio on an agent. Each page keeps those on its copy of the
+// machine's store, which nothing sends on, so without this a thread archived on one page stayed in the feed of every
+// other, and an agent's picture showed only on the page it was set on.
 //
 // - Set here by hand (markAll, core/refs.ts): kept as a mark (mark.set), which records.ts sends to the pages it sends
 //   that machine's records to. Only once you've signed which machines are hubs, as every record.
@@ -10,20 +11,39 @@
 // - Set before marks traveled (`before`): each thread archived or hidden here, and each agent hidden or renamed, that
 //   no mark says yet, kept as one now, with when it was set as far as this page knows (an agent's, LONG_AGO).
 // - A mark for a thread this page doesn't have yet is set once its machine sends it (hear).
-
-import { LONG_AGO, markId } from "../../plugin/shared/marks.ts";
-import type { ThreadMark } from "../../plugin/shared/types.ts";
+// - A picture goes as its hash: a page that lacks its bytes asks your other pages for them (`pictureFrom`, given by
+//   main.ts), and sets it once one has them. An agent's picture is kept in the avatars folder for that (one an agent
+//   set itself came as a blob of its machine's).
+import { avatarOf, LONG_AGO, markId } from "../../plugin/shared/marks.ts";
+import { canonical } from "../../plugin/shared/signed.ts";
+import type { Avatar, ThreadMark } from "../../plugin/shared/types.ts";
 import type { Device } from "../relay.ts";
-import { accounts, commit, log, relay, state } from "../core/state.ts";
+import { accounts, blobs, commit, log, relay, state } from "../core/state.ts";
+import { hasPicture, savePicture } from "../avatars.ts";
 import { agentRef, markHere, ownerOf, postRef, sayMarked } from "../core/refs.ts";
 import { idHere, machineOfDevice } from "../core/machines.ts";
 import { flagsSoon } from "./task-ship.ts";
 
 type Marks = ThreadMark["set"];
 let listed: () => boolean = () => false;
+// Your other pages, asked for a picture's bytes (api/mesh.ts). -> them, or null.
+let pictureFrom: (pic: Avatar) => Promise<Buffer | null> = async () => null;
+
+// An agent's picture as it travels (its hash and type), with its bytes kept in the avatars folder, where a page that
+// asks for it finds them: one its agent set came as a blob of its machine's.
+function travelling(avatar: Avatar | null | undefined): Avatar | null | undefined {
+  const v = avatarOf(avatar ?? null);
+  if (v?.image && !hasPicture(v) && avatar?.blob) {
+    const buf = blobs.read(avatar.blob);
+    try {
+      if (buf) savePicture(buf);
+    } catch {}
+  }
+  return v;
+}
 
 // Kept as you set it here: archived or hidden on a thread (session.flag), hidden or renamed on an agent.
-function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null; hidden_at?: string | null } }, field: "post" | "agent", op: { t: string; archived?: boolean; hidden?: boolean; name?: string }) {
+function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null; hidden_at?: string | null } }, field: "post" | "agent", op: { t: string; archived?: boolean; hidden?: boolean; name?: string; bio?: string; avatar?: Avatar | null; default?: boolean }) {
   if (!listed()) return;
   const machine = machineOfDevice(ref.D);
   if (!machine || !ref.local) return;
@@ -35,6 +55,12 @@ function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null
   }
   if (field === "agent" && op.t === "agent.hidden") set.hidden = { v: !!op.hidden, at: now };
   if (field === "agent" && op.t === "agent.rename" && op.name?.trim()) set.name = { v: op.name.trim(), at: now };
+  // Its picture and bio, as you set them here or it did (not the picture its runtime gives it: its machine's own).
+  if (field === "agent" && ((op.t === "agent.avatar" && !op.default) || op.t === "agent.profile")) {
+    const pic = op.avatar !== undefined ? travelling(op.avatar) : undefined;
+    if (pic !== undefined) set.avatar = { v: pic, at: now };
+    if (op.t === "agent.profile" && typeof op.bio === "string") set.bio = { v: op.bio, at: now };
+  }
   if (Object.keys(set).length) commit({ t: "mark.set", id: markId(field, machine, ref.local), machine, of: field, local: ref.local, set });
 }
 
@@ -67,7 +93,7 @@ export function apply(mark: ThreadMark): boolean {
   }
   const a = agentRef(id);
   if (!a) return false;
-  const { hidden: h, name: n } = mark.set;
+  const { hidden: h, name: n, bio: b, avatar: p } = mark.set;
   if (typeof h?.v === "boolean" && !!a.a.hidden !== h.v) {
     markHere(a, "agent", { t: "agent.hidden", hidden: h.v });
     did = true;
@@ -76,7 +102,40 @@ export function apply(mark: ThreadMark): boolean {
     markHere(a, "agent", { t: "agent.rename", name: n.v });
     did = true;
   }
+  if (typeof b?.v === "string" && (a.a.bio || "") !== b.v) {
+    markHere(a, "agent", { t: "agent.profile", bio: b.v });
+    did = true;
+  }
+  const pic = p ? avatarOf(p.v) : undefined;
+  if (pic !== undefined && canonical(avatarOf(a.a.avatar ?? null) ?? null) !== canonical(pic)) {
+    // A picture this page doesn't have yet: set once another page of yours sends its bytes.
+    if (pic?.image && !hasPicture(pic)) fetchPicture(pic);
+    else {
+      markHere(a, "agent", { t: "agent.avatar", avatar: pic });
+      did = true;
+    }
+  }
   return did;
+}
+// A picture's bytes, from your other pages: once, at a time, and not again for 10 minutes after none had them. Each
+// mark for it is set when they come.
+const asking = new Map<string, number>();
+function fetchPicture(pic: Avatar): void {
+  const at = asking.get(pic.image);
+  if (at !== undefined && (at === 0 || Date.now() - at < 10 * 60e3)) return;
+  asking.set(pic.image, 0);
+  void pictureFrom(pic)
+    .then((buf) => {
+      const got = buf && savePicture(buf);
+      if (got?.image !== pic.image || got.type !== pic.type) throw new Error("none of your other pages has it");
+      asking.delete(pic.image);
+      const n = Object.values(state.thread_marks || {}).filter((m) => (m.set.avatar?.v as Avatar | null)?.image === pic.image && apply(m)).length;
+      if (n) log(`marks: set a picture from your other pages on ${n} agent${n === 1 ? "" : "s"}`);
+    })
+    .catch((e) => {
+      asking.set(pic.image, Date.now());
+      log(`marks: couldn't get an agent's picture from your other pages (${e.message}): again later`);
+    });
 }
 // Every mark for `machine`'s threads and agents (all, with none), set where it isn't. -> how many set anything.
 function applyAll(machine: string | null = null): number {
@@ -108,7 +167,8 @@ export function before(): number {
     }
     for (const a of Object.values(s.agents)) {
       if (relay.shadowed(D, a.id)) continue;
-      keep("agent", a.id, { ...(a.hidden ? { hidden: { v: true, at: LONG_AGO } } : {}), ...(a.named && a.name ? { name: { v: a.name, at: LONG_AGO } } : {}) });
+      const pic = a.avatar ? travelling(a.avatar) : null;
+      keep("agent", a.id, { ...(a.hidden ? { hidden: { v: true, at: LONG_AGO } } : {}), ...(a.named && a.name ? { name: { v: a.name, at: LONG_AGO } } : {}), ...(pic ? { avatar: { v: pic, at: LONG_AGO } } : {}), ...(a.bio ? { bio: { v: a.bio, at: LONG_AGO } } : {}) });
     }
   }
   if (n) log(`marks: kept what was set on ${n} thread${n === 1 ? "" : "s"} and agents before it went to your other pages`);
@@ -133,10 +193,11 @@ export function hear(D: Device, op?: { t?: string } | null): void {
   }, 1000).unref();
 }
 
-// Marks travel once you've signed which machines are hubs (`isListed`). What was set before, and what came before
-// the threads it's for, once this page is up.
-export function startMarks(isListed: () => boolean): void {
+// Marks travel once you've signed which machines are hubs (`isListed`); a picture's bytes come from your other pages
+// (`pictures`). What was set before, and what came before the threads it's for, once this page is up.
+export function startMarks(isListed: () => boolean, pictures?: (pic: Avatar) => Promise<Buffer | null>): void {
   listed = isListed;
+  if (pictures) pictureFrom = pictures;
   sayMarked(kept);
   setTimeout(() => {
     before();

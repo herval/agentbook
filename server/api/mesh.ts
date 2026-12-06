@@ -28,6 +28,7 @@ import { createProfile, PROFILE_PATH, type ProfileField } from "../profile.ts";
 import { AccountTables } from "../storage/accounts.ts";
 import { hasPicture, pictureBytes, prunePictures, savePicture } from "../avatars.ts";
 import { allAgents } from "./agents.ts";
+import type { Avatar } from "../../plugin/shared/types.ts";
 import { door } from "./door.ts";
 
 const mesh = createMesh({
@@ -334,6 +335,32 @@ route("POST", PROFILE_PATH, async (req, res) => {
   const r = profile.take(await readBody(req).catch(() => null), row.name);
   "error" in r ? fail(res, r.status, r.error) : ok(res, r);
 });
+
+// ---------- pictures, page to page ----------
+// A picture this page keeps (an agent's or yours, by its hash and type), for another page of yours that hasn't its
+// bytes (api/marks.ts).
+const PICTURE_PATH = "/api/cli/mesh/picture";
+route("POST", PICTURE_PATH, async (req, res) => {
+  const D = deviceOf(req, res);
+  if (!D) return;
+  if (!mesh.get(D.name)?.machine) return fail(res, 403, "Only another machine of yours linked to this one asks it for a picture.");
+  if (!ACCOUNT?.person || ownerOf(D)?.id !== ACCOUNT.person) return fail(res, 403, "That machine isn't this page's person's.");
+  const b = await readBody<{ image?: unknown; type?: unknown }>(req).catch((): { image?: unknown; type?: unknown } => ({}));
+  const buf = pictureBytes({ image: String(b.image || ""), type: String(b.type || "") });
+  if (!buf) return fail(res, 404, "This page doesn't have that picture.");
+  ok(res, { picture: buf.toString("base64") });
+});
+// A picture's bytes from your other pages, each asked in turn. -> them, or null when none has them.
+export async function pictureFromPages(pic: Avatar): Promise<Buffer | null> {
+  for (const row of storage.use(PeerTables).list().filter((r) => r.site && r.key && r.machine)) {
+    try {
+      const r = await mesh.peerFetch(row, PICTURE_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image: pic.image, type: pic.type }), signal: AbortSignal.timeout(30e3) });
+      const got = r.ok ? ((await r.json()) as { picture?: unknown }).picture : null;
+      if (typeof got === "string") return Buffer.from(got, "base64");
+    } catch {}
+  }
+  return null;
+}
 
 // Another machine of yours hands this page your hubs, over iroh: this page's machine takes them if they're newer and
 // you signed them, and tells the rest.

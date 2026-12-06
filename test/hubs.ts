@@ -7,7 +7,7 @@
 // gamma's threads still go to both hubs, with their work, as they happen. A spoke's page can't change the list, nor
 // can gamma make itself a hub with a list nobody signed, nor hand on one older than the one kept. Made a hub again,
 // gamma's page fills in with everything. A thread archived on one hub's page is archived on the others. Oscar's picture
-// and name, set on one page, show on all three, the spoke's too.
+// and name, set on one page, show on all three, the spoke's too, and so does an agent's picture on its machine's page.
 // Run: node test/hubs.ts
 
 import { spawnSync } from "node:child_process";
@@ -317,6 +317,18 @@ try {
   check(named.status === 200, `oscar changes their name on gamma's page (${named.status} ${named.error || ""})`);
   const nameOn = async (base: string) => (await get(base, "/api/people/oscar")).user?.display_name;
   check(await until(async () => (await nameOn(A)) === "Oscar O." && (await nameOn(B)) === "Oscar O.", 20e3), "and alpha's and beta's pages say it too");
+  // An agent's picture goes too (api/marks.ts): set on gamma's Claude on alpha's page, it shows on gamma's page (its
+  // own machine's, a spoke) and beta's, each fetching its bytes from another page.
+  const agentOn = async (base: string) => (await threadOn(base, "gamma-1"))?.agent;
+  const gammaClaude = await agentOn(A);
+  const face = Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), crypto.randomBytes(13)]);
+  const setFace = await call(A, `/api/agents/${gammaClaude}/avatar`, { method: "POST", headers: { "content-type": "image/png" }, body: face }).then((r) => r.status);
+  check(setFace === 200, `oscar sets a picture for gamma's Claude on alpha's page (${setFace})`);
+  const faceOn = async (base: string) => {
+    const r = await call(base, `/api/agents/${await agentOn(base)}/avatar`).catch(() => null);
+    return r?.ok ? Buffer.from(await r.arrayBuffer()).equals(face) : false;
+  };
+  check(await until(async () => (await faceOn(C)) && (await faceOn(B)), 20e3), "it's gamma's Claude's picture on gamma's page and beta's too");
 
   // ---------- what gamma can't do ----------
   // A list nobody signed, handed to beta's page over iroh by gamma (as a spoke's agents could, with its key).

@@ -65,7 +65,7 @@ import "./api/open.ts";
 import "./api/signin.ts";
 import "./api/test-people.ts";
 import "./api/upgrades.ts";
-import { hubsHeard, hubsListed } from "./api/mesh.ts";
+import { hubsHeard, hubsListed, pictureFromPages } from "./api/mesh.ts";
 export { logInMachine } from "./api/people.ts";
 
 // What goes between you and people elsewhere, once every module is loaded.
@@ -73,7 +73,7 @@ wirePeopleThings();
 wirePeopleComments();
 wirePeopleSpaces();
 // What you set on threads and agents goes to your other machines' pages, once you've signed which are hubs.
-startMarks(hubsListed);
+startMarks(hubsListed, pictureFromPages);
 export { meshPeers, setMachine, unlinkMesh } from "./api/mesh.ts";
 
 // What a machine's changes set going, everywhere: its machine's data (core/state.ts's relay) only calls these.

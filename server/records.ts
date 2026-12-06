@@ -17,8 +17,9 @@
 // - Over the iroh link the machines already have (server/mesh.ts), page to page: no token, as the connection is the
 //   other machine. Only a hub's page sends what isn't its own machine's, and a page takes only that from a hub.
 // - A routine fires on one page of all those that keep it (core/machines.ts, firesHere).
-// - What you set on a thread or an agent (archived, hidden; an agent's name) goes as a record of its own, one per
-//   thread or agent, whose marks merge by when each was set (plugin/shared/marks.ts, api/marks.ts).
+// - What you set on a thread or an agent (archived, hidden; an agent's name, picture and bio) goes as a record of its
+//   own, one per thread or agent, whose marks merge by when each was set (plugin/shared/marks.ts, api/marks.ts). A
+//   picture goes by its hash: a page without its bytes asks another page of yours for them.
 // - Deleted: pages, notes, groups, routines, your own threads and subthreads are archived (or marked gone), which
 //   travels as any change does. A task or a workspace deleted for good goes as `gone`, with when, and each page
 //   deletes its copy unless it changed it later.

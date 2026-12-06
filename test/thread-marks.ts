@@ -4,7 +4,9 @@
 // kept as a mark that goes to the other page; one that comes from it is set here, on the thread or agent of that
 // machine by its id there, each mark by when it was set (an older one changes nothing; two different ones are both
 // kept). A thread written in after it was archived there isn't archived here, a mark for a thread this page doesn't
-// have yet is set once its machine sends it, and what was set before marks traveled is kept as marks once.
+// have yet is set once its machine sends it, and what was set before marks traveled is kept as marks once. An agent's
+// picture and bio go too, a picture this page lacks fetched from another page of yours first; the picture its runtime
+// gives it doesn't.
 // Run: node test/thread-marks.ts
 
 import fs from "node:fs";
@@ -22,12 +24,14 @@ process.env.AGENTBOOK_HOME = BASE;
 // Sent only when the test says: never by itself, on a timer.
 process.env.AGENTBOOK_RECORDS_SOON_MS = String(1e9);
 for (const k of ["AGENTBOOK_SERVER_HOME", "AGENTBOOK_FILES", "AGENTBOOK_URL", "AGENTBOOK_PLUGIN_DIR"]) delete process.env[k];
-const { relay, state, storage, whenRelay } = await import("../server/core/state.ts");
+const { blobs, relay, state, storage, whenRelay } = await import("../server/core/state.ts");
 const { PeerTables } = await import("../plugin/shared/storage/peers.ts");
 const { sayHubs, sayOwnMachine } = await import("../server/core/machines.ts");
 const { agentRef, markAll, postRef } = await import("../server/core/refs.ts");
 const { createRecords, RECORDS_PATH } = await import("../server/records.ts");
 const marks = await import("../server/api/marks.ts");
+const { hasPicture, pictureBytes, savePicture } = await import("../server/avatars.ts");
+const { pictureOf } = await import("../plugin/shared/pictures.ts");
 // What main.ts hands the relay: only marks hears a machine's changes here.
 whenRelay({ onChange: (D, op) => marks.hear(D, op), blobOk: () => true, onHeld: () => {}, onPicture: () => {} });
 
@@ -37,7 +41,11 @@ sayOwnMachine(() => ({ id: ME, name: "alpha" }));
 sayHubs(() => [ME, PEER.machine]);
 storage.use(PeerTables).put({ name: PEER.name, machine: PEER.machine, key: PEER.key, site: PEER.site });
 let listed = true;
-marks.startMarks(() => listed);
+// The pictures beta's page has, and how many times this page asked for one.
+const onBeta = new Map<string, Buffer>();
+let asked = 0;
+marks.startMarks(() => listed, async (pic) => (asked++, onBeta.get(pic.image) || null));
+const png = (n: number) => Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), Buffer.from([0, 0, 1, n, 0, 0, 1, n, 8, 6, 0, 0, 0])]);
 
 type Sent = { kind: string; id: string; record?: Record<string, unknown> };
 let got: Sent[][] = [];
@@ -59,7 +67,7 @@ const send = async () => {
 };
 const ALL = records.kinds;
 // A mark as beta's page sends it.
-const fromBeta = (of: "post" | "agent", machine: string, local: string, set: Record<string, { v: boolean | string; at: string }>) => ({ kind: "thread_marks", id: `${of}:${machine}:${local}`, record: { id: `${of}:${machine}:${local}`, machine, of, local, set, changed: Object.values(set)[0].at }, rows: {} });
+const fromBeta = (of: "post" | "agent", machine: string, local: string, set: Record<string, { v: unknown; at: string }>) => ({ kind: "thread_marks", id: `${of}:${machine}:${local}`, record: { id: `${of}:${machine}:${local}`, machine, of, local, set, changed: Object.values(set)[0].at }, rows: {} });
 const take = (x: ReturnType<typeof fromBeta>) => records.take([x], { machine: PEER.machine, hub: true, kinds: ALL });
 const ago = (min: number) => new Date(Date.now() - min * 60e3).toISOString();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -97,8 +105,9 @@ try {
   check(a1.archived === true && a1.archived_at === t1, `and archived here, as of when it was there (${a1.archived}, ${a1.archived_at})`);
   check(a1.hidden === true && state.thread_marks["post:m-alpha:s-a1"].set.hidden?.v === true, "the mark set here meanwhile (hidden) stays: each mark by itself");
   check(take(fromBeta("post", ME, "s-a1", { archived: { v: false, at: ago(40) } })) === 0 && a1.archived === true, "brought back there before that: older, nothing changes");
-  check(take(fromBeta("post", ME, "s-a1", { archived: { v: false, at: ago(1) } })) === 1 && a1.archived === false, "brought back there since: it's back here too");
-  check(take(fromBeta("post", ME, "s-a1", { archived: { v: false, at: ago(1) } })) === 0, "the same again changes nothing");
+  const since = ago(1);
+  check(take(fromBeta("post", ME, "s-a1", { archived: { v: false, at: since } })) === 1 && a1.archived === false, "brought back there since: it's back here too");
+  check(take(fromBeta("post", ME, "s-a1", { archived: { v: false, at: since } })) === 0, "the same again changes nothing");
 
   // You wrote in it after it was archived there: it came back there too, or would have.
   alpha.store.commit({ t: "message.add", post: "s-a2", from: "human", text: "one more thing", when: ago(5) });
@@ -127,6 +136,42 @@ try {
   check(marks.before() >= 1 && state.thread_marks["post:m-alpha:s-a3"]?.set.archived?.at === alpha.store.state.sessions["s-a3"].archived_at, "before() keeps it, with when it was archived");
   check(state.thread_marks["agent:m-alpha:claude"]?.set.hidden?.v === true && state.thread_marks["agent:m-alpha:claude"].set.name?.v === "Claude Alpha", "and an agent hidden before, its name kept as it was");
   check(marks.before() === 0, "once");
+
+  // ---------- an agent's picture and bio ----------
+  const mine = savePicture(png(1));
+  markAll(agentRef("beta~claude"), "agent", { t: "agent.avatar", avatar: mine });
+  check(JSON.stringify(state.thread_marks["agent:m-beta:claude"]?.set.avatar?.v) === JSON.stringify(mine), "a picture set here on beta's Claude is a mark, by its hash");
+  markAll(agentRef("beta~claude"), "agent", { t: "agent.profile", bio: "Ships the backend" });
+  check(state.thread_marks["agent:m-beta:claude"]?.set.bio?.v === "Ships the backend", "and a bio it set itself (ab_profile) too");
+  const before2 = state.thread_marks["agent:m-alpha:claude"]?.set.avatar;
+  markAll(agentRef("claude"), "agent", { t: "agent.avatar", default: true, avatar: { emoji: "🦉" } });
+  check(JSON.stringify(state.thread_marks["agent:m-alpha:claude"]?.set.avatar) === JSON.stringify(before2), "the picture its runtime gives it isn't one");
+  const out2 = await send();
+  check(out2.some((r) => r.id === "agent:m-beta:claude" && (r.record as { set?: { avatar?: unknown } })?.set?.avatar), "it goes to beta's page");
+  // Set on beta's page: a picture this page doesn't have yet, which beta's has.
+  const theirs = png(2);
+  const pic = pictureOf(theirs);
+  onBeta.set(pic.image, theirs);
+  check(take(fromBeta("agent", ME, "claude", { avatar: { v: pic, at: ago(1) }, bio: { v: "Writes the docs", at: ago(1) } })) === 1, "alpha's Claude, given a picture and a bio on beta's page, is taken");
+  check(alpha.store.state.agents.claude.bio === "Writes the docs", "the bio is set here at once");
+  await sleep(200);
+  check(asked === 1 && hasPicture(pic) && pictureBytes(pic)?.equals(theirs), "its picture's bytes come from beta's page");
+  check(alpha.store.state.agents.claude.avatar?.image === pic.image, `and then it's set here (${JSON.stringify(alpha.store.state.agents.claude.avatar)})`);
+  const gone = { image: "ab".repeat(10), type: "image/png" };
+  take(fromBeta("agent", ME, "claude", { avatar: { v: gone, at: ago(0.5) } }));
+  await sleep(200);
+  check(alpha.store.state.agents.claude.avatar?.image === pic.image && asked === 2, "one no page has isn't set, and the one there stays");
+  marks.hear(alpha, { t: "agent.hello" });
+  await sleep(1300);
+  check(asked === 2, "nor asked for again right away");
+  // An agent's picture it set itself, before marks traveled: its machine's blob, kept where another page can ask.
+  const own = png(3);
+  const ownPic = pictureOf(own);
+  const sha = blobs.put(own);
+  beta.store.commit({ t: "agent.hello", agent: "codex", agent_name: "Codex", kind: "codex" });
+  known(beta);
+  beta.store.commit({ t: "agent.profile", agent: "codex", avatar: { ...ownPic, blob: sha } });
+  check(marks.before() >= 1 && JSON.stringify(state.thread_marks["agent:m-beta:codex"]?.set.avatar?.v) === JSON.stringify(ownPic), "before() keeps an agent's picture it set itself, by its hash");
 
   // ---------- no list of hubs signed ----------
   listed = false;

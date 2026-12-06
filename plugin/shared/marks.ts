@@ -1,7 +1,8 @@
 // What you set on a thread or an agent on a page, kept so it travels to your other machines' pages (server/records.ts,
-// server/api/marks.ts): a thread archived or hidden, an agent hidden or renamed. Each page keeps these on its own copy
-// of the machine's store (session.flag, agent.hidden, agent.rename), which nothing sends anywhere; this record of
-// them, one per thread or agent, goes page to page as the other records do.
+// server/api/marks.ts): a thread archived or hidden; an agent hidden or renamed, its picture and its bio. Each page
+// keeps these on its own copy of the machine's store (session.flag, agent.hidden, agent.rename, agent.avatar,
+// agent.profile), which nothing sends anywhere; this record of them, one per thread or agent, goes page to page as the
+// other records do. A picture goes as its hash and type: a page without its bytes asks another page of yours for them.
 //
 // By the thread's or agent's machine and its id there (`local`), which is the same on every page, each mark with when
 // it was set: two pages that set different marks keep both, and the later wins for the same one.
@@ -10,13 +11,17 @@
 //   mark.set { id, machine, of, local, set }: these marks (`set`: each with its value and when), merged with the ones
 //   it has by when each was set.
 
-import type { Iso, State, ThreadMark } from "./types.ts";
+import { BIO_MAX } from "./agent-profile.ts";
+import { emojiOf } from "./pictures.ts";
+import type { Avatar, Iso, State, ThreadMark } from "./types.ts";
 
 export type MarkOp = { t: "mark.set"; id: string; machine: string; of: ThreadMark["of"]; local: string; set: ThreadMark["set"] };
 
 // The marks a thread or an agent travels with, by what the page sets: a thread's on session.flag, an agent's on
-// agent.hidden and agent.rename.
-export const MARKS = { post: ["archived", "hidden"], agent: ["hidden", "name"] } as const;
+// agent.hidden, agent.rename, and agent.avatar or agent.profile (the picture you or it set, not the one its runtime
+// gives it; a machine never sends either).
+export const MARKS = { post: ["archived", "hidden"], agent: ["hidden", "name", "avatar", "bio"] } as const;
+type Value = ThreadMark["set"][keyof ThreadMark["set"]]["v"];
 // When a mark was set, for one set before marks traveled whose time nobody kept (an agent's): older than any
 // that's known, so a known one wins.
 export const LONG_AGO = "2000-01-01T00:00:00.000Z";
@@ -24,10 +29,26 @@ export const LONG_AGO = "2000-01-01T00:00:00.000Z";
 export const markId = (of: ThreadMark["of"], machine: string, local: string) => `${of}:${machine}:${local}`;
 
 const fieldsOf = (of: unknown): readonly string[] => (of === "post" || of === "agent" ? MARKS[of] : []);
-const valid = (of: unknown, f: string, x: unknown): x is { v: boolean | string; at: Iso } => {
+const TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+// An avatar as it travels: a picture by its hash and type, an emoji, or none (null). Undefined when it can't be one.
+export function avatarOf(v: unknown): Avatar | null | undefined {
+  if (v === null) return null;
+  const a = v as Avatar;
+  if (!a || typeof a !== "object") return undefined;
+  if (typeof a.emoji === "string") return emojiOf(a.emoji) === a.emoji ? { emoji: a.emoji } : undefined;
+  return typeof a.image === "string" && /^[0-9a-f]{20}$/.test(a.image) && TYPES.includes(String(a.type)) ? { image: a.image, type: a.type } : undefined;
+}
+// A mark's value as it's kept, or undefined when it isn't one for that field.
+function valueOf(f: string, v: unknown): Value | undefined {
+  if (f === "name") return typeof v === "string" && v.trim() ? v : undefined;
+  if (f === "bio") return typeof v === "string" && v.length <= BIO_MAX ? v : undefined;
+  if (f === "avatar") return avatarOf(v);
+  return typeof v === "boolean" ? v : undefined;
+}
+const valid = (of: unknown, f: string, x: unknown): x is { v: Value; at: Iso } => {
   if (!fieldsOf(of).includes(f) || !x || typeof x !== "object") return false;
   const { v, at } = x as { v?: unknown; at?: unknown };
-  return typeof at === "string" && !!at && (f === "name" ? typeof v === "string" && !!v.trim() : typeof v === "boolean");
+  return typeof at === "string" && !!at && valueOf(f, v) !== undefined;
 };
 // Which of two values of one mark set at the same time stays: either, but the same on every page.
 const tie = (a: unknown, b: unknown) => (JSON.stringify(a) >= JSON.stringify(b) ? a : b);
@@ -42,8 +63,9 @@ export function mergeMarks(here: ThreadMark | null | undefined, got: ThreadMark)
   const changed: string[] = [];
   for (const [f, x] of Object.entries(got.set || {})) {
     if (!valid(got.of, f, x)) continue;
-    if (!replaces(set[f], x)) continue;
-    set[f] = { v: x.v, at: x.at };
+    const v = valueOf(f, x.v);
+    if (!replaces(set[f], { v, at: x.at })) continue;
+    set[f] = { v, at: x.at };
     changed.push(f);
   }
   const changedAt = Object.values(set).reduce((at, x) => (x.at > at ? x.at : at), "");

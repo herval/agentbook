@@ -1,6 +1,7 @@
 // Thread (session) records, pull requests, attachments, code runs, and thread life. Types only, which Node strips.
 
 import type { Mode } from "../runtimes.ts";
+import type { Avatar } from "./agents.ts";
 import type { Iso, Visibility } from "./common.ts";
 import type { TurnShape } from "./shapes.ts";
 import type { WidgetData } from "./widgets.ts";
@@ -127,7 +128,6 @@ export interface Session {
   paused?: unknown;
   stopped?: unknown;
 }
-// The API error that ended a turn: Claude Code's kind of it ("server_error", "rate_limit"…) and what it said.
 // What you set on a thread or an agent on a page, as it travels page to page (plugin/shared/marks.ts): by its machine
 // and its id there, each mark with its value and when it was set.
 export interface ThreadMark {
@@ -135,10 +135,11 @@ export interface ThreadMark {
   machine: string;
   of: "post" | "agent";
   local: string;
-  set: Partial<Record<"archived" | "hidden" | "name", { v: boolean | string; at: Iso }>>;
+  set: Partial<Record<"archived" | "hidden" | "name" | "bio" | "avatar", { v: boolean | string | Avatar | null; at: Iso }>>;
   changed: Iso;
 }
 
+// The API error that ended a turn: Claude Code's kind of it ("server_error", "rate_limit"…) and what it said.
 export interface SessionFailure {
   error: string;
   text: string | null;
