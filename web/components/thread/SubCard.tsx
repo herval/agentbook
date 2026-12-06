@@ -1,26 +1,30 @@
-// A subthread where it started in the conversation (SubMarks, SideMark), as a card that opens in place, so what it's
-// doing and what it said read there without its own page. Open, it has a subagent's or a guest's own words with the
-// tool steps between them folded (a guest's replies are in the conversation already), what a command printed, what
-// runs in a process, or a thread of its own's latest messages with its question still open; and the box, which
-// writes to it when it takes messages, else to its parent about it. It
-// starts closed, a line with its state, Stop while it runs and how it ended; a click opens it. Its own page (SubPage,
-// or a thread's) is a link away for all of it.
+// A subthread in the conversation (SubMarks, SideMark), as a card that opens in place, so what it's doing and what it
+// said read there without its own page. Open, it has a subagent's own words with the tool steps between them folded,
+// what a command printed, what runs in a process, or a thread of its own's latest messages (a guest's: what it said
+// in the conversation, and what you said to it) with its question still open; and the box, which writes to it when
+// it takes messages, else to its parent about it. A thread of its own's starts open, as does one with a question for
+// you; the rest start closed, a line with its state, Stop while it runs and how it ended, and a click opens them. Its
+// own page (SubPage, or a thread's) is a link away for all of it.
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { query } from "../../lib/api.ts";
 import { clock } from "../../lib/format.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
-import { SUB_KINDS, firstPara, fullName, hrefOf, runs, saidRuns, subLine } from "../../lib/subs.ts";
+import { SUB_KINDS, firstPara, fullName, hrefOf, runs, saidRuns, subLine, talks } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
-import type { LiveLine, Message, Step, StepsRead, Thread } from "../../lib/types.ts";
+import type { LiveLine, Message, Question, Step, StepsRead, Thread, ThreadDetail } from "../../lib/types.ts";
+import { PING_HEAD } from "../../../plugin/shared/guests.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { enterSends } from "../MsgBox.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { Since } from "../Time.tsx";
 import { AskBlock } from "../post/Ask.tsx";
-import { GoingOut, StepLi, liveV, readGoing, useStepsOf, useWorkerSteps, workerGoing } from "./Live.tsx";
+import { typedText } from "./Bubble.tsx";
+import { FileChip } from "./FileChip.tsx";
+import { GoingOut, StepLi, readGoing, useWorkerSteps, workerGoing } from "./Live.tsx";
+import { knownFiles } from "./msg-pics.ts";
 import { queues } from "./ReplyBox.tsx";
 import { sayToThread } from "./send.ts";
 import { BringBack, SubMeta, SubStop, dotOf } from "./Subs.tsx";
@@ -47,18 +51,27 @@ export function openSubCard(id: string): boolean {
   return true;
 }
 
-// Its line on the card, by its name: its kind, and what it's on while it runs (when its steps aren't under it), or
+// Its line on the card, by its name: its kind, and what it's on while it runs (when what it's on isn't under it), or
 // that a thread of its own replied. How it ended is beside it (SubMeta), and under it.
 function lineOf(x: Sub, open: boolean): string {
   const kind = SUB_KINDS[x.kind];
-  const steps = !x.thread || (x.kind === "guest" && x.state !== "starting");
-  const say = runs(x) ? (open && steps ? null : subLine(x)) : x.thread?.reply && x.state === "idle" ? "Replied" : null;
+  const replied = x.kind === "guest" ? !!x.result : !!x.thread?.reply;
+  const say = runs(x) ? (open && x.state !== "starting" ? null : subLine(x)) : replied && x.state === "idle" ? "Replied" : null;
   return say && say !== kind ? `${kind} · ${say}` : kind;
 }
 
-// `skip`: what you sent on the side, shown over it already, which its thread starts with.
-export function SubCard({ parent, x, skip }: { parent: Thread; x: Sub; skip?: string }) {
-  const open = useCards((s) => s.open[x.id]) ?? false;
+// The questions a thread of its own has open, which its card answers in place.
+const NO_QS: Question[] = [];
+function useOpenQs(id: string | undefined): Question[] {
+  const all = useApp((st) => st.data?.questions);
+  return id && all ? all.filter((q) => q.post === id && !q.answered) : NO_QS;
+}
+
+// `skip`: what you sent on the side, shown over it already, which its thread starts with. `start`: whether it starts
+// open (a thread of its own's does, but on a feed card).
+export function SubCard({ parent, x, skip, start }: { parent: Thread; x: Sub; skip?: string; start?: boolean }) {
+  const asks = useOpenQs(x.thread?.id);
+  const open = useCards((s) => s.open[x.id]) ?? (asks.length > 0 || (start ?? talks(x)));
   const href = x.can.open ? hrefOf(parent.id, x) : null;
   const toggle = () => setOpen(x.id, !open);
   return (
@@ -93,7 +106,7 @@ function SubOpen({ parent, x, skip }: { parent: Thread; x: Sub; skip?: string })
       {x.worker ? (
         <SubSaid t={parent} x={x} />
       ) : x.kind === "guest" ? (
-        <GuestSaid x={x} />
+        <GuestConvo parent={parent} x={x} />
       ) : x.going ? (
         <SubOutput t={parent} x={x} />
       ) : x.left ? (
@@ -117,7 +130,7 @@ function SubOpen({ parent, x, skip }: { parent: Thread; x: Sub; skip?: string })
   );
 }
 
-/* ---------- a subagent or a guest: its words, with the steps between them folded ---------- */
+/* ---------- a subagent: its words, with the steps between them folded ---------- */
 
 function SubSaid({ t, x }: { t: Thread; x: Sub }) {
   const w = x.worker;
@@ -125,18 +138,10 @@ function SubSaid({ t, x }: { t: Thread; x: Sub }) {
   if (w.n == null) return <p className="muted sub-note">Its steps aren't kept where agentbook can read them.{x.now ? ` It's on: ${x.now}` : ""}</p>;
   return <SaidSteps x={x} got={got} going={workerGoing(w)} thread={t.id} />;
 }
-// A guest's: its own thread's latest turn, read when its card opens and again as it goes on.
-function GuestSaid({ x }: { x: Sub }) {
-  const r = x.thread;
-  const got = useStepsOf(r.id, `${liveV(r.live)}|${r.effective || ""}`, x.state !== "starting");
-  if (x.state === "starting") return <p className="wk-note muted">{x.now || "Starting…"}</p>;
-  return <SaidSteps x={x} got={got} going={runs(x) && x.state !== "needs"} thread={r.id} pics />;
-}
 
 const RUNS_SHOWN = 6;
-// `thread`: whose steps they are, for the files and pages they name; `pics`: the pictures they saw are its own (a
-// guest's thread's), not counted on the step that started it (a subagent's).
-function SaidSteps({ x, got, going, thread, pics = false }: { x: Sub; got: StepsRead | null | undefined; going: boolean; thread?: string; pics?: boolean }) {
+// `thread`: whose steps they are, for the files and pages they name.
+function SaidSteps({ x, got, going, thread }: { x: Sub; got: StepsRead | null | undefined; going: boolean; thread?: string }) {
   const [all, setAll] = useState(false);
   const [unfolded, setUnfolded] = useState<Set<number>>(() => new Set());
   if (!got?.steps) return <p className="wk-note muted">{got?.error || "Reading its steps…"}</p>;
@@ -161,7 +166,7 @@ function SaidSteps({ x, got, going, thread, pics = false }: { x: Sub; got: Steps
         if ("said" in r) return <Said key={r.said.id || `s${i}`} st={r.said} />;
         const last = i === list.length - 1;
         // A run of one shows as it is; so does one with an error in it, and one you opened.
-        if (r.tools.length === 1 || unfolded.has(i) || r.tools.some((st) => st.error)) return r.tools.map((st, k) => <StepLi key={st.id || `${i}.${k}`} st={st} going={going && last && k === r.tools.length - 1} thread={thread} all={pics ? got.steps : undefined} />);
+        if (r.tools.length === 1 || unfolded.has(i) || r.tools.some((st) => st.error)) return r.tools.map((st, k) => <StepLi key={st.id || `${i}.${k}`} st={st} going={going && last && k === r.tools.length - 1} thread={thread} />);
         return (
           <li key={`f${i}`} className="more subx-fold">
             <button type="button" data-sub-fold={i} onClick={() => unfold(i)} title={r.tools.map((st) => st.title).join("\n")}>
@@ -215,8 +220,7 @@ const MSGS_SHOWN = 3;
 function SideConvo({ x, skip }: { x: Sub; skip?: string }) {
   const r = x.thread;
   const read = useSideRead(r);
-  const allQs = useApp((st) => st.data?.questions);
-  const qs = (allQs || []).filter((q) => q.post === r.id && !q.answered);
+  const qs = useOpenQs(r.id);
   if (!read?.messages) return <p className="wk-note muted">{read?.error || "Reading its messages…"}</p>;
   // What you sent on the side starts it, and shows over its card already.
   const said = read.messages.filter((m) => !m.queued && !(m.from === "human" && skip && m.text.trim() === skip.trim()));
@@ -236,6 +240,42 @@ function SideConvo({ x, skip }: { x: Sub; skip?: string }) {
         <SideMsg key={m.id} m={m} r={r} old={i < shown.length - 1} />
       ))}
       {!shown.length && !working && !qs.length && <p className="wk-note muted">No messages yet.</p>}
+      <ChatTail qs={qs} working={working} step={read.live?.step} />
+    </div>
+  );
+}
+
+// A guest's: what you said to it and what it said, which its parent's conversation has (its latest few; the rest a
+// click away, here), its question still open, and what it's on while it works.
+function GuestConvo({ parent, x }: { parent: Thread; x: Sub }) {
+  const [all, setAll] = useState(false);
+  const r = x.thread;
+  const qs = useOpenQs(r.id);
+  const said = x.said || [];
+  const shown = all ? said : said.slice(-MSGS_SHOWN);
+  const known = knownFiles(parent, (parent as ThreadDetail).files);
+  const working = runs(x) && x.state !== "needs" && x.state !== "starting";
+  return (
+    <div className="subx-chat">
+      {said.length > shown.length && (
+        <button className="more-c" type="button" data-sub-all={r.id} onClick={() => setAll(true)}>
+          View all {said.length} messages
+        </button>
+      )}
+      {shown.map((m, i) => (
+        <SideMsg key={m.id} m={m} r={r} old={!all && i < shown.length - 1} known={known} />
+      ))}
+      {x.state === "starting" && <p className="wk-note muted">{x.now || "Starting…"}</p>}
+      {!shown.length && !working && !qs.length && x.state !== "starting" && <p className="wk-note muted">No messages yet.</p>}
+      <ChatTail qs={qs} working={working} step={r.live?.step} />
+    </div>
+  );
+}
+
+// Under a thread of its own's messages: its questions still open, answered in place, and what it's on while it works.
+function ChatTail({ qs, working, step }: { qs: Question[]; working: boolean; step?: LiveLine["step"] | null }) {
+  return (
+    <>
       {qs.map((q) => (
         <AskBlock key={q.id} q={q} />
       ))}
@@ -246,20 +286,39 @@ function SideConvo({ x, skip }: { x: Sub; skip?: string }) {
           {step?.at && <Since since={step.at} />}
         </p>
       )}
-    </div>
+    </>
   );
 }
-// One of its messages, small: who, what (the older ones cut to a few lines), when.
-function SideMsg({ m, r, old }: { m: Message; r: Thread; old: boolean }) {
-  const you = m.from === "human";
+
+// One of its messages, small: who (a ping, from whom), what (the older ones cut to a few lines, whole on a click),
+// its files, when. `known`: the files its parent's page knows of, for their names.
+function SideMsg({ m, r, old, known }: { m: Message; r: Thread; old: boolean; known?: Map<string, { name?: string; title?: string }> }) {
+  const [whole, setWhole] = useState(false);
+  const you = m.from === "human" && !m.ping;
+  const cut = old && !whole;
+  const files = [...(m.files || []), ...(m.file_id && !m.files?.some((f) => f.id === m.file_id) ? [{ id: m.file_id, name: known?.get(m.file_id)?.name || "A file" }] : [])];
+  const text = m.ping ? String(m.text || "").replace(PING_HEAD, "") : you ? typedText(m.text) : m.text;
   return (
-    <div className={`subx-msg${you ? " you" : ""}${old ? " is-old" : ""}`} data-sub-msg={m.id}>
-      {you ? <YouAvatar /> : <Avatar agent={r.agent} size="av--sm" />}
-      <div className="subx-bub">
+    <div className={`subx-msg${you ? " you" : ""}${cut ? " is-old" : ""}`} data-sub-msg={m.id}>
+      {you ? <YouAvatar /> : m.ping ? (
+        <span className="av av--sm av--rt">
+          <Icon name="send" />
+        </span>
+      ) : (
+        <Avatar agent={r.agent} size="av--sm" />
+      )}
+      <div className="subx-bub" onClick={cut ? () => setWhole(true) : undefined} title={cut ? "Show all of it" : undefined}>
         <b className="who">
-          {you ? "You" : r.label} <time>{clock(m.at)}</time>
+          {m.ping ? `${m.ping.from_label} → ${r.label}` : you ? "You" : r.label} <time>{clock(m.at)}</time>
         </b>
-        {you ? <p className="plain">{m.text}</p> : <Markdown text={m.text} from={r.id} />}
+        {text ? you || m.ping ? <p className="plain">{text}</p> : <Markdown text={text} from={r.id} /> : null}
+        {files.length > 0 && (
+          <div className="msg-files">
+            {files.map((f) => (
+              <FileChip key={f.id} f={{ ...f, title: known?.get(f.id)?.title || f.name, from: m.from } as Parameters<typeof FileChip>[0]["f"]} />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

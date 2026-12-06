@@ -220,8 +220,8 @@ export function SubMark({ parent, x }: { parent: Thread; x: Sub }) {
   );
 }
 // Those its agent started together, under its avatar, as its own line in the conversation: a card each. A guest's
-// is under its own agent's.
-export function SubMarks({ parent, list, more, at }: { parent: Thread; list: Sub[]; more?: boolean; at: string }) {
+// is under its own agent's. `start`: whether they start open (SubCard).
+export function SubMarks({ parent, list, more, at, start }: { parent: Thread; list: Sub[]; more?: boolean; at: string; start?: boolean }) {
   const agent = list[0]?.kind === "guest" ? list[0].thread?.agent || parent.agent : parent.agent;
   return (
     <div className={`cmt cmt-agent cmt-marks${more ? " is-more" : ""}`} style={hueVars(agent)}>
@@ -229,7 +229,7 @@ export function SubMarks({ parent, list, more, at }: { parent: Thread; list: Sub
       <div className="cmt-wide">
         <div className="subx-list">
           {list.map((x) => (
-            <SubCard key={x.id} parent={parent} x={x} />
+            <SubCard key={x.id} parent={parent} x={x} start={start} />
           ))}
         </div>
         <div className="cmt-meta">
@@ -277,10 +277,10 @@ export function SideMark({ m, s }: { m: Message; s: Thread }) {
 }
 
 // On a card (the feed's, a page's threads bar): one line for those running, and for those of its own that replied
-// since you last looked (their cards are under this one now; a guest's reply is on this one already). One of them
-// opens it; more open its parent's page.
-export function SubsLine({ s }: { s: Thread }) {
-  const subs = useSubs(s);
+// since you last looked (their cards are under this one now), but those with a card on it (`skip`). One of them opens
+// it; more open its parent's page.
+export function SubsLine({ s, skip }: { s: Thread; skip?: Sub[] }) {
+  const subs = useSubs(s).filter((x) => !skip?.some((y) => y.id === x.id));
   const on = subs.filter(runs);
   const fresh = subs.filter((x) => !runs(x) && x.kind !== "guest" && x.thread?.unread);
   if (!on.length && !fresh.length) return null;

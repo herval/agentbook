@@ -4,7 +4,7 @@
 // threads go under their parent on the feed and in the sidebar.
 // Run: node test/subs.ts
 
-import { dockOrder, fullName, hasCard, nestsUnder, parentOf, runs, saidRuns, subLine, subsOf } from "../web/lib/subs.ts";
+import { dockOrder, fullName, hasCard, inCards, nestsUnder, parentOf, runs, saidRuns, subLine, subsOf, talks } from "../web/lib/subs.ts";
 import type { Step, Thread } from "../web/lib/types.ts";
 
 let failures = 0;
@@ -91,6 +91,26 @@ check(fullName(g("plover")) === "plover: Review the migration" && g("plover").na
 check(g("l9").name === "Claude" && fullName(g("l9")) === "Claude" && !fullName(g("l9")).includes("null"), "a guest still starting has no label yet: it goes by its agent's name");
 check(fullName(by("w:ea1")) === by("w:ea1").title && fullName(by("ibis")).startsWith("ibis: "), "a subagent goes by what it's doing; a side thread by its label and title");
 check(gs.filter((x) => x.kind === "guest").length === 4 && !subsOf({ ...parent, mine: false } as Thread, { guests }).some((x) => x.can.stop || x.can.say), "on a thread you don't own, its guests show, and nothing stops or takes a message");
+
+// A guest's words, and what you said to it, are its, in its card: not among its parent's own. Its card sits where it
+// last had a message, so a new one moves it down; a side thread's too, and what you sent on the side starts it.
+const talked = [
+  ...messages,
+  { id: "gm1", guest: "tern", from: "human", text: "@tern pick a name", at: T(16) },
+  { id: "gm2", guest: "tern", from: "agent", text: "Call it Lark.\n\nShort and free.", at: T(17) },
+  { id: "hm1", from: "agent", text: "egret's own reply", at: T(19) },
+  { id: "gm3", guest: "tern", from: "human", text: "Any other?", at: T(29) },
+  { id: "gm4", guest: "tern", from: "agent", text: "Wren.", at: T(31) },
+];
+const tg = subsOf(parent, { started: [{ ...side, last_messages: [{ id: "im", from: "human", text: "And with the fix?", at: T(40) }] }], launches, messages: talked, guests, agentName: (id: string) => NAMES[id] } as never);
+const tern = tg.find((x) => x.id === "tern");
+check(tern?.said?.map((m) => m.id).join() === "gm1,gm2,gm3,gm4", "a guest's card has what it said in the conversation and what you said to it");
+check(tern.at === T(31) && tern.result === "Wren.", "its card sits at its latest message, and says its latest reply");
+check(tg.find((x) => x.id === "plover").at === T(15) && !tg.find((x) => x.id === "plover").said.length, "one with no messages yet sits where it joined");
+const cards = inCards(tg);
+check(["gm1", "gm2", "gm3", "gm4", "m1"].every((id) => cards.has(id)) && !cards.has("hm1") && !cards.has("m2"), "its parent's conversation leaves out the guest's messages and what you sent on the side once that's a thread; not its own, nor a side start still starting");
+check(tg.find((x) => x.id === "ibis").at === T(40) && tg.find((x) => x.id === "l:l2").at === T(25), "a side thread's card moves to its latest message; one still starting stays at what you sent");
+check(talks(tern) && talks(tg.find((x) => x.id === "ibis")) && !talks(tg.find((x) => x.id === "w:ea1")) && !talks(tg.find((x) => x.id === "l:l2")), "a thread of its own's card is a conversation, and starts open; a subagent's or a start's doesn't");
 const guest = { id: "plover", label: "plover", guest_of: "egret", effective: "working" } as unknown as Thread;
 check(parentOf(guest) === "egret" && nestsUnder(guest, listed(["egret"])) && !nestsUnder({ ...guest, effective: "needs" } as Thread, listed(["egret"])), "a guest goes under the card of the thread it's in, unless it needs you");
 check(parentOf({ ...guest, guest_of: { id: "egret", label: "egret", agent: null, title: null, removed: T(20) } } as Thread) === null, "one taken out of the thread has its own card again");

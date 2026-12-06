@@ -310,12 +310,13 @@ export function withGuests(req: Viewer, p: PostRef, d: ThreadPayload): ThreadPay
   out.questions = [...(d.questions || []), ...asks];
   return out;
 }
-// A thread's card in the feed, with its guests (their faces, by its agent's) and their last messages among its own.
+// A thread's card in the feed, with its guests (their faces, by its agent's) and each one's last messages, in time
+// with its own last ones (whose number they don't cut): the card shows a guest's in its own box.
 export function guestsCard(req: Viewer, s: Thread): Thread {
   if (!guestsOf(state, s.id).length) return s;
   const theirs: Message[] = [];
   for (const { g, gp } of guestsShown(req, s.id)) theirs.push(...guestSaid({ ...g, after: "none" }, gp, sinceJoined(g, conversationOf(gp.D.store.state, gp.local)).slice(-3)));
-  const last = byTime([...(s.last_messages || [])], theirs).slice(-3);
+  const last = byTime([...(s.last_messages || [])], theirs);
   const files = guestFiles(req, last);
   return { ...s, guests: guestRoster(req, s.id), last_messages: last, ...(files.length ? { last_files: [...(s.last_files || []), ...files] } : {}) };
 }

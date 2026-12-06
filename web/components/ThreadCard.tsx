@@ -30,8 +30,8 @@ import { useChrome } from "../lib/chrome.ts";
 import { Bubble, peekOf, untrustedIn } from "./thread/Bubble.tsx";
 import { LiveLine } from "./thread/Live.tsx";
 import { foldPics, knownFiles } from "./thread/msg-pics.ts";
-import { SubsLine } from "./thread/Subs.tsx";
-import { nestsUnder } from "../lib/subs.ts";
+import { SubMarks, SubsLine, useSubs } from "./thread/Subs.tsx";
+import { inCards, nestsUnder, talks } from "../lib/subs.ts";
 import { QueueTray, ReplyBox, WaitTray } from "./thread/ReplyBox.tsx";
 import { PlanBar } from "./visual/PlanBar.tsx";
 import { TalkCard } from "../views/thread/TalkPage.tsx";
@@ -97,21 +97,31 @@ function HiddenHit({ s }: { s: Thread }) {
 
 // A thread's card: its head, title and what it's about, what it's done (plan, updates, pull requests, to-dos,
 // attachments, files, its turn's summary and buttons), and its latest messages, with their pictures and a question
-// still open among them, what it's doing now, and the box to write to it.
+// still open among them, what it's doing now, and the box to write to it. A guest or a side thread that had a message
+// lately, or asks you something, is a card among them (closed, but for a question for you), with what's its in it, as
+// on its page.
 export function ThreadCard({ thread: s }: { thread: Thread }) {
   const allQs = useApp((st) => st.data?.questions);
   const live = useApp(() => nowOf(s.id));
+  const subs = useSubs(s);
   // A thread of yours has a card of its own kind.
   if (s.talk) return <TalkCard thread={s} />;
-  // A card from the feed's records has its open questions with it.
+  const theirs = inCards(subs);
+  // A card from the feed's records has its open questions with it; a guest's are in its card.
   const own = (s as Thread & { questions?: Question[] }).questions;
-  const qs = threadQs(s, Array.isArray(own) ? own : allQs || []).filter((q) => !q.answered);
-  const msgs = foldPics(s.last_messages || [], knownFiles(s));
+  const guests = new Set(subs.filter((x) => x.kind === "guest").map((x) => x.thread?.id));
+  const open = threadQs(s, Array.isArray(own) ? own : allQs || []).filter((q) => !q.answered);
+  const asking = new Set(open.map((q) => q.post));
+  const qs = open.filter((q) => !guests.has(q.post));
+  const msgs = foldPics((s.last_messages || []).filter((m) => !theirs.has(m.id)), knownFiles(s));
+  const since = msgs[0]?.at || "";
+  const carded = subs.filter((x) => talks(x) && ((x.at && x.at >= since) || asking.has(x.thread.id)));
   const plan = live?.plan || s.plan;
   const showPlan = s.effective !== "done" && plan?.length && plan.some((t) => t.status !== "completed");
-  // Its latest messages, with a question still open among them, as on its page.
+  // Its latest messages, with a question still open among them, and its subthreads' cards, as on its page.
   const convo = [
     ...msgs.map((m, i) => ({ at: m.at, key: `m:${m.id}`, el: <Bubble m={m} s={s} quick={i === msgs.length - 1} card /> })),
+    ...carded.map((x) => ({ at: x.at, key: `sub:${x.id}`, el: <SubMarks parent={s} list={[x]} at={x.at} start={false} /> })),
     ...qs.map((q) => ({
       at: askSpot(q, msgs),
       key: `q:${q.id}`,
@@ -171,7 +181,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
           viewAll
         )}
         <LiveLine s={s} />
-        <SubsLine s={s} />
+        <SubsLine s={s} skip={carded} />
         {waiting && (
           <InConvo thread={s}>
             <WaitingElsewhere thread={s} />
