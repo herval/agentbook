@@ -167,10 +167,10 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
 }
 
 // A page whose machine became a spoke (design/hubs-and-spokes.md) keeps only what belongs to its own machine: every
-// other machine's pages (dashboards too), notes, groups, routines and tasks go, with what hangs off them (versions,
-// code, runs, a group's notes and files), and the links to threads it dropped (`posts`, their machines' gone with
-// relay.destroy). `keep`: whether a record's machine is its own (null: the page's own). The ops that made them go
-// from the log too. -> how many of each went.
+// other machine's pages (dashboards too), notes, groups, routines, tasks and workspaces go, with what hangs off them
+// (versions, code, runs, a group's notes and files), and the links to threads it dropped (`posts`, their machines'
+// gone with relay.destroy). `keep`: whether a record's machine is its own (null: the page's own). The ops that made
+// them go from the log too. -> how many of each went.
 export function purgeRecords({ store, keep, posts = new Set<string>() }: { store: Store; keep: (machine: string | null) => boolean; posts?: Set<string> }) {
   const s = store.state;
   const not = (r: { machine?: string | null } | undefined) => !!r && !keep(r.machine ?? null);
@@ -192,10 +192,12 @@ export function purgeRecords({ store, keep, posts = new Set<string>() }: { store
   const tasks = pick(s.tasks, not);
   drop(s.tasks, tasks);
   for (const t of Object.values(s.tasks || {})) if (Array.isArray(t.posts)) t.posts = t.posts.filter((p) => !posts.has(p.post));
+  const workspaces = pick(s.workspaces, not);
+  drop(s.workspaces, workspaces);
   // What was about the threads that went.
   drop(s.thread_guests, pick(s.thread_guests, (g) => posts.has(g.post)));
   for (const part of ["thread_seen", "thread_pings", "thread_people", "auto_archived", "private_off"] as const) drop(s[part], Object.keys(s[part] || {}).filter((k) => posts.has(k)));
   store.checkpoint(true);
   store.pruneLog(0);
-  return { pages: pages.size, notes: notes.size, groups: groups.size, routines: routines.size, tasks: tasks.length };
+  return { pages: pages.size, notes: notes.size, groups: groups.size, routines: routines.size, tasks: tasks.length, workspaces: workspaces.length };
 }

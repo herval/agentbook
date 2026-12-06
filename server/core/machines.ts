@@ -1,10 +1,11 @@
-// Which machine each record belongs to (design/hubs-and-spokes.md): a page (dashboards too), note, group, routine or
-// task is one machine's, by its id on its person's agentbook account, as threads are their agent's machine's. A hub's
-// page keeps every machine's; a spoke's keeps its own only, and a machine that's a spoke and has no page of its own
-// asks a hub only of what's its own (machineView).
+// Which machine each record belongs to (design/hubs-and-spokes.md): a page (dashboards too), note, group, routine,
+// task or workspace is one machine's, by its id on its person's agentbook account, as threads are their agent's
+// machine's. A hub's page keeps every machine's; a spoke's keeps its own only, and a machine that's a spoke and has no
+// page of its own asks a hub only of what's its own (machineView).
 //
 // - Who made it says whose it is: an agent's record is its agent's machine's; a routine, its agent's or its thread's;
-//   a task linked to a thread, that thread's; anything made by hand on a page, that page's own machine's.
+//   a task linked to a thread, that thread's; a workspace, the machine of the folder it was added with; anything made
+//   by hand on a page (a repo added as a workspace too), that page's own machine's.
 // - Stamped as it's made: every op that makes a record says `machine` (stamp, on this page's commit), so the log has
 //   it and a record never changes machines by itself. One made before records had machines gets one, once, by the
 //   same rules, as the page first runs this (upgrade).
@@ -39,11 +40,13 @@ export function spokeAsking(D: Device): string | null {
 }
 // A machine of this page's, by its device here: its id on the account. This page's own, or one linked to it
 // (server/mesh.ts); null for any other (someone else's machine, logged in to this page with a token).
-export function machineOfDevice(D: Device | null | undefined): string | null {
-  if (!D) return null;
+export const machineOfDevice = (D: Device | null | undefined): string | null => (D ? machineNamed(D.name) : null);
+// The same by the machine's name, as a workspace's folders say it.
+export function machineNamed(name: string | null | undefined): string | null {
+  if (!name) return null;
   const o = own();
-  if (o.name && D.name === o.name) return o.id;
-  return storage.use(PeerTables).get(D.name)?.machine || null;
+  if (o.name && name === o.name) return o.id;
+  return storage.use(PeerTables).get(name)?.machine || null;
 }
 // The machine a record belongs to, by who made it: the thread it's for, else the agent that made it, else this
 // page's own machine (made by hand here).
@@ -54,6 +57,9 @@ export function machineFor({ post = null, agent = null }: { post?: string | null
   if (a) return machineOfDevice(a.D) ?? own().id;
   return own().id;
 }
+// A workspace's: the machine of the folder it was added with, when that's one of yours this page knows; else this
+// page's own (a repo added by hand here).
+export const workspaceMachine = (folders: { machine?: string }[] | null | undefined): string | null => machineNamed(folders?.[0]?.machine) ?? own().id;
 // A record's machine, as a spoke's view and the hubs' sending read it: null is this page's own.
 export const recordMachine = (r: { machine?: string | null } | null | undefined): string | null => r?.machine ?? own().id;
 
@@ -76,12 +82,17 @@ function makerOf(op: Op): Maker | null {
 // An op about to be committed: one that makes a record says its machine, unless it says one already (a record that
 // came from another page, as it was made there).
 export function stamp<T extends Op>(op: T): T {
-  // A task deleted for good: whose it was, as it goes from every page that has it (server/records.ts).
+  // A task or a workspace deleted for good: whose it was, as it goes from every page that has it (server/records.ts).
   if (op.t === "task.remove" && !("machine" in op)) {
     const t = state.tasks?.[(op as Extract<Op, { t: "task.remove" }>).tid];
     return t ? { ...op, machine: recordMachine(t) } : op;
   }
+  if (op.t === "workspace.remove" && !("machine" in op)) {
+    const w = state.workspaces?.[(op as Extract<Op, { t: "workspace.remove" }>).wid];
+    return w ? { ...op, machine: recordMachine(w) } : op;
+  }
   if (!MADE[op.t] || "machine" in op) return op;
+  if (op.t === "workspace.add") return { ...op, machine: workspaceMachine((op as Extract<Op, { t: "workspace.add" }>).folders) };
   const who = makerOf(op);
   if (!who) return op;
   return { ...op, machine: machineFor(who), ...(op.t === "routine.write" ? { home: own().id } : {}) };
@@ -119,6 +130,11 @@ export function upgrade(): number {
   each("groups", (g) => ({ post: g.by?.post, agent: g.by?.agent }));
   each("routines", (r) => ({ post: r.thread, agent: r.agent || r.by?.agent }));
   each("tasks", (t) => ({ post: t.posts?.[0]?.post || t.sent?.find((s) => s.post)?.post, agent: t.agent }));
+  for (const [id, w] of Object.entries(state.workspaces || {})) {
+    if (w.machine !== undefined) continue;
+    commit({ t: "record.machine", kind: "workspaces", id, machine: workspaceMachine(w.folders) });
+    n++;
+  }
   if (n) log(`machines: ${n} record${n === 1 ? "" : "s"} from before records had machines now say whose they are`);
   return n;
 }

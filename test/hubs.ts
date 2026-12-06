@@ -142,6 +142,7 @@ const peerRows = (name: string) => sql(path.join(BASE, name, "storage.db")).prep
 const sends = (from: string, to: string) => peerRows(from).some((r) => r.name === to && r.key);
 const gateOf = async (base: string, name: string) => (await get(base, `/api/machines/${name}`)).gate || null;
 const hubsOf = async (base: string) => (await get(base, "/api/people/oscar")).hubs || null;
+let signedPost: (base: string, p: string, body: Json) => Promise<Json> = post;
 
 // ---------- a machine's page, as the list says (main.ts, pageForHub) ----------
 const at = { me: "m1", mesh: true, page: false, started: false };
@@ -191,6 +192,11 @@ try {
   const o = await post(A, "/api/passkeys/options", {});
   const clientDataJSON = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: o.challenge, origin: onA.origin })).toString("base64url");
   check((await post(A, "/api/passkeys", { id: phone.record.id, alg: phone.record.alg, spki: phone.record.spki, name: phone.record.name, clientDataJSON })).status === 200, "a passkey of oscar's on alpha's page");
+  // A call on alpha's page that its machine's passkeys ask oscar to sign (428) first: signed with the phone, again.
+  signedPost = async (base: string, p: string, body: Json) => {
+    const r = await post(base, p, body);
+    return r.status === 428 && r.sign ? post(base, p, { ...body, signed: { envelope: r.sign, sig: signPayload(phone, r.sign, onA) } }) : r;
+  };
   const all = { hubs: [id.alpha, id.beta, id.gamma] };
   const ask0 = await post(A, "/api/mesh/hubs", all);
   check(ask0.status === 428 && ask0.sign?.kind === "mesh.hubs" && !ask0.sign.machine && ask0.sign.hubs?.length === 3, `making them hubs asks oscar's passkey to sign the list, for no one machine (${ask0.status} ${ask0.error || ""})`);
@@ -216,6 +222,16 @@ try {
   const del = onB ? await post(B, `/api/tasks/${onB.id}/delete`, {}) : { status: 0 };
   check(del.status === 200, `oscar deletes it on beta's page (${del.status})`);
   check(await until(async () => !(await taskOn(A, "Check alpha's disk")) && !(await taskOn(C, "Check alpha's disk")), 20e3), "and it's gone from alpha's and gamma's pages too");
+  // Workspaces travel too, so a page's composer lists another machine's checkouts for that machine's agents.
+  const wsOn = async (base: string, name: string) => ((await page(base)).workspaces || []).find((w: Json) => w.name === name) || null;
+  const alphaApp = await signedPost(A, "/api/workspaces", { folder: { machine: "alpha", path: project }, name: "Alpha app" });
+  check(alphaApp.status === 200 && alphaApp.id, `oscar adds alpha's folder as a workspace on alpha's page (${alphaApp.status} ${alphaApp.error || ""})`);
+  check(await until(async () => (await wsOn(B, "Alpha app"))?.id === alphaApp.id && (await wsOn(C, "Alpha app"))?.id === alphaApp.id, 20e3), "it's on beta's and gamma's pages too, by the same id");
+  const scratch = await signedPost(A, "/api/workspaces", { folder: { machine: "alpha", path: path.join(BASE, "dev") }, name: "Scratch" });
+  check(await until(() => wsOn(B, "Scratch"), 20e3), `and so is another (${scratch.status} ${scratch.error || ""})`);
+  const wsDel = await post(B, `/api/workspaces/${scratch.id}/delete`, {});
+  check(wsDel.status === 200, `oscar deletes that one on beta's page (${wsDel.status})`);
+  check(await until(async () => !(await wsOn(A, "Scratch")) && !(await wsOn(C, "Scratch")), 20e3), "and it's gone from alpha's and gamma's pages too");
   const allHubs = await hubsOf(A);
   check(allHubs?.signed && allHubs.machines.every((m: Json) => m.hub), `alpha's Machines has all three as hubs, signed (${JSON.stringify(allHubs?.machines?.map((m: Json) => m.hub))})`);
 
@@ -233,6 +249,7 @@ try {
   check(!(await threadOn(C, "alpha-1")) && !(await threadOn(C, "beta-1")) && !!(await threadOn(C, "gamma-1")), "so its feed has only gamma's own");
   check((await get(C, "/api/sessions/alpha-1")).status === 404, "and alpha's thread doesn't open there");
   check(!(await pageOn(C, plans.id)), "and it drops alpha's page too: every record of another machine's goes");
+  check(!(await wsOn(C, "Alpha app")) && !!(await wsOn(B, "Alpha app")), "alpha's workspace too, which beta, a hub, keeps");
   const onSpoke = await hubsOf(C);
   check(onSpoke?.here === "spoke" && !onSpoke.can, `gamma's Machines says it's a spoke, and changes nothing (${JSON.stringify(onSpoke)})`);
   const fromSpoke = await post(C, "/api/mesh/hubs", { hubs: [id.alpha, id.beta, id.gamma] });
@@ -251,6 +268,9 @@ try {
   const alphaLater = await post(A, "/api/pages", { title: "Alpha later" });
   check(await until(() => pageOn(B, alphaLater.id), 20e3), "one made on alpha's page after reaches beta");
   check(!(await pageOn(C, alphaLater.id)), "but never gamma");
+  const gammaApp = await signedPost(A, "/api/workspaces", { folder: { machine: "gamma", path: project }, name: "Gamma app" });
+  check(gammaApp.status === 200, `oscar adds gamma's folder as a workspace on alpha's page (${gammaApp.status} ${gammaApp.error || ""})`);
+  check(await until(async () => (await wsOn(C, "Gamma app")) && (await wsOn(B, "Gamma app")), 20e3), "it's gamma's, by its folder: it reaches gamma's page, a spoke, and beta's");
   check(/stopped sending this machine's threads to gamma: it's a spoke/.test(logOf("alpha")) && /stopped sending this machine's threads to gamma: it's a spoke/.test(logOf("beta")), "alpha and beta stopped sending to gamma, and say why");
 
   // ---------- what gamma can't do ----------
@@ -272,6 +292,7 @@ try {
   check(await until(async () => (await threadOn(C, "alpha-1")) && (await threadOn(C, "alpha-2")) && (await threadOn(C, "beta-1")), 40e3), "and gamma's page fills in with every machine's threads");
   check(await until(async () => (await stepsOn(C, "alpha-2")) > 0, 20e3), "with their work");
   check(await until(async () => (await pageOn(C, plans.id)) && (await pageOn(C, alphaLater.id)), 20e3), "and every machine's pages");
+  check(await until(() => wsOn(C, "Alpha app"), 20e3), "and workspaces");
   const after = await hubsOf(C);
   check(after?.here === "hub" && after.can && after.machines.every((m: Json) => m.hub), `gamma's Machines says all three are hubs (${JSON.stringify(after?.machines?.map((m: Json) => m.hub))})`);
 

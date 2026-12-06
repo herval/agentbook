@@ -146,11 +146,13 @@ export type TodoOp =
 /* ---------- workspaces and tasks ---------- */
 
 export type WorkspaceOp =
-  | { t: "workspace.add"; wid: string; name: string; repo?: string | null; url?: string | null; folders?: Workspace["folders"]; owner?: string | null; visibility?: Visibility; sync_issues?: Workspace["sync_issues"] }
+  // `machine`: the one it belongs to (core/machines.ts stamps it): its folder's, else the page's it was added on.
+  | { t: "workspace.add"; wid: string; machine?: string | null; name: string; repo?: string | null; url?: string | null; folders?: Workspace["folders"]; owner?: string | null; visibility?: Visibility; sync_issues?: Workspace["sync_issues"] }
   // Its level (null: private), or with `branch`, one of its worktrees' (null: as the workspace).
   | { t: "workspace.visibility"; wid: string; visibility: Visibility | null; branch?: string }
   | { t: "workspace.update"; wid: string; name?: string; folders?: Workspace["folders"]; search_off?: boolean; sync_issues?: Workspace["sync_issues"] | null }
-  | { t: "workspace.remove"; wid: string };
+  // `machine`: the one it belonged to (core/machines.ts stamps it), so its removal reaches the pages that had it.
+  | { t: "workspace.remove"; wid: string; machine?: string | null };
 
 // Who did something to a task, for its group's news (groups.ts's taskNews): a name, or the thread of an agent.
 interface TaskBy {
@@ -208,7 +210,7 @@ export type FollowOp =
 type CloudPatch = { [K in "v" | "image" | "secrets" | "setting" | "setup_error" | "updating" | "gone" | "login"]?: MachineCloud[K] | false | null };
 
 // The records that belong to a machine, by their part of the state.
-export type RecordKind = "pages" | "tasks" | "notes" | "routines" | "groups";
+export type RecordKind = "pages" | "tasks" | "notes" | "routines" | "groups" | "workspaces";
 // The rows that hang off them.
 export type RecordRows = "page_versions" | "note_versions" | "routine_code" | "routine_runs" | "group_notes" | "group_files" | "group_events";
 export type ServerOp =

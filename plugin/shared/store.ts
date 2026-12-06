@@ -90,7 +90,7 @@ export interface StoreOptions {
 // Its storage: `storage`; else one of its own whose database is `file` (tests); else this machine's (DB_FILE), as
 // agentbook-cli's store, with what its database from before storage.db had (`was`: CLI_DB_BEFORE) folded in once.
 // The record an op changes, if it changes one that belongs to a machine: [its part of the state, its id].
-const BY_PREFIX: Record<string, [RecordKind, string]> = { page: ["pages", "pid"], note: ["notes", "nid"], routine: ["routines", "rid"], group: ["groups", "gid"], task: ["tasks", "tid"] };
+const BY_PREFIX: Record<string, [RecordKind, string]> = { page: ["pages", "pid"], note: ["notes", "nid"], routine: ["routines", "rid"], group: ["groups", "gid"], task: ["tasks", "tid"], workspace: ["workspaces", "wid"] };
 export function recordOf(op: { t: string }): [RecordKind, string] | null {
   const o = op as unknown as Record<string, unknown>;
   if (op.t === "record.put" || op.t === "record.machine") return typeof o.id === "string" ? [o.kind as RecordKind, o.id] : null;
@@ -98,7 +98,7 @@ export function recordOf(op: { t: string }): [RecordKind, string] | null {
   return by && typeof o[by[1]] === "string" ? [by[0], o[by[1]] as string] : null;
 }
 // The rows that hang off each kind of record, by the field that names it.
-export const RECORD_ROWS: Record<RecordKind, [RecordRows, string][]> = { pages: [["page_versions", "page"]], notes: [["note_versions", "note"]], routines: [["routine_code", "routine"], ["routine_runs", "routine"]], groups: [["group_notes", "group"], ["group_files", "group"], ["group_events", "group"]], tasks: [] };
+export const RECORD_ROWS: Record<RecordKind, [RecordRows, string][]> = { pages: [["page_versions", "page"]], notes: [["note_versions", "note"]], routines: [["routine_code", "routine"], ["routine_runs", "routine"]], groups: [["group_notes", "group"], ["group_files", "group"], ["group_events", "group"]], tasks: [], workspaces: [] };
 // A record from another page (record.put): the later change wins, and its rows are kept with the ones here. A row
 // with the same id as one here but made at another time (a version two pages each made) is kept too, its id told
 // apart by when.
@@ -126,7 +126,7 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>) {
 }
 // The op that makes each record that belongs to a machine, and its field for the record's id: it says `machine` as
 // it's made (server/core/machines.ts stamps it).
-export const MADE: Record<string, [RecordKind, string]> = { "page.create": ["pages", "pid"], "task.add": ["tasks", "tid"], "note.create": ["notes", "nid"], "routine.write": ["routines", "rid"], "group.create": ["groups", "gid"] };
+export const MADE: Record<string, [RecordKind, string]> = { "page.create": ["pages", "pid"], "task.add": ["tasks", "tid"], "note.create": ["notes", "nid"], "routine.write": ["routines", "rid"], "group.create": ["groups", "gid"], "workspace.add": ["workspaces", "wid"] };
 export function createStore({ storage = null, scope = "cli", file = null, was, filesDir = FILES_DIR, outbox = true, legacy = true, acks = false, moveCorrupt = false }: StoreOptions = {}) {
   const own = !storage && !file;
   storage = (storage || (file ? Storage.at(file, { moveCorrupt }) : Storage.open(HOME, { moveCorrupt }))).hold();

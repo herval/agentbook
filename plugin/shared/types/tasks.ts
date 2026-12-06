@@ -9,6 +9,11 @@ export type WorkspaceIssueSync = "off" | "assigned" | "all";
 
 // A repo, or a folder on a machine, that threads are started in.
 export interface Workspace {
+  // The machine it belongs to (design/hubs-and-spokes.md), as a task's: the one whose folder it was added with, else
+  // the one whose page it was added on. `changed`, `alias`: as a task's.
+  machine?: string | null;
+  changed?: string;
+  alias?: string;
   id: string;
   name: string;
   // Its repoKey, and what clones it.
