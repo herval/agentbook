@@ -44,9 +44,16 @@ export const agentsById = () => {
 };
 // What you set on a post or an agent (archived, hidden, who sees it, its avatar), on every machine that has it, so
 // it stays when another of them has it (tower's own agentbook-cli, after laptop reached its gateway). `field`:
-// "post" or "agent", the op's field for its id there.
-export const markAll = (ref, field, op) => {
+// "post" or "agent", the op's field for its id there. markAll also keeps it to go to your other machines' pages
+// (api/marks.ts); markHere is for what came from one.
+export const markHere = (ref, field, op) => {
   for (const t of relay.twins(ref.D, ref.local)) t.D.store.commit({ ...op, [field]: t.local });
+};
+let marked: ((ref, field: "post" | "agent", op) => void) | null = null;
+export const sayMarked = (f: typeof marked) => void (marked = f);
+export const markAll = (ref, field, op) => {
+  markHere(ref, field, op);
+  marked?.(ref, field, op);
 };
 export const agentOfPost = (p: PostRef) => (p?.agent ? { D: p.D, local: p.s.agent, a: p.agent, id: relay.idOf(p.D, p.s.agent) } : null);
 // The machine a request means (`?machine=`, or a body's `machine`): one of the person's, by name. Without one: their

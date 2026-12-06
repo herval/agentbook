@@ -15,6 +15,7 @@ import type { NoteOp } from "./notes.ts";
 import type { PageOp } from "./pages.ts";
 import type { RoutineOp } from "./routines.ts";
 import type { TalkOp } from "./talks.ts";
+import type { MarkOp } from "./marks.ts";
 import type { TaskShipOp } from "./task-ship.ts";
 
 /* ---------- threads (the code's sessions, or posts) ---------- */
@@ -49,7 +50,7 @@ export type SessionOp =
   | { t: "session.shape"; post: string; shape: TurnShape; pins?: Record<string, string> }
   // A code block of message `mid` run: its latest run, as it starts and as it ends.
   | { t: "session.run"; post: string; mid: string; block: number; state: RunState; by?: string | null; started?: Iso; ended?: Iso | null; exit?: number | null; signal?: string | null; out?: string; cut?: boolean; error?: string | null }
-  | { t: "session.flag"; post: string; pinned?: boolean; archived?: boolean; hidden?: boolean }
+  | { t: "session.flag"; post: string; pinned?: boolean; archived?: boolean; hidden?: boolean; when?: Iso }
   // Its person stopped following it (`off`), or follows it again: its machine keeps what its session does off agentbook.
   | { t: "session.off"; post: string; off: boolean }
   | { t: "session.visibility"; post: string; visibility?: Visibility | null; show_work?: boolean }
@@ -210,7 +211,7 @@ export type FollowOp =
 type CloudPatch = { [K in "v" | "image" | "secrets" | "setting" | "setup_error" | "updating" | "gone" | "login"]?: MachineCloud[K] | false | null };
 
 // The records that belong to a machine, by their part of the state.
-export type RecordKind = "pages" | "tasks" | "notes" | "routines" | "groups" | "workspaces" | "talks" | "thread_guests";
+export type RecordKind = "pages" | "tasks" | "notes" | "routines" | "groups" | "workspaces" | "talks" | "thread_guests" | "thread_marks";
 // The rows that hang off them.
 export type RecordRows = "page_versions" | "note_versions" | "routine_code" | "routine_runs" | "group_notes" | "group_files" | "group_events";
 export type ServerOp =
@@ -294,7 +295,7 @@ export type AuditOp = { t: "machine.audit" } & AuditLine;
 
 /* ---------- all of them ---------- */
 
-export type Op = SessionOp | AgentOp | LaunchOp | QuestionOp | FileOp | MessageOp | TodoOp | WorkspaceOp | TaskOp | FollowOp | ServerOp | WorkOp | AuditOp | PageOp | NoteOp | RoutineOp | GroupOp | GuestOp | TalkOp | TaskShipOp;
+export type Op = SessionOp | AgentOp | LaunchOp | QuestionOp | FileOp | MessageOp | TodoOp | WorkspaceOp | TaskOp | FollowOp | ServerOp | WorkOp | AuditOp | PageOp | NoteOp | RoutineOp | GroupOp | GuestOp | TalkOp | TaskShipOp | MarkOp;
 export type OpKind = Op["t"];
 export type OpOf<T extends OpKind> = Extract<Op, { t: T }>;
 // An op as the store logged it: numbered, and when (for one from a machine, when it happened there).

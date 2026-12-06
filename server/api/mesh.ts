@@ -23,6 +23,7 @@ import { HUBS_PATH } from "../../plugin/shared/mesh-link.ts";
 import { canonical, hubsEnvelope, isHubsEnvelope, type HubList } from "../../plugin/shared/signed.ts";
 import type { Device } from "../relay.ts";
 import { pushLive } from "../core/services.ts";
+import * as marks from "./marks.ts";
 
 const mesh = createMesh({
   storage,
@@ -245,7 +246,9 @@ function dropOthers(): number {
 // Only once you've signed which machines are hubs: until then no record leaves the page it's on, as before.
 const listedHubs = () => gateHubs(ownDevice())?.machines || null;
 const isHub = (m: string) => !!listedHubs()?.includes(m);
-const records = createRecords({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub, listed: () => !!listedHubs() });
+const records = createRecords({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub, listed: () => !!listedHubs(), marked: marks.took });
+// Whether marks travel (api/marks.ts, started by main.ts): once you've signed which machines are hubs, as records.
+export const hubsListed = () => !!listedHubs();
 // What changed while this page was off, and to pages linked since.
 setTimeout(() => records.soon(0), 5000).unref();
 meshChanged.on("changed", () => records.soon());
@@ -258,7 +261,9 @@ export function hubsHeard(D: Device): void {
   const at = gateHubs(D)?.at || null;
   if (at === hubsAt) return;
   hubsAt = at;
-  if (at) records.soon(1000);
+  if (!at) return;
+  marks.before();
+  records.soon(1000);
 }
 // Another page of yours sends this one records: taken from a hub's whatever machine they're of, from any other page
 // its own machine's only. With no list signed here yet, none: the sender tries again later, once one is.

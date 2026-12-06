@@ -17,6 +17,8 @@
 // - Over the iroh link the machines already have (server/mesh.ts), page to page: no token, as the connection is the
 //   other machine. Only a hub's page sends what isn't its own machine's, and a page takes only that from a hub.
 // - A routine fires on one page of all those that keep it (core/machines.ts, firesHere).
+// - What you set on a thread or an agent (archived, hidden; an agent's name) goes as a record of its own, one per
+//   thread or agent, whose marks merge by when each was set (plugin/shared/marks.ts, api/marks.ts).
 // - Deleted: pages, notes, groups, routines, your own threads and subthreads are archived (or marked gone), which
 //   travels as any change does. A task or a workspace deleted for good goes as `gone`, with when, and each page
 //   deletes its copy unless it changed it later.
@@ -37,12 +39,13 @@ import { RECORD_ROWS, recordsOfOp } from "../plugin/shared/store.ts";
 import type { PeerRow } from "../plugin/shared/storage/peers.ts";
 import { canonical } from "../plugin/shared/signed.ts";
 import { isTalkId, talkGains } from "../plugin/shared/talks.ts";
-import type { Talk } from "../plugin/shared/types.ts";
+import { mergeMarks } from "../plugin/shared/marks.ts";
+import type { Talk, ThreadMark } from "../plugin/shared/types.ts";
 import { commit, log, state, store } from "./core/state.ts";
 import { idHere, ownMachine, recordMachine, refOf, type Ref } from "./core/machines.ts";
 
 export const RECORDS_PATH = "/api/cli/mesh/records";
-const KINDS: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks", "workspaces", "talks", "thread_guests"];
+const KINDS: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks", "workspaces", "talks", "thread_guests", "thread_marks"];
 // What a page takes, as it says: the kinds of record, and a group's threads with it. One that doesn't say has older
 // code, from before workspaces traveled.
 type Takes = RecordKind | "group_posts";
@@ -101,6 +104,8 @@ interface Deps {
   isHub: (machine: string) => boolean;
   // Whether this page's machine keeps a list you signed: with none, no record goes anywhere (as before there were hubs).
   listed: () => boolean;
+  // What another page set on a thread or an agent, as taken here: set on it here too (api/marks.ts).
+  marked?: (mark: ThreadMark) => void;
 }
 
 const recordsOf = (kind: RecordKind) => (state[kind] || {}) as unknown as Record<string, Rec>;
@@ -154,7 +159,7 @@ function differs(kind: RecordKind, id: string, record: Obj, mine: Rec): boolean 
   return canonical(got) !== canonical(here);
 }
 
-export function createRecords({ peers, fetch, isHub, listed }: Deps) {
+export function createRecords({ peers, fetch, isHub, listed, marked }: Deps) {
   // Each page's cursor: the seq of this page's log it took up to, whether it was a hub then (one made a hub since
   // gets everything it didn't before), and the kinds of record it said it takes (none said: BEFORE).
   const sent: Record<string, { seq: number; hub: boolean; kinds?: Takes[] }> = (() => {
@@ -272,6 +277,18 @@ export function createRecords({ peers, fetch, isHub, listed }: Deps) {
           commit(t.kind === "tasks" ? { t: "task.remove", tid: id, forget: true, machine: m } : { t: "workspace.remove", wid: id, machine: m });
           n++;
         }
+        continue;
+      }
+      // What another page set on a thread or an agent: each mark from the copy that set it later, by its machine and
+      // its id there (the same on every page), and set on it here.
+      if (t.kind === "thread_marks") {
+        const r = t.record as unknown as ThreadMark;
+        if (typeof r.local !== "string" || !r.local || (r.of !== "post" && r.of !== "agent") || !r.set || typeof r.set !== "object") continue;
+        const { mark, changed } = mergeMarks(mine as unknown as ThreadMark, { id, machine: m, of: r.of, local: r.local, set: r.set, changed: String(r.changed || "") });
+        if (!changed.length) continue;
+        commit({ t: "record.put", kind: t.kind, id, record: mark as unknown as Obj, rows: {}, from: from.machine });
+        marked?.(state.thread_marks[id]);
+        n++;
         continue;
       }
       const got = structuredClone(t.record) as Obj;

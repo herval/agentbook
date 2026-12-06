@@ -6,7 +6,7 @@
 // losing out), alpha and beta stop sending to gamma, and gamma's page drops their threads, so it has only its own;
 // gamma's threads still go to both hubs, with their work, as they happen. A spoke's page can't change the list, nor
 // can gamma make itself a hub with a list nobody signed, nor hand on one older than the one kept. Made a hub again,
-// gamma's page fills in with everything.
+// gamma's page fills in with everything. A thread archived on one hub's page is archived on the others.
 // Run: node test/hubs.ts
 
 import { spawnSync } from "node:child_process";
@@ -256,6 +256,13 @@ try {
   const mine = await post(A, "/api/talks", { text: "Plans for the week" });
   check(mine.status === 200 && mine.id, `oscar starts a thread of their own on alpha's page (${mine.status} ${mine.error || ""})`);
   check(await until(async () => !!(await threadOn(B, mine.id)) && !!(await threadOn(C, mine.id)), 20e3), "it's on beta's and gamma's pages too");
+  // What oscar sets on a thread goes too (api/marks.ts): archived on alpha's page, beta's thread is archived on all.
+  const arch = await post(A, "/api/sessions/beta-1/flag", { archived: true });
+  check(arch.status === 200, `oscar archives beta's thread on alpha's page (${arch.status} ${arch.error || ""})`);
+  check(await until(async () => !!(await threadOn(B, "beta-1"))?.archived && !!(await threadOn(C, "beta-1"))?.archived, 20e3), "it's archived on beta's and gamma's pages too");
+  const unarch = await post(C, "/api/sessions/beta-1/flag", { archived: false });
+  check(unarch.status === 200, `oscar brings it back on gamma's page (${unarch.status} ${unarch.error || ""})`);
+  check(await until(async () => !(await threadOn(A, "beta-1"))?.archived && !(await threadOn(B, "beta-1"))?.archived, 20e3), "and it's back on alpha's and beta's");
   const allHubs = await hubsOf(A);
   check(allHubs?.signed && allHubs.machines.every((m: Json) => m.hub), `alpha's Machines has all three as hubs, signed (${JSON.stringify(allHubs?.machines?.map((m: Json) => m.hub))})`);
 

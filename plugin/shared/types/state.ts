@@ -1,6 +1,7 @@
 // The top-level store state shape and cold-history interface. Types only, which Node strips: nothing here runs.
 
 import type { FeedSummary, FileRecord, HistoryPart, Launch, Message, OutboxEntry, Question, Todo } from "./activity.ts";
+import type { ThreadMark } from "./threads.ts";
 import type { Agent } from "./agents.ts";
 import type { Iso } from "./common.ts";
 import type { Group, GroupEvent, GroupFile, GroupNote, GroupPost } from "./groups.ts";
@@ -51,6 +52,8 @@ export interface State {
   // Peer-ping grants per host thread or talk.
   thread_pings: Record<string, ThreadPingGrant>;
   talks: Record<string, Talk>;
+  // What you set on threads and agents on this page, as it travels to your other machines' pages, by machine and id.
+  thread_marks: Record<string, ThreadMark>;
   // The WIPs of many from before tasks held pull requests: read once, to move them onto tasks.
   wip_sets: Record<string, WipSet>;
   // The page each thread's person put it on by hand, by thread.

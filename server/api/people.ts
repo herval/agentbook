@@ -19,6 +19,7 @@ import { viewForReq } from "./views.ts";
 import { logRefused, said } from "./cli.ts";
 import { PAGE_OK, pinFor } from "./passkeys.ts";
 import { devicesOf } from "./machines.ts";
+import { machineOfDevice } from "../core/machines.ts";
 import { terminals } from "./terminals.ts";
 import { allAgents, avatarFrom, sendPicture } from "./agents.ts";
 import { archiveSoon, archiveStartsNow, prefsOf } from "./archive.ts";
@@ -154,7 +155,7 @@ function deleteAccount(u: User) {
   }
   const deviceIds = accounts.deviceIdsOf(u.id);
   images.forget(u.id);
-  purgeUser({ uid: u.id, accounts, relay, store, blobs, terminals, log });
+  purgeUser({ uid: u.id, accounts, relay, store, blobs, terminals, machineOf: (id) => machineOfDevice(relay.devices.get(id)), log });
   for (const id of deviceIds) search.dropDevice(id);
   search.rebuildServerScope();
   dashboards.tidyAll(state.pages);

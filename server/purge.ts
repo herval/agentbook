@@ -57,16 +57,19 @@ export interface PurgeArgs {
   store: Store;
   blobs: Pick<Blobs, "forget">;
   terminals?: { forget(device: string): void } | null;
+  // Each of their machines' id on your account, by its device here: what was set on its threads goes too.
+  machineOf?: (device: string) => string | null;
   log?: (line: string) => void;
 }
 
 // -> what went: { machines, threads, pages, routines, groups, notes, talks, wips, tasks, workspaces, blobs }.
-export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null, log = () => {} }: PurgeArgs): Purged {
+export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null, machineOf = () => null, log = () => {} }: PurgeArgs): Purged {
   const gone: Purged = { machines: 0, threads: 0, pages: 0, routines: 0, groups: 0, notes: 0, talks: 0, wips: 0, tasks: 0, workspaces: 0, blobs: 0 };
 
   /* ---------- their machines ---------- */
   const posts = new Set<string>(); // the page's ids of their machines' threads
   const agents = new Set<string>(); // and of their agents
+  const machines = new Set(accounts.deviceIdsOf(uid).map((id) => machineOf(id)).filter(Boolean)); // and their ids on your account
   for (const id of accounts.deviceIdsOf(uid)) {
     const r = relay.destroy(id);
     for (const p of r.posts) posts.add(p);
@@ -130,6 +133,7 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
   drop(s.talks, [...talks]);
   gone.talks = talks.size;
   drop(s.thread_guests, pick(s.thread_guests, (g) => talks.has(g.host) || posts.has(g.post)));
+  drop(s.thread_marks, pick(s.thread_marks, (m) => machines.has(m.machine)));
   drop(s.thread_seen, Object.keys(s.thread_seen || {}).filter((k) => talks.has(k) || posts.has(k)));
   drop(s.thread_pings, Object.keys(s.thread_pings || {}).filter((k) => talks.has(k) || posts.has(k)));
   // Who was on their threads, and them on anyone's.
@@ -196,6 +200,7 @@ export function purgeRecords({ store, keep, posts = new Set<string>() }: { store
   drop(s.workspaces, workspaces);
   const talks = pick(s.talks, not);
   drop(s.talks, talks);
+  drop(s.thread_marks, pick(s.thread_marks, not));
   // What was about the threads that went, and the subthreads of other machines' threads.
   drop(s.thread_guests, pick(s.thread_guests, (g) => not(g) || posts.has(g.post)));
   for (const part of ["thread_seen", "thread_pings", "thread_people", "auto_archived", "private_off"] as const) drop(s[part], Object.keys(s[part] || {}).filter((k) => posts.has(k)));

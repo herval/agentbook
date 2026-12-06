@@ -70,6 +70,9 @@ export interface Session {
   pinned_at?: Iso | null;
   archived?: boolean;
   archived_at?: Iso | null;
+  // When you last wrote in it (a message of a person's that isn't a routine's): one archived on another page before
+  // that doesn't come back archived (server/api/marks.ts).
+  wrote?: Iso;
   hidden?: boolean;
   hidden_at?: Iso | null;
   // Since when nothing of its session comes in: its person stopped following it.
@@ -125,6 +128,17 @@ export interface Session {
   stopped?: unknown;
 }
 // The API error that ended a turn: Claude Code's kind of it ("server_error", "rate_limit"…) and what it said.
+// What you set on a thread or an agent on a page, as it travels page to page (plugin/shared/marks.ts): by its machine
+// and its id there, each mark with its value and when it was set.
+export interface ThreadMark {
+  id: string;
+  machine: string;
+  of: "post" | "agent";
+  local: string;
+  set: Partial<Record<"archived" | "hidden" | "name", { v: boolean | string; at: Iso }>>;
+  changed: Iso;
+}
+
 export interface SessionFailure {
   error: string;
   text: string | null;

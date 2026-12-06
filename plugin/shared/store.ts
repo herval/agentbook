@@ -22,6 +22,7 @@ import { applyGroup, groupPostsFrom, groupSummary } from "./groups.ts";
 import { applyNote } from "./notes.ts";
 import { applyGuest } from "./guests.ts";
 import { applyTalk, mergeTalk } from "./talks.ts";
+import { applyMark, mergeMarks } from "./marks.ts";
 import { applyTaskShip } from "./task-ship.ts";
 import { uuidv7 } from "./ids.ts";
 import { applyAgent } from "./reducers/agents.ts";
@@ -34,7 +35,7 @@ import { applySession, foldedInto, freeName, keepsNothing, pinsOf, pinTexts } fr
 import { applyTask, applyWorkspace, linkPost } from "./reducers/tasks.ts";
 import type { ApplyContext } from "./reducers/common.ts";
 import type { Logged, Op, OpKind, OpOf, RecordKind, RecordRows } from "./ops.ts";
-import type { FeedSummary, FileRecord, HistoryPart, Iso, Message, OutboxEntry, Page, Question, Session, SessionFailure, State, Talk } from "./types.ts";
+import type { FeedSummary, FileRecord, HistoryPart, Iso, Message, OutboxEntry, Page, Question, Session, SessionFailure, State, Talk, ThreadMark } from "./types.ts";
 
 // The data folder, and where files are kept in it (or elsewhere, e.g. on a bigger disk).
 export { HOME, foldedInto, helloLaunch, keepsNothing };
@@ -65,7 +66,7 @@ const FILE_OPS = new Set(["file.remove", "file.blob", "file.size"]);
 const QUIET_MS = 3600e3;
 
 // A store's state before its first op: every part there, empty.
-export const emptyState = (): State => ({ seq: 0, agents: {}, sessions: {}, procs: {}, launches: {}, questions: [], todos: [], files: [], messages: [], outbox: [], workspaces: {}, tasks: {}, pages: {}, page_versions: [], routines: {}, routine_code: [], routine_runs: [], groups: {}, group_notes: [], group_files: [], group_events: [], group_posts: {}, notes: {}, note_versions: [], thread_guests: {}, thread_seen: {}, thread_pings: {}, talks: {}, wip_sets: {}, page_posts: {}, agent_follows: {}, person_follows: {}, contacts: {}, thread_people: {}, feed_archived: {}, machine_cloud: {}, images: {}, image_builds: {}, boxes: {}, bell_seen: {}, bell_cleared: {}, bell_dismissed: {}, routine_threads: {}, prefs: {}, auto_archived: {}, news: {}, private_off: {}, group_launched: {} });
+export const emptyState = (): State => ({ seq: 0, agents: {}, sessions: {}, procs: {}, launches: {}, questions: [], todos: [], files: [], messages: [], outbox: [], workspaces: {}, tasks: {}, pages: {}, page_versions: [], routines: {}, routine_code: [], routine_runs: [], groups: {}, group_notes: [], group_files: [], group_events: [], group_posts: {}, notes: {}, note_versions: [], thread_guests: {}, thread_seen: {}, thread_pings: {}, talks: {}, thread_marks: {}, wip_sets: {}, page_posts: {}, agent_follows: {}, person_follows: {}, contacts: {}, thread_people: {}, feed_archived: {}, machine_cloud: {}, images: {}, image_builds: {}, boxes: {}, bell_seen: {}, bell_cleared: {}, bell_dismissed: {}, routine_threads: {}, prefs: {}, auto_archived: {}, news: {}, private_off: {}, group_launched: {} });
 
 export type Store = ReturnType<typeof createStore>;
 // What createStore takes (below).
@@ -92,7 +93,7 @@ export interface StoreOptions {
 // The records an op changes that belong to a machine: [its part of the state, its id] each. By the op's kind (its
 // name before the dot), or by the op itself (BY_OP); a thread that leaves a group (`left`) changes that group too.
 const BY_PREFIX: Record<string, [RecordKind, string]> = { page: ["pages", "pid"], note: ["notes", "nid"], routine: ["routines", "rid"], group: ["groups", "gid"], task: ["tasks", "tid"], workspace: ["workspaces", "wid"], talk: ["talks", "tid"] };
-const BY_OP: Record<string, [RecordKind, string]> = { "thread.guest": ["thread_guests", "gid"] };
+const BY_OP: Record<string, [RecordKind, string]> = { "thread.guest": ["thread_guests", "gid"], "mark.set": ["thread_marks", "id"] };
 export function recordsOfOp(op: { t: string }): [RecordKind, string][] {
   const o = op as unknown as Record<string, unknown>;
   if (op.t === "record.put" || op.t === "record.machine") return typeof o.id === "string" ? [[o.kind as RecordKind, o.id]] : [];
@@ -102,7 +103,7 @@ export function recordsOfOp(op: { t: string }): [RecordKind, string][] {
   return out;
 }
 // The rows that hang off each kind of record, by the field that names it.
-export const RECORD_ROWS: Record<RecordKind, [RecordRows, string][]> = { pages: [["page_versions", "page"]], notes: [["note_versions", "note"]], routines: [["routine_code", "routine"], ["routine_runs", "routine"]], groups: [["group_notes", "group"], ["group_files", "group"], ["group_events", "group"]], tasks: [], workspaces: [], talks: [], thread_guests: [] };
+export const RECORD_ROWS: Record<RecordKind, [RecordRows, string][]> = { pages: [["page_versions", "page"]], notes: [["note_versions", "note"]], routines: [["routine_code", "routine"], ["routine_runs", "routine"]], groups: [["group_notes", "group"], ["group_files", "group"], ["group_events", "group"]], tasks: [], workspaces: [], talks: [], thread_guests: [], thread_marks: [] };
 // A record from another page (record.put): the later change wins, and its rows are kept with the ones here. A row
 // with the same id as one here but made at another time (a version two pages each made) is kept too, its id told
 // apart by when.
@@ -119,6 +120,8 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso)
   const newer = !!op.record && (!here || String(got.changed || "") >= String(here.changed || ""));
   const later = newer && (!here || String(got.changed || "") > String(here.changed || ""));
   if (op.record && op.kind === "talks" && here) recs[op.id] = mergeTalk(here as Talk, { ...got, id: op.id } as Talk) as never;
+  // Marks: each from the copy that set it later.
+  else if (op.record && op.kind === "thread_marks") recs[op.id] = mergeMarks(here as ThreadMark, { ...got, id: op.id } as ThreadMark).mark as never;
   else if (newer) recs[op.id] = { ...got, id: op.id } as never;
   for (const [part, field] of RECORD_ROWS[op.kind] || []) {
     const rows = op.rows?.[part];
@@ -394,6 +397,9 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "talk.flag":
       case "talk.visibility":
         applyTalk(state, op, now); // talks.ts
+        break;
+      case "mark.set":
+        applyMark(state, op, now); // marks.ts
         break;
       case "task.item":
       case "task.pr":

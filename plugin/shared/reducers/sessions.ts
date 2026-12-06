@@ -290,8 +290,9 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       // hidden into Hidden, still going.
       if (!post) break;
       if (typeof op.pinned === "boolean") Object.assign(post, { pinned: op.pinned, pinned_at: op.pinned ? now : null });
-      if (typeof op.archived === "boolean") Object.assign(post, { archived: op.archived, archived_at: op.archived ? now : null });
-      if (typeof op.hidden === "boolean") Object.assign(post, { hidden: op.hidden, hidden_at: op.hidden ? now : null });
+      // `when`: when it was set, as another page did (server/api/marks.ts), so a message written after that brings it back.
+      if (typeof op.archived === "boolean") Object.assign(post, { archived: op.archived, archived_at: op.archived ? op.when || now : null });
+      if (typeof op.hidden === "boolean") Object.assign(post, { hidden: op.hidden, hidden_at: op.hidden ? op.when || now : null });
       touch(post, now);
       break;
     }

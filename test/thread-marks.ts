@@ -1,0 +1,141 @@
+#!/usr/bin/env node
+// What you set on a thread or an agent travels page to page (plugin/shared/marks.ts, server/api/marks.ts), in one
+// process with a stand-in for the other page: archiving or hiding a thread here, or hiding or renaming an agent, is
+// kept as a mark that goes to the other page; one that comes from it is set here, on the thread or agent of that
+// machine by its id there, each mark by when it was set (an older one changes nothing; two different ones are both
+// kept). A thread written in after it was archived there isn't archived here, a mark for a thread this page doesn't
+// have yet is set once its machine sends it, and what was set before marks traveled is kept as marks once.
+// Run: node test/thread-marks.ts
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+let failures = 0;
+const check = (cond: unknown, label: string): void => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
+  if (!cond) failures++;
+};
+
+const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-thread-marks-")));
+process.env.AGENTBOOK_HOME = BASE;
+// Sent only when the test says: never by itself, on a timer.
+process.env.AGENTBOOK_RECORDS_SOON_MS = String(1e9);
+for (const k of ["AGENTBOOK_SERVER_HOME", "AGENTBOOK_FILES", "AGENTBOOK_URL", "AGENTBOOK_PLUGIN_DIR"]) delete process.env[k];
+const { relay, state, storage, whenRelay } = await import("../server/core/state.ts");
+const { PeerTables } = await import("../plugin/shared/storage/peers.ts");
+const { sayHubs, sayOwnMachine } = await import("../server/core/machines.ts");
+const { agentRef, markAll, postRef } = await import("../server/core/refs.ts");
+const { createRecords, RECORDS_PATH } = await import("../server/records.ts");
+const marks = await import("../server/api/marks.ts");
+// What main.ts hands the relay: only marks hears a machine's changes here.
+whenRelay({ onChange: (D, op) => marks.hear(D, op), blobOk: () => true, onHeld: () => {}, onPicture: () => {} });
+
+const ME = "m-alpha";
+const PEER = { name: "beta", machine: "m-beta", key: "k-beta", site: "https://beta.example", added: new Date().toISOString() };
+sayOwnMachine(() => ({ id: ME, name: "alpha" }));
+sayHubs(() => [ME, PEER.machine]);
+storage.use(PeerTables).put({ name: PEER.name, machine: PEER.machine, key: PEER.key, site: PEER.site });
+let listed = true;
+marks.startMarks(() => listed);
+
+type Sent = { kind: string; id: string; record?: Record<string, unknown> };
+let got: Sent[][] = [];
+const records = createRecords({
+  peers: () => [PEER],
+  isHub: () => true,
+  listed: () => true,
+  marked: marks.took,
+  fetch: async (_row, p, init) => {
+    if (p !== RECORDS_PATH) return new Response("{}", { status: 404 });
+    got.push(JSON.parse(init.body).records);
+    return new Response(JSON.stringify({ took: 0, kinds: records.kinds }), { status: 200 });
+  },
+});
+const send = async () => {
+  got = [];
+  await records.sendTo(PEER);
+  return got.flat();
+};
+const ALL = records.kinds;
+// A mark as beta's page sends it.
+const fromBeta = (of: "post" | "agent", machine: string, local: string, set: Record<string, { v: boolean | string; at: string }>) => ({ kind: "thread_marks", id: `${of}:${machine}:${local}`, record: { id: `${of}:${machine}:${local}`, machine, of, local, set, changed: Object.values(set)[0].at }, rows: {} });
+const take = (x: ReturnType<typeof fromBeta>) => records.take([x], { machine: PEER.machine, hub: true, kinds: ALL });
+const ago = (min: number) => new Date(Date.now() - min * 60e3).toISOString();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// Its ids here, as the relay gives them once its machine sends what it has.
+const known = (D: ReturnType<typeof relay.device>) => [...Object.keys(D.store.state.agents), ...Object.keys(D.store.state.sessions)].forEach((id) => relay.idOf(D, id));
+
+try {
+  // Both machines have a "claude" and a thread each; here alpha's is "claude" and beta's "beta~claude".
+  const alpha = relay.device("d-alpha", { name: "alpha" });
+  const beta = relay.device("d-beta", { name: "beta" });
+  alpha.store.commit({ t: "session.hello", proc: "pa", session_id: "s-a1", agent: "claude", agent_name: "Claude", kind: "claude-code" });
+  alpha.store.commit({ t: "session.hello", proc: "pa2", session_id: "s-a2", agent: "claude", agent_name: "Claude", kind: "claude-code" });
+  beta.store.commit({ t: "session.hello", proc: "pb", session_id: "s-b1", agent: "claude", agent_name: "Claude", kind: "claude-code" });
+  known(alpha);
+  known(beta);
+  check(relay.idOf(beta, "claude") === "beta~claude", `beta's Claude is "beta~claude" here (${relay.idOf(beta, "claude")})`);
+  await send();
+  await send();
+
+  // ---------- set here ----------
+  markAll(postRef("s-b1"), "post", { t: "session.flag", archived: true });
+  const b1 = state.thread_marks["post:m-beta:s-b1"];
+  check(b1?.set.archived?.v === true && b1.set.archived.at === beta.store.state.sessions["s-b1"].archived_at && b1.machine === PEER.machine, `archiving beta's thread here keeps a mark, by beta's machine and its id there, with when (${JSON.stringify(b1)})`);
+  markAll(agentRef("beta~claude"), "agent", { t: "agent.rename", name: "Claude Beta" });
+  check(state.thread_marks["agent:m-beta:claude"]?.set.name?.v === "Claude Beta", "renaming beta's Claude here keeps a mark by its id there, \"claude\"");
+  const out = await send();
+  check(out.some((r) => r.kind === "thread_marks" && r.id === "post:m-beta:s-b1") && out.some((r) => r.kind === "thread_marks" && r.id === "agent:m-beta:claude"), `both go to beta's page (${out.map((r) => r.id)})`);
+  markAll(postRef("s-a1"), "post", { t: "session.flag", hidden: true });
+  check(!!state.thread_marks["post:m-alpha:s-a1"]?.set.hidden, "hiding this machine's own thread is a mark too");
+
+  // ---------- set on beta's page ----------
+  const t1 = ago(30);
+  check(take(fromBeta("post", ME, "s-a1", { archived: { v: true, at: t1 } })) === 1, "alpha's thread, archived on beta's page, is taken");
+  const a1 = alpha.store.state.sessions["s-a1"];
+  check(a1.archived === true && a1.archived_at === t1, `and archived here, as of when it was there (${a1.archived}, ${a1.archived_at})`);
+  check(a1.hidden === true && state.thread_marks["post:m-alpha:s-a1"].set.hidden?.v === true, "the mark set here meanwhile (hidden) stays: each mark by itself");
+  check(take(fromBeta("post", ME, "s-a1", { archived: { v: false, at: ago(40) } })) === 0 && a1.archived === true, "brought back there before that: older, nothing changes");
+  check(take(fromBeta("post", ME, "s-a1", { archived: { v: false, at: ago(1) } })) === 1 && a1.archived === false, "brought back there since: it's back here too");
+  check(take(fromBeta("post", ME, "s-a1", { archived: { v: false, at: ago(1) } })) === 0, "the same again changes nothing");
+
+  // You wrote in it after it was archived there: it came back there too, or would have.
+  alpha.store.commit({ t: "message.add", post: "s-a2", from: "human", text: "one more thing", when: ago(5) });
+  check(take(fromBeta("post", ME, "s-a2", { archived: { v: true, at: ago(10) } })) === 1 && !alpha.store.state.sessions["s-a2"].archived, "archived there before you last wrote in it: it isn't archived here");
+
+  // An agent, by its id on its machine: beta's own "claude" is "beta~claude" here.
+  check(take(fromBeta("agent", PEER.machine, "claude", { hidden: { v: true, at: ago(2) } })) === 1 && beta.store.state.agents.claude.hidden === true && !alpha.store.state.agents.claude.hidden, "beta's Claude hidden there is hidden here, not alpha's");
+  check(take(fromBeta("agent", ME, "claude", { name: { v: "Claude Alpha", at: ago(2) } })) === 1 && alpha.store.state.agents.claude.name === "Claude Alpha", "alpha's Claude renamed there is renamed here");
+  const before = state.thread_marks["agent:m-beta:claude"].set.name?.v;
+  check(take(fromBeta("agent", PEER.machine, "claude", { name: { v: "Older", at: ago(60) } })) === 0 && beta.store.state.agents.claude.name === before, `a name set there before the one here changes nothing (${beta.store.state.agents.claude.name})`);
+
+  // ---------- a thread this page doesn't have yet ----------
+  check(take(fromBeta("post", ME, "s-a9", { archived: { v: true, at: ago(3) } })) === 1 && !alpha.store.state.sessions["s-a9"], "a mark for a thread not here yet is kept");
+  alpha.store.commit({ t: "session.hello", proc: "pa9", session_id: "s-a9", agent: "claude", agent_name: "Claude", kind: "claude-code" });
+  known(alpha);
+  marks.hear(alpha, { t: "session.hello" });
+  await sleep(1300);
+  check(alpha.store.state.sessions["s-a9"]?.archived === true, "and set once its machine sends it");
+
+  // ---------- set before marks traveled ----------
+  alpha.store.commit({ t: "session.hello", proc: "pa3", session_id: "s-a3", agent: "claude", agent_name: "Claude", kind: "claude-code" });
+  known(alpha);
+  alpha.store.commit({ t: "session.flag", post: "s-a3", archived: true });
+  alpha.store.commit({ t: "agent.hidden", agent: "claude", hidden: true });
+  check(!state.thread_marks["post:m-alpha:s-a3"], "a thread archived before marks traveled has no mark");
+  check(marks.before() >= 1 && state.thread_marks["post:m-alpha:s-a3"]?.set.archived?.at === alpha.store.state.sessions["s-a3"].archived_at, "before() keeps it, with when it was archived");
+  check(state.thread_marks["agent:m-alpha:claude"]?.set.hidden?.v === true && state.thread_marks["agent:m-alpha:claude"].set.name?.v === "Claude Alpha", "and an agent hidden before, its name kept as it was");
+  check(marks.before() === 0, "once");
+
+  // ---------- no list of hubs signed ----------
+  listed = false;
+  markAll(postRef("s-a2"), "post", { t: "session.flag", hidden: true });
+  check(!state.thread_marks["post:m-alpha:s-a2"]?.set.hidden, "with no list of hubs signed, nothing is kept to travel");
+} finally {
+  fs.rmSync(BASE, { recursive: true, force: true });
+}
+
+if (failures) console.log(`\n${failures} failed`);
+else console.log("\nAll checks passed");
+process.exit(failures ? 1 : 0);

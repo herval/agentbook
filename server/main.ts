@@ -28,6 +28,7 @@ import { setupHeard } from "./api/cloud-machines.ts";
 import { pictureSent } from "./api/queries.ts";
 import { terminals } from "./api/terminals.ts";
 import { archiveHear, offHear } from "./api/archive.ts";
+import { hear as marksHear, startMarks } from "./api/marks.ts";
 import { onPreviewName } from "./api/files.ts";
 import { noteSharesMemo, pageSharesMemo } from "./api/tasks.ts";
 import { routines, unremoveRoutines } from "./api/routines.ts";
@@ -64,13 +65,15 @@ import "./api/open.ts";
 import "./api/signin.ts";
 import "./api/test-people.ts";
 import "./api/upgrades.ts";
-import { hubsHeard } from "./api/mesh.ts";
+import { hubsHeard, hubsListed } from "./api/mesh.ts";
 export { logInMachine } from "./api/people.ts";
 
 // What goes between you and people elsewhere, once every module is loaded.
 wirePeopleThings();
 wirePeopleComments();
 wirePeopleSpaces();
+// What you set on threads and agents goes to your other machines' pages, once you've signed which are hubs.
+startMarks(hubsListed);
 export { meshPeers, setMachine, unlinkMesh } from "./api/mesh.ts";
 
 // What a machine's changes set going, everywhere: its machine's data (core/state.ts's relay) only calls these.
@@ -99,6 +102,7 @@ whenRelay({
     shipHear(D, op);
     archiveHear(D, op, info);
     offHear(D, op);
+    marksHear(D, op);
     news?.hear(D, op);
   },
 });
