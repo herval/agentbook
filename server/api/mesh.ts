@@ -270,7 +270,7 @@ route("POST", RECORDS_PATH, async (req, res) => {
   if (!listedHubs()) return fail(res, 409, "This page's machine keeps no list of hubs you signed yet: records travel once it does.");
   const b = await readBody<{ records?: unknown; kinds?: unknown }>(req).catch((): { records?: unknown; kinds?: unknown } => ({}));
   records.heard(row.name, b.kinds);
-  ok(res, { took: records.take(b.records, { machine: row.machine, hub: isHub(row.machine) }), kinds: records.kinds });
+  ok(res, { took: records.take(b.records, { machine: row.machine, hub: isHub(row.machine), kinds: b.kinds }), kinds: records.kinds });
 });
 
 // Another machine of yours hands this page your hubs, over iroh: this page's machine takes them if they're newer and

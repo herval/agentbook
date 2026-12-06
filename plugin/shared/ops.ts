@@ -210,7 +210,7 @@ export type FollowOp =
 type CloudPatch = { [K in "v" | "image" | "secrets" | "setting" | "setup_error" | "updating" | "gone" | "login"]?: MachineCloud[K] | false | null };
 
 // The records that belong to a machine, by their part of the state.
-export type RecordKind = "pages" | "tasks" | "notes" | "routines" | "groups" | "workspaces";
+export type RecordKind = "pages" | "tasks" | "notes" | "routines" | "groups" | "workspaces" | "talks" | "thread_guests";
 // The rows that hang off them.
 export type RecordRows = "page_versions" | "note_versions" | "routine_code" | "routine_runs" | "group_notes" | "group_files" | "group_events";
 export type ServerOp =
@@ -236,7 +236,8 @@ export type ServerOp =
   | { t: "record.machine"; kind: RecordKind; id: string; machine: string | null }
   // A record from another page of its person's (server/records.ts), whole as it is there (`record`), under its id here,
   // with the rows that hang off it (`rows`: versions, code, runs, a group's notes, files and events), from the
-  // machine whose page sent it (`from`). The later change wins; rows are kept from both.
+  // machine whose page sent it (`from`). The later change wins; rows are kept from both. A group's says the threads in
+  // it (`record.posts`), kept as group_posts; your own thread's messages are kept from both too.
   | { t: "record.put"; kind: RecordKind; id: string; record?: Record<string, unknown> | null; rows?: Partial<Record<RecordRows, Record<string, unknown>[]>>; from?: string | null }
   // The cloud sandbox a machine runs in: linked (`connector`, `sandbox`; `made`, by agentbook, from an image), its
   // GitHub sign-in turned on or off, what changed on one agentbook made (`patch`), or none (unlinked).

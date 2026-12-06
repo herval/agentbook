@@ -194,10 +194,12 @@ export function purgeRecords({ store, keep, posts = new Set<string>() }: { store
   for (const t of Object.values(s.tasks || {})) if (Array.isArray(t.posts)) t.posts = t.posts.filter((p) => !posts.has(p.post));
   const workspaces = pick(s.workspaces, not);
   drop(s.workspaces, workspaces);
-  // What was about the threads that went.
-  drop(s.thread_guests, pick(s.thread_guests, (g) => posts.has(g.post)));
+  const talks = pick(s.talks, not);
+  drop(s.talks, talks);
+  // What was about the threads that went, and the subthreads of other machines' threads.
+  drop(s.thread_guests, pick(s.thread_guests, (g) => not(g) || posts.has(g.post)));
   for (const part of ["thread_seen", "thread_pings", "thread_people", "auto_archived", "private_off"] as const) drop(s[part], Object.keys(s[part] || {}).filter((k) => posts.has(k)));
   store.checkpoint(true);
   store.pruneLog(0);
-  return { pages: pages.size, notes: notes.size, groups: groups.size, routines: routines.size, tasks: tasks.length, workspaces: workspaces.length };
+  return { pages: pages.size, notes: notes.size, groups: groups.size, routines: routines.size, tasks: tasks.length, workspaces: workspaces.length, talks: talks.length };
 }

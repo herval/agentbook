@@ -63,6 +63,11 @@ export interface ThreadGuest {
   back?: Iso;
   // The last message it had when it joined ("none" for none).
   after?: string;
+  // The machine it belongs to (its host's), when it last changed, and its id on the page it came from when that's
+  // another here (server/records.ts).
+  machine?: string | null;
+  changed?: string;
+  alias?: string;
 }
 // A thread a person started themselves (talks.ts), with no machine behind it.
 export interface Talk {
@@ -77,6 +82,11 @@ export interface Talk {
   visibility: Visibility;
   archived: boolean;
   messages: TalkMessage[];
+  // The machine of the page it was started on, when it last changed, and its id on the page it came from when that's
+  // another here (server/records.ts).
+  machine?: string | null;
+  changed?: string;
+  alias?: string;
 }
 // A message in your own thread, with the files you attached and the guests it went to.
 export interface TalkMessage {

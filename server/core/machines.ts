@@ -17,8 +17,9 @@ import type { RecordKind } from "../../plugin/shared/ops.ts";
 import { MADE } from "../../plugin/shared/store.ts";
 import { PeerTables } from "../../plugin/shared/storage/peers.ts";
 import type { Device } from "../relay.ts";
+import { isTalkId } from "../../plugin/shared/talks.ts";
 import { agentRef, postRef } from "./refs.ts";
-import { commit, log, stampWith, state, storage } from "./state.ts";
+import { accounts, commit, log, relay, stampWith, state, storage } from "./state.ts";
 
 // This page's own machine: its id on the account and its name, as server/api/mesh.ts knows them (sayOwnMachine).
 let own: () => { id: string | null; name: string | null } = () => ({ id: null, name: null });
@@ -60,6 +61,27 @@ export function machineFor({ post = null, agent = null }: { post?: string | null
 // A workspace's: the machine of the folder it was added with, when that's one of yours this page knows; else this
 // page's own (a repo added by hand here).
 export const workspaceMachine = (folders: { machine?: string }[] | null | undefined): string | null => machineNamed(folders?.[0]?.machine) ?? own().id;
+// A subthread's (guests.ts): its host's, a thread of yours (talks.ts: the page's it was started on) or an agent's.
+export const guestMachine = (host: string | null | undefined): string | null => (isTalkId(host) ? recordMachine(state.talks?.[host]) : machineFor({ post: host || null }));
+
+// A thread, agent or launch on one of your machines, as another page of yours knows it: the machine, and its id
+// there (its own, as its CLI says it). Each page names what's on a machine by ids of its own (a second machine's
+// "claude" is "beta~claude" on one page and "claude" on another), so a record that names one goes with this
+// (server/records.ts). Null for what isn't on one of your machines.
+export type Ref = { machine: string; local: string };
+export function refOf(id: string | null | undefined): Ref | null {
+  const r = id ? relay.resolve(id) : null;
+  const machine = r && machineOfDevice(r.D);
+  return machine ? { machine, local: r.local } : null;
+}
+// What `ref` names, by this page's id for it; null when no machine here is that one.
+export function idHere(ref: Ref | null | undefined): string | null {
+  if (!ref?.machine || typeof ref.local !== "string" || !ref.local) return null;
+  // A machine unlinked and logged in again is a new device, the old one kept: the one that isn't gone.
+  const all = [...relay.devices.values()].filter((d) => machineOfDevice(d) === ref.machine);
+  const D = all.find((d) => !accounts.deviceById(d.id)?.revoked) || all[0];
+  return D ? relay.idOf(D, ref.local) : null;
+}
 // A record's machine, as a spoke's view and the hubs' sending read it: null is this page's own.
 export const recordMachine = (r: { machine?: string | null } | null | undefined): string | null => r?.machine ?? own().id;
 
@@ -93,6 +115,11 @@ export function stamp<T extends Op>(op: T): T {
   }
   if (!MADE[op.t] || "machine" in op) return op;
   if (op.t === "workspace.add") return { ...op, machine: workspaceMachine((op as Extract<Op, { t: "workspace.add" }>).folders) };
+  if (op.t === "talk.create") return { ...op, machine: own().id };
+  if (op.t === "thread.guest") {
+    const host = (op as Extract<Op, { t: "thread.guest" }>).host;
+    return host ? { ...op, machine: guestMachine(host) } : op;
+  }
   const who = makerOf(op);
   if (!who) return op;
   return { ...op, machine: machineFor(who), ...(op.t === "routine.write" ? { home: own().id } : {}) };
@@ -133,6 +160,12 @@ export function upgrade(): number {
   for (const [id, w] of Object.entries(state.workspaces || {})) {
     if (w.machine !== undefined) continue;
     commit({ t: "record.machine", kind: "workspaces", id, machine: workspaceMachine(w.folders) });
+    n++;
+  }
+  each("talks", () => ({}));
+  for (const [id, g] of Object.entries(state.thread_guests || {})) {
+    if (g.machine !== undefined) continue;
+    commit({ t: "record.machine", kind: "thread_guests", id, machine: guestMachine(g.host) });
     n++;
   }
   if (n) log(`machines: ${n} record${n === 1 ? "" : "s"} from before records had machines now say whose they are`);

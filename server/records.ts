@@ -17,22 +17,38 @@
 // - Over the iroh link the machines already have (server/mesh.ts), page to page: no token, as the connection is the
 //   other machine. Only a hub's page sends what isn't its own machine's, and a page takes only that from a hub.
 // - A routine fires on one page of all those that keep it (core/machines.ts, firesHere).
-// - Deleted: pages, notes, groups and routines are archived, which travels as any change does. A task or a workspace
-//   deleted for good goes as `gone`, with when, and each page deletes its copy unless it changed it later.
+// - Deleted: pages, notes, groups, routines, your own threads and subthreads are archived (or marked gone), which
+//   travels as any change does. A task or a workspace deleted for good goes as `gone`, with when, and each page
+//   deletes its copy unless it changed it later.
+// - A group goes with the threads in it (`posts`), which the page it reaches keeps as its own (group_posts): a thread
+//   that joins or leaves changes its group. A page that doesn't say it takes them (older code) gets them, and keeps
+//   them on the group, where nothing reads them; what it sends back of them isn't taken.
+// - Ids: what a record names on a machine (a thread, an agent, a launch) has an id of each page's own (a second
+//   machine's "claude" is "beta~claude" on one page, "claude" on another). Each goes with its machine and its id
+//   there (`refs`), and the page it reaches names it by its own.
+// - A copy as new as the one here that isn't the same (other ids, a group's threads), from the page of the machine it
+//   belongs to, is taken too: a page that had a record before refs went gets it right once that page sends it again.
+//   Your own thread keeps both copies' messages, from any page.
 //
 // Not here: the bytes of a picture on a page, or a group's file (blobs); a page opens one it lacks as missing.
 
 import type { Logged, RecordKind } from "../plugin/shared/ops.ts";
-import { RECORD_ROWS, recordOf } from "../plugin/shared/store.ts";
+import { RECORD_ROWS, recordsOfOp } from "../plugin/shared/store.ts";
 import type { PeerRow } from "../plugin/shared/storage/peers.ts";
+import { canonical } from "../plugin/shared/signed.ts";
+import { isTalkId, talkGains } from "../plugin/shared/talks.ts";
+import type { Talk } from "../plugin/shared/types.ts";
 import { commit, log, state, store } from "./core/state.ts";
-import { ownMachine, recordMachine } from "./core/machines.ts";
+import { idHere, ownMachine, recordMachine, refOf, type Ref } from "./core/machines.ts";
 
 export const RECORDS_PATH = "/api/cli/mesh/records";
-const KINDS: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks", "workspaces"];
-// What a page takes, as it says; one that doesn't say has older code, from before workspaces traveled.
-const BEFORE: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks"];
-const kindsSaid = (x: unknown): RecordKind[] => (Array.isArray(x) ? KINDS.filter((k) => x.includes(k)) : BEFORE);
+const KINDS: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks", "workspaces", "talks", "thread_guests"];
+// What a page takes, as it says: the kinds of record, and a group's threads with it. One that doesn't say has older
+// code, from before workspaces traveled.
+type Takes = RecordKind | "group_posts";
+const TAKES: Takes[] = [...KINDS, "group_posts"];
+const BEFORE: Takes[] = ["pages", "notes", "routines", "groups", "tasks"];
+const kindsSaid = (x: unknown): Takes[] => (Array.isArray(x) ? TAKES.filter((k) => x.includes(k)) : BEFORE);
 // The ones deleted for good rather than archived: the op that deletes one, and its field for the record's id.
 const REMOVED: Partial<Record<RecordKind, [string, string]>> = { tasks: ["task.remove", "tid"], workspaces: ["workspace.remove", "wid"] };
 // Of each kind of row, the latest that go with a record.
@@ -41,6 +57,30 @@ const BATCH = 40;
 const SOON_MS = Number(process.env.AGENTBOOK_RECORDS_SOON_MS || 2000);
 
 type Rec = { id: string; machine?: string | null; changed?: string; alias?: string };
+type Obj = Record<string, unknown>;
+// The fields of each kind of record that name a thread, agent or launch, by the page's ids: `f` turns each into the
+// id that goes (as it is, noting its ref) or the one taken (this page's for its ref).
+const at = (o: unknown, k: string, f: (id: string) => string) => {
+  const x = o as Obj | null;
+  if (x && typeof x[k] === "string" && x[k]) x[k] = f(x[k] as string);
+};
+const each = (list: unknown, k: string, f: (id: string) => string) => Array.isArray(list) && list.forEach((x) => at(x, k, f));
+const IDS: Partial<Record<RecordKind, (r: Obj, f: (id: string) => string) => void>> = {
+  groups: (g, f) => {
+    each(g.members, "agent", f);
+    if (g.posts && typeof g.posts === "object") g.posts = Object.fromEntries(Object.entries(g.posts as Record<string, Obj>).map(([post, x]) => [f(post), (at(x, "agent", f), x)]));
+  },
+  routines: (r, f) => ["agent", "thread"].forEach((k) => at(r, k, f)),
+  tasks: (t, f) => {
+    ["agent", "from", "done_post"].forEach((k) => at(t, k, f));
+    each(t.posts, "post", f);
+    each(t.sent, "post", f);
+    each(t.sent, "launch", f);
+  },
+  thread_guests: (g, f) => ["host", "agent", "launch", "post"].forEach((k) => !(k === "host" && isTalkId(g.host)) && at(g, k, f)),
+};
+// A group's threads, as they go with it: who each is, and when it joined (how far it has heard is each page's own).
+const postsOf = (gid: string): Record<string, Obj> => Object.fromEntries(Object.entries(state.group_posts || {}).filter(([, m]) => m.group === gid).map(([post, m]) => [post, { agent: m.agent, who: m.who, at: m.at }]));
 // A record as it travels: its kind, its id on the page that sends it, itself (its machine said, never null), and its
 // latest rows.
 export interface Travelling {
@@ -50,6 +90,8 @@ export interface Travelling {
   rows: Record<string, Record<string, unknown>[]>;
   // Deleted for good there, at record.changed.
   gone?: boolean;
+  // What the record names on a machine, by the sending page's id: the machine and its id there.
+  refs?: Record<string, Ref>;
 }
 interface Deps {
   // Your other machines' pages, linked to this one, and a call to one over iroh.
@@ -78,13 +120,34 @@ function travelling(kind: RecordKind, id: string): Travelling | null {
     const mine = ((state[part] || []) as unknown as Record<string, unknown>[]).filter((x) => x[field] === id);
     if (mine.length) rows[part] = mine.slice(-RECENT_ROWS);
   }
-  return { kind, id: r.alias || id, record: { ...r, machine: recordMachine(r) }, rows };
+  const record = structuredClone({ ...r, machine: recordMachine(r) }) as Obj;
+  if (kind === "groups") record.posts = postsOf(id);
+  const refs: Record<string, Ref> = {};
+  IDS[kind]?.(record, (x) => {
+    const ref = refOf(x);
+    if (ref) refs[x] = ref;
+    return x;
+  });
+  return { kind, id: r.alias || id, record: record as Rec, rows, ...(Object.keys(refs).length ? { refs } : {}) };
+}
+// Whether a copy as new as the one here isn't the same: other ids (from before they went with refs), or a thread in a
+// group that isn't in it here (one that left changed the group since; an older page may not have had them all).
+function differs(kind: RecordKind, id: string, record: Obj, mine: Rec): boolean {
+  const got: Obj = { ...record, id };
+  const here: Obj = { ...mine, id };
+  if (kind === "groups") {
+    delete got.posts;
+    delete here.posts;
+    const have = postsOf(id);
+    if (record.posts && typeof record.posts === "object" && Object.entries(record.posts as Record<string, Obj>).some(([post, x]) => !have[post] || have[post].agent !== (x?.agent ?? null))) return true;
+  }
+  return canonical(got) !== canonical(here);
 }
 
 export function createRecords({ peers, fetch, isHub, listed }: Deps) {
   // Each page's cursor: the seq of this page's log it took up to, whether it was a hub then (one made a hub since
   // gets everything it didn't before), and the kinds of record it said it takes (none said: BEFORE).
-  const sent: Record<string, { seq: number; hub: boolean; kinds?: RecordKind[] }> = (() => {
+  const sent: Record<string, { seq: number; hub: boolean; kinds?: Takes[] }> = (() => {
     try {
       return JSON.parse(store.tables.meta("records_sent") || "{}");
     } catch {
@@ -111,15 +174,16 @@ export function createRecords({ peers, fetch, isHub, listed }: Deps) {
       const ops = store.since(from) as Logged[];
       upTo = ops.length ? Math.max(from, Number(ops.at(-1).seq) || state.seq) : from;
       for (const op of ops) {
-        const at = recordOf(op);
         // One that came from that page goes back only if it changed here since.
-        if (!at || (op.t === "record.put" && (op as { from?: string | null }).from === row.machine)) continue;
-        const removed = REMOVED[at[0]]?.[0] === op.t ? (op as unknown as { machine?: string | null }).machine : null;
-        if (removed && !recordsOf(at[0])[at[1]]) {
-          if (wants(row, { id: at[1], machine: removed })) gone.push({ kind: at[0], id: at[1], record: { id: at[1], machine: removed, changed: op.at }, rows: {}, gone: true });
-          continue;
+        if (op.t === "record.put" && (op as { from?: string | null }).from === row.machine) continue;
+        for (const at of recordsOfOp(op)) {
+          const removed = REMOVED[at[0]]?.[0] === op.t ? (op as unknown as { machine?: string | null }).machine : null;
+          if (removed && !recordsOf(at[0])[at[1]]) {
+            if (wants(row, { id: at[1], machine: removed })) gone.push({ kind: at[0], id: at[1], record: { id: at[1], machine: removed, changed: op.at }, rows: {}, gone: true });
+            continue;
+          }
+          ids.set(`${at[0]}\0${at[1]}`, at);
         }
-        ids.set(`${at[0]}\0${at[1]}`, at);
       }
     }
     const items: Travelling[] = [];
@@ -140,7 +204,7 @@ export function createRecords({ peers, fetch, isHub, listed }: Deps) {
       const { upTo, hub, items } = due(row);
       let said: unknown = sent[row.name]?.kinds;
       for (let i = 0; i < items.length; i += BATCH) {
-        const r = await fetch(row, RECORDS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ records: items.slice(i, i + BATCH), kinds: KINDS }), signal: AbortSignal.timeout(30e3) });
+        const r = await fetch(row, RECORDS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ records: items.slice(i, i + BATCH), kinds: TAKES }), signal: AbortSignal.timeout(30e3) });
         if (r.status === 409) throw new Error("its machine keeps no list of hubs you signed yet");
         if (!r.ok) throw new Error(`its page answered ${r.status}`);
         said = ((await r.json().catch(() => null)) as { kinds?: unknown } | null)?.kinds;
@@ -170,13 +234,14 @@ export function createRecords({ peers, fetch, isHub, listed }: Deps) {
     timer.unref?.();
   }
   const later = () => soon(60e3);
-  store.onChange((op) => void (recordOf(op) && soon()));
+  store.onChange((op) => void (recordsOfOp(op).length && soon()));
 
   // Records another page sent: each taken as record.put, when it changes anything here. `from`: the sending machine,
   // and whether it's a hub (a spoke's page sends only its own; one claiming another machine's isn't taken). On a page
   // whose own machine isn't a hub, only its own machine's are taken. -> how many changed something.
-  function take(list: unknown, from: { machine: string; hub: boolean }): number {
+  function take(list: unknown, from: { machine: string; hub: boolean; kinds?: unknown }): number {
     const self = ownMachine();
+    const posts = kindsSaid(from.kinds).includes("group_posts");
     const here = self ? isHub(self) : true;
     let n = 0;
     for (const t of Array.isArray(list) ? (list as Travelling[]) : []) {
@@ -199,17 +264,26 @@ export function createRecords({ peers, fetch, isHub, listed }: Deps) {
         }
         continue;
       }
-      const record = { ...t.record, machine: m, ...(id !== t.id ? { alias: t.id } : {}) };
+      const got = structuredClone(t.record) as Obj;
+      // A group's threads, from a page that says it takes them: what one that doesn't keeps on it is old.
+      if (t.kind === "groups" && !posts) delete got.posts;
+      const refs = t.refs && typeof t.refs === "object" ? t.refs : null;
+      if (refs) IDS[t.kind]?.(got, (x) => (Object.hasOwn(refs, x) && idHere(refs[x])) || x);
+      delete got.alias;
+      const record = { ...got, machine: m, ...(id !== t.id ? { alias: t.id } : {}) } as Rec & Obj;
       if (!mine && REMOVED[t.kind] && String(record.changed || "") <= deletedAt(t.kind, id)) continue;
       const newer = !mine || String(record.changed || "") > String(mine.changed || "");
+      // As new and not the same: that page's is right only if the record is its machine's (not this one's).
+      const same = !newer && from.machine === m && m !== self && String(record.changed || "") === String(mine.changed || "") && differs(t.kind, id, record, mine);
+      const gains = !newer && t.kind === "talks" && talkGains(mine as unknown as Talk, record as unknown as Talk);
       const rows: Travelling["rows"] = {};
       for (const [part] of RECORD_ROWS[t.kind]) {
         const have = new Map(((state[part] || []) as unknown as Record<string, unknown>[]).map((r) => [String(r.id), r]));
         const fresh = (t.rows?.[part] || []).filter((r) => r && typeof r === "object" && have.get(String(r.id))?.at !== r.at && !have.has(`${r.id}~${Date.parse(String(r.at)) || 0}`));
         if (fresh.length) rows[part] = fresh;
       }
-      if (!newer && !Object.keys(rows).length) continue;
-      commit({ t: "record.put", kind: t.kind, id, record: newer ? record : null, rows, from: from.machine });
+      if (!newer && !same && !gains && !Object.keys(rows).length) continue;
+      commit({ t: "record.put", kind: t.kind, id, record: newer || same || gains ? record : null, rows, from: from.machine });
       n++;
     }
     return n;
@@ -230,5 +304,5 @@ export function createRecords({ peers, fetch, isHub, listed }: Deps) {
     delete sent[name];
     keep();
   }
-  return { take, heard, forget, soon, sendTo, due, kinds: KINDS };
+  return { take, heard, forget, soon, sendTo, due, kinds: TAKES };
 }

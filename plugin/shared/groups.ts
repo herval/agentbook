@@ -54,7 +54,7 @@ export type GroupOp =
   | { t: "group.edit"; gid: string; name?: string; emoji?: string; brief?: string | null; by?: By | null }
   // `by`: the username of whoever did it.
   | { t: "group.member"; gid: string; who?: { agent?: string; user?: string } | null; remove?: boolean; by?: string | null }
-  | { t: "group.post"; gid?: string | null; post?: string; agent?: string | null; who?: string; launch?: string; by?: By | null; title?: string }
+  | { t: "group.post"; gid?: string | null; post?: string; agent?: string | null; who?: string; launch?: string; by?: By | null; title?: string; left?: string | null }
   | { t: "group.note"; gid: string; nid: string; by?: By | null; text: string; for?: string | null; for_label?: string }
   | { t: "group.note.remove"; gid?: string; nid: string }
   | { t: "group.file"; gid: string; path: string; v: number; by?: By | null; size?: number; sha?: string | null; deleted?: boolean; restored?: number | null; replaced?: string | null; who?: string; replaced_label?: string }
@@ -181,6 +181,7 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
     }
     case "group.post": {
       // A post joins a group (`gid`), moves to another, or leaves (`gid` null). Its agent (`agent`) joins with it.
+      // `left`: the group it was in, which changes too (store.ts, recordsOfOp).
       const m = op.post ? membership(state, op.post) : null;
       if (!op.post || (op.gid && !g) || (m?.group || null) === (op.gid || null)) break;
       if (m?.group) leave(state, op.post, now, op.seq);
@@ -279,6 +280,24 @@ function leave(state: State, post: string, now: Iso, seq: number): void {
   delete state.group_posts[post];
   inStep(state, post);
   if (m && state.groups[m.group]) groupEvent(state, m.group, { seq, at: now, post, kind: "left", text: `${m.who || byName(state, { post })} left the group.` });
+}
+// A group's threads as another page has them (record.put, server/records.ts), by this page's ids: each one in it
+// here too, and, from a later change (`all`), any here that page doesn't have in it taken out. No news: that page's
+// lines, which come with the group, say who joined and left. One new here has heard the group up to now, as one that
+// joins does.
+export function groupPostsFrom(state: State, gid: string, posts: Record<string, Partial<GroupPost>>, now: Iso, all: boolean): void {
+  for (const [post, m] of Object.entries(state.group_posts)) {
+    if (!all || m.group !== gid || posts[post]) continue;
+    delete state.group_posts[post];
+    inStep(state, post);
+  }
+  for (const [post, p] of Object.entries(posts)) {
+    if (!p || typeof p !== "object") continue;
+    const was = state.group_posts[post];
+    const seen = was?.group === gid ? was.seen : newest(state, gid);
+    state.group_posts[post] = { group: gid, seen, agent: p.agent || null, who: String(p.who || was?.who || ""), at: p.at || was?.at || now };
+    inStep(state, post);
+  }
 }
 const str = (v: unknown, max?: number): string => (v == null ? "" : String(v).slice(0, max));
 // Which group a post is in. A store that has the post itself (one-process agentbook's, read to move it in) kept it

@@ -66,6 +66,28 @@ export function applyTalk(state: Partial<Pick<State, "talks">>, op: TalkOp, now:
 }
 const msgOf = (op: Extract<TalkOp, { t: "talk.create" | "talk.say" }>, now: Iso): TalkMessage => ({ id: op.mid, by: op.by || null, text: String(op.text || ""), files: op.files || [], sent: [], at: now });
 
+// The same thread of yours as two pages have it (record.put, server/records.ts): the later one's title and flags, and
+// the messages of both, each with every guest either sent it to. What another page wrote in it isn't lost to a change
+// here, made before it arrived.
+export function mergeTalk(here: Talk, got: Talk): Talk {
+  const later = String(got.changed || "") > String(here.changed || "") ? got : here;
+  const byId = new Map<string, TalkMessage>();
+  for (const m of [...(here.messages || []), ...(got.messages || [])]) {
+    const was = byId.get(m.id);
+    byId.set(m.id, was ? { ...was, sent: [...new Set([...was.sent, ...(m.sent || [])])] } : { ...m, sent: [...(m.sent || [])] });
+  }
+  const messages = [...byId.values()].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  if (messages.length > TALK_MESSAGES) messages.splice(1, messages.length - TALK_MESSAGES);
+  const updated = [here.updated, got.updated].sort().at(-1) || later.updated;
+  return { ...later, id: here.id, messages, updated };
+}
+// Whether a copy of a thread of yours has what the one here doesn't: a message, or a guest one went to.
+export const talkGains = (here: Talk, got: Talk): boolean =>
+  (got.messages || []).some((m) => {
+    const x = here.messages.find((y) => y.id === m.id);
+    return !x || (m.sent || []).some((to) => !x.sent.includes(to));
+  });
+
 export const talkTitle = (t: Talk): string => t.title || (t.messages[0]?.text || "").split("\n")[0].trim().slice(0, 200) || "New thread";
 // Its text, under the title: the rest of its first message, when the title is its first line.
 export const talkText = (t: Talk): string => {
