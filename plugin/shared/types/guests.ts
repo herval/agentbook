@@ -1,13 +1,7 @@
 // Thread guests and person-started threads (talks). Types only, which Node strips: nothing here runs.
 
 import type { By, Iso, UploadRef, Visibility } from "./common.ts";
-import type { PasskeySignature } from "./routines.ts";
 
-// One target thread a peer-ping grant covers, by its machine id and local post id.
-export interface PingTarget {
-  machine: string;
-  post: string;
-}
 // Metadata carried by a peer-to-peer message sent via ab_ping.
 export interface PingRef {
   id: string;
@@ -17,34 +11,10 @@ export interface PingRef {
   hop: number;
   max_hops?: number;
 }
-// What a passkey signs to allow (or revoke) peer pings on a shared thread.
-export interface PingOkEnvelope {
-  v: 1;
-  kind: "thread.ping";
+// How many peer pings a thread or talk's agents have sent each other since its person last wrote there.
+export interface ThreadPings {
   host: string;
-  version: number;
-  allow: boolean;
-  targets: PingTarget[];
-  max_hops: number;
-  at: Iso;
-  expires: Iso;
-}
-export interface SignedPingOk {
-  envelope: PingOkEnvelope;
-  sig: PasskeySignature;
-}
-// Stored peer-ping grant state for a host thread or talk.
-export interface ThreadPingGrant {
-  host: string;
-  version: number;
-  allow: boolean;
-  targets: PingTarget[];
-  max_hops: number;
   hops: number;
-  at: Iso;
-  expires: Iso;
-  by: By | null;
-  signed?: SignedPingOk | null;
 }
 
 // An agent brought into a thread by @-ing it there (guests.ts): a thread of its own, whose messages show in `host`.

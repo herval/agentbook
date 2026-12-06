@@ -11,24 +11,25 @@
 //   thread.guest { gid, post }: the session its launch became.
 //   thread.guest { gid, remove: true, by }: it leaves; what it said stays in the thread.
 //   thread.seen { post, upto }: thread `post` has heard the others' messages up to `upto` (an ISO time).
+//   thread.ping_hops { host, hops }: how many peer pings (ab_ping) its agents sent each other since its person last
+//     wrote there; 0 drops the count.
 
-import type { By, Iso, PingRef, PingTarget, SignedPingOk, State, ThreadGuest } from "./types.ts";
+import type { By, Iso, PingRef, State, ThreadGuest } from "./types.ts";
 
 // The ops applyGuest applies (above).
 export type GuestOp =
   | { t: "thread.guest"; gid: string; host?: string; agent?: string | null; launch?: string | null; post?: string | null; by?: By | null; after?: string; remove?: boolean }
   | { t: "thread.seen"; post: string; upto: Iso }
-  | { t: "thread.ping"; host: string; version: number; allow: boolean; targets: PingTarget[]; max_hops: number; expires: Iso; by?: By | null; signed?: SignedPingOk | null }
   | { t: "thread.ping_hops"; host: string; hops: number };
 
 // What a guest's reply may be, in what the others hear: the rest is ab_thread_read's.
 export const NEWS_LINES = 6;
 export const NEWS_CHARS = 2000;
 
-export const PING_MAX_HOPS_DEFAULT = 6;
+// Peer pings a thread's agents may send each other between its person's messages, so two can't keep each other going.
+export const PING_MAX_HOPS = 6;
+// The most a machine takes from its server as that cap.
 export const PING_MAX_HOPS_LIMIT = 20;
-export const PING_TTL_HOURS_DEFAULT = 24;
-export const PING_TTL_HOURS_MAX = 168;
 export const PING_HEAD = /^\[Peer message from [^\]]+\]\n\n/;
 export function pingHeader(ping: PingRef, host: string, maxHops: number): string {
   const from = String(ping.from_label || "peer").replace(/[\r\n\]]/g, " ");
@@ -61,26 +62,12 @@ export function applyGuest(state: Partial<Pick<State, "thread_guests" | "thread_
       if (op.post && op.upto && !(seen[op.post] >= op.upto)) seen[op.post] = op.upto;
       break;
     }
-    case "thread.ping": {
+    case "thread.ping_hops": {
       if (!op.host) break;
       const pings = (state.thread_pings ||= {});
-      pings[op.host] = {
-        host: op.host,
-        version: op.version,
-        allow: !!op.allow,
-        targets: Array.isArray(op.targets) ? op.targets : [],
-        max_hops: op.max_hops,
-        hops: 0,
-        at: now,
-        expires: op.expires,
-        by: op.by || null,
-        ...(op.signed ? { signed: op.signed } : {}),
-      };
-      break;
-    }
-    case "thread.ping_hops": {
-      const g = state.thread_pings?.[op.host];
-      if (g) g.hops = Math.max(0, Math.floor(op.hops || 0));
+      const hops = Math.max(0, Math.floor(op.hops || 0));
+      if (hops) pings[op.host] = { host: op.host, hops };
+      else delete pings[op.host];
       break;
     }
   }

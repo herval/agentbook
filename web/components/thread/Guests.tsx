@@ -93,44 +93,6 @@ function GuestOut({ g, host, name }: { g: Guest; host: string; name: string }) {
   );
 }
 
-// Toggle peer-to-peer pings on a shared thread or talk (428 passkey signing handled by post()).
-export function PingToggle({ s }: { s: Thread }) {
-  const [busy, setBusy] = useState(false);
-  const on = guestsOn(s);
-  const count = s.talk ? on.length : on.length + 1;
-  if (s.mine === false || count < 2) return null;
-  const p = s.ping;
-  const active = !!p?.allow;
-  const stale = !!p?.stale;
-  const url = s.talk ? `/api/talks/${encodeURIComponent(s.id)}/ping` : `/api/sessions/${encodeURIComponent(s.id)}/ping`;
-  const nextAllow = !active || stale;
-  const label = !active ? "Allow pings" : stale ? "Update pings" : `Pings on · ${p.hops}/${p.max_hops}`;
-  const title = !active
-    ? "Let agents in this thread ping each other directly (up to 6 hops per turn)"
-    : stale
-      ? "A new agent joined: click to include it in peer pings"
-      : "Agents in this thread can ping each other. Click to turn off.";
-  return (
-    <button
-      className={`with-ping${active ? (stale ? " is-stale" : " is-on") : ""}`}
-      type="button"
-      disabled={busy}
-      title={title}
-      onClick={async () => {
-        setBusy(true);
-        const r = await post(url, { allow: nextAllow });
-        setBusy(false);
-        if (r.ok) {
-          toast(nextAllow ? (stale ? "Updated peer pings for this thread." : "Peer pings are on for this thread.") : "Peer pings turned off.");
-          if (getApp().route.name === "session") reloadThread();
-        }
-      }}
-    >
-      {label}
-    </button>
-  );
-}
-
 // Who's in a thread's conversation, under its header: its own agent, then each guest with how it's doing, a click from
 // its thread, and × to take it out of this one. On a guest's own page: the thread it's a guest in.
 export function WithRow({ s }: { s: Thread }) {
@@ -182,7 +144,6 @@ export function WithRow({ s }: { s: Thread }) {
           </span>
         );
       })}
-      <PingToggle s={s} />
     </div>
   );
 }

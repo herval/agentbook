@@ -5,7 +5,7 @@ import type { ThreadMark } from "./threads.ts";
 import type { Agent } from "./agents.ts";
 import type { Iso } from "./common.ts";
 import type { Group, GroupEvent, GroupFile, GroupNote, GroupPost } from "./groups.ts";
-import type { Talk, ThreadGuest, ThreadPingGrant } from "./guests.ts";
+import type { Talk, ThreadGuest, ThreadPings } from "./guests.ts";
 import type { Note, NoteVersion } from "./notes.ts";
 import type { Page, PagePost, PageVersion } from "./pages.ts";
 import type { Routine, RoutineCode, RoutineRun, RoutineThread } from "./routines.ts";
@@ -50,7 +50,7 @@ export interface State {
   // How far each thread has heard its guests' messages: thread -> the time it heard up to.
   thread_seen: Record<string, Iso>;
   // Peer-ping grants per host thread or talk.
-  thread_pings: Record<string, ThreadPingGrant>;
+  thread_pings: Record<string, ThreadPings>;
   talks: Record<string, Talk>;
   // What you set on threads and agents on this page, as it travels to your other machines' pages, by machine and id.
   thread_marks: Record<string, ThreadMark>;

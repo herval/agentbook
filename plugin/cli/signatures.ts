@@ -120,32 +120,6 @@ export function okRefusal(ok, run, { keys = [], origin, rpId, use = true }: Pinn
   return assertionRefusal(e, ok.sig, { keys, origin, rpId });
 }
 
-// Why a thread peer-ping grant doesn't hold for this machine and post, or null when it does.
-export function pingOkRefusal(
-  ok,
-  { machine, post = null, now = Date.now(), minVersion = null, requireAllow = true, unsigned = false }: { machine: string; post?: string | null; now?: number; minVersion?: number | null; requireAllow?: boolean; unsigned?: boolean },
-  { keys = [], origin, rpId }: Pinned = {},
-) {
-  const e = ok?.envelope;
-  if (!e || typeof e !== "object" || e.v !== 1 || e.kind !== "thread.ping") return "it's a peer ping without its owner's OK";
-  if (typeof e.host !== "string" || !e.host || e.host.length > 300) return "that peer-ping grant names no thread";
-  if (!Number.isInteger(e.version) || e.version < 1) return "that peer-ping grant has no version";
-  if (typeof e.allow !== "boolean") return "that peer-ping grant is malformed";
-  if (minVersion != null && e.version < minVersion) return "a newer peer-ping setting replaced this one";
-  const at = Date.parse(e.at);
-  if (!(at <= now + SKEW)) return "that peer-ping grant is dated in the future";
-  if (requireAllow) {
-    if (!e.allow) return "peer pings are turned off for this thread";
-    const expires = Date.parse(e.expires);
-    if (!(expires > now)) return "that peer-ping grant has expired";
-    if (!(expires - at <= LONGEST + SKEW)) return "that peer-ping grant lasts longer than allowed";
-    if (!Number.isInteger(e.max_hops) || e.max_hops < 1 || e.max_hops > 20) return "that peer-ping grant has an invalid hop cap";
-    if (!Array.isArray(e.targets) || !post || !e.targets.some((t) => t && t.machine === machine && t.post === post)) return "that peer-ping grant doesn't cover this thread";
-  }
-  if (unsigned) return null;
-  return assertionRefusal(e, ok.sig, { keys, origin, rpId });
-}
-
 // Why a change of keys doesn't hold, or null when it does: signed by a key the machine keeps already, newer than the
 // last change it took (`since`), and adding only passkeys it checks.
 export function changeRefusal(change, { keys = [], origin, rpId, since = null }: Pinned & { since?: string | null } = {}) {

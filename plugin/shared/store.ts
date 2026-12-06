@@ -386,7 +386,6 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
         break;
       case "thread.guest":
       case "thread.seen":
-      case "thread.ping":
       case "thread.ping_hops":
         applyGuest(state, op, now); // guests.ts
         break;

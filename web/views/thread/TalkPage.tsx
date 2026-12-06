@@ -24,7 +24,7 @@ import { Hl } from "../../components/post/util.tsx";
 import { Bubble, SaidText } from "../../components/thread/Bubble.tsx";
 import { CONVO_PX, Fold } from "../../components/Fold.tsx";
 import { verdictPin } from "../../components/thread/ReplyShape.tsx";
-import { GuestLive, PingToggle, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
+import { GuestLive, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
 import { AskBlock, InConvo, askSpot } from "../../components/post/Ask.tsx";
 import { Actions } from "../../components/thread/Actions.tsx";
 import { Cover, FileChip, isPicFile } from "../../components/thread/FileChip.tsx";
@@ -380,7 +380,6 @@ function InIt({ s }: { s: Thread }) {
       ) : (
         <p className="muted talk-none">Nobody yet.</p>
       )}
-      {s.mine !== false && <PingToggle s={s} />}
       {s.mine !== false && <p className="muted talk-none">@ an agent in the box to bring it in.</p>}
     </section>
   );

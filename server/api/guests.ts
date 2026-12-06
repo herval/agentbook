@@ -4,23 +4,23 @@ import crypto from "node:crypto";
 import { levelOf } from "../../plugin/shared/visibility.ts";
 import { workspacesOf } from "../feed.ts";
 import { expandMentions, mentionNote } from "../../plugin/shared/mentions.ts";
-import { guestsOf, NEWS_LINES, newsQuote, newsText, PING_HEAD, PING_MAX_HOPS_DEFAULT, PING_MAX_HOPS_LIMIT, PING_TTL_HOURS_DEFAULT, PING_TTL_HOURS_MAX, READ_FILES, saidWith } from "../../plugin/shared/guests.ts";
+import { guestsOf, NEWS_LINES, newsQuote, newsText, PING_HEAD, PING_MAX_HOPS, READ_FILES, saidWith } from "../../plugin/shared/guests.ts";
 import { talkTitle } from "../../plugin/shared/talks.ts";
 import { postForGroup } from "../../plugin/shared/groups.ts";
 import { conversationOf, fileOf, sessionDetail } from "../../plugin/shared/store.ts";
 import { capsOf, RUNTIMES } from "../../plugin/shared/runtimes.ts";
 import type { User } from "../accounts.ts";
-import type { FileView, Message, Thread, ThreadPayload, ThreadPingState } from "../../plugin/shared/api.ts";
+import type { FileView, Message, Thread, ThreadPayload } from "../../plugin/shared/api.ts";
 import type { Device } from "../relay.ts";
-import type { Agent, Iso, Message as StoredMessage, PingOkEnvelope, PingRef, PingTarget, Question, SignedPingOk, ThreadGuest } from "../../plugin/shared/types.ts";
+import type { Agent, Iso, Message as StoredMessage, PingRef, Question, ThreadGuest } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
-import type { Req, Res, Viewer } from "../core/http.ts";
+import type { Viewer } from "../core/http.ts";
 import type { Answer, Asker, PostRef, ReadAnswer, StepsAnswer } from "../core/types.ts";
 import { agentRef, isOwner, ownerOf, postRef, takesFolders, viewerName } from "../core/refs.ts";
 import { fileForOthers } from "../policy.ts";
 import { postOr404, seesPost, sharedOf, threadPeople } from "../core/follows.ts";
-import { canStart, keysOf, linkedHere, needsKeys, signingOf, steer } from "../core/commands.ts";
+import { canStart, linkedHere, needsKeys, signingOf, steer } from "../core/commands.ts";
 import { live } from "../core/services.ts";
 import { viewForReq } from "./views.ts";
 import { postLink, titleOf } from "./cli.ts";
@@ -296,7 +296,6 @@ export function withGuests(req: Viewer, p: PostRef, d: ThreadPayload): ThreadPay
   const shown = guestsShown(req, p.id);
   if (!guestsOf(state, p.id).length) return out;
   out.guests = guestRoster(req, p.id);
-  if (isOwner(req, p.D)) out.ping = pingView(p.id);
   const theirs: Message[] = [];
   const asks: Question[] = [];
   for (const { g, gp } of shown) {
@@ -342,22 +341,21 @@ function talkReadersFacts(tk) {
   if (levelOf(tk.visibility) === "public") return ` It's public: its person's contacts${on ? `, and ${on},` : ""} see it, with what you do in it: keep secrets out of it.`;
   return on ? ` ${on}, ${names.length === 1 ? "sees" : "see"} it, with what you do in it: keep secrets out of it.` : "";
 }
-function pingFact(post: string): string {
-  const host = together(post)[0];
-  const p = host ? pingView(host) : null;
-  if (!p?.allow) return "";
-  return ` Peer pings are on (${p.hops}/${p.max_hops} hops used): ab_ping({ to, text }) sends a message directly to another agent in this thread.`;
+// That it can message the other agents in its conversation directly, when there are any.
+function pingFact(post: string, person: string): string {
+  if (!together(post).some((id) => id !== post && !talkOf(id))) return "";
+  return ` ab_ping({ to, text }) sends another agent in it a message directly, which wakes it if it's idle (${PING_MAX_HOPS} at most between ${person}'s messages).`;
 }
 export function guestFacts(post: string, o: User) {
   const person = o?.display_name || o?.username || "The person";
   const g = guestRecord(post);
   const tk = g && talkOf(g.host);
-  if (tk) return `You're in ${person}'s own thread "${talkTitle(tk)}", ${postLink(g.host)}: it's theirs, not an agent's, and what you say at the end of each turn shows there as your reply. ${person}'s messages there that name you come to you, and you hear what the others there say with your next message. ab_thread_read reads it.${pingFact(post)}${talkReadersFacts(tk)}`;
+  if (tk) return `You're in ${person}'s own thread "${talkTitle(tk)}", ${postLink(g.host)}: it's theirs, not an agent's, and what you say at the end of each turn shows there as your reply. ${person}'s messages there that name you come to you, and you hear what the others there say with your next message. ab_thread_read reads it.${pingFact(post, person)}${talkReadersFacts(tk)}`;
   const h = g && postRef(g.host);
-  if (h) return `You're a guest in ${person}'s thread "${titleOf(h.s)}" (${whoOf(g.host)}), ${postLink(g.host)}: what you say shows there too. ${person}'s messages there that @ you come to you, and you hear what the others there say with your next message. ab_thread_read reads that thread.${pingFact(post)}`;
+  if (h) return `You're a guest in ${person}'s thread "${titleOf(h.s)}" (${whoOf(g.host)}), ${postLink(g.host)}: what you say shows there too. ${person}'s messages there that @ you come to you, and you hear what the others there say with your next message. ab_thread_read reads that thread.${pingFact(post, person)}`;
   const names = together(post).slice(1).map(whoOf).filter(Boolean);
   if (!names.length) return null;
-  return `${person} brought ${names.join(", ")} into this thread as ${names.length === 1 ? "a guest" : "guests"}: what ${names.length === 1 ? "it says" : "they say"} shows in it, and you hear it with your next message. ab_thread_read({ thread }) reads ${names.length === 1 ? "its" : "one's"} thread.${pingFact(post)}`;
+  return `${person} brought ${names.join(", ")} into this thread as ${names.length === 1 ? "a guest" : "guests"}: what ${names.length === 1 ? "it says" : "they say"} shows in it, and you hear it with your next message. ab_thread_read({ thread }) reads ${names.length === 1 ? "its" : "one's"} thread.${pingFact(post, person)}`;
 }
 // ab_thread_read: the thread a session's conversation is in (the one it's a guest in, or its own, with its guests'
 // messages among its own), or one of the threads in it (`thread`, a guest's, by its name or id): what it's for, its
@@ -465,111 +463,16 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
 
 /* ---------- peer-to-peer pings between agents sharing a thread ---------- */
 
-const pingMachineId = (D: Device) => signingOf(D)?.machine || relay.infoOf(D)?.machine?.gate?.machine || D.name;
-const sameTargets = (a: PingTarget[], b: PingTarget[]) => a.length === b.length && a.every((x, i) => x.machine === b[i]?.machine && x.post === b[i]?.post);
-
-function pingPostsOf(host: string): PostRef[] {
-  return together(host)
-    .map((id) => (talkOf(id) ? null : postRef(id)))
-    .filter((p): p is PostRef => !!p);
-}
-
-function pingTargetsOf(host: string): PingTarget[] {
-  return pingPostsOf(host)
-    .map((p) => ({ machine: pingMachineId(p.D), post: p.local }))
-    .sort((a, b) => a.machine.localeCompare(b.machine) || a.post.localeCompare(b.post));
-}
-
-export function pingView(host: string): ThreadPingState | null {
-  const g = state.thread_pings?.[host];
-  if (!g) return null;
-  const active = !!g.allow && Date.parse(g.expires) > Date.now();
-  const cur = active ? pingTargetsOf(host) : [];
-  const stale = active && cur.some((t) => !g.targets.some((x) => x.machine === t.machine && x.post === t.post));
-  return { allow: active, version: g.version, max_hops: g.max_hops, hops: g.hops || 0, expires: g.expires, ...(stale ? { stale: true } : {}) };
-}
+// The peer pings a thread's agents sent each other since its person last wrote there.
+const pingHops = (host: string) => state.thread_pings?.[host]?.hops || 0;
 
 export function resetPingHops(post: string): void {
   const host = together(post)[0];
-  if (host && (state.thread_pings?.[host]?.hops || 0) > 0) commit({ t: "thread.ping_hops", host, hops: 0 });
+  if (host && pingHops(host) > 0) commit({ t: "thread.ping_hops", host, hops: 0 });
 }
 
-export async function handlePingGrant(req: Req, res: Res, host: string) {
-  const b = await readBody<{ allow?: boolean; max_hops?: number; hours?: number; signed?: SignedPingOk }>(req);
-  const prev = state.thread_pings?.[host] || null;
-  const allow = !!b.allow;
-  const max_hops = Math.max(1, Math.min(PING_MAX_HOPS_LIMIT, Math.floor(Number(b.max_hops) || prev?.max_hops || PING_MAX_HOPS_DEFAULT)));
-  const hours = Math.max(1, Math.min(PING_TTL_HOURS_MAX, Number(b.hours) || PING_TTL_HOURS_DEFAULT));
-  const posts = pingPostsOf(host);
-  const targets = allow ? pingTargetsOf(host) : [];
-  if (allow && targets.length < 2) return fail(res, 400, "Add at least two active agents to this thread before allowing peer pings.");
-  for (const p of posts) {
-    if (needsKeys(p.D)) return fail(res, 409, `${p.D.name} takes this only signed with your passkey, and keeps none of yours yet: turn on Signing for it in Machines, on your profile.`, { needs_keys: p.D.name });
-  }
-  const version = (prev?.version || 0) + 1;
-  const nowMs = Date.now();
-  const want: PingOkEnvelope = {
-    v: 1,
-    kind: "thread.ping",
-    host,
-    version,
-    allow,
-    targets,
-    max_hops,
-    at: new Date(nowMs).toISOString(),
-    expires: new Date(nowMs + hours * 3600e3).toISOString(),
-  };
-  const mustSign = posts.some((p) => signingOf(p.D) || linkedHere(p.D)) || (!allow && !!prev?.signed);
-  let signed: SignedPingOk | null = null;
-  if (mustSign) {
-    if (!b.signed) {
-      return fail(res, 428, allow ? "Allow agents in this thread to ping each other, with your passkey." : "Turn off peer pings on this thread, with your passkey.", { sign: want, keys: keysOf(req.user.id) });
-    }
-    const e = b.signed.envelope;
-    const at = Date.parse(e?.at);
-    const expires = Date.parse(e?.expires);
-    const targetsOk = Array.isArray(e?.targets) && sameTargets(e.targets, targets);
-    if (
-      !e ||
-      e.v !== 1 ||
-      e.kind !== "thread.ping" ||
-      e.host !== host ||
-      e.version !== version ||
-      e.allow !== allow ||
-      e.max_hops !== max_hops ||
-      !targetsOk ||
-      !Number.isFinite(at) ||
-      Math.abs(nowMs - at) > 5 * 60e3 ||
-      (allow && (!Number.isFinite(expires) || expires <= nowMs || expires - at > PING_TTL_HOURS_MAX * 3600e3 + 5 * 60e3))
-    ) {
-      return fail(res, 400, "That peer-ping signature doesn't match this thread's current roster.");
-    }
-    signed = { envelope: e, sig: b.signed.sig };
-  }
-  const expires = signed ? signed.envelope.expires : want.expires;
-  commit({ t: "thread.ping", host, version, allow, targets, max_hops, expires, by: { user: viewerName(req) }, ...(signed ? { signed } : {}) });
-  if (!allow) {
-    const devices = new Map<string, Device>();
-    for (const p of posts) devices.set(p.D.id, p.D);
-    if (prev?.targets?.length) {
-      const mIds = new Set(prev.targets.map((t) => t.machine));
-      for (const D of relay.devices.values()) if (ownerOf(D)?.id === req.user.id && mIds.has(pingMachineId(D))) devices.set(D.id, D);
-    }
-    const revokeOk = signed || { envelope: want };
-    await Promise.allSettled([...devices.values()].map((D) => relay.command(D, "thread.ping_revoke", { ok: revokeOk }, { by: ownerOf(D)?.username || viewerName(req), wait: 10e3 })));
-  }
-  live.mark({ thread: host });
-  ok(res, { ping: pingView(host) });
-}
-
-route("POST", "/api/sessions/:id/ping", async (req, res, { params }) => {
-  const p = postOr404(req, res, params.id, "own");
-  if (!p) return;
-  const host = guestRecord(p.id);
-  if (host) return fail(res, 409, `${p.s.label} is a guest in another thread: toggle peer pings on that thread.`);
-  await handlePingGrant(req, res, p.id);
-});
-
+// ab_ping: an agent messages another in its thread's conversation, up to PING_MAX_HOPS between its person's messages.
+// Not one on a machine that runs only what its person signed with their passkey: nothing they signed covers a ping.
 export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unknown; text?: unknown }) {
   if (!me.post) return { error: "ab_ping works from a thread.", status: 400 };
   const all = together(me.post);
@@ -598,19 +501,12 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
     const names = peers.map((p) => `${p.s.label} (${p.agent?.name || "agent"})`).join(", ");
     return { error: `No peer "${to}" in this thread. Available peers: ${names}.`, status: 404 };
   }
-  const grant = state.thread_pings?.[host];
-  if (!grant || !grant.allow) return { error: "Peer pings are turned off for this thread. The person has to allow them on the thread first.", status: 403 };
-  if (!(Date.parse(grant.expires) > Date.now())) return { error: "The peer-ping grant for this thread has expired. Ask the person to re-enable peer pings.", status: 403 };
-  const targetMachine = pingMachineId(target.D);
-  if (!grant.targets.some((t) => t.machine === targetMachine && t.post === target.local)) {
-    return { error: `${target.s.label} joined after peer pings were approved. Ask the person to update peer pings on the thread.`, status: 403 };
+  if (ownerOf(target.D)?.id !== o?.id) return { error: `${target.s.label} is someone else's agent: a ping reaches only your person's.`, status: 403 };
+  if (signingOf(target.D) || linkedHere(target.D) || needsKeys(target.D)) {
+    return { error: `${target.s.label} is on ${target.D.name}, which runs only what its person signs with their passkey, so a ping can't reach it. What you say in this thread reaches it with its next message.`, status: 403 };
   }
-  const targetMustSign = !!signingOf(target.D) || linkedHere(target.D) || needsKeys(target.D);
-  if (targetMustSign && !grant.signed) return { error: `${target.D.name} requires a passkey-signed peer-ping grant. Ask the person to re-enable peer pings on the thread.`, status: 403 };
-  const prevHops = grant.hops || 0;
-  if (prevHops >= grant.max_hops) {
-    return { error: `Reached the peer-ping limit (${grant.max_hops}/${grant.max_hops}) since the person's last message. Wait for them to reply.`, status: 429 };
-  }
+  const prevHops = pingHops(host);
+  if (prevHops >= PING_MAX_HOPS) return { error: `Reached the peer-ping limit (${PING_MAX_HOPS}/${PING_MAX_HOPS}) since the person's last message. Wait for them to reply.`, status: 429 };
   const nextHop = prevHops + 1;
   const ping: PingRef = {
     id: `pg-${crypto.randomBytes(8).toString("hex")}`,
@@ -618,7 +514,7 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
     from_label: sender.s.label || sender.agent?.name || "peer",
     from_agent: sender.agent?.name || "agent",
     hop: nextHop,
-    max_hops: grant.max_hops,
+    max_hops: PING_MAX_HOPS,
   };
   commit({ t: "thread.ping_hops", host, hops: nextHop });
   const r = (await relay.command(
@@ -629,7 +525,6 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
       text,
       ping,
       queue: true,
-      ...(grant.signed ? { ok: grant.signed } : {}),
     },
     { by: ownerOf(target.D)?.username || o.username || null, wait: 30e3 },
   )) as Answer;
@@ -640,8 +535,8 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
   live.mark({ thread: host });
   const targetName = `${target.s.label || target.id} (${target.agent?.name || "agent"})`;
   return {
-    text: `Pinged ${targetName} — hop ${nextHop}/${grant.max_hops}${r?.held ? " (queued for after its current turn)" : ""}.`,
+    text: `Pinged ${targetName} — hop ${nextHop}/${PING_MAX_HOPS}${r?.held ? " (queued for after its current turn)" : ""}.`,
     hop: nextHop,
-    max_hops: grant.max_hops,
+    max_hops: PING_MAX_HOPS,
   };
 }

@@ -25,7 +25,7 @@ import { agentsNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { whoOf } from "./groups.ts";
-import { NOT_A_GUEST, byTime, guestFiles, guestKind, guestPost, guestSaid, guestsSeen, guestsShown, handlePingGrant, joinAs, joinable, pingView, resetPingHops, sinceJoined, threadNewsFor } from "./guests.ts";
+import { NOT_A_GUEST, byTime, guestFiles, guestKind, guestPost, guestSaid, guestsSeen, guestsShown, joinAs, joinable, resetPingHops, sinceJoined, threadNewsFor } from "./guests.ts";
 import { launchId, modeFor } from "./launch.ts";
 
 // A thread of a person's, kept here with no machine behind it (talks.ts). Each agent @-ed in it joins it as a guest:
@@ -108,7 +108,7 @@ export function talkRecord(req: Viewer, t: Talk) {
     last_messages: said.slice(-3),
     last_files: guestFiles(req, said.slice(-3)),
     guests: gs,
-    ...(mine ? { ping: pingView(t.id), people: threadPeopleRows(t.id) } : {}),
+    ...(mine ? { people: threadPeopleRows(t.id) } : {}),
   };
 }
 // Where an agent on machine D works for it: its workspace's checkout there; else null, and it works in a folder of the
@@ -271,12 +271,6 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
   await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: m.text, files: m.files || [], ...(root ? { root } : folders ? { for_talk: t.id } : {}), note, ...(mode ? { mode } : {}), ...(levelOf(t.visibility) === "public" ? { visibility: "public" } : {}) }, { wait: 60e3, sending, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
   // Its machine wouldn't start it: it isn't in it.
   if (gid && res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
-});
-// Allow or revoke peer pings between agents in this talk.
-route("POST", "/api/talks/:id/ping", async (req, res, { params }) => {
-  const t = talkOr404(req, res, params.id, "own");
-  if (!t) return;
-  await handlePingGrant(req, res, t.id);
 });
 // Take a guest out (`remove`, its thread): what it said stays.
 route("POST", "/api/talks/:id/guests", async (req, res, { params }) => {

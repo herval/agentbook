@@ -2243,7 +2243,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     ok(res, hosted() ? { ...r, from_server: "thread" } : r);
   });
-  // ab_ping: send a message to another agent sharing this thread, when its owner turned peer pings on.
+  // ab_ping: send a message to another agent sharing this thread.
   route("POST", "/api/procs/:proc/thread/ping", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
@@ -2915,7 +2915,6 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // One idle with nothing to take it gets it as its runtime reaches it (Claude Code's in a terminal: a nudge).
     return (await rtOf(s)?.reach?.(s)) || {};
   };
-  commands["thread.ping_revoke"] = async () => ({ ok: true });
   // What you sent on the side: a side thread, a new Claude Code session that goes on from this
   // thread's conversation so far with what you wrote, in the background, in the same folder, while this thread goes on
   // as it was (busy, idle or ended) and never hears of it. This thread shows what you sent, with the side thread's

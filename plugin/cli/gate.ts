@@ -31,9 +31,9 @@ import os from "node:os";
 import path from "node:path";
 import { checkCommand, COMMANDS, READS } from "../shared/protocol.ts";
 import { needsSignature, SIGNED_KINDS } from "../shared/signed.ts";
-import { PING_MAX_HOPS_LIMIT, pingHeader } from "../shared/guests.ts";
+import { PING_MAX_HOPS, PING_MAX_HOPS_LIMIT, pingHeader } from "../shared/guests.ts";
 import { unwatched } from "../shared/routines.ts";
-import { changeRefusal, fingerprint, hubsRefusal, isKey, okRefusal, pinOf, pingOkRefusal, SESSION_HOURS, signatureRefusal, vouchRefusal } from "./signatures.ts";
+import { changeRefusal, fingerprint, hubsRefusal, isKey, okRefusal, pinOf, SESSION_HOURS, signatureRefusal, vouchRefusal } from "./signatures.ts";
 import type { HubList } from "../shared/signed.ts";
 import type { Passkey } from "./signatures.ts";
 import type { AuditLine } from "../shared/ops.ts";
@@ -127,7 +127,7 @@ export interface PostFolders {
 
 // What a routine's OK lets its run say, beyond what's signed (a prompt, a folder). `note` and `files` come off it.
 const OK_COVERS = { "post.start": ["lid", "agent", "prompt", "routine", "ok", "root", "page", "page_root", "model", "note", "files"], "post.deliver": ["post", "text", "routine", "ok", "note", "files"] };
-const PING_COVERS = ["post", "text", "ping", "ok", "queue"];
+const PING_COVERS = ["post", "text", "ping", "queue"];
 
 const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, "cli.update": true, "agent.create": true, "runtime.install": true, "runtime.update": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
 // How long after it's logged in a machine whose server is elsewhere takes its first keys from that server (keys.pin).
@@ -272,76 +272,25 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     fs.writeFileSync(writtenFile, JSON.stringify([...written().filter((x) => x !== h), h].slice(-500)), { mode: 0o600 });
   }
 
-  // Persisted per-host peer-ping version/revocation state so revocations hold across restarts.
-  const pingStateFile = path.join(dir, "ping-state.json");
+  // The peer pings each thread here took since its person last wrote to it, and their ids, so a server can't send
+  // more than a ping says it may, or one twice.
   const pingHops = new Map<string, { count: number; seen: Set<string> }>();
-  function readPingVersions(): Record<string, { version: number; allow: boolean }> {
-    try {
-      const x = JSON.parse(fs.readFileSync(pingStateFile, "utf8"));
-      return x && typeof x === "object" ? x : {};
-    } catch {
-      return {};
-    }
-  }
-  function savePingVersion(host: string, version: number, allow: boolean) {
-    const all = readPingVersions();
-    const cur = all[host];
-    if (cur && cur.version > version) return;
-    all[host] = { version, allow };
-    const entries = Object.entries(all).slice(-500);
-    fs.mkdirSync(dir, { recursive: true });
-    const part = `${pingStateFile}.${process.pid}.part`;
-    fs.writeFileSync(part, JSON.stringify(Object.fromEntries(entries)) + "\n", { mode: 0o600 });
-    fs.renameSync(part, pingStateFile);
-  }
-  function resetPingHopsFor(post: string) {
-    const suffix = `\0${post}`;
-    for (const k of pingHops.keys()) if (k.endsWith(suffix)) pingHops.delete(k);
-  }
 
-  function pingRevokeRefusal(c, pinned: { keys: Passkey[]; origin: string; rpId: string } | null, unsigned: boolean) {
-    if (!unsigned && !pinned) return "it came from another machine of yours whose page this machine takes nothing signed on: OK that page on this machine's own (Sign once, in Machines)";
-    const ok = c.args?.ok;
-    const e = ok?.envelope;
-    const seen = typeof e?.host === "string" ? readPingVersions()[e.host] : null;
-    const why = pingOkRefusal(ok, { machine: machineId(), minVersion: seen?.version ?? null, requireAllow: false, unsigned }, pinned || undefined);
-    if (why) return why;
-    if (e.allow !== false) return "a peer-ping revocation must have allow: false";
-    savePingVersion(e.host, e.version, false);
-    for (const k of pingHops.keys()) if (k.startsWith(`${e.host}\0`)) pingHops.delete(k);
-    return null;
-  }
-
-  function pingRefusal(c, pinned: { keys: Passkey[]; origin: string; rpId: string } | null, unsigned: boolean) {
-    if (c.kind !== "post.deliver") return "a peer-ping grant only allows post.deliver";
-    if (!unsigned && !pinned) return "it came from another machine of yours whose page this machine takes nothing signed on: OK that page on this machine's own (Sign once, in Machines)";
+  // Why a peer ping (an agent's ab_ping: post.deliver with `ping`) doesn't go in, or null. It carries words and
+  // nothing else, waits for the turn running to end, and goes in under a header of this machine's saying whose it is.
+  function pingRefusal(c) {
     const a = c.args || {};
-    if (!a.ping || typeof a.ping !== "object") return "it carries a peer-ping grant without ping metadata";
+    if (!a.ping || typeof a.ping !== "object") return "it's a peer ping that doesn't say whose it is";
     const beyond = Object.keys(a).filter((k) => !PING_COVERS.includes(k));
-    if (beyond.length) return `a peer-ping grant doesn't cover ${beyond.join(", ")}`;
+    if (beyond.length) return `a peer ping doesn't carry ${beyond.join(", ")}`;
     const body = String(a.text || "").trim();
     if (!body) return "a peer ping needs text";
-    const ok = a.ok;
-    const e = ok?.envelope;
-    let host = String(e?.host || "");
-    let maxHops = Number(e?.max_hops || a.ping.max_hops || 6);
-    if (!unsigned || ok) {
-      const seen = typeof e?.host === "string" ? readPingVersions()[e.host] : null;
-      const minVersion = seen ? (seen.allow ? seen.version : seen.version + 1) : null;
-      const why = pingOkRefusal(ok, { machine: machineId(), post: String(a.post || ""), minVersion, requireAllow: true, unsigned }, pinned || undefined);
-      if (why) return why;
-      host = e.host;
-      maxHops = e.max_hops;
-      savePingVersion(host, e.version, true);
-    } else {
-      maxHops = Math.max(1, Math.min(PING_MAX_HOPS_LIMIT, Math.floor(maxHops)));
-      host = host || String(a.post || "");
-    }
-    const key = `${host}\0${a.post}`;
-    let counter = pingHops.get(key);
+    const post = String(a.post || "");
+    const maxHops = Math.max(1, Math.min(PING_MAX_HOPS_LIMIT, Math.floor(Number(a.ping.max_hops) || PING_MAX_HOPS)));
+    let counter = pingHops.get(post);
     if (!counter) {
       counter = { count: 0, seen: new Set() };
-      pingHops.set(key, counter);
+      pingHops.set(post, counter);
     }
     const pid = String(a.ping.id || "");
     if (!pid) return "a peer ping needs an id";
@@ -349,13 +298,9 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (counter.count >= maxHops) return `reached this machine's peer-ping limit (${maxHops}/${maxHops}) until the owner replies`;
     counter.seen.add(pid);
     counter.count += 1;
-    // Always queue peer pings so they never interrupt a running turn, and prepend a gate-authored untrusted header.
-    delete a.note;
-    delete a.files;
-    delete a.command;
     a.queue = true;
     a.ping = { ...a.ping, hop: counter.count, max_hops: maxHops };
-    a.text = `${pingHeader(a.ping, host, maxHops)}\n\n${body}`;
+    a.text = `${pingHeader(a.ping, post, maxHops)}\n\n${body}`;
     return null;
   }
 
@@ -586,12 +531,10 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       const why = routineRefusal(c, okOn);
       if (why) return refuse(why);
     }
-    let pingChecked = false;
     if ((s.keys.length || (elsewhere && s.sites.length)) && needsSignature(c, s.signed)) {
-      // A routine's run or peer ping carries its owner's OK instead of a per-command signature.
-      const isPingGrant = c.args?.ok?.envelope?.kind === "thread.ping";
+      // A routine's run carries its owner's OK instead of a per-command signature.
       const why = c.args?.ok && !c.sig
-        ? (isPingGrant ? ((pingChecked = true), pingRefusal(c, okOn, false)) : routineRefusal(c, okOn))
+        ? routineRefusal(c, okOn)
         : c.kind === "page_routine.run" && !c.sig
           ? "a routine's run reaches tools or commands only once its owner OKs it with their passkey (a test run that reaches nothing runs as it is)"
           : signatureRefusal(c, { ...signedOn, machine: machineId(), hours: s.session_hours });
@@ -603,14 +546,8 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       // no keys yet (connected before, or its keys taken off) takes nothing that can run something until it does.
       return refuse("this machine takes what can run something only signed by its owner's passkey, and keeps none yet: turn on Signing on its row in Machines, or connect it again");
     }
-    if (!pingChecked && c.kind === "post.deliver" && c.args?.ping) {
-      const unsigned = !s.keys.length && !elsewhere && !away;
-      const why = pingRefusal(c, okOn, unsigned);
-      if (why) return refuse(why);
-    }
-    if (c.kind === "thread.ping_revoke") {
-      const unsigned = !s.keys.length && !elsewhere && !away;
-      const why = pingRevokeRefusal(c, okOn, unsigned);
+    if (c.kind === "post.deliver" && c.args?.ping) {
+      const why = pingRefusal(c);
       if (why) return refuse(why);
     }
     // Its keys are its own page's to say.
@@ -708,7 +645,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       audit(c, "approved");
     }
     // A verified human post.deliver resets this post's local peer-ping hop budget.
-    if (c.kind === "post.deliver" && !c.args?.ping && !c.args?.routine && typeof c.args?.post === "string") resetPingHopsFor(c.args.post);
+    if (c.kind === "post.deliver" && !c.args?.ping && !c.args?.routine && typeof c.args?.post === "string") pingHops.delete(c.args.post);
     if (COMMANDS[c.kind]) audit(c, "ran");
     return null;
   }
