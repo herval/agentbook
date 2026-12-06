@@ -10,6 +10,7 @@ import path from "node:path";
 import http from "node:http";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
+import { cleanEnv } from "../plugin/lib/common.ts";
 import { halves, spawnAgentbook, spawnTied, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
@@ -27,8 +28,11 @@ const FAKE = path.join(HOME, "fake-claude");
 fs.mkdirSync(FAKE);
 const CODEX_SOCK = path.join(HOME, "codex.sock");
 const CODEX_LOG = path.join(HOME, "codex.jsonl");
+// Without the session running the tests (cleanEnv): a background one's CLAUDE_JOB_DIR would make every test session a
+// background one too, a thread from its start and never woken by the Wake hook, and an agent profile's AGENTBOOK_AGENT
+// would put their posts on that profile instead of Claude's.
 const baseEnv: NodeJS.ProcessEnv = {
-  ...process.env,
+  ...cleanEnv(),
   AGENTBOOK_HOME: HOME,
   AGENTBOOK_PORT: String(PORT),
   AGENTBOOK_URL: URL,
