@@ -6,7 +6,8 @@
 // losing out), alpha and beta stop sending to gamma, and gamma's page drops their threads, so it has only its own;
 // gamma's threads still go to both hubs, with their work, as they happen. A spoke's page can't change the list, nor
 // can gamma make itself a hub with a list nobody signed, nor hand on one older than the one kept. Made a hub again,
-// gamma's page fills in with everything. A thread archived on one hub's page is archived on the others.
+// gamma's page fills in with everything. A thread archived on one hub's page is archived on the others. Oscar's picture
+// and name, set on one page, show on all three, the spoke's too.
 // Run: node test/hubs.ts
 
 import { spawnSync } from "node:child_process";
@@ -303,6 +304,19 @@ try {
   check(gammaApp.status === 200, `oscar adds gamma's folder as a workspace on alpha's page (${gammaApp.status} ${gammaApp.error || ""})`);
   check(await until(async () => (await wsOn(C, "Gamma app")) && (await wsOn(B, "Gamma app")), 20e3), "it's gamma's, by its folder: it reaches gamma's page, a spoke, and beta's");
   check(/stopped sending this machine's threads to gamma: it's a spoke/.test(logOf("alpha")) && /stopped sending this machine's threads to gamma: it's a spoke/.test(logOf("beta")), "alpha and beta stopped sending to gamma, and say why");
+  // Oscar's profile goes to every page of theirs, a spoke's too (server/profile.ts): a picture set on beta's page shows
+  // on alpha's and gamma's, and a name set on gamma's on the other two.
+  const pic = Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), crypto.randomBytes(13)]);
+  const setPic = await call(B, "/api/me/avatar", { method: "POST", headers: { "content-type": "image/png" }, body: pic }).then(async (r) => ({ status: r.status, ...((await r.json().catch(() => ({}))) as Json) }));
+  check(setPic.status === 200 && setPic.user?.avatar?.image, `oscar sets a picture on beta's page (${setPic.status} ${setPic.error || ""})`);
+  const avatarOn = async (base: string) => (await get(base, "/api/people/oscar")).user?.avatar?.image || null;
+  check(await until(async () => (await avatarOn(A)) === setPic.user?.avatar?.image && (await avatarOn(C)) === setPic.user?.avatar?.image, 20e3), "it's oscar's picture on alpha's page, and on gamma's, a spoke");
+  const shown = Buffer.from(await (await call(C, "/api/people/oscar/avatar")).arrayBuffer());
+  check(shown.equals(pic), "and gamma's page has its bytes to show");
+  const named = await post(C, "/api/me", { display_name: "Oscar O." });
+  check(named.status === 200, `oscar changes their name on gamma's page (${named.status} ${named.error || ""})`);
+  const nameOn = async (base: string) => (await get(base, "/api/people/oscar")).user?.display_name;
+  check(await until(async () => (await nameOn(A)) === "Oscar O." && (await nameOn(B)) === "Oscar O.", 20e3), "and alpha's and beta's pages say it too");
 
   // ---------- what gamma can't do ----------
   // A list nobody signed, handed to beta's page over iroh by gamma (as a spoke's agents could, with its key).

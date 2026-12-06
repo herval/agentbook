@@ -14,7 +14,8 @@
 //      proved, the signature, and with the relay that B is still on the account; makes B a machine of its person; and
 //      answers with its own certificate, address and person. B checks A's certificate is for the key it dialed.
 //   4. A page with nobody on it yet takes the other's person as its own (the same id, username and name), so a
-//      thread's owner is the same on both. Two pages with different people for you don't link.
+//      thread's owner is the same on both. Two pages with different people for you don't link. From then on your name,
+//      bio and picture go between them as you change them (profile.ts).
 //   5. Each keeps the other (PeerTables), by its key, and each daemon sends its threads to the other over iroh
 //      (plugin/cli/main.ts). No token: each page takes a call as the machine whose key its connection proved.
 //

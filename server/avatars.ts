@@ -26,7 +26,11 @@ export function savePicture(buf: Buffer): { image: string; type: string } {
   if (!avatars.exists(name)) avatars.write(name, buf);
   return { image, type };
 }
-export const pictureFile = (pic: Avatar | null | undefined): string | null => (pic && EXT[pic.type] && /^[0-9a-f]{20}$/.test(pic.image || "") ? avatars.path(`${pic.image}.${EXT[pic.type]}`) : null);
+const nameOf = (pic: Avatar | null | undefined): string | null => (pic && EXT[pic.type] && /^[0-9a-f]{20}$/.test(pic.image || "") ? `${pic.image}.${EXT[pic.type]}` : null);
+export const pictureFile = (pic: Avatar | null | undefined): string | null => (nameOf(pic) ? avatars.path(nameOf(pic)) : null);
+// A picture's bytes, as kept here, or null.
+export const pictureBytes = (pic: Avatar | null | undefined): Buffer | null => (nameOf(pic) ? avatars.read(nameOf(pic)) : null);
+export const hasPicture = (pic: Avatar | null | undefined): boolean => !!nameOf(pic) && avatars.exists(nameOf(pic));
 
 // The pictures people show, which pruning keeps too (the server says how to list them).
 let peoplePictures: () => (Avatar | null)[] = () => [];

@@ -26,7 +26,8 @@ import { archiveSoon, archiveStartsNow, prefsOf } from "./archive.ts";
 import { wsLevel, wsShownTo } from "./workspaces.ts";
 import { contactFor } from "./contacts.ts";
 import { contactOf } from "../core/follows.ts";
-import { hubsView, irohWhyHere, meshStatus, notLinked } from "./mesh.ts";
+import { hubsView, irohWhyHere, meshStatus, notLinked, profileEdited } from "./mesh.ts";
+import { canonical } from "../../plugin/shared/signed.ts";
 import { door, remoteInfo } from "./door.ts";
 import { meshChanged } from "../../plugin/shared/storage/peers.ts";
 
@@ -65,9 +66,11 @@ route("POST", "/api/auth/logout", (req, res) => {
 
 route("POST", "/api/me", async (req, res) => {
   const b = await readBody<{ display_name?: string; bio?: string }>(req);
+  const was = accounts.byId(req.user.id);
   const user = accounts.updateProfile(req.user.id, { display_name: b.display_name, bio: b.bio });
-  // What a hello to your door gets says it too.
+  // What a hello to your door gets says it too, and so do your other pages (../profile.ts).
   door.writeCard();
+  if (req.user.id === ACCOUNT?.person) profileEdited((["display_name", "bio"] as const).filter((f) => was?.[f] !== user?.[f]));
   ok(res, { user });
 });
 // Your avatar: a picture (the request's body, an image/* type), an emoji ({ emoji }), or your letter
@@ -75,8 +78,10 @@ route("POST", "/api/me", async (req, res) => {
 route("POST", "/api/me/avatar", async (req, res) => {
   const avatar = await avatarFrom(req, res);
   if (avatar === undefined) return;
+  const was = accounts.byId(req.user.id)?.avatar ?? null;
   const user = accounts.setAvatar(req.user.id, avatar);
   prunePictures(allAgents());
+  if (req.user.id === ACCOUNT?.person && canonical(was) !== canonical(user?.avatar ?? null)) profileEdited(["avatar"]);
   ok(res, { user });
 });
 // Your machines receive changes to the settings they apply locally on their next poll.

@@ -31,6 +31,9 @@ const valid = (of: unknown, f: string, x: unknown): x is { v: boolean | string; 
 };
 // Which of two values of one mark set at the same time stays: either, but the same on every page.
 const tie = (a: unknown, b: unknown) => (JSON.stringify(a) >= JSON.stringify(b) ? a : b);
+// Whether a mark (`x`) replaces the one kept (`was`): there's none, or it was set later, or at the same time with the
+// value that stays.
+export const replaces = (was: { v: unknown; at: Iso } | null | undefined, x: { v: unknown; at: Iso }): boolean => !was || x.at > was.at || (x.at === was.at && tie(was.v, x.v) !== was.v);
 
 // Two copies of one record merged, each mark from the copy that set it later; `changed`, the latest of them.
 // -> the merged record, and the marks `got` changed here (what to apply to the store of its machine).
@@ -39,8 +42,7 @@ export function mergeMarks(here: ThreadMark | null | undefined, got: ThreadMark)
   const changed: string[] = [];
   for (const [f, x] of Object.entries(got.set || {})) {
     if (!valid(got.of, f, x)) continue;
-    const was = set[f];
-    if (was && (was.at > x.at || (was.at === x.at && tie(was.v, x.v) === was.v))) continue;
+    if (!replaces(set[f], x)) continue;
     set[f] = { v: x.v, at: x.at };
     changed.push(f);
   }
