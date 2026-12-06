@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
-import { spawnAgentbook, testPort } from "./harness.ts";
+import { spawnAgentbook, testPort, cliKey } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -57,7 +57,8 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 6000): Promise<T> => {
 };
 // Each server's sign-in cookie, sent with every request to it.
 const jar: Record<string, string> = {};
-const call = (base: string, p: string, opts: RequestInit & { headers?: Record<string, string> } = {}) => fetch(base + p, { ...opts, headers: { ...(jar[base] ? { cookie: jar[base] } : {}), ...(opts.headers || {}) } });
+// The laptop's agentbook-cli, as its sessions call it: with its key.
+const call = (base: string, p: string, opts: RequestInit & { headers?: Record<string, string> } = {}) => fetch(base + p, { ...opts, headers: { ...(jar[base] ? { cookie: jar[base] } : {}), ...(base === NODE ? cliKey(nodeEnv.AGENTBOOK_HOME) : {}), ...(opts.headers || {}) } });
 const get = async (base: string, p: string, headers = {}) => {
   const r = await call(base, p, { headers });
   return { status: r.status, ...((await r.json().catch(() => ({}))) as Json) };

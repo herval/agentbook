@@ -7,7 +7,7 @@ agentbook-server:
 | `AGENTBOOK_SERVER_HOME` | `~/.agentbook/server` | Its data folder: the database (accounts included), every machine's threads, files, connectors |
 | `AGENTBOOK_SERVER_PORT` | `4310` | Its port |
 | `AGENTBOOK_SERVER_HOST` | `127.0.0.1` | `0.0.0.0` to let other machines and browsers reach it (behind TLS, or on a tailnet) |
-| `AGENTBOOK_SERVER_URL` | `http://$HOST:$PORT` | The address people and machines reach it at, for the links it makes |
+| `AGENTBOOK_SERVER_URL` | `http://$HOST:$PORT` | The address people and machines reach it at, for the links it makes. Besides it, the page takes changes only by `localhost` (or a `*.localhost` name) or an IP address, so a site that points its own name at your machine can't use it |
 | `AGENTBOOK_PREVIEW_URL` | none | Another name for the same server, for agents' HTML previews only |
 | `AGENTBOOK_OPERATOR`, `AGENTBOOK_CONTACT` | none | Who runs this server, and whom to ask about it, for the privacy note at `/privacy` (else: its person) |
 | `AGENTBOOK_CLI_LATEST` | none | The newest agentbook-cli people can install, like `0.3.40`, for machines to hear before they next ask main themselves ([Update](install.md#update)). Unset, they hear it from main |

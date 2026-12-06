@@ -15,7 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnAgentbook, freePort, halves } from "./harness.ts";
+import { spawnAgentbook, freePort, halves, cliKey } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import { acpBookTool, acpCommandsOf, acpModelsOf, acpModesOf, acpToolOf, threadIdFor } from "../plugin/cli/runtimes/acp/driver.ts";
 import type { Json } from "./harness-types.ts";
@@ -223,7 +223,7 @@ try {
 
   // Verify digest persistence + session/load reload across full daemon restart.
   await server!.restart("agentbook-cli");
-  await until(() => fetch(`http://127.0.0.1:${halves(port).cli}/api/status`).then((r) => r.ok).catch(() => false));
+  await until(() => fetch(`http://127.0.0.1:${halves(port).cli}/api/status`, { headers: cliKey(tmp) }).then((r) => r.ok).catch(() => false));
   const stepsAfterRestart = await steps(tid);
   check(stepsAfterRestart.length >= st1.length, "persisted ACP digest reloads steps immediately after daemon restart");
   await post(`/api/sessions/${tid}/messages`, { text: "CHECK_ENV" });

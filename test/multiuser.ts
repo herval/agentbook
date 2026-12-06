@@ -25,7 +25,7 @@ import { Storage } from "../plugin/shared/storage.ts";
 import { createRelay } from "../server/relay.ts";
 import { detailFor, postForOthers, viewFor } from "../server/policy.ts";
 import { checkCommand } from "../plugin/shared/protocol.ts";
-import { spawnAgentbook, testPort } from "./harness.ts";
+import { spawnAgentbook, testPort, cliKey } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import { closeSql, sql } from "./harness-sql.ts";
 import type { Json } from "./harness-types.ts";
@@ -202,8 +202,10 @@ function remote(method: string, p: string, { cookie, body, raw, headers = {}, ba
 const person = (cookie: string) => ({ cookie, get: (p: string, o: { timeout?: number } = {}) => remote("GET", p, { cookie, ...o }), post: (p: string, body: unknown = {}, o: { headers?: Record<string, string> } = {}) => remote("POST", p, { cookie, body, ...o }) });
 type Person = ReturnType<typeof person>;
 // What a machine's own sessions send it (hooks, the MCP server).
+// A machine's agentbook-cli, as its sessions call it: with its key (the hub's front sends its own).
+const homeOf: Record<string, string> = { [A]: path.join(BASE, "alice"), [B]: path.join(BASE, "bob"), [C]: path.join(BASE, "carol") };
 const local = async (base: string, method: string, p: string, body?: unknown) => {
-  const r = await fetch(base + p, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(base + p, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(homeOf[base] ? cliKey(homeOf[base]) : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, ...((await r.json().catch(() => ({}))) as Json) };
 };
 
@@ -368,7 +370,7 @@ try {
   const bobTitlePref = async (enabled: boolean) => {
     await bob.post("/api/me/prefs", { agent_thread_titles: enabled });
     return until(async () => {
-      const r = await fetch(B + "/api/procs/bob-box-1/context");
+      const r = await fetch(B + "/api/procs/bob-box-1/context", { headers: cliKey(path.join(BASE, "bob")) });
       return r.ok && (await r.text()).includes("allows agents to update thread titles") === enabled;
     });
   };

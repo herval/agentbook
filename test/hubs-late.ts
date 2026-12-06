@@ -14,7 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
+import { freePort, spawnAgentbook, spawnTied, cliKey } from "./harness.ts";
 import { fakeRelay } from "./fake-relay.ts";
 import type { MachineLogin } from "../plugin/shared/machine-login.ts";
 import type { Json } from "./harness-types.ts";
@@ -77,7 +77,9 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 10e3): Promise<T> => {
   }
 };
 const jar: Record<string, string> = {};
-const call = (base: string, p: string, opts: RequestInit & { headers?: Record<string, string> } = {}) => fetch(base + p, { ...opts, headers: { ...(jar[base] ? { cookie: jar[base] } : {}), ...(opts.headers || {}) }, signal: AbortSignal.timeout(40e3) });
+// A machine with no page's agentbook-cli, as its sessions call it: with its key.
+const noPage: Record<string, string> = { [D]: "delta", [E]: "epsilon" };
+const call = (base: string, p: string, opts: RequestInit & { headers?: Record<string, string> } = {}) => fetch(base + p, { ...opts, headers: { ...(jar[base] ? { cookie: jar[base] } : {}), ...(noPage[base] ? cliKey(path.join(BASE, noPage[base])) : {}), ...(opts.headers || {}) }, signal: AbortSignal.timeout(40e3) });
 const get = async (base: string, p: string): Promise<Json> => {
   const r = await call(base, p).catch(() => null);
   return r ? { status: r.status, ...((await r.json().catch(() => ({}))) as Json) } : { status: 0 };

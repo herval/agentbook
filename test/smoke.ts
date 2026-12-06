@@ -1180,7 +1180,8 @@ try {
   // own config: one for all its threads, so each call says which thread made it (`_meta.threadId`, Codex 0.166).
   const cxWrote = codexLog().find((e) => e.method === "config/value/write" && e.params.keyPath === "mcp_servers.agentbook");
   const cxAll = cxWrote?.params.value;
-  check(cxAll?.url === `${URL}/api/mcp?agent=codex` && cxAll.default_tools_approval_mode === "approve" && codexLog().some((e) => e.method === "config/mcpServer/reload"), "agentbook puts its tools in Codex's config, so Codex threads it didn't start get them too, the loaded ones at once");
+  const cxAt = cxAll?.url ? new globalThis.URL(cxAll.url) : null;
+  check(cxAt?.origin + cxAt?.pathname === `${URL}/api/mcp` && cxAt.searchParams.get("agent") === "codex" && !!cxAt.searchParams.get("key") && cxAll.default_tools_approval_mode === "approve" && codexLog().some((e) => e.method === "config/mcpServer/reload"), "agentbook puts its tools in Codex's config, so Codex threads it didn't start get them too, the loaded ones at once");
   const allInit = await rpc(cxAll.url, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "codex-mcp-client", version: "0.166.0" } } });
   check(allInit.body.result.instructions.includes("Visual mode is on") && allInit.body.result.instructions.includes("call ab_verdict"), "and with them, what Visual mode is, since those threads get no context from agentbook");
   const meta = (thread) => ({ callId: "c1", threadId: thread, "x-codex-turn-metadata": { thread_id: thread, turn_id: "tu-x" } });

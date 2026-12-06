@@ -18,6 +18,7 @@ import { PROTOCOL } from "../plugin/shared/protocol.ts";
 import { irohServe } from "../plugin/shared/iroh.ts";
 import { EMBEDDED, accounts, log, relay, state, whenRelay } from "./core/state.ts";
 import { PREVIEW_HOST, PUBLIC_ORIGIN, fail, ok, route, routes } from "./core/http.ts";
+import { hostOk } from "../plugin/shared/hosts.ts";
 import type { Req } from "./core/http.ts";
 import { contactsFromFollows } from "./core/follows.ts";
 import { cloud, dashboards, live, news, pushLive, search } from "./core/services.ts";
@@ -148,12 +149,21 @@ function upgraded(req: Req, socket, head, url) {
 // coming from loopback.
 // A peek link carries its own key (and a sandboxed frame couldn't send the cookie anyway).
 const openRoute = (req: Req, url: URL) => url.pathname.startsWith("/api/auth/") || (req.method === "POST" && url.pathname === "/api/devices/start") || (req.method === "GET" && (url.pathname === "/api/devices/poll" || url.pathname === "/api/cli/bundle" || url.pathname === "/api/cli/git" || url.pathname === "/api/health" || url.pathname.startsWith("/api/peek/") || (onPreviewName(req) && url.pathname.startsWith("/api/files/"))));
-// From agentbook's own page: its name as the request has it, or the address people reach it at (AGENTBOOK_SERVER_URL),
-// for a proxy in front that sends its own name as Host. A browser always says where a WebSocket is from.
+// Its own page's origin: the address people reach it at (AGENTBOOK_SERVER_URL), scheme and all; or its name as the
+// request has it, for a proxy in front that sends its own name as Host, when that's a name no other site can take
+// (hostOk): a site that points its own name here (DNS rebinding) is its own origin too. Never that address over the
+// other scheme (http, for a page people reach over https).
+const PUBLIC_AT = new URL(PUBLIC_URL);
+function pageOrigin(origin: string, host: string | undefined) {
+  const o = new URL(origin);
+  if (o.origin === PUBLIC_ORIGIN) return true;
+  if (o.host !== host || !hostOk(host, [PUBLIC_URL])) return false;
+  return !(o.hostname === PUBLIC_AT.hostname && o.protocol !== PUBLIC_AT.protocol);
+}
+// From agentbook's own page (pageOrigin). A browser always says where a WebSocket is from.
 function ownOrigin(req: Req) {
   try {
-    const o = new URL(req.headers.origin || "");
-    return o.host === req.headers.host || o.origin === PUBLIC_ORIGIN;
+    return pageOrigin(req.headers.origin || "", req.headers.host);
   } catch {
     return false;
   }
@@ -163,10 +173,7 @@ function sameSite(req: Req) {
   const origin = req.headers.origin;
   if (origin && origin !== "null") {
     try {
-      // Its own name, as the request has it, or the address people reach it at (AGENTBOOK_SERVER_URL), for a proxy
-      // in front that sends its own name as Host.
-      const o = new URL(origin);
-      if (o.host !== req.headers.host && o.origin !== PUBLIC_ORIGIN) return false;
+      if (!pageOrigin(origin, req.headers.host)) return false;
     } catch {
       return false;
     }

@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnAgentbook, testPort } from "./harness.ts";
+import { spawnAgentbook, testPort, cliKey } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -38,8 +38,9 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 6000): Promise<T> => {
   }
   return null;
 };
+// alice's laptop runs agentbook-cli alone, with no front to send its key: what calls it as her threads do sends it.
 async function req(base: string, method: string, p: string, { body, cookie }: { body?: unknown; cookie?: string } = {}): Promise<Json> {
-  const r = await fetch(base + p, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(base + p, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}), ...(base === A ? cliKey(path.join(BASE, "alice")) : {}) }, body: body ? JSON.stringify(body) : undefined });
   const text = await r.text();
   let data: Json = {};
   try {

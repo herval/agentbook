@@ -185,7 +185,7 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
       const [name, first] = [...peers.entries()][0] || [];
       if (first?.uplink !== main) {
         main = first?.uplink || null;
-        cli.setUplink(main, first?.site || null);
+        cli.setUplink(main, first?.site || null, true);
         if (first) log(`its sessions ask ${name}'s page what only a page knows (tasks, pages, the feed)`);
       }
     }

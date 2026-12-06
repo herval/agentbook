@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnAgentbook, testPort } from "./harness.ts";
+import { spawnAgentbook, testPort, cliKey } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "plugin");
@@ -50,7 +50,8 @@ const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT)
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_FILES"]) delete env[k];
 
 async function req(method: string, p: string, { body, cookie, base = URL }: { body?: unknown; cookie?: string; base?: string } = {}): Promise<Json> {
-  const r = await fetch(base + p, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  // As this machine's sessions call its agentbook-cli, with its key: once on a hub, it runs alone, with no front to send it.
+  const r = await fetch(base + p, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}), ...(base === URL ? cliKey(HOME) : {}) }, body: body ? JSON.stringify(body) : undefined });
   const buf = Buffer.from(await r.arrayBuffer());
   let data: Json = {};
   try {

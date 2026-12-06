@@ -10,7 +10,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { fakeRelay } from "./fake-relay.ts";
-import { poolPort, spawnTied, testPort } from "./harness.ts";
+import { poolPort, spawnTied, testPort, cliKey } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
 const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : ["google-chrome", "chromium", "chromium-browser"].map((p) => spawnSync("which", [p], { encoding: "utf8" }).stdout.trim()).find(Boolean));
@@ -97,7 +97,7 @@ async function startFresh(label: string, portBase: number) {
   await until(async () => (await fetch(`${page}/`)).ok);
   const started = (await (await fetch(`${page}/api/first-run/start`, { method: "POST", headers: { origin: page } })).json()) as Json;
   relay.approve(started.code);
-  const cliStatus = async () => (await (await fetch(`http://127.0.0.1:${cliPort}/api/status`)).json()) as Json;
+  const cliStatus = async () => (await (await fetch(`http://127.0.0.1:${cliPort}/api/status`, { headers: cliKey(root) })).json()) as Json;
   const handed = await until(async () => {
     const s = await cliStatus();
     return s.pid && s.pid !== daemon.pid && s.page === page ? s : null;

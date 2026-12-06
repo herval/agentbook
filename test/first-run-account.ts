@@ -8,12 +8,13 @@
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fakeRelay } from "./fake-relay.ts";
 import { usersIn } from "../plugin/shared/storage/before.ts";
-import { poolPort, spawnTied, testPort } from "./harness.ts";
+import { poolPort, spawnTied, testPort, cliKey } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -46,7 +47,7 @@ const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_ROOT: ROOT, AGENTBOOK
 for (const k of ["AGENTBOOK_HOME", "AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "CLAUDE_JOB_DIR", "AGENTBOOK_TEST_PEOPLE"]) delete env[k];
 
 const pids = new Set<number>();
-const cliStatus = async () => (await (await fetch(`http://127.0.0.1:${CLI}/api/status`)).json()) as Json;
+const cliStatus = async () => (await (await fetch(`http://127.0.0.1:${CLI}/api/status`, { headers: cliKey(ROOT) })).json()) as Json;
 const gone = async (pid: number) => {
   try {
     process.kill(pid, "SIGTERM");
@@ -90,6 +91,14 @@ try {
   check(outside().length === 0 && !fs.existsSync(path.join(ROOT, "accounts")) && nobody(), `with nothing of an account written yet (${outside().join(", ")})`);
 
   check((await fetch(PAGE + "/api/first-run/start", { method: "POST", headers: { origin: "https://evil.example" } })).status === 403, "another site can't start it");
+  // A site that points its own name at this machine (DNS rebinding) is its own origin there: its name in Host gives it away.
+  const rebound = (p: string, method = "GET") => new Promise<number>((resolve) => {
+    const u = new URL(PAGE + p);
+    const r = http.request({ host: u.hostname, port: u.port, path: u.pathname, method, headers: { host: `evil.example:${u.port}`, origin: `http://evil.example:${u.port}` } }, (res) => (res.resume(), resolve(res.statusCode || 0)));
+    r.on("error", () => resolve(0));
+    r.end();
+  });
+  check((await rebound("/api/first-run/start", "POST")) === 421 && (await rebound("/api/first-run/status")) === 421 && (await rebound("/")) === 421, "nor one that points its own name here: not the button, nor a login's code");
   const started = (await (await fetch(PAGE + "/api/first-run/start", { method: "POST", headers: { origin: PAGE } })).json()) as Json;
   check(/^[B-Z]{4}-[B-Z]{4}$/.test(started.code) && String(started.url).startsWith(`${relay.url}/link?code=`), "its button opens the relay's page, with the code to check");
   const again = (await (await fetch(PAGE + "/api/first-run/start", { method: "POST" })).json()) as Json;

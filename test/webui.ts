@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fakeRelay } from "./fake-relay.ts";
-import { freePort, spawnTied } from "./harness.ts";
+import { freePort, spawnTied, cliKey } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
@@ -54,7 +54,8 @@ const check = (cond: unknown, label: string): void => {
 };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const agentbook = (...args: string[]) => spawnSync(path.join(REPO, "bin", "agentbook"), args, { env, encoding: "utf8", timeout: 90e3 });
-const get = (port: number, route: string): Promise<Json> => fetch(`http://127.0.0.1:${port}${route}`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => null);
+// agentbook-cli's own routes, with its key, as its hooks and tools call them.
+const get = (port: number, route: string): Promise<Json> => fetch(`http://127.0.0.1:${port}${route}`, { headers: cliKey(env.AGENTBOOK_HOME), signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => null);
 const pidOn = (port: number) => spawnSync("lsof", ["-ti", `tcp:${port}`, "-sTCP:LISTEN"], { encoding: "utf8" }).stdout.trim();
 async function until<T>(fn: () => Promise<T>, ms = 10e3) {
   let v: T;

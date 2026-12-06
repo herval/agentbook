@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fakeRelay } from "./fake-relay.ts";
-import { halves, spawnAgentbook, spawnTied, testPort } from "./harness.ts";
+import { halves, spawnAgentbook, spawnTied, testPort, cliKey } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 import { createVerifier } from "../plugin/shared/relay-verify.ts";
 
@@ -94,7 +94,7 @@ async function up() {
   }
 }
 const running: ReturnType<typeof spawnAgentbook>[] = [];
-const cliStatus = async () => (await (await fetch(`http://127.0.0.1:${halves(PORT).cli}/api/status`).catch(() => null))?.json().catch(() => null)) as Json | null;
+const cliStatus = async () => (await (await fetch(`http://127.0.0.1:${halves(PORT).cli}/api/status`, { headers: cliKey(path.join(BASE, "home")) }).catch(() => null))?.json().catch(() => null)) as Json | null;
 
 try {
   // ---------- agentbook login ----------

@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { halves, spawnAgentbook, TEST_PEOPLE, testPort } from "./harness.ts";
+import { halves, spawnAgentbook, TEST_PEOPLE, testPort, cliKey } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
 const PORT = testPort(7500);
@@ -53,7 +53,7 @@ try {
   check(oscar.user?.role === "admin", "…and its person, as the first account was");
   const me = await req("GET", "/api/auth/me", { cookie: oscar.cookie });
   check(me.user?.id === oscar.user?.id, "…signed in");
-  const status = (await (await fetch(`http://127.0.0.1:${halves(PORT).cli}/api/status`)).json()) as Json;
+  const status = (await (await fetch(`http://127.0.0.1:${halves(PORT).cli}/api/status`, { headers: cliKey(homes[0]) })).json()) as Json;
   check(status.server && status.connected, "its machine logged in as them before the test heard back");
 
   const bo = await req("POST", "/api/auth/test-person", { body: { username: "bo" } });

@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnAgentbook, testPort } from "./harness.ts";
+import { spawnAgentbook, testPort, cliKey } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -44,7 +44,8 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   }
 };
 let COOKIE = "";
-const raw = (base: string, p: string, opts: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {}) => fetch(base + p, { ...opts, headers: { ...(opts.headers || {}), ...(base === HUB && COOKIE ? { cookie: COOKIE } : {}) } });
+// The laptop's agentbook-cli, as its sessions call it: with its key.
+const raw = (base: string, p: string, opts: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {}) => fetch(base + p, { ...opts, headers: { ...(opts.headers || {}), ...(base === HUB && COOKIE ? { cookie: COOKIE } : {}), ...(base === LAP ? cliKey(lapEnv.AGENTBOOK_HOME) : {}) } });
 const get = async (base: string, p: string): Promise<Json> => {
   const r = await raw(base, p);
   const data: Json = await r.json().catch(() => ({}));

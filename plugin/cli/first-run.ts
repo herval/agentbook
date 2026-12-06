@@ -6,6 +6,7 @@
 // The machine's own port stays agentbook-cli's (main.ts), which tells its sessions it isn't logged in.
 
 import http from "node:http";
+import { hostOk } from "../shared/hosts.ts";
 import { relayUrl } from "../shared/machine-login.ts";
 import { relayLogin } from "./relay-login.ts";
 
@@ -78,7 +79,10 @@ export function serveFirstRun({ port, host = "127.0.0.1", home, root, log, onLin
   };
   const relayHost = new URL(relayUrl()).host;
   // What the browser asked for began here: its own origin, or none (a form a page elsewhere posts has one).
-  const sameOrigin = (req: http.IncomingMessage) => !req.headers.origin || req.headers.origin === `http://${req.headers.host}`;
+  const sameOrigin = (req: http.IncomingMessage) => (!req.headers.origin || req.headers.origin === `http://${req.headers.host}`) && [undefined, "same-origin", "none"].includes(req.headers["sec-fetch-site"] as string | undefined);
+  // Asked by this machine's own name (hostOk): a site whose own name it pointed here (DNS rebinding) is its own origin
+  // too, and would get the login's code, for its account.
+  const named = [process.env.AGENTBOOK_SERVER_URL];
 
   // One login at a time: a second click while one waits is the same one.
   function start(): Promise<Waiting> {
@@ -115,6 +119,7 @@ export function serveFirstRun({ port, host = "127.0.0.1", home, root, log, onLin
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url || "/", "http://x");
+    if (!hostOk(req.headers.host, named)) return json(res, 421, { error: "Open this machine's page by its own address: http://127.0.0.1, or localhost." });
     if (url.pathname === "/api/health") return json(res, 200, { ok: true, name: "agentbook", firstRun: true });
     if (url.pathname === "/api/first-run/status") return json(res, 200, { state, ...(waiting ? { code: waiting.code } : {}), ...(error ? { error } : {}) });
     if (url.pathname === "/api/first-run/start") {

@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { freePort, halves, spawnAgentbook } from "./harness.ts";
+import { freePort, halves, spawnAgentbook, cliKey } from "./harness.ts";
 import { createStore, type Store } from "../plugin/shared/store.ts";
 import { createUplink } from "../plugin/cli/uplink.ts";
 import type { Json } from "./harness-types.ts";
@@ -241,10 +241,10 @@ try {
     const URL_ = `http://127.0.0.1:${PORT}`;
     const CLI = `http://127.0.0.1:${halves(PORT).cli}`;
     // Straight to the CLI: the harness's front waits for what a signed-out machine can't send.
-    const status = (): Promise<Json> => fetch(`${CLI}/api/status`).then((r) => r.json(), () => null);
+    const status = (): Promise<Json> => fetch(`${CLI}/api/status`, { headers: cliKey(HOME) }).then((r) => r.json(), () => null);
     const hook = (event: string, input: Record<string, unknown>) => spawnSync(process.execPath, [path.join(ROOT, "hooks", "hook.ts"), event], { input: JSON.stringify({ session_id: "s-1", cwd: BASE, ...input }), env: { ...env, AGENTBOOK_URL: CLI, AGENTBOOK_PORT: String(halves(PORT).cli), AGENTBOOK_PID: "930201" }, encoding: "utf8", timeout: 20000 }).stdout;
     const contextOf = (out: string) => JSON.parse(out || "{}").hookSpecificOutput?.additionalContext || "";
-    const ask = (name: string, args: Record<string, unknown>): Promise<Json> => fetch(`${CLI}/api/mcp?proc=${os.hostname().split(".")[0]}-930201`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }).then((r) => r.json());
+    const ask = (name: string, args: Record<string, unknown>): Promise<Json> => fetch(`${CLI}/api/mcp?proc=${os.hostname().split(".")[0]}-930201`, { method: "POST", headers: { "content-type": "application/json", ...cliKey(HOME) }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }).then((r) => r.json());
     try {
       check(await until(async () => (await fetch(`${URL_}/api/health`).catch(() => null))?.ok, 20e3), "(a server and a machine start)");
       await fetch(`${URL_}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "tester" }) });
@@ -284,7 +284,7 @@ try {
     const CLI = `http://127.0.0.1:${halves(PORT).cli}`;
     // Asked again once on a failed connection: an idle one the CLI closes as it's reused fails (ECONNRESET), and this one
     // waits seconds on hooks between asks.
-    const ask = (): Promise<Json> => fetch(`${CLI}/api/status`).then((r) => r.json(), () => null);
+    const ask = (): Promise<Json> => fetch(`${CLI}/api/status`, { headers: cliKey(HOME) }).then((r) => r.json(), () => null);
     const status = async () => (await ask()) ?? (await ask());
     // The proxy below runs in this process, so nothing here may block it: what's run is run without waiting on it.
     const run = (args: string[], { input = "", env: more = {} }: { input?: string; env?: Record<string, string> } = {}) =>

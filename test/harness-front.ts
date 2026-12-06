@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { isSessionRoute } from "../plugin/cli/daemon.ts";
 import { allowNetFlags } from "../plugin/lib/node-flags.ts";
-import { type Half, machineOnly as isMachineOnly } from "./harness.ts";
+import { type Half, cliKey, machineOnly as isMachineOnly } from "./harness.ts";
 import { STRIPPED } from "./harness-strip.ts";
 import type { CliStatus } from "./harness-types.ts";
 
@@ -214,7 +214,7 @@ async function linkCli(cookie: string) {
   }
   say("the CLI didn't connect");
 }
-const status = (): Promise<CliStatus | null> => fetch(`http://127.0.0.1:${cliPort}/api/status`).then((r) => r.json() as Promise<CliStatus>).catch(() => null);
+const status = (): Promise<CliStatus | null> => fetch(`http://127.0.0.1:${cliPort}/api/status`, { headers: cliKey(home) }).then((r) => r.json() as Promise<CliStatus>).catch(() => null);
 // Connected to its server with nothing left to send (or not logged in at all).
 async function linked() {
   const st = await status();
@@ -244,6 +244,8 @@ function proxy(req: http.IncomingMessage, res: http.ServerResponse) {
   if (toCli) {
     if (ownHost(headers.host)) headers.host = headers.host.replace(`:${port}`, `:${cliPort}`);
     if (headers.origin && ownHost(headers.origin.replace(/^https?:\/\//, ""))) headers.origin = headers.origin.replace(`:${port}`, `:${cliPort}`);
+    // A test calls as the machine's own hooks and tools do, with its key (test/local-key.ts has what goes without).
+    if (!headers["x-agentbook-key"] && !headers["x-agentbook-auth"]) Object.assign(headers, cliKey(home));
   }
   // A browser signing in to a demo (test/demo.ts prints the link): as the tests make people, then to the page.
   if (!toCli && req.method === "GET" && url.pathname === "/test-sign-in") return signInBrowser(url.searchParams.get("as") || "", res);

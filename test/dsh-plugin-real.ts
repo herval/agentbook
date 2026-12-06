@@ -147,6 +147,7 @@ try {
   const dshEnv: NodeJS.ProcessEnv = { ...process.env, DSH_HOME, DEEPSEEK_API_KEY: "fixture-key", DEEPSEEK_BASE_URL: BASE, DSH_TELEMETRY_DISABLED: "1", PATH: [found.node && path.dirname(found.node), process.env.PATH].filter(Boolean).join(path.delimiter) };
   for (const k of Object.keys(dshEnv)) if (k.startsWith("AGENTBOOK_")) delete dshEnv[k];
   dshEnv.AGENTBOOK_URL = URL; // where the plugin finds agentbook: this test's, never this machine's own
+  dshEnv.AGENTBOOK_HOME = HOME; // and the key it signs with, as it reads it from ~/.agentbook on a person's machine
   spawnSync(found.bin, ["--profile", "acp", "--dump-default-config"], { env: dshEnv, stdio: "ignore", timeout: 60e3 });
   // Added as you'd add it (`dsh plugin add`, which runs pnpm in the profile's folder), else by path in the overlay.
   const added = spawnSync("pnpm", ["--version"], { stdio: "ignore" }).status === 0 && spawnSync(found.bin, ["plugin", "--profile", "acp", "add", `file:${path.dirname(PLUGIN)}`], { env: dshEnv, encoding: "utf8", timeout: 120e3 }).status === 0;

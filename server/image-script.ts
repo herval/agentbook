@@ -143,6 +143,33 @@ const AS_ROOT = `sudo ${LIB}/node ${LIB}/plugin/cli/main.mjs`;
 // Where a machine's code lives, and the group that owns it (as plugin/cli/seats.ts has them).
 const WORK = "/work";
 const WORK_GROUP = "agentbook-work";
+// Who a repo's part runs as: a user of its own with no sudo, in /work's group and nothing else. Every seat can change
+// what's in /work (a repo's .git/config and hooks, its package.json, the folder itself, for a link elsewhere), so git
+// and a repo's install there run what any seat wrote: as `user`, who has sudo, that would be root for every seat. Its
+// name starts with "_", which no seat's can (plugin/cli/seats.ts, checkName).
+const BUILDER = "_agentbook-build";
+const BUILDER_HOME = "/var/lib/agentbook-build";
+// What a repo's part runs as BUILDER, with D (its folder in /work), URL, BRANCH, AGENTBOOK_GIT and INSTALL in its
+// environment: clone it or pull it, run its install, and make what it made everyone's on the machine to change. What
+// anyone else made there stays as they left it.
+export const REPO_STEPS = `umask 002
+g() { git -c safe.directory='*' -c core.hooksPath=/dev/null "$@"; }
+if [ -d "$D/.git" ]; then
+  g -C "$D" pull --ff-only || true
+else
+  mkdir -p "$D"
+  if [ -n "$AGENTBOOK_GIT" ]; then
+    g -c credential.helper= -c credential.helper='!f() { test "$1" = get && curl -fsS "$AGENTBOOK_GIT"; }; f' clone -c core.sharedRepository=group \${BRANCH:+--branch "$BRANCH"} "$URL" "$D"
+  else
+    g clone -c core.sharedRepository=group \${BRANCH:+--branch "$BRANCH"} "$URL" "$D"
+  fi
+fi
+cd "$D"
+bash -eo pipefail -c "$INSTALL"
+chgrp -R ${WORK_GROUP} . 2>/dev/null || true
+chmod -R g+rwX . 2>/dev/null || true
+find . -type d -user "$(id -u)" -exec chmod g+s {} + 2>/dev/null || true
+`;
 
 // The Node agentbook-cli itself runs on there, by nvm's name for it.
 const AGENTBOOK_NODE = "24";
@@ -214,11 +241,13 @@ export function scriptFor(def: ImageDef, { version = "", bundle, git = null, tit
       `agentbook${version ? ` ${version}` : ""}`,
       `
 sudo mkdir -p /etc/agentbook
-curl -fsSL --retry 3 ${q(bundle)} -o /tmp/agentbook.tgz
+# A file of its own (mktemp): /tmp is everyone's on a shared machine, and what's in it goes where only root writes.
+T="$(mktemp)"
+curl -fsSL --retry 3 ${q(bundle)} -o "$T"
 sudo rm -rf ${LIB}.new
 sudo mkdir -p ${LIB}.new
-sudo tar -xzf /tmp/agentbook.tgz -C ${LIB}.new
-rm -f /tmp/agentbook.tgz
+sudo tar -xzf "$T" -C ${LIB}.new
+rm -f "$T"
 # agentbook-cli runs on a Node of its own, new enough for it (it needs node:sqlite), whatever version the image picks
 # as every shell's default: that one may be older, for the code people work on. A copy, beside the code, so that
 # only root can change what every seat runs.
@@ -291,25 +320,12 @@ AGENTBOOK_EOF
     add(
         `${r.repo}${r.install ? `: ${r.install}` : ""}`,
         `
-umask 002
-D=${q(`${WORK}/${dir}`)}
-URL=${q(`https://github.com/${r.repo}.git`)}
-if [ -d "$D/.git" ]; then
-  git -C "$D" pull --ff-only || true
-else
-  sudo install -d -o "$USER" -g ${WORK_GROUP} -m 2775 "$D"
-  if [ -n "$AGENTBOOK_GIT" ]; then
-    git -c credential.helper= -c credential.helper='!f() { test "$1" = get && curl -fsS "$AGENTBOOK_GIT"; }; f' clone -c core.sharedRepository=group${r.branch ? ` --branch ${q(r.branch)}` : ""} "$URL" "$D"
-  else
-    git clone -c core.sharedRepository=group${r.branch ? ` --branch ${q(r.branch)}` : ""} "$URL" "$D"
-  fi
-fi
-cd "$D"
-${r.install || DEPS}
-# Everyone on the machine can change it, whoever made each file.
-sudo chgrp -R ${WORK_GROUP} "$D"
-sudo chmod -R g+rwX "$D"
-sudo find "$D" -type d -exec chmod g+s {} +
+id -u ${BUILDER} >/dev/null 2>&1 || sudo useradd --system --user-group --create-home --home-dir ${BUILDER_HOME} --shell /usr/sbin/nologin ${BUILDER}
+sudo usermod --append --groups ${WORK_GROUP} ${BUILDER}
+E=(PATH="$PATH" D=${q(`${WORK}/${dir}`)} URL=${q(`https://github.com/${r.repo}.git`)} BRANCH=${q(r.branch || "")} AGENTBOOK_GIT="\${AGENTBOOK_GIT:-}" INSTALL=${q(r.install || DEPS)})
+# The machine's Rust toolchains are this home's, as every seat's are.
+[ -d "$HOME/.rustup" ] && E+=(RUSTUP_HOME="$HOME/.rustup")
+sudo -u ${BUILDER} -H env "\${E[@]}" bash -eo pipefail -c ${q(REPO_STEPS)}
 `,
       "repos",
     );
@@ -318,10 +334,10 @@ sudo find "$D" -type d -exec chmod g+s {} +
   if (def.steps.trim())
     add(
         "your steps",
-        `cat > /tmp/agentbook-steps.sh <<'AGENTBOOK_STEPS_EOF'\n${def.steps
+        `S="$(mktemp)"\ncat > "$S" <<'AGENTBOOK_STEPS_EOF'\n${def.steps
           .split("\n")
           .filter((l) => l.trim() !== "AGENTBOOK_STEPS_EOF")
-          .join("\n")}\nAGENTBOOK_STEPS_EOF\nbash -eo pipefail /tmp/agentbook-steps.sh\nrm -f /tmp/agentbook-steps.sh`,
+          .join("\n")}\nAGENTBOOK_STEPS_EOF\nbash -eo pipefail "$S"\nrm -f "$S"`,
     );
   // Where the tools are, as this user's own shells find them, for every seat's PATH: this home's folders first, as
   // here. Written by root, since what's in it runs as everyone on the machine.

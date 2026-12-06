@@ -302,7 +302,18 @@ const ownerSigns = (uid: string) => [...relay.devices.values()].some((D) => owne
 function okEnvelope(r: Routine, c: RoutineCode, use: boolean): RoutineOkEnvelope {
   const pages = r.kind === "agent" ? routineLinks(routineState(), r).filter((l) => l.kind === "page" && state.pages[l.id]).map((l) => ({ id: l.id, title: str(state.pages[l.id].title, 120) })) : [];
   const root = r.kind === "agent" ? routineRootOf(r, c) : null;
-  return { v: 1, kind: "routine.ok", rid: r.id, version: c.v, name: str(r.name, 200), use: !!use, hash: digestOf(routineRunnable(c)), ...(root ? { root } : {}), ...(pages.length ? { pages } : {}) };
+  return { v: 1, kind: "routine.ok", rid: r.id, version: c.v, name: str(r.name, 200), use: !!use, hash: digestOf(routineRunnable(c)), ...(root ? { root } : {}), ...(pages.length ? { pages } : {}), ...(r.kind === "agent" ? okWhere(r, c) : {}) };
+}
+// Where an agent routine's runs go, for its OK to name (its machine checks them, gate.ts): the machine, as it signs
+// for itself, and its agent there, or its thread. A server that keeps the OK can't run its prompt anywhere else.
+function okWhere(r: Routine, c: RoutineCode): { machine?: string; agent?: string; post?: string } {
+  const at = (D: Device) => (signingOf(D)?.machine ? { machine: signingOf(D).machine } : {});
+  if (r.thread) {
+    const p = postRef(r.thread);
+    return p ? { ...at(p.D), post: p.local } : {};
+  }
+  const a = agentRef(c.agent || r.agent || "");
+  return a ? { ...at(a.D), agent: a.local } : {};
 }
 // The folder an agent routine's version runs in: none for an agent that works in its own workspace, whatever the
 // version says (one an OpenClaw thread wrote kept that workspace's path on the gateway's machine).

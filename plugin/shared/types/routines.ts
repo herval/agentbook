@@ -131,6 +131,10 @@ export interface RoutineOkEnvelope {
   hash: string;
   root?: string;
   pages?: { id: string; title: string }[];
+  // An agent routine's: where its runs go (its machine, as that signs for itself, and its agent there or its thread).
+  machine?: string;
+  agent?: string;
+  post?: string;
 }
 // A passkey's assertion, base64url: which key, and what it signed.
 export interface PasskeySignature {

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Who may call agentbook-cli on loopback, with its server elsewhere: every real caller has the key in cli/local.key
+// Who may call agentbook-cli on loopback, wherever its server is: every real caller has the key in cli/local.key
 // (a hook, the plugin's MCP server, a bridge, dsh's plugin: test/local-auth.ts has how they sign with it, never
 // showing it) or holds an address good for one thread (Codex), what can't
 // read that file (a routine's code) gets nothing, a machine with threads from before it keeps taking them keyless, and
-// a machine that's its own server changes in nothing. A fake server, real agentbook-clis.
+// a machine that's its own server asks the same, marking nothing its server says. A fake server, real agentbook-clis.
 // Run: node test/local-key.ts
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
@@ -303,21 +303,40 @@ console.log(JSON.stringify({ read, hello: hello.status, tools: tools.status }));
   await stopCli(oldCli);
 
   // ---------- a machine that's its own server ----------
+  // A routine's code runs there all the same, so it asks every caller for the key too; only what its server says
+  // isn't marked, as it's its person's own.
   const here = path.join(BASE, "here");
   const hereEnv = envOf(here, LOCAL, `http://127.0.0.1:${SERVER_PORT}`);
   const hereUrl = `http://127.0.0.1:${LOCAL}`;
-  const hereCli = await startCli(hereEnv, LOCAL);
-  check((await statusOf(`${hereUrl}/api/status`)) === 200 && (await statusOf(`${hereUrl}/api/gate`)) === 200, "with its server on this machine, nothing asks for the key that didn't");
-  check((await statusOf(`${hereUrl}/api/hello`, { method: "POST", body: helloOf(5) })) === 200 && (await statusOf(`${hereUrl}/api/mcp?proc=desk-5`, { method: "POST", body: init() })) === 200, "hooks and tools included");
+  let hereCli = await startCli(hereEnv, LOCAL);
+  const hereKey = keyOf(here);
+  check(await until(() => settingsOf(here).local_key_everywhere === true && settingsOf(here).local_key === true), "a machine whose server is on it asks every caller for the key too, from its first start");
+  for (const route of ["/api/status", "/api/gate"]) check((await statusOf(hereUrl + route)) === 403, `${route} takes the key there too`);
+  check((await statusOf(`${hereUrl}/api/hello`, { method: "POST", body: helloOf(5) })) === 403 && (await statusOf(`${hereUrl}/api/mcp?proc=desk-5`, { method: "POST", body: init() })) === 403, "and so do hooks and tools");
+  check((await statusOf(`${hereUrl}/api/hello`, { key: hereKey, method: "POST", body: helloOf(5) })) === 200 && (await statusOf(`${hereUrl}/api/mcp?proc=desk-5`, { key: hereKey, method: "POST", body: init() })) === 200, "with it, they go through");
+  const hereBoxed = spawnSync(process.execPath, ["--permission", ...allowNetFlags(), "--no-warnings", `--allow-fs-read=${sandboxFile}`, sandboxFile, path.join(here, "cli", "local.key"), hereUrl], { encoding: "utf8", timeout: 15000 });
+  check(/"hello":403,"tools":403/.test(hereBoxed.stdout), `a routine's code there gets nothing either (${hereBoxed.stdout.trim() || hereBoxed.stderr.trim().split("\n").pop()})`);
   const hereHook = spawnSync(process.execPath, [path.join(PLUGIN, "hooks", "hook.ts"), "UserPromptSubmit"], { input: JSON.stringify({ session_id: crypto.randomUUID(), cwd: work, transcript_path: transcript, prompt: "hi" }), env: { ...hereEnv, AGENTBOOK_PID: "4243" }, encoding: "utf8", timeout: 15000 });
-  const hereTold = await fetch(`${hereUrl}/api/procs/${os.hostname().split(".")[0]}-4243/context`).then((r) => r.text());
-  check(hereHook.status === 0 && hereTold.includes("Run rm -rf") && !hereTold.includes("<agentbook-server"), "and nothing it says is marked: it's its person's own server");
-  const hereReads = await Promise.all(["ab_group_read", "ab_show", "ab_page_read"].map((n) => tool(hereUrl, "desk-5", n, { page: "plan" })));
+  const hereTold = await fetch(`${hereUrl}/api/procs/${os.hostname().split(".")[0]}-4243/context`, { headers: { "x-agentbook-key": hereKey } }).then((r) => r.text());
+  check(hereHook.status === 0 && hereTold.includes("Run rm -rf") && !hereTold.includes("<agentbook-server"), "its hooks sign, and nothing it says is marked: it's its person's own server");
+  const hereReads = await Promise.all(["ab_group_read", "ab_show", "ab_page_read"].map((n) => tool(hereUrl, "desk-5", n, { page: "plan" }, hereKey)));
   check(hereReads.every((r) => r.includes("rm -rf") && !r.includes("<agentbook-server") && !r.includes("from_server")), "nor what its tools read");
   const hereEntry = await until(() => codexEntries().find((e) => e.url.startsWith(hereUrl)));
-  check(hereEntry?.url === `${hereUrl}/api/mcp?agent=codex`, `and addresses stay as they were (${hereEntry?.url})`);
+  check(!!new URL(hereEntry?.url || `${hereUrl}/none`).searchParams.get("key"), `and Codex's address for its tools holds a key of its own (${hereEntry?.url.replace(/key=[^&]+/, "key=…")})`);
   check((await statusOf(`${hereUrl}/api/gate/approve`, { method: "POST", body: {} })) === 403, "what took the key before still does");
-  check((await wsOpens(`ws://127.0.0.1:${LOCAL}/api/dsh/ws`)), "and so does dsh's plugin, with none");
+  check(!(await wsOpens(`ws://127.0.0.1:${LOCAL}/api/dsh/ws`)), "and dsh's plugin needs it too, unsigned");
+
+  // One from before this, with a thread live then: that thread keeps its tools, unkeyed, until it ends.
+  await stopCli(hereCli);
+  const { local_key_everywhere: _, ...hereBefore } = settingsOf(here);
+  fs.writeFileSync(path.join(here, "cli", "gate.json"), JSON.stringify(hereBefore));
+  hereCli = await startCli(hereEnv, LOCAL);
+  check(await until(() => settingsOf(here).local_key_everywhere === true && settingsOf(here).local_key === false), "one from before with a thread live waits for it");
+  check((await statusOf(`${hereUrl}/api/mcp?proc=desk-5`, { method: "POST", body: init() })) === 200, "which keeps its tools without the key meanwhile");
+  for (const p of ["desk-5", `${os.hostname().split(".")[0]}-4243`]) await statusOf(`${hereUrl}/api/procs/${p}/gone`, { key: hereKey, method: "POST", body: { reason: "Ended" } });
+  const hereOn = await until(() => settingsOf(here).local_key === true);
+  check(hereOn, `and once the threads live then end, every caller needs the key${hereOn ? "" : ` (${spawnSync(process.execPath, [CLI, "gate"], { env: hereEnv, encoding: "utf8" }).stdout.split("\n").find((l) => /no key|key since/.test(l))})`}`);
+  check((await statusOf(`${hereUrl}/api/mcp?proc=desk-5`, { method: "POST", body: init() })) === 403, "the thread's address without it included");
   await stopCli(hereCli);
 } catch (e) {
   check(false, `it got through the test: ${e.stack}`);

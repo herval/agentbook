@@ -181,6 +181,7 @@ try {
   const dshEnv: NodeJS.ProcessEnv = { ...process.env, DSH_HOME, DEEPSEEK_API_KEY: "fixture-key", DEEPSEEK_BASE_URL: BASE, DSH_TELEMETRY_DISABLED: "1", PAGE_PORT: String(pagePort), PATH: [found.node && path.dirname(found.node), process.env.PATH].filter(Boolean).join(path.delimiter) };
   for (const k of Object.keys(dshEnv)) if (k.startsWith("AGENTBOOK_")) delete dshEnv[k];
   dshEnv.AGENTBOOK_URL = URL; // where the plugin finds agentbook: this test's, never this machine's own
+  dshEnv.AGENTBOOK_HOME = HOME; // and the key it signs with, as it reads it from ~/.agentbook on a person's machine
   spawnSync(found.bin, ["--profile", "web", "--dump-default-config"], { env: dshEnv, stdio: "ignore", timeout: 60e3 });
   const patch = path.join(HOME, "agentbook.patch.yml");
   fs.writeFileSync(

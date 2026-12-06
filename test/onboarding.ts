@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fakeRelay } from "./fake-relay.ts";
-import { poolPort, spawnTied, testPort } from "./harness.ts";
+import { poolPort, spawnTied, testPort, cliKey } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -74,7 +74,7 @@ const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_ROOT: ROOT, AGENTBOOK
 for (const k of ["AGENTBOOK_HOME", "AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "CLAUDE_JOB_DIR", "AGENTBOOK_TEST_PEOPLE"]) delete env[k];
 
 const pids = new Set<number>();
-const cliStatus = async () => (await (await fetch(`http://127.0.0.1:${CLI}/api/status`)).json()) as Json;
+const cliStatus = async () => (await (await fetch(`http://127.0.0.1:${CLI}/api/status`, { headers: cliKey(ROOT) })).json()) as Json;
 const jar = new Map<string, string>();
 const get = async (url: string, init: RequestInit = {}) => {
   const r = await fetch(url, { redirect: "manual", ...init, headers: { ...(init.headers as Record<string, string>), cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; ") } });

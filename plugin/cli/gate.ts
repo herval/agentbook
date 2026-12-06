@@ -9,11 +9,12 @@
 //
 // `redact`: what goes up to its server has its secrets replaced with [redacted] (redact.ts); false sends them as
 // they are (a server that is this machine). `folders` are shared on top of what's shared without being told (the clone folder, and the checkouts its agents
-// worked in); `never` are kept out even then (agentbook-cli deny). `local_key`: with its server elsewhere, whether every
+// worked in); `never` are kept out even then (agentbook-cli deny). `local_key`: whether every
 // caller on this machine shows the key in cli/local.key, not only agentbook-cli (daemon.ts, keyRefused). It starts on
 // a new machine, and off on one with threads from before it, whose hooks don't send it, and turns on by itself once
 // none of those is left (daemon.ts, keyOnWhenDone; `local_key_since` says when), unless `local_key_auto` is false.
-// Its person can turn it on sooner.
+// Its person can turn it on sooner. `local_key_everywhere`: it applies whatever its server; before it was set, a
+// machine whose server was on loopback asked nobody for the key (daemon.ts, keyEverywhere).
 //
 // Each command goes through these, in order: it's a kind this CLI knows, with only the fields its kind takes; once
 // the machine keeps its owner's passkeys (`keys`, with the page and site they sign on), one that can run something is
@@ -86,6 +87,7 @@ export interface GateSettings {
   local_key: boolean | null;
   local_key_since?: string;
   local_key_auto?: boolean;
+  local_key_everywhere?: boolean;
   folders: string[];
   never: string[];
   commands: Record<string, boolean>;
@@ -321,6 +323,17 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const prompt = c.kind === "post.start" ? a.prompt : a.text;
     const why = a.routine ? okRefusal(a.ok, { rid: a.routine.id, prompt, root: a.root }, pinned) : "it carries a routine's OK but isn't a routine's run";
     if (why) return why;
+    // Where its owner OK'd it to run, as an OK names it (one from before names none of it): this machine, and its
+    // agent or its thread. A server that keeps the OK can't send its prompt anywhere else with it.
+    if (e.machine != null && e.machine !== machineId()) return "its owner OK'd it for another machine";
+    if (c.kind === "post.start" && e.agent != null && e.agent !== a.agent) return "its owner OK'd it for another agent";
+    if (c.kind === "post.deliver" && e.post != null && e.post !== a.post) return "its owner OK'd it for another thread";
+    // With no folder in its OK, it runs where a run names none: this machine's home, or its page's folder, which is
+    // one this machine's threads worked in (else the page's own folder here, as for a page with none).
+    if (c.kind === "post.start" && e.root == null) {
+      if (a.root && real(path.resolve(tilde(a.root))) !== real(os.homedir())) return "it runs in a folder its owner didn't OK";
+      if (a.page_root && !roots().some((r) => r && real(r) === real(path.resolve(tilde(a.page_root))))) delete a.page_root;
+    }
     // An OK covers a run of its prompt, no more: nothing else a command like this can ask for, such as a repo to clone.
     const beyond = Object.keys(a).filter((k) => !OK_COVERS[c.kind].includes(k));
     if (beyond.length) return `a routine's OK doesn't cover ${beyond.join(", ")}`;

@@ -12,7 +12,7 @@ import path from "node:path";
 import { startBoat } from "./fake-boat.ts";
 import { makePasskey, signPayload } from "./fake-passkey.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
-import { normalDef, scriptFor, scriptOf, stepsOf } from "../server/image-script.ts";
+import { REPO_STEPS, normalDef, scriptFor, scriptOf, stepsOf } from "../server/image-script.ts";
 import type { Json } from "./harness-types.ts";
 
 const BASE = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-boati-"));
@@ -67,7 +67,32 @@ const LOG = (parts, end = "ok") => `${parts.map(([l, s, out = ""]) => `::step ${
   check(/sudo install -m 0755 "\$NODE_BIN" \/usr\/lib\/agentbook\.new\/node/.test(old) && old.indexOf("nvm install 24") > 0 && old.indexOf("nvm install 24") < old.indexOf("nvm alias default 20") && /"\$NODE_BIN" -e 'require\("node:sqlite"\)'/.test(old) && /\/usr\/lib\/agentbook\/node -e 'require\("node:sqlite"\)'/.test(old), "agentbook-cli runs on a Node of its own that has what it needs, checked as it's installed, so Node 20 as every shell's default doesn't stop it");
   // A machine from it can be shared, so nothing of the image is one person's: the code is in /work, a group's, and
   // every seat's PATH reaches the tools, which stay in the sandbox's own user's home.
-  check(/sudo chown root:agentbook-work \/work\nsudo chmod 2775 \/work/.test(script) && /AGENTBOOK_CLONE_DIR=\/work/.test(script) && /D='\/work\/platform'/.test(script) && /clone -c core\.sharedRepository=group/.test(script) && /sudo chgrp -R agentbook-work "\$D"/.test(script) && !/\$HOME\/'?platform/.test(script), "its repos are cloned into /work, which a group owns and everyone on a machine from it can change");
+  check(/sudo chown root:agentbook-work \/work\nsudo chmod 2775 \/work/.test(script) && /AGENTBOOK_CLONE_DIR=\/work/.test(script) && /D='\/work\/platform'/.test(script) && /clone -c core\.sharedRepository=group/.test(script) && /chgrp -R agentbook-work \./.test(script) && !/\$HOME\/'?platform/.test(script), "its repos are cloned into /work, which a group owns and everyone on a machine from it can change");
+  // Every seat can change what's in /work: git and a repo's install there run as a user with no sudo, and nothing
+  // there is changed as root, where a link a seat left would take it elsewhere.
+  const repoPart = script.slice(script.indexOf("step 'acme/platform: npm ci'"), script.indexOf("step 'your steps'"));
+  check(/sudo -u _agentbook-build -H env "\$\{E\[@\]\}" bash -eo pipefail -c '/.test(repoPart) && /useradd --system[^\n]*_agentbook-build/.test(repoPart) && /INSTALL='npm ci'/.test(repoPart) && !/sudo (chgrp|chmod|find|install -d)/.test(repoPart) && !/^\s*git /m.test(repoPart) && !/^npm ci$/m.test(repoPart), "a repo's git and install run as _agentbook-build, and nothing in /work is changed as root");
+  check(!/\/tmp\/agentbook/.test(script) && /T="\$\(mktemp\)"/.test(script) && /S="\$\(mktemp\)"/.test(script), "what it downloads and your steps go in files of its own, not a name in /tmp anyone could have made first");
+  // The repo steps themselves, run for real against a repo here: cloned, installed, then pulled the next time.
+  {
+    const base = fs.mkdtempSync(path.join(BASE, "repo-"));
+    const src = path.join(base, "src");
+    const git = (args: string[], cwd = src) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8" });
+    fs.mkdirSync(src);
+    git(["init", "-q", "-b", "main"]);
+    fs.writeFileSync(path.join(src, "a.txt"), "one\n");
+    git(["add", "."]);
+    git(["commit", "-qm", "one"]);
+    const D = path.join(base, "work", "platform");
+    fs.mkdirSync(path.dirname(D));
+    const steps = () => spawnSync("bash", ["-eo", "pipefail", "-c", REPO_STEPS], { env: { PATH: process.env.PATH, HOME: base, D, URL: src, BRANCH: "main", AGENTBOOK_GIT: "", INSTALL: "cat a.txt >> installed" }, encoding: "utf8" });
+    const first = steps();
+    check(first.status === 0 && fs.readFileSync(path.join(D, "installed"), "utf8") === "one\n" && /sharedrepository = group/i.test(fs.readFileSync(path.join(D, ".git", "config"), "utf8")), `the repo steps clone it shared with the group and run its install (${first.stderr.trim().split("\n").pop() || "ok"})`);
+    fs.writeFileSync(path.join(src, "a.txt"), "two\n");
+    git(["commit", "-qam", "two"]);
+    const again = steps();
+    check(again.status === 0 && fs.readFileSync(path.join(D, "installed"), "utf8") === "one\ntwo\n", "and the next time pull it and install again");
+  }
   check(script.indexOf("step 'tools for everyone on it'") > script.indexOf("step 'your steps'") && /sudo tee \/etc\/agentbook\/tools\.path/.test(script) && /chmod o\+x "\$HOME"/.test(script), "where its tools are is written down by root, after everything's installed, for every seat's PATH");
   check(!/seat claim/.test(script) && !/agentbook-cli\.service/.test(script), "a build makes nobody's seat, and nothing there runs agentbook-cli");
   check(!/OPENAI_API_KEY/.test(script) && /AGENTBOOK_OPENCLAW=0/.test(script) && /AGENTBOOK_CODEX=1/.test(script), "no secret is in it, and only the agents picked are turned on");

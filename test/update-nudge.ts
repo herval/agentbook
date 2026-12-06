@@ -11,7 +11,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
+import { spawnAgentbook, spawnTied, testPort, cliKey } from "./harness.ts";
 import { createStore } from "../plugin/shared/store.ts";
 import { createUplink } from "../plugin/cli/uplink.ts";
 import { VERSION, olderVersion } from "../plugin/lib/common.ts";
@@ -76,7 +76,7 @@ const hook = (input) => {
 };
 const started = (extra = {}) => hook({ source: "resume", ...extra }); // one with a thread now, with what's on it
 const context = (o) => o.hookSpecificOutput?.additionalContext || "";
-const status = (): Promise<Json> => fetch(`${CLI}/api/status`).then((r) => r.json()).catch(() => null);
+const status = (): Promise<Json> => fetch(`${CLI}/api/status`, { headers: cliKey(DATA) }).then((r) => r.json()).catch(() => null);
 const command = (...args) => spawnSync(process.execPath, [path.join(ROOT, "cli", "main.mjs"), ...args], { env, encoding: "utf8", timeout: 20000 }).stdout;
 const statusText = () => command("status");
 const says = (v) => until(async () => ((await status())?.update || "").includes(`${v} is out`), 3000);

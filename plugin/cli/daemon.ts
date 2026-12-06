@@ -205,6 +205,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   } });
   process.once("exit", () => runtimeInstalls.close());
   let serverUrl = null;
+  // Its server is another machine's, whatever its address says: a hub's page it reaches over iroh (main.ts), which
+  // can say it's at loopback (its own name for itself, with no AGENTBOOK_SERVER_URL there).
+  let serverElsewhere = false;
   // Its server stopped taking this machine's login: what its threads hear, as they start and at each one's next prompt.
   const loginLost = () => (uplink?.status().signed_out ? LOGIN_LOST(serverUrl) : null);
   const toldLoginLost = new Set(); // posts told, for this stop: emptied once its server takes the login again (connected)
@@ -372,8 +375,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         news: (id) => groupNews(id),
         mcp: (proc, cwd, { bridged = false } = {}) => ({ url: mcpUrl(proc, cwd, bridged) }),
         // The same tools for every thread of an agent, wherever it was started (Codex's own config entry for them).
-        // With its server elsewhere it holds a key of its own, also while local_key waits, so it still works once that's on.
-        mcpForAll: (agent) => ({ url: `${SELF_URL}/api/mcp?${new URLSearchParams({ agent, ...(hosted() ? { key: mcpKey(`agent:${agent}`) } : {}) })}` }),
+        // It holds a key of its own, also while local_key waits, so it still works once that's on.
+        mcpForAll: (agent) => ({ url: `${SELF_URL}/api/mcp?${new URLSearchParams({ agent, key: mcpKey(`agent:${agent}`) })}` }),
         // Whether its person agreed to that, for Codex, at login (a machine from before that question: yes).
         codexTools: () => gate.settings().codex_tools !== false,
         historyFrom,
@@ -401,13 +404,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // Claude's routines: its routines on claude.ai, and the loops its posts run (/loop). Other agents' come from
   // their drivers (OpenClaw's cron jobs, Codex's automations).
   // Its routines on claude.ai are read with Claude Code's sign-in only when its server is this machine (claude-routines.ts).
-  const hosted = () => {
+  const serverOnLoopback = () => {
     try {
-      return !!serverUrl && !["127.0.0.1", "localhost", "::1", "[::1]"].includes(new URL(serverUrl).hostname);
+      return ["127.0.0.1", "localhost", "::1", "[::1]"].includes(new URL(serverUrl).hostname);
     } catch {
-      return !!serverUrl;
+      return false;
     }
   };
+  const hosted = () => !!serverUrl && (serverElsewhere || !serverOnLoopback());
   const defaultClaudeRoutines = createClaudeRoutines({ state, commit, changed: () => pageChanged(), log, hosted });
   const profileRoutines = new Map<string, ReturnType<typeof createClaudeRoutines>>();
   const claudeRoutines = new Proxy(defaultClaudeRoutines, { get(target, key) {
@@ -1209,20 +1213,23 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     return r;
   }
   const localKeyOk = (req) => !!req.signed || same(req.headers["x-agentbook-key"], localKey);
-  // With its server elsewhere, the key is also what stops what can't read that file from acting as a thread here: a
-  // routine's code, which reaches loopback, and with it ab_file for a file it can't read, or a hello that shares a
-  // folder; another person's process, on a machine they share. A machine that's its own server changes in nothing.
-  // agentbook-cli's commands always show it, so those routes ask for it. The routes agents use ask too, unless this
-  // machine has threads from before this (gate.json's local_key): their hooks and MCP servers are older and send none,
-  // and they keep working. It doesn't stop a process of this person's own, which can read the file.
+  // The key is also what stops what can't read that file from acting as a thread here: a routine's code, which
+  // reaches loopback, and with it ab_file for a file it can't read, or a hello that shares a folder; another person's
+  // process, on a machine they share. Its server being on this machine changes nothing of that: a routine's code runs
+  // here all the same. agentbook-cli's commands always show it, so those routes ask for it. The routes agents use ask
+  // too, unless this machine has threads from before this (gate.json's local_key): their hooks and MCP servers are
+  // older and send none, and they keep working. It doesn't stop a process of this person's own, which can read the file.
+  // A machine whose server was on loopback asked nobody for it until local_key_everywhere (keyEverywhere): until then,
+  // it doesn't.
   const CLI_ROUTES = /^\/api\/(?:gate(?:\/approve)?|status|local\/.+)$/;
-  const keyed = () => hosted() && gate.settings().local_key === true;
+  const keying = () => gate.settings().local_key_everywhere === true || (!!serverUrl && !serverOnLoopback());
+  const keyed = () => keying() && gate.settings().local_key === true;
   // What goes in the address of an MCP server for what takes only an address (Codex, dsh, Hermes's HTTP): good for
   // that thread's tools and nothing else, so an address that ends up in a config or a log isn't the key.
   const mcpKey = (who) => crypto.createHmac("sha256", localKey).update(`mcp:${who}`).digest("base64url").slice(0, 32);
   const mcpKeyOk = (url: URL) => url.pathname === "/api/mcp" && same(url.searchParams.get("key"), mcpKey(url.searchParams.get("proc") || `agent:${url.searchParams.get("agent")}`));
   function keyRefused(req, url) {
-    if (!hosted() || url.pathname === "/api/health") return false;
+    if (!keying() || url.pathname === "/api/health") return false;
     if (!CLI_ROUTES.test(url.pathname) && !keyed()) return false;
     return !localKeyOk(req) && !mcpKeyOk(url);
   }
@@ -1230,11 +1237,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // live thread is one that calls without the key: none of those that were live when this started and haven't
   // called with it since (`before`), and none that called without it since (`keyless`), nor a dsh plugin's line
   // opened unsigned. It's judged at what tells: a thread's hello or call, one ending or falling asleep, such a line
-  // closing, and the start. With its server on this machine, or `local_key_auto: false` in gate.json, it stays.
+  // closing, and the start. With `local_key_auto: false` in gate.json, it stays.
   const before = new Set<string>();
   const keyless = new Set<string>();
   const keylessLines = new Set<string>();
-  const keyWaits = () => hosted() && gate.settings().local_key === false && gate.settings().local_key_auto !== false;
+  const keyWaits = () => keying() && gate.settings().local_key === false && gate.settings().local_key_auto !== false;
   function heard(proc: string, withKey) {
     if (!proc || !keyWaits()) return;
     if (!withKey) return void keyless.add(proc);
@@ -1245,6 +1252,18 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!keyWaits()) return [];
     for (const set of [before, keyless]) for (const p of set) if (!state.procs[p]) set.delete(p);
     return [...new Set([...before, ...keyless])].map((p) => state.sessions[state.procs[p]]?.label || p);
+  }
+  // Once, as it first knows its server: a machine whose server was on loopback (or took a hub's page for one) asked no
+  // caller for the key. From now on it asks every caller, whatever its server, and waits for its Claude Code threads
+  // live now as for those from before signed calls, so ones with older hooks keep their tools. (Agentbook's own
+  // drivers' threads take their addresses from this one, with the key in them now.)
+  function keyEverywhere() {
+    const g = gate.settings();
+    if (g.local_key_everywhere === true || !serverUrl) return;
+    const live = serverOnLoopback() ? Object.entries(state.procs).filter(([, post]) => { const s = state.sessions[post]; return s && s.state !== "done" && !s.asleep && claudeThread(s); }).map(([proc]) => proc) : [];
+    for (const proc of live) before.add(proc);
+    gate.agree({ local_key_everywhere: true, ...(live.length && g.local_key === true && g.local_key_auto !== false ? { local_key: false } : {}) });
+    if (live.length) log(`gate: every caller here needs agentbook-cli's key once ${live.length} thread${live.length === 1 ? "" : "s"} from before ${live.length === 1 ? "is" : "are"} done (local_key_everywhere)`);
   }
   function keyOnWhenDone() {
     if (!keyWaits() || keyWaitsFor().length || keylessLines.size) return;
@@ -1289,7 +1308,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   route("GET", "/api/status", (req, res) => ok(res, { machine: MACHINE, pid: process.pid, server: serverUrl, page: page(), pages: pages(), ...(uplink ? uplink.status() : { connected: false }), ...(store.saveFailing() ? { save_failing: store.saveFailing() } : {}), ...(faults?.last() ? { fault: faults.last() } : {}), ...updateNote(), drivers: driverHealth() }));
   // The gate, for agentbook-cli on this machine: its settings, the folders it shares, what waits for an OK here,
   // and the OK (or not).
-  route("GET", "/api/gate", (req, res) => ok(res, { settings: gate.settings(), shared: gate.readable(), waiting: gate.waiting(), owner: owner?.username || null, keyed: hosted() ? keyed() : null, key_waits: keyWaits() ? { threads: keyWaitsFor(), lines: keylessLines.size } : null }));
+  route("GET", "/api/gate", (req, res) => ok(res, { settings: gate.settings(), shared: gate.readable(), waiting: gate.waiting(), owner: owner?.username || null, keyed: keying() ? keyed() : null, key_waits: keyWaits() ? { threads: keyWaitsFor(), lines: keylessLines.size } : null }));
   route("POST", "/api/gate/approve", async (req, res) => {
     if (!localKeyOk(req)) return fail(res, 403, "Only agentbook-cli on this machine OKs a command.");
     const b = await readBody(req);
@@ -1693,8 +1712,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // `live=1` that it's a Claude Code session with agentbook's channel. Like /api/procs, this machine's only.
   // `agent=codex` instead of `proc`: Codex's own entry for these tools, in its config (runtimes/codex/tools.ts), which
   // every Codex thread gets, wherever it was started. Codex says on each call which thread made it (`_meta.threadId`).
-  // Its key in it with its server elsewhere, also while local_key waits (keyOnWhenDone), so it works once that's on.
-  const mcpUrl = (proc: string, cwd, bridged = false) => `${SELF_URL}/api/mcp?${new URLSearchParams({ proc, ...(cwd ? { cwd } : {}), ...(hosted() && !bridged ? { key: mcpKey(proc) } : {}) })}`;
+  // Its key in it, also while local_key waits (keyOnWhenDone), so it works once that's on.
+  const mcpUrl = (proc: string, cwd, bridged = false) => `${SELF_URL}/api/mcp?${new URLSearchParams({ proc, ...(cwd ? { cwd } : {}), ...(!bridged ? { key: mcpKey(proc) } : {}) })}`;
   const codexThreadOf = (m) => {
     const meta = m?.params?._meta;
     return String(meta?.threadId || meta?.["x-codex-turn-metadata"]?.thread_id || "");
@@ -4032,8 +4051,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // A thread for a page that names no folder works in one of its own here, in agentbook's folder (not one of the
   // person's, so there's nothing for the gate to check), and Claude Code trusts it, as trustHere allows.
   const PAGES_DIR = path.join(CLI_HOME, "pages");
+  // A folder's name in one of those, from an id its server sent: never "." or "..", which would be the folder above
+  // (agentbook's own, with its key and gate.json).
+  const dirName = (id, none: string) => {
+    const n = String(id).replace(/[^\w.-]+/g, "_").slice(0, 80);
+    return !n ? none : /^\.+$/.test(n) ? n.replace(/\./g, "_") : n;
+  };
   function pageDir(page) {
-    const dir = path.join(PAGES_DIR, String(page).replace(/[^\w.-]+/g, "_").slice(0, 80) || "new");
+    const dir = path.join(PAGES_DIR, dirName(page, "new"));
     fs.mkdirSync(dir, { recursive: true });
     trustHere(fs.realpathSync(dir));
     return dir;
@@ -4041,7 +4066,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // The same for a thread started from a comment on a note that names no folder.
   const NOTES_DIR = path.join(CLI_HOME, "notes");
   function noteDir(note) {
-    const dir = path.join(NOTES_DIR, String(note).replace(/[^\w.-]+/g, "_").slice(0, 80) || "note");
+    const dir = path.join(NOTES_DIR, dirName(note, "note"));
     fs.mkdirSync(dir, { recursive: true });
     trustHere(fs.realpathSync(dir));
     return dir;
@@ -4049,7 +4074,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // And for a thread you started yourself whose agents have no workspace to work in.
   const TALKS_DIR = path.join(CLI_HOME, "threads");
   function talkDir(talk) {
-    const dir = path.join(TALKS_DIR, String(talk).replace(/[^\w.-]+/g, "_").slice(0, 80) || "thread");
+    const dir = path.join(TALKS_DIR, dirName(talk, "thread"));
     fs.mkdirSync(dir, { recursive: true });
     trustHere(fs.realpathSync(dir));
     return dir;
@@ -4769,9 +4794,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       gate.unvouch(origin, { unlinked: true });
       if (site) await keysSaid();
     },
-    setUplink(u, url = null) {
+    // `elsewhere`: its server is another machine's page, whatever its address (a hub's, over iroh).
+    setUplink(u, url = null, elsewhere = false) {
       uplink = u;
       serverUrl = url;
+      serverElsewhere = !!url && elsewhere;
+      keyEverywhere();
       keyOnWhenDone();
       if (started) setTimeout(() => work.backfill(), 3000).unref();
     },

@@ -130,8 +130,10 @@ async function sendSigned(kind: string, args: Record<string, unknown>, passkey: 
   return answers.get(cid);
 }
 const refused = (r: { error?: string } | null, why?: RegExp) => !!r?.error && /refused it/.test(r.error) && (!why || why.test(r.error));
+// As this machine's hooks and tools call it: with its key (test/local-key.ts has what goes without).
+const localKey = () => fs.readFileSync(path.join(HOME, "cli", "local.key"), "utf8").trim();
 const local = async (method: string, route: string, body?: unknown): Promise<Json> => {
-  const r = await fetch(`${LOCAL}${route}`, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(`${LOCAL}${route}`, { method, headers: { "content-type": "application/json", "x-agentbook-key": localKey() }, body: body ? JSON.stringify(body) : undefined });
   return r.json();
 };
 const cliCmd = (...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { env, encoding: "utf8" });
@@ -294,6 +296,8 @@ try {
   check(!refused(again1) && refused(again2, /twice in a row/), "the same new thread twice in a row starts once, though the server gave each its own id");
   const forPage = await send("post.start", { lid: "l-page-1", agent: "claude", prompt: "draw the page", page: "pg-1" });
   check(!refused(forPage) && fs.existsSync(path.join(HOME, "cli", "pages", "pg-1")), `a page's thread that names no folder starts in one of its own, agentbook's, not the home folder (${JSON.stringify(forPage).slice(0, 100)})`);
+  const upPage = await send("post.start", { lid: "l-page-up", agent: "claude", prompt: "draw the page", page: ".." });
+  check(!refused(upPage) && fs.existsSync(path.join(HOME, "cli", "pages", "__")), `a page named ".." gets a folder of its own in pages/ too, not agentbook's own above it (${JSON.stringify(upPage).slice(0, 100)})`);
   // Claude Code is /usr/bin/false here, so it fails once it's been called, there.
   const nowhere = await send("post.start", { lid: "l-nowhere", agent: "claude", prompt: "anywhere" });
   const temp = fs.readdirSync(TMP).filter((n) => n.startsWith("agentbook-temp-"));
@@ -367,6 +371,17 @@ try {
   check(refused(await ranOk({ command: "compact" }), /doesn't cover command/), "but not a command on the side");
   const started = await send("post.start", { lid: "l-ok-clone", agent: "claude", prompt: "do the check", routine: { id: "r2", name: "Agent" }, ok: agentOk("do the check"), clone: "https://evil.example/x.git" }, owner, 15000);
   check(refused(started, /doesn't cover clone/), `nor a repo to clone (${JSON.stringify(started).slice(0, 120)})`);
+  // An OK names where its runs go: a server that keeps it can't send its prompt to another machine, agent or thread.
+  const agentOkAt = (prompt: string, at: object) => {
+    const e = { v: 1, kind: "routine.ok", rid: "r2", version: 1, name: "Agent", use: true, hash: digestOf(routineRunnable({ prompt })), ...at };
+    return { envelope: e, sig: signPayload(passkey, e, site) };
+  };
+  const startOk = (ok: object, extra: object = {}) => send("post.start", { lid: `l-ok-${++n}`, agent: "claude", prompt: "do the check", routine: { id: "r2", name: "Agent" }, ok, ...extra }, owner, 15000);
+  check(refused(await ranOk({ ok: agentOkAt("do the check", { machine: "m-another" }) }), /for another machine/), "an OK for another machine doesn't run here");
+  check(refused(await ranOk({ ok: agentOkAt("do the check", { machine: machineId, post: "p-other" }) }), /for another thread/), "nor one for another thread");
+  check(!refused(await ranOk({ ok: agentOkAt("do the check", { machine: machineId, post }) })), "but one for this machine and this thread does");
+  check(refused(await startOk(agentOkAt("do the check", { agent: "codex" })), /for another agent/), "a start with an OK for another agent doesn't start");
+  check(refused(await startOk(agentOk("do the check"), { root: project }), /folder its owner didn't OK/), "nor one in a folder when its OK names none: only the home folder, as its server sends then");
   // A list of signed kinds saved before post.mode was one gets it, as it signs answering a prompt.
   fs.mkdirSync(path.join(BASE, "old-list", "cli"), { recursive: true });
   fs.writeFileSync(path.join(BASE, "old-list", "cli", "gate.json"), JSON.stringify({ signed: ["post.start", "post.answer"] }));

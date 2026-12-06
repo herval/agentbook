@@ -17,7 +17,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { freePort, spawnAgentbook } from "./harness.ts";
+import { freePort, spawnAgentbook, cliKey } from "./harness.ts";
 import { fakeRelay } from "./fake-relay.ts";
 import { spawnTied } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
@@ -89,7 +89,8 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 15e3): Promise<T> => {
   }
 };
 let cookie = "";
-const call = (base: string, p: string, opts: RequestInit & { headers?: Record<string, string> } = {}) => fetch(base + p, { ...opts, headers: { ...(base === A && cookie ? { cookie } : {}), ...(opts.headers || {}) }, signal: AbortSignal.timeout(40e3) });
+// delta's agentbook-cli, as its sessions call it: with its key.
+const call = (base: string, p: string, opts: RequestInit & { headers?: Record<string, string> } = {}) => fetch(base + p, { ...opts, headers: { ...(base === A && cookie ? { cookie } : {}), ...(base === D ? cliKey(path.join(BASE, "delta")) : {}), ...(opts.headers || {}) }, signal: AbortSignal.timeout(40e3) });
 const get = async (base: string, p: string): Promise<Json> => {
   const r = await call(base, p).catch(() => null);
   return r ? { status: r.status, ...((await r.json().catch(() => ({}))) as Json) } : { status: 0 };

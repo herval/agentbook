@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
+import { spawnAgentbook, spawnTied, testPort, cliKey } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import { createStore } from "../plugin/shared/store.ts";
 import { createUplink } from "../plugin/cli/uplink.ts";
@@ -53,9 +53,10 @@ for (const k of ["AGENTBOOK_START_UNLINKED", "AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_
 
 const hook = (event: string, input: object) =>
   spawnSync(process.execPath, [path.join(ROOT, "hooks", "hook.ts"), event], { input: JSON.stringify({ session_id: "s-1", cwd: USER, ...input }), env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT, AGENTBOOK_PID: "930001" }, encoding: "utf8", timeout: 20000 }).stdout;
-const mcp = async (msg: object): Promise<Json> => (await fetch(`${CLI}/api/mcp?proc=930001`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...msg }) })).json();
+const keyed = () => cliKey(DATA);
+const mcp = async (msg: object): Promise<Json> => (await fetch(`${CLI}/api/mcp?proc=930001`, { method: "POST", headers: { "content-type": "application/json", ...keyed() }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...msg }) })).json();
 const command = (...args: string[]) => spawnSync(process.execPath, [path.join(ROOT, "cli", "main.mjs"), ...args], { env, encoding: "utf8", timeout: 20000 }).stdout;
-const status = (): Promise<Json> => fetch(`${CLI}/api/status`).then((r) => r.json()).catch(() => null);
+const status = (): Promise<Json> => fetch(`${CLI}/api/status`, { headers: keyed() }).then((r) => r.json()).catch(() => null);
 
 const cli = spawnTied(process.execPath, [path.join(ROOT, "cli", "main.mjs"), "run"], { env, stdio: "ignore" });
 const hubEnv = { ...env, HOME: path.join(BASE, "hub-user"), AGENTBOOK_HOME: path.join(BASE, "hub"), AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_MACHINE: "hub", AGENTBOOK_CODEX: "0", AGENTBOOK_CLAUDE_CODE: "0" };
@@ -75,7 +76,7 @@ try {
   check(!/is a thread on|You appear as/.test(context) && !context.includes(CLI), "and not that it's a thread, or an address that's a 404");
   hook("UserPromptSubmit", { prompt: "hello" });
   check((await status())?.waiting === undefined || (await status())?.waiting === 0, "nothing of it waits to go up");
-  const hi: Json = await (await fetch(`${CLI}/api/hello`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ proc: "930002", cwd: USER }) })).json();
+  const hi: Json = await (await fetch(`${CLI}/api/hello`, { method: "POST", headers: { "content-type": "application/json", ...keyed() }, body: JSON.stringify({ proc: "930002", cwd: USER }) })).json();
   check(hi.login === true && hi.post === null, "and hello keeps nothing");
 
   const init = await mcp({ method: "initialize", params: {} });

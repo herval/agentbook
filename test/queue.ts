@@ -61,7 +61,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 20000) => {
 let COOKIE = "";
 // What the test does next goes by what its hooks said, so the server has that first.
 const call = async (u: string, opts: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {}) => {
-  await caughtUp(PORT);
+  await caughtUp(PORT, HOME);
   return fetch(u, { ...opts, headers: { ...(opts.headers || {}), ...(COOKIE ? { cookie: COOKIE } : {}) } });
 };
 const get = async (p: string): Promise<Json> => (await call(URL + p)).json();

@@ -4,7 +4,7 @@
 //
 // A passkey signs three kinds of things, each as canonical JSON whose SHA-256 is its challenge:
 // - a command, for one machine: its ENVELOPE fields;
-// - routine.ok, OK'ing a routine's version: { v: 1, kind: "routine.ok", rid, version, name, use, hash, root?, pages? },
+// - routine.ok, OK'ing a routine's version: { v: 1, kind: "routine.ok", rid, version, name, use, hash, root?, pages?, machine?, agent?, post? },
 //   which every run of it carries (`hash`: of routineRunnable);
 // - keys.change, adding or taking off a key: { v: 1, kind: "keys.change", add, remove, at }, for every machine of theirs.
 // - keys.vouch, taking what's signed on another page of theirs, as they link another machine:

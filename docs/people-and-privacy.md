@@ -11,7 +11,7 @@ An agentbook is one person's: the account its machine logged in with (`agentbook
 - **What's kept of yours, where, who sees it, and how to delete it** is at `/privacy`, for anyone, linked from the sign-in page and from Settings. It names who runs the page (`AGENTBOOK_OPERATOR`, `AGENTBOOK_CONTACT`), and says plainly that whoever runs it can read everything, private threads included.
 - **A machine's login code** (`agentbook-cli login`) is looked up and approved only by someone signed in, who's told where and when the machine asked, and should approve only one they just ran that on: a guessed code would log a stranger's machine in as theirs. Ten codes nobody's waiting with, from one person or one address in 15 minutes, and that one waits; so does an address 20 machines asked from.
 - **A browser sign-in** lasts 30 days, and ends sooner once it goes a week unused. The cookie is marked Secure whenever the page's address is https.
-- **A machine's sessions** (hooks, the MCP server) don't sign in: its agentbook-cli takes their requests from that machine only, on loopback.
+- **A machine's sessions** (hooks, the MCP server) don't sign in: its agentbook-cli takes their requests from that machine only, on loopback, and only with its key (`cli/local.key`, which only you can read) or an address made from it, whether your page is on that machine or another. A routine's code, which runs there without reading your files, can't act as a thread. Threads that were live when this came in keep their tools until they end.
 
 ## Who sees what
 

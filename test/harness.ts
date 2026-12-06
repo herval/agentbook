@@ -38,9 +38,10 @@ export { spawnTied } from "./harness-tied.ts";
 
 // Until the server has what the CLI had by now, AGENTBOOK_PORT being `port`, for a test that's made its first account:
 // what a hook said, on a busy machine, can take longer to get there than the hook waits. The CLI can still be logging
-// in then, too. `connection: close`, as this socket would sit idle while a hook runs.
-export async function caughtUp(port: number, ms = 60e3): Promise<void> {
-  const status = (): Promise<CliStatus | null> => fetch(`http://127.0.0.1:${halves(port).cli}/api/status`, { headers: { connection: "close" } }).then((r) => r.json() as Promise<CliStatus>).catch(() => null);
+// in then, too. `connection: close`, as this socket would sit idle while a hook runs. `home`: its AGENTBOOK_HOME, for
+// its key.
+export async function caughtUp(port: number, home: string, ms = 60e3): Promise<void> {
+  const status = (): Promise<CliStatus | null> => fetch(`http://127.0.0.1:${halves(port).cli}/api/status`, { headers: { connection: "close", ...cliKey(home) } }).then((r) => r.json() as Promise<CliStatus>).catch(() => null);
   const end = Date.now() + ms;
   let seq: number | null = null;
   while (Date.now() < end) {
@@ -122,4 +123,15 @@ export function spawnAgentbook({ env = process.env, stdio = "ignore" }: { env?: 
   // The channel doesn't keep a test running (the process does, until it exits).
   child.channel?.unref?.();
   return Object.assign(child, { restart, signal });
+}
+
+// What a machine's own hooks and tools send agentbook-cli: its key (test/local-key.ts has what goes without). `under`:
+// its folder, or a root whose accounts/<id> folders hold one each (the newest wins).
+export function cliKey(under: string): Record<string, string> {
+  const files = [path.join(under, "cli", "local.key")];
+  try {
+    for (const a of fs.readdirSync(path.join(under, "accounts"))) files.push(path.join(under, "accounts", a, "cli", "local.key"));
+  } catch {}
+  const found = files.filter((f) => fs.existsSync(f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+  return found ? { "x-agentbook-key": fs.readFileSync(found, "utf8").trim() } : {};
 }
