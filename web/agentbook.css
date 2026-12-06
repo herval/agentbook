@@ -413,8 +413,11 @@ button.more-c:hover { text-decoration: underline; }
    Buttons like Pin's, pressed (filled) while on. */
 .convo-opts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-top: 6px; }
 .convo-opts button { display: flex; flex: none; align-items: center; gap: 7px; padding: 7px 12px; border: 0; border-radius: 10px; background: none; color: var(--ink-2); font-size: 0.875rem; font-weight: 550; }
-.convo-opts button:hover { background: var(--well); }
-.convo-opts button[aria-pressed="true"] { background: var(--well); color: var(--ink); }
+.convo-opts button:hover:not(:disabled) { background: var(--well); }
+.convo-opts button[aria-pressed="true"]:not(:disabled) { background: var(--well); color: var(--ink); }
+/* Greyed out where it would change nothing (no words while it worked, no edits, no drawn replies), in its place all
+   the same, so the row keeps one shape from thread to thread; no hover, as a card's actions' row gives its buttons. */
+.convo-opts button:disabled { background: none; opacity: 0.4; cursor: default; }
 /* On a thread's page they end its actions' row, each a button of it. The actions share the room up to the toggles,
    each word centered in its share, as a card's actions do (an archived thread's Unarchive, alone, takes all of it);
    the toggles sit together on the right, as wide as their words. Never spread out one by one across the row: with
@@ -6400,7 +6403,7 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-acts > .convo-opts { display: contents; }
 .wb-acts > .convo-opts::after { content: ""; flex: none; width: 1px; height: 18px; margin: 0 6px; background: var(--line-2); }
 .wb-acts .convo-opts button { justify-content: center; width: 30px; height: 30px; padding: 0; gap: 0; color: var(--ink-3); font-size: 0; }
-.wb-acts .convo-opts button:hover, .wb-acts .convo-opts button[aria-pressed="true"] { color: var(--ink); }
+.wb-acts .convo-opts button:hover:not(:disabled), .wb-acts .convo-opts button[aria-pressed="true"]:not(:disabled) { color: var(--ink); }
 .wb-acts .convo-opts button svg.i { width: 16px; height: 16px; }
 .wb-acts .icon-btn { width: 30px; height: 30px; color: var(--ink-3); }
 .wb-acts .icon-btn:hover, .wb-acts .icon-btn.is-on { color: var(--ink); }

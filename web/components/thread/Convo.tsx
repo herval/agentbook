@@ -89,41 +89,54 @@ interface Item {
 }
 
 // Thinking, Diffs and Raw output, over its conversation (on its page, at the end of its actions' row; in the Workbench,
-// in its top bar; ConvoOpts): buttons that stay pressed while on.
-// Thinking shows or hides what its agent said while it worked, here and in its steps, on every thread. Only on a
-// thread whose agent said anything while it worked. Diffs, beside it, shows or hides each edit its agent made, with its
-// diff, where it made it. Only on a thread whose agent changed files. Raw output shows its agent's replies as it wrote them, instead of what agentbook draws for them (their
-// verdict, checks, cards, drafts, charts, suggested replies). Only on a thread with a reply that has any. All three kept
-// in this browser.
+// in its top bar; ConvoOpts): buttons that stay pressed while on, all three on every thread, so the row keeps one shape.
+// Thinking shows or hides what its agent said while it worked, here and in its steps, on every thread. Diffs, beside
+// it, shows or hides each edit its agent made, with its diff, where it made it. Raw output shows its agent's replies as
+// it wrote them, instead of what agentbook draws for them (their verdict, checks, cards, drafts, charts, suggested
+// replies). Each greyed out on a thread where it would change nothing: one whose agent said nothing while it worked,
+// changed no file, or sent no reply with any of those. All three kept in this browser.
 export function ConvoOpts({ s, steps }: { s: ThreadDetail; steps: Step[] }) {
   const [thinking, setThinking] = useThinking();
   const [diffs, setDiffs] = useDiffsShown();
   const [raw, setRaw] = useRaw();
-  const thinkSw = steps.some((st) => st.kind === "say") ? (
-    <button type="button" aria-pressed={thinking} data-thinking title="What its agent said while it worked, between your message and its reply, here and in its steps. Kept in this browser, for every thread." onClick={() => setThinking(!thinking)}>
-      <Icon name="comment" />
-      Thinking
-    </button>
-  ) : null;
-  const edits = steps.filter(changedFiles);
-  const diffSw = edits.length ? (
-    <button type="button" aria-pressed={diffs} data-diffs title="Each edit its agent made, with its diff, where it made it. Kept in this browser, for every thread." onClick={() => setDiffs(!diffs)}>
-      <Icon name="diff" />
-      Diffs
-    </button>
-  ) : null;
-  const rawSw = s.messages.some(hasShape) ? (
-    <button type="button" aria-pressed={raw} data-raw title="Its agent's replies as it wrote them, instead of their verdict, checks, cards and suggested replies. Kept in this browser, for every thread." onClick={() => setRaw(!raw)}>
-      <Icon name="code" />
-      Raw output
-    </button>
-  ) : null;
-  if (!thinkSw && !diffSw && !rawSw) return null;
+  const said = steps.some((st) => st.kind === "say");
+  const edited = steps.some(changedFiles);
+  const shaped = s.messages.some(hasShape);
   return (
     <div className="convo-opts">
-      {thinkSw}
-      {diffSw}
-      {rawSw}
+      <button
+        type="button"
+        aria-pressed={thinking}
+        data-thinking
+        disabled={!said}
+        title={said ? "What its agent said while it worked, between your message and its reply, here and in its steps. Kept in this browser, for every thread." : "Its agent hasn't said anything while it worked."}
+        onClick={() => setThinking(!thinking)}
+      >
+        <Icon name="comment" />
+        Thinking
+      </button>
+      <button
+        type="button"
+        aria-pressed={diffs}
+        data-diffs
+        disabled={!edited}
+        title={edited ? "Each edit its agent made, with its diff, where it made it. Kept in this browser, for every thread." : "Its agent hasn't changed any files."}
+        onClick={() => setDiffs(!diffs)}
+      >
+        <Icon name="diff" />
+        Diffs
+      </button>
+      <button
+        type="button"
+        aria-pressed={raw}
+        data-raw
+        disabled={!shaped}
+        title={shaped ? "Its agent's replies as it wrote them, instead of their verdict, checks, cards and suggested replies. Kept in this browser, for every thread." : "None of its agent's replies has a verdict, checks, cards or suggested replies: they show as it wrote them."}
+        onClick={() => setRaw(!raw)}
+      >
+        <Icon name="code" />
+        Raw output
+      </button>
     </div>
   );
 }
