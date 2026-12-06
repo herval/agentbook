@@ -407,6 +407,9 @@ export interface PageData {
   boxes?: BoxRow[];
   // On this page's own person's: what wants a look in how this page's machine links their machines, or null.
   mesh_trouble?: string | null;
+  // Your machines logged out (Disconnect, Unlink), by name: their threads stay, and your Machines, Agents and
+  // Workspaces tabs leave them off.
+  machines_gone?: string[];
 }
 
 // An agent, with what the chrome counts of its threads (server/side.ts) and where it runs.
@@ -418,6 +421,8 @@ export type AgentRow = Agent & {
   machine?: string;
   offline?: boolean;
   machine_off?: boolean;
+  // Its machine was logged out (Disconnect, Unlink): its threads stay, and it takes nothing more.
+  machine_gone?: boolean;
   working?: number;
   ended?: number;
   finished?: number;
@@ -805,7 +810,7 @@ export function queryUrl<P extends QueryPath>(path: P, input: QueryInput<P>): st
 }
 
 // Metadata beside the sidebar's ordered records; lists are assembled by the browser from those records.
-export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble">;
+export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble" | "machines_gone">;
 
 // Talks omit file_id, and messages shown through a guest identify their source thread.
 export type Message = Omit<StoredMessage, "file_id"> & { file_id?: string | null; guest?: string; agent?: string; to?: string[] };

@@ -120,6 +120,8 @@ export const inactiveAgent = (a) => !!(a?.inactive ?? a?.hidden);
 // in (or below). Worked out once per state.
 export const machineOf = (x) => x.machine || S.data.machine;
 export const machineInfo = (name): Partial<MachineRow> => (S.data.machines || []).find((m) => m.name === name) || {};
+// One of your machines logged out (Disconnect, Unlink): its threads stay, but it has no checkouts any more.
+export const machineGone = (name: string) => !!S.data?.machines_gone?.includes(name);
 export const repoName = (key) => String(key || "").replace(/^github\.com\//, "");
 export const onGitHub = (ws) => /^github\.com\/[^/]+\/[^/]+$/.test(ws?.repo || "");
 // The GitHub repo a workspace can be cloned from: its own, or for a folder, its checkout's remote.
@@ -129,13 +131,13 @@ export const gitHubOf = (w) => [w.repo, ...w.checkouts.map((c) => c.remote)].fin
 export let wsMemo = { key: [] as unknown[], list: [] };
 export function workspaces() {
   if (!S.data) return [];
-  const key = [S.data.workspaces, S.data.folders, S.data.cloning, S.data.machine];
+  const key = [S.data.workspaces, S.data.folders, S.data.cloning, S.data.machine, S.data.machines_gone];
   if (key.every((x, i) => x === wsMemo.key[i]) && wsMemo.key.length) return wsMemo.list;
-  const folders = S.data.folders || [];
+  const folders = (S.data.folders || []).filter((f) => !machineGone(machineOf(f)));
   const list = (S.data.workspaces || []).map((w) => {
     const given = (machine, root) => w.folders.some((f) => f.machine === machine && f.path === root);
     const checkouts = folders.filter((f) => (w.repo && f.remote === w.repo) || given(machineOf(f), f.root)).map((f) => ({ ...f, machine: machineOf(f) }));
-    for (const f of w.folders) if (!checkouts.some((c) => c.machine === f.machine && c.root === f.path)) checkouts.push({ machine: f.machine, root: f.path, name: f.path.split("/").pop(), sessions: 0 });
+    for (const f of w.folders) if (!machineGone(f.machine) && !checkouts.some((c) => c.machine === f.machine && c.root === f.path)) checkouts.push({ machine: f.machine, root: f.path, name: f.path.split("/").pop(), sessions: 0 });
     checkouts.sort((a, b) => (b.last || "").localeCompare(a.last || ""));
     // A repo being cloned when it was added, on the machine that's cloning it (or why that failed).
     const cloning = w.repo ? (S.data.cloning || []).filter((c) => c.repo === w.repo).map((c) => ({ ...c, machine: machineOf(c) })) : [];

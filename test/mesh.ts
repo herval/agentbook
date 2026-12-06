@@ -369,6 +369,12 @@ try {
   check(!(await linkedOn(B, "alpha")) && !rows("beta").includes("alpha"), "alpha's gone from beta's machines, and beta sends it nothing more");
   check(await until(async () => !(await sitesOf(B, "beta")).includes(onA.origin)), "and beta takes nothing signed on alpha's page now");
   check(await threadOn(B, "alpha-1"), "what alpha sent stays on beta's page, as it was");
+  // But alpha's no machine of herval's now: off beta's machines (Machines, Agents and Workspaces leave it off), its
+  // agents there only for its threads.
+  const unlinked = await page(B);
+  check(!unlinked.machines?.some((m: Json) => m.name === "alpha") && unlinked.machines_gone?.includes("alpha"), `and alpha's off beta's machines, named as gone (${JSON.stringify(unlinked.machines?.map((m: Json) => m.name))} ${JSON.stringify(unlinked.machines_gone)})`);
+  const itsAgents = (unlinked.agents || []).filter((a: Json) => a.machine === "alpha");
+  check(itsAgents.length > 0 && itsAgents.every((a: Json) => a.machine_gone && a.offline), "its agents stay, for its threads' names, as gone");
   // alpha back: the relay tells it it's off the account, so it drops beta too.
   alpha = spawnAgentbook({ env: envA, stdio: ["ignore", fs.openSync(path.join(BASE, "alpha.log"), "a"), fs.openSync(path.join(BASE, "alpha.log"), "a")] });
   alphaUp = true;

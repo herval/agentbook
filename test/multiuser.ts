@@ -467,8 +467,8 @@ try {
   check(JSON.stringify(hers.questions) === "[]" && JSON.stringify(hers.workspaces) === "[]" && Object.values<Json>(hers.names || {}).every((n) => bobState.sessions.some((s) => s.id === n.id)), "its card's questions, workspaces and the threads its words name are only what he may see");
   // (His own groups, routines, notes and images for cloud machines are his, like his workspaces and tasks; `added`, what someone put him in, and
   // `dismissed`, what was taken off Needs you, `ui`, which code the page should be running, for
-  // his bell.)
-  const extra = Object.keys(bobState).filter((k) => !["status", "headers", "text", "seq", "machine", "added", "dismissed", "unread_counts", "ui", "agents", "sessions", "pages", "notes", "questions", "launches", "folders", "cloning", "live", "machines", "workspaces", "tasks", "connectors", "images", "boxes", "github", "groups", "routines", "preview", "ws_running"].includes(k));
+  // his bell; `machines_gone`, his own machines logged out.)
+  const extra = Object.keys(bobState).filter((k) => !["status", "headers", "text", "seq", "machine", "added", "dismissed", "unread_counts", "ui", "agents", "sessions", "pages", "notes", "questions", "launches", "folders", "cloning", "live", "machines", "workspaces", "tasks", "connectors", "images", "boxes", "github", "groups", "routines", "preview", "ws_running", "machines_gone"].includes(k));
   check(!extra.length && bobState.questions.every((q) => q.post === "b1"), `and the page's state has nothing else: no drivers, no home folder, no questions but his own${extra.length ? ` (has ${extra.join(", ")})` : ""}`);
   check(!hers.pinned && herState.sessions.find((s) => s.id === "a2")?.pinned, "alice's pins are hers");
   check(bobState.machines.some((m) => m.name === "laptop") && !bobState.machines.find((m) => m.name === "laptop")?.home, "now alice has a public post, her laptop is in bob's list, without its home folder");

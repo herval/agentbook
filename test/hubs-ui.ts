@@ -3,7 +3,8 @@
 // Machines.tsx; design/hubs-and-spokes.md). Each card has two options, Hub and Spoke. With no list signed neither is
 // picked, and picking Hub asks this page to sign [that machine] (your passkey is the confirmation). Signed, the card's
 // role is picked; a machine your hubs lack changes of says so; the last hub can't be made a spoke; and a spoke's page
-// shows the roles without letting you change them. The chips say what they mean in plain words.
+// shows the roles without letting you change them. The chips say what they mean in plain words. A machine logged out
+// (Disconnect, Unlink) is off the Machines, Agents and Workspaces tabs, though its agent and checkout are still on the page.
 // What the page is answered about your machines is the browser's (Fetch), as a page linked to others has them:
 // test/hubs.ts checks what the server says and does for real.
 // Run: node test/hubs-ui.ts
@@ -108,7 +109,7 @@ async function connectChrome() {
       const cdp = (method: string, params: object = {}) => send(method, params, sid);
       await cdp("Runtime.enable");
       await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: width < 600 });
-      await cdp("Fetch.enable", { patterns: [{ urlPattern: "*/api/people/*" }, { urlPattern: "*/api/mesh/*" }] });
+      await cdp("Fetch.enable", { patterns: [{ urlPattern: "*/api/people/*" }, { urlPattern: "*/api/mesh/*" }, { urlPattern: "*/api/q/side*" }] });
       const eq = cookie.indexOf("=");
       if (eq > 0) await cdp("Network.setCookie", { url: URL, name: cookie.slice(0, eq), value: cookie.slice(eq + 1) });
       const js = async (expression: string) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
@@ -205,6 +206,39 @@ try {
   await tab.go("#/people/herval/machines");
   check(await until(async () => /This machine is a spoke/.test(String(await tab.js(NOTE)))), "a spoke's page says it's a spoke");
   check(await until(async () => (await tab.js(options("hervalm5"))) === "Hub*- Spoke-"), `and shows each role, not to change (${await tab.js(options("hervalm5"))})`);
+
+  // ---------- a machine logged out: off the tabs ----------
+  // brick-3, off, with an agent and a checkout of a workspace on the page; then logged out (server/api/views.ts):
+  // its agent says machine_gone, and the page's data names it in machines_gone.
+  hubs = { ...hubs, here: "hub", can: true };
+  const side = await req("GET", "/api/q/side", { cookie });
+  check(side.status === 200 && side.records && side.order, "the page's own data answers");
+  const sideWith = (gone: boolean) => ({
+    records: {
+      ...side.records,
+      "agent:old-claude": { id: "old-claude", name: "Claude", kind: "claude", machine: "brick-3", mine: true, owner: "herval", visibility: "private", offline: true, ...(gone ? { machine_gone: true } : { machine_off: true }) },
+      "folder:brick-3|/Users/herval/dev/old": { root: "/Users/herval/dev/old", name: "old", remote: "github.com/herval/old", machine: "brick-3", sessions: 1 },
+      "workspace:ws-old": { id: "ws-old", name: "old", repo: "github.com/herval/old", folders: [], owner: "herval", visibility: "private", created: at },
+    },
+    order: { ...side.order, agent: [...(side.order.agent || []), "agent:old-claude"], folder: [...(side.order.folder || []), "folder:brick-3|/Users/herval/dev/old"], workspace: [...(side.order.workspace || []), "workspace:ws-old"] },
+    data: { ...side.data, machines_gone: gone ? ["brick-3"] : [] },
+  });
+  const cards = () => tab.js(`[...document.querySelectorAll('.machine-card')].map((c) => c.getAttribute('aria-label')).join(',')`);
+  fakes.set("GET /api/q/side", () => ({ json: sideWith(false) }));
+  await tab.go("#/people/herval/machines");
+  check(await until(async () => /brick-3,|brick-3$/.test(String(await cards()))), `off, brick-3 has its card on Machines, from its agent and checkout (${await cards()})`);
+  await tab.go("#/people/herval/workspaces");
+  check(await until(async () => /brick-3,|brick-3$/.test(String(await cards()))), `and on Workspaces (${await cards()})`);
+  fakes.set("GET /api/q/side", () => ({ json: sideWith(true) }));
+  await tab.go("#/people/herval/machines");
+  check(await until(async () => !!(await tab.js(`!!${card("hervalm5")}`))) && !/brick-3,|brick-3$/.test(String(await cards())), `logged out, it's off Machines (${await cards()})`);
+  check(/^3 machines/.test(String(await tab.js(`document.querySelector('.machine-page-head .muted')?.textContent || ''`))), `which counts your three others (${await tab.js(`document.querySelector('.machine-page-head .muted')?.textContent || ''`)})`);
+  await tab.shot("machine-gone");
+  await tab.go("#/people/herval/agents");
+  check(await until(async () => !!(await tab.js(`!!${card("hervalm5")}`))) && !/brick-3,|brick-3$/.test(String(await cards())), `and off Agents (${await cards()})`);
+  await tab.go("#/people/herval/workspaces");
+  check(await until(async () => !!(await tab.js(`!!${card("hervalm5")}`))) && !/brick-3,|brick-3$/.test(String(await cards())), `and off Workspaces (${await cards()})`);
+  check(/Workspaces without a checkout/.test(String(await tab.js("document.querySelector('.machine-agents')?.textContent || ''"))), "where its workspace has no checkout now");
 } finally {
   ws?.close();
   try {

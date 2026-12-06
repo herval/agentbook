@@ -156,6 +156,7 @@ interface View {
   preview?: string;
   // For this page's own person: what wants a look in how it links their machines (server/mesh.ts status), or null.
   mesh_trouble?: string | null;
+  machines_gone?: string[];
 }
 // What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, their
 // sidebar, the cards their feeds show (by person, then by the thread each is of), and the messages each search found.
@@ -258,6 +259,7 @@ const heldOf = (D: Device) => relay.waiting(D).filter((c) => !COMMANDS[c.kind]?.
 export function viewForReq(req: Viewer): View {
   const v: View = { seq: 0, agents: [], sessions: [], questions: [], launches: [], folders: [], cloning: [], live: {}, pages: [], machines: [] };
   const yours: Device[] = [];
+  const goneNames = new Set<string>();
   for (const D of relay.devices.values()) {
     const { mine, seen, q } = machineSeen(D, req);
     const online = relay.online(D);
@@ -279,11 +281,17 @@ export function viewForReq(req: Viewer): View {
     // Starts it refused once it took them (its gate, a folder it couldn't use): said, until archived.
     if (mine) for (const c of relay.failedStarts(D)) if (!q.launches.some((l) => l.id === relay.idOf(D, c.args.lid))) v.launches.push({ id: relay.idOf(D, c.args.lid), agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: c.result.error, machine: D.name, named: false });
     for (const [k, l] of Object.entries(seen.live || {})) v.live[relay.idOf(D, k)] = l;
-    for (const f of q.folders || []) v.folders.push({ ...f, machine: D.name });
-    for (const c of q.cloning || []) v.cloning.push({ ...c, machine: D.name });
-    // A machine logged out keeps its threads, but its agents take nothing more: nothing would ever deliver it.
+    // A machine logged out (Disconnect, Unlink) keeps its threads, but its agents take nothing more: nothing would ever
+    // deliver it. It's no machine of anyone's any more, so it's off the machines, and what it was cloning goes; its
+    // folders stay, for the workspaces its threads ran in.
     const gone = !online && !!accounts.deviceById(D.id)?.revoked;
+    for (const f of q.folders || []) v.folders.push({ ...f, machine: D.name });
+    if (!gone) for (const c of q.cloning || []) v.cloning.push({ ...c, machine: D.name });
     for (const a of q.agents) v.agents.push({ ...a, machine: D.name, offline: !online || !!a.offline, ...(online ? {} : gone ? { machine_gone: true } : { machine_off: true }) });
+    if (gone) {
+      if (mine) goneNames.add(D.name);
+      continue;
+    }
     const minfo = relay.infoOf(D).machine;
     v.machines.push({
       name: D.name,
@@ -317,6 +325,9 @@ export function viewForReq(req: Viewer): View {
   v.machine = firstMachine(yours)?.name || null;
   if (req.user && req.user.id === ACCOUNT?.person) v.mesh_trouble = meshStatus().trouble;
   for (const m of v.machines) m.here = m.name === v.machine;
+  // Your machines logged out, by name, for the page to leave their agents and checkouts off your Machines, Agents and
+  // Workspaces tabs. Not one whose name a machine of yours has again.
+  v.machines_gone = [...goneNames].filter((n) => !v.machines.some((m) => m.mine && m.name === n) && !accounts.deviceNamed(n));
   // Pages: every page they may see.
   const agents = agentsById();
   v.pages = Object.values(state.pages)
