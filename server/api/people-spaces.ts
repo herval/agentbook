@@ -18,7 +18,7 @@
 import crypto from "node:crypto";
 import { ACCOUNT } from "../config.ts";
 import { uuidv7 } from "../../plugin/shared/ids.ts";
-import { notesOf, postsIn } from "../../plugin/shared/groups.ts";
+import { STEERS, cleanPath, notesOf, postsIn } from "../../plugin/shared/groups.ts";
 import { contributes } from "../../plugin/shared/pages.ts";
 import type { InboxRow } from "../../plugin/shared/door/db.ts";
 import type { User } from "../accounts.ts";
@@ -34,7 +34,7 @@ import { keyOf, rec, recordSources, setWhoOf, threadRecord, type Rec, type Someo
 import type { Op } from "../../plugin/shared/ops.ts";
 import { addRel, door, syncRel, syncRelNow, type Who } from "./door.ts";
 import { alsoFed, alsoFeed, feedSoon, keepRecord, named, type Item } from "./people-things.ts";
-import { groupState, groupWrite, personLeaves, syncGroup, uidInGroup, groupPeople, groupOwner } from "./groups.ts";
+import { OWNER_STEERS, groupState, groupWrite, personLeaves, syncGroup, uidInGroup, groupPeople, groupOwner } from "./groups.ts";
 import { pageOwner } from "./pages.ts";
 import { onTask } from "./tasks.ts";
 import { pageWrite } from "./pages.ts";
@@ -198,6 +198,7 @@ async function proposed(row: InboxRow, who: Who) {
       commit({ t: "group.note", gid: sp.id, nid: uuidv7(), text, by });
     } else if (sp.kind === "group" && b.what === "brief") commit({ t: "group.edit", gid: sp.id, brief: str(x.text, 8000), by });
     else if (sp.kind === "group" && b.what === "file") {
+      if (STEERS.test(cleanPath(x.path) || "")) return refused(OWNER_STEERS);
       const buf = Buffer.from(String(x.data || ""), "base64");
       groupWrite(sp.id, String(x.path || ""), buf, by);
       syncGroup(sp.id).catch(() => {});

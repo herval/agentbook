@@ -15,7 +15,7 @@ import { search } from "../core/services.ts";
 import { titleOf } from "./cli.ts";
 import { noteSeen } from "./notes.ts";
 import { pageOwner, pageSeen } from "./pages.ts";
-import { groupOwner, groupSeen } from "./groups.ts";
+import { groupOwner, groupSeen, inGroup } from "./groups.ts";
 import { talkOf, talkPerson, talkSeen } from "./talks.ts";
 import { taskSeen } from "./tasks.ts";
 
@@ -46,6 +46,8 @@ function isDocVisible(req: Viewer, row: SearchDocRow): boolean {
   }
   if (row.kind === "group") {
     const g = state.groups[row.parent.slice(6)];
+    // A note in it is for the people in it (inGroup counts its owner): seeing that a group is there isn't enough.
+    if (row.item) return !!g && inGroup(req, g);
     return !!g && !!groupSeen(req, g);
   }
   return false;
