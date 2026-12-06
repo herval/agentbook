@@ -4681,6 +4681,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (r) await keysSaid();
       return r;
     },
+    // The pages it takes what's signed on whose machines aren't linked to it any more (`linked`: those that are, by
+    // name, with their pages): it takes nothing more signed there. That catches one that left while this machine sent
+    // it nothing (a spoke) or was off, whose page a new machine of yours may be at now: kept, its old passkeys would
+    // stand for that address, and the new page's never be taken. -> how many it forgot.
+    async forgetUnlinked(linked: { name: string; site: string | null }[]) {
+      const gone = gate.keys().sites.filter((x) => (x.name ? !linked.some((r) => r.name === x.name) : !linked.some((r) => r.site === x.origin)));
+      for (const x of gone) gate.unvouch(x.origin, { unlinked: true });
+      if (gone.length) await keysSaid();
+      return gone.length;
+    },
     // A machine of its person's unlinked (server/mesh.ts): this one takes nothing more signed on its page.
     async unlinked(from: { peer: string; url: string }) {
       const site = gate.siteOf(from);

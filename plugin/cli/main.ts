@@ -154,9 +154,13 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
       if (whole && !p.whole) madeWhole = true;
       const row = rows.find((r) => r.name === name);
       if (row && !isHub(row)) log(`stopped sending this machine's threads to ${name}: it's a spoke`);
-      // Unlinked, not linked again: this machine takes nothing more signed on its page.
-      if (!linked.includes(name)) cli.unlinked({ peer: name, url: p.site }).catch((e) => log(`couldn't stop taking what's signed on ${name}'s page: ${e.message}`));
     }
+    // Unlinked, not linked again, whether or not it sent to it: this machine takes nothing more signed on its page, and
+    // takes the passkeys of a page now at that address, as new.
+    cli
+      .forgetUnlinked(rows.map((r) => ({ name: r.name, site: r.site })))
+      .then((n) => n && rows.forEach((r) => r.site && r.key && void takeKeys?.(r.name)))
+      .catch((e) => log(`couldn't stop taking what's signed on unlinked machines' pages: ${e.message}`));
     // One unlinked, or no hub (any more): the log keeps nothing more for it.
     for (const name of Object.keys(cli.store.held())) if (!linked.includes(name) || !isHub(rows.find((r) => r.name === name))) cli.store.hold(name, null);
     for (const w of want) {

@@ -150,6 +150,30 @@ try {
   const refusedA = await noNewer(A, "alpha");
   const refusedE = await noNewer(E, "epsilon");
   check(!refusedA.length && !refusedE.length, `no gate refused a list no newer than its own (alpha ${refusedA.length}, epsilon ${refusedE.length})`);
+
+  // ---------- epsilon unlinked, a spoke: alpha forgets its page's passkeys, though it never sent it anything ----------
+  // Kept, they'd stand for epsilon's address: a new machine's page there would have its own, which alpha would never
+  // take, and what oscar signed on that page would run nowhere.
+  const onE = { origin: `http://localhost:${E_PORT}`, rpId: "localhost" };
+  const laptop = makePasskey(-7, "laptop on epsilon");
+  const oE = await post(E, "/api/passkeys/options", {});
+  const clientDataE = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: oE.challenge, origin: onE.origin })).toString("base64url");
+  check((await post(E, "/api/passkeys", { id: laptop.record.id, alg: laptop.record.alg, spki: laptop.record.spki, name: laptop.record.name, clientDataJSON: clientDataE })).status === 200, "a passkey of oscar's on epsilon's page");
+  const sitesOfA = async (): Promise<string[]> => ((await gateOf(A, "alpha"))?.signed?.sites || []).map((x: Json) => x.origin);
+  const signHubs = async (hubs: string[]) => {
+    const ask = await post(A, "/api/mesh/hubs", { hubs });
+    return ask.status === 428 ? post(A, "/api/mesh/hubs", { hubs, signed: { envelope: ask.sign, sig: signPayload(phone, ask.sign, onA) } }) : ask;
+  };
+  const both = await signHubs([alphaId, loginOf("epsilon").machine]);
+  check(both.status === 200, `oscar makes epsilon a hub too (${both.status} ${both.error || ""})`);
+  check(await until(async () => (await sitesOfA()).includes(onE.origin), 30e3), "alpha sends it its threads, and takes what oscar signs on epsilon's page as it does");
+  const back = await signHubs([alphaId]);
+  check(back.status === 200, `and a spoke again (${back.status} ${back.error || ""})`);
+  check(await until(() => /stopped sending this machine's threads to epsilon: it's a spoke/.test(logOf("alpha")), 20e3), "alpha stops sending to it");
+  const firstPress = await post(A, "/api/mesh/epsilon/unlink", {});
+  const unlinked = firstPress.status === 409 ? await post(A, "/api/mesh/epsilon/unlink", { sure: true }) : firstPress;
+  check(unlinked.status === 200 && unlinked.unlinked === "epsilon", `oscar unlinks epsilon on alpha's page (${unlinked.status} ${unlinked.error || ""})`);
+  check(await until(async () => !(await sitesOfA()).includes(onE.origin), 15e3), `and alpha takes nothing signed on epsilon's page now (${JSON.stringify(await sitesOfA())})`);
 } finally {
   spawnSync(process.execPath, [MAIN, "down"], { env: env.delta, encoding: "utf8", timeout: 30e3 });
   for (const p of procs) p.kill();
