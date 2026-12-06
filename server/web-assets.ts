@@ -124,9 +124,15 @@ export function sent(a: WebAsset, accepts: string | undefined): { body: Buffer; 
   return { body: a.gz, gzip: true };
 }
 
-// Which page code this server hands out (each page hears it, and one that loaded older code loads again).
+// Which page this server hands out (each page hears it, and one that loaded an older one loads again): all of it, its
+// stylesheet and index.html as well as its code, so a change to the stylesheet alone reaches pages already open too.
+// Source maps are left out: only devtools reads them, and they change with the code they map.
 export async function webStamp(): Promise<string> {
   const assets = await webAssets();
-  if (built && !built.stamp) built.stamp = crypto.createHash("sha256").update(assets.get("app.js")?.body || "").update(assets.get("xterm.js")?.body || "").digest("hex").slice(0, 12);
+  if (built && !built.stamp) {
+    const h = crypto.createHash("sha256");
+    for (const name of [...assets.keys()].filter((n) => !n.endsWith(".map")).sort()) h.update(name).update("\0").update(assets.get(name).body).update("\0");
+    built.stamp = h.digest("hex").slice(0, 12);
+  }
   return built?.stamp || "";
 }
