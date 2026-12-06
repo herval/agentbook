@@ -207,6 +207,13 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     check(!!mac && (await call("GET", "/api/people/bob", { cookie: alice })).devices === undefined && (await call("GET", "/api/people/alice", { cookie: b6 })).devices === undefined, "only its person sees a machine on their profile");
     check((await call("POST", `/api/devices/${mac?.id}/revoke`, { cookie: alice })).status === 404 && (await call("POST", "/api/cli/hello", { token, body: {} })).status === 200, "alice can't disconnect bob's machine, though the page is hers");
     check((await call("POST", `/api/devices/${mac?.id}/revoke`, { cookie: b6 })).status === 200 && (await call("POST", "/api/cli/hello", { token, body: {} })).status === 403, "bob disconnects his own");
+    // Connected again under its name, as a machine unlinked and logged in again is: the one that's gone stays here
+    // (for its threads), and by the name the page means the new one.
+    const tokenAgain = await connect(b6, "bobmac");
+    await call("POST", "/api/cli/hello", { token: tokenAgain, body: {} });
+    const macAgain = (await call("GET", "/api/people/bob", { cookie: b6 })).devices?.find((d) => d.name === "bobmac" && d.id !== mac?.id);
+    const byName = await call("GET", "/api/machines/bobmac", { cookie: b6 });
+    check(!!macAgain && byName.since === macAgain.created, `bob connects it again under the same name, and the page means the new one by it, not the one he disconnected (${byName.since} ${macAgain?.created})`);
     const token4 = await connect(alice, "alicemac");
     const amac = (await call("GET", "/api/people/alice", { cookie: alice })).devices?.find((d) => d.name === "alicemac");
     check((await call("POST", `/api/devices/${amac?.id}/revoke`, { cookie: b6 })).status === 404 && (await call("POST", "/api/cli/hello", { token: token4, body: {} })).status === 200, "but not alice's");

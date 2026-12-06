@@ -53,8 +53,14 @@ export const agentOfPost = (p: PostRef) => (p?.agent ? { D: p.D, local: p.s.agen
 // first machine that's on (the one they logged in first), else the one seen last, so it doesn't change as they poll.
 export function deviceFor(req: Viewer, name?: string | null) {
   const mine = [...relay.devices.values()].filter((D) => isOwner(req, D));
-  if (name) return mine.find((D) => D.name === machineName(name)) || null;
+  if (name) return byName(mine, machineName(name));
   return firstMachine(mine);
+}
+// A machine unlinked and logged in again is a new device under its old name, and the old one stays (with the threads
+// it had) though it's gone: by its name, the one that isn't, or the gone one when that's all there is.
+export function byName(list: Iterable<Device>, name: string): Device | null {
+  const named = [...list].filter((D) => D.name === name);
+  return named.find((D) => !accounts.deviceById(D.id)?.revoked) || named[0] || null;
 }
 export const createdOf = (D: Device) => (D.created ??= accounts.deviceById(D.id)?.created || "");
 export const firstMachine = (list) => list.filter((D) => relay.online(D)).sort((a, b) => createdOf(a).localeCompare(createdOf(b)))[0] || [...list].sort((a, b) => (b.seen || 0) - (a.seen || 0))[0] || null;

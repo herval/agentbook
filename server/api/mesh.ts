@@ -12,7 +12,7 @@ import { createRecords, RECORDS_PATH } from "../records.ts";
 import { dashboards, search } from "../core/services.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
-import { deviceFor, ownerOf, viewerName } from "../core/refs.ts";
+import { byName, deviceFor, ownerOf, viewerName } from "../core/refs.ts";
 import { keysOf, sayIfSpoke } from "../core/commands.ts";
 import type { Answer, SignedBody } from "../core/types.ts";
 import { deviceOf, logRefused } from "./cli.ts";
@@ -117,7 +117,7 @@ route("POST", "/api/mesh/:name/vouch", async (req, res, { params }) => {
 // This page's own machine, as connected here: the one whose name its daemon said.
 function ownDevice(): Device | null {
   const name = mesh.machine();
-  return name ? [...relay.devices.values()].find((d) => d.name === name) || null : null;
+  return name ? byName(relay.devices.values(), name) : null;
 }
 // What a machine's gate says of your hubs: the machines it sends to (ids on the relay), when you signed that list
 // (null: the ones it sent to before there were hubs), and the list as you signed it. Null before it keeps any.
