@@ -112,7 +112,7 @@ try {
   let detail = await owner.get("/api/sessions/sess-host");
   check(detail.guests?.length === 1 && detail.guests[0].effective === "starting", "the thread lists it while it starts");
   const startingFeed = await owner.get("/api/q/feed?filter=all&n=100");
-  check(startingFeed.list?.some((it) => (it.key || it) === `launch:${brought.lid}`) && startingFeed.records?.[`launch:${brought.lid}`]?.guest_of === "sess-host", "an invited agent's launch shows on the feed while it starts, linked to its parent thread");
+  check(!startingFeed.list?.some((it) => (it.key || it) === `launch:${brought.lid}`) && startingFeed.list?.some((it) => (it.key || it) === "thread:sess-host"), "an invited agent's start has no card of its own on the feed: it's on its parent thread's");
 
   await req("POST", "/api/hello", { body: { proc: "box-2", label: "ibis", agent: "Claude", session_id: "guest-ibis-1", cwd: project } });
   const guest = agent("box-2");
@@ -137,7 +137,7 @@ try {
   check(q.messages?.some((k) => q.records[k]?.guest === "guest-ibis-1"), "the thread's page gets the guest's messages too");
   const feed = await owner.get("/api/q/feed?filter=all&n=100");
   const card = feed.records?.["thread:sess-host"];
-  check(feed.list?.some((it) => (it.key || it) === "thread:guest-ibis-1") && feed.records?.["thread:guest-ibis-1"]?.guest_of === "sess-host" && feed.list?.some((it) => (it.key || it) === "thread:sess-host"), "a guest's own thread shows on the feed too, linked to the thread it was invited into");
+  check(!feed.list?.some((it) => (it.key || it) === "thread:guest-ibis-1") && feed.list?.some((it) => (it.key || it) === "thread:sess-host"), "a guest's own thread has no card of its own on the feed: it's on the card of the thread it was invited into");
   check(card?.guests?.[0]?.id === "guest-ibis-1" && card.last_messages?.some((m) => m.guest === "guest-ibis-1"), "the thread's card shows its guest, and what it said among its last messages");
 
   // ---------- each hears the other with its next message ----------
@@ -230,7 +230,7 @@ try {
   if (theirs.length !== 2) console.log(JSON.stringify(theirs));
   check(theirs.length === 2 && /^human:@heron what does/.test(theirs[0]) && /^agent:An object, emoji to count/.test(theirs[1]), "the thread shows what it's asked and says from then on, not what it said before", JSON.stringify(theirs));
   check(detail.guests.find((g) => g.id === "sess-api")?.label === "heron" && (await owner.get("/api/sessions/sess-api")).guest_of?.id === "sess-host", "it's listed in the thread, and its own page says whose guest it is");
-  check(((await owner.get("/api/q/feed?filter=all&n=100")).list || []).some((it) => (it.key || it) === "thread:sess-api"), "and it keeps its own card in the feed");
+  check(!((await owner.get("/api/q/feed?filter=all&n=100")).list || []).some((it) => (it.key || it) === "thread:sess-api"), "and its card on the feed goes under the thread's");
   await owner.post("/api/sessions/sess-host/messages", { text: "use that shape" });
   const heard = await taken(host);
   check(/heron \(Claude\), a guest, said: "An object, emoji to count/.test(heard) && /heron \(Claude\) joined, as a guest/.test(heard) && !/Built it: GET \/reactions/.test(heard) && !/build the reactions endpoint/.test(heard), "the thread's agent hears what it said since it joined, nothing from before", heard);

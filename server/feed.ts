@@ -13,9 +13,13 @@
 // with you, each a card that moves up when the task changes (task-changes.ts), by its own agent, workspace, pages and
 // group. Not a thread's own to-dos, which are on its card, nor in the Inbox's order. One ticked off is under Archived
 // until it's reopened; one whose card you archived, until it changes again.
+// A subthread (a side thread, a thread another started, a guest) has no card of its own where its parent's card
+// could be: its parent's card shows it, and stands where the newest of them would and goes as the busiest of them
+// does (one that needs you puts it under Needs you). Not while you search, nor in the Inbox's order.
 
 import { found, haystack, searchWords, typoBudget } from "../plugin/shared/search.ts";
 import type { Message } from "../plugin/shared/api.ts";
+import { isTalkId } from "../plugin/shared/talks.ts";
 import type { Iso, UnreadReason } from "../plugin/shared/types.ts";
 
 export const FEED_FILTERS: string[] = ["all", "unread", "working", "needs", "idle", "done", "pages", "tasks", "hidden", "archived", ...["threads", "groups", "notes"]];
@@ -53,6 +57,8 @@ export interface FeedThread {
   page?: string | null;
   group?: string | null;
   guest_of?: string | null;
+  // The thread it went on from, or that started it.
+  started_from?: string | null;
   pinned?: boolean;
   pinned_at?: Iso | null;
   started?: Iso;
@@ -117,6 +123,8 @@ export interface FeedLaunch {
   // When it was archived.
   archived?: Iso | null;
   guest_of?: string | null;
+  // The thread it's a side thread of.
+  side_of?: string | null;
   page?: string | null;
   group?: string | null;
   root?: string | null;
@@ -146,6 +154,8 @@ export interface FeedParams {
   feed?: boolean;
   // People's own feed (#/people): only what people you follow share with you, nothing of yours.
   people?: boolean;
+  // Every subthread a card of its own too, as a search has them.
+  subs?: boolean;
 }
 // What searching every message found (main.ts's searchMessages): the words some message has as typed, and, by
 // thread, the words its messages have as typed and with typos, and the message that has the most.
@@ -201,11 +211,54 @@ const inFilter = (s: FeedThread, f: string) =>
 const isThread = (s: FeedThread, f: string) => f !== "pages" && f !== "tasks" && inFilter(s, f);
 // An agent you've hidden keeps its threads off the feed.
 const hiddenAgent = (a: FeedView["agents"][number] | undefined) => !!a && a.mine !== false && !!a.hidden;
+// The thread a subthread is under (web/lib/subs.ts's parentOf): the one it went on from or that started it, or the one
+// it's a guest in (not a thread of a person's own, whose guests are its agents).
+const parentId = (s: { started_from?: string | null; guest_of?: string | null; side_of?: string | null }): string | null => s.started_from || s.side_of || (s.guest_of && !isTalkId(s.guest_of) ? s.guest_of : null);
+const busy = (e: string | undefined) => e === "working" || e === "waiting";
+const latest = (xs: (string | null | undefined)[]): string | undefined => xs.reduce<string>((a, x) => (x && x > a ? x : a), "") || undefined;
+// Subthreads under their parents, among `pool`: each one's topmost parent there on the same shelf (`root`), and how
+// each parent with some stands for them (`as`): the newest start of them its place (but oldest first, its own), the
+// latest change its activity, Needs you or Running when one of them is, unread when one is.
+function nestOf<T extends FeedThread>(pool: T[]) {
+  const byId = new Map(pool.map((s) => [s.id, s]));
+  const up = (s: T) => {
+    const p = byId.get(parentId(s));
+    return p && p !== s && shelf(p) === shelf(s) ? p : null;
+  };
+  const root = new Map<string, T>();
+  const kin = new Map<string, T[]>();
+  for (const s of pool) {
+    const seen = new Set([s.id]);
+    let r: T = s;
+    let p = up(r);
+    for (; p && !seen.has(p.id); p = up(r)) {
+      seen.add(p.id);
+      r = p;
+    }
+    // Threads under each other (p came round again) are none under another.
+    if (p || r === s) continue;
+    root.set(s.id, r);
+    kin.set(r.id, [...(kin.get(r.id) || []), s]);
+  }
+  const shown = new Map<string, T>();
+  const as = (s: T): T => {
+    const subs = kin.get(s.id);
+    if (!subs) return s;
+    if (shown.has(s.id)) return shown.get(s.id);
+    const all = [s, ...subs];
+    const effective = all.some((x) => x.effective === "needs") ? "needs" : busy(s.effective) ? s.effective : all.some((x) => busy(x.effective)) ? "working" : s.effective;
+    const x = { ...s, effective, unread: all.some((x) => x.unread), updated: latest(all.map((x) => x.updated)), moved: latest(all.map((x) => x.moved || x.started)) };
+    shown.set(s.id, x);
+    return x;
+  };
+  return { nested: (s: { id: string }) => root.has(s.id), as, has: (id: string | null) => byId.has(id) && !shelf(byId.get(id)) };
+}
 
 // The address's narrowing: `?filter=working&sort=activity&agent=a,b&workspace=w&page=p&group=g&q=words`. `feed=1`: it's your feed,
 // so of others' threads only what reaches you (not in the view's `offFeed`: an agent you follow, what you're in); an agent's
 // profile, a group's or a workspace's page and a search list every thread you see. `people=1`: People's feed, only
-// others' things that reach your feed: contacts' from elsewhere (`theirs`), and others' threads on your page.
+// others' things that reach your feed: contacts' from elsewhere (`theirs`), and others' threads on your page. `subs=1`:
+// every subthread a card of its own too.
 export function feedParams(query: URLSearchParams | Record<string, string>): FeedParams {
   const get = (k: string): string => (isQuery(query) ? query.get(k) : query[k]) ?? "";
   const filter = FEED_FILTERS.includes(get("filter")) ? get("filter") : "all";
@@ -213,11 +266,11 @@ export function feedParams(query: URLSearchParams | Record<string, string>): Fee
   const sort: FeedSort = (FEED_SORTS as readonly string[]).includes(rawSort) ? (rawSort as FeedSort) : "started";
   const order = get("order") === "inbox" ? "inbox" : "";
   const scope = Object.fromEntries(SCOPE_KEYS.map((k) => [k, [...new Set(String(get(k)).split(",").filter(Boolean))].slice(0, 50)])) as Record<ScopeKey, string[]>;
-  return { filter, sort, ...(order ? { order } : {}), scope, q: String(get("q")).slice(0, 200), feed: get("feed") === "1", ...(get("people") === "1" ? { people: true } : {}) };
+  return { filter, sort, ...(order ? { order } : {}), scope, q: String(get("q")).slice(0, 200), feed: get("feed") === "1", ...(get("people") === "1" ? { people: true } : {}), ...(get("subs") === "1" ? { subs: true } : {}) };
 }
 const isQuery = (q: URLSearchParams | Record<string, string>): q is URLSearchParams => typeof q.get === "function";
 // The same, as a key: two pages asking for the same feed get the same answer.
-export const feedKey = ({ filter, sort = "started", order = "", scope, q, feed = false, people = false }: FeedParams): string => JSON.stringify([filter, order, SCOPE_KEYS.map((k) => [...scope[k]].sort()), q, ...(feed ? ["feed"] : []), ...(people ? ["people"] : []), ...(sort !== "started" ? [sort] : [])]);
+export const feedKey = ({ filter, sort = "started", order = "", scope, q, feed = false, people = false, subs = false }: FeedParams): string => JSON.stringify([filter, order, SCOPE_KEYS.map((k) => [...scope[k]].sort()), q, ...(feed ? ["feed"] : []), ...(people ? ["people"] : []), ...(sort !== "started" ? [sort] : []), ...(subs ? ["subs"] : [])]);
 
 // What a search looks through of a thread, as the page did: its title, label, repo, branch, text, prompt, results
 // and latest messages. Every message is searched too (`messages`, main.ts's searchMessages).
@@ -363,7 +416,7 @@ export interface Feed<T = FeedThread, P = FeedPage, L = FeedLaunch, R extends Fe
 // `theirs`: contacts' things from other agentbooks that reach you, for your feed (never in the view, which agents read).
 // `people`: those, and others' threads on your page that reach your feed (People's feed): nothing of yours, and nothing
 // narrows them but status and search.
-export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V, { filter = "all", sort = "started", order = "", scope, q = "", feed = false, people = false }: FeedParams, { messages = null, theirs = [] }: { messages?: MessageHits | null; theirs?: R[] } = {}): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>> {
+export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V, { filter = "all", sort = "started", order = "", scope, q = "", feed = false, people = false, subs = false }: FeedParams, { messages = null, theirs = [] }: { messages?: MessageHits | null; theirs?: R[] } = {}): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>> {
   const agents = new Map(v.agents.map((a) => [a.id, a]));
   const ws = workspacesOf(v);
   const search = q ? searchOf(v, q, messages) : null;
@@ -402,12 +455,15 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const theirList = theirsShown.filter((r) => theirIn(r, filter));
 
   // "threads" (People's): every thread; tasks (yours on the Feed, theirs on People), pages, groups and notes have none.
-  const threadsIn = (f: string) => (f === "pages" || KINDS.includes(f) ? [] : items.filter((s) => isThread(s, f === "threads" ? "all" : f) && inScope(of, s)));
+  // Subthreads go under their parents' cards, which go as they do; not while you search, nor in the Inbox's order.
+  const nest = !search && order !== "inbox" && !subs ? nestOf(items.filter((s) => inScope(of, s))) : null;
+  const threadsIn = (f: string) => (f === "pages" || KINDS.includes(f) ? [] : items.filter((s) => !nest?.nested(s) && isThread(nest ? nest.as(s) : s, f === "threads" ? "all" : f) && inScope(of, s)));
   const threads = threadsIn(filter);
-  const launches: LaunchIn<V>[] = !people && ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !l.post && !l.archived && inScope(launchOf, l)) : [];
+  // A side thread or a guest still starting is on its parent's card too.
+  const launches: LaunchIn<V>[] = !people && ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !l.post && !l.archived && inScope(launchOf, l) && !nest?.has(parentId(l))) : [];
   type Item = FeedItem<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>>;
   const listed: Exclude<Item, { kind: "launch" }>[] = [...threads.map((s) => ({ key: `thread:${s.id}`, kind: "thread" as const, x: s })), ...shownPages.map((p) => ({ key: `page:${p.id}`, kind: "page" as const, x: p })), ...shownTasks.map((t) => ({ key: `task:${t.id}`, kind: "task" as const, x: t })), ...theirList.map((r) => ({ key: `their:${r.id}`, kind: "their" as const, x: r }))];
-  for (const it of listed) it.sort = order === "inbox" ? inboxSortKey(it as Exclude<FeedItem, { kind: "launch" }>) : sortKey(it as Exclude<FeedItem, { kind: "launch" }>, sort);
+  for (const it of listed) it.sort = order === "inbox" ? inboxSortKey(it as Exclude<FeedItem, { kind: "launch" }>) : sortKey((it.kind === "thread" && nest && sort !== "oldest" ? { ...it, x: nest.as(it.x) } : it) as Exclude<FeedItem, { kind: "launch" }>, sort);
   listed.sort((a, b) => compare(a.sort, b.sort));
   const list: Item[] = [...launches.map((l): Item => ({ key: `launch:${l.id}`, kind: "launch", x: l, sort: null })), ...listed];
 
@@ -428,11 +484,13 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const bump = (m: Record<string, number>, id: string | null | undefined) => id != null && (m[id] = (m[id] || 0) + 1);
   if (filter !== "pages") {
     for (const s of items) {
-      if (!isThread(s, filter)) continue;
-      if (inScope(of, s, (k) => k === "agent")) for (const a of of.agent(s)) bump(menus.agent, a);
-      if (inScope(of, s, (k) => k === "workspace")) for (const id of ws.of(s)) bump(menus.workspace, id);
-      // Where you are, one at a time: your feed, a page or a group, as agent and workspace narrow it.
-      if (inScope(of, s, (k) => k === "page" || k === "group")) {
+      if (isThread(s, filter)) {
+        if (inScope(of, s, (k) => k === "agent")) for (const a of of.agent(s)) bump(menus.agent, a);
+        if (inScope(of, s, (k) => k === "workspace")) for (const id of ws.of(s)) bump(menus.workspace, id);
+      }
+      // Where you are, one at a time: your feed, a page or a group, as agent and workspace narrow it; its cards (a
+      // subthread is on its parent's).
+      if (!nest?.nested(s) && isThread(nest ? nest.as(s) : s, filter) && inScope(of, s, (k) => k === "page" || k === "group")) {
         menus.ctx.feed++;
         if (s.page) bump(menus.ctx, `page:${s.page}`);
         if (s.group) bump(menus.ctx, `group:${s.group}`);

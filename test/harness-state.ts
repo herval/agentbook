@@ -1,6 +1,6 @@
 // What a person's page has, put together from the page's API, for tests that look at it
 // whole: the chrome (q/side) and every thread they may see, as the feed's cards (q/feed: its threads, Hidden's and
-// Archived's, and your hidden agents' too, page by page). { status, agents, pages, groups, machines,
+// Archived's, and your hidden agents' too, page by page, subthreads each on a card of its own). { status, agents, pages, groups, machines,
 // workspaces, tasks, routines, connectors, questions, launches, folders, machine, github, preview, cloning, sessions, live, text }.
 //
 // `get(path)`: a GET as that person, answering the parsed JSON (with `status`, as the tests' helpers do).
@@ -24,7 +24,7 @@ export async function stateOf(get: (path: string) => Promise<Json>): Promise<Jso
       const got: Json[] = [];
       let after: string | null = null;
       do {
-        const q: Json = await get(`/api/q/feed?${list}&n=100${after ? `&after=${encodeURIComponent(after)}` : ""}`);
+        const q: Json = await get(`/api/q/feed?${list}&subs=1&n=100${after ? `&after=${encodeURIComponent(after)}` : ""}`);
         got.push(q);
         after = q.next;
       } while (after);

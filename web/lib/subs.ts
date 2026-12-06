@@ -275,8 +275,9 @@ export function parentOf(r: Thread | null | undefined): string | null {
   const host = !g ? null : typeof g === "string" ? g : g.removed || g.talk ? null : g.id;
   return host && !TALK_ID.test(host) ? host : null;
 }
-// A subthread that's a thread of its own (a side thread, a thread another started, a guest) has no card or row of its
-// own where its parent is listed too: its parent's has a line for it (SubsLine). Unless it needs you.
+// A subthread that's a thread of its own (a side thread, a thread another started, a guest) has no row of its own in the
+// sidebar or a thread's other threads where its parent is listed too, unless it needs you. (The feed's cards: the
+// server's list leaves every one out where its parent could have a card, server/feed.ts.)
 export const nestsUnder = (r: Thread | null | undefined, listed: (id: string) => boolean) => {
   const p = parentOf(r);
   return !!p && r.effective !== "needs" && !r.open_questions && listed(p);

@@ -31,7 +31,7 @@ import { Bubble, peekOf, untrustedIn } from "./thread/Bubble.tsx";
 import { LiveLine } from "./thread/Live.tsx";
 import { foldPics, knownFiles } from "./thread/msg-pics.ts";
 import { SubMarks, SubsLine, useSubs } from "./thread/Subs.tsx";
-import { inCards, nestsUnder, talks } from "../lib/subs.ts";
+import { inCards, talks } from "../lib/subs.ts";
 import { QueueTray, ReplyBox, WaitTray } from "./thread/ReplyBox.tsx";
 import { PlanBar } from "./visual/PlanBar.tsx";
 import { TalkCard } from "../views/thread/TalkPage.tsx";
@@ -115,7 +115,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
   const qs = open.filter((q) => !guests.has(q.post));
   const msgs = foldPics((s.last_messages || []).filter((m) => !theirs.has(m.id)), knownFiles(s));
   const since = msgs[0]?.at || "";
-  const carded = subs.filter((x) => talks(x) && ((x.at && x.at >= since) || asking.has(x.thread.id)));
+  const carded = subs.filter((x) => talks(x) && ((x.at && x.at >= since) || x.state === "needs" || asking.has(x.thread.id)));
   const plan = live?.plan || s.plan;
   const showPlan = s.effective !== "done" && plan?.length && plan.some((t) => t.status !== "completed");
   // Its latest messages, with a question still open among them, and its subthreads' cards, as on its page.
@@ -140,7 +140,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
         View all {n} messages
       </a>
     ) : null;
-  const isNeeds = qs.length > 0 || s.effective === "needs";
+  const isNeeds = qs.length > 0 || s.effective === "needs" || carded.some((x) => x.state === "needs");
   const postStateCls = [
     "card post",
     isNeeds ? "post--ask" : "",
@@ -383,12 +383,10 @@ export function FeedCards({ feed }: { feed: FeedList | null }) {
   const minute = useNow(60_000);
   if (!feed) return null;
   const any = feed.list.some((k) => feed.records[k]);
-  // Subthreads go under their parent's card when it's on the feed too (not while you search).
-  const listed = new Set(feed.list);
-  const shown = feed.q ? feed.list : feed.list.filter((k) => !(k.startsWith("thread:") && nestsUnder(feed.records[k] as Thread, (id) => listed.has(`thread:${id}`))));
+  // Subthreads are on their parent's card: the server's list leaves them out (feed.ts).
   return (
     <>
-      {shown.map((k) => (
+      {feed.list.map((k) => (
         <FeedCard key={k} k={k} record={feed.records[k]} minute={minute} />
       ))}
       {any && <FeedMore feed={feed} />}

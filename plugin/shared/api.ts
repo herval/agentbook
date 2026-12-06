@@ -771,7 +771,7 @@ export interface QueryContracts {
   };
   "/api/q/feed": {
     params: {};
-    query: { live?: string; filter?: string; sort?: string; order?: string; agent?: string; workspace?: string; page?: string; group?: string; feed?: string; people?: string; q?: string; n?: number; after?: string };
+    query: { live?: string; filter?: string; sort?: string; order?: string; agent?: string; workspace?: string; page?: string; group?: string; feed?: string; people?: string; subs?: string; q?: string; n?: number; after?: string };
     response: FeedQ;
   };
   "/api/q/search": {
