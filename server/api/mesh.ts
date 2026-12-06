@@ -135,20 +135,31 @@ function newestHubs(): HubList | null {
 }
 // A list from another machine of yours, for this page's machine to take, as its gate checks it: signed only, since it
 // comes to its machine as from its own page, which a machine that keeps no passkeys takes at its word. -> whether it
-// took it.
-async function takeHubs(list: HubList): Promise<boolean> {
+// took it. One at a time: two machines linking at once (this page to one, another to this page, as it starts) each
+// hand on the same list, and handed on twice, its gate would refuse the second.
+let hubsTaking: Promise<unknown> = Promise.resolve();
+function takeHubs(list: HubList): Promise<boolean> {
+  const p = hubsTaking.then(() => takeHubsNow(list));
+  hubsTaking = p.catch(() => {});
+  return p;
+}
+// When the newest list this page's machine took from here was signed: its own word of it (relay info) comes after.
+let handed: string | null = null;
+const tookHubs = (at: string) => void (!(Date.parse(handed || "") >= Date.parse(at)) && (handed = at));
+async function takeHubsNow(list: HubList): Promise<boolean> {
   if (!list?.sig) return false;
   const D = ownDevice();
   // Every hello hands on the newest list its machine keeps, mostly the one this machine keeps too: that one's
   // nothing to take, and handed on, its gate would refuse it, and say so in its Activity each time a machine links.
-  const kept = gateHubs(D)?.at;
-  if (kept && !(Date.parse(list.envelope.at) > Date.parse(kept))) return false;
+  const kept = Math.max(Date.parse(gateHubs(D)?.at || "") || 0, Date.parse(handed || "") || 0);
+  if (kept && !(Date.parse(list.envelope.at) > kept)) return false;
   if (!D || !relay.online(D)) return hubsWait(list, null);
   const keys = signsWith(D);
   const r = (await relay.command(D, "mesh.hubs", { list }, { wait: 15e3 })) as Answer;
   if (r?.error && /doesn't keep/.test(r.error)) return hubsWait(list, keys);
   if (r?.error && !/no newer/.test(r.error)) log(`mesh: ${D.name} didn't take your hubs: ${r.error}`);
   const took = !r?.error && !r?.queued;
+  if (took) tookHubs(list.envelope.at);
   if (took) setTimeout(dropOthers, 1000).unref();
   return took;
 }
@@ -314,6 +325,7 @@ route("POST", "/api/mesh/hubs", async (req, res) => {
   const r = (await relay.command(own, "mesh.hubs", { list }, { by: viewerName(req), wait: 15e3 })) as Answer;
   if (r?.error) return fail(res, r.status || 409, r.error);
   if (r?.queued) return fail(res, 409, `${own.name} didn't answer in time: try again.`);
+  tookHubs(list.envelope.at);
   mesh.spreadHubs(list);
   setTimeout(dropOthers, 1000).unref();
   const names = Object.fromEntries([[self, own.name], ...mesh.machines().map((m) => [m.id, m.name])]);
