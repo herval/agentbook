@@ -3,7 +3,8 @@
 # (the image's `lume`); nobody runs it by hand. Each command does what's left to do, so running one again is safe.
 #
 #   setup      keep the VM awake, take SSH keys only, install Xcode's command line tools (git), Claude Code, and
-#              agentbook: a clone in ~/dev/agentbook, set up with nothing started. Then the LaunchAgent that starts
+#              agentbook: a clone in ~/dev/agentbook, set up with nothing started, and its plugin in Claude Code
+#              (claude-plugin, which does only that). Then the LaunchAgent that starts
 #              agentbook's page when the VM's user logs in to its screen. The VM user's password comes on stdin's
 #              first line, for sudo, never as an argument.
 #   start      start agentbook in the VM's desktop session, through that LaunchAgent: started over SSH instead, it
@@ -157,6 +158,18 @@ install_agentbook() {
     say "agentbook: cloned $REPO into $DIR"
   fi
   "$DIR/bin/agentbook" setup --no-start | sed 's/^/  /' || die "agentbook setup failed"
+}
+
+# Claude Code's sessions tell agentbook of themselves through agentbook's plugin (its hooks): without it they run,
+# and agentbook never hears of them, so no thread started there gets going. From this clone, as its marketplace, as
+# the welcome card's Claude Code row does.
+claude_plugin() {
+  local claude="$HOME/.local/bin/claude" plugins="$HOME/.claude/plugins"
+  if grep -qs '"agentbook@agentbook"' "$plugins/installed_plugins.json"; then say "agentbook's plugin in Claude Code: there"; return 0; fi
+  grep -qs '"agentbook"' "$plugins/known_marketplaces.json" || "$claude" plugin marketplace add "$DIR" >/dev/null ||
+    die "Claude Code couldn't add $DIR as a plugin marketplace"
+  "$claude" plugin install agentbook@agentbook >/dev/null || die "Claude Code couldn't install agentbook's plugin"
+  say "agentbook's plugin in Claude Code: installed"
 }
 
 xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
@@ -363,8 +376,10 @@ case "${1:-}" in
     command_line_tools
     claude_code
     install_agentbook
+    claude_plugin
     launch_agent
     if signed_in; then start; fi ;;
+  claude-plugin) claude_plugin ;;
   start) IFS= read -r -t 2 SUDO_PW || true; start ;;
   restart) IFS= read -r -t 2 SUDO_PW || true; restart ;;
   url) IFS= read -r -t 2 SUDO_PW || true; set_url "${2:-}" ;;
@@ -377,5 +392,5 @@ case "${1:-}" in
   on-screen) on_screen ;;
   status) IFS= read -r -t 2 SUDO_PW || true; status ;;
   claude-signed-in) IFS= read -r -t 2 SUDO_PW || true; claude_signed_in ;;
-  *) die "usage: sandbox-guest.sh setup [NAME]|start|restart|url URL|url off|clones DIR|clones off|mount PATH DIR|unmount DIR|lume-share|share-seen DIR|signed-in|on-screen|claude-signed-in|status" ;;
+  *) die "usage: sandbox-guest.sh setup [NAME]|claude-plugin|start|restart|url URL|url off|clones DIR|clones off|mount PATH DIR|unmount DIR|lume-share|share-seen DIR|signed-in|on-screen|claude-signed-in|status" ;;
 esac

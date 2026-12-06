@@ -43,7 +43,7 @@ bin/agentbook-sandbox autostart on
 1. **`create`** pulls the image into a new VM named `agentbook`, starts it, and sets it up over SSH: a key of its own
    for this Mac to log in with, SSH with keys only from then on, no sleep or screen saver, automatic login for the
    VM's user, Xcode's command line tools (for git), Claude Code, and agentbook, cloned into `~/dev/agentbook` in the
-   VM and installed with nothing started.
+   VM and installed with nothing started, with its plugin in Claude Code (how the sessions there reach agentbook).
    The pull takes a while; the rest takes a few minutes. If it stops partway, run it again: it goes on from there.
    `--cpu`, `--memory` and `--disk-size` size a new VM.
 2. **`login`** puts the VM on your agentbook account. It prints a link and a code: open the link on any device, sign
@@ -159,5 +159,8 @@ agents on your Mac. What it can still reach:
 - **The shared folder is empty in the VM**: its drive wasn't up, or `nfsd` couldn't read it. `agentbook-sandbox
   status` says which; `share DIR` again fixes the export, and the VM's own log of its mounts is
   `/var/log/agentbook-sandbox-share.log`.
+- **A thread started on the VM never gets going**, though Claude Code runs there: its sessions reach agentbook through
+  agentbook's plugin in Claude Code, which a VM made before `create` installed it lacks. Run `create` again: it
+  installs it and leaves the rest as it is.
 - **The page doesn't answer** on the tailnet: `agentbook-sandbox status`. If the VM runs but the page doesn't,
   `agentbook-sandbox ssh 'tail -n 40 ~/Library/Logs/agentbook-webui.log'` says why.

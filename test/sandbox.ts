@@ -387,6 +387,17 @@ const agents = path.join(HOME, "Library", "LaunchAgents");
   const guest = (...args: string[]) => spawnSync("bash", [path.resolve(TEST, "..", "scripts", "sandbox-guest.sh"), ...args], { env: { ...env, HOME: GHOME, AGENTBOOK_DIR: DIR, AGENTBOOK_SANDBOX_DAEMONS: DAEMONS }, encoding: "utf8" });
   const dotenv = () => fs.readFileSync(path.join(DIR, ".env"), "utf8");
 
+  // agentbook's plugin in Claude Code, from the clone: without it, sessions started there never reach agentbook.
+  const plugins = path.join(GHOME, ".claude", "plugins");
+  fs.mkdirSync(path.join(GHOME, ".local", "bin"), { recursive: true });
+  fs.writeFileSync(path.join(GHOME, ".local", "bin", "claude"), `#!/bin/bash\necho "claude $*" >> "$FAKE_STATE/log"\nmkdir -p "${plugins}"\ncase "$*" in\n  "plugin marketplace add "*) echo '{"agentbook":{}}' > "${plugins}/known_marketplaces.json" ;;\n  "plugin install agentbook@agentbook") echo '{"plugins":{"agentbook@agentbook":[{}]}}' > "${plugins}/installed_plugins.json" ;;\nesac\n`, { mode: 0o755 });
+  const plugin = guest("claude-plugin");
+  assert.equal(plugin.status, 0, plugin.stderr);
+  assert.deepEqual(lines(/^claude plugin/), [`claude plugin marketplace add ${DIR}`, "claude plugin install agentbook@agentbook"]);
+  assert.match(guest("claude-plugin").stdout, /agentbook's plugin in Claude Code: there/);
+  assert.equal(lines(/^claude plugin/).length, 2, "installed once");
+  console.log("PASS  the guest installs agentbook's plugin in Claude Code, from its clone");
+
   assert.equal(guest("signed-in").status, 1);
   const off = guest("url", "https://mac.example.ts.net:4410");
   assert.equal(off.status, 0, off.stderr);
