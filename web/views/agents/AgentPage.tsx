@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { agentName, inactiveAgent, presence, startable } from "../../lib/agents.ts";
 import { hueVars, model, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { agentHref, followHash, go, machineHref, personHref, setupHref, useRoute } from "../../lib/route.ts";
+import { agentHref, go, machineHref, personHref, replaceHash, setupHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { AgentView, CronJobs } from "../../lib/types.ts";
 import { Avatar } from "../../components/Avatar.tsx";
@@ -119,8 +119,7 @@ export function AgentPage() {
   const gone = !!a && ((route.tab === "worktrees" && !trees.length && !reading) || (route.tab === "routines" && !hasRoutines));
   useEffect(() => {
     if (!gone) return;
-    history.replaceState(null, "", agentHref(id));
-    followHash();
+    replaceHash(agentHref(id));
   }, [gone, id]);
   const tab = gone ? "threads" : route.tab || "threads";
 

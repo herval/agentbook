@@ -7,7 +7,7 @@
 import { create } from "zustand";
 import { hiddenAgent, startable, workspaces } from "../../lib/agents.ts";
 import { usePref } from "../../lib/hooks.ts";
-import { followHash, NO_SCOPE, SCOPE_KEYS, scopeHref, useRoute } from "../../lib/route.ts";
+import { NO_SCOPE, replaceHash, SCOPE_KEYS, scopeHref, useRoute } from "../../lib/route.ts";
 import { getApp } from "../../lib/store.ts";
 import type { FeedList, Route, Scope } from "../../lib/types.ts";
 import { FILTERS } from "../pages/pages.ts";
@@ -188,8 +188,7 @@ export function narrowTo(name: "feed" | "tasks" | "worktrees", sc: Scope, status
   // The Workbench's open thread stays in the Feed's address.
   const href = scopeHref(name, sc, status, sort, name === "feed" ? getApp().route?.open || null : null);
   if (location.hash !== href) {
-    history.replaceState(null, "", href);
-    followHash();
+    replaceHash(href);
   }
 }
 // On an agent's, a workspace's or a group's page it lasts while you're there, and the composer follows it too.

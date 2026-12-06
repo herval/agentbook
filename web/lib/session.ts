@@ -3,7 +3,7 @@
 import { getJSON, loader } from "./api.ts";
 import { closeLive, openLive } from "./live.ts";
 import { askPasskeyAtSignIn } from "./passkey-ask.ts";
-import { followHash } from "./route.ts";
+import { replaceHash } from "./route.ts";
 import { clearSide } from "./side.ts";
 import { getApp, setApp } from "./store.ts";
 import { toast } from "./toast.ts";
@@ -15,7 +15,7 @@ const AFTER_SIGNIN_KEY = "agentbook.after-signin";
 // once: the sign-in page says it.
 export const signinNote = (() => {
   const note = new URLSearchParams(location.search).get("signin");
-  if (note) history.replaceState(null, "", location.pathname + location.hash);
+  if (note) history.replaceState(history.state, "", location.pathname + location.hash);
   return note;
 })();
 
@@ -42,8 +42,7 @@ export async function boot() {
     if (saved) {
       sessionStorage.removeItem(AFTER_SIGNIN_KEY);
       if ((!location.hash || location.hash === "#/") && saved.startsWith("#")) {
-        history.replaceState(null, "", location.pathname + saved);
-        followHash();
+        replaceHash(location.pathname + saved);
       }
     }
   } catch {}

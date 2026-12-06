@@ -13,6 +13,7 @@ import { AddAgentDialog } from "./components/agents/AddAgentDialog.tsx";
 import { Onboarding, isOnboarding } from "./components/welcome/WelcomeCard.tsx";
 import { AddWsDialog } from "./components/workspaces/AddWs.tsx";
 import { closeDrawer, useChrome } from "./lib/chrome.ts";
+import { viewKey } from "./lib/route.ts";
 import { useApp } from "./lib/store.ts";
 import { SignIn } from "./views/auth/SignIn.tsx";
 import { VIEWS } from "./views/index.ts";
@@ -52,7 +53,7 @@ function SignedIn() {
     b.toggle("drawer-right", !onboarding && drawer === "right");
     b.toggle("searching", !onboarding && searching);
   }, [onboarding, drawer, sided, searching]);
-  // Another screen: the drawers close, and it starts at its top.
+  // Another screen: the drawers close (and it starts at its top, or where it was on Back: lib/scroll.ts).
   useEffect(() => {
     closeDrawer();
   }, [route, onboarding]);
@@ -102,7 +103,3 @@ function SignedIn() {
     </>
   );
 }
-// A screen is drawn anew when it shows another thing (another thread, agent, page), and kept as its tab or filters
-// change.
-const viewKey = (r: { name: string; id?: string; kind?: string; acct?: string }) =>
-  r.name === "open" ? `open:${r.kind ?? ""}:${r.acct ?? ""}:${r.id ?? ""}` : `${r.name}:${r.id ?? ""}`;

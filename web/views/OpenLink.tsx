@@ -2,7 +2,7 @@
 // Redirects in-place (location.replace) when allowed so Back skips the trampoline, or shows a uniform 404 screen.
 import { useEffect, useState } from "react";
 import { ShellMsg } from "../components/Shell.tsx";
-import { followHash, useRoute } from "../lib/route.ts";
+import { replaceHash, useRoute } from "../lib/route.ts";
 
 const enc = encodeURIComponent;
 
@@ -33,8 +33,7 @@ export function OpenLink() {
         }
         const qs = q.toString();
         const target = qs ? `${body.href}${body.href.includes("?") ? "&" : "?"}${qs}` : body.href;
-        history.replaceState(null, "", location.pathname + target);
-        followHash();
+        replaceHash(location.pathname + target);
       })
       .catch(() => {
         if (!cancelled) setState("missing");

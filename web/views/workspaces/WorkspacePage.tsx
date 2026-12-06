@@ -25,7 +25,7 @@ export function WorkspacePage() {
   const tab = route.tab === "worktrees" ? "worktrees" : "threads";
   // Its Worktrees tab was its WIP tab: an old link says the new address.
   useEffect(() => {
-    if (route.old) history.replaceState(null, "", workspaceHref(id, tab));
+    if (route.old) history.replaceState(history.state, "", workspaceHref(id, tab));
   }, [route.old, id, tab]);
   const data = useApp((s) => s.data);
   const w = data?.workspaces ? (workspaces().find((x) => x.id === id) as WsFull | undefined) : undefined;

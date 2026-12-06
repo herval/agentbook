@@ -24,7 +24,7 @@ import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { useReadInView } from "../../lib/read.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
-import { followHash, go, NO_SCOPE, scopeHref, threadHref, threadsOpenInWorkbench, toPage, useRoute } from "../../lib/route.ts";
+import { go, NO_SCOPE, replaceHash, scopeHref, threadHref, threadsOpenInWorkbench, toPage, useRoute } from "../../lib/route.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import { dockView, leaveTerminal, onDock } from "../../lib/terminal.ts";
 import { useOpenThread } from "../../lib/thread.ts";
@@ -345,8 +345,7 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
     const href = scopeHref("feed", r.scope || NO_SCOPE, r.status ?? null, r.sort ?? null, id || null);
     if (location.hash === href) return;
     if (!replace) return go(href);
-    history.replaceState(null, "", href);
-    followHash();
+    replaceHash(href);
   };
   // Picking in the rail's drawer shuts it, to show what you picked.
   const pick = (id: string) => {

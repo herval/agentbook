@@ -1294,6 +1294,34 @@ if (talkInfo.withGuestId) {
   check(plainKite?.status === 200, "a plain reply in a thread guest still posts directly to the guest thread");
 }
 
+// Each screen keeps its own place in the window (web/lib/scroll.ts), though they all scroll the same one: a thread
+// opened from far down the Feed starts at its top; Back puts the Feed where it was, not where the thread was scrolled
+// to, nor short of it (the browser put it back while the shorter thread was still drawn); Forward puts the thread
+// where it was; and the Feed opened from a link starts at its top ("Scrolling the thread detail page scrolls the feed").
+{
+  await iphone.load(`${BASE}/`);
+  const feedY = await iphone.js<number>(`(scrollTo(0, 1500), Math.round(scrollY))`);
+  const href = await iphone.js<string>(`(() => {
+    const a = [...document.querySelectorAll('.posts a[href^="#/threads/"]')].find((x) => { const r = x.getBoundingClientRect(); return r.top > 80 && r.bottom < innerHeight; });
+    return a?.getAttribute('href') || '';
+  })()`);
+  await iphone.open(href);
+  const threadTop = await iphone.js<number>(`Math.round(scrollY)`);
+  check(feedY === 1500 && !!href && threadTop === 0, `a thread opened from 1500px down the Feed starts at its top (${href}: ${threadTop}px)`);
+  const threadY = await iphone.js<number>(`(scrollTo(0, document.documentElement.scrollHeight), Math.round(scrollY))`);
+  await iphone.js(`history.back()`);
+  await sleep(500);
+  const backY = await iphone.js<number>(`Math.round(scrollY)`);
+  check(threadY > 0 && backY === feedY, `Back from a thread scrolled to ${threadY}px puts the Feed where it was (${feedY}px, now ${backY}px)`);
+  await iphone.js(`history.forward()`);
+  await sleep(500);
+  const fwdY = await iphone.js<number>(`Math.round(scrollY)`);
+  check(fwdY === threadY, `Forward puts the thread where it was (${threadY}px, now ${fwdY}px)`);
+  await iphone.open("#/");
+  const linkY = await iphone.js<number>(`Math.round(scrollY)`);
+  check(linkY === 0, `the Feed opened from a link on that thread starts at its top (now ${linkY}px)`);
+}
+
 ws.close();
 console.log(failures ? `\n${failures} failed` : "\nAll passed");
 process.exit(failures ? 1 : 0);

@@ -2,7 +2,7 @@
 // isn't on main and what's between it and landing. The tasks it's on are beside it.
 import { useEffect } from "react";
 import { workspaces } from "../../lib/agents.ts";
-import { followHash, useRoute } from "../../lib/route.ts";
+import { replaceHash, useRoute } from "../../lib/route.ts";
 import { ShellMsg } from "../../components/Shell.tsx";
 import { BranchPage } from "../../components/worktrees/Branch.tsx";
 import { PullPage } from "../../components/worktrees/Pull.tsx";
@@ -21,8 +21,7 @@ export function WorktreePage() {
   const want = route.old || (w && (w.rid ? encodeURIComponent(w.rid) : w.id) !== id) ? (w ? wipHref(w) : `#/worktrees/${encodeURIComponent(id)}`) : null;
   useEffect(() => {
     if (!want || location.hash === want) return;
-    history.replaceState(null, "", want);
-    followHash();
+    replaceHash(want);
   }, [want]);
   // Each project's WIP comes a moment after the rest, the first time: git (or GitHub) is read in the background.
   const pr = /-pr\d+$/.test(id);

@@ -8,7 +8,7 @@
 import { useEffect } from "react";
 import { agentName, many, tildeOn } from "../../lib/agents.ts";
 import { usePref } from "../../lib/hooks.ts";
-import { agentHref, followHash, useRoute } from "../../lib/route.ts";
+import { agentHref, replaceHash, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
@@ -27,11 +27,6 @@ export const agentWips = (id: string): Wip[] =>
     .sort(wipOrder);
 // Its tab's address, narrowed to one workspace or not.
 const agentWtHref = (id: string, key?: string) => `${agentHref(id, "worktrees")}${key ? `?workspace=${encodeURIComponent(key)}` : ""}`;
-// The address changes without a new screen: the route follows it.
-const replaceHref = (href: string) => {
-  history.replaceState(null, "", href);
-  followHash();
-};
 // A project's name: its workspace's, or the folder of one that isn't a workspace, as a row on the list says it.
 const wtGroupName = (g: WipGroup) => (g.ws ? g.name : tildeOn(g.machine, g.list[0]?.root || g.name));
 
@@ -47,12 +42,12 @@ export function AgentWorktrees({ agent: a, trees }: { agent: AgentRow; trees: Wi
   const reading = (folders || []).some((x) => x.sessions && !("wip" in x));
   useEffect(() => {
     if (g) {
-      if (route.workspace !== g.key) replaceHref(agentWtHref(a.id, g.key));
+      if (route.workspace !== g.key) replaceHash(agentWtHref(a.id, g.key));
       // One opened from its address (a link, Back) is the one it opens on next time, too.
       if (picked[a.id] !== g.key) setPicked({ ...picked, [a.id]: g.key });
     } else if (route.workspace && !reading) {
       // One it has none in, once git's read: its address stops saying it.
-      replaceHref(agentWtHref(a.id));
+      replaceHash(agentWtHref(a.id));
     }
   }, [g?.key, route.workspace, reading]);
   const list = g ? trees.filter((x) => g.list.includes(x)) : trees;
@@ -74,7 +69,7 @@ export function AgentWorktrees({ agent: a, trees }: { agent: AgentRow; trees: Wi
     const next = { ...picked, [a.id]: v };
     if (!v) delete next[a.id];
     setPicked(next);
-    replaceHref(agentWtHref(a.id, v));
+    replaceHash(agentWtHref(a.id, v));
   };
   return (
     <section className={`card wips${tl ? " wips--tl" : ""}`}>

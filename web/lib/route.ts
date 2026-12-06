@@ -1,6 +1,7 @@
 // Where you are: the address after the # names a screen (parseRoute), and every link on the page is one of these
 // addresses, so a reload, a link someone sends or Back opens the same screen. Old addresses still open what they did.
 import { parseContentHash } from "../../plugin/shared/links.ts";
+import { arrive } from "./scroll.ts";
 import { getApp, useApp, setApp } from "./store.ts";
 import type { Route, Scope } from "./types.ts";
 
@@ -154,15 +155,27 @@ export const threadsOpenInWorkbench = (on: boolean) => void (inWorkbench = on);
 let toPageNext = false;
 export const toPage = () => void (toPageNext = true);
 
-// The address changed (a link, Back, go()): the route follows it.
+// The address changed (a link, Back, go()): the route follows it, and the window goes where its screen was or to its
+// top (scroll.ts).
 export function followHash() {
   let route = parseRoute();
   const was = getApp().route;
   if (inWorkbench && !toPageNext && route.name === "session" && route.id && !route.changes && !route.file && !route.at && was?.name === "feed") {
-    history.replaceState(null, "", scopeHref("feed", was.scope || NO_SCOPE, was.status ?? null, was.sort ?? null, route.id));
+    history.replaceState(history.state, "", scopeHref("feed", was.scope || NO_SCOPE, was.status ?? null, was.sort ?? null, route.id));
     route = parseRoute();
   }
   toPageNext = false;
+  arrive(!!was && viewKey(was) === viewKey(route));
   setApp({ route });
 }
+// The address changes without a new screen or a step Back can undo: the route follows it. The entry keeps its state,
+// where scroll.ts keeps its place.
+export function replaceHash(href: string) {
+  history.replaceState(history.state, "", href);
+  followHash();
+}
+// A screen is drawn anew when it shows another thing (another thread, agent, page), and kept as its tab or filters
+// change.
+export const viewKey = (r: { name: string; id?: string; kind?: string; acct?: string }) =>
+  r.name === "open" ? `open:${r.kind ?? ""}:${r.acct ?? ""}:${r.id ?? ""}` : `${r.name}:${r.id ?? ""}`;
 export const useRoute = () => useApp((s) => s.route);

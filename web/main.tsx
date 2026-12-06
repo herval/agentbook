@@ -3,6 +3,7 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
 import { followHash } from "./lib/route.ts";
+import { initScroll } from "./lib/scroll.ts";
 import { boot } from "./lib/session.ts";
 import { reloadIfStale } from "./lib/chrome.ts";
 import { initInstall } from "./lib/install-store.ts";
@@ -24,6 +25,8 @@ applyTheme(readTheme());
 if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))
   document.querySelector('meta[name="viewport"]')?.setAttribute("content", "width=device-width, initial-scale=1, maximum-scale=1");
 
+// Each screen keeps its own place in the window (lib/scroll.ts).
+initScroll();
 window.addEventListener("hashchange", () => {
   if (reloadIfStale()) return;
   followHash();
