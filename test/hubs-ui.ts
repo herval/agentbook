@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Your machines' roles on the Machines tab, in a real browser (web/components/people/MachineAgents.tsx, HubSwitch in
+// Your machines' roles on the Machines tab, in a real browser (web/components/people/MachinesTab.tsx, HubSwitch in
 // Machines.tsx; design/hubs-and-spokes.md). Each card has two options, Hub and Spoke. With no list signed neither is
 // picked, and picking Hub asks this page to sign [that machine] (your passkey is the confirmation). Signed, the card's
-// role is picked; a machine your hubs lack changes of says so; the last hub can't be made a spoke; and a spoke's page
-// shows the roles without letting you change them. The chips say what they mean in plain words. A machine logged out
+// role is picked; a hub's card says how many changes it lacks of another machine; the last hub can't be made a spoke;
+// and a spoke's page shows the roles without letting you change them. Its facts say what they mean in plain words. A machine logged out
 // (Disconnect, Unlink) is off the Machines, Agents and Workspaces tabs, though its agent and checkout are still on the page.
 // What the page is answered about your machines is the browser's (Fetch), as a page linked to others has them:
 // test/hubs.ts checks what the server says and does for real.
@@ -128,7 +128,7 @@ async function connectChrome() {
 
 // A machine's card; its role options, the role they show (hub, spoke or unset), and pressing one.
 const card = (name: string) => `document.querySelector('.machine-card[aria-label=${JSON.stringify(name)}]')`;
-const seg = (name: string) => `${card(name)}?.querySelector('.row-acts [data-role]')`;
+const seg = (name: string) => `${card(name)}?.querySelector('[data-role]')`;
 const roleOf = (name: string) => `${seg(name)}?.dataset.role || ''`;
 const options = (name: string) => `[...(${seg(name)}?.querySelectorAll('button') || [])].map((b) => b.textContent + (b.getAttribute('aria-checked') === 'true' ? '*' : '') + (b.disabled ? '-' : '')).join(' ')`;
 const press = (name: string, label: string) => `[...(${seg(name)}?.querySelectorAll('button') || [])].find((b) => b.textContent === ${JSON.stringify(label)})?.click()`;
@@ -170,9 +170,9 @@ try {
   check(await until(async () => (await tab.js(options("hervalm5"))) === "Hub Spoke"), `hervalm5's card offers Hub and Spoke, neither picked (${await tab.js(options("hervalm5"))})`);
   check((await tab.js(roleOf("brick-3-sandbox"))) === "unset" && (await tab.js(roleOf("brick-3-herval"))) === "unset", "and so do the others");
   check(/No hub picked yet/.test(String(await tab.js(NOTE))), `the tab says no hub is picked yet (${await tab.js(NOTE)})`);
-  check(/3 changes not on hervalm5 yet/.test(String(await tab.js(cardText("brick-3-herval")))), "a machine says how many changes a hub lacks");
+  check(/3 changes from brick-3-herval aren't here yet/.test(String(await tab.js(cardText("hervalm5")))), "a hub's card says how many changes of another machine it lacks");
   const sandbox = String(await tab.js(cardText("brick-3-sandbox")));
-  check(/Contacts reach you here/.test(sandbox) && /Runs its own page/.test(sandbox) && !/door|Its own server/.test(sandbox), `its chips say what they mean (${sandbox.slice(0, 120)})`);
+  check(/contacts reach you here/.test(sandbox) && /runs its own page/.test(sandbox) && !/door|Its own server/.test(sandbox), `its facts say what they mean (${sandbox.slice(0, 160)})`);
   await tab.shot("hubs-unset");
 
   // ---------- Hub on hervalm5: one press asks this page to sign [it] ----------

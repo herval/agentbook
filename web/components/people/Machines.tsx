@@ -10,9 +10,10 @@ import { day } from "../agents/words.ts";
 import { SureButton } from "./Settings.tsx";
 import { agoText } from "../../lib/format.ts";
 
-export function Disconnect({ d, reload }: { d: DeviceRow; reload: () => unknown }) {
+export function Disconnect({ d, reload, className }: { d: DeviceRow; reload: () => unknown; className?: string }) {
   return (
     <SureButton
+      className={className}
       ask="Disconnect it?"
       run={async () => {
         const r = await post(`/api/devices/${encodeURIComponent(d.id)}/revoke`, {});
@@ -29,10 +30,11 @@ export function Disconnect({ d, reload }: { d: DeviceRow; reload: () => unknown 
 // back).
 // Unlink: the machine first sends your hubs what it hasn't yet (a minute at most). One that can't (it's off, or still
 // sending) says what it would keep back, and goes on a second press.
-export function Unlink({ d, reload }: { d: DeviceRow; reload: () => unknown }) {
+export function Unlink({ d, reload, className }: { d: DeviceRow; reload: () => unknown; className?: string }) {
   const [anyway, setAnyway] = useState(false);
   return (
     <SureButton
+      className={className}
       ask={anyway ? "Unlink anyway?" : "Unlink it?"}
       run={async () => {
         const r = await post<{ unlinked?: string; told?: boolean; sure?: boolean }>(`/api/mesh/${encodeURIComponent(d.name)}/unlink`, anyway ? { sure: true } : {});
@@ -45,13 +47,6 @@ export function Unlink({ d, reload }: { d: DeviceRow; reload: () => unknown }) {
     </SureButton>
   );
 }
-// How much of a machine your hubs don't have yet, as it last said: nothing when they have all of it.
-export function SentLine({ d }: { d: DeviceRow }) {
-  const short = Object.entries(d.sent || {}).filter(([, x]) => x.behind > 0);
-  if (!short.length) return null;
-  return <small className="muted">{short.map(([hub, x]) => `${x.behind} change${x.behind === 1 ? "" : "s"} not on ${hub} yet`).join(" · ")}</small>;
-}
-
 // Retry: this page's machine asks agentbook's relay again and says hello to each of your machines now, instead of
 // waiting for its next start (it stops trying a link after a few tries) or the next day's renewal.
 export function RetryLinks({ reload }: { reload: () => unknown }) {

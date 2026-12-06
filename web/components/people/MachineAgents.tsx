@@ -4,8 +4,8 @@ import type { RuntimeUpdate } from "../../../plugin/shared/runtimes.ts";
 import { connecting, fromNow, inactiveAgent, offlineWhy, tildeOn, workspaces } from "../../lib/agents.ts";
 import { getJSON, post } from "../../lib/api.ts";
 import { agoText, clock, plural } from "../../lib/format.ts";
-import { CLOUD_KINDS, cloudName } from "../../lib/images.ts";
-import { go, personHref, setupHref, useRoute, workspaceHref } from "../../lib/route.ts";
+import { cloudName } from "../../lib/images.ts";
+import { useRoute, workspaceHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { MachineRow, PersonView, Runtimes } from "../../lib/types.ts";
@@ -18,8 +18,7 @@ import { AcpManageForm } from "../agents/AcpCatalog.tsx";
 import { AgentActivation } from "../agents/AgentList.tsx";
 import { AgentNameCell } from "../agents/AgentName.tsx";
 import { doneOf, idleOf } from "../agents/words.ts";
-import { BoxInvites, LinkedState, MachineDetailsPanel, SignState, cloudAct } from "../machines/Machine.tsx";
-import { AddMachine } from "../machines/Setup.tsx";
+import { cloudAct } from "../machines/Machine.tsx";
 import { RoutineFormView } from "../routines/RoutineForm.tsx";
 import { LinkChips, useRoutineRows } from "../routines/parts.tsx";
 import { openRoutineForm, restoreRoutine, routineAgent, routineAgents, runRoutine, setRoutineUi, switchRoutine, useRoutineUi } from "../routines/routines.ts";
@@ -27,7 +26,6 @@ import type { RoutineListRow } from "../routines/routines.ts";
 import { openAddWs } from "../workspaces/addws.ts";
 import { wipGroups } from "../worktrees/wips.ts";
 import type { Ws } from "../worktrees/wips.ts";
-import { Disconnect, HubSwitch, MeshLine, RetryLinks, SentLine, Unlink } from "./Machines.tsx";
 
 const enc = encodeURIComponent;
 
@@ -387,41 +385,7 @@ function WorkspacesTable({ list, machine, groups }: { list: Ws[]; machine: strin
   );
 }
 
-function MachineCliMeta({ machine, online, reload }: { machine: MachineRow; online: boolean; reload: () => unknown }) {
-  const [updating, setUpdating] = useState(false);
-  const u = machine.update;
-  const behind = u?.state === "behind" && !!u.to;
-  const canUpdate = behind && online && (u.mode === "auto" || u.mode === "ask");
-  const runUpdate = async () => {
-    setUpdating(true);
-    try {
-      const r = await post<{ started?: boolean }>(`/api/machines/${enc(machine.name)}/update`, {});
-      if (!r.ok && !r.data.passkey) toast(r.data.error || "Couldn’t start the update.");
-      if (r.ok) toast(r.data.started === false ? `${machine.name} has the newest agentbook-cli already.` : `${machine.name} is updating its agentbook-cli. It’s back in a moment.`);
-      reload();
-    } finally {
-      setUpdating(false);
-    }
-  };
-  return (
-    <span className="machine-meta-item">
-      <span className="k">Plugin</span> <code>v{machine.cli.replace(/^v/, "")}</code>
-      {u?.state === "updating" ? (
-        <span className="chip chip--sun">Updating to {u.to}…</span>
-      ) : canUpdate ? (
-        <button type="button" className="machine-update-pill" disabled={updating} onClick={() => void runUpdate()}>
-          {updating ? "Updating…" : `Update to ${u.to}`}
-        </button>
-      ) : behind ? (
-        <span className="chip chip--sun" title={online ? `Update available: ${u.to}` : `Updates once ${machine.name} is back online`}>
-          {u.to} available
-        </span>
-      ) : null}
-    </span>
-  );
-}
-
-function WakeButton({ name, reload }: { name: string; reload: () => unknown }) {
+export function WakeButton({ name, reload, label = "Wake" }: { name: string; reload: () => unknown; label?: string }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
@@ -438,12 +402,22 @@ function WakeButton({ name, reload }: { name: string; reload: () => unknown }) {
         }
       }}
     >
-      {busy ? "Waking…" : "Wake"}
+      {busy ? "Waking…" : label}
     </button>
   );
 }
 
-function machineNames(owned: MachineRow[], person: PersonView | null, agents: AgentRow[], list: Ws[], current?: string) {
+// ?machine=<name> on a tab grouped by machine (a Machines card's tiles lead there): that machine's card, in view.
+function useScrollToMachine(ready: boolean) {
+  const route = useRoute();
+  const target = !route.open && route.machine ? route.machine : null;
+  useEffect(() => {
+    if (!target || !ready) return;
+    document.querySelector(`.machine-card[aria-label="${CSS.escape(target)}"]`)?.scrollIntoView({ block: "start" });
+  }, [target, ready]);
+}
+
+export function machineNames(owned: MachineRow[], person: PersonView | null, agents: AgentRow[], list: Ws[], current?: string) {
   return [
     ...new Set([
       ...owned.map((m) => m.name),
@@ -494,6 +468,7 @@ export function MachineWorkspaces({ agents, person }: { agents: AgentRow[]; pers
   const owned = (data?.machines || []).filter((m) => m.mine);
   const list = [...workspaces()].sort((a, b) => b.used.localeCompare(a.used));
   const names = machineNames(owned, person, agents, list, data?.machine);
+  useScrollToMachine(names.length > 0);
   const groups = wipGroups();
   const unassignedWorkspaces = list.filter((w) => !w.checkouts.length && !w.cloning?.length);
   const spacesOn = (machine: string) => list.filter((w) => [...w.checkouts, ...(w.cloning || [])].some((c) => c.machine === machine));
@@ -581,6 +556,7 @@ export function MachineAgents({ agents, person }: { agents: AgentRow[]; person: 
   const owned = (data?.machines || []).filter((m) => m.mine);
   const list = workspaces();
   const names = machineNames(owned, person, agents, list, data?.machine);
+  useScrollToMachine(names.length > 0);
 
   return (
     <div className="machine-agents">
@@ -663,184 +639,6 @@ export function MachineAgents({ agents, person }: { agents: AgentRow[]; person: 
           <AgentsTable agents={agents.filter((a) => !a.machine)} machine="agentbook" />
         </section>
       )}
-    </div>
-  );
-}
-
-export function MachineDetails({ agents, person, reload }: { agents: AgentRow[]; person: PersonView | null; reload: () => unknown }) {
-  const data = useApp((s) => s.data);
-  const username = useApp((s) => s.me?.username);
-  const route = useRoute();
-  const [folded, setFolded] = useState<Record<string, boolean>>({});
-  const targetMachine = !route.open && route.machine ? route.machine : null;
-
-  useEffect(() => {
-    if (!targetMachine) return;
-    setFolded((old) => (old[targetMachine] ? { ...old, [targetMachine]: false } : old));
-    const el = document.querySelector(`.machine-card[aria-label="${CSS.escape(targetMachine)}"]`);
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [targetMachine]);
-
-  const owned = (data?.machines || []).filter((m) => m.mine);
-  const list = workspaces();
-  const names = machineNames(owned, person, agents, list, data?.machine);
-  const onlineCount = names.filter((name) => {
-    const m = owned.find((x) => x.name === name);
-    const d = person?.devices?.find((x) => x.name === name);
-    return !!(m?.online ?? d?.online);
-  }).length;
-  // Each machine's role (design/hubs-and-spokes.md), on its card: by its id on your account.
-  const hubs = person?.hubs && person.hubs.machines.length > 1 ? person.hubs : null;
-  const idOf = (name: string) => hubs?.machines.find((m) => m.name === name)?.id || null;
-
-  return (
-    <div className="machine-agents">
-      <div className="machine-page-head">
-        <div>
-          <h2>Machines</h2>
-          <p className="muted">
-            {plural(names.length, "machine")} · {onlineCount} online
-          </p>
-          {hubs && (
-            <p className="muted" data-hubs-note>
-              {hubs.here === "spoke"
-                ? "This machine is a spoke: its page keeps only its own threads. Change roles on a hub's page."
-                : hubs.signed
-                  ? "A hub gets every machine's threads and work; a spoke keeps only its own. A new machine is a spoke until you make it a hub."
-                  : "No hub picked yet: every page gets your machines' threads, without their work. Pick Hub on the machine that should keep everything; the others become spokes."}
-            </p>
-          )}
-        </div>
-        <div className="row-acts">
-          <a className="btn btn--dark" href={setupHref(username, "machine")}>
-            <Icon name="plus" />
-            Add machine
-          </a>
-        </div>
-      </div>
-      {/* Whether this page's machine syncs your others through agentbook's relay; when it doesn't, why, since when,
-          and Retry. The left nav's Machines "!" leads here. */}
-      {person?.mesh && <MeshLine s={person.mesh} reload={reload} />}
-      <BoxInvites />
-      {names.map((name) => {
-        const machine = owned.find((m) => m.name === name);
-        const device = person?.devices?.find((d) => d.name === name);
-        const online = !!(machine?.online ?? device?.online);
-        const cloud = machine?.cloud || null;
-        const local = agents.filter((a) => a.machine === name);
-        const spaces = list.filter((w) => [...w.checkouts, ...(w.cloning || [])].some((c) => c.machine === name));
-        const waiting = machine?.waiting || 0;
-        const hasMeta = !!(machine?.os || machine?.cli || (machine?.seen && !online));
-        const runsDoor = person?.door?.machine === name && (person.door.state === "up" || person.door.state === "elsewhere");
-        const hubId = idOf(name);
-
-        return (
-          <section className={`card machine-card${folded[name] ? " is-folded" : ""}`} key={name} aria-label={name}>
-            <header className="machine-card-head">
-              <span className="machine-card-ico">
-                <Icon name={cloud ? "cloud" : "laptop"} />
-              </span>
-              <div className="machine-card-title">
-                <h3>
-                  <span>{name}</span>
-                  {machineStatusChip(online, cloud)}
-                  {name === data?.machine && <span className="chip">This machine</span>}
-                  {cloud && <MachineCloudChip cloud={cloud} />}
-                  {runsDoor && (
-                    <span className="chip" title="People on other agentbooks reach you through this machine: your invite link points here.">
-                      Contacts reach you here
-                    </span>
-                  )}
-                  {device?.linked ? <LinkedState name={device.name} linked={device.linked} then={reload} /> : device?.signs != null && name !== data?.machine ? <SignState name={device.name} signs={device.signs} here={!!device.server_here} then={reload} /> : null}
-                </h3>
-                {hasMeta && (
-                  <div className="machine-meta">
-                    {machine?.os && (
-                      <span className="machine-meta-item">
-                        <span className="k">OS</span> {machine.os}
-                      </span>
-                    )}
-                    {machine?.cli && <MachineCliMeta machine={machine} online={online} reload={reload} />}
-                    {machine?.seen && !online && <span className="machine-meta-item muted">Last seen {agoText(machine.seen)}</span>}
-                  </div>
-                )}
-                {cloud?.login && !online && (
-                  <div className="live live--step">
-                    <i className="pulse" />
-                    <a href={cloud.login.url} target="_blank" rel="noreferrer">
-                      <b>Say yes to {cloud.login.code}</b>
-                    </a>
-                    <span className="live-n">on the sign-in page, and {name} is On a moment later</span>
-                  </div>
-                )}
-                <div className="machine-counters">
-                  {waiting > 0 && <span className="chip chip--sun">{waiting} waiting</span>}
-                  <small className="muted">
-                    {plural(local.length, "agent")} · {plural(spaces.length, "workspace")}
-                  </small>
-                  {device && <SentLine d={device} />}
-                </div>
-              </div>
-              <div className="row-acts">
-                {hubs && hubId && <HubSwitch hubs={hubs} id={hubId} reload={reload} />}
-                {cloud && !online && !cloud.waking && <WakeButton name={name} reload={reload} />}
-                {device && (device.linked ? <Unlink d={device} reload={reload} /> : <Disconnect d={device} reload={reload} />)}
-                <FoldButton name={name} folded={!!folded[name]} onToggle={() => setFolded((old) => ({ ...old, [name]: !old[name] }))} />
-              </div>
-            </header>
-            {!folded[name] && (
-              <div className="machine-card-body">
-                <div className="machine-section">
-                  {machine ? <MachineDetailsPanel name={name} /> : <p className="list-empty">No details available for this machine yet.</p>}
-                </div>
-              </div>
-            )}
-          </section>
-        );
-      })}
-      {!names.length && <p className="list-empty">Link a machine to manage its details and access.</p>}
-      {!!person?.not_linked?.length && (
-        <section className="card box" data-not-linked>
-          <h3>Not linked</h3>
-          <ul className="rows">
-            {person.not_linked.map((m) => (
-              <li key={m.id}>
-                <span>
-                  <b>{m.name}</b>
-                  <small>
-                    {/[.!?]$/.test(m.why) ? m.why : `${m.why}.`}
-                    {m.seen ? ` Last heard from ${agoText(m.seen)}.` : ""}
-                    {m.linked_at ? ` Last linked ${agoText(m.linked_at)}.` : ""}
-                    {m.gave_up ? " agentbook stopped trying: Retry tries again." : ""}
-                  </small>
-                </span>
-                {person.mesh && <RetryLinks reload={reload} />}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {person?.iroh_why && <p className="muted">This machine: {person.iroh_why}.</p>}
-      <Dialog open={route.open === "machine"} onClose={() => go(personHref(username, "machines"))} label="Add machine" className="viewer modal modal--add">
-        <header className="viewer-h">
-          <b className="viewer-t">Add machine</b>
-          <button className="icon-btn" type="button" aria-label="Close" onClick={() => go(personHref(username, "machines"))}>
-            <Icon name="x" />
-          </button>
-        </header>
-        <div className="modal-body">
-          <section className="modal-sec">
-            <AddMachine username={username} none stayHere />
-            {data?.connectors?.some((c) => CLOUD_KINDS.includes(c.kind) && !c.off) && (
-              <p>
-                <a className="btn" href="#/workspaces/new?cloud=">
-                  Create a cloud machine
-                </a>
-              </p>
-            )}
-          </section>
-        </div>
-      </Dialog>
     </div>
   );
 }

@@ -286,7 +286,7 @@ check(await desktop.js(`document.querySelector('${laptopFold}')?.getAttribute('a
 check(await desktop.js(`(() => {
   const labels = [...document.querySelectorAll('nav[aria-label=Profile] a')].map(a => a.firstChild?.textContent?.trim());
   return labels.includes('Workspaces') && labels.includes('Agents') && labels.includes('Routines') && labels.includes('Machines')
-    && !!document.querySelector('.machine-agents-table') && !document.querySelector('.machine-routines-table') && !document.querySelector('.machine-workspaces-table') && !document.querySelector('.machine-details');
+    && !!document.querySelector('.machine-agents-table') && !document.querySelector('.machine-routines-table') && !document.querySelector('.machine-workspaces-table') && !document.querySelector('.mc-stats');
 })()`), "Profile splits Workspaces, Agents, Routines and Machines into separate tabs, with Agents showing only agent tables");
 await desktop.click(laptopFold);
 check(await desktop.js(`document.querySelector('${laptopFold}')?.getAttribute('aria-expanded') === 'false' && !document.querySelector('${laptopGroup} .machine-card-body') && !!document.querySelector('${otherGroup} .machine-card-body')`), "collapsing one machine hides only its body");
@@ -312,9 +312,14 @@ check(await desktop.js(`(async () => { for (let i = 0; i < 40; i++) { if (docume
 await desktop.js(`(() => { const id = decodeURIComponent(document.querySelector('${codexRow} a.machine-agent-name').hash.split('/')[2]); return fetch('/api/agents/' + encodeURIComponent(id) + '/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: ${JSON.stringify(codexName)} }) }).then(r => r.ok); })()`);
 await desktop.open("#/people/demo/machines");
 check(await desktop.js(`document.querySelector('nav[aria-label=Profile] a.is-on')?.firstChild?.textContent?.trim() === 'Machines' && !document.querySelector('.machine-agents-table') && !document.querySelector('.machine-routines-table') && !document.querySelector('.machine-workspaces-table')`), "Machines tab shows machine cards without agent, routine or workspace tables");
-check(await desktop.js(`(() => { const t = document.querySelector('${hostGroup} .machine-meta')?.textContent || ''; return t.includes('OS') && t.includes('Plugin'); })()`), "the machine header shows OS and plugin version on Machines");
-const detailsLoaded = await desktop.js<boolean>(`(async () => { for (let i = 0; i < 40 && !document.querySelector('${hostGroup} .machine-details'); i++) await new Promise(r => setTimeout(r, 50)); return !!document.querySelector('${hostGroup} .machine-details'); })()`);
-check(detailsLoaded, "Machines tab loads inlined machine details inside each machine card");
+check(await desktop.js(`(() => { const t = document.querySelector('${hostGroup} .mc-facts')?.textContent || ''; return t.includes('agentbook-cli') && /macOS|Linux|Windows/.test(t); })()`), "a machine's card says its OS and agentbook-cli version on Machines");
+const detailsLoaded = await desktop.js<boolean>(`(async () => { const n = () => document.querySelector('${hostGroup} .mc-stat:last-child b')?.textContent || '–'; for (let i = 0; i < 40 && n() === '–'; i++) await new Promise(r => setTimeout(r, 50)); return n() !== '–'; })()`);
+check(detailsLoaded, "each machine's card loads how many threads it ran");
+check(await desktop.click(`${hostGroup} .mc-foot .mc-link`) && await desktop.js(`(async () => { for (let i = 0; i < 40 && !document.querySelector('dialog.mc-sheet[open] .mc-kv, dialog.mc-sheet[open] .mc-sum'); i++) await new Promise(r => setTimeout(r, 50)); return location.hash.endsWith('&open=access') && !!document.querySelector('dialog.mc-sheet[open] [role=tab][aria-selected=true]')?.textContent.startsWith('Access'); })()`), "Access on a card opens its sheet at Access");
+await desktop.click('dialog.mc-sheet[open] [role=tab]:nth-child(2)');
+check(await desktop.js(`(async () => { const ok = () => location.hash.endsWith('&open=activity') && !!document.querySelector('dialog.mc-sheet[open] [role=tab][aria-selected=true]')?.textContent.startsWith('Activity'); for (let i = 0; i < 40 && !ok(); i++) await new Promise(r => setTimeout(r, 50)); return ok(); })()`), "and its Activity tab is a link of its own");
+await desktop.click('dialog.mc-sheet[open] button[aria-label="Close"]');
+check(await desktop.js(`(async () => { const ok = () => !document.querySelector('dialog.mc-sheet[open]') && location.hash === '#/people/demo/machines?machine=${host}'; for (let i = 0; i < 40 && !ok(); i++) await new Promise(r => setTimeout(r, 50)); return ok(); })()`), "Close takes the sheet away, back at the machine");
 const archivedId = await desktop.js<string | null>(`(async () => {
   const res = await fetch('/api/routines', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Archived smoke check', prompt: 'Check status', agent: 'claude', schedule: 'manual' }) });
   const r = await res.json();
@@ -333,7 +338,7 @@ if (archivedId) {
   }
 }
 await desktop.open(`#/machines/${host}`);
-check(await desktop.js(`location.hash === '#/people/demo/machines?machine=${host}' && !!document.querySelector('${hostGroup} .machine-details')`), "old #/machines/:name links redirect to that machine on the Machines tab");
+check(await desktop.js(`location.hash === '#/people/demo/machines?machine=${host}' && !!document.querySelector('${hostGroup} .mc-stats')`), "old #/machines/:name links redirect to that machine on the Machines tab");
 
 await desktop.open("#/people/demo/workspaces");
 check(await desktop.js(`document.querySelector('nav[aria-label=Profile] a.is-on')?.firstChild?.textContent?.trim() === 'Workspaces' && !!document.querySelector('.machine-workspaces-table') && !document.querySelector('.machine-agents-table') && !document.querySelector('.machine-routines-table')`), "Workspaces tab groups workspaces by machine without agent or routine tables");

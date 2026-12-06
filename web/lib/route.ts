@@ -72,7 +72,7 @@ export function parseRoute(hash: string = location.hash): Route {
     if (sub === "agents" || sub === "cloud-agents") {
       return { name: "person", id: m[1], tab: "agents", open: open || (sub === "cloud-agents" ? "cloud" : "add"), machine, old: true };
     }
-    return { name: "person", id: m[1], tab: m[2] || "threads", sub, open, ...(m[2] === "agents" || m[2] === "machines" ? { machine } : {}) };
+    return { name: "person", id: m[1], tab: m[2] || "threads", sub, open, ...(m[2] === "agents" || m[2] === "machines" || m[2] === "workspaces" ? { machine } : {}) };
   }
   if ((m = h.match(/^\/machines\/([^/?]+)/))) return { name: "machine", id: m[1] };
   if ((m = h.match(/^\/connect(?:\?code=(.+))?$/))) return { name: "connect", code: m[1] || "" };

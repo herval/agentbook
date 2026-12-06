@@ -1,17 +1,13 @@
-// A machine of yours, on its page (#/machines/<name>), in parts: whether it's on and its agentbook-cli; the cloud
-// sandbox it runs in and, for one agentbook made, where it came from and its secrets; a shared machine's people and
-// your secrets on a seat of one; what runs on it; what waits for it; what it lets this server do (its gate, which
-// only the machine changes); and what its gate did with the latest commands. And what your profile shows of your
-// machines: whether one takes only what you sign (SignState), and the machines shared with you (BoxInvites).
+// Parts of a machine of yours, for its card and sheet on the Machines tab (people/MachinesTab.tsx,
+// MachineSheet.tsx): how its agentbook-cli updates; the cloud sandbox it runs in and, for one agentbook made, where it
+// came from and its secrets; a shared machine's people and your secrets on a seat of one; whether one takes only what
+// you sign (SignState) or is linked to this page's (LinkedState); and the machines shared with you (BoxInvites).
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { post } from "../../lib/api.ts";
-import { agentMachine } from "../../lib/agent-groups.ts";
-import { tildeOn } from "../../lib/agents.ts";
-import { agoText, plural } from "../../lib/format.ts";
-import { useLoad } from "../../lib/hooks.ts";
+import { agoText } from "../../lib/format.ts";
 import { untilText, signMachine } from "../../lib/passkeys.ts";
-import { connectorsHref, go, threadHref } from "../../lib/route.ts";
+import { connectorsHref, go } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { CloudView, ImageSummary } from "../../lib/images.ts";
@@ -19,7 +15,7 @@ import type { BoxRow, MachineBoxes, MachineUsage, MachineView, Linked } from "..
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import { UpdateButton } from "./Image.tsx";
-import { OUTCOME, boatDollars, day, kindWords, machineTime } from "./words.ts";
+import { boatDollars, day, machineTime } from "./words.ts";
 
 const enc = encodeURIComponent;
 // A machine on its page, as /api/machines/<name> has it: what the chrome's row has, and how its agentbook-cli updates
@@ -32,12 +28,15 @@ export type MachineFull = Omit<MachineView, "people" | "agents" | "cloud"> & {
   secrets?: string[];
   people?: { user: string; state: string; seated?: boolean; machine?: string | null; online?: boolean; at?: string }[];
   cloud?: (CloudView & { github?: boolean; github_connected?: boolean }) | null;
+  // How each kind of agent it runs is doing there, by runtime (its agentbook-cli's driverHealth()): an error is why
+  // that kind can't start a thread.
+  drivers?: Record<string, { enabled?: boolean; connected?: boolean; installed?: boolean; error?: string | null }>;
 };
 // What the page does after a change: asks for the machine again.
 export type Reload = () => void;
 
 // A button that stays pressed while what it does is under way, as the old page's `button.disabled = true` did.
-function Act({ className = "btn btn--sm", disabled = false, title, run, children }: { className?: string; disabled?: boolean; title?: string; run: () => Promise<unknown>; children: ReactNode }) {
+export function Act({ className = "btn btn--sm", disabled = false, title, run, children }: { className?: string; disabled?: boolean; title?: string; run: () => Promise<unknown>; children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
@@ -322,8 +321,9 @@ export function MachineCloud({ m, usage, boxes, images, deleting, setDeleting, r
       </>
     );
   const on = (m.boat || []).find((x) => x.id === boxes?.connector);
-  if (!on || !boxes) return null;
-  const where = on.kind === "exe" ? { one: "an exe.dev VM", them: "exe.dev VMs", none: "Your exe.dev account has no VMs." } : { one: "a boat sandbox", them: "boat sandboxes", none: "Your boat account has no sandboxes." };
+  // Your boat or exe.dev account has none: nothing to say which.
+  if (!on || !boxes || boxes.list?.length === 0) return null;
+  const where = on.kind === "exe" ? { one: "an exe.dev VM", them: "exe.dev VMs" } : { one: "a boat sandbox", them: "boat sandboxes" };
   return (
     <section className="card box">
       <h3>{on.kind === "exe" ? "Its VM" : "Its sandbox"}</h3>
@@ -350,7 +350,7 @@ export function MachineCloud({ m, usage, boxes, images, deleting, setDeleting, r
           ))}
         </ul>
       ) : (
-        <p className="muted">{where.none}</p>
+        null
       )}
     </section>
   );
@@ -725,189 +725,7 @@ export function BoxInvites() {
   );
 }
 
-export function MachineWaiting({ m, reload }: { m: MachineFull; reload: Reload }) {
-  if (!m.waiting?.length) return null;
-  return (
-    <section className="card box">
-      <h3>
-        Waiting for it<span className="n">{m.waiting.length}</span>
-      </h3>
-      <ul className="rows">
-        {m.waiting.map((c) => (
-          <li key={c.cid}>
-            <span className="ico">
-              <Icon name="clock" />
-            </span>
-            <span>
-              <b>{kindWords(c.kind)}</b>
-              <small>
-                {c.text ? `“${c.text.slice(0, 120)}”, ` : ""}sent {agoText(c.at)}
-                {c.post && (
-                  <>
-                    , on <a href={threadHref(c.post)}>its thread</a>
-                  </>
-                )}
-              </small>
-            </span>
-            <Act
-              run={async () => {
-                const r = await post(`/api/machines/${enc(m.name)}/commands/${enc(c.cid)}/cancel`, {});
-                if (r.ok) toast("Taken back.");
-                reload();
-              }}
-            >
-              Take it back
-            </Act>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-// What it lets this server do: its gate.json, which only the machine changes.
-export function MachineGate({ m, reload }: { m: MachineFull; reload: Reload }) {
-  const g = m.gate;
-  if (!g)
-    return (
-      <section className="card box">
-        <h3>What it lets this server do</h3>
-        <p className="muted">{m.name} hasn't said yet: its agentbook-cli tells this server once it's connected.</p>
-      </section>
-    );
-  return (
-    <section className="card box">
-      <h3>What it lets this server do</h3>
-      <p className="muted">
-        {m.name} decides, in its own <code>gate.json</code>. Change it there: <code>agentbook-cli allow &lt;folder&gt;</code>, <code>deny</code>, <code>gate</code>.
-      </p>
-      <dl className="kv">
-        <dt>Steered by</dt>
-        <dd>{g.owner ? `@${g.owner} only` : "its owner"}</dd>
-        <dt>Folders</dt>
-        <dd>
-          {g.shared.length ? (
-            <ul className="plain">
-              {g.shared.slice(0, 30).map((f) => (
-                <li key={f}>
-                  <code>{f}</code>
-                </li>
-              ))}
-              {g.shared.length > 30 && <li className="muted">and {g.shared.length - 30} more</li>}
-            </ul>
-          ) : (
-            "none yet"
-          )}
-        </dd>
-        {g.never?.length > 0 && (
-          <>
-            <dt>Kept out</dt>
-            <dd>
-              {g.never.map((f, i) => (
-                <span key={f}>
-                  {i ? ", " : ""}
-                  <code>{f}</code>
-                </span>
-              ))}
-            </dd>
-          </>
-        )}
-        <dt>Turned off</dt>
-        <dd>{g.off?.length ? g.off.join(", ") : "nothing"}</dd>
-        <dt>New threads</dt>
-        <dd>at most {g.starts_per_hour} an hour</dd>
-        {g.ask_here?.length > 0 && (
-          <>
-            <dt>Asks there first</dt>
-            <dd>
-              {g.ask_here.join(", ")}
-              {g.waiting ? `, ${plural(g.waiting, "command")} waiting for an OK` : ""}
-            </dd>
-          </>
-        )}
-        <dt>Signed</dt>
-        <dd>
-          {g.signed?.keys?.length ? (
-            <>
-              what can run something, only when {g.signed.keys.length === 1 ? "your passkey signs it" : "one of your passkeys signs it"} (
-              {g.signed.keys.map((x, i) => (
-                <span key={x.fingerprint}>
-                  {i ? ", " : ""}
-                  <code>{x.fingerprint}</code>
-                </span>
-              ))}
-              )
-            </>
-          ) : g.server_here ? (
-            "not needed: its own page runs on it"
-          ) : (
-            <>
-              not yet: it takes nothing that can run something until it keeps your passkeys <SignState name={m.name} signs={false} here={false} then={reload} />
-            </>
-          )}
-        </dd>
-        {g.signed?.sites?.length > 0 && (
-          <>
-            <dt>Other pages</dt>
-            <dd>
-              what you sign on{" "}
-              {g.signed.sites.map((x, i) => (
-                <span key={x.origin}>
-                  {i ? ", " : ""}
-                  <a href={x.origin} target="_blank" rel="noreferrer">
-                    {x.name ? `${x.name}'s page` : x.origin}
-                  </a>{" "}
-                  (
-                  {x.keys.map((k, j) => (
-                    <span key={k.fingerprint}>
-                      {j ? ", " : ""}
-                      <code>{k.fingerprint}</code>
-                    </span>
-                  ))}
-                  )
-                </span>
-              ))}
-            </dd>
-          </>
-        )}
-      </dl>
-    </section>
-  );
-}
-
-export function MachineAudit({ m }: { m: MachineFull }) {
-  if (!m.audit?.length) return null;
-  return (
-    <section className="card box">
-      <h3>What it did with what it was asked</h3>
-      <ul className="rows audit">
-        {m.audit.slice(0, 50).map((l, i) => {
-          const [word, cls] = OUTCOME[l.outcome] || [l.outcome, ""];
-          return (
-            <li key={i}>
-              <span className={`chip ${cls}`}>{word}</span>
-              <span>
-                <b>{kindWords(l.kind)}</b>
-                <small>
-                  {l.by ? `from @${l.by}, ` : ""}
-                  {agoText(l.at)}
-                  {l.root || l.path ? (
-                    <>
-                      , <code>{l.root || l.path}</code>
-                    </>
-                  ) : null}
-                  {l.reason ? `: ${l.reason}` : ""}
-                </small>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-function useUsage(m: MachineFull | null): MachineUsage | null {
+export function useUsage(m: MachineFull | null): MachineUsage | null {
   const [usage, setUsage] = useState<MachineUsage | null>(null);
   const asked = useRef(false);
   const cloud = !!m?.cloud && !m.cloud.shared;
@@ -925,7 +743,7 @@ function useUsage(m: MachineFull | null): MachineUsage | null {
   return usage;
 }
 
-function useBoxes(m: MachineFull | null): [MachineBoxes | null, () => void] {
+export function useBoxes(m: MachineFull | null): [MachineBoxes | null, () => void] {
   const [boxes, setBoxes] = useState<MachineBoxes | null>(null);
   const c = m && !m.cloud ? (m.boat || []).find((x) => !x.off) : null;
   const name = m?.name;
@@ -938,67 +756,4 @@ function useBoxes(m: MachineFull | null): [MachineBoxes | null, () => void] {
       .catch(() => {});
   }, [c?.id, name, boxes]);
   return [boxes, () => setBoxes(null)];
-}
-
-// Inline machine details inside a machine card on the Agents tab (replaces the standalone #/machines/:name page).
-// Loaded lazily only when the Details & access section is expanded.
-export function MachineDetailsPanel({ name }: { name: string }) {
-  const images = useApp((s) => s.data?.images) || [];
-  const online = useApp((s) => s.data?.machines?.find((m) => m.name === name)?.online);
-  const allAgents = useApp((s) => s.data?.agents);
-  const L = useLoad<MachineFull>(`/api/machines/${enc(name)}`, online ?? null);
-  const m = L.data;
-  const reload = () => void L.reload();
-  const [deleting, setDeleting] = useState(false);
-  const usage = useUsage(m);
-  const [boxes, unlinked] = useBoxes(m);
-
-  if (!m) {
-    if (L.loading || (!L.missing && !L.error)) return <p className="muted">Loading details for {name}…</p>;
-    return <p className="muted">Details aren’t available for {name}.</p>;
-  }
-  const agents = allAgents ? allAgents.filter((a) => a.mine !== false && agentMachine(a) === m.name).length : m.agents || 0;
-  return (
-    <div className="machine-details">
-      <dl className="machine-details-grid">
-        {m.cli && (
-          <div className="machine-details-kv">
-            <dt>agentbook-cli / plugin</dt>
-            <dd>
-              <code>{m.cli}</code>
-              <MachineUpdate m={m} reload={reload} />
-            </dd>
-          </div>
-        )}
-        {m.os && (
-          <div className="machine-details-kv">
-            <dt>Operating system</dt>
-            <dd>{m.os}</dd>
-          </div>
-        )}
-        <div className="machine-details-kv">
-          <dt>On it</dt>
-          <dd>
-            {plural(agents, "agent")}, {plural(m.posts || 0, "thread")}
-            {m.since ? <span className="muted"> · Logged in {day(m.since)}</span> : null}
-          </dd>
-        </div>
-        {m.clone_dir && (
-          <div className="machine-details-kv">
-            <dt>Clones into</dt>
-            <dd>
-              <code>{tildeOn(m.name, m.clone_dir)}</code>
-            </dd>
-          </div>
-        )}
-      </dl>
-      {!m.online && <p className="muted machine-details-note">Its threads show what it did. What you send it waits until it’s back: messages for a week, a start for an hour, a stop for a minute.</p>}
-      <MachineCloud m={m} usage={usage} boxes={boxes} images={images} deleting={deleting} setDeleting={setDeleting} reload={reload} unlinked={unlinked} />
-      <MachinePeople m={m} reload={reload} />
-      <SeatSecrets m={m} reload={reload} />
-      <MachineWaiting m={m} reload={reload} />
-      <MachineGate m={m} reload={reload} />
-      <MachineAudit m={m} />
-    </div>
-  );
 }
