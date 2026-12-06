@@ -191,6 +191,8 @@ export class StoreTables {
       scoped("private_off", "id text not null, data text not null"),
       scoped("group_launched", "id text not null, data text not null"),
     ].join("\n"),
+    // The log's ops by their time, for prune.
+    index("events_at", "events", "at"),
   ];
 
   #db: DatabaseSync;
@@ -275,9 +277,10 @@ export class StoreTables {
     return (this.#q(`select max(json_extract(op, '$.${field}')) n from events where scope = ?`).get(this.#scope) as { n: number | null } | undefined)?.n || 0;
   }
   // Ops up to `seq` of these kinds (`t`), gone from its log: what its server keeps from then on. -> how many
-  dropOps(seq: number, kinds: string[]): number {
-    if (!kinds.length) return 0;
-    return Number(this.#q(`delete from events where scope = ? and seq <= ? and json_extract(op, '$.t') in (${kinds.map(() => "?").join(", ")})`).run(this.#scope, seq, ...kinds).changes);
+  // `after`: those up to it went already, so only the ops since are read (each one's JSON is, to know its kind).
+  dropOps(seq: number, kinds: string[], after = 0): number {
+    if (!kinds.length || seq <= after) return 0;
+    return Number(this.#q(`delete from events where scope = ? and seq > ? and seq <= ? and json_extract(op, '$.t') in (${kinds.map(() => "?").join(", ")})`).run(this.#scope, after, seq, ...kinds).changes);
   }
   // Whether an op about a file is in its log after `seq`: the one that made it (`f<seq>`, or one with its id) or
   // the one that said its server has its bytes.
@@ -341,10 +344,12 @@ export class StoreTables {
 
   // Ops already in a checkpoint and older than `days` aren't needed to rebuild anything. The last one it took is kept
   // (`meta.pruned`), so a machine's store knows how far back its log still goes.
+  // The old ops are found by their time (events_at): `+seq` keeps SQLite off the log's own key, where it read the time
+  // of every op in the log up to `seq`, at every checkpoint (147,000 of a machine's, on a server).
   prune(seq: number, days = 30): number {
     const before = new Date(Date.now() - days * 86400e3).toISOString();
-    const upTo = (this.#q("select max(seq) n from events where scope = ? and seq <= ? and at < ?").get(this.#scope, seq, before) as { n: number | null } | undefined)?.n;
-    const changes = Number(this.#q("delete from events where scope = ? and seq <= ? and at < ?").run(this.#scope, seq, before).changes);
+    const upTo = (this.#q("select max(seq) n from events where scope = ? and at < ? and +seq <= ?").get(this.#scope, before, seq) as { n: number | null } | undefined)?.n;
+    const changes = Number(this.#q("delete from events where scope = ? and at < ? and +seq <= ?").run(this.#scope, before, seq).changes);
     if (changes && upTo > Number(this.meta("pruned") || 0)) this.setMeta("pruned", upTo);
     return changes;
   }

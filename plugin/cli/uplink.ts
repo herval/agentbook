@@ -536,25 +536,33 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
       running.delete(c.cid);
     }
     // Reads are asked again freely; what changes something is done once. One that can't be remembered is still answered.
-    if (!String(c.kind).startsWith("read.")) {
+    const read = String(c.kind).startsWith("read.");
+    if (!read) {
       try {
         markDone(c, r);
       } catch (e) {
         log(`couldn't keep ${c.kind}'s answer: ${e.message}`);
       }
     }
-    // What it changed goes up before the answer, so the page shows it when it hears back.
-    await push();
+    // What it changed goes up before the answer, so the page shows it when it hears back. A read changes nothing, so
+    // its answer doesn't wait for a push (one going on, and then one more): a thread's page waits on its steps and
+    // changes, read here while it's going.
+    if (!read) await push();
     await transport.result(c.cid, clean(r ?? {})).catch((e) => log(`couldn't answer ${c.kind}: ${e.message}`));
   }
 
   // A post's work (its steps, pictures, changes) and the gate's log are the server's to keep: once it has them,
   // they go from here (the gate's own log stays in cli/audit.jsonl).
   // A hub that hasn't got them yet (store.hold) keeps them in the log until it has.
+  // Ops come in order, so what went up to `dropped` is gone for good: each push reads only the ops since, where it
+  // read every op in the log after every push.
+  let dropped = 0;
   function forgetWork(upTo: number) {
     if (peer) return;
     try {
-      store.tables.dropOps(Math.min(upTo, ...Object.values(store.held?.() || {})), [...WORK]);
+      const to = Math.min(upTo, ...Object.values(store.held?.() || {}));
+      store.tables.dropOps(to, [...WORK], dropped);
+      dropped = Math.max(dropped, to);
     } catch {}
   }
 

@@ -24,13 +24,27 @@ export function createClaudeProfiles({ state, log }: { state: State; log: (line:
     }
   };
   const all = () => { sync(); return [base, ...drivers.values()]; };
+  // The thread a Claude Code session id is, by that id: choose() asks for every thread at every info, so looking
+  // through all of them each time made it threads × threads. Kept as found, checked at each use, and looked for again
+  // (once a second at most) for an id it doesn't have, as a new thread's or one whose session changed.
+  let byClaudeId = new Map<string, string>();
+  let indexedAt = 0;
+  const threadOf = (id: string) => {
+    const hit = state.sessions[id] || state.sessions[byClaudeId.get(id)];
+    if (hit && (hit.id === id || hit.session_id === id)) return hit;
+    if (Date.now() - indexedAt < 1000) return null;
+    byClaudeId = new Map();
+    for (const s of Object.values(state.sessions)) if (s.session_id && !byClaudeId.has(s.session_id)) byClaudeId.set(s.session_id, s.id);
+    indexedAt = Date.now();
+    return state.sessions[byClaudeId.get(id)] || null;
+  };
   const choose = (arg?: any) => {
     sync();
     const scoped = currentAgentConfig();
     if (scoped?.kind === "claude-code" && drivers.has(scoped.id)) return drivers.get(scoped.id);
     if (arg?.agent) return drivers.get(arg.agent) || base;
     const id = typeof arg === "string" ? arg : arg?.sessionId;
-    const s = id && (state.sessions[id] || Object.values(state.sessions).find(s => s.session_id === id));
+    const s = id && threadOf(id);
     if (s) return drivers.get(s.agent) || base;
     return [...drivers.values()].find(d => d.info(id)) || base;
   };

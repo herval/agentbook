@@ -41,6 +41,17 @@ export function onPath(cmd: string) {
   for (const dir of (process.env.PATH || "").split(path.delimiter)) if (dir && runs(path.join(dir, cmd))) return path.join(dir, cmd);
   return null;
 }
+// onPath, its answer kept `ms`: for what asks it of every thread at every info (a runtime's `blocked`), where a missing
+// program was two syscalls per folder on PATH, per thread, several times a second. Installing one shows in `ms`.
+const pathKept = new Map<string, { at: number; found: string | null }>();
+export function onPathKept(cmd: string, ms = 5000) {
+  const key = `${cmd}\0${process.env.PATH || ""}`;
+  const kept = pathKept.get(key);
+  if (kept && Date.now() - kept.at < ms) return kept.found;
+  const found = onPath(cmd);
+  pathKept.set(key, { at: Date.now(), found });
+  return found;
+}
 
 // A folder a thread is to start in: there, and a folder, or why not.
 export function startFolder(cwd: string | null | undefined) {

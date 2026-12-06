@@ -19,9 +19,19 @@ export function defaultAgentDirectory(kind: RuntimeId) {
   if (!spec) return null;
   return path.resolve((kind === "codex" && process.env.AGENTBOOK_CODEX_HOME) || process.env[spec.env] || path.join(os.homedir(), spec.directory));
 }
+// Both folders resolved on disk, so a link to the default one is it too. Asked for every thread of a profile at every
+// info (its runtime's `owns`, claude-profiles' choose): an answer is kept a minute.
+const defaultsKept = new Map<string, { at: number; yes: boolean }>();
 export function isDefaultAgentConfig(kind: RuntimeId, directory: string) {
-  try { return canonicalAgentDirectory(directory) === canonicalAgentDirectory(defaultAgentDirectory(kind)); }
-  catch { return path.resolve(directory) === defaultAgentDirectory(kind); }
+  const def = defaultAgentDirectory(kind);
+  const key = `${kind}\0${directory}\0${def}\0${os.homedir()}`;
+  const kept = defaultsKept.get(key);
+  if (kept && Date.now() - kept.at < 60e3) return kept.yes;
+  let yes: boolean;
+  try { yes = canonicalAgentDirectory(directory) === canonicalAgentDirectory(def); }
+  catch { yes = path.resolve(directory) === def; }
+  defaultsKept.set(key, { at: Date.now(), yes });
+  return yes;
 }
 export function agentDirectory(kind: RuntimeId) {
   const config = currentAgentConfig();

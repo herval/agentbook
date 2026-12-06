@@ -41,7 +41,7 @@ import { CARRY_ON, createAcp, tasksCut } from "../kit/acp.ts";
 import { runtimeProviders } from "../../runtime-providers.ts";
 import type { AcpServer } from "../kit/acp.ts";
 import { poll } from "../kit/poll.ts";
-import { onPath, startFolder } from "../kit/spawn.ts";
+import { onPath, onPathKept, startFolder } from "../kit/spawn.ts";
 import { addSay, addTool, blank, liveOf, short, summaryOf, toolDone } from "../kit/steps.ts";
 import type { DriverDigest, Step } from "../kit/steps.ts";
 import type { Going, Models, Runtime, RuntimeContext, StartRequest } from "../runtime.ts";
@@ -702,7 +702,7 @@ export function createAntigravity(): Runtime {
     summary: (s) => summaryOf(posts.get(s.id)?.digest, s),
     working: (id) => !!posts.get(id)?.busy,
     going: (s) => [...(posts.get(s.id)?.left.values() || [])],
-    blocked: () => (!enabled ? "Antigravity is off on this machine." : !bin() ? MISSING : null),
+    blocked: () => (!enabled ? "Antigravity is off on this machine." : !onPathKept(process.env.AGENTBOOK_AGY_BIN || "agy") ? MISSING : null),
     resumeCommand: () => null, // its ACP process has the session open; a terminal agy on it too would be two writers
     models: { list: () => models },
     // Its mode switches at once, in the session agy has open. Full access runs in an agy of its own (acpFor), which a

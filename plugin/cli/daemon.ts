@@ -701,6 +701,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     [post: `post:${string}`]: PostInfo;
     [agent: `agent:${string}`]: AgentInfo;
   }
+  // What info reads of publicState (its folders, its threads' ids and states, its agents' ids), made again once an op
+  // changed the state, or after 10 s: info is made every 2 s for each page this machine sends to, and publicState
+  // summing up every thread was a third of it.
+  let infoKept: { seq: number; at: number; v: ReturnType<typeof publicState> } | null = null;
+  function infoState() {
+    if (infoKept && infoKept.seq === state.seq && Date.now() - infoKept.at < 10e3) return infoKept.v;
+    infoKept = { seq: state.seq, at: Date.now(), v: publicState(state) };
+    return infoKept.v;
+  }
   function info(sending?: { peer: string; upTo: number }) {
     const out: Info = {};
     const clones = cloneDir();
@@ -711,7 +720,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const setup = cloudSetup();
       out.pace = { busy: machineBusy() || setup?.state === "running", started: STARTED_AT, ...(setup ? { setup } : {}) };
     }
-    const v = publicState(state);
+    const v = infoState();
     out.folders = { folders: knownFolders(v.folders, clones), cloning: [...cloning.values()].map(({ repo, dir, error }) => ({ repo, dir, error })) };
     for (const s of v.sessions) {
       if (isOff(s.id)) continue; // what it's doing now isn't agentbook's to say
@@ -801,9 +810,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // A clone still going isn't a checkout yet, though its .git is there.
     const going = new Set([...cloning.values()].filter((c) => !c.error).map((c) => c.dir));
     for (const c of scanned.list) if (!byRoot.has(c.root) && !going.has(c.root)) byRoot.set(c.root, { root: c.root, name: path.basename(c.root), sessions: 0, live: 0, last: c.at });
+    let working: string[] | null = null;
+    const many = { posts: branchesByRoot(), working: () => (working ||= workingDirs()) };
     return [...byRoot.values()].map((f) => {
       const known = gitFacts(f.root);
-      return { ...f, machine: MACHINE, ...(known.remote || {}), branch: known.branch, ...((f.sessions && branchesOf(f.root)) || {}), ...(f.sessions ? { wip: wipOf(f.root) } : {}) };
+      return { ...f, machine: MACHINE, ...(known.remote || {}), branch: known.branch, ...((f.sessions && branchesOf(f.root)) || {}), ...(f.sessions ? { wip: wipOf(f.root, false, many) } : {}) };
     });
   }
 
@@ -898,17 +909,30 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // another of its branches.
   const WIP_MS = 20e3;
   const wipCache = new Map(); // root -> { at, key, data, reading }
-  function wipOf(root: string, fresh = false) {
-    const posts = new Set(Object.values(state.sessions).filter((s) => s.root === root && !s.cloud && s.branch && s.branch !== "HEAD").map((s) => s.branch));
+  // The branches its threads are on, by folder.
+  const branchesByRoot = () => {
+    const out = new Map<string, Set<string>>();
+    for (const s of Object.values(state.sessions)) {
+      if (!s.root || s.cloud || !s.branch || s.branch === "HEAD") continue;
+      (out.get(s.root) || out.set(s.root, new Set()).get(s.root)).add(s.branch);
+    }
+    return out;
+  };
+  // Folders sessions work in now (a turn, or subagents and shells after it): their worktrees are read fresh.
+  const workingDirs = () =>
+    Object.values(state.sessions)
+      .filter((s) => s.cwd && !s.cloud && s.state !== "done" && (s.busy || s.state === "working" || (s.session_id && claude.backgroundWork(s.session_id))))
+      .map((s) => s.cwd);
+  // `many`: what every folder's wipOf needs, made once for all of them (knownFolders): looking through every thread
+  // for each folder, at every info, was folders × threads.
+  function wipOf(root: string, fresh = false, many?: { posts: Map<string, Set<string>>; working: () => string[] }) {
+    const posts = many ? many.posts.get(root) || new Set<string>() : branchesByRoot().get(root) || new Set<string>();
     const key = [...posts].sort().join("\n");
     const c = wipCache.get(root) || { at: 0, key: null, data: undefined, reading: false };
     wipCache.set(root, c);
     if ((fresh || c.key !== key || Date.now() - c.at > WIP_MS) && !c.reading) {
       c.reading = true;
-      // Folders sessions work in now (a turn, or subagents and shells after it): their worktrees are read fresh.
-      const working = Object.values(state.sessions)
-        .filter((s) => s.cwd && !s.cloud && s.state !== "done" && (s.busy || s.state === "working" || (s.session_id && claude.backgroundWork(s.session_id))))
-        .map((s) => s.cwd);
+      const working = many ? many.working() : workingDirs();
       listWip(root, posts, MACHINE, working)
         .catch(() => null)
         .then((data) => {
