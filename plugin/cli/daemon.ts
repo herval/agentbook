@@ -3024,9 +3024,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   };
   // The keys it keeps now reach the server before its answer does, so the page shows them as it hears back: its own
   // server's, and every linked page's, which goes by them to say which machines a change of its passkeys goes to.
+  let keyChanges = 0;
+  let hubsWaiting: { list: HubList; from: { peer?: string; url?: string } } | null = null;
   async function keysSaid() {
+    keyChanges++;
     pageChanged();
     await Promise.all([uplink, ...peerUplinks()].map((u) => u?.flush()));
+    void hubsAgain();
   }
   /* ---------- your hubs: the machines this one sends its threads to (design/hubs-and-spokes.md) ---------- */
 
@@ -3057,7 +3061,27 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (typeof at !== "string" || (kept?.at && !(Date.parse(at) > Date.parse(kept.at)))) return null;
     const now = Date.now();
     const c = { cid: `hubs-${crypto.randomBytes(6).toString("base64url")}`, kind: "mesh.hubs", args: { list }, by: owner?.username || null, at: new Date(now).toISOString(), expires: new Date(now + 600e3).toISOString() };
-    return onCommand(c, from);
+    const seen = keyChanges;
+    const r = await onCommand(c, from);
+    if (r && "error" in r && /doesn't keep/.test(String(r.error))) hubsWait(list, from, seen);
+    return r;
+  }
+  // A list signed by a passkey this machine doesn't keep yet: as when it's new to your account, and a machine's answer
+  // to its hello hands it the list before your passkeys on the page it was signed on reach it (page-keys.ts). Refused
+  // and forgotten, it would send to every page as if there were no hubs until you signed another list. The newest
+  // waits, in memory (the next hello hands it on again after a restart), and is checked again each time the keys it
+  // keeps change (keysSaid), or at once if they changed while it was checked.
+  function hubsWait(list: HubList, from: { peer?: string; url?: string }, seen: number) {
+    if (hubsWaiting && !(Date.parse(list.envelope.at) > Date.parse(hubsWaiting.list.envelope.at))) return;
+    hubsWaiting = { list, from };
+    if (seen !== keyChanges) void hubsAgain();
+  }
+  async function hubsAgain() {
+    const w = hubsWaiting;
+    if (!w) return;
+    hubsWaiting = null;
+    const r = await takeHubs(w.list, w.from);
+    if (r && !("error" in r)) log(`mesh: took the list of hubs${w.from.peer ? ` from ${JSON.stringify(w.from.peer)}` : ""} once it kept your passkeys there`);
   }
 
   // Your answer to one of its questions: an option, words, a file, or skipping it.

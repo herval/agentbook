@@ -136,13 +136,45 @@ function newestHubs(): HubList | null {
 // comes to its machine as from its own page, which a machine that keeps no passkeys takes at its word. -> whether it
 // took it.
 async function takeHubs(list: HubList): Promise<boolean> {
+  if (!list?.sig) return false;
   const D = ownDevice();
-  if (!D || !relay.online(D) || !list?.sig) return false;
+  if (!D || !relay.online(D)) return hubsWait(list, null);
+  const keys = signsWith(D);
   const r = (await relay.command(D, "mesh.hubs", { list }, { wait: 15e3 })) as Answer;
+  if (r?.error && /doesn't keep/.test(r.error)) return hubsWait(list, keys);
   if (r?.error && !/no newer/.test(r.error)) log(`mesh: ${D.name} didn't take your hubs: ${r.error}`);
   const took = !r?.error && !r?.queued;
   if (took) setTimeout(dropOthers, 1000).unref();
   return took;
+}
+// A list that came before this page's machine could take it: while it isn't connected here yet (as when it starts with
+// its page, which links to your other machines first), or before it keeps your passkeys on the page the list was
+// signed on (new to your account). Dropped, it would stay with no list, every machine its hub, until you signed
+// another. The newest waits, in memory (a restart links again, and the list comes again), and goes to it once it could
+// take it: it says hello, or the passkeys it keeps change (`keys`: as they were when it refused it; null: it wasn't
+// here). Handed on to your other machines once it's taken, as one taken at once is. -> false: not taken yet.
+let hubsWaiting: { list: HubList; keys: string | null } | null = null;
+let hubsRetrying = false;
+const signsWith = (D: Device): string => JSON.stringify(relay.infoOf(D)?.machine?.gate?.signed ?? null);
+function hubsWait(list: HubList, keys: string | null): false {
+  if (!hubsWaiting || Date.parse(list.envelope.at) > Date.parse(hubsWaiting.list.envelope.at)) hubsWaiting = { list, keys };
+  return false;
+}
+async function hubsAgain(): Promise<void> {
+  const w = hubsWaiting;
+  const D = ownDevice();
+  if (!w || hubsRetrying || !D || !relay.online(D) || (w.keys !== null && w.keys === signsWith(D))) return;
+  hubsWaiting = null;
+  hubsRetrying = true;
+  try {
+    if (!(await takeHubs(w.list))) return;
+    log(`mesh: ${D.name} took the list of hubs you signed on ${w.list.envelope.at}, which came before it could`);
+    mesh.spreadHubs(w.list);
+  } finally {
+    hubsRetrying = false;
+    // Its keys may have changed while it checked this one, unheard here (hubsHeard came while this was going).
+    if (hubsWaiting) void hubsAgain();
+  }
 }
 // Your machines' roles, for Machines: each machine on your account (by its id on the relay, and its name), a hub or a
 // spoke as this page's machine has them; with no list yet, every machine with a page is a hub, as before there were
@@ -171,6 +203,7 @@ sayOwnMachine(() => ({ id: mesh.self(), name: mesh.machine() }));
 sayHubs(() => gateHubs(ownDevice())?.machines || null);
 let upgraded = false;
 meshChanged.on("hello", (name: string) => {
+  if (name && name === mesh.machine()) void hubsAgain();
   if (upgraded || !name || name !== mesh.machine() || !mesh.self()) return;
   upgraded = true;
   upgrade();
@@ -217,6 +250,7 @@ meshChanged.on("changed", () => records.soon());
 let hubsAt: string | null = null;
 export function hubsHeard(D: Device): void {
   if (!D || D.id !== ownDevice()?.id) return;
+  void hubsAgain();
   const at = gateHubs(D)?.at || null;
   if (at === hubsAt) return;
   hubsAt = at;
