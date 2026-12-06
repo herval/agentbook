@@ -1671,8 +1671,8 @@ export function createOpenClaw(): Runtime {
   const payloadText = (p: CronPayload = {}) => (p.kind === "agentTurn" ? p.message : p.kind === "systemEvent" ? p.text : p.kind === "command" ? (p.argv || []).join(" ") : p.kind === "script" ? p.script : "");
   // Upkeep OpenClaw sets up itself: a heartbeat, what it keeps in names of its own (heartbeat:, heartbeat-task:,
   // skill-collection-review:, as its system-owned-declaration has them), or a job declared for no agent (a plugin's,
-  // like memory-core's dreaming, or its backup). A job declared for an agent (Clio's clioai-carousel-every-2-days, on
-  // brick) is that agent's routine.
+  // like memory-core's dreaming, or its backup). A job declared for an agent (oscar's carousel-every-2-days, on tower)
+  // is that agent's routine.
   const upkeep = (j) => j.payload?.kind === "heartbeat" || /^(heartbeat|heartbeat-task|skill-collection-review):/.test(j.declarationKey || "") || (!!j.declarationKey && !j.agentId && !j.owner?.agentId);
   function routineOf(j) {
     const st = j.state || {};
