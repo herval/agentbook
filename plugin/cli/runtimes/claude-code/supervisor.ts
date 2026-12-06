@@ -10,7 +10,7 @@ import type { ClaudeHost } from "./host.ts";
 export type Supervisor = ReturnType<typeof createSupervisor>;
 // `cc`: what it uses of the other parts (pickup.ts).
 export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pickUpAll(): void }) {
-  const { state, store, commit, log, claude, pids, started, pageChanged, undelivered, promptFor, holdMs, resumeDir, extraDirs, groupNews, launchId, resuming, RESUME_WAIT_MS } = h;
+  const { state, store, commit, log, claude, transcripts, pids, started, pageChanged, undelivered, promptFor, holdMs, resumeDir, extraDirs, groupNews, launchId, resuming, RESUME_WAIT_MS } = h;
   const blockedOnLogin = (): void => cc.blockedOnLogin();
   const pickUpAll = (): void => cc.pickUpAll();
 
@@ -33,6 +33,7 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
     for (const a of Object.values(state.agents)) if (v && a.kind === "claude-code" && a.version !== v) commit({ t: "agent.hello", agent: a.id, version: v });
     closePanels();
     settlePrompts();
+    for (const s of Object.values(state.sessions)) startLostTurn(s);
     for (const s of Object.values(state.sessions)) endLostTurn(s);
     for (const post of lostEnds) if (!state.sessions[post] || state.sessions[post].busy) lostEnds.delete(post);
     for (const s of Object.values(state.sessions)) {
@@ -97,6 +98,24 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
     log(`${s.label}: Claude Code has it idle, but its turn's end never came: ended it`);
     commit({ t: "session.status", post: s.id, state: "idle", text: "Finished, waiting for your next prompt", turn: "end" });
     if (!claude.background(s.session_id)) lostEnds.add(s.id);
+    return true;
+  }
+  // A turn whose start never reached agentbook. Only the UserPromptSubmit hook says a turn started, in the 5 seconds it
+  // gets: one that ran while agentbook-cli started again on new code said it to nobody, and the thread read "Waiting
+  // for your input" for the whole turn while Claude worked on what you'd sent (lorikeet, 12-05: four minutes, a
+  // message taken for ignored). Claude Code listing a session busy, after a prompt its transcript has since agentbook
+  // last heard its turn end, says a turn is going. Only a prompt older than the hook's seconds: one that young may
+  // still have its start on the way. Not one Esc cut off: Claude Code lists a session busy while a shell it left runs.
+  const TURN_START_LOST_MS = Number(process.env.AGENTBOOK_TURN_START_LOST_MS || 10e3);
+  function startLostTurn(s: Session) {
+    if (!s || s.busy || s.state !== "idle" || s.asleep || !mine(s) || waking.has(s.id) || sleeping.has(s.id) || starting(s)) return false;
+    const a = claude.info(s.session_id);
+    if (!claude.running(a) || a.status !== "busy") return false;
+    const prompt = Date.parse(transcripts.prompted(s));
+    const ended = Date.parse(s.turn_ended || s.started) || 0;
+    if (!(prompt > ended) || Date.now() - prompt < TURN_START_LOST_MS || claude.listAsked(s.session_id) < prompt) return false;
+    log(`${s.label}: Claude Code has it busy with a prompt whose turn's start never came: started it`);
+    commit({ t: "session.status", post: s.id, state: "working", turn: "start" });
     return true;
   }
   // As you write to a thread agentbook has as working, with nothing heard of it for a while: whether its turn is over.

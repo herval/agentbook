@@ -922,6 +922,14 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return d.interrupted || null;
   }
 
+  // When its latest turn's prompt came, as its transcript says right now; null if it has none, or Esc cut that turn off.
+  function prompted(s) {
+    const d = digest(s);
+    if (!d) return null;
+    follow(d, (e, span) => take(d, e, s.cwd, span));
+    return d.interrupted ? null : d.turns.at(-1)?.at || null;
+  }
+
   // The summary worth keeping in the event log.
   function snapshot(s) {
     const d = digests[s.id];
@@ -1008,5 +1016,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { digest, poll, live, interrupted, caller, wrapUp, snapshot, skills, images, pasted, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => delete digests[key] };
+  return { digest, poll, live, interrupted, prompted, caller, wrapUp, snapshot, skills, images, pasted, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => delete digests[key] };
 }

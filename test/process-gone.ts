@@ -5,7 +5,9 @@
 // what it held goes with it. At agentbook-cli's start, one gone while it was off ends by itself. One whose process is
 // still there, in a terminal, holds what you send as before, and so does one whose pid this machine never saw run
 // (other tests give their sessions made-up pids). One whose turn's end never reached agentbook, which Claude Code lists
-// idle, ends its turn by that, and what you sent it goes by a nudge.
+// idle, ends its turn by that, and what you sent it goes by a nudge. One whose turn's start never reached agentbook
+// (agentbook-cli was starting again as its prompt came), which Claude Code lists busy with that prompt in its
+// transcript, is working by that; not one Esc cut off.
 // Run: node test/process-gone.ts
 
 import { spawn, spawnSync } from "node:child_process";
@@ -41,6 +43,7 @@ const env = {
   AGENTBOOK_RUNTIME_MS: "200",
   AGENTBOOK_API_MS: "10000",
   AGENTBOOK_TURN_LOST_MS: "1000",
+  AGENTBOOK_TURN_START_LOST_MS: "1000",
 };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_OWNER", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL", "AGENTBOOK_PROC", "CLAUDE_JOB_DIR", "CLAUDE_PID", "ZDOTDIR"]) delete env[k];
 const project = path.join(HOME, "dev", "app");
@@ -79,7 +82,9 @@ const BACKGROUND = "background-session";
 const SOLO = "solo-session"; // the only one with its name: another session's message can reach it
 const LOST = "lost-session"; // one whose turn's end never reached agentbook
 let lostStatus = "busy";
-const procs = Object.fromEntries([GONE, LATER, STAYS, BACKGROUND, SOLO, LOST].map((id) => [id, spawn("sleep", ["600"], { stdio: "ignore" })]));
+const UNHEARD = "unheard-session"; // one whose turn's start never reached agentbook
+let unheardStatus = "idle";
+const procs = Object.fromEntries([GONE, LATER, STAYS, BACKGROUND, SOLO, LOST, UNHEARD].map((id) => [id, spawn("sleep", ["600"], { stdio: "ignore" })]));
 const hook = (id: string, event: string, input: object = {}, extra: Record<string, string> = {}) => spawnSync(process.execPath, [path.join(ROOT, "hooks", "hook.ts"), event], { input: JSON.stringify({ cwd: project, session_id: id, ...input }), env: { ...env, AGENTBOOK_PID: String(procs[id]?.pid ?? ""), ...extra }, encoding: "utf8", timeout: 30000 });
 
 // As `claude agents --json --all` has them: a session in a terminal only while its process runs.
@@ -89,6 +94,7 @@ function list() {
   rows.push({ pid: procs[BACKGROUND].pid, id: BACKGROUND.slice(0, 8), cwd: project, kind: "background", state: "working", status: "busy", startedAt: Date.now(), sessionId: BACKGROUND, name: "app" });
   rows.push({ pid: procs[SOLO].pid, cwd: project, kind: "interactive", status: "idle", startedAt: Date.now(), sessionId: SOLO, name: "solo" });
   rows.push({ pid: procs[LOST].pid, cwd: project, kind: "interactive", status: lostStatus, startedAt: Date.now(), sessionId: LOST, name: "lost" });
+  rows.push({ pid: procs[UNHEARD].pid, cwd: project, kind: "interactive", status: unheardStatus, startedAt: Date.now(), sessionId: UNHEARD, name: "unheard" });
   const tmp = path.join(FAKE, "agents.tmp");
   fs.writeFileSync(tmp, JSON.stringify(rows));
   fs.renameSync(tmp, path.join(FAKE, "agents.json"));
@@ -159,6 +165,30 @@ try {
   check((await until(async () => (await seen(LOST)).state === "idle")) === true, "once Claude Code lists it idle, a while after anything was heard of it, its turn is over");
   const lostNudge = await until(async () => nudges().slice(nudgedBefore).find((c) => /to: "lost"/.test(c.args[1])));
   check(!!lostNudge && /ab_inbox/.test(lostNudge.args[1]), "and what you sent reaches it by a nudge, since no Wake hook waits on it");
+
+  // ---------- one whose turn's start never came ----------
+  // Its prompt came as agentbook-cli started again on new code, so its UserPromptSubmit hook found nobody there: the
+  // thread said "Waiting for your input" for the whole turn, and what you'd sent looked ignored.
+  const unheardLog = path.join(HOME, "unheard.jsonl");
+  const line = (e: object) => fs.appendFileSync(unheardLog, JSON.stringify({ sessionId: UNHEARD, cwd: project, ...e }) + "\n");
+  const said = (text: string, at = Date.now()) => line({ type: "user", message: { role: "user", content: text }, timestamp: new Date(at).toISOString() });
+  said("Make the close-up", Date.now() - 60e3);
+  hook(UNHEARD, "SessionStart", { source: "startup", transcript_path: unheardLog });
+  hook(UNHEARD, "UserPromptSubmit", { prompt: "Make the close-up", transcript_path: unheardLog });
+  hook(UNHEARD, "Stop", { stop_hook_active: false, last_assistant_message: "Done." });
+  check((await until(async () => (await seen(UNHEARD)).state === "idle")) === true, "a session idle after its turn");
+  unheardStatus = "busy";
+  list();
+  await sleep(1500);
+  check((await seen(UNHEARD)).state === "idle", "Claude Code listing it busy with no prompt since its turn ended doesn't make it working");
+  said("why does the other guy also die?");
+  check((await until(async () => (await seen(UNHEARD)).state === "working", 6000)) === true, "a prompt in its transcript whose turn's start never came, Claude Code listing it busy: it's working");
+  hook(UNHEARD, "Stop", { stop_hook_active: false, last_assistant_message: "He's out of the new preview." });
+  check((await until(async () => (await seen(UNHEARD)).state === "idle")) === true, "and its Stop hook ends that turn as any other");
+  said("Now the full short");
+  line({ type: "user", message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user]" }] }, timestamp: new Date().toISOString() });
+  await sleep(2500);
+  check((await seen(UNHEARD)).state === "idle", "one Esc cut off stays idle, though Claude Code lists it busy while a shell it left runs");
 
   // ---------- one whose pid never ran here ----------
   const MADE_UP = "made-up-session";
