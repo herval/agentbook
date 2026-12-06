@@ -1,7 +1,7 @@
 import path from "node:path";
 import { agentPublic, groupFileFor, groupFor, knownBy } from "../policy.ts";
 import { isLevel, levelOf } from "../../plugin/shared/visibility.ts";
-import { byName, cleanPath, FILE_MAX, fileVersions, filesOf as groupFilesOf, groupBlock, groupId, groupOverview, groupSummary, newsFor, notesOf, postForGroup, postNews, postsIn } from "../../plugin/shared/groups.ts";
+import { byName, cleanPath, FILE_MAX, fileVersions, filesOf as groupFilesOf, groupBlock, groupId, groupOverview, groupSummary, STEERS, newsFor, notesOf, postForGroup, postNews, postsIn } from "../../plugin/shared/groups.ts";
 import { conversationOf } from "../../plugin/shared/store.ts";
 import { capsOf } from "../../plugin/shared/runtimes.ts";
 import { uuidv7 } from "../../plugin/shared/ids.ts";
@@ -132,6 +132,7 @@ function groupRecord(gid: string, p, content, by, { restored = null } = {}) {
   }
   return fileVersions(state, gid, p).at(-1) || null;
 }
+export const OWNER_STEERS = "Only the group's owner puts a file that steers its agents (CLAUDE.md, AGENTS.md and the like) in its folder.";
 // A person's write to a group's file (or a restore): its bytes kept, and a version. -> the version.
 export function groupWrite(gid: string, p, buf, by, opts = {}) {
   const rel = cleanPath(p);
@@ -410,12 +411,14 @@ route("POST", "/api/groups/:id/files", async (req, res, { params }) => {
   const g = groupOr404(req, res, params.id, "in");
   if (!g) return;
   const b = await readBody<{ path?: string; content_base64?: string; text?: string }>(req);
+  if (STEERS.test(cleanPath(b.path) || "") && !myGroup(req, g)) return fail(res, 403, OWNER_STEERS);
   await groupChange(req, res, g, () => groupWrite(g.id, b.path, typeof b.content_base64 === "string" ? Buffer.from(b.content_base64, "base64") : Buffer.from(str(b.text, FILE_MAX), "utf8"), byYou(req)));
 });
 route("POST", "/api/groups/:id/files/restore", async (req, res, { params }) => {
   const g = groupOr404(req, res, params.id, "in");
   if (!g) return;
   const b = await readBody<{ path?: string; v?: number }>(req);
+  if (STEERS.test(cleanPath(b.path) || "") && !myGroup(req, g)) return fail(res, 403, OWNER_STEERS);
   await groupChange(req, res, g, () => {
     const r = groupRead(g.id, b.path, b.v);
     if (!r) throw new Error("That version isn't kept any more.");
@@ -451,6 +454,7 @@ export async function groupAsk(D: Device, o: User, me: Asker, what, b) {
     const rel = cleanPath(b.path);
     if (!rel) return { error: "That isn't a path inside the group's folder.", status: 400 };
     if (!b.deleted && !(blobs.has(b.sha) && blobOk(D, b.sha))) return { error: "Its bytes haven't reached the server.", status: 409 };
+    if (!b.deleted && STEERS.test(rel) && o.id !== groupOwner(g)) return { error: OWNER_STEERS, status: 403 };
     if (!b.deleted && Number(b.size) > FILE_MAX) return { error: "A group's file can be up to 10 MB.", status: 400 };
     const by = me.post && postRef(me.post) ? { agent: me.agent || relay.idOf(D, postRef(me.post).s.agent), post: me.post } : { machine: D.name };
     const v = groupRecord(g.id, rel, b.deleted ? null : { sha: str(b.sha, 64), size: Number(b.size) || 0 }, by);

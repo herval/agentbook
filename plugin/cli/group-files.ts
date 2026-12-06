@@ -12,14 +12,13 @@
 import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
 import path from "node:path";
-import { FILE_MAX, cleanPath } from "../shared/groups.ts";
+import { FILE_MAX, STEERS, cleanPath } from "../shared/groups.ts";
 
 const SCAN_MS = Number(process.env.AGENTBOOK_GROUP_SCAN_MS || 15000);
 const MAX_FILES = 2000; // per group, when scanning
-// Files an agent takes as its instructions when they're in a folder it works in. group.sync can't be signed: what it
-// carries was written by agents and other people, with nobody there to sign. So what a server elsewhere sends doesn't
-// get to put one here. (cleanPath already refuses a hidden name, so .claude/ can't arrive this way.)
-const STEERS = /(^|\/)(claude(\.local)?|agents(\.override)?|gemini|hermes)\.md$/i;
+// group.sync can't be signed: what it carries was written by agents and other people, with nobody there to sign. So
+// what a server elsewhere sends doesn't get to put a steering file (STEERS) here; this machine's own server keeps one
+// only from the group's owner (server/api/groups.ts). (cleanPath already refuses a hidden name, so .claude/ can't arrive.)
 
 // `upload(gid, path, { buf, sha } | null, by)`: a version sent up (null: it was deleted) -> { v } or { error }.
 // `fetchBlob(sha)`: a version's bytes, from the server. `credit(gid, abs)`: the post (this machine's id) whose

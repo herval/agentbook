@@ -417,10 +417,14 @@ route("GET", "/api/peek/:token/(?<rest>.+)", async (req, res, { params }) => {
   if (r?.error) return fail(res, r.status || 502, r.error);
   const ext = path.extname(rel).toLowerCase();
   const buf = Buffer.from(r.data || "", "base64");
+  // Only the range headers a machine's answer may carry: anything else it named (a cookie, its own CSP) isn't sent.
+  const h = Object.fromEntries(Object.entries(r.headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
+  const range = /^bytes (\d+-\d+|\*)\/\d+$/.test(h["content-range"] || "") ? { "content-range": h["content-range"] } : {};
   res.writeHead(r.status || 200, {
     "content-type": PEEK_TYPES[ext] || TYPES[ext] || MIME[ext] || r.type || "application/octet-stream",
     "content-length": buf.length,
-    ...(r.headers || {}),
+    ...(h["accept-ranges"] === "bytes" ? { "accept-ranges": "bytes" } : {}),
+    ...range,
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
     "content-security-policy": PEEK_CSP,

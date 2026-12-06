@@ -204,6 +204,12 @@ try {
   ]);
   check(aliceSeesNothing.every((r) => (r.hits || []).length === 0), "another user sees none of oscar's private content");
 
+  // A public group shows to his contacts, but its notes are for the people in it.
+  await oscar.post(`/api/groups/${group.id}/notes`, { text: "The **wombat** credentials rotate Friday." });
+  await oscar.post(`/api/groups/${group.id}/visibility`, { visibility: "public" });
+  const [aliceBrief, aliceNotes, oscarNotes] = await Promise.all([alice.get("/api/q/search?q=flamingo"), alice.get("/api/q/search?q=wombat"), oscar.get("/api/q/search?q=wombat")]);
+  check((aliceBrief.hits || []).some((h: Json) => h.id === group.id) && !(aliceNotes.hits || []).length && (oscarNotes.hits || []).some((h: Json) => h.id === group.id), "a contact finds a public group by its brief, not by its notes; its owner finds both");
+
   // Live edit updates index immediately.
   await oscar.post(`/api/notes/${note.id}/write`, { text: "Replaced with **pangolin** verification." });
   const afterEditOld = await oscar.get("/api/q/search?q=platypus");

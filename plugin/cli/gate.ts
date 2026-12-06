@@ -771,7 +771,11 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       const add = (Array.isArray(from.keys) ? from.keys : []).map(({ id, alg, spki, name, added }) => ({ id, alg, spki, ...(typeof name === "string" ? { name: name.slice(0, 80) } : {}), added: typeof added === "string" ? added : new Date().toISOString() })).filter(isKey);
       if (!add.length) throw new Error("There are no keys in that.");
       const keys = [...s.keys.filter((k) => !add.some((a) => a.id === k.id)), ...add];
-      save({ keys, origin, rp_id: rp });
+      // The keys as they stand now: a change of keys signed before this (one that put back a passkey taken off since)
+      // doesn't get to be replayed here.
+      const now = new Date().toISOString();
+      const keys_at = s.keys_at && s.keys_at > now ? s.keys_at : now;
+      save({ keys, origin, rp_id: rp, keys_at });
       return add;
     },
     // Stop taking one (by its id or its fingerprint). With none left, nothing needs a signature here.

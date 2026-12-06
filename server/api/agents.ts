@@ -333,10 +333,16 @@ route("GET", "/api/agents/:id/workspace/file", async (req, res, { params, query 
 route("GET", "/api/agents/:id/skills/:name", async (req, res, { params }) => {
   const name = decodeURIComponent(params.name);
   const a = agentRef(params.id);
-  const mine = !!a && isOwner(req, a.D);
-  if (!a || !(mine || agentPublic(a.a))) return fail(res, 404, "No such agent");
+  if (!a) return fail(res, 404, "No such agent");
+  // As the agent's page has it (machineSeen): only someone who sees the agent, and only the threads they see.
+  const { mine, seen } = machineSeen(a.D, req);
+  if (!seen.agents.some((x) => x.id === a.local)) return fail(res, 404, "No such agent");
   const st = a.D.store.state;
-  const sessions = Object.values(st.sessions).filter((s) => s.agent === a.local).sort((x, y) => x.started.localeCompare(y.started));
+  const sessions = seen.sessions
+    .filter((s) => s.agent === a.local)
+    .map((s) => st.sessions[s.id])
+    .filter(Boolean)
+    .sort((x, y) => x.started.localeCompare(y.started));
   if (!sessions.length) return fail(res, 404, "No such agent");
   let listed = null;
   for (const s of sessions) listed = (s.skills || []).find((k) => k.name === name) || listed;

@@ -1424,8 +1424,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   let gitHelperSet = false;
   let gitToken = null; // { token, username, until }: the server's answer, kept in memory for a few minutes
   const GIT_KEY = "credential.https://github.com.helper";
+  // Only on a machine agentbook made in the cloud (its image or seat runs agentbook-cli with AGENTBOOK_SUPERVISED=1,
+  // which the server can't set): prefs come unsigned, so a server can't take over a workstation's own GitHub sign-in.
+  const cloudHere = process.env.AGENTBOOK_SUPERVISED === "1";
   const gitHelper = () => `!'${process.execPath}' '${path.join(CODE_ROOT, "cli", "git-credential.ts")}'`;
   function setGitHelper(on) {
+    if (on && !cloudHere) return void log("git: the server asked for agentbook's GitHub sign-in, but this isn't a cloud machine, so git keeps its own");
     const git = (...args) => spawnSync("git", ["config", "--global", ...args], { encoding: "utf8" });
     const have = (git("--get-all", GIT_KEY).stdout || "").split("\n").filter(Boolean);
     const ours = have.filter((h) => h.includes("git-credential.ts"));
@@ -1445,6 +1449,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // only (AGENTBOOK_GH_SHIM_DIR: the tests' folder for it). Only a file agentbook wrote is replaced or removed.
   const GH_MARK = "# agentbook: gh signs in to GitHub as this machine's owner";
   function setGhShim(on) {
+    if (on && !cloudHere) return;
     const dir = process.env.AGENTBOOK_GH_SHIM_DIR || (process.platform === "linux" ? path.join(os.homedir(), ".local", "bin") : null);
     if (!dir) return;
     const file = path.join(dir, "gh");
@@ -1474,7 +1479,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // Only with this machine's key (cli/local.key, in its person's home): on a shared machine another person's
     // process can reach this port, and must never get this person's token.
     if (!localKeyOk(req)) return fail(res, 403, "That takes this machine's key (cli/local.key).");
-    if (!prefs.git_github) return fail(res, 404, "agentbook doesn't sign git in to GitHub on this machine.");
+    if (!prefs.git_github || !cloudHere) return fail(res, 404, "agentbook doesn't sign git in to GitHub on this machine.");
     if (!gitToken || gitToken.until < Date.now()) {
       const r = await ask("POST", "/git/github", {});
       if (r.error || !r.token) return fail(res, r.status || 503, r.error || "The server gave no GitHub sign-in.");
@@ -2589,16 +2594,20 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const full = realOr(path.join(p.root, rel));
     if (!full || !inside(full, p.root) || (p.only && !p.only.has(full)) || secretFileRefusal(full) || !fs.statSync(full).isFile()) return no(404, "Not found");
     const size = fs.statSync(full).size;
-    const r = byteRange(range, size);
+    // Only what plays comes a piece at a time. Any other file is sent whole and redacted, whatever range is asked:
+    // a piece of it would go up as it is, secrets and all.
+    const media = playsAs(full);
+    const r = media ? byteRange(range, size) : null;
     if (r === "unsatisfiable") return { status: 416, headers: { "content-range": `bytes */${size}` }, data: "" };
-    const want = r || (playsAs(full) && size > PEEK_PIECE ? { start: 0, end: PEEK_PIECE - 1 } : { start: 0, end: size - 1 });
+    const want = r || (media && size > PEEK_PIECE ? { start: 0, end: PEEK_PIECE - 1 } : { start: 0, end: size - 1 });
     const end = Math.min(want.end, want.start + PEEK_PIECE - 1, size - 1);
     const buf = Buffer.alloc(Math.max(0, end - want.start + 1));
     const fd = fs.openSync(full, "r");
     fs.readSync(fd, buf, 0, buf.length, want.start);
     fs.closeSync(fd);
+    if (!media) return { status: 200, headers: {}, data: cleanBytes(buf).toString("base64") };
     const partial = !!r || end < size - 1;
-    return { status: partial ? 206 : 200, headers: { "accept-ranges": "bytes", ...(partial ? { "content-range": `bytes ${want.start}-${end}/${size}` } : {}) }, data: (partial ? buf : cleanBytes(buf)).toString("base64") };
+    return { status: partial ? 206 : 200, headers: { "accept-ranges": "bytes", ...(partial ? { "content-range": `bytes ${want.start}-${end}/${size}` } : {}) }, data: buf.toString("base64") };
   };
   // What a driver hands over a piece at a time, as one piece: { status, type, headers, data }.
   // A piece of a file as it goes up to the page: its status, type and headers, and its bytes (base64); or why not.

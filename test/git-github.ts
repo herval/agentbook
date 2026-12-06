@@ -61,7 +61,7 @@ const REAL_GH = path.join(BASE, "real-bin");
 fs.mkdirSync(REAL_GH, { recursive: true });
 fs.writeFileSync(path.join(REAL_GH, "gh"), '#!/bin/sh\necho "token=$GH_TOKEN args=$*"\n', { mode: 0o755 });
 const hubEnv = { ...common, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: path.join(BASE, "hub"), AGENTBOOK_MACHINE: "hub", AGENTBOOK_BOAT_API_URL: boat.url, AGENTBOOK_GITHUB_API_URL: site.url, AGENTBOOK_CLOUD_CONNECT_MS: "2500", AGENTBOOK_CLOUD_AGAIN_MS: "60000" };
-const boxEnv = { ...common, AGENTBOOK_PORT: String(BOX_PORT), AGENTBOOK_HOME: path.join(BASE, "box"), AGENTBOOK_MACHINE: "boat-shop", AGENTBOOK_URL: BOX, AGENTBOOK_HUB: HUB, GIT_CONFIG_GLOBAL: GITCONFIG, AGENTBOOK_GH_SHIM_DIR: SHIMS };
+const boxEnv = { ...common, AGENTBOOK_PORT: String(BOX_PORT), AGENTBOOK_HOME: path.join(BASE, "box"), AGENTBOOK_MACHINE: "boat-shop", AGENTBOOK_URL: BOX, AGENTBOOK_HUB: HUB, GIT_CONFIG_GLOBAL: GITCONFIG, AGENTBOOK_GH_SHIM_DIR: SHIMS, AGENTBOOK_SUPERVISED: "1" };
 fs.mkdirSync(path.join(BASE, "box", "cli"), { recursive: true });
 fs.writeFileSync(path.join(BASE, "box", "cli", "gate.json"), JSON.stringify({ folders: [BASE] }));
 

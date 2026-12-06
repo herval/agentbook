@@ -17,6 +17,7 @@ const PREVIEW = `http://preview.localhost:${PORT}`;
 const project = path.join(HOME, "dev", "site");
 fs.mkdirSync(project, { recursive: true });
 fs.writeFileSync(path.join(project, "page.html"), "<!doctype html><h1>A mockup</h1><script>document.title = document.cookie</script>");
+fs.writeFileSync(path.join(project, "config.js"), 'export const key = "sk-ant-api03-' + "a".repeat(90) + '";');
 fs.mkdirSync(path.join(HOME, "cli"), { recursive: true });
 fs.writeFileSync(path.join(HOME, "cli", "gate.json"), JSON.stringify({ folders: [HOME] }));
 const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_PREVIEW_URL: PREVIEW, AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", CLAUDE_CONFIG_DIR: path.join(HOME, "claude") };
@@ -29,10 +30,10 @@ const check = (cond: unknown, label: string): void => {
 };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 // A request under a name of our choosing (fetch won't set Host), and what came back.
-const get = (p: string, host = `127.0.0.1:${PORT}`, cookie = "") =>
+const get = (p: string, host = `127.0.0.1:${PORT}`, cookie = "", more: Record<string, string> = {}) =>
   new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }>((resolve, reject) => {
     http
-      .get({ host: "127.0.0.1", port: PORT, path: p, headers: { host, ...(cookie ? { cookie } : {}) } }, (res) => {
+      .get({ host: "127.0.0.1", port: PORT, path: p, headers: { host, ...(cookie ? { cookie } : {}), ...more } }, (res) => {
         let body = "";
         res.on("data", (d) => (body += d));
         res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
@@ -58,6 +59,11 @@ try {
   const there = await get(at, `preview.localhost:${PORT}`);
   check(there.status === 200 && /A mockup/.test(there.body) && /sandbox/.test(String(there.headers["content-security-policy"] || "")), "it's served under the previews' name, sandboxed");
   check((await get(at)).status === 404, "and not under the page's own name");
+  // A file beside it goes up redacted, and a range asked for doesn't get a piece of it as it is.
+  const beside = `/api/peek/${file.peek.id}/config.js`;
+  const whole = await get(beside, `preview.localhost:${PORT}`);
+  const piece = await get(beside, `preview.localhost:${PORT}`, "", { range: "bytes=0-1000000" });
+  check(whole.status === 200 && !/sk-ant-api03-a{20}/.test(whole.body) && piece.status === 200 && !/sk-ant-api03-a{20}/.test(piece.body) && !piece.headers["content-range"], `a file a peek serves has its secrets redacted, with a Range header too (${whole.status} ${piece.status})`);
   const back = await get("/api/github/app/installed?installation_id=7&setup_action=install", `preview.localhost:${PORT}`);
   check(back.status === 302 && back.headers.location === `${URL}/api/github/app/installed?installation_id=7&setup_action=install`, `GitHub's way back, from an app made under the previews' name, goes on to the page's name (${back.status} ${back.headers.location || ""})`);
   check((await get("/api/q/side", `preview.localhost:${PORT}`, cookie)).status === 404 && (await get("/", `preview.localhost:${PORT}`)).status === 404, "the previews' name serves nothing else: not the page, not its API");
