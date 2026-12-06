@@ -138,6 +138,10 @@ function newestHubs(): HubList | null {
 async function takeHubs(list: HubList): Promise<boolean> {
   if (!list?.sig) return false;
   const D = ownDevice();
+  // Every hello hands on the newest list its machine keeps, mostly the one this machine keeps too: that one's
+  // nothing to take, and handed on, its gate would refuse it, and say so in its Activity each time a machine links.
+  const kept = gateHubs(D)?.at;
+  if (kept && !(Date.parse(list.envelope.at) > Date.parse(kept))) return false;
   if (!D || !relay.online(D)) return hubsWait(list, null);
   const keys = signsWith(D);
   const r = (await relay.command(D, "mesh.hubs", { list }, { wait: 15e3 })) as Answer;

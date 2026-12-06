@@ -144,6 +144,12 @@ try {
   }, 20e3);
   check(view && view.here === "spoke" && !view.can, `epsilon's Machines says it's a spoke, as oscar signed, not "No hub picked yet" (${JSON.stringify(view && { here: view.here, can: view.can })})`);
   check(await until(async () => (await gateOf(A, "delta"))?.hubs?.at === at && (await gateOf(E, "epsilon"))?.hubs?.at === at, 5e3), "and delta still keeps it");
+  // Each hello hands on the newest list its machine keeps; a page hands its own machine only one newer than it keeps,
+  // so the same list coming back as machines link again is no refusal in their gates' Activity.
+  const noNewer = async (base: string, name: string) => ((await get(base, `/api/machines/${name}/gate`)).audit || []).filter((a: Json) => a.kind === "mesh.hubs" && /no newer/.test(String(a.reason)));
+  const refusedA = await noNewer(A, "alpha");
+  const refusedE = await noNewer(E, "epsilon");
+  check(!refusedA.length && !refusedE.length, `no gate refused a list no newer than its own (alpha ${refusedA.length}, epsilon ${refusedE.length})`);
 } finally {
   spawnSync(process.execPath, [MAIN, "down"], { env: env.delta, encoding: "utf8", timeout: 30e3 });
   for (const p of procs) p.kill();
