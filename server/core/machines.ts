@@ -74,6 +74,20 @@ export function refOf(id: string | null | undefined): Ref | null {
   const machine = r && machineOfDevice(r.D);
   return machine ? { machine, local: r.local } : null;
 }
+// Whether this page tells a group what a thread in it did, or puts a thread started in it there (server/api/groups.ts):
+// one page only, or each hub that keeps the group and hears the thread would, each with its own line. The page of the
+// thread's machine (`m`) when it keeps the group (a hub's keeps every group, a spoke's its own); else the first hub of
+// the list you signed, which has every group and hears every machine's threads. A thread on a machine that isn't one
+// of yours (a cloud machine's, someone else's) is only on this page; with no list signed, a group's threads are only
+// on the page they joined it on.
+export function tellsHere(m: string | null, group: { machine?: string | null }): boolean {
+  const list = hubs();
+  const self = own().id;
+  if (!list?.length || !self || !m) return true;
+  const keeps = list.includes(m) || recordMachine(group) === m;
+  const page = m === self || !!storage.use(PeerTables).byMachine(m)?.site;
+  return keeps && page ? m === self : list[0] === self;
+}
 // What `ref` names, by this page's id for it; null when no machine here is that one.
 export function idHere(ref: Ref | null | undefined): string | null {
   if (!ref?.machine || typeof ref.local !== "string" || !ref.local) return null;

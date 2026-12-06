@@ -15,6 +15,7 @@ import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { Asker, PostRef, ReadAnswer, StepsAnswer, WipBody } from "../core/types.ts";
 import { agentRef, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
+import { machineOfDevice, tellsHere } from "../core/machines.ts";
 import { isContact, notContact, seesPost } from "../core/follows.ts";
 import { rowsFor } from "./views.ts";
 import { SELF_URL, titleOf } from "./cli.ts";
@@ -164,14 +165,15 @@ export async function groupPost(gid: string, p: PostRef, by, { wait = 15e3, laun
   await relay.command(p.D, "post.group", { post: p.local, gid: state.group_posts[p.id]?.group || null }, { by: ownerOf(p.D)?.username || null, wait }).catch(() => null);
 }
 // What a thread in a group did that the others should hear, as its machine's ops arrive (a result, a question, its
-// end); and a thread started in a group, which joins it once its session is there.
+// end); and a thread started in a group, which joins it once its session is there. By one page of the hubs that keep
+// the group and hear the thread (core/machines.ts, tellsHere).
 export function groupsHear(D: Device, op) {
   if (!op?.t || !state.group_posts) return;
   if (op.t === "session.hello" || op.t === "launch.started") {
     const st = D.store.state;
     const l = op.t === "launch.started" ? st.launches[op.lid] : st.launches[st.sessions[st.procs[op.proc]]?.launch];
     const g = l?.group && state.groups[l.group];
-    if (!g || g.archived || !l.post || !uidInGroup(g, ownerOf(D)?.id)) return;
+    if (!g || g.archived || !l.post || !uidInGroup(g, ownerOf(D)?.id) || !tellsHere(machineOfDevice(D), g)) return;
     const lid = relay.idOf(D, l.id);
     const p = postRef(relay.idOf(D, l.post));
     if (p && !state.group_launched?.[lid] && !state.group_posts[p.id]) setImmediate(() => groupPost(g.id, p, null, { wait: 0, launch: lid }).catch(() => {}));
@@ -180,7 +182,7 @@ export function groupsHear(D: Device, op) {
   if (!op.post || !["session.update", "question.ask", "session.gone"].includes(op.t)) return;
   const post = relay.idOf(D, op.post);
   const m = state.group_posts[post];
-  const n = m && state.groups[m.group] && postNews(op, whoIn(post, m.group) || post);
+  const n = m && state.groups[m.group] && tellsHere(machineOfDevice(D), state.groups[m.group]) && postNews(op, whoIn(post, m.group) || post);
   if (n) setImmediate(() => commit({ t: "group.news", gid: m.group, post, kind: n.kind, text: n.text }));
 }
 

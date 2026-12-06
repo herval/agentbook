@@ -4,7 +4,8 @@
 // it takes workspaces too (newer code), it gets every record again, once, the workspaces it never had included. And a
 // copy of a workspace this page deleted, handed on by a hub that got it just before, doesn't bring it back. Your own
 // threads and subthreads go as records, a group with the threads in it (also when one leaves), and a copy as new as
-// the one here that isn't the same (a group's threads, from before they went) is taken.
+// the one here that isn't the same (a group's threads, from before they went) is taken. And one page of the hubs tells a
+// group what a thread in it did.
 // Run: node test/records-kinds.ts
 
 import fs from "node:fs";
@@ -24,7 +25,7 @@ process.env.AGENTBOOK_RECORDS_SOON_MS = String(1e9);
 for (const k of ["AGENTBOOK_SERVER_HOME", "AGENTBOOK_FILES", "AGENTBOOK_URL", "AGENTBOOK_PLUGIN_DIR"]) delete process.env[k];
 const { commit, relay, state, storage } = await import("../server/core/state.ts");
 const { PeerTables } = await import("../plugin/shared/storage/peers.ts");
-const { sayHubs, sayOwnMachine } = await import("../server/core/machines.ts");
+const { sayHubs, sayOwnMachine, tellsHere } = await import("../server/core/machines.ts");
 const { createRecords, RECORDS_PATH } = await import("../server/records.ts");
 
 const ME = "m-alpha";
@@ -157,6 +158,17 @@ try {
   commit({ t: "thread.guest", gid: "g-beta", host: "t-0123456789ab", agent: theirsHere, launch: "g-beta", by: { user: "you" } });
   const guest = (await send()).find((r) => r.kind === "thread_guests" && r.id === "g-beta") as Sent & { refs?: Record<string, { machine: string }> };
   check(guest?.refs?.["beta~claude"]?.machine === PEER.machine && !guest.refs["t-0123456789ab"], `a subthread names its agent by machine, and its host, a thread of yours, as it is (${JSON.stringify(guest?.refs)})`);
+
+  // ---------- which page tells a group what a thread in it did ----------
+  // alpha and beta are hubs with pages; gamma, a spoke with a page; delta, a spoke with none.
+  storage.use(PeerTables).put({ name: "gamma", machine: "m-gamma", key: "k-gamma", site: "https://gamma.example" });
+  storage.use(PeerTables).put({ name: "delta", machine: "m-delta", key: "k-delta" });
+  const alphaGroup = { machine: ME };
+  check(tellsHere(ME, alphaGroup) && !tellsHere(PEER.machine, alphaGroup), "a hub's thread: its own page tells, not another hub's");
+  check(!tellsHere("m-gamma", { machine: "m-gamma" }), "a spoke's thread in its own group: the spoke's page");
+  check(tellsHere("m-gamma", alphaGroup), "a spoke's thread in a hub's group, which the spoke's page doesn't keep: the first hub");
+  check(tellsHere("m-delta", { machine: "m-delta" }), "a thread on a spoke with no page: the first hub");
+  check(tellsHere(null, { machine: PEER.machine }), "a thread on a machine that isn't one of yours: the page it's on");
 } finally {
   fs.rmSync(BASE, { recursive: true, force: true });
 }
