@@ -76,7 +76,7 @@ export async function startDatadog({ apiKey = "dd-api-0123456789abcdef", appKey 
     if (req.headers["dd-application-key"] !== appKey) return send(403, { errors: ["Forbidden"] });
     if (opts.fail === "all") return send(500, { errors: ["Internal Server Error"] });
     if (opts.fail === "429") return send(429, { errors: ["Too many requests"] });
-    if (url.pathname === "/api/v2/current_user") return send(200, { data: { type: "users", attributes: { name: "Herval", handle: "herval@acme.test", email: "herval@acme.test" } }, included: [{ type: "orgs", attributes: { name: "Acme" } }] });
+    if (url.pathname === "/api/v2/current_user") return send(200, { data: { type: "users", attributes: { name: "Oscar", handle: "oscar@acme.test", email: "oscar@acme.test" } }, included: [{ type: "orgs", attributes: { name: "Acme" } }] });
     if (url.pathname === "/api/v2/current_user/application_keys") return send(200, { data: [{ id: "k1", type: "application_keys", attributes: { name: "agentbook", last4: appKey.slice(-4), scopes: opts.scopes } }, { id: "k2", type: "application_keys", attributes: { name: "terraform", last4: "zzzz", scopes: null } }] });
     if (url.pathname === "/api/v2/query/timeseries" && req.method === "POST") {
       if (opts.fail === "timeseries") return send(500, { errors: ["Internal Server Error"] });

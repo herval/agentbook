@@ -148,8 +148,8 @@ export function LeftNav() {
   );
 }
 
-// An agent's name on one line, where it runs after it in grey; its row says all of it ("Moneynuggs @ brick via
-// hervalm5") on hover.
+// An agent's name on one line, where it runs after it in grey; its row says all of it ("Coinpurse @ tower via
+// laptop") on hover.
 const AgentNavName = ({ a }: { a: AgentRow }) => (
   <span className="ag-name">
     <b>{a.name}</b>

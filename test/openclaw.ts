@@ -41,7 +41,7 @@ const edit = (fn: (s: OcState) => void) => {
 };
 write({
   agents: [
-    { id: "main", name: "main", identity: { name: "jefepato", emoji: "🦆" }, workspace: "/Users/me/.openclaw/workspace", model: { primary: "anthropic/claude-opus-5" } },
+    { id: "main", name: "main", identity: { name: "biscuit", emoji: "🦆" }, workspace: "/Users/me/.openclaw/workspace", model: { primary: "anthropic/claude-opus-5" } },
     { id: "scout", name: "scout", workspace: "/Users/me/.openclaw/scout", identityFile: { name: "Scout", avatar: `data:image/png;base64,${PNG.toString("base64")}` } },
     // One that has no session yet, only the files OpenClaw makes it of.
     { id: "quiet", name: "quiet", workspace: "/Users/me/.openclaw/quiet", coreFiles: { "AGENTS.md": "# Quiet\n\nSays little.\n", "SOUL.md": "Calm." } },
@@ -138,13 +138,13 @@ write({
       updatedAt: now - 3 * 86400e3,
       slowMs: 1500,
       messages: [
-        { role: "user", content: "@jefepato summarize #general", timestamp: now - 3 * 86400e3 - 60e3, __openclaw: { transport: { channel: "discord" } } },
+        { role: "user", content: "@biscuit summarize #general", timestamp: now - 3 * 86400e3 - 60e3, __openclaw: { transport: { channel: "discord" } } },
         { role: "assistant", content: [{ type: "text", text: "Mostly travel plans." }], timestamp: now - 3 * 86400e3 },
       ],
     },
   ],
   presence: [
-    { host: "brick-3.local", mode: "gateway", reason: "self" },
+    { host: "tower-2.local", mode: "gateway", reason: "self" },
     { host: "laptop", mode: "node", reason: "connect" },
   ],
   approvals: [],
@@ -227,7 +227,7 @@ try {
     return s.sessions.some((x) => x.id === MAIN && x.prompt) && s; // its post shows at once, its first message once its history is read
   });
   const agent = first?.agents.find((a) => a.id === "openclaw-main");
-  check(agent?.name === "jefepato" && agent.kind === "openclaw" && agent.runtime === "openclaw" && agent.folders === false, "an OpenClaw agent is a profile, named after its identity, that works in its own workspace");
+  check(agent?.name === "biscuit" && agent.kind === "openclaw" && agent.runtime === "openclaw" && agent.folders === false, "an OpenClaw agent is a profile, named after its identity, that works in its own workspace");
   const main = first?.sessions.find((x) => x.id === MAIN);
   check(main?.agent === "openclaw-main" && main.prompt === "Check the weather in Lisbon for Friday" && main.title === "Weather for the trip" && main.rt?.name === "OpenClaw", "its session is a post, with its first message and title");
   check(!first.sessions.some((x) => x.id.includes(":run:")), "a cron run's own session stays off");
@@ -358,7 +358,7 @@ try {
   check((await get(`/api/sessions/${enc(REVIEW)}`)).archived, "so does a session a job names");
   await post(`/api/sessions/${enc(REVIEW)}/flag`, { archived: false });
   check(!calls().some((c) => c.method === "chat.send"), "and nothing from its history is sent back to OpenClaw");
-  check(agent?.host === "brick-3" && all.sessions.find((x) => x.id === DISCORD)?.host === "brick-3", "its agents run on the gateway's machine, by the name it gives itself");
+  check(agent?.host === "tower-2" && all.sessions.find((x) => x.id === DISCORD)?.host === "tower-2", "its agents run on the gateway's machine, by the name it gives itself");
 
   // ---------- avatars ----------
   const pictured = await until(async () => {
@@ -498,7 +498,7 @@ try {
   // Every file in it, read through one of its sessions that works there (its main one), and kept up to date.
   const wsOf = (s) => s.agents.find((a) => a.id === "openclaw-main")?.workspace;
   const ws = await get("/api/agents/openclaw-main/workspace");
-  check(ws.root === WS && ws.host === "brick-3" && !ws.core && (ws.files || []).map((f) => f.path).sort().join() === "big.log,clip.mp4,mockups/page.html,mockups/style.css,pics/dot.png,pics/photo.png,vox/README.md" && ws.dirs?.map((d) => d.path).sort().join() === "mockups,pics,vox" && ws.files.find((f) => f.path === "vox/README.md")?.size === 23 && calls().some((c) => c.method === "sessions.files.list" && c.params.sessionKey === MAIN && c.params.path === "vox"), "its profile has every file in its workspace, hidden ones left out, read through its main session");
+  check(ws.root === WS && ws.host === "tower-2" && !ws.core && (ws.files || []).map((f) => f.path).sort().join() === "big.log,clip.mp4,mockups/page.html,mockups/style.css,pics/dot.png,pics/photo.png,vox/README.md" && ws.dirs?.map((d) => d.path).sort().join() === "mockups,pics,vox" && ws.files.find((f) => f.path === "vox/README.md")?.size === 23 && calls().some((c) => c.method === "sessions.files.list" && c.params.sessionKey === MAIN && c.params.path === "vox"), "its profile has every file in its workspace, hidden ones left out, read through its main session");
   const wsFile = async (id: string, p: string) => {
     const r = await req(`/api/agents/${id}/workspace/file?path=${enc(p)}`);
     return { status: r.status, ...((await r.json()) as Json) };

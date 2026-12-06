@@ -51,9 +51,9 @@ const irohHow: IrohHow = IROH === "relay" ? { mode: "relay", relay: process.env.
 const project = path.join(BASE, "dev", "app");
 fs.mkdirSync(project, { recursive: true });
 
-// The relay the machines log in through, and herval's account there.
+// The relay the machines log in through, and oscar's account there.
 const relay = await fakeRelay();
-relay.person = { sub: "google:777", acct: crypto.randomUUID(), email: "herval@example.com", name: "Herval" };
+relay.person = { sub: "google:777", acct: crypto.randomUUID(), email: "oscar@example.com", name: "Oscar" };
 const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, AGENTBOOK_LINK_RETRY_MS: "1000", AGENTBOOK_PEER_REFUSED_MS: "1000", HOME: path.join(BASE, "person"), CLAUDE_CONFIG_DIR: path.join(BASE, "person", ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: IROH, AGENTBOOK_IROH_DIR: IROH_DIR, ...(irohHow.mode === "relay" ? { AGENTBOOK_IROH_RELAY: irohHow.relay } : {}) };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_SERVER", "AGENTBOOK_SERVER_URL", "AGENTBOOK_SERVER_HOME", "CLAUDE_JOB_DIR"]) delete common[k];
 const machineEnv = (name: string, port: number): NodeJS.ProcessEnv => {
@@ -68,7 +68,7 @@ const envA = machineEnv("alpha", A_PORT);
 const envB = machineEnv("beta", B_PORT);
 const envC = machineEnv("gamma", C_PORT);
 const loginOf = (name: string): MachineLogin => JSON.parse(fs.readFileSync(path.join(BASE, name, "machine.json"), "utf8"));
-// `agentbook login` on a machine, said yes to on the relay's page (for `acct`, herval's unless another).
+// `agentbook login` on a machine, said yes to on the relay's page (for `acct`, oscar's unless another).
 function logIn(env: NodeJS.ProcessEnv, acct = relay.person.acct): Promise<{ status: number | null; out: string }> {
   return new Promise((resolve) => {
     const child = spawnTied(process.execPath, [path.join(ROOT, "cli", "main.mjs"), "login", "--no-open", "--no-start"], { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -138,7 +138,7 @@ const post = async (base: string, p: string, body: unknown): Promise<Json> => {
 };
 const healthy = (base: string) => until(async () => (await fetch(base + "/api/health").catch(() => null))?.ok, 20e3);
 const signIn = async (base: string) => {
-  const r = await fetch(base + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  const r = await fetch(base + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   jar[base] = (r.headers.get("set-cookie") || "").split(";")[0];
   return r.ok;
 };
@@ -172,15 +172,15 @@ let beta: ReturnType<typeof spawnAgentbook> | null = null;
 let gamma: ReturnType<typeof spawnAgentbook> | null = null;
 let alphaUp = true;
 try {
-  check(relay.machines(relay.person.acct).length === 2, "alpha and beta are both on herval's account, as the relay has it");
+  check(relay.machines(relay.person.acct).length === 2, "alpha and beta are both on oscar's account, as the relay has it");
   check(await healthy(A), "alpha runs");
-  const made = await fetch(A + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  const made = await fetch(A + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   jar[A] = (made.headers.get("set-cookie") || "").split(";")[0];
   check(made.ok, "alpha's page has its person");
   turn(envA, "alpha-1", "960001", "run the tests on alpha");
   check(await until(async () => (await get(A, "/api/sessions/alpha-1/steps")).steps?.length), "a thread on alpha, with its work on alpha's page");
   // beta hasn't run yet, so it said nowhere its page answers: alpha's Machines says it's on the account, not linked, and why.
-  const notYet = await until(async () => ((await get(A, "/api/people/herval")).not_linked || []).find((m: Json) => m.name === "beta" && /can't reach beta over iroh/.test(m.why)));
+  const notYet = await until(async () => ((await get(A, "/api/people/oscar")).not_linked || []).find((m: Json) => m.name === "beta" && /can't reach beta over iroh/.test(m.why)));
   check(notYet, `alpha's Machines has beta, on the account but not linked, and why (${JSON.stringify(notYet)})`);
 
   // ---------- linking: no code, each machine's certificate ----------
@@ -195,7 +195,7 @@ try {
   check(peerRows("beta").find((r) => r.name === "alpha")?.site === `http://localhost:${A_PORT}`, "and the other's page's address, as it says it");
   const logOf = (name: string) => fs.readFileSync(path.join(BASE, `${name}.log`), "utf8");
   check(await until(() => /sending this machine's threads to beta too, over iroh/.test(logOf("alpha")) && /sending this machine's threads to alpha too, over iroh/.test(logOf("beta"))), "each daemon sends the other its threads over iroh");
-  check(await signIn(B), "beta's page is herval's now: he signs in there");
+  check(await signIn(B), "beta's page is oscar's now: he signs in there");
   const me = async (base: string) => (await get(base, "/api/auth/me")).user?.id || (await get(base, "/api/me")).id;
   check((await me(A)) && (await me(A)) === (await me(B)), "as the same person, by id");
   // Nobody else's machine gets in, nor a link made to look like it's from one of yours.
@@ -255,7 +255,7 @@ try {
   };
   const phoneA = makePasskey(-7, "phone on alpha");
   const phoneB = makePasskey(-7, "phone on beta");
-  check((await madeOn(A, phoneA, onA)).status === 200 && (await madeOn(B, phoneB, onB)).status === 200, "a passkey of herval's on each page");
+  check((await madeOn(A, phoneA, onA)).status === 200 && (await madeOn(B, phoneB, onB)).status === 200, "a passkey of oscar's on each page");
   // beta keeps its own page's passkey, so what it takes from another page is signed by that passkey there.
   const betaSigns = await post(B, "/api/machines/beta/signing", { on: true, origin: onB.origin, rp_id: onB.rpId });
   check(betaSigns.status === 200 && betaSigns.signs, `beta takes what can run something from its own page only signed (${betaSigns.status} ${betaSigns.error || ""})`);
@@ -369,7 +369,7 @@ try {
   check(!(await linkedOn(B, "alpha")) && !rows("beta").includes("alpha"), "alpha's gone from beta's machines, and beta sends it nothing more");
   check(await until(async () => !(await sitesOf(B, "beta")).includes(onA.origin)), "and beta takes nothing signed on alpha's page now");
   check(await threadOn(B, "alpha-1"), "what alpha sent stays on beta's page, as it was");
-  // But alpha's no machine of herval's now: off beta's machines (Machines, Agents and Workspaces leave it off), its
+  // But alpha's no machine of oscar's now: off beta's machines (Machines, Agents and Workspaces leave it off), its
   // agents there only for its threads.
   const unlinked = await page(B);
   check(!unlinked.machines?.some((m: Json) => m.name === "alpha") && unlinked.machines_gone?.includes("alpha"), `and alpha's off beta's machines, named as gone (${JSON.stringify(unlinked.machines?.map((m: Json) => m.name))} ${JSON.stringify(unlinked.machines_gone)})`);
@@ -388,18 +388,18 @@ try {
   await sleep(2000);
   check(!(await threadOn(B, "alpha-3")), "a thread alpha starts now stays off beta's feed");
 
-  // A new machine on the account: logged in, it links to beta by itself, and takes herval from beta's page.
-  check((await logIn(envC)).status === 0, "gamma logs in to herval's account");
+  // A new machine on the account: logged in, it links to beta by itself, and takes oscar from beta's page.
+  check((await logIn(envC)).status === 0, "gamma logs in to oscar's account");
   gamma = spawnAgentbook({ env: envC, stdio: ["ignore", fs.openSync(path.join(BASE, "gamma.log"), "a"), fs.openSync(path.join(BASE, "gamma.log"), "a")] });
   check(await healthy(C), "gamma runs");
   check(await until(() => sends("gamma", "beta") && sends("beta", "gamma"), 20e3), "gamma and beta link by themselves, with no code, over iroh");
   check(!rows("gamma").includes("alpha") && !rows("alpha").includes("gamma"), "but not gamma and alpha, which is off the account");
-  check((await me(B)) === (await signIn(C).then(() => me(C))), "gamma's page is herval's, by the same id");
+  check((await me(B)) === (await signIn(C).then(() => me(C))), "gamma's page is oscar's, by the same id");
   turn(envC, "gamma-1", "960006", "on gamma");
   check(await until(() => threadOn(B, "gamma-1"), 15e3), "and gamma's threads reach beta's feed");
   // A machine on the account (delta, logged in, not running), calling with another one's certificate (alpha's, still
   // good for days), signed by it. Its key is one beta's list doesn't have yet, so beta asks the relay.
-  check((await logIn(machineEnv("delta", C_PORT + 1))).status === 0, "delta logs in to herval's account too");
+  check((await logIn(machineEnv("delta", C_PORT + 1))).status === 0, "delta logs in to oscar's account too");
   const notItsOwn = await overIrohAs(loginOf("delta"), loginOf("beta"), (f) => linkAs(loginOf("alpha"), B, loginOf("beta").machine, { via: f }));
   check(notItsOwn.status === 401 && /isn't the machine calling/.test(String(notItsOwn.error)), `over iroh, a link's certificate has to be the calling machine's (${notItsOwn.status} ${notItsOwn.error})`);
   // The rest of what a hello is checked for, over iroh as delta (whose key is on the account): signed with another

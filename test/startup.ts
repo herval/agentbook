@@ -199,7 +199,7 @@ const quietly = (fn) => {
 
 // ---------- its server, after a new database ----------
 {
-  const accounts = { byId: (id) => (id === "u1" ? { id: "u1", username: "herval" } : null), deviceById: () => null };
+  const accounts = { byId: (id) => (id === "u1" ? { id: "u1", username: "oscar" } : null), deviceById: () => null };
   const relay = createRelay({ home: path.join(BASE, "server"), accounts, work: createWork() });
   const D = relay.device("d1", { name: "laptop", user_id: "u1" });
   const transport = { name: "srv", hello: async (b) => relay.hello(D, b), push: async (b) => relay.ingest(D, structuredClone(b)), commands: () => new Promise(() => {}), result: async () => ({}) };

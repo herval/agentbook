@@ -20,7 +20,7 @@ const PORT = testPort(6200);
 const URL = `http://127.0.0.1:${PORT}`;
 const FAKE = path.join(HOME, "gateway");
 // The agent's workspace, on the gateway's machine (here, a folder agentbook was never told about).
-const WORKSPACE = path.join(HOME, "brick", "workspace");
+const WORKSPACE = path.join(HOME, "tower", "workspace");
 fs.mkdirSync(FAKE);
 fs.mkdirSync(WORKSPACE, { recursive: true });
 const TOKEN = "the-gateway-token-1234";
@@ -32,7 +32,7 @@ const MAIN = "agent:main:main";
 fs.writeFileSync(
   path.join(FAKE, "state.json"),
   JSON.stringify({
-    agents: [{ id: "main", identity: { name: "jefepato" }, workspace: WORKSPACE }],
+    agents: [{ id: "main", identity: { name: "biscuit" }, workspace: WORKSPACE }],
     sessions: [{ key: MAIN, sessionId: "s1", agentId: "main", derivedTitle: "Trip planning", createdAt: now - 3600e3, updatedAt: now - 60e3, messages: [{ role: "user", content: "Plan the Lisbon trip", timestamp: now - 3600e3 }, { role: "assistant", content: [{ type: "text", text: "Here's a plan." }], timestamp: now - 3500e3 }] }],
     approvals: [],
     questions: [],

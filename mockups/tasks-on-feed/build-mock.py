@@ -14,7 +14,7 @@ CLAUDE = 'style="--hue: #6a4fd1; --tint: #eeeafb;"'
 TASK = '<span class="chip chip--task">' + I("tasks") + "Task</span>"
 WS = lambda n: f'<span class="chip chip--ws">{I("folder")}<span>{n}</span></span>'
 THREAD = lambda n: f'<a class="chip" href="#">{n}</a>'
-WHO_CLAUDE = f'<span class="chip chip--who"><span class="av av--xs" {CLAUDE}>C</span>Claude @ hervalm5</span>'
+WHO_CLAUDE = f'<span class="chip chip--who"><span class="av av--xs" {CLAUDE}>C</span>Claude @ orchard</span>'
 GROUP = '<a class="chip chip--group" href="#" style="--hue: #b8800f; --tint: #f8efdb;">🧹 platform cleanup</a>'
 LANE = lambda n: f'<span class="lane wp-lane">#{n}</span>'
 
@@ -49,18 +49,18 @@ LIVE = '<span class="chip chip--live"><i class="pulse"></i>Live</span>'
 
 # A. A task that's under way, moved up because one of its pull requests merged.
 A = f'''<article class="card post tk-post" data-mock="going">
-{head(f'<a href="#"><span class="av" {CLAUDE}>C<i class="on"></i></span></a>', "Claude @ hervalm5", "merged #16588", TASK + SUN + WS("platform") + THREAD("wren"), "now")}
+{head(f'<a href="#"><span class="av" {CLAUDE}>C<i class="on"></i></span></a>', "Claude @ orchard", "merged #16588", TASK + SUN + WS("platform") + THREAD("wren"), "now")}
 {title("Cut platform's cloud bill by $2k a month")}
 <div class="tkf-in">
 <p class="post-text tkf-note">Storage nobody reads, logs we pay for twice, and CI time on tests that cover dead code.</p>
 <div class="wp-prog"><span class="wp-bar"><i class="is-needs"></i><i class="is-stuck"></i><i class="is-ready"></i><i class="is-landed"></i></span><b>1 of 4 merged</b><span class="muted">1 waiting for you, 1 ready to merge, 1 stuck</span></div>
 <ul class="act-list tk-threads tkf-threads">
-{row("Deleted 9 unused BigQuery datasets", "Claude @ hervalm5 · platform", SUN, "4m", unread=True)}
-{row("Move the SIEM log sinks to Datadog", "Claude @ hervalm5 · platform", SUN, "6m", unread=True)}
-{row("Cut dead tests from core-api", "Claude @ hervalm5 · platform", LIVE, "1m", live=True)}
+{row("Deleted 9 unused BigQuery datasets", "Claude @ orchard · platform", SUN, "4m", unread=True)}
+{row("Move the SIEM log sinks to Datadog", "Claude @ orchard · platform", SUN, "6m", unread=True)}
+{row("Cut dead tests from core-api", "Claude @ orchard · platform", LIVE, "1m", live=True)}
 </ul>
 <p class="tkf-more"><a href="#">and 1 more thread</a>, <b>@alice</b>'s</p>
-{hist([("", f"{LANE(16613)}Claude @ hervalm5 opened it", "1h"), ("", f"{LANE(16655)}opened as a draft", "28m"), ("landed", f"{LANE(16588)}merged into <code>prod</code>", "now")], more=13)}
+{hist([("", f"{LANE(16613)}Claude @ orchard opened it", "1h"), ("", f"{LANE(16655)}opened as a draft", "28m"), ("landed", f"{LANE(16588)}merged into <code>prod</code>", "now")], more=13)}
 </div>
 {acts(("", "tasks", "Open task"), ("", "send", "New thread"), ("", "archive", "Archive"))}
 </article>'''
@@ -72,7 +72,7 @@ B = f'''<article class="card post tk-post" data-mock="added">
 {acts(("is-go", "send", "Send"), ("", "tasks", "Open task"), ("", "archive", "Archive"))}
 </article>'''
 
-# C. A connector's issue that came in: a card each, like any task (herval: "A card each").
+# C. A connector's issue that came in: a card each, like any task (decided: "A card each").
 def linear_card(key, text, at):
     return f'''<article class="card post tk-post" data-mock="linear">
 {head(f'<span class="av av--brand" style="--hue: #5e6ad2; --tint: #e9eafb;">{LINEAR_SVG}</span>', "Linear", "brought in a task", TASK + WS("platform") + LINEAR_CHIP(key, text) + "<span>assigned to you</span>", at)}
@@ -87,18 +87,18 @@ C3 = linear_card("ENG-398", "Cache the pricing rules for an hour", "12m")
 
 # D. A task an agent ticked off.
 D = f'''<article class="card post tk-post is-done" data-mock="done">
-{head(f'<a href="#"><span class="av" {CLAUDE}>C</span></a>', "Claude @ hervalm5", "finished a task", '<span class="chip chip--landed">' + I("check") + "Done</span>" + WS("dashy") + THREAD("kite"), "40m")}
+{head(f'<a href="#"><span class="av" {CLAUDE}>C</span></a>', "Claude @ orchard", "finished a task", '<span class="chip chip--landed">' + I("check") + "Done</span>" + WS("dashy") + THREAD("kite"), "40m")}
 {title("Shorten the composer's option labels", done=True)}
 <div class="tkf-in">
 <p class="post-text tkf-note">Took 2 h 10 m: 1 thread, 1 pull request merged.</p>
-{hist([("", "You added it", "3h"), ("", 'You sent it to Claude @ hervalm5: <a href="#">Shorten the composer\'s option labels</a>', "3h"), ("landed", f"{LANE(214)}merged into <code>main</code>", "45m"), ("ok", 'Claude @ hervalm5 ticked it off, from <a href="#">kite</a>', "40m")])}
+{hist([("", "You added it", "3h"), ("", 'You sent it to Claude @ orchard: <a href="#">Shorten the composer\'s option labels</a>', "3h"), ("landed", f"{LANE(214)}merged into <code>main</code>", "45m"), ("ok", 'Claude @ orchard ticked it off, from <a href="#">kite</a>', "40m")])}
 </div>
 {acts(("", "undo", "Reopen"), ("", "tasks", "Open task"), ("", "archive", "Archive"))}
 </article>'''
 
 # E. A task an agent left for you, with the answers its to-do offers.
 E = f'''<article class="card post tk-post" data-mock="left">
-{head(f'<a href="#"><span class="av" {CLAUDE}>C<i class="on"></i></span></a>', "Claude @ hervalm5", "left you a task", TASK + GROUP + THREAD("osprey"), "1h")}
+{head(f'<a href="#"><span class="av" {CLAUDE}>C<i class="on"></i></span></a>', "Claude @ orchard", "left you a task", TASK + GROUP + THREAD("osprey"), "1h")}
 {title("Ask security before the SIEM sinks go")}
 <div class="tkf-in">
 <p class="post-text tkf-note">osprey's PR waits for their OK.</p>

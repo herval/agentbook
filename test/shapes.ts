@@ -169,9 +169,9 @@ store.commit({ t: "session.gone", post: "s1", reason: "Ended" });
 check(how().effective === "done" && how().finished === true, "an ended thread that finished stays Done");
 
 // ---------- Visual mode, in what a session is told ----------
-const on = contextText({ kind: "claude-code", agent: "Claude", person: "herval" });
-const off = contextText({ kind: "claude-code", agent: "Claude", person: "herval", visual: false });
-check(/Visual mode is on: herval reads your reply/.test(on) && /answer in the first sentence/.test(on) && /Under 120 words/.test(on) && /ab_verdict/.test(on) && /ab_suggest/.test(on) && /only when text can't do the job/.test(on) && /ab_compare/.test(on), "Visual mode: the session is told how to write the reply that ends a turn (the answer first, dense, under 120 words), the two tools that go with it, and that the rest are by exception");
+const on = contextText({ kind: "claude-code", agent: "Claude", person: "oscar" });
+const off = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", visual: false });
+check(/Visual mode is on: oscar reads your reply/.test(on) && /answer in the first sentence/.test(on) && /Under 120 words/.test(on) && /ab_verdict/.test(on) && /ab_suggest/.test(on) && /only when text can't do the job/.test(on) && /ab_compare/.test(on), "Visual mode: the session is told how to write the reply that ends a turn (the answer first, dense, under 120 words), the two tools that go with it, and that the rest are by exception");
 check(/Visual mode is on/.test(off), "for every agent: there's no turning it off");
 store.commit({ t: "agent.hello", agent: "claude", agent_name: "Claude", kind: "claude-code" });
 store.commit({ t: "agent.visual", agent: "claude", visual: false });
@@ -180,8 +180,8 @@ check(store.state.agents.claude && !("visual" in store.state.agents.claude), "an
 // ---------- batched choices on one reply (web/components/thread/reply-choices.ts & reply-state.ts) ----------
 const noGone = () => false;
 const fmtTime = (at: string) => at;
-const ytDraft: Draft = { kind: "message", to: "YouTube Short, @HistoriesofWar", via: "Metricool", body: "Title...", action: "Approve the YouTube copy" };
-const igDraft: Draft = { kind: "message", to: "Instagram Reel, @histories.of.war", via: "Metricool", body: "Caption...", action: "Approve the Instagram caption" };
+const ytDraft: Draft = { kind: "message", to: "YouTube Short, @ExampleHistory", via: "Metricool", body: "Title...", action: "Approve the YouTube copy" };
+const igDraft: Draft = { kind: "message", to: "Instagram Reel, @example.history", via: "Metricool", body: "Caption...", action: "Approve the Instagram caption" };
 const coverCmp: TurnShape["compare"] = {
   kind: "options",
   title: "Cover: which one goes out?",
@@ -208,7 +208,7 @@ check(
   allThree.picked.length === 3 &&
     allThree.keys.join() === "d0,d1,cmp,o1" &&
     allThree.text ===
-      "- Approve the YouTube copy: the message to YouTube Short, @HistoriesofWar, as drafted.\n- Approve the Instagram caption: the message to Instagram Reel, @histories.of.war, as drafted.\n- Go with cover A, wing under wing",
+      "- Approve the YouTube copy: the message to YouTube Short, @ExampleHistory, as drafted.\n- Approve the Instagram caption: the message to Instagram Reel, @example.history, as drafted.\n- Go with cover A, wing under wing",
   "picking all three sends every choice together as one bulleted message in display order",
 );
 check(!planOf(three, [], EMPTY_PICKS, { act: false }).batch, "an older reply (act: false) never shows the confirmation bar");

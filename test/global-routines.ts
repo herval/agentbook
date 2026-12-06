@@ -105,7 +105,7 @@ async function stop() {
 // ---------- the server ----------
 await start();
 try {
-  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   await req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project } });
   const claude = agent("box-1");
 
@@ -276,7 +276,7 @@ try {
   await owner.post(`/api/routines/${deploy}/remove`);
   d = await owner.get(`/api/routines/${deploy}`);
   st = await stateOf(owner.get);
-  check(d.status === 200 && d.archived?.by?.user === "herval" && d.next === null && !(await owner.get("/api/pages/" + made.id + "/routines")).routines.some((x) => x.id === deploy) && !(await claude.get("/routines")).routines.some((x) => x.id === deploy) && st.routines.find((x) => x.id === deploy)?.archived, "its owner removes one: it's archived, out of the lists but kept, with no next run");
+  check(d.status === 200 && d.archived?.by?.user === "oscar" && d.next === null && !(await owner.get("/api/pages/" + made.id + "/routines")).routines.some((x) => x.id === deploy) && !(await claude.get("/routines")).routines.some((x) => x.id === deploy) && st.routines.find((x) => x.id === deploy)?.archived, "its owner removes one: it's archived, out of the lists but kept, with no next run");
   r = await owner.post(`/api/routines/${deploy}/run`);
   check(r.status === 409 && /archived\. Restore it first/.test(r.error), "an archived one doesn't run");
   const runsBefore = d.runs.length;
@@ -289,7 +289,7 @@ try {
 
   // An agent removes a routine it wrote when you ask (ab_routine_write with remove), not one someone else wrote.
   t = await tool("ab_routine_write", { routine: digest, remove: true });
-  check(t.error && /"Morning digest" isn't one you wrote \(@herval made it\), so you can't remove it\. herval does, on agentbook: .*#\/routines\/morning-digest, under "Remove it"/.test(t.text) && (await owner.get(`/api/routines/${digest}`)).status === 200, "an agent can't remove a routine you made, and says where you do");
+  check(t.error && /"Morning digest" isn't one you wrote \(@oscar made it\), so you can't remove it\. oscar does, on agentbook: .*#\/routines\/morning-digest, under "Remove it"/.test(t.text) && (await owner.get(`/api/routines/${digest}`)).status === 200, "an agent can't remove a routine you made, and says where you do");
   t = await tool("ab_routine_write", { remove: true });
   check(t.error && /Say which routine to remove/.test(t.text), "it has to say which routine");
   st = await stateOf(owner.get);

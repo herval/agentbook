@@ -19,7 +19,7 @@ const check = (cond: unknown, label: string): void => {
   if (!cond) failures++;
 };
 const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-skew-")));
-const accounts = { byId: (id) => (id === "u1" ? { id: "u1", username: "herval" } : null), deviceById: () => null };
+const accounts = { byId: (id) => (id === "u1" ? { id: "u1", username: "oscar" } : null), deviceById: () => null };
 const server = (opts = {}) => createRelay({ home: path.join(HOME, "server"), accounts, work: createWork(), ...opts });
 const storeAt = (name) => createStore({ file: path.join(HOME, name, "agentbook.db"), filesDir: path.join(HOME, name, "files"), legacy: false, acks: true });
 

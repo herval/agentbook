@@ -77,7 +77,7 @@ const built = (id, v) => until(async () => (await get("/api/images")).images?.fi
 const hub = spawnAgentbook({ env: hubEnv, stdio: ["ignore", "ignore", process.env.DEBUG ? "inherit" : "ignore"] });
 try {
   check(await until(async () => (await fetch(HUB + "/api/health").catch(() => null))?.ok), "a server starts");
-  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
   await post("/api/connectors", { kind: "boat", api_key: boat.key });
   boat.set({ setup: { status: "done", log: LOG([["agentbook 9.9", "ok"]]) } });
@@ -90,7 +90,7 @@ try {
   const s1 = c1.body.setupScript || "";
   check(/step 'agentbook /.test(s1) && /step 'acme\/platform'/.test(s1) && /D='\/work\/platform'/.test(s1), "not built, so its setup script installs agentbook and clones the repo, into /work");
   // Your agentbook-cli runs in a seat of yours there from its first start, so the machine can be shared as it is.
-  const seatAt = s1.indexOf("seat claim 'herval' --machine 'boat-platform' --enroll \"$HOME/.agentbook-enroll\"");
+  const seatAt = s1.indexOf("seat claim 'oscar' --machine 'boat-platform' --enroll \"$HOME/.agentbook-enroll\"");
   check(seatAt > s1.indexOf("step 'agentbook ") && seatAt < s1.indexOf("step 'acme/platform'") && !/agentbook-cli\.service/.test(s1), "your seat on it is made right after agentbook is there (its login lasts ten minutes), and nothing runs agentbook-cli as the sandbox's own user");
   check(/seat refresh \|\| true\n[^\n]*daemon-reload[^\n]*\n\s*sudo systemctl try-restart 'agentbook-cli@\*' agentbook-seats[^\n]*\nfi\nexit 0/.test(s1), "and at its end every seat starts again, with where the tools are now");
   const enroll = JSON.parse(c1.body.files?.find((f) => f.path === ".agentbook-enroll")?.content || "{}");
@@ -116,7 +116,7 @@ try {
   check(second.status === 200 && second.machine === "boat-shop" && second.v === 1 && second.setting === true && second.missing?.join() === "DATABASE_URL", `a machine from it starts from its newest built version, and says which secret has no value yet (${second.missing})`);
   const c2 = asked("POST", /^\/sandboxes$/).at(-1);
   const s2 = c2?.body?.setupScript || "";
-  check(c2?.body?.from === "agentbook-shop-v1" && c2.body.type === "large" && /seat claim 'herval' --machine 'boat-shop'/.test(s2) && (s2.match(/^step /gm) || []).length === 1 && !/try-restart/.test(s2), "from the saved snapshot at the size picked, with a setup script that only makes your seat");
+  check(c2?.body?.from === "agentbook-shop-v1" && c2.body.type === "large" && /seat claim 'oscar' --machine 'boat-shop'/.test(s2) && (s2.match(/^step /gm) || []).length === 1 && !/try-restart/.test(s2), "from the saved snapshot at the size picked, with a setup script that only makes your seat");
   check(JSON.parse(c2.body.files[0].content).codex_tools === true, "its login says Codex gets agentbook's tools, as the image picked Codex");
   const env2 = [...boat.environments.values()].find((e) => e.name === "agentbook-boat-shop");
   check(/OPENAI_API_KEY="sk-test-123"/.test(env2?.envContents || "") && /NODE_ENV="development"/.test(env2.envContents) && !/EXTRA/.test(env2.envContents), "boat's environment has the secret's value and the image's settings, and nothing the image didn't ask for");

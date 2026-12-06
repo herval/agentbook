@@ -16,7 +16,7 @@ Each machine runs agentbook-cli, logged in to one agentbook-server: `agentbook-c
 A machine does what its server asks only after checking it, in `~/.agentbook/cli/gate.json`, which only the machine changes:
 
 ```json
-{ "owner": "herval", "folders": ["~/dev"], "never": [], "commands": { "post": true, "read": true, "routine": true },
+{ "owner": "oscar", "folders": ["~/dev"], "never": [], "commands": { "post": true, "read": true, "routine": true },
   "starts_per_hour": 20, "ask_here": [] }
 ```
 

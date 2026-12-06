@@ -59,26 +59,26 @@ const tool = (proc: string, name: string, args: Json = {}) => req("POST", `/api/
 const offEnv = { ...env, AGENTBOOK_OFF: "1" };
 try {
   await until(() => fetch(URL + "/api/health").then((r) => r.ok, () => false));
-  const me = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const me = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const swift = as((await req("POST", "/api/auth/test-person", { body: { username: "swift" } })).cookie);
   const postOf = async (id: string) => (await stateOf(me.get)).sessions.find((s: Json) => s.id === id);
 
-  // wren works on the cart, says something and asks herval something; finch is another thread.
+  // wren works on the cart, says something and asks oscar something; finch is another thread.
   const a = (await hello("box-a", "sess-a")).post;
   const b = (await hello("box-b", "sess-b")).post;
   check(a === "sess-a" && b === "sess-b", "two sessions are threads");
   await status("box-a");
   await said("box-a", "Make the cart remember what's in it");
   const q = await req("POST", "/api/procs/box-a/questions", { body: { title: "Keep the old cart?", kind: "text" } });
-  check(!!q.id, "wren asks herval something");
+  check(!!q.id, "wren asks oscar something");
   const before = await until(async () => ((await postOf(a))?.open_questions === 1 ? postOf(a) : null));
   check(before?.busy && before.messages === 1, "its thread is working, with its message and its question");
 
   // ---------- from its page ----------
-  check((await swift.post(`/api/sessions/${a}/off`, { off: true })).status >= 400, "someone else can't stop following herval's thread");
+  check((await swift.post(`/api/sessions/${a}/off`, { off: true })).status >= 400, "someone else can't stop following oscar's thread");
   check((await me.post(`/api/sessions/${a}/off`, {})).status === 400, "it says whether it's off");
   const off = await me.post(`/api/sessions/${a}/off`, { off: true });
-  check(off.status === 200 && !off.queued, "herval stops following wren's thread");
+  check(off.status === 200 && !off.queued, "oscar stops following wren's thread");
   const A = await until(async () => {
     const s = await postOf(a);
     return s?.off && s.archived ? s : null;
@@ -103,7 +103,7 @@ try {
 
   // Followed again: back in the feed, and its session's hooks are heard again.
   const on = await me.post(`/api/sessions/${a}/off`, { off: false });
-  check(on.status === 200, "herval follows it again");
+  check(on.status === 200, "oscar follows it again");
   const back = await until(async () => {
     const s = await postOf(a);
     return !s?.off && !s?.archived ? s : null;

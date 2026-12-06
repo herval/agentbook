@@ -18,11 +18,11 @@ export function tildeOn(machine, p) {
   const home = machineInfo(machine).home;
   return home && (p === home || p.startsWith(`${home}/`)) ? `~${p.slice(home.length)}` : p;
 }
-// Always include the machine in an agent's display name, even with only one machine connected: "Claude @ hervalm5".
+// Always include the machine in an agent's display name, even with only one machine connected: "Claude @ laptop".
 export const many = () => (S.data?.machines || []).length > 1;
-// The machine is the one it runs on. An OpenClaw agent runs on its gateway's ("brick"), which agentbook reaches
-// through a machine of yours, so it says both: "Moneynuggs @ brick via hervalm5". With a thread's bird (`label`), the
-// thread's whole name: "Claude stork @ hervalm5".
+// The machine is the one it runs on. An OpenClaw agent runs on its gateway's ("tower"), which agentbook reaches
+// through a machine of yours, so it says both: "Coinpurse @ tower via laptop". With a thread's bird (`label`), the
+// thread's whole name: "Claude stork @ laptop".
 export const agentName = (id, label?: string | null) => {
   const a = agentOf(id);
   const name = threadName({ agent: id, label });
@@ -30,7 +30,7 @@ export const agentName = (id, label?: string | null) => {
   const where = a.host || a.machine;
   return where ? `${name} @ ${where}` : name;
 };
-// Where an agent runs, apart from its name: its machine, or an OpenClaw agent's gateway (`machine`: "brick") and the
+// Where an agent runs, apart from its name: its machine, or an OpenClaw agent's gateway (`machine`: "tower") and the
 // machine of yours agentbook reaches it through (`via`).
 export const agentWhere = (id): { machine: string; via: string } => {
   const a = agentOf(id);

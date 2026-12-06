@@ -110,7 +110,7 @@ const as = (cookie: string) => ({ get: (p: string) => req("GET", p, { cookie }),
 
 try {
   await until(() => fetch(URL + "/api/health").then((r) => r.ok, () => false));
-  const me = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const me = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   fs.mkdirSync(path.join(HOME, "shop"));
   const ws = await me.post("/api/workspaces", { folder: { path: path.join(HOME, "shop") } });
@@ -129,8 +129,8 @@ try {
   check((await me.post("/api/connectors", { kind: "jira", api_key: "x" })).status === 400 && (await me.post("/api/connectors", { kind: "linear" })).status === 400, "nor a kind there isn't, or one with no key");
   const added = await me.post("/api/connectors", { kind: "linear", api_key: KEY, teams: "eng", workspace: ws.id, agent: "claude", close: true, every: 3600 });
   const saved = row("linear");
-  check(added.status === 200 && added.connector.id === "linear" && added.connector.who === "Herval, in Acme" && added.connector.key_set && !JSON.stringify(added).includes(KEY), "a Linear key is tried, and says who it signs in as; the key never comes back");
-  check(saved.data.owner === "herval" && JSON.stringify(saved.data.teams) === '["ENG"]' && saved.data.close === true && !("api_key" in saved.data) && !fs.existsSync(FILE), "it's kept in the server's database, as the admin's who added it, with no file");
+  check(added.status === 200 && added.connector.id === "linear" && added.connector.who === "Oscar, in Acme" && added.connector.key_set && !JSON.stringify(added).includes(KEY), "a Linear key is tried, and says who it signs in as; the key never comes back");
+  check(saved.data.owner === "oscar" && JSON.stringify(saved.data.teams) === '["ENG"]' && saved.data.close === true && !("api_key" in saved.data) && !fs.existsSync(FILE), "it's kept in the server's database, as the admin's who added it, with no file");
   check(/^sealed:v1:/.test(saved.api_key) && opened(saved) === KEY && !opened(saved, "api_key", newKey()) && !plainIn(KEY).length, "its key is encrypted with the server's secret key, and isn't anywhere in its data folder in plain");
   check(!createSecrets(SECRET_KEY).open(saved.api_key, "connector linear-2 api_key").value, "and opens only as that connector's key, not moved into another's place");
 
@@ -283,9 +283,9 @@ try {
   await stop();
   const before = [
     { id: "linear", kind: "linear", owner: "alice", api_key: "lin_api_stale", teams: ["ENG"] },
-    { id: "linear-9", kind: "linear", owner: "herval", api_key: KEY, teams: ["OPS"], every: 3600 },
-    { id: "github-9", kind: "github", owner: "herval", api_key: "ghu_from_the_file", via: "app", refresh_token: "ghr_from_the_file", expires_at: later, off: true },
-    { id: "linear-env", kind: "linear", owner: "herval", api_key: "$TEST_LINEAR_KEY", off: true },
+    { id: "linear-9", kind: "linear", owner: "oscar", api_key: KEY, teams: ["OPS"], every: 3600 },
+    { id: "github-9", kind: "github", owner: "oscar", api_key: "ghu_from_the_file", via: "app", refresh_token: "ghr_from_the_file", expires_at: later, off: true },
+    { id: "linear-env", kind: "linear", owner: "oscar", api_key: "$TEST_LINEAR_KEY", off: true },
   ];
   fs.writeFileSync(FILE, JSON.stringify({ connectors: before }), { mode: 0o600 });
   await start();
@@ -314,7 +314,7 @@ try {
   check(renamed.status === 200 && renamed.connector.name === "Linear (ops)" && renamed.connector.locked && row("linear-9").api_key === sealedBefore, "changing one keeps its key as it was encrypted");
   // A connectors.json with keys, meanwhile: it can't be encrypted, so it stays.
   await stop();
-  fs.writeFileSync(FILE, JSON.stringify({ connectors: [{ id: "linear-7", kind: "linear", owner: "herval", api_key: KEY, teams: ["ENG"], off: true }] }), { mode: 0o600 });
+  fs.writeFileSync(FILE, JSON.stringify({ connectors: [{ id: "linear-7", kind: "linear", owner: "oscar", api_key: KEY, teams: ["ENG"], off: true }] }), { mode: 0o600 });
   await start("");
   const pending = await me.get("/api/connectors");
   check(fs.existsSync(FILE) && /keeps API keys in plain/.test(pending.error || "") && pending.connectors.some((c) => c.id === "linear-7" && c.key_set) && pending.connectors.some((c) => c.id === "linear-9" && c.locked), "a connectors.json with keys stays until there's a key to encrypt them with, its connectors working beside the database's");

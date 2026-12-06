@@ -28,7 +28,7 @@ const check = (cond: unknown, label: string): void => {
 };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const LIMIT = 1024 * 1024;
-const accounts = { byId: (id) => (id === "u1" ? { id: "u1", username: "herval" } : null), deviceById: () => null };
+const accounts = { byId: (id) => (id === "u1" ? { id: "u1", username: "oscar" } : null), deviceById: () => null };
 let n = 0;
 const storeAt = () => {
   const name = `m${++n}`;

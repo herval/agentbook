@@ -73,7 +73,7 @@ const throws = (fn: () => unknown) => {
 }
 
 // ---------- B and C. a machine's sync, through its CLI's uplink ----------
-const accounts = { byId: (id) => (id === "u1" ? { id: "u1", username: "herval" } : null), deviceById: () => null };
+const accounts = { byId: (id) => (id === "u1" ? { id: "u1", username: "oscar" } : null), deviceById: () => null };
 const work = createWork();
 const relay = createRelay({ home: path.join(HOME, "server"), accounts, work });
 const D = relay.device("dA", { name: "laptop", user_id: "u1" });

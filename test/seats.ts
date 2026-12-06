@@ -43,11 +43,11 @@ const COMMON = JSON.stringify(path.join(PLUGIN, "lib", "common.ts"));
 
 /* ---------- everywhere ---------- */
 
-check("a username is a seat's name", checkName("herval") === "herval" && checkName("banana-2") === "banana-2" && checkName("a_b") === "a_b");
-check("names Linux can't take are refused", ["Herval", "1abc", "a b", "-x", "", "a".repeat(33), "x/y"].every((n) => throws(() => checkName(n), /can't be a Linux user's name/)));
+check("a username is a seat's name", checkName("oscar") === "oscar" && checkName("quinn-2") === "quinn-2" && checkName("a_b") === "a_b");
+check("names Linux can't take are refused", ["Oscar", "1abc", "a b", "-x", "", "a".repeat(33), "x/y"].every((n) => throws(() => checkName(n), /can't be a Linux user's name/)));
 check("the machine's own names are refused", ["root", "ubuntu", "user", "nobody"].every((n) => throws(() => checkName(n), /a name this machine has for itself/)));
-check("a passwd line reads", JSON.stringify(parsePasswd("banana:x:1002:1003:agentbook seat:/home/banana:/bin/bash")) === JSON.stringify({ name: "banana", uid: 1002, gid: 1003, gecos: MARK, home: "/home/banana", shell: "/bin/bash" }));
-check("a short passwd line is nobody", parsePasswd("banana:x:1002") === null);
+check("a passwd line reads", JSON.stringify(parsePasswd("quinn:x:1002:1003:agentbook seat:/home/quinn:/bin/bash")) === JSON.stringify({ name: "quinn", uid: 1002, gid: 1003, gecos: MARK, home: "/home/quinn", shell: "/bin/bash" }));
+check("a short passwd line is nobody", parsePasswd("quinn:x:1002") === null);
 
 check("the first seat gets 4321", pickPort({}) === 4321);
 check("a port another seat has is skipped", pickPort({ a: { port: 4321 }, b: { port: 4322 } }) === 4323);
@@ -62,13 +62,13 @@ check("systemd keeps it running, and login knows", /^Restart=always$/m.test(unit
 check("it runs that Node and that plugin", /^ExecStart=\/usr\/local\/bin\/node \/opt\/agentbook\/plugin\/cli\/main\.mjs run$/m.test(unit));
 check("each seat has its settings file", /^EnvironmentFile=\/etc\/agentbook\/seats\/%i\.env$/m.test(unit));
 check("and the machine's, if it has one, goes first", /^EnvironmentFile=-\/etc\/agentbook\/seats\.env\nEnvironmentFile=\/etc\/agentbook\/seats\/%i\.env$/m.test(unit));
-const env = envText({ machine: "boat-littleguys", plugin: "/opt/agentbook/plugin", node: "/usr/local/bin/node", home: "/home/banana" });
-check("a seat's settings: the machine's name and the plugin", /^AGENTBOOK_MACHINE=boat-littleguys$/m.test(env) && /^AGENTBOOK_PLUGIN_DIR=\/opt\/agentbook\/plugin$/m.test(env));
+const env = envText({ machine: "boat-tinyshop", plugin: "/opt/agentbook/plugin", node: "/usr/local/bin/node", home: "/home/quinn" });
+check("a seat's settings: the machine's name and the plugin", /^AGENTBOOK_MACHINE=boat-tinyshop$/m.test(env) && /^AGENTBOOK_PLUGIN_DIR=\/opt\/agentbook\/plugin$/m.test(env));
 check("a machine agentbook made has its own settings for everyone, under the machine's and the seat's", unit.indexOf("EnvironmentFile=-/etc/environment\n") > 0 && unit.indexOf("EnvironmentFile=-/etc/environment\n") < unit.indexOf("EnvironmentFile=-/etc/agentbook/cli.env\n") && unit.indexOf("/etc/agentbook/cli.env\n") < unit.indexOf("/etc/agentbook/image.env\n") && unit.indexOf("/etc/agentbook/image.env\n") < unit.indexOf("/etc/agentbook/seats.env\n"));
-check("the machine's tools go on a seat's PATH after their own folder and before the Node", pathFor({ home: "/home/banana", node: "/usr/lib/agentbook/node", tools: ["/home/user/.nvm/versions/node/v22.1.0/bin", "/usr/bin"] }).startsWith("/home/banana/.local/bin:/home/banana/.cargo/bin:/home/user/.nvm/versions/node/v22.1.0/bin:/usr/bin:/usr/lib/agentbook:/usr/local/sbin:"));
-check("what a seat's agents install goes into its own home: npm -g, go install, cargo install", installEnv({ home: "/home/banana", rustup: "/home/user/.rustup" }).join("\n") === "NPM_CONFIG_PREFIX=/home/banana/.local\nGOBIN=/home/banana/.local/bin\nCARGO_HOME=/home/banana/.cargo\nRUSTUP_HOME=/home/user/.rustup" && /^NPM_CONFIG_PREFIX=\/home\/banana\/\.local$/m.test(env) && !/RUSTUP_HOME/.test(env));
+check("the machine's tools go on a seat's PATH after their own folder and before the Node", pathFor({ home: "/home/quinn", node: "/usr/lib/agentbook/node", tools: ["/home/user/.nvm/versions/node/v22.1.0/bin", "/usr/bin"] }).startsWith("/home/quinn/.local/bin:/home/quinn/.cargo/bin:/home/user/.nvm/versions/node/v22.1.0/bin:/usr/bin:/usr/lib/agentbook:/usr/local/sbin:"));
+check("what a seat's agents install goes into its own home: npm -g, go install, cargo install", installEnv({ home: "/home/quinn", rustup: "/home/user/.rustup" }).join("\n") === "NPM_CONFIG_PREFIX=/home/quinn/.local\nGOBIN=/home/quinn/.local/bin\nCARGO_HOME=/home/quinn/.cargo\nRUSTUP_HOME=/home/user/.rustup" && /^NPM_CONFIG_PREFIX=\/home\/quinn\/\.local$/m.test(env) && !/RUSTUP_HOME/.test(env));
 check("the machine's Rust compiler is read from where its cargo is", rustupIn(["/usr/bin", "/home/user/.cargo/bin"], { exists: (p) => p === "/home/user/.rustup" }) === "/home/user/.rustup" && rustupIn(["/home/user/.cargo/bin"], { exists: () => false }) === null);
-check("a seat's PATH has their own Claude Code first, then the Node", /^PATH=\/home\/banana\/\.local\/bin:\/home\/banana\/\.cargo\/bin:\/usr\/local\/bin:/m.test(env) && env.match(/\/usr\/local\/bin/g).length === 1);
+check("a seat's PATH has their own Claude Code first, then the Node", /^PATH=\/home\/quinn\/\.local\/bin:\/home\/quinn\/\.cargo\/bin:\/usr\/local\/bin:/m.test(env) && env.match(/\/usr\/local\/bin/g).length === 1);
 
 // What counts as code only root can change: every folder up to /, root's and not writable by others, except a
 // sticky folder above it (/tmp), where nobody else can move it.
@@ -83,18 +83,18 @@ check("a path that isn't there is refused", /isn't there/.test(unsafeCode(path.j
 
 // Finding a seat. The file only counts if root alone can change it, and its folder.
 const seatsFile = path.join(TMP, "seats.json");
-fs.writeFileSync(seatsFile, JSON.stringify({ machine: "boat-littleguys", seats: { banana: { uid: 4242, port: 4333 }, herval: { uid: process.getuid(), port: 4377 } } }));
+fs.writeFileSync(seatsFile, JSON.stringify({ machine: "boat-tinyshop", seats: { quinn: { uid: 4242, port: 4333 }, oscar: { uid: process.getuid(), port: 4377 } } }));
 check("a seats file root can't vouch for doesn't count", seatsIn(seatsFile, { stat: () => ({ uid: 1000, mode: 0o100644 }) }) === null && !process.env.AGENTBOOK_SEATS_FILE);
 check("nor one others can write", seatsIn(seatsFile, { stat: () => ({ uid: 0, mode: 0o100666 }) }) === null);
-check("root's, written by root alone, counts", seatsIn(seatsFile, { stat: () => ({ uid: 0, mode: 0o100644 }) })?.machine === "boat-littleguys");
-const all = { machine: "m", seats: { banana: { uid: 4242, port: 4333 } } };
-check("a uid finds its seat", JSON.stringify(seatOf(4242, all)) === JSON.stringify({ name: "banana", uid: 4242, port: 4333 }));
+check("root's, written by root alone, counts", seatsIn(seatsFile, { stat: () => ({ uid: 0, mode: 0o100644 }) })?.machine === "boat-tinyshop");
+const all = { machine: "m", seats: { quinn: { uid: 4242, port: 4333 } } };
+check("a uid finds its seat", JSON.stringify(seatOf(4242, all)) === JSON.stringify({ name: "quinn", uid: 4242, port: 4333 }));
 check("another uid has none", seatOf(4243, all) === null && seatOf(4242, null) === null);
 check("a seat without a port is none", seatOf(7, { machine: "m", seats: { x: { uid: 7, port: "4321" } } }) === null);
 
 // A session's hooks and tools, on a seat: their person's port, unless they're told one.
 const asSeat = { AGENTBOOK_SEATS_FILE: seatsFile, HOME: TMP };
-check("a seat's sessions use its port", node(`import(${COMMON}).then((m) => console.log(m.PORT, m.SEAT?.name))`, { env: asSeat }).out === "4377 herval");
+check("a seat's sessions use its port", node(`import(${COMMON}).then((m) => console.log(m.PORT, m.SEAT?.name))`, { env: asSeat }).out === "4377 oscar");
 check("AGENTBOOK_PORT still wins", node(`import(${COMMON}).then((m) => console.log(m.PORT))`, { env: { ...asSeat, AGENTBOOK_PORT: "4999" } }).out === "4999");
 check("off a shared machine it's 4320", node(`import(${COMMON}).then((m) => console.log(m.PORT, m.SEAT))`, { env: { AGENTBOOK_SEATS_FILE: path.join(TMP, "none.json"), HOME: TMP } }).out === "4320 null");
 // A seat's agentbook-cli is a service: a hook never starts one, and says where to look when it's down.
@@ -106,7 +106,7 @@ let said: { up?: boolean; why?: string } = {};
 try {
   said = JSON.parse(started.out);
 } catch {}
-check("a hook on a seat doesn't start agentbook-cli", said.up === false && /herval's agentbook-cli isn't running.*systemctl status agentbook-cli@herval/.test(said.why || ""), started.out || started.err);
+check("a hook on a seat doesn't start agentbook-cli", said.up === false && /oscar's agentbook-cli isn't running.*systemctl status agentbook-cli@oscar/.test(said.why || ""), started.out || started.err);
 check("it waits a few seconds for systemd, inside SessionStart's 10", Date.now() - began >= 4000 && Date.now() - began < 9500, `${Date.now() - began} ms`);
 const nothing = await fetch(`http://127.0.0.1:${free}/api/health`, { signal: AbortSignal.timeout(1000) }).then(() => "something", () => "nothing");
 check("and nothing listens on its port after", nothing === "nothing");
@@ -115,19 +115,19 @@ check("and nothing listens on its port after", nothing === "nothing");
 // gone says that.
 const { folderTrouble } = await import("../plugin/cli/drivers/claude.ts");
 const locked = path.join(TMP, "locked");
-fs.mkdirSync(path.join(locked, "littleguys"), { recursive: true });
+fs.mkdirSync(path.join(locked, "tinyshop"), { recursive: true });
 fs.chmodSync(locked, 0o700);
-check("a folder it can open is no trouble", folderTrouble(path.join(locked, "littleguys")) === null);
-check("a folder that's gone says so", /Its folder is gone/.test(folderTrouble(path.join(TMP, "gone", "littleguys"))?.message));
+check("a folder it can open is no trouble", folderTrouble(path.join(locked, "tinyshop")) === null);
+check("a folder that's gone says so", /Its folder is gone/.test(folderTrouble(path.join(TMP, "gone", "tinyshop"))?.message));
 if (process.getuid() !== 0) {
   fs.chmodSync(locked, 0o000);
-  check("a folder it can't open says whose it can't be", /runs as .+, who can't open its folder/.test(folderTrouble(path.join(locked, "littleguys"))?.message || ""));
+  check("a folder it can't open says whose it can't be", /runs as .+, who can't open its folder/.test(folderTrouble(path.join(locked, "tinyshop"))?.message || ""));
   fs.chmodSync(locked, 0o700);
 }
 if (process.getuid() !== 0) {
-  // A thread woken in it, as a message to it does: what herval saw on boat-littleguys.
+  // A thread woken in it, as a message to it does: what oscar saw on boat-tinyshop.
   fs.chmodSync(locked, 0o000);
-  const woke = spawnSync(process.execPath, ["--input-type=module", "-e", `import(${JSON.stringify(path.join(PLUGIN, "cli", "drivers", "claude.ts"))}).then((m) => m.createClaude().resume({ sessionId: "s1", cwd: ${JSON.stringify(path.join(locked, "littleguys"))}, prompt: "Show it in dark mode" })).catch((e) => console.log(e.message))`], { encoding: "utf8", env: { ...process.env, AGENTBOOK_CLAUDE: "/bin/echo" } });
+  const woke = spawnSync(process.execPath, ["--input-type=module", "-e", `import(${JSON.stringify(path.join(PLUGIN, "cli", "drivers", "claude.ts"))}).then((m) => m.createClaude().resume({ sessionId: "s1", cwd: ${JSON.stringify(path.join(locked, "tinyshop"))}, prompt: "Show it in dark mode" })).catch((e) => console.log(e.message))`], { encoding: "utf8", env: { ...process.env, AGENTBOOK_CLAUDE: "/bin/echo" } });
   fs.chmodSync(locked, 0o700);
   check("waking a thread there says so, not spawn claude EACCES", /who can't open its folder/.test(woke.stdout) && !/EACCES/.test(woke.stdout), woke.stdout + woke.stderr);
 }

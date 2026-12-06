@@ -92,8 +92,8 @@ const as = (cookie: string) => ({ cookie, get: (p: string) => req("GET", p, { co
 try {
   start();
   await healthy();
-  const setup = await fetch(`http://127.0.0.1:${PORT}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
-  const herval = as((setup.headers.get("set-cookie") || "").split(";")[0]);
+  const setup = await fetch(`http://127.0.0.1:${PORT}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
+  const oscar = as((setup.headers.get("set-cookie") || "").split(";")[0]);
   const join = async (username: string) => as((await req("POST", "/api/auth/test-person", { body: { username } })).cookie);
   const alice = await join("alice");
   const bob = await join("bob");
@@ -101,35 +101,35 @@ try {
 
   // ---------- no app yet ----------
   const none = await alice.get("/api/github/app");
-  check(none.status === 200 && none.app === null && none.admin === false && (await herval.get("/api/github/app")).admin === true, "there's no GitHub App to sign in with yet, and herval is the one who can make it");
+  check(none.status === 200 && none.app === null && none.admin === false && (await oscar.get("/api/github/app")).admin === true, "there's no GitHub App to sign in with yet, and oscar is the one who can make it");
   const cantMake = [await alice.post("/api/github/app/manifest", {}), await alice.post("/api/github/app", { client_id: "Iv1.mine" }), await alice.post("/api/github/signin", {})];
   check(cantMake[0].status === 403 && cantMake[1].status === 403 && cantMake[2].status === 409 && /use a token/.test(cantMake[2].error), "only an admin makes it; until then, nobody can sign in with it (a token still works)");
 
-  // ---------- herval makes it ----------
-  const made = await herval.post("/api/github/app/manifest", {});
+  // ---------- oscar makes it ----------
+  const made = await oscar.post("/api/github/app/manifest", {});
   const manifest = JSON.parse(made.manifest || "{}");
   const state = new URL(made.action || "http://x").searchParams.get("state");
-  check(made.status === 200 && made.action.startsWith(`${github.url}/settings/apps/new?state=`) && state && manifest.redirect_url === `http://hub.example:${PORT}/api/github/app/created` && manifest.public === true && manifest.default_permissions.pull_requests === "write" && manifest.default_permissions.issues === "write" && !manifest.hook_attributes && manifest.name === "agentbook-herval", "herval gets the manifest to post to GitHub: the app reads pull requests and answers their reviews, writes issues, sends him back here, with no webhook");
-  const forOrg = await herval.post("/api/github/app/manifest", { org: "acme" });
+  check(made.status === 200 && made.action.startsWith(`${github.url}/settings/apps/new?state=`) && state && manifest.redirect_url === `http://hub.example:${PORT}/api/github/app/created` && manifest.public === true && manifest.default_permissions.pull_requests === "write" && manifest.default_permissions.issues === "write" && !manifest.hook_attributes && manifest.name === "agentbook-oscar", "oscar gets the manifest to post to GitHub: the app reads pull requests and answers their reviews, writes issues, sends him back here, with no webhook");
+  const forOrg = await oscar.post("/api/github/app/manifest", { org: "acme" });
   check(forOrg.action.startsWith(`${github.url}/organizations/acme/settings/apps/new?`), "or makes it an organization's");
   const page = await req("GET", "/", {});
   check((page.headers["content-security-policy"] || "").includes(`form-action 'self' ${github.url}`), "the page may post it to GitHub, and nowhere else");
   // GitHub sends him back, with a code for the app it made.
-  github.manifest("M1", { slug: "agentbook-herval", name: "agentbook-herval", owner: { login: "herval", type: "User" } });
-  const forged = await herval.get("/api/github/app/created?code=M1&state=not-the-one");
+  github.manifest("M1", { slug: "agentbook-oscar", name: "agentbook-oscar", owner: { login: "oscar", type: "User" } });
+  const forged = await oscar.get("/api/github/app/created?code=M1&state=not-the-one");
   const hers = await alice.get(`/api/github/app/created?code=M1&state=${state}`);
-  check(forged.status === 302 && hers.status === 302 && (await herval.get("/api/github/app")).app === null && /without the request/.test((await alice.get("/api/github/app")).note || ""), "coming back without the state agentbook gave, or as someone else, keeps nothing");
-  const back = await herval.get(`/api/github/app/created?code=M1&state=${state}`);
-  const app = await herval.get("/api/github/app");
-  check(back.status === 302 && back.headers.location === "/#/connectors" && app.app?.slug === "agentbook-herval" && app.note === "created" && app.app.links.settings === `${github.url}/settings/apps/agentbook-herval` && app.app.links.install === `${github.url}/apps/agentbook-herval/installations/new`, "with it, agentbook keeps the app, and points him to its settings (to turn on Device Flow) and to installing it");
+  check(forged.status === 302 && hers.status === 302 && (await oscar.get("/api/github/app")).app === null && /without the request/.test((await alice.get("/api/github/app")).note || ""), "coming back without the state agentbook gave, or as someone else, keeps nothing");
+  const back = await oscar.get(`/api/github/app/created?code=M1&state=${state}`);
+  const app = await oscar.get("/api/github/app");
+  check(back.status === 302 && back.headers.location === "/#/connectors" && app.app?.slug === "agentbook-oscar" && app.note === "created" && app.app.links.settings === `${github.url}/settings/apps/agentbook-oscar` && app.app.links.install === `${github.url}/apps/agentbook-oscar/installations/new`, "with it, agentbook keeps the app, and points him to its settings (to turn on Device Flow) and to installing it");
   const kept = fs.readFileSync(path.join(HOME, "server", "github-app.json"), "utf8");
   check(/Iv1\.agentbook-test/.test(kept) && !/SECRET/.test(kept) && (fs.statSync(path.join(HOME, "server", "github-app.json")).mode & 0o777) === 0o600, "keeping its client ID, and none of its private key or secrets");
-  check((await herval.get(`/api/github/app/created?code=M1&state=${state}`)).status === 302 && /without the request/.test((await herval.get("/api/github/app")).note || ""), "and the state works once");
+  check((await oscar.get(`/api/github/app/created?code=M1&state=${state}`)).status === 302 && /without the request/.test((await oscar.get("/api/github/app")).note || ""), "and the state works once");
 
   // ---------- Device Flow off: GitHub can't turn it on from a manifest ----------
   github.deviceFlow = false;
   const off = await alice.post("/api/github/signin", {});
-  check(off.status === 502 && /Enable Device Flow/.test(off.error) && (await herval.get("/api/github/app")).app.device_flow === false, "until herval turns on its Device Flow, signing in says so, and his page says it's off");
+  check(off.status === 502 && /Enable Device Flow/.test(off.error) && (await oscar.get("/api/github/app")).app.device_flow === false, "until oscar turns on its Device Flow, signing in says so, and his page says it's off");
   github.deviceFlow = true;
 
   // ---------- alice signs in with GitHub ----------
@@ -153,8 +153,8 @@ try {
   const pulls = await until(async () => (await stateOf(alice.get)).workspaces?.find((w) => w.id === ws.id)?.pulls?.pulls?.length && (await stateOf(alice.get)).workspaces.find((w) => w.id === ws.id).pulls);
   check(ws.status === 200 && pulls?.login === "alice" && calls().slice(n0).filter((c) => c.token).every((c) => c.as === "alice"), "her workspace's pull requests are read as her, with that sign-in");
   const installs = await alice.get("/api/github/installations");
-  check(installs.status === 200 && installs.installations?.[0]?.account === "acme" && installs.installations[0].all && installs.installations[0].url === `${github.url}/organizations/acme/settings/installations/1` && installs.install === `${github.url}/apps/agentbook-herval/installations/new` && (await bob.get("/api/github/installations")).status === 404, "and she sees where the app is installed (what it reads as her), each with its settings on GitHub, and where to install it on more");
-  check((await herval.get("/api/github/app")).app.device_flow === true, "and herval's page knows Device Flow is on");
+  check(installs.status === 200 && installs.installations?.[0]?.account === "acme" && installs.installations[0].all && installs.installations[0].url === `${github.url}/organizations/acme/settings/installations/1` && installs.install === `${github.url}/apps/agentbook-oscar/installations/new` && (await bob.get("/api/github/installations")).status === 404, "and she sees where the app is installed (what it reads as her), each with its settings on GitHub, and where to install it on more");
+  check((await oscar.get("/api/github/app")).app.device_flow === true, "and oscar's page knows Device Flow is on");
   // Repos GitHub won't show her: when the app is why, her page says how (it isn't installed on that owner, or that
   // repo wasn't picked for it) and links where to fix it on GitHub; when the app reads every repo there, it can't say.
   const unpicked = await alice.post("/api/workspaces", { repo: "initech/erp-sync" });
@@ -166,7 +166,7 @@ try {
     return got.every((p) => p?.error) && got;
   });
   check(!!unseen && /reads only the initech repos picked for it, and erp-sync isn't one/.test(unseen[0].error) && unseen[0].fix?.url === `${github.url}/organizations/initech/settings/installations/2` && unseen[0].fix.label === "Add erp-sync on GitHub", "a repo not picked for the app's install on its organization says so, with a link to that install's settings");
-  check(!!unseen && /isn't installed on globex/.test(unseen[1].error) && unseen[1].fix?.url === `${github.url}/apps/agentbook-herval/installations/new`, "one on an organization the app isn't installed on says so, with a link to install it");
+  check(!!unseen && /isn't installed on globex/.test(unseen[1].error) && unseen[1].fix?.url === `${github.url}/apps/agentbook-oscar/installations/new`, "one on an organization the app isn't installed on says so, with a link to install it");
   check(!!unseen && /GitHub has no repo acme\/ledger, or your GitHub account can't see it/.test(unseen[2].error) && !unseen[2].fix, "one the app could read (it reads every acme repo) keeps saying GitHub has no such repo, or her account can't see it");
   const missing = (await alice.get("/api/github/installations")).missing || [];
   check(missing.map((m) => `${m.repo}:${m.workspace}`).sort().join() === "globex/core-api:core-api,initech/erp-sync:erp-sync" && missing.every((m) => m.url && m.label), "and her GitHub connector lists the repos the app is missing, each with where to fix it");

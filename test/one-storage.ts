@@ -30,7 +30,7 @@ const { PAGE_TABLES } = await import("../server/storage/page.ts");
 const { writeBefore } = await import("./harness-before.ts");
 const { closeSql, DatabaseSync, sql } = await import("./harness-sql.ts");
 
-const accounts = { byId: (id) => (id === "u1" ? { id: "u1", username: "herval" } : null), deviceById: () => null };
+const accounts = { byId: (id) => (id === "u1" ? { id: "u1", username: "oscar" } : null), deviceById: () => null };
 const at = () => new Date().toISOString();
 const hash = (f) => crypto.createHash("sha1").update(fs.readFileSync(f)).digest("hex");
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -44,9 +44,9 @@ try {
   for (let i = 0; i < 30; i++) cli.commit({ t: "message.add", post: "s1", from: i % 2 ? "agent" : "human", text: `message ${i}` });
   cli.checkpoint(true);
   const server = createStore({ storage: make, scope: "server", filesDir: path.join(BASE, "make", "server-files"), outbox: false, legacy: false });
-  server.commit({ t: "page.create", pid: "notes", title: "Notes", by: { user: "herval" }, widgets: [] });
+  server.commit({ t: "page.create", pid: "notes", title: "Notes", by: { user: "oscar" }, widgets: [] });
   server.checkpoint(true);
-  make.use(AccountTables).insertUser({ id: "u1", username: "herval", display_name: "herval", bio: "", password: "x", role: "admin", created: at() });
+  make.use(AccountTables).insertUser({ id: "u1", username: "oscar", display_name: "oscar", bio: "", password: "x", role: "admin", created: at() });
   const relay0 = createRelay({ storage: make, home: path.join(BASE, "make", "server"), accounts });
   const D0 = relay0.device("d1", { name: "laptop", user_id: "u1" });
   relay0.ingest(D0, { ops: [
@@ -78,7 +78,7 @@ try {
   storage.adopt(path.join(HOME, "server", "agentbook.db"), { scope: "server", globals: PAGE_TABLES });
   const page = createStore({ storage, scope: "server", filesDir: path.join(HOME, "server", "files"), outbox: false, legacy: false });
   check(same(page.state, want.server), "the page's own store, from server/agentbook.db, as server");
-  check(storage.use(AccountTables).everyone().map((u) => u.username).join() === "herval", "and its accounts, in a table of the page's");
+  check(storage.use(AccountTables).everyone().map((u) => u.username).join() === "oscar", "and its accounts, in a table of the page's");
   check(!sql(storage.file).prepare("select 1 from sqlite_master where name = 'panel_answers'").get(), "and nothing of it no table module names");
   const relay = createRelay({ storage, home: path.join(HOME, "server"), accounts });
   const D = relay.device("d1", { name: "laptop", user_id: "u1" });

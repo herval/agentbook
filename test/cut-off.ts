@@ -265,7 +265,7 @@ try {
   check(archLogin.archived && !archLogin.failed && archLogin.effective !== "needs", "an archived one no longer needs you");
 
   // ---------- no login at all: Claude Code stops a woken session before its turn, and runs no hook ----------
-  // (boat-littleguys after two days stopped: the thread said nothing, and what you sent sat in a copy of it.)
+  // (boat-tinyshop after two days stopped: the thread said nothing, and what you sent sat in a copy of it.)
   const list = JSON.parse(fs.readFileSync(path.join(FAKE, "agents.json"), "utf8"));
   list.push({ id: "bg-nologin", sessionId: "bg-nologin", kind: "background", state: "working", status: "idle", cwd: project, pid: 5100, name: "bg-nologin" });
   fs.writeFileSync(path.join(FAKE, "agents.json"), JSON.stringify(list));

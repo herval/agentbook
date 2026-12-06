@@ -1,6 +1,6 @@
 # Step previews (mock)
 
-herval, 2026-12-02: "can we have previews of those urls when they show up on steps?", on a card's open steps full of `Read /Users/herval/.claude/jobs/9bc108d0/tmp/shots/term-1.png`.
+Asked 2026-12-02: "can we have previews of those urls when they show up on steps?", on a card's open steps full of `Read /Users/oscar/.claude/jobs/9bc108d0/tmp/shots/term-1.png`.
 
 `index.html` is that card built on the repo's own `web/agentbook.css`, with the steps from the screenshot plus a page it read, a file it read and a page it opened. It shows three columns: Today, A and B. `index.html?only=a` shows one column, `&peek` shows A's hover, and `phone.html?v=today,a,b` shows each at 390px. The pictures in `img/` are three of that thread's real screenshots of the demo, scaled down.
 
@@ -22,7 +22,7 @@ It keeps the list as dense as it is today, and every picture still shows. B make
 
 ## Built: A
 
-herval, 2026-12-02: "Go with A. Picture on the row". How it differs from the mock:
+Decided 2026-12-02: "Go with A. Picture on the row". How it differs from the mock:
 
 - **A globe, not a favicon.** The picture proxy (`web-pictures.ts`) serves only png, jpeg, gif and webp, and most favicons are .ico or .svg.
 - **Page titles come from two places.** A browser's result names its page (Claude in Chrome's tab list, Playwright's "Page Title"), even when that comes in a later result from the same tab; `transcript.ts` keeps it on the step as `page`. For a page on the public internet that its result didn't name (a WebFetch), the server's unfurl reads its title once, as it already does for link cards. A page on the agent's own machine or network is never fetched: it shows its host and path.

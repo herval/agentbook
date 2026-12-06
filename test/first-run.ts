@@ -90,7 +90,7 @@ try {
   fs.mkdirSync(path.join(BASE, "hub-user"), { recursive: true });
   hub = spawnAgentbook({ env: hubEnv, stdio: "ignore" });
   check(await until(async () => (await fetch(`${HUB}/api/health`).catch(() => null))?.ok), "a server starts");
-  const made = await fetch(`${HUB}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  const made = await fetch(`${HUB}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   const cookie = (made.headers.get("set-cookie") || "").split(";")[0];
   const post = async (p: string, body: unknown, headers = {}): Promise<Json> => (await fetch(HUB + p, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) })).json();
   const asked = await post("/api/devices/start", { name: "laptop" });

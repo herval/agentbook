@@ -29,7 +29,7 @@ const until = async <T>(fn: () => Promise<T>, ms = 10000): Promise<T> => {
 };
 
 try {
-  let D = relay.device("d1", { name: "brick", user_id: "owner" });
+  let D = relay.device("d1", { name: "tower", user_id: "owner" });
   seed(D);
   const start = (lid: string, agent = "claude") => ({ lid, agent, prompt: "Do the work" });
   const queued = await relay.command(D, "post.start", start("before"));
@@ -54,7 +54,7 @@ try {
   assert((await relay.command(other, "post.start", start("other-machine"))).queued);
   pass("deactivation cancels queued starts and blocks starts, forks, imports and routine starts without touching messages, stops or other agents and machines");
 
-  const signed = { envelope: { v: 1, machine: "brick", cid: "sActivation001", kind: "post.start", args: start("signed"), by: "owner", at: new Date().toISOString(), expires: new Date(Date.now() + 60000).toISOString() }, sig: {} };
+  const signed = { envelope: { v: 1, machine: "tower", cid: "sActivation001", kind: "post.start", args: start("signed"), by: "owner", at: new Date().toISOString(), expires: new Date(Date.now() + 60000).toISOString() }, sig: {} };
   assert.equal((await relay.command(D, "post.start", start("decoy", "other"), { signed })).status, 409);
   D.store.commit({ t: "agent.hidden", agent: "claude", hidden: false });
   D.seen = D.polled = Date.now();
@@ -75,7 +75,7 @@ try {
   D.store.checkpoint(true);
   for (const d of relay.devices.values()) d.store.close();
   relay = createRelay({ home: path.join(dir, "relay"), accounts });
-  D = relay.device("d1", { name: "brick", user_id: "owner" });
+  D = relay.device("d1", { name: "tower", user_id: "owner" });
   assert(!relay.waiting(D).some((c) => c.kind === "post.start"));
   assert.equal((await relay.command(D, "post.start", start("restarted"))).status, 409);
   assert.equal(relay.view(D).agents.find((a) => a.id === "claude").inactive, true);
@@ -90,7 +90,7 @@ try {
   fs.writeFileSync(path.join(claude, ".claude.json"), JSON.stringify({ projects: { [project]: { hasTrustDialogAccepted: true } } }));
   const port = await freePort(6200);
   const url = `http://127.0.0.1:${port}`;
-  const env = { ...process.env, AGENTBOOK_HOME: home, AGENTBOOK_PORT: String(port), AGENTBOOK_MACHINE: "brick", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.ts"), FAKE_CLAUDE_DIR: fake, CLAUDE_CONFIG_DIR: claude, AGENTBOOK_ROUTINES_TICK_MS: "100", AGENTBOOK_CLAUDE_ROUTINES: "0" };
+  const env = { ...process.env, AGENTBOOK_HOME: home, AGENTBOOK_PORT: String(port), AGENTBOOK_MACHINE: "tower", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.ts"), FAKE_CLAUDE_DIR: fake, CLAUDE_CONFIG_DIR: claude, AGENTBOOK_ROUTINES_TICK_MS: "100", AGENTBOOK_CLAUDE_ROUTINES: "0" };
   for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_SERVER", "AGENTBOOK_URL", "AGENTBOOK_PROC", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_OWNER"]) delete env[k];
   let cookie = "", log = "";
   const server = spawnAgentbook({ env, stdio: ["ignore", "pipe", "pipe"] });

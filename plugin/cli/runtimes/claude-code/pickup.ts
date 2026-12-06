@@ -100,7 +100,7 @@ export function createPickup(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "sle
     }
     for (const [key, watcher] of loginWatchers) if (!waiting.has(key)) { watcher.close(); loginWatchers.delete(key); }
   }
-  // A session with no Claude Code login at all (none saved, or one it couldn't renew: boat-littleguys after two days
+  // A session with no Claude Code login at all (none saved, or one it couldn't renew: a boat sandbox after two days
   // stopped) answers "Login expired" by itself, before its turn starts, and runs no hook: no prompt hook, no
   // StopFailure. Woken that way, its thread said nothing, and what you sent sat in a copy nothing would resume
   // (2026-11-10). Claude Code lists that session as blocked and saves why, so the thread goes on in the newest one

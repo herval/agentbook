@@ -73,13 +73,13 @@ async function until(fn, ms = 4000) {
 // ---------- the parts that need no server ----------
 {
   const s: Partial<State> = {};
-  applyTalk(s, { t: "talk.create", tid: "t-000000000001", mid: "m1", owner: "u1", by: "herval", text: "Why did signups drop Tuesday?\nThe dashboard says -18%." }, "2026-10-21T10:00:00.000Z");
+  applyTalk(s, { t: "talk.create", tid: "t-000000000001", mid: "m1", owner: "u1", by: "oscar", text: "Why did signups drop Tuesday?\nThe dashboard says -18%." }, "2026-10-21T10:00:00.000Z");
   const t = s.talks["t-000000000001"];
   check(t && talkTitle(t) === "Why did signups drop Tuesday?" && talkText(t) === "The dashboard says -18%." && t.visibility === "private", "its first line is its title, the rest its text, and it starts private");
   applyTalk(s, { t: "talk.create", tid: "nope", mid: "m1", owner: "u1", text: "x" }, "x");
   check(!s.talks.nope && isTalkId("t-0123456789ab") && !isTalkId("c9b1e4a2-1111-2222-3333-444455556666"), "its id never looks like a session's");
-  applyTalk(s, { t: "talk.say", tid: t.id, mid: "m2", by: "herval", text: "does iOS look different?" }, "2026-10-21T10:05:00.000Z");
-  applyTalk(s, { t: "talk.say", tid: t.id, mid: "m2", by: "herval", text: "twice" }, "2026-10-21T10:06:00.000Z");
+  applyTalk(s, { t: "talk.say", tid: t.id, mid: "m2", by: "oscar", text: "does iOS look different?" }, "2026-10-21T10:05:00.000Z");
+  applyTalk(s, { t: "talk.say", tid: t.id, mid: "m2", by: "oscar", text: "twice" }, "2026-10-21T10:06:00.000Z");
   applyTalk(s, { t: "talk.sent", tid: t.id, mid: "m2", to: "g1" }, "x");
   applyTalk(s, { t: "talk.sent", tid: t.id, mid: "m2", to: "g1" }, "x");
   check(t.messages.length === 2 && t.messages[1].sent.join() === "g1" && t.updated === "2026-10-21T10:05:00.000Z", "a message is kept once, and says who it went to, once each");
@@ -89,7 +89,7 @@ async function until(fn, ms = 4000) {
 
 try {
   await start();
-  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   // A machine with Claude on it: a session says hello, as one does when it starts.
   await req("POST", "/api/hello", { body: { proc: "box-1", label: "swallow", agent: "Claude", session_id: "sess-other", cwd: HOME } });
@@ -101,7 +101,7 @@ try {
   check(made.status === 200 && isTalkId(tid) && made.mid, "you start a thread of your own: no agent, no machine");
   let q = await owner.get(`/api/q/thread/${tid}?n=50`);
   let rec = q.records?.[`thread:${tid}`];
-  check(rec?.talk && rec.title === "Why did signups drop Tuesday?" && /check what we deployed/.test(rec.text) && rec.mine && rec.owner === "herval" && rec.effective === "done" && !q.messages.length, "its page has it as a thread: its title, its text, whose it is, nobody in it yet");
+  check(rec?.talk && rec.title === "Why did signups drop Tuesday?" && /check what we deployed/.test(rec.text) && rec.mine && rec.owner === "oscar" && rec.effective === "done" && !q.messages.length, "its page has it as a thread: its title, its text, whose it is, nobody in it yet");
   let feed = await owner.get("/api/q/feed?filter=all&n=100");
   check(keys(feed).includes(`thread:${tid}`) && feed.records[`thread:${tid}`]?.talk, "it's on your feed");
   // (agentbook-cli asks claude which sessions run in the background now and then; that starts nothing.)
@@ -114,7 +114,7 @@ try {
   check((await owner.post(`/api/talks/${tid}`, { visibility: "public" })).status === 200, "you make it public");
   check((await alice.get(`/api/q/thread/${tid}?n=5`)).status === 404, "which isn't for someone who isn't your contact");
   // Public is for your contacts, who follow you from the start.
-  await alice.post("/api/people/herval/contact", { act: "ask" });
+  await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
   check((await alice.get(`/api/q/thread/${tid}?n=5`)).records?.[`thread:${tid}`]?.mine === false && keys(await alice.get("/api/q/feed?filter=all&n=100")).includes(`thread:${tid}`), "and your contact reads it, on their feed too");
   check((await alice.post(`/api/talks/${tid}/messages`, { text: "hi" })).status === 403 && (await alice.post(`/api/talks/${tid}/send`, { mid: made.mid, agent: "claude" })).status === 403, "but only you write in it, or send from it");
@@ -129,7 +129,7 @@ try {
   const call = calls.findLast((c) => c.args.some((a) => /check what we deployed/.test(a)));
   const prompt = call?.args.find((a) => /check what we deployed/.test(a)) || "";
   check(call && fs.realpathSync(call.cwd) === fs.realpathSync(path.join(HOME, "cli", "threads", tid)), `with no workspace, it works in a folder of the thread's own (${call?.cwd})`);
-  check(prompt.startsWith("Why did signups drop Tuesday?") && /herval named you in their thread "Why did signups drop Tuesday\?"/.test(prompt) && /not an agent's: what you say at the end of each turn shows there as your reply/.test(prompt) && /a folder of this thread's own/.test(prompt) && !/What's been said there/.test(prompt), "it's told what you wrote, then whose thread it's in and how its words get there, and not what you wrote twice");
+  check(prompt.startsWith("Why did signups drop Tuesday?") && /oscar named you in their thread "Why did signups drop Tuesday\?"/.test(prompt) && /not an agent's: what you say at the end of each turn shows there as your reply/.test(prompt) && /a folder of this thread's own/.test(prompt) && !/What's been said there/.test(prompt), "it's told what you wrote, then whose thread it's in and how its words get there, and not what you wrote twice");
   rec = (await owner.get(`/api/q/thread/${tid}?n=50`)).records[`thread:${tid}`];
   check(rec.guests?.length === 1 && rec.guests[0].effective === "starting" && rec.effective === "working", "the thread lists it while it starts, and is working");
   const startingFeed = await owner.get("/api/q/feed?filter=all&n=100");
@@ -140,7 +140,7 @@ try {
   // Its first prompt, as Claude Code's UserPromptSubmit hook mirrors it: what you wrote, with the note after it.
   await guest.post("/messages", { from: "human", via: "terminal", text: prompt });
   const own = await owner.get("/api/sessions/guest-wren-1");
-  check(own.guest_of?.id === tid && own.guest_of.talk && own.guest_of.by === "herval" && own.guest_of.title === "Why did signups drop Tuesday?", "its own thread says whose thread it's in");
+  check(own.guest_of?.id === tid && own.guest_of.talk && own.guest_of.by === "oscar" && own.guest_of.title === "Why did signups drop Tuesday?", "its own thread says whose thread it's in");
   await guest.post("/messages", { text: "The 14:02 deploy gave the email field a pattern iOS Safari rejects for addresses with a +." });
   q = await until(async () => {
     const x = await owner.get(`/api/q/thread/${tid}?n=50`);
@@ -163,7 +163,7 @@ try {
   const ask = await owner.post(`/api/talks/${tid}/messages`, { text: "@Claude can you open a PR with the fix?" });
   check((await owner.post(`/api/talks/${tid}/send`, { mid: ask.mid, thread: "guest-wren-1" })).status === 200, "a message to a guest goes to its thread");
   const got = await taken(guest);
-  check(/^@Claude can you open a PR with the fix\?\n\nFrom your thread since your last turn:/.test(got) && /herval said: "note to self: check the waitlist emails too"/.test(got), "with what was said in the thread since it last heard");
+  check(/^@Claude can you open a PR with the fix\?\n\nFrom your thread since your last turn:/.test(got) && /oscar said: "note to self: check the waitlist emails too"/.test(got), "with what was said in the thread since it last heard");
   check(!/14:02 deploy/.test(got) && !/check what we deployed/.test(got), "but not what it said, or was sent, itself");
   q = await owner.get(`/api/q/thread/${tid}?n=50`);
   const mine = (q.messages || []).map((k) => q.records[k]).filter((m) => m.from === "human");
@@ -171,8 +171,8 @@ try {
 
   // ---------- what the agent reads and is told ----------
   const read = await guest.get("/thread");
-  check(/^herval's thread "Why did signups drop Tuesday\?"/.test(read.text || "") && /herval: "note to self/.test(read.text) && /wren \(Claude\): "The 14:02 deploy/.test(read.text), "ab_thread_read reads your thread, who said what");
-  check(/You're in herval's own thread "Why did signups drop Tuesday\?"/.test((await guest.get("/context")).text || ""), "its context says whose thread it's in");
+  check(/^oscar's thread "Why did signups drop Tuesday\?"/.test(read.text || "") && /oscar: "note to self/.test(read.text) && /wren \(Claude\): "The 14:02 deploy/.test(read.text), "ab_thread_read reads your thread, who said what");
+  check(/You're in oscar's own thread "Why did signups drop Tuesday\?"/.test((await guest.get("/context")).text || ""), "its context says whose thread it's in");
 
   // ---------- a thread that's running joins as it is ----------
   await req("POST", "/api/hello", { body: { proc: "box-7", label: "heron", agent: "Claude", session_id: "sess-api", cwd: HOME } });
@@ -186,7 +186,7 @@ try {
   const joined = await owner.post(`/api/talks/${two.id}/send`, { mid: two.mid, join: "sess-api" });
   check(joined.status === 200 && joined.guest === "sess-api" && !joined.lid, "naming a running thread brings it in as it is: nothing new starts");
   const heronGot = await taken(heron);
-  check(/^Which endpoint has signups per day\?\n\n/.test(heronGot) && /brought this thread into their thread "Which endpoint has signups per day\?"/.test(heronGot) && /It's herval's own thread, not an agent's/.test(heronGot) && /You go on as you were, where you were/.test(heronGot), "it gets your message as its next, then whose thread it's in now");
+  check(/^Which endpoint has signups per day\?\n\n/.test(heronGot) && /brought this thread into their thread "Which endpoint has signups per day\?"/.test(heronGot) && /It's oscar's own thread, not an agent's/.test(heronGot) && /You go on as you were, where you were/.test(heronGot), "it gets your message as its next, then whose thread it's in now");
   await heron.post("/messages", { text: "GET /signups, a count per day." });
   const there = await until(async () => {
     const x = await owner.get(`/api/q/thread/${two.id}?n=50`);
@@ -200,7 +200,7 @@ try {
   check((await owner.post(`/api/talks/${tid}/send`, { mid: made.mid, join: "sess-api" })).status === 409, "it doesn't join a second thread while it's in one");
   const more = await owner.post(`/api/talks/${two.id}/messages`, { text: "and per week?" });
   check((await owner.post(`/api/talks/${two.id}/send`, { mid: more.mid, thread: "sess-api" })).status === 200 && /^and per week\?/.test(await taken(heron)), "your next message there reaches it as any guest's does");
-  check((await owner.post(`/api/talks/${two.id}/guests`, { remove: "sess-api" })).status === 200 && !/You're in herval's own thread/.test((await heron.get("/context")).text || ""), "taken out, it goes on as a thread of its own");
+  check((await owner.post(`/api/talks/${two.id}/guests`, { remove: "sess-api" })).status === 200 && !/You're in oscar's own thread/.test((await heron.get("/context")).text || ""), "taken out, it goes on as a thread of its own");
 
   // ---------- pinned, archived, taken out, and after a restart ----------
   check((await owner.post("/api/pins", { post: tid, pinned: true })).status === 200, "a thread of yours can be pinned");

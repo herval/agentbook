@@ -126,8 +126,8 @@ try {
   // ---------- the machine as it is today ----------
   const before = Storage.open(ROOT);
   const people = createAccounts(before);
-  const herval = people.create({ username: "herval", display_name: "Herval", role: "admin" }).user;
-  people.create({ username: "banana", role: "member" });
+  const oscar = people.create({ username: "oscar", display_name: "Oscar", role: "admin" }).user;
+  people.create({ username: "quinn", role: "member" });
   before.close();
   // What else is in the folder: a note's folder and plugin copies (sessions work in them, by their paths), and
   // another app's folders.
@@ -137,16 +137,16 @@ try {
   }
   let pid = await start({ AGENTBOOK_TEST_PEOPLE: PEOPLE });
   const was = browser();
-  check((await was.json("POST", "/api/auth/test-person", { username: "herval", test: PEOPLE })).status === 200, "a page from before accounts, with its person, herval, and a member, banana");
+  check((await was.json("POST", "/api/auth/test-person", { username: "oscar", test: PEOPLE })).status === 200, "a page from before accounts, with its person, oscar, and a member, quinn");
   const made = await was.json("POST", "/api/talks", { text: "Before accounts\nMade on the old page." });
-  check(made.status === 200 && made.id, "herval has a thread there");
+  check(made.status === 200 && made.id, "oscar has a thread there");
   await stop(pid);
 
   // ---------- agentbook login ----------
   const logged = await cli(["login", "--no-open", "--no-start"], (code) => relay.approve(code));
   const login = JSON.parse(fs.readFileSync(path.join(ROOT, "machine.json"), "utf8"));
-  check(logged.status === 0 && /stays where it is/.test(logged.out) && /@herval/.test(logged.out), `agentbook login says the data stays, and who you are there (${logged.out.trim().split("\n").at(-1)})`);
-  check(login.account === ada.acct && login.person === herval.id, "the root is the account's folder now: its login at the top, with herval's user id as the account's person");
+  check(logged.status === 0 && /stays where it is/.test(logged.out) && /@oscar/.test(logged.out), `agentbook login says the data stays, and who you are there (${logged.out.trim().split("\n").at(-1)})`);
+  check(login.account === ada.acct && login.person === oscar.id, "the root is the account's folder now: its login at the top, with oscar's user id as the account's person");
   check(JSON.parse(fs.readFileSync(path.join(ROOT, "accounts", "accounts.json"), "utf8")).default === ada.acct && !at("accounts", ada.acct), "it's the machine's default account, with no folder of its own under accounts/");
   check(at("storage.db") && at("cli", "notes", "hello", "notes.md") && at("cli", "plugin-copies", "abc", "hooks.json") && at("node") && at("dev"), "nothing moved");
   const homeOf = (mod: string) => spawnSync(process.execPath, ["--input-type=module", "-e", `console.log((await import(${JSON.stringify(pathToFileURL(path.join(REPO, mod)).href)})).HOME)`], { env: envOf(), encoding: "utf8" }).stdout.trim();
@@ -159,10 +159,10 @@ try {
   const her = browser();
   const landed = await her.signIn();
   const who = (await her.json("GET", "/api/auth/me")).user;
-  check(landed === "/" && who?.id === herval.id && who.username === "herval", "herval signs in with Google, as the same person");
+  check(landed === "/" && who?.id === oscar.id && who.username === "oscar", "oscar signs in with Google, as the same person");
   const thread = await her.json("GET", `/api/q/thread/${made.id}?n=10`);
   check(thread.records?.[`thread:${made.id}`]?.title === "Before accounts" && thread.records[`thread:${made.id}`].mine, "and his thread is still his");
-  check((await her.json("GET", "/api/people")).people?.length === 2, "nobody was made; banana is still a person on the page");
+  check((await her.json("GET", "/api/people")).people?.length === 2, "nobody was made; quinn is still a person on the page");
   relay.person = bo;
   check((await browser().signIn()) === "/?signin=other-account", "another Google account doesn't sign in");
   relay.person = ada;

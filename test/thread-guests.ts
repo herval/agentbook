@@ -75,7 +75,7 @@ async function until(fn, ms = 4000) {
 // ---------- the parts that need no server ----------
 {
   const s: Partial<State> = {};
-  applyGuest(s, { t: "thread.guest", gid: "g1", host: "h", agent: "codex", launch: "g1", by: { user: "herval" } }, "2026-10-20T10:00:00.000Z");
+  applyGuest(s, { t: "thread.guest", gid: "g1", host: "h", agent: "codex", launch: "g1", by: { user: "oscar" } }, "2026-10-20T10:00:00.000Z");
   applyGuest(s, { t: "thread.guest", gid: "g1", post: "p1" }, "2026-10-20T10:00:01.000Z");
   check(guestsOf(s, "h").length === 1 && s.thread_guests.g1.post === "p1" && s.thread_guests.g1.launch === "g1", "a guest is kept by its launch, then by the thread its launch became");
   applyGuest(s, { t: "thread.guest", gid: "g1", remove: true }, "2026-10-20T10:05:00.000Z");
@@ -90,7 +90,7 @@ async function until(fn, ms = 4000) {
 
 try {
   await start();
-  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   await req("POST", "/api/hello", { body: { proc: "box-1", label: "swallow", agent: "Claude", session_id: "sess-host", cwd: project } });
   const host = agent("box-1");
@@ -144,29 +144,29 @@ try {
   await owner.post("/api/sessions/sess-host/messages", { text: "ok, fix what it found" });
   const hostGot = await taken(host);
   check(/^ok, fix what it found\n\nFrom your thread since your last turn:/.test(hostGot), "a plain message goes to the thread's agent, with what happened in its conversation since it last heard");
-  check(/herval to ibis \(Claude\): "@Claude does the migration look safe/.test(hostGot) && /ibis \(Claude\), a guest, said: "Mostly\. Build the index CONCURRENTLY/.test(hostGot) && /ibis \(Claude\) joined, as a guest/.test(hostGot), "what you asked the guest, and what it said");
+  check(/oscar to ibis \(Claude\): "@Claude does the migration look safe/.test(hostGot) && /ibis \(Claude\), a guest, said: "Mostly\. Build the index CONCURRENTLY/.test(hostGot) && /ibis \(Claude\) joined, as a guest/.test(hostGot), "what you asked the guest, and what it said");
   check((await owner.get("/api/sessions/sess-host")).messages.findLast((m) => !m.guest && m.from === "human")?.text === "ok, fix what it found", "and the thread shows only what you wrote");
   await host.post("/messages", { text: "Did what ibis found: the index is built CONCURRENTLY now." });
   await owner.post("/api/sessions/guest-ibis-1/messages", { text: "anything else?" });
   const guestGot = await taken(guest);
-  check(/^anything else\?\n\nFrom your thread since your last turn:/.test(guestGot) && /herval to swallow \(Claude\): "ok, fix what it found"/.test(guestGot) && /swallow \(Claude\) said: "Did what ibis found/.test(guestGot), "the guest hears what the thread's agent said, and what you said to it");
+  check(/^anything else\?\n\nFrom your thread since your last turn:/.test(guestGot) && /oscar to swallow \(Claude\): "ok, fix what it found"/.test(guestGot) && /swallow \(Claude\) said: "Did what ibis found/.test(guestGot), "the guest hears what the thread's agent said, and what you said to it");
   check(!/Mostly\. Build the index/.test(guestGot) && !/does the migration look safe/.test(guestGot), "but not what it said or was asked itself");
   await owner.post("/api/sessions/sess-host/messages", { text: "thanks" });
   const since = await taken(host);
-  check(/herval to ibis \(Claude\): "anything else\?"/.test(since) && !/Mostly/.test(since) && !/joined/.test(since), "the next time, only what's new since it last heard");
+  check(/oscar to ibis \(Claude\): "anything else\?"/.test(since) && !/Mostly/.test(since) && !/joined/.test(since), "the next time, only what's new since it last heard");
   await owner.post("/api/sessions/sess-host/messages", { text: "thanks again" });
   check(!/From your thread/.test(await taken(host)), "nothing new, no news");
 
   // ---------- what the agents read and are told ----------
   const read = await guest.get("/thread");
   check(/swallow "Reaction counts|swallow ".*": /.test(read.text || "") || /^swallow /.test(read.text || ""), "ab_thread_read reads the thread it's a guest in");
-  check(/The conversation, with its guests:/.test(read.text || "") && /ibis \(Claude, a guest\): "Mostly/.test(read.text) && /herval to ibis: "anything else\?"/.test(read.text), "with the whole conversation, what each guest said among the thread's own");
+  check(/The conversation, with its guests:/.test(read.text || "") && /ibis \(Claude, a guest\): "Mostly/.test(read.text) && /oscar to ibis: "anything else\?"/.test(read.text), "with the whole conversation, what each guest said among the thread's own");
   check(/^ibis /.test((await host.get("/thread?thread=ibis")).text || ""), "and the thread's agent reads a guest's thread by its name");
   check((await agent("box-9").get("/thread")).status >= 400, "a thread with no guests has nothing to read there");
   const toldGuest = (await guest.get("/context")).text || "";
   const toldHost = (await host.get("/context")).text || "";
-  check(/You're a guest in herval's thread ".*" \(swallow \(Claude\)\)/.test(toldGuest) && /ab_thread_read/.test(toldGuest), "a guest's context says whose thread it's a guest in");
-  check(/herval brought ibis \(Claude\) into this thread as a guest/.test(toldHost), "and the thread's says who's in it");
+  check(/You're a guest in oscar's thread ".*" \(swallow \(Claude\)\)/.test(toldGuest) && /ab_thread_read/.test(toldGuest), "a guest's context says whose thread it's a guest in");
+  check(/oscar brought ibis \(Claude\) into this thread as a guest/.test(toldHost), "and the thread's says who's in it");
   check((await owner.post("/api/sessions/guest-ibis-1/guests", { agent: "claude", text: "and you?" })).status === 409, "a guest's thread doesn't bring in guests of its own");
 
   // ---------- files handed over in it: a guest may be on another machine, with no way to their paths ----------

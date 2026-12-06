@@ -114,7 +114,7 @@ async function until(fn, ms = 4000) {
 
 try {
   await start();
-  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   await req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project } });
   const claude = agent("box-1");
@@ -139,7 +139,7 @@ try {
   const list = await claude.get("/notes");
   check(list.notes?.length === 2 && list.notes.some((n) => n.id === id && !n.yours), "ab_note_list lists the person's notes");
   const read = await claude.get(`/notes/${id}`);
-  check(read.text?.includes("two machines") && !read.yours && read.person === "herval", "ab_note_read gives its markdown, and whose it is");
+  check(read.text?.includes("two machines") && !read.yours && read.person === "oscar", "ab_note_read gives its markdown, and whose it is");
   const nope = await claude.post("/notes", { note: id, text: "# Mine now" });
   check(nope.status === 403 && /suggest edits with ab_note_suggest/.test(nope.error), "an agent can't write a note the person wrote");
   const own = await claude.post("/notes", { title: "Eng sync, weekly", text: "## Oct 13\n\n- retries" });
@@ -272,7 +272,7 @@ try {
 
   // ---------- sharing it: who else sees it, and who's on it ----------
   const bob = as((await req("POST", "/api/auth/test-person", { body: { username: "bob" } })).cookie);
-  // Public is for herval's contacts, and only a contact goes on something of his.
+  // Public is for oscar's contacts, and only a contact goes on something of his.
   const contacts = async (a: ReturnType<typeof as>, aName: string, b: ReturnType<typeof as>, bName: string) => {
     await a.post(`/api/people/${bName}/contact`, { act: "ask" });
     await b.post(`/api/people/${aName}/contact`, { act: "yes" });
@@ -282,19 +282,19 @@ try {
   check((await owner.post(`/api/notes/${id}/visibility`, { visibility: "everyone" })).status === 400 && (await owner.post(`/api/notes/${id}/visibility`, { visibility: "followers" })).status === 400, "who sees it is private or public");
   check((await owner.post(`/api/notes/${id}/visibility`, { visibility: "public" })).status === 200, "its owner makes it public");
   check((await bob.get(`/api/notes/${id}`)).status === 404, "someone who isn't his contact doesn't see it");
-  await contacts(bob, "bob", owner, "herval");
+  await contacts(bob, "bob", owner, "oscar");
   let theirs = await bob.get(`/api/notes/${id}`);
-  check(theirs.status === 200 && theirs.mine === false && theirs.can_edit === false && theirs.owner_name === "herval" && theirs.visibility === "public" && theirs.text.includes("then four"), "then his contact reads it, as someone else's they can't change");
-  check((await stateOf(bob.get)).notes.some((n) => n.id === id && n.mine === false && n.owner_name === "herval"), "it's in their Notes, saying whose");
+  check(theirs.status === 200 && theirs.mine === false && theirs.can_edit === false && theirs.owner_name === "oscar" && theirs.visibility === "public" && theirs.text.includes("then four"), "then his contact reads it, as someone else's they can't change");
+  check((await stateOf(bob.get)).notes.some((n) => n.id === id && n.mine === false && n.owner_name === "oscar"), "it's in their Notes, saying whose");
   check(theirs.workspace === null && theirs.comments.every((c) => c.launch === null), "they don't see where its agents work");
   check((await bob.post(`/api/notes/${id}/write`, { text: "mine", base: theirs.version })).status === 403 && (await bob.post(`/api/notes/${id}/comments`, { text: "hi" })).status === 403, "a reader can't write in it or comment");
   check((await bob.post(`/api/notes/${id}/visibility`, { visibility: "private" })).status === 403 && (await bob.post(`/api/notes/${id}/people`, { user: "bob" })).status === 403 && (await bob.post(`/api/notes/${id}/archive`, {})).status === 403, "nor say who sees it, who's on it, or archive it");
   await owner.post(`/api/notes/${id}/visibility`, { visibility: "private" });
   check((await bob.get(`/api/notes/${id}`)).status === 404 && !(await stateOf(bob.get)).notes.length, "private again, it's gone for them");
 
-  check((await owner.post(`/api/notes/${id}/people`, { user: "nobody" })).status === 404 && (await owner.post(`/api/notes/${id}/people`, { user: "herval" })).status === 400, "only someone with an account, not its owner, goes on it");
+  check((await owner.post(`/api/notes/${id}/people`, { user: "nobody" })).status === 404 && (await owner.post(`/api/notes/${id}/people`, { user: "oscar" })).status === 400, "only someone with an account, not its owner, goes on it");
   check((await owner.post(`/api/notes/${id}/people`, { user: "@alice" })).status === 409, "someone who isn't his contact doesn't go on it");
-  await contacts(owner, "herval", alice, "alice");
+  await contacts(owner, "oscar", alice, "alice");
   check((await owner.post(`/api/notes/${id}/people`, { user: "@alice" })).status === 200, "its owner puts a contact on it");
   const hers = await alice.get(`/api/notes/${id}`);
   check(hers.status === 200 && hers.mine === false && hers.can_edit === true && hers.people.some((p) => p.user === "alice" && !p.from), "they see it and may work in it");
@@ -331,7 +331,7 @@ try {
   check(rd.text === "We ship on Friday." && rd.person === "alice" && rd.can_comment === false, "it reads it");
   const no = await claude.post(`/notes/${hersToo.id}/comment`, { text: "Friday works." });
   check(no.status === 403 && /isn't on "Alice's plan"/.test(no.error) && (await claude.post(`/notes/${hersToo.id}/suggest`, { find: "Friday", replace: "Monday" })).status === 403, "but doesn't comment or suggest in it");
-  await alice.post(`/api/notes/${hersToo.id}/people`, { user: "herval" });
+  await alice.post(`/api/notes/${hersToo.id}/people`, { user: "oscar" });
   const sg = await claude.post(`/notes/${hersToo.id}/suggest`, { find: "Friday", replace: "Monday", why: "Fridays break." });
   check(sg.status === 200 && (await alice.get(`/api/notes/${hersToo.id}`)).suggestions.some((x) => x.id === sg.suggestion), "once its person is on it, it suggests in it, for the people on it to accept");
   check((await claude.post("/notes", { note: hersToo.id, text: "x" })).status === 403, "and still writes only the notes it made");

@@ -76,7 +76,7 @@ async function serve(base: string, more: Record<string, string> = {}) {
 let server = await serve(URL);
 let hub = { kill() {} };
 try {
-  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   const nobody = as(null);
 
@@ -189,7 +189,7 @@ try {
   check((await alice.get(pic("shots/rel.png"))).status === 404, "nor a picture from this machine");
   check((await nobody.get(pic(`${SITE}/cat.png`))).status === 401, "nor does someone signed out");
   // Public is for its owner's contacts.
-  await alice.post("/api/people/herval/contact", { act: "ask" });
+  await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
   await owner.post("/api/sessions/sess-a/visibility", { visibility: "public" });
   const seen = await alice.get(pic(`${SITE}/cat.png`));
@@ -218,7 +218,7 @@ try {
   // The laptop logs in to a hub, where alice looks at its posts: the hub fetches each picture once, keeps it with
   // the post, and passes it on to whoever may see the post. The laptop is never asked.
   hub = await serve(HUB, { AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: path.join(HOME, "hub"), AGENTBOOK_MACHINE: "hub" });
-  const hubOwner = as((await req("POST", "/api/auth/test-person", { base: HUB, body: { username: "herval" } })).cookie, HUB);
+  const hubOwner = as((await req("POST", "/api/auth/test-person", { base: HUB, body: { username: "oscar" } })).cookie, HUB);
   const hubAlice = as((await req("POST", "/api/auth/test-person", { base: HUB, body: { username: "alice" } })).cookie, HUB);
   const asking = await req("POST", "/api/devices/start", { base: HUB, body: { name: "laptop" } });
   await hubOwner.post("/api/devices/approve", { code: asking.code });
@@ -231,7 +231,7 @@ try {
   await req("POST", "/api/procs/box-2/messages", { body: { from: "agent", text: `![private](${SITE}/private.png)` } });
   for (let i = 0; i < 130 && !(await hubOwner.get("/api/sessions/sess-a")).messages?.some((m) => /hub\.png/.test(m.text)); i++) await sleep(150);
   // Public is for its owner's contacts.
-  await hubAlice.post("/api/people/herval/contact", { act: "ask" });
+  await hubAlice.post("/api/people/oscar/contact", { act: "ask" });
   await hubOwner.post("/api/people/alice/contact", { act: "yes" });
   await hubOwner.post("/api/sessions/sess-a/visibility", { visibility: "public" });
   const there = await hubAlice.get(`/api/sessions/sess-a/picture?url=${encodeURIComponent(`${SITE}/hub.png`)}`);

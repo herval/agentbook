@@ -74,7 +74,7 @@ const startSaying = async (text) => {
 // ---------- the parts that need no server ----------
 const tasks = { k1abc: { id: "k1abc", text: "Fix the login loop", note: "It loops after a password reset.\nSee the logs.", done: false }, k2def: { id: "k2def", text: "Old one", done: true } };
 const groups = { hive: { id: "hive", name: "Hive" }, "agentbook-0-4": { id: "agentbook-0-4", name: "agentbook 0.4" } };
-const blankPage = (id: string): Page => ({ id, title: id, emoji: "", color: null, about: "", visibility: "private", by: { user: "herval" }, contributors: [], widgets: [], version: 1, created: "2026-11-01T00:00:00.000Z", updated: "2026-11-01T00:00:00.000Z", archived: null });
+const blankPage = (id: string): Page => ({ id, title: id, emoji: "", color: null, about: "", visibility: "private", by: { user: "oscar" }, contributors: [], widgets: [], version: 1, created: "2026-11-01T00:00:00.000Z", updated: "2026-11-01T00:00:00.000Z", archived: null });
 const said = "on @task:k1abc and @group:hive (@task:k1abc again), not @task:nope or @group:nope, @group:agentbook-0-4.";
 check(tasksIn(said, tasks).map((x) => x.ref).join(" ") === "task:k1abc" && groupsIn(said, groups).map((x) => x.ref).join(" ") === "group:hive group:agentbook-0-4", "a message names each task and group once, in order, and nothing that isn't there");
 check(mentionsIn("@task:k1abc @group:hive", { task: blankPage("task"), group: blankPage("group") }).length === 0 && ![..."@task:k1abc @group:hive".matchAll(MENTION)].length, "a task's or a group's token is never a page's");
@@ -95,7 +95,7 @@ await (async () => {
     await sleep(100);
   }
   try {
-    const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+    const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
     const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
     await req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project } });
     const osprey = agent("box-1");
@@ -115,7 +115,7 @@ await (async () => {
     const started = await startSaying("keeps failing");
     check(started.includes(`@task:${login}: the task \\"Fix the login loop\\" on their Tasks (It loops after a password reset.); this thread is on it now`) && started.includes(`@group:${hive}: the group \\"Hive\\"; this thread is in it now`), "its agent's first prompt says what the task and the group are, and that its thread is on and in them");
     check(!started.includes("Alice's own") && !started.includes(`@task:${theirs}:`), "someone else's task it names is just text");
-    check(started.includes("Sent from herval's Tasks") || started.includes("Fix the login loop"), "and it's told the task it's for");
+    check(started.includes("Sent from oscar's Tasks") || started.includes("Fix the login loop"), "and it's told the task it's for");
     await req("POST", "/api/hello", { body: { proc: "box-4", label: "wren", agent: "Claude", session_id: "sess-new", cwd: project, launch: launched.lid } });
     const onLogin = async () => (await stateOf(owner.get)).tasks.find((t) => t.id === login);
     check(await until(async () => (await onLogin())?.posts?.some((e) => e.post === "sess-new")), "the task it names follows the thread it starts");
@@ -127,7 +127,7 @@ await (async () => {
     const title = (await stateOf(owner.get)).sessions.find((s) => s.id === "sess-new")?.title || "";
     check(title.startsWith("Fix the login loop keeps failing, look into it with Hive") && !/@task:|@group:/.test(title), `a title taken from its prompt reads their names ("${title}")`);
     check(((await owner.get("/api/sessions/sess-new")).title || "").startsWith("Fix the login loop keeps failing"), "on the thread's own page too");
-    check(!(await stateOf(alice.get)).tasks.some((t) => t.id === login), "alice doesn't see herval's task");
+    check(!(await stateOf(alice.get)).tasks.some((t) => t.id === login), "alice doesn't see oscar's task");
 
     // ---------- a group picked as where it goes wins ----------
     fs.writeFileSync(path.join(FAKE, "next.txt"), "sess-ops");
@@ -149,7 +149,7 @@ await (async () => {
     check((await stateOf(owner.get)).sessions.find((s) => s.id === "sess-a")?.group === ops, "naming another group moves it there: a thread is in one group at most");
     await owner.post("/api/sessions/sess-a/messages", { text: `again @task:${docs}` });
     check((await stateOf(owner.get)).tasks.find((t) => t.id === docs).posts.filter((e) => e.post === "sess-a").length === 1, "naming a task it's on already leaves it as it is");
-    check((await alice.post("/api/sessions/sess-a/messages", { text: `@task:${theirs} @group:${hive}` })).status !== 200 && !(await stateOf(alice.get)).tasks.find((t) => t.id === theirs)?.posts?.length, "someone else can't put herval's thread anywhere");
+    check((await alice.post("/api/sessions/sess-a/messages", { text: `@task:${theirs} @group:${hive}` })).status !== 200 && !(await stateOf(alice.get)).tasks.find((t) => t.id === theirs)?.posts?.length, "someone else can't put oscar's thread anywhere");
   } finally {
     const gone = new Promise((r) => server.once("exit", r));
     server.kill("SIGTERM");

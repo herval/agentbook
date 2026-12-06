@@ -141,7 +141,7 @@ async function stop() {
 // ---------- the server ----------
 await start();
 try {
-  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   await req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project } });
   await req("POST", "/api/hello", { body: { proc: "box-2", label: "lark", agent: "Codex", kind: "codex", session_id: "sess-b", cwd: project } });
   const claude = agent("box-1");
@@ -198,7 +198,7 @@ try {
   });
   check(page && page.widgets.find((w) => w.id === "m_p95").data.value === 100 && page.last.by.routine === rid && page.last.summary === "p95 100 ms, run 1", "once OK'd, it runs right away and writes its widgets as a version");
   let d = await owner.get(`/api/pages/${pid}/routines/${rid}`);
-  check(d.live_v === 1 && d.versions[0].ok?.by?.user === "herval" && d.runs[0].ok && d.runs[0].v === 1 && d.runs[0].changed.includes("m_p95"), "the routine says who OK'd v1, and its run");
+  check(d.live_v === 1 && d.versions[0].ok?.by?.user === "oscar" && d.runs[0].ok && d.runs[0].v === 1 && d.runs[0].changed.includes("m_p95"), "the routine says who OK'd v1, and its run");
   const st = (await stateOf(owner.get)).pages.find((p) => p.id === pid);
   check(st.routines[0].id === rid && st.routines[0].on && st.routines[0].keeps.length === 2 && !st.recent?.some((x) => x.by?.routine), "the page carries its routines in brief, and the refresh is quiet");
 

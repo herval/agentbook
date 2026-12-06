@@ -62,8 +62,8 @@ const hubEnv = { ...common, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: pa
 // The owner's agentbook-cli, in its seat on the shared machine.
 const hostEnv = { ...common, AGENTBOOK_PORT: String(HOST_PORT), AGENTBOOK_HOME: path.join(BASE, "host"), AGENTBOOK_MACHINE: "boat-shop", AGENTBOOK_URL: `http://127.0.0.1:${HOST_PORT}`, AGENTBOOK_HUB: HUB, AGENTBOOK_SEATS_FILE: SEATS, AGENTBOOK_SEATS_SPOOL: SPOOL, AGENTBOOK_WORK_DIR: path.join(BASE, "dev") };
 // A member's, in theirs: it knows nothing of the helper.
-const seatEnv = { ...common, AGENTBOOK_PORT: String(SEAT_PORT), AGENTBOOK_HOME: path.join(BASE, "seat-banana"), AGENTBOOK_URL: `http://127.0.0.1:${SEAT_PORT}`, AGENTBOOK_ENROLL_FILE: path.join(BASE, "enroll-banana"), AGENTBOOK_ENROLL_EVERY_MS: "200", AGENTBOOK_LINK_POLL_MS: "300" };
-for (const d of ["host", "seat-banana"]) {
+const seatEnv = { ...common, AGENTBOOK_PORT: String(SEAT_PORT), AGENTBOOK_HOME: path.join(BASE, "seat-quinn"), AGENTBOOK_URL: `http://127.0.0.1:${SEAT_PORT}`, AGENTBOOK_ENROLL_FILE: path.join(BASE, "enroll-quinn"), AGENTBOOK_ENROLL_EVERY_MS: "200", AGENTBOOK_LINK_POLL_MS: "300" };
+for (const d of ["host", "seat-quinn"]) {
   fs.mkdirSync(path.join(BASE, d, "cli"), { recursive: true });
   fs.writeFileSync(path.join(BASE, d, "cli", "gate.json"), JSON.stringify({ folders: [BASE] }));
 }
@@ -130,7 +130,7 @@ const deps: HelperDeps = {
 };
 fs.mkdirSync(path.dirname(SEATS), { recursive: true });
 fs.mkdirSync(SPOOL, { recursive: true });
-writeSeats({ machine: "boat-shop", seats: { herval: { uid: process.getuid(), port: HOST_PORT, added: new Date().toISOString() } } }, SEATS);
+writeSeats({ machine: "boat-shop", seats: { oscar: { uid: process.getuid(), port: HOST_PORT, added: new Date().toISOString() } } }, SEATS);
 const helper = setInterval(() => drain({ file: SEATS, spool: SPOOL, deps, ownerUid: process.getuid() }), 200);
 
 const key = makePasskey(-7, "phone");
@@ -141,62 +141,62 @@ const hub = spawnAgentbook({ env: hubEnv, stdio: ["ignore", "ignore", process.en
 let host: Agentbook | null = null;
 try {
   check(await until(async () => (await fetch(HUB + "/api/health").catch(() => null))?.ok), "a server starts");
-  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
-  const herval = person((setup.headers.get("set-cookie") || "").split(";")[0]);
+  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
+  const oscar = person((setup.headers.get("set-cookie") || "").split(";")[0]);
   const join = async (username: string) => {
     const r = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username }) });
     return person((r.headers.get("set-cookie") || "").split(";")[0]);
   };
-  const banana = await join("banana");
+  const quinn = await join("quinn");
   const carol = await join("carol");
-  const o = await herval.post("/api/passkeys/options");
-  await herval.post("/api/passkeys", { id: key.record.id, alg: key.record.alg, spki: key.record.spki, name: "phone", clientDataJSON: Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: o.challenge, origin })).toString("base64url") });
+  const o = await oscar.post("/api/passkeys/options");
+  await oscar.post("/api/passkeys", { id: key.record.id, alg: key.record.alg, spki: key.record.spki, name: "phone", clientDataJSON: Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: o.challenge, origin })).toString("base64url") });
 
   // ---------- the owner's machine, before it's shared ----------
-  const login = await herval.post("/api/devices/start", { name: "boat-shop" });
-  await herval.post("/api/devices/approve", { code: login.code, origin, rp_id: "localhost" });
-  Object.assign(hostEnv, { AGENTBOOK_HUB_TOKEN: (await herval.get(`/api/devices/poll?poll=${encodeURIComponent(login.poll)}`)).token });
+  const login = await oscar.post("/api/devices/start", { name: "boat-shop" });
+  await oscar.post("/api/devices/approve", { code: login.code, origin, rp_id: "localhost" });
+  Object.assign(hostEnv, { AGENTBOOK_HUB_TOKEN: (await oscar.get(`/api/devices/poll?poll=${encodeURIComponent(login.poll)}`)).token });
   host = spawnAgentbook({ env: hostEnv, stdio: ["ignore", "ignore", process.env.DEBUG ? "inherit" : "ignore"] });
-  const page = () => herval.get("/api/machines/boat-shop");
+  const page = () => oscar.get("/api/machines/boat-shop");
   check(await until(async () => (await page()).online, 15000), "the owner's agentbook-cli is on, in its seat");
   await until(async () => (await page()).seat, 10000);
-  check((await page()).seat === "herval" && (await page()).shares === false, "a machine that isn't shared says so: its page has how to share it, and no adding");
-  const early = await herval.post("/api/machines/boat-shop/people", { user: "banana" });
-  check(early.status === 409 && /seat share herval/.test(early.error || ""), `adding someone to it says what to run there first (${early.error})`);
+  check((await page()).seat === "oscar" && (await page()).shares === false, "a machine that isn't shared says so: its page has how to share it, and no adding");
+  const early = await oscar.post("/api/machines/boat-shop/people", { user: "quinn" });
+  check(early.status === 409 && /seat share oscar/.test(early.error || ""), `adding someone to it says what to run there first (${early.error})`);
   // root shares it: what proves an add is its owner's, written down where only root can change it.
-  fs.writeFileSync(path.join(path.dirname(SEATS), "box.json"), JSON.stringify({ owner: "herval", machine: "boat-shop", server: HUB, keys: [{ id: key.record.id, alg: key.record.alg, spki: key.record.spki }], origin, rp_id: "localhost", seen: {} }));
+  fs.writeFileSync(path.join(path.dirname(SEATS), "box.json"), JSON.stringify({ owner: "oscar", machine: "boat-shop", server: HUB, keys: [{ id: key.record.id, alg: key.record.alg, spki: key.record.spki }], origin, rp_id: "localhost", seen: {} }));
   check(await until(async () => (await page()).shares === true, 10000), "shared by root on the machine, its page takes people");
 
   // ---------- adding someone ----------
-  const asked = await herval.post("/api/machines/boat-shop/people", { user: "banana" });
-  check(asked.status === 428 && asked.sign?.kind === "members.change" && asked.sign.machine === "boat-shop" && asked.sign.user === "banana" && asked.keys?.[0] === key.record.id, "adding someone answers with what the owner's passkey signs: who, on which machine");
-  const forged = await herval.post("/api/machines/boat-shop/people", { user: "banana", signed: sign(asked.sign, makePasskey(-7, "not theirs")) });
+  const asked = await oscar.post("/api/machines/boat-shop/people", { user: "quinn" });
+  check(asked.status === 428 && asked.sign?.kind === "members.change" && asked.sign.machine === "boat-shop" && asked.sign.user === "quinn" && asked.keys?.[0] === key.record.id, "adding someone answers with what the owner's passkey signs: who, on which machine");
+  const forged = await oscar.post("/api/machines/boat-shop/people", { user: "quinn", signed: sign(asked.sign, makePasskey(-7, "not theirs")) });
   check(forged.status === 409 && /wasn't theirs/.test(forged.error || "") && !did.length && !(await page()).people.length, `signed by another key, the machine's helper refuses it, and nobody's added (${forged.error})`);
-  const other = await herval.post("/api/machines/boat-shop/people", { user: "banana", signed: sign({ ...asked.sign, user: "carol" }) });
+  const other = await oscar.post("/api/machines/boat-shop/people", { user: "quinn", signed: sign({ ...asked.sign, user: "carol" }) });
   check(other.status === 400 && !did.length, "what's signed for someone else isn't taken for this");
-  const added = await herval.post("/api/machines/boat-shop/people", { user: "banana", signed: sign(asked.sign) });
-  check(added.status === 200 && added.people?.[0]?.user === "banana" && added.people[0].state === "invited" && added.people[0].seated === true && did.join() === "add banana", `signed by the owner, their seat is made on the machine (${added.error || did.join()})`);
-  check((await herval.post("/api/machines/boat-shop/people", { user: "banana" })).status === 409 && (await herval.post("/api/machines/boat-shop/people", { user: "herval" })).status === 400 && (await herval.post("/api/machines/boat-shop/people", { user: "nobody-here" })).status === 404, "not twice, not yourself, and only someone who's here");
-  check((await banana.post("/api/machines/boat-shop/people", { user: "carol" })).status === 404, "only its owner adds people");
+  const added = await oscar.post("/api/machines/boat-shop/people", { user: "quinn", signed: sign(asked.sign) });
+  check(added.status === 200 && added.people?.[0]?.user === "quinn" && added.people[0].state === "invited" && added.people[0].seated === true && did.join() === "add quinn", `signed by the owner, their seat is made on the machine (${added.error || did.join()})`);
+  check((await oscar.post("/api/machines/boat-shop/people", { user: "quinn" })).status === 409 && (await oscar.post("/api/machines/boat-shop/people", { user: "oscar" })).status === 400 && (await oscar.post("/api/machines/boat-shop/people", { user: "nobody-here" })).status === 404, "not twice, not yourself, and only someone who's here");
+  check((await quinn.post("/api/machines/boat-shop/people", { user: "carol" })).status === 404, "only its owner adds people");
 
   // ---------- joining ----------
   const side = async (who) => (await who.get("/api/q/side")).data?.boxes || [];
-  const inv = (await side(banana))[0];
-  check(inv?.machine === "boat-shop" && inv.owner === "herval" && inv.state === "invited" && inv.seated === true && !(await side(carol)).length, "the one who was added sees it's shared with them; nobody else does");
+  const inv = (await side(quinn))[0];
+  check(inv?.machine === "boat-shop" && inv.owner === "oscar" && inv.state === "invited" && inv.seated === true && !(await side(carol)).length, "the one who was added sees it's shared with them; nobody else does");
   check((await carol.post(`/api/boxes/${inv.id}/join`)).status === 404, "someone who wasn't added can't join");
-  const joined = await banana.post(`/api/boxes/${inv.id}/join`);
-  check(joined.status === 200 && joined.machine === "boat-shop-banana" && did.includes("enroll banana") && did.includes("restart banana"), `joining makes their seat's login, which the helper puts in their home (${joined.error || joined.machine})`);
-  check(JSON.parse(enrolled || "{}").server === HUB && JSON.parse(enrolled || "{}").name === "boat-shop-banana", "for the machine's own server");
-  const theirs = () => banana.get("/api/machines/boat-shop-banana");
+  const joined = await quinn.post(`/api/boxes/${inv.id}/join`);
+  check(joined.status === 200 && joined.machine === "boat-shop-quinn" && did.includes("enroll quinn") && did.includes("restart quinn"), `joining makes their seat's login, which the helper puts in their home (${joined.error || joined.machine})`);
+  check(JSON.parse(enrolled || "{}").server === HUB && JSON.parse(enrolled || "{}").name === "boat-shop-quinn", "for the machine's own server");
+  const theirs = () => quinn.get("/api/machines/boat-shop-quinn");
   check(await until(async () => (await theirs()).online, 20000), "their own agentbook-cli takes it and is On, as a machine of theirs");
-  check((await herval.get("/api/machines/boat-shop-banana")).status === 404, "which is theirs, not the owner's");
+  check((await oscar.get("/api/machines/boat-shop-quinn")).status === 404, "which is theirs, not the owner's");
   const people = (await page()).people;
-  check(people[0]?.state === "joined" && people[0].machine === "boat-shop-banana" && people[0].online === true, "the owner's page says they joined, and that they're on");
-  check((await banana.post(`/api/boxes/${inv.id}/join`)).status === 409, "joining twice does nothing");
+  check(people[0]?.state === "joined" && people[0].machine === "boat-shop-quinn" && people[0].online === true, "the owner's page says they joined, and that they're on");
+  check((await quinn.post(`/api/boxes/${inv.id}/join`)).status === 409, "joining twice does nothing");
 
   // ---------- one box: one sandbox, one bill ----------
-  await herval.post("/api/connectors", { kind: "boat", api_key: boat.key });
-  const linked = await herval.post("/api/machines/boat-shop/cloud", { connector: "boat", sandbox: SANDBOX });
+  await oscar.post("/api/connectors", { kind: "boat", api_key: boat.key });
+  const linked = await oscar.post("/api/machines/boat-shop/cloud", { connector: "boat", sandbox: SANDBOX });
   check(linked.status === 200, "the owner links the machine to its sandbox");
   const stops = () => boat.calls.filter((c) => c.method === "PATCH" && c.path === `/sandboxes/${SANDBOX}`).map((c) => c.body?.ttlSeconds);
   check(await until(() => stops().at(-1) === 900, 15000), `with everyone idle, its sandbox's auto-stop is the idle minutes (${stops()})`);
@@ -204,41 +204,41 @@ try {
     const m = await theirs();
     return m.cloud?.shared ? m : null;
   }, 10000);
-  check(seen?.cloud?.shared?.machine === "boat-shop" && seen.cloud.shared.owner === "herval" && !seen.cloud.made && !seen.cloud.connector, "the member's seat says whose machine and sandbox it's on, and nothing of the owner's connector");
-  check((await banana.get("/api/machines/boat-shop-banana/cloud/usage")).status === 409 && (await banana.post("/api/machines/boat-shop-banana/cloud", {})).status === 200 && (await herval.get("/api/machines/boat-shop")).cloud?.sandbox === SANDBOX, "and can't read its bill or unlink it");
+  check(seen?.cloud?.shared?.machine === "boat-shop" && seen.cloud.shared.owner === "oscar" && !seen.cloud.made && !seen.cloud.connector, "the member's seat says whose machine and sandbox it's on, and nothing of the owner's connector");
+  check((await quinn.get("/api/machines/boat-shop-quinn/cloud/usage")).status === 409 && (await quinn.post("/api/machines/boat-shop-quinn/cloud", {})).status === 200 && (await oscar.get("/api/machines/boat-shop")).cloud?.sandbox === SANDBOX, "and can't read its bill or unlink it");
   turn(seatEnv, "b1", 950001, "wren", "stock the shelves", { end: false });
   check(await until(() => stops().at(-1) === 8 * 3600, 15000), "a member's turn keeps the whole machine up: busy hours, while the owner is idle");
   hook(seatEnv, "Stop", { session_id: "b1", last_assistant_message: "Stocked." }, { AGENTBOOK_PID: "950001", AGENTBOOK_LABEL: "wren" });
   check(await until(() => stops().at(-1) === 900, 15000), "and once nobody's busy, it's back to the idle minutes");
 
   // ---------- each person's own secrets, in their own home ----------
-  const sec = await herval.post("/api/machines/boat-shop/secrets", { name: "OPENAI_API_KEY", value: "sk-seat-secret-1" });
+  const sec = await oscar.post("/api/machines/boat-shop/secrets", { name: "OPENAI_API_KEY", value: "sk-seat-secret-1" });
   check(sec.status === 200 && sec.secrets?.join() === "OPENAI_API_KEY", `a secret you set on your seat goes to your own agentbook-cli there (${sec.error || sec.secrets})`);
   const kept = path.join(BASE, "host", "cli", "secrets.json");
   check(JSON.parse(fs.readFileSync(kept, "utf8")).OPENAI_API_KEY === "sk-seat-secret-1" && (fs.statSync(kept).mode & 0o777) === 0o600, "which keeps it in your home there, yours alone to read");
   check(await until(async () => (await page()).secrets?.join() === "OPENAI_API_KEY", 8000), "its page has the secret's name");
   const serverData = fs.readdirSync(path.join(BASE, "hub", "server"), { recursive: true }).filter((f) => /\.(db|db-wal|json|log)$/.test(String(f))).some((f) => fs.readFileSync(path.join(BASE, "hub", "server", String(f))).includes("sk-seat-secret-1"));
-  check(!JSON.stringify([await page(), await herval.get("/api/q/side")]).includes("sk-seat-secret-1") && !serverData, "and its value is nowhere on agentbook-server: not in an answer, not in its data");
-  check((await herval.post("/api/machines/boat-shop/secrets", { name: "PATH", value: "/tmp" })).status === 400 && (await herval.post("/api/machines/boat-shop/secrets", { name: "LD_PRELOAD", value: "x" })).status === 400, "a name that would change what runs there is turned down");
-  check((await banana.post("/api/machines/boat-shop/secrets", { name: "X", value: "y" })).status === 404 && (await herval.post("/api/machines/hub/secrets", { name: "X", value: "y" })).status === 409, "only on a seat, and only your own");
-  const gone = await herval.post("/api/machines/boat-shop/secrets", { name: "OPENAI_API_KEY" });
+  check(!JSON.stringify([await page(), await oscar.get("/api/q/side")]).includes("sk-seat-secret-1") && !serverData, "and its value is nowhere on agentbook-server: not in an answer, not in its data");
+  check((await oscar.post("/api/machines/boat-shop/secrets", { name: "PATH", value: "/tmp" })).status === 400 && (await oscar.post("/api/machines/boat-shop/secrets", { name: "LD_PRELOAD", value: "x" })).status === 400, "a name that would change what runs there is turned down");
+  check((await quinn.post("/api/machines/boat-shop/secrets", { name: "X", value: "y" })).status === 404 && (await oscar.post("/api/machines/hub/secrets", { name: "X", value: "y" })).status === 409, "only on a seat, and only your own");
+  const gone = await oscar.post("/api/machines/boat-shop/secrets", { name: "OPENAI_API_KEY" });
   check(gone.status === 200 && !gone.secrets?.length && !("OPENAI_API_KEY" in JSON.parse(fs.readFileSync(kept, "utf8"))), "and it's taken away the same way");
 
   // ---------- who sees the threads on it ----------
   turn(hostEnv, "h1", 950002, "kite", "count the till");
   const sees = async (who, id) => (await who.get(`/api/sessions/${id}`)).status === 200;
-  check(await until(() => sees(herval, "h1"), 10000), "the owner has a thread on it");
-  check((await until(() => sees(banana, "h1"), 10000)) === true, "someone on the machine sees it");
-  check((await until(() => sees(herval, "b1"), 10000)) === true, "and the owner sees theirs");
+  check(await until(() => sees(oscar, "h1"), 10000), "the owner has a thread on it");
+  check((await until(() => sees(quinn, "h1"), 10000)) === true, "someone on the machine sees it");
+  check((await until(() => sees(oscar, "b1"), 10000)) === true, "and the owner sees theirs");
   check(!(await sees(carol, "h1")) && !(await sees(carol, "b1")), "someone who isn't on it sees neither");
-  const priv = await herval.post("/api/sessions/h1/visibility", { visibility: "private" });
-  check(priv.status === 200 && !(await sees(banana, "h1")) && (await sees(herval, "h1")), "a thread made Private stays its owner's");
+  const priv = await oscar.post("/api/sessions/h1/visibility", { visibility: "private" });
+  check(priv.status === 200 && !(await sees(quinn, "h1")) && (await sees(oscar, "h1")), "a thread made Private stays its owner's");
 
   // ---------- the code is shared, so a thread gets a worktree of its own ----------
   spawnSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "start"]);
-  const agents = (await stateOf(herval.get)).agents || [];
+  const agents = (await stateOf(oscar.get)).agents || [];
   const claude = agents.find((a) => a.machine === "boat-shop" && (a.kind === "claude-code" || /claude/.test(a.id)))?.id;
-  const started = await herval.post("/api/launch", { prompt: "Add the cart page", root: project, agent: claude });
+  const started = await oscar.post("/api/launch", { prompt: "Add the cart page", root: project, agent: claude });
   check(started.status === 200 && started.making === true && /^worktree-/.test(started.branch || ""), `a thread started in the shared code, with no branch picked, works in a new worktree (${started.error || started.branch})`);
   check(await until(() => fs.existsSync(path.join(project, ".claude", "worktrees", "add-the-cart-page")), 10000), "which is made beside everyone's checkout, and leaves it on its branch");
 
@@ -248,23 +248,23 @@ try {
   seat.kill();
   boat.sandboxes.get(SANDBOX).state = "archived";
   check(await until(async () => (await theirs()).online === false, 20000), "its sandbox stops: everyone's seat goes off");
-  const msg = await banana.post("/api/sessions/b1/messages", { text: "and the back room" });
+  const msg = await quinn.post("/api/sessions/b1/messages", { text: "and the back room" });
   check(msg.queued && (await until(() => resumes() === 1, 6000)), "a member's message wakes it, with the owner's boat key");
   host = spawnAgentbook({ env: hostEnv, stdio: ["ignore", "ignore", "ignore"] });
   seat = spawnTied(process.execPath, [path.join(ROOT, "cli", "main.mjs"), "run"], { env: seatEnv, stdio: "ignore" });
   check(await until(async () => (await theirs()).online && (await page()).online, 20000), "and everyone's back");
 
   // ---------- taking someone off ----------
-  const off = await herval.post("/api/machines/boat-shop/people", { user: "banana", remove: true });
-  check(off.status === 200 && !off.people.length && did.includes("remove banana"), `taking them off needs no signature, and removes their seat on the machine (${off.error || "removed"})`);
-  check(await until(async () => (await banana.get("/api/machines/boat-shop-banana")).online !== true, 15000), "their seat's login here is gone");
-  check(!(await side(banana)).length && !(await sees(banana, "h1")), "and the machine isn't shared with them any more");
-  await herval.post("/api/sessions/h1/visibility", { visibility: "" });
-  check(!(await sees(banana, "h1")), "so they don't see its threads");
+  const off = await oscar.post("/api/machines/boat-shop/people", { user: "quinn", remove: true });
+  check(off.status === 200 && !off.people.length && did.includes("remove quinn"), `taking them off needs no signature, and removes their seat on the machine (${off.error || "removed"})`);
+  check(await until(async () => (await quinn.get("/api/machines/boat-shop-quinn")).online !== true, 15000), "their seat's login here is gone");
+  check(!(await side(quinn)).length && !(await sees(quinn, "h1")), "and the machine isn't shared with them any more");
+  await oscar.post("/api/sessions/h1/visibility", { visibility: "" });
+  check(!(await sees(quinn, "h1")), "so they don't see its threads");
 
   // ---------- turning an invitation down ----------
-  const again = await herval.post("/api/machines/boat-shop/people", { user: "carol" });
-  await herval.post("/api/machines/boat-shop/people", { user: "carol", signed: sign(again.sign) });
+  const again = await oscar.post("/api/machines/boat-shop/people", { user: "carol" });
+  await oscar.post("/api/machines/boat-shop/people", { user: "carol", signed: sign(again.sign) });
   const inv2 = (await side(carol))[0];
   const left = await carol.post(`/api/boxes/${inv2?.id}/leave`);
   check(inv2?.state === "invited" && left.status === 200 && !(await side(carol)).length && (await until(() => did.includes("remove carol"), 8000)) && !(await page()).people.length, "someone invited turns it down: they're off, and their seat is removed");
@@ -272,8 +272,8 @@ try {
   // ---------- added while the machine is off: their seat is made when it's back, and then they can join ----------
   host.kill();
   check(await until(async () => (await page()).online === false, 20000), "the machine goes off");
-  const late = await herval.post("/api/machines/boat-shop/people", { user: "carol" });
-  const queued = await herval.post("/api/machines/boat-shop/people", { user: "carol", signed: sign(late.sign) });
+  const late = await oscar.post("/api/machines/boat-shop/people", { user: "carol" });
+  const queued = await oscar.post("/api/machines/boat-shop/people", { user: "carol", signed: sign(late.sign) });
   check(queued.status === 200 && queued.queued === true && queued.people?.[0]?.seated === false && (await side(carol))[0]?.seated === false, "someone added while it's off is invited, with their seat still to make");
   const before = did.filter((x) => x === "add carol").length;
   host = spawnAgentbook({ env: hostEnv, stdio: ["ignore", "ignore", "ignore"] });
@@ -293,15 +293,15 @@ try {
   try {
     // Confirmed with the passkey, on the page's own address, as the page does it.
     const confirm = async (p: string, body: Record<string, unknown> = {}) => {
-      const first = await herval.post(p, body, { origin: HUB });
-      return first.status === 428 && first.sign ? herval.post(p, { ...body, signed: { envelope: first.sign, sig: signPayload(key, first.sign, { origin: HUB, rpId: "127.0.0.1" }) } }, { origin: HUB }) : first;
+      const first = await oscar.post(p, body, { origin: HUB });
+      return first.status === 428 && first.sign ? oscar.post(p, { ...body, signed: { envelope: first.sign, sig: signPayload(key, first.sign, { origin: HUB, rpId: "127.0.0.1" }) } }, { origin: HUB }) : first;
     };
     boat.set({ setup: { status: "done", log: "::step agentbook 9.9\n::ok 1\n::end ok 2\n" } });
     const made = await confirm("/api/cloud/machines", { connector: "boat", name: "boat-two", origin, rp_id: "localhost" });
     check(made.status === 200 && made.machine === "boat-two", `the owner makes a cloud machine (${made.error || made.machine})`);
     await until(() => created.some((c) => c.body?.name === "boat-two"), 5000);
     const sent = created.find((c) => c.body?.name === "boat-two")?.body;
-    check(/seat claim 'herval' --machine 'boat-two'/.test(sent?.setupScript || ""), "its setup makes their seat there");
+    check(/seat claim 'oscar' --machine 'boat-two'/.test(sent?.setupScript || ""), "its setup makes their seat there");
     const login = JSON.parse(sent?.files?.[0]?.content || "{}");
     check(login.pin?.keys?.[0]?.id === key.record.id && login.pin.origin === origin && login.pin.rp_id === "localhost", "and its login carries their passkeys, for root there to write down before anything of theirs runs");
     const GATE2 = "mTESTTWO00000000";
@@ -310,24 +310,24 @@ try {
     fs.mkdirSync(path.dirname(SEATS2), { recursive: true });
     fs.writeFileSync(path.join(BASE, "two", "cli", "gate.json"), JSON.stringify({ machine: GATE2 }));
     fs.writeFileSync(path.join(BASE, "two", "enroll"), sent.files[0].content);
-    writeSeats({ machine: "boat-two", seats: { herval: { uid: process.getuid(), port: TWO_PORT, added: new Date().toISOString() } } }, SEATS2);
-    fs.writeFileSync(path.join(path.dirname(SEATS2), "box.json"), JSON.stringify({ owner: "herval", machine: "boat-two", server: HUB, keys: login.pin.keys.map(({ id, alg, spki }) => ({ id, alg, spki })), origin: login.pin.origin, rp_id: login.pin.rp_id, gate: GATE2, admin: "user", seen: {} }));
+    writeSeats({ machine: "boat-two", seats: { oscar: { uid: process.getuid(), port: TWO_PORT, added: new Date().toISOString() } } }, SEATS2);
+    fs.writeFileSync(path.join(path.dirname(SEATS2), "box.json"), JSON.stringify({ owner: "oscar", machine: "boat-two", server: HUB, keys: login.pin.keys.map(({ id, alg, spki }) => ({ id, alg, spki })), origin: login.pin.origin, rp_id: login.pin.rp_id, gate: GATE2, admin: "user", seen: {} }));
     const twoEnv = { ...common, AGENTBOOK_PORT: String(TWO_PORT), AGENTBOOK_HOME: path.join(BASE, "two"), AGENTBOOK_URL: `http://127.0.0.1:${TWO_PORT}`, AGENTBOOK_ENROLL_FILE: path.join(BASE, "two", "enroll"), AGENTBOOK_ENROLL_EVERY_MS: "200", AGENTBOOK_LINK_POLL_MS: "300", AGENTBOOK_SEATS_FILE: SEATS2, AGENTBOOK_SEATS_SPOOL: SPOOL2, AGENTBOOK_WORK_DIR: path.join(BASE, "dev") };
     two = spawnTied(process.execPath, [path.join(ROOT, "cli", "main.mjs"), "run"], { env: twoEnv, stdio: ["ignore", "ignore", process.env.DEBUG ? "inherit" : "ignore"] });
-    const page2 = () => herval.get("/api/machines/boat-two");
+    const page2 = () => oscar.get("/api/machines/boat-two");
     check(await until(async () => (await page2()).online, 20000), "it starts, logged in from the file it was made with");
-    check(await until(async () => (await page2()).shares === true, 10000) && (await page2()).seat === "herval", "in its owner's seat, and shared already: its page takes people, with nothing to run there first");
-    const asked2 = await herval.post("/api/machines/boat-two/people", { user: "banana" });
-    const added2 = await herval.post("/api/machines/boat-two/people", { user: "banana", signed: sign(asked2.sign) });
-    check(added2.status === 200 && did.filter((x) => x === "add banana").length > 0 && added2.people?.[0]?.user === "banana", `someone added to it gets their seat there (${added2.error || "added"})`);
+    check(await until(async () => (await page2()).shares === true, 10000) && (await page2()).seat === "oscar", "in its owner's seat, and shared already: its page takes people, with nothing to run there first");
+    const asked2 = await oscar.post("/api/machines/boat-two/people", { user: "quinn" });
+    const added2 = await oscar.post("/api/machines/boat-two/people", { user: "quinn", signed: sign(asked2.sign) });
+    check(added2.status === 200 && did.filter((x) => x === "add quinn").length > 0 && added2.people?.[0]?.user === "quinn", `someone added to it gets their seat there (${added2.error || "added"})`);
     // An Update: its seat has no sudo, so the script goes to the helper, with the command as its owner signed it.
     const build = await confirm("/api/images/basic/build");
-    check(build.status === 200 && (await until(async () => (await herval.get("/api/images")).images?.find((i) => i.id === "basic")?.built?.v === 1, 15000)), `its image gets a built version (${build.error || "built"})`);
+    check(build.status === 200 && (await until(async () => (await oscar.get("/api/images")).images?.find((i) => i.id === "basic")?.built?.v === 1, 15000)), `its image gets a built version (${build.error || "built"})`);
     await until(async () => (await page2()).cloud?.setting === false, 10000);
-    const up0 = await herval.post("/api/machines/boat-two/cloud/update");
+    const up0 = await oscar.post("/api/machines/boat-two/cloud/update");
     check(up0.status === 428 && up0.sign?.kind === "cloud.setup" && up0.sign.machine === GATE2, `Update comes back as what to sign, for this machine (${up0.status} ${up0.error || ""})`);
-    const up = await herval.post("/api/machines/boat-two/cloud/update", { signed: sign(up0.sign) });
-    check(up.status === 200 && up.started === true && ran.length === 1 && ran[0].admin === "user" && ran[0].owner === "herval" && /step 'agentbook /.test(ran[0].script) && !/seat claim/.test(ran[0].script), `signed, the machine's helper takes it and runs the image's script as the sandbox's own user (${up.error || ran.length})`);
+    const up = await oscar.post("/api/machines/boat-two/cloud/update", { signed: sign(up0.sign) });
+    check(up.status === 200 && up.started === true && ran.length === 1 && ran[0].admin === "user" && ran[0].owner === "oscar" && /step 'agentbook /.test(ran[0].script) && !/seat claim/.test(ran[0].script), `signed, the machine's helper takes it and runs the image's script as the sandbox's own user (${up.error || ran.length})`);
     fs.writeFileSync(path.join(path.dirname(SPOOL2), "setup.log"), "::step agentbook 9.9\n::ok 1\n::end ok 2\n");
     check(await until(async () => (await page2()).cloud?.v === 1, 15000), "and once the script ends well, the machine is on that version");
   } finally {

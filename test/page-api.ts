@@ -165,7 +165,7 @@ try {
     } catch {}
     await sleep(100);
   }
-  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
 
   const transcript = path.join(HOME, "t-a.jsonl");
@@ -261,7 +261,7 @@ try {
   await until(() => evil.closed && nobody.closed);
   check(evil.closed && !evil.events.length, "another site can't open one with your sign-in");
   check(nobody.closed === 4401 && !nobody.events.length, "and one without a sign-in is told to sign in");
-  const again = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const again = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const leaving = socket(again.cookie, { live: "ws-page-00004" });
   await until(() => leaving.id);
   await again.post("/api/auth/logout");
@@ -280,7 +280,7 @@ try {
   // ---------- someone else ----------
   check((await alice.get(`/api/q/thread/sess-a?live=${hers.id}`)).status === 404, "someone else asking for a private thread gets a 404");
   // Public is for its owner's contacts.
-  await alice.post("/api/people/herval/contact", { act: "ask" });
+  await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
   await owner.post("/api/agents/claude/visibility", { visibility: "public" });
   const hq = await alice.get(`/api/q/thread/sess-a?live=${hers.id}`);

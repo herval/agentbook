@@ -79,9 +79,9 @@ check(toolTitle("read", { path: "src/a.ts" }, "/w/shop") === "Read src/a.ts", "i
 
 const tool = (more: Partial<Step>): Step => ({ id: "x", kind: "tool", ...more });
 check(same(namedOf(tool({ title: "Read web/components/thread/Live.tsx", path: "/w/shop/web/components/thread/Live.tsx" })), { verb: "Read", name: "Live.tsx", dir: "web/components/thread", page: false }), "a file in the thread's folder: its name, then its folder as the title has it");
-check(same(namedOf(tool({ title: "Read /Users/herval/.claude/jobs/9bc108d0/tmp/shots/term-1.png", path: "/Users/herval/.claude/jobs/9bc108d0/tmp/shots/term-1.png" })), { verb: "Read", name: "term-1.png", dir: "…/9bc108d0/tmp/shots", page: false }), "one elsewhere: its last three folders");
-check(same(namedOf(tool({ title: "Read /Users/herval/notes/a.md", path: "/Users/herval/notes/a.md" })), { verb: "Read", name: "a.md", dir: "~/notes", page: false }), "home as ~");
-const long = "/Users/herval/.claude/jobs/9bc108d0/tmp/some/very/deep/folder/that/goes/on/and/on/shots/term-1.png";
+check(same(namedOf(tool({ title: "Read /Users/oscar/.claude/jobs/9bc108d0/tmp/shots/term-1.png", path: "/Users/oscar/.claude/jobs/9bc108d0/tmp/shots/term-1.png" })), { verb: "Read", name: "term-1.png", dir: "…/9bc108d0/tmp/shots", page: false }), "one elsewhere: its last three folders");
+check(same(namedOf(tool({ title: "Read /Users/oscar/notes/a.md", path: "/Users/oscar/notes/a.md" })), { verb: "Read", name: "a.md", dir: "~/notes", page: false }), "home as ~");
+const long = "/Users/oscar/.claude/jobs/9bc108d0/tmp/some/very/deep/folder/that/goes/on/and/on/shots/term-1.png";
 check(same(namedOf(tool({ title: `Read ${long.slice(0, 68)}…`, path: long })), { verb: "Read", name: "term-1.png", dir: "…/and/on/shots", page: false }), "and one the title had to cut");
 check(same(namedOf(tool({ title: "Edit a.ts", path: "/w/a.ts" })), { verb: "Edit", name: "a.ts", dir: "", page: false }), "one at the top of its folder: no folder");
 check(same(namedOf(tool({ title: "Open localhost:5181", url: "http://localhost:5181/", page: "dashy · smoke dashboard" })), { verb: "Open", name: "dashy · smoke dashboard", dir: "localhost:5181", page: true }), "a page with a title: the title, then its host");

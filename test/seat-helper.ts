@@ -34,9 +34,9 @@ const key = makePasskey(-7, "phone");
 const other = makePasskey(-7, "someone else's");
 fs.mkdirSync(path.dirname(FILE), { recursive: true });
 fs.mkdirSync(SPOOL, { recursive: true });
-writeSeats({ machine: "boat-shop", seats: { herval: { uid: process.getuid(), port: 4321, added: new Date().toISOString() } } }, FILE);
+writeSeats({ machine: "boat-shop", seats: { oscar: { uid: process.getuid(), port: 4321, added: new Date().toISOString() } } }, FILE);
 const box = () => readBox(FILE);
-fs.writeFileSync(path.join(path.dirname(FILE), "box.json"), JSON.stringify({ owner: "herval", machine: "boat-shop", server: "https://app.agentbook.test", keys: [{ id: key.record.id, alg: key.record.alg, spki: key.record.spki }], origin, rp_id: "app.agentbook.test", seen: {} }));
+fs.writeFileSync(path.join(path.dirname(FILE), "box.json"), JSON.stringify({ owner: "oscar", machine: "boat-shop", server: "https://app.agentbook.test", keys: [{ id: key.record.id, alg: key.record.alg, spki: key.record.spki }], origin, rp_id: "app.agentbook.test", seen: {} }));
 
 // What touches the machine, stood in: seats in seats.json, homes under BASE.
 const did: string[] = [];
@@ -67,11 +67,11 @@ const signed = (e, by = key) => ({ kind: "members.change", change: { envelope: e
 const add = (user, extra = {}) => ({ v: 1, kind: "members.change", machine: "boat-shop", user, at: new Date().toISOString(), ...extra });
 const ask = (req) => handle(req, box(), { file: FILE, deps });
 
-check(box()?.owner === "herval" && sharesHere("herval", { file: FILE, spool: SPOOL }) && !sharesHere("banana", { file: FILE, spool: SPOOL }), "a shared machine has an owner, whose seat is the one that asks the helper");
+check(box()?.owner === "oscar" && sharesHere("oscar", { file: FILE, spool: SPOOL }) && !sharesHere("quinn", { file: FILE, spool: SPOOL }), "a shared machine has an owner, whose seat is the one that asks the helper");
 
 // ---------- adding ----------
-const a1 = ask(signed(add("banana")));
-check(a1.ok && a1.added && did.join() === "add banana" && readSeats(FILE).seats.banana, "an add its owner's passkey signed makes the seat");
+const a1 = ask(signed(add("quinn")));
+check(a1.ok && a1.added && did.join() === "add quinn" && readSeats(FILE).seats.quinn, "an add its owner's passkey signed makes the seat");
 check(/wasn't theirs/.test(ask({ kind: "members.change", change: { envelope: add("carol") } }).error || ""), "one that isn't signed doesn't");
 check(/wasn't theirs/.test(ask(signed(add("carol"), other)).error || ""), "nor one signed by someone else's passkey");
 const moved = signed(add("carol"));
@@ -79,9 +79,9 @@ moved.change.envelope.user = "dave";
 check(/wasn't theirs/.test(ask(moved).error || "") && !readSeats(FILE).seats.dave, "nor one signed for another person");
 check(/not for boat-shop/.test(ask(signed(add("carol", { machine: "boat-other" }))).error || ""), "nor one signed for another machine");
 check(/too long ago/.test(ask(signed(add("carol", { at: new Date(Date.now() - 2 * 86400e3).toISOString() }))).error || "") && /too long ago|hasn't come/.test(ask(signed(add("carol", { at: new Date(Date.now() + 3600e3).toISOString() }))).error || ""), "nor one signed days ago, or for later");
-check(/owns this machine/.test(ask(signed(add("herval"))).error || "") && /owns this machine/.test(ask({ kind: "members.change", change: { envelope: add("herval", { remove: true }) } }).error || ""), "the owner's own seat is never added or removed this way");
+check(/owns this machine/.test(ask(signed(add("oscar"))).error || "") && /owns this machine/.test(ask({ kind: "members.change", change: { envelope: add("oscar", { remove: true }) } }).error || ""), "the owner's own seat is never added or removed this way");
 check(/can't be a Linux user's name/.test(ask(signed(add("../etc"))).error || "") && /can't be a Linux user's name|has for itself/.test(ask(signed(add("root"))).error || ""), "a name that can't be a seat's is turned down");
-check(did.join() === "add banana", "none of those touched the machine");
+check(did.join() === "add quinn", "none of those touched the machine");
 
 // ---------- removing, and an old add that arrives after ----------
 const old = signed(add("carol", { at: new Date(Date.now() - 60e3).toISOString() }));
@@ -93,12 +93,12 @@ check(ask(signed(add("carol"))).ok && readSeats(FILE).seats.carol, "a new one it
 check(ask({ kind: "members.change", change: { envelope: add("zed", { remove: true }) } }).removed === false, "taking off someone who isn't on it does nothing");
 
 // ---------- a member's login ----------
-const e1 = ask({ kind: "members.enroll", user: "banana", enroll: { server: "https://evil.test", name: "boat-shop-banana", poll: "p-123" } });
-const file = path.join(BASE, "home", "banana", ".agentbook-enroll");
+const e1 = ask({ kind: "members.enroll", user: "quinn", enroll: { server: "https://evil.test", name: "boat-shop-quinn", poll: "p-123" } });
+const file = path.join(BASE, "home", "quinn", ".agentbook-enroll");
 const put = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
-check(e1.ok && put.poll === "p-123" && put.name === "boat-shop-banana" && did.includes("restart banana"), "a login for a member goes into their seat's home, and their agentbook-cli starts again to take it");
+check(e1.ok && put.poll === "p-123" && put.name === "boat-shop-quinn" && did.includes("restart quinn"), "a login for a member goes into their seat's home, and their agentbook-cli starts again to take it");
 check(put.server === "https://app.agentbook.test", "for this machine's own server, whatever the request names");
-check(/no seat here/.test(ask({ kind: "members.enroll", user: "zed", enroll: { poll: "p" } }).error || "") && /owns this machine/.test(ask({ kind: "members.enroll", user: "herval", enroll: { poll: "p" } }).error || ""), "only into a seat that exists, and never the owner's");
+check(/no seat here/.test(ask({ kind: "members.enroll", user: "zed", enroll: { poll: "p" } }).error || "") && /owns this machine/.test(ask({ kind: "members.enroll", user: "oscar", enroll: { poll: "p" } }).error || ""), "only into a seat that exists, and never the owner's");
 check(/Nothing else/.test(ask({ kind: "run", cmd: "id" }).error || ""), "the helper does nothing else");
 
 // ---------- the spool ----------
@@ -129,7 +129,7 @@ const GATE = "mTESTGATE0000000";
 // The whole command, as the page has the owner's passkey sign it for this machine.
 const update = (extra = {}, by = key) => {
   const now = Date.now();
-  const c = { v: 1, machine: GATE, cid: `s${Math.random().toString(36).slice(2, 14)}`, kind: "cloud.setup", args: { script: "echo updated\n", v: 2 }, by: "herval", at: new Date(now).toISOString(), expires: new Date(now + 300e3).toISOString(), ...extra };
+  const c = { v: 1, machine: GATE, cid: `s${Math.random().toString(36).slice(2, 14)}`, kind: "cloud.setup", args: { script: "echo updated\n", v: 2 }, by: "oscar", at: new Date(now).toISOString(), expires: new Date(now + 300e3).toISOString(), ...extra };
   return { kind: "cloud.setup", command: by ? { ...c, sig: signPayload(by, envelope(c), { origin, rpId: "app.agentbook.test" }) } : c };
 };
 check(/isn't one agentbook made/.test(ask(update()).error || ""), "a machine shared by hand runs no image's script: nobody said who it would run as");
@@ -138,7 +138,7 @@ fs.writeFileSync(boxFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(boxFile
 did.length = 0;
 const u1 = update();
 const ran = ask(u1);
-check(ran.ok && ran.started && ran.v === 2 && did.join() === "setup as user for herval: echo updated\n", `an Update its owner's passkey signed runs its script, as the sandbox's own user (${ran.error || "ok"})`);
+check(ran.ok && ran.started && ran.v === 2 && did.join() === "setup as user for oscar: echo updated\n", `an Update its owner's passkey signed runs its script, as the sandbox's own user (${ran.error || "ok"})`);
 check(/ran already/.test(ask(u1).error || "") && did.length === 1, "the same signed Update doesn't run twice");
 check(/wasn't theirs/.test(ask(update({}, null)).error || "") && /wasn't theirs/.test(ask(update({}, other)).error || ""), "one that isn't signed, or is signed by someone else's passkey, doesn't run");
 const swapped = update();
@@ -312,7 +312,7 @@ else {
     // An Update: the helper runs the script its owner signed, as the sandbox's own user.
     const cmd = (script, by = key) => {
       const now = Date.now();
-      const c = { v: 1, machine: bx.gate, cid: `s${Math.random().toString(36).slice(2, 14)}`, kind: "cloud.setup", args: { script, v: 3 }, by: "herval", at: new Date(now).toISOString(), expires: new Date(now + 300e3).toISOString() };
+      const c = { v: 1, machine: bx.gate, cid: `s${Math.random().toString(36).slice(2, 14)}`, kind: "cloud.setup", args: { script, v: 3 }, by: "oscar", at: new Date(now).toISOString(), expires: new Date(now + 300e3).toISOString() };
       return { kind: "cloud.setup", command: by ? { ...c, sig: signPayload(by, envelope(c), { origin, rpId: "app.agentbook.test" }) } : c };
     };
     const slog = "/var/lib/agentbook/setup.log";

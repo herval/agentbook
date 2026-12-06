@@ -49,10 +49,10 @@ const boat = await startBoat({ sandboxes: [{ id: SANDBOX, name: "shop", state: "
 
 const common = { ...process.env, AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_TERMINAL: "0", AGENTBOOK_RUNTIME_MS: "300", CLAUDE_CONFIG_DIR: path.join(BASE, "claude") };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_HUB_TOKEN", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL"]) delete common[k];
-// GitHub, where herval's token reads his private repo.
-const TOKEN = "github_pat_herval_0123456789";
+// GitHub, where oscar's token reads his private repo.
+const TOKEN = "github_pat_oscar_0123456789";
 const GH_FILE = path.join(BASE, "github.json");
-fs.writeFileSync(GH_FILE, JSON.stringify({ tokens: { [TOKEN]: { login: "herval", name: "Herval", repos: ["herval/secret"] } }, repos: { "herval/secret": { private: true, pushedAt: new Date().toISOString(), pulls: [] } } }));
+fs.writeFileSync(GH_FILE, JSON.stringify({ tokens: { [TOKEN]: { login: "oscar", name: "Oscar", repos: ["oscar/secret"] } }, repos: { "oscar/secret": { private: true, pushedAt: new Date().toISOString(), pulls: [] } } }));
 const site = await startGitHub({ ghFile: GH_FILE });
 const GITCONFIG = path.join(BASE, "box-gitconfig");
 // gh: agentbook's own goes in SHIMS, ahead of "the real one" on PATH, which here only says what it was run with.
@@ -106,7 +106,7 @@ const helperLine = () => spawnSync("git", ["config", "--global", "--get-all", "c
 const hub = serve(hubEnv);
 try {
   check(await healthy(HUB), "a server starts");
-  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
   const asked = await post(HUB, "/api/devices/start", { name: "boat-shop" });
   await post(HUB, "/api/devices/approve", { code: asked.code });

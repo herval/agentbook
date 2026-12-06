@@ -40,7 +40,7 @@ check(checkCommand({ cid: "c1", kind: "post.stop", args: { post: "p1" } }) === n
 
 // ---------- the server's side: ops once each, each machine its own ----------
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-protocol-"));
-const users = { u1: { id: "u1", username: "herval" }, u2: { id: "u2", username: "alice" } };
+const users = { u1: { id: "u1", username: "oscar" }, u2: { id: "u2", username: "alice" } };
 const accounts = { byId: (id) => users[id] || null, deviceById: () => null };
 const relay = createRelay({ home: HOME, accounts });
 try {

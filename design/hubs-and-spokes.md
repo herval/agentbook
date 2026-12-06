@@ -15,7 +15,7 @@ The point of a spoke is a box you trust less than your own laptop: a sandbox VM,
 
 ## Everything belongs to a machine
 
-herval, 2026-12-05: "Pages, routines, everything else should always be associated with the machine." So every record has one machine, and one rule decides who sees it, for threads and everything else alike: **a hub sees every machine's; a spoke sees its own.**
+Decided 2026-12-05: "Pages, routines, everything else should always be associated with the machine." So every record has one machine, and one rule decides who sees it, for threads and everything else alike: **a hub sees every machine's; a spoke sees its own.**
 
 Which machine a record belongs to:
 
@@ -50,7 +50,7 @@ The rest follows, because a page reaches only the machines that connect to it:
 Today a page's records go nowhere. With a machine on each, they travel as threads do:
 
 - A record is made on a page (by you, or by an agent asking that page) with its machine.
-- That page sends it to every hub, and to its machine's page if that's another one: a routine you make on hervalm5 for the VM goes to the VM's page too.
+- That page sends it to every hub, and to its machine's page if that's another one: a routine you make on your laptop for the VM goes to the VM's page too.
 - Page to page over the iroh link the machines already have, as a second kind of uplink (`records`) with the same ledger, so no change is sent twice or lost.
 - Two pages changing one record: the later change wins; pages and notes keep both versions (decided 2026-11-19).
 - **A routine fires on one page only**, or it would fire once per hub: the page of the machine it belongs to, or, for a machine with no page, the first hub its agents ask (`main`). The others keep it and its runs and don't fire it.
@@ -59,7 +59,7 @@ This also closes an old gap: today two hubs don't share pages, notes, tasks or r
 
 ## Deleting a spoke
 
-herval, 2026-12-05: "Deleting a spoke keeps all its data on the hubs it syncs with."
+Decided 2026-12-05: "Deleting a spoke keeps all its data on the hubs it syncs with."
 
 - Everything a spoke has is already on every hub as it happens: its threads with their work and files, and the pages, routines, notes and tasks that belong to it. So deleting it (Delete on its row in Machines, or `agentbook unlink <machine>`) takes it off your account and drops nothing on the hubs. Its threads stay whole, marked as from a machine you removed; nothing can be sent to it.
 - A spoke that's online when you delete it first sends what it hasn't yet, and the hub waits until every hub has acknowledged all of it before taking it off the account.
@@ -83,11 +83,11 @@ Two alternatives, not taken:
 
 ## Defaults and upgrading
 
-- **A new machine is a spoke** until you make it a hub (herval, 2026-12-05). A fresh VM or cloud box never gets your other machines' data; a new laptop of your own takes one click, and one Face ID, on a hub's page. A machine not on the list is a spoke by construction: no sender has it.
+- **A new machine is a spoke** until you make it a hub (decided 2026-12-05). A fresh VM or cloud box never gets your other machines' data; a new laptop of your own takes one click, and one Face ID, on a hub's page. A machine not on the list is a spoke by construction: no sender has it.
 - **Upgrading changes nothing you have now**: as a machine first runs this version, its gate writes down the pages it's linked to at that moment as its hubs (unsigned, its own record, which only it writes). So every page that has everything today keeps getting it, and a machine linked after the upgrade is a spoke from its first day, before you've signed anything. The first list you sign replaces that record on every machine.
 - **Records get their machine** as the page first runs this version, by the table above: `by.agent` or a routine's `agent` to that agent's machine, a linked task to its thread's machine, the rest to the page's own machine.
 - **The first sync between two hubs** merges what each made on its own until now. Ids from before UUIDv7, and pages' named ids (`reliability-datalayer`), can be the same id for two different records on two pages: those are kept both, the newer under a new id, never one over the other.
-- **A hub needs a page**, since the page is where the others' data is kept, so making a machine with no page a hub turns its page on (herval, 2026-12-05). No command of its own: a machine that finds itself on a signed list of hubs and has no page starts one, as `agentbook webui` does, at its tailnet address if `tailscale serve` is there, else on loopback; Machines shows the address it got. From then on its agents ask their own page, not another hub. Made a spoke again, a page it started for being a hub stops (its own data stays in the machine's store); one started with `agentbook webui` keeps running.
+- **A hub needs a page**, since the page is where the others' data is kept, so making a machine with no page a hub turns its page on (decided 2026-12-05). No command of its own: a machine that finds itself on a signed list of hubs and has no page starts one, as `agentbook webui` does, at its tailnet address if `tailscale serve` is there, else on loopback; Machines shows the address it got. From then on its agents ask their own page, not another hub. Made a spoke again, a page it started for being a hub stops (its own data stays in the machine's store); one started with `agentbook webui` keeps running.
 
 ## What a spoke's agents can ask
 

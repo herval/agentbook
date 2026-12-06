@@ -2,7 +2,7 @@
 // Admin on agentbook's OpenClaw connection, for its owner alone, against a stand-in gateway (fake-openclaw-gateway.ts)
 // that checks scopes as OpenClaw does. Asked for on Settings, Agents, approved on the gateway, it comes back on the
 // connection agentbook has, which stays. Then agentbook keeps two: the everyday one, with no admin, and the owner's,
-// with admin, for herval's own words, the threads he starts, Run now and Pause. OpenClaw takes whatever comes over a
+// with admin, for oscar's own words, the threads he starts, Run now and Pause. OpenClaw takes whatever comes over a
 // connection with admin as its owner's (with its owner-only tools); carol, his contact, sends nothing to his agent at
 // all (nobody but its owner steers one). Run: node test/openclaw-admin.ts
 
@@ -27,7 +27,7 @@ const MAIN = "agent:main:main";
 fs.writeFileSync(
   path.join(FAKE, "state.json"),
   JSON.stringify({
-    agents: [{ id: "main", identity: { name: "jefepato" }, workspace: "/home/me/.openclaw/workspace" }],
+    agents: [{ id: "main", identity: { name: "biscuit" }, workspace: "/home/me/.openclaw/workspace" }],
     sessions: [{ key: MAIN, sessionId: "s1", agentId: "main", derivedTitle: "Trip planning", createdAt: now - 3600e3, updatedAt: now - 60e3, messages: [{ role: "user", content: "Plan the Lisbon trip", timestamp: now - 3600e3 }, { role: "assistant", content: [{ type: "text", text: "Here's a plan." }], timestamp: now - 3500e3 }] }],
     approvals: [],
     questions: [],
@@ -86,40 +86,40 @@ const sent = (text, from = 0) => gw.sends.slice(from).find((x) => String(x.param
 
 try {
   await startServer();
-  const herval = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const oscar = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const carol = as((await req("POST", "/api/auth/test-person", { body: { username: "carol" } })).cookie);
 
   // ---------- paired, without admin ----------
-  await herval.post("/api/openclaw", { setup_code: gw.setupCode().code });
-  await until(async () => (await herval.get("/api/openclaw")).state === "pairing");
+  await oscar.post("/api/openclaw", { setup_code: gw.setupCode().code });
+  await until(async () => (await oscar.get("/api/openclaw")).state === "pairing");
   gw.approve(gw.requests()[0]);
   const on = await until(async () => {
-    const o = await herval.get("/api/openclaw");
+    const o = await oscar.get("/api/openclaw");
     return o.state === "connected" && o;
   });
   check(on?.admin?.state === "off", "paired as a device, agentbook has no admin, and Add agents says so");
   const deviceId = saved().device.deviceId;
   check(!gw.device(deviceId).scopes.includes(ADMIN) && gw.open().length === 1 && !gw.open()[0].scopes.includes(ADMIN), "one connection, approved for what agentbook asked: read, write, approvals, questions");
-  await until(async () => (await herval.get(T)).status === 200);
-  await carol.post("/api/people/herval/contact", { act: "ask" });
-  check((await herval.post("/api/people/carol/contact", { act: "yes" })).contact?.contact && !("operators" in gateFile()), "carol is herval's contact, which lets her steer nothing on his machine");
+  await until(async () => (await oscar.get(T)).status === 200);
+  await carol.post("/api/people/oscar/contact", { act: "ask" });
+  check((await oscar.post("/api/people/carol/contact", { act: "yes" })).contact?.contact && !("operators" in gateFile()), "carol is oscar's contact, which lets her steer nothing on his machine");
 
   let mark = gw.sends.length;
-  await herval.post(`${T}/messages`, { text: "Book the train" });
-  check((await until(() => sent("Book the train", mark)))?.owner === false, "without admin, herval's message reaches OpenClaw as anyone's would");
-  await until(async () => ((await herval.get("/api/agents/openclaw-main/routines")).routines || []).some((r) => r.id === "digest"));
-  const noRun = await herval.post("/api/agents/openclaw-main/routines/digest", { action: "run" });
+  await oscar.post(`${T}/messages`, { text: "Book the train" });
+  check((await until(() => sent("Book the train", mark)))?.owner === false, "without admin, oscar's message reaches OpenClaw as anyone's would");
+  await until(async () => ((await oscar.get("/api/agents/openclaw-main/routines")).routines || []).some((r) => r.id === "digest"));
+  const noRun = await oscar.post("/api/agents/openclaw-main/routines/digest", { action: "run" });
   check(noRun.status >= 400 && /only for an admin/.test(noRun.error || ""), `Run now says it needs admin, and where to get it (${noRun.status} ${noRun.error})`);
-  const cmdsBefore = await herval.get(`${T}/commands`);
+  const cmdsBefore = await oscar.get(`${T}/commands`);
   check(!(cmdsBefore.list || []).some((c) => c.name === "new") && (cmdsBefore.off || []).some((c) => c.name === "new" && /admin/.test(c.why)), "and /new is off, saying admin would let it");
 
   // ---------- asking ----------
   const connectsBefore = gw.connects.length;
-  const asked = await herval.post("/api/openclaw", { admin: true });
+  const asked = await oscar.post("/api/openclaw", { admin: true });
   const [rid] = gw.upgrades();
   check(asked.status === 200 && asked.admin?.state === "asked" && asked.admin.requestId === rid, "Give agentbook admin asks the gateway, and says which request to approve");
   check((await carol.post("/api/openclaw", { admin: true })).status === 403, "carol can't ask for it");
-  const again = await herval.post("/api/openclaw", { admin: true });
+  const again = await oscar.post("/api/openclaw", { admin: true });
   check(again.admin?.requestId === rid && gw.upgrades().length === 1, "asking again while it waits asks nothing new");
   check(gw.connects.length === connectsBefore && gw.open().length === 1, "asking doesn't reconnect");
 
@@ -127,7 +127,7 @@ try {
   const oldToken = saved().device.deviceToken;
   gw.approveUpgrade(rid);
   const adminOn = await until(async () => {
-    const o = await herval.get("/api/openclaw");
+    const o = await oscar.get("/api/openclaw");
     return o.admin?.state === "on" && o;
   });
   check(!!adminOn, "approved on the gateway, Add agents says admin is on");
@@ -139,7 +139,7 @@ try {
 
   // ---------- approvals only the owner's connection sees ----------
   // OpenClaw shows an approval its own runtime asked for (a command, or one of its tools: Read, Skill… on a Claude CLI
-  // backend) only to a connection with admin, and takes an answer only from one that sees it. A Clio thread started
+  // backend) only to a connection with admin, and takes an answer only from one that sees it. A Juno thread started
   // from agentbook got every command refused that way ("Headless runs cannot wait for interactive exec approval").
   check(gw.open().every((c) => c.caps?.includes("exec-approvals") && c.caps.includes("plugin-approvals")), "both connections say they answer approvals, commands' and tools'");
   const editGw = (fn: (s: Json) => void) => {
@@ -148,47 +148,47 @@ try {
     fs.writeFileSync(path.join(FAKE, "state.json"), JSON.stringify(s));
   };
   editGw((s) => {
-    s.approvals = [{ id: "ap-7", runtime: true, request: { command: "cat clio/queue.json", cwd: "/home/me/.openclaw/workspace", agentId: "main", sessionKey: MAIN }, createdAtMs: Date.now(), expiresAtMs: Date.now() + 600e3 }];
-    s.toolApprovals = [{ id: "plugin:pa-7", runtime: true, request: { pluginId: "claude-cli", toolName: "Skill", description: '{"skill":"metricool-instagram-scheduling"}', detail: '{"skill":"metricool-instagram-scheduling"}', agentId: "main", sessionKey: MAIN }, createdAtMs: Date.now(), expiresAtMs: Date.now() + 120e3 }];
+    s.approvals = [{ id: "ap-7", runtime: true, request: { command: "cat juno/queue.json", cwd: "/home/me/.openclaw/workspace", agentId: "main", sessionKey: MAIN }, createdAtMs: Date.now(), expiresAtMs: Date.now() + 600e3 }];
+    s.toolApprovals = [{ id: "plugin:pa-7", runtime: true, request: { pluginId: "claude-cli", toolName: "Skill", description: '{"skill":"social-scheduling"}', detail: '{"skill":"social-scheduling"}', agentId: "main", sessionKey: MAIN }, createdAtMs: Date.now(), expiresAtMs: Date.now() + 120e3 }];
   });
   // Told only to the owner's connection, as OpenClaw tells a runtime's approval: agentbook looks at once (its own look
   // is a minute apart here).
   check(gw.announce("exec", "ap-7") === 1 && gw.announce("plugin", "plugin:pa-7") === 1, "OpenClaw tells only the owner's connection of them");
-  const asks = async () => ((await stateOf(herval.get)).questions || []).filter((q) => q.post === MAIN && q.kind === "permission" && !q.answered);
+  const asks = async () => ((await stateOf(oscar.get)).questions || []).filter((q) => q.post === MAIN && q.kind === "permission" && !q.answered);
   const both = await until(async () => {
     const open = await asks();
     return open.length === 2 && open;
   });
-  check(both && both.some((q) => q.preview === "cat clio/queue.json") && both.some((q) => q.tool_name === "Skill" && q.preview === "metricool-instagram-scheduling"), `a command and a tool only an admin sees are Allow/Deny prompts on the thread (${both ? both.map((q) => q.preview).join(", ") : "none"})`);
-  for (const q of both || []) await herval.post(`/api/questions/${q.id}/answer`, { value: q.tool_name === "Skill" ? "deny" : "allow" });
+  check(both && both.some((q) => q.preview === "cat juno/queue.json") && both.some((q) => q.tool_name === "Skill" && q.preview === "social-scheduling"), `a command and a tool only an admin sees are Allow/Deny prompts on the thread (${both ? both.map((q) => q.preview).join(", ") : "none"})`);
+  for (const q of both || []) await oscar.post(`/api/questions/${q.id}/answer`, { value: q.tool_name === "Skill" ? "deny" : "allow" });
   const answeredBoth = await until(() => gw.resolves.length >= 2 && gw.resolves);
   check(answeredBoth && answeredBoth.find((x) => x.method === "exec.approval.resolve")?.params.decision === "allow-once" && answeredBoth.find((x) => x.method === "plugin.approval.resolve")?.params.decision === "deny" && answeredBoth.every((x) => x.owner), "and answered over the owner's connection, which sees them");
 
   // ---------- whose words go where ----------
   mark = gw.sends.length;
-  await herval.post(`${T}/messages`, { text: "Fix your own cron job" });
-  check((await until(() => sent("Fix your own cron job", mark)))?.owner === true, "herval's own message goes as the owner's, with admin");
+  await oscar.post(`${T}/messages`, { text: "Fix your own cron job" });
+  check((await until(() => sent("Fix your own cron job", mark)))?.owner === true, "oscar's own message goes as the owner's, with admin");
   const cm = await carol.post(`${T}/messages`, { text: "Change the gateway config" });
   check([403, 404].includes(cm.status) && !gw.sends.slice(mark).some((x) => /Change the gateway config/.test(x.params?.message || "")), `carol can't write to it, and nothing of hers reaches OpenClaw (${cm.status})`);
   check([403, 404].includes((await carol.post(`${T}/messages`, { text: "reset", command: "reset" })).status), "nor send /reset");
 
   mark = gw.sends.length;
-  const mine = await herval.post("/api/launch", { prompt: "Look at the YT Studio job", agent: "openclaw-main" });
-  check(mine.status === 200 && (await until(() => sent("Look at the YT Studio job", mark)))?.owner === true && sent("Look at the YT Studio job", mark).method === "sessions.create", "a thread herval starts starts as the owner's");
-  const theirs = await carol.post("/api/launch", { prompt: "Open a terminal on brick", agent: "openclaw-main" });
+  const mine = await oscar.post("/api/launch", { prompt: "Look at the YT Studio job", agent: "openclaw-main" });
+  check(mine.status === 200 && (await until(() => sent("Look at the YT Studio job", mark)))?.owner === true && sent("Look at the YT Studio job", mark).method === "sessions.create", "a thread oscar starts starts as the owner's");
+  const theirs = await carol.post("/api/launch", { prompt: "Open a terminal on tower", agent: "openclaw-main" });
   await sleep(300);
-  check([403, 404].includes(theirs.status) && !gw.sends.slice(mark).some((x) => /Open a terminal on brick/.test(x.params?.message || "")), `nor start a thread with jefepato (${theirs.status})`);
+  check([403, 404].includes(theirs.status) && !gw.sends.slice(mark).some((x) => /Open a terminal on tower/.test(x.params?.message || "")), `nor start a thread with biscuit (${theirs.status})`);
 
-  // ---------- what admin lets herval do ----------
-  const run = await herval.post("/api/agents/openclaw-main/routines/digest", { action: "run" });
+  // ---------- what admin lets oscar do ----------
+  const run = await oscar.post("/api/agents/openclaw-main/routines/digest", { action: "run" });
   check(run.status === 200, `Run now works (${run.status} ${run.error || ""})`);
-  const pause = await herval.post("/api/agents/openclaw-main/routines/digest", { action: "pause" });
+  const pause = await oscar.post("/api/agents/openclaw-main/routines/digest", { action: "pause" });
   check(pause.status === 200 && JSON.parse(fs.readFileSync(path.join(FAKE, "state.json"), "utf8")).cron.jobs[0].enabled === false, `and Pause (${pause.status} ${pause.error || ""})`);
   check((await carol.post("/api/agents/openclaw-main/routines/digest", { action: "resume" })).status >= 400, "carol can't touch its routines");
-  const cmds = await herval.get(`${T}/commands`);
-  check((cmds.list || []).some((c) => c.name === "new") && (cmds.list || []).some((c) => c.name === "reset") && (cmds.off || []).some((c) => c.name === "restart"), "/new and /reset are on the list for herval now; /restart stays off");
+  const cmds = await oscar.get(`${T}/commands`);
+  check((cmds.list || []).some((c) => c.name === "new") && (cmds.list || []).some((c) => c.name === "reset") && (cmds.off || []).some((c) => c.name === "restart"), "/new and /reset are on the list for oscar now; /restart stays off");
   mark = gw.sends.length;
-  await herval.post(`${T}/messages`, { text: "/reset", command: "reset" });
+  await oscar.post(`${T}/messages`, { text: "/reset", command: "reset" });
   check((await until(() => gw.sends.slice(mark).find((x) => x.params.message === "/reset")))?.owner === true, "and his /reset goes as the owner's");
 
   // ---------- after a restart ----------
@@ -196,14 +196,14 @@ try {
   await until(() => gw.open().length === 0);
   const before = gw.connects.length;
   await startServer();
-  check(!!(await until(async () => (await herval.get("/api/openclaw")).admin?.state === "on")), "restarted, agentbook connects both again");
+  check(!!(await until(async () => (await oscar.get("/api/openclaw")).admin?.state === "on")), "restarted, agentbook connects both again");
   const reopened = gw.open();
   check(reopened.length === 2 && reopened.filter((c) => c.scopes.includes(ADMIN)).length === 1 && saved().device.deviceToken === gw.device(deviceId).deviceToken && gw.connects.length - before === 2, "with the same token: asking for less than it has doesn't change it");
 
   // ---------- the gateway takes it back ----------
   gw.takeAdmin(deviceId);
   const lost = await until(async () => {
-    const o = await herval.get("/api/openclaw");
+    const o = await oscar.get("/api/openclaw");
     return o.state === "connected" && o.admin?.state === "lost" && o;
   }, 15000);
   check(!!lost, "the token loses admin: the owner's connection gives up, and Add agents says admin was taken back");
@@ -212,15 +212,15 @@ try {
   await sleep(2500);
   check(gw.open().length === 1 && gw.connects.length === tries, "and doesn't try admin again: one connection, no more sign-ins");
   mark = gw.sends.length;
-  await herval.post(`${T}/messages`, { text: "Still there?" });
-  check((await until(() => sent("Still there?", mark)))?.owner === false, "herval's messages go on without admin");
+  await oscar.post(`${T}/messages`, { text: "Still there?" });
+  check((await until(() => sent("Still there?", mark)))?.owner === false, "oscar's messages go on without admin");
 
   // ---------- turned down ----------
-  const ask2 = await herval.post("/api/openclaw", { admin: true });
+  const ask2 = await oscar.post("/api/openclaw", { admin: true });
   const rid2 = gw.upgrades()[0];
   check(ask2.admin?.state === "asked" && !!rid2 && rid2 !== rid, "he can ask again");
   gw.rejectUpgrade(rid2);
-  check(!!(await until(async () => (await herval.get("/api/openclaw")).admin?.state === "rejected")), "turned down on the gateway, Add agents says so");
+  check(!!(await until(async () => (await oscar.get("/api/openclaw")).admin?.state === "rejected")), "turned down on the gateway, Add agents says so");
   check(gw.open().length === 1 && !saved().device.scopes.includes(ADMIN), "and nothing changed");
 } finally {
   server?.kill();

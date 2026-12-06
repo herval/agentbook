@@ -134,7 +134,7 @@ async function stop() {
 
 await start();
 try {
-  const herval = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const oscar = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   await req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project } });
   const claude = agent("box-1");
 
@@ -142,17 +142,17 @@ try {
   check(none.status === 200 && Array.isArray(none.sources) && !none.sources.length, "with no connector, an agent hears there's no source to ask");
 
   // Setting Datadog up: its keys are checked, a key that can write is refused, and the site is kept.
-  const kinds = (await herval.get("/api/connectors")).kinds || [];
+  const kinds = (await oscar.get("/api/connectors")).kinds || [];
   const kind = kinds.find((k) => k.kind === "datadog");
   check(kind?.data && !kind.tasks && kind.secrets?.app_key && kind.fields?.site?.of.includes("us5.datadoghq.com"), "Datadog is a kind of connector with a Data side, a second key and a site, and no Tasks");
   dd.set({ scopes: ["timeseries_query", "dashboards_write"] });
-  const writes = await herval.post("/api/connectors", { kind: "datadog", api_key: dd.apiKey, app_key: dd.appKey, settings: { site: "us5.datadoghq.com" } });
+  const writes = await oscar.post("/api/connectors", { kind: "datadog", api_key: dd.apiKey, app_key: dd.appKey, settings: { site: "us5.datadoghq.com" } });
   check(writes.status === 400 && /can write \(dashboards_write\)/.test(writes.error || ""), "an application key scoped to write is refused: dashboards only read", writes.error);
   dd.set({ scopes: ["timeseries_query", "apm_read", "monitors_read", "events_read", "metrics_read"] });
-  const wrongKey = await herval.post("/api/connectors", { kind: "datadog", api_key: "nope", app_key: dd.appKey });
+  const wrongKey = await oscar.post("/api/connectors", { kind: "datadog", api_key: "nope", app_key: dd.appKey });
   check(wrongKey.status === 400 && /turned the API key down/.test(wrongKey.error || ""), "a wrong API key is turned down, and says to check it and the site", wrongKey.error);
-  const saved = await herval.post("/api/connectors", { kind: "datadog", api_key: dd.apiKey, app_key: dd.appKey, settings: { site: "us5.datadoghq.com" } });
-  check(saved.status === 200 && saved.connector?.id === "datadog" && /Herval, in Acme\. The application key "agentbook" is scoped to reading/.test(saved.connector.who || "") && saved.connector.settings?.site === "us5.datadoghq.com" && !("app_key" in saved.connector) && saved.connector.app_key_set, "a key scoped to reading is kept: who it is, its site, and never its keys back", JSON.stringify(saved));
+  const saved = await oscar.post("/api/connectors", { kind: "datadog", api_key: dd.apiKey, app_key: dd.appKey, settings: { site: "us5.datadoghq.com" } });
+  check(saved.status === 200 && saved.connector?.id === "datadog" && /Oscar, in Acme\. The application key "agentbook" is scoped to reading/.test(saved.connector.who || "") && saved.connector.settings?.site === "us5.datadoghq.com" && !("app_key" in saved.connector) && saved.connector.app_key_set, "a key scoped to reading is kept: who it is, its site, and never its keys back", JSON.stringify(saved));
 
   const listed = await claude.get("/sources");
   check(listed.sources?.length === 1 && listed.sources[0].id === "datadog" && listed.sources[0].langs.metrics && listed.sources[0].langs.spans && listed.sources[0].site === "us5.datadoghq.com", "an agent lists its person's sources and their languages");
@@ -183,51 +183,51 @@ try {
   check(numbers.status === 400 && /numbers come from its query/.test(numbers.error || ""), "an agent that writes numbers on a dashboard is told to write a query");
   const broken = await claude.post("/dashboards", { title: "Checkout health", vars: VARS, panels: [...PANELS, { id: "c_bad", type: "chart", title: "Typo", query: { source: "datadog", lang: "metrics", text: "avg:no.such.metric{env:$env}" } }] });
   check(broken.status === 400 && /Nothing was saved: a panel failed its test run/.test(broken.error || "") && /c_bad: failed: Datadog answered HTTP 400: Error parsing query/.test(broken.error) && /m_p95: \d/.test(broken.error), "a panel that fails its test run keeps the dashboard from being saved, and the answer says what each panel drew", broken.error);
-  check(!(await herval.get("/api/state")).pages?.some?.((p) => p.title === "Checkout health"), "so there's no dashboard yet");
+  check(!(await oscar.get("/api/state")).pages?.some?.((p) => p.title === "Checkout health"), "so there's no dashboard yet");
   const test = await claude.post("/dashboards", { title: "Checkout health", vars: VARS, panels: PANELS, test: true });
-  check(test.test && test.tests.lines.length === 5 && !(await herval.get("/api/pages/checkout-health")).id, "test: true runs its panels and saves nothing");
+  check(test.test && test.tests.lines.length === 5 && !(await oscar.get("/api/pages/checkout-health")).id, "test: true runs its panels and saves nothing");
   const made = await claude.post("/dashboards", { title: "Checkout health", vars: VARS, range: "24h", panels: PANELS, summary: "Latency, errors, slow endpoints and monitors" });
   const lines = made.tests?.lines || [];
   check(made.created && made.id === "checkout-health" && made.version === 1, "an agent makes a dashboard", JSON.stringify(made));
   check(lines.some((l) => /^m_p95: [\d,]+ ms \([+−][\d.]+%\)/.test(l)) && lines.some((l) => /^c_p95: 4 series of 9\d points: (?=.*core-api)(?=.*ledger)/.test(l)) && lines.some((l) => /^t_slow: 3 rows, the first \["POST \/checkout",\{"status":"bad","text":"1,820 ms"\}\]/.test(l)) && lines.some((l) => /^l_mon: 3 items, the first "core-api p95 over 800 ms"/.test(l)) && lines.some((l) => /^m_err: [\d.]+ %/.test(l)), "its test run says what each panel drew: a number with its change, a chart's series and points, a table's first row, a list's first item", lines.join("\n"));
 
-  const page = await herval.get("/api/pages/checkout-health");
+  const page = await oscar.get("/api/pages/checkout-health");
   check(page.kind === "dashboard" && page.dash?.vars?.length === 2 && page.dash.range === "24h" && page.widgets.find((w) => w.id === "c_p95")?.query?.lang === "metrics" && !Object.keys(page.widgets.find((w) => w.id === "m_p95").data).length, "it's a page of kind dashboard: its variables, its range, and panels with queries and no numbers");
 
   // Its card on the feed and its tile in Dashboards: its own view's last answers (its test run's), small, kept on the
   // server, so drawing them asks Datadog nothing.
   const callsBefore = dd.calls.length;
-  const card = (await stateOf(herval.get)).pages?.find((p) => p.id === "checkout-health");
+  const card = (await stateOf(oscar.get)).pages?.find((p) => p.id === "checkout-health");
   const cf = card?.face || {};
   check(cf.m_p95?.data?.value && cf.m_p95.at && cf.c_p95?.data?.series?.length === 1 && cf.c_p95.data.series[0].values.length === 24 && cf.t_slow?.data?.rows?.length === 3 && cf.l_mon?.data?.items?.length === 3 && dd.calls.length === callsBefore, "its card carries its own view's last answers, small (a chart's line in 24 points), and drawing it asks Datadog nothing", JSON.stringify(cf).slice(0, 400));
   check(JSON.stringify(cf).length < 3000, "and it stays small: under 3 KB for five panels", `${JSON.stringify(cf).length} bytes`);
 
   // Looking at it: the owner's keys answer, for the range and variables picked.
   const before = dd.calls.length;
-  const view = await herval.post("/api/pages/checkout-health/panels", { range: "24h", vars: { env: "prod", service: ["core-api", "ledger"] } });
+  const view = await oscar.post("/api/pages/checkout-health/panels", { range: "24h", vars: { env: "prod", service: ["core-api", "ledger"] } });
   const ts = dd.calls.slice(before).filter((c) => c.path === "/api/v2/query/timeseries").map((c) => c.body.data.attributes);
   const chart = view.panels?.find((p) => p.id === "c_p95");
   check(view.status === 200 && view.panels.length === 5 && view.view.interval === "15m" && view.view.range === "24h", "the page asks for its panels for 24 hours, at 15 minutes a point");
   check(ts.some((a) => a.queries[0].query === "p95:trace.http.request.duration{env:prod AND service IN (core-api, ledger)} by {service}.rollup(avg, 900)" && a.interval === 900e3), "each query has the picked services in it, as Datadog takes them", JSON.stringify(ts.map((a) => a.queries[0].query)));
   check(chart.data.series.length === 2 && chart.data.series.map((s) => s.name).join() === "core-api,ledger" && chart.data.target?.value === 800 && chart.data.markers?.[0]?.label === "core-api a41c9e deployed" && chart.source?.name === "Datadog" && /^https:\/\/us5\.datadoghq\.com\/metric\/explorer\?/.test(chart.link || ""), "a chart draws a line per service picked, its threshold, a deploy marker, where it's from and a link into Datadog on its site", JSON.stringify({ ...chart, data: { ...chart.data, x: chart.data.x.length, times: undefined, series: chart.data.series.map((s) => s.name) } }));
   const asked = dd.calls.length;
-  const again = await herval.post("/api/pages/checkout-health/panels", { range: "24h", vars: { env: "prod", service: ["core-api", "ledger"] } });
+  const again = await oscar.post("/api/pages/checkout-health/panels", { range: "24h", vars: { env: "prod", service: ["core-api", "ledger"] } });
   check(dd.calls.length === asked && again.panels.every((p) => p.cached), "asked again at once, every answer is the one kept, and Datadog isn't asked");
-  const cmp = await herval.post("/api/pages/checkout-health/panels", { range: "24h", vars: { env: "prod", service: "core-api" }, compare: true, panels: ["c_p95"] });
+  const cmp = await oscar.post("/api/pages/checkout-health/panels", { range: "24h", vars: { env: "prod", service: "core-api" }, compare: true, panels: ["c_p95"] });
   check(cmp.panels[0].data.series.some((s) => s.before && s.name === "core-api (before)"), "Compare adds the period before to a chart");
-  check((await herval.get("/api/pages/checkout-health")).version === 1, "looking at it makes no version");
+  check((await oscar.get("/api/pages/checkout-health")).version === 1, "looking at it makes no version");
 
   // Datadog failing: the last good answer, greyed, with why.
   await sleep(1600);
   dd.set({ fail: "timeseries" });
-  const down = await herval.post("/api/pages/checkout-health/panels", { range: "24h", vars: { env: "prod", service: ["core-api", "ledger"] }, panels: ["c_p95"] });
+  const down = await oscar.post("/api/pages/checkout-health/panels", { range: "24h", vars: { env: "prod", service: ["core-api", "ledger"] }, panels: ["c_p95"] });
   check(down.panels[0].stale && /HTTP 500/.test(down.panels[0].error || "") && down.panels[0].data.series.length === 2, "when Datadog fails, a panel shows its last good answer, saying it's old and why", JSON.stringify(down.panels[0]).slice(0, 300));
-  const never = await herval.post("/api/pages/checkout-health/panels", { range: "7d", panels: ["c_p95"] });
+  const never = await oscar.post("/api/pages/checkout-health/panels", { range: "7d", panels: ["c_p95"] });
   check(never.panels[0].error && !never.panels[0].stale && !never.panels[0].data, "one it never answered says it failed, with nothing made up");
   dd.set({ fail: null });
 
   // Slow ones come on the page's stream, as they're answered.
-  const stream = await fetch(`${URL}/api/live?live=dashboard-test-1`, { headers: { cookie: herval.cookie } });
+  const stream = await fetch(`${URL}/api/live?live=dashboard-test-1`, { headers: { cookie: oscar.cookie } });
   const reader = stream.body.getReader();
   let heard = "";
   const reading = (async () => {
@@ -240,7 +240,7 @@ try {
   await sleep(200);
   dd.set({ delay: 400 });
   await sleep(1600);
-  const quick = await herval.post("/api/pages/checkout-health/panels", { range: "12h", live: "dashboard-test-1", key: "view-12h", panels: ["m_p95", "l_mon"] });
+  const quick = await oscar.post("/api/pages/checkout-health/panels", { range: "12h", live: "dashboard-test-1", key: "view-12h", panels: ["m_p95", "l_mon"] });
   check(quick.status === 200 && quick.pending?.length === 2 && !quick.panels.length, "with the page's stream, panels that take a while are said to be coming", JSON.stringify(quick));
   const got = await (async () => {
     for (let i = 0; i < 40; i++) {
@@ -252,7 +252,7 @@ try {
   check(got && /"key":"view-12h"/.test(heard) && /"id":"l_mon"/.test(heard) && /"page":"checkout-health"/.test(heard), "and each comes on it as a panel event, with the view it was asked for");
   // Opened again once they're old: drawn at once from what's kept, dated, while Datadog is asked behind them.
   await sleep(1600);
-  const reopened = await herval.post("/api/pages/checkout-health/panels", { range: "12h", live: "dashboard-test-1", key: "view-12h-again", panels: ["m_p95", "l_mon"] });
+  const reopened = await oscar.post("/api/pages/checkout-health/panels", { range: "12h", live: "dashboard-test-1", key: "view-12h-again", panels: ["m_p95", "l_mon"] });
   check(reopened.pending?.length === 2 && reopened.panels?.length === 2 && reopened.panels.every((a) => a.refreshing && a.data && a.at), "opened again once its answers are old, every panel draws at once from the one kept, dated, while Datadog is asked again", JSON.stringify(reopened).slice(0, 300));
   const renewed = await (async () => {
     for (let i = 0; i < 40; i++) {
@@ -271,12 +271,12 @@ try {
   check(pageWrite.status === 400 && /is a dashboard/.test(pageWrite.error || ""), "ab_page_write on a dashboard says ab_dashboard_write changes it");
   const routine = await claude.post("/pages/checkout-health/routines", { name: "Numbers", schedule: "30m", keeps: ["m_p95"], code: "export default async () => ({ widgets: [] })", test: true });
   check(routine.status === 400 && /needs no routine/.test(routine.error || ""), "a routine on a dashboard is refused: its panels run their own queries", routine.error);
-  const hand = await herval.post("/api/pages/checkout-health/write", { widgets: [{ id: "m_p95", type: "metric", data: { value: 1 } }] });
+  const hand = await oscar.post("/api/pages/checkout-health/write", { widgets: [{ id: "m_p95", type: "metric", data: { value: 1 } }] });
   check(hand.status === 400, "a hand edit can't put numbers on a panel");
 
   // Changing a query is a version that says so; ab_page_read gives the queries and what they answered.
   const changed = await claude.post("/dashboards", { dashboard: "checkout-health", panels: [{ id: "c_p95", query: { source: "datadog", lang: "metrics", text: "p99:trace.http.request.duration{env:$env, service:$service} by {service}.rollup(max, $interval)" }, title: "Latency p99 by service" }], summary: "p99 instead of p95" });
-  const hist = await herval.get("/api/pages/checkout-health");
+  const hist = await oscar.get("/api/pages/checkout-health");
   check(changed.version === 2 && changed.tests.lines.length === 1 && hist.history[0].changes.some((c) => c.id === "c_p95" && /new query/i.test(c.text || "")), "changing a panel's query is a version that says so, and only that panel runs", JSON.stringify(hist.history?.[0]?.changes));
   const read = await claude.get("/pages/checkout-health");
   const rp = read.panels?.find((p) => p.id === "c_p95");
@@ -286,7 +286,7 @@ try {
 
   // Kept small: a moving window overwrites its row, a panel keeps its own view and the 3 others looked at last, and
   // a chart's answer is stored compressed.
-  for (const range of ["15m", "1h", "4h", "2d", "7d", "24h", "24h"]) await herval.post("/api/pages/checkout-health/panels", { range, panels: ["c_p95"] });
+  for (const range of ["15m", "1h", "4h", "2d", "7d", "24h", "24h"]) await oscar.post("/api/pages/checkout-health/panels", { range, panels: ["c_p95"] });
   const rows = keptRows("c_p95");
   check(rows.length === 4 && rows.filter((r) => r.own).length === 1 && rows.some((r) => r.answer.startsWith("z:")) && rows.every((r) => r.answer.length < 64 * 1024), "a panel keeps an answer for its own view and the 3 others looked at last, a chart's compressed", JSON.stringify(rows.map((r) => ({ own: r.own, bytes: r.answer.length }))));
 
@@ -294,21 +294,21 @@ try {
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   check((await alice.post("/api/pages/checkout-health/panels", {})).status === 404, "a private dashboard isn't someone else's to ask");
   // Public is for its owner's contacts.
-  await alice.post("/api/people/herval/contact", { act: "ask" });
-  await herval.post("/api/people/alice/contact", { act: "yes" });
-  await herval.post("/api/pages/checkout-health/visibility", { visibility: "public" });
+  await alice.post("/api/people/oscar/contact", { act: "ask" });
+  await oscar.post("/api/people/alice/contact", { act: "yes" });
+  await oscar.post("/api/pages/checkout-health/visibility", { visibility: "public" });
   const theirs = await alice.post("/api/pages/checkout-health/panels", { range: "4h" });
   check(theirs.status === 200 && theirs.panels.find((p) => p.id === "c_p95")?.data?.series?.length === 4 && !(await alice.get("/api/connectors")).connectors?.length, "once it's public, his contact's looking asks with its owner's connector");
 
   // A restart keeps the dashboard, and the connector's keys.
   await stop();
   await start();
-  const after = await herval.post("/api/pages/checkout-health/panels", { range: "24h", panels: ["m_p95"] });
-  check(after.status === 200 && after.panels[0].data?.value && (await herval.get("/api/connectors")).connectors?.[0]?.app_key_set, "after a restart it answers as before, with the keys it kept");
-  check(Object.keys((await stateOf(herval.get)).pages?.find((p) => p.id === "checkout-health")?.face || {}).length >= 4, "and its card still draws its last answers");
+  const after = await oscar.post("/api/pages/checkout-health/panels", { range: "24h", panels: ["m_p95"] });
+  check(after.status === 200 && after.panels[0].data?.value && (await oscar.get("/api/connectors")).connectors?.[0]?.app_key_set, "after a restart it answers as before, with the keys it kept");
+  check(Object.keys((await stateOf(oscar.get)).pages?.find((p) => p.id === "checkout-health")?.face || {}).length >= 4, "and its card still draws its last answers");
 
-  const removed = await herval.post("/api/connectors/datadog/delete");
-  check(removed.status === 200 && !keptRows().length && !Object.keys((await stateOf(herval.get)).pages?.find((p) => p.id === "checkout-health")?.face || {}).length, "a connector removed takes the answers it gave with it", JSON.stringify(keptRows().length));
+  const removed = await oscar.post("/api/connectors/datadog/delete");
+  check(removed.status === 200 && !keptRows().length && !Object.keys((await stateOf(oscar.get)).pages?.find((p) => p.id === "checkout-health")?.face || {}).length, "a connector removed takes the answers it gave with it", JSON.stringify(keptRows().length));
 } finally {
   await stop().catch(() => {});
   await dd.close();

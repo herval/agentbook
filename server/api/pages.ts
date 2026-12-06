@@ -481,7 +481,7 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
   dashboards.tidy(state.pages[p.id]);
   return { id: p.id, version: p.version, changed: p.version !== before, url: pageLink(p.id), notes, tests };
 }
-// Who made a page's version, as an agent of `o` reads it: "heron (Claude), in "Build the dashboard"", "herval,
+// Who made a page's version, as an agent of `o` reads it: "heron (Claude), in "Build the dashboard"", "alice,
 // by hand" (its own person), "@alice, by hand", or "you, in this thread".
 function versionBy(by, post: string, o = null) {
   if (by?.user) return `${by.user === o?.username ? o.display_name || o.username : `@${by.user}`}, by hand`;

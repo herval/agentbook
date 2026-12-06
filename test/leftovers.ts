@@ -48,7 +48,7 @@ try {
       create table users (id text primary key, username text not null unique, password text not null, role text not null, created text not null);
       create table auth_sessions (token_hash text primary key, user_id text not null, created text not null, expires text not null);
       create table pins (user_id text not null, post text not null, at text not null, primary key (user_id, post));`);
-    old.prepare("insert into users (id, username, password, role, created) values (?, ?, ?, ?, ?)").run("u1", "herval", HASH, "admin", now);
+    old.prepare("insert into users (id, username, password, role, created) values (?, ?, ?, ?, ?)").run("u1", "oscar", HASH, "admin", now);
     old.prepare("insert into auth_sessions (token_hash, user_id, created, expires) values (?, ?, ?, ?)").run("th1", "u1", now, now);
     old.prepare("insert into pins (user_id, post, at) values (?, ?, ?)").run("u1", "s1", now);
     old.close();
@@ -75,7 +75,7 @@ try {
   const kept = path.join(CLI, "before-the-split.json");
   const saved = fs.existsSync(kept) ? JSON.parse(fs.readFileSync(kept, "utf8")) : null;
   check(saved?.parts?.tasks?.t1?.text === "ship it" && saved.parts.pages?.p1?.title === "Plan" && saved.parts.page_versions?.length === 1, "what went of the state is in before-the-split.json");
-  check(saved && (fs.statSync(kept).mode & 0o777) === 0o600 && !fs.readFileSync(kept, "utf8").includes(HASH) && !fs.readFileSync(kept, "utf8").includes("herval"), "its person's only (0600), with nothing of the accounts in it");
+  check(saved && (fs.statSync(kept).mode & 0o777) === 0o600 && !fs.readFileSync(kept, "utf8").includes(HASH) && !fs.readFileSync(kept, "utf8").includes("oscar"), "its person's only (0600), with nothing of the accounts in it");
   check(forgetLeftovers({ store, home: CLI }) === null, "it's done once");
 
   store.close();

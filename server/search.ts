@@ -1,5 +1,5 @@
 // Server-side full-text search index over threads, messages, notes, pages, tasks, and groups.
-// Mirrors littleguys' FTS5 ranking (BM25 + 30-day recency, 1 hit per parent, 28-token snippets)
+// FTS5 ranking (BM25 + 30-day recency, 1 hit per parent, 28-token snippets)
 // while feeding directly from agentbook's server store and device relay ops instead of files.
 
 import { ftsQuery, ftsTerm, plainSnippet, typoBudget } from "../plugin/shared/search.ts";

@@ -54,7 +54,7 @@ const asked = (re: RegExp) => exe.calls.filter((c) => re.test(c.command));
 const hub = spawnAgentbook({ env: hubEnv, stdio: ["ignore", "ignore", process.env.DEBUG ? "inherit" : "ignore"] });
 try {
   check(await until(async () => (await fetch(HUB + "/api/health").catch(() => null))?.ok), "a server starts");
-  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
 
   // ---------- the connector ----------
@@ -65,7 +65,7 @@ try {
   const conn = await post("/api/connectors", { ...(wrong.connector?.id ? { id: wrong.connector.id } : { kind: "exe" }), api_key: exe.token });
   const cid = conn.connector?.id;
   check(conn.status === 200 && cid, `a token it takes connects (${conn.error || cid})`);
-  check(await until(async () => ((await get("/api/connectors")).connectors || []).find((c) => c.id === cid)?.who === "herval@example.com"), "and says whose account it is");
+  check(await until(async () => ((await get("/api/connectors")).connectors || []).find((c) => c.id === cid)?.who === "oscar@example.com"), "and says whose account it is");
 
   // ---------- making a machine ----------
   const made = await post("/api/cloud/machines", { connector: cid, name: "ab-1", repo: "acme/platform", claude: "gateway" });

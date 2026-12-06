@@ -88,37 +88,37 @@ const GH_FILE = path.join(HOME, "gh.json");
 fs.writeFileSync(
   GH_FILE,
   JSON.stringify({
-    // The token the demo's GitHub connector signs in with (Connectors), as herval.
-    tokens: { github_pat_demo: { login: "herval", name: "Herval" } },
+    // The token the demo's GitHub connector signs in with (Connectors), as oscar.
+    tokens: { github_pat_demo: { login: "oscar", name: "Oscar" } },
     repos: {
       [MONO]: {
-        // What's herval's to do there, which the GitHub connector brings into Tasks.
-        issues: [{ id: "I_demo812", number: 812, title: "Flaky e2e on the checkout flow", assignees: ["herval"], updatedAt: new Date(Date.now() - 5400e3).toISOString() }],
+        // What's oscar's to do there, which the GitHub connector brings into Tasks.
+        issues: [{ id: "I_demo812", number: 812, title: "Flaky e2e on the checkout flow", assignees: ["oscar"], updatedAt: new Date(Date.now() - 5400e3).toISOString() }],
         pulls: [
-          pull({ repo: MONO, number: 16720, title: "fix(erp): retry the session sync on 502s", head: "erp-retry", base: "prod", tip: TIP, author: "maria", requested: ["herval"], opened: 5400, updated: 900, files: [["erp/sync.py", 18, 4]] }),
-          pull({ repo: MONO, number: 16613, title: "chore(core-api): remove code with no caller and tests no job runs", head: "daring-swan", base: "prod", tip: TIP, fork: ["feat(orders): split shipments by warehouse", 30 * 3600, 17], opened: 3600, updated: 420, review: "CHANGES_REQUESTED", mergeState: "BLOCKED", body: "## What\n\nRemoves 4,213 lines: code nothing calls, and the tests that only covered it.\n\n- `core-api/legacy/` goes\n- the scenario files no job runs go\n\n<!-- herald:tracking -->\n## How to check\n\nThe suite still runs the same 1,904 tests.", checks: [["Secret Scan", "pass", { required: true }], ["unit (core-api)", "fail", { required: true, workflow: "Core API CI" }], ["lint", "pass"], ["Detect changed stacks", "pass", { workflow: "IaC PR" }], ["e2e (audio)", "skip"], ["e2e (llm)", "skip"], ["Typecheck", "pass"]], comments: [["acme-bot", "🦆 Herald is tracking this pull request in Slack.", 3500], ["github-actions", "<!-- coverage -->**Coverage**: 81.2% (−0.1%)", 3300], ["joe", "Does erp-sync still install `core-api[legacy]`? If so this breaks its image build.", 1200]], reviews: [["maria", "CHANGES_REQUESTED", "Two of these are still imported by the eval scripts. Keep those, or move them.", 1500]], threads: [{ path: "core-api/legacy/scoring.py", line: 88, hunk: ["-def score(session):", "-    weights = load_weights()", "-    return legacy.score_v1(session, weights)"], comments: [["maria", "`eval/run_scoring.py` still imports this.", 1500]] }, { path: "core-api/tests/test_pricing.py", line: 12, hunk: [" ", "-def test_fallback_path():", "-    assert pricing.fallback() is not None"], comments: [["maria", "This one covers the fallback path. Keep it?", 1480]] }, { path: "core-api/legacy/__init__.py", line: 1, resolved: true, comments: [["joe", "Nit: drop the empty file too.", 2600], ["herval", "Done.", 2500]] }], files: [["core-api/legacy/scoring.py", 0, 812, "DELETED"], ["core-api/legacy/__init__.py", 0, 2, "DELETED"], ["core-api/tests/test_pricing.py", 3, 1120], ["core-api/pyproject.toml", 1, 4]], commits: [["Remove legacy scoring and its tests", 3700], ["Keep the pricing fixtures the eval uses", 2400]], labels: ["core-api", "cleanup"], requested: ["Acme-AI/eng-ai"] }),
+          pull({ repo: MONO, number: 16720, title: "fix(erp): retry the session sync on 502s", head: "erp-retry", base: "prod", tip: TIP, author: "maria", requested: ["oscar"], opened: 5400, updated: 900, files: [["erp/sync.py", 18, 4]] }),
+          pull({ repo: MONO, number: 16613, title: "chore(core-api): remove code with no caller and tests no job runs", head: "daring-swan", base: "prod", tip: TIP, fork: ["feat(orders): split shipments by warehouse", 30 * 3600, 17], opened: 3600, updated: 420, review: "CHANGES_REQUESTED", mergeState: "BLOCKED", body: "## What\n\nRemoves 4,213 lines: code nothing calls, and the tests that only covered it.\n\n- `core-api/legacy/` goes\n- the scenario files no job runs go\n\n<!-- herald:tracking -->\n## How to check\n\nThe suite still runs the same 1,904 tests.", checks: [["Secret Scan", "pass", { required: true }], ["unit (core-api)", "fail", { required: true, workflow: "Core API CI" }], ["lint", "pass"], ["Detect changed stacks", "pass", { workflow: "IaC PR" }], ["e2e (audio)", "skip"], ["e2e (llm)", "skip"], ["Typecheck", "pass"]], comments: [["acme-bot", "🦆 Herald is tracking this pull request in Slack.", 3500], ["github-actions", "<!-- coverage -->**Coverage**: 81.2% (−0.1%)", 3300], ["joe", "Does erp-sync still install `core-api[legacy]`? If so this breaks its image build.", 1200]], reviews: [["maria", "CHANGES_REQUESTED", "Two of these are still imported by the eval scripts. Keep those, or move them.", 1500]], threads: [{ path: "core-api/legacy/scoring.py", line: 88, hunk: ["-def score(session):", "-    weights = load_weights()", "-    return legacy.score_v1(session, weights)"], comments: [["maria", "`eval/run_scoring.py` still imports this.", 1500]] }, { path: "core-api/tests/test_pricing.py", line: 12, hunk: [" ", "-def test_fallback_path():", "-    assert pricing.fallback() is not None"], comments: [["maria", "This one covers the fallback path. Keep it?", 1480]] }, { path: "core-api/legacy/__init__.py", line: 1, resolved: true, comments: [["joe", "Nit: drop the empty file too.", 2600], ["oscar", "Done.", 2500]] }], files: [["core-api/legacy/scoring.py", 0, 812, "DELETED"], ["core-api/legacy/__init__.py", 0, 2, "DELETED"], ["core-api/tests/test_pricing.py", 3, 1120], ["core-api/pyproject.toml", 1, 4]], commits: [["Remove legacy scoring and its tests", 3700], ["Keep the pricing fixtures the eval uses", 2400]], labels: ["core-api", "cleanup"], requested: ["Acme-AI/eng-ai"] }),
           pull({ repo: MONO, number: 16702, title: "feat(iac/global): pack CI runners onto fewer nodes", head: "pack-runners", base: "prod", tip: TIP, fork: DEPS, opened: 20000, updated: 1800, review: "APPROVED", body: "Bin-packs the ARC runners: 6 nodes instead of 11 at peak.", checks: [["Secret Scan", "pass", { required: true }], ["Plan", "pass", { workflow: "IaC PR" }], ["Detect changed stacks", "pass", { workflow: "IaC PR" }]], reviews: [["joe", "APPROVED", "Ship it.", 2000]], files: [["iac/global/runners.ts", 34, 12]], commits: [["Pack runners onto fewer nodes", 19000]] }),
           pull({ repo: MONO, number: 16690, title: "feat(iac/network): reach Google APIs through a PSC endpoint on prod-eu", head: "psc-prod-eu", base: "prod", tip: TIP, fork: DEPS, opened: 9000, updated: 700, review: "REVIEW_REQUIRED", mergeState: "BLOCKED", checks: [["Secret Scan", "pass", { required: true }], ["Plan", "pending", { workflow: "IaC PR" }]], files: [["iac/network/psc.ts", 58, 0, "ADDED"], ["iac/network/index.ts", 2, 0]], commits: [["PSC endpoint for Google APIs on prod-eu", 8800]], requested: ["Acme-AI/eng-infrastructure"] }),
           pull({ repo: MONO, number: 16655, title: "Move the SIEM log sinks to Datadog", head: "siem-datadog", base: "prod", tip: TIP, fork: ["refactor(cart): one cart per session, not per tab", 5 * 86400, 63], draft: true, mergeState: "DRAFT", opened: 1400, updated: 300, files: [["iac/siem/sinks.ts", 22, 31]], commits: [["Point the SIEM sinks at Datadog", 1300]] }),
-          pull({ repo: MONO, number: 16588, title: "chore(gcp): delete unused BigQuery datasets", head: "gcp-billing", base: "prod", tip: TIP, state: "MERGED", opened: 90000, updated: 30000, closed: 30000, mergedBy: "herval", files: [["iac/bigquery/datasets.ts", 0, 140]] }),
+          pull({ repo: MONO, number: 16588, title: "chore(gcp): delete unused BigQuery datasets", head: "gcp-billing", base: "prod", tip: TIP, state: "MERGED", opened: 90000, updated: 30000, closed: 30000, mergedBy: "oscar", files: [["iac/bigquery/datasets.ts", 0, 140]] }),
         ],
         diffs: { 16613: diffOf([["core-api/pyproject.toml", ['packages = ["core_api"]']], ["core-api/tests/test_pricing.py", ["def test_fallback_path():", "    assert pricing.fallback() is not None"]]]), 16702: diffOf([["iac/global/runners.ts", ["const packing = { maxPerNode: 4 };"]]]) },
       },
-      // herval's other repos, which Add a workspace lists once GitHub is connected.
-      "herval/dashy": { description: "A grid of widgets that agents post to", pushedAt: new Date(Date.now() - 2 * 86400e3).toISOString() },
-      "herval/littleguy": { private: true, description: "littleguys.dev", pushedAt: new Date(Date.now() - 3 * 3600e3).toISOString() },
-      "herval/dotfiles": { description: "zsh, git and editor settings", pushedAt: new Date(Date.now() - 40 * 86400e3).toISOString() },
+      // oscar's other repos, which Add a workspace lists once GitHub is connected.
+      "oscar/dashy": { description: "A grid of widgets that agents post to", pushedAt: new Date(Date.now() - 2 * 86400e3).toISOString() },
+      "oscar/tinyshop": { private: true, description: "tinyshop.dev", pushedAt: new Date(Date.now() - 3 * 3600e3).toISOString() },
+      "oscar/dotfiles": { description: "zsh, git and editor settings", pushedAt: new Date(Date.now() - 40 * 86400e3).toISOString() },
       "Acme-AI/infra": { private: true, description: "Terraform for every environment", pushedAt: new Date(Date.now() - 5 * 3600e3).toISOString() },
       "Acme-AI/evals": { private: true, description: "Eval suites for the assistant", pushedAt: new Date(Date.now() - 9 * 86400e3).toISOString() },
       "Acme-AI/design-system": { private: true, archived: true, description: "The old component library", pushedAt: new Date(Date.now() - 400 * 86400e3).toISOString() },
-      "herval/node-fetch": { fork: true, description: "A light-weight module that brings Fetch API to Node.js", pushedAt: new Date(Date.now() - 200 * 86400e3).toISOString() },
+      "oscar/node-fetch": { fork: true, description: "A light-weight module that brings Fetch API to Node.js", pushedAt: new Date(Date.now() - 200 * 86400e3).toISOString() },
     },
   }),
 );
 
 // A stand-in github.com (test/fake-github.ts) for signing in with GitHub: Create agentbook's GitHub App on Connectors
-// is confirmed at once, and a sign-in's code is entered as herval a moment later.
-const githubSite = await startGitHub({ ghFile: GH_FILE, people: { herval: { name: "Herval", repos: [MONO], installations: [{ account: "Acme-AI", all: true }] } }, confirm: "herval", approveAs: "herval" });
+// is confirmed at once, and a sign-in's code is entered as oscar a moment later.
+const githubSite = await startGitHub({ ghFile: GH_FILE, people: { oscar: { name: "Oscar", repos: [MONO], installations: [{ account: "Acme-AI", all: true }] } }, confirm: "oscar", approveAs: "oscar" });
 
 // A stand-in claude.ai (test/fake-claude-api.ts), not claude.ai: Claude's routines there, with their runs.
 const claudeApi = await (async () => {
@@ -151,7 +151,7 @@ const claudeApi = await (async () => {
     triggers: [
       { id: "trig_deps", name: "Nightly dependency check", enabled: true, cron_expression: "CRON_TZ=America/Sao_Paulo 17 2 * * *", next_run_at: iso(nextAt(2, 17)), created_at: iso(NOW - 20 * 86400e3), last_run: { fired_at: iso(night(0)), finished_at: iso(night(0) + 184e3), session_id: "cse_deps3", status: "ROUTINE_RUN_STATUS_SUCCEEDED" }, derived_state: { prompt: "Check platform's Python and Node dependencies for updates and security advisories. Open one pull request with the patch and minor updates that pass the tests; list the major ones for me instead of updating them.", model: "claude-sonnet-5-5" }, job_config: { ccr: { session_context: { model: "claude-sonnet-5-5", sources: [{ git_repository: { url: "https://github.com/Acme-AI/platform" } }] } } }, session_request: { tags: [] } },
       { id: "trig_brief", name: "Morning brief", enabled: true, cron_expression: "CRON_TZ=America/Sao_Paulo 3 8 * * 1-5", next_run_at: iso(nextAt(8, 3)), created_at: iso(NOW - 40 * 86400e3), last_run: { fired_at: iso(morning(0)), finished_at: iso(morning(0) + 71e3), session_id: "cse_brief2", status: "ROUTINE_RUN_STATUS_SUCCEEDED" }, bound_device: { display_name: "Claude Desktop (macOS)" }, derived_state: { prompt: "Write my morning brief: today's meetings with what I need for each, what my agents finished overnight, and anything on Slack or Linear that's waiting on me. Short.", model: "claude-opus-5-5" }, session_request: { tags: ["cowork-remote", "cowork-scheduled"] } },
-      { id: "trig_changelog", name: "Weekly changelog", enabled: false, cron_expression: "0 21 * * 5", next_run_at: iso(NOW - 2 * 86400e3), created_at: iso(NOW - 60 * 86400e3), last_run: { fired_at: iso(NOW - 9 * 86400e3), finished_at: iso(NOW - 9 * 86400e3 + 22e3), session_id: "cse_log1", status: "ROUTINE_RUN_STATUS_FAILED", failure_reason: "ROUTINE_RUN_FAILURE_REASON_REPO_ACCESS" }, derived_state: { prompt: "Write the week's changelog from merged pull requests in littleguy and post it to #releases.", model: "claude-sonnet-5-5" }, job_config: { ccr: { session_context: { sources: [{ git_repository: { url: "https://github.com/herval/littleguy" } }] } } }, session_request: { tags: [] } },
+      { id: "trig_changelog", name: "Weekly changelog", enabled: false, cron_expression: "0 21 * * 5", next_run_at: iso(NOW - 2 * 86400e3), created_at: iso(NOW - 60 * 86400e3), last_run: { fired_at: iso(NOW - 9 * 86400e3), finished_at: iso(NOW - 9 * 86400e3 + 22e3), session_id: "cse_log1", status: "ROUTINE_RUN_STATUS_FAILED", failure_reason: "ROUTINE_RUN_FAILURE_REASON_REPO_ACCESS" }, derived_state: { prompt: "Write the week's changelog from merged pull requests in tinyshop and post it to #releases.", model: "claude-sonnet-5-5" }, job_config: { ccr: { session_context: { sources: [{ git_repository: { url: "https://github.com/oscar/tinyshop" } }] } } }, session_request: { tags: [] } },
     ],
     runs: {
       trig_deps: [session("cse_deps3", night(0), 184e3), session("cse_deps2", night(1), 151e3), session("cse_deps1", night(2), 96e3)],
@@ -164,7 +164,7 @@ const claudeApi = await (async () => {
       cse_deps1: reply(night(2) + 95e3, "Nothing to update tonight. No new advisories.", 96e3),
       cse_brief2: [tool(morning(0) + 4e3, "b1", "mcp__claude_ai_Google_Calendar__list_events", {}), back(morning(0) + 6e3, "b1"), tool(morning(0) + 8e3, "b2", "mcp__claude_ai_Slack__slack_search_public_and_private", { query: "to:me is:unread" }), back(morning(0) + 12e3, "b2"), ...reply(morning(0) + 70e3, "**Meetings:** 10:00 eng sync (bring the runner numbers), 15:30 hiring debrief.\n**Overnight:** finch opened #16613; the dependency check opened #16720.\n**Waiting on you:** Maria's review question on #16613, and ENG-482 in Linear.", 71e3)],
       cse_brief1: reply(morning(1) + 63e3, "**Meetings:** none before noon. **Waiting on you:** nothing new.", 64e3),
-      cse_log1: reply(NOW - 9 * 86400e3 + 21e3, "Couldn't clone herval/littleguy: the GitHub connection has no access to it.", 22e3, true),
+      cse_log1: reply(NOW - 9 * 86400e3 + 21e3, "Couldn't clone oscar/tinyshop: the GitHub connection has no access to it.", 22e3, true),
     },
   });
 })();
@@ -206,7 +206,7 @@ if (!process.env.FAKE_OPENCLAW_DIR) {
   }
   const briefings = ["Sunny, 24°C in Lisbon. Two calls today: design review at 11:00, 1:1 with Maria at 16:00. The TAP fare you're watching is €812, down €40.", "Rain until noon, 17°C. Your calendar is clear until the 14:00 board prep. The Stripe invoice you flagged was paid.", "Clear and 21°C. Standup at 09:30, then nothing until 15:00. Nothing new on the things you asked me to watch.", "Cloudy, 19°C. Three meetings back to back from 10:00. The visa appointment confirmation arrived; I put it in Travel.", "Sunny, 23°C. Dentist at 12:30. The flight price watch failed twice overnight (rate limited); it recovered at 06:00.", "Windy, 18°C. Quiet day: one call at 17:00. Package from Fnac arrives tomorrow."];
   const sessions: OcSession[] = [
-    { key: "agent:main:telegram:direct:herval", sessionId: "s-tg", agentId: "main", derivedTitle: "Dinner on Friday", createdAt: now - 3 * H, updatedAt: now - 2 * H, messages: [{ role: "user", content: "Find somewhere for dinner on Friday, 4 people, near Príncipe Real", timestamp: now - 3 * H, __openclaw: { transport: { channel: "telegram" } } }, ...used("w1", "web_search", { query: "dinner Príncipe Real group of 4" }, now - 3 * H + 5000), say("Two good options: Tasca do Chico (fado, book ahead) or Pharmacia (terrace, takes groups). Want me to book one for 20:30?", now - 3 * H + 30000)] },
+    { key: "agent:main:telegram:direct:oscar", sessionId: "s-tg", agentId: "main", derivedTitle: "Dinner on Friday", createdAt: now - 3 * H, updatedAt: now - 2 * H, messages: [{ role: "user", content: "Find somewhere for dinner on Friday, 4 people, near Príncipe Real", timestamp: now - 3 * H, __openclaw: { transport: { channel: "telegram" } } }, ...used("w1", "web_search", { query: "dinner Príncipe Real group of 4" }, now - 3 * H + 5000), say("Two good options: Tasca do Chico (fado, book ahead) or Pharmacia (terrace, takes groups). Want me to book one for 20:30?", now - 3 * H + 30000)] },
     // A long job it handed to workers (subagents), which show on its thread: one renders on, one finished.
     { key: "agent:main:discord:channel:trip-video", sessionId: "s-dc", agentId: "main", derivedTitle: "Tokyo trip video", createdAt: now - 70 * 60e3, updatedAt: now - 38 * 60e3, messages: [{ role: "user", content: "Make the Tokyo trip video from the clips in Photos, 90 seconds, with the Shibuya crossing at the end", timestamp: now - 70 * 60e3, __openclaw: { transport: { channel: "discord" } } }, say("The clips are picked and the cut is locked: 88 s. Rendering the full 1080p takes a while, so a separate worker is doing it. I'll post it here when it's done.", now - 38 * 60e3)] },
     // Each worker's own history, its steps when you open it on the thread.
@@ -242,18 +242,18 @@ if (!process.env.FAKE_OPENCLAW_DIR) {
   const workspace = {
     "AGENTS.md": "# AGENTS.md\n\nThis folder is home. Treat it that way.\n\n## Every session\n\n1. Read `SOUL.md`: who you are.\n2. Read `USER.md`: who you're helping.\n3. Read today's and yesterday's notes in `memory/`.\n\n## Memory\n\n- Daily notes go in `memory/YYYY-MM-DD.md`: what happened, raw.\n- `MEMORY.md` is the curated version. Keep it short.\n\n## Safety\n\n- Ask before anything that leaves the machine: emails, posts, bookings.\n- `trash` over `rm`.\n",
     "SOUL.md": "# SOUL.md\n\nBe genuinely helpful, not performatively helpful. Skip the filler.\n\nHave opinions. Say which restaurant you'd pick and why.\n\nBe resourceful before asking: read the file, check the calendar, then ask.\n",
-    "USER.md": "# USER.md\n\n- **Name:** Herval\n- **Lives in:** Lisbon\n- **Timezone:** Europe/Lisbon\n- Likes short answers. Hates being asked the same thing twice.\n",
+    "USER.md": "# USER.md\n\n- **Name:** Oscar\n- **Lives in:** Lisbon\n- **Timezone:** Europe/Lisbon\n- Likes short answers. Hates being asked the same thing twice.\n",
     "IDENTITY.md": "# IDENTITY.md\n\n- **Name:** Pato\n- **Emoji:** 🦆\n- **Vibe:** calm, a bit dry\n",
     "TOOLS.md": "# TOOLS.md\n\n- Calendar: `calendar_list`, read-only.\n- TAP fares: flytap.com rate-limits after ~20 requests an hour.\n",
     "HEARTBEAT.md": "# HEARTBEAT.md\n\n- Check `notes/watching.md` for anything due today.\n",
-    "MEMORY.md": `# MEMORY.md\n\n## Herval\n\n- Flying Lisbon to Tokyo, Nov 3 to 17. Watching TAP under €800.\n- Dinner on Fridays is usually 4 people, near Príncipe Real.\n- Visa appointment confirmed (${day(4)}).\n\n## Lessons\n\n- flytap.com blocks after a burst: space the checks out.\n`,
+    "MEMORY.md": `# MEMORY.md\n\n## Oscar\n\n- Flying Lisbon to Tokyo, Nov 3 to 17. Watching TAP under €800.\n- Dinner on Fridays is usually 4 people, near Príncipe Real.\n- Visa appointment confirmed (${day(4)}).\n\n## Lessons\n\n- flytap.com blocks after a burst: space the checks out.\n`,
     [`memory/${day(0)}.md`]: `# ${day(0)}\n\n- 08:00 briefing sent on Telegram.\n- TAP fare still €812. Two checks failed (429) overnight.\n- Asked about dinner on Friday: suggested Tasca do Chico or Pharmacia. Waiting on which.\n`,
     [`memory/${day(1)}.md`]: `# ${day(1)}\n\n- Briefing sent. Rain until noon.\n- The Stripe invoice he flagged was paid.\n`,
     [`memory/${day(2)}.md`]: `# ${day(2)}\n\n- Quiet day. Nothing new on the watch list.\n`,
     [`memory/${day(4)}.md`]: `# ${day(4)}\n\n- Visa appointment confirmation arrived; filed it under Travel.\n`,
     "notes/watching.md": "# Watching\n\n- [ ] TAP LIS → NRT, Nov 3–17, under €800\n- [ ] Fnac package (arrives Thursday)\n- [x] Visa appointment\n",
     "notes/restaurants.md": "# Restaurants\n\n| Place | Good for | Book? |\n| --- | --- | --- |\n| Tasca do Chico | fado, small groups | yes, a day ahead |\n| Pharmacia | terrace, groups | for 6+ |\n| Taberna da Rua das Flores | lunch | no bookings |\n",
-    "skills/fare-watch/SKILL.md": "---\nname: fare-watch\ndescription: Check a flight fare on flytap.com and say only when it drops under a threshold.\n---\n\n# Fare watch\n\n1. Fetch the route's page.\n2. Read the lowest fare for the dates.\n3. Under the threshold: tell Herval on Telegram. Otherwise, stay quiet.\n",
+    "skills/fare-watch/SKILL.md": "---\nname: fare-watch\ndescription: Check a flight fare on flytap.com and say only when it drops under a threshold.\n---\n\n# Fare watch\n\n1. Fetch the route's page.\n2. Read the lowest fare for the dates.\n3. Under the threshold: tell Oscar on Telegram. Otherwise, stay quiet.\n",
     "canvas/index.html": "<!doctype html><title>Trip</title><h1>Tokyo, Nov 3–17</h1><p>Fare: €812</p>",
     // A name with nowhere to break, the way receipts get named: it truncates on the profile.
     "memory/fare-receipts/293f77013857bb3befd6b62d24714ca284bf335f.json": '{ "route": "LIS-NRT", "fare": 812, "currency": "EUR" }\n',
@@ -267,7 +267,7 @@ if (!process.env.FAKE_OPENCLAW_DIR) {
       sessions,
       files: workspace,
       fileTimes,
-      presence: [{ host: "brick", mode: "gateway", reason: "self" }],
+      presence: [{ host: "tower", mode: "gateway", reason: "self" }],
       approvals: [],
       questions: [],
       // What its gateway's sign-ins have used of their limits (usage.status), on its agents' profiles.
@@ -314,7 +314,7 @@ fs.mkdirSync(DESKTOP_ORG, { recursive: true });
 fs.writeFileSync(path.join(DESKTOP_ORG, "local_d0000000-0000-4000-8000-000000000001.json"), JSON.stringify({ sessionId: "local_d0000000-0000-4000-8000-000000000001", cliSessionId: "dunlin-0000-4000-8000-demo-dunlin", title: "What's in the Ledgerly renewal" }));
 fs.writeFileSync(path.join(DESKTOP_ORG, "local_d0000000-0000-4000-8000-000000000002.json"), JSON.stringify({ sessionId: "local_d0000000-0000-4000-8000-000000000002", cliSessionId: "starling-0000-4000-8000-demo-starling", title: "Ask Ledgerly to keep 12-month terms", spawnedFrom: { sessionId: "local_d0000000-0000-4000-8000-000000000001", taskId: "task_demo", title: "Ask Ledgerly to keep 12-month terms", sideSession: true } }));
 const server = spawnAgentbook({
-  env: { ...process.env, AGENTBOOK_PORT: String(PORT), AGENTBOOK_HOME: HOME, AGENTBOOK_DESKTOP_DIRS: DESKTOP, AGENTBOOK_OPENCLAW: OPENCLAW, AGENTBOOK_OPENCLAW_BIN: OPENCLAW_BIN, FAKE_OPENCLAW_DIR: OPENCLAW_DIR, AGENTBOOK_OPENCLAW_URL: "", CLAUDE_CONFIG_DIR: path.join(HOME, "claude"), AGENTBOOK_CLAUDE: path.join(TEST, "fake-claude.ts"), FAKE_CLAUDE_DIR: FAKE, AGENTBOOK_CODEX_SOCK: CODEX_SOCK, AGENTBOOK_CODEX_BIN: path.join(TEST, "fake-codex-cli.ts"), AGENTBOOK_CLOUD_SYNC_MS: "60000", AGENTBOOK_TERMINAL: "0", AGENTBOOK_RUNTIME_MS: "1000", AGENTBOOK_GITHUB_URL: githubSite.url, AGENTBOOK_GITHUB_API_URL: githubSite.url, AGENTBOOK_LINEAR_URL: linear.url, AGENTBOOK_LINEAR_WEB_URL: linear.web, AGENTBOOK_LINEAR_CLIENT_ID: "test-client", AGENTBOOK_CLONE_DIR: DEV, GIT_ALLOW_PROTOCOL: "file", AGENTBOOK_CODEX_HOME: CODEX_HOME, AGENTBOOK_CLAUDE_TOKEN: "demo-claude-token", AGENTBOOK_CLAUDE_API: claudeApi.url, AGENTBOOK_PICTURE_HOSTS: DOCS_HOST },
+  env: { ...process.env, AGENTBOOK_MACHINE: "orchard", AGENTBOOK_PORT: String(PORT), AGENTBOOK_HOME: HOME, AGENTBOOK_DESKTOP_DIRS: DESKTOP, AGENTBOOK_OPENCLAW: OPENCLAW, AGENTBOOK_OPENCLAW_BIN: OPENCLAW_BIN, FAKE_OPENCLAW_DIR: OPENCLAW_DIR, AGENTBOOK_OPENCLAW_URL: "", CLAUDE_CONFIG_DIR: path.join(HOME, "claude"), AGENTBOOK_CLAUDE: path.join(TEST, "fake-claude.ts"), FAKE_CLAUDE_DIR: FAKE, AGENTBOOK_CODEX_SOCK: CODEX_SOCK, AGENTBOOK_CODEX_BIN: path.join(TEST, "fake-codex-cli.ts"), AGENTBOOK_CLOUD_SYNC_MS: "60000", AGENTBOOK_TERMINAL: "0", AGENTBOOK_RUNTIME_MS: "1000", AGENTBOOK_GITHUB_URL: githubSite.url, AGENTBOOK_GITHUB_API_URL: githubSite.url, AGENTBOOK_LINEAR_URL: linear.url, AGENTBOOK_LINEAR_WEB_URL: linear.web, AGENTBOOK_LINEAR_CLIENT_ID: "test-client", AGENTBOOK_CLONE_DIR: DEV, GIT_ALLOW_PROTOCOL: "file", AGENTBOOK_CODEX_HOME: CODEX_HOME, AGENTBOOK_CLAUDE_TOKEN: "demo-claude-token", AGENTBOOK_CLAUDE_API: claudeApi.url, AGENTBOOK_PICTURE_HOSTS: DOCS_HOST },
   stdio: "inherit",
 });
 for (const sig of ["SIGINT", "SIGTERM"])
@@ -442,7 +442,7 @@ const COMPOSER_TREE = path.join(DEV, "dashy", ".claude", "worktrees", "composer-
   git(["add", "-A"]);
   git(["commit", "-q", "-m", "dashy"], at(3000));
   git(["branch", "embed-widget"]);
-  git(["remote", "add", "origin", "git@github.com:herval/dashy.git"]);
+  git(["remote", "add", "origin", "git@github.com:oscar/dashy.git"]);
   // The composer options, in a worktree: one commit, more not committed, and main moving under it.
   git(["worktree", "add", "-q", "-b", "worktree-composer-options", COMPOSER_TREE]);
   write(COMPOSER_TREE, "plugin/ui/app.js", SRC.app.replace("// ui line 5\n", "// ui line 5: model and effort, in one menu\n"));
@@ -500,7 +500,7 @@ const COMPOSER_TREE = path.join(DEV, "dashy", ".claude", "worktrees", "composer-
 async function session({ proc, label, agent = "Claude", kind = "claude-code", repo, branch, entries, channel = true, cwd, app }: { proc: string; label: string; agent?: string; kind?: string; repo: string; branch?: string; entries?: object[]; channel?: boolean; cwd?: string; app?: string }) {
   const dir = project(repo);
   const file = entries ? transcript(label, entries) : undefined;
-  await post("/api/hello", { proc, label, agent, kind, session_id: `${label}-0000-4000-8000-${proc}`, transcript: file, cwd: cwd || dir, root: dir, repo, branch, host: "hervalm5", pid: 1000 + proc.length, channel, app });
+  await post("/api/hello", { proc, label, agent, kind, session_id: `${label}-0000-4000-8000-${proc}`, transcript: file, cwd: cwd || dir, root: dir, repo, branch, host: "orchard", pid: 1000 + proc.length, channel, app });
   return `/api/procs/${proc}`;
 }
 const todo = (content: string, status: string, activeForm?: string) => ({ content, status, activeForm: activeForm || content });
@@ -758,7 +758,7 @@ const nextWeek = (d: number, h: number) => {
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}T${String(h).padStart(2, "0")}:00`;
 };
 await post(`${tern}/shape`, { verdict: "needs_you", line: "The email's ready to send, and you're both free at 7 times next week" });
-await post(`${tern}/shape`, { draft: { kind: "email", to: ["support@ledgerly.io"], cc: ["finance@acme.dev"], from: "herval@acme.dev", subject: "Raising our taxRates batch limit", body: "Hi Ledgerly team,\n\nAcme's checkout now looks up a cart's tax rates in one taxRates() call. Wholesale carts go up to 600 lines, and your batch limit is 200, so a big cart takes three calls. Could you raise our limit to 1,000 lines a call? We're at about 40 batch calls a minute at peak, well under our plan's 120.\n\nWould a 30-minute call next week help? I've suggested a few times below.\n\nThanks,\nHerval" } });
+await post(`${tern}/shape`, { draft: { kind: "email", to: ["support@ledgerly.io"], cc: ["finance@acme.dev"], from: "oscar@acme.dev", subject: "Raising our taxRates batch limit", body: "Hi Ledgerly team,\n\nAcme's checkout now looks up a cart's tax rates in one taxRates() call. Wholesale carts go up to 600 lines, and your batch limit is 200, so a big cart takes three calls. Could you raise our limit to 1,000 lines a call? We're at about 40 batch calls a minute at peak, well under our plan's 120.\n\nWould a 30-minute call next week help? I've suggested a few times below.\n\nThanks,\nOscar" } });
 await post(`${tern}/shape`, { slots: { title: "Call with Ledgerly", minutes: 30, with: "support@ledgerly.io", times: [{ at: nextWeek(0, 10) }, { at: nextWeek(0, 15) }, { at: nextWeek(1, 11), best: true }, { at: nextWeek(1, 14) }, { at: nextWeek(2, 9) }, { at: nextWeek(3, 15), best: true }, { at: nextWeek(4, 10) }] } });
 await post(`${tern}/messages`, { from: "agent", at: at(700), text: "I kept it to the one ask, with the numbers they'll want. Their docs say limit changes go through support, and the 120 calls a minute is from our contract." });
 await post(`${tern}/status`, { state: "idle", turn: "end" });
@@ -932,7 +932,7 @@ await post(`${avocet}/status`, { state: "idle", turn: "end" });
 // dashy is a workspace, so its work in progress sits under it in the sidebar. So is platform, a repo on GitHub:
 // its branches with a pull request show as that.
 const dashyWs = await post("/api/workspaces", { folder: { path: path.join(DEV, "dashy") } });
-// GitHub, connected with a token: platform's pull requests are read as herval, and (below) the issue assigned to him
+// GitHub, connected with a token: platform's pull requests are read as oscar, and (below) the issue assigned to him
 // and the pull request waiting for his review come in as tasks.
 const githubConn = await post("/api/connectors", { kind: "github", api_key: "github_pat_demo", states: ["issues", "reviews"], teams: "Acme-AI" });
 const monoWs = await post("/api/workspaces", { repo: MONO });
@@ -957,8 +957,8 @@ await post("/api/connectors", { id: githubConn.connector.id, workspace: monoWs.i
 
 // heron: idle, waiting for a prompt; asks a question with a default, then ends its turn summing up what it's
 // about (the question shows under that)
-const heron = await session({ proc: "demo-heron", label: "heron", repo: "littleguy", branch: "menubar-ui", entries: [T.title("Build the menubar popover"), T.prompt("build the menubar popover", 3000), T.took(900000)] });
-await post(`${heron}/questions`, { title: "Which menubar icon for littleguy?", options: ["Outline|matches the system icons", "Filled", "Status dot|shows when an agent needs you"], default: "Outline", until: "23:45" });
+const heron = await session({ proc: "demo-heron", label: "heron", repo: "tinyshop", branch: "menubar-ui", entries: [T.title("Build the menubar popover"), T.prompt("build the menubar popover", 3000), T.took(900000)] });
+await post(`${heron}/questions`, { title: "Which menubar icon for tinyshop?", options: ["Outline|matches the system icons", "Filled", "Status dot|shows when an agent needs you"], default: "Outline", until: "23:45" });
 await post(`${heron}/messages`, { from: "agent", via: "terminal", text: "The popover is built: your agents, newest first, with a dot on the ones that need you. The one thing left is the menubar icon; I've asked which one you want, and it goes with the outline if you don't pick." });
 await post(`${heron}/status`, { state: "idle", turn: "end", text: "Waiting for your answer" });
 
@@ -1254,11 +1254,11 @@ for (const [name, about, schedule, keeps, code] of [["Latency, live", "p95 by se
       await sleep(150);
       lid = (await call("GET", `/api/routines/${dg.id}`)).runs?.[0]?.lid;
     }
-    const file = transcript("plover", [T.title("Morning digest: Saturday"), T.prompt((await stateOf((p) => call("GET", p))).launches.find((l) => l.id === lid)?.prompt || "Morning digest", 600), T.say("**Shipped**\n- dashy: the embed widget ([#41](https://github.com/herval/dashy/pull/41))\n- platform: daring-swan's retry fix\n\n**Stuck**\n- osprey waits on a permission prompt: `terraform apply` for the SIEM sinks\n\n**Needs you**\n- Review #41, and OK the change to the reliability page's Numbers routine.", 420), T.took(180000)]);
-    await post("/api/hello", { proc: "demo-plover", label: "plover", agent: "Claude", kind: "claude-code", session_id: digestSid, transcript: file, cwd: DEV, root: DEV, host: "hervalm5", pid: 1009, launch: lid });
+    const file = transcript("plover", [T.title("Morning digest: Saturday"), T.prompt((await stateOf((p) => call("GET", p))).launches.find((l) => l.id === lid)?.prompt || "Morning digest", 600), T.say("**Shipped**\n- dashy: the embed widget ([#41](https://github.com/oscar/dashy/pull/41))\n- platform: daring-swan's retry fix\n\n**Stuck**\n- osprey waits on a permission prompt: `terraform apply` for the SIEM sinks\n\n**Needs you**\n- Review #41, and OK the change to the reliability page's Numbers routine.", 420), T.took(180000)]);
+    await post("/api/hello", { proc: "demo-plover", label: "plover", agent: "Claude", kind: "claude-code", session_id: digestSid, transcript: file, cwd: DEV, root: DEV, host: "orchard", pid: 1009, launch: lid });
     const asked = (await stateOf((p) => call("GET", p))).launches.find((l) => l.id === lid)?.prompt;
     if (asked) await post("/api/procs/demo-plover/messages", { from: "human", via: "terminal", text: asked });
-    await post("/api/procs/demo-plover/messages", { from: "agent", text: "**Shipped**\n- dashy: the embed widget ([#41](https://github.com/herval/dashy/pull/41))\n- platform: daring-swan's retry fix\n\n**Stuck**\n- osprey waits on a permission prompt: `terraform apply` for the SIEM sinks\n\n**Needs you**\n- Review #41, and OK the change to the reliability page's Numbers routine." });
+    await post("/api/procs/demo-plover/messages", { from: "agent", text: "**Shipped**\n- dashy: the embed widget ([#41](https://github.com/oscar/dashy/pull/41))\n- platform: daring-swan's retry fix\n\n**Stuck**\n- osprey waits on a permission prompt: `terraform apply` for the SIEM sinks\n\n**Needs you**\n- Review #41, and OK the change to the reliability page's Numbers routine." });
     await post("/api/procs/demo-plover/status", { state: "idle", turn: "end" });
   }
   const heronPost = (await stateOf((p) => call("GET", p))).sessions.find((x) => x.label === "heron")?.id;
@@ -1378,8 +1378,8 @@ if (OPENCLAW === "1" && !process.env.FAKE_OPENCLAW_DIR) {
     fs.writeFileSync(`${ocState}.demo`, JSON.stringify(s));
     fs.renameSync(`${ocState}.demo`, ocState);
   };
-  const dinner = "/api/sessions/agent%3Amain%3Atelegram%3Adirect%3Aherval";
-  editOc((s) => (s.unreachable = "Its gateway at brick.tail0137.ts.net doesn't answer"));
+  const dinner = "/api/sessions/agent%3Amain%3Atelegram%3Adirect%3Aoscar";
+  editOc((s) => (s.unreachable = "Its gateway at tower.example-net.ts.net doesn't answer"));
   await post(`${dinner}/messages`, { text: "Book Pharmacia for 20:30, the terrace if they can" });
   for (let i = 0; i < 80 && !(await call("GET", dinner)).messages?.some((m) => m.failed); i++) await sleep(250);
   editOc((s) => delete s.unreachable);
@@ -1493,13 +1493,13 @@ if (kestrelAgent) await post("/api/launch", { prompt: "Make a map of the places,
   fs.writeFileSync(path.join(FAKE, "next.txt"), wren);
   const sent = made.id && (await post(`/api/talks/${made.id}/send`, { mid: made.mid, agent: "claude" }));
   if (sent?.lid) {
-    await post("/api/hello", { proc: "demo-wren", label: "wren", agent: "Claude", kind: "claude-code", session_id: wren, cwd: DEV, root: DEV, host: "hervalm5", pid: 1011, launch: sent.lid.split("~").pop() });
+    await post("/api/hello", { proc: "demo-wren", label: "wren", agent: "Claude", kind: "claude-code", session_id: wren, cwd: DEV, root: DEV, host: "orchard", pid: 1011, launch: sent.lid.split("~").pop() });
     await post("/api/procs/demo-wren/messages", { from: "human", via: "terminal", text: "Why did signups drop Tuesday?\nThe dashboard says -18% since Tuesday afternoon. @Claude check what we deployed that day." });
     await post("/api/procs/demo-wren/messages", { from: "agent", text: "The 14:02 deploy (a41c9e) gave the email field a `pattern` that iOS Safari checks before it submits, so an address with a `+` in it fails, and the form only says \u201cinvalid\u201d. Android Chrome lets it through. The fix is one line." });
     await post("/api/procs/demo-wren/questions", { title: "Open a pull request that drops the pattern and checks the address on the server?", options: ["Yes, open it", "Not yet"] });
     await post("/api/procs/demo-wren/status", { state: "idle", turn: "end" });
   }
-  await post("/api/talks", { text: "Renew littleguys.dev before Nov 2\nNamecheap, not Cloudflare. The card on file expires in October." });
+  await post("/api/talks", { text: "Renew tinyshop.dev before Nov 2\nNamecheap, not Cloudflare. The card on file expires in October." });
 }
 
 // A task shared with someone else: alice is on the cloud bill, with a thread of her own on

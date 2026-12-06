@@ -103,7 +103,7 @@ function Routine({
   // A thread on it, with its agent: one that's failing says since when and why, with a button that asks its agent to
   // fix it.
   const talks = startable(a);
-  const name = a.name || agentName(id); // "Pato", not "Pato @ brick via hervalm5"
+  const name = a.name || agentName(id); // "Pato", not "Pato @ tower via laptop"
   const bad: Run[] = [];
   for (const x of runs) {
     if (x.status !== "error") break;

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Why a start failed, in words that say what to do (plugin/shared/whynot.ts), from what git and Codex really said
-// on a cloud machine with neither signed in (boat-littleguys, 2026-11-11).
+// on a cloud machine with neither signed in (boat-tinyshop, 2026-11-11).
 // Run: node test/whynot.ts
 
 import { cloneWhy, codexWhy } from "../plugin/shared/whynot.ts";

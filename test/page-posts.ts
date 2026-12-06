@@ -73,7 +73,7 @@ async function stop() {
 
 await start();
 try {
-  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   await req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project } });
   await req("POST", "/api/hello", { body: { proc: "box-2", label: "lark", agent: "Codex", kind: "codex", session_id: "sess-b", cwd: project } });
@@ -98,11 +98,11 @@ try {
   check((await pageOf("sess-b")) === list && (await threadsOf(list)).includes("sess-b") && (await owner.get("/api/sessions/sess-b")).page === list, "it's on that page, on the feed and on its own, and among the page's threads");
   check((await stateOf(owner.get)).pages.find((p) => p.id === list).contributors.some((c) => c.agent === "codex"), "on a page of theirs, its agent becomes a contributor, as for a thread started there");
   let ctx = (await lark.get("/context")).text || "";
-  check(/herval put this thread on the page "Reading list" \(reading-list, http[^)]*\): it's one of the page's threads\./.test(ctx) && !/started this thread from the page/.test(ctx), "its agent is told which page it's on, and that it was put there, not started there");
+  check(/oscar put this thread on the page "Reading list" \(reading-list, http[^)]*\): it's one of the page's threads\./.test(ctx) && !/started this thread from the page/.test(ctx), "its agent is told which page it's on, and that it was put there, not started there");
   check(/It has no widgets yet\./.test(ctx) && /You contribute to it\./.test(ctx), "and what's on it, and that it can change it");
   check(!((await lark.get("/events?ack=1")).events || []).length, "it doesn't make a message of its own (nothing to wake a thread for)");
   let news = await prompted(lark);
-  check(/herval put this thread on the page "Reading list" \(reading-list, v1\): it's one of the page's threads now\. ab_page_read reads it; ab_page_write with page: "reading-list" changes it\./.test(news), "with its next prompt, it hears it was put there, and that it can change it");
+  check(/oscar put this thread on the page "Reading list" \(reading-list, v1\): it's one of the page's threads now\. ab_page_read reads it; ab_page_write with page: "reading-list" changes it\./.test(news), "with its next prompt, it hears it was put there, and that it can change it");
   check(!/put this thread on the page/.test(await prompted(lark)), "and hears it once");
   check((await owner.post(`/api/pages/${list}/threads`, { post: "sess-b" })).status === 200 && !/put this thread/.test(await prompted(lark)), "putting it where it is already changes nothing, and says nothing");
 
@@ -115,7 +115,7 @@ try {
   await owner.post(`/api/pages/${rel}/threads`, { post: "sess-b" });
   check((await pageOf("sess-b")) === rel && !(await threadsOf(list)).includes("sess-b") && (await threadsOf(rel)).includes("sess-b"), "a thread is on one page at most: putting it on another moves it");
   news = await prompted(lark);
-  check(/herval put this thread on the page "Reliability: platform" \(reliability-platform, v1\)/.test(news), "and it hears where it went");
+  check(/oscar put this thread on the page "Reliability: platform" \(reliability-platform, v1\)/.test(news), "and it hears where it went");
   ctx = (await lark.get("/context")).text || "";
   check(/put this thread on the page "Reliability: platform"/.test(ctx) && /p95 \("p95 latency", a number, 412 ms\)/.test(ctx), "and its context is the new page's");
 
@@ -123,7 +123,7 @@ try {
   check((await owner.post(`/api/pages/${list}/threads`, { post: "sess-a", remove: true })).status === 200, "its person takes a thread off a page");
   check((await pageOf("sess-a")) === null && !(await threadsOf(list)).includes("sess-a") && !(await threadsOf(rel)).includes("sess-a"), "taken off, it's on no page, not even the one it made");
   news = await prompted(osprey);
-  check(/herval took this thread off the page "Reading list" \(reading-list\): it isn't one of the page's threads any more\./.test(news) && !/put this thread on/.test(news), "it hears it was taken off (only the latest, once)");
+  check(/oscar took this thread off the page "Reading list" \(reading-list\): it isn't one of the page's threads any more\./.test(news) && !/put this thread on/.test(news), "it hears it was taken off (only the latest, once)");
   check(!/the page "Reading list"|put this thread on the page/.test((await osprey.get("/context")).text || ""), "and its context names no page");
   await osprey.post("/pages", { page: rel, widgets: [{ id: "p95", data: { value: 388 } }] });
   check((await pageOf("sess-a")) === null && (await owner.get(`/api/pages/${rel}`)).posts?.some((x) => x.post === "sess-a"), "changing a page again doesn't put it back on it (the page's versions still say it did)");
@@ -134,9 +134,9 @@ try {
   check((await alice.post(`/api/pages/${rel}/threads`, { post: "sess-c" })).status === 404, "or on a page they can't see");
   check((await owner.post(`/api/pages/${hers}/threads`, { post: "sess-c" })).status === 404, "a thread goes on no page its person can't see");
   await alice.post(`/api/pages/${hers}/visibility`, { visibility: "public" });
-  // Public is for her contacts: herval, now.
+  // Public is for her contacts: oscar, now.
   await owner.post("/api/people/alice/contact", { act: "ask" });
-  await alice.post("/api/people/herval/contact", { act: "yes" });
+  await alice.post("/api/people/oscar/contact", { act: "yes" });
   check((await owner.post(`/api/pages/${hers}/threads`, { post: "sess-c" })).status === 403 && (await pageOf("sess-c")) === null, "or one they see but can't change");
   check((await owner.post(`/api/pages/${list}/threads`, { post: "sess-nope" })).status === 404 && (await owner.post(`/api/pages/${list}/threads`, {})).status === 404, "a thread that isn't there is a 404");
   check((await req("POST", `/api/pages/${list}/threads`, { body: { post: "sess-c" } })).status === 401, "signed out, nothing");
@@ -152,7 +152,7 @@ try {
   await stop();
   await start();
   check((await pageOf("sess-c")) === list && (await pageOf("sess-b")) === rel && (await pageOf("sess-a")) === null, "where each thread was put, or taken off, survives a restart");
-  check(/herval put this thread on the page "Reading list"/.test((await gull.get("/context")).text || "") && !/put this thread on the page/.test(await prompted(gull)), "and so does its context, and what it was already told");
+  check(/oscar put this thread on the page "Reading list"/.test((await gull.get("/context")).text || "") && !/put this thread on the page/.test(await prompted(gull)), "and so does its context, and what it was already told");
 } finally {
   await stop().catch(() => {});
   fs.rmSync(HOME, { recursive: true, force: true });

@@ -8,7 +8,7 @@
 //
 // A connector, as the page sends it and its row keeps it (but for its secrets, in columns of their own):
 //
-//   { "id": "linear", "kind": "linear", "name": "Linear", "api_key": "lin_api_…", "owner": "herval",
+//   { "id": "linear", "kind": "linear", "name": "Linear", "api_key": "lin_api_…", "owner": "alice",
 //     "states": ["unstarted", "started"], "teams": ["ENG"], "workspace": "agentbook", "agent": "claude",
 //     "close": true, "every": 120 }
 //

@@ -1,5 +1,5 @@
 /* ---------- ⌘K: unified search across places and full-text content ---------- */
-// Matches littleguys' SearchPalette: instant in-memory place matching (threads, pages, notes, groups,
+// A search palette: instant in-memory place matching (threads, pages, notes, groups,
 // people, agents, workspaces, worktrees, tasks, routines, machines, screens) plus 180 ms debounced
 // SQLite FTS5 content search (/api/q/search) with highlighted snippets and stale-while-revalidate.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";

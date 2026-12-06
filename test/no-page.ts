@@ -40,7 +40,7 @@ const project = path.join(BASE, "dev", "app");
 fs.mkdirSync(project, { recursive: true });
 
 const relay = await fakeRelay();
-relay.person = { sub: "google:778", acct: crypto.randomUUID(), email: "herval@example.com", name: "Herval" };
+relay.person = { sub: "google:778", acct: crypto.randomUUID(), email: "oscar@example.com", name: "Oscar" };
 const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, AGENTBOOK_LINK_RETRY_MS: "1000", AGENTBOOK_PEER_REFUSED_MS: "1000", HOME: path.join(BASE, "person"), CLAUDE_CONFIG_DIR: path.join(BASE, "person", ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: path.join(BASE, "iroh") };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_SERVER", "AGENTBOOK_SERVER_URL", "AGENTBOOK_SERVER_HOME", "AGENTBOOK_SERVER_PORT", "CLAUDE_JOB_DIR"]) delete common[k];
 const machineEnv = (name: string, port: number): NodeJS.ProcessEnv => {
@@ -125,7 +125,7 @@ if (aLogin.status !== 0) throw new Error(`agentbook login on alpha: ${aLogin.out
 const alpha = spawnAgentbook({ env: envA, stdio: ["ignore", fs.openSync(path.join(BASE, "alpha.log"), "a"), fs.openSync(path.join(BASE, "alpha.log"), "a")] });
 try {
   check(await until(async () => (await fetch(A + "/api/health").catch(() => null))?.ok, 30e3), "alpha runs, with its page");
-  const made = await fetch(A + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  const made = await fetch(A + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   cookie = (made.headers.get("set-cookie") || "").split(";")[0];
   check(made.ok, "alpha's page has its person");
 
@@ -194,7 +194,7 @@ try {
   const options = await post(A, "/api/passkeys/options", {});
   const clientDataJSON = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: options.challenge, origin: onA.origin })).toString("base64url");
   const madeKey = await post(A, "/api/passkeys", { id: phone.record.id, alg: phone.record.alg, spki: phone.record.spki, name: phone.record.name, clientDataJSON });
-  check(madeKey.status === 200, "a passkey of herval's on alpha's page");
+  check(madeKey.status === 200, "a passkey of oscar's on alpha's page");
   const ask = await post(A, "/api/sessions/delta-1/messages", { text: "and the lint" });
   check(ask.status === 428 && ask.sign?.kind === "post.deliver", `then a message to delta's thread asks that passkey to sign it: delta took it from alpha's page by itself (${ask.status} ${ask.error || ""})`);
   check(/takes what's signed on http:\/\/localhost:\d+ \(1 key\), a page of this machine's person's/.test(logOf("delta")), "delta's gate says it takes what's signed on alpha's page");
@@ -268,7 +268,7 @@ try {
   const byDelta = await fromDelta("POST", `/api/procs/${dProc}/pages`, { title: "Delta notes" });
   check(byDelta.status === 200 && byDelta.id, `delta's agent makes a page, on alpha's page (${byDelta.status} ${byDelta.error || ""})`);
   const byHand = await post(A, "/api/pages", { title: "Alpha plans" });
-  check(byHand.status === 200 && byHand.id, "and herval makes one by hand on alpha's page");
+  check(byHand.status === 200 && byHand.id, "and oscar makes one by hand on alpha's page");
   const pageOn = async (id: string) => (await get(A, `/api/pages/${id}`)).page || (await get(A, `/api/pages/${id}`));
   check((await pageOn(byDelta.id)).machine === loginOf("delta").machine, `delta's agent's page is delta's (${(await pageOn(byDelta.id)).machine})`);
   check((await pageOn(byHand.id)).machine === loginOf("alpha").machine, `the one made by hand on alpha's page is alpha's (${(await pageOn(byHand.id)).machine})`);
@@ -276,8 +276,8 @@ try {
   check((await listed()).includes(byHand.id), "before any hubs are signed, delta's agents see both");
   const hubsAsk = await post(A, "/api/mesh/hubs", { hubs: [loginOf("alpha").machine] });
   const hubsMade = hubsAsk.status === 428 ? await post(A, "/api/mesh/hubs", { hubs: [loginOf("alpha").machine], signed: { envelope: hubsAsk.sign, sig: signPayload(laptop, hubsAsk.sign, onA) } }) : hubsAsk;
-  check(hubsMade.status === 200, `herval makes alpha the only hub, signed on alpha's page: delta is a spoke (${hubsMade.status} ${hubsMade.error || ""})`);
-  check(await until(async () => (await get(A, "/api/people/herval")).hubs?.machines?.find((m: Json) => m.name === "delta")?.hub === false, 20e3), "alpha's Machines has delta as a spoke");
+  check(hubsMade.status === 200, `oscar makes alpha the only hub, signed on alpha's page: delta is a spoke (${hubsMade.status} ${hubsMade.error || ""})`);
+  check(await until(async () => (await get(A, "/api/people/oscar")).hubs?.machines?.find((m: Json) => m.name === "delta")?.hub === false, 20e3), "alpha's Machines has delta as a spoke");
   check(await until(async () => !(await listed()).includes(byHand.id), 20e3), "delta's agents no longer see alpha's page");
   check((await listed()).includes(byDelta.id), "but still see delta's own");
   const readOther = await fromDelta("GET", `/api/procs/${dProc}/pages/${byHand.id}`);

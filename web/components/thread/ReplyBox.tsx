@@ -316,7 +316,7 @@ function SendSplit({
 // A thread whose folder is gone (another tool cleaned up its worktree) can't be resumed until it's back: Claude Code
 // finds a conversation by the folder it started in. Its machine says what can put it back (read.folder), asked as
 // its own page shows it, ended, and again after a resume of it fails. A button does it, and the box waits for that
-// (herval's B).
+// (option B of the design).
 interface GoneFolder {
   path: string;
   root?: string | null;

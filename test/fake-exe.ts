@@ -56,7 +56,7 @@ export async function startExe({ token = "exe1.test-token", vms = [] }: Opts = {
       const named = (n: string) => all.get(n) || null;
       switch (cmd) {
         case "whoami":
-          return json(res, 200, { email: "herval@example.com", ssh_keys: 1 });
+          return json(res, 200, { email: "oscar@example.com", ssh_keys: 1 });
         case "ls":
           return json(res, 200, { vms: [...all.values()].map(vmJson) });
         case "new": {

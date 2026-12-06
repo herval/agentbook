@@ -51,7 +51,7 @@ interface Reviewer {
   login?: string;
   name?: string;
 }
-export function pull({ repo, number, title, head, base = "main", author = "herval", state = "OPEN", draft = false, opened = 7200, updated = 600, closed = null, mergeable = "MERGEABLE", mergeState = "CLEAN", review = null, body = "", checks = [], comments = [], reviews = [], threads = [], files = [], commits = [], labels = [], requested = [], mergedBy = null, tip = [`Latest on ${base}`, 900], fork = null }: PullSpec) {
+export function pull({ repo, number, title, head, base = "main", author = "oscar", state = "OPEN", draft = false, opened = 7200, updated = 600, closed = null, mergeable = "MERGEABLE", mergeState = "CLEAN", review = null, body = "", checks = [], comments = [], reviews = [], threads = [], files = [], commits = [], labels = [], requested = [], mergedBy = null, tip = [`Latest on ${base}`, 900], fork = null }: PullSpec) {
   const sha = (number * 7919).toString(16).padStart(8, "0").repeat(5);
   const shaOf = (text: string) => crypto.createHash("sha1").update(text).digest("hex");
   const left: [string, number, number] = fork || [...tip, 0];

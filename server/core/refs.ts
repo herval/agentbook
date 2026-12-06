@@ -43,7 +43,7 @@ export const agentsById = () => {
   return m;
 };
 // What you set on a post or an agent (archived, hidden, who sees it, its avatar), on every machine that has it, so
-// it stays when another of them has it (brick's own agentbook-cli, after hervalm5 reached its gateway). `field`:
+// it stays when another of them has it (tower's own agentbook-cli, after laptop reached its gateway). `field`:
 // "post" or "agent", the op's field for its id there.
 export const markAll = (ref, field, op) => {
   for (const t of relay.twins(ref.D, ref.local)) t.D.store.commit({ ...op, [field]: t.local });

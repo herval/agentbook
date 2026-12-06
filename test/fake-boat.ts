@@ -164,7 +164,7 @@ export async function startBoat({ key = "boat_test_0123456789abcdef", sandboxes 
     const M = req.method;
 
     /* ---------- the account ---------- */
-    if (M === "GET" && path === "/me") return need("account.read") || send(200, { ok: true, type: "user.info", user: { id: "acct_1", login: "herval", email: "herval@acme.test" } });
+    if (M === "GET" && path === "/me") return need("account.read") || send(200, { ok: true, type: "user.info", user: { id: "acct_1", login: "oscar", email: "oscar@acme.test" } });
     if (M === "GET" && path === "/orgs") return need("account.read") || send(200, { ok: true, type: "org.list", activeWalletChosen: false, orgs: [{ id: "acct_1", name: "Personal", type: "personal", role: "owner", memberCount: 1, active: true }, ...opts.orgs.map((name, i) => ({ id: `team_${i + 1}`, name, type: "org", role: "member", memberCount: 3, active: false }))] });
     if (M === "GET" && path === "/limits")
       return (

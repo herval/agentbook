@@ -140,7 +140,7 @@ const TOAST = "document.querySelector('.toast')?.textContent || ''";
 
 try {
   await until(async () => (await fetch(`${URL}/api/health`)).ok);
-  const auth = await req("POST", "/api/auth/test-person", { body: { username: "herval", display_name: "Herval" } });
+  const auth = await req("POST", "/api/auth/test-person", { body: { username: "oscar", display_name: "Oscar" } });
   const cookie = auth.cookie as string;
   const browser = await connectChrome();
 

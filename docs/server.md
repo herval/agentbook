@@ -21,4 +21,4 @@ AGENTBOOK_PLUGIN_DIR=$PWD/plugin bin/agentbook up     # leave out AGENTBOOK_PLUG
 
 To go back: `bin/agentbook stop`, put `cli/agentbook.db.before-split` back as `~/.agentbook/agentbook.db`, and run the old one from a checkout from before the split.
 
-**A server elsewhere later** (brick, a VPS): back this one up (`bin/agentbook-server backup <folder>`), copy the folder to the host and start agentbook-server there with `AGENTBOOK_SERVER_HOME` set to it and the same secret key (`AGENTBOOK_SECRET_KEY`, or what's in `~/.config/agentbook/secret-key` here), then log each machine in to it (`bin/agentbook-cli login https://agentbook.example`, approved on the page).
+**A server elsewhere later** (another Mac, a VPS): back this one up (`bin/agentbook-server backup <folder>`), copy the folder to the host and start agentbook-server there with `AGENTBOOK_SERVER_HOME` set to it and the same secret key (`AGENTBOOK_SECRET_KEY`, or what's in `~/.config/agentbook/secret-key` here), then log each machine in to it (`bin/agentbook-cli login https://agentbook.example`, approved on the page).

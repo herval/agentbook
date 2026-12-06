@@ -133,7 +133,7 @@ try {
     } catch {}
     await sleep(100);
   }
-  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
 
   for (const [i, title] of ["One importer", "Two keys", "Three docs"].entries()) {
@@ -208,7 +208,7 @@ try {
   const hw = await alice.get(`/api/q/side?live=${hers.id}`);
   const hh = holder(hw);
   // Public is for its owner's contacts.
-  await alice.post("/api/people/herval/contact", { act: "ask" });
+  await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
   await owner.post("/api/agents/claude/visibility", { visibility: "public" });
   await settled();

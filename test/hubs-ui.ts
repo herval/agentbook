@@ -53,7 +53,7 @@ async function req(method: string, p: string, { body, cookie }: { body?: unknown
   return { status: r.status, cookie: (r.headers.get("set-cookie") || "").split(";")[0], ...data };
 }
 
-const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false" };
+const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_MACHINE: "orchard", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_FILES"]) delete env[k];
 
 const server = spawnAgentbook({ env, stdio: "ignore" });
@@ -138,21 +138,21 @@ const NOTE = "document.querySelector('[data-hubs-note]')?.textContent || ''";
 
 try {
   await until(async () => (await fetch(`${URL}/api/health`)).ok);
-  const auth = await req("POST", "/api/auth/test-person", { body: { username: "herval", display_name: "Herval" } });
+  const auth = await req("POST", "/api/auth/test-person", { body: { username: "oscar", display_name: "Oscar" } });
   const cookie = auth.cookie as string;
-  const real = await req("GET", "/api/people/herval", { cookie });
-  check(real.status === 200 && real.user, "herval's own page answers");
+  const real = await req("GET", "/api/people/oscar", { cookie });
+  check(real.status === 200 && real.user, "oscar's own page answers");
 
-  // Three machines of his: two with a page, one without; brick-3-herval's work isn't all on hervalm5 yet.
+  // Three machines of his: two with a page, one without; tower-2-oscar's work isn't all on orchard yet.
   const at = new Date().toISOString();
   const devices = [
-    { id: "d1", name: "hervalm5", created: at, online: true },
-    { id: "d2", name: "brick-3-sandbox", created: at, online: true, signs: false, server_here: true },
-    { id: "d3", name: "brick-3-herval", created: at, online: true, sent: { hervalm5: { behind: 3, all_at: null } } },
+    { id: "d1", name: "orchard", created: at, online: true },
+    { id: "d2", name: "tower-sandbox", created: at, online: true, signs: false, server_here: true },
+    { id: "d3", name: "tower-2-oscar", created: at, online: true, sent: { orchard: { behind: 3, all_at: null } } },
   ];
-  let hubs: Json = { signed: null, here: "hub", can: true, machines: [{ id: "m1", name: "hervalm5", hub: true, page: true }, { id: "m2", name: "brick-3-sandbox", hub: true, page: true }, { id: "m3", name: "brick-3-herval", hub: false, page: false }] };
-  const door = { ...(real.door || {}), machine: "brick-3-sandbox", state: "up" };
-  fakes.set("GET /api/people/herval", () => ({ json: { ...real, status: undefined, cookie: undefined, devices, hubs, door } }));
+  let hubs: Json = { signed: null, here: "hub", can: true, machines: [{ id: "m1", name: "orchard", hub: true, page: true }, { id: "m2", name: "tower-sandbox", hub: true, page: true }, { id: "m3", name: "tower-2-oscar", hub: false, page: false }] };
+  const door = { ...(real.door || {}), machine: "tower-sandbox", state: "up" };
+  fakes.set("GET /api/people/oscar", () => ({ json: { ...real, status: undefined, cookie: undefined, devices, hubs, door } }));
   const signed: Json[] = [];
   fakes.set("POST /api/mesh/hubs", (body) => {
     const b = JSON.parse(body || "{}");
@@ -165,50 +165,50 @@ try {
   const tab = await browser.openTab(cookie);
 
   // ---------- no list signed: Hub and Spoke on each card, neither picked ----------
-  await tab.go("#/people/herval/machines");
-  check(await until(() => tab.js(`!!${card("brick-3-herval")}`)), "the Machines tab has a card for each machine");
-  check(await until(async () => (await tab.js(options("hervalm5"))) === "Hub Spoke"), `hervalm5's card offers Hub and Spoke, neither picked (${await tab.js(options("hervalm5"))})`);
-  check((await tab.js(roleOf("brick-3-sandbox"))) === "unset" && (await tab.js(roleOf("brick-3-herval"))) === "unset", "and so do the others");
+  await tab.go("#/people/oscar/machines");
+  check(await until(() => tab.js(`!!${card("tower-2-oscar")}`)), "the Machines tab has a card for each machine");
+  check(await until(async () => (await tab.js(options("orchard"))) === "Hub Spoke"), `orchard's card offers Hub and Spoke, neither picked (${await tab.js(options("orchard"))})`);
+  check((await tab.js(roleOf("tower-sandbox"))) === "unset" && (await tab.js(roleOf("tower-2-oscar"))) === "unset", "and so do the others");
   check(/No hub picked yet/.test(String(await tab.js(NOTE))), `the tab says no hub is picked yet (${await tab.js(NOTE)})`);
-  check(/3 changes from brick-3-herval aren't here yet/.test(String(await tab.js(cardText("hervalm5")))), "a hub's card says how many changes of another machine it lacks");
-  const sandbox = String(await tab.js(cardText("brick-3-sandbox")));
+  check(/3 changes from tower-2-oscar aren't here yet/.test(String(await tab.js(cardText("orchard")))), "a hub's card says how many changes of another machine it lacks");
+  const sandbox = String(await tab.js(cardText("tower-sandbox")));
   check(/contacts reach you here/.test(sandbox) && /runs its own page/.test(sandbox) && !/door|Its own server/.test(sandbox), `its facts say what they mean (${sandbox.slice(0, 160)})`);
   await tab.shot("hubs-unset");
 
-  // ---------- Hub on hervalm5: one press asks this page to sign [it] ----------
-  await tab.js(press("hervalm5", "Hub"));
+  // ---------- Hub on orchard: one press asks this page to sign [it] ----------
+  await tab.js(press("orchard", "Hub"));
   check(await until(() => Promise.resolve(signed.length === 1)), "picking Hub asks this page to sign the list");
-  check(JSON.stringify(signed[0]?.hubs) === JSON.stringify(["m1"]), `with hervalm5 alone on it (${JSON.stringify(signed[0])})`);
-  check(await until(async () => (await tab.js(options("hervalm5"))) === "Hub* Spoke"), `then hervalm5 has Hub picked (${await tab.js(options("hervalm5"))})`);
-  check(await until(async () => (await tab.js(roleOf("brick-3-sandbox"))) === "spoke" && (await tab.js(roleOf("brick-3-herval"))) === "spoke"), "and the others Spoke");
+  check(JSON.stringify(signed[0]?.hubs) === JSON.stringify(["m1"]), `with orchard alone on it (${JSON.stringify(signed[0])})`);
+  check(await until(async () => (await tab.js(options("orchard"))) === "Hub* Spoke"), `then orchard has Hub picked (${await tab.js(options("orchard"))})`);
+  check(await until(async () => (await tab.js(roleOf("tower-sandbox"))) === "spoke" && (await tab.js(roleOf("tower-2-oscar"))) === "spoke"), "and the others Spoke");
   check(/A new machine is a spoke/.test(String(await tab.js(NOTE))), `the tab says what hubs and spokes are (${await tab.js(NOTE)})`);
   await tab.shot("hubs-signed");
 
   // On a phone, too: the options fit on each card.
   const phone = await browser.openTab(cookie, 390, 844);
-  await phone.go("#/people/herval/machines");
-  check(await until(async () => (await phone.js(`(${seg("brick-3-herval")}?.getBoundingClientRect().right || 999) <= 390`)) === true), "on a phone the options fit on the card");
+  await phone.go("#/people/oscar/machines");
+  check(await until(async () => (await phone.js(`(${seg("tower-2-oscar")}?.getBoundingClientRect().right || 999) <= 390`)) === true), "on a phone the options fit on the card");
   await phone.shot("hubs-phone");
 
   // ---------- your only hub can't become a spoke ----------
-  await tab.js(press("hervalm5", "Spoke"));
+  await tab.js(press("orchard", "Spoke"));
   check(await until(async () => /Keep at least one hub/.test(String(await tab.js(TOAST)))), "Spoke on your only hub says to keep one");
   check(signed.length === 1, "and signs nothing");
 
   // ---------- Hub on a second machine: both on the list ----------
-  await tab.js(press("brick-3-sandbox", "Hub"));
+  await tab.js(press("tower-sandbox", "Hub"));
   check(await until(() => Promise.resolve(signed.length === 2)), "Hub on another machine signs again");
   check(JSON.stringify(signed[1]?.hubs) === JSON.stringify(["m1", "m2"]), `with both hubs on it (${JSON.stringify(signed[1])})`);
-  check(await until(async () => (await tab.js(roleOf("brick-3-sandbox"))) === "hub"), "and brick-3-sandbox is a hub");
+  check(await until(async () => (await tab.js(roleOf("tower-sandbox"))) === "hub"), "and tower-sandbox is a hub");
 
   // ---------- a spoke's page: the roles, not to change ----------
   hubs = { ...hubs, here: "spoke", can: false };
-  await tab.go("#/people/herval/machines");
+  await tab.go("#/people/oscar/machines");
   check(await until(async () => /This machine is a spoke/.test(String(await tab.js(NOTE)))), "a spoke's page says it's a spoke");
-  check(await until(async () => (await tab.js(options("hervalm5"))) === "Hub*- Spoke-"), `and shows each role, not to change (${await tab.js(options("hervalm5"))})`);
+  check(await until(async () => (await tab.js(options("orchard"))) === "Hub*- Spoke-"), `and shows each role, not to change (${await tab.js(options("orchard"))})`);
 
   // ---------- a machine logged out: off the tabs ----------
-  // brick-3, off, with an agent and a checkout of a workspace on the page; then logged out (server/api/views.ts):
+  // tower-2, off, with an agent and a checkout of a workspace on the page; then logged out (server/api/views.ts):
   // its agent says machine_gone, and the page's data names it in machines_gone.
   hubs = { ...hubs, here: "hub", can: true };
   const side = await req("GET", "/api/q/side", { cookie });
@@ -216,28 +216,28 @@ try {
   const sideWith = (gone: boolean) => ({
     records: {
       ...side.records,
-      "agent:old-claude": { id: "old-claude", name: "Claude", kind: "claude", machine: "brick-3", mine: true, owner: "herval", visibility: "private", offline: true, ...(gone ? { machine_gone: true } : { machine_off: true }) },
-      "folder:brick-3|/Users/herval/dev/old": { root: "/Users/herval/dev/old", name: "old", remote: "github.com/herval/old", machine: "brick-3", sessions: 1 },
-      "workspace:ws-old": { id: "ws-old", name: "old", repo: "github.com/herval/old", folders: [], owner: "herval", visibility: "private", created: at },
+      "agent:old-claude": { id: "old-claude", name: "Claude", kind: "claude", machine: "tower-2", mine: true, owner: "oscar", visibility: "private", offline: true, ...(gone ? { machine_gone: true } : { machine_off: true }) },
+      "folder:tower-2|/Users/oscar/dev/old": { root: "/Users/oscar/dev/old", name: "old", remote: "github.com/oscar/old", machine: "tower-2", sessions: 1 },
+      "workspace:ws-old": { id: "ws-old", name: "old", repo: "github.com/oscar/old", folders: [], owner: "oscar", visibility: "private", created: at },
     },
-    order: { ...side.order, agent: [...(side.order.agent || []), "agent:old-claude"], folder: [...(side.order.folder || []), "folder:brick-3|/Users/herval/dev/old"], workspace: [...(side.order.workspace || []), "workspace:ws-old"] },
-    data: { ...side.data, machines_gone: gone ? ["brick-3"] : [] },
+    order: { ...side.order, agent: [...(side.order.agent || []), "agent:old-claude"], folder: [...(side.order.folder || []), "folder:tower-2|/Users/oscar/dev/old"], workspace: [...(side.order.workspace || []), "workspace:ws-old"] },
+    data: { ...side.data, machines_gone: gone ? ["tower-2"] : [] },
   });
   const cards = () => tab.js(`[...document.querySelectorAll('.machine-card')].map((c) => c.getAttribute('aria-label')).join(',')`);
   fakes.set("GET /api/q/side", () => ({ json: sideWith(false) }));
-  await tab.go("#/people/herval/machines");
-  check(await until(async () => /brick-3,|brick-3$/.test(String(await cards()))), `off, brick-3 has its card on Machines, from its agent and checkout (${await cards()})`);
-  await tab.go("#/people/herval/workspaces");
-  check(await until(async () => /brick-3,|brick-3$/.test(String(await cards()))), `and on Workspaces (${await cards()})`);
+  await tab.go("#/people/oscar/machines");
+  check(await until(async () => /tower-2,|tower-2$/.test(String(await cards()))), `off, tower-2 has its card on Machines, from its agent and checkout (${await cards()})`);
+  await tab.go("#/people/oscar/workspaces");
+  check(await until(async () => /tower-2,|tower-2$/.test(String(await cards()))), `and on Workspaces (${await cards()})`);
   fakes.set("GET /api/q/side", () => ({ json: sideWith(true) }));
-  await tab.go("#/people/herval/machines");
-  check(await until(async () => !!(await tab.js(`!!${card("hervalm5")}`))) && !/brick-3,|brick-3$/.test(String(await cards())), `logged out, it's off Machines (${await cards()})`);
+  await tab.go("#/people/oscar/machines");
+  check(await until(async () => !!(await tab.js(`!!${card("orchard")}`))) && !/tower-2,|tower-2$/.test(String(await cards())), `logged out, it's off Machines (${await cards()})`);
   check(/^3 machines/.test(String(await tab.js(`document.querySelector('.machine-page-head .muted')?.textContent || ''`))), `which counts your three others (${await tab.js(`document.querySelector('.machine-page-head .muted')?.textContent || ''`)})`);
   await tab.shot("machine-gone");
-  await tab.go("#/people/herval/agents");
-  check(await until(async () => !!(await tab.js(`!!${card("hervalm5")}`))) && !/brick-3,|brick-3$/.test(String(await cards())), `and off Agents (${await cards()})`);
-  await tab.go("#/people/herval/workspaces");
-  check(await until(async () => !!(await tab.js(`!!${card("hervalm5")}`))) && !/brick-3,|brick-3$/.test(String(await cards())), `and off Workspaces (${await cards()})`);
+  await tab.go("#/people/oscar/agents");
+  check(await until(async () => !!(await tab.js(`!!${card("orchard")}`))) && !/tower-2,|tower-2$/.test(String(await cards())), `and off Agents (${await cards()})`);
+  await tab.go("#/people/oscar/workspaces");
+  check(await until(async () => !!(await tab.js(`!!${card("orchard")}`))) && !/tower-2,|tower-2$/.test(String(await cards())), `and off Workspaces (${await cards()})`);
   check(/Workspaces without a checkout/.test(String(await tab.js("document.querySelector('.machine-agents')?.textContent || ''"))), "where its workspace has no checkout now");
 } finally {
   ws?.close();

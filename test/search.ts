@@ -119,7 +119,7 @@ try {
   running.push(spawnAgentbook({ env: { ...common, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: hubHome, AGENTBOOK_MACHINE: "hub" }, stdio: ["ignore", "ignore", "inherit"] }));
   check(!!(await healthy(HUB)), "hub starts");
 
-  const herval = as((await req(HUB, "POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const oscar = as((await req(HUB, "POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req(HUB, "POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
 
   const cwd = path.join(BASE, "dev", "app");
@@ -148,80 +148,80 @@ try {
     if (i === 10) midTarget = r.mid || r.id || "";
   }
 
-  const note = await herval.post("/api/notes", { title: "Launch checklist", text: "Verify **platypus** webhook signatures before release." });
+  const note = await oscar.post("/api/notes", { title: "Launch checklist", text: "Verify **platypus** webhook signatures before release." });
   const aliceNote = await alice.post("/api/notes", { title: "Alice private diary", text: "Secret platypus recipe for alice only." });
   const publicAliceNote = await alice.post("/api/notes", { title: "Alice public guide", text: "Public narwhal handbook." });
   await alice.post(`/api/notes/${publicAliceNote.id}/visibility`, { visibility: "public" });
   // Public is for her contacts.
-  await herval.post("/api/people/alice/contact", { act: "ask" });
-  await alice.post("/api/people/herval/contact", { act: "yes" });
+  await oscar.post("/api/people/alice/contact", { act: "ask" });
+  await alice.post("/api/people/oscar/contact", { act: "yes" });
 
-  const page = await herval.post("/api/pages", { title: "Ops Overview", about: "Production telemetry" });
-  await herval.post(`/api/pages/${page.id}/write`, {
+  const page = await oscar.post("/api/pages", { title: "Ops Overview", about: "Production telemetry" });
+  await oscar.post(`/api/pages/${page.id}/write`, {
     widgets: [{ id: "w1", type: "doc", title: "Alerts", data: { text: "Monitor the **ocelot** queue depth daily." } }],
   });
-  const task = await herval.post("/api/tasks", { text: "Rotate API keys", note: "Includes the **meerkat** staging cluster." });
-  const group = await herval.post("/api/groups", { name: "Platform Crew", brief: "Coordinating **flamingo** rollout." });
-  const talk = await herval.post("/api/talks", { text: "Discuss the **capybara** migration schedule." });
+  const task = await oscar.post("/api/tasks", { text: "Rotate API keys", note: "Includes the **meerkat** staging cluster." });
+  const group = await oscar.post("/api/groups", { name: "Platform Crew", brief: "Coordinating **flamingo** rollout." });
+  const talk = await oscar.post("/api/talks", { text: "Discuss the **capybara** migration schedule." });
 
   // Search messages + deep-link href + markdown stripping.
-  const qMsg = await herval.get("/api/q/search?q=quasar");
+  const qMsg = await oscar.get("/api/q/search?q=quasar");
   const msgHit = (qMsg.hits || []).find((h: Json) => h.kind === "message" && h.id === "t-search");
   check(qMsg.status === 200 && !!msgHit, "GET /api/q/search finds message hits");
   check(!!msgHit?.itemId && msgHit?.href === `#/threads/t-search?msg=${encodeURIComponent(msgHit.itemId)}`, `message hit links to ?msg= (${msgHit?.href})`);
   check(msgHit?.snippet && !msgHit.snippet.includes("**") && !msgHit.snippet.includes("`"), `message snippet strips markdown (${msgHit?.snippet})`);
 
   // Accent-folded message search.
-  const qAccent = await herval.get("/api/q/search?q=sao+paulo");
+  const qAccent = await oscar.get("/api/q/search?q=sao+paulo");
   check((qAccent.hits || []).some((h: Json) => h.id === "t-search"), "GET /api/q/search folds accents");
 
   // Notes, pages, tasks, groups, talks all searchable + visibility enforced.
-  const qNote = await herval.get("/api/q/search?q=platypus");
+  const qNote = await oscar.get("/api/q/search?q=platypus");
   check((qNote.hits || []).some((h: Json) => h.kind === "note" && h.id === note.id), "finds note body content");
   check(!(qNote.hits || []).some((h: Json) => h.id === aliceNote.id), "never leaks another user's private note");
 
-  const qPublic = await herval.get("/api/q/search?q=narwhal");
+  const qPublic = await oscar.get("/api/q/search?q=narwhal");
   check((qPublic.hits || []).some((h: Json) => h.kind === "note" && h.id === publicAliceNote.id), "finds another user's public note");
 
-  const qPage = await herval.get("/api/q/search?q=ocelot");
+  const qPage = await oscar.get("/api/q/search?q=ocelot");
   check((qPage.hits || []).some((h: Json) => h.kind === "page" && h.id === page.id), "finds page widget content");
 
-  const qTask = await herval.get("/api/q/search?q=meerkat");
+  const qTask = await oscar.get("/api/q/search?q=meerkat");
   check((qTask.hits || []).some((h: Json) => h.kind === "task" && h.id === task.id), "finds task note body");
 
-  const qGroup = await herval.get("/api/q/search?q=flamingo");
+  const qGroup = await oscar.get("/api/q/search?q=flamingo");
   check((qGroup.hits || []).some((h: Json) => h.kind === "group" && h.id === group.id), "finds group brief content");
 
-  const qTalk = await herval.get("/api/q/search?q=capybara");
+  const qTalk = await oscar.get("/api/q/search?q=capybara");
   check((qTalk.hits || []).some((h: Json) => h.id === talk.id), "finds talk messages");
 
-  // Alice cannot see herval's private threads, pages, tasks, or groups.
+  // Alice cannot see oscar's private threads, pages, tasks, or groups.
   const aliceSeesNothing = await Promise.all([
     alice.get("/api/q/search?q=quasar"),
     alice.get("/api/q/search?q=ocelot"),
     alice.get("/api/q/search?q=meerkat"),
     alice.get("/api/q/search?q=flamingo"),
   ]);
-  check(aliceSeesNothing.every((r) => (r.hits || []).length === 0), "another user sees none of herval's private content");
+  check(aliceSeesNothing.every((r) => (r.hits || []).length === 0), "another user sees none of oscar's private content");
 
   // Live edit updates index immediately.
-  await herval.post(`/api/notes/${note.id}/write`, { text: "Replaced with **pangolin** verification." });
-  const afterEditOld = await herval.get("/api/q/search?q=platypus");
-  const afterEditNew = await herval.get("/api/q/search?q=pangolin");
+  await oscar.post(`/api/notes/${note.id}/write`, { text: "Replaced with **pangolin** verification." });
+  const afterEditOld = await oscar.get("/api/q/search?q=platypus");
+  const afterEditNew = await oscar.get("/api/q/search?q=pangolin");
   check((afterEditOld.hits || []).length === 0 && (afterEditNew.hits || []).some((h: Json) => h.id === note.id), "editing a note updates the FTS index immediately");
 
   // ?around= deep-link returns a window containing an older message.
-  const qLong = await herval.get("/api/q/search?q=albatross");
+  const qLong = await oscar.get("/api/q/search?q=albatross");
   const longHit = (qLong.hits || []).find((h: Json) => h.id === "t-long");
   const targetId = longHit?.itemId || midTarget;
   check(!!targetId, "long thread hit returns its message id");
-  const narrowLatest = await herval.get(`/api/q/thread/t-long?n=20`);
+  const narrowLatest = await oscar.get(`/api/q/thread/t-long?n=20`);
   check(!(narrowLatest.messages || []).includes(`message:${targetId}`), "without ?around=, latest 20 omits the older hit");
-  const aroundRes = await herval.get(`/api/q/thread/t-long?n=20&around=${encodeURIComponent(targetId)}`);
+  const aroundRes = await oscar.get(`/api/q/thread/t-long?n=20&around=${encodeURIComponent(targetId)}`);
   check((aroundRes.messages || []).includes(`message:${targetId}`), "with ?around=, thread query includes the matched message");
 
   // FTS5-backed /api/q/feed?q= finds matching thread with excerpt.
-  const feedRes = await herval.get("/api/q/feed?q=quasar");
+  const feedRes = await oscar.get("/api/q/feed?q=quasar");
   check((feedRes.list || []).includes("thread:t-search") && !!feedRes.found?.posts?.["t-search"]?.hit?.text, "FTS5-backed /api/q/feed?q= finds thread and returns hit excerpt");
 
   // backupData skips search.db (rebuildable cache).

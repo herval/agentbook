@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Agents searching past threads: ab_search and ab_thread_read on threads it found, as an
 // agent calls them. First what's asked, the order and the words of an answer, with no server. Then a server with
-// herval's machine and alice's laptop: what a search finds, each rule of who it reaches (another person's private
+// oscar's machine and alice's laptop: what a search finds, each rule of who it reaches (another person's private
 // thread, what's shared, a contact's public thread, another agent of its own, a workspace kept out, a checkout gone from a
 // machine's folders), the thread's own conversation, archived and ended threads, talks, reading a thread around a
 // message, one it may not reach, the machine off, and the limit.
@@ -166,7 +166,7 @@ const running: Agentbook[] = [];
 try {
   running.push(spawnAgentbook({ env: { ...common, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: path.join(BASE, "hub"), AGENTBOOK_MACHINE: "hub" }, stdio: ["ignore", "ignore", "inherit"] }));
   check(!!(await healthy(HUB)), "the hub starts");
-  const herval = as((await req(HUB, "POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const oscar = as((await req(HUB, "POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const join = async (username: string) => as((await req(HUB, "POST", "/api/auth/test-person", { body: { username } })).cookie);
   const alice = await join("alice");
 
@@ -200,7 +200,7 @@ try {
   check(!a.error && threadsIn(a.text).join() === "title,reply,said,spread", `found in order of how well each matches (${threadsIn(a.text).join()})`);
   check(/Result: Found the race in the refund webhook/.test(a.text), "it shows the result");
   check(/Its reply, [A-Z][a-z]+ \d+: "The refund webhook retries after 30 s/.test(a.text), "an agent's words as its reply");
-  check(/herval, [A-Z][a-z]+ \d+: "Is the refund webhook/.test(a.text), "and a person's by their name");
+  check(/oscar, [A-Z][a-z]+ \d+: "Is the refund webhook/.test(a.text), "and a person's by their name");
   const mid = /\(message (\S+)\)/.exec(a.text)?.[1];
   check(!!mid, "each hit gives its message, to read around it");
   check(!threadsIn((await ask.tool("ab_search", { q: "looking around" })).text).includes("ask"), "a thread doesn't find itself");
@@ -216,7 +216,7 @@ try {
   check(/Nothing found/.test((await ask.tool("ab_search", { q: "refund webhook", since: later })).text), "since leaves out what's older");
   const other = await thread(HUB, "codex", "owl", folder("hub", "dev", "secret"), { agent: "Codex", title: "The refund webhook, in Codex" });
   await other.say("Nothing to add.");
-  await herval.post("/api/sessions/codex/visibility", { visibility: "private" });
+  await oscar.post("/api/sessions/codex/visibility", { visibility: "private" });
   check(threadsIn((await ask.tool("ab_search", { q: "refund webhook", agent: "Codex" })).text).join() === "codex", "agent narrows it to one agent's threads");
   check((await ask.tool("ab_search", { q: "refund webhook", agent: "Nobody" })).error, "and an agent that isn't there says so");
   check((await ask.tool("ab_search", { q: "refund webhook", workspace: "Nowhere" })).error, "as does a workspace");
@@ -225,8 +225,8 @@ try {
   // ---------- its own conversation ----------
   const host = await thread(HUB, "host", "swift 3", app, { title: "The axolotl migration" });
   fs.writeFileSync(path.join(common.FAKE_CLAUDE_DIR, "next.txt"), "guest");
-  const brought = await herval.post("/api/sessions/host/guests", { agent: "claude", text: "@Claude does the axolotl table look safe?" });
-  check(brought.status === 200 && !!brought.guest, "herval brings an agent into a thread");
+  const brought = await oscar.post("/api/sessions/host/guests", { agent: "claude", text: "@Claude does the axolotl table look safe?" });
+  check(brought.status === 200 && !!brought.guest, "oscar brings an agent into a thread");
   const calls = fs.readFileSync(path.join(common.FAKE_CLAUDE_DIR, "calls.jsonl"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l));
   const first = calls.findLast((c) => c.args.some((x) => /axolotl table/.test(x)))?.args.find((x) => /axolotl table/.test(x));
   const guest = await thread(HUB, "guest", "ibis 13", app);
@@ -241,7 +241,7 @@ try {
   // ---------- archived, ended, talks ----------
   ask = await asker("ask-2", "ibis 6");
   const old = await thread(HUB, "old", "owl 2", app, { title: "Archived, with zanzibar in it" });
-  await herval.post("/api/sessions/old/flag", { archived: true });
+  await oscar.post("/api/sessions/old/flag", { archived: true });
   const done = await thread(HUB, "done", "owl 3", app, { title: "Ended, with zanzibar in it" });
   await done.gone();
   a = await ask.tool("ab_search", { q: "zanzibar" });
@@ -249,7 +249,7 @@ try {
   check(/ · archived · /.test(a.text) && / · ended · /.test(a.text), "and say so");
   check(old && done, "both threads started");
 
-  const talk = (await herval.post("/api/talks", { text: "Renew the quokka license\nBefore November, the card expires." })).id;
+  const talk = (await oscar.post("/api/talks", { text: "Renew the quokka license\nBefore November, the card expires." })).id;
   a = await ask.tool("ab_search", { q: "quokka" });
   check(threadsIn(a.text).join() === talk, "a thread you started yourself is found");
   a = await ask.tool("ab_thread_read", { thread: talk });
@@ -296,14 +296,14 @@ try {
   await alice.post("/api/sessions/a-public/visibility", { visibility: "public" });
   await alice.post("/api/sessions/a-private/visibility", { visibility: "private" });
   // Public is for contacts.
-  await alice.post("/api/people/herval/contact", { act: "ask" });
-  await herval.post("/api/people/alice/contact", { act: "yes" });
-  check(!!(await until(async () => (await herval.get("/api/sessions/a-public")).status === 200)) && (await herval.get("/api/sessions/a-private")).status !== 200, "alice is herval's contact: he sees her public thread, not her private one");
+  await alice.post("/api/people/oscar/contact", { act: "ask" });
+  await oscar.post("/api/people/alice/contact", { act: "yes" });
+  check(!!(await until(async () => (await oscar.get("/api/sessions/a-public")).status === 200)) && (await oscar.get("/api/sessions/a-private")).status !== 200, "alice is oscar's contact: he sees her public thread, not her private one");
   check(/Nothing found/.test((await ask.tool("ab_search", { q: "capybara" })).text), "someone else's public thread isn't found, unless asked for");
   a = await ask.tool("ab_search", { q: "capybara", everyone: true });
   check(threadsIn(a.text).join() === "a-public", `with everyone it is, and her private one still isn't (${threadsIn(a.text).join()})`);
   check(/ · alice's · thread a-public|Alice's · thread a-public/i.test(a.text), "and it says whose it is");
-  check(!(await ask.tool("ab_thread_read", { thread: "a-public" })).error, "it reads: herval sees it, as her contact");
+  check(!(await ask.tool("ab_thread_read", { thread: "a-public" })).error, "it reads: oscar sees it, as her contact");
   const gone = await ask.tool("ab_thread_read", { thread: "a-private" });
   const absent = await ask.tool("ab_thread_read", { thread: "not-a-thread" });
   check(gone.error && absent.error && gone.text.replace("a-private", "X") === absent.text.replace("not-a-thread", "X"), "a thread it may not read answers just as one that doesn't exist");
@@ -313,13 +313,13 @@ try {
   const herFile = await ask.tool("ab_thread_read", { file: capyFile });
   check(!!capyFile && herFile.error && herFile.text.replace(capyFile, "X") === noFile.text.replace("not-a-file", "X"), "nor a file in it, which answers just as one that isn't there");
 
-  // Shared with herval, by a group.
+  // Shared with oscar, by a group.
   ask = await asker("ask-5", "ibis 9");
   const G = (await alice.post("/api/groups", { name: "Capybaras" })).id;
   await alice.post(`/api/groups/${G}/threads`, { post: "a-private" });
-  await alice.post(`/api/groups/${G}/members`, { user: "herval" });
+  await alice.post(`/api/groups/${G}/members`, { user: "oscar" });
   a = await ask.tool("ab_search", { q: "capybara" });
-  check(threadsIn(a.text).join() === "a-private", `put in a group with it, herval's agent finds her private thread (${threadsIn(a.text).join()})`);
+  check(threadsIn(a.text).join() === "a-private", `put in a group with it, oscar's agent finds her private thread (${threadsIn(a.text).join()})`);
   a = await ask.tool("ab_thread_read", { thread: "a-private" });
   check(!a.error && /The capybara lives here/.test(a.text), "and reads it");
   check(a.text.includes(`tern: sent capybara.md (file ${capyFile})`) && /ab_thread_read\(\{ file \}\)/.test(a.text), "with the file handed over in it, by its id");
@@ -337,7 +337,7 @@ try {
   check(!a.error && /The capybara lives here/.test(a.text) && /List the shop folder/.test(a.text), "and reads, steps too");
   check(/It eats grass/.test((await ask.tool("ab_thread_read", { file: capyFile })).text), "and its file, which the server keeps");
 
-  await alice.post(`/api/groups/${G}/members`, { user: "herval", remove: true });
+  await alice.post(`/api/groups/${G}/members`, { user: "oscar", remove: true });
   check(/Nothing found/.test((await ask.tool("ab_search", { q: "capybara" })).text), "out of the group, it's gone from what he finds");
   check((await ask.tool("ab_thread_read", { thread: "a-private" })).error, "and from what he reads");
   check((await ask.tool("ab_thread_read", { file: capyFile })).error, "its file too");
@@ -349,11 +349,11 @@ try {
   const secret = await thread(HUB, "in-2", "ibis 4", kept, { title: "The wombat record" });
   await secret.say("The wombat's chart.");
   check(threadsIn((await ask.tool("ab_search", { q: "wombat" })).text).join() === "in-2", "before the switch, a thread elsewhere finds it");
-  const w = await herval.post("/api/workspaces", { folder: { path: kept } });
+  const w = await oscar.post("/api/workspaces", { folder: { path: kept } });
   const wid = w.id || w.workspace?.id;
   check(!!wid, "a workspace for that folder");
   check((await alice.post(`/api/workspaces/${wid}/search`, { off: true })).status >= 400, "only its owner flips the switch");
-  const flipped = await herval.post(`/api/workspaces/${wid}/search`, { off: true });
+  const flipped = await oscar.post(`/api/workspaces/${wid}/search`, { off: true });
   check(flipped.status === 200 && flipped.search_off === true, "its owner keeps it out of agent search");
   check(/Nothing found/.test((await ask.tool("ab_search", { q: "wombat" })).text), "a thread elsewhere no longer finds it");
   check(/Nothing found/.test((await ask.tool("ab_search", { q: "wombat", everyone: true })).text), "with everyone neither");
@@ -361,10 +361,10 @@ try {
   check((await ask.tool("ab_thread_read", { thread: "ibis 4" })).error, "or by its name");
   check(threadsIn((await inside.tool("ab_search", { q: "wombat" })).text).join() === "in-2", "its own threads find each other");
   check(!(await inside.tool("ab_thread_read", { thread: "in-2" })).error, "and read each other");
-  check((await herval.get(`/api/q/feed?q=wombat`)).list?.includes("thread:in-2"), "the search box doesn't change");
-  await herval.post(`/api/workspaces/${wid}/search`, { off: false });
+  check((await oscar.get(`/api/q/feed?q=wombat`)).list?.includes("thread:in-2"), "the search box doesn't change");
+  await oscar.post(`/api/workspaces/${wid}/search`, { off: false });
   check(threadsIn((await ask.tool("ab_search", { q: "wombat" })).text).join() === "in-2", "switched back, it's found again");
-  await herval.post(`/api/workspaces/${wid}/search`, { off: true });
+  await oscar.post(`/api/workspaces/${wid}/search`, { off: true });
 
   // A workspace on a repo, whose checkout isn't in the machine's folders: its threads stay out by their repo's name.
   const repoGone = folder("hub", "gone", "ledger");
@@ -373,15 +373,15 @@ try {
   await thread(HUB, "repo-3", "ibis 15", folder("hub", "gone", "github.com-Acme-ledger"), { title: "A numbat in a clone named for its host" });
   const near = await thread(HUB, "repo-4", "ibis 16", folder("hub", "gone", "ledgers"), { title: "A numbat in another repo" });
   // A machine that isn't there, or adding the repo would clone it into ~/dev.
-  const rw = await herval.post("/api/workspaces", { repo: "acme/ledger", machine: "nowhere" });
+  const rw = await oscar.post("/api/workspaces", { repo: "acme/ledger", machine: "nowhere" });
   check(!rw.cloning, "the repo isn't cloned for this");
-  await herval.post(`/api/workspaces/${rw.id || rw.workspace?.id}/search`, { off: true });
+  await oscar.post(`/api/workspaces/${rw.id || rw.workspace?.id}/search`, { off: true });
   a = await ask.tool("ab_search", { q: "numbat" });
   check(threadsIn(a.text).join() === "repo-4", `a repo's workspace stays out with its checkouts gone from the machine's folders, under any of their names (${threadsIn(a.text).join()})`);
   check(near, "and a repo with a similar name isn't taken for it");
 
   // ---------- another agent of its own ----------
-  // Nobody but herval steers his agents, so one reaches what his others did, private too.
+  // Nobody but oscar steers his agents, so one reaches what his others did, private too.
   ask = await asker("ask-7", "ibis 11");
   check(threadsIn((await ask.tool("ab_search", { q: "refund webhook", agent: "Codex" })).text).join() === "codex", "claude finds what codex did, in a private thread of codex's");
   check(!(await ask.tool("ab_thread_read", { thread: "codex" })).error, "and reads it");

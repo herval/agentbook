@@ -85,7 +85,7 @@ const off = async () => {
 const hub = serve(hubEnv);
 try {
   check(await healthy(HUB), "a server starts");
-  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
   const asked = await post(HUB, "/api/devices/start", { name: "boat-shop" });
   await post(HUB, "/api/devices/approve", { code: asked.code });
@@ -106,7 +106,7 @@ try {
   const bad = await post(HUB, "/api/connectors", { kind: "boat", api_key: "boat_wrong" });
   check(bad.status === 400 && /doesn't take this API key/.test(bad.error || ""), `a key boat doesn't know is turned down (${bad.error})`);
   const conn = await post(HUB, "/api/connectors", { kind: "boat", api_key: boat.key });
-  check(conn.status === 200 && conn.connector?.id === "boat" && conn.connector.who === "herval" && !JSON.stringify(conn).includes(boat.key), `yours connects, as your boat account (${conn.connector?.who}), and its key never comes back`);
+  check(conn.status === 200 && conn.connector?.id === "boat" && conn.connector.who === "oscar" && !JSON.stringify(conn).includes(boat.key), `yours connects, as your boat account (${conn.connector?.who}), and its key never comes back`);
 
   // ---------- saying which sandbox the machine runs in ----------
   const page = await get(HUB, "/api/machines/boat-shop");

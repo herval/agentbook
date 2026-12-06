@@ -56,12 +56,12 @@ check(brief("x".repeat(120)) === "" && bellLine({ kind: "turn", text: "x".repeat
   check(turnNews({}, [{ from: "agent", at: at(-5), text: "Earlier." }], turn)?.text === "", "what it said before the turn isn't its reply");
 }
 
-const TOKEN = "ghu_herval_0123456789";
+const TOKEN = "ghu_oscar_0123456789";
 const R = "acme/shop";
 const pr = (number, head, o = {}) => pull({ repo: R, number, title: `Work on ${head}`, head, checks: [["lint", "pass"]], files: [[`${head}.js`, 1, 1]], ...o });
-const merged = { state: "MERGED", closed: 0, mergedBy: "herval" };
+const merged = { state: "MERGED", closed: 0, mergedBy: "oscar" };
 let pulls = { 41: pr(41, "cart"), 44: pr(44, "search") };
-const github = () => fs.writeFileSync(GH_FILE, JSON.stringify({ tokens: { [TOKEN]: { login: "herval" } }, repos: { [R]: { pulls: Object.values(pulls) } } }));
+const github = () => fs.writeFileSync(GH_FILE, JSON.stringify({ tokens: { [TOKEN]: { login: "oscar" } }, repos: { [R]: { pulls: Object.values(pulls) } } }));
 const setPull = (n, o) => {
   pulls[n] = pr(n, pulls[n].headRefName, o);
   github();
@@ -93,7 +93,7 @@ const proc = (name) => ({
 });
 try {
   await until(() => fetch(URL + "/api/health").then((r) => r.ok, () => false));
-  const me = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const me = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const added = async () => (await me.get("/api/q/side")).data?.added || [];
   const news = async (id = null) => (await added()).filter((x) => x.kind === "news" && (!id || x.id === id));
   const LONG = 1900;
@@ -147,7 +147,7 @@ try {
   // One you'd just opened: you saw it end.
   await A.start();
   await sleep(LONG);
-  check((await me.get(`/api/q/thread/${a}`)).status === 200, "herval opens the thread");
+  check((await me.get(`/api/q/thread/${a}`)).status === 200, "oscar opens the thread");
   await A.verdict("done", "Replica is up in us-east");
   await A.say("Done.");
   await A.end();
@@ -174,7 +174,7 @@ try {
   await me.post("/api/bell/clear");
 
   // ---------- a pull request ----------
-  check((await me.post("/api/connectors", { kind: "github", api_key: TOKEN, states: [] })).status === 200, "herval connects GitHub");
+  check((await me.post("/api/connectors", { kind: "github", api_key: TOKEN, states: [] })).status === 200, "oscar connects GitHub");
   const c = (await hello("box-c", "sess-c", { branch: "cart" })).post;
   const d = (await hello("box-d", "sess-d", { branch: "cart" })).post;
   for (const id of [c, d]) await me.post(`/api/sessions/${id}/prs`, { url: `https://github.com/${R}/pull/41` });
@@ -200,7 +200,7 @@ try {
   const e = (await hello("box-e", "sess-e", { branch: "search" })).post;
   await me.post(`/api/sessions/${e}/prs`, { url: `https://github.com/${R}/pull/44` });
   await until(async () => (await gh(e, 44))?.state === "open");
-  check((await me.post("/api/me/prefs", { auto_archive: true })).status === 200, "herval turns Auto-archive on");
+  check((await me.post("/api/me/prefs", { auto_archive: true })).status === 200, "oscar turns Auto-archive on");
   await sleep(600);
   setPull(44, merged);
   const gone = await until(async () => (await added()).find((x) => x.kind === "archived" && x.id === e));

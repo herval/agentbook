@@ -1,5 +1,5 @@
 // agentbook's Linear app: how people connect Linear without making an API key. It's an OAuth application in Linear,
-// "agentbook", made in the hervalicious workspace and public, so anyone's workspace can authorize it. Signing in sends
+// "agentbook", made in its maker's workspace and public, so anyone's workspace can authorize it. Signing in sends
 // someone to Linear's consent page, where they pick a workspace, and Linear sends them back with a code that agentbook
 // trades for their tokens. With PKCE: agentbook needs only the app's client ID, so no client secret is shipped or kept,
 // and the app can't act on its own. An access token lasts 24 hours, and its refresh token (good for 30 days) renews it.

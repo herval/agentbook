@@ -22,7 +22,7 @@ const ROOT = path.resolve(TEST, "..", "plugin");
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-github-"));
 const PORT = testPort(5300);
 const ALICE = "github_pat_alice_0123456789";
-const HERVAL = "github_pat_herval_0123456789";
+const OSCAR = "github_pat_oscar_0123456789";
 const GH_FILE = path.join(HOME, "gh.json");
 const MANY = "github_pat_many_0123456789"; // someone with 1,050 repos
 
@@ -39,17 +39,17 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000): Promise<T> => {
   }
 };
 
-// GitHub: acme/shop, where alice has a pull request open and one of herval's waits for her review, and an issue
-// is assigned to her (another to bob); and herval's private herval/secret, which only he can see.
+// GitHub: acme/shop, where alice has a pull request open and one of oscar's waits for her review, and an issue
+// is assigned to her (another to bob); and oscar's private oscar/secret, which only he can see.
 const gh = {
-  tokens: { [ALICE]: { login: "alice", name: "Alice", repos: ["acme/shop"] }, [HERVAL]: { login: "herval", name: "Herval", repos: ["acme/shop", "herval/secret"] }, [MANY]: { login: "many", repos: Array.from({ length: 1050 }, (_, i) => `many/r${i}`) } },
+  tokens: { [ALICE]: { login: "alice", name: "Alice", repos: ["acme/shop"] }, [OSCAR]: { login: "oscar", name: "Oscar", repos: ["acme/shop", "oscar/secret"] }, [MANY]: { login: "many", repos: Array.from({ length: 1050 }, (_, i) => `many/r${i}`) } },
   repos: {
     "acme/shop": {
       description: "The shop",
       pushedAt: new Date(Date.now() - 86400e3).toISOString(),
       pulls: [
         pull({ repo: "acme/shop", number: 41, title: "Alice's cart page", head: "cart", author: "alice", files: [["cart.js", 2, 1]] }),
-        pull({ repo: "acme/shop", number: 42, title: "Herval's checkout", head: "checkout", author: "herval", requested: ["alice"] }),
+        pull({ repo: "acme/shop", number: 42, title: "Oscar's checkout", head: "checkout", author: "oscar", requested: ["alice"] }),
         pull({ repo: "acme/shop", number: 43, title: "Bob's search", head: "search", author: "bob" }),
       ],
       diffs: { 41: diffOf([["cart.js", ["const total = sum(items);"]]]) },
@@ -58,13 +58,13 @@ const gh = {
         { id: "I_2", number: 2, title: "Bob's issue", assignees: ["bob"], updatedAt: new Date().toISOString() },
       ],
     },
-    "herval/secret": {
+    "oscar/secret": {
       private: true,
       pushedAt: new Date().toISOString(),
-      pulls: [pull({ repo: "herval/secret", number: 7, title: "The secret plan", head: "plan", author: "herval", files: [["plan.md", 1, 0]] })],
+      pulls: [pull({ repo: "oscar/secret", number: 7, title: "The secret plan", head: "plan", author: "oscar", files: [["plan.md", 1, 0]] })],
       diffs: { 7: diffOf([["plan.md", ["the secret plan"]]]) },
       issues: [
-        { id: "I_3", number: 3, title: "Herval's assigned issue", assignees: ["herval"], updatedAt: new Date().toISOString() },
+        { id: "I_3", number: 3, title: "Oscar's assigned issue", assignees: ["oscar"], updatedAt: new Date().toISOString() },
         { id: "I_4", number: 4, title: "Unassigned backlog issue", assignees: [], updatedAt: new Date(Date.now() - 1000).toISOString() },
       ],
     },
@@ -102,8 +102,8 @@ const as = (cookie: string) => ({ cookie, get: (p: string) => req("GET", p, { co
 
 try {
   await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/health`).catch(() => null))?.ok, 6000);
-  const setup = await fetch(`http://127.0.0.1:${PORT}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
-  const herval = as((setup.headers.get("set-cookie") || "").split(";")[0]);
+  const setup = await fetch(`http://127.0.0.1:${PORT}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
+  const oscar = as((setup.headers.get("set-cookie") || "").split(";")[0]);
   const join = async (username: string) => as((await req("POST", "/api/auth/test-person", { body: { username } })).cookie);
   const alice = await join("alice");
   const bob = await join("bob");
@@ -112,9 +112,9 @@ try {
   const before = await stateOf(alice.get);
   const branches = await alice.post("/api/workspaces", { repo: "acme/shop" });
   const page = await alice.get(`/api/pulls?workspace=${branches.id}&number=41`);
-  const hisFirst = await herval.post("/api/workspaces", { repo: "herval/secret" });
+  const hisFirst = await oscar.post("/api/workspaces", { repo: "oscar/secret" });
   const viewOf = async (who, id) => (await stateOf(who.get)).workspaces?.find((w) => w.id === id);
-  check(before.github === null && (await stateOf(herval.get)).github === null && hisFirst.status === 200 && !("pulls" in (await viewOf(herval, hisFirst.id))), "nobody reads GitHub here yet, herval neither: no sign-in of the hub's own is used");
+  check(before.github === null && (await stateOf(oscar.get)).github === null && hisFirst.status === 200 && !("pulls" in (await viewOf(oscar, hisFirst.id))), "nobody reads GitHub here yet, oscar neither: no sign-in of the hub's own is used");
   const noRepos = await alice.get("/api/github/repos");
   check(branches.status === 200 && !("pulls" in (await viewOf(alice, branches.id))) && page.status === 403 && /connect GitHub/.test(page.error) && noRepos.status === 403 && /connect GitHub/.test(noRepos.error) && !calls().length, "so her workspace is its branches with no pull requests, Add a workspace hasn't her repos on GitHub, and GitHub isn't asked");
 
@@ -135,13 +135,13 @@ try {
   });
   const review = tasks?.find((t) => t.source.key === "acme/shop#42");
   const own = tasks?.find((t) => t.source.key === "acme/shop#1");
-  check(!!review && review.text === "Review: Herval's checkout" && own?.text === "Fix the cart total" && own.workspace === branches.id && !tasks.some((t) => /Bob's/.test(t.text)), "what's hers to do there comes into her Tasks, routed to its matching workspace, not bob's");
+  check(!!review && review.text === "Review: Oscar's checkout" && own?.text === "Fix the cart total" && own.workspace === branches.id && !tasks.some((t) => /Bob's/.test(t.text)), "what's hers to do there comes into her Tasks, routed to its matching workspace, not bob's");
   check((await stateOf(alice.get)).github === "connector" && !(await stateOf(bob.get)).tasks.length, "her Tasks only; and GitHub is read as her now");
 
   // ---------- her repos, to add as workspaces ----------
   const n5 = calls().length;
   const herRepos = await alice.get("/api/github/repos");
-  check(herRepos.status === 200 && herRepos.login === "alice" && herRepos.repos.length === 1 && herRepos.repos[0].repo === "github.com/acme/shop" && herRepos.repos[0].slug === "acme/shop" && herRepos.repos[0].about === "The shop" && !herRepos.repos[0].private, "Add a workspace lists her repos on GitHub, as GitHub shows them to her: acme/shop, not herval's");
+  check(herRepos.status === 200 && herRepos.login === "alice" && herRepos.repos.length === 1 && herRepos.repos[0].repo === "github.com/acme/shop" && herRepos.repos[0].slug === "acme/shop" && herRepos.repos[0].about === "The shop" && !herRepos.repos[0].private, "Add a workspace lists her repos on GitHub, as GitHub shows them to her: acme/shop, not oscar's");
   check(callsSince(n5).length && callsSince(n5).every((c) => c.as === "alice" && /repositories\(/.test(c.query)), "read as her");
   const n6 = calls().length;
   check((await alice.get("/api/github/repos")).repos?.length === 1 && callsSince(n6).length === 0, "and kept a minute: opening it again doesn't read them again");
@@ -159,18 +159,18 @@ try {
   check(detail.status === 200 && detail.login === "alice" && detail.title === "Alice's cart page" && diff.status === 200 && JSON.stringify(diff).includes("sum(items)"), "and one's page and diff, read as her");
   check(callsSince(n1).every((c) => c.token && c.as === "alice"), "all of it with her token");
 
-  // ---------- what only herval can see stays his ----------
+  // ---------- what only oscar can see stays his ----------
   const n4 = calls().length;
-  const hisConn = await herval.post("/api/connectors", { kind: "github", api_key: HERVAL });
-  const hisWs = await herval.post("/api/workspaces", { repo: "herval/secret" });
-  const his = await until(async () => (await stateOf(herval.get)).workspaces?.find((w) => w.id === hisWs.id)?.pulls?.pulls?.length);
-  const hisDetail = await herval.get(`/api/pulls?workspace=${hisWs.id}&number=7`);
-  const hisDiff = await herval.get(`/api/pulls/diff?workspace=${hisWs.id}&number=7&path=plan.md&sha=${hisDetail.sha}`);
-  check(hisConn.status === 200 && hisConn.connector.states.length === 0 && !(await stateOf(herval.get)).tasks.length && (await stateOf(herval.get)).github === "connector" && callsSince(n4).length && callsSince(n4).every((c) => c.token && c.as === "herval"), "herval connects his own GitHub without opting into task sync: no tasks are pulled, and GitHub is read as him");
+  const hisConn = await oscar.post("/api/connectors", { kind: "github", api_key: OSCAR });
+  const hisWs = await oscar.post("/api/workspaces", { repo: "oscar/secret" });
+  const his = await until(async () => (await stateOf(oscar.get)).workspaces?.find((w) => w.id === hisWs.id)?.pulls?.pulls?.length);
+  const hisDetail = await oscar.get(`/api/pulls?workspace=${hisWs.id}&number=7`);
+  const hisDiff = await oscar.get(`/api/pulls/diff?workspace=${hisWs.id}&number=7&path=plan.md&sha=${hisDetail.sha}`);
+  check(hisConn.status === 200 && hisConn.connector.states.length === 0 && !(await stateOf(oscar.get)).tasks.length && (await stateOf(oscar.get)).github === "connector" && callsSince(n4).length && callsSince(n4).every((c) => c.token && c.as === "oscar"), "oscar connects his own GitHub without opting into task sync: no tasks are pulled, and GitHub is read as him");
   check(hisWs.status === 200 && his && hisDiff.status === 200 && JSON.stringify(hisDiff).includes("secret plan"), "his workspace on his private repo shows its pull requests");
-  const hisRepos = await herval.get("/api/github/repos");
-  check(hisRepos.login === "herval" && hisRepos.repos.map((r) => r.slug).join() === "herval/secret,acme/shop" && hisRepos.repos[0].private && !(await alice.get("/api/github/repos")).text.includes("secret"), "his repos are his: the private one too, the latest pushed first; alice's list still hasn't it");
-  const hersToo = await alice.post("/api/workspaces", { repo: "herval/secret" });
+  const hisRepos = await oscar.get("/api/github/repos");
+  check(hisRepos.login === "oscar" && hisRepos.repos.map((r) => r.slug).join() === "oscar/secret,acme/shop" && hisRepos.repos[0].private && !(await alice.get("/api/github/repos")).text.includes("secret"), "his repos are his: the private one too, the latest pushed first; alice's list still hasn't it");
+  const hersToo = await alice.post("/api/workspaces", { repo: "oscar/secret" });
   const tried = await until(async () => (await stateOf(alice.get)).workspaces?.find((w) => w.id === hersToo.id)?.pulls?.error);
   const peekDetail = await alice.get(`/api/pulls?workspace=${hersToo.id}&number=7`);
   const peekDiff = await alice.get(`/api/pulls/diff?workspace=${hersToo.id}&number=7&path=plan.md&sha=${hisDetail.sha}`);
@@ -216,80 +216,80 @@ try {
   check(noIssues?.done && noIssues.source.gone === "Issue sync turned off", "turning issue sync off while keeping PR reviews ticks its issue task with why");
 
   // ---------- per-workspace issue sync (off / assigned / all) ----------
-  const secretIssue = (id: string) => JSON.parse(fs.readFileSync(GH_FILE, "utf8")).repos["herval/secret"].issues.find((i) => i.id === id);
-  const badSync = await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "everything" });
-  const localFolder = await herval.post("/api/workspaces", { folder: { machine: "hub", path: "/tmp/plain-folder" } });
-  const nonGhSync = await herval.post(`/api/workspaces/${localFolder.id}/issues`, { sync: "assigned" });
+  const secretIssue = (id: string) => JSON.parse(fs.readFileSync(GH_FILE, "utf8")).repos["oscar/secret"].issues.find((i) => i.id === id);
+  const badSync = await oscar.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "everything" });
+  const localFolder = await oscar.post("/api/workspaces", { folder: { machine: "hub", path: "/tmp/plain-folder" } });
+  const nonGhSync = await oscar.post(`/api/workspaces/${localFolder.id}/issues`, { sync: "assigned" });
   const bobMeddleWs = await bob.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "all" });
   check(badSync.status === 400 && nonGhSync.status === 400 && bobMeddleWs.status === 404, "per-workspace issue sync rejects invalid modes, non-GitHub folders, and other users' workspaces");
 
-  // Connector states is still [] (default), yet enabling assigned on herval/secret immediately pulls I_3 via aliased repository() GraphQL (not search()).
+  // Connector states is still [] (default), yet enabling assigned on oscar/secret immediately pulls I_3 via aliased repository() GraphQL (not search()).
   const nRepoSync = calls().length;
-  const setAssigned = await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "assigned" });
+  const setAssigned = await oscar.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "assigned" });
   const hAssigned = await until(async () => {
-    const t = (await stateOf(herval.get)).tasks || [];
-    return t.some((x) => x.source?.key === "herval/secret#3" && !x.done) ? t : null;
+    const t = (await stateOf(oscar.get)).tasks || [];
+    return t.some((x) => x.source?.key === "oscar/secret#3" && !x.done) ? t : null;
   });
-  const h3 = hAssigned?.find((t) => t.source?.key === "herval/secret#3");
-  const repoCalls = callsSince(nRepoSync).filter((c) => c.as === "herval");
+  const h3 = hAssigned?.find((t) => t.source?.key === "oscar/secret#3");
+  const repoCalls = callsSince(nRepoSync).filter((c) => c.as === "oscar");
   check(
     setAssigned.status === 200 &&
       setAssigned.sync_issues === "assigned" &&
       h3?.workspace === hisWs.id &&
-      !hAssigned?.some((t) => t.source?.key === "herval/secret#4") &&
+      !hAssigned?.some((t) => t.source?.key === "oscar/secret#4") &&
       repoCalls.some((c) => /r0: repository\(/.test(c.query || "")) &&
       !repoCalls.some((c) => /search\(/.test(c.query || "")),
     "enabling Assigned on a GitHub workspace pulls assigned issues via aliased repository() GraphQL even when connector states is empty",
   );
 
   // Switching to All pulls unassigned issues too.
-  await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "all" });
+  await oscar.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "all" });
   const hAll = await until(async () => {
-    const t = (await stateOf(herval.get)).tasks || [];
-    return t.some((x) => x.source?.key === "herval/secret#4" && !x.done) ? t : null;
+    const t = (await stateOf(oscar.get)).tasks || [];
+    return t.some((x) => x.source?.key === "oscar/secret#4" && !x.done) ? t : null;
   });
-  const h4 = hAll?.find((t) => t.source?.key === "herval/secret#4");
+  const h4 = hAll?.find((t) => t.source?.key === "oscar/secret#4");
   check(h4?.workspace === hisWs.id && h4.text === "Unassigned backlog issue", "switching the workspace to All pulls unassigned open issues too");
 
   // Switching back to Assigned ticks off unassigned issues locally without closing them on GitHub.
-  await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "assigned" });
+  await oscar.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "assigned" });
   const hBackAssigned = await until(async () => {
-    const t = (await stateOf(herval.get)).tasks || [];
-    return t.find((x) => x.source?.key === "herval/secret#4")?.done ? t : null;
+    const t = (await stateOf(oscar.get)).tasks || [];
+    return t.find((x) => x.source?.key === "oscar/secret#4")?.done ? t : null;
   });
-  const h4Done = hBackAssigned?.find((t) => t.source?.key === "herval/secret#4");
-  const h3Still = hBackAssigned?.find((t) => t.source?.key === "herval/secret#3");
+  const h4Done = hBackAssigned?.find((t) => t.source?.key === "oscar/secret#4");
+  const h3Still = hBackAssigned?.find((t) => t.source?.key === "oscar/secret#3");
   check(h4Done?.done && h4Done.done_by === "sync" && h4Done.source.gone === "Not assigned to you any more" && (secretIssue("I_4").state || "OPEN") === "OPEN" && !h3Still?.done, "switching All -> Assigned ticks unassigned tasks locally without closing on GitHub, keeping assigned ones open");
 
   // Switching to Off ticks remaining open issue tasks locally without closing on GitHub, and turning All back on reopens both.
-  await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "off" });
+  await oscar.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "off" });
   const hOff = await until(async () => {
-    const t = (await stateOf(herval.get)).tasks || [];
-    return t.find((x) => x.source?.key === "herval/secret#3")?.done ? t : null;
+    const t = (await stateOf(oscar.get)).tasks || [];
+    return t.find((x) => x.source?.key === "oscar/secret#3")?.done ? t : null;
   });
-  const h3Off = hOff?.find((t) => t.source?.key === "herval/secret#3");
-  check(h3Off?.done && h3Off.done_by === "sync" && h3Off.source.gone === "Issue sync turned off for herval/secret" && (secretIssue("I_3").state || "OPEN") === "OPEN", "turning a workspace Off ticks its open issue tasks locally without closing on GitHub");
-  await herval.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "all" });
+  const h3Off = hOff?.find((t) => t.source?.key === "oscar/secret#3");
+  check(h3Off?.done && h3Off.done_by === "sync" && h3Off.source.gone === "Issue sync turned off for oscar/secret" && (secretIssue("I_3").state || "OPEN") === "OPEN", "turning a workspace Off ticks its open issue tasks locally without closing on GitHub");
+  await oscar.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "all" });
   const hReopened = await until(async () => {
-    const t = (await stateOf(herval.get)).tasks || [];
-    return !t.find((x) => x.source?.key === "herval/secret#3")?.done && !t.find((x) => x.source?.key === "herval/secret#4")?.done ? t : null;
+    const t = (await stateOf(oscar.get)).tasks || [];
+    return !t.find((x) => x.source?.key === "oscar/secret#3")?.done && !t.find((x) => x.source?.key === "oscar/secret#4")?.done ? t : null;
   });
   check(!!hReopened, "turning the workspace back on reopens its still-open issues automatically");
 
   // Missing or archived repos in the same aliased repository() batch don't break healthy repos.
   const ghNow = JSON.parse(fs.readFileSync(GH_FILE, "utf8"));
-  ghNow.repos["herval/archived-repo"] = { archived: true, issues: [{ id: "I_arch", number: 9, title: "Old archived issue", assignees: ["herval"], updatedAt: new Date().toISOString() }] };
-  ghNow.tokens[HERVAL].repos.push("herval/archived-repo");
+  ghNow.repos["oscar/archived-repo"] = { archived: true, issues: [{ id: "I_arch", number: 9, title: "Old archived issue", assignees: ["oscar"], updatedAt: new Date().toISOString() }] };
+  ghNow.tokens[OSCAR].repos.push("oscar/archived-repo");
   fs.writeFileSync(GH_FILE, JSON.stringify(ghNow));
-  const missingWs = await herval.post("/api/workspaces", { repo: "herval/does-not-exist" });
-  const archWs = await herval.post("/api/workspaces", { repo: "herval/archived-repo" });
-  await herval.post(`/api/workspaces/${missingWs.id}/issues`, { sync: "all" });
-  await herval.post(`/api/workspaces/${archWs.id}/issues`, { sync: "all" });
-  const hisConnId = (await herval.get("/api/connectors")).connectors[0].id;
-  await herval.post(`/api/connectors/${hisConnId}/sync`);
-  const afterBatch = await stateOf(herval.get);
-  const hisStatus = (await herval.get("/api/connectors")).connectors[0];
-  check(!hisStatus.error && afterBatch.tasks.some((t) => t.source?.key === "herval/secret#3" && !t.done) && !afterBatch.tasks.some((t) => t.source?.key === "herval/archived-repo#9"), "missing and archived repos in the same GraphQL batch are skipped cleanly without breaking synced repos");
+  const missingWs = await oscar.post("/api/workspaces", { repo: "oscar/does-not-exist" });
+  const archWs = await oscar.post("/api/workspaces", { repo: "oscar/archived-repo" });
+  await oscar.post(`/api/workspaces/${missingWs.id}/issues`, { sync: "all" });
+  await oscar.post(`/api/workspaces/${archWs.id}/issues`, { sync: "all" });
+  const hisConnId = (await oscar.get("/api/connectors")).connectors[0].id;
+  await oscar.post(`/api/connectors/${hisConnId}/sync`);
+  const afterBatch = await stateOf(oscar.get);
+  const hisStatus = (await oscar.get("/api/connectors")).connectors[0];
+  check(!hisStatus.error && afterBatch.tasks.some((t) => t.source?.key === "oscar/secret#3" && !t.done) && !afterBatch.tasks.some((t) => t.source?.key === "oscar/archived-repo#9"), "missing and archived repos in the same GraphQL batch are skipped cleanly without breaking synced repos");
 
   // Explicitly setting a workspace Off overrides legacy connector-wide "issues" sync.
   await alice.post("/api/connectors", { id: conn.id, states: ["issues", "reviews"], teams: "acme" });

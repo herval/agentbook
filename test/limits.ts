@@ -68,7 +68,7 @@ const T0 = Date.now();
   check(out.blocked && out.windows[0].used === 100, "a limit used up with no extra usage: it's out until it resets");
   check(claudeLimitsOf({ five_hour: { utilization: 140 } }).windows[0].used === 100 && claudeLimitsOf({}).windows.length === 0 && claudeLimitsOf(null).windows.length === 0, "past 100 shows as 100; an empty answer has none");
 
-  // Codex's account/rateLimits/read, as its daemon answered on herval's machine (with a second bucket added).
+  // Codex's account/rateLimits/read, as its daemon answered on oscar's machine (with a second bucket added).
   const snap = { limitId: "codex", limitName: null, primary: { usedPercent: 12, windowDurationMins: 10080, resetsAt: 1793791967 }, secondary: null, credits: { hasCredits: false, unlimited: false, balance: "0" }, planType: "prolite", rateLimitReachedType: null };
   const x = codexLimitsOf({ ordinaryUsageAllowed: true, rateLimits: snap, rateLimitsByLimitId: { codex: snap, astra: { ...snap, limitId: "astra", limitName: "GPT-6-Astra", primary: { usedPercent: 70, windowDurationMins: 300, resetsAt: null }, planType: null } } });
   check(x.name === "ChatGPT" && x.plan === "Pro Lite" && x.windows.map((w) => w.label).join() === "Week,GPT-6-Astra, 5-hour" && x.windows[0].resets === new Date(1793791967e3).toISOString() && x.windows[0].span === 10080, "Codex's plan and limits, a model's own bucket by its name");

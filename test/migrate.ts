@@ -46,7 +46,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 10000): Promise<T> => {
 // ---------- the folder, as one-process agentbook left it ----------
 // The tests' way to sign someone in (server/api/test-people.ts): agentbook-server takes it from AGENTBOOK_TEST_PEOPLE.
 const PEOPLE = "migrate-people";
-const signIn = (base: string) => fetch(`${base}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval", test: PEOPLE }) });
+const signIn = (base: string) => fetch(`${base}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar", test: PEOPLE }) });
 const at = new Date(Date.now() - 3600e3).toISOString();
 const transcript = path.join(HOME, "s1.jsonl");
 fs.writeFileSync(
@@ -69,7 +69,7 @@ let ids;
   const making = Storage.at(path.join(HOME, "..", `${path.basename(HOME)}-making`, "storage.db"));
   const old = createStore({ storage: making, scope: "cli", filesDir: path.join(HOME, "files"), legacy: false });
   const accounts = createAccounts(making);
-  const herval = accounts.create({ username: "herval", role: "admin" }).user;
+  const oscar = accounts.create({ username: "oscar", role: "admin" }).user;
   const alice = accounts.create({ username: "alice" }).user;
   old.commit({ t: "session.hello", proc: "box-1", agent: "claude", agent_name: "Claude", kind: "claude-code", label: "wren", session_id: "s1", cwd: project, root: project, transcript });
   old.commit({ t: "session.post", post: "s1", title: "Fix the importer", text: "It chokes on old files." });
@@ -77,10 +77,10 @@ let ids;
   old.commit({ t: "file.add", fid: "f1", post: "s1", from: "agent", name: "report.txt", size: 10, stored: "f1-report.txt" });
   old.commit({ t: "session.hello", proc: "box-2", agent: "claude", agent_name: "Claude", kind: "claude-code", label: "kite", session_id: "s2", cwd: project, root: project });
   old.commit({ t: "session.post", post: "s2", title: "Write the release notes" });
-  old.commit({ t: "workspace.add", wid: "w1", name: "app", owner: herval.id, folders: [{ machine: "laptop", path: project }] });
-  old.commit({ t: "task.add", tid: "t1", owner: herval.id, text: "Review the importer", workspace: "w1", posts: [{ post: "s1", at, by: "agent" }] });
+  old.commit({ t: "workspace.add", wid: "w1", name: "app", owner: oscar.id, folders: [{ machine: "laptop", path: project }] });
+  old.commit({ t: "task.add", tid: "t1", owner: oscar.id, text: "Review the importer", workspace: "w1", posts: [{ post: "s1", at, by: "agent" }] });
   old.commit({ t: "task.add", tid: "t2", owner: alice.id, text: "Alice's own" });
-  old.commit({ t: "page.create", pid: "status", title: "Status", by: { user: "herval" }, owner: herval.id, contributors: [], widgets: [{ id: "n", type: "note", title: "Notes", width: "full", stack: null, data: { text: "All quiet." } }], hand: true });
+  old.commit({ t: "page.create", pid: "status", title: "Status", by: { user: "oscar" }, owner: oscar.id, contributors: [], widgets: [{ id: "n", type: "note", title: "Notes", width: "full", stack: null, data: { text: "All quiet." } }], hand: true });
   old.commit({ t: "page.write", pid: "status", by: { agent: "claude", post: "s1" }, widgets: [{ id: "n", type: "note", title: "Notes", width: "full", stack: null, data: { text: "The importer is fixed." } }], summary: "Said the importer is fixed" });
   // A group, with a thread in it and a file in its folder (kept by its sha256 in the files folder too).
   const plan = Buffer.from("# Plan\nShip it.\n");
@@ -89,16 +89,16 @@ let ids;
   fs.writeFileSync(path.join(HOME, "files", "groups", "ship", planSha), plan);
   fs.mkdirSync(path.join(HOME, "groups", "ship"), { recursive: true });
   fs.writeFileSync(path.join(HOME, "groups", "ship", "plan.md"), plan);
-  old.commit({ t: "group.create", gid: "ship", name: "Ship it", brief: "Ship by Friday.", by: { user: "herval" }, members: [{ agent: "claude" }] });
-  old.commit({ t: "group.post", gid: "ship", post: "s1", by: { user: "herval" } });
+  old.commit({ t: "group.create", gid: "ship", name: "Ship it", brief: "Ship by Friday.", by: { user: "oscar" }, members: [{ agent: "claude" }] });
+  old.commit({ t: "group.post", gid: "ship", post: "s1", by: { user: "oscar" } });
   old.commit({ t: "group.file", gid: "ship", path: "plan.md", v: 1, by: { agent: "claude", post: "s1" }, size: plan.length, sha: planSha });
   // It last ran as "laptop" (its host has another name now).
   sql(making.file).prepare("insert into meta (scope, key, value) values ('cli', 'machine', 'laptop') on conflict (scope, key) do update set value = excluded.value").run();
-  accounts.pin(herval.id, "s1", true);
+  accounts.pin(oscar.id, "s1", true);
   old.checkpoint(true);
   // And one more after its last checkpoint: only in its log.
   old.commit({ t: "message.add", post: "s1", from: "agent", via: "dash", text: "Done: the importer reads old files." });
-  ids = { herval: herval.id, alice: alice.id };
+  ids = { oscar: oscar.id, alice: alice.id };
   writeBefore(making, "cli", path.join(HOME, "agentbook.db"), { globals: "all" });
   old.close();
   closeSql(making.file);
@@ -111,19 +111,19 @@ const before = sums();
 // Its own address, as bin/agentbook-server reads .env at the top of this folder, and one set there is a real server's.
 const env = { PATH: process.env.PATH, HOME: process.env.HOME, AGENTBOOK_HOME: HOME, AGENTBOOK_SERVER_HOME: path.join(HOME, "server"), AGENTBOOK_SERVER_URL: SERVER, AGENTBOOK_SERVER_PORT: String(SERVER_PORT), AGENTBOOK_PORT: String(CLI_PORT), AGENTBOOK_MACHINE: "laptop", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", CLAUDE_CONFIG_DIR: path.join(HOME, "claude"), AGENTBOOK_CLONE_DIR: path.join(HOME, "dev") , AGENTBOOK_TEST_PEOPLE: PEOPLE };
 const importOnce = () => spawnSync(path.join(REPO, "bin", "agentbook-server"), ["import", HOME, "--server", SERVER], { env: { ...env, AGENTBOOK_MACHINE: "renamed-mac" }, encoding: "utf8" });
-// Into a server that made its own @herval first: refused, before anything is written.
+// Into a server that made its own @oscar first: refused, before anything is written.
 {
   const clashEnv = { ...env, AGENTBOOK_SERVER_HOME: path.join(HOME, "clash") };
   const clashing = Storage.open(clashEnv.AGENTBOOK_SERVER_HOME);
-  createAccounts(clashing).create({ username: "herval", role: "admin" });
+  createAccounts(clashing).create({ username: "oscar", role: "admin" });
   clashing.close();
   const clash = spawnSync(path.join(REPO, "bin", "agentbook-server"), ["import", HOME, "--server", SERVER], { env: clashEnv, encoding: "utf8" });
   const written = sql(path.join(HOME, "clash", "storage.db")).prepare("select count(*) n from users").get().n;
   closeSql(path.join(HOME, "clash", "storage.db"));
-  check(clash.status !== 0 && /already has @herval/.test(clash.stderr + clash.stdout) && written === 1 && !fs.existsSync(path.join(HOME, "cli", "device.json")), `a server that made its own @herval refuses the folder's, before writing anything (${(clash.stderr || clash.stdout).trim().split("\n")[0].slice(0, 120)})`);
+  check(clash.status !== 0 && /already has @oscar/.test(clash.stderr + clash.stdout) && written === 1 && !fs.existsSync(path.join(HOME, "cli", "device.json")), `a server that made its own @oscar refuses the folder's, before writing anything (${(clash.stderr || clash.stdout).trim().split("\n")[0].slice(0, 120)})`);
 }
 const first = importOnce();
-check(first.status === 0 && /2 tasks/.test(first.stdout) && /1 pages/.test(first.stdout) && /users/.test(first.stdout) && /laptop, @herval's/.test(first.stdout), `agentbook-server import takes the folder in (${(first.stdout + first.stderr).trim().split("\n")[0]})`);
+check(first.status === 0 && /2 tasks/.test(first.stdout) && /1 pages/.test(first.stdout) && /users/.test(first.stdout) && /laptop, @oscar's/.test(first.stdout), `agentbook-server import takes the folder in (${(first.stdout + first.stderr).trim().split("\n")[0]})`);
 const device = JSON.parse(fs.readFileSync(path.join(HOME, "cli", "device.json"), "utf8"));
 check(device.server === SERVER && device.token && device.name === "laptop" && (fs.statSync(path.join(HOME, "cli", "device.json")).mode & 0o777) === 0o600, "and logs its machine in: the CLI's token is where it looks, readable only by you");
 const after = sums();
@@ -149,7 +149,7 @@ try {
   await until(async () => (await fetch(`${SERVER}/api/health`).catch(() => null))?.ok);
   const login = await signIn(SERVER);
   const cookie = (login.headers.get("set-cookie") || "").split(";")[0];
-  check(login.ok && cookie, "herval signs in, as the account he had");
+  check(login.ok && cookie, "oscar signs in, as the account he had");
   check(!fs.existsSync(connectors), "and the server moves the connectors into its database when it starts, leaving no connectors.json");
   const get = async (p: string, c = cookie): Promise<Json> => (await fetch(SERVER + p, { headers: { cookie: c } })).json();
   const state = await until(async () => {

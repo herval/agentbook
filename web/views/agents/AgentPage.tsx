@@ -44,7 +44,7 @@ const Bolds = ({ list }: { list: string[] }) => (
 );
 
 // On its page, the machine it's on, opening the machine's page when it's one of yours, and whether it's off. An
-// OpenClaw agent runs on its gateway's machine ("brick"), which a machine of yours reaches.
+// OpenClaw agent runs on its gateway's machine ("tower"), which a machine of yours reaches.
 function AgentMachine({ agent: a, machines }: { agent: AgentRow; machines: { name: string; mine?: boolean; online?: boolean }[] }) {
   if (!a.machine) return null;
   const m = machines.find((x) => x.name === a.machine) || ({} as { mine?: boolean; online?: boolean });

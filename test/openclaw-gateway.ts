@@ -41,7 +41,7 @@ const edit = (fn: (s: GatewayState) => void) => {
 fs.writeFileSync(
   STATE,
   JSON.stringify({
-    agents: [{ id: "main", identity: { name: "jefepato" }, workspace: "/home/me/.openclaw/workspace" }],
+    agents: [{ id: "main", identity: { name: "biscuit" }, workspace: "/home/me/.openclaw/workspace" }],
     sessions: [{ key: "agent:main:main", sessionId: "s1", agentId: "main", derivedTitle: "Trip planning", createdAt: now - 3600e3, updatedAt: now - 60e3, messages: [{ role: "user", content: "Plan the Lisbon trip", timestamp: now - 3600e3 }, { role: "assistant", content: [{ type: "text", text: "Here's a plan." }], timestamp: now - 3500e3 }] }],
     approvals: [],
     questions: [],
@@ -129,7 +129,7 @@ try {
     const s = await state();
     return s.sessions.some((x) => x.id === MAIN) && s.agents.some((a) => a.id === "openclaw-main") && s;
   });
-  check(connected && first?.agents.some((a) => a.id === "openclaw-main" && a.name === "jefepato"), "once approved, its agents are profiles");
+  check(connected && first?.agents.some((a) => a.id === "openclaw-main" && a.name === "biscuit"), "once approved, its agents are profiles");
   check(first?.sessions.find((x) => x.id === MAIN)?.prompt === "Plan the Lisbon trip", "and its sessions posts");
   const oc = (await get("/api/runtimes")).runtimes?.find((x) => x.kind === "openclaw");
   check(oc?.ok && oc.status === "Connected" && oc.detail.includes(gw.url), "and Add agents says it's connected, and where");

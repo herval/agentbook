@@ -51,7 +51,7 @@ op({ t: "message.add", post, from: "agent", text: "Done" });
 const card = publicState(store.state).sessions.find((s) => s.id === post);
 check(card.pictures === 3 && card.last_pictures.map((f) => f.name).join() === "three.jpg,two.png,one.png", "a feed card has its latest pictures, newest first, and how many");
 check(card.life?.work?.length === 1 && card.life.marks.some((m) => m.k === "pic"), "and its life");
-const theirs = postForOthers({ ...card, show_work: false }, { visibility: "public" }, "herval");
+const theirs = postForOthers({ ...card, show_work: false }, { visibility: "public" }, "oscar");
 check(theirs.last_pictures.length === 3 && theirs.pictures === 3 && theirs.life.marks.some((m) => m.k === "pic"), "someone else who sees it sees its pictures too: whoever sees a thread sees its work (an old show_work is ignored)");
 store.close?.();
 

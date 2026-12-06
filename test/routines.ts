@@ -260,8 +260,8 @@ try {
   // It ends, so Claude's profile below counts kite's loops only.
   runHook("SessionEnd", { session_id: "sess-check", reason: "other" }, { AGENTBOOK_PID: "920002", AGENTBOOK_LABEL: "raven", CLAUDE_PROJECT_DIR: project });
   await until(async () => (await state()).sessions.find((x) => x.id === "sess-check")?.state === "done");
-  const long = "Daily open-PR check for herval/littleguys (this agentbook post is the report). 1. Run: gh pr list --json number,title,author,updatedAt,isDraft,mergeable 2. Compare with yesterday's snapshot.";
-  check(loopName(long) === "Daily open-PR check for herval/littleguys (this agentbook post is the report)" && loopName("1. Run the tests 2. Fix them") === "1. Run the tests 2. Fix them" && loopName(`Run ${"gh pr list ".repeat(12)}`).length <= 80, "a long loop is called by its prompt's first sentence, cut at a word past 80 characters");
+  const long = "Daily open-PR check for oscar/tinyshop (this agentbook post is the report). 1. Run: gh pr list --json number,title,author,updatedAt,isDraft,mergeable 2. Compare with yesterday's snapshot.";
+  check(loopName(long) === "Daily open-PR check for oscar/tinyshop (this agentbook post is the report)" && loopName("1. Run the tests 2. Fix them") === "1. Run the tests 2. Fix them" && loopName(`Run ${"gh pr list ".repeat(12)}`).length <= 80, "a long loop is called by its prompt's first sentence, cut at a word past 80 characters");
   check(byLoop("zz99yy88")?.live && byLoop("zz99yy88").runs === 1 && byLoop("zz99yy88").schedule.expr === "*/10 * * * *", "a loop scheduled before what agentbook read is known from its fire");
   const steps = await get("/api/sessions/sess-loop/steps");
   check(steps.steps?.some((x) => x.title === "Loop: “check the deploy” (*/5 * * * *)") && steps.steps.some((x) => x.title === "Check back in 10m: CI is still running") && steps.steps.some((x) => /^Stop the loop/.test(x.title)), "its loop tools are steps, in words");

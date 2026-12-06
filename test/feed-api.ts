@@ -116,7 +116,7 @@ try {
     } catch {}
     await sleep(100);
   }
-  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
 
   // Five threads, started one after another; the first has a transcript (its steps) and an old message.
@@ -239,7 +239,7 @@ try {
   check(h2.records["thread:sess-6"].last_messages.some((m) => m.text === "AFTER-asking") && !now.some((e) => e.data.new?.length), "and from then on it's one it shows");
 
   // ---------- someone else: his contact ----------
-  await alice.post("/api/people/herval/contact", { act: "ask" });
+  await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
   const hers = stream(alice.cookie, "feed-page-0002");
   await until(() => hers.id);

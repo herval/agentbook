@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Several people on one hub, and nothing of anyone's reaching anyone else. A hub (agentbook-server, herval's, with
+// Several people on one hub, and nothing of anyone's reaching anyone else. A hub (agentbook-server, oscar's, with
 // his own machine's posts, tasks, workspaces, pages and connectors) and two people's machines, both called
 // "laptop": alice's, and bob's, logged in with `agentbook connect`, each running only agentbook-cli. Everything private is marked with a canary ("SECRETA-…" is alice's,
-// "SECRETH-…" herval's, "SECRETB-…" bob's): posts, messages, questions, files, plans, steps, folders, what a post is
+// "SECRETH-…" oscar's, "SECRETB-…" bob's): posts, messages, questions, files, plans, steps, folders, what a post is
 // doing, tasks, workspaces, pages, connectors, the messages waiting for a session. Then each person reads every
 // route there is, the live stream, and what a machine's token reaches, and tries every change to the others'
 // things; none of it reaches them or lands. Also: machines with the same name, the hub's gh and environment
@@ -39,9 +39,9 @@ const HUB = `http://127.0.0.1:${HUB_PORT}`;
 const A = `http://127.0.0.1:${A_PORT}`;
 const B = `http://127.0.0.1:${B_PORT}`;
 const C = `http://127.0.0.1:${C_PORT}`;
-const KEY = "lin_api_herval0123456789";
+const KEY = "lin_api_oscar0123456789";
 const ALICE_KEY = "lin_api_alice0123456789";
-const HERVAL_GH = "ghu_herval0123456789";
+const OSCAR_GH = "ghu_oscar0123456789";
 const ALICE_GH = "ghu_alice0123456789";
 
 let failures = 0;
@@ -76,20 +76,20 @@ const leaks = (text: unknown, who: string) => [...new Set((String(text).match(CA
     messages: 1,
   };
   const agent = { id: "claude", visibility: "private" };
-  const seen = postForOthers(post, agent, "herval");
+  const seen = postForOthers(post, agent, "oscar");
   check(!leaks(JSON.stringify(seen), "-").length && seen.title === "PUBLIC-title" && seen.updates[1].text === "PUBLIC-result" && seen.last_messages[0].text === "PUBLIC-message", "a post as others see it has its title, results and conversation, and none of its owner-only fields, a field added later included");
   check(seen.agent === null && seen.effective === "waiting" && seen.open_questions === 0 && !("cwd" in seen) && !("transcript" in seen), "nor its private agent, that it needs its owner, its questions, or where it runs");
   check(seen.plan?.[0]?.text === "SECRETX-plan" && seen.last_files[0].name === "SECRETX-name.txt" && !seen.last_files[0].stored && seen.updates[0].text.includes("SECRETX-file.js"), "whoever sees it sees its work: its plan, files and which files a turn changed, still not where files are kept");
-  const detail = detailFor({ ...post, messages: post.last_messages, files: [{ id: "f1", name: "a.txt", stored: "SECRETX-stored", remote: "SECRETX-remote" }], questions: [{ title: "SECRETX-question" }], live: { doing: "SECRETX-live" } }, agent, false, "herval");
+  const detail = detailFor({ ...post, messages: post.last_messages, files: [{ id: "f1", name: "a.txt", stored: "SECRETX-stored", remote: "SECRETX-remote" }], questions: [{ title: "SECRETX-question" }], live: { doing: "SECRETX-live" } }, agent, false, "oscar");
   check(!leaks(JSON.stringify(detail), "-").length && detail.messages[0].text === "PUBLIC-message", "a post's page as others see it: the same");
-  const sent: Json = { seq: 1, machine: "m", home: "/Users/SECRETX-home", clone_dir: "/SECRETX-clones", drivers: { codex: { error: "SECRETX-driver" } }, folders: [{ root: "/SECRETX-folder" }], questions: [{ title: "SECRETX-q" }], launches: [{ prompt: "SECRETX-launch" }], cloning: [{ dir: "/SECRETX-clone" }], live: { p1: { doing: "SECRETX-live" } }, extra_added_later: "SECRETX-later", agents: [{ id: "claude", name: "Claude", visibility: "public", routines: [{ name: "SECRETX-routine" }], models: ["SECRETX-model"], link: { state: "failed", error: "SECRETX-gateway wss://brick", since: "2026-10-09" }, folders: false, driver: "openclaw" }], sessions: [post, { ...post, id: "p2", visibility: "private", title: "SECRETX-private" }], pages: [] };
+  const sent: Json = { seq: 1, machine: "m", home: "/Users/SECRETX-home", clone_dir: "/SECRETX-clones", drivers: { codex: { error: "SECRETX-driver" } }, folders: [{ root: "/SECRETX-folder" }], questions: [{ title: "SECRETX-q" }], launches: [{ prompt: "SECRETX-launch" }], cloning: [{ dir: "/SECRETX-clone" }], live: { p1: { doing: "SECRETX-live" } }, extra_added_later: "SECRETX-later", agents: [{ id: "claude", name: "Claude", visibility: "public", routines: [{ name: "SECRETX-routine" }], models: ["SECRETX-model"], link: { state: "failed", error: "SECRETX-gateway wss://tower", since: "2026-10-09" }, folders: false, driver: "openclaw" }], sessions: [post, { ...post, id: "p2", visibility: "private", title: "SECRETX-private" }], pages: [] };
   // As a contact of its owner sees it: public is for them.
-  const view = viewFor(sent, false, "herval", "alice", () => undefined, true);
-  check(!leaks(JSON.stringify(view), "-").length && view.sessions.length === 1 && view.agents[0].link.state === "failed" && view.agents[0].owner === "herval", "a machine's view as others see it: only what's listed, not its folders, drivers, questions, starts, routines or why its agents are offline");
-  const stranger = viewFor(sent, false, "herval", "mallory");
+  const view = viewFor(sent, false, "oscar", "alice", () => undefined, true);
+  check(!leaks(JSON.stringify(view), "-").length && view.sessions.length === 1 && view.agents[0].link.state === "failed" && view.agents[0].owner === "oscar", "a machine's view as others see it: only what's listed, not its folders, drivers, questions, starts, routines or why its agents are offline");
+  const stranger = viewFor(sent, false, "oscar", "mallory");
   check(!stranger.sessions.length && !stranger.agents.length, "and someone who isn't its owner's contact sees none of its public things");
   const paged: Json = { seq: 1, agents: [{ id: "claude", visibility: "public" }], sessions: [{ ...post, page: "pg-open" }, { ...post, id: "p3", page: "SECRETX-page" }], pages: [{ id: "pg-open", title: "Open", visibility: "public", contributors: [], widgets: [] }, { id: "SECRETX-page", title: "SECRETX-title", visibility: "private", contributors: [], widgets: [] }] };
-  const onPages = viewFor(paged, false, "herval", "alice", () => undefined, true);
+  const onPages = viewFor(paged, false, "oscar", "alice", () => undefined, true);
   check(onPages.sessions[0].page === "pg-open" && onPages.sessions[1].page === null && !leaks(JSON.stringify(onPages), "-").length, "a public thread says which page it was started from to others only when they may see that page");
 }
 
@@ -159,11 +159,11 @@ const leaks = (text: unknown, who: string) => [...new Set((String(text).match(CA
 // ---------- the servers ----------
 const linear = await startLinear({ key: KEY, others: { alice: ALICE_KEY } });
 const GH_FILE = path.join(BASE, "gh.json");
-// GitHub: herval's private acme/secret, and alice's alice/shop, each seen only by its person.
+// GitHub: oscar's private acme/secret, and alice's alice/shop, each seen only by its person.
 fs.writeFileSync(
   GH_FILE,
   JSON.stringify({
-    tokens: { [HERVAL_GH]: { login: "herval", repos: ["acme/secret"] }, [ALICE_GH]: { login: "alice", repos: ["alice/shop"] } },
+    tokens: { [OSCAR_GH]: { login: "oscar", repos: ["acme/secret"] }, [ALICE_GH]: { login: "alice", repos: ["alice/shop"] } },
     repos: { "acme/secret": { pulls: [pull({ repo: "acme/secret", number: 7, title: "SECRETH-pr", head: "fix" })], diffs: {} }, "alice/shop": { pulls: [pull({ repo: "alice/shop", number: 3, title: "SECRETA-pr", head: "cart", author: "alice" })], diffs: {} } },
   }),
 );
@@ -214,16 +214,16 @@ try {
   check(await healthy(HUB), "a hub starts");
 
   // ---------- people ----------
-  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
-  const herval = person((setup.headers.get("set-cookie") || "").split(";")[0]);
+  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
+  const oscar = person((setup.headers.get("set-cookie") || "").split(";")[0]);
   const join = async (username: string) => {
     const r = await remote("POST", "/api/auth/test-person", { body: { username } });
     return person(String(r.headers["set-cookie"]?.[0] || "").split(";")[0]);
   };
   const alice = await join("alice");
   const bob = await join("bob");
-  check(setup.ok && (await alice.get("/api/auth/me")).user?.username === "alice" && (await bob.get("/api/auth/me")).user?.username === "bob", "herval runs the hub; alice and bob are on it");
-  // alice and bob are each other's contacts, so each sees what the other makes public; herval is neither's.
+  check(setup.ok && (await alice.get("/api/auth/me")).user?.username === "alice" && (await bob.get("/api/auth/me")).user?.username === "bob", "oscar runs the hub; alice and bob are on it");
+  // alice and bob are each other's contacts, so each sees what the other makes public; oscar is neither's.
   await bob.post("/api/people/alice/contact", { act: "ask" });
   await alice.post("/api/people/bob/contact", { act: "yes" });
 
@@ -258,23 +258,23 @@ try {
   const bobToken = saved.token;
   const asBobsDevice = (p: string, body?: unknown) => fetch(HUB + p, { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${bobToken}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, text: await r.text() }));
 
-  // ---------- what's on the hub: herval's ----------
+  // ---------- what's on the hub: oscar's ----------
   const hubProject = path.join(BASE, "hub", "SECRETH-dir", "app");
   fs.mkdirSync(hubProject, { recursive: true });
-  await local(HUB, "POST", "/api/hello", { proc: "herval-box-1", label: "wren", agent: "Claude", session_id: "h1", cwd: hubProject, host: "SECRETH-host" });
-  await local(HUB, "POST", "/api/procs/herval-box-1/post", { title: "SECRETH-title", text: "SECRETH-text" });
-  await local(HUB, "POST", "/api/procs/herval-box-1/messages", { from: "agent", text: "SECRETH-message" });
-  const hq = await local(HUB, "POST", "/api/procs/herval-box-1/questions", { title: "SECRETH-question", options: ["Yes", "No"] });
-  const hf = await local(HUB, "POST", "/api/procs/herval-box-1/files", { name: "SECRETH-file.txt", content_base64: Buffer.from("SECRETH-content").toString("base64") });
-  await local(HUB, "POST", "/api/procs/herval-box-1/attachments", { key: "n", type: "note", data: { text: "SECRETH-note" } });
-  await local(HUB, "POST", "/api/procs/herval-box-1/status", { state: "working", text: "SECRETH-doing" });
-  const hpage = await local(HUB, "POST", "/api/procs/herval-box-1/pages", { title: "SECRETH-page", widgets: [{ id: "n", type: "note", data: { text: "SECRETH-widget" } }] });
-  const htask = await herval.post("/api/tasks", { text: "SECRETH-task" });
-  const hgh = await herval.post("/api/connectors", { kind: "github", api_key: HERVAL_GH, states: [] });
-  const hws = await herval.post("/api/workspaces", { repo: "acme/secret", name: "SECRETH-ws" });
-  const hconn = await herval.post("/api/connectors", { kind: "linear", name: "SECRETH-conn", api_key: "$LINEAR_API_KEY" });
-  const hpulls = await until(async () => (await stateOf(herval.get)).workspaces?.find((w) => w.id === hws.id)?.pulls?.pulls?.length);
-  check(hpage.id && htask.status === 200 && hgh.status === 200 && hws.status === 200 && hconn.status === 200 && hpulls, "herval has a post, a question, a file, a page, a task, his GitHub, a workspace showing a private repo's pull requests, and a connector using the hub's own Linear key");
+  await local(HUB, "POST", "/api/hello", { proc: "oscar-box-1", label: "wren", agent: "Claude", session_id: "h1", cwd: hubProject, host: "SECRETH-host" });
+  await local(HUB, "POST", "/api/procs/oscar-box-1/post", { title: "SECRETH-title", text: "SECRETH-text" });
+  await local(HUB, "POST", "/api/procs/oscar-box-1/messages", { from: "agent", text: "SECRETH-message" });
+  const hq = await local(HUB, "POST", "/api/procs/oscar-box-1/questions", { title: "SECRETH-question", options: ["Yes", "No"] });
+  const hf = await local(HUB, "POST", "/api/procs/oscar-box-1/files", { name: "SECRETH-file.txt", content_base64: Buffer.from("SECRETH-content").toString("base64") });
+  await local(HUB, "POST", "/api/procs/oscar-box-1/attachments", { key: "n", type: "note", data: { text: "SECRETH-note" } });
+  await local(HUB, "POST", "/api/procs/oscar-box-1/status", { state: "working", text: "SECRETH-doing" });
+  const hpage = await local(HUB, "POST", "/api/procs/oscar-box-1/pages", { title: "SECRETH-page", widgets: [{ id: "n", type: "note", data: { text: "SECRETH-widget" } }] });
+  const htask = await oscar.post("/api/tasks", { text: "SECRETH-task" });
+  const hgh = await oscar.post("/api/connectors", { kind: "github", api_key: OSCAR_GH, states: [] });
+  const hws = await oscar.post("/api/workspaces", { repo: "acme/secret", name: "SECRETH-ws" });
+  const hconn = await oscar.post("/api/connectors", { kind: "linear", name: "SECRETH-conn", api_key: "$LINEAR_API_KEY" });
+  const hpulls = await until(async () => (await stateOf(oscar.get)).workspaces?.find((w) => w.id === hws.id)?.pulls?.pulls?.length);
+  check(hpage.id && htask.status === 200 && hgh.status === 200 && hws.status === 200 && hconn.status === 200 && hpulls, "oscar has a post, a question, a file, a page, a task, his GitHub, a workspace showing a private repo's pull requests, and a connector using the hub's own Linear key");
 
   // ---------- alice's laptop ----------
   const aliceProject = path.join(BASE, "alice", "SECRETA-dir", "app");
@@ -388,7 +388,7 @@ try {
 
   // ---------- everything there is to read, as each of them ----------
   const herState = await stateOf(alice.get);
-  const hisState = await stateOf(herval.get);
+  const hisState = await stateOf(oscar.get);
   const ids = {
     posts: ["h1", "a1", "a2", "b1"],
     agents: ["claude", "laptop~claude", "laptop-bob~claude"],
@@ -397,7 +397,7 @@ try {
     pages: [hpage.id, apage.id, apublicPage.id],
     tasks: [htask.id, atask.id, atodo.id],
     workspaces: [hws.id, aws.id],
-    connectors: [...new Set([...(await herval.get("/api/connectors")).connectors.map((c) => c.id), ...(await alice.get("/api/connectors")).connectors.map((c) => c.id)])],
+    connectors: [...new Set([...(await oscar.get("/api/connectors")).connectors.map((c) => c.id), ...(await alice.get("/api/connectors")).connectors.map((c) => c.id)])],
     devices: [aliceDevice.device.id],
     routines: [aroutine.id || aroutine.routine?.id].filter(Boolean),
   };
@@ -405,7 +405,7 @@ try {
   const e = encodeURIComponent;
   const reads = [
     ...ids.routines.flatMap((r) => [`/api/routines/${e(r)}`, ...ids.pages.flatMap((p) => [`/api/pages/${e(p)}/routines`, `/api/pages/${e(p)}/routines/${e(r)}`])]),
-    "/api/q/side", "/api/q/feed", "/api/q/feed?filter=archived", "/api/q/feed?filter=hidden", `/api/q/threads?ids=${ids.posts.map(e).join(",")}`, "/api/people", "/api/people/alice", "/api/people/herval", "/api/people/bob", "/api/devices", "/api/connectors",
+    "/api/q/side", "/api/q/feed", "/api/q/feed?filter=archived", "/api/q/feed?filter=hidden", `/api/q/threads?ids=${ids.posts.map(e).join(",")}`, "/api/people", "/api/people/alice", "/api/people/oscar", "/api/people/bob", "/api/devices", "/api/connectors",
     ...["SECRETA-title1", "SECRETH-title", "SECRETA-message1", "SECRETH-message", "zebra", "SECRETA-instruction"].map((q) => `/api/q/feed?q=${e(q)}`),
     ...ids.posts.flatMap((p) => [`/api/q/thread/${e(p)}`, `/api/sessions/${e(p)}`, `/api/sessions/${e(p)}/steps`, `/api/sessions/${e(p)}/changes`, `/api/sessions/${e(p)}/changes/file?path=x`, `/api/sessions/${e(p)}/images/t2/0`, `/api/sessions/${e(p)}/file?path=${e("~/.ssh/config")}`, `/api/sessions/${e(p)}/commits/abcdef1`, `/api/sessions/${e(p)}/steps/t2/diff`]),
     ...ids.agents.flatMap((a) => [`/api/agents/${e(a)}`, `/api/agents/${e(a)}/avatar`, `/api/agents/${e(a)}/routines`, `/api/agents/${e(a)}/skills/x`]),
@@ -415,7 +415,7 @@ try {
     ...["laptop", "laptop-bob", "hub"].flatMap((m) => [`/api/folders?machine=${m}`, `/api/branches?machine=${m}&root=${e(aliceProject)}`, `/api/wip?machine=${m}&root=${e(aliceProject)}&branch=main`, `/api/runtimes?machine=${m}`, `/api/openclaw?machine=${m}`, `/api/invites?machine=${m}`, `/api/people?machine=${m}`, `/api/devices?machine=${m}`, `/api/connectors?machine=${m}`, `/api/q/side?machine=${m}`]),
     // What a machine's own sessions use, asked through the hub with a machine's prefix.
     "/api/show?proc=alice-box-1", "/api/show", `/api/questions/${e(aqId)}`, `/api/questions/${e(hq.id)}`, `/api/questions/${e(hq.id)}?wait=0`,
-    ...["alice-box-1", "herval-box-1", "launch:l1"].flatMap((p) => [`/api/procs/${e(p)}/events?ack=1`, `/api/procs/${e(p)}/context`, `/api/procs/${e(p)}/tasks`, `/api/procs/${e(p)}/pages`, `/api/procs/${e(p)}/pages/${e(apage.id)}`]),
+    ...["alice-box-1", "oscar-box-1", "launch:l1"].flatMap((p) => [`/api/procs/${e(p)}/events?ack=1`, `/api/procs/${e(p)}/context`, `/api/procs/${e(p)}/tasks`, `/api/procs/${e(p)}/pages`, `/api/procs/${e(p)}/pages/${e(apage.id)}`]),
     "/api/health",
   ];
   async function readAll(who: string, viewer: Person, letter: string) {
@@ -425,7 +425,7 @@ try {
       // What they asked for, said back to them (a folder that isn't a checkout), isn't anyone's to leak.
       for (const c of leaks(r.text, letter).filter((x) => !decodeURIComponent(p).includes(x))) found.push(`${p} → ${c}`);
     }
-    // The live stream, watching the chrome and the feed, while alice's and herval's private posts change.
+    // The live stream, watching the chrome and the feed, while alice's and oscar's private posts change.
     const streamed = await new Promise<string>((resolve) => {
       let data = "";
       const live = `leaks-${who}-${Date.now()}`;
@@ -435,7 +435,7 @@ try {
         await viewer.get(`/api/q/feed?live=${live}`);
         await local(A, "POST", "/api/procs/alice-box-1/updates", { text: `SECRETA-live-${who}` });
         await local(A, "POST", "/api/procs/alice-box-2/updates", { text: `PUBLICA-live-${who}` });
-        await local(HUB, "POST", "/api/procs/herval-box-1/updates", { text: `SECRETH-live-${who}` });
+        await local(HUB, "POST", "/api/procs/oscar-box-1/updates", { text: `SECRETH-live-${who}` });
         await local(B, "POST", "/api/procs/bob-box-1/updates", { text: `SECRETB-live-${who}` });
         setTimeout(() => {
           req.destroy();
@@ -447,7 +447,7 @@ try {
     return { found, streamed };
   }
   const bobRead = await readAll("bob", bob, "B");
-  check(!bobRead.found.length, `bob reads every route, and what the hub asks of the laptops for him, and finds nothing of alice's or herval's${bobRead.found.length ? `: ${bobRead.found.slice(0, 8).join("; ")}` : ""}`);
+  check(!bobRead.found.length, `bob reads every route, and what the hub asks of the laptops for him, and finds nothing of alice's or oscar's${bobRead.found.length ? `: ${bobRead.found.slice(0, 8).join("; ")}` : ""}`);
   check(bobRead.streamed.includes("PUBLICA-live-bob"), "while the live stream does bring him alice's public post");
   const bobRoutines = await bob.get(`/api/pages/${e(apublicPage.id)}/routines`);
   const shownR = bobRoutines.routines?.find((r) => r.name === "PUBLICA-routine");
@@ -455,9 +455,9 @@ try {
   const aliceRoutine = await alice.get(`/api/pages/${e(apublicPage.id)}/routines/${e(ids.routines[0])}`);
   check(aliceRoutine.prompt === "SECRETA-prompt" && aliceRoutine.versions?.[0]?.root === "/Users/alice/SECRETA-root", "alice, its owner, sees all of it");
   const aliceRead = await readAll("alice", alice, "A");
-  check(!aliceRead.found.length, `alice finds nothing of herval's or bob's${aliceRead.found.length ? `: ${aliceRead.found.slice(0, 8).join("; ")}` : ""}`);
-  const hervalRead = await readAll("herval", herval, "H");
-  check(!hervalRead.found.length, `and herval, whose hub it is, nothing of alice's or bob's${hervalRead.found.length ? `: ${hervalRead.found.slice(0, 8).join("; ")}` : ""}`);
+  check(!aliceRead.found.length, `alice finds nothing of oscar's or bob's${aliceRead.found.length ? `: ${aliceRead.found.slice(0, 8).join("; ")}` : ""}`);
+  const oscarRead = await readAll("oscar", oscar, "H");
+  check(!oscarRead.found.length, `and oscar, whose hub it is, nothing of alice's or bob's${oscarRead.found.length ? `: ${oscarRead.found.slice(0, 8).join("; ")}` : ""}`);
 
   // What he does see of alice's public post: the post, field by field.
   const bobState = await stateOf(bob.get);
@@ -531,16 +531,16 @@ try {
     "env key connector": await bob.post("/api/connectors", { kind: "linear", name: "mine", api_key: "$LINEAR_API_KEY" }),
   });
   const landed = Object.entries(tries).filter(([, r]) => ![401, 403, 404, 409].includes(r.status));
-  check(!landed.length, `bob's ${Object.keys(tries).length} tries at changing alice's and herval's things are all refused${landed.length ? `: ${landed.map(([k, r]) => `${k} → ${r.status}`).join("; ")}` : ""}`);
+  check(!landed.length, `bob's ${Object.keys(tries).length} tries at changing alice's and oscar's things are all refused${landed.length ? `: ${landed.map(([k, r]) => `${k} → ${r.status}`).join("; ")}` : ""}`);
   const own = await bob.post("/api/workspaces", { repo: "acme/secret" });
   const pullsOff = await bob.get(`/api/pulls?workspace=${own.id}&number=7`);
   const bobWs = (await stateOf(bob.get)).workspaces.find((w) => w.id === own.id);
-  check(own.status === 200 && bobWs && !("pulls" in bobWs) && pullsOff.status === 403 && /connect GitHub/.test(pullsOff.error) && (await stateOf(bob.get)).github === null && !leaks((await stateOf(bob.get)).text, "B").length, "bob's own workspace on the private repo shows no pull requests read with herval's GitHub: he'd connect his own");
+  check(own.status === 200 && bobWs && !("pulls" in bobWs) && pullsOff.status === 403 && /connect GitHub/.test(pullsOff.error) && (await stateOf(bob.get)).github === null && !leaks((await stateOf(bob.get)).text, "B").length, "bob's own workspace on the private repo shows no pull requests read with oscar's GitHub: he'd connect his own");
 
   // Nothing of theirs changed.
   const after = await stateOf(alice.get);
   const a1 = after.sessions.find((s) => s.id === "a1");
-  const theirs = await stateOf(herval.get);
+  const theirs = await stateOf(oscar.get);
   const h1 = theirs.sessions.find((s) => s.id === "h1");
   const unchanged = [
     a1?.title === "SECRETA-title1" && !a1.public && !a1.archived && !a1.model_pick,
@@ -560,7 +560,7 @@ try {
   check(stillWaiting.events?.some((x) => x.event?.text === "SECRETA-instruction"), "the message alice sent her session still waits for it, not taken by anyone else");
 
   // ---------- the hub's own Linear key, and other people's machines' names ----------
-  check(tries["env key connector"].status === 403 && hconn.connector?.key_env === "$LINEAR_API_KEY", "a connector key from the hub's environment is herval's to use, not bob's");
+  check(tries["env key connector"].status === 403 && hconn.connector?.key_env === "$LINEAR_API_KEY", "a connector key from the hub's environment is oscar's to use, not bob's");
   const db = sql(path.join(BASE, "hub", "storage.db"));
   const bobId = db.prepare("select id from users where username = 'bob'").get().id;
   let refusedTwice = false;

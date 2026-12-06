@@ -93,17 +93,17 @@ async function stop() {
   check(ch.some((c) => c.id === "p95" && c.from === "412 ms" && c.to === "388 ms") && ch.some((c) => c.id === "slo" && c.kind === "removed"), "changes say how a number moved and which widgets went");
   const now = Date.parse("2026-10-10T12:00:00Z");
   const page = { id: "reliability", title: "Reliability", about: "Prod health for the API", version: 3, url: "http://x/#/pages/reliability", canEdit: true, last: { at: "2026-10-09T15:00:00Z", by: "heron (Claude), in \"Build it\"", summary: "Refreshed latency" }, widgets: [{ id: "p95", title: "p95 latency", what: "a number, 412 ms" }, { id: "slo", title: "SLOs", what: "a table, 5 rows" }], others: [{ label: "kite", agent: "Claude", title: "Keep it fresh", working: true }] };
-  const told = contextText({ kind: "claude-code", agent: "Claude", label: "wren", person: "herval", now, page, pages: [{ id: "reliability", title: "Reliability", version: 3 }, { id: "costs", title: "Costs", version: 1 }] });
-  check(/herval started this thread from the page "Reliability" \(reliability, http:\/\/x\/#\/pages\/reliability\), so "this" or "it" means the page/.test(told), "an agent is told the page its post was written from, and that it's what \"this\" means");
+  const told = contextText({ kind: "claude-code", agent: "Claude", label: "wren", person: "oscar", now, page, pages: [{ id: "reliability", title: "Reliability", version: 3 }, { id: "costs", title: "Costs", version: 1 }] });
+  check(/oscar started this thread from the page "Reliability" \(reliability, http:\/\/x\/#\/pages\/reliability\), so "this" or "it" means the page/.test(told), "an agent is told the page its post was written from, and that it's what \"this\" means");
   check(/v3, last changed 21 hours ago by heron \(Claude\), in "Build it": "Refreshed latency"/.test(told) && /keeps track of: "Prod health for the API"/.test(told) && /p95 \("p95 latency", a number, 412 ms\); slo \("SLOs", a table, 5 rows\)/.test(told), "and what's on it: its widgets, its last change, what it keeps track of");
   check(/Also open on it: Claude kite, "Keep it fresh", working now/.test(told), "and the other posts on it");
-  check(/ab_page_write with page: "reliability" adds, changes, removes and reorders widgets/.test(told) && /herval can see and restore/.test(told), "and what it can do with it");
+  check(/ab_page_write with page: "reliability" adds, changes, removes and reorders widgets/.test(told) && /oscar can see and restore/.test(told), "and what it can do with it");
   check(/Keep it one page: put what you have in the widgets that are there before you add one/.test(told) && !/more than reads well/.test(told), "and to keep it one page");
-  const big = contextText({ kind: "claude-code", agent: "Claude", person: "herval", now, page: { ...page, widgets: Array.from({ length: 24 }, (_, i) => ({ id: `w${i}`, title: `W${i}`, what: "a note" })) } });
+  const big = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", now, page: { ...page, widgets: Array.from({ length: 24 }, (_, i) => ({ id: `w${i}`, title: `W${i}`, what: "a note" })) } });
   check(/It has 24 widgets, more than reads well \(about 12\): fold some together when you change it/.test(big), "and when it has more widgets than reads well, how many");
   check(/Other pages you keep: "Costs" \(costs, v1\)\./.test(told), "the pages it keeps don't name that one again");
-  check(/You can read it with ab_page_read, but not change it/.test(contextText({ kind: "claude-code", agent: "Claude", person: "herval", now, page: { ...page, canEdit: false } })), "an agent that doesn't contribute to it is told it can only read it");
-  check(/Pages you keep: "Reliability" \(reliability, v3\)/.test(contextText({ kind: "claude-code", agent: "Claude", person: "herval", pages: [{ id: "reliability", title: "Reliability", version: 3 }] })), "an agent is told the pages it keeps");
+  check(/You can read it with ab_page_read, but not change it/.test(contextText({ kind: "claude-code", agent: "Claude", person: "oscar", now, page: { ...page, canEdit: false } })), "an agent that doesn't contribute to it is told it can only read it");
+  check(/Pages you keep: "Reliability" \(reliability, v3\)/.test(contextText({ kind: "claude-code", agent: "Claude", person: "oscar", pages: [{ id: "reliability", title: "Reliability", version: 3 }] })), "an agent is told the pages it keeps");
   check(!/ab_page_write/.test(contextText({ kind: "openclaw", agent: "reel", pages: null })), "an agent that can't write pages isn't told about them");
 
   // ---------- naming a page, or one of its widgets, in a message ----------
@@ -116,10 +116,10 @@ async function stop() {
   check(mentionsIn("@costs and @reliability/p95, @reliability/p95 again, @reliability/gone, @nope, @reliability/", byId).map((m) => m.ref).join(" ") === "costs reliability/p95", "a message names each page and widget once, and nothing that isn't there");
   check(mentionNote("compare @reliability/p95 with @costs", byId, now) === 'Named:\n- @reliability/p95: the widget "p95 latency" on the page "Reliability": a number, 412 ms (changed in v3, 20 minutes ago)\n- @costs: the page "Costs", 0 widgets (v1, changed 24 hours ago)', "the agent's note says what each one is, and what a widget showed then");
   check(mentionNote("@nope, and nothing else", byId, now) === "", "a message that names nothing has no note");
-  const spaces = { wab1: { id: "wab1", name: "agentbook", repo: "herval/agentbook", checkouts: [{ machine: "m5", root: "/Users/h/dev/agentbook" }, { machine: "brick", root: "/home/h/agentbook" }] }, wcd2: { id: "wcd2", name: "iac", repo: null, checkouts: [{ machine: "m5", root: "/Users/h/iac" }] } };
-  check(mentionNote("in @ws:wcd2, is @costs right? see @ws:wab1, @ws:wab1 and @ws:nope", byId, now, spaces) === 'Named:\n- @ws:wcd2: the workspace "iac", the folder /Users/h/iac on m5\n- @costs: the page "Costs", 0 widgets (v1, changed 24 hours ago)\n- @ws:wab1: the workspace "agentbook", the repo herval/agentbook, checked out at /Users/h/dev/agentbook on m5, and at /home/h/agentbook on brick', "a workspace named in a message is in the note, where it is, in the order they're named, once each");
+  const spaces = { wab1: { id: "wab1", name: "agentbook", repo: "herval/agentbook", checkouts: [{ machine: "m5", root: "/Users/h/dev/agentbook" }, { machine: "tower", root: "/home/h/agentbook" }] }, wcd2: { id: "wcd2", name: "iac", repo: null, checkouts: [{ machine: "m5", root: "/Users/h/iac" }] } };
+  check(mentionNote("in @ws:wcd2, is @costs right? see @ws:wab1, @ws:wab1 and @ws:nope", byId, now, spaces) === 'Named:\n- @ws:wcd2: the workspace "iac", the folder /Users/h/iac on m5\n- @costs: the page "Costs", 0 widgets (v1, changed 24 hours ago)\n- @ws:wab1: the workspace "agentbook", the repo herval/agentbook, checked out at /Users/h/dev/agentbook on m5, and at /home/h/agentbook on tower', "a workspace named in a message is in the note, where it is, in the order they're named, once each");
   check(mentionsIn("@ws:wab1 and @ws", { ws: { id: "ws", title: "WS", widgets: [] } }).map((m) => m.ref).join(" ") === "ws" && expandMentions("@ws:wab1", { id: "p", widgets: [{ id: "ws", type: "note" }] }) === "@ws:wab1", "a workspace's token is never a page's, or a widget's in short");
-  check(/herval may name a page as @page, or one of its widgets as @page\/widget/.test(told) && !/may name a page/.test(contextText({ kind: "openclaw", agent: "reel", pages: null })), "an agent that reads pages is told how they're named; one that can't isn't");
+  check(/oscar may name a page as @page, or one of its widgets as @page\/widget/.test(told) && !/may name a page/.test(contextText({ kind: "openclaw", agent: "reel", pages: null })), "an agent that reads pages is told how they're named; one that can't isn't");
 
   // A widget of its own keeps the data it's given as it is: agentbook doesn't know its shape.
   const rate = (d: unknown) => (d && typeof d === "object" && "rate" in d ? d.rate : undefined);
@@ -186,7 +186,7 @@ async function stop() {
 
 try {
   await start();
-  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   const nobody = as(null);
   await req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project } });
@@ -252,7 +252,7 @@ try {
   const restored = await owner.post(`/api/pages/${id}/restore`, { v: 2 });
   check(restored.status === 200 && restored.version === 4, "restoring v2 saves it as v4");
   page = (await stateOf(owner.get)).pages.find((p) => p.id === id);
-  check(page.last.restored === 2 && page.widgets.map((w) => w.id).join() === "p95,slo" && page.last.by.user === "herval", "the page is as it was at v2, and v4 says who restored it");
+  check(page.last.restored === 2 && page.widgets.map((w) => w.id).join() === "p95,slo" && page.last.by.user === "oscar", "the page is as it was at v2, and v4 says who restored it");
   check((await owner.post(`/api/pages/${id}/restore`, { v: 99 })).status === 404, "a version that isn't kept can't be restored");
 
   // ---------- who sees it, and people as contributors ----------
@@ -260,9 +260,9 @@ try {
   check(!(await stateOf(alice.get)).pages.some((p) => p.id === id), "someone who isn't his contact doesn't see it");
   // Public is for his contacts; alice becomes one, and takes him off her feed, so she only
   // sees it.
-  await alice.post("/api/people/herval/contact", { act: "ask" });
+  await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
-  await alice.post("/api/people/herval/follow", { follow: false });
+  await alice.post("/api/people/oscar/follow", { follow: false });
   const seen = (await stateOf(alice.get)).pages.find((p) => p.id === id);
   check(seen && !seen.mine && !seen.can_edit && seen.by.agent === null && seen.widgets.every((w) => !w.by?.agent), "his contact sees a public page, but not which private agent wrote what");
   check((await alice.post(`/api/pages/${id}/write`, { widgets: [{ id: "n", type: "note", data: { text: "hi" } }] })).status === 403, "they can't change it");
@@ -345,7 +345,7 @@ try {
   await req("POST", "/api/hello", { body: { proc: "box-3", label: "kite", agent: "Claude", session_id: "sess-page", cwd: project } });
   const kite = agent("box-3");
   const ctx = (await kite.get("/context")).text || "";
-  check(fromPage.status === 200 && /herval started this thread from the page "Reliability: platform" \(reliability-platform, http/.test(ctx), "a post written from a page is told which page \"this\" is");
+  check(fromPage.status === 200 && /oscar started this thread from the page "Reliability: platform" \(reliability-platform, http/.test(ctx), "a post written from a page is told which page \"this\" is");
   check(/Its widgets, by id: n \(/.test(ctx) && /p95 \("p95 latency", a number, 388 ms\)/.test(ctx) && /last changed just now by @alice, by hand: "Added Notes"/.test(ctx) && /Also open on it: Claude osprey, "New thread"/.test(ctx) && /You contribute to it/.test(ctx), "and what's on it, who changed it last, the other posts on it, and that it can change it");
   check(/may be a question about it rather than a change/.test(ctx), "and that what it was asked may be a question, not a change");
   check((await owner.get(`/api/pages/${id}`)).posts.find((x) => x.post === "sess-page")?.versions === 0, "a thread started from a page is among its threads, though it changed nothing");
@@ -485,7 +485,7 @@ try {
   const claudePost = (await stateOf(owner.get)).sessions.find((x) => x.proc === "box-1")?.id;
   const okd = await act(owner, { widget: "asks", act: "ok", item: { i: 0, text: "Add IndexNow" } });
   let dp = await owner.get(`/api/pages/${decide.id}`);
-  check(okd.status === 200 && okd.version === 2 && dp.last.summary === "OK'd “Add IndexNow”" && dp.last.hand && dp.last.by.user === "herval" && (await asks())[0].ok === true && (await asks())[0].ok_by === "herval", "its owner OKs what an item asks for, on the page: a version by them, said in words");
+  check(okd.status === 200 && okd.version === 2 && dp.last.summary === "OK'd “Add IndexNow”" && dp.last.hand && dp.last.by.user === "oscar" && (await asks())[0].ok === true && (await asks())[0].ok_by === "oscar", "its owner OKs what an item asks for, on the page: a version by them, said in words");
   check(okd.tell?.post === claudePost && /^I OK'd “Add IndexNow”, on the page “Decide”: http/.test(okd.tell.text), "and the answer names the thread that asked, with what to tell it");
   const no = await act(owner, { widget: "asks", act: "no", item: { i: 9, text: "Push the monitor change" } });
   check(no.status === 200 && (await asks())[1].ok === false && /^I said not now to “Push the monitor change”/.test(no.tell?.text || ""), "says not now, found by its words when the list moved");

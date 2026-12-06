@@ -92,7 +92,7 @@ const hub = spawnAgentbook({ env: hubEnv, stdio: ["ignore", "ignore", process.en
 let laptop = null;
 try {
   check(await until(async () => (await fetch(HUB + "/api/health").catch(() => null))?.ok), "a server starts");
-  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
 
   // ---------- a passkey ----------

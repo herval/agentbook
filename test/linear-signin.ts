@@ -70,7 +70,7 @@ await new Promise((r) => relay.listen(0, "127.0.0.1", () => r(null)));
 const RELAY = `http://127.0.0.1:${(relay.address() as { port: number }).port}`;
 const RELAY_CALLBACK = `${RELAY}/callback/linear`;
 
-// Acme's Linear: an issue for herval and one for alice, in ENG.
+// Acme's Linear: an issue for oscar and one for alice, in ENG.
 const linear = await startLinear({ key: KEY, redirects: [CALLBACK, RELAY_CALLBACK] });
 linear.issues.push(issue("ENG", 1, "Fix the login bug"), issue("ENG", 2, "Alice's cart", { assignee: "alice" }));
 
@@ -131,7 +131,7 @@ async function hops(who: Person, url: string) {
 
 try {
   await until(() => fetch(URL + "/api/health").then((r) => r.ok, () => false), 20000);
-  const herval = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const oscar = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   const bob = as((await req("POST", "/api/auth/test-person", { body: { username: "bob" } })).cookie);
   const tasks = async (who: Person) => (await stateOf(who.get)).tasks;
@@ -181,11 +181,11 @@ try {
   check((await req("POST", "/api/linear/signin", { body: {} })).status === 401, "someone not signed in here can't start one");
 
   // ---------- a pasted key becomes a sign-in ----------
-  const pasted = await herval.post("/api/connectors", { kind: "linear", api_key: KEY, teams: "ENG", agent: "claude" });
-  check(pasted.status === 200 && pasted.connector.who === "Herval, in Acme" && !pasted.connector.via, "herval pastes an API key, as before");
+  const pasted = await oscar.post("/api/connectors", { kind: "linear", api_key: KEY, teams: "ENG", agent: "claude" });
+  check(pasted.status === 200 && pasted.connector.who === "Oscar, in Acme" && !pasted.connector.via, "oscar pastes an API key, as before");
   linear.oauth.signinAs = "me";
-  await browse(herval, (await herval.post("/api/linear/signin", { states: ["triage"] })).url);
-  const his = (await herval.get("/api/connectors")).connectors;
+  await browse(oscar, (await oscar.post("/api/linear/signin", { states: ["triage"] })).url);
+  const his = (await oscar.get("/api/connectors")).connectors;
   check(his.length === 1 && his[0].id === pasted.connector.id && his[0].via === "app" && his[0].agent === "claude" && JSON.stringify(his[0].teams) === '["ENG"]' && /^lin_oauth_/.test(opened(row(his[0].id), "api_key")), "signing in with Linear to the same workspace replaces his key, keeping the connector and its settings");
 
   // ---------- renewing ----------

@@ -21,7 +21,7 @@ const check = (cond: unknown, label: string) => {
   if (!cond) failures++;
 };
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-peer-uplink-"));
-const accounts = { byId: (id: string) => (id === "u1" ? { id: "u1", username: "herval" } : null), deviceById: () => null };
+const accounts = { byId: (id: string) => (id === "u1" ? { id: "u1", username: "oscar" } : null), deviceById: () => null };
 
 // A page: its relay, and this machine as one of its machines.
 function page(name: string) {
@@ -94,7 +94,7 @@ try {
       let sent = false;
       return {
         ...base,
-        commands: async () => (sent ? new Promise(() => {}) : ((sent = true), [{ kind: "post.stop", args: { post: "s1" }, by: "herval", at: new Date().toISOString(), expires: new Date(Date.now() + 60e3).toISOString(), ...cmd }] as Command[])),
+        commands: async () => (sent ? new Promise(() => {}) : ((sent = true), [{ kind: "post.stop", args: { post: "s1" }, by: "oscar", at: new Date().toISOString(), expires: new Date(Date.now() + 60e3).toISOString(), ...cmd }] as Command[])),
         result: async (cid: string, r: unknown) => void (answers[name] = r),
       };
     };

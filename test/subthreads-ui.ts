@@ -224,7 +224,7 @@ const tfile = path.join(HOME, "piper.jsonl");
 fs.writeFileSync(tfile, turn.map((e) => JSON.stringify(e)).join("\n") + "\n");
 const api = (p: string, body: unknown) => fetch(BASE + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
 const platform = path.join(HOME, "dev", "platform");
-await api("/api/hello", { proc: "demo-piper", label: "piper", agent: "Claude", session_id: PIPER, transcript: tfile, cwd: platform, root: platform, host: "hervalm5", pid: 1010 });
+await api("/api/hello", { proc: "demo-piper", label: "piper", agent: "Claude", session_id: PIPER, transcript: tfile, cwd: platform, root: platform, host: "orchard", pid: 1010 });
 await api("/api/procs/demo-piper/messages", { from: "human", via: "terminal", text: ASKED, at: at(60) });
 await api("/api/procs/demo-piper/status", { state: "working", turn: "start" });
 check(await load(`/threads/${EGRET}`, `!!document.querySelector('#convo [data-sub-card="${PIPER}"]')`), "once it's up, its card is its thread's");

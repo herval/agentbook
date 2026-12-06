@@ -75,9 +75,9 @@ check(/a Codex automation in the ChatGPT app, id a1/.test(agentRoutineNote({ kin
 
 // A Codex thread in Plan can't ask its way out of the read-only sandbox: it's told the way out is its person's Mode chip,
 // and not to ask for things agentbook doesn't have (reopening it, write access) or work around it.
-const codexTold = contextText({ kind: "codex", agent: "Codex", label: "osprey", person: "herval" });
-check(/Plan is read-only with no network/.test(codexTold) && /it needs Auto or Full access, which herval switches with the Mode chip/.test(codexTold) && /don't ask herval to reopen the task or grant write access/.test(codexTold) && !/\{person\}/.test(codexTold), "a Codex thread is told what Plan is and that herval switches its Mode, by name");
-check(!/Mode chip/.test(contextText({ kind: "claude-code", agent: "Claude", person: "herval" })), "Claude Code, which asks to leave Plan itself, isn't");
+const codexTold = contextText({ kind: "codex", agent: "Codex", label: "osprey", person: "oscar" });
+check(/Plan is read-only with no network/.test(codexTold) && /it needs Auto or Full access, which oscar switches with the Mode chip/.test(codexTold) && /don't ask oscar to reopen the task or grant write access/.test(codexTold) && !/\{person\}/.test(codexTold), "a Codex thread is told what Plan is and that oscar switches its Mode, by name");
+check(!/Mode chip/.test(contextText({ kind: "claude-code", agent: "Claude", person: "oscar" })), "Claude Code, which asks to leave Plan itself, isn't");
 
 // ab_ask wait defaults and per-runtime caps: Claude Code defaults to 0 and clamps under its 120 s backgrounding
 // cutoff, Codex defaults to 0 and clamps under its 60 s MCP timeout, and OpenClaw keeps 300 s.

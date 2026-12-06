@@ -53,9 +53,9 @@ const fake = http.createServer((req, res) => {
     const said = latest === undefined ? {} : { latest };
     if (req.url.startsWith("/api/cli/hello")) {
       hellos++;
-      return send({ device: "d1", name: "laptop", owner: "herval", cursor: 0, empty: false, protocol: 1, min: 1, theirs: 1, parked: 0, ...said });
+      return send({ device: "d1", name: "laptop", owner: "oscar", cursor: 0, empty: false, protocol: 1, min: 1, theirs: 1, parked: 0, ...said });
     }
-    if (req.url.startsWith("/api/cli/commands")) return setTimeout(() => send({ commands: [], owner: "herval", ...said }), 50);
+    if (req.url.startsWith("/api/cli/commands")) return setTimeout(() => send({ commands: [], owner: "oscar", ...said }), 50);
     if (req.url.startsWith("/api/cli/ops")) return send({ acked: 0 });
     send({});
   });
@@ -178,7 +178,7 @@ try {
   for (const k of ["AGENTBOOK_SERVER", "AGENTBOOK_SERVER_TOKEN"]) delete hubEnv[k];
   hub = spawnAgentbook({ env: hubEnv, stdio: "ignore" });
   check(await until(async () => (await fetch(`${HUB}/api/health`).catch(() => null))?.ok, 20000), "a real server starts, told the newest version");
-  const made = await fetch(`${HUB}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  const made = await fetch(`${HUB}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   const cookie = (made.headers.get("set-cookie") || "").split(";")[0];
   const post = async (p: string, body: unknown, headers: Record<string, string> = {}): Promise<Json> => (await fetch(HUB + p, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) })).json();
   const asked = await post("/api/devices/start", { name: "laptop" });

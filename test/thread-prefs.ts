@@ -36,14 +36,14 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   return null;
 };
 
-const TOKEN = "ghu_herval_0123456789";
+const TOKEN = "ghu_oscar_0123456789";
 const R = "acme/shop";
 // acme/shop's pull requests: #38 merged a day ago, #50 (old), #41 (cart), #44 (search) and #46 (header) open until
 // the test merges them.
 const pr = (number, head, o = {}) => pull({ repo: R, number, title: `Work on ${head}`, head, checks: [["lint", "pass"]], files: [[`${head}.js`, 1, 1]], ...o });
-const merged = { state: "MERGED", closed: 0, mergedBy: "herval" };
+const merged = { state: "MERGED", closed: 0, mergedBy: "oscar" };
 let pulls = { 38: pr(38, "footer", { ...merged, closed: 86400 }), 50: pr(50, "old"), 41: pr(41, "cart"), 44: pr(44, "search"), 46: pr(46, "header") };
-const github = () => fs.writeFileSync(GH_FILE, JSON.stringify({ tokens: { [TOKEN]: { login: "herval" } }, repos: { [R]: { pulls: Object.values(pulls) } } }));
+const github = () => fs.writeFileSync(GH_FILE, JSON.stringify({ tokens: { [TOKEN]: { login: "oscar" } }, repos: { [R]: { pulls: Object.values(pulls) } } }));
 const mergeIt = (n) => {
   pulls[n] = pr(n, pulls[n].headRefName, merged);
   github();
@@ -71,7 +71,7 @@ const CLAW = path.join(HOME, "openclaw");
 fs.mkdirSync(CLAW);
 const CLAW_STATE = path.join(CLAW, "state.json");
 const claw = (fn) => {
-  const s = fs.existsSync(CLAW_STATE) ? JSON.parse(fs.readFileSync(CLAW_STATE, "utf8")) : { agents: [{ id: "main", name: "main", identity: { name: "jefepato", emoji: "🦆" }, workspace: path.join(HOME, "claw-ws") }], sessions: [], presence: [], approvals: [], questions: [], skills: {}, cron: { jobs: [], runs: [] } };
+  const s = fs.existsSync(CLAW_STATE) ? JSON.parse(fs.readFileSync(CLAW_STATE, "utf8")) : { agents: [{ id: "main", name: "main", identity: { name: "biscuit", emoji: "🦆" }, workspace: path.join(HOME, "claw-ws") }], sessions: [], presence: [], approvals: [], questions: [], skills: {}, cron: { jobs: [], runs: [] } };
   fn(s);
   fs.writeFileSync(`${CLAW_STATE}.t`, JSON.stringify(s));
   fs.renameSync(`${CLAW_STATE}.t`, CLAW_STATE);
@@ -91,7 +91,7 @@ const as = (cookie: string) => ({ get: (p: string) => req("GET", p, { cookie }),
 const hello = (proc, session_id, o = {}) => req("POST", "/api/hello", { body: { proc, label: proc, agent: "Claude", session_id, cwd: shop, root: shop, ...o } });
 try {
   await until(() => fetch(URL + "/api/health").then((r) => r.ok, () => false));
-  const me = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const me = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const postOf = async (id) => (await stateOf(me.get)).sessions.find((s) => s.id === id);
   const added = async () => (await me.get("/api/q/side")).data?.added || [];
 
@@ -101,7 +101,7 @@ try {
   check((await me.post("/api/me/prefs", {})).status === 400 && (await me.post("/api/me/prefs", { auto_archive: "yes" })).status === 400 && (await me.post("/api/me/prefs", { agent_thread_titles: "true" })).status === 400, "a change says which setting, true or false");
 
   // ---------- Auto-archive ----------
-  check((await me.post("/api/connectors", { kind: "github", api_key: TOKEN, states: [] })).status === 200, "herval connects GitHub");
+  check((await me.post("/api/connectors", { kind: "github", api_key: TOKEN, states: [] })).status === 200, "oscar connects GitHub");
   const old = (await hello("box-o", "sess-o", { branch: "old" })).post;
   const a = (await hello("box-a", "sess-a", { branch: "cart" })).post;
   const b = (await hello("box-b", "sess-b", { branch: "search" })).post;
@@ -121,7 +121,7 @@ try {
   check(!(await postOf(old)).archived, "while it's off, a thread whose pull request merged stays");
 
   const on = await me.post("/api/me/prefs", { auto_archive: true });
-  check(on.status === 200 && on.prefs.auto_archive && !on.prefs.private_terminals && (await me.get("/api/auth/me")).prefs.auto_archive, "herval turns Auto-archive on");
+  check(on.status === 200 && on.prefs.auto_archive && !on.prefs.private_terminals && (await me.get("/api/auth/me")).prefs.auto_archive, "oscar turns Auto-archive on");
   await sleep(1200);
   check(!(await postOf(old)).archived && !(await added()).some((x) => x.kind === "archived"), "a thread whose work was in before it was on stays as it is");
   check(!(await postOf(c)).archived, "one whose pull request is open stays");
@@ -150,10 +150,10 @@ try {
   await sleep(800);
   check(!(await postOf(c)).archived, "not while it asks you something");
   const qid = (await stateOf(me.get)).questions.find((x) => x.title === "Merge it?")?.id;
-  check(q.status === 200 && (await me.post(`/api/questions/${encodeURIComponent(qid)}/answer`, { value: "Yes" })).status === 200, "herval answers it");
+  check(q.status === 200 && (await me.post(`/api/questions/${encodeURIComponent(qid)}/answer`, { value: "Yes" })).status === 200, "oscar answers it");
   check(!!(await until(async () => (await postOf(c))?.archived)), "then it's archived");
 
-  check((await me.post(`/api/sessions/${a}/flag`, { archived: false })).status === 200, "herval brings wren back");
+  check((await me.post(`/api/sessions/${a}/flag`, { archived: false })).status === 200, "oscar brings wren back");
   await req("POST", "/api/procs/box-a/status", { body: { state: "idle", text: "Done", turn: "end" } });
   await sleep(1000);
   check(!(await postOf(a)).archived, "and it stays: each thread once");
@@ -171,7 +171,7 @@ try {
   // ---------- Private terminals ----------
   const t1 = await hello("box-t1", "sess-t1", { branch: "main" });
   check(!!t1.post, "while it's off, a session started in a terminal is a thread");
-  check((await me.post("/api/me/prefs", { private_terminals: true })).prefs.private_terminals, "herval turns Private terminals on");
+  check((await me.post("/api/me/prefs", { private_terminals: true })).prefs.private_terminals, "oscar turns Private terminals on");
   await sleep(500);
   const t2 = await hello("box-t2", "sess-t2", { branch: "main" });
   check(t2.post === null && t2.private === true, "a session started in a terminal gets no thread");
@@ -189,7 +189,7 @@ try {
   check((await me.get("/api/sessions/sess-t1")).id === "sess-t1", "it's still there by its link");
   // A chat with an OpenClaw agent on Discord wasn't started in agentbook either.
   const DISCORD = "agent:main:discord:channel:7";
-  claw((s) => s.sessions.push({ key: DISCORD, sessionId: "s-d7", agentId: "main", createdAt: Date.now(), updatedAt: Date.now(), hasActiveRun: false, messages: [{ role: "user", content: "@jefepato what's the plan", timestamp: Date.now(), __openclaw: { transport: { channel: "discord" } } }, { role: "assistant", content: [{ type: "text", text: "Ship the cart first." }], timestamp: Date.now() }] }));
+  claw((s) => s.sessions.push({ key: DISCORD, sessionId: "s-d7", agentId: "main", createdAt: Date.now(), updatedAt: Date.now(), hasActiveRun: false, messages: [{ role: "user", content: "@biscuit what's the plan", timestamp: Date.now(), __openclaw: { transport: { channel: "discord" } } }, { role: "assistant", content: [{ type: "text", text: "Ship the cart first." }], timestamp: Date.now() }] }));
   await sleep(2000);
   const S2 = await stateOf(me.get);
   check(S2.agents.some((a) => a.id === "openclaw-main") && !S2.sessions.some((s) => s.id === DISCORD) && !S2.text.includes("Ship the cart first"), "a chat with an OpenClaw agent on Discord gets no thread, and nothing of it reaches the server");
@@ -213,7 +213,7 @@ try {
   const l2b = l2.post ? l2 : await hello("box-l2", "sess-l2", { branch: "main" });
   check(l2b.post === "sess-l2", "and it gets its thread once Claude Code says its id");
   // Off again: the next hello of one kept off makes its thread.
-  check((await me.post("/api/me/prefs", { private_terminals: false })).prefs.private_terminals === false, "herval turns Private terminals off");
+  check((await me.post("/api/me/prefs", { private_terminals: false })).prefs.private_terminals === false, "oscar turns Private terminals off");
   await sleep(500);
   check((await hello("box-t2", "sess-t2", { branch: "main" })).post === "sess-t2", "a session in a terminal is a thread again");
   const S3 = await stateOf(me.get);
@@ -236,7 +236,7 @@ try {
   await req("POST", "/api/procs/box-ai/status", { body: { state: "idle", text: "Still done", turn: "end", transcript: trFile } });
   await sleep(400);
   check((await postOf("sess-ai"))?.title === "First runtime topic", "while Let agents rename threads is off, a later ai-title does not rename the thread");
-  check((await me.post("/api/me/prefs", { agent_thread_titles: true })).prefs.agent_thread_titles === true, "herval turns Let agents rename threads on");
+  check((await me.post("/api/me/prefs", { agent_thread_titles: true })).prefs.agent_thread_titles === true, "oscar turns Let agents rename threads on");
   await until(async () => {
     const r = await fetch(URL + "/api/procs/box-ai/context");
     return r.ok && (await r.text()).includes("allows agents to update thread titles");

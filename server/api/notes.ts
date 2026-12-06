@@ -411,7 +411,7 @@ const agentNote = (o: User, id: string, need = "edit") => {
   return n && (need === "see" ? noteSeenBy(o, n) : onNote(n, o.id)) ? n : null;
 };
 const noNote = (id: string) => ({ error: `No note "${id}". ab_note_list lists them.`, status: 404 });
-// Who said something in a comment, as an agent reads it: "herval", "you", "ibis 7 (Claude)".
+// Who said something in a comment, as an agent reads it: "alice", "you", "ibis 7 (Claude)".
 function saidBy(by, me: Asker, o: User) {
   if (by?.user) return by.user === o.username ? o.display_name || o.username : `@${by.user}`;
   if (by?.post && by.post === me.post) return "you";

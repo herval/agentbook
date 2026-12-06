@@ -29,9 +29,9 @@ const HUB = `http://127.0.0.1:${HUB_PORT}`;
 const NODE = `http://127.0.0.1:${NODE_PORT}`;
 const project = path.join(BASE, "dev", "app");
 fs.mkdirSync(project, { recursive: true });
-// A checkout of herval/app, which both machines find by its remote.
+// A checkout of oscar/app, which both machines find by its remote.
 spawnSync("git", ["-C", project, "init", "-q", "-b", "main"]);
-spawnSync("git", ["-C", project, "remote", "add", "origin", "git@github.com:herval/app.git"]);
+spawnSync("git", ["-C", project, "remote", "add", "origin", "git@github.com:oscar/app.git"]);
 const FAKE = path.join(BASE, "fake-claude");
 fs.mkdirSync(FAKE);
 
@@ -96,7 +96,7 @@ const hub = serve(hubEnv);
 let node: { kill(): unknown } = { kill() {} };
 try {
   check(await healthy(HUB), "a hub starts");
-  check(await firstAccount(HUB, "herval"), "its first account is made on the hub's own machine");
+  check(await firstAccount(HUB, "oscar"), "its first account is made on the hub's own machine");
   // The hub's own machine has a post first, so its Claude is "claude" and the laptop's, which comes second, is
   // known with its machine's name in front.
   const hubSession = { AGENTBOOK_PID: "920009", AGENTBOOK_LABEL: "wren", AGENTBOOK_URL: HUB, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: hubEnv.AGENTBOOK_HOME };
@@ -107,7 +107,7 @@ try {
   // ---------- from another computer: sign in ----------
   const anon = await remote("GET", "/api/q/side");
   check(anon.status === 401, "from another computer, the page needs signing in");
-  const signIn = await remote("POST", "/api/auth/test-person", { body: { username: "herval" } });
+  const signIn = await remote("POST", "/api/auth/test-person", { body: { username: "oscar" } });
   const elsewhere = await remote("GET", "/api/q/side", { cookie: signIn.cookie.split(";")[0] });
   check(signIn.status === 200 && /HttpOnly/.test(signIn.cookie) && /SameSite=Lax/.test(signIn.cookie) && elsewhere.status === 200, "signing in there gives a cookie the page can't read, and the page works");
 
@@ -122,7 +122,7 @@ try {
   const approved = await post(HUB, "/api/devices/approve", { code: asked.code });
   const got: Json = await (await fetch(`${HUB}/api/devices/poll?poll=${encodeURIComponent(asked.poll)}`)).json();
   const again = await fetch(`${HUB}/api/devices/poll?poll=${encodeURIComponent(asked.poll)}`);
-  check(approved.device?.name === "laptop" && got.token && got.user === "herval" && again.status === 404, "once approved, the machine gets its own token, once");
+  check(approved.device?.name === "laptop" && got.token && got.user === "oscar" && again.status === 404, "once approved, the machine gets its own token, once");
   // What a machine sends lands on its own posts, whatever it names: here, the hub's.
   const at = new Date().toISOString();
   await post(HUB, "/api/cli/ops", { ops: [{ kind: "post.update", seq: 1, at, args: { post: "hub-1", text: "from the laptop" } }] }, { authorization: `Bearer ${got.token}` });
@@ -213,11 +213,11 @@ try {
   // ---------- workspaces span machines ----------
   const both = await until(async () => {
     const f = (await stateOf((p) => get(HUB, p))).folders || [];
-    return f.some((x) => x.machine === "laptop" && x.remote === "github.com/herval/app") && f.some((x) => x.machine === "hub" && x.remote === "github.com/herval/app");
+    return f.some((x) => x.machine === "laptop" && x.remote === "github.com/oscar/app") && f.some((x) => x.machine === "hub" && x.remote === "github.com/oscar/app");
   }, 8000);
   check(both, "each machine reports its checkouts, with the repo they're clones of");
-  const appWs = await post(HUB, "/api/workspaces", { repo: "herval/app" });
-  check(appWs.status === 200 && (await stateOf((p) => get(HUB, p))).workspaces.some((w) => w.id === appWs.id && w.repo === "github.com/herval/app"), "a workspace is kept on the hub, where the page is");
+  const appWs = await post(HUB, "/api/workspaces", { repo: "oscar/app" });
+  check(appWs.status === 200 && (await stateOf((p) => get(HUB, p))).workspaces.some((w) => w.id === appWs.id && w.repo === "github.com/oscar/app"), "a workspace is kept on the hub, where the page is");
   const repo = `file://${project}`;
   const shared = await post(HUB, "/api/workspaces", { repo });
   const hasCheckout = async (machine: string) => {
@@ -231,28 +231,28 @@ try {
   const repeated = await post(HUB, "/api/workspaces?machine=laptop", { repo });
   check(repeated.id === shared.id && !repeated.cloning, "adding it on the laptop again reuses its checkout");
   const lapFolders = await get(HUB, `/api/folders?machine=laptop&path=${encodeURIComponent(path.join(BASE, "dev"))}`);
-  check(lapFolders.status === 200 && lapFolders.machine === "laptop" && lapFolders.folders.some((f) => f.name === "app" && f.remote === "github.com/herval/app"), "the hub looks through the laptop's folders by asking the laptop");
+  check(lapFolders.status === 200 && lapFolders.machine === "laptop" && lapFolders.folders.some((f) => f.name === "app" && f.remote === "github.com/oscar/app"), "the hub looks through the laptop's folders by asking the laptop");
   const lap = (await stateOf((p) => get(HUB, p))).machines.find((m) => m.name === "laptop");
   check(lap?.home === os.homedir() && !!lap.clone_dir, "and knows each machine's home and where it clones repos");
 
-  // ---------- someone else on the hub sees only what's public, once they're herval's contact ----------
+  // ---------- someone else on the hub sees only what's public, once they're oscar's contact ----------
   const aliceJar = (await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alice" }) })).headers.get("set-cookie").split(";")[0];
   const asAlice = (p: string, opts: { method?: string; body?: string; headers?: Record<string, string> } = {}) => fetch(HUB + p, { ...opts, headers: { cookie: aliceJar, ...(opts.body ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) } }).then(async (r) => ({ status: r.status, ...((await r.json().catch(() => ({}))) as Json) }));
   const hidden = await stateOf(asAlice);
   check(!hidden.sessions.some((s) => s.machine === "laptop") && !hidden.agents.some((a) => a.machine === "laptop"), "someone else on the hub doesn't see the laptop's private posts");
   check((await asAlice("/api/sessions/lap-1")).status === 404 && !(await asAlice("/api/q/feed?q=readme")).list?.length, "asking for one, or searching its messages, as them, finds nothing");
-  check((await asAlice("/api/folders?machine=laptop")).status === 403 && !hidden.folders.length && !hidden.workspaces.length && !hidden.machines.some((m) => m.home), "nor the laptop's folders, or herval's workspaces");
+  check((await asAlice("/api/folders?machine=laptop")).status === 403 && !hidden.folders.length && !hidden.workspaces.length && !hidden.machines.some((m) => m.home), "nor the laptop's folders, or oscar's workspaces");
   check((await asAlice("/api/sessions/lap-1/messages", { method: "POST", body: JSON.stringify({ text: "hi" }) })).status === 404 && (await asAlice("/api/agents/laptop~claude/visibility", { method: "POST", body: JSON.stringify({ visibility: "public" }) })).status === 404, "and the hub refuses their changes to the laptop's posts, as it would something that isn't there");
-  // Public is for herval's contacts: alice becomes one.
-  await asAlice("/api/people/herval/contact", { method: "POST", body: JSON.stringify({ act: "ask" }) });
+  // Public is for oscar's contacts: alice becomes one.
+  await asAlice("/api/people/oscar/contact", { method: "POST", body: JSON.stringify({ act: "ask" }) });
   await post(HUB, "/api/people/alice/contact", { act: "yes" });
   await post(HUB, "/api/sessions/lap-1/visibility", { visibility: "public" });
   const lone = await until(async () => (await stateOf(asAlice)).sessions.find((s) => s.id === "lap-1"), 6000);
-  check(lone?.agent === null && lone.owner === "herval" && (await asAlice("/api/sessions/lap-1")).agent === null && (await asAlice("/api/agents/laptop~claude")).status === 404, "a laptop post set public shows on the hub as herval's, without its private agent, whose profile stays a 404");
+  check(lone?.agent === null && lone.owner === "oscar" && (await asAlice("/api/sessions/lap-1")).agent === null && (await asAlice("/api/agents/laptop~claude")).status === 404, "a laptop post set public shows on the hub as oscar's, without its private agent, whose profile stays a 404");
   await post(HUB, "/api/sessions/lap-1/visibility", { visibility: null });
   const made = await post(HUB, "/api/agents/laptop~claude/visibility", { visibility: "public" });
   const shown = await until(async () => (await stateOf(asAlice)).sessions.find((s) => s.id === "lap-1"), 6000);
-  check(made.status === 200 && shown && !shown.cwd && shown.mine === false && (await asAlice("/api/agents/laptop~claude")).agent?.owner === "herval", "once its owner makes the laptop's Claude public on the hub, they see its posts, as herval's");
+  check(made.status === 200 && shown && !shown.cwd && shown.mine === false && (await asAlice("/api/agents/laptop~claude")).agent?.owner === "oscar", "once its owner makes the laptop's Claude public on the hub, they see its posts, as oscar's");
   // Whoever sees a thread sees its work.
   check((await asAlice("/api/sessions/lap-1")).status === 200 && (await asAlice("/api/sessions/lap-1/steps")).status === 200, "its page, and its steps");
 
@@ -272,9 +272,9 @@ try {
   // What the laptop's gate did with it, on the hub: the machine's log, and what it lets the hub do.
   const gated = await until(async () => {
     const g = await get(HUB, "/api/machines/laptop/gate");
-    return g.audit?.some((l) => l.outcome === "ran" && l.kind === "post.deliver" && l.by === "herval" && l.at) && g;
+    return g.audit?.some((l) => l.outcome === "ran" && l.kind === "post.deliver" && l.by === "oscar" && l.at) && g;
   }, 8000);
-  check(!!gated && gated.gate?.owner === "herval" && Array.isArray(gated.gate.shared), `the laptop's gate log reaches the hub, with what its gate lets the hub do (${JSON.stringify(gated?.audit?.[0] || null).slice(0, 160)})`);
+  check(!!gated && gated.gate?.owner === "oscar" && Array.isArray(gated.gate.shared), `the laptop's gate log reaches the hub, with what its gate lets the hub do (${JSON.stringify(gated?.audit?.[0] || null).slice(0, 160)})`);
 
   // ---------- disconnecting a machine ----------
   const mine = await get(HUB, "/api/devices");

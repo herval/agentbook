@@ -112,7 +112,7 @@ async function connectChrome() {
 
 try {
   await until(async () => (await fetch(`${URL}/api/health`)).ok);
-  const auth = await req("POST", "/api/auth/test-person", { body: { username: "herval", display_name: "Herval" } });
+  const auth = await req("POST", "/api/auth/test-person", { body: { username: "oscar", display_name: "Oscar" } });
   const cookie = auth.cookie as string;
 
   // Two sample cover images on disk, sent up through the thread's shape.
@@ -129,12 +129,12 @@ try {
     body: {
       verdict: "needs_you",
       line: "Post copy is written; pick cover A or B before anything is scheduled",
-      draft: { kind: "message", to: "YouTube Short, @HistoriesofWar", via: "Metricool", body: "Title: A Spitfire pilot flipped a V-1 flying bomb with his wingtip (1944)\n\nOn 23 June 1944 Flying Officer Kenneth Collier ran out of ammunition attacking a V-1.", action: "Approve the YouTube copy" },
+      draft: { kind: "message", to: "YouTube Short, @ExampleHistory", via: "Metricool", body: "Title: A Spitfire pilot flipped a V-1 flying bomb with his wingtip (1944)\n\nOn 23 June 1944 Flying Officer Kenneth Collier ran out of ammunition attacking a V-1.", action: "Approve the YouTube copy" },
     },
   });
   await req("POST", "/api/procs/p-multi/shape", {
     body: {
-      draft: { kind: "message", to: "Instagram Reel, @histories.of.war", via: "Metricool", body: "This Spitfire pilot ran out of ammunition, so he flipped a flying bomb over with his wingtip.", action: "Approve the Instagram caption" },
+      draft: { kind: "message", to: "Instagram Reel, @example.history", via: "Metricool", body: "This Spitfire pilot ran out of ammunition, so he flipped a flying bomb over with his wingtip.", action: "Approve the Instagram caption" },
       compare: {
         kind: "options",
         title: "Cover for the V-1 wingtip short: which one goes out?",
@@ -263,7 +263,7 @@ try {
     !!sentMulti &&
       sentMulti.from === "human" &&
       sentMulti.text ===
-        "- Approve the YouTube copy: the message to YouTube Short, @HistoriesofWar, as drafted.\n- Approve the Instagram caption: the message to Instagram Reel, @histories.of.war, as drafted.\n- Go with cover A, wing under wing",
+        "- Approve the YouTube copy: the message to YouTube Short, @ExampleHistory, as drafted.\n- Approve the Instagram caption: the message to Instagram Reel, @example.history, as drafted.\n- Go with cover A, wing under wing",
     `confirming sends all 3 picks together in one bulleted message (${JSON.stringify(sentMulti?.text)})`,
   );
   const barGone = await until(() => tab.js('!document.querySelector("[data-choices-bar]")'));

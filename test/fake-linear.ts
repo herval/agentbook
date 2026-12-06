@@ -1,8 +1,8 @@
 // A stand-in for Linear's GraphQL API, for tests: it answers the queries connectors/linear.ts makes, by their
 // operation names, from issues the test keeps in `issues` and changes as it likes. A personal API key goes in
 // the Authorization header as it is, as Linear wants it; anything else is turned down the way Linear does.
-// `key` is Herval's, and `others` are other people's keys, by their name: each signs in as its own person, so
-// the issues assigned to "me" are Herval's, and those assigned to "alice" are hers, with her key.
+// `key` is Oscar's, and `others` are other people's keys, by their name: each signs in as its own person, so
+// the issues assigned to "me" are Oscar's, and those assigned to "alice" are hers, with her key.
 //
 // It's also Linear's OAuth side, for signing in with agentbook's Linear app (linear-app.ts): its consent page
 // (/oauth/authorize) says yes at once, as `signinAs` (a person, or "deny" to say no), sending the browser back to a
@@ -32,7 +32,7 @@ const stateById = (id: string) => {
   return statesOf(team).find((s) => s.id === id);
 };
 
-// An issue: { id, identifier ("ENG-1"), title, team ("ENG"), state ("todo"), assignee ("me" for Herval, someone
+// An issue: { id, identifier ("ENG-1"), title, team ("ENG"), state ("todo"), assignee ("me" for Oscar, someone
 // else, or null), priority (0-4), updatedAt }.
 export interface Issue {
   id: string;
@@ -94,7 +94,7 @@ export function startLinear({ key, page = 100, others = {}, clientId = "test-cli
     }
     return [400, { error: "unsupported_grant_type" }];
   };
-  // Who a key signs in as: "me" (Herval), or the name of someone else's.
+  // Who a key signs in as: "me" (Oscar), or the name of someone else's.
   const people = new Map<string, string>([[key, "me"], ...Object.entries(others).map(([name, k]): [string, string] => [k, name])]);
   const node = (i: Issue, who: string) => {
     const s = stateById(stateId(i.team, i.state));
@@ -110,7 +110,7 @@ export function startLinear({ key, page = 100, others = {}, clientId = "test-cli
   };
   const answer = (op: string, v: Variables, who: string) => {
     if (op === "AgentbookViewer") {
-      const name = who === "me" ? "Herval" : who[0].toUpperCase() + who.slice(1);
+      const name = who === "me" ? "Oscar" : who[0].toUpperCase() + who.slice(1);
       return { viewer: { name, email: `${name.toLowerCase()}@example.com` }, organization: { name: "Acme" } };
     }
     if (op === "AgentbookIssues" || op === "AgentbookLookup") {

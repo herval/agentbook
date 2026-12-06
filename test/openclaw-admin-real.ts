@@ -4,7 +4,7 @@
 // paired to), its agent's model a stand-in (fake-openai-model.ts) that records the tools OpenClaw offers it each
 // turn. What the stand-in gateway can't show: that `openclaw devices approve` takes the request agentbook shows, that
 // the token it rotates to still signs in the connection without admin, that OpenClaw gives its owner-only tools to
-// the turns herval sends, that carol, his contact, starts no turn at all, and that /new and /reset keep the thread going.
+// the turns oscar sends, that carol, his contact, starts no turn at all, and that /new and /reset keep the thread going.
 //
 // OpenClaw needs Node 24.16+ (or 26.1+); it skips when there's no openclaw or no such Node, as openclaw-real.ts.
 // Run: node test/openclaw-admin-real.ts
@@ -145,56 +145,56 @@ try {
 
   // ---------- paired with a setup code, without admin ----------
   await startServer();
-  const herval = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const oscar = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const carol = as((await req("POST", "/api/auth/test-person", { body: { username: "carol" } })).cookie);
   const qr = await oc("qr", "--setup-code-only", "--no-ascii", "--url", `ws://127.0.0.1:${GW_PORT}`);
   const code = qr.stdout.trim().split("\n").at(-1);
   if (qr.stderr.trim()) note(`openclaw qr: ${qr.stderr.trim().split("\n").slice(-2).join(" | ")}`);
-  const set = await herval.post("/api/openclaw", { setup_code: code });
+  const set = await oscar.post("/api/openclaw", { setup_code: code });
   check(set.status === 200 && set.auth === "setup-code", "agentbook takes the gateway's setup code", JSON.stringify(set));
   const pairing = await until(async () => {
-    const o = await herval.get("/api/openclaw");
+    const o = await oscar.get("/api/openclaw");
     return (o.state === "pairing" || o.state === "connected") && o;
   }, 20000);
   if (pairing?.state === "pairing") note(`approving the pairing: ${(await oc("devices", "approve", pairing.requestId)).stdout.trim().split("\n").at(-1)}`);
   else note("paired with no approval (the setup code's bootstrap token)");
   const on = await until(async () => {
-    const o = await herval.get("/api/openclaw");
+    const o = await oscar.get("/api/openclaw");
     return o.state === "connected" && o;
   }, 30000);
   check(on?.auth === "device" && on.admin?.state === "off", "connected as a device, without admin", JSON.stringify(on));
   check(!saved().device.scopes.includes(ADMIN), "its device token has the scopes agentbook asked for, and not admin", JSON.stringify(saved().device.scopes));
-  await until(async () => (await herval.get(T)).status === 200, 20000);
-  await carol.post("/api/people/herval/contact", { act: "ask" });
-  check(!!(await herval.post("/api/people/carol/contact", { act: "yes" })).contact?.contact, "carol is herval's contact, which lets her steer nothing of his");
+  await until(async () => (await oscar.get(T)).status === 200, 20000);
+  await carol.post("/api/people/oscar/contact", { act: "ask" });
+  check(!!(await oscar.post("/api/people/carol/contact", { act: "yes" })).contact?.contact, "carol is oscar's contact, which lets her steer nothing of his");
 
   let mark = model.requests.length;
-  await herval.post(`${T}/messages`, { text: "SAY before" });
+  await oscar.post(`${T}/messages`, { text: "SAY before" });
   const plain = await toolsAfter(mark);
-  check(plain?.size > 0, `without admin, herval's turn gets ${plain?.size} tools`);
+  check(plain?.size > 0, `without admin, oscar's turn gets ${plain?.size} tools`);
 
   // ---------- admin, asked for and approved on the gateway ----------
   const oldToken = saved().device.deviceToken;
-  const asked = await herval.post("/api/openclaw", { admin: true });
+  const asked = await oscar.post("/api/openclaw", { admin: true });
   check(asked.admin?.state === "asked" && !!asked.admin.requestId, "Give agentbook admin asks the gateway for it", JSON.stringify(asked.admin || asked));
   const listed = await oc("devices", "list", "--json");
   check(listed.stdout.includes(asked.admin?.requestId || "-"), "openclaw devices list shows agentbook's request", listed.stdout.slice(0, 400));
   const approved = await oc("devices", "approve", asked.admin?.requestId || "-");
   check(!approved.err, "openclaw devices approve <the id agentbook shows> approves it", (approved.stderr || approved.stdout).trim().split("\n").slice(-2).join(" | "));
   const adminOn = await until(async () => {
-    const o = await herval.get("/api/openclaw");
+    const o = await oscar.get("/api/openclaw");
     return o.admin?.state === "on" && o;
   }, 30000);
-  check(!!adminOn, "agentbook's admin connection is on", JSON.stringify((await herval.get("/api/openclaw")).admin));
+  check(!!adminOn, "agentbook's admin connection is on", JSON.stringify((await oscar.get("/api/openclaw")).admin));
   check(saved().device.deviceToken !== oldToken && saved().device.scopes.includes(ADMIN), "with the rotated token, which has admin");
   check(adminOn?.state === "connected", "and the everyday connection signed in with it too");
 
   // ---------- whose turn gets the owner's tools ----------
   mark = model.requests.length;
-  await herval.post(`${T}/messages`, { text: "SAY mine" });
+  await oscar.post(`${T}/messages`, { text: "SAY mine" });
   const owners = await toolsAfter(mark);
   const ownerOnly = [...(owners || [])].filter((t) => !plain.has(t));
-  check(ownerOnly.length > 0, `herval's turn now gets OpenClaw's owner-only tools: ${ownerOnly.join(", ")}`);
+  check(ownerOnly.length > 0, `oscar's turn now gets OpenClaw's owner-only tools: ${ownerOnly.join(", ")}`);
   await sleep(3000);
   mark = model.requests.length;
   const cm = await carol.post(`${T}/messages`, { text: "SAY hers" });
@@ -203,9 +203,9 @@ try {
 
   await sleep(3000);
   mark = model.requests.length;
-  const mine = await herval.post("/api/launch", { prompt: "SAY started", agent: "openclaw-main" });
+  const mine = await oscar.post("/api/launch", { prompt: "SAY started", agent: "openclaw-main" });
   const startedTools = await toolsAfter(mark);
-  check(mine.status === 200 && startedTools && ownerOnly.every((t) => startedTools.has(t)), "a thread herval starts gets them", `${mine.status} ${mine.error || ""}`);
+  check(mine.status === 200 && startedTools && ownerOnly.every((t) => startedTools.has(t)), "a thread oscar starts gets them", `${mine.status} ${mine.error || ""}`);
   await sleep(3000);
   mark = model.requests.length;
   const theirs = await carol.post("/api/launch", { prompt: "SAY carols", agent: "openclaw-main" });
@@ -214,24 +214,24 @@ try {
 
   // ---------- Run now and Pause ----------
   const job = (await gatewayCall("cron.add", { agentId: "main", name: "Daily digest", schedule: { kind: "every", everyMs: 86400e3 }, wakeMode: "now", delivery: { mode: "none" }, sessionTarget: "isolated", payload: { kind: "agentTurn", message: "SAY digest" } })).id;
-  await until(async () => ((await herval.get("/api/agents/openclaw-main/routines")).routines || []).some((r) => r.id === job), 20000);
-  const run = await herval.post(`/api/agents/openclaw-main/routines/${job}`, { action: "run" });
+  await until(async () => ((await oscar.get("/api/agents/openclaw-main/routines")).routines || []).some((r) => r.id === job), 20000);
+  const run = await oscar.post(`/api/agents/openclaw-main/routines/${job}`, { action: "run" });
   check(run.status === 200, "Run now works", `${run.status} ${run.error || ""}`);
-  const pause = await herval.post(`/api/agents/openclaw-main/routines/${job}`, { action: "pause" });
+  const pause = await oscar.post(`/api/agents/openclaw-main/routines/${job}`, { action: "pause" });
   const jobs = (await gatewayCall("cron.list", { includeDisabled: true })).jobs || [];
   check(pause.status === 200 && jobs.find((j) => j.id === job)?.enabled === false, "Pause too", `${pause.status} ${pause.error || ""}`);
 
   // ---------- /new and /reset ----------
-  const cmds = await herval.get(`${T}/commands`);
+  const cmds = await oscar.get(`${T}/commands`);
   check((cmds.list || []).some((c) => c.name === "new") && (cmds.list || []).some((c) => c.name === "reset"), "/new and /reset are on its commands");
   // OpenClaw 2026.9.4 starts over in the same session (a "reset" entry in its transcript, the same id and key), so
   // the thread goes on, with what it said back.
-  const said = (text) => until(async () => (await herval.get(T)).messages?.some((m) => m.from === "agent" && m.text.includes(text)), 40000);
-  const sentNew = await herval.post(`${T}/messages`, { text: "/new", command: "new" });
-  check(sentNew.status === 200 && !!(await said("New session started")), "herval's /new starts its agent over, and the thread shows what it said", `${sentNew.status} ${sentNew.error || ""}`);
-  await herval.post(`${T}/messages`, { text: "SAY after-new" });
+  const said = (text) => until(async () => (await oscar.get(T)).messages?.some((m) => m.from === "agent" && m.text.includes(text)), 40000);
+  const sentNew = await oscar.post(`${T}/messages`, { text: "/new", command: "new" });
+  check(sentNew.status === 200 && !!(await said("New session started")), "oscar's /new starts its agent over, and the thread shows what it said", `${sentNew.status} ${sentNew.error || ""}`);
+  await oscar.post(`${T}/messages`, { text: "SAY after-new" });
   check(!!(await said("after-new")), "and the thread goes on: the next message is answered on it");
-  const sentReset = await herval.post(`${T}/messages`, { text: "/reset", command: "reset" });
+  const sentReset = await oscar.post(`${T}/messages`, { text: "/reset", command: "reset" });
   check(sentReset.status === 200 && !!(await said("Session reset")), "/reset too", `${sentReset.status} ${sentReset.error || ""}`);
   check([403, 404].includes((await carol.post(`${T}/messages`, { text: "/new" })).status), "carol can't send either");
 
@@ -240,7 +240,7 @@ try {
   await new Promise((r) => server.once("exit", r));
   const token = saved().device.deviceToken;
   await startServer();
-  check(!!(await until(async () => (await herval.get("/api/openclaw")).admin?.state === "on", 30000)), "restarted, both connect again");
+  check(!!(await until(async () => (await oscar.get("/api/openclaw")).admin?.state === "on", 30000)), "restarted, both connect again");
   check(saved().device.deviceToken === token, "with the same token");
 } catch (e) {
   failures++;

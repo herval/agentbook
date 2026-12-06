@@ -47,14 +47,14 @@ try {
   const before = await req("GET", "/api/auth/me");
   check(before.user === null && before.account === false && !("setup" in before) && !("signups" in before), "a page whose machine is on no account has nobody signed in, and no setup link or sign-ups to offer");
   check((await stateOf((p) => req("GET", p))).status === 401 && (await req("GET", "/api/sessions/x")).status === 401, "nothing on the page loads signed out");
-  const first = await req("POST", "/api/auth/test-person", { body: { username: "Herval", display_name: "Herval" } });
+  const first = await req("POST", "/api/auth/test-person", { body: { username: "Oscar", display_name: "Oscar" } });
   const admin = first.cookie;
-  check(first.status === 200 && first.user.username === "herval" && first.user.role === "admin" && first.first === true, "the first person is the page's, their username lowercased");
+  check(first.status === 200 && first.user.username === "oscar" && first.user.role === "admin" && first.first === true, "the first person is the page's, their username lowercased");
   check(/HttpOnly/.test(first.setCookie) && /SameSite=Lax/.test(first.setCookie) && /Expires=/.test(first.setCookie) && !/Secure/.test(first.setCookie), "their cookie can't be read by the page, isn't sent cross-site, lasts, and is plain over http");
-  check((await stateOf((p) => req("GET", p, { cookie: admin }))).status === 200 && (await req("GET", "/api/auth/me", { cookie: admin })).user.username === "herval", "signed in, the page loads");
+  check((await stateOf((p) => req("GET", p, { cookie: admin }))).status === 200 && (await req("GET", "/api/auth/me", { cookie: admin })).user.username === "oscar", "signed in, the page loads");
 
   // ---------- signing in and out ----------
-  const second = await req("POST", "/api/auth/test-person", { body: { username: "herval" } });
+  const second = await req("POST", "/api/auth/test-person", { body: { username: "oscar" } });
   check(second.status === 200 && second.cookie !== admin && second.user.id === first.user.id, "signing in again is a sign-in of its own");
   await req("POST", "/api/auth/logout", { cookie: second.cookie });
   check((await stateOf((p) => req("GET", p, { cookie: second.cookie }))).status === 401 && (await stateOf((p) => req("GET", p, { cookie: admin }))).status === 200, "signing out ends that sign-in only");
@@ -63,14 +63,14 @@ try {
 
   // ---------- what's gone ----------
   const gone = [
-    ["POST", "/api/auth/login", { username: "herval", password: "correct horse battery" }],
+    ["POST", "/api/auth/login", { username: "oscar", password: "correct horse battery" }],
     ["POST", "/api/auth/setup", { username: "second", password: "correct horse battery" }],
     ["POST", "/api/auth/signup", { username: "eve", password: "correct horse battery" }],
     ["GET", "/api/auth/invite/abc"],
     ["POST", "/api/invites", {}],
     ["GET", "/api/invites"],
     ["POST", "/api/me/password", { current: "a", password: "b" }],
-    ["POST", "/api/me/delete", { username: "herval" }],
+    ["POST", "/api/me/delete", { username: "oscar" }],
   ] as const;
   const answers = await Promise.all(gone.map(([m, p, body]) => req(m, p, { cookie: admin, ...(body ? { body } : {}) })));
   check(answers.every((a) => a.status === 404), `passwords, the setup link, sign-ups and invites are gone (${gone.filter((_, i) => answers[i].status !== 404).map(([m, p]) => `${m} ${p}`).join(", ") || "none answer"})`);
@@ -82,11 +82,11 @@ try {
   // ---------- others, and profiles ----------
   const alice = await req("POST", "/api/auth/test-person", { body: { username: "alice", display_name: "Alice" } });
   check(alice.status === 200 && alice.user.role === "member" && alice.first === false, "anyone else is a member");
-  check((await req("POST", "/api/people/alice/disable", { cookie: admin })).status === 404 && (await req("POST", "/api/people/herval/delete", { cookie: admin })).status === 400 && (await req("POST", "/api/people/herval/delete", { cookie: alice.cookie })).status === 403, "nobody turns anyone off; the page's person can't take themself off it, and nobody else takes anyone off");
+  check((await req("POST", "/api/people/alice/disable", { cookie: admin })).status === 404 && (await req("POST", "/api/people/oscar/delete", { cookie: admin })).status === 400 && (await req("POST", "/api/people/oscar/delete", { cookie: alice.cookie })).status === 403, "nobody turns anyone off; the page's person can't take themself off it, and nobody else takes anyone off");
   await req("POST", "/api/me", { cookie: alice.cookie, body: { display_name: "Alice Liddell", bio: "Down the rabbit hole." } });
   const herProfile = await req("GET", "/api/people/alice", { cookie: admin });
   const ownProfile = await req("GET", "/api/people/alice", { cookie: alice.cookie });
-  const hisProfile = await req("GET", "/api/people/herval", { cookie: alice.cookie });
+  const hisProfile = await req("GET", "/api/people/oscar", { cookie: alice.cookie });
   check(herProfile.user.display_name === "Alice Liddell" && herProfile.user.bio === "Down the rabbit hole." && !hisProfile.devices && !herProfile.devices && ownProfile.me && Array.isArray(ownProfile.devices), "a profile shows a name and bio; only its owner sees their machines");
   check((await req("GET", "/api/people", { cookie: alice.cookie })).people.length === 2 && !/password|scrypt/.test(JSON.stringify(herProfile)), "people are listed, with nothing of a password");
   const aliceElsewhere = (await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie;

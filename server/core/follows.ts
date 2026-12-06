@@ -78,7 +78,7 @@ export const sharedOf = (req: Viewer, id: string) => {
 export const seesPost = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || (postPublic(p.s, p.agent) && isContact(req, ownerOf(p.D)?.id)) || sharedOf(req, p.id) !== undefined);
 export const seesWork = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || (workShown(p.s, p.agent) && isContact(req, ownerOf(p.D)?.id)) || sharedOf(req, p.id) === true);
 // A post this request may see ("see"), see the work of ("work"), or act on as its owner ("own"; nobody else steers
-// an agent, herval on Operate: "Drop it everywhere"): its ref, or a 404 (not visible) or 403 (visible, not theirs) sent.
+// an agent, since Operate was dropped everywhere): its ref, or a 404 (not visible) or 403 (visible, not theirs) sent.
 export function postOr404(req: Viewer, res: Res, id: string, need: "see" | "work" | "own" = "see"): (PostRef & { mine: boolean }) | undefined {
   const p = postRef(id);
   const mine = !!p && isOwner(req, p.D);

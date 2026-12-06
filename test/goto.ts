@@ -19,9 +19,9 @@ const keys = (q: string, places: (Place & { key: string })[]) => rankPlaces(plac
 
 const places = [
   { key: "screen:pages", name: "Pages", more: "dashboards" },
-  { key: "page:rel", name: "Reliability", more: "@herval · erp-sync uptime", at: "2026-10-16" },
+  { key: "page:rel", name: "Reliability", more: "@oscar · erp-sync uptime", at: "2026-10-16" },
   { key: "page:old", name: "Reliability, before", more: "", rank: RANK.away, at: "2026-10-17" },
-  { key: "thread:petrel", name: "Add a search to the feed", more: "petrel · Claude @ hervalm5 · agentbook", at: "2026-10-15" },
+  { key: "thread:petrel", name: "Add a search to the feed", more: "petrel · Claude @ orchard · agentbook", at: "2026-10-15" },
   { key: "thread:quail", name: "Pack the runner", more: "quail · Codex · platform", at: "2026-10-17" },
   { key: "group:launch", name: "agentbook 0.5", more: "Ship the next release" },
   { key: "person:dove", name: "Dove Martín", more: "@dove" },
@@ -59,7 +59,7 @@ const ties = [
 ];
 check(keys("standup", ties).join() === "new,old,gone", "as good: the newer first, what's archived last");
 
-// How it's going counts before how well the name fits (herval's ⌘K for "openclaw": archived threads and landed
+// How it's going counts before how well the name fits (oscar's ⌘K for "openclaw": archived threads and landed
 // WIP whose titles start with OpenClaw came before the thread working on it now).
 const going = [
   { key: "archived", name: "OpenClaw agents show no skills", at: "2026-10-22", rank: RANK.away },

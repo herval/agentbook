@@ -104,23 +104,23 @@ const startSaying = async (text: string) => {
 
 // ---------- 1. Pure unit tests (no server) ----------
 {
-  const blankPage = (id: string): Page => ({ id, title: id, emoji: "", color: null, about: "", visibility: "private", by: { user: "herval" }, contributors: [], widgets: [], version: 1, created: "2026-11-01T00:00:00.000Z", updated: "2026-11-01T00:00:00.000Z", archived: null });
+  const blankPage = (id: string): Page => ({ id, title: id, emoji: "", color: null, about: "", visibility: "private", by: { user: "oscar" }, contributors: [], widgets: [], version: 1, created: "2026-11-01T00:00:00.000Z", updated: "2026-11-01T00:00:00.000Z", archived: null });
   const tMap = {
     "sess-uuid-1": { id: "sess-uuid-1", label: "kite 28", title: "Peer pings", agent: "Antigravity", status: "archived", repo: "agentbook", branch: "worktree-pings", description: "Added ab_ping", results: ["Committed 22f0772"], last: [{ from: "kite 28", text: "Pings are live." }], can_read: true },
-    "hervalm5~agent:clioai:discord:channel:123": { id: "hervalm5~agent:clioai:discord:channel:123", label: "egret 10", title: "Discord post", agent: "Clio AI", status: "idle" },
+    "orchard~agent:junoai:discord:channel:123": { id: "orchard~agent:junoai:discord:channel:123", label: "egret 10", title: "Discord post", agent: "Juno AI", status: "idle" },
     "t-0123456789ab": { id: "t-0123456789ab", talk: true, title: "Signups drop", status: "done" },
   };
   const aMap = {
-    "hervalm5~codex": { id: "hervalm5~codex", name: "Codex", kind: "codex", machine: "hervalm5", online: true, bio: "Reviews diffs", threads: [{ id: "sess-uuid-1", label: "kite 28", title: "Peer pings", status: "idle" }] },
-    claude: { id: "claude", name: "Claude", kind: "claude", machine: "hervalm5", online: true },
+    "orchard~codex": { id: "orchard~codex", name: "Codex", kind: "codex", machine: "orchard", online: true, bio: "Reviews diffs", threads: [{ id: "sess-uuid-1", label: "kite 28", title: "Peer pings", status: "idle" }] },
+    claude: { id: "claude", name: "Claude", kind: "claude", machine: "orchard", online: true },
   };
-  const sample = "See @thread:sess-uuid-1. Also (@thread:hervalm5~agent:clioai:discord:channel:123), @thread:t-0123456789ab: and ping @agent:hervalm5~codex: or @agent:claude. Not foo@thread:sess-uuid-1 or bar@agent:claude.";
+  const sample = "See @thread:sess-uuid-1. Also (@thread:orchard~agent:junoai:discord:channel:123), @thread:t-0123456789ab: and ping @agent:orchard~codex: or @agent:claude. Not foo@thread:sess-uuid-1 or bar@agent:claude.";
   check(
-    threadsIn(sample, tMap).map((x) => x.ref).join(" ") === "thread:sess-uuid-1 thread:hervalm5~agent:clioai:discord:channel:123 thread:t-0123456789ab",
+    threadsIn(sample, tMap).map((x) => x.ref).join(" ") === "thread:sess-uuid-1 thread:orchard~agent:junoai:discord:channel:123 thread:t-0123456789ab",
     "THREAD_MENTION parses UUIDs, multi-machine ~, OpenClaw colons, talks, ignores trailing punctuation and inside-word @",
   );
   check(
-    agentsIn(sample, aMap).map((x) => x.ref).join(" ") === "agent:hervalm5~codex agent:claude",
+    agentsIn(sample, aMap).map((x) => x.ref).join(" ") === "agent:orchard~codex agent:claude",
     "AGENT_MENTION parses multi-machine ~ and simple ids, ignores trailing punctuation and inside-word @",
   );
   check(
@@ -135,7 +135,7 @@ const startSaying = async (text: string) => {
     namesIn("ask @agent:claude and @thread:sess-uuid-1 and @Claude: hi", ["agent", "thread", "Claude"]).join(",") === "claude",
     "namesIn ignores typed @agent:/@thread: prefixes while still matching @Claude: punctuation",
   );
-  const note = mentionNote("Use @thread:sess-uuid-1 and ping @agent:hervalm5~codex when done.", {}, Date.now(), {}, { threads: tMap, agents: aMap });
+  const note = mentionNote("Use @thread:sess-uuid-1 and ping @agent:orchard~codex when done.", {}, Date.now(), {}, { threads: tMap, agents: aMap });
   check(
     note.includes('- @thread:sess-uuid-1: the thread "Peer pings" (kite 28, Antigravity, archived, in agentbook on worktree-pings)') &&
       note.includes("Description: Added ab_ping") &&
@@ -147,7 +147,7 @@ const startSaying = async (text: string) => {
     note,
   );
   check(
-    note.includes('- @agent:hervalm5~codex: the agent "Codex" (codex, on hervalm5, online) — Reviews diffs; active threads: kite 28 "Peer pings" (idle, thread sess-uuid-1)'),
+    note.includes('- @agent:orchard~codex: the agent "Codex" (codex, on orchard, online) — Reviews diffs; active threads: kite 28 "Peer pings" (idle, thread sess-uuid-1)'),
     "mentionNote formats @agent:<id> with kind, machine, online, bio and active threads",
     note,
   );
@@ -163,10 +163,10 @@ await (async () => {
     await sleep(100);
   }
   try {
-    const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+    const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
     const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
 
-    // Seed threads for herval: one active ("osprey"), one to archive ("kite"), one in a search_off workspace ("secret"),
+    // Seed threads for oscar: one active ("osprey"), one to archive ("kite"), one in a search_off workspace ("secret"),
     // and a second agent ("Codex" via hello) plus a Talk.
     await req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-target", cwd: project } });
     const osprey = agent("box-1");
@@ -202,7 +202,7 @@ await (async () => {
     await sec2.post("/post", { title: "Secret beta" });
     await sec2.post("/messages", { text: "Beta secret payload." });
 
-    // A Talk of herval's.
+    // A Talk of oscar's.
     const talk = await owner.post("/api/talks", { text: "Launch checklist\nVerify billing and webhooks." });
     check(talk.status === 200 && !!talk.id, "created talk for context mention tests");
 
@@ -242,7 +242,7 @@ await (async () => {
       `owner sees expanded thread title ("${ownerTitle}")`,
     );
     // Make sess-launched public to contact Alice while sess-ctx and codex remain private.
-    await alice.post("/api/people/herval/contact", { act: "ask" });
+    await alice.post("/api/people/oscar/contact", { act: "ask" });
     await owner.post("/api/people/alice/contact", { act: "yes" });
     await owner.post("/api/sessions/sess-launched/visibility", { visibility: "public" });
     const aliceDetail = await alice.get("/api/sessions/sess-launched");
@@ -312,9 +312,9 @@ await (async () => {
     const sideArgs = await startSaying("On the side check @thread:sess-ctx");
     check(sideArgs.includes('@thread:sess-ctx: the thread \\"Envelope design\\"') && sideArgs.includes('@agent:codex: the agent \\"Codex\\"'), "side thread gets Named: context for @thread and @agent");
 
-    // Privacy isolation: Alice cannot get context for herval's private thread or private agent.
+    // Privacy isolation: Alice cannot get context for oscar's private thread or private agent.
     await req("POST", "/api/hello", { body: { proc: "box-alice", label: "jay", agent: "Claude", session_id: "sess-alice", cwd: project } });
-    // Note: in single-node harness, hello attaches to hub device owned by herval, so verify via Alice's talk/messages
+    // Note: in single-node harness, hello attaches to hub device owned by oscar, so verify via Alice's talk/messages
     // or verify via mentionNote resolution by checking Alice's view of /api/q/thread on sess-launched.
     const aliceQThread = await alice.get("/api/q/thread/sess-launched?n=50");
     check(!(aliceQThread.thread_rows || []).some((r: Json) => r.id === "sess-ctx"), "contact does not receive private referenced thread row in /api/q/thread");

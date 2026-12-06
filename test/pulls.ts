@@ -22,7 +22,7 @@ const PORT = testPort(4900);
 const URL = `http://127.0.0.1:${PORT}`;
 const GH_FILE = path.join(HOME, "gh.json");
 const ghCalls = () => (fs.existsSync(`${GH_FILE}.calls.jsonl`) ? fs.readFileSync(`${GH_FILE}.calls.jsonl`, "utf8").split("\n").slice(0, -1).filter(Boolean).map((l) => JSON.parse(l)) : []);
-const TOKEN = "ghu_herval_0123456789"; // herval's GitHub connection's
+const TOKEN = "ghu_oscar_0123456789"; // oscar's GitHub connection's
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -43,7 +43,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 6000) => {
 // month ago.
 const R = "acme/shop";
 const pulls = [
-  pull({ repo: R, number: 41, title: "Add the cart page", head: "cart", mergeable: "CONFLICTING", mergeState: "DIRTY", review: "CHANGES_REQUESTED", body: "## What\n\nA cart page.\n\n<!-- a template comment -->\nCloses #12.", checks: [["lint", "pass"], ["unit", "fail", { required: true }], ["e2e", "pending"], ["deploy preview", "skip"]], comments: [["vercel[bot]", "<!-- bot -->Preview is **ready**: https://shop-41.vercel.app", 3000]], reviews: [["maria", "CHANGES_REQUESTED", "The totals round wrong.", 2400], ["joe", "COMMENTED", "", 2000]], threads: [{ path: "cart.js", line: 12, hunk: [" function total(items) {", "-  return sum(items.map(round));", "+  return round(sum(items));"], comments: [["maria", "Round after summing, not before.", 2400], ["herval", "On it.", 2300]] }, { path: "cart.css", line: 3, resolved: true, comments: [["joe", "Use the token.", 2000]] }], files: [["cart.js", 40, 2], ["cart.css", 12, 0, "ADDED"]], commits: [["Add the cart page", 7000], ["Totals", 3600]], requested: ["acme/frontend"], fork: ["Prices in cents", 8000, 12] }),
+  pull({ repo: R, number: 41, title: "Add the cart page", head: "cart", mergeable: "CONFLICTING", mergeState: "DIRTY", review: "CHANGES_REQUESTED", body: "## What\n\nA cart page.\n\n<!-- a template comment -->\nCloses #12.", checks: [["lint", "pass"], ["unit", "fail", { required: true }], ["e2e", "pending"], ["deploy preview", "skip"]], comments: [["vercel[bot]", "<!-- bot -->Preview is **ready**: https://shop-41.vercel.app", 3000]], reviews: [["maria", "CHANGES_REQUESTED", "The totals round wrong.", 2400], ["joe", "COMMENTED", "", 2000]], threads: [{ path: "cart.js", line: 12, hunk: [" function total(items) {", "-  return sum(items.map(round));", "+  return round(sum(items));"], comments: [["maria", "Round after summing, not before.", 2400], ["oscar", "On it.", 2300]] }, { path: "cart.css", line: 3, resolved: true, comments: [["joe", "Use the token.", 2000]] }], files: [["cart.js", 40, 2], ["cart.css", 12, 0, "ADDED"]], commits: [["Add the cart page", 7000], ["Totals", 3600]], requested: ["acme/frontend"], fork: ["Prices in cents", 8000, 12] }),
   pull({ repo: R, number: 44, title: "Faster search", head: "search", review: "APPROVED", checks: [["lint", "pass"], ["unit", "pass"], ["preview", "cancel"]], files: [["search.js", 5, 9]], commits: [["Index the names", 900]], updated: 300 }),
   pull({ repo: R, number: 45, title: "Try a new header", head: "header", draft: true, mergeState: "DRAFT", files: [["header.css", 3, 3]] }),
   pull({ repo: R, number: 38, title: "Their fix for the footer", head: "footer", author: "maria", checks: [["lint", "pass"]], files: [["footer.css", 1, 1]] }),
@@ -51,7 +51,7 @@ const pulls = [
   pull({ repo: R, number: 30, title: "Shipping rates", head: "rates", state: "MERGED", closed: 86400, updated: 86000, mergedBy: "maria", files: [["rates.js", 20, 4]] }),
   pull({ repo: R, number: 12, title: "An old one", head: "old", state: "MERGED", closed: 30 * 86400, updated: 30 * 86400 }),
 ];
-fs.writeFileSync(GH_FILE, JSON.stringify({ tokens: { [TOKEN]: { login: "herval", name: "Herval" } }, repos: { [R]: { pulls, diffs: { 41: diffOf([["cart.js", ["const total = round(sum(items));"]], ["cart.css", [".cart { padding: 8px; }"]]]) } } } }));
+fs.writeFileSync(GH_FILE, JSON.stringify({ tokens: { [TOKEN]: { login: "oscar", name: "Oscar" } }, repos: { [R]: { pulls, diffs: { 41: diffOf([["cart.js", ["const total = round(sum(items));"]], ["cart.css", [".cart { padding: 8px; }"]]]) } } } }));
 const github = await startGitHub({ ghFile: GH_FILE });
 process.env.AGENTBOOK_GITHUB_API_URL = github.url;
 const { githubRepo, listPulls, pullDetail, pullDiff, pullNumbers } = await import("../server/integrations/pulls.ts");
@@ -62,7 +62,7 @@ check(githubRepo("github.com/acme/shop")?.slug === "acme/shop" && !githubRepo("g
 check(JSON.stringify(pullNumbers("github.com/acme/shop", ["https://github.com/Acme/Shop/pull/38", "https://github.com/acme/shop/pull/38", "https://github.com/acme/other/pull/2", "https://example.com/acme/shop/pull/9"])) === "[38]", "a post's links to the repo's pull requests give their numbers, once each");
 const list = await listPulls("github.com/acme/shop", { extra: [38, 999], ...hers });
 const n = (k) => list.pulls.find((p) => p.number === k);
-check(list.login === "herval" && JSON.stringify(list.pulls.map((p) => p.number).sort()) === "[30,38,41,44,45]" && !list.heads.length, "the list is yours, the ones your posts linked, and the ones closed this week; not others' or old ones, and a gone one is no trouble");
+check(list.login === "oscar" && JSON.stringify(list.pulls.map((p) => p.number).sort()) === "[30,38,41,44,45]" && !list.heads.length, "the list is yours, the ones your posts linked, and the ones closed this week; not others' or old ones, and a gone one is no trouble");
 check(n(41).state === "open" && n(45).state === "draft" && n(30).state === "merged" && n(41).head === "cart" && n(41).base === "main", "each says if it's open, a draft or merged, and its branch");
 check(JSON.stringify(n(41).checks) === JSON.stringify({ pass: 1, fail: 1, pending: 1, skip: 1, total: 4 }) && n(41).mergeable === "conflicts" && n(41).merge_state === "dirty" && n(41).review === "changes" && n(41).threads === 1 && n(41).comments === 1, "an open one counts its checks, says it conflicts and changes were asked for, and counts what's unresolved");
 check(n(44).review === "approved" && n(44).merge_state === "clean" && n(44).checks.fail === 0 && n(44).checks.skip === 1 && n(44).add === 5 && n(44).del === 9 && n(44).files === 1, "a ready one says so, with what it changes");
@@ -83,7 +83,7 @@ check(full.comments_list[0].who === "vercel" && full.commits_list.length === 2 &
 const fileDiff = await pullDiff("github.com/acme/shop", 41, "cart.js", full.sha, hers);
 const again = await pullDiff("github.com/acme/shop", 41, "cart.css", full.sha, hers);
 check(fileDiff.hunks?.[0]?.lines.includes("+const total = round(sum(items));") && again.hunks?.length === 1 && ghCalls().filter((c) => c.api === "diff").length === 1, "a file's diff comes from the pull request's diff, read once for the commit it's at");
-check(ghCalls().every((c) => c.token && c.as === "herval"), "all of it read from GitHub's API as herval, with his token");
+check(ghCalls().every((c) => c.token && c.as === "oscar"), "all of it read from GitHub's API as oscar, with his token");
 const missing = await pullDetail("github.com/acme/shop", 999, hers).catch((e) => e);
 const other = await listPulls("gitlab.com/acme/shop", hers).catch((e) => e);
 check(missing.status === 404 && /no pull request #999/.test(missing.message) && /isn't a repo on GitHub/.test(other.message), "one that isn't there, or a repo that isn't on GitHub, says so");
@@ -126,7 +126,7 @@ async function req(method: string, p: string, { body, cookie }: { body?: unknown
 const as = (cookie: string) => ({ get: (p: string) => req("GET", p, { cookie }), post: (p: string, body?: unknown) => req("POST", p, { cookie, body: body || {} }) });
 try {
   await until(() => fetch(URL + "/api/health").then((r) => r.ok, () => false));
-  const me = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const me = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   await req("POST", "/api/hello", { body: { proc: "box-1", label: "wren", agent: "Claude", session_id: "sess-a", cwd: shop, root: shop, branch: "cart", transcript } });
   await until(async () => (await stateOf(me.get)).sessions?.[0]?.prs?.["https://github.com/acme/shop/pull/38"]);
@@ -134,10 +134,10 @@ try {
   const ws = await me.post("/api/workspaces", { repo: "acme/shop" });
   const mine = async () => (await stateOf(me.get)).workspaces.find((w) => w.id === ws.id);
   check(ws.status === 200 && !("pulls" in (await mine())) && !("wip" in (await mine())) && (await stateOf(me.get)).github === null && !ghCalls().some((c) => !c.token), "without GitHub connected, a repo on GitHub is its branches: not even the machine's owner gets pull requests");
-  check((await me.post("/api/connectors", { kind: "github", api_key: TOKEN, states: [] })).status === 200 && (await stateOf(me.get)).github === "connector", "herval connects GitHub");
+  check((await me.post("/api/connectors", { kind: "github", api_key: TOKEN, states: [] })).status === 200 && (await stateOf(me.get)).github === "connector", "oscar connects GitHub");
   // Its branches: cart (its post's, #41), and the two worktrees'.
   const shown = await until(async () => ((await mine())?.pulls?.heads?.length === 3 ? mine() : null), 30000);
-  check(shown?.pulls.login === "herval" && JSON.stringify(shown.pulls.pulls.map((p) => p.number).sort((a, b) => a - b)) === "[12,30,38,39,41,44,45]" && !shown.pulls.error, "then it carries its pull requests in the page's state: yours, the one its post linked, and its branches', joe's and a month-old one too");
+  check(shown?.pulls.login === "oscar" && JSON.stringify(shown.pulls.pulls.map((p) => p.number).sort((a, b) => a - b)) === "[12,30,38,39,41,44,45]" && !shown.pulls.error, "then it carries its pull requests in the page's state: yours, the one its post linked, and its branches', joe's and a month-old one too");
   const again2 = await me.post("/api/workspaces", { repo: "https://github.com/acme/shop", wip: "pulls" });
   check(again2.existing && again2.id === ws.id && !("wip" in (await mine())), "adding it again is the one you have, with nothing to pick: its WIP is its branches and their pull requests");
   const folderWs = await me.post("/api/workspaces", { folder: { path: path.join(HOME, "dev") } });
@@ -150,18 +150,18 @@ try {
   check(df.status === 200 && df.hunks?.[0]?.lines.includes("+.cart { padding: 8px; }"), "and a file of it opens to its diff");
   check((await alice.get(`/api/pulls?${q(41)}`)).status === 404 && !(await stateOf(alice.get)).workspaces.length && (await me.get(`/api/pulls?${q("x")}`)).status === 400 && (await me.get(`/api/pulls?workspace=${folderWs.id}&number=1`)).status === 400, "only its person can open its pull requests, by number, in a repo on GitHub");
 
-  // Answering it on GitHub, as herval: a reply on a review thread (resolving it with that), Undo, a comment on it.
+  // Answering it on GitHub, as oscar: a reply on a review thread (resolving it with that), Undo, a comment on it.
   const t41 = d.threads_list[0];
   check(t41.hunk?.at(-1) === "+  return round(sum(items));" && t41.hunk.length === 3 && t41.can.reply && t41.can.resolve && t41.comments[0].n != null && d.node && d.comments_list[0].bot && d.comments_list[0].who === "vercel", "its review threads carry the lines they're on, whether you may answer them, and what to answer them by; a bot's comment says it's a bot's");
   const reply = await me.post("/api/pulls/reply", { workspace: ws.id, number: 41, thread: t41.id, body: "Rounded after summing now.", resolve: true });
   const t1 = (await me.get(`/api/pulls?${q(41)}`)).threads_list.find((x) => x.id === t41.id);
-  check(reply.status === 200 && reply.resolved === true && reply.reply?.url && t1.resolved && t1.comments.at(-1).body === "Rounded after summing now." && t1.comments.at(-1).who === "herval", "a reply goes on its thread on GitHub, as herval, and resolves it with that");
+  check(reply.status === 200 && reply.resolved === true && reply.reply?.url && t1.resolved && t1.comments.at(-1).body === "Rounded after summing now." && t1.comments.at(-1).who === "oscar", "a reply goes on its thread on GitHub, as oscar, and resolves it with that");
   const undo = await me.post("/api/pulls/resolve", { workspace: ws.id, number: 41, thread: t41.id, resolved: false });
   check(undo.status === 200 && undo.resolved === false && !(await me.get(`/api/pulls?${q(41)}`)).threads_list.find((x) => x.id === t41.id).resolved, "Undo opens it again");
   const said = await me.post("/api/pulls/comment", { workspace: ws.id, number: 41, body: "@maria have another look?" });
   const c1 = (await me.get(`/api/pulls?${q(41)}`)).comments_list.at(-1);
-  check(said.status === 200 && said.comment?.url && c1.body === "@maria have another look?" && c1.who === "herval" && !c1.bot, "a comment goes on the pull request itself");
-  check(ghCalls().filter((c) => /mutation/.test(c.query || "")).length === 4 && ghCalls().filter((c) => /mutation/.test(c.query || "")).every((c) => c.as === "herval"), "all of it written as herval, with his token");
+  check(said.status === 200 && said.comment?.url && c1.body === "@maria have another look?" && c1.who === "oscar" && !c1.bot, "a comment goes on the pull request itself");
+  check(ghCalls().filter((c) => /mutation/.test(c.query || "")).length === 4 && ghCalls().filter((c) => /mutation/.test(c.query || "")).every((c) => c.as === "oscar"), "all of it written as oscar, with his token");
   const empty = await me.post("/api/pulls/reply", { workspace: ws.id, number: 41, thread: t41.id, body: "  " });
   const which = await me.post("/api/pulls/reply", { workspace: ws.id, number: 41, body: "hi" });
   const gone = await me.post("/api/pulls/reply", { workspace: ws.id, number: 41, thread: "PRRT_gone", body: "hi" });

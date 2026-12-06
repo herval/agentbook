@@ -86,7 +86,7 @@ const hub = serve(hubEnv);
 let lap = { kill() {} };
 try {
   check(await healthy(HUB), "a server starts");
-  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
   const asked = await post(HUB, "/api/devices/start", { name: "laptop" });
   await post(HUB, "/api/devices/approve", { code: asked.code });

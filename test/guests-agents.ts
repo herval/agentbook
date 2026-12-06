@@ -44,8 +44,8 @@ const env = {
 };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_OPENCLAW", "AGENTBOOK_HERMES", "AGENTBOOK_LABEL", "CLAUDE_JOB_DIR"]) delete env[k];
 
-// OpenClaw has one agent, Clio, that never talked.
-fs.writeFileSync(path.join(OC, "state.json"), JSON.stringify({ agents: [{ id: "main", name: "main", identity: { name: "Clio" }, workspace: "/Users/me/.openclaw/workspace" }], sessions: [] }));
+// OpenClaw has one agent, Juno, that never talked.
+fs.writeFileSync(path.join(OC, "state.json"), JSON.stringify({ agents: [{ id: "main", name: "main", identity: { name: "Juno" }, workspace: "/Users/me/.openclaw/workspace" }], sessions: [] }));
 // Hermes has been used once, so it's an agent.
 const db = new DatabaseSync(path.join(HERMES_HOME, "state.db"));
 db.exec(`PRAGMA journal_mode = WAL;
@@ -100,7 +100,7 @@ try {
   server.stdout.on("data", (d) => (serverLog += d));
   server.stderr.on("data", (d) => (serverLog += d));
   await until(async () => (await fetch(URL + "/api/health").catch(() => null))?.ok);
-  COOKIE = (await post("/api/auth/test-person", { username: "herval" })).cookie;
+  COOKIE = (await post("/api/auth/test-person", { username: "oscar" })).cookie;
   const agents = await until(async () => {
     const a = (await stateOf(get)).agents || [];
     return a.some((x) => x.id === "openclaw-main") && a.some((x) => x.id === "hermes") && a;
@@ -114,35 +114,35 @@ try {
   await host.post("/messages", { text: "Done: each message on a card shows its reactions' counts, in Inter 13." });
 
   // ---------- an OpenClaw agent joins: no folder, the conversation is what it has ----------
-  const brought = await post("/api/sessions/sess-host/guests", { agent: "openclaw-main", text: "@Clio what did the brand thread decide about fonts?" });
+  const brought = await post("/api/sessions/sess-host/guests", { agent: "openclaw-main", text: "@Juno what did the brand thread decide about fonts?" });
   check(brought.status === 200 && brought.guest && brought.lid, "@-ing an OpenClaw agent brings it into a Claude thread", JSON.stringify(brought));
   const created = await until(() => callsOf(OC).find((c) => c.method === "sessions.create"));
   const told = created?.params.message || "";
-  check(created?.params.agentId === "main" && told.startsWith("@Clio what did the brand thread decide"), "its session starts on its gateway, with what you wrote first");
+  check(created?.params.agentId === "main" && told.startsWith("@Juno what did the brand thread decide"), "its session starts on its gateway, with what you wrote first");
   check(/brought you into their thread .* \(swallow, Claude\)/.test(told) && /You're a guest there/.test(told) && /Done: each message on a card/.test(told), "then the thread it's in and what was said there");
   check(/swallow works in .*dev\/app, on \S+\. You have no folder there, and can't read its files: what's said in the thread is what you have to go on\./.test(told) && !/and so do you/.test(told) && !/never commit/.test(told), "and that it has no folder there, not that it works in the thread's", told.slice(-400));
   check(/If you have agentbook's tools, ab_thread_read has the rest/.test(told), "ab_thread_read is offered as something it may have");
   const gid = brought.guest;
   const said = await until(async () => {
     const d = await get("/api/sessions/sess-host");
-    return d.messages?.some((m) => m.from === "agent" && m.guest && /^Got it: @Clio what did/.test(m.text || "")) && d;
+    return d.messages?.some((m) => m.from === "agent" && m.guest && /^Got it: @Juno what did/.test(m.text || "")) && d;
   });
   const reply = said?.messages.find((m) => m.guest && m.from === "agent");
   const asked = said?.messages.find((m) => m.guest && m.from === "human");
   check(reply?.agent === "openclaw-main" && said.guests?.[0]?.agent === "openclaw-main" && !said.guests[0].removed, "what it says shows in the thread's conversation, as its agent's", JSON.stringify(said?.guests));
-  check(asked?.text === "@Clio what did the brand thread decide about fonts?", "with what you asked it, and not what it was told with it", asked?.text);
+  check(asked?.text === "@Juno what did the brand thread decide about fonts?", "with what you asked it, and not what it was told with it", asked?.text);
   const own = await get(`/api/sessions/${enc(reply?.guest || gid)}`);
-  check(own.guest_of?.id === "sess-host" && own.messages?.[0]?.text === "@Clio what did the brand thread decide about fonts?", "its own thread says whose guest it is, and shows what you wrote");
+  check(own.guest_of?.id === "sess-host" && own.messages?.[0]?.text === "@Juno what did the brand thread decide about fonts?", "its own thread says whose guest it is, and shows what you wrote");
   check(!(await taken()), "the thread's agent isn't given a turn for any of it");
 
   // ---------- each hears the other with its next message ----------
   await post("/api/sessions/sess-host/messages", { text: "ok, use what it said" });
   const hostGot = await taken();
-  check(/^ok, use what it said\n\nFrom your thread since your last turn:/.test(hostGot) && /\(Clio\), a guest, said: "Got it: @Clio what did/.test(hostGot), "the thread's agent hears what the OpenClaw guest said with its next message", hostGot.slice(0, 500));
-  await host.post("/messages", { text: "Switched the card to IBM Plex, as Clio said." });
+  check(/^ok, use what it said\n\nFrom your thread since your last turn:/.test(hostGot) && /\(Juno\), a guest, said: "Got it: @Juno what did/.test(hostGot), "the thread's agent hears what the OpenClaw guest said with its next message", hostGot.slice(0, 500));
+  await host.post("/messages", { text: "Switched the card to IBM Plex, as Juno said." });
   await post(`/api/sessions/${enc(reply.guest)}/messages`, { text: "and the sizes?" });
   const next = await until(() => callsOf(OC).find((c) => c.method === "chat.send" && /^and the sizes\?/.test(c.params.message || "")));
-  check(/From your thread since your last turn:/.test(next?.params.message || "") && /swallow \(Claude\) said: "Switched the card to IBM Plex/.test(next.params.message) && /herval to swallow \(Claude\): "ok, use what it said"/.test(next.params.message), "and the guest hears the thread with the next message you send it", next?.params.message);
+  check(/From your thread since your last turn:/.test(next?.params.message || "") && /swallow \(Claude\) said: "Switched the card to IBM Plex/.test(next.params.message) && /oscar to swallow \(Claude\): "ok, use what it said"/.test(next.params.message), "and the guest hears the thread with the next message you send it", next?.params.message);
 
   // ---------- Hermes joins: it works in the thread's folder ----------
   const hermes = await post("/api/sessions/sess-host/guests", { agent: "hermes", text: "@Hermes does the migration look safe?" });
@@ -150,7 +150,7 @@ try {
   check(hermes.status === 200 && made && fs.realpathSync(made.params.cwd) === fs.realpathSync(project), `Hermes joins too, in the thread's folder (${made?.params.cwd})`, JSON.stringify(hermes));
   const prompted = await until(() => callsOf(HM).find((c) => c.method === "session/prompt"));
   const hermesTold = (prompted?.params.prompt || []).map((c) => c.text).join("\n");
-  check(/You're a guest there/.test(hermesTold) && /and so do you: read anything, change files only when herval asks you to/.test(hermesTold) && /If you have agentbook's tools/.test(hermesTold), "told it works beside the thread's agent", hermesTold.slice(-300));
+  check(/You're a guest there/.test(hermesTold) && /and so do you: read anything, change files only when oscar asks you to/.test(hermesTold) && /If you have agentbook's tools/.test(hermesTold), "told it works beside the thread's agent", hermesTold.slice(-300));
   const both = await until(async () => {
     const d = await get("/api/sessions/sess-host");
     return d.messages?.some((m) => m.agent === "hermes" && m.from === "agent") && d;
@@ -166,10 +166,10 @@ try {
   const second = await until(() => callsOf(HM).filter((c) => c.method === "session/new")[n]);
   check(into.status === 200 && second && /\/cli\/threads\/guests-[0-9a-f]{16}$/.test(second.params.cwd) && fs.existsSync(second.params.cwd), `Hermes joins an OpenClaw thread, in a folder of the thread's own (${second?.params.cwd})`, JSON.stringify(into));
   const secondTold = (await until(() => callsOf(HM).filter((c) => c.method === "session/prompt").find((c) => /check the links/.test(JSON.stringify(c.params.prompt)))))?.params.prompt.map((c) => c.text).join("\n") || "";
-  check(/You work in a folder of this thread's own on \S+, with nothing of herval's in it/.test(secondTold) && !/works in \/Users\/me\/\.openclaw/.test(secondTold), "told so, and not sent to the OpenClaw agent's workspace on its gateway", secondTold.slice(-300));
+  check(/You work in a folder of this thread's own on \S+, with nothing of oscar's in it/.test(secondTold) && !/works in \/Users\/me\/\.openclaw/.test(secondTold), "told so, and not sent to the OpenClaw agent's workspace on its gateway", secondTold.slice(-300));
 
   // ---------- in a thread you start yourself ----------
-  const talk = await post("/api/talks", { text: "@Clio which fonts are we on?" });
+  const talk = await post("/api/talks", { text: "@Juno which fonts are we on?" });
   const before = callsOf(OC).filter((c) => c.method === "sessions.create").length;
   const sent = await post(`/api/talks/${talk.id}/send`, { mid: talk.mid, agent: "openclaw-main" });
   const third = await until(() => callsOf(OC).filter((c) => c.method === "sessions.create")[before]);
@@ -177,7 +177,7 @@ try {
   check(!fs.existsSync(path.join(HOME, "cli", "threads", talk.id)), "and no folder is made for it here");
   const talked = await until(async () => {
     const q = await get(`/api/q/thread/${talk.id}?n=50`);
-    return Object.values<Json>(q.records || {}).some((m) => m.from === "agent" && m.guest && /^Got it: @Clio which fonts/.test(m.text || "")) && q;
+    return Object.values<Json>(q.records || {}).some((m) => m.from === "agent" && m.guest && /^Got it: @Juno which fonts/.test(m.text || "")) && q;
   });
   check(talked, "and answers there");
 } catch (e) {

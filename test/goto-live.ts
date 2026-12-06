@@ -93,7 +93,7 @@ try {
     } catch {}
     await sleep(100);
   }
-  const owner = await req("POST", "/api/auth/test-person", { username: "herval" });
+  const owner = await req("POST", "/api/auth/test-person", { username: "oscar" });
   await thread("One importer");
   await thread("Two keys");
 

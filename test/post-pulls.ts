@@ -36,7 +36,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   return null;
 };
 
-const TOKEN = "ghu_herval_0123456789"; // herval's GitHub connection's
+const TOKEN = "ghu_oscar_0123456789"; // oscar's GitHub connection's
 const R = "acme/shop";
 // acme/shop's pull requests, at some moment: #41 on "cart" goes from failing to merged as the test goes.
 const cart = (o = {}) => pull({ repo: R, number: 41, title: "Add the cart page", head: "cart", checks: [["lint", "pass"], ["unit", "fail"], ["e2e", "fail"]], review: "REVIEW_REQUIRED", requested: ["maria"], files: [["cart.js", 40, 2]], ...o });
@@ -48,7 +48,7 @@ const others = [
 const search = (o = {}) => pull({ repo: R, number: 44, title: "Faster search", head: "search", review: "APPROVED", reviews: [["joe", "APPROVED", "", 200]], checks: [["lint", "pass"]], files: [["search.js", 5, 9]], updated: 0, ...o });
 const OTHER = "acme/ledger"; // read only for the machine that comes last, after a row that isn't a repo
 const rounding = pull({ repo: OTHER, number: 7, title: "Fix rounding", head: "rounding" });
-const github = (pulls) => fs.writeFileSync(GH_FILE, JSON.stringify({ tokens: { [TOKEN]: { login: "herval" } }, repos: { [R]: { pulls }, [OTHER]: { pulls: [rounding] } } }));
+const github = (pulls) => fs.writeFileSync(GH_FILE, JSON.stringify({ tokens: { [TOKEN]: { login: "oscar" } }, repos: { [R]: { pulls }, [OTHER]: { pulls: [rounding] } } }));
 github([cart(), search(), ...others]);
 const site = await startGitHub({ ghFile: GH_FILE });
 process.env.AGENTBOOK_GITHUB_API_URL = site.url;
@@ -75,7 +75,7 @@ check(shell("gh pr merge 12 --repo $R", "https://github.com/acme/shop/pull/12") 
 // ---------- what a change says ----------
 const read = await readLinked(`github.com/${R}`, { numbers: [41, 999], heads: ["search"] }, { token: TOKEN });
 const c41 = read.pulls[41];
-check(read.login === "herval" && read.base === "main" && read.pulls[999] === null && read.heads.search?.[0]?.number === 44, "one read gets them by number and by branch, and says which GitHub doesn't have");
+check(read.login === "oscar" && read.base === "main" && read.pulls[999] === null && read.heads.search?.[0]?.number === 44, "one read gets them by number and by branch, and says which GitHub doesn't have");
 check(c41.state === "open" && c41.checks.fail === 2 && c41.failing.join() === "unit,e2e" && c41.mine && c41.waiting.join() === "maria", "a card says its checks, which fail, that it's yours and who it waits on");
 const step = (o) => carry(c41, { ...c41, ...o });
 const red = carry(null, c41);
@@ -125,7 +125,7 @@ async function req(method: string, p: string, { body, cookie }: { body?: unknown
 const as = (cookie: string) => ({ get: (p: string) => req("GET", p, { cookie }), post: (p: string, body?: unknown) => req("POST", p, { cookie, body: body || {} }) });
 try {
   await until(() => fetch(URL + "/api/health").then((r) => r.ok, () => false));
-  const me = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const me = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   const a = (await req("POST", "/api/hello", { body: { proc: "box-a", label: "wren", agent: "Claude", session_id: "sess-a", cwd: shop, root: shop, branch: "cart", transcript: tA } })).post;
   const b = (await req("POST", "/api/hello", { body: { proc: "box-b", label: "finch", agent: "Claude", session_id: "sess-b", cwd: shop, root: shop, branch: "search", transcript: tB } })).post;
@@ -137,7 +137,7 @@ try {
   await until(async () => pr(await postOf(a), 41));
   await sleep(500);
   check(pr(await postOf(a), 41) && !pr(await postOf(a), 41).gh && asked() === was, "without GitHub connected, a post's pull requests are links, and GitHub isn't asked");
-  check((await me.post("/api/connectors", { kind: "github", api_key: TOKEN, states: [] })).status === 200, "herval connects GitHub");
+  check((await me.post("/api/connectors", { kind: "github", api_key: TOKEN, states: [] })).status === 200, "oscar connects GitHub");
   // #44 last moved before finch started: an old one with its branch's name, maybe. Once it moves, it's finch's.
   await sleep(900);
   check(!pr(await postOf(b), 44), "a post on a branch doesn't link a pull request on it that was done before it started");
@@ -164,7 +164,7 @@ try {
   github([cart({ checks: [["lint", "pass"], ["unit", "pass"], ["e2e", "pass"]], review: "APPROVED", reviews: [["maria", "APPROVED", "Nice", 10]], mergeState: "CLEAN" }), search(), ...others]);
   const approved = await until(async () => ((await postOf(a)).updates || []).find((u) => u.pr && /approved/.test(u.text)));
   check(approved?.text === "@maria approved #41", "so does an approval, without a second line for her review");
-  github([cart({ state: "MERGED", closed: 5, mergedBy: "herval", review: "APPROVED", reviews: [["maria", "APPROVED", "Nice", 10]] }), search(), ...others]);
+  github([cart({ state: "MERGED", closed: 5, mergedBy: "oscar", review: "APPROVED", reviews: [["maria", "APPROVED", "Nice", 10]] }), search(), ...others]);
   const merged = await until(async () => ((await postOf(a)).updates || []).find((u) => u.pr?.kind === "merged"));
   check(merged?.text === "Merged #41 into `main`" && pr(await postOf(a), 41).gh.state === "merged", "and merging it: the card says merged");
   const calls = () => fs.readFileSync(`${GH_FILE}.calls.jsonl`, "utf8").split("\n").filter((l) => /p41: pullRequest/.test(l)).length;

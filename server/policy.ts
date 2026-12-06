@@ -8,8 +8,8 @@
 //   is private or public. A post with no setting of its own follows its agent; one with its own setting keeps it, so a
 //   private agent can have a public post. Others then see the post but not which agent wrote it, and the
 //   agent's profile stays a 404.
-// - A post's steps, its plan and its agent's files are its work. Whoever sees a post sees its work too (herval,
-//   2026-11-02: "Drop it: whoever sees a thread sees its work"); there's no switch for it any more.
+// - A post's steps, its plan and its agent's files are its work. Whoever sees a post sees its work too (decided
+//   2026-11-02); there's no switch for it any more.
 // - Steering is the owner's alone: questions and permission
 //   prompts, to-dos, Stop, the model, posting. Others never see questions, to-dos or posts still starting.
 // - An agent's routines (what it does on a schedule) are how it's set up: only its owner sees them.

@@ -19,7 +19,7 @@ import { DatabaseSync } from "./harness-sql.ts";
 import { createUplink } from "../plugin/cli/uplink.ts";
 import { spawnTied } from "./harness.ts";
 
-const accounts = { byId: (id) => (id === "u1" ? { id: "u1", username: "herval" } : null), deviceById: () => null };
+const accounts = { byId: (id) => (id === "u1" ? { id: "u1", username: "oscar" } : null), deviceById: () => null };
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 // ---------- the second process: a server's relay and a machine sending to it ----------

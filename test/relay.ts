@@ -20,7 +20,7 @@ const check = (cond: unknown, label: string): void => {
 };
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-relay-"));
-const accounts = { byId: (id: string) => (id === "u1" ? { id: "u1", username: "herval" } : null), deviceById: () => null };
+const accounts = { byId: (id: string) => (id === "u1" ? { id: "u1", username: "oscar" } : null), deviceById: () => null };
 const relay = createRelay({ home: HOME, accounts });
 const D = relay.device("dA", { name: "laptop", user_id: "u1" });
 
@@ -89,9 +89,9 @@ try {
   // the same one sent again isn't queued twice.
   turnOff();
   await new Promise((r) => setTimeout(r, 400)); // the stand-in's last wait for commands ends
-  const envelope = { v: 1, machine: "mLaptop", cid: "sTestSigned001", kind: "post.stop", args: { post: "p1" }, by: "herval", at: new Date().toISOString(), expires: new Date(Date.now() + 60e3).toISOString() };
+  const envelope = { v: 1, machine: "mLaptop", cid: "sTestSigned001", kind: "post.stop", args: { post: "p1" }, by: "oscar", at: new Date().toISOString(), expires: new Date(Date.now() + 60e3).toISOString() };
   const signed = { envelope, sig: { key: "k1", authenticatorData: "a", clientDataJSON: "c", signature: "s" } };
-  const queued = await relay.command(D, "post.stop", null, { by: "herval", wait: 0, signed });
+  const queued = await relay.command(D, "post.stop", null, { by: "oscar", wait: 0, signed });
   const waitingNow = D.queue.find((c) => c.cid === envelope.cid);
   // A queued command's signature is the page's, kept as it came: the machine checks it, not the server.
   const signatureOf = (c: QueuedCommand | undefined) => {
@@ -100,7 +100,7 @@ try {
   };
   const restarted = createRelay({ home: HOME, accounts });
   const back = restarted.device("dA", { name: "laptop", user_id: "u1" }).queue.find((c) => c.cid === envelope.cid);
-  const twice = await relay.command(D, "post.stop", null, { by: "herval", wait: 0, signed });
+  const twice = await relay.command(D, "post.stop", null, { by: "oscar", wait: 0, signed });
   check(queued.queued === envelope.cid && signatureOf(waitingNow) === "s" && waitingNow.machine === "mLaptop" && waitingNow.expires === envelope.expires, "a signed command waits for its machine as it was signed: its id, times and signature");
   check(signatureOf(back) === "s" && back.v === 1 && back.machine === "mLaptop", "and still has its signature after a restart");
   check(twice.status === 409, "the same signed command sent again isn't queued twice");

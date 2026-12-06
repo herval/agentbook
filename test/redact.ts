@@ -100,7 +100,7 @@ const prefixes = {
   "Notion token": j("nt", "n_", r(46)),
   "Sentry token": j("sntr", "ys_", r(60)),
   "PostHog key": j("ph", "x_", r(43)),
-  "Databricks token": j("da", "pi", hex(32)),
+  "Datatowers token": j("da", "pi", hex(32)),
   "DigitalOcean token": j("do", "p_v1_", hex(64)),
   "Vault token": j("hv", "s.", r(90)),
   "Docker Hub token": j("dck", "r_pat_", r(27)),

@@ -70,7 +70,7 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
       </a>
     );
   }
-  // Who and where: "Claude firecrest · hervalm5 · agentbook" (its own name is its title's when it has none).
+  // Who and where: "Claude firecrest · laptop · agentbook" (its own name is its title's when it has none).
   const who = agent ? (s.title ? threadName(s) : agentOf(s.agent).name) : "";
   const where = [who, agent && !inCloud(s) ? whereWords(s.agent) : "", guestInText(host), repo && s.repo ? s.repo : "", s.mine === false ? `@${postOwner(s)}'s` : ""].filter(Boolean).join(" · ");
   return (

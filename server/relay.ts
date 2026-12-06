@@ -9,10 +9,10 @@
 // machine's name in front ("laptop~claude"). A post's link keeps working wherever it's opened from.
 //
 // An agent that lives on another machine than the one reporting it (an OpenClaw agent, on its gateway's machine,
-// "brick") keeps one id, with its threads, whichever of its person's machines reaches it: the first to report it
+// "tower") keeps one id, with its threads, whichever of its person's machines reaches it: the first to report it
 // names it, and any other of theirs reporting the same agent on the same machine shares that id (a twin). One machine
-// has it at a time: the one it lives on while that's on, else one that's on. So connecting brick's own agentbook-cli
-// after hervalm5 reached its gateway changes where it comes from ("via hervalm5", then not), never its links, pins or
+// has it at a time: the one it lives on while that's on, else one that's on. So connecting tower's own agentbook-cli
+// after laptop reached its gateway changes where it comes from ("via laptop", then not), never its links, pins or
 // pages. Only one person's machines share: where an agent lives, and its id there, are a machine's word, so another
 // person's machine saying the same (a gateway named like yours, "main" on it, or one lying) has an agent of its own.
 //
@@ -459,7 +459,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
 
   /* ---------- what lives elsewhere: one id, whichever machine reaches it ---------- */
 
-  // The machine an agent lives on, as its driver says (an OpenClaw agent's gateway's, "brick"), and a thread's, its
+  // The machine an agent lives on, as its driver says (an OpenClaw agent's gateway's, "tower"), and a thread's, its
   // agent's. Null for one that says nothing: it lives on the machine that has it, and no other reports it.
   function homeOf(D: Device, local: string): string | null {
     const s = D.store.state;
@@ -856,7 +856,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     // What a session has going between its turns (a shell, a monitor, a subagent), as its machine last said: it's
     // working on that.
     const v = publicState(D.store.state, { going: (s) => (online(D) && posts(s.id)?.going) || null });
-    // What it shares with another machine that has it now (an OpenClaw agent brick reaches itself) shows from there.
+    // What it shares with another machine that has it now (an OpenClaw agent tower reaches itself) shows from there.
     const threads: ((typeof v.sessions)[number] & ThreadNow)[] = (v.sessions = v.sessions.filter((s) => !shadowed(D, s.id)));
     const agents: ((typeof v.agents)[number] & AgentInfo & { machine?: string; inactive?: boolean })[] = (v.agents = v.agents.filter((a) => !shadowed(D, a.id)));
     v.questions = v.questions.filter((x) => !shadowed(D, x.post));

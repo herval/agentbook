@@ -259,7 +259,7 @@ export function connectGateway({ url, token, password, bootstrapToken, identity,
     } catch (e) {
       const code = e.data?.code || e.code || "";
       // The owner's connection, turned down (its token doesn't have admin after all, or the gateway wants admin
-      // approved again): never a retry, which would ask brick again and again and count as failed sign-ins.
+      // approved again): never a retry, which would ask its machine again and again and count as failed sign-ins.
       if (owners && !/RATE_LIMIT/i.test(code) && !/too many|retry later/i.test(e.message)) {
         log(`openclaw gateway (admin): ${e.message}`);
         closed = true;

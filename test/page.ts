@@ -1130,7 +1130,7 @@ await sleep(120);
 
 const talkInfo = await iphone.js<{ soloId: string | null; soloCardHasArchive: boolean; aliceAlone: string; withGuestId: string | null }>(`(() => {
   const cards = [...document.querySelectorAll('.talk-card')];
-  const solo = cards.find((c) => c.textContent?.includes('Renew littleguys.dev'));
+  const solo = cards.find((c) => c.textContent?.includes('Renew tinyshop.dev'));
   const alice = cards.find((c) => c.textContent?.includes('Which buckets can go?'));
   const withGuest = cards.find((c) => c.textContent?.includes('Why did signups drop Tuesday?'));
   return {

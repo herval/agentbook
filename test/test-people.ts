@@ -48,18 +48,18 @@ async function stop(server: ReturnType<typeof spawnAgentbook>) {
 let server = spawnAgentbook({ env: envFor() });
 try {
   await up();
-  const herval = await req("POST", "/api/auth/test-person", { body: { username: "herval", display_name: "Herval" } });
-  check(herval.status === 200 && herval.first === true && herval.user?.username === "herval", "the first person made is the page's");
-  check(herval.user?.role === "admin", "…and its person, as the first account was");
-  const me = await req("GET", "/api/auth/me", { cookie: herval.cookie });
-  check(me.user?.id === herval.user?.id, "…signed in");
+  const oscar = await req("POST", "/api/auth/test-person", { body: { username: "oscar", display_name: "Oscar" } });
+  check(oscar.status === 200 && oscar.first === true && oscar.user?.username === "oscar", "the first person made is the page's");
+  check(oscar.user?.role === "admin", "…and its person, as the first account was");
+  const me = await req("GET", "/api/auth/me", { cookie: oscar.cookie });
+  check(me.user?.id === oscar.user?.id, "…signed in");
   const status = (await (await fetch(`http://127.0.0.1:${halves(PORT).cli}/api/status`)).json()) as Json;
   check(status.server && status.connected, "its machine logged in as them before the test heard back");
 
   const bo = await req("POST", "/api/auth/test-person", { body: { username: "bo" } });
-  check(bo.status === 200 && bo.first === false && bo.user?.role === "member" && bo.user.id !== herval.user.id, "another name is another person");
-  const again = await req("POST", "/api/auth/test-person", { body: { username: "herval" } });
-  check(again.user?.id === herval.user.id && again.cookie && again.cookie !== herval.cookie, "a name it has signs that person in again, in a session of its own");
+  check(bo.status === 200 && bo.first === false && bo.user?.role === "member" && bo.user.id !== oscar.user.id, "another name is another person");
+  const again = await req("POST", "/api/auth/test-person", { body: { username: "oscar" } });
+  check(again.user?.id === oscar.user.id && again.cookie && again.cookie !== oscar.cookie, "a name it has signs that person in again, in a session of its own");
 
   const server2 = `http://127.0.0.1:${halves(PORT).server}`;
   check((await req("POST", "/api/auth/test-person", { base: server2, body: { username: "eve" } })).status === 403, "the server's own port makes nobody without the harness's secret");
@@ -72,7 +72,7 @@ try {
 server = spawnAgentbook({ env: envFor({ AGENTBOOK_TEST_PEOPLE: "0" }) });
 try {
   await up();
-  const r = await req("POST", "/api/auth/test-person", { body: { username: "herval" } });
+  const r = await req("POST", "/api/auth/test-person", { body: { username: "oscar" } });
   check(r.status === 404, "an agentbook the harness didn't turn it on for has no such route");
   check((await req("GET", "/api/auth/me")).user === null, "…and nobody was made");
 } finally {

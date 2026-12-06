@@ -91,7 +91,7 @@ const LOG = (parts, end = "ok") => `${parts.map(([l, s, out = ""]) => `::step ${
 const hub = spawnAgentbook({ env, stdio: ["ignore", "ignore", process.env.DEBUG ? "inherit" : "ignore"] });
 try {
   check(await until(async () => (await fetch(HUB + "/api/health").catch(() => null))?.ok, 10000), "a server starts");
-  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
 
   // ---------- an image ----------
@@ -174,11 +174,11 @@ try {
   const added = await post("/api/passkeys", { id: key.record.id, alg: key.record.alg, spki: key.record.spki, name: "phone", clientDataJSON: Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: o.challenge, origin: `http://localhost:${HUB_PORT}` })).toString("base64url") });
   check(added.status === 200, "you make a passkey");
   const bare = await post("/api/images/shop/build", {}, { origin });
-  check(bare.status === 428 && bare.sign?.kind === "image.build" && bare.sign.image === "shop" && bare.sign.user === "herval" && bare.keys?.[0] === key.record.id, "now Build answers with what to sign, and the passkeys that may");
+  check(bare.status === 428 && bare.sign?.kind === "image.build" && bare.sign.image === "shop" && bare.sign.user === "oscar" && bare.keys?.[0] === key.record.id, "now Build answers with what to sign, and the passkeys that may");
   const sign = (e) => ({ envelope: e, sig: signPayload(key, e, { origin, rpId: "127.0.0.1" }) });
-  const other = await post("/api/images/shop/build", { signed: sign({ v: 1, kind: "image.build", user: "herval", image: "other", at: new Date().toISOString() }) }, { origin });
+  const other = await post("/api/images/shop/build", { signed: sign({ v: 1, kind: "image.build", user: "oscar", image: "other", at: new Date().toISOString() }) }, { origin });
   check(other.status === 403 && /isn't this/.test(other.error || ""), "a signature for another image doesn't do");
-  const old = await post("/api/images/shop/build", { signed: sign({ v: 1, kind: "image.build", user: "herval", image: "shop", at: new Date(Date.now() - 3600e3).toISOString() }) }, { origin });
+  const old = await post("/api/images/shop/build", { signed: sign({ v: 1, kind: "image.build", user: "oscar", image: "shop", at: new Date(Date.now() - 3600e3).toISOString() }) }, { origin });
   check(old.status === 403 && /too old/.test(old.error || ""), "nor an old one");
   const good = sign(bare.sign);
   const signedBuild = await post("/api/images/shop/build", { signed: good }, { origin });

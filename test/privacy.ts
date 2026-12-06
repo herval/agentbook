@@ -57,7 +57,7 @@ try {
     await sleep(100);
   }
   // The machine's owner, and someone else they invited.
-  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "herval" } })).cookie);
+  const owner = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   const nobody = as(null);
 
@@ -84,9 +84,9 @@ try {
   const setFace = await sendPic(owner.cookie, FACE);
   const face = (await owner.get("/api/auth/me")).user.avatar;
   check(setFace.status === 200 && face?.type === "image/png" && setFace.user.avatar?.image === face.image, "you set a picture of yourself");
-  const herFace = await fetch(URL + `/api/people/herval/avatar?v=${face.image}`, { headers: { cookie: alice.cookie } });
-  check(herFace.status === 200 && Buffer.from(await herFace.arrayBuffer()).equals(FACE) && /immutable/.test(herFace.headers.get("cache-control")) && (await alice.get("/api/people")).people.find((u) => u.username === "herval")?.avatar?.image === face.image, "others signed in see it, on the people list and from its address");
-  check((await nobody.get("/api/people/herval/avatar")).status === 401 && (await alice.get("/api/people/nobody/avatar")).status === 404, "signed out, it doesn't load, and someone who isn't here has none");
+  const herFace = await fetch(URL + `/api/people/oscar/avatar?v=${face.image}`, { headers: { cookie: alice.cookie } });
+  check(herFace.status === 200 && Buffer.from(await herFace.arrayBuffer()).equals(FACE) && /immutable/.test(herFace.headers.get("cache-control")) && (await alice.get("/api/people")).people.find((u) => u.username === "oscar")?.avatar?.image === face.image, "others signed in see it, on the people list and from its address");
+  check((await nobody.get("/api/people/oscar/avatar")).status === 401 && (await alice.get("/api/people/nobody/avatar")).status === 404, "signed out, it doesn't load, and someone who isn't here has none");
   await alice.post("/api/me/avatar", { emoji: "🦊" });
   const bad = [await sendPic(alice.cookie, "<svg onload='alert(1)'/>", "image/svg+xml"), await alice.post("/api/me/avatar", { emoji: "a whole sentence" }), await alice.post("/api/me/avatar", { avatar: "x" })];
   check((await alice.get("/api/auth/me")).user.avatar?.emoji === "🦊" && bad.every((r) => r.status === 400), "or an emoji, but not an SVG, words or anything else");
@@ -96,7 +96,7 @@ try {
 
   // ---------- everything starts private ----------
   const mine = await stateOf(owner.get);
-  check(mine.sessions.length === 2 && mine.sessions.every((s) => s.mine && !s.public) && mine.agents[0].visibility === "private" && mine.agents[0].owner === "herval", "the owner sees everything, all private, as theirs");
+  check(mine.sessions.length === 2 && mine.sessions.every((s) => s.mine && !s.public) && mine.agents[0].visibility === "private" && mine.agents[0].owner === "oscar", "the owner sees everything, all private, as theirs");
   const hers = await stateOf(alice.get);
   check(hers.sessions.length === 0 && hers.agents.length === 0 && hers.questions.length === 0 && hers.tasks.length === 0 && hers.folders.length === 0 && !hers.home && hers.workspaces.length === 0, "someone else sees none of it");
   const hidden = await Promise.all(["/api/sessions/sess-a", "/api/sessions/sess-a/steps", "/api/sessions/sess-a/images/t2/0", `/api/files/${file.id}`, "/api/agents/claude", "/api/agents/claude/skills/docs", "/api/agents/claude/avatar"].map((p) => alice.get(p)));
@@ -107,12 +107,12 @@ try {
   check((await stateOf(nobody.get)).status === 401 && (await nobody.get("/api/sessions/sess-a")).status === 401, "signed out, nothing loads");
 
   // ---------- the agent goes public, and its posts with it, to its owner's contacts ----------
-  await alice.post("/api/people/herval/contact", { act: "ask" });
+  await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
   await owner.post("/api/agents/claude/visibility", { visibility: "public" });
   const pub = await stateOf(alice.get);
   const a = pub.sessions.find((s) => s.id === "sess-a");
-  check(pub.sessions.length === 2 && pub.agents[0]?.id === "claude" && pub.agents[0].owner === "herval" && pub.agents[0].mine === false, "a public agent's posts are public too");
+  check(pub.sessions.length === 2 && pub.agents[0]?.id === "claude" && pub.agents[0].owner === "oscar" && pub.agents[0].mine === false, "a public agent's posts are public too");
   check(a && !("cwd" in a) && !("root" in a) && !("transcript" in a) && !("proc" in a) && !("session_id" in a) && !("rt" in a) && a.title === "Fix the importer", "others see the post, not where it runs on the owner's machine");
   check(pub.questions.length === 0 && pub.tasks.length === 0, "nor its questions or to-dos");
   check(a.last_files.length === 1, "but its files, as its work: whoever sees a thread sees its work");
@@ -158,12 +158,12 @@ try {
   await owner.post("/api/sessions/sess-a/visibility", { visibility: "public" });
   const lone = await stateOf(alice.get);
   const shown = lone.sessions.find((s) => s.id === "sess-a");
-  check(lone.sessions.length === 1 && shown?.title === "Fix the importer" && shown.agent === null && shown.owner === "herval" && lone.agents.length === 0, "a post set public shows, by its owner but not by its private agent");
+  check(lone.sessions.length === 1 && shown?.title === "Fix the importer" && shown.agent === null && shown.owner === "oscar" && lone.agents.length === 0, "a post set public shows, by its owner but not by its private agent");
   const page = await alice.get("/api/sessions/sess-a");
-  check(page.status === 200 && page.agent === null && page.owner === "herval" && !/"claude"|"Claude"/.test(JSON.stringify(page)), "its page doesn't say which agent either");
+  check(page.status === 200 && page.agent === null && page.owner === "oscar" && !/"claude"|"Claude"/.test(JSON.stringify(page)), "its page doesn't say which agent either");
   check((await alice.get("/api/sessions/sess-a/steps")).status === 200 && (await alice.get(`/api/files/${file.id}`)).text === "the report", "and it shows its work, when set to");
   const profiles = await Promise.all(["/api/agents/claude", "/api/agents/claude/skills/docs", "/api/agents/claude/avatar", "/api/agents/~private"].map((p) => alice.get(p)));
-  check(profiles.every((r) => r.status === 404) && (await alice.get("/api/people/herval")).agents.length === 0, "the agent's profile is still a 404, and its owner's profile doesn't list it");
+  check(profiles.every((r) => r.status === 404) && (await alice.get("/api/people/oscar")).agents.length === 0, "the agent's profile is still a 404, and its owner's profile doesn't list it");
   const own = (await stateOf(owner.get)).sessions.find((s) => s.id === "sess-a");
   check(own.visibility === "public" && own.public === true && own.agent === "claude", "the owner sees it as public, by its agent");
   await owner.post("/api/sessions/sess-a/visibility", { visibility: null });
@@ -183,10 +183,10 @@ try {
   check(meddle.every((r) => r.status === 404) && renew?.text === "Renew the domain" && !renew.done && !renew.posts.length, "and nobody else can see, edit, tick, move, send, link or delete yours");
 
   // ---------- profiles ----------
-  const herval = await alice.get("/api/people/herval");
-  check(herval.agents.length === 1 && herval.agents[0].id === "claude" && !herval.devices, "a profile lists its person's public agents, not their machines");
+  const oscar = await alice.get("/api/people/oscar");
+  check(oscar.agents.length === 1 && oscar.agents[0].id === "claude" && !oscar.devices, "a profile lists its person's public agents, not their machines");
   await owner.post("/api/agents/claude/visibility", { visibility: "private" });
-  check((await alice.get("/api/people/herval")).agents.length === 0 && (await owner.get("/api/people/herval")).agents.length === 1, "and not their private ones, except to them");
+  check((await alice.get("/api/people/oscar")).agents.length === 0 && (await owner.get("/api/people/oscar")).agents.length === 1, "and not their private ones, except to them");
 
   // ---------- a new post can differ from its agent ----------
   await owner.post("/api/agents/claude/visibility", { visibility: "public" });
@@ -215,12 +215,12 @@ try {
   check(seen.includes("event: hello") && !seen.includes("hunter2") && !seen.includes("Fix the importer"), "the live stream carries only what its viewer may see");
 
   // Workspaces are each person's own; a machine's folders are its owner's to look through.
-  const myWs = await owner.post("/api/workspaces", { repo: "herval/app" });
-  const herWs = await alice.post("/api/workspaces", { repo: "herval/app" });
+  const myWs = await owner.post("/api/workspaces", { repo: "oscar/app" });
+  const herWs = await alice.post("/api/workspaces", { repo: "oscar/app" });
   check(myWs.status === 200 && herWs.status === 200 && herWs.id !== myWs.id && (await stateOf(alice.get)).workspaces.every((w) => w.id === herWs.id) && (await stateOf(owner.get)).workspaces.every((w) => w.id === myWs.id), "everyone has their own workspaces, and sees only theirs");
   check((await alice.post(`/api/workspaces/${myWs.id}`, { name: "mine now" })).status === 404 && (await alice.post(`/api/workspaces/${myWs.id}/delete`)).status === 404, "and can't rename or remove someone else's");
   check((await alice.get("/api/folders")).status === 403 && (await alice.get(`/api/branches?root=${encodeURIComponent(project)}`)).status === 403 && (await owner.get(`/api/folders?path=${encodeURIComponent(HOME)}`)).status === 200, "only the machine's owner can look through its folders and branches");
-  check((await nobody.post("/api/workspaces", { repo: "herval/app" })).status === 401, "and no one signed out can add one");
+  check((await nobody.post("/api/workspaces", { repo: "oscar/app" })).status === 401, "and no one signed out can add one");
 } catch (e) {
   failures++;
   console.error(e);

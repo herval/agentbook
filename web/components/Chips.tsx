@@ -3,7 +3,7 @@ import { machineHref } from "../lib/route.ts";
 import type { Thread } from "../lib/types.ts";
 import { Icon } from "./Icon.tsx";
 
-// The machine a thread runs on, as a pill going to its page; an OpenClaw agent's gateway ("brick"), which agentbook
+// The machine a thread runs on, as a pill going to its page; an OpenClaw agent's gateway ("tower"), which agentbook
 // reaches through a machine of yours. None for one in a cloud, whose Cloud pill says where.
 // Its `thread`: a thread, or one starting (a launch).
 export function MachineChip({ thread: s }: { thread: Pick<Thread, "agent" | "machine" | "cloud" | "rt" | "mine"> }) {

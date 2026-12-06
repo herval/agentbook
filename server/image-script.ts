@@ -159,7 +159,7 @@ fi`;
 
 // The script for a definition. `version`: agentbook-cli's, as this server has it. `bundle`: where the script
 // downloads agentbook-cli and the plugin from this server. `git`: where git asks who to be on GitHub while it runs
-// (a builder has no login of its own), or none on a machine, whose own git signs in. `title`: "littleguys v3".
+// (a builder has no login of its own), or none on a machine, whose own git signs in. `title`: "shop v3".
 // The script around its parts ([label, body] each): where its output goes, and how a part starts, ends and fails.
 // `restart`: at the end, every seat's settings are written again and its agentbook-cli starts again, with the new
 // code and where the tools are now (an Update, or a machine that installed everything as it started).

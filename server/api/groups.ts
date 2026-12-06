@@ -56,7 +56,7 @@ export function whoOf(id: string) {
   const p = postRef(id);
   return p ? `${p.s.label} (${p.agent?.name || p.s.agent})` : null;
 }
-// The same in a group's lines, with whose it is when it isn't the group's owner's: "@banana's heron (Codex)".
+// The same in a group's lines, with whose it is when it isn't the group's owner's: "@bob's heron (Codex)".
 function whoIn(id: string, gid: string) {
   const w = whoOf(id);
   const o = w && state.groups[gid] ? ownerOf(postRef(id).D) : null;

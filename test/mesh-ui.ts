@@ -131,18 +131,18 @@ const pressRetry = (where: string) => `document.querySelector(${JSON.stringify(w
 
 try {
   await until(async () => (await fetch(`${URL}/api/health`)).ok);
-  const auth = await req("POST", "/api/auth/test-person", { body: { username: "herval", display_name: "Herval" } });
+  const auth = await req("POST", "/api/auth/test-person", { body: { username: "oscar", display_name: "Oscar" } });
   const cookie = auth.cookie as string;
-  const real = await req("GET", "/api/people/herval", { cookie });
-  check(real.status === 200 && real.user, "herval's own page answers");
+  const real = await req("GET", "/api/people/oscar", { cookie });
+  check(real.status === 200 && real.user, "oscar's own page answers");
 
-  // hervalm5's page can't reach the relay, and brick-3-herval stopped linking a while ago.
+  // orchard's page can't reach the relay, and tower-2-oscar stopped linking a while ago.
   const ago = (min: number) => new Date(Date.now() - min * 60e3).toISOString();
   const at = ago(0);
-  const devices = [{ id: "d1", name: "hervalm5", created: at, online: true }];
+  const devices = [{ id: "d1", name: "orchard", created: at, online: true }];
   let mesh: Json = { relay: { ok: ago(90), error: "fetch failed", since: ago(42) }, iroh: null, trouble: "agentbook's relay isn't answering this machine." };
-  let notLinked: Json[] = [{ id: "m3", name: "brick-3-herval", platform: "darwin", seen: ago(30), why: "connect ECONNREFUSED 192.0.2.3:4311", linked_at: ago(180), gave_up: true }];
-  fakes.set("GET /api/people/herval", () => ({ json: { ...real, status: undefined, cookie: undefined, devices, mesh, not_linked: notLinked } }));
+  let notLinked: Json[] = [{ id: "m3", name: "tower-2-oscar", platform: "darwin", seen: ago(30), why: "connect ECONNREFUSED 192.0.2.3:4311", linked_at: ago(180), gave_up: true }];
+  fakes.set("GET /api/people/oscar", () => ({ json: { ...real, status: undefined, cookie: undefined, devices, mesh, not_linked: notLinked } }));
   const retries: number[] = [];
   fakes.set("POST /api/mesh/retry", () => {
     retries.push(Date.now());
@@ -155,19 +155,19 @@ try {
   const tab = await browser.openTab(cookie);
 
   // ---------- not syncing: why, since when, and Retry ----------
-  await tab.go("#/people/herval/machines");
+  await tab.go("#/people/oscar/machines");
   check(await until(async () => /Not syncing/.test(String(await tab.js(BAD)))), `the Machines tab says it isn't syncing (${await tab.js(BAD)})`);
   const bad = String(await tab.js(BAD));
   check(/relay isn't answering this machine/.test(bad) && /Since 42m ago/.test(bad) && /last answered/.test(bad), `with why, since when, and when the relay last answered (${bad})`);
   check((await tab.js(`document.querySelector('.mesh-line--bad button')?.textContent`)) === "Retry", "and a Retry button");
   const off = String(await tab.js(NOT_LINKED));
-  check(/brick-3-herval/.test(off) && /ECONNREFUSED 192\.0\.2\.3:4311\./.test(off) && /Last linked 3h ago/.test(off) && /stopped trying: Retry tries again/.test(off), `a machine that isn't linked says when it last linked and that agentbook stopped trying (${off})`);
+  check(/tower-2-oscar/.test(off) && /ECONNREFUSED 192\.0\.2\.3:4311\./.test(off) && /Last linked 3h ago/.test(off) && /stopped trying: Retry tries again/.test(off), `a machine that isn't linked says when it last linked and that agentbook stopped trying (${off})`);
   check((await tab.js(`document.querySelector('[data-not-linked] button')?.textContent`)) === "Retry", "with Retry beside it");
   await tab.shot("mesh-not-syncing");
 
   // On a phone, Retry stays on the screen.
   const phone = await browser.openTab(cookie, 390, 844);
-  await phone.go("#/people/herval/machines");
+  await phone.go("#/people/oscar/machines");
   check(await until(async () => (await phone.js(`(document.querySelector('.mesh-line--bad button')?.getBoundingClientRect().right || 999) <= 390`)) === true), "on a phone Retry fits on the screen");
   await phone.shot("mesh-phone");
 

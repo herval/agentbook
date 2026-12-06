@@ -78,7 +78,7 @@ let hub = serve(hubEnv);
 let till: ChildProcess | null = null;
 try {
   check(await healthy(HUB), "a server starts");
-  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "herval" }) });
+  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
   const login = await post(HUB, "/api/devices/start", { name: "boat-shop" });
   await post(HUB, "/api/devices/approve", { code: login.code });
@@ -181,7 +181,7 @@ try {
   till = startTill();
   check(await until(async () => (await stateOf((p) => get(HUB, p))).machines?.find((m) => m.name === "boat-till")?.online, 15000), "its agentbook-cli starts with that file and connects, with no code typed");
   const device = JSON.parse(fs.readFileSync(path.join(tillHome, "cli", "device.json"), "utf8"));
-  check(device.server === HUB && device.name === "boat-till" && device.user === "herval" && !!device.token, "logged in as that machine, yours");
+  check(device.server === HUB && device.name === "boat-till" && device.user === "oscar" && !!device.token, "logged in as that machine, yours");
   check(!fs.existsSync(enrollFile), "and the file is gone from its disk");
   const gate = JSON.parse(fs.readFileSync(path.join(tillHome, "cli", "gate.json"), "utf8"));
   check(typeof gate.history_from === "string" && gate.codex_tools === false, "it sends only what happens from now on, and leaves Codex's settings alone");
