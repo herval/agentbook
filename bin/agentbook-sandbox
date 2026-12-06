@@ -1,14 +1,15 @@
 #!/bin/bash
 # agentbook-sandbox: the sandboxed installation (docs/sandbox.md). agentbook, and every agent it starts, runs in a
 # macOS VM on this Mac, made and run with Lume (https://cua.ai/docs/lume), with nothing of this Mac shared into it
-# but the one folder you share (`share DIR`): its dev folder, where agentbook in the VM keeps its workspaces.
-# Its page reaches you through this Mac: an SSH tunnel to the VM's loopback, published on your tailnet by Tailscale
-# Serve, so the VM itself holds no Tailscale login. Run it on the Mac, as yourself, no sudo.
+# but the one folder you share (`share DIR`, over NFS): its dev folder, where agentbook in the VM keeps its
+# workspaces. Its page reaches you through this Mac: an SSH tunnel to the VM's loopback, published on your tailnet by
+# Tailscale Serve, so the VM itself holds no Tailscale login. Run it on the Mac, as yourself: only share asks for
+# sudo, to export the folder.
 #
 #   agentbook-sandbox create [--cpu N] [--memory 8GB] [--disk-size 100GB] [--image NAME:TAG] [--storage S]
 #                            [--machine NAME] [--share DIR]
 #                            make the VM and set it up (a 21 GB download the first time); safe to run again
-#   agentbook-sandbox share DIR | share off   a folder of this Mac's as the VM's dev folder, read-write
+#   agentbook-sandbox share DIR | share off   a folder of this Mac's as the VM's dev folder, read-write, over NFS
 #   agentbook-sandbox login          put the VM on your agentbook account: open its link anywhere and say yes
 #   agentbook-sandbox serve [--port 4410] | serve off   its page on your tailnet, at https://<this Mac>:4410
 #   agentbook-sandbox claude-login   sign Claude Code in, in the VM
@@ -77,19 +78,75 @@ MACHINE="$(setting machine)"; MACHINE="${MACHINE:-$(default_machine)}"
 STORAGE="$(setting storage)"
 PORT="$(setting port)"; PORT="${PORT:-4410}"
 SHARE="$(setting share)"
-# Where macOS in the VM mounts a folder Lume shares into it: in this folder, under the shared folder's own name.
-VM_SHARES="/Volumes/My Shared Files"
+# Where the VM mounts the shared folder, under its own name. Not in /Volumes/My Shared Files, where it was before NFS:
+# Lume mounts its own read-only folder there at each start, with or without a shared folder.
+VM_SHARES="/Volumes"
 vm_share() { echo "$VM_SHARES/$(basename "$SHARE")"; }
-# DIR as an absolute path, its links resolved: Lume shares the folder itself, under its own name.
+# DIR as an absolute path, its links resolved: NFS exports the folder itself.
 share_path() {
   [ -d "$1" ] || { echo "agentbook-sandbox: $1 isn't a folder here." >&2; return 1; }
   (cd "$1" && pwd -P)
 }
-# The shared folder, before Lume starts the VM with it: there (its drive may not be up yet), and readable by this
-# process, which macOS doesn't let a launchd job be on an external drive unless its program may (cmd_autostart).
 check_share() {
-  [ -d "$SHARE" ] || die "$SHARE, the folder shared into the VM, isn't there (is its drive connected?): agentbook-sandbox share off starts the VM without it."
-  ls "$SHARE" >/dev/null 2>&1 || die "macOS doesn't let this read $SHARE, the folder shared into the VM: in System Settings › Privacy & Security › Full Disk Access, allow what runs this (Terminal, or for autostart, the shell agentbook-sandbox autostart on names)."
+  [ -d "$SHARE" ] || die "$SHARE, the folder to share into the VM, isn't there (is its drive connected?)."
+  case "$SHARE" in *[[:space:]\"]*) die "NFS can't export a folder whose path has spaces or quotes: $SHARE" ;; esac
+}
+
+# --- the shared folder, over NFS. Lume's own sharing (virtio-fs) isn't used: macOS in the VM keeps what it read
+# through it and never looks again, so a file changed on this Mac (a git pull here) reads as its old size and bytes
+# there, or fails with an I/O error, until the VM restarts. NFS looks again within a second (scripts/sandbox-guest.sh).
+EXPORTS="${AGENTBOOK_SANDBOX_EXPORTS:-/etc/exports}"
+EXPORT_MARK="# agentbook-sandbox $NAME:"
+# To the VM's network only, a /24 (Virtualization's NAT: 192.168.64.0 unless set otherwise), every write as you.
+export_line() { echo "$SHARE -mapall=$(id -un) -network ${1%.*}.0 -mask 255.255.255.0"; }
+exported() { grep -qxF "$(export_line "$1")" "$EXPORTS" 2>/dev/null; }
+our_export() { grep -qF "$EXPORT_MARK" "$EXPORTS" 2>/dev/null; }
+# Read whole, not piped to grep -q: under pipefail, nfsd's own exit status (1 when it can't read an export) or the
+# SIGPIPE of an early grep would decide.
+nfs_running() { local out; out="$(nfsd status 2>/dev/null)"; [[ "$out" == *"nfsd is running"* ]]; }
+# macOS keeps nfsd off an external drive until it has Full Disk Access, which only a person can give it. Given
+# while nfsd runs, it takes the export only once it reads EXPORTS again: until then it doesn't serve it.
+nfs_blind() { local out; out="$(nfsd checkexports 2>&1)"; [[ "$out" == *"no read access"* ]]; }
+nfs_serves() { local out; out="$(showmount -e 127.0.0.1 2>/dev/null)"; [[ $'\n'"$out" == *$'\n'"$SHARE "* ]]; }
+as_admin() {
+  sudo -n true 2>/dev/null || [ -t 0 ] || die "this needs sudo, to change $EXPORTS and nfsd: run it in a terminal."
+  sudo "$@"
+}
+# EXPORTS without this VM's lines: its mark, and the export line under it.
+exports_without() { awk -v m="$EXPORT_MARK" 'skip { skip = 0; next } index($0, m) == 1 { skip = 1; next } { print }' "$EXPORTS" 2>/dev/null; }
+write_exports() { # the VM's address, or nothing to take this VM's export out
+  local tmp; tmp="$(mktemp)"
+  exports_without > "$tmp"
+  [ -z "${1:-}" ] || printf '%s\n' "$EXPORT_MARK $SHARE, shared into the VM over NFS (agentbook-sandbox share)" "$(export_line "$1")" >> "$tmp"
+  chmod 644 "$tmp"
+  as_admin cp "$tmp" "$EXPORTS" || { rm -f "$tmp"; die "couldn't write $EXPORTS"; }
+  rm -f "$tmp"
+}
+nfs_reload() {
+  as_admin nfsd enable >/dev/null 2>&1
+  if nfs_running; then as_admin nfsd update >/dev/null 2>&1; else as_admin nfsd start >/dev/null 2>&1; fi
+  local i; for i in $(seq 1 10); do nfs_running && break; sleep 1; done
+}
+# SHARE exported to the VM at address $1, and served: sudo only for what isn't so already.
+serve_share() {
+  local i
+  exported "$1" && nfs_running && nfs_serves && return 0
+  say "Exporting $SHARE to the VM over NFS ($EXPORTS, nfsd: sudo may ask for your password)…"
+  exported "$1" || write_exports "$1"
+  nfs_reload
+  for i in 1 2 3 4 5; do nfs_serves && return 0; sleep 1; done
+  as_admin nfsd restart >/dev/null 2>&1
+  for i in 1 2 3 4 5; do nfs_serves && return 0; sleep 1; done
+  nfs_running || die "nfsd isn't running (sudo nfsd start says why)."
+  nfs_blind && die "nfsd can't read $SHARE, so it doesn't export it: macOS keeps it off that drive. In System Settings › Privacy & Security › Full Disk Access, click +, press ⌘⇧G, type /sbin/nfsd, open it and turn it on. Then run agentbook-sandbox share $SHARE again."
+  die "nfsd doesn't export $SHARE (showmount -e 127.0.0.1; nfsd checkexports says why)."
+}
+unserve_share() {
+  our_export || return 0
+  say "Taking the VM's export out of $EXPORTS (sudo may ask for your password)…"
+  write_exports ""
+  nfs_running && as_admin nfsd update >/dev/null 2>&1
+  return 0
 }
 
 # --- Lume
@@ -159,6 +216,9 @@ guest() {
   for a in "$@"; do q="$q $(printf '%q' "$a")"; done
   vssh -o BatchMode=yes "bash ~/.agentbook-sandbox-guest.sh$q"
 }
+# The guest commands that may start agentbook: with a shared folder they start it over SSH, which takes the VM
+# user's password (scripts/sandbox-guest.sh start_over_ssh).
+guest_pw() { printf '%s\n' "$VM_PW" | guest "$@"; }
 need_vm() {
   find_lume
   exists || die "there's no VM named '$NAME': agentbook-sandbox create makes it."
@@ -194,38 +254,6 @@ load_agent() { launchctl bootout "gui/$(id -u)/$1" 2>/dev/null; launchctl bootst
 unload_agent() { launchctl bootout "gui/$(id -u)/$1" 2>/dev/null; rm -f "$2"; }
 agent_on() { launchctl print "gui/$(id -u)/$1" >/dev/null 2>&1; }
 
-# Whether a launchd job that runs SHELL may read DIR: macOS keeps launchd jobs off an external drive unless their
-# program may read it. Asked of launchd itself, with a job that lists DIR once.
-launchd_reads() {
-  local label="$LABEL.probe" plist="$DIR/$LABEL.probe.plist" out="$DIR/probe.out" i ok=1
-  rm -f "$out"
-  { plist_head; cat <<EOF
-    <key>Label</key><string>$label</string>
-    <key>ProgramArguments</key>
-    <array><string>$(xml "$1")</string><string>-c</string><string>ls "\$0" &gt;/dev/null 2&gt;&amp;1 &amp;&amp; echo yes || echo no</string><string>$(xml "$2")</string></array>
-    <key>RunAtLoad</key><true/>
-    <key>StandardOutPath</key><string>$(xml "$out")</string>
-</dict>
-</plist>
-EOF
-  } > "$plist"
-  if load_agent "$label" "$plist" 2>/dev/null; then
-    for i in $(seq 1 25); do [ -s "$out" ] && break; sleep 0.2; done
-    [ "$(cat "$out" 2>/dev/null)" = yes ] && ok=0
-  fi
-  unload_agent "$label" "$plist"
-  rm -f "$out"
-  return $ok
-}
-# The shell the autostart job runs: /bin/sh, or with a folder shared in, the first shell here launchd lets read it.
-autostart_shell() {
-  local sh
-  [ -n "$SHARE" ] || { echo /bin/sh; return 0; }
-  for sh in /bin/sh /bin/bash /bin/zsh /opt/homebrew/bin/bash /usr/local/bin/bash; do
-    [ -x "$sh" ] && launchd_reads "$sh" "$SHARE" && { echo "$sh"; return 0; }
-  done
-  return 1
-}
 refresh_autostart() { agent_on "$LABEL.autostart" && cmd_autostart on >/dev/null; return 0; }
 
 # --- commands
@@ -249,7 +277,7 @@ cmd_create() {
   [ -f "$GUEST" ] || die "$GUEST is missing: run agentbook-sandbox from agentbook's checkout."
   find_lume
   case "$machine" in ""|*[!A-Za-z0-9-]*) die "--machine takes letters, digits and dashes only." ;; esac
-  if [ -n "$share" ]; then SHARE="$(share_path "$share")" || exit 1; check_share; set_setting share "$SHARE"; fi
+  if [ -n "$share" ]; then SHARE="$(share_path "$share")" || exit 1; check_share; fi
   STORAGE="$storage"; VM_USER="$user"; VM_PW="$pw"; MACHINE="$machine"
   set_setting storage "$STORAGE"; set_setting user "$VM_USER"; set_setting password "$VM_PW"; set_setting machine "$MACHINE"
   set_setting lume "$LUME" # for launchd's jobs, whose PATH doesn't have it
@@ -280,7 +308,7 @@ cmd_create() {
   fi
   say "Setting the VM up…"
   printf '%s\n' "$VM_PW" | guest setup "$MACHINE" || die "the VM's setup stopped (above). Fix that, then run agentbook-sandbox create again."
-  [ -z "$SHARE" ] || guest clones "$(vm_share)" || die "agentbook in the VM couldn't take $SHARE for its dev folder (above)."
+  [ -z "$SHARE" ] || share_in
   install_copy
   if ! guest on-screen; then
     say "Restarting the VM, for $VM_USER to log in to its screen…"
@@ -304,10 +332,10 @@ cmd_start() {
   if running; then
     say "The VM '$NAME' is running."
   else
-    # Nothing of this Mac's is shared in but the folder you share (agentbook-sandbox share): that's the sandbox.
-    [ -z "$SHARE" ] || check_share
-    say "Starting the VM '$NAME'${SHARE:+, with $SHARE shared in}…"
-    lume_vm run "$NAME" --detach --display none ${SHARE:+--shared-dir "$SHARE"} >/dev/null 2>&1 || die "lume run $NAME failed: see ~/Library/Logs/lume/$NAME.log"
+    # Nothing of this Mac's is shared in through Lume: the folder you share comes over NFS, mounted by the VM itself
+    # once this Mac exports it, so the VM starts the same whether or not its drive is up yet.
+    say "Starting the VM '$NAME'…"
+    lume_vm run "$NAME" --detach --display none >/dev/null 2>&1 || die "lume run $NAME failed: see ~/Library/Logs/lume/$NAME.log"
   fi
   [ "$wait" = 1 ] || return 0
   for i in $(seq 1 60); do ip="$(vm_field ipAddress)"; [ -n "$ip" ] && break; sleep 2; done
@@ -316,6 +344,19 @@ cmd_start() {
   for i in $(seq 1 60); do nc -z -G 2 "$ip" 22 >/dev/null 2>&1 && break; sleep 2; done
   nc -z -G 2 "$ip" 22 >/dev/null 2>&1 || die "the VM is at $ip, but SSH doesn't answer there: agentbook-sandbox vnc shows its screen."
   say "The VM '$NAME' is up, at $ip."
+  start_shared
+}
+# With a shared folder, launchd in the VM doesn't start agentbook at login: this Mac does, over SSH, once the VM is
+# up (start, autostart, and the tunnel's job when the VM came back on its own).
+# Not fatal: the VM is up either way, and the next start or tunnel tries again.
+START_SHARED=1
+start_shared() {
+  local i
+  [ "$START_SHARED" = 1 ] && [ -n "$SHARE" ] || return 0
+  # SSH answers a little before it takes the key, as the VM comes up.
+  for i in $(seq 1 30); do key_works && break; sleep 2; done
+  key_works && guest signed-in || return 0
+  guest_pw start | sed 's/^ *//' || say "(agentbook in the VM didn't start: agentbook-sandbox start tries again.)"
 }
 
 cmd_stop() {
@@ -341,7 +382,7 @@ cmd_login() {
     say "Open the link below on any device, sign in with Google, and say yes to the code."
     vssh "$(tty_flag)" 'PATH="$HOME/.local/bin:$PATH"; ~/dev/agentbook/bin/agentbook login --no-start --name '"$(printf '%q' "$MACHINE")" || die "the login didn't finish: run agentbook-sandbox login again."
   fi
-  guest start || exit 1
+  guest_pw start || exit 1
   [ -n "$(setting url)" ] && say "Its page: $(setting url)" || say "Next: agentbook-sandbox serve, for its page on your tailnet."
 }
 
@@ -356,40 +397,53 @@ cmd_claude_login() {
   vssh -t "security unlock-keychain -p $(printf '%q' "$VM_PW") ~/Library/Keychains/login.keychain-db 2>/dev/null; ~/.local/bin/claude auth login"
 }
 
+# Lume's own sharing, from before NFS, comes out with a start without it: the folder would mount inside it.
+drop_lume_share() {
+  guest lume-share || return 0
+  say "Restarting the VM '$NAME' without Lume's own sharing, which NFS replaces…"
+  cmd_stop >/dev/null && cmd_start >/dev/null || exit 1
+}
+# SHARE into the running VM: exported here, mounted there (now and at each of its starts), then agentbook's dev folder.
+# The VM's restarts on the way don't start agentbook: clones does, last, once the folder is mounted.
+share_in() {
+  START_SHARED=0
+  serve_share "$(vm_ip)"
+  set_setting share "$SHARE"
+  printf '%s\n' "$VM_PW" | guest mount "$SHARE" "$(vm_share)" || die "the VM couldn't mount $SHARE (above)."
+  drop_lume_share
+  guest_pw clones "$(vm_share)" || die "agentbook in the VM couldn't take $(vm_share) for its dev folder (above)."
+}
+
 cmd_share() {
   local dir="${1:-}" was="$SHARE" was_vm
   if [ -z "$dir" ]; then
-    if [ -n "$SHARE" ]; then say "$SHARE is shared into the VM '$NAME', at $(vm_share) there."; else say "Nothing of this Mac's is shared into the VM '$NAME'."; fi
+    if [ -n "$SHARE" ]; then say "$SHARE is shared into the VM '$NAME' over NFS, at $(vm_share) there."; else say "Nothing of this Mac's is shared into the VM '$NAME'."; fi
     return 0
   fi
   find_lume
   if [ "$dir" = off ]; then
     [ -n "$SHARE" ] || { say "Nothing of this Mac's is shared into the VM '$NAME'."; return 0; }
     was_vm="$(vm_share)"
-    SHARE=""; set_setting share ""
-    if exists && running; then
-      if key_works; then guest clones off >/dev/null || say "(agentbook in the VM still has its dev folder in $was_vm.)"; fi
-      say "Restarting the VM '$NAME', to take $was out of it…"
-      cmd_stop >/dev/null && cmd_start >/dev/null || exit 1
+    if exists && running && key_works; then
+      guest_pw clones off >/dev/null || say "(agentbook in the VM still has its dev folder in $was_vm.)"
+      printf '%s\n' "$VM_PW" | guest unmount "$was_vm" || say "(it's still mounted in the VM, until the VM restarts.)"
+      drop_lume_share
     fi
+    unserve_share
+    SHARE=""; set_setting share ""
     refresh_autostart
     say "$was isn't shared into the VM '$NAME' anymore: agentbook there keeps its workspaces in its own ~/dev again."
     return 0
   fi
   SHARE="$(share_path "$dir")" || exit 1
   check_share
-  set_setting share "$SHARE"
-  if exists && running && key_works; then
-    if [ "$SHARE" != "$was" ] || ! guest share-seen "$(vm_share)"; then
-      say "Restarting the VM '$NAME', to share $SHARE into it…"
-      cmd_stop >/dev/null && cmd_start >/dev/null || exit 1
-    fi
-    guest clones "$(vm_share)" || die "agentbook in the VM couldn't take $(vm_share) for its dev folder (above)."
-  elif exists; then
-    say "The VM '$NAME' gets it when it starts next (agentbook-sandbox start)."
-  fi
+  exists || { set_setting share "$SHARE"; say "The VM '$NAME' gets it once it's made (agentbook-sandbox create)."; return 0; }
+  START_SHARED=0
+  running || cmd_start >/dev/null || exit 1
+  key_works || die "can't log in to the VM '$NAME' with its key ($KEY): agentbook-sandbox create sets that up."
+  share_in
   refresh_autostart
-  say "$SHARE is the VM's dev folder now, at $(vm_share) in it: agentbook there lists the checkouts in it and clones into it, and its agents can change anything in it."
+  say "$SHARE is the VM's dev folder now, at $(vm_share) in it over NFS: agentbook there lists the checkouts in it and clones into it, and its agents can change anything in it. Changes made on this Mac show there within a second."
 }
 
 cmd_serve() {
@@ -436,7 +490,7 @@ EOF
   url="https://$name"; [ "$PORT" = 443 ] || url="$url:$PORT"
   set_setting url "$url"
   # The page takes changes only from its own address, so it has to know it (docs/phone.md).
-  guest url "$url" || die "couldn't set the page's address in the VM"
+  guest_pw url "$url" || die "couldn't set the page's address in the VM"
   if curl -fsS -m 10 -o /dev/null "$url/api/health" 2>/dev/null; then
     say "Its page is on your tailnet: $url"
   else
@@ -453,7 +507,7 @@ cmd_serve_off() {
   fi
   unload_agent "$LABEL.tunnel" "$TUNNEL_PLIST"
   set_setting url ""
-  if exists && running && key_works; then guest url off >/dev/null || true; fi
+  if exists && running && key_works; then guest_pw url off >/dev/null || true; fi
   say "The VM '$NAME' is off your tailnet."
 }
 
@@ -464,6 +518,7 @@ cmd_tunnel() {
   find_lume
   ip="$(vm_ip)"
   [ -n "$ip" ] || { echo "$(date '+%F %T') the VM '$NAME' isn't running"; sleep 20; exit 1; }
+  start_shared >/dev/null 2>&1
   exec ssh "${SSH_OPTS[@]}" -N -o BatchMode=yes -o ExitOnForwardFailure=yes -L "127.0.0.1:$PORT:127.0.0.1:$VM_PAGE_PORT" "$VM_USER@$ip"
 }
 
@@ -474,7 +529,11 @@ cmd_status() {
   st="$(vm_field status)"; ip="$(vm_field ipAddress)"
   say "VM '$NAME': ${st:-unknown}${ip:+ at $ip}"
   say "autostart: $(agent_on "$LABEL.autostart" && echo on || echo off)"
-  if [ -n "$SHARE" ]; then say "shared: $SHARE, at $(vm_share) in the VM"; else say "shared: nothing of this Mac's"; fi
+  if [ -z "$SHARE" ]; then say "shared: nothing of this Mac's"
+  elif ! exported "${ip:-$(setting ip)}"; then say "shared: $SHARE, but not exported to the VM (agentbook-sandbox share $SHARE)"
+  elif nfs_blind; then say "shared: $SHARE, but nfsd can't read it (give /sbin/nfsd Full Disk Access)"
+  elif ! nfs_serves; then say "shared: $SHARE, but nfsd doesn't export it now (agentbook-sandbox share $SHARE)"
+  else say "shared: $SHARE over NFS, at $(vm_share) in the VM"; fi
   url="$(setting url)"
   if [ -n "$url" ]; then
     say "tunnel: $(agent_on "$LABEL.tunnel" && echo "on, 127.0.0.1:$PORT here" || echo "off (agentbook-sandbox serve)")"
@@ -504,17 +563,13 @@ cmd_autostart() {
   find_lume
   case "${1:-status}" in
     on)
-      local sh note=""
       install_copy
-      sh="$(autostart_shell)" || die "macOS doesn't let a launchd job read $SHARE, shared into the VM, so the VM couldn't start with it at login: give /bin/bash Full Disk Access (System Settings › Privacy & Security), then run agentbook-sandbox autostart on again."
-      [ -z "$SHARE" ] || note="
-    <!-- $(xml "$sh"): a shell launchd lets read $(xml "$SHARE"), shared into the VM -->"
       mkdir -p "$AGENTS" "$HOME/Library/Logs"
       { plist_head; cat <<EOF
-    <!-- agentbook-sandbox: start the VM '$(xml "$NAME")' when you log in to this Mac (waits up to 10 minutes for its disk) -->$note
+    <!-- agentbook-sandbox: start the VM '$(xml "$NAME")' when you log in to this Mac (waits up to 10 minutes for its disk) -->
     <key>Label</key><string>$LABEL.autostart</string>
     <key>ProgramArguments</key>
-    <array><string>$(xml "$sh")</string><string>-c</string><string>for i in \$(seq 1 300); do "\$0" start --name "\$1" --no-wait &amp;&amp; exit 0; sleep 2; done; exit 1</string><string>$(xml "$COPY")</string><string>$(xml "$NAME")</string></array>
+    <array><string>/bin/sh</string><string>-c</string><string>for i in \$(seq 1 300); do "\$0" start --name "\$1" &amp;&amp; exit 0; sleep 2; done; exit 1</string><string>$(xml "$COPY")</string><string>$(xml "$NAME")</string></array>
     <key>RunAtLoad</key><true/>
     <!-- lume run --detach leaves the VM running in the background: launchd leaves it be -->
     <key>AbandonProcessGroup</key><true/>
@@ -552,6 +607,7 @@ cmd_delete() {
     running && { lume_vm stop "$NAME" --force >/dev/null 2>&1 || true; }
     lume_vm delete "$NAME" --force || die "lume delete $NAME failed"
   fi
+  unserve_share
   rm -rf "$DIR"
   say "The VM '$NAME' is gone."
 }
@@ -566,9 +622,10 @@ agentbook-sandbox: agentbook in a macOS VM on this Mac (Lume), its page on your 
         key in it, SSH with keys only, no sleep, automatic login, Xcode's command line tools, Claude Code, and
         agentbook in ~/dev/agentbook. --machine names it, on your account too (<this Mac>-sandbox). Safe to run
         again: it goes on from where it stopped. --share DIR: as share DIR below.
-  agentbook-sandbox share DIR      share DIR, a folder of this Mac's, into the VM, read-write, as its dev folder:
-                                   agentbook there lists the checkouts in it and clones into it. Restarts the VM.
-  agentbook-sandbox share off      share nothing again (restarts the VM)
+  agentbook-sandbox share DIR      share DIR, a folder of this Mac's, into the VM over NFS, read-write, as its dev
+                                   folder: agentbook there lists the checkouts in it and clones into it. Asks for
+                                   sudo, to export it (/etc/exports, nfsd).
+  agentbook-sandbox share off      share nothing again
   agentbook-sandbox login          put the VM on your agentbook account (a link and a code, to open on any device),
                                    then start agentbook there
   agentbook-sandbox serve [--port 4410]

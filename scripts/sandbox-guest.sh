@@ -7,12 +7,18 @@
 #              agentbook's page when the VM's user logs in to its screen. The VM user's password comes on stdin's
 #              first line, for sudo, never as an argument.
 #   start      start agentbook in the VM's desktop session, through that LaunchAgent: started over SSH instead, it
-#              couldn't read Claude Code's login in the keychain. Does nothing to one that's running.
+#              couldn't read Claude Code's login in the keychain. With a dev folder on NFS, in that session from
+#              this SSH one instead (start_over_ssh), the VM user's password on stdin. Does nothing to one that's
+#              running. restart, url and clones start it too, and take the password the same way.
 #   restart    stop agentbook, then start it as above (after its .env changed).
 #   url URL    the page's address on the tailnet, as AGENTBOOK_SERVER_URL in the clone's .env, then restart.
 #              `url off` takes it out.
 #   clones DIR agentbook's dev folder, where it lists checkouts and clones (AGENTBOOK_CLONE_DIR): DIR, a folder of
 #              the Mac's shared into the VM (agentbook-sandbox share), then restart. `clones off`: ~/dev again.
+#   mount PATH DIR   the Mac's PATH, which it exports over NFS, mounted on DIR now and at each start of the VM, by a
+#              LaunchDaemon. The VM user's password comes on stdin. `unmount DIR` undoes it.
+#   lume-share exit 0 when a folder of the Mac's is in Lume's own sharing (virtio-fs), from before NFS: a restart
+#              without it takes it out.
 #   share-seen DIR   exit 0 when DIR, shared in from the Mac, is there to read.
 #   signed-in  exit 0 when this VM is on an agentbook account.
 #   status     one line each: the account, the page, Claude Code's login, the address.
@@ -157,10 +163,14 @@ xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/
 # The dev folder the LaunchAgent gives agentbook, if any (set_clones).
 plist_clones() { [ -f "$PLIST" ] && plutil -extract EnvironmentVariables.AGENTBOOK_CLONE_DIR raw -o - "$PLIST" 2>/dev/null; }
 
-# The LaunchAgent, with CLONES (default: the dev folder it gives agentbook now) as AGENTBOOK_CLONE_DIR.
+# The LaunchAgent, with CLONES (default: the dev folder it gives agentbook now) as AGENTBOOK_CLONE_DIR. With one,
+# launchd doesn't start agentbook at login (start_over_ssh says why): the plist only keeps its environment.
 launch_agent() {
-  local clones="${1-$(plist_clones)}" more=""
-  [ -z "$clones" ] || more="<key>AGENTBOOK_CLONE_DIR</key><string>$(xml "$clones")</string>"
+  local clones="${1-$(plist_clones)}" more="" at_load="<true/>"
+  if [ -n "$clones" ]; then
+    more="<key>AGENTBOOK_CLONE_DIR</key><string>$(xml "$clones")</string>"
+    at_load="<false/>"
+  fi
   mkdir -p "$(dirname "$PLIST")" "$(dirname "$LOG")"
   cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -170,10 +180,10 @@ launch_agent() {
     <!-- agentbook's page and this VM's sessions, started when its user logs in to its screen (agentbook-sandbox) -->
     <key>Label</key><string>$LABEL</string>
     <key>ProgramArguments</key>
-    <array><string>$DIR/bin/agentbook</string><string>webui</string><string>--no-open</string></array>
+    <array><string>$(xml "$DIR/bin/agentbook")</string><string>webui</string><string>--no-open</string></array>
     <key>EnvironmentVariables</key>
     <dict><key>PATH</key><string>$PATH</string>$more</dict>
-    <key>RunAtLoad</key><true/>
+    <key>RunAtLoad</key>$at_load
     <!-- agentbook webui starts agentbook in the background and returns: launchd leaves that running -->
     <key>AbandonProcessGroup</key><true/>
     <key>StandardOutPath</key><string>$LOG</string>
@@ -181,16 +191,33 @@ launch_agent() {
 </dict>
 </plist>
 EOF
-  say "LaunchAgent $LABEL: starts agentbook when $(id -un) logs in"
+  if [ -n "$clones" ]; then say "LaunchAgent $LABEL: keeps agentbook's environment; the Mac starts it, over SSH"
+  else say "LaunchAgent $LABEL: starts agentbook when $(id -un) logs in"; fi
+}
+
+# With the dev folder on NFS, agentbook starts in the VM's desktop session (for Claude Code's login in the keychain)
+# from this SSH session, not from launchd: macOS keeps what launchd starts off a network volume unless that very
+# program has Full Disk Access (node and every Claude Code version, each by path), while what's started over SSH is
+# let in on sshd's account, which has it. The VM user's password, for launchctl asuser, comes on stdin.
+start_over_ssh() {
+  local clones="$1" i
+  for i in $(seq 1 300); do mounted "$clones" && break; sleep 1; done
+  mounted "$clones" || die "$clones isn't mounted from the Mac (agentbook-sandbox share), so agentbook can't start on it."
+  [ -n "$SUDO_PW" ] || die "starting agentbook over SSH takes the VM user's password, on stdin."
+  as_root launchctl asuser "$(id -u)" sudo -u "$(id -un)" env PATH="$PATH" AGENTBOOK_CLONE_DIR="$clones" "$DIR/bin/agentbook" webui --no-open >> "$LOG" 2>&1 ||
+    die "agentbook didn't start in $(id -un)'s desktop session (is $(id -un) logged in to the VM's screen?): see $LOG."
 }
 
 start() {
   [ -f "$PLIST" ] || die "no $PLIST: run agentbook-sandbox create first."
-  local gui="gui/$(id -u)" i
+  local gui="gui/$(id -u)" i clones
   if page_ready; then say "agentbook is running: its page at $PAGE in the VM"; return 0; fi
   if page_up; then say "agentbook is up from before the login: starting it again"; "$DIR/bin/agentbook" stop >/dev/null 2>&1; fi
   launchctl bootout "$gui/$LABEL" 2>/dev/null
-  if ! launchctl bootstrap "$gui" "$PLIST" 2>/dev/null; then
+  clones="$(plist_clones)"
+  if [ -n "$clones" ]; then
+    start_over_ssh "$clones"
+  elif ! launchctl bootstrap "$gui" "$PLIST" 2>/dev/null; then
     die "$(id -un) isn't logged in to the VM's screen, so agentbook can't start there. Turn automatic login on for $(id -un) (agentbook-sandbox vnc, then System Settings › Users & Groups), or log in there, then run this again."
   fi
   for i in $(seq 1 60); do page_ready && { say "agentbook is running: its page at $PAGE in the VM"; return 0; }; sleep 1; done
@@ -226,9 +253,11 @@ set_clones() {
   [ "$want" = off ] && want=""
   if [ -n "$want" ]; then
     for i in $(seq 1 30); do share_seen "$want" && break; sleep 1; done
-    share_seen "$want" || die "$want isn't in the VM: a folder is shared in when the VM starts (agentbook-sandbox restart)."
+    share_seen "$want" || die "$want isn't in the VM (agentbook-sandbox share mounts the Mac's folder there)."
   fi
+  # Written again either way, as an older one may not wait for the share; launchd reads it at the next start.
   if [ "$(plist_clones)" = "$want" ]; then
+    launch_agent "$want" >/dev/null
     say "agentbook's dev folder is as it was: ${want:-$HOME/dev}"
     if signed_in; then start; fi
     return 0
@@ -238,6 +267,66 @@ set_clones() {
   if signed_in; then restart; else say "not on an account yet, so not started"; fi
 }
 share_seen() { [ -d "$1" ] && ls "$1" >/dev/null 2>&1; }
+
+# The Mac's folder comes in over NFS, not Lume's virtio-fs: macOS in the VM keeps what it read through virtio-fs and
+# never looks again, so a file the Mac changes (a git pull there) reads as its old size and bytes, or fails with an
+# I/O error, until the VM restarts. NFS looks again: actimeo=1 within a second, nonegnamecache for a file the Mac
+# just made. locallocks: locks are the VM's own, as the Mac's lockd isn't needed for git's lock files.
+SHARE_LABEL=local.agentbook-sandbox.share
+DAEMONS="${AGENTBOOK_SANDBOX_DAEMONS:-/Library/LaunchDaemons}"
+SHARE_PLIST="$DAEMONS/$SHARE_LABEL.plist"
+SHARE_LOG=/var/log/agentbook-sandbox-share.log
+NFS_OPTIONS="vers=3,hard,intr,resvport,locallocks,actimeo=1,nonegnamecache"
+mounted() { mount | grep -qF " on $1 ("; }
+mounted_from() { mount | grep -F " on $1 (" | sed 's/ on .*//' | tail -1; }
+# Lume mounts its own folder here at each start, with only .lume-live-share in it unless the VM was started with a
+# folder of the Mac's shared in (lume run --shared-dir), as before NFS.
+LUME_SHARES="${AGENTBOOK_SANDBOX_LUME_SHARES:-/Volumes/My Shared Files}"
+lume_share() { [ -n "$(ls -A "$LUME_SHARES" 2>/dev/null | grep -vx '.lume-live-share')" ]; }
+
+# A LaunchDaemon mounts it, at each start of the VM: from the Mac, the VM's default gateway, trying every 2 s for
+# 20 minutes, as the Mac's drive or its nfsd may come up after the VM.
+mount_share() {
+  local from="${1:-}" dir="${2:-}" src tmp i
+  [ -n "$from" ] && [ -n "$dir" ] || die "usage: mount PATH DIR"
+  src="$(mounted_from "$dir")"
+  if [ -n "$src" ] && [ "${src#*:}" != "$from" ]; then
+    as_root umount "$dir" || die "$dir has $src mounted on it, in use (umount failed)."
+  fi
+  tmp="$(mktemp)"
+  cat > "$tmp" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- the Mac's $(xml "$from") on $(xml "$dir") over NFS, at each start of the VM (agentbook-sandbox share) -->
+    <key>Label</key><string>$SHARE_LABEL</string>
+    <key>ProgramArguments</key>
+    <array><string>/bin/sh</string><string>-c</string><string>i=0; while [ \$i -lt 600 ]; do mount | grep -qF " on \$1 (" &amp;&amp; exit 0; gw="\$(route -n get default 2&gt;/dev/null | awk '/gateway:/ {print \$2}')"; mkdir -p "\$1"; [ -n "\$gw" ] &amp;&amp; /sbin/mount_nfs -o "\$2" "\$gw:\$0" "\$1" &amp;&amp; exit 0; sleep 2; i=\$((i + 1)); done; exit 1</string><string>$(xml "$from")</string><string>$(xml "$dir")</string><string>$NFS_OPTIONS</string></array>
+    <key>RunAtLoad</key><true/>
+    <key>StandardOutPath</key><string>$SHARE_LOG</string>
+    <key>StandardErrorPath</key><string>$SHARE_LOG</string>
+</dict>
+</plist>
+EOF
+  as_root install -m 644 -o root -g wheel "$tmp" "$SHARE_PLIST" || { rm -f "$tmp"; die "couldn't write $SHARE_PLIST"; }
+  rm -f "$tmp"
+  as_root launchctl bootout "system/$SHARE_LABEL" 2>/dev/null
+  as_root launchctl bootstrap system "$SHARE_PLIST" || die "launchctl couldn't load $SHARE_PLIST"
+  for i in $(seq 1 30); do mounted "$dir" && break; sleep 1; done
+  mounted "$dir" || die "the Mac's $from didn't mount on $dir within 30 s over NFS: is it exported to this VM (the Mac's /etc/exports, and nfsd's Full Disk Access)? $SHARE_LOG says more."
+  share_seen "$dir" || die "$dir is mounted, but can't be read."
+  say "the Mac's $from is on $dir, over NFS"
+}
+
+unmount_share() {
+  local dir="${1:-}"
+  [ -n "$dir" ] || die "usage: unmount DIR"
+  as_root launchctl bootout "system/$SHARE_LABEL" 2>/dev/null
+  as_root rm -f "$SHARE_PLIST"
+  if mounted "$dir"; then as_root umount "$dir" || die "couldn't unmount $dir: something in the VM still uses it."; fi
+  say "nothing of the Mac's is mounted on $dir"
+}
 
 # Claude Code keeps its login in the login keychain, which an SSH session sees locked until it's unlocked with the
 # user's password: so the password comes on stdin here too.
@@ -259,8 +348,8 @@ status() {
   echo "address: ${url:-none set (agentbook-sandbox serve)}"
   dev="$(plist_clones)"
   if [ -z "$dev" ]; then echo "dev folder: $HOME/dev"
-  elif share_seen "$dev"; then echo "dev folder: $dev, shared in from the Mac"
-  else echo "dev folder: $dev, which isn't shared in now (agentbook-sandbox restart)"; fi
+  elif mounted "$dev"; then echo "dev folder: $dev, the Mac's $(mounted_from "$dev" | sed 's/^[^:]*://'), over NFS"
+  else echo "dev folder: $dev, which isn't mounted from the Mac now (agentbook-sandbox share)"; fi
 }
 
 case "${1:-}" in
@@ -276,14 +365,17 @@ case "${1:-}" in
     install_agentbook
     launch_agent
     if signed_in; then start; fi ;;
-  start) start ;;
-  restart) restart ;;
-  url) set_url "${2:-}" ;;
-  clones) set_clones "${2:-}" ;;
+  start) IFS= read -r -t 2 SUDO_PW || true; start ;;
+  restart) IFS= read -r -t 2 SUDO_PW || true; restart ;;
+  url) IFS= read -r -t 2 SUDO_PW || true; set_url "${2:-}" ;;
+  clones) IFS= read -r -t 2 SUDO_PW || true; set_clones "${2:-}" ;;
+  mount) IFS= read -r SUDO_PW || true; mount_share "${2:-}" "${3:-}" ;;
+  unmount) IFS= read -r SUDO_PW || true; unmount_share "${2:-}" ;;
+  lume-share) lume_share ;;
   share-seen) share_seen "${2:-}" ;;
   signed-in) signed_in ;;
   on-screen) on_screen ;;
   status) IFS= read -r -t 2 SUDO_PW || true; status ;;
   claude-signed-in) IFS= read -r -t 2 SUDO_PW || true; claude_signed_in ;;
-  *) die "usage: sandbox-guest.sh setup [NAME]|start|restart|url URL|url off|clones DIR|clones off|share-seen DIR|signed-in|on-screen|claude-signed-in|status" ;;
+  *) die "usage: sandbox-guest.sh setup [NAME]|start|restart|url URL|url off|clones DIR|clones off|mount PATH DIR|unmount DIR|lume-share|share-seen DIR|signed-in|on-screen|claude-signed-in|status" ;;
 esac

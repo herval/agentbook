@@ -3,9 +3,10 @@
 // that write down what they're asked: the VM is pulled once, into the storage asked for, and started with nothing of
 // the Mac shared in; the VM user's password reaches the guest's setup on stdin; serve refuses a port another route
 // has, then makes the tunnel's launchd job and the Serve route and tells the VM its address; the tunnel forwards the
-// page on the VM's loopback; share starts the VM again with one folder of the Mac's in it, for agentbook there to
-// keep its workspaces in, and autostart's job runs a shell launchd lets read it; delete asks first, takes the VM off
-// the account, and removes everything it made.
+// page on the VM's loopback; share exports one folder of the Mac's over NFS (sudo only for what isn't so already,
+// and not without nfsd's Full Disk Access) and has the VM mount it, for agentbook there to keep its workspaces in;
+// the guest mounts it at each start with a LaunchDaemon, and agentbook waits for it; delete asks first, takes the VM
+// off the account, and removes everything it made.
 // macOS only (plutil reads Lume's JSON). Run: node test/sandbox.ts
 
 import assert from "node:assert/strict";
@@ -37,6 +38,31 @@ fake("scutil", `[ "$1 $2" = "--get LocalHostName" ] && echo "Test-Mac"`);
 // It answers as the first-run page while "$S/first-run" is there.
 fake("curl", `echo "curl $*" >> "$S/log"; case "$*" in *4310/api/health*) [ -f "$S/loaded-local.agentbook.webui" ] || exit 7; [ -f "$S/first-run" ] && echo '{"ok":true,"firstRun":true}' || echo '{"ok":true}'; exit 0 ;; esac; exit 0`);
 fake("lsof", "exit 1");
+// sudo runs what it's given, as this user: install's owner flags dropped, as only root may give files away.
+fake(
+  "sudo",
+  `echo "sudo $*" >> "$S/log"
+while [ "\${1#-}" != "$1" ]; do [ "$1" = -p ] && shift; shift; done
+if [ "$1" = install ]; then a=(); while [ $# -gt 0 ]; do case "$1" in -o|-g) shift 2 ;; *) a+=("$1"); shift ;; esac; done; set -- "\${a[@]}"; fi
+"$@"`,
+);
+// nfsd can't read anything while "$S/nfsd-blind" is there: no Full Disk Access. It exits 1 then, as macOS's does,
+// and serves nothing of what it reads from the exports file.
+fake(
+  "nfsd",
+  `echo "nfsd $*" >> "$S/log"
+case "$1" in
+  status) [ -f "$S/nfsd-running" ] && echo "nfsd is running (pid 1, 8 threads)" || echo "nfsd is not running" ;;
+  start|restart|update) touch "$S/nfsd-running"
+    if [ -f "$S/nfsd-blind" ]; then : > "$S/served"; else grep -v '^#' "$AGENTBOOK_SANDBOX_EXPORTS" | awk '{print $1 "  192.168.64.0"}' > "$S/served"; fi ;;
+  checkexports) [ -f "$S/nfsd-blind" ] && { echo 'exports:2: sandbox_check failed. nfsd has no read access to "x"'; exit 1; } ;;
+esac
+exit 0`,
+);
+fake("showmount", `echo "Exports list on $2:"; cat "$S/served" 2>/dev/null; exit 0`);
+// What's mounted in the guest, as mount lists it; its LaunchDaemon mounts the Mac's folder when it's loaded.
+fake("mount", `cat "$S/mounts" 2>/dev/null; exit 0`);
+fake("umount", `echo "umount $*" >> "$S/log"; grep -vF " on $1 (" "$S/mounts" > "$S/mounts.new"; mv "$S/mounts.new" "$S/mounts"`);
 // Two drives: Lume's storage location "ext" ($HOME/ext) is on one, the temp folder on the other, each with the free
 // space its file says.
 fake("df", `p="\${@: -1}"; case "$p" in "$HOME/ext"*) f="$(cat "$S/free-ext")" ;; *) f="$(cat "$S/free-tmp")" ;; esac; echo "Filesystem 1024-blocks Used Available Capacity Mounted"; echo "/dev/x 999999999 1 $((f * 1048576)) 1% /x"`);
@@ -50,8 +76,7 @@ case "$cmd" in
        st="$(cat "$S/vm")"; ip=null; [ "$st" = running ] && ip='"192.168.64.9"'
        printf '[\\n  {\\n    "name" : "%s",\\n    "status" : "%s",\\n    "ipAddress" : %s,\\n    "vncUrl" : "vnc:\\\\/\\\\/:pw-x@127.0.0.1:5901"\\n  }\\n]\\n' "$1" "$st" "$ip" ;;
   pull) echo stopped > "$S/vm" ;;
-  run) echo running > "$S/vm"; [ -f "$S/auto-login" ] && touch "$S/on-screen"
-       rm -f "$S/shared"; while [ $# -gt 0 ]; do [ "$1" = --shared-dir ] && echo "$2" > "$S/shared"; shift; done ;;
+  run) echo running > "$S/vm"; [ -f "$S/auto-login" ] && touch "$S/on-screen"; rm -f "$S/lume-share" ;;
   stop) echo stopped > "$S/vm" ;;
   delete) rm -f "$S/vm" ;;
   ssh) touch "$S/key-in" ;;
@@ -76,7 +101,10 @@ case "$cmd" in
       setup*) IFS= read -r pw; echo "$pw" > "$S/setup-password"; touch "$S/auto-login" ;;
       on-screen) [ -f "$S/on-screen" ]; exit $? ;;
       signed-in) [ -f "$S/signed-in" ]; exit $? ;;
-      share-seen*) [ -f "$S/shared" ]; exit $? ;;
+      share-seen*) [ -f "$S/mounted" ]; exit $? ;;
+      lume-share) [ -f "$S/lume-share" ]; exit $? ;;
+      mount*) IFS= read -r pw; echo "$pw" > "$S/mount-password"; touch "$S/mounted" ;;
+      unmount*) IFS= read -r pw; rm -f "$S/mounted" ;;
       status) echo "account: on your agentbook" ;;
     esac
     exit 0 ;;
@@ -97,11 +125,17 @@ fake(
   "launchctl",
   `echo "launchctl $*" >> "$S/log"
 case "$1" in
+  # In the user's desktop session, from SSH: agentbook webui starts the page.
+  asuser) touch "$S/loaded-local.agentbook.webui" ;;
   bootstrap) touch "$S/loaded-$(basename "$3" .plist)"
-    # A job that only checks whether its shell may read a folder: the shells in "$S/reads" may.
-    case "$3" in *.probe.plist)
-      sh="$(plutil -extract ProgramArguments.0 raw -o - "$3")"; out="$(plutil -extract StandardOutPath raw -o - "$3")"
-      grep -qxF "$sh" "$S/reads" 2>/dev/null && echo yes > "$out" || echo no > "$out" ;;
+    case "$3" in
+      # A job that only checks whether its program may read a folder: run, as launchd would.
+      *.probe.plist) p="$3"; a() { plutil -extract "ProgramArguments.$1" raw -o - "$p"; }
+        "$(a 0)" "$(a 1)" "$(a 2)" "$(a 3)" > "$(plutil -extract StandardOutPath raw -o - "$p")" ;;
+    esac
+    case "$3" in *local.agentbook-sandbox.share.plist)
+      from="$(plutil -extract ProgramArguments.3 raw -o - "$3")"; dir="$(plutil -extract ProgramArguments.4 raw -o - "$3")"
+      echo "192.168.64.1:$from on $dir (nfs, nodev, nosuid)" >> "$S/mounts" ;;
     esac ;;
   bootout) [ -f "$S/loaded-\${2##*/}" ] || exit 3; rm -f "$S/loaded-\${2##*/}" ;;
   print) [ -f "$S/loaded-\${2##*/}" ]; exit $? ;;
@@ -113,7 +147,8 @@ fs.writeFileSync(path.join(STATE, "free-tmp"), "60");
 fs.writeFileSync(path.join(STATE, "free-ext"), "60");
 fs.mkdirSync(path.join(HOME, "tmp"));
 fs.mkdirSync(path.join(HOME, "ext"));
-const env = { ...process.env, TMPDIR: path.join(HOME, "tmp"), HOME, PATH: `${BIN}:${process.env.PATH}`, FAKE_STATE: STATE, AGENTBOOK_SANDBOX_HOME: ROOT, LUME: "", TAILSCALE: "" };
+const EXPORTS = path.join(HOME, "exports");
+const env = { ...process.env, TMPDIR: path.join(HOME, "tmp"), HOME, PATH: `${BIN}:${process.env.PATH}`, FAKE_STATE: STATE, AGENTBOOK_SANDBOX_HOME: ROOT, AGENTBOOK_SANDBOX_EXPORTS: EXPORTS, LUME: "", TAILSCALE: "" };
 const run = (...args: string[]) => {
   const r = spawnSync(SCRIPT, args, { env, encoding: "utf8", input: "" });
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
@@ -242,59 +277,71 @@ const agents = path.join(HOME, "Library", "LaunchAgents");
   console.log("PASS  autostart on loads a job that starts the VM from the copy");
 }
 
-// share: a folder of the Mac's in the VM, as agentbook's dev folder there. The VM starts again with it, and the job
-// that starts it at login runs a shell launchd lets read it (here /bin/bash, not /bin/sh).
+// share: a folder of the Mac's in the VM, as agentbook's dev folder there, over NFS: exported to the VM's network
+// with sudo (not without nfsd's Full Disk Access), mounted by the VM, which drops Lume's own sharing from before.
 {
   const autostart = () => fs.readFileSync(path.join(agents, "local.agentbook-sandbox.agentbook.autostart.plist"), "utf8");
+  const exportsFile = () => fs.readFileSync(EXPORTS, "utf8");
   const nope = run("share", path.join(HOME, "nope"));
   assert.equal(nope.code, 1);
   assert.match(nope.out, /isn't a folder here/);
   assert.ok(!/^share=/m.test(settings()));
+  const spaced = path.join(HOME, "a b");
+  fs.mkdirSync(spaced);
+  assert.match(run("share", spaced).out, /NFS can't export a folder whose path has spaces/);
 
-  const dev = path.join(HOME, "2T", "dev");
+  const dev = path.join(HOME, "External", "dev");
   fs.mkdirSync(dev, { recursive: true });
   const real = fs.realpathSync(dev);
-  fs.writeFileSync(path.join(STATE, "reads"), "/bin/bash\n");
+  const line = `${real} -mapall=${os.userInfo().username} -network 192.168.64.0 -mask 255.255.255.0`;
+  fs.writeFileSync(EXPORTS, "/Users/someone/else -ro\n");
+  fs.writeFileSync(path.join(STATE, "nfsd-blind"), "");
+  fs.writeFileSync(path.join(STATE, "lume-share"), "");
   const runs = lines(/^lume run/).length;
+  const blind = run("share", dev);
+  assert.equal(blind.code, 1);
+  assert.match(blind.out, /nfsd can't read .*Full Disk Access.*\/sbin\/nfsd/);
+  assert.ok(exportsFile().includes(`${line}\n`), "exported, with sudo");
+  assert.ok(lines(/^nfsd restart/).length > 0, "nfsd started again, for Full Disk Access given since");
+  assert.equal(lines(/^lume run/).length, runs, "the VM isn't restarted for a share nfsd can't serve");
+  assert.ok(!guestCalls().some((c) => /^mount /.test(c)));
+
+  fs.rmSync(path.join(STATE, "nfsd-blind"));
   const r = run("share", dev);
   assert.equal(r.code, 0, r.out);
   assert.match(settings(), new RegExp(`^share=${real}$`, "m"));
-  assert.match(r.out, /Restarting the VM 'agentbook', to share/);
-  assert.equal(lines(/^lume run/).length, runs + 1);
-  assert.equal(lines(/^lume run/).at(-1), `lume run agentbook --detach --display none --shared-dir ${real} --storage ext`);
-  assert.equal(guestCalls().at(-1), "clones /Volumes/My\\ Shared\\ Files/dev", "agentbook in the VM keeps its workspaces there");
-  assert.match(autostart(), /<array><string>\/bin\/bash<\/string><string>-c<\/string>/, "autostart runs a shell launchd lets read it");
-  assert.ok(!fs.readdirSync(path.join(ROOT, "agentbook")).some((f) => /probe/.test(f)), "the probe's job and its output are gone");
-  assert.match(run("status").out, new RegExp(`shared: ${real}, at /Volumes/My Shared Files/dev in the VM`));
+  assert.equal(exportsFile(), `/Users/someone/else -ro\n# agentbook-sandbox agentbook: ${real}, shared into the VM over NFS (agentbook-sandbox share)\n${line}\n`, "one export for the VM, the rest as it was");
+  assert.match(r.out, /without Lume's own sharing/);
+  assert.equal(lines(/^lume run/).length, runs + 1, "restarted once, without Lume's own sharing");
+  assert.ok(!/shared-dir/.test(log()), "nothing shared through Lume");
+  assert.deepEqual(guestCalls().slice(-3), [`mount ${real} /Volumes/dev`, "lume-share", "clones /Volumes/dev"], "mounted, then agentbook started on it by clones, not by the restart");
+  assert.equal(fs.readFileSync(path.join(STATE, "mount-password"), "utf8").trim(), "lume", "the VM user's password, on stdin");
+  assert.match(autostart(), /<array><string>\/bin\/sh<\/string><string>-c<\/string>/);
+  assert.match(run("status").out, new RegExp(`shared: ${real} over NFS, at /Volumes/dev in the VM`));
 
+  const sudos = lines(/^sudo /).length;
   const same = run("share", dev);
   assert.equal(same.code, 0, same.out);
-  assert.equal(lines(/^lume run/).length, runs + 1, "shared already: not restarted");
+  assert.equal(lines(/^sudo /).length, sudos, "exported and served already: no sudo");
+  assert.equal(lines(/^lume run/).length, runs + 1, "not restarted");
 
-  fs.writeFileSync(path.join(STATE, "reads"), "");
-  const denied = run("autostart", "on");
-  assert.equal(denied.code, 1);
-  assert.match(denied.out, /doesn't let a launchd job read .*Full Disk Access/);
-  fs.writeFileSync(path.join(STATE, "reads"), "/bin/bash\n");
-  assert.equal(run("autostart", "on").code, 0);
-
-  // Its drive isn't up: the VM isn't started without it.
+  // The VM starts whether or not the folder's drive is up: it mounts the folder by itself once it's there. launchd
+  // there doesn't start agentbook on it: start does, over SSH.
   assert.equal(run("stop").code, 0);
+  fs.writeFileSync(path.join(STATE, "signed-in"), "");
   fs.renameSync(dev, `${dev}.away`);
-  const away = run("start");
-  assert.equal(away.code, 1);
-  assert.match(away.out, /isn't there \(is its drive connected\?\)/);
-  assert.equal(lines(/^lume run/).length, runs + 1);
-  fs.renameSync(`${dev}.away`, dev);
   assert.equal(run("start").code, 0);
+  assert.equal(lines(/^lume run/).at(-1), "lume run agentbook --detach --display none --storage ext");
+  assert.deepEqual(guestCalls().slice(-2), ["signed-in", "start"]);
+  fs.renameSync(`${dev}.away`, dev);
 
   const off = run("share", "off");
   assert.equal(off.code, 0, off.out);
   assert.ok(!/^share=/m.test(settings()));
-  assert.equal(guestCalls().at(-1), "clones off");
-  assert.equal(lines(/^lume run/).at(-1), "lume run agentbook --detach --display none --storage ext", "started again with nothing shared");
-  assert.match(autostart(), /<array><string>\/bin\/sh<\/string>/);
-  console.log("PASS  share starts the VM with the folder in it, as agentbook's dev folder there, and autostart with a shell that may read it");
+  assert.deepEqual(guestCalls().slice(-3), ["clones off", "unmount /Volumes/dev", "lume-share"]);
+  assert.equal(exportsFile(), "/Users/someone/else -ro\n", "its export out, the rest as it was");
+  assert.equal(lines(/^lume run/).length, runs + 2, "not restarted to take it out");
+  console.log("PASS  share exports the folder over NFS and has the VM mount it, as agentbook's dev folder there; not without nfsd's Full Disk Access");
 }
 
 // ssh COMMAND: what it's given on stdin reaches the command in the VM whole (the check that the key works takes none).
@@ -329,13 +376,15 @@ const agents = path.join(HOME, "Library", "LaunchAgents");
 {
   const GHOME = path.join(HOME, "guest");
   const DIR = path.join(GHOME, "dev", "agentbook");
+  const DAEMONS = path.join(GHOME, "LaunchDaemons");
+  fs.mkdirSync(DAEMONS, { recursive: true });
   fs.mkdirSync(path.join(DIR, "bin"), { recursive: true });
   fs.writeFileSync(path.join(DIR, "bin", "agentbook"), `#!/bin/bash\necho "agentbook $*" >> "$FAKE_STATE/log"\n[ "$1" = stop ] && rm -f "$FAKE_STATE/first-run" "$FAKE_STATE/loaded-local.agentbook.webui"\nexit 0\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(DIR, ".env"), "AGENTBOOK_SECRET_KEY=k\nAGENTBOOK_SERVER_URL=https://old.example\n");
   fs.mkdirSync(path.join(GHOME, "Library", "LaunchAgents"), { recursive: true });
   fs.writeFileSync(path.join(GHOME, "Library", "LaunchAgents", "local.agentbook.webui.plist"), "");
   fs.writeFileSync(path.join(STATE, "log"), "");
-  const guest = (...args: string[]) => spawnSync("bash", [path.resolve(TEST, "..", "scripts", "sandbox-guest.sh"), ...args], { env: { ...env, HOME: GHOME, AGENTBOOK_DIR: DIR }, encoding: "utf8" });
+  const guest = (...args: string[]) => spawnSync("bash", [path.resolve(TEST, "..", "scripts", "sandbox-guest.sh"), ...args], { env: { ...env, HOME: GHOME, AGENTBOOK_DIR: DIR, AGENTBOOK_SANDBOX_DAEMONS: DAEMONS }, encoding: "utf8" });
   const dotenv = () => fs.readFileSync(path.join(DIR, ".env"), "utf8");
 
   assert.equal(guest("signed-in").status, 1);
@@ -369,22 +418,59 @@ const agents = path.join(HOME, "Library", "LaunchAgents");
   assert.equal(lines(/^agentbook stop/).length, 2, "and leaves it be once it's signed in");
   console.log("PASS  start starts agentbook again when it's still on its first-run page after a login");
 
-  // The dev folder: in the LaunchAgent's environment, which agentbook takes when it's started again.
-  const plist = path.join(GHOME, "Library", "LaunchAgents", "local.agentbook.webui.plist");
-  const shared = path.join(GHOME, "My Shared Files", "dev");
+  // The Mac's folder, mounted over NFS by a LaunchDaemon, now and at each start; another one in its place unmounts
+  // the first; unmount takes it out.
+  const shared = path.join(GHOME, "Volumes", "dev");
   fs.mkdirSync(shared, { recursive: true });
-  const clones = guest("clones", shared);
+  const daemon = path.join(DAEMONS, "local.agentbook-sandbox.share.plist");
+  const arg = (file: string, key: string) => spawnSync("plutil", ["-extract", key, "raw", "-o", "-", file], { encoding: "utf8" }).stdout.trim();
+  const mounts = () => (fs.existsSync(path.join(STATE, "mounts")) ? fs.readFileSync(path.join(STATE, "mounts"), "utf8") : "");
+  const mounted = guest("mount", "/Volumes/External/dev", shared);
+  assert.equal(mounted.status, 0, mounted.stderr);
+  assert.match(mounted.stdout, /the Mac's \/Volumes\/External\/dev is on .* over NFS/);
+  assert.deepEqual([arg(daemon, "ProgramArguments.0"), arg(daemon, "ProgramArguments.3"), arg(daemon, "ProgramArguments.4")], ["/bin/sh", "/Volumes/External/dev", shared]);
+  assert.match(arg(daemon, "ProgramArguments.5"), /actimeo=1.*nonegnamecache/, "it looks again at what the Mac changes");
+  assert.match(arg(daemon, "ProgramArguments.2"), /route -n get default.*\/sbin\/mount_nfs/, "from the VM's gateway, the Mac");
+  assert.equal(mounts(), `192.168.64.1:/Volumes/External/dev on ${shared} (nfs, nodev, nosuid)\n`);
+  assert.equal(guest("mount", "/Volumes/External/other", shared).status, 0);
+  assert.ok(lines(/^umount /).length === 1 && mounts() === `192.168.64.1:/Volumes/External/other on ${shared} (nfs, nodev, nosuid)\n`, "the other folder in its place");
+  assert.equal(guest("unmount", shared).status, 0);
+  assert.ok(!fs.existsSync(daemon) && mounts() === "", "the daemon and its mount are gone");
+  assert.equal(guest("mount", "/Volumes/External/dev", shared).status, 0);
+  // Lume's own folder, always mounted, holds a folder of the Mac's only when the VM was started with one in it.
+  const lumeShares = path.join(GHOME, "My Shared Files");
+  fs.mkdirSync(path.join(lumeShares, ".lume-live-share"), { recursive: true });
+  const lumeShare = () => spawnSync("bash", [path.resolve(TEST, "..", "scripts", "sandbox-guest.sh"), "lume-share"], { env: { ...env, HOME: GHOME, AGENTBOOK_SANDBOX_LUME_SHARES: lumeShares } }).status;
+  assert.equal(lumeShare(), 1);
+  fs.mkdirSync(path.join(lumeShares, "dev"));
+  assert.equal(lumeShare(), 0);
+  console.log("PASS  the guest mounts the Mac's folder over NFS with a LaunchDaemon, and takes it out again");
+
+  // The dev folder: in the LaunchAgent's environment, which agentbook takes when it's started again. On NFS,
+  // launchd doesn't start it at login: it starts in the desktop session from SSH, with the VM user's password.
+  const plist = path.join(GHOME, "Library", "LaunchAgents", "local.agentbook.webui.plist");
+  const withPw = (...args: string[]) => spawnSync("bash", [path.resolve(TEST, "..", "scripts", "sandbox-guest.sh"), ...args], { env: { ...env, HOME: GHOME, AGENTBOOK_DIR: DIR, AGENTBOOK_SANDBOX_DAEMONS: DAEMONS }, encoding: "utf8", input: "lume\n" });
+  const clones = withPw("clones", shared);
   assert.equal(clones.status, 0, clones.stderr);
-  const cloneDir = () => spawnSync("plutil", ["-extract", "EnvironmentVariables.AGENTBOOK_CLONE_DIR", "raw", "-o", "-", plist], { encoding: "utf8" }).stdout.trim();
+  const cloneDir = () => arg(plist, "EnvironmentVariables.AGENTBOOK_CLONE_DIR");
   assert.equal(cloneDir(), shared);
+  assert.equal(arg(plist, "RunAtLoad"), "false", "launchd doesn't start it at login");
   assert.equal(lines(/^agentbook stop/).length, 3, "started again, to take it");
-  assert.match(guest("status").stdout, new RegExp(`dev folder: ${shared}, shared in from the Mac`));
+  assert.match(lines(/^launchctl asuser /).at(-1) ?? "", new RegExp(`^launchctl asuser ${os.userInfo().uid} sudo -u ${os.userInfo().username} env PATH=.+ AGENTBOOK_CLONE_DIR=${shared} ${DIR}/bin/agentbook webui --no-open$`), "in the user's desktop session, on the folder");
+  fs.rmSync(path.join(STATE, "loaded-local.agentbook.webui"));
+  const noPw = guest("start");
+  assert.equal(noPw.status, 1);
+  assert.match(noPw.stderr, /takes the VM user's password/);
+  assert.equal(withPw("start").status, 0);
+  assert.match(guest("status").stdout, new RegExp(`dev folder: ${shared}, the Mac's /Volumes/External/dev, over NFS`));
   assert.equal(guest("clones", shared).status, 0);
   assert.equal(lines(/^agentbook stop/).length, 3, "the same folder restarts nothing");
   assert.equal(guest("share-seen", shared).status, 0);
   assert.equal(guest("share-seen", path.join(GHOME, "nope")).status, 1);
-  assert.equal(guest("clones", "off").status, 0);
+  assert.equal(withPw("clones", "off").status, 0);
   assert.equal(cloneDir(), "");
+  assert.equal(arg(plist, "RunAtLoad"), "true");
+  assert.equal(arg(plist, "ProgramArguments.0"), path.join(DIR, "bin", "agentbook"));
   assert.match(fs.readFileSync(plist, "utf8"), /<key>PATH<\/key>/);
   assert.match(guest("status").stdout, new RegExp(`dev folder: ${GHOME}/dev`));
   console.log("PASS  the guest gives agentbook its dev folder through the LaunchAgent, restarting it only when it changes");

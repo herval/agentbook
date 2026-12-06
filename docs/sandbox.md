@@ -88,24 +88,35 @@ have on the Mac instead, share their folder:
 agentbook-sandbox share ~/dev
 ```
 
-The VM starts again with that folder in it, read-write, at `/Volumes/My Shared Files/dev`, and agentbook there takes it
-for its dev folder (`AGENTBOOK_CLONE_DIR`, in its LaunchAgent): it lists the checkouts in it when you pick a workspace,
-and clones into it. Files the VM writes there are yours on the Mac. `create --share DIR` does the same from the start,
-and `share off` takes the folder out again, restarting the VM. One folder at a time. agentbook's own install in the VM
-stays in its `~/dev/agentbook`, apart from any checkout of agentbook in the shared folder.
+The Mac exports that folder over NFS to the VM's network only, and the VM mounts it, read-write, at
+`/Volumes/dev`, now and at each of its starts. agentbook there takes it for its dev folder
+(`AGENTBOOK_CLONE_DIR`, in its LaunchAgent): it lists the checkouts in it when you pick a workspace, and clones into
+it. Files the VM writes there are yours on the Mac, and files you change on the Mac (a `git pull` there, say) show in
+the VM within a second. `create --share DIR` does the same from the start, and `share off` takes the folder out again.
+One folder at a time. agentbook's own install in the VM stays in its `~/dev/agentbook`, apart from any checkout of
+agentbook in the shared folder.
 
-A folder on an external drive takes one more thing for `autostart`: macOS lets a job that launchd starts read an
-external drive only if its program may. `autostart on` asks launchd which of the Mac's shells may read the shared
-folder and runs that one. If none may, it says so: give `/bin/bash` Full Disk Access (System Settings › Privacy &
-Security), then run `autostart on` again. If the drive isn't up yet when you log in, autostart waits for it, up to ten
-minutes, and starts nothing without it.
+`share` asks for your password once (sudo), to add the folder to `/etc/exports` and start `nfsd`. A folder on an
+external drive takes one more thing: macOS lets `nfsd` read an external drive only with Full Disk Access. `share` says
+so when it's missing: in System Settings › Privacy & Security › Full Disk Access, click +, press ⌘⇧G, type
+`/sbin/nfsd`, open it and turn it on, then run `share` again. If the drive or `nfsd` isn't up when the VM starts, the
+VM keeps trying for 20 minutes, and agentbook there waits up to 5 for the folder.
+
+With a folder shared in, the Mac starts agentbook in the VM, over SSH into the VM user's desktop session: `start`,
+`autostart` and the tunnel's job do it once the VM is up. macOS in the VM keeps what launchd starts there off a
+network folder unless that very program has Full Disk Access (node, and each version of Claude Code), while what's
+started over SSH may read it.
+
+It isn't Lume's own folder sharing (virtio-fs) because macOS in the VM never looks again at a file it read through
+that: one changed on the Mac reads as its old size and bytes there, or fails with an I/O error, until the VM restarts.
 
 ## How it's put together
 
 **In the VM.** The image's user, `lume`, logs in to the VM's screen by itself when it starts: `create` turns
 automatic login on, and restarts the VM once for it. Its LaunchAgent
 `local.agentbook.webui` then runs `agentbook webui --no-open`: agentbook runs in that desktop session, where Claude
-Code can read its login from the keychain, which it couldn't if started over SSH. Its log is
+Code can read its login from the keychain, which it couldn't if started over SSH on its own. (With a folder shared in,
+the Mac starts it in that session over SSH instead, with `launchctl asuser`.) Its log is
 `~/Library/Logs/agentbook-webui.log`, next to agentbook's own in `~/.agentbook`. The page listens on the VM's loopback
 only, at 4310, and knows its tailnet address from `AGENTBOOK_SERVER_URL` in `~/dev/agentbook/.env`, which `serve`
 sets. SSH takes keys only (`/etc/ssh/sshd_config.d/010-agentbook-sandbox.conf`), so nothing else on the Mac's VM
@@ -131,7 +142,8 @@ agents on your Mac. What it can still reach:
 - **What you give it.** Claude Code's login, and any token you put in the VM (a GitHub one, say), are there for the
   agents in it to use.
 - **The folder you share.** Its agents can read, change and delete anything in it, including the checkouts that other
-  agents on the Mac work on, and what you keep in them (a `.env` with keys, say).
+  agents on the Mac work on, and what you keep in them (a `.env` with keys, say). It's exported to the Mac's whole VM
+  network, so any other VM on the Mac can mount it too.
 - **Your agentbook.** It's a machine on your account: it sends its threads to your pages, and your pages can ask it to
   run things, through its gate, as any of your machines.
 - **Its screen.** While the VM runs, Lume serves its screen over VNC on every interface of the Mac, with a password
@@ -144,7 +156,8 @@ agents on your Mac. What it can still reach:
 - **`login` or `start` says `lume` isn't logged in to the VM's screen**: open `vnc`, log in as `lume` (password `lume`),
   and turn on automatic login for it in System Settings › Users & Groups. Then run the command again.
 - **`serve` says the port is taken** by another Tailscale Serve route or something on the Mac: `serve --port N`.
-- **`start` says the shared folder isn't there**: its drive isn't connected or mounted yet. Connect it, or
-  `share off` to start without it.
+- **The shared folder is empty in the VM**: its drive wasn't up, or `nfsd` couldn't read it. `agentbook-sandbox
+  status` says which; `share DIR` again fixes the export, and the VM's own log of its mounts is
+  `/var/log/agentbook-sandbox-share.log`.
 - **The page doesn't answer** on the tailnet: `agentbook-sandbox status`. If the VM runs but the page doesn't,
   `agentbook-sandbox ssh 'tail -n 40 ~/Library/Logs/agentbook-webui.log'` says why.
