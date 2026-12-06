@@ -260,6 +260,17 @@ try {
   }
   check(afterImport, "clicking \"Bring in 3 threads\" exits onboarding, shows the sidebar, and brings the threads into the feed");
   await tab2.shot("after-import-desktop");
+
+  // ---------- 3. Its last word, dismissed on one page, is gone from every page ----------
+  const said = await until(() => tab2.js('(() => { const b = [...document.querySelectorAll(".ob-done button")].find((x) => x.textContent.trim() === "Dismiss"); return b && document.querySelector(".ob-done").textContent.includes("Brought in") ? (b.click(), true) : null; })()'), 30e3);
+  check(said, "once they're in, the card says so, with a Dismiss");
+  check(await until(() => tab2.js('!document.querySelector(".ob-done") || null')), "Dismiss takes it away");
+  // Another page of yours (another address, browser or phone) remembers nothing of this one's.
+  check(await until(() => tab2.js('fetch("/api/history?machine=fresh-imp").then((r) => r.json()).then((h) => !!h.progress?.seen || null)'), 15e3), "the machine is told it was dismissed");
+  await tab2.js('Object.keys(localStorage).filter((k) => k.startsWith("agentbook.welcome.")).forEach((k) => localStorage.removeItem(k)); location.reload(); true');
+  await sleep(500);
+  const fresh = await until(() => tab2.js('!!document.querySelector(".nav--top") && document.body.textContent.includes("Fix auth redirect") || null'), 20e3);
+  check(fresh && !(await tab2.js('!!document.querySelector(".ob-done")')), "and it stays away on a page that never saw it dismissed: the machine stopped saying it");
 } finally {
   ws?.close();
   try {

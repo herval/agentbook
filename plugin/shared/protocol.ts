@@ -584,6 +584,9 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // `days` days (0: nothing, null: all of it), less the agents and folders left out; and, for the agents left on,
   // agentbook's plugin in Claude Code and its tools in Codex. It runs on the machine, which counts days in its own time.
   "history.pick": { steer: true, now: true, expires: 600e3, fields: { days: { type: "number", nullable: true }, "out_agents?": ARR(S(40), 20), "out_folders?": ARR(S(4096), 500, 512 * 1024), "codex_tools?": B, "claude_plugin?": B } },
+  // Its person dismissed the card's last word (that its past came in), on any of their pages: the machine stops
+  // saying it, on all of them. It waits for a machine that's off as long as the card would say it.
+  "history.seen": { steer: true, expires: 86400e3, fields: {} },
 };
 
 /* ---------- reads: what only the machine knows ---------- */

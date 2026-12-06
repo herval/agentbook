@@ -42,7 +42,7 @@ export function isOnboarding(machines: MachineRow[] | undefined): boolean {
 
 // Optimistically move a machine out of "pending" as soon as POST /api/history succeeds, then refresh chrome from the
 // server so onboarding exits immediately with no flicker.
-function markMachinePicked(machine: string, next: "importing" | "imported") {
+function markMachinePicked(machine: string, next: "importing" | "imported" | "picked") {
   setApp((s) => {
     if (!s.data?.machines) return {};
     return { data: { ...s.data, machines: s.data.machines.map((m) => (m.name === machine ? { ...m, history: next } : m)) } };
@@ -194,8 +194,16 @@ function WelcomeCard({ machine, here, online, first, fullscreen = false }: { mac
   }
   const p = h.progress;
   if (!h.pending && p) {
-    if (p.finished && dismissed === p.started) return null;
-    return <Progress h={h} onDismiss={() => setDismissed(p.started)} />;
+    if (p.finished && (p.seen || dismissed === p.started)) return null;
+    // Gone here at once; the machine is told, so it's gone from your other pages too (this browser remembers it as
+    // well, for a machine whose agentbook-cli doesn't know to take it yet).
+    const dismiss = () => {
+      setDismissed(p.started);
+      void post("/api/history/seen", { machine })
+        .then((r) => r.ok && markMachinePicked(machine, "picked"))
+        .catch(() => {});
+    };
+    return <Progress h={h} onDismiss={dismiss} />;
   }
   if (!h.pending) return null;
   return <Pick h={h} rt={rt} machine={machine} here={here} first={first} fullscreen={fullscreen} name={name} username={me?.username || ""} onPicked={load} />;

@@ -14,7 +14,7 @@ import type { PastSession, Runtime } from "./runtimes/runtime.ts";
 
 // How long a listing is kept: the card asks again every few seconds while the past comes in.
 const LIST_MS = 60e3;
-// How long the card says the past came in, once it has.
+// How long the card says the past came in, once it has, unless its person dismisses it first (on any of their pages).
 const SAID_MS = 86400e3;
 
 interface Saved {
@@ -22,6 +22,7 @@ interface Saved {
   picked: Record<string, string[]>;
   finished?: string | null;
   error?: string | null;
+  seen?: string | null;
 }
 
 export interface HistoryOpts {
@@ -136,7 +137,7 @@ export function createHistory({ machine, dir, state, gate, runtimes, changed, lo
       total += ids.length;
       done += d;
     }
-    return { total, done, by, started: s.started, finished: s.finished || null, error: s.error || null };
+    return { total, done, by, started: s.started, finished: s.finished || null, error: s.error || null, seen: s.seen || null };
   }
 
   // Where the welcome card stands for this machine's row on the page.
@@ -144,8 +145,19 @@ export function createHistory({ machine, dir, state, gate, runtimes, changed, lo
     if (pending()) return "pending";
     const s = saved();
     if (s && !s.finished) return "importing";
-    if (s?.finished && Date.now() - Date.parse(s.finished) < SAID_MS) return "imported";
+    if (s?.finished && !s.seen && Date.now() - Date.parse(s.finished) < SAID_MS) return "imported";
     return pick() ? "picked" : undefined;
+  }
+
+  // Its person dismissed the card's last word: it isn't said again, on any of their pages. Only once it came in.
+  function seen() {
+    const s = saved();
+    if (!s?.finished) return { seen: null };
+    if (!s.seen) {
+      save({ ...s, seen: new Date().toISOString() });
+      changed();
+    }
+    return { seen: saved()?.seen || null };
   }
 
   // The person picked: the last `days` days (0: none, null: all), less the agents and folders left out. What's in
@@ -200,7 +212,7 @@ export function createHistory({ machine, dir, state, gate, runtimes, changed, lo
     if (s && !s.finished && !bringing) bring(s.picked);
   }
 
-  return { read, choose, standing, resume, progress };
+  return { read, choose, standing, seen, resume, progress };
 }
 
 // Whether a folder is one of those left out, or in one.

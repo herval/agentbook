@@ -168,6 +168,10 @@ try {
   from.setDate(from.getDate() - 6);
   check(after.history_pick?.from === from.toISOString() && after.history_from === from.toISOString(), "gate.json keeps the pick, its range starting at midnight 6 days back, here");
   check((await until(async () => ((await json(`${PAGE}/api/machines/freshbox`)).body.history === "imported" ? true : null), 15e3)) === true, "and the machine's row says it came in, for the card's last word");
+  const seen = await json(`${PAGE}/api/history/seen`, { method: "POST", headers: { "content-type": "application/json", origin: PAGE }, body: JSON.stringify({ machine: "freshbox" }) });
+  check(seen.status === 200 && seen.body.seen, `dismissing that last word tells the machine (${seen.status} ${JSON.stringify(seen.body)})`);
+  check((await until(async () => ((await json(`${PAGE}/api/machines/freshbox`)).body.history === "picked" ? true : null), 15e3)) === true, "which stops saying it, so no page of yours shows it again");
+  check((await json(`${PAGE}/api/history?machine=freshbox`)).body.progress?.seen === seen.body.seen, "and its read says when it was dismissed");
   const twice = await json(`${PAGE}/api/history`, { method: "POST", headers: { "content-type": "application/json", origin: PAGE }, body: JSON.stringify({ machine: "freshbox", days: 1.5 }) });
   check(twice.status === 400, "a range that isn't whole days is refused");
 } finally {

@@ -3304,6 +3304,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
 
   // The welcome card's (history.ts).
   reads["read.history"] = () => history.read();
+  commands["history.seen"] = () => history.seen();
   commands["history.pick"] = async ({ days, out_agents = [], out_folders = [], codex_tools, claude_plugin }) => {
     if (days !== null && !(Number.isInteger(days) && days >= 0 && days <= 36500)) return no(400, "Pick a number of days, or all of them.");
     const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : []);

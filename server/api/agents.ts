@@ -39,6 +39,13 @@ route("POST", "/api/history", async (req, res, { query }) => {
   if (!relay.online(D)) return fail(res, 503, `${D.name} is off. Pick once it is back.`);
   await steer(req, res, D, "history.pick", { days: b.days, out_agents: strings(b.out_agents, 20, 40), out_folders: strings(b.out_folders, 500, 4096), codex_tools: b.codex_tools === true, claude_plugin: b.claude_plugin === true });
 });
+// The card's last word dismissed: told to the machine, which says it, so it's gone from every page of yours.
+route("POST", "/api/history/seen", async (req, res, { query }) => {
+  const b = await readBody<{ machine?: string }>(req);
+  const D = deviceFor(req, query.get("machine") || b.machine);
+  if (!D) return fail(res, 403, "Only a machine's owner can dismiss its card.");
+  await steer(req, res, D, "history.seen", {});
+});
 route("POST", "/api/agents", async (req, res, { query }) => {
   const b = await readBody<{ machine?: string; kind?: string; name?: string; config_dir?: string }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);

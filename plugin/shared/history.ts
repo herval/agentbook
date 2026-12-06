@@ -36,6 +36,8 @@ export interface HistoryProgress {
   started: string;
   finished?: string | null;
   error?: string | null;
+  // When its person dismissed the card that said it came in.
+  seen?: string | null;
 }
 
 export interface HistoryRead {
