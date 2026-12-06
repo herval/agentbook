@@ -61,7 +61,7 @@ import { serversIn } from "./ports.ts";
 import { createRuns } from "./runs.ts";
 import { createTerminals } from "./terminals.ts";
 import { installedByClaude } from "./uninstall.ts";
-import { checkMain, installOf, mainSaid, maybeUpdate, updateInfo, updateMode, updateState } from "./update.ts";
+import { MAIN_CHECK_MS, checkMain, installOf, mainAhead, mainSaid, maybeUpdate, runningCommit, updateInfo, updateMode, updateState, updateTrack } from "./update.ts";
 import { newestOf } from "../shared/versions.ts";
 import { createGroupFiles } from "./group-files.ts";
 import { forgetLeftovers } from "./leftovers.ts";
@@ -212,6 +212,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   let owner = null; // whose machine this is, as its server says: { username }
   let latest = null; // the newest agentbook-cli, if its server says (setLatest)
   const INSTALL = installOf(); // how this agentbook-cli got here, which is whether and how it updates itself
+  // The commit it runs, as its checkout has it now (a clone's): what a machine that follows main tells apart by.
+  const COMMIT = runningCommit(INSTALL);
   // The newest there is: its server's word, or main's in the repo it was installed from, as last asked (checkMain).
   const newest = () => newestOf(latest, mainSaid(INSTALL));
 
@@ -1170,7 +1172,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // here may ask whether it's there and which version it is; with its server elsewhere, where its folder is, its pid,
   // its name and how far its log is go only to a caller with the key. With its server here, every route takes anyone
   // here, so its health says it all, as before.
-  route("GET", "/api/health", (req, res) => ok(res, { ok: true, name: "agentbook", cli: true, version: VERSION, ...(!hosted() || localKeyOk(req) ? { home: HOME, seq: state.seq, machine: MACHINE, pid: process.pid, root: PLUGIN_ROOT, ...(page() ? { page: page() } : {}) } : {}) }));
+  route("GET", "/api/health", (req, res) => ok(res, { ok: true, name: "agentbook", cli: true, version: VERSION, ...(!hosted() || localKeyOk(req) ? { home: HOME, seq: state.seq, machine: MACHINE, pid: process.pid, root: PLUGIN_ROOT, ...(COMMIT ? { commit: COMMIT } : {}), ...(page() ? { page: page() } : {}) } : {}) }));
   // What only agentbook-cli on this machine may do through these routes (OK a command, pair OpenClaw) needs the key
   // in its folder (cli/local.key, this user's alone): other local processes reach loopback too, a routine's code
   // among them, and it can't read that file.
@@ -1265,6 +1267,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // A machine that updates itself says so in status, and tells its sessions nothing: there's nothing for them to do.
   // One that tried and couldn't says why, with how to do it by hand.
   const updateNote = ({ session = false } = {}) => {
+    const ahead = mainAhead(INSTALL, COMMIT);
+    if (ahead) {
+      // One that follows main: by commit, which main's share versions.
+      const u = updateInfo({ install: INSTALL });
+      const which = `main has ${ahead.commit.slice(0, 7)} (agentbook-cli ${ahead.version}), and this machine runs ${(COMMIT || "?").slice(0, 7)}.`;
+      if (u.mode === "auto" && u.state !== "failed") return session ? {} : { update: `${which} ${u.state === "updating" ? "It's updating now." : "It updates itself once no agent is mid-turn."}` };
+      return { update: `${which}${u.state === "failed" ? ` It tried to update itself and couldn't: ${u.error}` : ""} To update: agentbook-cli update` };
+    }
+    if (updateTrack(INSTALL) === "main") return {};
     const latest = newest();
     if (!latest || !VERSION || !olderVersion(VERSION, latest)) return {};
     const u = updateInfo({ latest, install: INSTALL });
@@ -3725,12 +3736,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // A newer agentbook-cli than this, as its server says or main has: an update starts, when this machine updates
   // itself and no agent is mid-turn (update.ts). Asked again with each poll of its server; with none polling (a
   // machine with no page of its own), a minute on while it waits for a quiet moment.
+  // One that follows main goes by main's newest commit, as last asked, and not by versions its server says.
   let againAt: NodeJS.Timeout | null = null;
   function considerUpdate() {
-    const v = newest();
-    if (!v || !VERSION || !olderVersion(VERSION, v)) return;
+    const main = updateTrack(INSTALL) === "main";
+    const ahead = main ? mainAhead(INSTALL, COMMIT) : null;
+    const v = main ? ahead?.version : newest();
+    if (!v || (main ? !ahead : !VERSION || !olderVersion(VERSION, v))) return;
     try {
-      const why = maybeUpdate({ latest: v, busy: () => machineBusy({ openTerminals: false }), log, started: Date.parse(STARTED_AT) });
+      const why = maybeUpdate({ latest: v, commit: ahead?.commit || null, busy: () => machineBusy({ openTerminals: false }), log, started: Date.parse(STARTED_AT) });
       if (why === "busy" && !againAt) againAt = setTimeout(() => ((againAt = null), considerUpdate()), 60e3).unref();
     } catch (e) {
       log(`agentbook: couldn't start its update: ${e.message}`);
@@ -3741,14 +3755,33 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // where it isn't asked.
   async function checkUpdates({ within }: { within?: number } = {}) {
     const before = updateState().checked?.at;
-    const c = await checkMain({ install: INSTALL, ...(within != null ? { within } : {}) }).catch((e) => (log(`agentbook: couldn't check release tags: ${e.message}`), null));
+    const what = updateTrack(INSTALL) === "main" ? "main" : "release tags";
+    const c = await checkMain({ install: INSTALL, ...(within != null ? { within } : {}) }).catch((e) => (log(`agentbook: couldn't check ${what}: ${e.message}`), null));
     if (c && c.at !== before) {
-      if (c.error) log(`agentbook: couldn't check release tags: ${c.error}`);
+      if (c.error) log(`agentbook: couldn't check ${what}: ${c.error}`);
       pageChanged();
     }
     considerUpdate();
+    followMain();
     return c;
   }
+  // A machine that follows main asks it every MAIN_CHECK_MS, since nothing tells it main moved: GitHub can't reach
+  // it, and its pages don't know what was pushed. Only while it follows main (`agentbook-cli update main`): the next
+  // ask is set after each one, so going back to releases ends it, and `update main` (or a check) starts it again.
+  let mainAt: NodeJS.Timeout | null = null;
+  function followMain() {
+    if (mainAt || updateTrack(INSTALL) !== "main") return;
+    mainAt = setTimeout(() => {
+      mainAt = null;
+      void checkUpdates({ within: Math.max(1000, MAIN_CHECK_MS() - 5000) });
+    }, MAIN_CHECK_MS()).unref();
+  }
+  // `agentbook-cli update main|releases` here: ask what it now follows, now.
+  route("POST", "/api/local/update/check", (req, res) => {
+    if (!localKeyOk(req)) return fail(res, 403, "Only agentbook-cli on this machine asks this.");
+    void checkUpdates({ within: 0 });
+    ok(res, { asking: true });
+  });
   // Whether a newer agentbook is out, asked of main now if it wasn't in the last `within` ms (the page's Updates
   // card asks as it opens, and with Check now), and where this machine stands.
   // Within 15 s of the last ask it gives that answer, so pressing Check again doesn't fetch each time.
@@ -3765,13 +3798,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // Its owner's Update, from this machine's page: go to that version now, without waiting for a quiet moment, as
   // they asked. It says only a version: the code comes from main, as with any update (update.ts). A machine
   // whose updates are off takes none from its page, and `auto` turns them on from now on, signed as this is.
-  commands["cli.update"] = async ({ to, auto }) => {
+  // One that follows main goes to main's newest commit as it last found it (`commit`, the page's word of which, is
+  // only checked against what it runs).
+  commands["cli.update"] = async ({ to, commit, auto }) => {
     if (!isVersion(to)) return no(400, "That isn't a version.");
     if (INSTALL.kind === "none") return no(409, `${MACHINE}'s agentbook-cli isn't updated from here: ${INSTALL.why}.`);
     if (updateMode() === "off") return no(409, `Updates are off on ${MACHINE}, which only someone at it changes: agentbook-cli update auto.`);
     if (auto) gate.agree({ update: "auto" });
-    if (!VERSION || !olderVersion(VERSION, to)) return { started: false, current: VERSION };
-    const why = maybeUpdate({ latest: to, asked: true, log });
+    const main = updateTrack(INSTALL) === "main";
+    const ahead = main ? mainAhead(INSTALL, COMMIT) : null;
+    if (main ? !ahead || commit === COMMIT : !VERSION || !olderVersion(VERSION, to)) return { started: false, current: VERSION, ...(COMMIT ? { commit: COMMIT } : {}) };
+    const why = main ? maybeUpdate({ latest: ahead.version, commit: ahead.commit, asked: true, log }) : maybeUpdate({ latest: to, asked: true, log });
     uplink?.infoChanged();
     if (why === "updating") return no(409, "It's updating already.");
     if (why === "bad") return no(409, `${to} was tried on ${MACHINE} and didn't work, so it isn't tried again from here. At the machine: agentbook-cli update ${to}.`);
@@ -4606,7 +4643,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     retire();
     // What its person picked from before, still coming in when it stopped.
     setTimeout(() => history.resume(), 5000).unref();
-    // What main has now, once it's settled in.
+    // What main has now (or its newest release tag), once it's settled in. One following main asks again from then on.
     setTimeout(() => checkUpdates(), Number(process.env.AGENTBOOK_UPDATE_CHECK_START_MS || 20e3)).unref();
     // The work of the last two weeks' posts, for a server that doesn't have it yet.
     if (uplink) setTimeout(() => work.backfill(), 3000).unref();

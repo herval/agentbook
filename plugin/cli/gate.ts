@@ -112,6 +112,8 @@ export interface GateSettings {
   codex_tools?: boolean;
   private_terminals?: boolean;
   update?: string;
+  // Which commits it updates to: release tags (the default), or main's newest (update.ts, updateTrack).
+  update_track?: string;
   hubs?: Hubs;
 }
 // A post's own folders and the files it touched, or `elsewhere` for one whose files are on another machine;

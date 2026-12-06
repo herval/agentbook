@@ -250,7 +250,9 @@ function PasskeysBox({ keys: k, reload }: { keys: Passkeys | null; reload: () =>
 // The agentbook each machine of yours runs, and Update where a newer one is out. A machine asks the repo it was
 // installed from what main has (plugin/cli/update.ts): opening this card has each one that's on ask again, if it
 // last did over 10 minutes ago, and Check asks now. Update is signed like any command that runs something there.
+// One that follows main (`agentbook-cli update main` there) is told apart by commit, as main's commits share versions.
 const UPDATE_FRESH_MS = 10 * 60e3;
+const mainOf = (u?: { track?: string } | null) => u?.track === "main";
 function UpdatesBox() {
   const all = useApp((s) => s.data?.machines);
   const machines = (all || []).filter((m) => m.mine).sort((a, b) => Number(!!b.here) - Number(!!a.here) || a.name.localeCompare(b.name));
@@ -274,6 +276,7 @@ function UpdatesBox() {
       const u = d.update;
       if (!r.ok) toast(d.error || `Couldn't ask ${name}.`);
       else if (u?.checked?.error) toast(`${name} couldn't check: ${u.checked.error}`);
+      else if (mainOf(u)) toast(u?.state === "behind" ? `main has ${(u.head || "").slice(0, 7)} for ${name}.` : `${name} runs main's newest commit.`);
       else toast(u?.state === "behind" ? `agentbook ${u.to} is out for ${name}.` : `${name} has the newest agentbook.`);
     });
   const update = (name: string) =>
@@ -290,7 +293,8 @@ function UpdatesBox() {
         <ul className="rows">
           {machines.map((m) => {
             const u = m.update;
-            const to = u?.to || "";
+            const main = mainOf(u);
+            const to = main && u?.head ? `main's ${u.head.slice(0, 7)}` : u?.to || "";
             // Update only where it takes one from here; Check wherever it asks main at all.
             const can = !!m.online && (u?.mode === "auto" || u?.mode === "ask");
             const asks = !!m.online && !!u && u.mode !== "none";
@@ -315,12 +319,12 @@ function UpdatesBox() {
                   actions={button("Try again", () => update(m.name), true)}
                 />
               );
-            } else if (u.state === "behind" && u.mode === "off") say = <>{to} is out. Updates are off on it: <code>agentbook-cli update auto</code> there turns them on.</>;
+            } else if (u.state === "behind" && u.mode === "off") say = <>{main ? `main has ${to.replace(/^main's /, "")}` : `${to} is out`}. Updates are off on it: <code>agentbook-cli update auto</code> there turns them on.</>;
             else if (u.state === "behind") {
-              say = `${to} is out${u.mode === "auto" ? ": it updates itself once no agent is mid-turn" : ""}.`;
+              say = `${main ? `main has ${to.replace(/^main's /, "")}` : `${to} is out`}${u.mode === "auto" ? ": it updates itself once no agent is mid-turn" : ""}.`;
               act = button(`Update to ${to}`, () => update(m.name), true);
             } else {
-              say = ["Up to date", checked, u.mode === "off" ? "updates are off on it" : u.mode === "ask" ? "it updates when you say" : ""].filter(Boolean).join(", ") + ".";
+              say = [main ? "Up to date with main" : "Up to date", checked, u.mode === "off" ? "updates are off on it" : u.mode === "ask" ? "it updates when you say" : ""].filter(Boolean).join(", ") + ".";
               act = button("Check now", () => check(m.name), false, asks);
             }
             return (
@@ -330,7 +334,7 @@ function UpdatesBox() {
                 </span>
                 <span>
                   <b>
-                    {m.name} {m.cli ? <code>v{m.cli.replace(/^v/, "")}</code> : null}
+                    {m.name} {m.cli ? <code>v{m.cli.replace(/^v/, "")}{main && u?.commit ? ` · main ${u.commit.slice(0, 7)}` : ""}</code> : null}
                   </b>
                   {(!m.online || say) && (
                     <small>

@@ -4,7 +4,7 @@ import * as boat from "../integrations/connectors/boat.ts";
 import { MACHINE_KINDS, providerOf } from "../integrations/connectors/machines.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import { cliLatest } from "../config.ts";
-import { newestOf } from "../../plugin/shared/versions.ts";
+import { isVersion, newestOf } from "../../plugin/shared/versions.ts";
 import { machineName, seatNameOk } from "../../plugin/shared/ids.ts";
 import type { Device } from "../relay.ts";
 import type { Box, BoxMember } from "../../plugin/shared/types.ts";
@@ -93,15 +93,18 @@ route("GET", "/api/machines/:name/update", async (req, res, { params, query }) =
 // Update a machine's agentbook-cli now, to the newest there is: this server's word (cli-latest), or main's, as the
 // machine last found it. Its owner's command, signed like any that runs something there. Only the version goes: the
 // machine pulls main from the repo it was cloned from itself. `auto`: and it updates by itself from now on.
+// One that follows main goes to main's newest commit as it found it, which `commit` names (its versions repeat).
 route("POST", "/api/machines/:name/update", async (req, res, { params }) => {
   const D = deviceFor(req, params.name);
   if (!D) return fail(res, 404, "No such machine of yours.");
-  const said = relay.infoOf(D).machine?.update as { state?: string; to?: string } | undefined;
-  const to = newestOf(cliLatest(), said?.state === "behind" || said?.state === "failed" ? said.to : null);
+  const said = relay.infoOf(D).machine?.update as { state?: string; to?: string; track?: string; head?: string } | undefined;
+  const ahead = said?.state === "behind" || said?.state === "failed";
+  const main = said?.track === "main";
+  const to = main ? (ahead && isVersion(said.to) ? said.to : null) : newestOf(cliLatest(), ahead ? said.to : null);
   if (!to) return fail(res, 409, `${D.name} hasn't heard of a newer agentbook.`);
   if (!relay.online(D)) return fail(res, 409, `${D.name} is off: it updates once it's back on.`);
   const b = await readBody<{ auto?: boolean }>(req);
-  await steer(req, res, D, "cli.update", { to, ...(b?.auto === true ? { auto: true } : {}) }, { wait: 15e3 });
+  await steer(req, res, D, "cli.update", { to, ...(main && typeof said.head === "string" ? { commit: said.head } : {}), ...(b?.auto === true ? { auto: true } : {}) }, { wait: 15e3 });
 });
 // A boat or exe.dev connector's sandboxes (VMs), to pick the one a machine of yours runs in.
 route("GET", "/api/machines/:name/cloud/sandboxes", async (req, res, { params, query }) => {

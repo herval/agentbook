@@ -7,7 +7,9 @@
 // daemon's own decision (maybeUpdate) follows off, ask, a busy machine and a bad version. A machine with Claude Code's
 // plugin, through a stand-in `claude`: one that doesn't start is undone there too, and the next tag goes in even when
 // main has unreleased commits ahead of it. And the whole of it: a machine whose server says a newer version is out goes
-// to it by itself.
+// to it by itself. A clone that follows main (a dev mode) goes by commit: it takes main's newest commit, by hand or by
+// itself, skips one that can't start until main has another, never goes to a lower version, and goes back to release
+// tags when told; Claude Code's plugin can't follow main.
 // Run: node test/self-update.ts
 
 import { spawn, spawnSync } from "node:child_process";
@@ -121,7 +123,7 @@ const cli = (bin, env, ...args) => spawnSync(bin, args, { env, encoding: "utf8",
 const hook = (root, env) => spawnSync(process.execPath, ["-e", `import(${JSON.stringify(path.join(root, "lib", "common.ts"))}).then((m) => m.ensureCli()).then((ok) => console.log(ok))`], { env, encoding: "utf8", timeout: 30000 });
 // The daemon's decision, asked of the update module in `root`.
 const decide = (root, env, opts) => {
-  const r = spawnSync(process.execPath, ["-e", `import(${JSON.stringify(path.join(root, "cli", "update.ts"))}).then((m) => console.log(JSON.stringify(m.maybeUpdate({ latest: ${JSON.stringify(opts.latest)}, busy: () => ${!!opts.busy}, asked: ${!!opts.asked} }))))`], { env, encoding: "utf8", timeout: 30000 });
+  const r = spawnSync(process.execPath, ["-e", `import(${JSON.stringify(path.join(root, "cli", "update.ts"))}).then((m) => console.log(JSON.stringify(m.maybeUpdate({ latest: ${JSON.stringify(opts.latest)}, commit: ${JSON.stringify(opts.commit || null)}, busy: () => ${!!opts.busy}, asked: ${!!opts.asked} }))))`], { env, encoding: "utf8", timeout: 30000 });
   try {
     return JSON.parse(r.stdout.trim().split("\n").pop());
   } catch {
@@ -413,6 +415,59 @@ if (process.argv[3] === "update") {
   check(head1() === commitOf("1.0.11") && fs.readFileSync(npmLog, "utf8").trim() === `${CLONE} install`, "with npm install run in the clone, once");
   check(/agentbook-cli 1\.0\.11 is out, and this is 1\.0\.9: updating/.test(fs.readFileSync(path.join(env3.AGENTBOOK_HOME, "cli", "cli.log"), "utf8")), "its log says why it started");
   check(await until(() => fs.existsSync(claudeLog) && installedIn(PLUGINS1) === "1.0.11", 10000), `and Claude Code's plugin from the clone goes to 1.0.11 with it (${fs.existsSync(claudeLog) ? fs.readFileSync(claudeLog, "utf8").trim().replace(/\n/g, "; ") : "claude never asked"})`);
+
+  // ====================== following main (a dev mode) ======================
+  // Commits on main that keep version 1.0.11, as main's do between releases: each plants a different comment.
+  const devCommit = (version: string, planted: string) => {
+    push(version, planted, { tag: false });
+    return git(SRC, "rev-parse", "HEAD").stdout.trim();
+  };
+  const tagged = commitOf("1.0.11");
+  const D1 = devCommit("1.0.11", "// a commit on main after 1.0.11");
+  // Its own asks every 1.5 s, once an update has started it again with this.
+  const env7 = { ...env6, AGENTBOOK_MAIN_CHECK_MS: "1500" };
+  check(asked(root1, env7).info?.state === "current", "a machine on release tags doesn't count main's commits as newer");
+  cli(AB1, env7, "update", "ask");
+  const toMain = cli(AB1, env7, "update", "main");
+  check(toMain.status === 0 && /It follows main/.test(toMain.stdout), `agentbook-cli update main has it follow main (${last(toMain)})`);
+  const am = asked(root1, env7);
+  check(am.checked?.commit === D1 && am.checked.track === "main" && am.info?.track === "main" && am.info.state === "behind" && am.info.head === D1 && am.info.commit === tagged && am.info.to === "1.0.11", `then main's newest commit is ahead of it, at the same version (${JSON.stringify(am.info)})`);
+  check(decide(root1, env7, { latest: "1.0.11", commit: D1 }) === "ask" && decide(root1, env7, { latest: "1.0.11", commit: tagged }) === "up to date", "and the daemon takes it only as its mode says, and never the commit it runs");
+  const um = cli(AB1, env7, "update");
+  const hm = await answer(health1);
+  check(um.status === 0 && /main has agentbook-cli 1\.0\.11, at [0-9a-f]{10}/.test(um.stdout) && new RegExp(`is running, at main's ${D1.slice(0, 7)}, updated from ${tagged.slice(0, 7)}`).test(um.stdout), `agentbook-cli update takes main's newest commit (${last(um)})`);
+  check(hm?.version === "1.0.11" && hm.commit === D1 && head1() === D1 && stateOf(env7).last?.commit === D1 && stateOf(env7).last.from_commit === tagged, `and the new one answers as that commit (${hm?.commit})`);
+  const again = cli(AB1, env7, "update");
+  check(again.status === 0 && /runs main's newest commit \([0-9a-f]{7}\) already/.test(again.stdout), `with nothing newer on main there's nothing to do (${last(again)})`);
+  check(new RegExp(`It runs 1\\.0\\.11 \\(${D1.slice(0, 7)}\\)`).test(cli(AB1, env7, "update", "status").stdout), "and its status says which commit it runs");
+
+  // ---------- a commit that can't load ----------
+  const D2 = devCommit("1.0.11", 'throw new Error("planted: this commit cannot load");');
+  const u2m = cli(AB1, env7, "update");
+  check(u2m.status === 1 && /1\.0\.11 doesn't start on this machine: .*planted/.test(u2m.stderr) && head1() === D1, `a commit on main that can't load is refused, with nothing changed (${last(u2m)})`);
+  check(stateOf(env7).bad?.commit === D2 && decide(root1, env7, { latest: "1.0.11", commit: D2, asked: true }) === "bad", "that commit is marked bad, and the daemon doesn't try it again");
+  const af = asked(root1, env7);
+  check(af.info?.state === "failed" && af.info.head === D2 && /planted/.test(af.info.error || ""), `its page hears it couldn't (${JSON.stringify(af.info)})`);
+
+  // ---------- by itself ----------
+  const D3 = devCommit("1.0.11", "// the fix, a commit later");
+  cli(AB1, env7, "update", "auto");
+  check(await until(async () => (await health1())?.commit === D3, 40000), "with updates on, it goes to main's next commit by itself, asking main every so often");
+  check(await until(() => stateOf(env7).last?.commit === D3 && !stateOf(env7).running && !stateOf(env7).bad, 5000), "which clears the bad mark of the commit before");
+  check(/main has [0-9a-f]{7} \(agentbook-cli 1\.0\.11\), and this runs [0-9a-f]{7}: updating/.test(fs.readFileSync(path.join(env3.AGENTBOOK_HOME, "cli", "cli.log"), "utf8")), "its log says why it started");
+
+  // ---------- never a lower version ----------
+  const D4 = devCommit("1.0.10", "// main went back a version");
+  await sleep(4000);
+  const lower = cli(AB1, env7, "update");
+  check((await answer(health1))?.commit === D3 && asked(root1, env7).info?.state === "current" && /older than the 1\.0\.11 this runs/.test(lower.stdout) && head1() === D3, `main at a lower version isn't taken, by itself or by hand (${last(lower)}, main at ${D4.slice(0, 7)})`);
+
+  // ---------- back to release tags, and Claude Code's plugin ----------
+  const back = cli(AB1, env7, "update", "releases");
+  const ar = asked(root1, env7);
+  check(back.status === 0 && !/follows main/.test(back.stdout) && !ar.info?.track && ar.info?.state === "current" && (await answer(health1))?.commit === D3, `agentbook-cli update releases goes back to release tags, which have nothing newer than 1.0.11 (${JSON.stringify(ar.info)})`);
+  const plug = cli(AB2, env2, "update", "main");
+  check(plug.status === 1 && /Only a clone follows main/.test(plug.stderr), `Claude Code's plugin can't follow main (${last(plug)})`);
 } catch (e) {
   check(false, `crashed: ${e.stack}`);
 } finally {

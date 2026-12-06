@@ -16,6 +16,13 @@
 // its server can't change): auto unless told otherwise. A seat on a shared machine, a machine something else keeps
 // running, a folder someone develops in, and a copy that isn't a clone are never updated from here. A clone of the
 // repo is also where agentbook is developed, so only one cloned as an install (INSTALL_MARK) pulls by itself.
+//
+// A clone can follow main instead (`agentbook-cli update main`, also in gate.json; `update releases` goes back): a dev
+// mode, for a machine that should run what was just pushed without a release being cut. Main's commits share a version
+// number, so there it goes by commit: it's behind when main's newest commit isn't the one it runs, and it never takes
+// one whose version is older than its own. The same steps take it there (tried first, its database kept, undone if it
+// doesn't start), and a commit that didn't start isn't tried again until main moves past it. Nothing tells a machine
+// that main moved, so one following main asks every MAIN_CHECK_MS (daemon.ts), and only while it follows main.
 
 import { setTimeout as sleep } from "node:timers/promises";
 import { execFile, spawn, spawnSync } from "node:child_process";
@@ -33,6 +40,10 @@ import { installedByClaude } from "./uninstall.ts";
 // Where an install comes from, for what it says. An update pulls v* release tags from the clone's own origin.
 export const UPDATE_REPO = "https://github.com/herval/agentbook";
 const TAG_GLOB = "refs/tags/v*";
+const MAIN_REF = "refs/heads/main";
+// What a machine updates to: the newest v* release tag, or main's newest commit (a clone that follows main).
+export const TRACKS = ["releases", "main"] as const;
+export type Track = (typeof TRACKS)[number];
 // What marks a clone as an install, in its git config: `git clone -c agentbook.install=clone …`.
 export const INSTALL_MARK = "agentbook.install";
 
@@ -64,19 +75,28 @@ class UpdateError extends Error {
 // ---------- what this machine remembers of updating (cli/update.json) ----------
 // { running: { pid, to, at }, last: { from, to, at }, bad: { version, why, at, fallback }, failed: { version, why, at },
 //   checked: { at, version, error } }
+// On main, `commit` says which of main's commits each is about: they share version numbers.
 export interface UpdateState {
-  running?: { pid: number; to: string; at: string };
-  last?: { from: string | null; to: string; at: string };
-  bad?: { version: string; why: string; at: string; fallback: string | null };
-  failed?: { version: string; why: string; at: string };
-  // What main said the last time it was asked (checkMain): its version, or why it couldn't be asked.
+  running?: { pid: number; to: string; commit?: string; at: string };
+  last?: { from: string | null; to: string; at: string; commit?: string; from_commit?: string | null };
+  bad?: { version: string; commit?: string; why: string; at: string; fallback: string | null };
+  failed?: { version: string; commit?: string; why: string; at: string };
+  // What origin said the last time it was asked (checkRelease): its version, or why it couldn't be asked.
   checked?: Checked;
 }
 export interface Checked {
   at: string;
   version: string | null;
+  // Main's newest commit, when it was main that was asked (`track: "main"`); a check without one is of release tags.
+  commit?: string;
+  track?: "main";
   error?: string;
 }
+// What was last found for `track`: one found for the other doesn't count.
+const checkedFor = (track: Track, s = updateState()) => (s.checked && (s.checked.track === "main") === (track === "main") ? s.checked : null);
+// Whether a bad or failed mark is about main's commits (it has one) or a release (it hasn't).
+const onMain = (mark?: { commit?: string } | null) => typeof mark?.commit === "string";
+const short = (commit?: string | null) => (commit ? commit.slice(0, 7) : "?");
 // A change to it: a part set, or taken out (null).
 type UpdateChange = { [K in keyof UpdateState]?: UpdateState[K] | null };
 export function updateState(): UpdateState {
@@ -114,6 +134,26 @@ export function updating(s = updateState()) {
 export function updateMode(settings = createGate({ home: HOME }).settings()) {
   if (process.env.AGENTBOOK_AUTO_UPDATE === "0") return "off";
   return MODES.includes(settings.update) ? settings.update : "auto";
+}
+// What it updates to: main's newest commit only where it's a clone told to follow main. Claude Code's plugin goes by
+// version, which main's commits share.
+export function updateTrack(install: Install = installOf(), settings = createGate({ home: HOME }).settings()): Track {
+  return install.kind === "clone" && settings.update_track === "main" ? "main" : "releases";
+}
+// The commit a clone's agentbook-cli runs: its checkout's as this was first asked, which the daemon does as it
+// starts (only an update moves an install's checkout, and that starts another agentbook-cli). Null elsewhere.
+let ranFrom: string | null | undefined;
+export function runningCommit(install: Install = installOf()): string | null {
+  if (ranFrom === undefined) ranFrom = install.kind === "clone" ? headOf(install.repo) : null;
+  return ranFrom;
+}
+function headOf(repo: string): string | null {
+  try {
+    const r = git(repo, ["rev-parse", "HEAD"]);
+    return r.status === 0 && /^[0-9a-f]{40,}$/.test(r.stdout.trim()) ? r.stdout.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 // How this agentbook-cli got here, which is how it's updated: { kind, repo, why }.
@@ -217,14 +257,27 @@ export function fetchRelease(repo: string): Head {
   if (version !== target.version) throw new UpdateError(`tag ${target.tag}'s plugin/.claude-plugin/plugin.json says ${version}, not ${target.version}`);
   return { version, commit, tag: target.tag };
 }
-export const fetchMain = fetchRelease;
+// Main's newest commit on origin, fetched into `repo`, and the version its plugin says there.
+export function fetchMain(repo: string): Head {
+  const shallow = git(repo, ["rev-parse", "--is-shallow-repository"]).stdout.trim() === "true";
+  gitOk(repo, ["fetch", "-q", "--no-tags", ...(shallow ? ["--depth", "1"] : []), "origin", MAIN_REF]);
+  const commit = gitOk(repo, ["rev-parse", "FETCH_HEAD^{commit}"]);
+  const version = versionAt(repo, commit);
+  if (!version) throw new UpdateError(`main's plugin/.claude-plugin/plugin.json says no version at ${short(commit)}`);
+  return { version, commit, tag: "main" };
+}
+const fetchHead = (repo: string, track: Track) => (track === "main" ? fetchMain(repo) : fetchRelease(repo));
+// What a fetch found, as it's kept.
+const checkedOf = (head: Head, track: Track): Checked => ({ at: new Date().toISOString(), version: head.version, ...(track === "main" ? { commit: head.commit, track: "main" as const } : {}) });
 
 // ---------- what the latest release tag has now, asked of the repo itself ----------
 // Each person's page is their own server, which nobody tells of a release, so a machine asks the repo it was
 // installed from what v* release tag it has: when agentbook-cli starts, when a session starts here and it last asked
 // more than CHECK_MS ago, and when its page asks (read.update). A newer one is then taken as one its server said
-// would be. The daemon runs this, so git runs as a child it doesn't wait on.
-const CHECK_MS = () => Number(process.env.AGENTBOOK_UPDATE_CHECK_MS || 6 * 3600e3);
+// would be. The daemon runs this, so git runs as a child it doesn't wait on. One that follows main asks main.
+const CHECK_MS = (track: Track = "releases") => Number(process.env.AGENTBOOK_UPDATE_CHECK_MS || (track === "main" ? MAIN_CHECK_MS() : 6 * 3600e3));
+// How often a machine that follows main asks it, as nothing tells it main moved.
+export const MAIN_CHECK_MS = () => Number(process.env.AGENTBOOK_MAIN_CHECK_MS || 10 * 60e3);
 const gitAsync = (repo: string, args: string[], timeout = 120e3) =>
   new Promise<string>((resolve, reject) =>
     execFile("git", ["-C", repo, ...args], { encoding: "utf8", timeout, env: GIT_ENV(), maxBuffer: 16 << 20 }, (e, stdout, stderr) => {
@@ -233,37 +286,52 @@ const gitAsync = (repo: string, args: string[], timeout = 120e3) =>
       reject(new UpdateError(`git ${args[0]} failed: ${why}`));
     }),
   );
-async function fetchReleaseAsync(repo: string): Promise<Head> {
-  const target = latestReleaseTag(await gitAsync(repo, ["ls-remote", "--tags", "origin", TAG_GLOB]));
-  if (!target) throw new UpdateError("no release tags (v*) found on origin");
+async function fetchHeadAsync(repo: string, track: Track): Promise<Head> {
+  const target = track === "main" ? null : latestReleaseTag(await gitAsync(repo, ["ls-remote", "--tags", "origin", TAG_GLOB]));
+  if (track !== "main" && !target) throw new UpdateError("no release tags (v*) found on origin");
   const shallow = (await gitAsync(repo, ["rev-parse", "--is-shallow-repository"])) === "true";
-  await gitAsync(repo, ["fetch", "-q", "--no-tags", ...(shallow ? ["--depth", "1"] : []), "origin", `refs/tags/${target.tag}`]);
+  await gitAsync(repo, ["fetch", "-q", "--no-tags", ...(shallow ? ["--depth", "1"] : []), "origin", target ? `refs/tags/${target.tag}` : MAIN_REF]);
   const commit = await gitAsync(repo, ["rev-parse", "FETCH_HEAD^{commit}"]);
   let version = null;
   try {
     version = JSON.parse(await gitAsync(repo, ["show", `${commit}:plugin/.claude-plugin/plugin.json`])).version;
   } catch {}
-  if (!isVersion(version)) throw new UpdateError(`tag ${target.tag}'s plugin/.claude-plugin/plugin.json says no version`);
-  if (version !== target.version) throw new UpdateError(`tag ${target.tag}'s plugin/.claude-plugin/plugin.json says ${version}, not ${target.version}`);
-  return { version, commit, tag: target.tag };
+  const where = target ? `tag ${target.tag}'s` : "main's";
+  if (!isVersion(version)) throw new UpdateError(`${where} plugin/.claude-plugin/plugin.json says no version`);
+  if (target && version !== target.version) throw new UpdateError(`tag ${target.tag}'s plugin/.claude-plugin/plugin.json says ${version}, not ${target.version}`);
+  return { version, commit, tag: target ? target.tag : "main" };
 }
 let checking: Promise<Checked | null> | null = null;
 const asksRelease = (install: ReturnType<typeof installOf>) => install.kind !== "none" && process.env.AGENTBOOK_UPDATE_CHECK !== "0";
-// The version the latest release tag had as it was last asked, where it's asked at all.
-export const releaseSaid = (install = installOf()): string | null => (asksRelease(install) ? updateState().checked?.version || null : null);
+// The version the latest release tag had as it was last asked, where it's asked at all. Not on main: its commits go
+// by commit (mainAhead).
+export const releaseSaid = (install = installOf()): string | null => (asksRelease(install) && updateTrack(install) === "releases" ? checkedFor("releases")?.version || null : null);
 export const mainSaid = releaseSaid;
-// What the latest release tag has, from the last ask if it's newer than `within` ms, else asked now. -> null where it
-// isn't updated from here (nothing to ask), or while it's updating (that asks origin itself).
-export function checkRelease({ install = installOf(), within = CHECK_MS() }: { install?: ReturnType<typeof installOf>; within?: number } = {}): Promise<Checked | null> {
+// Main's newest commit as it was last asked, where this machine follows main and runs another one: what it would go
+// to. Never one whose version is older than the one it runs.
+export function mainAhead(install: Install = installOf(), running = runningCommit(install)): (Checked & { commit: string; version: string }) | null {
+  if (!asksRelease(install) || updateTrack(install) !== "main") return null;
+  const c = checkedFor("main");
+  if (!c?.commit || !isVersion(c.version) || !running || c.commit === running) return null;
+  return VERSION && olderVersion(c.version, VERSION) ? null : (c as Checked & { commit: string; version: string });
+}
+// What the latest release tag has (or main, on main), from the last ask if it's newer than `within` ms, else asked
+// now. -> null where it isn't updated from here (nothing to ask), or while it's updating (that asks origin itself).
+export function checkRelease({ install = installOf(), within }: { install?: ReturnType<typeof installOf>; within?: number } = {}): Promise<Checked | null> {
   if (!asksRelease(install)) return Promise.resolve(null);
+  const track = updateTrack(install);
   const s = updateState();
-  if (s.checked && Date.now() - (Date.parse(s.checked.at) || 0) < within) return Promise.resolve(s.checked);
-  if (updating(s)) return Promise.resolve(s.checked || null);
-  checking ??= fetchReleaseAsync(install.repo)
+  const had = checkedFor(track, s);
+  if (had && Date.now() - (Date.parse(had.at) || 0) < (within ?? CHECK_MS(track))) return Promise.resolve(had);
+  if (updating(s)) return Promise.resolve(had);
+  checking ??= fetchHeadAsync(install.repo, track)
     .then(
-      (head): Checked => ({ at: new Date().toISOString(), version: head.version }),
-      // Why it couldn't ask is kept with the version it found before, which still holds.
-      (e): Checked => ({ at: new Date().toISOString(), version: updateState().checked?.version || null, error: e.message }),
+      (head): Checked => checkedOf(head, track),
+      // Why it couldn't ask is kept with what it found before, which still holds.
+      (e): Checked => {
+        const before = checkedFor(track);
+        return { at: new Date().toISOString(), version: before?.version || null, ...(track === "main" ? { ...(before?.commit ? { commit: before.commit } : {}), track: "main" as const } : {}), error: e.message };
+      },
     )
     .then((c) => (remember({ checked: c }), c))
     .finally(() => (checking = null));
@@ -411,16 +479,18 @@ const logTail = () => {
     return "";
   }
 };
-// Start `root` and wait for it to answer as `version`. An older one that got the port first (a session's hook
-// started it in the gap) is stopped, and this one started again. -> whether it came up
-async function comeUp(root: string, version: string, ms: number, webui = false) {
+// Start `root` and wait for it to answer as `version` (and as `commit`, on main, where versions repeat). An older one
+// that got the port first (a session's hook started it in the gap) is stopped, and this one started again.
+// -> whether it came up
+async function comeUp(root: string, version: string, ms: number, webui = false, commit: string | null = null) {
   startFrom(root, webui);
   let starts = 1;
   for (const until = Date.now() + ms; Date.now() < until; ) {
     await sleep(300);
     const h = await health();
-    if (h?.data?.version === version) return true;
-    if (h?.data?.cli && (!h.data.version || olderVersion(h.data.version, version)) && starts < 4) {
+    if (h?.data?.version === version && (!commit || h.data.commit === commit)) return true;
+    const older = commit ? h?.data?.commit !== commit : !h?.data?.version || olderVersion(h.data.version, version);
+    if (h?.data?.cli && older && starts < 4) {
       await stopRunning(5000);
       startFrom(root, webui);
       starts++;
@@ -438,27 +508,38 @@ export async function update({ to = null, print = () => {}, waitMs = Number(proc
   const other = updating();
   if (other && other.pid !== process.pid) throw new UpdateError(`An update to ${other.to} is already under way (pid ${other.pid}).`);
   if (to && !isVersion(to)) throw new UpdateError(`${to} isn't a version.`);
+  const track = updateTrack(install);
+  const main = track === "main";
   // What it updates from: the one that's running, else the one installed.
   const was = await health();
   const from = was?.data?.version || (install.kind === "claude" && installedPlugin()?.version) || VERSION;
+  // On main, the commit too: the running one's word, else the checkout's.
+  const fromCommit = main ? (typeof was?.data?.commit === "string" ? was.data.commit : headOf(install.repo)) : null;
   const newest = (v: string): { updated: false; why: string } | null => (from && !olderVersion(from, v) ? { updated: false, why: `agentbook-cli ${from} is ${from === v ? "the newest there is" : `newer than ${v}`}.` } : null);
-  if (to && newest(to)) return newest(to);
+  if (!main && to && newest(to)) return newest(to);
   let head: Head | null = null;
   try {
-    head = fetchRelease(install.repo);
-    remember({ checked: { at: new Date().toISOString(), version: head.version } });
-    // Its server said a version no release tag has yet: one said before it was tagged and pushed.
-    if (to && olderVersion(head.version, to)) throw new UpdateError(`latest release tag ${head.tag} has agentbook-cli ${head.version}, not ${to} yet`);
-    if (newest(head.version)) return newest(head.version);
-    remember({ running: { pid: process.pid, to: head.version, at: new Date().toISOString() } });
-    print(`${head.tag} has agentbook-cli ${head.version}, at ${head.commit.slice(0, 10)}.`);
+    head = fetchHead(install.repo, track);
+    remember({ checked: checkedOf(head, track) });
+    if (main) {
+      if (head.commit === fromCommit) return { updated: false, why: `agentbook-cli ${from} runs main's newest commit (${short(head.commit)}) already.` };
+      if (from && olderVersion(head.version, from)) return { updated: false, why: `main has agentbook-cli ${head.version} (${short(head.commit)}), older than the ${from} this runs, so it isn't taken.` };
+    } else {
+      // Its server said a version no release tag has yet: one said before it was tagged and pushed.
+      if (to && olderVersion(head.version, to)) throw new UpdateError(`latest release tag ${head.tag} has agentbook-cli ${head.version}, not ${to} yet`);
+      if (newest(head.version)) return newest(head.version);
+    }
+    remember({ running: { pid: process.pid, to: head.version, ...(main ? { commit: head.commit } : {}), at: new Date().toISOString() } });
+    print(`${main ? "main" : head.tag} has agentbook-cli ${head.version}, at ${head.commit.slice(0, 10)}.`);
     tryVersion(install.repo, head);
     const put = install.kind === "clone" ? installClone(install.repo, head, print) : installClaude(install.repo, head, print);
     const oldRoot = put.oldRoot || (was?.data?.root && fs.existsSync(path.join(was.data.root, "cli", "main.mjs")) ? was.data.root : null);
+    // What happened, kept: on main, with the commits.
+    const last = () => ({ from, to: head.version, at: new Date().toISOString(), ...(main ? { commit: head.commit, from_commit: fromCommit } : {}) });
     if (!was) {
       if (install.kind === "clone") updateClaudePlugin(install.repo, print);
-      print(`Installed agentbook-cli ${head.version}. It wasn't running, so it isn't started.`);
-      remember({ running: null, failed: null, bad: null, last: { from, to: head.version, at: new Date().toISOString() } });
+      print(`Installed agentbook-cli ${head.version}${main ? ` (main's ${short(head.commit)})` : ""}. It wasn't running, so it isn't started.`);
+      remember({ running: null, failed: null, bad: null, last: last() });
       return { updated: true, from, to: head.version, started: false };
     }
     if (!(await stopRunning())) throw new UpdateError("the running agentbook-cli didn't stop");
@@ -469,9 +550,9 @@ export async function update({ to = null, print = () => {}, waitMs = Number(proc
       print(`Couldn't keep a copy of its database first (${e.message}): going on without one.`);
     }
     const webui = !!was?.data?.page;
-    if (await comeUp(put.root, head.version, waitMs, webui)) {
-      remember({ running: null, failed: null, bad: null, last: { from, to: head.version, at: new Date().toISOString() } });
-      print(`agentbook-cli ${head.version} is running${from ? `, updated from ${from}` : ""}.`);
+    if (await comeUp(put.root, head.version, waitMs, webui, main ? head.commit : null)) {
+      remember({ running: null, failed: null, bad: null, last: last() });
+      print(main ? `agentbook-cli ${head.version} is running, at main's ${short(head.commit)}${fromCommit ? `, updated from ${short(fromCommit)}` : ""}.` : `agentbook-cli ${head.version} is running${from ? `, updated from ${from}` : ""}.`);
       // Only once the new one answers: a clone that goes back would leave Claude Code a plugin newer than it.
       if (install.kind === "clone") updateClaudePlugin(install.repo, print);
       return { updated: true, from, to: head.version, started: true };
@@ -486,18 +567,21 @@ export async function update({ to = null, print = () => {}, waitMs = Number(proc
     } catch {
       undone = false;
     }
-    remember({ bad: { version: head.version, why, at: new Date().toISOString(), fallback: oldRoot && oldRoot !== put.root ? oldRoot : null } });
+    remember({ bad: { version: head.version, ...(main ? { commit: head.commit } : {}), why, at: new Date().toISOString(), fallback: oldRoot && oldRoot !== put.root ? oldRoot : null } });
     const back = install.kind === "clone" ? (undone ? put.root : null) : oldRoot;
     const came = back ? await comeUp(back, pluginVersion(back), waitMs, webui) : false;
-    throw new UpdateError(`agentbook-cli ${head.version} was installed but ${why}. ${came ? `agentbook-cli ${from || "from before"} is running again` : "The one from before couldn't be started again: agentbook-cli up"}, and ${head.version} won't be tried again here.`, { bad: true });
+    const what = main ? `main's ${short(head.commit)}` : head.version;
+    throw new UpdateError(`agentbook-cli ${what} was installed but ${why}. ${came ? `agentbook-cli ${from || "from before"} is running again` : "The one from before couldn't be started again: agentbook-cli up"}, and ${what} won't be tried again here.`, { bad: true });
   } catch (e) {
     const at = new Date().toISOString();
-    // A bad mark is for the version that was tried; a failed one for the version its server said, which it's
-    // asked again for.
+    // A bad mark is for the version that was tried (on main, the commit); a failed one for the version its server
+    // said, which it's asked again for.
     const tried = head?.version || to;
-    if (e.bad && tried && updateState().bad?.version !== tried) remember({ bad: { version: tried, why: e.message, at, fallback: null } });
+    const commit = main && head ? { commit: head.commit } : {};
+    const marked = updateState().bad;
+    if (e.bad && tried && (main ? marked?.commit !== head?.commit : marked?.version !== tried || onMain(marked))) remember({ bad: { version: tried, ...commit, why: e.message, at, fallback: null } });
     const asked = to || head?.version;
-    remember({ running: null, ...(asked ? { failed: { version: asked, why: e.message, at } } : {}) });
+    remember({ running: null, ...(asked ? { failed: { version: asked, ...commit, why: e.message, at } } : {}) });
     throw e;
   }
 }
@@ -510,8 +594,17 @@ export async function updateCommand(args: string[], { print = (s) => console.log
     gate.agree({ update: first });
     return said(first);
   }
+  if ((TRACKS as readonly string[]).includes(first)) {
+    const install = installOf();
+    if (first === "main" && install.kind === "none") throw new Error(`This agentbook-cli isn't updated from here: ${install.why}.`);
+    if (first === "main" && install.kind !== "clone") throw new Error("Only a clone follows main: Claude Code's plugin goes by version, which main's commits share. Install agentbook as a clone to follow main (docs/install.md).");
+    gate.agree({ update_track: first });
+    // The running one asks now, rather than at its next check.
+    await apiCall("POST", "/api/local/update/check", {}, { timeout: 3000 }).catch(() => null);
+    return said(updateMode());
+  }
   if (first === "status" || args.includes("--status")) return [said(updateMode()), ...history()].join("\n");
-  if (first && !isVersion(first)) throw new Error("usage: agentbook-cli update [<version> | auto | ask | off | status]");
+  if (first && !isVersion(first)) throw new Error("usage: agentbook-cli update [<version> | auto | ask | off | main | releases | status]");
   try {
     const r = await update({ to: first || null, print });
     return "why" in r ? r.why : "";
@@ -523,17 +616,24 @@ export async function updateCommand(args: string[], { print = (s) => console.log
 function said(mode: string) {
   const install = installOf();
   if (install.kind === "none") return `This agentbook-cli isn't updated from here: ${install.why}.`;
-  if (process.env.AGENTBOOK_AUTO_UPDATE === "0") return "Updates are off here (AGENTBOOK_AUTO_UPDATE=0): agentbook-cli update does one.";
-  return mode === "auto" ? "agentbook-cli updates itself here, when a newer release tag (v*) is out and no agent is mid-turn: it pulls release tags from the repo it was cloned from. agentbook-cli update off stops that." : mode === "ask" ? "agentbook-cli updates here only when you say: agentbook-cli update, or Update on this machine's page." : "Updates are off here: agentbook-cli update does one, agentbook-cli update auto turns them on.";
+  const main = updateTrack(install) === "main";
+  const follows = main ? " It follows main, a commit at a time: agentbook-cli update releases goes back to release tags." : "";
+  if (process.env.AGENTBOOK_AUTO_UPDATE === "0") return `Updates are off here (AGENTBOOK_AUTO_UPDATE=0): agentbook-cli update does one.${follows}`;
+  if (mode === "auto") return main ? "agentbook-cli updates itself here, to main's newest commit once no agent is mid-turn: it asks main in the repo it was cloned from every few minutes. agentbook-cli update releases goes back to release tags, agentbook-cli update off stops it." : "agentbook-cli updates itself here, when a newer release tag (v*) is out and no agent is mid-turn: it pulls release tags from the repo it was cloned from. agentbook-cli update off stops that.";
+  return (mode === "ask" ? "agentbook-cli updates here only when you say: agentbook-cli update, or Update on this machine's page." : "Updates are off here: agentbook-cli update does one, agentbook-cli update auto turns them on.") + follows;
 }
 function history(s = updateState()) {
   const when = (at: string) => new Date(at).toLocaleString();
+  // A version, and on main which of main's commits.
+  const what = (v: string, commit?: string | null) => (commit ? `${v} (${short(commit)})` : v);
   const lines = [];
   const u = updating(s);
-  if (u) lines.push(`Updating to ${u.to} now.`);
-  if (s.last) lines.push(`Last updated ${when(s.last.at)}${s.last.from ? `, from ${s.last.from}` : ""} to ${s.last.to}.`);
-  if (s.bad) lines.push(`${s.bad.version} isn't tried again here: ${s.bad.why}`);
-  else if (s.failed) lines.push(`The update to ${s.failed.version} on ${when(s.failed.at)} didn't work: ${s.failed.why}`);
+  const running = runningCommit();
+  if (updateTrack() === "main") lines.push(`It runs ${what(VERSION || "?", running)}${s.checked?.track === "main" && s.checked.commit ? `; main had ${short(s.checked.commit)} when last asked` : ""}.`);
+  if (u) lines.push(`Updating to ${what(u.to, u.commit)} now.`);
+  if (s.last) lines.push(`Last updated ${when(s.last.at)}${s.last.from ? `, from ${what(s.last.from, s.last.from_commit)}` : ""} to ${what(s.last.to, s.last.commit)}.`);
+  if (s.bad) lines.push(`${what(s.bad.version, s.bad.commit)} isn't tried again here: ${s.bad.why}`);
+  else if (s.failed) lines.push(`The update to ${what(s.failed.version, s.failed.commit)} on ${when(s.failed.at)} didn't work: ${s.failed.why}`);
   return lines;
 }
 
@@ -543,31 +643,38 @@ function history(s = updateState()) {
 // `asked`: a person said to (their signed Update), which `ask` waits for and `off` refuses.
 // -> why not, or null when it started one
 const RETRY_MS = 60 * 60e3;
-export function maybeUpdate({ latest, busy = () => false, asked = false, log = () => {}, started = Date.now() }: { latest?: string | null; busy?: () => boolean; asked?: boolean; log?: (line: string) => void; started?: number } = {}) {
-  if (!isVersion(latest) || !VERSION || !olderVersion(VERSION, latest)) return "up to date";
+// `commit`: main's newest, where this machine follows main (mainAhead), with `latest` its version: then it goes by
+// commit, as main's commits share versions.
+export function maybeUpdate({ latest, commit = null, busy = () => false, asked = false, log = () => {}, started = Date.now() }: { latest?: string | null; commit?: string | null; busy?: () => boolean; asked?: boolean; log?: (line: string) => void; started?: number } = {}) {
+  const running = commit ? runningCommit() : null;
+  if (commit ? !isVersion(latest) || !running || commit === running || (VERSION && olderVersion(latest, VERSION)) : !isVersion(latest) || !VERSION || !olderVersion(VERSION, latest)) return "up to date";
   const mode = updateMode();
   if (mode === "off" || (mode === "ask" && !asked)) return mode;
   const install = installOf();
   if (install.kind === "none") return install.why;
   const s = updateState();
   if (updating(s)) return "updating";
-  // A version that didn't work here holds until its server says a newer one than that.
-  if (s.bad?.version && !olderVersion(s.bad.version, latest)) return "bad";
+  // A version that didn't work here holds until its server says a newer one than that; on main, a commit that didn't
+  // until main has another.
+  if (commit ? s.bad?.commit === commit : s.bad?.version && !onMain(s.bad) && !olderVersion(s.bad.version, latest)) return "bad";
   // One that didn't work (the network, GitHub) is tried again when this agentbook-cli next starts, or an hour on.
-  if (!asked && s.failed?.version === latest && Date.parse(s.failed.at) > started && Date.now() - Date.parse(s.failed.at) < RETRY_MS) return "failed";
+  const same = commit ? s.failed?.commit === commit : s.failed?.version === latest && !onMain(s.failed);
+  if (!asked && same && Date.parse(s.failed.at) > started && Date.now() - Date.parse(s.failed.at) < RETRY_MS) return "failed";
   if (busy()) return "busy";
   const out = openLog(CLI_LOG);
-  const child = spawn(process.execPath, [path.join(PLUGIN_ROOT, "cli", "main.mjs"), "update", latest], { detached: true, stdio: ["ignore", out, out], env: cleanEnv() });
+  // On main, `update` goes to whatever main has by then.
+  const child = spawn(process.execPath, [path.join(PLUGIN_ROOT, "cli", "main.mjs"), "update", ...(commit ? [] : [latest])], { detached: true, stdio: ["ignore", out, out], env: cleanEnv() });
   child.unref();
   fs.closeSync(out);
-  remember({ running: { pid: child.pid, to: latest, at: new Date().toISOString() } });
-  log(`agentbook-cli ${latest} is out, and this is ${VERSION}: updating (pid ${child.pid})`);
+  remember({ running: { pid: child.pid, to: latest, ...(commit ? { commit } : {}), at: new Date().toISOString() } });
+  log(commit ? `main has ${short(commit)} (agentbook-cli ${latest}), and this runs ${short(running)}: updating (pid ${child.pid})` : `agentbook-cli ${latest} is out, and this is ${VERSION}: updating (pid ${child.pid})`);
   return null;
 }
 
 // What this machine says of its updates, for its page and `status`: { mode, can, why, state, to, at, error }.
 // `mode`: auto, ask or off, or "none" when it isn't updated from here (and `why`). `state`: where it stands against
 // the newest version its server said: `to` that one, `at` when it last changed, `error` why the last try failed.
+// One that follows main says `track: "main"`, the commit it runs (`commit`), and main's it would go to (`head`).
 export interface UpdateInfo {
   mode: string;
   why?: string;
@@ -576,19 +683,35 @@ export interface UpdateInfo {
   at?: string;
   from?: string | null;
   error?: string;
-  // When origin's release tags were last checked (checkRelease), and why that didn't work if it didn't.
+  // When origin's release tags (or main) were last checked (checkRelease), and why that didn't work if it didn't.
   checked?: { at: string; error?: string };
+  track?: "main";
+  commit?: string;
+  head?: string;
 }
 export function updateInfo({ latest = null, install = installOf() }: { latest?: string | null; install?: ReturnType<typeof installOf> } = {}): UpdateInfo {
   const s = updateState();
   const u = updating(s);
+  const main = updateTrack(install) === "main";
+  const found = checkedFor(main ? "main" : "releases", s);
+  const checked = asksRelease(install) && found ? { checked: { at: found.at, ...(found.error ? { error: found.error } : {}) } } : {};
+  const running = main ? runningCommit(install) : null;
+  const out = { mode: install.kind === "none" ? "none" : updateMode(), ...(install.kind === "none" ? { why: install.why } : {}), ...checked, ...(main ? { track: "main" as const, ...(running ? { commit: running } : {}) } : {}) };
+  if (u) return { ...out, state: "updating", to: u.to, ...(u.commit ? { head: u.commit } : {}), at: u.at };
+  if (main) {
+    const ahead = mainAhead(install, running);
+    const at = ahead ? { to: ahead.version, head: ahead.commit } : {};
+    if (ahead && s.bad?.commit === ahead.commit) return { ...out, ...at, state: "failed", at: s.bad.at, error: s.bad.why };
+    if (ahead && s.failed?.commit === ahead.commit) return { ...out, ...at, state: "failed", at: s.failed.at, error: s.failed.why };
+    if (ahead) return { ...out, ...at, state: "behind" };
+    return { ...out, state: "current", ...(s.last?.commit && s.last.commit === running ? { at: s.last.at, from: s.last.from } : {}) };
+  }
   latest = newestOf(latest, releaseSaid(install));
   const behind = isVersion(latest) && VERSION && olderVersion(VERSION, latest);
-  const checked = asksRelease(install) && s.checked ? { checked: { at: s.checked.at, ...(s.checked.error ? { error: s.checked.error } : {}) } } : {};
-  const out = { mode: install.kind === "none" ? "none" : updateMode(), ...(install.kind === "none" ? { why: install.why } : {}), ...checked };
-  if (u) return { ...out, state: "updating", to: u.to, at: u.at };
-  if (s.bad?.version && behind && !olderVersion(s.bad.version, latest)) return { ...out, state: "failed", to: s.bad.version, at: s.bad.at, error: s.bad.why };
-  if (s.failed && behind && s.failed.version === latest) return { ...out, state: "failed", to: s.failed.version, at: s.failed.at, error: s.failed.why };
+  const bad = onMain(s.bad) ? null : s.bad;
+  const failed = onMain(s.failed) ? null : s.failed;
+  if (bad?.version && behind && !olderVersion(bad.version, latest)) return { ...out, state: "failed", to: bad.version, at: bad.at, error: bad.why };
+  if (failed && behind && failed.version === latest) return { ...out, state: "failed", to: failed.version, at: failed.at, error: failed.why };
   if (behind) return { ...out, state: "behind", to: latest };
   return { ...out, state: "current", ...(s.last?.to === VERSION ? { at: s.last.at, from: s.last.from } : {}) };
 }

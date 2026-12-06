@@ -66,6 +66,8 @@ Read the [release notes](../RELEASE_NOTES.md) for the changes in each version.
 
 Only an install updates this way: a clone of `herval/agentbook`, which `agentbook setup` marks as one (`git config agentbook.install clone`). A checkout you develop in is left alone: `git pull` there, and agentbook starts again on the new code by itself.
 
+To run what's on `main` without waiting for a release, run `agentbook-cli update main` on that machine (a dev mode). It then asks `main` every 10 minutes and takes each new commit the same way it takes a release: it tries the commit first, starts agentbook again on it, and undoes it if it doesn't start. A commit that didn't start isn't tried again until `main` has a newer one, and it never goes to a lower version than it runs. Settings › Updates shows which commit it runs. `agentbook-cli update releases` goes back to release tags. Only a clone can follow `main`, not a plugin Claude Code installed.
+
 ## Uninstall
 
 ```sh
