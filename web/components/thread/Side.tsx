@@ -1,9 +1,11 @@
 // A thread's page's side column: About this thread (its agent, its pull requests, its project and branch, when it
 // started, its model, the thread it was started from, its machine, how it runs and hears you, the people you put on
 // it) with its buttons (a terminal in its folder, its cloud's, Copy the resume command, Link a pull request); the
-// threads it started; its loops; the routines that write to it; and its agent's other threads. Its group, page and
-// tasks, and who can see it, are in its head, as on its card.
+// details its page hands it (`details`: where its time went, its steps, its files and tasks); the threads it started;
+// its loops; the routines that write to it; and its agent's other threads. Its group, page and tasks, and who can see
+// it, are in its head, as on its card.
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { agentName, appName, drivenBy, fromNow, kindCaps, postOwner, routineWhen, runtimeOfRow, tildeOn } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agoText, dayTime, model, plural, tokens } from "../../lib/format.ts";
@@ -519,8 +521,9 @@ function ThreadRoutinesCard({ s, brief = false }: { s: Thread; brief?: boolean }
   );
 }
 
-// `brief`: the Workbench's About (AboutCard), without its agent's other threads (its rail lists them).
-export function ThreadSide({ s, brief = false }: { s: Thread; brief?: boolean }) {
+// `brief`: the Workbench's About (AboutCard), without its agent's other threads (its rail lists them). `details`: the
+// thread page's cards that come after About (ThreadPage).
+export function ThreadSide({ s, brief = false, details = null }: { s: Thread; brief?: boolean; details?: ReactNode }) {
   const detail = useApp((st) => (st.open?.detail?.id === s.id ? st.open.detail : null));
   // Its subthreads are in Subthreads; another thread's go under that one.
   const all = detail?.others || [];
@@ -528,6 +531,7 @@ export function ThreadSide({ s, brief = false }: { s: Thread; brief?: boolean })
   return (
     <>
       <AboutCard s={s} brief={brief} />
+      {details}
       {/* Its subthreads: side threads, threads it started, guests, subagents, what it left running; running first. */}
       <SubsCard s={s} />
       {s.mine && <LoopsCard s={s} />}

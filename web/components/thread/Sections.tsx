@@ -1,6 +1,6 @@
-// The sections of a thread's page between its text and its conversation that come from its steps: Steps (newest
-// last, its latest 12 unless you ask for all), Where the time went, and Images (the pictures its agent saw); and the
-// line that says its machine is off.
+// The sections of a thread's page that come from its steps: Steps (newest last, its latest few unless you ask for
+// all) and Where the time went, cards in its side column; Images (the pictures its agent saw), between its text and
+// its conversation; and the line that says its machine is off.
 import { clock, plural } from "../../lib/format.ts";
 import { timelineOf } from "../../lib/visual.ts";
 import { openShot, shotsOf } from "../../lib/viewer.ts";
@@ -62,12 +62,12 @@ function StepItem({ st, s, all, running, canWrite }: { st: Step; s: ThreadDetail
   );
 }
 
-// Steps, newest last; the latest few unless you ask for all. With Thinking off, without what it said between them
-// (`all` comes without them then).
-export function StepsSection({ s, all, canWrite }: { s: ThreadDetail; all: Step[]; canWrite: boolean }) {
+// Steps, newest last; the latest few (`cut`) unless you ask for all. With Thinking off, without what it said between
+// them (`all` comes without them then).
+export function StepsSection({ s, all, canWrite, cut = STEPS_SHOWN }: { s: ThreadDetail; all: Step[]; canWrite: boolean; cut?: number }) {
   const every = useThreadUi((u) => u.stepsAll);
   if (!all.length) return null;
-  const shown = every ? all : all.slice(-STEPS_SHOWN);
+  const shown = every ? all : all.slice(-cut);
   const working = s.effective === "working";
   return (
     <Sec k="steps" label="Steps" count={<span className="muted">{all.filter((x) => x.kind === "tool").length}</span>}>

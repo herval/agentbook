@@ -27,7 +27,7 @@ export function Timeline({ steps = [], workers = [], you = [], waits = [], now =
       </div>
       {tl.lanes.map((l, li) => (
         <div className="vz-lane" key={li}>
-          <span className="vz-lane-n">{cut(l.name, 22)}</span>
+          <span className="vz-lane-n" title={l.name}>{cut(l.name, 22)}</span>
           <span className="vz-lane-t">
             {l.blocks.map((b) => (
               <button className={`vz-blk k-${b.kind}${pick === b.k ? " is-on" : ""}`} type="button" key={b.k} style={{ left: pct(b.l), width: pct(b.w) }} title={b.tip} aria-label={b.tip} onClick={() => setPick(pick === b.k ? null : b.k)} />

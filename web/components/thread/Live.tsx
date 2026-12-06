@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { drivenBy, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
+import { NARROW, setChrome } from "../../lib/chrome.ts";
 import { clock, plural } from "../../lib/format.ts";
 import { getApp, useApp } from "../../lib/store.ts";
 import { reloadThread } from "../../lib/thread.ts";
@@ -197,10 +198,17 @@ function LiveSteps({ s }: { s: Thread }) {
         onClick={() => {
           unfoldSec("steps");
           setThreadUi({ stepsAll: true });
-          requestAnimationFrame(() => document.querySelector('[data-sec="steps"]')?.scrollIntoView({ behavior: "smooth", block: "start" }));
+          // Steps is a card in the side column (a drawer on a phone, opened for it): that column scrolls to it, the
+          // page stays where you are.
+          if (matchMedia(NARROW).matches) setChrome({ drawer: "right" });
+          requestAnimationFrame(() => {
+            const el = document.querySelector('[data-sec="steps"]');
+            const side = el?.closest(".sess-side");
+            if (el && side) side.scrollBy({ top: el.getBoundingClientRect().top - side.getBoundingClientRect().top - 6, behavior: "smooth" });
+          });
         }}
       >
-        All {n}, at the top
+        All {n}, beside it
       </button>
     ) : (
       <a href={`#/threads/${encodeURIComponent(s.id)}`}>All {n}, on its page</a>

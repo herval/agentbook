@@ -1,7 +1,8 @@
-// A thread's own page (#/threads/:id, the old renderSession): its head, title and text; its plan, results, steps,
-// where its time went, its images, what it changed, its to-dos, tasks and files; its actions; its conversation, what
-// it's doing now, what waits to go in, and the box to write to it. Beside it, About this thread and the rest of its
-// side column. A thread of yours has a page of its own kind (TalkPage).
+// A thread's own page (#/threads/:id, the old renderSession): its head, title and text; its plan, results, images,
+// what it changed and its to-dos; its actions; its conversation, what it's doing now, what waits to go in, and the box
+// to write to it. Beside it, About this thread, then where its time went, its steps, its files and its tasks, cards
+// there so they don't push its conversation down, and the rest of its side column. A thread of yours has a page of
+// its own kind (TalkPage).
 // ?changes=<turn> opens its Changes on that turn (&at=, &file=: Changes.tsx); ?ask=<id> scrolls to that question;
 // ?messages=all shows its whole conversation and scrolls to it.
 import { useEffect, useLayoutEffect, useRef } from "react";
@@ -44,6 +45,9 @@ import type { ThreadX } from "../../components/thread/types.ts";
 import { TalkPage } from "./TalkPage.tsx";
 import { Keyed } from "../../components/Keyed.tsx";
 import { PeopleLane } from "../../components/people/PeopleLane.tsx";
+
+// How many of its steps its side column shows until you ask for all.
+const SIDE_STEPS = 6;
 
 // Who asked for a thread: you, its owner, the routine it's a run of, or the thread that started it (a Claude Desktop
 // session that started another).
@@ -171,6 +175,32 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
   const shownSteps = allSteps.filter((st) => thinking || st.kind !== "say");
   const canWrite = writable(t, !!gone);
   const waiting = !openQs.length && waitsElsewhere(t);
+  // Its details, each a card in the side column under About this thread (an empty one doesn't show: .rail > div:empty).
+  const side = "card rail-card side-sec";
+  const details = (
+    <>
+      <Keyed k="time" className={side}>
+        <TimeSection s={s} steps={allSteps} />
+      </Keyed>
+      <Keyed k="steps" className={side}>
+        <StepsSection s={s} all={shownSteps} canWrite={canWrite} cut={SIDE_STEPS} />
+      </Keyed>
+      <Keyed k="files" className={side}>
+        {s.files.length > 0 && (
+          <Sec k="files" label="Files" count={<span className="muted">{s.files.length}</span>}>
+            <div className="files-row">
+              {s.files.map((f) => (
+                <FileChip key={f.id} f={f} />
+              ))}
+            </div>
+          </Sec>
+        )}
+      </Keyed>
+      <Keyed k="tasks" className={side}>
+        <PostTasks s={t} />
+      </Keyed>
+    </>
+  );
   return (
     <div className="sess-shell">
       <main>
@@ -213,12 +243,6 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
           <Keyed k="results">
             <ResultsSection s={t} />
           </Keyed>
-          <Keyed k="steps">
-            <StepsSection s={s} all={shownSteps} canWrite={canWrite} />
-          </Keyed>
-          <Keyed k="time">
-            <TimeSection s={s} steps={allSteps} />
-          </Keyed>
           <Keyed k="images">
             <ImagesSection s={s} all={shownSteps} />
           </Keyed>
@@ -228,27 +252,13 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
           <Keyed k="todos">
             <ThreadTodos thread={t} />
           </Keyed>
-          <Keyed k="tasks">
-            <PostTasks s={t} />
-          </Keyed>
-          <Keyed k="files">
-            {s.files.length > 0 && (
-              <Sec k="files" label="Files" count={<span className="muted">{s.files.length}</span>}>
-                <div className="files-row">
-                  {s.files.map((f) => (
-                    <FileChip key={f.id} f={f} />
-                  ))}
-                </div>
-              </Sec>
-            )}
-          </Keyed>
           <Keyed k="people">
             <PeopleLane id={t.id} mine={detail.mine !== false} />
           </Keyed>
           {/* Its actions (Pin, Hide, Archive) with its conversation's switches (Thinking, Diffs, Raw output) at the
               row's end, then its conversation, collapsed to its last three, and the box to reply, in the page, on a
               phone as on a computer, its actions before the messages. No life strip or steps-and-files line over
-              them, as its card on the feed has: its Steps, Time and Changes say the same. */}
+              them, as its card on the feed has: its Changes, and its Steps and Time beside it, say the same. */}
           <Keyed k="acts">
             <Actions thread={t} watch={false} opts={<ConvoOpts s={s} steps={allSteps} />} />
           </Keyed>
@@ -291,7 +301,7 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
         </article>
       </main>
       <aside className="rail sess-side">
-        <ThreadSide s={t} />
+        <ThreadSide s={t} details={details} />
       </aside>
     </div>
   );

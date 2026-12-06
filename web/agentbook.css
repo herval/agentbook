@@ -1804,6 +1804,24 @@ svg.rs-price .low { fill: var(--green); }
 
 .post--full { padding-bottom: 10px; }
 .sess-side { position: sticky; top: 78px; align-self: start; }
+/* Beside the page it scrolls on its own, as .col-side does, so its lower cards are there however long the
+   conversation is; the padding (and the margin that takes it back) keeps its cards' shadows. On a phone it's a
+   drawer, which scrolls already. */
+@media (min-width: 861px) {
+  .sess-side { max-height: calc(100vh - 96px); margin: -6px -10px 0; padding: 6px 10px 18px; overflow-y: auto; scrollbar-width: thin; }
+}
+/* A thread's details as cards there (ThreadPage: Where the time went, Steps, Files, Tasks): the section's heading is
+   the card's, the timeline loses its own box, and steps are a size down, without their folders. */
+.side-sec > .sec-h { margin: 0 2px 8px !important; padding-top: 0; border-top: 0; font-size: 0.9375rem; }
+.side-sec > .sec-h .muted { font-size: 0.8125rem; }
+.side-sec .vz-time { margin: 0 0 4px; padding: 0; box-shadow: none; }
+.side-sec .vz-lane { grid-template-columns: 64px minmax(0, 1fr); }
+.side-sec .vz-axis { margin-left: 72px; }
+.side-sec .steps { margin-top: 0; }
+.side-sec .steps li { padding: 3px 0; font-size: 0.8125rem; }
+.side-sec .steps li:not(.has-thumb)::before { top: 9px; }
+.side-sec .sp-dir, .side-sec .chg-n { display: none; }
+.side-sec .files-row { margin-top: 0; }
 .steps .more button { padding: 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 0.8125rem; }
 .steps .more button:hover { color: var(--ink); }
 .steps li > span { min-width: 0; overflow-wrap: anywhere; }
