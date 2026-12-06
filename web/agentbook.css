@@ -3826,6 +3826,9 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .bar-title { margin: 0 0 6px; font-size: 0.96875rem; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; overflow-wrap: anywhere; }
 .bar-body .comments { gap: 10px; margin: 12px 0 0; }
 .bar-body .cmt > div, .bar-body .cmt > .cmt-wide { max-width: 94%; }
+/* A subthread's card, as narrow as on a phone: its name has the room its time and Stop's word had. */
+.bar-body .cmt-marks > .cmt-wide { max-width: 100%; }
+.bar-body .subx-t .sr-m, .bar-body .subx-h .sr-stop span { display: none; }
 .bar-reply { margin: 0; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
 .bar-reply .ended { margin: 2px; }
 .bar-reply .cmt-in > .av { display: none; }

@@ -16,6 +16,7 @@ import { ago, agoText, clock, hueVars, plural } from "../../lib/format.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { pageHref, routineHref, threadHref } from "../../lib/route.ts";
 import { threadRow, useApp } from "../../lib/store.ts";
+import type { OpenThread } from "../../lib/store.ts";
 import { useOpenThread } from "../../lib/thread.ts";
 import type { LaunchRow, PageVersionRow, Route, Thread } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
@@ -27,7 +28,8 @@ import { Answered } from "../thread/guest-convo.tsx";
 import { AskBlock, askSpot, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
 import { Bubble, ROUTINE_HEAD, startedFrom, typedText, untrustedIn } from "../thread/Bubble.tsx";
 import { LiveLine, showsLive } from "../thread/Live.tsx";
-import { SubsLine } from "../thread/Subs.tsx";
+import { SubMarks, SubsLine, useSubs } from "../thread/Subs.tsx";
+import { hasCard, inCards, talks } from "../../lib/subs.ts";
 import { QueueTray, ReplyBox, WaitTray } from "../thread/ReplyBox.tsx";
 import { SwitchChips } from "../thread/Switch.tsx";
 import { barHref, barSort, barWhen, FILTERS, inFilter, onPageMachine, pageThreadIds, plainMentions, shelf } from "./pages.ts";
@@ -333,14 +335,12 @@ function AskedBy({ s }: { s: Thread }) {
 }
 
 // One thread, small: its conversation, its questions where they were asked, its changes to the page where they
-// happened, its steps folded to one line, what it's doing now, and the box to write to it.
+// happened, a card for each guest and each side thread where it last had a message (closed: the column is narrow),
+// its steps folded to one line, what it's doing now, and the box to write to it.
 function BarThread({ p, id, href }: { p: PageRec; id: string; href: (id?: string) => string }) {
   const o = useOpenThread(id, { bar: true });
   const sheet = useMedia(BAR_SHEET);
-  const detail = usePageDetail(p);
   const launches = useApp((s) => s.data?.launches);
-  const questions = useApp((s) => s.data?.questions);
-  const stepsOpen = usePageUi((s) => s.barSteps);
   const l = id.startsWith("launch:") ? ((launches || []) as LaunchRow[]).find((x) => x.id === id.slice(7)) : null;
   // Just started from the bar: it opens here once it has a thread.
   useEffect(() => {
@@ -441,19 +441,36 @@ function BarThread({ p, id, href }: { p: PageRec; id: string; href: (id?: string
   // Drawn from what q/thread gave, and what the page's stream says changed since, as on its own page.
   if (!o || o.loading) return only(<b>Loading…</b>, "");
   if (!o.detail) return only(<b>Not here</b>, "This thread isn't on agentbook, or it isn't yours to see.");
+  return <BarOpen p={p} o={o} back={back} sheet={sheet} />;
+}
+function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: ReactNode; sheet: boolean }) {
+  const detail = usePageDetail(p);
+  const questions = useApp((s) => s.data?.questions);
+  const stepsOpen = usePageUi((s) => s.barSteps);
   const said = o.detail.messages || [];
   const s = { ...o.detail, messages: said.filter((m) => !m.queued), files: o.detail.files || [] };
   const queue = said.filter((m) => m.queued);
+  // What's a guest's or a side thread's is in its card, as on the thread's page (Convo): its messages, what you said
+  // to it, its questions.
+  const subs = useSubs(o.detail as unknown as Thread);
+  const theirs = inCards(subs);
+  const own = s.messages.filter((m) => !theirs.has(m.id));
+  const carded = subs.filter((x) => talks(x) && hasCard(x));
   const qs = (questions || []).filter((q) => q.post === s.id);
   const history = detail?.history || [];
   const convo: { at: string; key: string; node: ReactNode }[] = [
-    ...s.messages.map((m, i) => ({
+    ...own.map((m, i) => ({
       at: m.at,
       key: `m:${m.id}`,
-      node: <Bubble m={m} s={s} last={i === s.messages.length - 1} quick={i === s.messages.length - 1} />,
+      node: <Bubble m={m} s={s} last={i === own.length - 1} quick={i === own.length - 1} />,
+    })),
+    ...carded.map((x) => ({
+      at: x.at || x.started,
+      key: `sub:${x.id}`,
+      node: <SubMarks parent={s as unknown as Thread} list={[x]} at={x.at || x.started} start={false} />,
     })),
     ...qs.map((q) => ({
-      at: askSpot(q, s.messages),
+      at: askSpot(q, own),
       key: `q:${q.id}`,
       node: q.answered ? (
         <Answered q={q} s={s} />
@@ -473,7 +490,7 @@ function BarThread({ p, id, href }: { p: PageRec; id: string; href: (id?: string
   const now = showsLive(s) ? (
     <>
       <LiveLine s={s} />
-      <SubsLine s={s} />
+      <SubsLine s={s} skip={carded} />
     </>
   ) : waiting ? (
     <InConvo thread={s}>

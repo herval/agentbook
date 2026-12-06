@@ -5,7 +5,7 @@
 // ended, and opens on a click; a row in the side column opens its card instead of its page. quail's side thread ibis
 // and egret's guest piper are threads of their own: their cards start open, with their messages (what you sent on the
 // side, what you wrote to the guest, its replies), none of them among the thread's own, and a box that writes to them;
-// a new message moves the card down.
+// a new message moves the card down. Open in a page's threads column, a thread has the same cards there, closed.
 // Run: node test/subthreads-ui.ts   (needs Chrome: CHROME=<path> if it isn't where Chrome usually is)
 
 import { type ChildProcess, spawnSync } from "node:child_process";
@@ -272,6 +272,21 @@ check(await js(`[...document.querySelectorAll('${ecard} .comments [data-msg]')].
 check(!(await open(PIPER)) && (await text(`${ecard} [data-sub-card="${PIPER}"] .subx-res`)).includes("without CONCURRENTLY"), "closed there, with its latest reply under its line");
 check(await js(`[...document.querySelectorAll('${ecard} [data-sub-card="${PIPER}"]')].length === 1`), "once");
 if (process.env.SHOT_FEED) fs.writeFileSync(process.env.SHOT_FEED, Buffer.from((await cdp("Page.captureScreenshot", { format: "png", clip: await js(`(() => { document.querySelector('${ecard}').scrollIntoView({ block: 'start' }); const r = document.querySelector('${ecard} .comments').getBoundingClientRect(); return { x: r.left - 10, y: r.top + scrollY - 10, width: r.width + 20, height: r.height + 20, scale: 1 }; })()`) })).result.data, "base64"));
+
+/* ---------- in a page's threads column ---------- */
+
+// Open in a page's threads column, a thread draws its conversation small, and what's a subthread's is in its card
+// there too, closed, as the column is narrow: quail's side thread ibis (quail is on Reliability: platform), and
+// egret's guest piper once egret is on it.
+const BAR = `[data-bar-body]`;
+check(await load(`/pages/reliability-platform/threads/${QUAIL}`, `!!document.querySelector('${BAR} [data-sub-card="${IBIS}"]')`), "in a page's threads column, quail has ibis's card");
+check(!(await open(IBIS)), "closed there");
+check(await js(`[...document.querySelectorAll('${BAR} [data-msg]')].length > 0 && [...document.querySelectorAll('${BAR} [data-msg]')].every((m) => !m.innerText.includes('Check whether marked is safe'))`), "and what you sent on the side isn't among quail's messages");
+check(await js(`fetch('/api/pages/reliability-platform/threads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ post: '${EGRET}' }) }).then((r) => r.ok)`), "egret goes on the page");
+check(await load(`/pages/reliability-platform/threads/${EGRET}`, `!!document.querySelector('${BAR} [data-sub-card="${PIPER}"]')`), "there, egret has piper's card");
+check(!(await open(PIPER)) && (await text(`${BAR} [data-sub-card="${PIPER}"] .subx-res`)).includes("without CONCURRENTLY"), "closed, with its latest reply under its line");
+check(await js(`[...document.querySelectorAll('${BAR} [data-msg]')].every((m) => !/CONCURRENTLY|orders index migration|Split it into its own migration/.test(m.innerText))`), "and none of piper's messages among egret's");
+if (process.env.SHOT_BAR) fs.writeFileSync(process.env.SHOT_BAR, Buffer.from((await cdp("Page.captureScreenshot", { format: "png", clip: await js(`(() => { const r = document.querySelector('.pg-bar').getBoundingClientRect(); return { x: r.left, y: r.top + scrollY, width: r.width, height: r.height, scale: 1 }; })()`) })).result.data, "base64"));
 
 /* ---------- a reply box: Enter sends on a computer, and is a new line on a phone ---------- */
 
