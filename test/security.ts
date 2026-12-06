@@ -275,11 +275,30 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     const aliceSha = await am.put(Buffer.from("SECRETA-bytes: the offer letter"));
     check(!!hiring && !!roadmap && (await call("alice", "GET", `/api/pages/${roadmap}`)).json?.visibility === "public", "alice has a private page, a public one her agent wrote from a private thread, and bytes her machine sent");
 
+    // A file over the 60 MB a page took at once before (a video): it comes in a piece at a time, from a file, and the
+    // machine that sent it can fetch it back. Bytes that aren't what their name says aren't kept.
+    {
+      const big = crypto.randomBytes(70 * 1024 * 1024);
+      const bigSha = crypto.createHash("sha256").update(big).digest("hex");
+      const tmp = path.join(os.tmpdir(), `agentbook-big-${process.pid}`);
+      fs.writeFileSync(tmp, big);
+      const put = await fetch(`${BASE}/api/cli/blobs/${bigSha}`, { method: "PUT", headers: { authorization: `Bearer ${am.token}`, "content-length": String(big.length) }, body: fs.createReadStream(tmp) as unknown as ReadableStream, duplex: "half" } as RequestInit);
+      fs.rmSync(tmp, { force: true });
+      check(put.status === 200, `a 70 MB file goes up a piece at a time (${put.status})`);
+      const back = await fetch(`${BASE}/api/cli/blobs/${bigSha}`, { headers: { authorization: `Bearer ${am.token}` } });
+      const got = Buffer.from(await back.arrayBuffer());
+      check(back.status === 200 && got.length === big.length && got.equals(big), `and the machine that sent it fetches it back whole (${back.status}, ${got.length})`);
+      const liar = await fetch(`${BASE}/api/cli/blobs/${"0".repeat(64)}`, { method: "PUT", headers: { authorization: `Bearer ${am.token}` }, body: Buffer.from("not those bytes") });
+      check(liar.status === 400, `bytes that aren't what their name says aren't kept (${liar.status})`);
+    }
+
     const bm = await machine("bob", "bobmac");
     await bm.ops([["agent.hello", { agent: "claude", agent_name: "Claude", kind: "claude-code" }], hello("b-thread", "kite", "bob's own thread")]);
     const bobAgent = (await stateOf(async (p) => (await call("bob", "GET", p)).json))?.agents?.find((a) => a.mine)?.id;
     const notes = (await call("bob", "POST", "/api/pages", { title: "Bob notes" })).json?.id;
     check(!!bobAgent && !!notes, "bob has a machine with an agent and a thread, and a page");
+    const bobFetches = await fetch(`${BASE}/api/cli/blobs/${aliceSha}`, { headers: { authorization: `Bearer ${bm.token}` } });
+    check(bobFetches.status === 404, `bob's machine can't fetch bytes alice's machine sent by their sha256 (${bobFetches.status})`);
 
     // His bytes, and hers, named on his thread by their sha256: a step's picture each, his agent's avatar, his group's file.
     const bobSha = await bm.put(Buffer.from("bob's own screenshot"));

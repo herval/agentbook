@@ -1,6 +1,10 @@
 // Machines: the CLIs logged in to this server, each with its device token (/api/cli/*).
 
-import { sha256 } from "../../plugin/shared/hash.ts";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { BLOB_MAX, mbOf } from "../../plugin/shared/blob-size.ts";
 import { emojiOf, pictureOf, prunePictures } from "../avatars.ts";
 import { profileError } from "../../plugin/shared/agent-profile.ts";
 import { postLevel } from "../policy.ts";
@@ -17,7 +21,7 @@ import type { CommandAnswer } from "../storage/relay.ts";
 import type { Avatar } from "../../plugin/shared/types.ts";
 import { accounts, blobs, log, relay, state, storage } from "../core/state.ts";
 import { PeerTables } from "../../plugin/shared/storage/peers.ts";
-import { fail, ok, rawBody, readBody, route, str } from "../core/http.ts";
+import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { elsewhere, isElsewhere } from "../core/elsewhere.ts";
 import type { Req, Res } from "../core/http.ts";
 import { isSpokePage, linkedHere } from "../core/commands.ts";
@@ -36,7 +40,7 @@ import { AGENT_TASKS, answersOf, linkForAgent, onTask, pagePeopleIds, peopleOn, 
 import { dashboardReadForAgent, dashboardWriteForAgent, pageForAgent, pageLink, pagePicturesSent, pageReachable, pageWriteForAgent, postPage, threadPages } from "./pages.ts";
 import { noteCommentForAgent, noteLink, noteReadForAgent, noteSeenBy, noteSuggestForAgent, noteWriteForAgent, onNote } from "./notes.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
-import { groupAsk, groupBlobOf, groupFacts } from "./groups.ts";
+import { blobOk, groupAsk, groupBlobOf, groupFacts } from "./groups.ts";
 import { guestFacts, threadPingFor, threadReadFor } from "./guests.ts";
 import { searchThreadsFor } from "./thread-search.ts";
 import { aLine, putIn, shipFacts, taskLink, taskOpen, taskPostsOf } from "./task-ship.ts";
@@ -204,17 +208,54 @@ route("POST", "/api/cli/results", async (req, res) => {
   relay.result(D, String(b.cid || ""), b.result);
   ok(res);
 });
-// Bytes a machine keeps here (a picture its agent saw, a file it made), by their sha256: checked against it.
-const BLOB_MAX = 60 * 1024 * 1024;
+// Bytes a machine keeps here (a picture its agent saw, a file it made), by their sha256: checked against it. They go
+// to a file as they come, hashed on the way, so one of gigabytes is never in memory; up to BLOB_MAX.
 route("PUT", "/api/cli/blobs/:sha", async (req, res, { params }) => {
   const D = deviceOf(req, res);
   if (!D) return;
   if (!/^[0-9a-f]{64}$/.test(params.sha)) return fail(res, 400, "A blob is named by its sha256.");
-  const buf = await rawBody(req);
-  if (buf.length > BLOB_MAX) return fail(res, 413, "That's over 60 MB.");
-  if (sha256(buf) !== params.sha) return fail(res, 400, "Its bytes aren't what its name says.");
-  blobs.put(buf, D.user_id, D.id);
+  const tooBig = () => fail(res, 413, `That's over ${mbOf(BLOB_MAX)}.`);
+  if (Number(req.headers["content-length"]) > BLOB_MAX) {
+    req.resume();
+    return tooBig();
+  }
+  const tmp = blobs.incoming();
+  const h = crypto.createHash("sha256");
+  let size = 0;
+  try {
+    await pipeline(
+      req,
+      new Transform({
+        transform(c: Buffer, _enc, done) {
+          size += c.length;
+          if (size > BLOB_MAX) return done(Object.assign(new Error("too big"), { tooBig: true }));
+          h.update(c);
+          done(null, c);
+        },
+      }),
+      fs.createWriteStream(tmp, { mode: 0o600 }),
+    );
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    if (e.tooBig) return tooBig();
+    return fail(res, 400, `Its bytes didn't all come: ${e.message}`);
+  }
+  if (h.digest("hex") !== params.sha) {
+    fs.rmSync(tmp, { force: true });
+    return fail(res, 400, "Its bytes aren't what its name says.");
+  }
+  blobs.putFile(tmp, params.sha, D.user_id, D.id);
   ok(res, { sha: params.sha });
+});
+// Of the bytes a machine names by their sha256 (`shas`, up to 1000), those this page doesn't keep as its person's: what
+// it sends before the ops that name them, so a hub has a thread's files whatever happens to the machine after
+// (design/hubs-and-spokes.md). Bytes kept here as someone else's count as missing: sent, they're its person's too.
+route("POST", "/api/cli/blobs/missing", async (req, res) => {
+  const D = deviceOf(req, res);
+  if (!D) return;
+  const b = await readBody<{ shas?: unknown }>(req);
+  const shas = [...new Set((Array.isArray(b.shas) ? b.shas : []).filter((x): x is string => typeof x === "string" && /^[0-9a-f]{64}$/.test(x)))].slice(0, 1000);
+  ok(res, { missing: shas.filter((sha) => !blobs.has(sha) || !blobOk(D, sha)) });
 });
 // A file someone sent from the page, for the machine it's for to fetch: theirs only.
 route("GET", "/api/cli/blobs/:id", (req, res, { params }) => {
@@ -225,7 +266,9 @@ route("GET", "/api/cli/blobs/:id", (req, res, { params }) => {
   // spoke, a group it has a thread in, as group.sync sends it only those.
   const spoke = spokeAsking(D);
   const inGroup = (sha: string) => (spoke ? state.group_files.some((v) => v.sha === sha && Object.entries(state.group_posts).some(([post, gp]) => gp.group === v.group && postRef(post)?.D === D)) : groupBlobOf(sha, ownerOf(D)?.id));
-  const buf = u && u.owner === ownerOf(D)?.id ? blobs.read(u.sha) : /^[0-9a-f]{64}$/.test(params.id) && inGroup(params.id) ? blobs.read(params.id) : null;
+  // Or bytes this machine sent itself, for a hub that hasn't got them, once its own copy went (file-keep.ts).
+  const sha = /^[0-9a-f]{64}$/.test(params.id) ? params.id : null;
+  const buf = u && u.owner === ownerOf(D)?.id ? blobs.read(u.sha) : sha && (blobs.sentBy(sha, `device:${D.id}`) || inGroup(sha)) ? blobs.read(sha) : null;
   if (!buf) return fail(res, 404, "No such file");
   res.writeHead(200, { "content-type": "application/octet-stream", "content-length": buf.length, "cache-control": "no-store" });
   res.end(buf);

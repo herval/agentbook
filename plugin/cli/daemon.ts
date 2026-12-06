@@ -89,6 +89,8 @@ import { cloneWhy } from "../shared/whynot.ts";
 import { markedOff, markOff, unmarkOff } from "../shared/off.ts";
 import { accept as acceptWs, refuse as refuseWs } from "../shared/ws.ts";
 import { AUTH_HEADER, AUTH_WINDOW_MS, PROOF_HEADER, checkRequest, proofOf } from "../shared/local-auth.ts";
+import type { Bytes } from "./uplink.ts";
+import { BLOB_MAX, mbOf } from "../shared/blob-size.ts";
 import { redact, redactDeep, secretFile, secretFileRefusal } from "./redact.ts";
 import * as leftRunning from "./left-running.ts";
 import { createDetached } from "./detached.ts";
@@ -199,7 +201,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const changes = createChanges({ load: transcripts.load });
   let uplink = null; // set once the server is known (setUplink)
   // Your other machines' pages it sends its threads to as well (main.ts keepPeers): what changes goes to them too.
-  let peerUplinks: () => { infoChanged(): void; flush(ms?: number): Promise<void>; blobPut?(buf: Buffer, type?: string): Promise<string> }[] = () => [];
+  let peerUplinks: () => { infoChanged(): void; flush(ms?: number): Promise<void>; blobPut?(buf: Bytes, type?: string): Promise<string>; status?(): { peer?: string; bytes_whole?: boolean } }[] = () => [];
   const runtimeInstalls = createRuntimeInstaller({ cliHome: CLI_HOME, changed: () => pageChanged(), log, installed: (kind) => {
     if (!state.agents[kind]) commit({ t: "agent.hello", agent: kind, agent_name: kind === "dsh" ? "DeepSeek" : RUNTIMES[kind].name, kind });
   } });
@@ -495,6 +497,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   function storeFile(buf, name) {
     const stored = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${safeName(name)}`;
     store.files.write(stored, buf);
+    return stored;
+  }
+  // A file on this machine, copied into its files folder (a piece at a time: a video of gigabytes isn't read whole).
+  function storeFileFrom(from: string, name: string) {
+    const stored = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${safeName(name)}`;
+    store.files.copyIn(from, stored);
     return stored;
   }
 
@@ -2050,16 +2058,36 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const b = await readBody(req);
     const post = postOf(res, params.proc);
     if (!post) return;
-    if (!b.name || typeof b.content_base64 !== "string") return fail(res, 400, "name and content_base64 are required");
-    const buf = Buffer.from(b.content_base64, "base64");
+    // A file on this machine, by its path (ab_file, for an agent whose files are here), or its bytes.
+    const byPath = typeof b.path === "string" && b.path ? b.path : null;
+    if (!b.name || (!byPath && typeof b.content_base64 !== "string")) return fail(res, 400, "name and content_base64 (or path) are required");
+    let buf: Buffer | null = null;
+    let size: number;
+    if (byPath) {
+      // Only for an agent that works on this machine's files: one in a sandbox, or on another machine, names its own.
+      const rt = rtOf(state.sessions[post]);
+      if ((rt && !rt.info.caps.localFiles) || !path.isAbsolute(byPath)) return fail(res, 400, "Send this file's bytes (content_base64): its path isn't one on this machine.");
+      const secret = secretFileRefusal(byPath);
+      if (secret) return fail(res, 400, secret);
+      const st = fs.statSync(byPath, { throwIfNoEntry: false });
+      if (!st?.isFile()) return fail(res, 404, `No file at ${byPath}`);
+      if (st.size > BLOB_MAX) return fail(res, 413, `That file is over ${mbOf(BLOB_MAX)}.`);
+      size = st.size;
+    } else {
+      buf = Buffer.from(b.content_base64, "base64");
+      size = buf.length;
+    }
     const name = safeName(b.name);
     const embedded = !!b.embedded;
-    // Its bytes go to the server too, so the file opens there while this machine is off.
-    const blob = await blobPut(buf);
+    const stored = buf ? storeFile(buf, name) : storeFileFrom(byPath, name);
+    // Its bytes go to the server too, so the file opens there while this machine is off. A small one before it shows,
+    // a big one after (a video takes a while): its file.blob says once the server has it.
+    const blob = buf && size <= INLINE_UP ? await blobPut(buf) : null;
     // A copy of a claude.ai artifact (ab_artifact): its link, so the thread shows it as that artifact's page.
     const artifact = typeof b.artifact === "string" && /\.html?$/i.test(name) ? (artifactLinks(b.artifact)[0] ?? null) : null;
-    const op = commit({ t: "file.add", post, from: "agent", name, title: str(b.title || name, 140), size: buf.length, stored: storeFile(buf, name), draft: !!b.draft, embedded, ...(blob ? { blob } : {}), ...(artifact ? { artifact } : {}) });
+    const op = commit({ t: "file.add", post, from: "agent", name, title: str(b.title || name, 140), size, stored, draft: !!b.draft, embedded, ...(blob ? { blob } : {}), ...(artifact ? { artifact } : {}) });
     if (!embedded) commit({ t: "message.add", post, from: "agent", via: "dash", text: "", file_id: op.fid });
+    if (!blob) sendUp(op.fid, stored, size);
     ok(res, { id: op.fid, url: `/api/files/${op.fid}` });
   });
 
@@ -2796,10 +2824,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   /* ---------- a post's work, up to the server (work.ts) ---------- */
 
   // Bytes kept on the server, by their sha256: the sha, or null when the server can't be reached now. Each of your hubs
-  // gets them too (design/hubs-and-spokes.md), without waiting on it: one that's off reads them from here once it's
-  // back and someone opens them, as long as this machine is there.
-  async function blobPut(buf: Buffer, type?: string) {
-    for (const u of peerUplinks()) if (u !== uplink && u.blobPut) u.blobPut(buf, type).catch((e) => log(`couldn't send a file's bytes to a hub: ${e.message}`));
+  // gets them from its uplink, before the ops that name them (uplink.ts, sendBytes; design/hubs-and-spokes.md). Another
+  // linked page (none signed as hubs yet) gets them too, without waiting on it: one that's off reads them from here
+  // once it's back and someone opens them, as long as this machine is there.
+  async function blobPut(buf: Bytes, type?: string) {
+    for (const u of peerUplinks()) if (u !== uplink && u.blobPut && u.status?.().bytes_whole === undefined) u.blobPut(buf, type).catch((e) => log(`couldn't send a file's bytes to ${u.status?.().peer || "a linked page"}: ${e.message}`));
     if (!uplink?.blobPut) return null;
     try {
       return await uplink.blobPut(buf, type);
@@ -2810,7 +2839,45 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   // Files a month old that its server has go from here (file-keep.ts): a minute after it connects, and every few
   // hours after that.
-  const fileKeep = createFileKeep({ store, blobPut, log });
+  const fileKeep = createFileKeep({ store, blobPut, hubsHave, log });
+  // Whether every hub this machine sends bytes to has a file's: it took the ops about it (which go only after their
+  // bytes), and every file this machine had when it last connected. One that's off, or behind, keeps the copy here.
+  function hubsHave(f: { id: string }) {
+    const held = store.held();
+    for (const u of peerUplinks()) {
+      const st = (u as { status?: () => { peer?: string; bytes_whole?: boolean } }).status?.();
+      if (!st || st.bytes_whole === undefined) continue; // not a hub that gets bytes
+      if (!st.bytes_whole || !(st.peer in held) || store.tables.fileOpAfter(held[st.peer], f.id)) return false;
+    }
+    return true;
+  }
+  // A file kept here going up to its server after it shows on its thread (a big one), and its file.blob once it has it.
+  // One that can't go now goes with file-keep's next sweep.
+  const INLINE_UP = 8 * 1024 * 1024;
+  function sendUp(fid: string, stored: string, size: number) {
+    if (size > BLOB_MAX) return;
+    void (async () => {
+      const sha = await blobPut({ path: store.files.path(stored), size });
+      if (sha && fileOf(state, fid) && !fileOf(state, fid).blob) commit({ t: "file.blob", fid, blob: sha, size });
+    })().catch((e) => log(`couldn't send a file's bytes to the server: ${e.message}`));
+  }
+  // The bytes of a thread's file or a picture, by their sha256, for a hub that lacks them: the file here, or from its own
+  // page once the copy here went. null: neither has them. It throws when its page can't be reached now.
+  async function bytesOf(sha: string): Promise<Bytes | null> {
+    const f = store.whole("files").find((x) => x?.blob === sha && x.stored);
+    if (f) {
+      const p = store.files.path(f.stored);
+      const st = fs.statSync(p, { throwIfNoEntry: false });
+      if (st?.isFile()) return st.size > INLINE_UP ? { path: p, size: st.size } : fs.readFileSync(p);
+    }
+    if (!uplink?.blob) return null;
+    try {
+      return await uplink.blob({ id: sha, name: sha });
+    } catch (e) {
+      if (e.status === 404 || e.status === 410) return null;
+      throw e;
+    }
+  }
   let fileSweeps = null;
   function sweepFiles(ms = 60e3) {
     const go = () => fileKeep.sweep().catch((e) => log(`files: ${e.message}`));
@@ -4755,6 +4822,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     fresh,
     info,
     reached,
+    bytesOf,
     start,
     historyFrom,
     // Whether an agent here is mid-turn, as an update waits for it not to be (reload.ts too).

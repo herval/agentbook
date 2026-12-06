@@ -1,8 +1,9 @@
 // How much of its threads' files agentbook-cli keeps (cli/files/: what people sent, what agents made, what OpenClaw
 // sent). Its server keeps them too, so they open while the machine is off. Once a file is a month old
-// (AGENTBOOK_FILE_DAYS) and its server has it, the copy here goes. One its server doesn't have yet goes up first, and
-// its copy here goes on a later sweep, once the server has said so. One over what the server takes at once (60 MB)
-// stays here.
+// (AGENTBOOK_FILE_DAYS) and its server has it, the copy here goes. One its server doesn't have yet goes up first,
+// whatever its age (one that couldn't go as it was made), and its copy here goes on a later sweep, once the server has
+// said so. One over what a page keeps (BLOB_MAX, 2 GB) stays here. Nor does one a hub of yours may not have yet (`hubsHave`): a hub keeps a thread's files whatever
+// happens to this machine (design/hubs-and-spokes.md), so the copy here waits for every one of them.
 //
 // "Its server has it": the file has a blob (its bytes there, by sha256), and the op that said so has been
 // acknowledged. A file its agent wrote about by its path still names that path in its conversation: after a month,
@@ -11,20 +12,27 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Store } from "../shared/store.ts";
+import { BLOB_MAX } from "../shared/blob-size.ts";
+import type { Bytes } from "./uplink.ts";
 
 export const FILE_DAYS = Math.max(1, Number(process.env.AGENTBOOK_FILE_DAYS) || 30);
-// What agentbook-server takes at once (server/api/cli.ts, BLOB_MAX), and what one sweep sends up at most.
-export const UPLOAD_MAX = 60 * 1024 * 1024;
+// What a page keeps (server/api/cli.ts, BLOB_MAX), and what one sweep sends up at most (one file at least, however big).
+export const UPLOAD_MAX = BLOB_MAX;
 const SWEEP_BYTES = 256 * 1024 * 1024;
+// A file younger than this is still going up as it was made (daemon.ts, sendUp).
+const SETTLING_MS = 10 * 60e3;
 
-// `blobPut(buf, type)`: its bytes onto the server, -> their sha256, or null when it can't be reached.
+// `blobPut(bytes, type)`: its bytes onto the server (a file here, read a piece at a time), -> their sha256, or null
+// when it can't be reached.
 interface FileKeepOpts {
   store: Store;
-  blobPut?: ((buf: Buffer, type: string | null) => Promise<string | null>) | null;
+  blobPut?: ((bytes: Bytes, type: string | null) => Promise<string | null>) | null;
+  // Whether every hub this machine sends bytes to has this file's (daemon.ts).
+  hubsHave?: (f: { id: string }) => boolean;
   log?: (line: string) => void;
   days?: number;
 }
-export function createFileKeep({ store, blobPut = null, log = () => {}, days = FILE_DAYS }: FileKeepOpts) {
+export function createFileKeep({ store, blobPut = null, hubsHave = () => true, log = () => {}, days = FILE_DAYS }: FileKeepOpts) {
   // An op about a file its server hasn't acknowledged yet (store.tables.fileOpAfter): the one that made it or the one
   // that said the server has its bytes. One the log no longer keeps was acknowledged before it went.
   let running = null;
@@ -37,7 +45,8 @@ export function createFileKeep({ store, blobPut = null, log = () => {}, days = F
     const before = Date.now() - days * 86400e3;
     let up = 0;
     for (const f of store.whole("files")) {
-      if (!f?.stored || f.pending || !(Date.parse(f.at || "") < before)) continue;
+      const at = Date.parse(f?.at || "") || 0;
+      if (!f?.stored || f.pending || (f.blob ? !(at < before) : at > Date.now() - SETTLING_MS)) continue;
       const p = store.files.path(f.stored);
       let size;
       try {
@@ -46,20 +55,21 @@ export function createFileKeep({ store, blobPut = null, log = () => {}, days = F
         continue; // not here (gone already, or never fetched from where its driver keeps it)
       }
       if (f.blob) {
-        if (store.tables.fileOpAfter(acked, f.id)) continue;
+        if (store.tables.fileOpAfter(acked, f.id) || !hubsHave(f)) continue;
         fs.rmSync(p, { force: true });
         out.kept++;
         out.freed += size;
         continue;
       }
-      if (!blobPut || size > UPLOAD_MAX || up + size > SWEEP_BYTES) continue;
-      const sha = await blobPut(fs.readFileSync(p), f.type || null);
+      if (!blobPut || size > UPLOAD_MAX || (up && up + size > SWEEP_BYTES)) continue;
+      const sha = await blobPut({ path: p, size }, f.type || null);
       if (!sha) break; // the server's out of reach: next time
       store.commit({ t: "file.blob", fid: f.id, blob: sha, size });
       out.sent++;
       up += size;
     }
-    if (out.kept || out.sent) log(`files older than ${days} days: ${out.kept ? `${out.kept} its server has went from here (${Math.round(out.freed / 1048576)} MB)` : ""}${out.kept && out.sent ? "; " : ""}${out.sent ? `${out.sent} went up to it first (${Math.round(up / 1048576)} MB)` : ""}`);
+    if (out.kept) log(`files older than ${days} days its server has went from here: ${out.kept} (${Math.round(out.freed / 1048576)} MB)`);
+    if (out.sent) log(`files its server didn't have went up to it: ${out.sent} (${Math.round(up / 1048576)} MB)`);
     return out;
   }
 

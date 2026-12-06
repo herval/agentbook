@@ -8,6 +8,7 @@
 
 import { sha256 } from "../plugin/shared/hash.ts";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import type { Files, Storage } from "../plugin/shared/storage.ts";
 import { BlobTables, type Upload } from "./storage/blobs.ts";
 
@@ -32,6 +33,15 @@ export function createBlobs({ storage, files }: { storage: Storage; files: Files
   function put(buf: Buffer, user: string | null = null, device: string | null = null): string {
     const sha = sha256(buf);
     if (!has(sha)) files.write(sha, buf);
+    if (user) tables.addSender(sha, String(user));
+    if (device) tables.addSender(sha, `device:${device}`);
+    return sha;
+  }
+  // Bytes a machine sent that came in to a file (`tmp`, from files.incoming()), already checked to be `sha`'s: kept, as
+  // put keeps them. The file is moved in, or let go if they're here already.
+  function putFile(tmp: string, sha: string, user: string | null = null, device: string | null = null): string {
+    if (has(sha)) fs.rmSync(tmp, { force: true });
+    else files.takeIn(tmp, sha);
     if (user) tables.addSender(sha, String(user));
     if (device) tables.addSender(sha, `device:${device}`);
     return sha;
@@ -79,5 +89,7 @@ export function createBlobs({ storage, files }: { storage: Storage; files: Files
       }
     return n;
   }
-  return { put, upload, uploadOf, uploadsWith, theirs, ref, read, has, file, forget, forgetDevices, remove: (sha: string) => has(sha) && files.remove(sha) };
+  // Whether `who` (a person's id, or `device:<id>` for a machine) is on record as having sent these bytes.
+  const sentBy = (sha: string, who: string): boolean => SHA.test(String(sha)) && tables.sentBy(String(sha), who);
+  return { put, putFile, incoming: () => files.incoming(), size: (sha: string) => (has(sha) ? files.stat(sha)?.size ?? null : null), upload, uploadOf, uploadsWith, theirs, sentBy, ref, read, has, file, forget, forgetDevices, remove: (sha: string) => has(sha) && files.remove(sha) };
 }

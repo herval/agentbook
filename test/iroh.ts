@@ -71,6 +71,10 @@ try {
   const t1 = Date.now();
   const r2 = (await (await a.fetch(b.key, "/api/cli/blobs/x", { method: "PUT", body: big })).json()) as Json;
   check(r2.length === big.length && r2.sha === crypto.createHash("sha256").update(big).digest("hex"), `a 1 MB body goes over whole (${Date.now() - t1} ms)`);
+  const pieces = Array.from({ length: 8 }, () => crypto.randomBytes(256 * 1024));
+  const whole = Buffer.concat(pieces);
+  const r2s = (await (await a.fetch(b.key, "/api/cli/blobs/x", { method: "PUT", body: (async function* () { for (const p of pieces) yield p; })(), duplex: "half" })).json()) as Json;
+  check(r2s.length === whole.length && r2s.sha === crypto.createHash("sha256").update(whole).digest("hex"), "and one sent a piece at a time (a file read as it goes) does too");
   const r3 = await a.fetch(b.key, "/big");
   check((await r3.arrayBuffer()).byteLength === 300 * 1024, "and a 300 KB answer comes back whole");
   const many = await Promise.all(Array.from({ length: 20 }, (_, i) => a.fetch(b.key, `/n/${i}`).then((r) => r.json() as Promise<Json>)));

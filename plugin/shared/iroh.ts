@@ -21,7 +21,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { Duplex } from "node:stream";
+import { Duplex, Readable } from "node:stream";
 import type { BiStream, Connection, Endpoint } from "@number0/iroh";
 
 type Iroh = typeof import("@number0/iroh");
@@ -53,7 +53,9 @@ export function irohHow(relay: string): IrohHow {
 export interface IrohInit {
   method?: string;
   headers?: Record<string, string>;
-  body?: string | Uint8Array;
+  // A stream (a file read a piece at a time) goes as it's read.
+  body?: string | Uint8Array | AsyncIterable<Uint8Array>;
+  duplex?: "half";
   signal?: AbortSignal;
 }
 // A stream from another machine, as the page's HTTP server gets it: `irohKey` is that machine's key, as the
@@ -305,7 +307,9 @@ export async function makeIroh({ key, admit, log, serve, how }: { key: { x: stri
       }
       if (signal?.aborted) return timedOut();
       signal?.addEventListener("abort", timedOut, { once: true });
-      req.end(init.body ?? undefined);
+      const body = init.body;
+      if (body && typeof body === "object" && Symbol.asyncIterator in body) Readable.from(body).on("error", (e: Error) => req.destroy(e)).pipe(req);
+      else req.end(body ?? undefined);
     });
   }
 

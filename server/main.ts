@@ -247,6 +247,9 @@ server.on("upgrade", (req: Req, socket, head) => {
 // Node's default of 5 s closes an idle connection while a request sent on it waits unread, if the server stalls in a
 // handler past it (a Mac under load), and the machine's push gets ECONNRESET. A minute is longer than any stall we've seen.
 server.keepAliveTimeout = 65e3;
+// Node's default gives a request five minutes to come in whole: a machine's video of a gigabyte or two over a slow
+// link takes longer (PUT /api/cli/blobs, up to BLOB_MAX). Its headers still have to come within headersTimeout.
+server.requestTimeout = 6 * 3600e3;
 // Each stream another machine of yours opens over iroh is a connection to this server, with that machine's key on it.
 irohServe((s) => server.emit("connection", s));
 

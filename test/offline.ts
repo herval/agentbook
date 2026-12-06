@@ -6,6 +6,7 @@
 // Run: node test/offline.ts
 
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -118,6 +119,15 @@ try {
   const env = { AGENTBOOK_PID: "930001", AGENTBOOK_LABEL: "kite" };
   hook("SessionStart", { session_id: "off-1", cwd: project, source: "startup", transcript_path: T }, env);
   const up = await post(LAP, `/api/procs/${HOST}-930001/files`, { name: "report.md", content_base64: Buffer.from("# Report\nAll good.\n").toString("base64") });
+  // A video its agent made, handed over by its path (ab_file on this machine): bigger than goes up before it shows, so
+  // it goes up after, a piece at a time.
+  const VIDEO = crypto.randomBytes(12 * 1024 * 1024);
+  const clip = path.join(BASE, "clip.mp4");
+  fs.writeFileSync(clip, VIDEO);
+  const vid = await post(LAP, `/api/procs/${HOST}-930001/files`, { name: "clip.mp4", path: clip });
+  check(!!vid.id, `a file handed over by its path shows on its thread (${vid.error || vid.id})`);
+  const refused = await post(LAP, `/api/procs/${HOST}-930001/files`, { name: "secret", path: path.join(os.homedir(), ".ssh", "id_rsa") });
+  check(!refused.id, `but not a secret file by its path (${refused.error})`);
   hook("Stop", { last_assistant_message: "Fixed b, and here's the page." }, env);
   const sent = await until(async () => {
     const steps = await get(HUB, "/api/sessions/off-1/steps");
@@ -125,6 +135,7 @@ try {
     return steps.steps?.some((s) => s.tool === "Edit") && steps.plan && changes.files?.length ? { steps, changes } : null;
   }, 12000);
   check(!!sent, "its steps, plan and what it changed reach the server");
+  await sleep(3000); // the video going up after it showed, and its file.blob with it
 
   // Everything a post's page asks for, while the laptop runs.
   const editStep = sent.steps.steps.find((s) => s.tool === "Edit");
@@ -137,7 +148,7 @@ try {
     file: `/api/sessions/off-1/changes/file?path=${encodeURIComponent("server.js")}&turn=all`,
     step: `/api/sessions/off-1/steps/${encodeURIComponent(editStep.id)}/diff`,
   };
-  const bytes = { image: `/api/sessions/off-1/images/${encodeURIComponent(shotStep?.id || "x")}/0`, attached: `/api/files/${encodeURIComponent(up.id)}` };
+  const bytes = { image: `/api/sessions/off-1/images/${encodeURIComponent(shotStep?.id || "x")}/0`, attached: `/api/files/${encodeURIComponent(up.id)}`, video: `/api/files/${encodeURIComponent(vid.id)}` };
   const pick = (r: Json, key: string) => (key === "post" ? { title: r.title, messages: r.messages?.map((m) => m.text), files: r.files?.map((f) => f.name), updates: r.updates?.map((u) => u.text) } : r);
   const before: Record<string, Json> = {};
   for (const [k, p] of Object.entries(reads)) before[k] = pick(await get(HUB, p), k);
@@ -146,6 +157,8 @@ try {
   check(before.file.hunks?.length && before.step.files?.[0]?.path === "server.js" && beforeBytes.image.equals(PNG) && beforeBytes.attached.toString() === "# Report\nAll good.\n", "its page has its steps, its change to server.js, the picture its agent saw, and the file it made");
   const folders = await get(HUB, `/api/folders?machine=laptop&path=${encodeURIComponent(path.join(BASE, "dev"))}`);
   check(folders.status === 200 && folders.folders?.some((f) => f.name === "app"), "and its folders, read from the laptop");
+
+  check(beforeBytes.video.equals(VIDEO), "the video opens on the server whole");
 
   // ---------- the laptop goes off ----------
   lap.kill();
@@ -158,6 +171,7 @@ try {
   const differs = Object.keys(reads).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
   check(!differs.length, `with the laptop off, every part of its post's page is what it was with it on${differs.length ? ` (differs: ${differs.join(", ")})` : ""}`);
   check(afterBytes.image.equals(beforeBytes.image) && afterBytes.attached.equals(beforeBytes.attached), "its pictures and files too");
+  check(afterBytes.video.equals(VIDEO), `and the 12 MB video, which went up after it showed (${afterBytes.video.length} bytes)`);
   const oldFolders = await get(HUB, `/api/folders?machine=laptop&path=${encodeURIComponent(path.join(BASE, "dev"))}`);
   check(oldFolders.status === 200 && oldFolders.offline && oldFolders.as_of && oldFolders.folders?.some((f) => f.name === "app"), "what only it knows shows as it was last read, saying when");
   check(!(await stateOf((p) => get(HUB, p))).live?.["off-1"], "and nothing says what it's doing right now");

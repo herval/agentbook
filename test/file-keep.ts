@@ -21,8 +21,9 @@ const store = createStore({ file: path.join(HOME, "cli", "agentbook.db"), filesD
 const sha = (buf: Buffer) => crypto.createHash("sha256").update(buf).digest("hex");
 const up = new Map<string, Buffer>(); // sha -> bytes, as the server keeps them
 let reachable = true;
-const blobPut = async (buf: Buffer) => {
+const blobPut = async (bytes: Buffer | { path: string; size: number }) => {
   if (!reachable) return null;
+  const buf = Buffer.isBuffer(bytes) ? bytes : fs.readFileSync(bytes.path);
   up.set(sha(buf), buf);
   return sha(buf);
 };
@@ -65,6 +66,13 @@ try {
   store.setAcked(store.state.seq);
   await keep.sweep();
   check(!here(notUp), "then it goes too");
+
+  // One that couldn't go up as it was made goes with the next sweep, whatever its age, but not while it may still be going.
+  const yesterday = file("yesterday-not-sent", { days: 1 });
+  const justNow = file("just-made", { days: 0 });
+  await keep.sweep();
+  check(store.state.files.find((x) => x.id === yesterday.id)?.blob === sha(fs.readFileSync(yesterday.p)) && here(yesterday), "a day-old one its server doesn't have goes up too, and stays here (it's not a month old)");
+  check(!store.state.files.find((x) => x.id === justNow.id)?.blob, "one made minutes ago is left to go up as it was made");
 
   reachable = false;
   const offline = file("while-offline", { days: 31 });

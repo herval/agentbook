@@ -69,6 +69,21 @@ export class Files {
     fs.chmodSync(p, mode);
     return p;
   }
+  // A file written beside it (a temporary one, as it came in), moved in as `name`: renamed, so it's there whole or not at
+  // all. `from` must be on the same disk (Files.incoming gives such a path). -> its path
+  takeIn(from: string, name: string, { mode = 0o600 }: { mode?: number } = {}): string {
+    this.#ready();
+    const p = this.path(name);
+    fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 });
+    fs.chmodSync(from, mode);
+    fs.renameSync(from, p);
+    return p;
+  }
+  // Where to write a file that's coming in, for takeIn: beside the others, under a name none of them has.
+  incoming(): string {
+    this.#ready();
+    return path.join(this.dir, `.incoming-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  }
   // -> whether it was there.
   remove(name: string): boolean {
     const p = this.path(name);

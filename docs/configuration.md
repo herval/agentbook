@@ -11,6 +11,7 @@ agentbook-server:
 | `AGENTBOOK_PREVIEW_URL` | none | Another name for the same server, for agents' HTML previews only |
 | `AGENTBOOK_OPERATOR`, `AGENTBOOK_CONTACT` | none | Who runs this server, and whom to ask about it, for the privacy note at `/privacy` (else: its person) |
 | `AGENTBOOK_CLI_LATEST` | none | The newest agentbook-cli people can install, like `0.3.40`, for machines to hear before they next ask main themselves ([Update](install.md#update)). Unset, they hear it from main |
+| `AGENTBOOK_BLOB_MAX` | `2147483648` (2 GB) | The biggest file a page keeps (a thread's file, a picture its agent saw), in bytes. Set it on the server and on its machines alike: a file over it stays on its machine, and opens from there. Behind a proxy, its own body limit applies too (nginx's `client_max_body_size`) |
 | `AGENTBOOK_TRUST_PROXY` | off | `1` behind a proxy that sets the client's address (Caddy, nginx): the limits on machine login codes then count by `Fly-Client-IP` or the first `X-Forwarded-For` address, not the proxy's. Off, those headers are ignored |
 | `AGENTBOOK_PICTURE_HOSTS` | none | Picture servers on its network that pictures in threads may come from anyway: `nas.local,192.168.1.20:8080` |
 | `AGENTBOOK_GITHUB_APP_CLIENT_ID`, `AGENTBOOK_GITHUB_APP` | made on Connectors | A GitHub App made by hand for signing in with GitHub (its client ID, and its slug), with Device Flow on |

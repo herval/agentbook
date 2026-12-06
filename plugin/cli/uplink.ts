@@ -11,6 +11,9 @@
 // asks. Not the bytes of files (an agent's deliverable, a picture), and not a terminal's, which its person types in.
 
 import crypto from "node:crypto";
+import fs from "node:fs";
+import { BLOB_MAX, sendMs } from "../shared/blob-size.ts";
+import { sha256File } from "../shared/hash.ts";
 import { opTo, OPS, PROTOCOL, takenFields } from "../shared/protocol.ts";
 import { redactDeep } from "./redact.ts";
 import { UplinkTables } from "../shared/storage/uplink.ts";
@@ -79,6 +82,9 @@ export interface Hello {
   prefs?: Prefs | null;
   latest?: string | null;
 }
+// Bytes to send: in memory, or a file here of `size` bytes (a video of gigabytes isn't read into memory).
+export type Bytes = Buffer | { path: string; size: number };
+export const sizeOf = (b: Bytes) => (Buffer.isBuffer(b) ? b.length : b.size);
 // What it says to a push: the last op it has now, or why it refused.
 export interface Pushed {
   acked?: number;
@@ -95,7 +101,10 @@ export interface Transport {
   result(cid: string, result: unknown): Promise<unknown>;
   ask?(method: string, route: string, body?: unknown, ms?: number): Promise<unknown>;
   termSocket?(): WebSocket;
-  blobPut?(sha: string, buf: Buffer, type?: string): Promise<void>;
+  // `bytes`: in memory, or a file on this machine, sent a piece at a time.
+  blobPut?(sha: string, bytes: Bytes, type?: string): Promise<void>;
+  // Of these sha256s, the bytes its server doesn't keep as this machine's person's.
+  blobsMissing?(shas: string[]): Promise<string[]>;
   blobGet?(id: string): Promise<Buffer | null>;
   owner?: string | null;
   prefs?: Prefs | null;
@@ -127,6 +136,9 @@ export interface UplinkOptions {
   retryMaxMs?: number;
   peer?: string | null;
   whole?: boolean;
+  // To a hub (`peer` and `whole`): the bytes named by their sha256 (a thread's file, a picture its agent saw), from this
+  // machine, or from its own page once its copy here went; null when neither has them.
+  bytesOf?: (sha: string) => Promise<Bytes | null>;
 }
 export type Uplink = ReturnType<typeof createUplink>;
 // An op as it goes up (protocol.ts's opTo).
@@ -138,7 +150,7 @@ interface InfoDiff {
   more: boolean;
 }
 
-export function createUplink({ store, transport, info = () => ({}), onCommand, epoch, onFresh = () => {}, historyFrom = () => 0, version = null, onOwner = () => {}, onPrefs = () => {}, onLatest = () => {}, onConnect = () => {}, onSignedOut = () => {}, onReached = () => {}, clean = redactDeep, log = () => {}, retryMs = RETRY_MS, retryMaxMs = RETRY_MAX_MS, peer = null, whole = !peer }: UplinkOptions) {
+export function createUplink({ store, transport, info = () => ({}), onCommand, epoch, onFresh = () => {}, historyFrom = () => 0, version = null, onOwner = () => {}, onPrefs = () => {}, onLatest = () => {}, onConnect = () => {}, onSignedOut = () => {}, onReached = () => {}, clean = redactDeep, log = () => {}, retryMs = RETRY_MS, retryMaxMs = RETRY_MAX_MS, peer = null, whole = !peer, bytesOf = null }: UplinkOptions) {
   let cursor: number | null = null; // the server's: the last op it has
   let scanned = 0; // the last op looked at here (ops that stay on the machine are skipped)
   let connected = false;
@@ -342,6 +354,9 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
     infoDirty = true;
     say(true);
     onConnect();
+    bytesWhole = !sendsBytes;
+    nextAll = 0;
+    sendAllBytes();
   }
 
   // The info keys that changed since they were last sent (null for one that's gone), as many as fit in `room`, or one
@@ -396,8 +411,86 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
     log(`${o.kind} ${o.seq}${row.post ? ` on thread ${row.post}` : ""} is too big for ${transport.name} even alone (${mb(size)}: ${e.message}), so it's left out, and what comes after it goes on`);
   }
 
+  // A hub gets the bytes a thread's ops name before those ops, so what it acknowledges it has whole, and a file is
+  // never on a thread there without its bytes (design/hubs-and-spokes.md). One that can't take them now fails the push,
+  // which goes again later, as any push does; bytes nobody has any more, or too big for it (BLOB_MAX), are said and
+  // left, or nothing after them would go.
+  const sendsBytes = !!(peer && whole && transport.blobPut && bytesOf);
+  let bytesWhole = !sendsBytes; // every file this machine has is on it too (sendAllBytes, after each connect)
+  const unsendable = new Set<string>(); // not to ask about again
+  const sending = new Map<string, Promise<void>>(); // bytes going now, so what's after a connect and a push don't both send them
+  async function sendBytes(shas: Iterable<string>) {
+    const want = [...new Set(shas)].filter((x) => /^[0-9a-f]{64}$/.test(x) && !unsendable.has(x));
+    for (let i = 0; i < want.length; i += 500) {
+      const some = want.slice(i, i + 500);
+      await Promise.all(some.map((x) => sending.get(x)).filter(Boolean));
+      // A page from before it said which it lacks: all of them go, and it keeps each once.
+      const missing = transport.blobsMissing ? await transport.blobsMissing(some).catch((e: CallError) => (e.status === 404 ? some : Promise.reject(e))) : some;
+      for (const sha of missing) {
+        if (sending.has(sha)) {
+          await sending.get(sha);
+          continue;
+        }
+        const one = sendOne(sha);
+        sending.set(sha, one);
+        try {
+          await one;
+        } finally {
+          sending.delete(sha);
+        }
+      }
+    }
+  }
+  async function sendOne(sha: string) {
+    const buf = await bytesOf(sha);
+    if (buf && sizeOf(buf) > BLOB_MAX) {
+      unsendable.add(sha);
+      return log(`a file of ${mb(sizeOf(buf))} is over what a page keeps (${mb(BLOB_MAX)}): it opens on ${transport.name} from this machine`);
+    }
+    if (!buf) {
+      unsendable.add(sha);
+      log(`the bytes of ${sha.slice(0, 12)} aren't on this machine or its page any more, so ${transport.name} goes without them`);
+      return;
+    }
+    try {
+      await transport.blobPut(sha, buf);
+    } catch (e) {
+      if (e.status !== 413) throw e;
+      unsendable.add(sha);
+      log(`a file of ${mb(sizeOf(buf))} is too big for ${transport.name} (${e.message}): it opens there from this machine`);
+    }
+  }
+  const bytesIn = (o: Op): string[] => {
+    const a = o.args as { blob?: unknown; sha?: unknown; images?: { sha?: unknown }[] };
+    if (o.kind === "file.add" || o.kind === "file.blob") return typeof a.blob === "string" ? [a.blob] : [];
+    if (o.kind === "post.picture") return typeof a.sha === "string" ? [a.sha] : [];
+    if (o.kind === "post.images") return (a.images || []).map((x) => x?.sha).filter((x): x is string => typeof x === "string");
+    return [];
+  };
+  // After it connects: every file this machine has, whatever it sent before (a hub just made, or one that missed some
+  // while it was off). Once a connection; one that fails is tried at the next.
+  let sendingAll: Promise<void> | null = null;
+  // One that failed goes again with the next push (every BATCH_MS while it runs), waiting longer each time, as a push does.
+  let allFails = 0;
+  let nextAll = 0;
+  function sendAllBytes() {
+    if (!sendsBytes || bytesWhole || sendingAll || Date.now() < nextAll) return;
+    const shas = store.whole("files").map((f: { blob?: string | null }) => f?.blob).filter((x): x is string => !!x);
+    sendingAll = sendBytes(shas)
+      .then(() => {
+        bytesWhole = true;
+        allFails = nextAll = 0;
+      })
+      .catch((e) => {
+        if (!allFails) log(`couldn't send its files' bytes yet: ${e.message}`);
+        nextAll = Date.now() + retryIn(allFails++);
+      })
+      .finally(() => (sendingAll = null));
+  }
+
   async function pushOnce() {
     if (cursor === null) await connect();
+    sendAllBytes(); // again, if it didn't go after it connected
     const ops: Op[] = [];
     let last = scanned;
     let bytes = 0;
@@ -419,6 +512,7 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
       if (cursor !== null) onReached(Math.max(cursor, last));
       return;
     }
+    if (sendsBytes) await sendBytes(ops.flatMap(bytesIn));
     let r: Pushed;
     try {
       r = (await transport.push({ ops, info: diff ? clean(diff.out) : null, epoch })) as Pushed;
@@ -605,9 +699,9 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
     // The terminals' line (terminals.ts): a WebSocket for what's typed in them, down, and what they show, up.
     termSocket: () => transport.termSocket?.() ?? null,
     // Bytes to keep on the server (a picture an agent saw, a file it made): their sha256 once it has them.
-    blobPut: async (buf: Buffer, type?: string) => {
-      const sha = crypto.createHash("sha256").update(buf).digest("hex");
-      await transport.blobPut(sha, buf, type);
+    blobPut: async (bytes: Bytes, type?: string) => {
+      const sha = Buffer.isBuffer(bytes) ? crypto.createHash("sha256").update(bytes).digest("hex") : await sha256File(bytes.path);
+      await transport.blobPut(sha, bytes, type);
       return sha;
     },
     // A file someone sent from the page, by its upload: its bytes.
@@ -618,13 +712,13 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
     },
     // `waiting`: changes not sent up yet (some stay on the machine, and only count until they're looked at).
     tryAgain,
-    status: () => ({ server: transport.name, connected, error, waiting: Math.max(0, store.state.seq - scanned), cursor, seq: store.state.seq, scanned, ...(gap ? { gap } : {}), ...(blocked ? { blocked } : {}), ...(parked ? { parked } : {}), ...(signedOut ? { signed_out: signedOut, signed_out_tried: triedAt } : {}), ...(leftOut.size ? { too_big: { count: leftOut.size, last: [...leftOut.values()].at(-1) } } : {}) }),
+    status: () => ({ server: transport.name, connected, error, waiting: Math.max(0, store.state.seq - scanned), cursor, seq: store.state.seq, scanned, ...(gap ? { gap } : {}), ...(blocked ? { blocked } : {}), ...(parked ? { parked } : {}), ...(signedOut ? { signed_out: signedOut, signed_out_tried: triedAt } : {}), ...(leftOut.size ? { too_big: { count: leftOut.size, last: [...leftOut.values()].at(-1) } } : {}), ...(sendsBytes ? { peer, bytes_whole: bytesWhole } : {}) }),
   };
 }
 
 // Over HTTP, to a server elsewhere, with this machine's device token. `fetch`: what carries each call, when it isn't
 // TCP (irohTransport), and `name` what the uplink calls it then.
-type Fetch = (url: string, init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; signal?: AbortSignal }) => Promise<Response>;
+type Fetch = (url: string, init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array | AsyncIterable<Uint8Array>; duplex?: "half"; signal?: AbortSignal }) => Promise<Response>;
 // `token`: the machine's device token there; null over iroh, where the connection says which machine is calling.
 export function httpTransport({ url, token, timeout = 30e3, fetch = globalThis.fetch, name }: { url: string; token: string | null; timeout?: number; fetch?: Fetch; name?: string }): Transport {
   const base = String(url).replace(/\/$/, "");
@@ -660,13 +754,17 @@ export function httpTransport({ url, token, timeout = 30e3, fetch = globalThis.f
     // `ms`: how long it may take (a routine's test run waits for its code to run on a machine).
     ask: (method, route, body, ms) => call(method, `/ask${route}`, body, ms),
     ...(fetch === globalThis.fetch ? { termSocket: () => new WebSocket(`${base.replace(/^http/, "ws")}/api/cli/terminals/ws`, { headers: auth }) } : {}),
-    blobPut: async (sha, buf, type) => {
-      const r = await fetch(`${base}/api/cli/blobs/${sha}`, { method: "PUT", headers: { ...auth, "content-type": type || "application/octet-stream" }, body: buf, signal: AbortSignal.timeout(300e3) });
-      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `HTTP ${r.status}`);
+    blobPut: async (sha, bytes, type) => {
+      const size = sizeOf(bytes);
+      // A file goes a piece at a time, as it's read.
+      const body: Buffer | AsyncIterable<Uint8Array> = Buffer.isBuffer(bytes) ? bytes : (fs.createReadStream(bytes.path) as AsyncIterable<Uint8Array>);
+      const r = await fetch(`${base}/api/cli/blobs/${sha}`, { method: "PUT", headers: { ...auth, "content-type": type || "application/octet-stream", "content-length": String(size) }, body, ...(Buffer.isBuffer(bytes) ? {} : { duplex: "half" as const }), signal: AbortSignal.timeout(sendMs(size)) });
+      if (!r.ok) throw Object.assign(new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `HTTP ${r.status}`), { status: r.status });
     },
+    blobsMissing: async (shas) => ((await call("POST", "/blobs/missing", { shas })) as { missing?: string[] }).missing || [],
     blobGet: async (id) => {
       const r = await fetch(`${base}/api/cli/blobs/${encodeURIComponent(id)}`, { headers: auth, signal: AbortSignal.timeout(300e3) });
-      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `HTTP ${r.status}`);
+      if (!r.ok) throw Object.assign(new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `HTTP ${r.status}`), { status: r.status });
       return Buffer.from(await r.arrayBuffer());
     },
   };

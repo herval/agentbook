@@ -1,14 +1,17 @@
 import path from "node:path";
 import { tool, text, err } from "./tool.ts";
-import { pathOn } from "./disk.ts";
+import { localDisk, pathOn } from "./disk.ts";
+import { BLOB_MAX, mbOf } from "../../shared/blob-size.ts";
 import { secretFileRefusal } from "../redact.ts";
+
+const REMOTE_MAX = 50 * 1024 * 1024;
 
 export default tool({
   name: "ab_file",
   description: "Hand the person a file you made (report, export, screenshot, diff). It shows on your thread, ready to download.",
   inputSchema: {
     type: "object",
-    properties: { path: { type: "string", description: "Path to a local file, absolute or relative to your working folder. Max 50 MB." }, title: { type: "string" }, draft: { type: "boolean", description: "Mark it as a draft that still needs their eyes." } },
+    properties: { path: { type: "string", description: "Path to a local file, absolute or relative to your working folder. Up to 2 GB (50 MB from a sandbox)." }, title: { type: "string" }, draft: { type: "boolean", description: "Mark it as a draft that still needs their eyes." } },
     required: ["path"],
   },
   brief: {
@@ -21,8 +24,13 @@ export default tool({
     if (!st) return err(`No file at ${p}`);
     const secret = secretFileRefusal(p);
     if (secret) return err(secret);
-    if (st.size > 50 * 1024 * 1024) return err("That file is over 50 MB.");
-    await call("POST", "/files", { name: path.basename(p), title: args.title, draft: !!args.draft, content_base64: (await disk.read(p)).toString("base64") }, { timeout: 60000 });
+    // On this machine, it goes by its path, and agentbook copies it a piece at a time (a video of a gigabyte or two).
+    // Elsewhere (a sandbox, a gateway's machine), its bytes come here whole.
+    const here = disk === localDisk;
+    const max = here ? BLOB_MAX : REMOTE_MAX;
+    if (st.size > max) return err(`That file is over ${mbOf(max)}.`);
+    const what = here ? { path: p } : { content_base64: (await disk.read(p)).toString("base64") };
+    await call("POST", "/files", { name: path.basename(p), title: args.title, draft: !!args.draft, ...what }, { timeout: here ? 600000 : 60000 });
     return text(`Shared ${path.basename(p)} on your thread.`);
   },
 });
