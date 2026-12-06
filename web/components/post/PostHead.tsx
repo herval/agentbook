@@ -9,8 +9,8 @@ import { markRead, markUnread } from "../../lib/read.ts";
 import { agentHref, go, groupHref, noteHref, pageHref, personHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
 import { copyShareLink } from "../../lib/links.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
-import { liveSubOf } from "../../lib/sub-live.ts";
-import { liveSubVerb } from "../../lib/subs.ts";
+import { statusSubOf } from "../../lib/sub-status.ts";
+import { statusSubVerb } from "../../lib/subs.ts";
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { toast } from "../../lib/toast.ts";
@@ -444,7 +444,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
   );
   const ws = wsOf();
   const note = useThreadNote(page ? s.id : null);
-  const sub = useApp((st) => liveSubOf(s, st));
+  const sub = useApp((st) => statusSubOf(s, st));
   const owner = postOwner(s);
   return (
     <header className="post-head">
@@ -470,7 +470,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
             </>
           )}
         </a>{" "}
-        <span className="verb">{s.effective === "waiting" ? `is waiting for @${owner}` : sub ? liveSubVerb(sub) : verb(s)}</span>
+        <span className="verb">{s.effective === "waiting" ? `is waiting for @${owner}` : sub ? statusSubVerb(sub) : verb(s)}</span>
         <div className="post-meta">
           {s.pinned && (
             <span className="pinned" title="Pinned">

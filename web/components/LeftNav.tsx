@@ -1,6 +1,6 @@
 // The left column, and the menu below 1180px (the old page's leftNav): Feed; People, Groups, Pages, Dashboards and
 // Notes; and Agents, which folds your agents, each folding its open threads.
-import { showsAsLive } from "../lib/sub-live.ts";
+import { showsAsLive, showsAsNeeds } from "../lib/sub-status.ts";
 import { nestsUnder } from "../lib/subs.ts";
 import { AddAgentButton } from "./agents/AddAgentDialog.tsx";
 import { Fragment } from "react";
@@ -262,8 +262,8 @@ function useAgentsNav(folded: Folded, fold: (key: string) => void): NavSub & { h
 }
 
 // An agent's open threads, for its list in the sidebar: not ended, archived or hidden; the ones that need you first,
-// then the live ones (a subthread working makes its parent live), then the latest to move.
-const agentFirst = (s: Thread) => (s.effective === "needs" ? 0 : showsAsLive(s) ? 1 : 2);
+// then the live ones (a subthread needing you or working makes its parent so), then the latest to move.
+const agentFirst = (s: Thread) => (showsAsNeeds(s) ? 0 : showsAsLive(s) ? 1 : 2);
 // A subthread goes under its parent's row (its page has it), when that's listed too.
 const agentOpenThreads = (a: AgentRow, rows: Record<string, Thread>) =>
   Object.values(rows)
@@ -277,8 +277,8 @@ const AGENT_THREADS = 5;
 function AgentThreads({ a, open, shut, here }: { a: AgentRow; open: Thread[]; shut: boolean; here: Thread | null }) {
   const rows = shut ? [] : open.slice(0, AGENT_THREADS);
   if (here?.agent === a.id && !rows.some((s) => s.id === here.id)) rows.push(here);
-  const dot = (s: Thread) => (s.effective === "needs" ? "needs" : s.unread ? "unread" : showsAsLive(s) ? "live" : s.finished ? "done" : s.effective === "done" || s.archived ? "stale" : "open");
-  const note = (s: Thread) => (s.effective === "needs" ? "needs you" : showsAsLive(s) ? "live" : s.finished ? "done" : ago(s.updated || s.started));
+  const dot = (s: Thread) => (showsAsNeeds(s) ? "needs" : s.unread ? "unread" : showsAsLive(s) ? "live" : s.finished ? "done" : s.effective === "done" || s.archived ? "stale" : "open");
+  const note = (s: Thread) => (showsAsNeeds(s) ? "needs you" : showsAsLive(s) ? "live" : s.finished ? "done" : ago(s.updated || s.started));
   const all = !shut && open.length > rows.length;
   if (!rows.length && !all) return null;
   return (

@@ -1,8 +1,8 @@
 import { agentWhere, appName, archivedNow, drivenBy, inCloud, runtimeOfRow } from "../lib/agents.ts";
 import { machineHref } from "../lib/route.ts";
 import { useApp } from "../lib/store.ts";
-import { liveSubOf } from "../lib/sub-live.ts";
-import { liveSubWords } from "../lib/subs.ts";
+import { statusSubOf } from "../lib/sub-status.ts";
+import { needsYouIn, statusSubWords } from "../lib/subs.ts";
 import type { Thread } from "../lib/types.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -40,21 +40,26 @@ export function MachineChip({ thread: s }: { thread: Pick<Thread, "agent" | "mac
 }
 
 export function StatusChip({ thread: s }: { thread: Thread }) {
-  const sub = useApp((st) => liveSubOf(s, st));
+  const sub = useApp((st) => statusSubOf(s, st));
   if (s.offline && s.effective !== "done" && !s.finished)
     return (
       <span className="chip chip--off" title={`${s.machine || "Its machine"} is off: what it's doing now shows once it's back`}>
         Off
       </span>
     );
+  if (s.effective === "needs" || (sub && needsYouIn(sub)))
+    return (
+      <span className="chip chip--sun" title={sub ? statusSubWords(sub) : undefined}>
+        Needs you
+      </span>
+    );
   if (s.effective === "working" || sub)
     return (
-      <span className="chip chip--live" title={sub ? liveSubWords(sub) : undefined}>
+      <span className="chip chip--live" title={sub ? statusSubWords(sub) : undefined}>
         <i className="pulse" />
         Live
       </span>
     );
-  if (s.effective === "needs") return <span className="chip chip--sun">Needs you</span>;
   if (s.effective === "waiting") return <span className="chip">Waiting</span>;
   if (archivedNow(s))
     return (

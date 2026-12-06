@@ -285,30 +285,38 @@ export function rowsUnder(rows: Thread[]): Map<string, Thread[]> {
   }
   return by;
 }
-// The subthread that makes a thread live while it isn't working itself: a side thread, a thread it started or a guest
-// in it (or one under those) that's working, or a side thread or guest still starting. Its subagents, commands and
-// monitors already make it working (store.ts's effective); what it left running on its own (a dev server) isn't work.
-// The feed sorts and filters a parent this way too (server/feed.ts's nestOf). Not for one that's working itself, needs
-// you, is archived, or whose machine is off.
-export function liveSub(s: Thread, under: Map<string, Thread[]>, launches: LaunchRow[] = []): Thread | LaunchRow | null {
-  if (!(s.effective === "idle" || s.effective === "done") || s.archived || s.offline) return null;
+// The subthread a thread's status shows, when its own state says less: one that needs you (a question, a permission,
+// a stop) makes it Needs you, even while it works; else, while it isn't working itself, one that's working, or a side
+// thread or guest still starting, makes it Live. A subthread is a side thread, a thread it started or a guest in it,
+// or one under those. Its subagents, commands and monitors already make it working (store.ts's effective); what it left
+// running on its own (a dev server) isn't work. The feed sorts and filters a parent the same way (server/feed.ts's
+// nestOf). Not for one that needs you or waits for its owner itself, is archived, or whose machine is off; nor from a
+// subthread that's archived, or on a machine that's off.
+export function statusSub(s: Thread, under: Map<string, Thread[]>, launches: LaunchRow[] = []): Thread | LaunchRow | null {
+  if (s.effective === "needs" || s.effective === "waiting" || s.archived || s.offline) return null;
   const seen = new Set([s.id]);
-  const look = (pid: string): Thread | LaunchRow | null => {
+  const kids: Thread[] = [];
+  const walk = (pid: string) => {
     for (const r of under.get(pid) || []) {
       if (seen.has(r.id) || r.archived) continue;
       seen.add(r.id);
-      if (r.effective === "working" && !r.offline) return r;
-      const deeper = look(r.id);
-      if (deeper) return deeper;
+      if (!r.offline) kids.push(r);
+      walk(r.id);
     }
-    return launches.find((l) => (l.side_of === pid || l.guest_of === pid) && !l.post && !l.error && !l.archived) || null;
   };
-  return look(s.id);
+  walk(s.id);
+  const needs = kids.find(needsYouIn);
+  if (needs) return needs;
+  if (s.effective !== "idle" && s.effective !== "done") return null;
+  return kids.find((r) => r.effective === "working") || launches.find((l) => seen.has(l.side_of || l.guest_of || "") && !l.post && !l.error && !l.archived) || null;
 }
-// Why it's live when it isn't working itself: the chip's words, and its head's ("Claude dunlin has starling working").
 const isThread = (x: Thread | LaunchRow): x is Thread => "effective" in x && !!x.effective;
-export const liveSubWords = (x: Thread | LaunchRow) => (isThread(x) ? `${x.label || "A subthread"} is working in it` : "A subthread of it is starting");
-export const liveSubVerb = (x: Thread | LaunchRow) => (isThread(x) ? `has ${x.label || "a subthread"} working` : "has a subthread starting");
+// It needs you, so its parent shows Needs you (statusSub); else it's working or starting, so its parent shows Live.
+export const needsYouIn = (x: Thread | LaunchRow) => isThread(x) && (x.effective === "needs" || !!x.open_questions);
+// Why its parent shows that: the chip's words, and its head's ("Claude dunlin needs you in starling", "has starling
+// working").
+export const statusSubWords = (x: Thread | LaunchRow) => (!isThread(x) ? "A subthread of it is starting" : needsYouIn(x) ? `${x.label || "A subthread of it"} needs you` : `${x.label || "A subthread"} is working in it`);
+export const statusSubVerb = (x: Thread | LaunchRow) => (!isThread(x) ? "has a subthread starting" : needsYouIn(x) ? `needs you in ${x.label || "a subthread"}` : `has ${x.label || "a subthread"} working`);
 
 // A subthread that's a thread of its own (a side thread, a thread another started, a guest) has no row of its own in the
 // sidebar or a thread's other threads where its parent is listed too, unless it needs you. (The feed's cards: the

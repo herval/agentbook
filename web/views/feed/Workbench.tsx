@@ -26,7 +26,7 @@ import { useReadInView } from "../../lib/read.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { go, NO_SCOPE, replaceHash, scopeHref, threadHref, threadsOpenInWorkbench, toPage, useRoute } from "../../lib/route.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
-import { liveSubOf, showsAsLive } from "../../lib/sub-live.ts";
+import { showsAsLive, showsAsNeeds, statusSubOf } from "../../lib/sub-status.ts";
 import { dockView, leaveTerminal, onDock } from "../../lib/terminal.ts";
 import { useOpenThread } from "../../lib/thread.ts";
 import type { FeedList, LaunchRow as Launch, Question, Thread, ThreadDetail } from "../../lib/types.ts";
@@ -65,7 +65,7 @@ const LANES: [Lane, string][] = [
   ["idle", "Idle"],
   ["done", "Done"],
 ];
-const needsYou = (t: Thread) => t.effective === "needs" || (t.open_questions || 0) > 0;
+const needsYou = (t: Thread) => showsAsNeeds(t) || (t.open_questions || 0) > 0;
 const laneOf = (t: Thread): Lane => (needsYou(t) ? "needs" : showsAsLive(t) ? "live" : t.finished || t.archived || t.effective === "done" ? "done" : "idle");
 // Needs you, then working, then unread, then the rest; within each, the latest first.
 const rankOf = (t: Thread) => (needsYou(t) ? 0 : showsAsLive(t) ? 1 : t.unread ? 2 : laneOf(t) === "done" ? 4 : 3);
@@ -329,8 +329,8 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
   const railDrawn = useMedia(NARROW);
   const drawn = useDrawers();
   useApp((st) => st.data?.workspaces); // its groups' names
-  // A subthread starting or stopping work moves its parent in or out of Working (showsAsLive).
-  useApp((st) => threadsOf(F).filter((t) => liveSubOf(t, st)).map((t) => t.id).join());
+  // A subthread needing you or working moves its parent to Needs you or Working, and back (statusSubOf).
+  useApp((st) => threadsOf(F).map((t) => (statusSubOf(t, st) ? `${t.id}:${showsAsNeeds(t, st)}` : "")).join());
   const groups = groupsOf(F, by);
   const starting = startingOf(F);
   const all = groups.flatMap((g) => [...g.live, ...g.done]);

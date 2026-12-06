@@ -4,7 +4,7 @@ import { post } from "../lib/api.ts";
 import { ago, pageStyle } from "../lib/format.ts";
 import { pageHref, threadHref } from "../lib/route.ts";
 import { agentOf, threadRow, useApp } from "../lib/store.ts";
-import { showsAsLive } from "../lib/sub-live.ts";
+import { showsAsLive, showsAsNeeds } from "../lib/sub-status.ts";
 import { toast } from "../lib/toast.ts";
 import type { LaunchRow as Launch, PageRow, Thread } from "../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "./Avatar.tsx";
@@ -32,7 +32,7 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
   const hostId = guestHostId(s);
   const host = useApp((st) => (hostId ? threadRow(hostId, st) : null));
   const live = useApp((st) => showsAsLive(s, st));
-  const isNeeds = s.effective === "needs";
+  const isNeeds = useApp((st) => showsAsNeeds(s, st));
   const rowCls = [
     "act-row",
     isNeeds ? "act-row--ask" : "",
