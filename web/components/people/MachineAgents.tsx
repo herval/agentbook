@@ -27,7 +27,7 @@ import type { RoutineListRow } from "../routines/routines.ts";
 import { openAddWs } from "../workspaces/addws.ts";
 import { wipGroups } from "../worktrees/wips.ts";
 import type { Ws } from "../worktrees/wips.ts";
-import { Disconnect, HubSwitch, SentLine, Unlink } from "./Machines.tsx";
+import { Disconnect, HubSwitch, MeshLine, RetryLinks, SentLine, Unlink } from "./Machines.tsx";
 
 const enc = encodeURIComponent;
 
@@ -718,6 +718,9 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
           </a>
         </div>
       </div>
+      {/* Whether this page's machine syncs your others through agentbook's relay; when it doesn't, why, since when,
+          and Retry. The left nav's Machines "!" leads here. */}
+      {person?.mesh && <MeshLine s={person.mesh} reload={reload} />}
       <BoxInvites />
       {names.map((name) => {
         const machine = owned.find((m) => m.name === name);
@@ -797,13 +800,24 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
       })}
       {!names.length && <p className="list-empty">Link a machine to manage its details and access.</p>}
       {!!person?.not_linked?.length && (
-        <section className="card box">
+        <section className="card box" data-not-linked>
           <h3>Not linked</h3>
-          {person.not_linked.map((m) => (
-            <p key={m.id}>
-              <b>{m.name}</b> · {m.why}
-            </p>
-          ))}
+          <ul className="rows">
+            {person.not_linked.map((m) => (
+              <li key={m.id}>
+                <span>
+                  <b>{m.name}</b>
+                  <small>
+                    {/[.!?]$/.test(m.why) ? m.why : `${m.why}.`}
+                    {m.seen ? ` Last heard from ${agoText(m.seen)}.` : ""}
+                    {m.linked_at ? ` Last linked ${agoText(m.linked_at)}.` : ""}
+                    {m.gave_up ? " agentbook stopped trying: Retry tries again." : ""}
+                  </small>
+                </span>
+                {person.mesh && <RetryLinks reload={reload} />}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       {person?.iroh_why && <p className="muted">This machine: {person.iroh_why}.</p>}
