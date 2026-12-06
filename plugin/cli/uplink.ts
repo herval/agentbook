@@ -544,10 +544,11 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
         log(`couldn't keep ${c.kind}'s answer: ${e.message}`);
       }
     }
-    // What it changed goes up before the answer, so the page shows it when it hears back. A read changes nothing, so
-    // its answer doesn't wait for a push (one going on, and then one more): a thread's page waits on its steps and
-    // changes, read here while it's going.
-    if (!read) await push();
+    // What it changed goes up before the answer, so the page shows it when it hears back. A read's answer waits only
+    // when there are ops to send (what came in while it read, or just before: a thread's steps show with its messages
+    // on the page already); else not for a push (one going on, and then one more), as a thread's page waits on its
+    // steps and changes, read here while it's going.
+    if (!read || store.state.seq > scanned) await push();
     await transport.result(c.cid, clean(r ?? {})).catch((e) => log(`couldn't answer ${c.kind}: ${e.message}`));
   }
 
