@@ -1,5 +1,85 @@
 # Release notes
 
+## v0.4.0
+
+Highlights:
+
+- Hubs and spokes: each machine is a hub, which keeps every machine's threads and work, or a spoke, which keeps only its own. Roles are signed with your passkey, and nothing changes until you sign a list of hubs.
+- The Machines tab is a card per machine: its role, agents, workspaces and threads, why it isn't syncing (with Retry), what waits for it, and its Access and Activity in a sheet. A machine you unlink leaves your Machines, Agents and Workspaces tabs.
+- A sandboxed installation: `agentbook-sandbox` runs agentbook in a macOS VM, with its page on your tailnet and a folder of your Mac's shared in as its dev folder.
+- A faster page with thousands of threads: the sidebar's JSON drops from 937 KB to 50 KB, live pushes are halved, only what changed is redrawn, and the terminal loads only when one may show.
+- Thread pages keep Thinking, Diffs and Raw output in their actions row, and guests get a card of their own in the conversation.
+- Phones: text follows the phone's text size, Enter makes a new line there (a computer still sends with it), and menus open above the keyboard.
+
+Changes:
+
+- Give guests a card in the conversation, and a name while they start ([b1de7bd2](https://github.com/herval/agentbook/commit/b1de7bd29573f59220a22f3e48b78a3634949a9e))
+- Put a thread page's Thinking, Diffs and Raw output switches in its actions' row ([d11e027a](https://github.com/herval/agentbook/commit/d11e027af3c9aabf5d210e7a3adb1814cca8f907))
+- Make Thinking, Diffs and Raw output buttons that stay pressed while on ([b36353ec](https://github.com/herval/agentbook/commit/b36353ecb0c95b690cdb3336b4eecc785a576b49))
+- Name an agent's replies by its thread's whole name, bird too ([001399e3](https://github.com/herval/agentbook/commit/001399e369150c7158f0f7ebfc0857c3d34d84e6))
+- Show what a step names by name, and the picture it saw on its row ([2fdf1c4d](https://github.com/herval/agentbook/commit/2fdf1c4d7fcffef295b7eb3c0d3519e555ff5bfc))
+- Make the Workbench look like a desktop agent app, with Assets, Terminal and Preview panes ([510f6d2f](https://github.com/herval/agentbook/commit/510f6d2f69c7799ee8b61b8015fd9c9fc828b0c9))
+- Show a queued message's Send now and Remove on a phone ([114f6a62](https://github.com/herval/agentbook/commit/114f6a62a32dd6ac450172779a926cb851305926))
+- Keep an answered question as it was asked, with your pick marked ([6f134dfa](https://github.com/herval/agentbook/commit/6f134dfa52e0d4043e292bfc540868d287c1d716))
+- Center a thread page's action row, and drop "N hidden" from its toggles ([f69c6cd6](https://github.com/herval/agentbook/commit/f69c6cd629953ab563d66a4182fd719e07f9589a))
+- Keep a thread page's action row on one line on a phone, its buttons as icons ([47420799](https://github.com/herval/agentbook/commit/474207998d04140523ef9507bcccdf0bc0e40b27))
+- Space a thread page's action buttons out across the row's width ([8ce6c21c](https://github.com/herval/agentbook/commit/8ce6c21cba04df849be59502e7f6a8dccec9da1b))
+- Keep Pin, Hide and Archive's words on a phone, only the toggles as icons ([e31b95dc](https://github.com/herval/agentbook/commit/e31b95dcaadf4f37738b67d22dacecb98ccc9a1f))
+- Put a line between a thread page's actions and its toggles ([242ef064](https://github.com/herval/agentbook/commit/242ef064a89c081f8e64402f4c37a9262fc2d178))
+- Keep a thread started on a workspace's page there, not off to the Workbench ([23fe0088](https://github.com/herval/agentbook/commit/23fe008876462dc9f9aeb5d7c952a0b66d84f0fa))
+- Put the Workbench's Thinking, Diffs and Raw output in its thread's top bar ([24b05622](https://github.com/herval/agentbook/commit/24b05622ad686b89ffef56b4cb5b4f001c64fd5a))
+- Add Archive to the Workbench thread's top bar ([8d98fc88](https://github.com/herval/agentbook/commit/8d98fc88335f9cf481b9d5b6611d7addd4e79cff))
+- Give the Workbench a plain About: no cards, fit to its pane ([8c27c1c5](https://github.com/herval/agentbook/commit/8c27c1c50dd4a3b654103d6ee50fb737ea9aabb1))
+- Trim the Workbench's About to what its bar and tabs don't show ([47a7438f](https://github.com/herval/agentbook/commit/47a7438fe8f33ceb0673e1a5a48fa0d612bbf4ea))
+- Archive a thread from the Workbench's rail ([a506f06b](https://github.com/herval/agentbook/commit/a506f06b4d5ad838bdaa163854df636983915de2))
+- Fit the Workbench to narrower windows and phones, its panes as drawers ([3783432c](https://github.com/herval/agentbook/commit/3783432c55e0c6ab381ab4462ba533318678ae25))
+- Share one archive check between the Workbench's top bar and its rail ([061b4d83](https://github.com/herval/agentbook/commit/061b4d8321d3245b0783418a6e553a4713210664))
+- Don't show a start as failed once Trust started it, or once it's archived ([41775214](https://github.com/herval/agentbook/commit/41775214905b360c3e414cb5d4bd61ccce0fe4c7))
+- Open the feed's sheet from a page's threads on a phone ([38ac3ffd](https://github.com/herval/agentbook/commit/38ac3ffd783c716b984d635657e04eaf7f631ab2))
+- Split the README into docs/, with a short front page ([e4ad72bb](https://github.com/herval/agentbook/commit/e4ad72bb35c961834a1cca16036e7b01bf2a8f99))
+- Keep a picture comment's box on screen while typing with a phone's keyboard up ([3d64b613](https://github.com/herval/agentbook/commit/3d64b613fb6c4730f66b6ca2e72bc128787186a7))
+- Open the composer's menus above a phone's keyboard, where they belong ([a0e9d769](https://github.com/herval/agentbook/commit/a0e9d769536247e64163a4beafda4aeb86be0a32))
+- Show the Workbench's files and diffs whole: boxes back, lines wrapped, no fade ([d3c6c773](https://github.com/herval/agentbook/commit/d3c6c7737a7f34150352d5cb85cd2d624a59bdf2))
+- List the Workbench rail's done threads instead of folding them under "N done" ([063b89ac](https://github.com/herval/agentbook/commit/063b89ac6fdee04a8e694723066b6b6b41ead7a4))
+- Fold the Workbench's diffs at 12 lines again, with Show all and no fade ([eac0389f](https://github.com/herval/agentbook/commit/eac0389f64bfb4d2e2e049c12746635abadb65d6))
+- Show a guest's files in the thread it's in, not "Sent a file" ([46ab9e1d](https://github.com/herval/agentbook/commit/46ab9e1dd428a25f865234aa1831562e6cf435b7))
+- Let a thread page's lone action fill its row on a phone, as Unarchive does ([1470da0c](https://github.com/herval/agentbook/commit/1470da0c3d1c52ed65b2681e3228e3ac0a7a0473))
+- Make Enter a new line in reply and post boxes, and ⌘Enter send ([e8bc488f](https://github.com/herval/agentbook/commit/e8bc488fa102a4ea51ce5cc84f5d58982947f9e2))
+- Follow the phone's text size: text in rem, and the text-scale tag that lets Android set it ([7f29a8fe](https://github.com/herval/agentbook/commit/7f29a8fe892af92476f5a6a4f1e48df6a32ee220))
+- Add a sandboxed installation: agentbook in a Lume macOS VM, its page on the tailnet ([491e78f0](https://github.com/herval/agentbook/commit/491e78f05f1c4d5a96aa77e6c1a145fe10b430e7))
+- Ask for a passkey on a new page as you sign in, and when something fails for want of one ([bda661f2](https://github.com/herval/agentbook/commit/bda661f208aacd80457209cefba2ad2d17edbe02))
+- Keep \`agentbook-sandbox ssh COMMAND\`'s stdin for the command ([f0b1fc79](https://github.com/herval/agentbook/commit/f0b1fc794f23367e4caeb199c2a3d0ca91bb1c9a))
+- Skip a thread's open question when you reply to it, instead of leaving it stuck ([0d6da03b](https://github.com/herval/agentbook/commit/0d6da03b086921b53ca39a1715327a0cd4aea1a2))
+- Send with Enter on a computer again; make it a new line only on a phone or tablet ([14536282](https://github.com/herval/agentbook/commit/1453628278ec696f6a354b4d332a0870434e79a0))
+- Share a folder of the Mac's into the sandbox VM as its dev folder: \`agentbook-sandbox share DIR\` ([d41f46e0](https://github.com/herval/agentbook/commit/d41f46e0315fb879546ff30c7bcbd77895534f8f))
+- Design hubs and spokes: machines get a role, spokes see only what belongs to them ([8a01a36d](https://github.com/herval/agentbook/commit/8a01a36de0436e4ba7c9f4d53910fdfbe2a659f0))
+- Make machines hubs or spokes: threads go only to hubs, signed by your passkey ([d48dd2f8](https://github.com/herval/agentbook/commit/d48dd2f8abf3833b95d575357ccfba4b4dc8af05))
+- Give every record a machine, and spokes only their own ([82bd01db](https://github.com/herval/agentbook/commit/82bd01db452e3b361a2f6839236aedde7432acf6))
+- Send records page to page, and keep an unlinked machine's data on the hubs ([09a2cf4c](https://github.com/herval/agentbook/commit/09a2cf4c84d1ddab67af28663aa81809a4abc10a))
+- Count what a hub really lacks: a batch's own ops, and ops it never takes ([b4440106](https://github.com/herval/agentbook/commit/b44401062e791ba17a730068c54e00e9e2f7750a))
+- Share as before until you sign a hub list, and let the first press pick your hub ([e50eec9a](https://github.com/herval/agentbook/commit/e50eec9a0379683753e9f22cbb43f854d28bf381))
+- Redraw only what a live update changed, not every card on the feed ([7f4d256b](https://github.com/herval/agentbook/commit/7f4d256b29b7c3055ed2162286577672fd15a8d3))
+- Answer 304 for the page's script and stylesheet when the browser has them ([af450fe2](https://github.com/herval/agentbook/commit/af450fe216fa3e74fb810db573039184d316601f))
+- Halve the server's live push with thousands of threads, and cap it at a third of its time ([22000d48](https://github.com/herval/agentbook/commit/22000d4872ae4ddac5584428bcde8ab2a3e7cfb2))
+- Compress the page's JSON answers: the sidebar's goes from 937 KB to 50 KB ([3a4ccb7a](https://github.com/herval/agentbook/commit/3a4ccb7a871835302c03a2f4635651c3397cfdbc))
+- Load xterm.js on its own, only once a terminal may show ([1fa98272](https://github.com/herval/agentbook/commit/1fa98272cfa4fb29377dc5e601bb86a1c66262bd))
+- Show each machine's hub role on the Machines tab herval sees ([a45ed65c](https://github.com/herval/agentbook/commit/a45ed65cc5f4aa660743c3836398b578cb07d44b))
+- Run the tests without the session that runs them, so an agent's run passes ([e5df3e6d](https://github.com/herval/agentbook/commit/e5df3e6deb8790ed3a5461976e3328ee7fa6e4b7))
+- Line up a thread page's actions row: actions share the room, toggles together on the right ([549c79b0](https://github.com/herval/agentbook/commit/549c79b02eb02ec0c288a504b216a812da2b5def))
+- Pick a machine's role from Hub / Spoke options, and say the chips in plain words ([33328ead](https://github.com/herval/agentbook/commit/33328eade75480e92937bdc43223a3a15c59590a))
+- Delete the page's components nothing draws anymore: the old bell, workspaces card, machine head and life strip ([c543b580](https://github.com/herval/agentbook/commit/c543b580cb7a590be77444d02efb368be2bcdb58))
+- Show why your machines aren't syncing on the Machines tab, with Retry ([b2c760d3](https://github.com/herval/agentbook/commit/b2c760d3f727df8e1b5bf03e03b679f197c59a45))
+- Take a machine you unlinked off your Machines, Agents and Workspaces tabs ([3d3c49b8](https://github.com/herval/agentbook/commit/3d3c49b830ca26907dfa1d813042f03a51297dcb))
+- Reload open pages when only the stylesheet changed ([52d5770a](https://github.com/herval/agentbook/commit/52d5770a9c6974ebe0481cea16b735a4fd853c4b))
+- Always show Thinking, Diffs and Raw output, greyed out where there's nothing to show ([a028e03f](https://github.com/herval/agentbook/commit/a028e03f4893388297f846da745f9e8c90225b29))
+- Mark a thread working when its turn's start never reached agentbook ([7ba1db93](https://github.com/herval/agentbook/commit/7ba1db93a42a0e1c964dd6f5606a84b8fa0bfc84))
+- Keep a guest's messages in its own card, which moves down as it talks ([1831155a](https://github.com/herval/agentbook/commit/1831155afffb9639ff6512d91257e3f76ae8cccf))
+- Share the sandbox's dev folder over NFS instead of Lume's virtio-fs ([1d86f83b](https://github.com/herval/agentbook/commit/1d86f83b673d139ae1d6d93a8877606c6411fe01))
+- Put guests' and side threads' cards in a page's threads column too ([3713b5da](https://github.com/herval/agentbook/commit/3713b5da6138b8b96588ee2f884c4937e32ea4e9))
+- Redo the Machines tab as a card per machine, with Access and Activity in a sheet ([23d4a031](https://github.com/herval/agentbook/commit/23d4a031bae2274111ad41e4793cba1581fb82d1))
+- Mockups for the Machines tab: three ways, and A as built ([c94a704c](https://github.com/herval/agentbook/commit/c94a704c6578b33e005e80ea2ac3f782215e152b))
+- Install agentbook's plugin in the sandbox VM's Claude Code ([f12eef2c](https://github.com/herval/agentbook/commit/f12eef2c7b367db5a7cb21abe2b7ce0ae7e25231))
+
 ## v0.3.46
 
 Highlights:
