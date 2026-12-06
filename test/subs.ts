@@ -4,7 +4,7 @@
 // threads go under their parent on the feed and in the sidebar.
 // Run: node test/subs.ts
 
-import { dockOrder, fullName, hasCard, inCards, nestsUnder, parentOf, runs, saidRuns, subLine, subsOf, talks } from "../web/lib/subs.ts";
+import { dockOrder, fullName, hasCard, inCards, liveSub, nestsUnder, parentOf, rowsUnder, runs, saidRuns, subLine, subsOf, talks } from "../web/lib/subs.ts";
 import type { Step, Thread } from "../web/lib/types.ts";
 
 let failures = 0;
@@ -115,6 +115,26 @@ const guest = { id: "plover", label: "plover", guest_of: "egret", effective: "wo
 check(parentOf(guest) === "egret" && nestsUnder(guest, listed(["egret"])) && !nestsUnder({ ...guest, effective: "needs" } as Thread, listed(["egret"])), "a guest goes under the card of the thread it's in, unless it needs you");
 check(parentOf({ ...guest, guest_of: { id: "egret", label: "egret", agent: null, title: null, removed: T(20) } } as Thread) === null, "one taken out of the thread has its own card again");
 check(parentOf({ ...guest, guest_of: "t-0123456789ab" } as Thread) === null && parentOf({ ...guest, guest_of: { id: "t-0123456789ab", talk: true, label: null, agent: null, title: null, removed: null } } as Thread) === null, "an agent in a thread of your own isn't a subthread: it's that thread's agent");
+
+// A thread idle while a subthread of it works shows as live: a side thread, a thread it started or a guest in it, one
+// under those, or a side start still on its way. Not when it needs you, is archived or its machine is off, nor for a
+// subthread whose machine is off, one that's archived, or a guest taken out.
+const idle = { id: "egret", effective: "idle" } as unknown as Thread;
+const sideOf = (o: object) => ({ id: "ibis", label: "ibis", started_from: "egret", effective: "idle", ...o }) as unknown as Thread;
+const liveOf = (rows: Thread[], s: Thread = idle, ls: object[] = []) => liveSub(s, rowsUnder(rows), ls as never);
+check(liveOf([sideOf({ effective: "working" })])?.id === "ibis", "a side thread working makes its idle parent live");
+check(liveOf([{ ...guest, effective: "working" }])?.id === "plover", "so does a guest working in it");
+check(liveOf([sideOf({}), { id: "heron", started_from: "ibis", effective: "working" } as unknown as Thread])?.id === "heron", "so does one under a subthread of it");
+check(liveOf([sideOf({ effective: "working" })], { ...idle, effective: "done", finished: true } as Thread)?.id === "ibis", "a parent that ended or is done shows live too while one works");
+check(!liveOf([sideOf({})]) && !liveOf([sideOf({ effective: "needs" })]) && !liveOf([other]), "not for idle subthreads, one that needs you, or another thread's");
+check(!liveOf([sideOf({ effective: "working", offline: true })]) && !liveOf([sideOf({ effective: "working", archived: true })]), "nor for one whose machine is off, or one archived");
+check(!liveOf([{ ...guest, effective: "working", guest_of: { id: "egret", removed: T(20) } } as unknown as Thread]), "nor for a guest taken out of it");
+const working = [sideOf({ effective: "working" })];
+check(!liveOf(working, { ...idle, effective: "needs" } as Thread) && !liveOf(working, { ...idle, archived: true } as Thread) && !liveOf(working, { ...idle, offline: true } as Thread), "a parent that needs you, is archived or is off shows that instead");
+check(!liveOf(working, { ...idle, effective: "working" } as Thread), "a parent working shows as working on its own");
+check(liveOf([], idle, [{ id: "l9", side_of: "egret", error: null }])?.id === "l9" && liveOf([], idle, [{ id: "l8", guest_of: "egret", error: null }])?.id === "l8", "a side thread or a guest still starting makes it live");
+check(!liveOf([], idle, [{ id: "l9", side_of: "egret", error: "No such folder" }, { id: "l7", side_of: "egret", error: null, post: "ibis" }, { id: "l6", error: null }]), "not one that couldn't start, one that's a thread now, or a start of no thread's");
+check(!liveOf([{ id: "a", started_from: "b", effective: "idle" }, { id: "b", started_from: "a", effective: "idle" }] as unknown as Thread[], { id: "a", effective: "idle" } as Thread), "threads under each other end the search");
 
 // A subagent's card in the conversation: what it said, each on its own, and the tool steps between in runs that fold;
 // while it works, the step it's on out of its run, so it shows.

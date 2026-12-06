@@ -10,7 +10,7 @@ Claude is one profile with many sessions; Codex is another, and so are Hermes, D
 
 ## A thread is a session
 
-It shows what the session is doing right now, its plan, every step it took, what it changed in your code, the results and pull requests it produced, its files, and your conversation with it, with what it said while it worked between your message and its reply (on its page; the feed keeps to its replies). It updates live, and when the session ends it folds into a summary ("Worked for 42m, 31 steps, 6 files changed").
+It shows what the session is doing right now, its plan, every step it took, what it changed in your code, the results and pull requests it produced, its files, and your conversation with it, with what it said while it worked between your message and its reply (on its page; the feed keeps to its replies). It updates live, and when the session ends it folds into a summary ("Worked for 42m, 31 steps, 6 files changed"). It shows as **Live** while it works, and also while a thread under it does (a side thread, a thread it started, or an agent you brought into it), even when it's idle itself: its header says which ("has kite working"), and what you write to it still goes straight to it.
 
 ## agentbook runs the sessions
 

@@ -275,6 +275,41 @@ export function parentOf(r: Thread | null | undefined): string | null {
   const host = !g ? null : typeof g === "string" ? g : g.removed || g.talk ? null : g.id;
   return host && !TALK_ID.test(host) ? host : null;
 }
+
+// The rows under each thread (parentOf), by that thread.
+export function rowsUnder(rows: Thread[]): Map<string, Thread[]> {
+  const by = new Map<string, Thread[]>();
+  for (const r of rows) {
+    const p = parentOf(r);
+    if (p) (by.get(p) || by.set(p, []).get(p)).push(r);
+  }
+  return by;
+}
+// The subthread that makes a thread live while it isn't working itself: a side thread, a thread it started or a guest
+// in it (or one under those) that's working, or a side thread or guest still starting. Its subagents, commands and
+// monitors already make it working (store.ts's effective); what it left running on its own (a dev server) isn't work.
+// The feed sorts and filters a parent this way too (server/feed.ts's nestOf). Not for one that's working itself, needs
+// you, is archived, or whose machine is off.
+export function liveSub(s: Thread, under: Map<string, Thread[]>, launches: LaunchRow[] = []): Thread | LaunchRow | null {
+  if (!(s.effective === "idle" || s.effective === "done") || s.archived || s.offline) return null;
+  const seen = new Set([s.id]);
+  const look = (pid: string): Thread | LaunchRow | null => {
+    for (const r of under.get(pid) || []) {
+      if (seen.has(r.id) || r.archived) continue;
+      seen.add(r.id);
+      if (r.effective === "working" && !r.offline) return r;
+      const deeper = look(r.id);
+      if (deeper) return deeper;
+    }
+    return launches.find((l) => (l.side_of === pid || l.guest_of === pid) && !l.post && !l.error && !l.archived) || null;
+  };
+  return look(s.id);
+}
+// Why it's live when it isn't working itself: the chip's words, and its head's ("Claude dunlin has starling working").
+const isThread = (x: Thread | LaunchRow): x is Thread => "effective" in x && !!x.effective;
+export const liveSubWords = (x: Thread | LaunchRow) => (isThread(x) ? `${x.label || "A subthread"} is working in it` : "A subthread of it is starting");
+export const liveSubVerb = (x: Thread | LaunchRow) => (isThread(x) ? `has ${x.label || "a subthread"} working` : "has a subthread starting");
+
 // A subthread that's a thread of its own (a side thread, a thread another started, a guest) has no row of its own in the
 // sidebar or a thread's other threads where its parent is listed too, unless it needs you. (The feed's cards: the
 // server's list leaves every one out where its parent could have a card, server/feed.ts.)

@@ -26,6 +26,7 @@ import { useReadInView } from "../../lib/read.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { go, NO_SCOPE, replaceHash, scopeHref, threadHref, threadsOpenInWorkbench, toPage, useRoute } from "../../lib/route.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
+import { liveSubOf, showsAsLive } from "../../lib/sub-live.ts";
 import { dockView, leaveTerminal, onDock } from "../../lib/terminal.ts";
 import { useOpenThread } from "../../lib/thread.ts";
 import type { FeedList, LaunchRow as Launch, Question, Thread, ThreadDetail } from "../../lib/types.ts";
@@ -65,9 +66,9 @@ const LANES: [Lane, string][] = [
   ["done", "Done"],
 ];
 const needsYou = (t: Thread) => t.effective === "needs" || (t.open_questions || 0) > 0;
-const laneOf = (t: Thread): Lane => (needsYou(t) ? "needs" : t.effective === "working" ? "live" : t.finished || t.archived || t.effective === "done" ? "done" : "idle");
+const laneOf = (t: Thread): Lane => (needsYou(t) ? "needs" : showsAsLive(t) ? "live" : t.finished || t.archived || t.effective === "done" ? "done" : "idle");
 // Needs you, then working, then unread, then the rest; within each, the latest first.
-const rankOf = (t: Thread) => (needsYou(t) ? 0 : t.effective === "working" ? 1 : t.unread ? 2 : laneOf(t) === "done" ? 4 : 3);
+const rankOf = (t: Thread) => (needsYou(t) ? 0 : showsAsLive(t) ? 1 : t.unread ? 2 : laneOf(t) === "done" ? 4 : 3);
 const latest = (t: Thread) => t.notable_at || t.updated || t.started || "";
 const byRank = (a: Thread, b: Thread) => rankOf(a) - rankOf(b) || latest(b).localeCompare(latest(a));
 
@@ -78,8 +79,9 @@ interface Group {
   done: Thread[];
 }
 // The feed's threads (not its pages, tasks or launches), in their groups: by workspace, those in none last, or by lane.
+const threadsOf = (F: FeedList | null) => (F?.list || []).filter((k) => k.startsWith("thread:")).map((k) => F.records[k] as Thread | undefined).filter((t): t is Thread => !!t);
 function groupsOf(F: FeedList | null, by: string): Group[] {
-  const threads = (F?.list || []).filter((k) => k.startsWith("thread:")).map((k) => F.records[k] as Thread | undefined).filter((t): t is Thread => !!t);
+  const threads = threadsOf(F);
   const groups = new Map<string, Group>();
   const add = (key: string, name: string, t: Thread) => {
     if (!groups.has(key)) groups.set(key, { key, name, live: [], done: [] });
@@ -327,6 +329,8 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
   const railDrawn = useMedia(NARROW);
   const drawn = useDrawers();
   useApp((st) => st.data?.workspaces); // its groups' names
+  // A subthread starting or stopping work moves its parent in or out of Working (showsAsLive).
+  useApp((st) => threadsOf(F).filter((t) => liveSubOf(t, st)).map((t) => t.id).join());
   const groups = groupsOf(F, by);
   const starting = startingOf(F);
   const all = groups.flatMap((g) => [...g.live, ...g.done]);

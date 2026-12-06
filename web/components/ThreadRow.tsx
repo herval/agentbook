@@ -4,6 +4,7 @@ import { post } from "../lib/api.ts";
 import { ago, pageStyle } from "../lib/format.ts";
 import { pageHref, threadHref } from "../lib/route.ts";
 import { agentOf, threadRow, useApp } from "../lib/store.ts";
+import { showsAsLive } from "../lib/sub-live.ts";
 import { toast } from "../lib/toast.ts";
 import type { LaunchRow as Launch, PageRow, Thread } from "../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "./Avatar.tsx";
@@ -30,11 +31,12 @@ function guestInText(host: Thread | null): string {
 export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Thread } & RowOpts) {
   const hostId = guestHostId(s);
   const host = useApp((st) => (hostId ? threadRow(hostId, st) : null));
+  const live = useApp((st) => showsAsLive(s, st));
   const isNeeds = s.effective === "needs";
   const rowCls = [
     "act-row",
     isNeeds ? "act-row--ask" : "",
-    s.unread ? "act-row--unread" : s.effective !== "working" && !isNeeds ? "act-row--read" : "",
+    s.unread ? "act-row--unread" : !live && !isNeeds ? "act-row--read" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -75,7 +77,7 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
   const where = [who, agent && !inCloud(s) ? whereWords(s.agent) : "", guestInText(host), repo && s.repo ? s.repo : "", s.mine === false ? `@${postOwner(s)}'s` : ""].filter(Boolean).join(" · ");
   return (
     <a className={rowCls} href={threadHref(s.id)}>
-      <Avatar agent={s.agent} size="av--sm" on={s.effective === "working" ? "active" : false} />
+      <Avatar agent={s.agent} size="av--sm" on={live ? "active" : false} />
       <span>
         <b>
           {s.pinned && (

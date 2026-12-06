@@ -31,6 +31,7 @@ import { Bubble, peekOf, untrustedIn } from "./thread/Bubble.tsx";
 import { LiveLine } from "./thread/Live.tsx";
 import { foldPics, knownFiles } from "./thread/msg-pics.ts";
 import { SubMarks, SubsLine, useSubs } from "./thread/Subs.tsx";
+import { showsAsLive } from "../lib/sub-live.ts";
 import { inCards, talks } from "../lib/subs.ts";
 import { QueueTray, ReplyBox, WaitTray } from "./thread/ReplyBox.tsx";
 import { PlanBar } from "./visual/PlanBar.tsx";
@@ -104,6 +105,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
   const allQs = useApp((st) => st.data?.questions);
   const live = useApp(() => nowOf(s.id));
   const subs = useSubs(s);
+  const shownLive = useApp((st) => showsAsLive(s, st));
   // A thread of yours has a card of its own kind.
   if (s.talk) return <TalkCard thread={s} />;
   const theirs = inCards(subs);
@@ -144,7 +146,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
   const postStateCls = [
     "card post",
     isNeeds ? "post--ask" : "",
-    s.unread ? "post--unread" : s.effective !== "working" && !isNeeds ? "post--read" : "",
+    s.unread ? "post--unread" : !shownLive && !isNeeds ? "post--read" : "",
   ]
     .filter(Boolean)
     .join(" ");

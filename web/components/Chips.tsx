@@ -1,5 +1,8 @@
 import { agentWhere, appName, archivedNow, drivenBy, inCloud, runtimeOfRow } from "../lib/agents.ts";
 import { machineHref } from "../lib/route.ts";
+import { useApp } from "../lib/store.ts";
+import { liveSubOf } from "../lib/sub-live.ts";
+import { liveSubWords } from "../lib/subs.ts";
 import type { Thread } from "../lib/types.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -37,15 +40,16 @@ export function MachineChip({ thread: s }: { thread: Pick<Thread, "agent" | "mac
 }
 
 export function StatusChip({ thread: s }: { thread: Thread }) {
+  const sub = useApp((st) => liveSubOf(s, st));
   if (s.offline && s.effective !== "done" && !s.finished)
     return (
       <span className="chip chip--off" title={`${s.machine || "Its machine"} is off: what it's doing now shows once it's back`}>
         Off
       </span>
     );
-  if (s.effective === "working")
+  if (s.effective === "working" || sub)
     return (
-      <span className="chip chip--live">
+      <span className="chip chip--live" title={sub ? liveSubWords(sub) : undefined}>
         <i className="pulse" />
         Live
       </span>
