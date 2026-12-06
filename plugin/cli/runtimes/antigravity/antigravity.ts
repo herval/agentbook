@@ -37,7 +37,7 @@ import { RUNTIMES } from "../../../shared/runtimes.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
 import { SEEN_TOOL } from "../../transcript.ts";
-import { CARRY_ON, createAcp, tasksCut } from "../kit/acp.ts";
+import { byTitleOnly, CARRY_ON, createAcp, tasksCut } from "../kit/acp.ts";
 import { runtimeProviders } from "../../runtime-providers.ts";
 import type { AcpServer } from "../kit/acp.ts";
 import { poll } from "../kit/poll.ts";
@@ -152,6 +152,7 @@ export function modelsOf(r: AcpResult | null | undefined): (Models & { option: s
 export function bookTool(u: Record<string, any> | null | undefined) {
   const named = bookName(u?.name);
   if (named) return named;
+  if (!byTitleOnly(u)) return null;
   const said = [u?.title, u?._meta && JSON.stringify(u._meta)].filter(Boolean).join(" ");
   return (/agentbook/i.test(said) && /(?:^|[^\w])(?:mcp_+agentbook_(?:[0-9a-f]{8}_+)?)?(ab_[a-z_]+)\b/.exec(String(u?.title || ""))?.[1]) || /(?:mcp_+agentbook_(?:[0-9a-f]{8}_+)?|agentbook[.:/]+)(ab_[a-z_]+)\b/.exec(said)?.[1] || null;
 }

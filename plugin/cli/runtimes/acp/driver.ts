@@ -13,7 +13,7 @@ import { RUNTIMES } from "../../../shared/runtimes.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
 import { canon, SEEN_TOOL } from "../../transcript.ts";
-import { CARRY_ON, createAcp, readTextFile, resolveAcpPath, writeTextFile } from "../kit/acp.ts";
+import { byTitleOnly, CARRY_ON, createAcp, readTextFile, resolveAcpPath, writeTextFile } from "../kit/acp.ts";
 import type { AcpInit, AcpServer, AcpTerminalCreateParams, AcpWriteFileParams } from "../kit/acp.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
 import { addSay, addTool, blank, KEEP, liveOf, short, summaryOf, toolDone } from "../kit/steps.ts";
@@ -199,6 +199,7 @@ export function acpBookTool(u: Record<string, any> | null | undefined): string |
   const name = String(u?.name || "");
   const direct = /^(?:mcp_+agentbook_(?:[0-9a-f]{8}_+)?|agentbook[.:/]+)(ab_[a-z_]+)$/.exec(name);
   if (direct) return direct[1];
+  if (!byTitleOnly(u)) return null;
   const said = [u?.title, u?._meta && JSON.stringify(u._meta)].filter(Boolean).join(" ");
   return (/agentbook/i.test(said) && /(?:^|[^\w])(?:mcp_+agentbook_(?:[0-9a-f]{8}_+)?)?(ab_[a-z_]+)\b/.exec(String(u?.title || ""))?.[1]) || /(?:mcp_+agentbook_(?:[0-9a-f]{8}_+)?|agentbook[.:/]+)(ab_[a-z_]+)\b/.exec(said)?.[1] || null;
 }
@@ -251,6 +252,15 @@ function insideFolder(target: string, folder: string | null | undefined): boolea
   }
 }
 
+// What Auto mode still asks before writing, inside the thread's folder too: files that run or steer something later
+// (git's hooks and config, an agent's settings, its MCP servers), which a write could turn into a command nobody
+// allowed.
+const RUNS_LATER = /(?:^|\/)(?:\.git(?:\/|$)|\.claude\/|\.gemini\/|\.codex\/|\.vscode\/|\.mcp\.json$|\.envrc$)/;
+function runsLater(target: string, folder: string | null | undefined): boolean {
+  const rel = folder ? path.relative(folder, target) : target;
+  return RUNS_LATER.test(rel.split(path.sep).join("/"));
+}
+
 function authHint(name: string, init: AcpInit | null | undefined, raw: string): string {
   const methods = (init?.authMethods || []).map((m) => m.name || m.id).filter(Boolean);
   const extra = methods.length ? ` Auth methods advertised: ${methods.join(", ")}.` : "";
@@ -276,7 +286,16 @@ export async function probeAcpSpec(spec: Pick<AcpAgentSpec, "name" | "command" |
     args: spec.args || [],
     env: { ...process.env, ...(spec.env || {}) },
     missing: `${spec.name} command not found: ${spec.command}`,
+    // Advertised as a session would have them, so it answers initialize as it will then; but a probe has no thread
+    // to ask, so it reads, writes and runs nothing.
     clientCaps: spec.clientCaps ?? { fs: true, terminal: true },
+    onReadFile: () => {
+      throw Object.assign(new Error("Not during a probe."), { code: -32000 });
+    },
+    onWriteFile: () => {
+      throw Object.assign(new Error("Not during a probe."), { code: -32000 });
+    },
+    onTerminalCreate: () => ({ allow: false, reason: "Not during a probe." }),
   });
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
@@ -571,34 +590,35 @@ export function createAcpRuntime(
     onWriteFile: async (p: AcpWriteFileParams) => {
       const id = threadForAcp(p.sessionId);
       const s = id ? post(id) : null;
-      const target = resolveAcpPath(p.path, s?.cwd);
-      const mode = s?.mode || "auto";
+      // One that's no thread's has nobody to ask, so it isn't written.
+      if (!id || !s) throw Object.assign(new Error("No thread of agentbook's has this session, so nobody can allow this write."), { code: -32000 });
+      const target = resolveAcpPath(p.path, s.cwd);
+      const mode = s.mode || "auto";
       if (mode === "plan") throw Object.assign(new Error("This thread is in Plan mode (read-only)."), { code: -32000 });
       const before = fs.existsSync(target) && fs.statSync(target).isFile() ? fs.readFileSync(target, "utf8") : "";
-      const needsAsk = mode === "ask" || (mode === "auto" && !insideFolder(target, s?.cwd));
-      if (needsAsk && id) {
+      const needsAsk = mode === "ask" || (mode === "auto" && (!insideFolder(target, s.cwd) || runsLater(target, s.cwd)));
+      if (needsAsk) {
         const preview = `${target}\n\nBefore:\n${before.slice(0, 3500)}\n\nAfter:\n${String(p.content ?? "").slice(0, 3500)}`;
         const ok = await askClientPermission(id, { tool_name: "Edit", detail: `Write ${path.basename(target)}`, preview: preview.slice(0, 8000) });
         if (!ok) throw Object.assign(new Error("File write denied by user."), { code: -32000 });
       }
-      writeTextFile({ ...p, path: target }, s?.cwd);
-      if (id) {
-        const c = conv(id);
-        const at = new Date().toISOString();
-        const stepId = `fs-write-${c.digest.turn}-${c.digest.steps.length}`;
-        addTool(c.digest, { id: stepId, at, name: "Edit", args: { file_path: target, old_string: before, new_string: String(p.content ?? "") }, cwd: s?.cwd });
-        toolDone(c.digest, stepId, { at, output: `Wrote ${target}` });
-        changed(id);
-      }
+      writeTextFile({ ...p, path: target }, s.cwd);
+      const c = conv(id);
+      const at = new Date().toISOString();
+      const stepId = `fs-write-${c.digest.turn}-${c.digest.steps.length}`;
+      addTool(c.digest, { id: stepId, at, name: "Edit", args: { file_path: target, old_string: before, new_string: String(p.content ?? "") }, cwd: s.cwd });
+      toolDone(c.digest, stepId, { at, output: `Wrote ${target}` });
+      changed(id);
       return {};
     },
     onTerminalCreate: async (p: AcpTerminalCreateParams) => {
       const id = threadForAcp(p.sessionId);
       const s = id ? post(id) : null;
-      const mode = s?.mode || "auto";
+      if (!id || !s) return { allow: false, reason: "No thread of agentbook's has this session, so nobody can allow this command." };
+      const mode = s.mode || "auto";
       if (mode === "plan") return { allow: false, reason: "This thread is in Plan mode (read-only)." };
-      const cwd = p.cwd || s?.cwd || undefined;
-      if (mode !== "full" && id) {
+      const cwd = p.cwd || s.cwd || undefined;
+      if (mode !== "full") {
         const cmdLine = Array.isArray(p.args) && p.args.length ? `${p.command} ${p.args.join(" ")}` : p.command;
         const ok = await askClientPermission(id, { tool_name: "Terminal", detail: `Run ${short(cmdLine, 120)}`, preview: cmdLine.slice(0, 8000) });
         if (!ok) return { allow: false, reason: "Terminal command denied by user." };

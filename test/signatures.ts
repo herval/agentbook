@@ -164,6 +164,8 @@ check(!!okRefusal({ envelope: okEnvelope, sig: sessionChange.sig }, { rid: "r-la
 check(needsSignature({ kind: "post.start", args: {} }) && needsSignature({ kind: "post.answer", args: { value: "allow" } }), "starting a thread and answering a prompt need a signature");
 check(!needsSignature({ kind: "post.answer", args: { skip: true } }) && !needsSignature({ kind: "post.answer", args: { archived: true } }), "skipping a question, or closing it with its thread, doesn't");
 check(!needsSignature({ kind: "post.stop", args: {} }) && !needsSignature({ kind: "read.file", args: {} }), "nor stopping a thread, nor a read");
+check(needsSignature({ kind: "post.mode", args: { mode: "full" } }) && needsSignature({ kind: "post.mode", args: { mode: "auto" } }) && needsSignature({ kind: "post.mode", args: { mode: null } }), "switching a thread to Full access or Auto needs a signature: it lets its agent go ahead unasked");
+check(!needsSignature({ kind: "post.mode", args: { mode: "ask" } }) && !needsSignature({ kind: "post.mode", args: { mode: "plan" } }), "switching it to Ask or Plan doesn't");
 check(!needsSignature({ kind: "page_routine.run", args: { reach: { tools: [], commands: [] } } }) && needsSignature({ kind: "page_routine.run", args: { reach } }), "a routine's run that reaches nothing needs no OK; one that reaches a tool does");
 check(!needsSignature({ kind: "post.start", args: {} }, ["folder.trust"]), "a machine's own list decides");
 check(fingerprint(pk.record.spki).length === 12, "a key has a short fingerprint to compare");

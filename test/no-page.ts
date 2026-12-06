@@ -284,6 +284,10 @@ try {
   check(readOther.status === 404, `nor read alpha's, as if it weren't there (${readOther.status} ${readOther.error})`);
   const writeOther = await fromDelta("POST", `/api/procs/${dProc}/pages`, { page: byHand.id, title: "Mine now" });
   check(writeOther.status === 404 && (await pageOn(byHand.id)).title === "Alpha plans", `nor write it (${writeOther.status} ${writeOther.error})`);
+  const listed1 = await fromDelta("POST", `/api/procs/${dProc}/pages`, { page: [byHand.id], title: "Mine now" });
+  check(listed1.status === 400 && (await pageOn(byHand.id)).title === "Alpha plans", `nor by naming it in a list, which would read as its id (${listed1.status} ${listed1.error})`);
+  const dash = await fromDelta("POST", `/api/procs/${dProc}/dashboards`, { title: "Probe", panels: [] });
+  check(dash.status === 403, `nor write a dashboard, whose panels run on alpha's connectors (${dash.status} ${dash.error})`);
   const feed = await call(D, "/api/show").catch(() => null);
   check(feed && feed.status !== 200, `nor see the feed of every machine's threads (${feed?.status})`);
   check((await threadOn("delta-1")), "alpha's page still has delta's threads: it's a hub");

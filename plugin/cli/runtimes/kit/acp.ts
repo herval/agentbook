@@ -136,6 +136,12 @@ export interface AcpOpts {
   onExit?(why: string): void;
 }
 
+// A call known only by its title and _meta, which the model's words can fill in (a command that echoes
+// "agentbook ab_post"), is one of agentbook's only when its kind is an MCP tool's ("other", or none): else a command,
+// an edit or a fetch would go ahead unasked, and off the steps.
+export const byTitleOnly = (u: Record<string, any> | null | undefined): boolean =>
+  (!u?.kind || u.kind === "other") && !(Array.isArray(u?.content) && u.content.some((x: any) => x?.type === "diff"));
+
 export function resolveAcpPath(filePath: string, base?: string | null): string {
   if (!filePath || typeof filePath !== "string") throw Object.assign(new Error("Missing file path."), { code: -32602 });
   return path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(base || process.cwd(), filePath);

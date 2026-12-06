@@ -38,7 +38,7 @@ export interface SignedCommand {
 
 // The kinds a machine takes only when they're signed, once it keeps its owner's keys (gate.json can say otherwise):
 // each can run something, lose work, or tell an agent something as its owner.
-export const SIGNED_KINDS = ["post.start", "post.deliver", "post.side", "post.answer", "post.notify", "folder.trust", "folder.restore", "workspace.clone", "wip.discard", "wip.clean", "cloud.pull", "post.apply", "post.run", "page_routine.run", "routine.do", "openclaw.pair", "remote.connect", "term.open", "term.lease", "claude.login", "cloud.setup", "seat.secret", "cli.update", "agent.create", "runtime.install", "runtime.update", "runtime.configure", "runtime.login", "acp.install", "acp.configure", "acp.update", "history.pick"];
+export const SIGNED_KINDS = ["post.start", "post.deliver", "post.side", "post.answer", "post.mode", "post.notify", "folder.trust", "folder.restore", "workspace.clone", "wip.discard", "wip.clean", "cloud.pull", "post.apply", "post.run", "page_routine.run", "routine.do", "openclaw.pair", "remote.connect", "term.open", "term.lease", "claude.login", "cloud.setup", "seat.secret", "cli.update", "agent.create", "runtime.install", "runtime.update", "runtime.configure", "runtime.login", "acp.install", "acp.configure", "acp.update", "history.pick"];
 
 // Which of your machines are hubs, as your passkey signed it (mesh.hubs): their ids on the relay, sorted, and when.
 // Every machine sends its threads, and every page its records, to these and to no other machine (a spoke gets only
@@ -109,6 +109,9 @@ export function needsSignature(c: SignedCommand | null | undefined, kinds: strin
   if (!kinds.includes(c?.kind)) return false;
   const a = c.args || {};
   if (c.kind === "post.answer" && (a.skip || a.archived) && a.value == null && !a.file) return false;
+  // Ask and Plan take nothing away from what its owner allowed: only a mode that lets an agent go ahead unasked is
+  // theirs to sign.
+  if (c.kind === "post.mode" && (a.mode === "ask" || a.mode === "plan")) return false;
   if (c.kind === "page_routine.run" && reachesNothing(a.reach)) return false;
   return true;
 }

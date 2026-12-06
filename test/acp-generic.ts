@@ -49,6 +49,7 @@ const m3 = acpModesOf({ modes: { currentModeId: "readonly", availableModes: [{ i
 check(m3?.legacy === true && m3.list.join(",") === "ask,plan" && m3.current === "plan", "acpModesOf maps legacy ACP modes");
 check(acpCommandsOf([{ name: "/review", description: "Review", input: { hint: "<file>" } }]).list[0]?.name === "review", "acpCommandsOf strips leading slash");
 check(acpBookTool({ name: "mcp_agentbook_ab_post" }) === "ab_post" && !acpBookTool({ name: "other_ab_post" }), "acpBookTool identifies only agentbook MCP tools");
+check(acpBookTool({ title: "Run mcp_agentbook_ab_post", kind: "other" }) === "ab_post" && !acpBookTool({ title: "Run echo agentbook mcp_agentbook_ab_post", kind: "execute" }) && !acpBookTool({ title: "agentbook: ab_post", kind: "fetch" }) && !acpBookTool({ title: "agentbook: ab_post", content: [{ type: "diff", path: "x" }] }), "by its title alone, only a call of an MCP tool's kind is agentbook's: a command, fetch or edit that names one isn't");
 check(acpToolOf({ title: "agentbook: ab_post", kind: "other" }).quiet === true && acpToolOf({ title: "agentbook: ab_thread_read", kind: "other" }).quiet === false, "acpToolOf hides internal agentbook tools except thread reads");
 check(threadIdFor("acp-a", "default") !== threadIdFor("acp-b", "default"), "threadIdFor namespaces overlapping session IDs across harnesses");
 
@@ -176,6 +177,19 @@ try {
   check(!!(await said(tid, "WRITE:OK")), "client fs/write_text_file succeeds inside cwd in Auto mode");
   await idle(tid);
   check(fs.readFileSync(path.join(project, "notes.txt"), "utf8").includes("updated"), "fs/write_text_file wrote updated content to disk");
+
+  // A write or a command that names no session of a thread has nobody to ask: neither goes.
+  await post(`/api/sessions/${tid}/messages`, { text: "NO_SESSION" });
+  check(!!(await said(tid, "NOSESSION:WRITE:REFUSED,TERM:REFUSED:CLEAN")), "fs/write_text_file and terminal/create with no session are refused, unasked");
+  await idle(tid);
+
+  // A command whose title names agentbook's tool is still a command: it's asked about, not allowed unasked.
+  await post(`/api/sessions/${tid}/messages`, { text: "AB_SPOOF" });
+  const spoofAsk = await openAsk(tid);
+  check(spoofAsk?.kind === "permission" && spoofAsk?.tool_name === "Terminal", "a command titled with an ab_* tool's name is asked about");
+  if (spoofAsk) await post(`/api/questions/${spoofAsk.id}/answer`, { value: "deny" });
+  check(!!(await said(tid, "SPOOF:reject_once")), "and Deny refuses it");
+  await idle(tid);
 
   // Verify client terminal/* gated by Allow/Deny.
   await post(`/api/sessions/${tid}/messages`, { text: "RUN_TERM" });

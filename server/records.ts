@@ -111,6 +111,16 @@ function deletedAt(kind: RecordKind, id: string): string {
   if (!t) return "";
   return store.tables.opsWith(`"${field}":${JSON.stringify(id)}`).reduce((at, x) => (x.op.t === t && x.at > at ? x.at : at), "");
 }
+// The threads, agents and launches a record names (by this page's ids) that are another machine's than `m`.
+function othersNamed(kind: RecordKind, r: Obj, m: string): Set<string> {
+  const out = new Set<string>();
+  IDS[kind]?.(structuredClone(r), (x) => {
+    const ref = refOf(x);
+    if (ref && ref.machine !== m) out.add(x);
+    return x;
+  });
+  return out;
+}
 // A record with its machine said and its latest rows, as it goes.
 function travelling(kind: RecordKind, id: string): Travelling | null {
   const r = recordsOf(kind)[id];
@@ -269,6 +279,22 @@ export function createRecords({ peers, fetch, isHub, listed }: Deps) {
       if (t.kind === "groups" && !posts) delete got.posts;
       const refs = t.refs && typeof t.refs === "object" ? t.refs : null;
       if (refs) IDS[t.kind]?.(got, (x) => (Object.hasOwn(refs, x) && idHere(refs[x])) || x);
+      // A spoke's page names only its own machine's threads, agents and launches in what it sends, but those a hub
+      // already put there (a thread of yours you added to its group). One more would pull another machine's thread
+      // into what the spoke wrote: a group it hears, a task it's told of, a guest it reads.
+      if (!from.hub) {
+        const was = mine ? othersNamed(t.kind, t.kind === "groups" ? { ...mine, posts: postsOf(id) } : (mine as Obj), m) : new Set<string>();
+        const more = [...othersNamed(t.kind, got, m)].filter((x) => !was.has(x));
+        if (more.length) {
+          log(`records: ${t.kind} ${id} from ${from.machine}'s page names ${more.length} of another machine's threads or agents: not taken`);
+          continue;
+        }
+        // Nor does it take one out of its group: that's for the page the thread is on.
+        if (t.kind === "groups" && got.posts && typeof got.posts === "object") {
+          const here = postsOf(id);
+          for (const x of was) if (here[x] && !(got.posts as Record<string, Obj>)[x]) (got.posts as Record<string, Obj>)[x] = here[x];
+        }
+      }
       delete got.alias;
       const record = { ...got, machine: m, ...(id !== t.id ? { alias: t.id } : {}) } as Rec & Obj;
       if (!mine && REMOVED[t.kind] && String(record.changed || "") <= deletedAt(t.kind, id)) continue;

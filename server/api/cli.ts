@@ -221,8 +221,11 @@ route("GET", "/api/cli/blobs/:id", (req, res, { params }) => {
   const D = deviceOf(req, res);
   if (!D) return;
   const u = blobs.uploadOf(params.id);
-  // Or a version of a file in one of its person's groups, by its sha256 (for its copy of the group's folder).
-  const buf = u && u.owner === ownerOf(D)?.id ? blobs.read(u.sha) : /^[0-9a-f]{64}$/.test(params.id) && groupBlobOf(params.id, ownerOf(D)?.id) ? blobs.read(params.id) : null;
+  // Or a version of a file in one of its person's groups, by its sha256 (for its copy of the group's folder): for a
+  // spoke, a group it has a thread in, as group.sync sends it only those.
+  const spoke = spokeAsking(D);
+  const inGroup = (sha: string) => (spoke ? state.group_files.some((v) => v.sha === sha && Object.entries(state.group_posts).some(([post, gp]) => gp.group === v.group && postRef(post)?.D === D)) : groupBlobOf(sha, ownerOf(D)?.id));
+  const buf = u && u.owner === ownerOf(D)?.id ? blobs.read(u.sha) : /^[0-9a-f]{64}$/.test(params.id) && inGroup(params.id) ? blobs.read(params.id) : null;
   if (!buf) return fail(res, 404, "No such file");
   res.writeHead(200, { "content-type": "application/octet-stream", "content-length": buf.length, "cache-control": "no-store" });
   res.end(buf);
@@ -238,17 +241,22 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // A machine that's a spoke asking this page, a hub, for its agents (it has no page of its own): they see only what
 // belongs to it (design/hubs-and-spokes.md, core/machines.ts). What it may ask is listed: a kind added later is
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
-// (sources, git), nor a ping to another machine's thread.
-const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "dashboards/write", "notes/list", "notes/read", "notes/write", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "thread/read", "thread/search"]);
+// (sources, git, and dashboards/write, which runs the panels it writes), nor a ping to another machine's thread.
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "notes/list", "notes/read", "notes/write", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "thread/read", "thread/search"]);
+// The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
+// a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
+const ASK_IDS = ["page", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
+const namesOnlyText = (o: unknown) => !o || typeof o !== "object" || ASK_IDS.every((k) => (o as Record<string, unknown>)[k] == null || typeof (o as Record<string, unknown>)[k] === "string");
 async function spokeAsk(D: Device, m: string, what: string, b: AskBody): Promise<Reply> {
   const refuse = { error: `${D.name} is a spoke: its agents see only what's its own, and ${what} isn't.`, status: 403 };
   if (!SPOKE_ASKS.has(what)) return refuse;
+  if (!namesOnlyText(b) || !namesOnlyText(b.write)) return { error: "What an ask names, it names by its id, as text.", status: 400 };
   const theirs = (r: { machine?: string | null } | undefined) => !!r && recordMachine(r) !== m;
   const named = (kind: "pages" | "notes" | "routines" | "groups", id: unknown) => (typeof id === "string" && id ? theirs(state[kind]?.[id]) : false);
   const w = (b.write || {}) as { page?: unknown; dashboard?: unknown; thread?: unknown; routine?: unknown };
   // What it names, another machine's: as if it weren't here. One elsewhere (@alice/…) isn't its own either.
   if ([b.page, w.page].some((x) => isElsewhere(x))) return refuse;
-  if (named("pages", b.page) || named("pages", w.page) || named("pages", w.dashboard) || named("notes", b.note) || named("routines", w.routine) || named("groups", b.gid)) return { error: "No such thing here: it's another machine's.", status: 404 };
+  if (named("pages", b.page) || named("pages", w.page) || named("pages", w.dashboard) || named("notes", b.note) || named("notes", b.parent) || named("routines", b.routine) || named("routines", w.routine) || named("groups", b.gid)) return { error: "No such thing here: it's another machine's.", status: 404 };
   const ownThread = (id: unknown) => typeof id !== "string" || !id || id === "this" || postRef(relay.idOf(D, id))?.D === D || postRef(id)?.D === D;
   if (!ownThread(b.thread) || !ownThread(w.thread)) return { error: "No such thread here: it's another machine's.", status: 404 };
   if (what === "group/read") {
@@ -264,6 +272,7 @@ async function spokeAsk(D: Device, m: string, what: string, b: AskBody): Promise
   if (what === "notes/list") return { ...r, notes: (r.notes as { id?: string }[]).filter(keep("notes")) };
   if (what === "group/list") return { ...r, groups: (r.groups as { id?: string }[]).filter(keep("groups")) };
   if (what === "tasks") return { ...r, open: (r.open as { id?: string }[]).filter(keep("tasks")), done: (r.done as { id?: string }[]).filter(keep("tasks")) };
+  if (what === "routines/read" && Array.isArray(r.routines)) return { ...r, routines: (r.routines as { id?: string }[]).filter((x) => !!x?.id && !theirs(state.routines[x.id])) };
   return r;
 }
 

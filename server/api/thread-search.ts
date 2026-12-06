@@ -218,6 +218,8 @@ export async function threadFileFor(D: Device, o: User, me: Asker, local: string
   // Its own conversation's threads it reads whatever search keeps out, as ab_thread_read does.
   const near = me.post ? together(me.post) : [];
   if (!p || !(near.includes(p.id) || searchReach(D, o, me, local).read(p.id) || (threadShownTo({ user: o }, p.id) && ownerNamedThread(D, local, p.id))) || !seesWork({ user: o }, p)) return gone;
+  // A spoke's agents read files of its own threads, and of the conversation its thread is in (design/hubs-and-spokes.md).
+  if (spokeAsking(D) && p.D !== D && !near.includes(p.id)) return gone;
   const got = await fileBytes(r.D, f);
   if ("error" in got) return got;
   log("search read:", me.post, "file", id);

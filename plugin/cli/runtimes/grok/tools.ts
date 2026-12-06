@@ -26,13 +26,12 @@ const BOOK = /^(?:mcp__)?agentbook__(ab_\w+)$/;
 // The name Grok calls a tool by: its own tools', or `<server>__<tool>` for one an MCP server has.
 const nameOf = (u: Input | null | undefined) => String(u?._meta?.["x.ai/tool"]?.name || u?.title || "");
 
-// Whether a tool call is one of agentbook's own tools (ab_post, ab_ask…), and which.
+// Whether a tool call is one of agentbook's own tools (ab_post, ab_ask…), and which: by the tool grok says it
+// calls, or the one its use_tool calls. A tool_name in another tool's input is the model's to write.
 export function bookTool(u: Input | null | undefined): string | null {
-  for (const n of [u?.rawInput?.tool_name, u?._meta?.["x.ai/tool"]?.name, u?.title]) {
-    const m = BOOK.exec(String(n || ""));
-    if (m) return m[1];
-  }
-  return null;
+  const name = nameOf(u);
+  const m = BOOK.exec(name === "use_tool" ? String(u?.rawInput?.tool_name || "") : name);
+  return m ? m[1] : null;
 }
 
 // A tool call as a step's tool and input, and whether it stays off the steps (agentbook's own tools, but for those

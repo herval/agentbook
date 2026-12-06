@@ -367,6 +367,11 @@ try {
   check(refused(await ranOk({ command: "compact" }), /doesn't cover command/), "but not a command on the side");
   const started = await send("post.start", { lid: "l-ok-clone", agent: "claude", prompt: "do the check", routine: { id: "r2", name: "Agent" }, ok: agentOk("do the check"), clone: "https://evil.example/x.git" }, owner, 15000);
   check(refused(started, /doesn't cover clone/), `nor a repo to clone (${JSON.stringify(started).slice(0, 120)})`);
+  // A list of signed kinds saved before post.mode was one gets it, as it signs answering a prompt.
+  fs.mkdirSync(path.join(BASE, "old-list", "cli"), { recursive: true });
+  fs.writeFileSync(path.join(BASE, "old-list", "cli", "gate.json"), JSON.stringify({ signed: ["post.start", "post.answer"] }));
+  const oldList = createGate({ home: path.join(BASE, "old-list"), hosted: () => false }).settings().signed;
+  check(oldList.includes("post.mode"), `a saved list that signs answers signs switching modes too (${oldList})`);
   const noticed = createGate({ home: path.join(BASE, "notice"), hosted: () => false });
   const rawNo = { v: 1, kind: "routine.ok", rid: "r2", version: 2, name: "Agent", use: false, hash: "x" };
   // What the gate leaves of it is what the OK says (`value`).

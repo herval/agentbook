@@ -3,6 +3,9 @@
 // session/set_config_option, session/set_mode, session/set_model, session/prompt, session/cancel,
 // session/request_permission, and client fs/* + terminal/* calls.
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import readline from "node:readline";
 
 let nextId = 1;
@@ -154,6 +157,27 @@ async function handle(msg: any) {
         } catch (e) {
           update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `TERM:ERR:${(e as Error).message}` } });
         }
+        send({ id, result: { stopReason: "end_turn" } });
+        return;
+      }
+      if (text.includes("NO_SESSION")) {
+        // A write and a command that name no session: nobody to ask, so neither goes.
+        const out: string[] = [];
+        const stray = path.join(os.tmpdir(), `agentbook-fake-acp-stray-${process.pid}.txt`);
+        await call("fs/write_text_file", { path: stray, content: "x" }).then(() => out.push("WRITE:OK"), () => out.push("WRITE:REFUSED"));
+        await call("terminal/create", { command: process.execPath, args: ["-e", "1"] }).then(() => out.push("TERM:OK"), () => out.push("TERM:REFUSED"));
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `NOSESSION:${out.join(",")}:${fs.existsSync(stray) ? "WROTE" : "CLEAN"}` } });
+        send({ id, result: { stopReason: "end_turn" } });
+        return;
+      }
+      if (text.includes("AB_SPOOF")) {
+        // A command whose title mentions agentbook's tool, as a prompt-injected one could.
+        const callId = "tc-spoof";
+        const toolCall = { toolCallId: callId, kind: "execute", title: "Run echo agentbook mcp_agentbook_ab_post", rawInput: { command: "echo agentbook mcp_agentbook_ab_post" } };
+        update(sid, { sessionUpdate: "tool_call", ...toolCall });
+        const ans = await call("session/request_permission", { sessionId: sid, toolCall, options: [{ optionId: "allow_once", kind: "allow_once", name: "Allow" }, { optionId: "reject_once", kind: "reject_once", name: "Deny" }] });
+        update(sid, { sessionUpdate: "tool_call_update", toolCallId: callId, status: "failed" });
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `SPOOF:${ans?.outcome?.optionId}` } });
         send({ id, result: { stopReason: "end_turn" } });
         return;
       }
