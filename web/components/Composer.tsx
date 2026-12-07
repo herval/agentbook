@@ -19,7 +19,7 @@ import type { AgentRow, GroupRow, PageData, PageRow, Route, TaskRow } from "../l
 import { Avatar, YouAvatar } from "./Avatar.tsx";
 import { CloudBox } from "./bar/compose-cloud.tsx";
 import type { PullFrom } from "./bar/compose-cloud.tsx";
-import { branchRequest, cloneTitle, cloudOf, composeAgents, FEED_DRAFT, launchBranch, launchEffort, launchMode, launchModel, launchVis, pickedGroup, postGroups, postPages, putBack, sending, setComposeUi, useComposeUi, visToSend, wantBranches, withBranches, writesPage } from "./bar/compose-state.ts";
+import { branchRequest, cloneTitle, cloudOf, composeAgents, FEED_DRAFT, launchBranch, launchEffort, launchMode, launchModel, launchVis, onItsMachine, pickedGroup, postGroups, postPages, putBack, sending, setComposeUi, useComposeUi, visToSend, wantBranches, withBranches, writesPage } from "./bar/compose-state.ts";
 import type { LaunchItem, Project } from "./bar/compose-state.ts";
 import { setCompose, setComposeMode, useCompose } from "./bar/compose.ts";
 import type { ComposePicks } from "./bar/compose.ts";
@@ -211,7 +211,9 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   if (routine?.mine) agents = agents.filter((a) => (routine.page ? writesPage(a, routine.page) : writesPages(a.kind) || a.id === routine.agent));
   if (pg) {
     const keeps = new Set(pg === "new" ? [] : (pg.contributors || []).filter((c) => c.agent).map((c) => c.agent));
-    agents = agents.filter((a) => writesPage(a, pg)).sort((a, b) => Number(keeps.has(b.id)) - Number(keeps.has(a.id)));
+    // Its contributors first, then the agents on its machine.
+    const first = (a: AgentRow) => Number(keeps.has(a.id)) * 2 + Number(onItsMachine(a, pg));
+    agents = agents.filter((a) => writesPage(a, pg)).sort((a, b) => first(b) - first(a));
     if (!agents.length)
       return {
         kind: "empty" as const,

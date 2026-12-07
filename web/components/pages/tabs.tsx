@@ -12,6 +12,7 @@ import type { PageChange } from "../../../plugin/shared/types.ts";
 import { KINDS } from "../agents/words.ts";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Composer } from "../Composer.tsx";
+import { writesPage } from "../bar/compose-state.ts";
 import { RowChanges } from "../post/PageFeedCard.tsx";
 import { Icon } from "../Icon.tsx";
 import { RoutineItem } from "../routines/parts.tsx";
@@ -20,7 +21,7 @@ import { byRowRank, openRoutineForm, rowOfRoutine, useRoutineUi } from "../routi
 import { LEVEL_SHOWN, levelOf } from "../Visibility.tsx";
 import { DashTab, OldPanelCard } from "./dash.tsx";
 import { ByAvatar, NarrowBar, useLivePoll, WidgetGrid } from "./grid.tsx";
-import { byName, contributorCount, isDash, onPageMachine, pagePost, pageThreadIds, routineName, when, writesPages } from "./pages.ts";
+import { byName, contributorCount, isDash, onPageMachine, pagePost, pageThreadIds, routineName, when } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
 import { changeEdit, getPageUi, setPageUi, useEdit, usePageDetail, usePageUi } from "./state.ts";
 import { AskedElsewhere, saidAsked } from "../people/AskedElsewhere.tsx";
@@ -466,7 +467,7 @@ export function ContributorsTab({ p }: { p: PageRec }) {
   let add: ReactNode = null;
   if (p.mine) {
     const taken = new Set((p.contributors || []).map((c) => c.agent || `@${c.user}`));
-    const agents = (data?.agents || []).filter((a) => a.mine !== false && writesPages(a.kind) && !taken.has(a.id) && (!p.machine || (a.machine || data?.machine) === p.machine));
+    const agents = (data?.agents || []).filter((a) => a.mine !== false && !taken.has(a.id) && writesPage(a, p));
     const others = (people || []).filter((u) => u.contact && !taken.has(`@${u.username}`));
     const sugg = [
       ...agents.map((a) => (

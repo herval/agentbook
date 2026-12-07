@@ -271,8 +271,9 @@ try {
   const byHand = await post(A, "/api/pages", { title: "Alpha plans" });
   check(byHand.status === 200 && byHand.id, "and oscar makes one by hand on alpha's page");
   const pageOn = async (id: string) => (await get(A, `/api/pages/${id}`)).page || (await get(A, `/api/pages/${id}`));
-  check((await pageOn(byDelta.id)).machine === loginOf("delta").machine, `delta's agent's page is delta's (${(await pageOn(byDelta.id)).machine})`);
-  check((await pageOn(byHand.id)).machine === loginOf("alpha").machine, `the one made by hand on alpha's page is alpha's (${(await pageOn(byHand.id)).machine})`);
+  // The page names its machine as it names an agent's: by name.
+  check((await pageOn(byDelta.id)).machine === "delta", `delta's agent's page is delta's (${(await pageOn(byDelta.id)).machine})`);
+  check((await pageOn(byHand.id)).machine === "alpha", `the one made by hand on alpha's page is alpha's (${(await pageOn(byHand.id)).machine})`);
   const listed = async () => ((await fromDelta("GET", `/api/procs/${dProc}/pages`)).pages || []).map((x: Json) => x.id);
   check((await listed()).includes(byHand.id), "before any hubs are signed, delta's agents see both");
   const hubsAsk = await post(A, "/api/mesh/hubs", { hubs: [loginOf("alpha").machine] });

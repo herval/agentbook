@@ -16,6 +16,7 @@ import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { agentRef, agentsById, allPosts, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
+import { machineName, recordMachine } from "../core/machines.ts";
 import { contactOf, isContact, notContact, seesPost } from "../core/follows.ts";
 import { dashboards, live } from "../core/services.ts";
 import { TASKS_DONE_MS, rowsFor } from "./views.ts";
@@ -75,7 +76,9 @@ export function pageOr404(req: Viewer, res: Res, id: string, need = "see") {
 }
 // Which threads it names they may see (seesPost): their own, public ones of their contacts', and the ones shared with
 // them.
-const asSeen = (req: Viewer, p: Page) => pageFor(p, agentsById(), pageMine(req, p), pageOwnerName(p), viewerName(req), (id) => seesPost(req, postRef(id)), isContact(req, pageOwner(p)));
+const asSeen = (req: Viewer, p: Page) => named(pageFor(p, agentsById(), pageMine(req, p), pageOwnerName(p), viewerName(req), (id) => seesPost(req, postRef(id)), isContact(req, pageOwner(p))));
+// A page as the web has it: its machine by name, as it names an agent's (core/machines.ts keeps its id on the account).
+export const named = <T extends { machine?: string | null }>(p: T | null): T | null => p && { ...p, machine: machineName(recordMachine(p)) };
 // A page an agent of a machine reaches: its person's own, ones they contribute to, and public ones of their contacts'.
 export const pageReachable = (p: Page, o: User) => pageOwner(p) === o.id || contributes(p, { user: o.username }) || seenAt(p.visibility, contactOf(o.id, pageOwner(p)));
 

@@ -27,6 +27,7 @@ import type { Req, Viewer } from "../core/http.ts";
 import { agentsById, firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { agentOnFeed, followsPerson, isContact, liveAccount, seesPost, seesWork, sharedOf, threadPeopleRows } from "../core/follows.ts";
 import { signingOf } from "../core/commands.ts";
+import { spokeAsking } from "../core/machines.ts";
 import { cloud, connectors, dashboards, images, imagesOf, live } from "../core/services.ts";
 import { ghFor, workspaceView } from "./prs.ts";
 import { titleOf } from "./cli.ts";
@@ -37,7 +38,7 @@ import { messagesSeen, searchMessages } from "./queries.ts";
 import { feedMessageHits } from "./search.ts";
 import { namesFor, titleNamed } from "./workspaces.ts";
 import { onTask, peopleOn } from "./tasks.ts";
-import { pageMine, pageOwner, pageOwnerName, pageSeen, threadPages } from "./pages.ts";
+import { named, pageMine, pageOwner, pageOwnerName, pageSeen, threadPages } from "./pages.ts";
 import { noteFor, noteKnown, noteSeen } from "./notes.ts";
 import { routineState, routines, routinesOf } from "./routines.ts";
 import { groupSeen, groupsOf } from "./groups.ts";
@@ -112,6 +113,7 @@ interface PageRow extends PageSeen {
 // whether it signs, its sandbox and how many share it.
 interface MachineRow {
   name: string;
+  spoke?: boolean;
   here: boolean;
   mine: boolean;
   online: boolean;
@@ -295,6 +297,7 @@ export function viewForReq(req: Viewer): View {
     const minfo = relay.infoOf(D).machine;
     v.machines.push({
       name: D.name,
+      ...(mine && spokeAsking(D) ? { spoke: true } : {}),
       here: false,
       mine,
       online,
@@ -331,7 +334,7 @@ export function viewForReq(req: Viewer): View {
   // Pages: every page they may see.
   const agents = agentsById();
   v.pages = Object.values(state.pages)
-    .map((p) => pageFor(pageSummaryOf(p), agents, pageMine(req, p), pageOwnerName(p), viewerName(req), (id) => seesPost(req, postRef(id)), isContact(req, pageOwner(p))))
+    .map((p) => named(pageFor(pageSummaryOf(p), agents, pageMine(req, p), pageOwnerName(p), viewerName(req), (id) => seesPost(req, postRef(id)), isContact(req, pageOwner(p)))))
     .filter(Boolean)
     .sort((a, b) => b.updated.localeCompare(a.updated));
   // A dashboard's card and tile draw its own view's last answers, small, without asking its sources (dashboards.ts).

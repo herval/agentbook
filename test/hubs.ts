@@ -8,6 +8,7 @@
 // can gamma make itself a hub with a list nobody signed, nor hand on one older than the one kept. Made a hub again,
 // gamma's page fills in with everything. A thread archived on one hub's page is archived on the others. Oscar's picture
 // and name, set on one page, show on all three, the spoke's too, and so does an agent's picture on its machine's page.
+// A page says whose it is by the machine's name, as an agent does, and which machines are spokes.
 // Run: node test/hubs.ts
 
 import { spawnSync } from "node:child_process";
@@ -207,6 +208,7 @@ try {
   check(await until(async () => (await keptAt(A, "alpha", ask0.sign.at)) && (await keptAt(B, "beta", ask0.sign.at)) && (await keptAt(C, "gamma", ask0.sign.at)), 20e3), "each machine's gate takes it, beta's and gamma's checked against alpha's page's passkeys");
   check(await until(() => /sending this machine's threads to gamma (too, )?over iroh, with their work: it's a hub/.test(logOf("alpha")), 20e3), "and they send each other their threads whole now, with their work");
   check(await until(async () => (await pageOn(B, plans.id)) && (await pageOn(C, plans.id)), 20e3), "alpha's page reaches beta's and gamma's: records travel between hubs");
+  check((await pageOn(B, plans.id))?.machine === "alpha", `beta's page says it's alpha's, by name, as it names alpha's agents (${(await pageOn(B, plans.id))?.machine})`);
   // ---------- records travel page to page (server/records.ts) ----------
   const edited = await post(B, `/api/pages/${plans.id}/write`, { title: "Alpha plans, from beta" });
   check(edited.status === 200, `oscar changes it on beta's page (${edited.status} ${edited.error || ""})`);
@@ -297,6 +299,8 @@ try {
   check(!(await threadOn(C, "alpha-2")), "but alpha's new thread never reaches gamma's page");
   const gammaNotes = await post(C, "/api/pages", { title: "Gamma notes" });
   check(await until(async () => (await pageOn(A, gammaNotes.id)) && (await pageOn(B, gammaNotes.id)), 20e3), "a page made on gamma's page reaches both hubs");
+  const rowsOnA = ((await page(A)).machines || []) as Json[];
+  check((await pageOn(A, gammaNotes.id))?.machine === "gamma" && rowsOnA.find((m) => m.name === "gamma")?.spoke === true && !rowsOnA.find((m) => m.name === "beta")?.spoke, `alpha's page says it's gamma's, and that gamma is a spoke, whose agents write only its own pages (${JSON.stringify(rowsOnA.map((m) => [m.name, m.spoke]))})`);
   const alphaLater = await post(A, "/api/pages", { title: "Alpha later" });
   check(await until(() => pageOn(B, alphaLater.id), 20e3), "one made on alpha's page after reaches beta");
   check(!(await pageOn(C, alphaLater.id)), "but never gamma");

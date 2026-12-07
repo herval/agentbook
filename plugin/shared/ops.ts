@@ -239,7 +239,7 @@ export type ServerOp =
   // with the rows that hang off it (`rows`: versions, code, runs, a group's notes, files and events), from the
   // machine whose page sent it (`from`). The later change wins; rows are kept from both. A group's says the threads in
   // it (`record.posts`), kept as group_posts; your own thread's messages are kept from both too.
-  | { t: "record.put"; kind: RecordKind; id: string; record?: Record<string, unknown> | null; rows?: Partial<Record<RecordRows, Record<string, unknown>[]>>; from?: string | null }
+  | { t: "record.put"; kind: RecordKind; id: string; record?: Record<string, unknown> | null; rows?: Partial<Record<RecordRows, Record<string, unknown>[]>>; from?: string | null; exact?: boolean }
   // The cloud sandbox a machine runs in: linked (`connector`, `sandbox`; `made`, by agentbook, from an image), its
   // GitHub sign-in turned on or off, what changed on one agentbook made (`patch`), or none (unlinked).
   | ({ t: "machine.cloud"; device: string; connector?: string; sandbox?: string; github?: boolean; made?: boolean; setting?: boolean; patch?: CloudPatch } & Partial<Pick<MachineCloud, "kind" | "image" | "v" | "size" | "env" | "env_name" | "secrets">>)

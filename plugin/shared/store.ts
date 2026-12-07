@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isPicture, lifeKept, lifeOf } from "./life.ts";
 import { isCorrupt, Storage, STORAGE_FILE } from "./storage.ts";
+import { REWRITE } from "./storage/store.ts";
 import { HOME } from "./home.ts";
 import { applyRoutine } from "./routines.ts";
 import { plainMentions } from "./mentions.ts";
@@ -106,7 +107,8 @@ export function recordsOfOp(op: { t: string }): [RecordKind, string][] {
 export const RECORD_ROWS: Record<RecordKind, [RecordRows, string][]> = { pages: [["page_versions", "page"]], notes: [["note_versions", "note"]], routines: [["routine_code", "routine"], ["routine_runs", "routine"]], groups: [["group_notes", "group"], ["group_files", "group"], ["group_events", "group"]], tasks: [], workspaces: [], talks: [], thread_guests: [], thread_marks: [] };
 // A record from another page (record.put): the later change wins, and its rows are kept with the ones here. A row
 // with the same id as one here but made at another time (a version two pages each made) is kept too, its id told
-// apart by when.
+// apart by when. One made at the same time is the same row: it takes the place of the one here only from the page
+// of the record's machine (`exact`), which sends it again with this page's ids.
 // A copy as new as the one here is taken too: the same change, with this page's ids (server/records.ts). A group's
 // threads (`posts`) are kept as group_posts, not on it: a later copy's are all it has, one as new adds the ones it
 // lacks. A thread of your own keeps the messages of both copies.
@@ -130,7 +132,15 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso)
     const at = new Map(list.map((r) => [String(r.id), r]));
     for (const r of rows) {
       const mine = at.get(String(r.id));
-      if (mine && mine.at === r.at) continue;
+      if (mine && mine.at === r.at) {
+        // In place, keeping its place in the list (and its table's), and written again.
+        if (op.exact && mine[field] === op.id) {
+          const id = mine.id;
+          for (const k of Object.keys(mine)) delete mine[k];
+          Object.assign(mine, r, { [field]: op.id, id, [REWRITE]: true });
+        }
+        continue;
+      }
       const row = { ...r, [field]: op.id, ...(mine ? { id: `${r.id}~${Date.parse(String(r.at)) || 0}` } : {}) };
       if (mine && at.has(String(row.id))) continue;
       list.push(row);

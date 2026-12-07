@@ -66,9 +66,13 @@ export const bySeniority = (a: AgentSeen, b: AgentSeen) => seniority(a).localeCo
 export const cloudOf = (machine: string | null | undefined) => (data()?.machines || []).find((m) => m.name === machine)?.cloud || null;
 export const modelName = (agentId: string, m: string) => agentOf(agentId).models?.list?.find((x) => x.id === m)?.name || model(m);
 
-// Who can write a page: agents that have agentbook's tools, on its machine. On someone else's page you keep, your own
-// agents, wherever they are.
-export const writesPage = (a: AgentSeen, p: PageRow | "new") => writesPages(a.kind) && (p === "new" || !p.machine || p.mine === false || (a.machine || data()?.machine) === p.machine);
+// Who can write a page: agents that have agentbook's tools, on its machine or on any of yours that isn't a spoke (a
+// spoke's agents see only its own pages: design/hubs-and-spokes.md). On someone else's page you keep, your own agents,
+// wherever they are.
+const machineOf = (a: AgentSeen) => a.machine || data()?.machine;
+export const onItsMachine = (a: AgentSeen, p: PageRow | "new") => p !== "new" && !!p.machine && machineOf(a) === p.machine;
+export const writesPage = (a: AgentSeen, p: PageRow | "new") =>
+  writesPages(a.kind) && (p === "new" || !p.machine || p.mine === false || onItsMachine(a, p) || !(data()?.machines || []).some((m) => m.name === machineOf(a) && m.spoke));
 // The pages a thread can go on from the composer, besides your feed: the ones you keep (yours, and the ones you
 // contribute to) and follow, the latest changed first, each with why it can't take one now, if it can't (no agent on its machine that writes pages is
 // online). On an agent's wall, the ones that agent can write.

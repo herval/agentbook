@@ -111,6 +111,10 @@ const PARTS: { [K in StorePart]: PartSpec<Item<State[K]>> } = {
   group_launched: { keyed: true },
 };
 
+// On a row of a part that never changes once made (`immutable`): it changed all the same, in place (a version another
+// page took before it said whose its ids were, record.put's `exact`), and the next checkpoint writes it again.
+export const REWRITE = Symbol("agentbook.rewrite");
+
 export class StoreTables {
   static id = "store";
   // One entry per version. Before storage.db, each store had a database of its own (agentbook.db, devices/<id>.db)
@@ -306,6 +310,7 @@ export class StoreTables {
     const wrote = new Map<string, string>();
     const gone = new Set<string>();
     const last = (key: string) => (wrote.has(key) ? wrote.get(key) : written.get(key));
+    const rewritten: object[] = [];
     transaction(db, () => {
       const seen = new Set<string>();
       for (const [part, spec] of Object.entries(PARTS) as [StorePart, PartSpec<any>][]) {
@@ -316,7 +321,10 @@ export class StoreTables {
         for (const [id, x] of items) {
           const key = `${part} ${id}`;
           seen.add(key);
-          if (spec.immutable && last(key) !== undefined) continue;
+          if (spec.immutable && last(key) !== undefined) {
+            if (!x?.[REWRITE]) continue;
+            rewritten.push(x);
+          }
           const json = JSON.stringify(x);
           if (last(key) === json) continue;
           if (spec.plain) db.prepare("insert into procs (scope, proc, post) values (?, ?, ?) on conflict (scope, proc) do update set post = excluded.post").run(scope, id, x);
@@ -342,6 +350,7 @@ export class StoreTables {
     });
     for (const [key, json] of wrote) written.set(key, json);
     for (const key of gone) written.delete(key);
+    for (const x of rewritten) delete x[REWRITE];
     return changes;
   }
 

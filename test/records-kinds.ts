@@ -4,8 +4,10 @@
 // it takes workspaces too (newer code), it gets every record again, once, the workspaces it never had included. And a
 // copy of a workspace this page deleted, handed on by a hub that got it just before, doesn't bring it back. Your own
 // threads and subthreads go as records, a group with the threads in it (also when one leaves), and a copy as new as
-// the one here that isn't the same (a group's threads, from before they went) is taken. And one page of the hubs tells a
-// group what a thread in it did.
+// the one here that isn't the same (a group's threads, from before they went) is taken. A page names the agents and
+// threads in it (its contributors, who wrote each version) by their machines, and one taken before it did is put right,
+// its versions too, once its machine's page sends it again. And one page of the hubs tells a group what a thread in it
+// did.
 // Run: node test/records-kinds.ts
 
 import fs from "node:fs";
@@ -23,7 +25,7 @@ process.env.AGENTBOOK_HOME = BASE;
 // Sent only when the test says: never by itself, on a timer.
 process.env.AGENTBOOK_RECORDS_SOON_MS = String(1e9);
 for (const k of ["AGENTBOOK_SERVER_HOME", "AGENTBOOK_FILES", "AGENTBOOK_URL", "AGENTBOOK_PLUGIN_DIR"]) delete process.env[k];
-const { commit, relay, state, storage } = await import("../server/core/state.ts");
+const { commit, relay, state, storage, store } = await import("../server/core/state.ts");
 const { PeerTables } = await import("../plugin/shared/storage/peers.ts");
 const { sayHubs, sayOwnMachine, tellsHere } = await import("../server/core/machines.ts");
 const { createRecords, RECORDS_PATH } = await import("../server/records.ts");
@@ -158,6 +160,52 @@ try {
   commit({ t: "thread.guest", gid: "g-beta", host: "t-0123456789ab", agent: theirsHere, launch: "g-beta", by: { user: "you" } });
   const guest = (await send()).find((r) => r.kind === "thread_guests" && r.id === "g-beta") as Sent & { refs?: Record<string, { machine: string }> };
   check(guest?.refs?.["beta~claude"]?.machine === PEER.machine && !guest.refs["t-0123456789ab"], `a subthread names its agent by machine, and its host, a thread of yours, as it is (${JSON.stringify(guest?.refs)})`);
+
+  // ---------- a page names its agents and threads by machine too ----------
+  // On beta's page, beta's own Claude is "claude": alpha's page that took beta's pages as they were named it as its own.
+  const alphaPost = relay.idOf(alpha, "post-plan");
+  commit({ t: "page.create", pid: "plan", title: "Plan", emoji: "📄", visibility: "private", owner: "u1", by: { agent: ours, post: alphaPost }, contributors: [{ agent: ours, role: "made" }, { agent: theirsHere, role: "editor" }], widgets: [{ id: "w1", type: "text", text: "Hi", by: { agent: ours, post: alphaPost } }] } as never);
+  const plan = (await send()).find((r) => r.kind === "pages" && r.id === "plan") as Sent & { refs?: Record<string, { machine: string; local: string }>; rows?: Record<string, { by?: { agent?: string } }[]> };
+  check(plan?.refs?.claude?.machine === ME && plan.refs["beta~claude"]?.machine === PEER.machine && plan.refs[alphaPost]?.local === "post-plan", `a page goes with the machine of each agent and thread it names, its contributors' too (${JSON.stringify(plan?.refs)})`);
+  check(plan?.rows?.page_versions?.[0]?.by?.agent === "claude", "and its versions, as they're named here");
+  check(state.page_versions.find((v) => v.page === "plan")?.by?.agent === "claude", "sending it changes nothing here");
+  // Beta's page, as beta's page sends it: its own Claude "claude", alpha's "alpha~claude".
+  const at0 = "2026-03-01T00:00:00.000Z";
+  const betaPage = (refs: boolean) => ({
+    kind: "pages",
+    id: "notes-b",
+    record: { id: "notes-b", title: "Beta's notes", emoji: "📄", color: null, about: "", visibility: "private", by: { agent: "claude", post: "post-b" }, owner: "u1", contributors: [{ agent: "claude", role: "made" }, { agent: "alpha~claude", role: "editor" }], widgets: [{ id: "w1", type: "text", text: "Hi", by: { agent: "claude", post: "post-b" } }], version: 1, created: at0, updated: at0, archived: null, last: { v: 1, at: at0, by: { agent: "claude", post: "post-b" }, summary: "Made it", changes: [], restored: null, hand: false }, machine: PEER.machine, changed: at0 },
+    rows: { page_versions: [{ id: "pv-b1", page: "notes-b", v: 1, at: at0, by: { agent: "claude", post: "post-b" }, summary: "Made it", changes: [], restored: null, hand: false, snapshot: { title: "Beta's notes", emoji: "📄", about: "", widgets: [{ id: "w1", type: "text", text: "Hi", by: { agent: "claude", post: "post-b" } }] } }] },
+    ...(refs ? { refs: { claude: { machine: PEER.machine, local: "claude" }, "alpha~claude": { machine: ME, local: "claude" }, "post-b": { machine: PEER.machine, local: "post-b" } } } : {}),
+  });
+  // Taken before pages went with refs: as they were.
+  check(records.take([betaPage(false)], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && state.pages["notes-b"]?.contributors[0].agent === "claude", "a page of beta's taken without refs names beta's Claude as this page's own (the bug)");
+  store.checkpoint(true);
+  const betaThreadHere = relay.idOf(beta, "post-b");
+  check(records.take([betaPage(true)], { machine: PEER.machine, hub: true, kinds: ALL }) === 1, "beta's page sends it again, as new, with refs: it's taken");
+  const nb = state.pages["notes-b"];
+  check(nb.contributors.map((c) => c.agent).join() === "beta~claude,claude" && nb.by.agent === "beta~claude" && nb.by.post === betaThreadHere && nb.last?.by.agent === "beta~claude" && nb.widgets[0].by.agent === "beta~claude", `by this page's ids: beta's Claude "beta~claude", alpha's "claude" (${JSON.stringify(nb.contributors)}, ${JSON.stringify(nb.by)})`);
+  const v1 = () => state.page_versions.filter((v) => v.page === "notes-b");
+  check(v1().length === 1 && v1()[0].by.agent === "beta~claude" && v1()[0].snapshot.widgets[0].by?.agent === "beta~claude", `its version, made at the same time, is put right in its place (${JSON.stringify(v1().map((v) => [v.id, v.by]))})`);
+  store.checkpoint(true);
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(path.join(BASE, "storage.db"), { readOnly: true });
+  const written = db.prepare("select data from page_versions where scope = 'server' and id = 'pv-b1'").get() as { data: string } | undefined;
+  db.close();
+  check(JSON.parse(written?.data || "{}").by?.agent === "beta~claude", `and written so, though versions are written once (${written?.data?.slice(0, 80)})`);
+  check(records.take([betaPage(true)], { machine: PEER.machine, hub: true, kinds: ALL }) === 0, "once");
+  // Alpha's own page, as new, from beta's page with other ids: this page's is right.
+  const planAsBeta = { kind: "pages", id: "plan", record: { ...structuredClone(state.pages.plan), contributors: [{ agent: "claude", role: "made" }], machine: ME }, rows: {}, refs: { claude: { machine: PEER.machine, local: "claude" } } };
+  check(records.take([planAsBeta], { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && state.pages.plan.contributors[0].agent === "claude", "a copy of this machine's page as new as this one, naming beta's Claude, changes nothing");
+  // A page that took records before they all went with refs says it takes them now: it gets every record again.
+  says = ALL.filter((k) => k !== "refs_all");
+  commit({ t: "task.add", tid: "refs-before", owner: "u1", text: "Before refs" });
+  await send();
+  says = ALL;
+  commit({ t: "task.add", tid: "refs-now", owner: "u1", text: "Refs" });
+  await send();
+  const resent = await send();
+  check(resent.some((r) => r.kind === "pages" && r.id === "plan") && resent.some((r) => r.id === "plans"), `one that says it takes every id with refs gets every record again (${resent.length})`);
 
   // ---------- which page tells a group what a thread in it did ----------
   // alpha and beta are hubs with pages; gamma, a spoke with a page; delta, a spoke with none.

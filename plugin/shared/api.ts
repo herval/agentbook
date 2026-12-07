@@ -469,7 +469,7 @@ export function effortsOf(m: AgentModels | null | undefined, id: string | null |
 }
 
 // A page, with whether it's yours, you follow it or may change it, and its owner's machine (a dashboard's).
-export type PageRow = Page & { mine?: boolean; owner?: string | null; followed?: boolean; can_edit?: boolean; machine?: string; face?: unknown; posts?: { post: string }[] };
+export type PageRow = Omit<Page, "machine"> & { mine?: boolean; owner?: string | null; followed?: boolean; can_edit?: boolean; machine?: string | null; face?: unknown; posts?: { post: string }[] };
 
 // A note in brief (the server's noteSummary): how it starts, its words, its open comments and suggestions counted, the
 // threads it's tied to, and who's on it.
@@ -537,6 +537,8 @@ export interface MachineRow {
   // Its agents' past (shared/history.ts): waiting for its person to pick how much comes in, coming in, came in
   // within the last day (the welcome card says so until dismissed), or picked.
   history?: "pending" | "importing" | "imported" | "picked";
+  // A spoke of yours (design/hubs-and-spokes.md): its agents see only its own pages, notes and the rest.
+  spoke?: boolean;
 }
 
 // A workspace, with its threads running and when it was last used.

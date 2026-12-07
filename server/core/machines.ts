@@ -49,6 +49,14 @@ export function machineNamed(name: string | null | undefined): string | null {
   if (o.name && name === o.name) return o.id;
   return storage.use(PeerTables).get(name)?.machine || null;
 }
+// A machine of yours by its id on the account: its name, as the page names machines (an agent's, a thread's), or null
+// for one this page doesn't know (unlinked since).
+export function machineName(id: string | null | undefined): string | null {
+  if (!id) return null;
+  const o = own();
+  if (o.id && id === o.id) return o.name;
+  return storage.use(PeerTables).byMachine(id)?.name || null;
+}
 // The machine a record belongs to, by who made it: the thread it's for, else the agent that made it, else this
 // page's own machine (made by hand here).
 export function machineFor({ post = null, agent = null }: { post?: string | null; agent?: string | null }): string | null {
