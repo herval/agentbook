@@ -19,8 +19,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cleanEnv } from "../plugin/lib/common.ts";
 import { poolPort } from "./harness-ports.ts";
 import type { CliStatus } from "./harness-types.ts";
+
+// A test run on its own (node test/x.ts) from inside a session has that session's variables, which all.ts's runs
+// don't (cleanEnv): an agent profile's AGENTBOOK_AGENT would put every session the test's hooks start under that
+// profile's agent, not the one the test means. Gone here, before the test's own code copies process.env.
+const clean = cleanEnv();
+for (const k of Object.keys(process.env)) if (!(k in clean)) delete process.env[k];
+Object.assign(process.env, clean);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..");
