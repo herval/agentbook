@@ -201,7 +201,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const changes = createChanges({ load: transcripts.load });
   let uplink = null; // set once the server is known (setUplink)
   // Your other machines' pages it sends its threads to as well (main.ts keepPeers): what changes goes to them too.
-  let peerUplinks: () => { infoChanged(): void; flush(ms?: number): Promise<void>; blobPut?(buf: Bytes, type?: string): Promise<string>; status?(): { peer?: string; bytes_whole?: boolean } }[] = () => [];
+  type PeerUplink = { infoChanged(): void; flush(ms?: number): Promise<void>; blobPut?(buf: Bytes, type?: string): Promise<string>; blob?(ref: { id: string; name: string }): Promise<Buffer>; status?(): { peer?: string; bytes_whole?: boolean } };
+  let peerUplinks: () => PeerUplink[] = () => [];
+  // The one to a linked machine's page, by that machine's name: where a command from that page came down.
+  let peerUplinkOf: (name: string) => PeerUplink | null = () => null;
   const runtimeInstalls = createRuntimeInstaller({ cliHome: CLI_HOME, changed: () => pageChanged(), log, installed: (kind) => {
     if (!state.agents[kind]) commit({ t: "agent.hello", agent: kind, agent_name: kind === "dsh" ? "DeepSeek" : RUNTIMES[kind].name, kind });
   } });
@@ -2957,11 +2960,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     sha?: string | null;
     size?: number;
   }
-  async function fetchFiles(list: FileRef[] = [], post: string | null = null, more: { pending?: boolean; silent?: boolean } = { pending: true }) {
+  // `from`: the page the command that sent them came from (a linked machine's, over iroh), which keeps them; else this
+  // machine's own server.
+  async function fetchFiles(list: FileRef[] = [], post: string | null = null, more: { pending?: boolean; silent?: boolean } = { pending: true }, from: { peer?: string } = {}) {
     const ids = [];
     for (const ref of list) {
       if (!fileOf(state, ref.id)) {
-        const buf = await fetchBlob(ref);
+        const buf = await fetchBlob(ref, from);
         const name = safeName(ref.name);
         commit({ t: "file.add", fid: ref.id, post, from: "human", name, title: name, size: buf.length, stored: storeFile(buf, name), blob: ref.sha || null, ...more });
       }
@@ -2969,9 +2974,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     return ids;
   }
-  async function fetchBlob(ref) {
-    if (!uplink?.blob) throw Object.assign(new Error("this machine can't fetch files from its server"), { status: 502 });
-    return uplink.blob(ref);
+  async function fetchBlob(ref, from: { peer?: string } = {}) {
+    const there = from.peer ? peerUplinkOf(from.peer) : null;
+    if (from.peer && !there?.blob) throw Object.assign(new Error(`this machine can't fetch files from ${from.peer}'s page now`), { status: 502 });
+    const u = there || uplink;
+    if (!u?.blob) throw Object.assign(new Error("this machine can't fetch files from its server"), { status: 502 });
+    return u.blob(ref);
   }
 
   // A message from you, with any files you attached. On an ended post, it resumes the conversation; while that
@@ -2981,7 +2989,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // aside; once it's done, it goes now ({ went: true }).
   // `command`: a slash command's name, when that's what you wrote (`text` is the command as typed), for a thread that
   // runs them from here; elsewhere it goes as words.
-  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, queue = false, command = null }, c = null) => {
+  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, queue = false, command = null }, c = null, from = {}) => {
     let s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     // One whose process is gone without saying so has ended: your message resumes it, as it would an ended one.
@@ -2999,13 +3007,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (bare) {
       if (s.state === "done") return no(409, "This thread has ended.");
       setAside(post);
-      const [fid] = await fetchFiles(refs.slice(0, 1), post, {});
+      const [fid] = await fetchFiles(refs.slice(0, 1), post, {}, from);
       if (fid) commit({ t: "message.add", post, from: "human", via: "dash", text: "", file_id: fid });
       return { fid };
     }
     const blocked = rtOf(s)?.blocked(s);
     if (blocked) return no(409, blocked);
-    const files = await fetchFiles(refs, post);
+    const files = await fetchFiles(refs, post, undefined, from);
     if (!text && !files.length) return no(400, "Write something, or attach a file.");
     // An ended thread its runtime resumes (Claude Code's) resumes with your message. Another picks it up by itself.
     if (s.state === "done" && rtOf(s)?.resume && !resuming(s)) return resume(s, text, files, command ? null : note, routine, command, ping);
@@ -3028,7 +3036,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // thread's conversation so far with what you wrote, in the background, in the same folder, while this thread goes on
   // as it was (busy, idle or ended) and never hears of it. This thread shows what you sent, with the side thread's
   // launch; the side thread is started from it (started_from) and its own from what you wrote (side_at).
-  commands["post.side"] = async ({ post, text = "", files: refs = [], note = null }) => {
+  commands["post.side"] = async ({ post, text = "", files: refs = [], note = null }, _c = null, from = {}) => {
     const s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     // Its runtime forks it: Codex's through thread/fork, Claude Code's from its saved conversation.
@@ -3037,7 +3045,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const refused = rt.fork.refuse?.(s);
     if (refused) return no(409, refused);
     if (!String(text).trim()) return no(400, "Write what the side thread should do.");
-    const files = await fetchFiles(refs, null);
+    const files = await fetchFiles(refs, null, undefined, from);
     const lid = launchId();
     const cwd = resumeDir(s);
     commit({ t: "launch.add", lid, agent: s.agent, root: s.root || cwd, ...(cwd !== (s.root || cwd) ? { cwd } : {}), prompt: text, files, named: true, side_of: post, ...(s.visibility ? { visibility: s.visibility } : {}), ...(s.mode ? { mode: s.mode } : {}) });
@@ -3237,7 +3245,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
 
   // Your answer to one of its questions: an option, words, a file, or skipping it.
-  commands["post.answer"] = async ({ post, qid, value = null, skip = false, archived = false, user = null, file = null, mode = null }) => {
+  commands["post.answer"] = async ({ post, qid, value = null, skip = false, archived = false, user = null, file = null, mode = null }, _c = null, from = {}) => {
     const q = state.questions.find((x) => x.id === qid && x.post === post);
     if (!q) return no(404, "No such question");
     if (q.answered) return no(409, "Already answered");
@@ -3245,7 +3253,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (archived) commit({ t: "question.answer", qid, value: null, by: "archived" });
     else if (skip) commit({ t: "question.answer", qid, value: null, by: "skipped" });
     else if (file) {
-      const [fid] = await fetchFiles([file], q.post, { silent: true });
+      const [fid] = await fetchFiles([file], q.post, { silent: true }, from);
       const f = state.files.find((x) => x.id === fid);
       commit({ t: "question.answer", qid, value: f.name, by: "human", file_id: fid, file: { name: f.name, size: f.size, path: store.files.path(f.stored) } });
     } else if (mode && value === "allow" && q.kind === "permission") {
@@ -4205,16 +4213,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   // Retry, on the card of a start that couldn't start (POST /api/launches/:id/retry): the start it was, sent again as it
   // went, to the same card, which goes back to starting. One that fails again before it's a start says why there.
-  commands["post.start"] = async (b) => {
-    if (!b.again) return startPost(b, null);
+  commands["post.start"] = async (b, _c = null, from = {}) => {
+    if (!b.again) return startPost(b, null, from);
     const l = state.launches[String(b.lid || "")];
     if (!l?.error || l.archived || l.resume || l.teleport || l.side_of || l.agent !== b.agent || l.prompt !== str(b.prompt, 12000).trim()) return no(409, "That isn't a start that couldn't start.");
     commit({ t: "launch.retry", lid: l.id }); // first, so a second tap finds it starting
-    const r = await startPost(b, l).catch((e) => no(500, e.message));
+    const r = await startPost(b, l, from).catch((e) => no(500, e.message));
     if ("error" in r && state.launches[l.id] && !state.launches[l.id].error) commit({ t: "launch.fail", lid: l.id, error: r.error });
     return r;
   };
-  async function startPost(b, again: Launch | null) {
+  // `from`: the page it came from, which keeps the files sent with it (fetchFiles).
+  async function startPost(b, again: Launch | null, from: { peer?: string } = {}) {
     const prompt = str(b.prompt, 12000).trim();
     if (!prompt) return no(400, "Say what the agent should do.");
     if (!/^[\w-]{1,100}$/.test(String(b.lid || ""))) return no(400, "That isn't a launch id.");
@@ -4239,7 +4248,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     if (inTemp) root = state.launches[lid]?.root || (await tempDir(agent));
     else if (ownDir && root) await trustHere(fs.realpathSync(root), agent);
-    const files = await fetchFiles(b.files || []);
+    const files = await fetchFiles(b.files || [], null, undefined, from);
     const model = modelName(b.model) || undefined;
     if (b.model && !model) return no(400, "That isn't a model name.");
     const effort = b.effort ? str(b.effort, 20).trim() : undefined;
@@ -4659,7 +4668,20 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!fn) return no(501, `agentbook-cli doesn't do ${c.kind} yet`);
     // A thread its person stopped following takes nothing from agentbook until they follow it again.
     if (commands[c.kind] && c.kind !== "post.off" && isOff(c.args?.post)) return no(409, "This thread is off agentbook. Follow it again first.");
-    return fn(c.args || {}, c, from);
+    // A start that said why not before it was one (a file it couldn't fetch, a folder that's busy) is tried again when
+    // it's sent again (gate.ts, didntStart), as the page sends it once you do. One that failed with a card of its own
+    // on the page goes again from there (Retry).
+    const didnt = () => {
+      if (!(c.kind === "post.start" && state.launches[String(c.args?.lid || "")])) gate.didntStart(c.cid);
+    };
+    try {
+      const r = await fn(c.args || {}, c, from);
+      if (r && typeof r === "object" && "error" in r) didnt();
+      return r;
+    } catch (e) {
+      didnt();
+      throw e;
+    }
   }
 
   /* ---------- this machine's own routes, on loopback ---------- */
@@ -4851,8 +4873,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // Whether an agent here is mid-turn, as an update waits for it not to be (reload.ts too).
     busy: () => machineBusy({ openTerminals: false }),
     // Its server, once it's logged in to one (it may be after it started).
-    setPeers(of: typeof peerUplinks) {
+    setPeers(of: typeof peerUplinks, byName: typeof peerUplinkOf = () => null) {
       peerUplinks = of;
+      peerUplinkOf = byName;
     },
     // Whether it keeps keys for the page of a linked machine of its person's.
     keepsSite: (from: { peer: string; url: string }) => !!gate.siteOf(from),

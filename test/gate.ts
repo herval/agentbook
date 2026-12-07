@@ -294,6 +294,11 @@ try {
   const again1 = await send("post.start", { lid: "l-rep-1", agent: "claude", prompt: "the same one", root: project });
   const again2 = await send("post.start", { lid: "l-rep-2", agent: "claude", prompt: "the same one", root: project });
   check(!refused(again1) && refused(again2, /twice in a row/), "the same new thread twice in a row starts once, though the server gave each its own id");
+  // One that went through the gate and didn't start (a file it couldn't fetch, here no words): sent again, as the page
+  // does when you send it again, it's tried again and says why, not refused as a repeat.
+  const blank1 = await send("post.start", { lid: "l-blank-1", agent: "claude", prompt: "   ", root: project });
+  const blank2 = await send("post.start", { lid: "l-blank-2", agent: "claude", prompt: "   ", root: project });
+  check(/Say what/.test(String(blank1?.error)) && /Say what/.test(String(blank2?.error)) && !refused(blank2), `a start that didn't start is tried again when it's sent again (${blank2?.error})`);
   const forPage = await send("post.start", { lid: "l-page-1", agent: "claude", prompt: "draw the page", page: "pg-1" });
   check(!refused(forPage) && fs.existsSync(path.join(HOME, "cli", "pages", "pg-1")), `a page's thread that names no folder starts in one of its own, agentbook's, not the home folder (${JSON.stringify(forPage).slice(0, 100)})`);
   const upPage = await send("post.start", { lid: "l-page-up", agent: "claude", prompt: "draw the page", page: ".." });

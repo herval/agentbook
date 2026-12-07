@@ -271,6 +271,19 @@ try {
   const toAlpha = await signedSend(B, "/api/sessions/alpha-1/messages", { text: "and the lint" }, phoneB, onB);
   check(toAlpha.ask?.status === 428 && toAlpha.ask.sign?.kind === "post.deliver", `then a message from beta's page to alpha's thread asks your passkey there to sign it: alpha took beta's page's passkeys by itself (${toAlpha.ask?.status} ${toAlpha.ask?.error || ""})`);
   check(toAlpha.final?.status === 200, `and signed on beta's page, alpha takes it (${toAlpha.final?.status} ${toAlpha.final?.error || ""})`);
+  // A file sent with it is kept on beta's page, where it was uploaded: alpha fetches it from there, not from its own.
+  const shot = crypto.randomBytes(2048);
+  const filesOn = (name: string) => fs.readdirSync(path.join(BASE, name, "cli", "files"), { recursive: true }).map((f) => path.join(BASE, name, "cli", "files", String(f)));
+  const hasShot = (name: string) => filesOn(name).some((f) => fs.statSync(f).isFile() && fs.readFileSync(f).equals(shot));
+  const upload = async (name: string) => (await (await call(B, `/api/upload?name=${name}&draft=1`, { method: "POST", body: shot })).json()) as Json;
+  const withFile = await signedSend(B, "/api/sessions/alpha-1/messages", { text: "see the screenshot", files: [(await upload("shot.png")).id] }, phoneB, onB);
+  check(withFile.final?.status === 200 && hasShot("alpha"), `a file sent with a message from beta's page reaches alpha, from beta's page (${withFile.final?.status} ${withFile.final?.error || ""})`);
+  fs.rmSync(path.join(BASE, "alpha", "cli", "files"), { recursive: true, force: true });
+  fs.mkdirSync(path.join(BASE, "alpha", "cli", "files"));
+  const alphaClaude = (await page(B)).agents?.find((a: Json) => a.machine === "alpha" && a.kind === "claude");
+  const started = await signedSend(B, "/api/launch", { prompt: "what's in the screenshot?", agent: alphaClaude?.id, machine: "alpha", root: project, files: [(await upload("shot2.png")).id] }, phoneB, onB);
+  // Its Claude Code is /usr/bin/false here: it fails as it starts, once it has the file.
+  check(started.ask?.status === 428 && !/No such file/.test(String(started.final?.error)) && hasShot("alpha"), `and so does one sent with a new thread on alpha (${started.final?.status} ${started.final?.error || ""})`);
   const toBeta = await signedSend(A, "/api/sessions/beta-1/messages", { text: "and the build" }, phoneA, onA);
   check(toBeta.ask?.status === 428 && toBeta.final?.status === 200, `and the other way: signed on alpha's page, beta takes it, though it keeps its own page's passkey (${toBeta.final?.status} ${toBeta.final?.error || ""})`);
   check(/takes what's signed on http:\/\/localhost:\d+ \(1 key\), a page of this machine's person's/.test(logOf("alpha")) && /takes what's signed on http:\/\/localhost:\d+ \(1 key\), a page of this machine's person's/.test(logOf("beta")), "each machine's gate says it took the other's page's passkeys, with no Sign once");

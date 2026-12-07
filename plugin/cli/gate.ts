@@ -195,7 +195,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
   const file = path.join(dir, "gate.json");
   const auditFile = path.join(dir, "audit.jsonl");
   let cached = null; // { mtime, settings }
-  const recent = []; // [{ at, key }]: the posts started in the last hour
+  const recent = []; // [{ at, key, cid }]: the posts started in the last hour
   const asking = new Map(); // cid -> { c, at, resolve }
 
   function settings(): GateSettings {
@@ -640,7 +640,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       const key = JSON.stringify([c.kind, same, c.by]);
       if (recent.some((r) => r.key === key && now - r.at < REPEAT_MS)) return refuse("the same new thread came twice in a row");
       if (recent.length >= s.starts_per_hour) return refuse(`it's past this machine's ${s.starts_per_hour} new threads an hour (its gate.json)`);
-      recent.push({ at: now, key });
+      recent.push({ at: now, key, cid: c.cid });
     }
     if (s.ask_here.some((k) => k === c.kind || k === sw)) {
       audit(c, "asked");
@@ -663,8 +663,16 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     return null;
   }
 
+  // A start that went through the gate and then didn't start (a file it couldn't fetch, a folder that's busy): the same
+  // one sent again is tried again, not refused as a repeat. It still counts toward the hour's.
+  function didntStart(cid: string) {
+    const r = recent.find((x) => x.cid === cid);
+    if (r) r.key = null;
+  }
+
   return {
     check,
+    didntStart,
     settings,
     agree,
     wrote,

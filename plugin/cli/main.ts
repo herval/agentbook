@@ -311,7 +311,7 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
   }
   booting = false;
   if (link || mesh || process.env.AGENTBOOK_START_UNLINKED) cli.start(); // that variable: the tests', which log in as they go
-  cli.setPeers(() => [...peers.values()].map((p) => p.uplink));
+  cli.setPeers(() => [...peers.values()].map((p) => p.uplink), (name) => peers.get(name)?.uplink || null);
   keepPeers();
   mesh?.start().catch((e) => faults.report(e, "linking to your pages"));
   // Run from a checkout of agentbook, it starts itself again once a commit there changes its code (reload.ts).
