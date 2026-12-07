@@ -139,11 +139,13 @@ export const connectorName = (s: { connector?: string; kind?: string }, connecto
 // A connector as /api/connectors and the chrome show it: how its last sync went (`syncing`, `synced`, `error`,
 // `count`), as whom (`who`), where its key comes from (`key_env`), whether it can't be read here (`locked`), the
 // queries a Data one answered in the last hour (`calls`), what a boat key can't be seen to do (`lacks`), and where
-// a task connector's tasks go (`workspace`, `agent`) and from where (`teams`).
+// a task connector's tasks go (`workspace`, `agent`) and from where (`teams`). One shared with your other hubs that
+// another runs says which (`runs_on`), and its last sync is that hub's.
 export type ConnSeen = Omit<ConnectorRow, "teams"> & {
   teams?: string[];
   syncing?: boolean;
   synced?: string | null;
+  runs_on?: string | null;
   error?: string | null;
   count?: number | null;
   who?: string | null;

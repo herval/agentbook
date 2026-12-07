@@ -218,7 +218,7 @@ try {
   touch("ENG-2", { state: "todo" });
   await sync();
   const back = await task("ENG-2");
-  check(back && back.id !== ship.id && !back.done, "once its issue left (done there), it's forgotten: opened again, it comes back as new");
+  check(back && !back.done && !back.removed && back.id === ship.id, "once its issue left (done there), it's forgotten: opened again, it comes back as a new task, under the id that's the issue's (so every hub that brings it in makes the same one)");
 
   // ---------- changing it ----------
   const teams = async (t: string[]) => (await me.post("/api/connectors", { id: "linear", teams: t })).connector.teams.length;

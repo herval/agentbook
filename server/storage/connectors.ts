@@ -2,6 +2,8 @@
 // storage.use(ConnectorTables).
 //
 // A row: { id, ord, data, api_key, refresh_token, app_key }. data: the connector but for its id and secrets, as JSON.
+// And what the page knows of its connectors as they're shared with your other hubs (connectors.ts): `connector_hub`,
+// by key ("leases": which hub runs each; "gone": when each was removed), as JSON.
 
 import type { DatabaseSync } from "../../plugin/shared/storage/sqlite.ts";
 
@@ -18,7 +20,7 @@ export type ConnectorRow = {
 export class ConnectorTables {
   static id = "connectors";
   // ord: the order they were added in. api_key, app_key: sealed, or a "$NAME" from agentbook's environment.
-  static schema = ["create table connectors (id text primary key, ord integer not null, data text not null, api_key text, refresh_token text, app_key text)"];
+  static schema = ["create table connectors (id text primary key, ord integer not null, data text not null, api_key text, refresh_token text, app_key text)", "create table connector_hub (k text primary key, v text not null)"];
 
   #db: DatabaseSync;
   constructor(db: DatabaseSync) {
@@ -46,5 +48,17 @@ export class ConnectorTables {
   }
   remove(id: string): void {
     this.#db.prepare("delete from connectors where id = ?").run(id);
+  }
+  // What's kept under `k` in connector_hub, as JSON, or `none`.
+  hub<T>(k: string, none: T): T {
+    const r = this.#db.prepare("select v from connector_hub where k = ?").get(k) as { v: string } | undefined;
+    try {
+      return r ? (JSON.parse(r.v) as T) : none;
+    } catch {
+      return none;
+    }
+  }
+  setHub(k: string, v: unknown): void {
+    this.#db.prepare("insert into connector_hub (k, v) values (?, ?) on conflict (k) do update set v = excluded.v").run(k, JSON.stringify(v));
   }
 }

@@ -9,6 +9,7 @@ import { accounts, blobs, log, relay, state, storage, store } from "../core/stat
 import { ownMachine, sayHubs, sayOwnMachine, upgrade } from "../core/machines.ts";
 import { purgeRecords } from "../purge.ts";
 import { createRecords, RECORDS_PATH } from "../records.ts";
+import { CONNECTORS_PATH, createHubConnectors } from "../hub-connectors.ts";
 import { connectors, dashboards, search } from "../core/services.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
@@ -252,9 +253,10 @@ function dropOthers(): number {
   // And every record that belongs to another machine (core/machines.ts), with the links to the threads that went.
   const self = ownMachine();
   const records = purgeRecords({ store, keep: (m) => m === null || m === self, posts });
+  const shared = connectors.dropShared(self);
   search.rebuildServerScope();
   dashboards.tidyAll(store.state.pages);
-  const what = [gone.length && `${gone.length} other machine${gone.length === 1 ? "" : "s"}' threads`, bytes && `${bytes} file${bytes === 1 ? "" : "s"} only they sent`, ...Object.entries(records).filter(([, n]) => n).map(([k, n]) => `${n} of their ${k}`)].filter(Boolean);
+  const what = [gone.length && `${gone.length} other machine${gone.length === 1 ? "" : "s"}' threads`, bytes && `${bytes} file${bytes === 1 ? "" : "s"} only they sent`, shared && `${shared} connector${shared === 1 ? "" : "s"} your hubs sent`, ...Object.entries(records).filter(([, n]) => n).map(([k, n]) => `${n} of their ${k}`)].filter(Boolean);
   if (what.length) log(`mesh: this page's machine is a spoke now, so it dropped ${what.join(", ")}`);
   pushLive();
   return gone.length;
@@ -264,14 +266,14 @@ function dropOthers(): number {
 const listedHubs = () => gateHubs(ownDevice())?.machines || null;
 const isHub = (m: string) => !!listedHubs()?.includes(m);
 // A task from Linear or GitHub ticked or unticked on another page of yours: its issue closes (or opens again) from
-// this one, where its connector is (connectors stay on the page they're set up on), as ticking it here does. Not at
-// once: a page that has its connector too closes it itself, and that comes here soon after, closed, so this one does
-// nothing (it does only what the task is now and its issue isn't: connectors.ts, ticked). Only what a person or an
+// this one, the hub that runs its connector (or the page it's on, for one that isn't shared), as ticking it here does.
+// Not at once: a page that has its connector too closes it itself, and that comes here soon after, closed, so this one
+// does nothing (it does only what the task is now and its issue isn't: connectors.ts, ticked). Only what a person or an
 // agent did: a task a sync ticked (its issue done there, or no longer yours) isn't closed from here.
 const TICKED_THERE_MS = Number(process.env.AGENTBOOK_TICKED_THERE_MS || 20e3);
 function tickedThere(id: string) {
   const t = state.tasks[id];
-  if (!t?.source || t.source.gone || (t.done ? t.done_by === "sync" : !t.source.closed)) return;
+  if (!t?.source || t.source.gone || (t.done ? t.done_by === "sync" : !t.source.closed) || !connectors.runs(t.source.connector)) return;
   setTimeout(() => {
     const now = state.tasks[id];
     if (now?.source && now.done === t.done && now.done_by !== "sync") void connectors.ticked(id);
@@ -295,7 +297,43 @@ export function hubsHeard(D: Device): void {
   if (!at) return;
   marks.before();
   records.soon(1000);
+  hubConnectors.soon(1000);
 }
+// ---------- connectors, hub to hub (server/hub-connectors.ts) ----------
+// Once you've signed which machines are hubs, and only between them.
+const hubConnectors = createHubConnectors({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub, share: () => connectors.share(), log });
+// Once the modules are all loaded (connectors is made in core/services.ts, which loads this one on the way).
+setImmediate(() =>
+  connectors.hubs({
+    self: () => {
+      const m = ownMachine();
+      return m && isHub(m) ? m : null;
+    },
+    others: () => storage.use(PeerTables).list().filter((r) => r.site && r.machine && r.machine !== ownMachine() && isHub(r.machine)).length,
+    isHub,
+    nameOf: (m) => storage.use(PeerTables).byMachine(m)?.name || null,
+    person: () => ACCOUNT?.person || null,
+    told: () => hubConnectors.soon(),
+  }),
+);
+setTimeout(() => hubConnectors.soon(0), 5000).unref();
+meshChanged.on("changed", () => hubConnectors.soon());
+meshChanged.on("hello", () => {
+  hubConnectors.forget();
+  hubConnectors.soon();
+});
+// Another hub of yours sends this one your connectors, and who runs each.
+route("POST", CONNECTORS_PATH, async (req, res) => {
+  const D = deviceOf(req, res);
+  if (!D) return;
+  const row = mesh.get(D.name);
+  if (!row?.machine || !row.site) return fail(res, 403, "Only another page of yours linked to this one sends it connectors.");
+  if (!ACCOUNT?.person || ownerOf(D)?.id !== ACCOUNT.person) return fail(res, 403, "That machine isn't this page's person's.");
+  if (!isHub(row.machine)) return fail(res, 403, "Only one of your hubs sends connectors: a spoke's are its own.");
+  const r = connectors.takeShared(await readBody(req).catch(() => null), row.name);
+  "error" in r ? fail(res, r.status, r.error) : ok(res, r);
+});
+
 // Another page of yours sends this one records: taken from a hub's whatever machine they're of, from any other page
 // its own machine's only. With no list signed here yet, none: the sender tries again later, once one is.
 route("POST", RECORDS_PATH, async (req, res) => {

@@ -190,7 +190,7 @@ export function ConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
   const canSigninAgain = (k?.signin || (c.kind === "github" && x.app?.app)) && (c.via === "app" || c.error);
 
   const tone: "ok" | "warn" | "err" | "idle" = c.off ? "idle" : c.error ? "err" : c.syncing ? "warn" : c.synced ? "ok" : "idle";
-  const status = c.off ? "Off" : c.syncing ? "Syncing…" : c.error ? "Can't sync" : c.synced ? `Synced ${agoText(c.synced)}` : "Not synced";
+  const status = c.off ? "Off" : c.syncing ? "Syncing…" : c.error ? "Can't sync" : c.synced ? `Synced ${agoText(c.synced)}${c.runs_on ? ` on ${c.runs_on}` : ""}` : c.runs_on ? `Syncs on ${c.runs_on}` : "Not synced";
   const subtitle = c.who ? `${c.who}${c.kind === "github" && c.via === "app" ? " · GitHub App" : ""}` : c.key_env ? `Key from ${c.key_env}` : k ? "" : `Unknown kind "${c.kind}"`;
 
   const ghParts: string[] = [];

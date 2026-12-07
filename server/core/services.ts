@@ -18,7 +18,6 @@ import { accounts, commit, firstAdmin, log, relay, state, storage, store } from 
 import { keptOff, ownerOf } from "./refs.ts";
 import { feedSeen, sideOnce, signedInNow, threadSeen } from "../api/views.ts";
 import { boxMates, cloudLink, cloudPayer } from "../api/machines.ts";
-import { taskId } from "../api/tasks.ts";
 import { pageOwner } from "../api/pages.ts";
 
 // Cloud sandboxes (cloud.ts), made further down.
@@ -88,7 +87,6 @@ export const connectors = createConnectors({
     const r = String(ref).toLowerCase();
     return (mine.find((w) => w.id === ref) || mine.find((w) => w.name.toLowerCase() === r) || mine.find((w) => w.repo && (w.repo.toLowerCase() === r || w.repo.toLowerCase().endsWith(`/${r}`))))?.id || null;
   },
-  taskId: () => taskId(),
   // A machines connector's machines, looked after on its schedule: one deleted there noticed, a boat disk kept past 14 days.
   tend: (c, uid) => cloud?.tend(uid, c.id),
   changed: () => pushLive(),

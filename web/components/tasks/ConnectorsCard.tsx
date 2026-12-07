@@ -73,7 +73,7 @@ export function ConnectorsCard() {
   );
 }
 function ConnLine({ c }: { c: ConnSeen }) {
-  const how = c.syncing ? "Syncing…" : c.error ? <span className="task-err">{c.error}</span> : c.synced ? `Synced ${agoText(c.synced)}` : "Not synced yet";
+  const how = c.syncing ? "Syncing…" : c.error ? <span className="task-err">{c.error}</span> : c.synced ? `Synced ${agoText(c.synced)}${c.runs_on ? ` on ${c.runs_on}` : ""}` : c.runs_on ? `Syncs on ${c.runs_on}` : "Not synced yet";
   return (
     <div className="conn-line">
       <span className="ico">

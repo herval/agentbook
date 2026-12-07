@@ -32,12 +32,14 @@
 // leaves the connector's issues. A GitHub connector's token is also how agentbook reads GitHub as its owner
 // (keyFor): their workspaces' pull requests.
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { SERVER_HOME } from "../config.ts";
 import { ENV as KEY_ENV, isSealed } from "../secrets.ts";
 import type { createSecrets } from "../secrets.ts";
 import { titled } from "../../plugin/shared/text.ts";
+import { LONG_AGO } from "../../plugin/shared/marks.ts";
 import { githubRepo } from "../../plugin/shared/prs.ts";
 import type { Frame } from "../../plugin/shared/dashboards.ts";
 import type { Storage } from "../../plugin/shared/storage.ts";
@@ -74,6 +76,11 @@ export interface Connector {
   expires_at: string | null;
   app_key: string;
   settings: Record<string, string>;
+  // When its settings last changed, and its keys (a sign-in renewed, a key pasted), on whichever page: of two hubs'
+  // copies, the later of each is kept (hub sharing, below). And the machine it was made on, when that's another one.
+  changed: string | null;
+  keys_at: string | null;
+  made: string | null;
   // From its row: its place, what's sealed that couldn't be opened, and why ("none", "other" or "broken").
   ord?: number;
   sealed?: Partial<Record<Secret, string>>;
@@ -182,6 +189,13 @@ const SYNC_DEBOUNCE_MS = Number(process.env.AGENTBOOK_CONNECTOR_DEBOUNCE_MS ?? (
 // most this often when it won't be.
 const RENEW_MS = Number(process.env.AGENTBOOK_GITHUB_RENEW_SEC || 1800) * 1000;
 const RENEW_RETRY_MS = Number(process.env.AGENTBOOK_GITHUB_RENEW_RETRY_SEC || 60) * 1000;
+// A connector shared with your other hubs runs on one of them (its lease), which renews it each minute: one that goes
+// five without lapses, and another hub takes it. A page that just started waits a while to hear who has it first.
+const LEASE_MS = Number(process.env.AGENTBOOK_CONNECTOR_LEASE_SEC || 300) * 1000;
+const LEASE_RENEW_MS = Number(process.env.AGENTBOOK_CONNECTOR_LEASE_RENEW_SEC || 60) * 1000;
+const LEASE_WAIT_MS = Number(process.env.AGENTBOOK_CONNECTOR_LEASE_WAIT_SEC || 90) * 1000;
+// A removed connector is remembered this long, so a hub that was away doesn't bring it back.
+const GONE_MS = 30 * 86400e3;
 
 const words = (v: unknown): string[] => (Array.isArray(v) ? v : typeof v === "string" ? v.split(/[\s,]+/) : []).map((x) => String(x).trim()).filter(Boolean);
 
@@ -213,8 +227,12 @@ function normal(c: ConnectorInput): Connector {
     // A kind's second key, and its settings (FIELDS: one of `of`, or its default).
     app_key: typeof c.app_key === "string" ? c.app_key.trim() : "",
     settings: Object.fromEntries(Object.entries(fields).map(([f, d]) => [f, settingOf(c.settings?.[f], d)])),
+    changed: isoOr(c.changed),
+    keys_at: isoOr(c.keys_at),
+    made: typeof c.made === "string" && c.made ? c.made : null,
   };
 }
+const isoOr = (v: unknown): string | null => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
 // A setting as it's given, as it's kept: one of the field's `of`, or a text, else its default.
 function settingOf(v: unknown, d: KindField): string {
   if (typeof v === "string" && d.of?.includes(v)) return v;
@@ -223,6 +241,10 @@ function settingOf(v: unknown, d: KindField): string {
 // A key that ran out (a sign-in nobody could renew) signs nobody in.
 const expired = (c: Connector) => !!c.expires_at && Date.parse(c.expires_at) <= Date.now();
 const keyOf = (c: Connector) => (c.api_key.startsWith("$") ? process.env[c.api_key.slice(1)] || "" : c.api_key);
+// The task an issue comes in as: its id made from whose it is and the issue, the same on every page, so two hubs that
+// both bring it in (each syncing before it heard the other) make one task, not two (records.ts: the later wins). A
+// task's id as taskId() makes them: "k" and up to 18 of [0-9a-z].
+export const issueTaskId = (owner: string, kind: string, issue: string) => `k${crypto.createHash("sha256").update(`${owner}\0${kind}\0${issue}`).digest("hex").slice(0, 16)}`;
 
 // connectors.json's connectors, each with an id of its own: its kind, then "linear-2" and so on.
 function fromFile(raw: unknown): Connector[] {
@@ -239,7 +261,7 @@ function fromFile(raw: unknown): Connector[] {
 
 // What a connector's row keeps in `data`: everything but its id and secrets.
 // What a row's `data` holds.
-type ConnectorData = Partial<Omit<Connector, "id" | Secret | "ord" | "sealed" | "locked">> & Pick<Connector, "kind" | "name">;
+export type ConnectorData = Partial<Omit<Connector, "id" | Secret | "ord" | "sealed" | "locked">> & Pick<Connector, "kind" | "name">;
 function dataOf(c: Connector): ConnectorData {
   const o: ConnectorData = { kind: c.kind, name: c.name };
   if (c.owner) o.owner = c.owner;
@@ -252,6 +274,9 @@ function dataOf(c: Connector): ConnectorData {
   if (c.off) o.off = true;
   if (c.via) Object.assign(o, { via: c.via, expires_at: c.expires_at });
   if (Object.keys(c.settings || {}).length) o.settings = c.settings;
+  if (c.changed) o.changed = c.changed;
+  if (c.keys_at) o.keys_at = c.keys_at;
+  if (c.made) o.made = c.made;
   return o;
 }
 
@@ -284,6 +309,41 @@ interface Status {
   renew_error?: string | null;
   renewed?: number;
 }
+// A connector as it goes to your other hubs: what it keeps (with when its settings and keys last changed, and where it
+// was made), and its keys opened. The link between two machines of yours is encrypted, and each hub seals them with
+// its own secret key.
+export interface SharedConnector {
+  id: string;
+  kind: string;
+  data: ConnectorData;
+  keys: Partial<Record<Secret, string>>;
+}
+// Which hub runs a connector's syncs and sign-in renewals, until when, since when it has, and how its last sync went
+// there (for the others to show).
+export interface Lease {
+  machine: string;
+  since: string;
+  until: string;
+  status?: LeaseStatus;
+}
+type LeaseStatus = Pick<Status, "synced" | "error" | "count" | "who">;
+// What one hub sends another: its connectors, those removed (id -> when), and who runs each.
+export interface Shared {
+  connectors: SharedConnector[];
+  gone: Record<string, string>;
+  leases: Record<string, Lease>;
+}
+// This page as one of your hubs (api/mesh.ts): its machine (null while it isn't a hub, or no list of hubs is signed),
+// how many other hubs it's linked with, whether a machine is a hub and its name, whose connectors travel (the page's
+// person's), and a call when there's something new to tell the others (hub-connectors.ts).
+export interface HubSide {
+  self: () => string | null;
+  others: () => number;
+  isHub: (machine: string) => boolean;
+  nameOf: (machine: string) => string | null;
+  person: () => string | null;
+  told: () => void;
+}
 // A sign-in's tokens (github-app.ts, linear-app.ts).
 export interface AppTokens {
   access_token: string;
@@ -292,7 +352,7 @@ export interface AppTokens {
 }
 
 // host: { state, commit, storage (agentbook-server's, plugin/shared/storage.ts), secrets (secrets.ts),
-//         ownerOf(username | null) -> account | null, workspaceOf(owner id, ref) -> id | null, taskId(), log, changed() }
+//         ownerOf(username | null) -> account | null, workspaceOf(owner id, ref) -> id | null, log, changed() }
 export interface ConnectorsHost {
   state: State;
   commit: (op: TaskOp) => unknown;
@@ -301,7 +361,6 @@ export interface ConnectorsHost {
   secrets: ReturnType<typeof createSecrets>;
   ownerOf: (username: string | null) => { id: string } | null;
   workspaceOf: (owner: string, ref: string | null) => string | null;
-  taskId: () => string;
   // A machines kind's connector looked after (cloud.ts's tend).
   tend?: (c: Connector, uid: string) => unknown;
   changed: () => void;
@@ -317,6 +376,111 @@ export function createConnectors(host: ConnectorsHost) {
   const busy = new Map<string, number>(); // id -> queries running
   const waiting = new Map<string, (() => void)[]>(); // id -> the ones waiting for a turn
   const statusOf = (id: string): Status => status.get(id) || status.set(id, { syncing: false, ran: 0, synced: null, error: null, count: null, who: null }).get(id);
+
+  /* ---------- shared with your other hubs ---------- */
+  // A person's connectors go to every one of their hubs (hub-connectors.ts), so each can read GitHub as them, answer
+  // their dashboards and close their issues. One hub runs each one's syncs and sign-in renewals (its lease), so they
+  // run once, not once a hub: the tasks they bring and the new tokens go to the others as they would from any page.
+  // Unset until api/mesh.ts says this page is a hub: till then every connector runs here, as before.
+  let hub: HubSide | null = null;
+  const started = Date.now();
+  const leases = new Map<string, Lease>(Object.entries(tables.hub<Record<string, Lease>>("leases", {})));
+  const gone: Record<string, string> = tables.hub<Record<string, string>>("gone", {});
+  // When each connector another hub sent first came here: one isn't taken up before a while, to hear who runs it.
+  const arrived = new Map<string, number>();
+  const keepLeases = () => tables.setHub("leases", Object.fromEntries(leases));
+  const keepGone = () => tables.setHub("gone", gone);
+  const me = () => hub?.self() || null;
+  const told = () => hub?.told();
+  const live = (l: Lease | undefined): l is Lease => !!l && Date.parse(l.until) > Date.now();
+  // When it last changed, its settings or its keys.
+  const stampOf = (c: Pick<Connector, "changed" | "keys_at">) => [c.changed || LONG_AGO, c.keys_at || LONG_AGO].sort().at(-1);
+  // When a change made here now is: after `was`, should another page's clock be ahead.
+  const nowAfter = (was?: string | null) => {
+    const now = new Date().toISOString();
+    return was && was >= now ? new Date(Date.parse(was) + 1).toISOString() : now;
+  };
+  // Whether it goes to your other hubs: this page's person's, with keys this page can read. Not one whose key is named
+  // from this machine's environment ("$LINEAR_API_KEY"): that's this machine's.
+  const travels = (c: Connector) => !!me() && !config.error && !c.locked && !c.api_key.startsWith("$") && !!KINDS[c.kind] && !!hub.person() && host.ownerOf(c.owner)?.id === hub.person();
+  // Whether one hub runs it for all: not one that looks after machines, which each page does for its own (cloud.ts).
+  const leased = (c: Connector) => travels(c) && !KINDS[c.kind].machines;
+  // Whether this page runs its syncs and renewals: one it doesn't share, or whose lease it holds.
+  function runsHere(c: Connector): boolean {
+    if (!leased(c)) return true;
+    const l = leases.get(c.id);
+    return live(l) && l.machine === me();
+  }
+  // The lease of the hub that runs it, when that's another.
+  function elsewhere(c: Connector): Lease | null {
+    const l = leases.get(c.id);
+    return leased(c) && live(l) && l.machine !== me() ? l : null;
+  }
+  const statusNow = (id: string): LeaseStatus => (({ synced, error, count, who }) => ({ synced, error, count, who }))(statusOf(id));
+  // Each tick: one this page can run that nobody holds is taken (after a while to hear who does, with other hubs
+  // linked), and its own is renewed each minute.
+  function claim(c: Connector) {
+    const self = me();
+    if (!self || !leased(c) || c.off || !keyOf(c)) return;
+    const l = leases.get(c.id);
+    const now = Date.now();
+    if (live(l) && l.machine !== self) return;
+    if (live(l) && Date.parse(l.until) - now > LEASE_MS - LEASE_RENEW_MS) return;
+    if (!live(l) && hub.others() > 0 && (now - started < LEASE_WAIT_MS || now - (arrived.get(c.id) || 0) < LEASE_WAIT_MS)) return;
+    hold(c, live(l) ? l.since : null);
+  }
+  // This page runs it from now on (a new one set up here: the others hear so with it).
+  function hold(c: Connector, since: string | null = null) {
+    const self = me();
+    if (!self || !leased(c)) return;
+    const now = Date.now();
+    leases.set(c.id, { machine: self, since: since || new Date(now).toISOString(), until: new Date(now + LEASE_MS).toISOString(), status: statusNow(c.id) });
+    keepLeases();
+    told();
+  }
+  // A change to one this page runs, made on another hub (its settings, a new key): synced now, as it would have been
+  // where it was made.
+  function soonSync(c: Connector | undefined) {
+    if (!c || c.off || c.locked || !keyOf(c) || expired(c) || !runsHere(c)) return;
+    const prev = pendingSync.get(c.id);
+    if (prev) clearTimeout(prev);
+    const t = setTimeout(() => {
+      pendingSync.delete(c.id);
+      const cur = config.list.find((x) => x.id === c.id);
+      if (cur && !cur.off && !cur.locked && keyOf(cur) && !expired(cur) && runsHere(cur)) Promise.resolve(running.get(cur.id)).then(() => sync(cur));
+    }, SYNC_DEBOUNCE_MS);
+    t.unref();
+    pendingSync.set(c.id, t);
+  }
+  // How its last sync went, for the others to show, after one here.
+  function synced(c: Connector) {
+    const l = leases.get(c.id);
+    if (!leased(c) || !live(l) || l.machine !== me()) return;
+    l.status = statusNow(c.id);
+    keepLeases();
+    told();
+  }
+  const statusFrom = (x: unknown): LeaseStatus | null => {
+    const o = x as Record<string, unknown>;
+    if (!o || typeof o !== "object") return null;
+    const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 500) : null);
+    return { synced: isoOr(o.synced), error: str(o.error), count: typeof o.count === "number" ? o.count : null, who: str(o.who) };
+  };
+  // Another hub's word on who runs one. Taken when this page knows of nobody running it, when it's the same hub's for
+  // longer, or when two hubs both took it (they'd lost touch): the one that had it first keeps it, the lower machine
+  // id when they took it at once. Never another's word on this page's own. -> whether it's taken.
+  function takeLease(id: string, x: unknown): boolean {
+    const l = x as Lease;
+    const self = me();
+    if (!l || typeof l !== "object" || typeof l.machine !== "string" || l.machine === self || !hub.isHub(l.machine) || [l.since, l.until].some((t) => typeof t !== "string" || Number.isNaN(Date.parse(t)))) return false;
+    const have = leases.get(id);
+    const now = new Date().toISOString();
+    const take = !have ? true : have.machine === l.machine ? l.until > have.until : have.until <= now ? l.until > now || l.until > have.until : l.until > now && (l.since < have.since || (l.since === have.since && l.machine < have.machine));
+    if (!take) return false;
+    const st = statusFrom(l.status);
+    leases.set(id, { machine: l.machine, since: l.since, until: l.until, ...(st ? { status: st } : {}) });
+    return true;
+  }
 
   // A connector as its row keeps it, its secrets opened. One that can't be opened (no secret key here, or another
   // one) keeps what's sealed as it is (`sealed`) and says why (`locked`: "none", "other" or "broken").
@@ -398,6 +562,118 @@ export function createConnectors(host: ConnectorsHost) {
     }
   }
 
+  // What this page tells your other hubs: its connectors that travel, with their keys, those removed lately, and who
+  // runs each. Null while it isn't a hub.
+  function share(): Shared | null {
+    const self = me();
+    if (!self || config.error) return null;
+    const now = Date.now();
+    for (const [id, at] of Object.entries(gone)) if (now - Date.parse(at) > GONE_MS) delete gone[id];
+    const list = config.list.filter(travels);
+    return {
+      connectors: list.map((c) => ({ id: c.id, kind: c.kind, data: { ...dataOf(c), made: c.made || self }, keys: Object.fromEntries(SECRETS.filter((f) => c[f]).map((f) => [f, c[f]])) })),
+      gone: { ...gone },
+      leases: Object.fromEntries(list.filter((c) => leased(c) && leases.has(c.id)).map((c) => [c.id, leases.get(c.id)])),
+    };
+  }
+  // What another hub sent (`from`: its name): each connector whose settings or keys changed there later than here,
+  // kept here with its keys sealed with this page's secret key; each removed there after it last changed here,
+  // removed; and who runs each. -> how many changed here, or why none could be.
+  function takeShared(body: unknown, from: string): { took: number } | { error: string; status: number } {
+    const self = me();
+    if (!self) return { error: "This page's machine isn't one of your hubs: connectors go to hubs only.", status: 409 };
+    if (config.error) return { error: broken().message, status: 409 };
+    if (!secrets.ready) return { error: secrets.problem, status: 503 };
+    const b = (body && typeof body === "object" ? body : {}) as Partial<Record<keyof Shared, unknown>>;
+    let took = 0;
+    let goneMoved = false;
+    for (const [id, at] of Object.entries(b.gone && typeof b.gone === "object" ? b.gone : {})) {
+      const when = isoOr(at);
+      if (!when || Date.now() - Date.parse(when) > GONE_MS || (gone[id] && gone[id] >= when)) continue;
+      gone[id] = when;
+      goneMoved = true;
+      const c = config.list.find((x) => x.id === id);
+      if (!c || !travels(c) || stampOf(c) >= when) continue;
+      drop(id);
+      status.delete(id);
+      leases.delete(id);
+      log(`connectors: removed ${c.name} (${id}), as ${from}'s page did`);
+      took++;
+    }
+    if (goneMoved) keepGone();
+    const changed: string[] = [];
+    for (const x of Array.isArray(b.connectors) ? b.connectors : []) {
+      const id = takeOne(x, from);
+      if (id) changed.push(id);
+    }
+    took += changed.length;
+    if (took) load();
+    // Who runs each: what this page holds and the other says it does too (they'd lost touch) is told again, for the
+    // one that lost to stop.
+    let leaseMoved = false;
+    let contested = false;
+    for (const [id, l] of Object.entries(b.leases && typeof b.leases === "object" ? b.leases : {})) {
+      const c = config.list.find((x) => x.id === id);
+      if (!c || !leased(c)) continue;
+      const had = leases.get(id);
+      if (takeLease(id, l)) {
+        leaseMoved = true;
+        if (live(had) && had.machine === self) log(`connectors: ${c.name} (${id}) runs on ${hub.nameOf(leases.get(id).machine) || from} now, which took it first`);
+      } else if (live(had) && had.machine === self && (l as Lease)?.machine !== self) contested = true;
+    }
+    if (leaseMoved) keepLeases();
+    for (const id of changed) soonSync(config.list.find((c) => c.id === id));
+    if (took || contested) told();
+    return { took };
+  }
+  // One connector another hub sent: taken when it's this page's person's, and newer than this page's of that id in its
+  // settings or its keys (each kept from the copy that changed it later). One of that id that's another connector here
+  // stays as it is. -> its id, when it changed here.
+  function takeOne(x: unknown, from: string): string | null {
+    const s = x as SharedConnector;
+    if (!s || typeof s !== "object" || typeof s.id !== "string" || !/^[\w.-]{1,100}$/.test(s.id) || !KINDS[s.kind] || !s.data || typeof s.data !== "object" || s.data.kind !== s.kind) return null;
+    const keys = (s.keys && typeof s.keys === "object" ? s.keys : {}) as Partial<Record<Secret, unknown>>;
+    if (SECRETS.some((f) => keys[f] != null && typeof keys[f] !== "string") || typeof keys.api_key !== "string" || !keys.api_key || keys.api_key.startsWith("$")) return null;
+    const got = normal({ ...s.data, id: s.id, kind: s.kind, api_key: keys.api_key, refresh_token: keys.refresh_token, app_key: keys.app_key });
+    const person = hub.person();
+    if (!person || host.ownerOf(got.owner)?.id !== person || (gone[got.id] && gone[got.id] >= stampOf(got))) return null;
+    const here = config.list.find((c) => c.id === got.id);
+    // Another connector of that id here: another kind, someone else's, this machine's environment's, or one set up on
+    // another machine than the one that one was (two hubs that each set one up before they shared them).
+    if (here && (here.kind !== got.kind || host.ownerOf(here.owner)?.id !== person || here.api_key.startsWith("$") || (got.made && (here.made || me()) !== got.made))) {
+      log(`connectors: ${from}'s page sent ${got.name} (${got.id}), and this page's of that id is another connector: kept this one, which goes to the others as it is (remove one of the two to share the other)`);
+      return null;
+    }
+    const settings = !here || (got.changed || LONG_AGO) > (here.changed || LONG_AGO);
+    const keysToo = !here || !!here.locked || (got.keys_at || LONG_AGO) > (here.keys_at || LONG_AGO);
+    if (!settings && !keysToo) return null;
+    const signIn = (c: Connector) => ({ api_key: c.api_key, refresh_token: c.refresh_token, app_key: c.app_key, via: c.via, expires_at: c.expires_at, keys_at: c.keys_at });
+    const next: Connector = { ...(settings ? got : here), ...signIn(keysToo ? got : here), id: got.id };
+    delete next.sealed;
+    delete next.locked;
+    put(next);
+    if (keysToo) Object.assign(statusOf(got.id), { renew_error: null, error: null });
+    if (!here) arrived.set(got.id, Date.now());
+    log(`connectors: took ${here ? (settings && keysToo ? "the settings and keys" : settings ? "the settings" : "the keys") + " of " : ""}${got.name} (${got.id}) from ${from}'s page`);
+    return got.id;
+  }
+  // This page's machine became a spoke: the connectors other hubs sent it go, as their threads do (api/mesh.ts,
+  // dropOthers). -> how many.
+  function dropShared(own: string | null): number {
+    if (config.error) return 0;
+    const theirs = config.list.filter((c) => c.made && c.made !== own);
+    for (const c of theirs) {
+      drop(c.id);
+      status.delete(c.id);
+      leases.delete(c.id);
+    }
+    if (theirs.length) {
+      keepLeases();
+      load();
+    }
+    return theirs.length;
+  }
+
   const ownerOf = (c: Connector) => host.ownerOf(c.owner);
   const mine = (uid: string | null | undefined) => config.list.filter((c) => uid && ownerOf(c)?.id === uid);
 
@@ -473,6 +749,7 @@ export function createConnectors(host: ConnectorsHost) {
     } finally {
       st.syncing = false;
       host.changed();
+      synced(c);
     }
     return st;
   }
@@ -489,7 +766,7 @@ export function createConnectors(host: ConnectorsHost) {
       fresh.forEach((i, n) => {
         const { text, note } = titled(i.title);
         const workspace = (c.kind === "github" && i.team && host.workspaceOf(owner, `github.com/${i.team}`)) || fallbackWs;
-        commit({ t: "task.add", tid: host.taskId(), owner, text, note: note || undefined, workspace, agent: c.agent, rank: top - fresh.length + n, source: src(c, i) });
+        commit({ t: "task.add", tid: issueTaskId(owner, c.kind, i.id), owner, text, note: note || undefined, workspace, agent: c.agent, rank: top - fresh.length + n, source: src(c, i) });
       });
     }
     for (const i of items) {
@@ -565,9 +842,10 @@ export function createConnectors(host: ConnectorsHost) {
       const t = c.kind === "github" ? await refreshApp(app, c.refresh_token) : await refreshLinear(c.refresh_token);
       const now = config.list.find((x) => x.id === c.id);
       if (!now) return;
-      put({ ...now, api_key: t.access_token, refresh_token: t.refresh_token || now.refresh_token, expires_at: t.expires_at });
+      put({ ...now, api_key: t.access_token, refresh_token: t.refresh_token || now.refresh_token, expires_at: t.expires_at, keys_at: nowAfter(now.keys_at) });
       load();
       statusOf(c.id).renew_error = null;
+      told();
     } catch (e) {
       // Kept apart from a sync's error: a sync that works with the old key until it runs out doesn't clear it.
       statusOf(c.id).renew_error = /signed agentbook out|Sign in/.test(e.message) ? e.message : `Couldn't renew its sign-in with ${kindName(c)}: ${e.message}`;
@@ -578,11 +856,14 @@ export function createConnectors(host: ConnectorsHost) {
     }
   }
 
-  // Each connector syncs when it's due: not one whose key can't be read here, until it can.
+  // Each connector syncs when it's due: not one whose key can't be read here, until it can. One shared with your other
+  // hubs only on the one that holds its lease, which takes it first, or renews it.
   moveIn();
   load();
   const timer = setInterval(() => {
     for (const c of config.list) {
+      claim(c);
+      if (!runsHere(c)) continue;
       if (c.via === "app" && c.refresh_token && c.expires_at && Date.parse(c.expires_at) - Date.now() < RENEW_MS && !renewing.has(c.id) && Date.now() - (statusOf(c.id).renewed || 0) > RENEW_RETRY_MS) {
         statusOf(c.id).renewed = Date.now();
         renew(c);
@@ -606,10 +887,20 @@ export function createConnectors(host: ConnectorsHost) {
 
   // A connector for the page: everything but its key, and how it's doing.
   const HIDDEN: { api_key: undefined; refresh_token: undefined; app_key: undefined; sealed: undefined; ord: undefined } = { api_key: undefined, refresh_token: undefined, app_key: undefined, sealed: undefined, ord: undefined };
+  // How it's doing: as this page's syncs say, or, for one another hub runs, as that hub said of its last.
+  const shown = (c: Connector): Status => {
+    const there = elsewhere(c);
+    return there?.status ? { ...statusOf(c.id), ...there.status, syncing: false } : statusOf(c.id);
+  };
+  // The hub that runs it, by its name, when that's another (null: this page).
+  const runsOn = (c: Connector) => {
+    const there = elsewhere(c);
+    return there ? hub.nameOf(there.machine) || there.machine : null;
+  };
   const view = (c: Connector) => {
-    const st = statusOf(c.id);
+    const st = shown(c);
     const k = KINDS[c.kind];
-    return { ...c, ...HIDDEN, locked: !!c.locked, key_set: !!keyOf(c) && !expired(c), key_env: c.api_key.startsWith("$") ? c.api_key : null, ...(k?.SECRETS ? { app_key_set: !!c.app_key } : {}), known: !!k, tasks: !!k?.pull, data: !!k?.data, syncing: st.syncing, synced: st.synced, error: errorOf(c, st), count: st.count, who: st.who, ...(k?.lacks ? { lacks: st.lacks || [] } : {}), ...(k?.data ? { calls: callsIn(c.id) } : {}) };
+    return { ...c, ...HIDDEN, locked: !!c.locked, key_set: !!keyOf(c) && !expired(c), key_env: c.api_key.startsWith("$") ? c.api_key : null, ...(k?.SECRETS ? { app_key_set: !!c.app_key } : {}), known: !!k, tasks: !!k?.pull, data: !!k?.data, syncing: st.syncing, synced: st.synced, error: errorOf(c, st), count: st.count, who: st.who, runs_on: runsOn(c), ...(k?.lacks ? { lacks: st.lacks || [] } : {}), ...(k?.data ? { calls: callsIn(c.id) } : {}) };
   };
 
   // connectors.json isn't moved in yet: nothing is changed until it is (config.error says why, to the admin).
@@ -626,7 +917,7 @@ export function createConnectors(host: ConnectorsHost) {
     list: (uid: string, { owner }: { owner?: boolean } = {}) => ({ connectors: mine(uid).map(view), error: cantKeep(owner) }),
     cantKeep,
     // The ones filling this person's Tasks, briefly, for the page's state.
-    summary: (uid: string) => mine(uid).map((c) => ({ id: c.id, kind: c.kind, name: c.name, off: c.off, close: c.close, states: c.states, teams: c.teams, ...(({ syncing, synced, count }) => ({ syncing, synced, count }))(statusOf(c.id)), error: lockedWhy(c) || statusOf(c.id).error })),
+    summary: (uid: string) => mine(uid).map((c) => ({ id: c.id, kind: c.kind, name: c.name, off: c.off, close: c.close, states: c.states, teams: c.teams, ...(({ syncing, synced, count }) => ({ syncing, synced, count }))(shown(c)), error: lockedWhy(c) || shown(c).error, runs_on: runsOn(c) })),
     // Add one of your own (it's `by`'s, a username), or change one of yours (`id`). A new API key is tried before
     // it's kept. A key named from agentbook's environment ("$LINEAR_API_KEY") is the machine owner's to use (`env`):
     // anyone else would be using whoever's key that is.
@@ -647,6 +938,10 @@ export function createConnectors(host: ConnectorsHost) {
       const next = normal({ ...(was || { owner: by || null }), ...input, id, kind: kind.kind, ...pasted, ...second, settings: { ...(was?.settings || {}), ...(input.settings || {}) } });
       // One whose key can't be read here keeps it as it was sealed, until another is pasted.
       if (!input.api_key?.trim() && was?.sealed) next.sealed = was.sealed;
+      // Changed here now: its settings, and its keys when they're new (for your other hubs, which keep the later).
+      next.changed = nowAfter(was?.changed);
+      next.keys_at = !was || next.api_key !== was.api_key || next.app_key !== was.app_key || next.via !== was.via ? nowAfter(was?.keys_at) : was.keys_at;
+      next.made = was?.made || null;
       if (!next.api_key && !next.sealed?.api_key) throw Object.assign(new Error(`Paste a ${kind.name} ${kind.KEY || "API key"}.`), { status: 400 });
       for (const f of SECRETS) {
         const label = kind.SECRETS?.[f];
@@ -669,24 +964,33 @@ export function createConnectors(host: ConnectorsHost) {
       }
       put(next);
       load();
+      told();
       const st = statusOf(id);
       if (who) st.who = who;
       if (lacking) st.lacks = lacking;
       if (was && (next.api_key !== was.api_key || next.app_key !== was.app_key || next.kind !== was.kind)) st.error = null;
-      // Sync it now, with what changed (after one that's running, which started before).
+      // Sync it now, with what changed (after one that's running, which started before): here, when this page runs it
+      // (a new one, it does), else on the hub that does, as it hears of the change.
       const saved = config.list.find((c) => c.id === id);
-      if (!saved.off) Promise.resolve(running.get(id)).then(() => sync(saved));
+      if (!was) hold(saved);
+      if (!saved.off && runsHere(saved)) Promise.resolve(running.get(id)).then(() => sync(saved));
       return view(saved);
     },
     remove(id: string, uid: string) {
       if (config.error) throw broken();
-      if (!mine(uid).some((c) => c.id === id)) return false;
+      const c = mine(uid).find((x) => x.id === id);
+      if (!c) return false;
       const t = pendingSync.get(id);
       if (t) clearTimeout(t);
       pendingSync.delete(id);
       drop(id);
       load();
       status.delete(id);
+      // Removed on your other hubs too: one that changes it later there brings it back.
+      gone[id] = nowAfter(stampOf(c));
+      keepGone();
+      if (leases.delete(id)) keepLeases();
+      told();
       return true;
     },
     async syncNow(id: string, uid: string) {
@@ -699,7 +1003,7 @@ export function createConnectors(host: ConnectorsHost) {
     },
     syncKind(uid: string, kind: string) {
       for (const c of mine(uid)) {
-        if (c.kind !== kind || c.off || c.locked || !keyOf(c) || expired(c)) continue;
+        if (c.kind !== kind || c.off || c.locked || !keyOf(c) || expired(c) || !runsHere(c)) continue;
         const prev = pendingSync.get(c.id);
         if (prev) clearTimeout(prev);
         const t = setTimeout(() => {
@@ -748,11 +1052,14 @@ export function createConnectors(host: ConnectorsHost) {
       for (let n = 2; !was && config.list.some((c) => c.id === id); n++) id = `${kindId}-${n}`;
       const base = was || { owner: by || null, states: kind.DEFAULT_STATES };
       const next = normal({ ...base, ...(was ? {} : settings), id, kind: kindId, api_key: tokens.access_token, via: "app", refresh_token: tokens.refresh_token, expires_at: tokens.expires_at });
+      Object.assign(next, { changed: was ? was.changed : nowAfter(), keys_at: nowAfter(was?.keys_at), made: was?.made || null });
       put(next);
       load();
+      told();
       Object.assign(statusOf(id), { who, error: null, renew_error: null, renewed: 0 });
       const saved = config.list.find((c) => c.id === id);
-      if (!saved.off) Promise.resolve(running.get(id)).then(() => sync(saved));
+      if (!was) hold(saved);
+      if (!saved.off && runsHere(saved)) Promise.resolve(running.get(id)).then(() => sync(saved));
       return view(saved);
     },
     // A dashboard's sources (dashboards-plan.md): this person's connectors with a Data side.
@@ -779,6 +1086,19 @@ export function createConnectors(host: ConnectorsHost) {
     which(uid: string, ref: string) {
       const c = findData(uid, ref);
       return c ? { id: c.id, kind: c.kind, name: c.name } : null;
+    },
+    // This page as one of your hubs (api/mesh.ts): from then on, its connectors are shared with the others, and each
+    // runs on one of them.
+    hubs(side: HubSide) {
+      hub = side;
+    },
+    share,
+    takeShared,
+    dropShared,
+    // Whether this page runs a connector's syncs (it holds its lease, or it isn't shared): false for one not here.
+    runs(id: string) {
+      const c = config.list.find((x) => x.id === id);
+      return !!c && runsHere(c);
     },
     stop: () => {
       clearInterval(timer);
