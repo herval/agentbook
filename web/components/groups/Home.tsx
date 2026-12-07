@@ -7,7 +7,7 @@ import { agentName } from "../../lib/agents.ts";
 import { pickFile, post } from "../../lib/api.ts";
 import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
-import { groupHref, NO_SCOPE, personHref, scopeHref } from "../../lib/route.ts";
+import { groupHref, NO_SCOPE, noteHref, pageHref, personHref, scopeHref } from "../../lib/route.ts";
 import { allRows, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, GroupView, Thread } from "../../lib/types.ts";
@@ -18,11 +18,13 @@ import { Markdown } from "../Markdown.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import { HereNone } from "../ScopeBar.tsx";
 import { TaskRowItem } from "../tasks/TaskRow.tsx";
-import { addTask, openTasks, ticked } from "../tasks/tasks.ts";
+import { addTask, openTasks, tasksLens, ticked } from "../tasks/tasks.ts";
+import { threadCapsOf } from "../../../plugin/shared/runtimes.ts";
 import { wipHref, wipMeta, wipOrder, wipPutIn, wipWhy } from "../worktrees/wips.ts";
 import type { Wip } from "../worktrees/wips.ts";
 import { FindBox } from "./Find.tsx";
-import { fileBase, fileDir, groupBy, groupById, groupIn, groupMine, groupPeople, groupThreads, groupWips, isImage, loadGroup, useGroupUi, wipsToAdd } from "./groups.ts";
+import { fileBase, fileDir, groupBy, groupById, groupIn, groupMine, groupPeople, groupPrOpen, groupThingNew, groupThingPut, groupThings, groupThreads, groupWips, isImage, loadGroup, thingsToAdd, useGroupUi, wipsToAdd } from "./groups.ts";
+import type { GroupPr } from "./groups.ts";
 import { ByFace, WipDot } from "./parts.tsx";
 import { ThreadsElsewhere } from "../people/AskedElsewhere.tsx";
 import { FeedStream } from "../FeedStream.tsx";
@@ -245,7 +247,7 @@ function FilesCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
   );
 }
 
-// The right of a group: its tasks and WIP (its owner's), and the notes to its threads, which anyone in it leaves.
+// The right of a group: its tasks, WIP, pages and notes (its owner's), and Broadcast, which anyone in it sends.
 export function groupRight(g: GroupRow, d: GroupView | null) {
   if (!groupIn(g)) return [];
   const mine = groupMine(g);
@@ -253,45 +255,67 @@ export function groupRight(g: GroupRow, d: GroupView | null) {
     { key: "elsewhere", node: mine ? <ThreadsElsewhere kind="group" id={g.id} card /> : null },
     { key: "tasks", node: mine ? <GroupTasks g={g} /> : null },
     { key: "wips", node: mine ? <GroupWipCard g={g} /> : null },
-    { key: "notes", node: <NotesCard g={g} d={d} /> },
+    { key: "pages", node: mine ? <GroupThingsCard g={g} kind="page" /> : null },
+    { key: "docs", node: mine ? <GroupThingsCard g={g} kind="note" /> : null },
+    { key: "notes", node: <BroadcastCard g={g} d={d} /> },
   ];
 }
 
-// The notes to its threads: a box to leave one (it reaches every thread in it with the next message each gets), and
-// the latest, each deletable by its owner or by whoever left it.
-function NotesCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
+// Broadcast: a box that sends a message to every thread of yours in it that isn't archived (each as if you'd written
+// it there, told it went to the whole group), and the latest ones sent, each deletable by its owner or by whoever
+// sent it. Someone else's threads in it hear it with the next message each gets.
+function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
   const me = useApp((s) => s.me?.username);
   useApp((s) => s.rows);
   const [text, setText] = useDraft(`group-note:${g.id}`);
-  const awake = groupThreads(g).filter((s) => s.effective !== "done" && !s.archived);
+  const [sending, setSending] = useState(false);
+  const live = groupThreads(g).filter((s) => !s.archived);
+  const reach = live.filter((s) => s.mine !== false && !s.talk && threadCapsOf(s).replies);
+  const others = live.filter((s) => !reach.includes(s));
   const mine = groupMine(g);
   const notes = d?.notes || [];
   const send = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const t = text.trim();
     if (!t) return e.currentTarget.querySelector("textarea")?.focus();
-    const res = await post<{ reaches?: string[] }>(`/api/groups/${encodeURIComponent(g.id)}/notes`, { text: t });
-    if (!res.ok) return;
-    setText("");
-    toast(res.data.reaches?.length ? `Sent. ${res.data.reaches.join(", ")} hear it with their next message.` : "Sent. Threads in the group hear it with their next message.");
-    loadGroup();
+    if (sending) return;
+    setSending(true);
+    try {
+      // The first alone: a machine that keeps your passkeys asks for one once, and the rest go with this browser's key.
+      const one = async (s: Thread) => ((await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: t, files: [], broadcast: g.id })).ok ? s.id : null);
+      const first = reach.length ? await one(reach[0]) : null;
+      const told = [first, ...(await Promise.all(reach.slice(1).map(one)))].filter(Boolean);
+      const res = await post<{ reaches?: string[] }>(`/api/groups/${encodeURIComponent(g.id)}/notes`, { text: t, told });
+      if (!res.ok && !told.length) return;
+      setText("");
+      const missed = reach.length - told.length;
+      const later = res.data?.reaches?.length ? ` ${res.data.reaches.join(", ")} hear it with their next message.` : "";
+      toast(`${told.length ? `Sent to ${plural(told.length, "thread")}.` : "Sent."}${missed ? ` ${plural(missed, "thread")} couldn't take it.` : ""}${later}`);
+      loadGroup();
+    } finally {
+      setSending(false);
+    }
   };
-  // Deleting a note: threads that heard it keep what they heard.
+  // Deleting one: threads that got it keep it.
   const drop = async (id: string) => {
     if ((await post(`/api/groups/${encodeURIComponent(g.id)}/notes/${encodeURIComponent(id)}/delete`)).ok) loadGroup();
   };
+  const names = (list: Thread[]) => (list.length > 4 ? `${list.slice(0, 3).map((s) => s.label).join(", ")} and ${list.length - 3} more` : list.map((s) => s.label).join(", "));
   return (
     <section className="card rail-card gnotes">
-      <h3 className="rail-h">Notes</h3>
+      <h3 className="rail-h">Broadcast</h3>
       {g.archived ? null : (
         <form className="gnote-form" onSubmit={send}>
           <div className="text-box">
-            <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder="A note to every thread in it…" aria-label="A note to every thread in the group" />
-            <button className="icon-btn" type="submit" aria-label="Send it" title="Send it">
+            <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder="A message to every thread in it…" aria-label="A message to every thread in the group that isn't archived" />
+            <button className="icon-btn" type="submit" aria-label="Send it to every thread" title="Send it to every thread" disabled={sending}>
               <Icon name="send" />
             </button>
           </div>
-          <p className="compose-reach">{awake.length ? `Reaches ${awake.map((s) => s.label).join(", ")} with the next message each gets` : "Its threads hear it with the next message each gets"}</p>
+          <p className="compose-reach">
+            {reach.length ? `Sends a message to all ${plural(reach.length, "thread")} in it that aren't archived: ${names(reach)}` : "Sends a message to every thread in it that isn't archived. There are none yet."}
+            {others.length ? `. ${names(others)} hear it with their next message.` : ""}
+          </p>
         </form>
       )}
       {notes.slice(0, 6).map((n) => (
@@ -300,9 +324,10 @@ function NotesCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
           <div className="gnote-who">
             <b>{groupBy(n.by).replace(/^you$/, "You")}</b>
             <span>{agoText(n.at)}</span>
+            {n.told?.length ? <span>to {plural(n.told.length, "thread")}</span> : null}
             {n.for && threadRow(n.for) ? <span className="to">for {threadRow(n.for).label}</span> : null}
             {mine || n.by?.user === me ? (
-              <button className="icon-btn" type="button" aria-label="Delete the note" title="Delete it: threads that heard it keep what they heard" onClick={() => drop(n.id)}>
+              <button className="icon-btn" type="button" aria-label="Delete it" title="Delete it: threads that got it keep it" onClick={() => drop(n.id)}>
                 <Icon name="x" />
               </button>
             ) : null}
@@ -314,15 +339,17 @@ function NotesCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
   );
 }
 
-// A group's tasks are yours, in it: the open ones in your order, then the ones done lately. You add, tick, edit,
-// send and reorder them here as on your list, bring in one you already have (its Add a task box finds them), and its
-// threads are told them (ab_tasks ticks them off). Sending one starts its thread in the group.
+// A group's tasks are yours, in it, and the ones on its threads (sent to one, or left by one), as Tasks narrowed to
+// the group has them: the open ones in your order, then the ones done lately. You add, tick, edit, send and reorder
+// them here as on your list, bring in one you already have (its Add a task box finds them), and its threads are told
+// the ones in it (ab_tasks ticks them off). Sending one starts its thread in the group.
 function GroupTasks({ g }: { g: GroupRow }) {
   const data = useApp((s) => s.data);
   const shown = useGroupUi((s) => !!s.tasksDone[g.id]);
   const key = `group-task-${g.id}`;
   const [text, setText] = useDraft(key);
-  const on = (data?.tasks || []).filter((t) => t.group === g.id);
+  useApp((s) => s.rows);
+  const on = (data?.tasks || []).filter((t) => tasksLens.of.group(t).includes(g.id));
   const open = on.filter(ticked).sort((a, b) => a.rank - b.rank);
   const done = on.filter((t) => !ticked(t)).sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)));
   const find = !g.archived && openTasks().filter((t) => t.group !== g.id).length > 0;
@@ -390,13 +417,16 @@ function GroupTasks({ g }: { g: GroupRow }) {
 }
 
 // On the right of a group, under its tasks: the open ones first, then the ones landed, merged or closed, folded. One
-// you put in it comes out with its ×; one its threads work on is in it while they are.
+// you put in it comes out with its ×; one its threads work on is in it while they are; and every pull request its
+// threads linked is in it, the ones that aren't WIP here as a link to GitHub.
 function GroupWipCard({ g }: { g: GroupRow }) {
   useApp((s) => s.data);
   useApp((s) => s.rows);
   const shown = useGroupUi((s) => !!s.wipsDone[g.id]);
-  const { list, gone } = groupWips(g);
+  const { list, gone, prs } = groupWips(g);
   const open = list.filter((x) => x.state !== "clear").sort(wipOrder);
+  const prsOpen = prs.filter(groupPrOpen);
+  const prsDone = prs.filter((p) => !groupPrOpen(p));
   const clear = list.filter((x) => x.state === "clear").sort(wipOrder);
   // Taking one you put in it out.
   const takeOut = async (id: string) => {
@@ -434,13 +464,26 @@ function GroupWipCard({ g }: { g: GroupRow }) {
       {out(w)}
     </li>
   );
-  const done = clear.length + gone.length;
+  // One its threads linked that isn't WIP here: to GitHub, with the thread that linked it.
+  const prRow = (p: GroupPr) => (
+    <li key={p.url} className={groupPrOpen(p) ? undefined : "is-gone"} style={hueVars(p.post.agent || "claude")}>
+      <a href={p.url} target="_blank" rel="noopener" title={`${p.repo ? `${p.repo} ` : ""}#${p.number}${p.state ? `, ${p.state}` : ", not read from GitHub yet"}. ${p.post.label} linked it`}>
+        <span className="wip-dot">
+          <Icon name={p.state === "merged" ? "merge" : p.state === "closed" ? "x" : "branch"} />
+        </span>
+        <span className="t">{p.title || `${p.repo ? `${p.repo} ` : ""}#${p.number}`}</span>
+        <span className="m">{p.state === "merged" ? "merged" : p.state === "closed" ? "closed" : `#${p.number}`}</span>
+      </a>
+    </li>
+  );
+  const done = clear.length + gone.length + prsDone.length;
+  const openN = open.length + prsOpen.length;
   const [typed, setTyped] = useState("");
   return (
     <section className="card rail-card gwip">
       <h3 className="rail-h">
         <span>
-          Pull requests{open.length ? <span className="n">{open.length}</span> : null}
+          Pull requests{openN ? <span className="n">{openN}</span> : null}
         </span>
         <span className="rail-acts">
           <a href={scopeHref("worktrees", { ...NO_SCOPE, group: [g.id] })}>See all</a>
@@ -463,7 +506,14 @@ function GroupWipCard({ g }: { g: GroupRow }) {
           }
         />
       )}
-      {open.length ? <ul className="gwips">{open.map(row)}</ul> : <p className="muted rail-empty">{done ? "Nothing open." : "No branches or pull requests in it yet. The ones its threads work on show here too."}</p>}
+      {openN ? (
+        <ul className="gwips">
+          {open.map(row)}
+          {prsOpen.map(prRow)}
+        </ul>
+      ) : (
+        <p className="muted rail-empty">{done ? "Nothing open." : "No branches or pull requests in it yet. The ones its threads work on show here too."}</p>
+      )}
       {done ? (
         <div className="tasks-foot">
           <button type="button" aria-expanded={shown} onClick={() => useGroupUi.setState((s) => ({ wipsDone: { ...s.wipsDone, [g.id]: !shown } }))}>
@@ -475,8 +525,94 @@ function GroupWipCard({ g }: { g: GroupRow }) {
         <ul className="gwips">
           {clear.map(row)}
           {gone.map(goneRow)}
+          {prsDone.map(prRow)}
         </ul>
       ) : null}
+    </section>
+  );
+}
+
+// Its pages, or its notes (Notes): the ones you put in it, each with its × to take it out, and the ones its threads
+// keep (a page) or made (a note); a box to put one of yours in it, or make a new one in it. Its threads are told the
+// ones you put in it.
+function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
+  useApp((s) => s.data);
+  useApp((s) => s.rows);
+  const [typed, setTyped] = useState("");
+  const { list, gone } = groupThings(g, kind);
+  const words = kind === "page" ? "Pages" : "Notes";
+  const href = (id: string) => (kind === "page" ? pageHref(id) : noteHref(id));
+  const out = (id: string, title: string) =>
+    g.archived ? null : (
+      <button className="icon-btn" type="button" aria-label="Take it out of the group" title="Take it out of the group" onClick={() => groupThingPut(g, kind, id, title, true)}>
+        <Icon name="x" />
+      </button>
+    );
+  const add = () => {
+    const t = typed.trim();
+    if (!t) return void (document.activeElement as HTMLElement | null)?.blur();
+    setTyped("");
+    void groupThingNew(g, kind, t);
+  };
+  return (
+    <section className="card rail-card gwip gthings">
+      <h3 className="rail-h">
+        <span>
+          {words}
+          {list.length ? <span className="n">{list.length}</span> : null}
+        </span>
+        <span className="rail-acts">
+          <a href={kind === "page" ? "#/pages" : "#/notes"}>All yours</a>
+        </span>
+      </h3>
+      {g.archived ? null : (
+        <FindBox
+          kind={kind}
+          gid={g.id}
+          className="task-add wip-add"
+          placeholder={thingsToAdd(g, kind).length ? `Add a ${kind}, or find one of yours` : `Add a ${kind}`}
+          label={`Put a ${kind} in the group`}
+          listLabel={`Your ${kind}s`}
+          value={typed}
+          setValue={setTyped}
+          onAdd={add}
+          before={
+            <span className="ico" aria-hidden="true">
+              <Icon name="plus" />
+            </span>
+          }
+        />
+      )}
+      {list.length || gone.length ? (
+        <ul className="gwips">
+          {list.map((x) => (
+            <li key={x.id} style={x.by ? hueVars(x.by.agent || "claude") : undefined}>
+              <a href={href(x.id)} title={`${x.title}. ${x.put ? "You put it in the group" : `${x.by?.label} ${kind === "page" ? "keeps" : "made"} it`}`}>
+                <span className="gi-ico" aria-hidden="true">
+                  {x.emoji}
+                </span>
+                <span className="t">{x.title}</span>
+                <span className="m">{x.put ? agoText(x.at) : x.by?.label}</span>
+              </a>
+              {x.put ? out(x.id, x.title) : null}
+            </li>
+          ))}
+          {gone.map((x) => (
+            <li key={x.id} className="is-gone">
+              <span className="gw-row" title={`${x.title}: archived, or not yours to see now`}>
+                <span className="gi-ico" aria-hidden="true">
+                  {kind === "page" ? "📊" : "📄"}
+                </span>
+                <span className="t">{x.title}</span>
+                <span className="m">archived</span>
+              </span>
+              {out(x.id, x.title)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted rail-empty">{kind === "page" ? "No pages in it yet. Put one of yours in it, and its threads are told it; the ones its threads keep show here too." : "No notes in it yet. Put one of yours in it, and its threads are told it; the ones its threads write show here too."}</p>
+      )}
     </section>
   );
 }

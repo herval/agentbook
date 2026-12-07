@@ -1,18 +1,19 @@
-/* A group's find boxes: Add a task finds your other open tasks as you type, and Add a WIP your branches and pull
-   requests, each word the start of a word of one, each with the group it's in now (a task or a WIP is in one group
-   at most, so picking one takes it out of that one). ↓ on an empty box shows them all; Add a WIP shows them as you
-   click into it, since there's nothing new to add there. ↑ ↓ move, Enter or a click puts the picked one in the group,
-   Esc closes the list. Enter with none picked adds what's typed as a new task, or picks the first WIP found.
+/* A group's find boxes: Add a task finds your other open tasks as you type, Add a WIP your branches and pull
+   requests, and Add a page and Add a note your pages and notes, each word the start of a word of one, each with the
+   group it's in now (a task, a WIP, a page or a note is in one group at most, so picking one takes it out of that
+   one). ↓ on an empty box shows them all; the others show them as you click into it. ↑ ↓ move, Enter or a click puts
+   the picked one in the group, Esc closes the list. Enter with none picked adds what's typed as a new task, or picks
+   the first one found; a page or a note none is called makes a new one by that title.
    Ported from the old page's FINDS, findDraw, findPlace, findClose, findPick and their listeners. */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { toast } from "../../lib/toast.ts";
-import type { TaskRow } from "../../lib/types.ts";
+import type { NoteRow, PageRow, TaskRow } from "../../lib/types.ts";
 import { openTasks, taskMovedText } from "../tasks/tasks.ts";
 import { wipWhy, wipWsName } from "../worktrees/wips.ts";
 import type { Wip } from "../worktrees/wips.ts";
-import { groupById, groupWipPut, wipsToAdd, wipWhere } from "./groups.ts";
+import { groupById, groupThingPut, groupWipPut, thingIn, thingsToAdd, wipsToAdd, wipWhere } from "./groups.ts";
 import { WipDot } from "./parts.tsx";
 import { reEsc } from "../../lib/format.ts";
 
@@ -63,13 +64,34 @@ const FIND_WIP: FindKind<Wip> = {
   none: "No other branch or pull request of yours is called that.",
   pick: (gid, x) => groupWipPut(groupById(gid), x),
 };
-export const FINDS = { task: FIND_TASK, wip: FIND_WIP };
+// Your pages, or your notes, that aren't in it.
+const findThing = (kind: "page" | "note"): FindKind<PageRow | NoteRow> => ({
+  open: true,
+  rows: (gid) => thingsToAdd(groupById(gid), kind),
+  text: (r) => `${r.title || "Untitled"} ${r.id}`,
+  title: (r) => r.title || "Untitled",
+  row: (r, marked) => (
+    <>
+      <span className="gi-ico" aria-hidden="true">
+        {r.emoji || (kind === "page" ? "📊" : "📄")}
+      </span>
+      <span className="fb-t">
+        <span className="fb-nm">{marked(r.title || "Untitled")}</span>
+        {thingIn(kind, r.id) ? <span className="fb-n">in {thingIn(kind, r.id).name}</span> : null}
+      </span>
+    </>
+  ),
+  head: () => (kind === "page" ? "Your pages" : "Your notes"),
+  none: `None of your ${kind}s is called that. Enter makes a new one.`,
+  pick: (gid, r) => void groupThingPut(groupById(gid), kind, r.id, r.title || "Untitled"),
+});
+export const FINDS = { task: FIND_TASK, wip: FIND_WIP, page: findThing("page"), note: findThing("note") };
 
 // The box: its form (`className`), what's typed in it (`value`, `setValue`: Add a task's draft), what's before it,
 // and, for Add a task, what Enter does with none picked (`onAdd`). Add a WIP never sends.
-export function FindBox({ kind, gid, className, placeholder, label, listLabel, value, setValue, onAdd, onEscape, before }: { kind: "task" | "wip"; gid: string; className: string; placeholder: string; label: string; listLabel: string; value: string; setValue: (v: string) => void; onAdd?: () => void; onEscape?: () => void; before: ReactNode }) {
-  const k = FINDS[kind] as FindKind<TaskRow | Wip>;
-  const [find, setFind] = useState<{ rows: (TaskRow | Wip)[]; sel: number; q: string } | null>(null);
+export function FindBox({ kind, gid, className, placeholder, label, listLabel, value, setValue, onAdd, onEscape, before }: { kind: keyof typeof FINDS; gid: string; className: string; placeholder: string; label: string; listLabel: string; value: string; setValue: (v: string) => void; onAdd?: () => void; onEscape?: () => void; before: ReactNode }) {
+  const k = FINDS[kind] as FindKind<TaskRow | Wip | PageRow | NoteRow>;
+  const [find, setFind] = useState<{ rows: (TaskRow | Wip | PageRow | NoteRow)[]; sel: number; q: string } | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -135,14 +157,14 @@ export function FindBox({ kind, gid, className, placeholder, label, listLabel, v
       return draw(k.open || !e.currentTarget.value.trim(), sel);
     }
     if (e.key !== "Enter") return;
-    const at = open ? (find.sel >= 0 ? find.sel : kind === "wip" && find.rows.length ? 0 : -1) : -1;
+    const at = open ? (find.sel >= 0 ? find.sel : kind !== "task" && find.rows.length ? 0 : -1) : -1;
     if (at >= 0 || kind === "wip") e.preventDefault();
     if (at >= 0) return void pick(at);
     close();
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (kind === "task") onAdd?.();
+    if (kind !== "wip") onAdd?.();
   };
   const words = (find?.q || "").split(/\s+/).filter(Boolean);
   const re = words.length ? wordStarts(words, "giu") : null;
@@ -161,7 +183,7 @@ export function FindBox({ kind, gid, className, placeholder, label, listLabel, v
         onBlur={close}
         onKeyDown={key}
         placeholder={placeholder}
-        maxLength={kind === "task" ? 500 : undefined}
+        maxLength={kind === "task" ? 500 : kind === "wip" ? undefined : 120}
         aria-label={label}
         autoComplete="off"
         role="combobox"

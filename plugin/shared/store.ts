@@ -100,7 +100,7 @@ export function recordsOfOp(op: { t: string }): [RecordKind, string][] {
   if (op.t === "record.put" || op.t === "record.machine") return typeof o.id === "string" ? [[o.kind as RecordKind, o.id]] : [];
   const by = BY_OP[op.t] || BY_PREFIX[op.t.slice(0, op.t.indexOf("."))];
   const out: [RecordKind, string][] = by && typeof o[by[1]] === "string" ? [[by[0], o[by[1]] as string]] : [];
-  if (op.t === "group.post" && typeof o.left === "string" && o.left !== o.gid) out.push(["groups", o.left]);
+  if ((op.t === "group.post" || op.t === "group.item") && typeof o.left === "string" && o.left !== o.gid) out.push(["groups", o.left]);
   return out;
 }
 // The rows that hang off each kind of record, by the field that names it.
@@ -388,6 +388,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "group.note.remove":
       case "group.file":
       case "group.wip":
+      case "group.item":
       case "group.archive":
       case "group.visibility":
       case "group.seen":

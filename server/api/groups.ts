@@ -20,7 +20,7 @@ import { isContact, notContact, seesPost } from "../core/follows.ts";
 import { rowsFor } from "./views.ts";
 import { SELF_URL, titleOf } from "./cli.ts";
 import { fileHeaders } from "./files.ts";
-import { pageNewsFor } from "./pages.ts";
+import { pageMine, pageNewsFor } from "./pages.ts";
 import { ownersAgent, threadOf } from "./routines.ts";
 import { threadNewsFor } from "./guests.ts";
 import { taskNewsFor } from "./task-ship.ts";
@@ -363,15 +363,39 @@ route("POST", "/api/groups/:id/wips", async (req, res, { params }) => {
   commit({ t: "group.wip", gid: g.id, wip, remove: !!remove, by: byYou(req) });
   ok(res);
 });
+// Put a page or a note of yours in the group (`kind`, `id`), moving it out of any other, or take it out (`remove`).
+// Its owner's, as its tasks and WIP are: its owner's threads in it are told them.
+route("POST", "/api/groups/:id/items", async (req, res, { params }) => {
+  const g = groupOr404(req, res, params.id);
+  if (!g) return;
+  const b = await readBody<{ kind?: string; id?: string; remove?: boolean }>(req);
+  const kind = b.kind === "page" || b.kind === "note" ? b.kind : null;
+  if (!kind) return fail(res, 400, "A page or a note?");
+  const id = str(b.id, 120);
+  const list = (kind === "page" ? g.pages : g.docs) || [];
+  if (b.remove) {
+    if (list.some((x) => x.id === id)) commit({ t: "group.item", gid: g.id, kind, id, remove: true, by: byYou(req) });
+    return ok(res);
+  }
+  const thing = kind === "page" ? state.pages[id] : state.notes[id];
+  const yours = !!thing && !thing.archived && (kind === "page" ? pageMine(req, state.pages[id]) : state.notes[id].owner === req.user.id);
+  if (!yours) return fail(res, 404, `No such ${kind} of yours.`);
+  const left = Object.values(state.groups).find((x) => x.id !== g.id && ((kind === "page" ? x.pages : x.docs) || []).some((y) => y.id === id))?.id || null;
+  commit({ t: "group.item", gid: g.id, kind, id, title: thing.title, by: byYou(req), ...(left ? { left } : {}) });
+  ok(res, left ? { left } : {});
+});
+// A note to every thread in it (Broadcast). The page sends it to each of your threads in it that isn't archived as a
+// message first, and names them (`told`): they don't hear it again as news. The others hear it with their next message.
 route("POST", "/api/groups/:id/notes", async (req, res, { params }) => {
   const g = groupOr404(req, res, params.id, "in");
   if (!g) return;
-  const b = await readBody<{ text?: string; for?: string }>(req);
-  const text = str(b.text, 4000).trim();
+  const b = await readBody<{ text?: string; for?: string; told?: unknown[] }>(req);
+  const text = str(b.text, 12000).trim();
   if (!text) return fail(res, 400, "Write the note.");
   const forPost = b.for && state.group_posts[b.for]?.group === g.id ? str(b.for, 300) : null;
-  const op = commit({ t: "group.note", gid: g.id, nid: uuidv7(), text, for: forPost, for_label: forPost ? postRef(forPost)?.s.label : undefined, by: byYou(req) });
-  ok(res, { id: op.nid, reaches: postsIn(groupState(), g.id).filter((s) => s.state !== "done").map((s) => s.label) });
+  const told = [...new Set((Array.isArray(b.told) ? b.told : []).map((x) => str(x, 300)))].filter((x) => state.group_posts[x]?.group === g.id && isOwner(req, postRef(x)?.D)).slice(0, 500);
+  const op = commit({ t: "group.note", gid: g.id, nid: uuidv7(), text, for: forPost, for_label: forPost ? postRef(forPost)?.s.label : undefined, by: byYou(req), ...(told.length ? { told } : {}) });
+  ok(res, { id: op.nid, reaches: postsIn(groupState(), g.id).filter((s) => s.state !== "done" && !s.archived && !told.includes(s.id)).map((s) => s.label) });
 });
 // Its owner deletes any note; a person in it, their own.
 route("POST", "/api/groups/:id/notes/:nid/delete", (req, res, { params }) => {

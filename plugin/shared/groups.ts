@@ -18,20 +18,24 @@
 // Its owner's tasks can be in it (a task's `group`), as they can be on a page: its page lists them, and its posts
 // are told them. So can their WIP, a branch or a pull request (`wips` on the group, what the page said of each when
 // it was put in): one is in one group at most, its page lists it with the ones its posts work on, and its posts are
-// told them.
+// told them. And so can their pages and notes (`pages` and `docs` on the group, group.item): one is in one group at
+// most, and its owner's posts in it are told them.
+//
+// A note people leave (Broadcast on its page) goes to every post of theirs in it that isn't archived as a message
+// (`told`, which aren't told it again as news); the rest hear it with their next message.
 //
 // The store applies the ops (group.create, group.edit, group.member, group.post, group.note, group.note.remove,
-// group.file, group.wip, group.archive, group.visibility, group.seen, group.news) with applyGroup(), and tells a
-// group about its tasks with taskNews(); routes check what goes into them.
+// group.file, group.wip, group.item, group.archive, group.visibility, group.seen, group.news) with applyGroup(), and
+// tells a group about its tasks with taskNews(); routes check what goes into them.
 
 import { levelOf, storedLevel } from "./visibility.ts";
 import type { Thread } from "./api.ts";
-import type { By, Group, GroupFile, GroupMember, GroupNote, GroupPost, GroupWip, Iso, Message, Session, State, Task } from "./types.ts";
+import type { By, Group, GroupFile, GroupItem, GroupMember, GroupNote, GroupPost, GroupWip, Iso, Message, Session, State, Task } from "./types.ts";
 import { saidWith } from "./guests.ts";
 import { plural } from "./text.ts";
 
 // What of a store reading a group takes: a machine's store, or what agentbook-server makes of what it knows.
-export type GroupRead = Pick<State, "sessions" | "agents" | "groups" | "group_events" | "group_notes" | "group_files" | "questions" | "messages" | "tasks">;
+export type GroupRead = Pick<State, "sessions" | "agents" | "groups" | "group_events" | "group_notes" | "group_files" | "questions" | "messages" | "tasks"> & Partial<Pick<State, "pages" | "notes">>;
 // Who reads it, and how (groupBlock, groupOverview): `username` the reading thread's person, `owner` the group's
 // owner's username, `work` whether its people see its threads' work; `link`, `dir` (its folder), `person` (what to
 // call them), `folder` (it can write the folder itself), `tools` (it has the ab_group tools), `gid` (the group, when
@@ -55,10 +59,12 @@ export type GroupOp =
   // `by`: the username of whoever did it.
   | { t: "group.member"; gid: string; who?: { agent?: string; user?: string } | null; remove?: boolean; by?: string | null }
   | { t: "group.post"; gid?: string | null; post?: string; agent?: string | null; who?: string; launch?: string; by?: By | null; title?: string; left?: string | null; put_by?: string }
-  | { t: "group.note"; gid: string; nid: string; by?: By | null; text: string; for?: string | null; for_label?: string }
+  | { t: "group.note"; gid: string; nid: string; by?: By | null; text: string; for?: string | null; for_label?: string; told?: string[] }
   | { t: "group.note.remove"; gid?: string; nid: string }
   | { t: "group.file"; gid: string; path: string; v: number; by?: By | null; size?: number; sha?: string | null; deleted?: boolean; restored?: number | null; replaced?: string | null; who?: string; replaced_label?: string }
   | { t: "group.wip"; gid: string; wip?: WipGiven | null; remove?: boolean; who?: string; by?: By | null }
+  // A page or a note (`kind`) in the group, or out of it (`remove`). `left`: the group it moved out of.
+  | { t: "group.item"; gid: string; kind: "page" | "note"; id: string; title?: string; remove?: boolean; left?: string | null; by?: By | null }
   | { t: "group.archive"; gid: string; archived?: unknown }
   | { t: "group.visibility"; gid: string; visibility?: unknown; show_work?: unknown }
   | { t: "group.seen"; gid?: string; post: string; upto: number }
@@ -68,6 +74,7 @@ export const EVENTS_KEPT = 300; // per group
 export const FILE_VERSIONS_KEPT = 50; // per file
 export const NOTES_KEPT = 200; // per group
 export const WIPS_KEPT = 100; // per group
+export const ITEMS_KEPT = 100; // pages, and notes, per group
 export const NEWS_MAX = 12; // lines told at once; the rest is "and N more"
 export const FILE_MAX = 10 * 1024 * 1024;
 
@@ -121,9 +128,9 @@ export function byName(state: Pick<State, "sessions" | "agents">, by: By | null 
 /* ---------- applying the ops (the store calls these) ---------- */
 
 // A line in the group's feed. `post`: the post it's about or from, which isn't told its own news.
-export function groupEvent(state: Pick<State, "groups" | "group_events">, gid: string, { seq, at, post = null, kind, text, path = null }: { seq: number; at: Iso; post?: string | null; kind: string; text: string; path?: string | null }): void {
+export function groupEvent(state: Pick<State, "groups" | "group_events">, gid: string, { seq, at, post = null, kind, text, path = null, told = null }: { seq: number; at: Iso; post?: string | null; kind: string; text: string; path?: string | null; told?: string[] | null }): void {
   if (!state.groups[gid]) return;
-  state.group_events.push({ id: `ge${seq}`, group: gid, seq, at, post, kind, text, ...(path ? { path } : {}) });
+  state.group_events.push({ id: `ge${seq}`, group: gid, seq, at, post, kind, text, ...(path ? { path } : {}), ...(told?.length ? { told } : {}) });
   state.groups[gid].updated = at;
   const mine = state.group_events.filter((e) => e.group === gid);
   if (mine.length > EVENTS_KEPT) {
@@ -202,14 +209,17 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
       break;
     }
     case "group.note": {
+      // `told`: the posts it went to as a message (Broadcast), which don't hear it again as news.
       if (!g) break;
-      state.group_notes.push({ id: op.nid, group: g.id, at: now, by: op.by || null, text: op.text, for: op.for || null });
+      const told = Array.isArray(op.told) ? op.told.filter((x) => typeof x === "string") : [];
+      state.group_notes.push({ id: op.nid, group: g.id, at: now, by: op.by || null, text: op.text, for: op.for || null, ...(told.length ? { told } : {}) });
       const mine = state.group_notes.filter((n) => n.group === g.id);
       if (mine.length > NOTES_KEPT) {
         const drop = new Set(mine.slice(0, mine.length - NOTES_KEPT));
         state.group_notes = state.group_notes.filter((n) => !drop.has(n));
       }
-      ev(g.id, "note", `${byName(state, op.by)} left a note${op.for && op.for_label ? `, mostly for ${op.for_label}` : ""}: ${line(op.text, 400)}`, op.by?.post || null);
+      const said = told.length ? `sent every thread in the group a message` : `left a note${op.for && op.for_label ? `, mostly for ${op.for_label}` : ""}`;
+      groupEvent(state, g.id, { seq: op.seq, at: now, post: op.by?.post || null, kind: "note", text: `${byName(state, op.by)} ${said}: ${line(op.text, 400)}`, told });
       break;
     }
     case "group.note.remove": {
@@ -255,6 +265,30 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
       }
       g.wips = [...(g.wips || []), { id: w.id, kind: w.kind, title: w.title, ref: w.ref, repo: w.repo, url: w.url || null, at: now, by: op.by || null }].slice(-WIPS_KEPT);
       ev(g.id, "wip", `${who} put ${wipName(w)} in the group.`, op.by?.post || null);
+      break;
+    }
+    case "group.item": {
+      // A page or a note goes in the group, out of any other it was in, or comes out of it (`remove`).
+      if (!g || !op.id || (op.kind !== "page" && op.kind !== "note")) break;
+      const key = op.kind === "page" ? "pages" : "docs";
+      const who = byName(state, op.by);
+      const has = (x: Group) => (x[key] || []).some((y) => y.id === op.id);
+      if (op.remove) {
+        const was = (g[key] || []).find((y) => y.id === op.id);
+        if (!was) break;
+        g[key] = g[key].filter((y) => y !== was);
+        ev(g.id, op.kind, `${who} took ${itemName(op.kind, was)} out of the group.`, op.by?.post || null);
+        break;
+      }
+      if (has(g)) break;
+      const it: GroupItem = { id: op.id, title: line(op.title || op.id, 120), at: now, by: op.by || null };
+      for (const x of Object.values(state.groups)) {
+        if (x.id === g.id || !has(x)) continue;
+        x[key] = x[key].filter((y) => y.id !== op.id);
+        groupEvent(state, x.id, { seq: op.seq, at: now, post: op.by?.post || null, kind: op.kind, text: `${who} moved ${itemName(op.kind, it)} to the group "${g.name}".` });
+      }
+      g[key] = [...(g[key] || []), it].slice(-ITEMS_KEPT);
+      ev(g.id, op.kind, `${who} put ${itemName(op.kind, it)} in the group.`, op.by?.post || null);
       break;
     }
     case "group.archive": {
@@ -331,6 +365,9 @@ const titleOf = (s: Pick<Thread, "title" | "ai_title" | "prompt">): string => s.
 // WIP "Cut the cloud bill" (3 pull requests and a branch)'.
 const wipName = (w: WipGiven): string => (w.kind === "set" ? `the WIP "${line(w.title, 90)}"${w.ref && w.ref !== w.id ? ` (${line(w.ref, 90)})` : ""}` : w.kind === "pr" ? `pull request ${w.ref} "${line(w.title, 90)}"${w.url ? ` (${w.url})` : ""}` : `the branch ${w.ref}${w.repo ? ` in ${w.repo}` : ""}${w.title && w.title !== w.ref ? ` ("${line(w.title, 90)}")` : ""}`);
 
+// A page or a note, in a few words, with its id (what ab_page_read and ab_note_read take): 'the page "Spend" (spend)'.
+const itemName = (kind: "page" | "note", it: Pick<GroupItem, "id" | "title">): string => `the ${kind} "${line(it.title || it.id, 90)}" (${it.id})`;
+
 // What a post in a group did that the others should hear, from one of its machine's ops: a result, a question
 // waiting on you, finishing. `who`: the post's name ("heron (Codex)"). -> { kind, text } or null.
 // `op`: one of a machine's ops (store.ts).
@@ -372,6 +409,13 @@ export function filesOf(state: Pick<State, "group_files">, gid: string): GroupFi
 export const notesOf = (state: Pick<State, "group_notes">, gid: string): GroupNote[] => state.group_notes.filter((n) => n.group === gid);
 // The WIP its owner put in it, newest last. The page lists the ones its posts work on too; they know their own.
 export const wipsOf = (state: Pick<State, "groups">, gid: string): GroupWip[] => state.groups[gid]?.wips || [];
+// The pages and notes its owner put in it, newest last, each with its title now when the store has it (one archived
+// since isn't told).
+export function itemsOf(state: GroupRead, gid: string, kind: "page" | "note"): GroupItem[] {
+  const g = state.groups[gid];
+  const now = kind === "page" ? state.pages : state.notes;
+  return ((kind === "page" ? g?.pages : g?.docs) || []).filter((it) => !now?.[it.id]?.archived).map((it) => ({ ...it, title: now?.[it.id]?.title || it.title }));
+}
 export const postsIn = (state: Pick<State, "sessions">, gid: string): Session[] => Object.values(state.sessions).filter((s) => s.group === gid);
 
 // What a post in a group hasn't been told yet: lines from its group's feed after the last one it saw, but none
@@ -383,7 +427,7 @@ export function newsFor(state: Pick<State, "sessions" | "groups" | "group_events
   const all = state.group_events.filter((e) => e.group === g.id && e.seq > (s.group_seen || 0));
   if (!all.length) return null;
   const upto = all.at(-1).seq;
-  const lines = all.filter((e) => e.post !== post).map((e) => e.text);
+  const lines = all.filter((e) => e.post !== post && !e.told?.includes(post)).map((e) => e.text);
   if (!lines.length) return { upto, text: null };
   const shown = lines.slice(-NEWS_MAX);
   const more = lines.length - shown.length;
@@ -464,11 +508,15 @@ export function groupBlock(state: GroupRead, post: string, f: GroupReader): stri
   const brief = String(g.brief || "").trim();
   if (brief) out.push(`The group's brief${g.brief_by?.user ? `, from ${g.brief_by.user}` : ""}:`, indent(brief.length > 2000 ? `${brief.slice(0, 1999)}…` : brief));
   out.push(shown.length ? `The other threads in it:\n${shown.map((x) => `  ${postLine(state, x, person, f)}`).join("\n")}${others.length > shown.length ? `\n  and ${plural(others.length - shown.length, "more")}: ab_group_read lists them` : ""}` : "No other threads in it yet.");
-  if (notes.length) out.push(`Notes:\n${notes.map((n) => `  ${noteLine(state, n)}`).join("\n")}`);
+  if (notes.length) out.push(`Messages sent to every thread in it:\n${notes.map((n) => `  ${noteLine(state, n)}`).join("\n")}`);
   const tasks = ownersPost(f) ? tasksOf(state, g.id) : [];
   if (tasks.length) out.push(`The group's tasks (${tasks.length} open, in ${person}'s order):\n${tasks.slice(0, 8).map((t) => `  ${taskLine(state, t)}`).join("\n")}${tasks.length > 8 ? `\n  and ${plural(tasks.length - 8, "more")}: ab_tasks lists them` : ""}\nTick one off with ab_tasks once it's really done.`);
   const ws = wipsOf(state, g.id);
   if (ws.length) out.push(`The branches and pull requests ${f.owner || person} put in the group:\n${ws.slice(-8).map((w) => `  ${wipName(w)}`).join("\n")}${ws.length > 8 ? `\n  and ${plural(ws.length - 8, "more")}: ab_group_read lists them` : ""}`);
+  const pages = ownersPost(f) ? itemsOf(state, g.id, "page") : [];
+  if (pages.length) out.push(`The group's pages, by id (ab_page_read reads one):\n${pages.slice(-8).map((it) => `  ${it.id}: "${line(it.title, 90)}"`).join("\n")}${pages.length > 8 ? `\n  and ${plural(pages.length - 8, "more")}: ab_group_read lists them` : ""}`);
+  const docs = ownersPost(f) ? itemsOf(state, g.id, "note") : [];
+  if (docs.length) out.push(`The group's notes, by id (ab_note_read reads one):\n${docs.slice(-8).map((it) => `  ${it.id}: "${line(it.title, 90)}"`).join("\n")}${docs.length > 8 ? `\n  and ${plural(docs.length - 8, "more")}: ab_group_read lists them` : ""}`);
   const where = f.folder ? `are in ${f.dir}: read and write them there${f.tools ? " (or with ab_group_read and ab_group_write)" : ""}` : f.tools ? `are read with ab_group_read and written with ab_group_write` : `are kept on agentbook`;
   out.push(`The group's files (${files.length}${files.length ? `: ${files.slice(0, 8).map((x) => x.path).join(", ")}${files.length > 8 ? ", …" : ""}` : ""}) ${where}. Every change is kept as a version.`);
   if (f.tools) out.push(`ab_group_read reads the group, another thread in it, or a file. To tell the others something, say it in your results (ab_update) or write it in a file: they hear about both.`);
@@ -489,7 +537,7 @@ export function groupOverview(state: GroupRead, post: string, f: GroupReader): s
   out.push(g.brief?.trim() ? `Brief${g.brief_by?.user ? ` (from ${g.brief_by.user}, ${ago(g.brief_at)})` : ""}:\n${indent(g.brief.trim())}` : "No brief yet.", "");
   out.push(`Other threads (${others.length}):`, ...(others.length ? others.slice(0, 30).map((x) => `  ${postLine(state, x, person, f)}`) : ["  none yet"]));
   if (others.length) out.push('  Read one with ab_group_read({ thread: "<its name>" }).');
-  out.push("", `Notes (${notesOf(state, g.id).length}):`, ...(notesOf(state, g.id).slice(-20).map((n) => `  ${noteLine(state, n)}`) || []));
+  out.push("", `Messages sent to every thread (${notesOf(state, g.id).length}):`, ...(notesOf(state, g.id).slice(-20).map((n) => `  ${noteLine(state, n)}`) || []));
   if (!notesOf(state, g.id).length) out.push("  none yet");
   if (ownersPost(f)) {
     const tasks = tasksOf(state, g.id);
@@ -497,6 +545,12 @@ export function groupOverview(state: GroupRead, post: string, f: GroupReader): s
   }
   const ws = wipsOf(state, g.id);
   out.push("", `WIP ${f.owner || person} put in it (${ws.length}):`, ...(ws.length ? ws.map((w) => `  ${wipName(w)}`) : ["  none yet"]));
+  if (ownersPost(f)) {
+    for (const kind of ["page", "note"] as const) {
+      const list = itemsOf(state, g.id, kind);
+      out.push("", `${kind === "page" ? "Pages" : "Notes"} (${list.length})${list.length ? `, by id (${kind === "page" ? "ab_page_read" : "ab_note_read"} reads one)` : ""}:`, ...(list.length ? list.map((it) => `  ${it.id}: "${line(it.title, 90)}"`) : ["  none yet"]));
+    }
+  }
   out.push("", `Files (${files.length})${f.dir ? `, in ${f.dir}` : ""}:`);
   for (const x of files.slice(0, 60)) out.push(`  ${x.path}  v${x.v}, ${x.size} bytes, ${ago(x.at)} by ${byName(state, x.by)}`);
   if (!files.length) out.push("  none yet");

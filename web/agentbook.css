@@ -2435,6 +2435,9 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .gwips .m { color: var(--ink-3); font: 500 0.71875rem var(--mono); white-space: nowrap; }
 .gwips .is-gone .t { color: var(--ink-3); }
 .gwips .is-gone .wip-dot { color: var(--ink-3); }
+.gi-ico { display: grid; place-items: center; width: 14px; height: 14px; font-size: 0.8125rem; line-height: 1; }
+.gwips .is-gone .gi-ico { opacity: 0.55; }
+.find-list .fb-row .gi-ico { margin-top: 2px; }
 .gwips .icon-btn { flex: none; width: 26px; height: 26px; border-radius: 8px; color: var(--ink-3); visibility: hidden; }
 .gwips .icon-btn svg.i { width: 14px; height: 14px; }
 .gwips li:hover .icon-btn, .gwips .icon-btn:focus-visible { visibility: visible; }

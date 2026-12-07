@@ -201,7 +201,7 @@ export function NewGroupForm({ post: postId = null }: { post?: string | null }) 
 function groupVisText(g: GroupRow & { in?: boolean }) {
   if (g.archived) return "It's archived: its threads don't hear from it.";
   const people = groupPeople(g).length;
-  if (g.in && !groupMine(g)) return `@${g.owner}'s group, and you're in it: you see every thread in it, and add yours, notes and files.`;
+  if (g.in && !groupMine(g)) return `@${g.owner}'s group, and you're in it: you see every thread in it, and add yours, broadcasts and files.`;
   if (!groupMine(g)) return `@${g.owner}'s group. You see its brief, its files, and the threads in it you'd see anyway.`;
   const with_ = people ? `You and ${people} ${people === 1 ? "person" : "people"} in it see every thread in it` : "Only you see it";
   return groupPublic(g) ? `${people ? `${with_}. ` : ""}Your contacts see its brief, its files, and the threads in it that are public. Only you change who's in it.` : `${with_}. Every thread in it sees the others, and its files.`;

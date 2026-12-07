@@ -2,7 +2,8 @@
 // Groups: a space many agents share. Threads in a group are told about it (its brief, the other threads in it,
 // its notes and files) when they start, and hear what changed in it with the next message they get anyway, never
 // on their own. Its files are a folder every agent in it writes, each change a version, credited to whoever made
-// it. Its owner's tasks and WIP (branches, pull requests) can be in it, and its threads are told them. It's private,
+// it. Its owner's tasks, WIP (branches, pull requests), pages and notes can be in it, and its threads are told them.
+// Broadcast sends a message to every thread in it, which isn't told it again as news. It's private,
 // or public like a page: others see
 // what it is and its files, and only the threads in it they'd see anyway. It all survives a restart.
 // Run: node test/groups.ts
@@ -225,6 +226,34 @@ try {
   await owner.post(`/api/groups/${id}/wips`, { wip: { id: "0a1b2c3d4e5f" }, remove: true });
   check((await owner.get(`/api/groups/${id}`)).wips?.length === 1 && /oscar took the branch fix-sync in erp-sync \("Retry the sync"\) out of the group/.test(await prompted(osprey)), "one taken out is gone, and its threads hear so, by what it was");
 
+  // ---------- Broadcast ----------
+  await prompted(osprey);
+  await prompted(heron);
+  const sent = await owner.post("/api/sessions/sess-a/messages", { text: "Freeze main at 5pm.", broadcast: id });
+  const got = ((await osprey.get("/events?ack=1")).events || []).map((e) => e.event);
+  check(sent.status === 200 && got.some((e) => e.type === "message" && e.text?.startsWith("Freeze main at 5pm.") && e.text.includes('oscar sent this message to every thread in the group "agentbook 0.4", not only this one.')), "a broadcast reaches a thread as a message, and its agent is told it went to the whole group");
+  const bc = await owner.post(`/api/groups/${id}/notes`, { text: "Freeze main at 5pm.", told: ["sess-a", "sess-zzz"] });
+  check(bc.status === 200 && (await owner.get(`/api/groups/${id}`)).notes?.[0]?.told?.join() === "sess-a" && bc.reaches?.includes("heron") && !bc.reaches?.includes("osprey"), "it's kept in the group, naming the threads it went to (only ones in it)");
+  check(!/Freeze main/.test(await prompted(osprey)) && /oscar sent every thread in the group a message: Freeze main at 5pm\./.test(await prompted(heron)), "a thread it went to isn't told it again; the others hear it with their next message");
+
+  // ---------- its pages and notes ----------
+  const pg = await owner.post("/api/pages", { title: "Release dashboard" });
+  const nt = await owner.post("/api/notes", { title: "Release checklist" });
+  check((await owner.post(`/api/groups/${id}/items`, { kind: "page", id: pg.id })).status === 200 && (await owner.post(`/api/groups/${id}/items`, { kind: "note", id: nt.id })).status === 200, "its owner puts a page and a note of theirs in it");
+  const withThings = await owner.get(`/api/groups/${id}`);
+  check(withThings.pages?.[0]?.id === pg.id && withThings.docs?.[0]?.id === nt.id && ((await stateOf(owner.get)).groups || []).find((x) => x.id === id)?.pages?.length === 1, "and the group has them, on its page and in the chrome");
+  const ctx = (await osprey.get("/context")).text || "";
+  check(ctx.includes(`The group's pages, by id (ab_page_read reads one):\n  ${pg.id}: "Release dashboard"`) && ctx.includes(`The group's notes, by id (ab_note_read reads one):\n  ${nt.id}: "Release checklist"`), "a thread in the group is told them, by id");
+  check((await prompted(osprey)).includes(`oscar put the page "Release dashboard" (${pg.id}) in the group.`), "and hears when one is put in it");
+  check(new RegExp(`Pages \\(1\\), by id[^\\n]*\\n  ${pg.id}: "Release dashboard"`).test((await osprey.get("/group")).text || ""), "ab_group_read lists them");
+  check((await alice.post(`/api/groups/${id}/items`, { kind: "page", id: pg.id })).status === 404 && (await owner.post(`/api/groups/${id}/items`, { kind: "page", id: "no-such-page" })).status === 404 && (await owner.post(`/api/groups/${id}/items`, { kind: "file", id: pg.id })).status === 400, "nobody else puts one in it, nor one that isn't there");
+  await owner.post(`/api/groups/${id}/visibility`, { visibility: "public" });
+  const peek2 = await alice.get(`/api/groups/${id}`);
+  check(peek2.status === 200 && !("pages" in peek2) && !("docs" in peek2), "someone who sees it public doesn't see its pages or notes");
+  await owner.post(`/api/groups/${id}/visibility`, { visibility: "private" });
+  await owner.post(`/api/groups/${id}/items`, { kind: "note", id: nt.id, remove: true });
+  check(!(await owner.get(`/api/groups/${id}`)).docs?.length && (await prompted(osprey)).includes(`oscar took the note "Release checklist" (${nt.id}) out of the group.`), "one taken out is gone, and its threads hear so");
+
   // ---------- starting a thread in it ----------
   // In a workspace, it gets the group's folder with --add-dir, which Claude Code refuses when it doesn't trust it. Before
   // the start below, nothing has trusted it yet.
@@ -259,6 +288,9 @@ try {
   await owner.post("/api/groups/reliability/wips", { wip: pr });
   check(!(await owner.get(`/api/groups/${id}`)).wips?.length && (await owner.get("/api/groups/reliability")).wips?.[0]?.id === "ws1-pr61" && /oscar put pull request #61/.test(await prompted(osprey)) && (await owner.get(`/api/groups/${id}`)).events?.some((e) => /moved pull request #61 "Tasks in a sheet on phones" \(https:[^)]*\) to the group "Reliability"/.test(e.text)), "and so is a WIP: put in another, it moves, and the one it left says where");
 
+  await owner.post("/api/groups/reliability/items", { kind: "page", id: pg.id });
+  check(!(await owner.get(`/api/groups/${id}`)).pages?.length && (await owner.get("/api/groups/reliability")).pages?.[0]?.id === pg.id && (await owner.get(`/api/groups/${id}`)).events?.some((e) => e.text === `oscar moved the page "Release dashboard" (${pg.id}) to the group "Reliability".`), "and so is a page: put in another, it moves, and the one it left says where");
+
   // ---------- an agent puts a thread in one (ab_group_add) ----------
   // heron is in no group now; osprey and gull are in Reliability.
   const which = await heron.post("/group/threads", {});
@@ -281,10 +313,11 @@ try {
   await stop();
   await start();
   const back = await owner.get(`/api/groups/${id}`);
-  check(back.name === "agentbook 0.4" && back.notes?.length === 1 && back.file_list?.some((f) => f.path === "notes/plan.md" && f.v === 3) && back.events?.length > 3, "groups, their notes, files and what happened survive a restart");
+  check(back.name === "agentbook 0.4" && back.notes?.length === 2 && back.file_list?.some((f) => f.path === "notes/plan.md" && f.v === 3) && back.events?.length > 3, "groups, their notes, files and what happened survive a restart");
   check(((await owner.get(`/api/groups/${id}/versions?path=notes/plan.md`)).versions || []).length === 3, "and every version");
   check((await stateOf(owner.get)).sessions.find((s) => s.id === "sess-a")?.group === "reliability" && /This thread is in the group "Reliability"/.test((await osprey.get("/context")).text || ""), "and which group each thread is in");
   check((await owner.get("/api/groups/reliability")).wips?.map((w) => w.id).join() === "ws1-pr61", "and which WIP");
+  check((await owner.get("/api/groups/reliability")).pages?.map((w) => w.id).join() === pg.id, "and which pages");
 } finally {
   await stop().catch(() => {});
   fs.rmSync(HOME, { recursive: true, force: true });

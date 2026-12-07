@@ -254,13 +254,13 @@ export function GroupMembers({ g }: { g: GroupRow }) {
             <li>
               <Icon name="comment" />
               <span>
-                <b>Hear what changed</b> in it with the next message each thread gets: results, files, notes. Nothing wakes a thread just for that.
+                <b>Hear what changed</b> in it with the next message each thread gets: results, files, broadcasts. Nothing wakes a thread just for that.
               </span>
             </li>
             <li>
               <Icon name="plus" />
               <span>
-                <b>People add their own</b> threads and agents, notes and files, and edit its brief. Who's in it, who sees it, its tasks and WIP are {mine ? "yours" : `@${g.owner}'s`}.
+                <b>People add their own</b> threads and agents, broadcasts and files, and edit its brief. Who's in it, who sees it, its tasks, WIP, pages and notes are {mine ? "yours" : `@${g.owner}'s`}.
               </span>
             </li>
             <li>
@@ -369,7 +369,7 @@ export function GroupBrief({ g, d }: { g: GroupRow; d: GroupView | null }) {
         {mine ? (
           <section className="card box">
             <h3>{g.archived ? "Archived" : "Archive the group"}</h3>
-            <p className="muted">{g.archived ? "Its threads don't hear from it, and nothing new goes in. Bring it back to pick up where it was." : "Its threads keep going and stop hearing from it. The group, its notes and its files stay, under Groups."}</p>
+            <p className="muted">{g.archived ? "Its threads don't hear from it, and nothing new goes in. Bring it back to pick up where it was." : "Its threads keep going and stop hearing from it. The group, its broadcasts and its files stay, under Groups."}</p>
             <button className="btn btn--line" type="button" onClick={archive}>
               <Icon name="archive" />
               {g.archived ? "Bring it back" : "Archive"}
@@ -386,13 +386,13 @@ export function GroupBrief({ g, d }: { g: GroupRow; d: GroupView | null }) {
             <p className="ctx-h">Then, with each message it gets: what changed in the group</p>
             <pre className="ctx">{told?.news ? `From the group "${g.name}" since your last turn:\n${told.news}` : "Nothing has happened in it yet."}</pre>
             <p className="muted ctx-note">
-              Results, files, your notes and the brief: never another thread's steps. agentbook never wakes a thread just to tell it this. Its tools: <code>ab_group_read</code> reads the group, a thread in it, or a file; <code>ab_group_write</code> writes a file.
+              Results, files, your broadcasts and the brief: never another thread's steps. agentbook never wakes a thread just to tell it this. Its tools: <code>ab_group_read</code> reads the group, a thread in it, or a file; <code>ab_group_write</code> writes a file.
             </p>
           </section>
         ) : (
           <section className="card box">
             <h3>What a thread in it is told</h3>
-            <p className="muted">The brief, who's in it, the other threads in it and where each stands, the latest notes and its files, when it starts and after compacting; then what changed in it, with each message it gets. Never another thread's steps.</p>
+            <p className="muted">The brief, who's in it, the other threads in it and where each stands, the latest broadcasts, its pages, notes and files, when it starts and after compacting; then what changed in it, with each message it gets. Never another thread's steps.</p>
           </section>
         )}
       </div>

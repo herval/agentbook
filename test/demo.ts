@@ -1356,6 +1356,10 @@ await post(`${finch}/updates`, { text: "Cut 4,213 lines of dead code and its tes
 // Its tasks: yours, in the group, told to its threads.
 await post("/api/tasks", { text: "Ask security before the SIEM sinks go", note: "osprey's PR waits for their OK", group: cleanup.id });
 await post("/api/tasks", { text: "Decide whether core-api keeps its contract tests", group: cleanup.id, agent: "claude" });
+// Its pages and notes: yours, put in it, told to its threads.
+await post(`/api/groups/${cleanup.id}/items`, { kind: "page", id: rel.id });
+const keeps = await post("/api/notes", { title: "What platform keeps", emoji: "🧭", text: "- The contract tests in core-api, until the v3 cutover\n- Audit logs, 400 days\n" });
+await post(`/api/groups/${cleanup.id}/items`, { kind: "note", id: keeps.id });
 // A public one: anyone signed in sees it, and the threads in it that are public.
 const release = await post("/api/groups", { name: "dashy 0.4", emoji: "🚀", visibility: "public", brief: "Ship dashy 0.4 by Tuesday: the composer's options on one line, and a green smoke test.\n- Land on main; rebase over each other, never force-push.", agents: ["claude"] });
 for (const [label, proc] of [["quail", "demo-quail"], ["kite", "demo-kite"], ["swift", "demo-swift"]]) await post(`/api/groups/${release.id}/threads`, { post: threadId(label, proc) });

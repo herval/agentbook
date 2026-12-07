@@ -259,6 +259,9 @@ export function groupFor<G extends GroupView>(g: G, { owner, ownerName, person =
       members: (g.members || []).filter((m) => (m.agent ? agentShown(m.agent) : !!m.user)).map((m) => pick(m, ["agent", "user", "at"])),
       last_file: g.last_file ? groupFileFor(g.last_file, agentShown, postShown) : null,
       wips: (g.wips || []).map((w) => ({ ...w, by: knownBy(w.by, agentShown, postShown) })),
+      // Its pages and notes are its owner's, as its tasks are.
+      pages: undefined,
+      docs: undefined,
     };
   }
   if (!seenAt(g.visibility, contact) || g.archived) return null;

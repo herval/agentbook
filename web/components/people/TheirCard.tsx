@@ -309,7 +309,7 @@ function GroupOf({ c }: { c: TheirCard }) {
         <Text text={c.text} />
         <ThreadRows c={c} rows={c.threads} />
       </Fold>
-      <p className="their-foot">{[c.members ? plural(c.members, "person", "people") : null, c.notes ? plural(c.notes, "note") : null].filter(Boolean).join(" · ")}</p>
+      <p className="their-foot">{[c.members ? plural(c.members, "person", "people") : null, c.notes ? plural(c.notes, "broadcast") : null].filter(Boolean).join(" · ")}</p>
     </>
   );
 }

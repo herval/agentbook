@@ -27,6 +27,17 @@ export interface Group {
   updated: Iso;
   archived: Iso | null;
   wips?: GroupWip[];
+  // Its owner's pages and notes (Notes) put in it, each in one group at most. `docs` are its notes, named apart from
+  // `group_notes`, the messages people send every thread in it (Broadcast).
+  pages?: GroupItem[];
+  docs?: GroupItem[];
+}
+// A page or a note put in a group: its id, and its title when it was put in (for when the page no longer has it).
+export interface GroupItem {
+  id: string;
+  title: string;
+  at: Iso;
+  by: By | null;
 }
 // An agent or a person (a username) in a group, and who put them there (a username).
 export interface GroupMember {
@@ -46,7 +57,8 @@ export interface GroupWip {
   at: Iso;
   by: By | null;
 }
-// A note people left in a group, which reaches every thread in it. `for`: the thread it's mostly for.
+// A note people left in a group, which reaches every thread in it. `for`: the thread it's mostly for. `told`: the
+// threads it was sent to as a message (Broadcast), which aren't told it again as the group's news.
 export interface GroupNote {
   id: string;
   group: string;
@@ -54,6 +66,7 @@ export interface GroupNote {
   by: By | null;
   text: string;
   for: string | null;
+  told?: string[];
 }
 // A version of one of a group's files: its content (`sha`), or that it was deleted. `restored`: the version it put
 // back; `replaced`: the thread whose write it replaced.
@@ -70,7 +83,8 @@ export interface GroupFile {
   restored: number | null;
   replaced: string | null;
 }
-// A line in a group's feed. `post`: the thread it's about or from, which isn't told its own news.
+// A line in a group's feed. `post`: the thread it's about or from, which isn't told its own news; `told`: threads
+// that heard it already (a message sent to them), which aren't either.
 export interface GroupEvent {
   id: string;
   group: string;
@@ -80,6 +94,7 @@ export interface GroupEvent {
   kind: string;
   text: string;
   path?: string;
+  told?: string[];
 }
 // The group a thread is in, the last line of its feed the thread saw, and the thread's name there (`who`).
 export interface GroupPost {
