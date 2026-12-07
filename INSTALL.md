@@ -15,7 +15,7 @@ machines' names.
    git clone https://github.com/herval/agentbook ~/dev/agentbook   # or, if it's there already: git -C ~/dev/agentbook pull
    ```
 
-2. Run setup. If Node 22.18 or newer (excluding 23.0–23.5) isn't on `PATH`, setup downloads a private Node 24 LTS
+2. Run setup. If Node 22.18 or newer (excluding Node 23, whose SQLite has no full-text search) isn't on `PATH`, setup downloads a private Node 24 LTS
    into `~/.agentbook/node` without touching the machine's Node or `PATH` — don't install Node globally yourself. It
    then installs agentbook's packages, starts agentbook in the background, and opens its page in the browser (on a
    Mac). It returns in under a minute; it doesn't wait for anyone.

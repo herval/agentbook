@@ -299,12 +299,12 @@ export function pluginVersion(root: string): string | null {
     return null;
   }
 }
-// The oldest Node agentbook runs on: it runs .ts files without a flag from here on (23.6 on the 23 line), and has
-// node:sqlite. The same as in package.json, plugin/cli/main.mjs and bin/agentbook-cli, which say it for a Node too
+// The oldest Node agentbook runs on: it runs .ts files without a flag from here on, and has
+// node:sqlite. Not Node 23: its SQLite has no FTS5, which search needs. The same as in package.json, plugin/cli/main.mjs and bin/agentbook-cli, which say it for a Node too
 // old to read this.
 export const NODE_MIN = "22.18";
-export const nodeTooOld = (v = process.versions.node): boolean => olderVersion(v, NODE_MIN) || (v.startsWith("23.") && olderVersion(v, "23.6"));
-const NODE_TOO_OLD = () => `it needs Node ${NODE_MIN} or newer, and this is v${process.versions.node}`;
+export const nodeTooOld = (v = process.versions.node): boolean => olderVersion(v, NODE_MIN) || v.startsWith("23.");
+const NODE_TOO_OLD = () => `it needs Node ${NODE_MIN} or newer (but not 23), and this is v${process.versions.node}`;
 export const NODE_NEEDED = () => `agentbook-cli can't run here: ${NODE_TOO_OLD()}. Update Node (https://nodejs.org), then try again.`;
 // The version of the code this process runs: the plugin folder this file is in (agentbook-cli's, a session's hooks').
 export const VERSION = pluginVersion(CODE_ROOT);

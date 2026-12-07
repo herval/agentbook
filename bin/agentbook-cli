@@ -22,7 +22,7 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="${PATH:+$PATH:}$HOME/.loca
 # Here, as no Node can't say it at all (plugin/cli/main.mjs says it for one too old).
 node_ok() {
   case "$1" in
-    ""|v[0-9].*|v1[0-9].*|v2[01].*|v22.[0-9].*|v22.1[0-7].*|v23.[0-5].*) return 1 ;;
+    ""|v[0-9].*|v1[0-9].*|v2[01].*|v22.[0-9].*|v22.1[0-7].*|v23.*) return 1 ;;
     v*) return 0 ;;
     *) return 1 ;;
   esac
@@ -34,10 +34,10 @@ if ! node_ok "$node"; then
   if [ -x "$priv" ] && node_ok "$("$priv" -v 2>/dev/null)"; then
     node_bin="$priv"
   elif [ -z "$node" ]; then
-    echo "agentbook-cli needs Node 22.18 or newer, and there's no node on this PATH. Run bin/agentbook setup or install Node (https://nodejs.org), then try again." >&2
+    echo "agentbook-cli needs Node 22.18 or newer (but not 23), and there's no node on this PATH. Run bin/agentbook setup or install Node (https://nodejs.org), then try again." >&2
     exit 1
   else
-    echo "agentbook-cli needs Node 22.18 or newer, and this is $node. Run bin/agentbook setup or update Node (https://nodejs.org), then try again." >&2
+    echo "agentbook-cli needs Node 22.18 or newer (but not 23), and this is $node. Run bin/agentbook setup or update Node (https://nodejs.org), then try again." >&2
     exit 1
   fi
 fi

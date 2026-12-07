@@ -228,7 +228,7 @@ const quietly = (fn) => {
 }
 
 // ---------- Node ----------
-check(["20.11.0", "22.12.0", "22.17.1", "22.5.1", "23.5.0", "18.20.4"].every((v) => nodeTooOld(v)) && !["22.18.0", "22.22.3", "23.6.0", "24.1.0", "25.0.0"].some((v) => nodeTooOld(v)), "which versions are too old");
+check(["20.11.0", "22.12.0", "22.17.1", "22.5.1", "23.5.0", "23.6.0", "23.10.0", "18.20.4"].every((v) => nodeTooOld(v)) && !["22.18.0", "22.22.3", "24.1.0", "25.0.0"].some((v) => nodeTooOld(v)), "which versions are too old");
 
 const PORT = await freePort(6600, 20);
 const person = path.join(BASE, "person");
@@ -251,7 +251,7 @@ const old = ["--import", pathToFileURL(OLD).href];
 {
   const home = path.join(BASE, "old-home");
   const r = run([...old, main, "run"], envFor(home));
-  check(r.status === 1 && /needs Node 22\.18 or newer, and this is v20\.11\.0/.test(r.stderr) && !/\n\s+at /.test(r.stderr), `the daemon says what it needs, with no stack (${r.status})`);
+  check(r.status === 1 && /needs Node 22\.18 or newer \(but not 23\), and this is v20\.11\.0/.test(r.stderr) && !/\n\s+at /.test(r.stderr), `the daemon says what it needs, with no stack (${r.status})`);
   check(!fs.existsSync(path.join(home, "cli")), "and touches no data");
   const c = run([...old, main, "status"], envFor(home));
   check(c.status === 1 && /needs Node 22\.18/.test(c.stderr), "so does a command");
@@ -263,7 +263,7 @@ const old = ["--import", pathToFileURL(OLD).href];
       return null;
     }
   })();
-  check(h.status === 0 && said?.hookEventName === "SessionStart" && /needs Node 22\.18 or newer, and this is v20\.11\.0/.test(said.additionalContext), "a session is told, and goes on");
+  check(h.status === 0 && said?.hookEventName === "SessionStart" && /needs Node 22\.18 or newer \(but not 23\), and this is v20\.11\.0/.test(said.additionalContext), "a session is told, and goes on");
 }
 
 // bin/agentbook-cli, before any of its Node runs. `dirname` is all it needs from PATH.
@@ -275,17 +275,17 @@ const old = ["--import", pathToFileURL(OLD).href];
   const bin = path.join(REPO, "bin", "agentbook-cli");
   const sh = (env?: Record<string, string>) => spawnSync("/bin/sh", [bin, "status"], { env: { ...envFor(path.join(BASE, "sh-home")), PATH: fake, ...env }, encoding: "utf8", timeout: 10000 });
   const none = sh();
-  check(none.status === 1 && /needs Node 22\.18 or newer, and there's no node on this PATH/.test(none.stderr), "with no node at all, bin/agentbook-cli says so");
+  check(none.status === 1 && /needs Node 22\.18 or newer \(but not 23\), and there's no node on this PATH/.test(none.stderr), "with no node at all, bin/agentbook-cli says so");
   const faked = path.join(BASE, "fake-node");
   fs.mkdirSync(faked);
   fs.symlinkSync(dirname, path.join(faked, "dirname"));
   fs.writeFileSync(path.join(faked, "node"), `#!/bin/sh\nif [ "$1" = "-v" ]; then echo "$FAKE_NODE"; else echo ran; fi\n`, { mode: 0o755 });
   const on = (v) => sh({ PATH: faked, FAKE_NODE: v });
-  for (const v of ["v8.17.0", "v18.20.4", "v20.11.0", "v21.7.3", "v22.5.1", "v22.12.0", "v22.17.1", "v23.3.0", "v23.5.0"]) {
+  for (const v of ["v8.17.0", "v18.20.4", "v20.11.0", "v21.7.3", "v22.5.1", "v22.12.0", "v22.17.1", "v23.3.0", "v23.5.0", "v23.6.0", "v23.10.0"]) {
     const r = on(v);
     check(r.status === 1 && r.stderr.includes(`and this is ${v}`) && r.stdout !== "ran\n", `${v} is refused there`);
   }
-  for (const v of ["v22.18.0", "v22.22.3", "v23.6.0", "v24.1.0", "v30.0.0"]) check(on(v).stdout === "ran\n", `${v} runs`);
+  for (const v of ["v22.18.0", "v22.22.3", "v24.1.0", "v30.0.0"]) check(on(v).stdout === "ran\n", `${v} runs`);
 }
 
 // hooks.json's command, as a shell runs it.
