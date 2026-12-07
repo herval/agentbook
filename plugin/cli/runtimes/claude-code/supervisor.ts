@@ -159,7 +159,10 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
   const SLEEP_AFTER_MS = Number(process.env.AGENTBOOK_SLEEP_AFTER_MIN ?? 30) * 60e3;
   const MAX_AWAKE = Number(process.env.AGENTBOOK_MAX_AWAKE ?? 6);
   const SLEEP_GRACE_MS = Number(process.env.AGENTBOOK_SLEEP_GRACE_SEC ?? 120) * 1e3;
-  const idleSince = (s: Session) => Date.parse(s.turn_ended || s.updated || s.started) || 0;
+  // Since its last turn ended, or it was woken since: one woken with your message isn't idle since the turn before,
+  // which would put it to sleep between its prompt's hook saying the prompt came and saying its turn started.
+  const wokenAt = (s: Session) => Math.max(0, ...Object.values(state.launches).filter((l) => l.resume && l.post === s.id).map((l) => Date.parse(l.at) || 0));
+  const idleSince = (s: Session) => Math.max(Date.parse(s.turn_ended || s.updated || s.started) || 0, wokenAt(s));
   const span = (ms) => (ms >= 90 * 60e3 ? `${Math.round(ms / 3600e3)} hours` : ms >= 90e3 ? `${Math.round(ms / 60e3)} minutes` : "a minute");
   async function sleepIdle() {
     const awake = Object.values(state.sessions).filter((s) => s.state !== "done" && !s.asleep && !sleeping.has(s.id) && mine(s) && claude.background(s.session_id) && claude.running(claude.info(s.session_id)));
