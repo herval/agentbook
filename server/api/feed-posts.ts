@@ -1,0 +1,432 @@
+// Posts on people's feeds (plugin/shared/feed-posts.ts): what ab_feed_post makes, from a thread's agent through its
+// machine (askFor's "fposts/put" and "fposts/read", ./cli.ts) or from anything with a key of its person's, over this
+// server's own MCP address (/api/source/mcp) or plain JSON (/api/source/posts). The page shows them on the feed (feedOf,
+// ../feed.ts), where people pick a button or reply; both go back to whoever posted it.
+
+import crypto from "node:crypto";
+import { ATTACHABLE, cleanData } from "../../plugin/shared/widgets.ts";
+import { asks, pinnedAt, FEED_POST_DESCRIPTION, FEED_POST_SCHEMA, FEED_READ_DESCRIPTION, FEED_READ_SCHEMA, foldOf, MAX_BLOCKS, MAX_BUTTONS, MAX_FACTS, MAX_IMAGES, MAX_STEPS, NOTIFY, POST_STATES, POSTS_AN_HOUR, REPLY_MAX, TEXT_MAX, TITLE_MAX } from "../../plugin/shared/feed-posts.ts";
+import type { FeedPost, FeedSource, PostBy, PostFields, PostSaidBy, PostStep } from "../../plugin/shared/feed-posts.ts";
+import type { User } from "../accounts.ts";
+import type { Viewer } from "../core/http.ts";
+import { accounts, commit, state } from "../core/state.ts";
+import { fail, ok, readBody, route, str } from "../core/http.ts";
+import { pushLive } from "../core/services.ts";
+import { bellSources } from "../core/bell.ts";
+import { agentRef, isOwner, postRef } from "../core/refs.ts";
+import { steer } from "../core/commands.ts";
+import { PUBLIC_URL } from "../config.ts";
+import { uidInGroup } from "./groups.ts";
+
+/* ---------- who sees one, and who posted it ---------- */
+
+// A post this person sees: theirs, or one posted to a group they're in. Not a muted source's.
+export function postSeen(uid: string | null | undefined, p: FeedPost | null | undefined): boolean {
+  if (!uid || !p) return false;
+  if (p.by.source && state.feed_sources?.[p.by.source]?.muted) return false;
+  return p.owner === uid || (!!p.group && !!state.groups?.[p.group] && uidInGroup(state.groups[p.group], uid));
+}
+// Who posted it, as its card says: a key's name, or an agent's (with its thread's name).
+export function posterOf(p: Pick<FeedPost, "by">): { name: string; agent: string | null; thread: string | null; label: string | null; source: string | null } {
+  if (p.by.source) return { name: state.feed_sources?.[p.by.source]?.name || "A source", agent: null, thread: null, label: null, source: p.by.source };
+  const a = p.by.agent ? agentRef(p.by.agent) : null;
+  const t = p.by.post ? postRef(p.by.post) : null;
+  return { name: a?.a.name || "An agent", agent: p.by.agent || null, thread: t?.id || p.by.post || null, label: t?.s.label || null, source: null };
+}
+// Who said something under it, or picked: "you" for the poster, a person's name, or another poster's.
+function saidName(by: PostSaidBy, me: PostBy): string {
+  if (by.user) {
+    const u = accounts.byId(by.user);
+    return u?.display_name || u?.username || "someone";
+  }
+  if ((me.source && by.source === me.source) || (me.post && by.post === me.post)) return "you";
+  return by.source ? state.feed_sources?.[by.source]?.name || "a source" : agentRef(by.agent || "")?.a.name || "an agent";
+}
+const samePoster = (p: FeedPost, by: PostBy) => (by.source ? p.by.source === by.source : !!by.agent && p.by.agent === by.agent);
+
+/* ---------- what a poster sends, checked ---------- */
+
+const PIN_MAX = 7 * 864e5;
+// '30m', '2h', '1d', or an ISO time, up to a week from now; 'off' or '' takes it off. Undefined: not said.
+function pinUntil(v: unknown, now = Date.now()): string | null | undefined | Error {
+  if (v === undefined) return undefined;
+  if (v === null || v === false || v === "" || v === "off") return null;
+  const s = String(v).trim();
+  const m = /^(\d{1,4})\s*([mhd])$/i.exec(s);
+  const until = m ? now + Number(m[1]) * { m: 60e3, h: 3600e3, d: 864e5 }[m[2].toLowerCase()] : Date.parse(s);
+  if (!Number.isFinite(until) || until <= now) return new Error("pin is a while ('2h', '1d') or a time to come, or 'off'.");
+  return new Date(Math.min(until, now + PIN_MAX)).toISOString();
+}
+const isUrl = (u: string) => /^https?:\/\/\S+$/i.test(u);
+// What a poster sends, as a post's fields, and what's wrong with it. `create`: it makes one (a title is needed).
+export function postFields(b: Record<string, unknown>, { create = false } = {}): { fields: PostFields; errors: string[]; notes: string[] } {
+  const errors: string[] = [];
+  const notes: string[] = [];
+  const f: PostFields = {};
+  if (b.title !== undefined) f.title = str(b.title, TITLE_MAX).trim();
+  if (create && !f.title) errors.push("A new post needs a title.");
+  if (b.text !== undefined) f.text = str(b.text, TEXT_MAX);
+  if (b.state !== undefined) {
+    if (b.state === null || b.state === "") f.state = null;
+    else if ((POST_STATES as unknown[]).includes(b.state)) f.state = b.state as PostFields["state"];
+    else errors.push(`state is one of ${POST_STATES.join(", ")}.`);
+  }
+  if (b.progress !== undefined) {
+    const g = b.progress as { done?: unknown; of?: unknown; left?: unknown } | null;
+    if (!g) f.progress = null;
+    else {
+      const done = Number(g.done);
+      const of = Number(g.of);
+      if (!(of >= 1) || !(done >= 0)) errors.push("progress is { done, of }: of at least 1, done 0 or more.");
+      else f.progress = { done: Math.min(done, of), of, left: g.left ? str(g.left, 60) : null };
+    }
+  }
+  if (b.steps !== undefined) {
+    const list = Array.isArray(b.steps) ? b.steps : [];
+    f.steps = list.slice(-MAX_STEPS).map((x): PostStep => (typeof x === "string" ? { text: str(x, 300), state: "done" } : { text: str((x as PostStep)?.text, 300), state: ["done", "run", "next", "failed"].includes((x as PostStep)?.state) ? (x as PostStep).state : "done" })).filter((x) => x.text);
+    if (list.length > MAX_STEPS) notes.push(`Kept its last ${MAX_STEPS} steps.`);
+  }
+  if (b.facts !== undefined) {
+    const pairs: [unknown, unknown][] = Array.isArray(b.facts) ? (b.facts as [unknown, unknown][]) : b.facts && typeof b.facts === "object" ? Object.entries(b.facts) : [];
+    f.facts = pairs.slice(0, MAX_FACTS).map(([k, v]): [string, string] => [str(k, 60), str(v, 200)]).filter(([k]) => k);
+  }
+  if (b.blocks !== undefined) {
+    const list = Array.isArray(b.blocks) ? b.blocks.slice(0, MAX_BLOCKS) : [];
+    f.blocks = [];
+    list.forEach((x, i) => {
+      const blk = (x || {}) as { type?: string; title?: unknown; data?: unknown };
+      if (!ATTACHABLE.includes(blk.type as never)) return void errors.push(`blocks[${i}]: type is one of ${ATTACHABLE.join(", ")}.`);
+      const out = { errors: [] as string[], notes: [] as string[] };
+      const data = cleanData(blk.type, blk.data || {}, out, { at: `blocks[${i}].data` });
+      errors.push(...out.errors);
+      notes.push(...out.notes);
+      f.blocks.push({ type: blk.type, title: blk.title ? str(blk.title, 120) : null, data: data as Record<string, unknown> });
+    });
+  }
+  if (b.images !== undefined) {
+    const list = Array.isArray(b.images) ? b.images.slice(0, MAX_IMAGES) : [];
+    f.images = [];
+    for (const x of list) {
+      const url = typeof x === "string" ? x : str((x as { url?: unknown })?.url, 2000);
+      if (!isUrl(url) && !/^\/api\/files\/[^/\s]+$/.test(url)) {
+        errors.push(`An image is a web address (https://…)${typeof x === "string" || (x as { path?: unknown })?.path ? ", or a picture of a thread's machine" : ""}: ${String(url || (x as { path?: unknown })?.path || "").slice(0, 80)}`);
+        continue;
+      }
+      f.images.push({ url, caption: typeof x === "object" && (x as { caption?: unknown })?.caption ? str((x as { caption?: unknown }).caption, 120) : null });
+    }
+  }
+  if (b.link !== undefined) {
+    const l = str(b.link, 2000).trim();
+    if (l && !isUrl(l)) errors.push("link is a web address (https://…).");
+    else f.link = l || null;
+  }
+  if (b.tone !== undefined) f.tone = b.tone === "good" || b.tone === "bad" ? b.tone : null;
+  if (b.buttons !== undefined) {
+    const list = Array.isArray(b.buttons) ? b.buttons : [];
+    if (list.length > MAX_BUTTONS) errors.push(`Up to ${MAX_BUTTONS} buttons.`);
+    const seen = new Set<string>();
+    f.buttons = [];
+    for (const x of list.slice(0, MAX_BUTTONS)) {
+      const label = str((x as { label?: unknown })?.label, 40).trim();
+      const value = str((x as { value?: unknown })?.value ?? label, 100).trim();
+      if (!label) continue;
+      if (seen.has(value)) {
+        errors.push(`Two buttons say "${value}": each needs a value of its own.`);
+        continue;
+      }
+      seen.add(value);
+      f.buttons.push({ label, value, ...((x as { primary?: unknown })?.primary ? { primary: true } : {}) });
+    }
+  }
+  if (b.replies !== undefined) f.replies = !!b.replies;
+  if (b.notify !== undefined) {
+    if ((NOTIFY as unknown[]).includes(b.notify)) f.notify = b.notify as PostFields["notify"];
+    else errors.push(`notify is one of ${NOTIFY.join(", ")}.`);
+  }
+  const pin = pinUntil(b.pin);
+  if (pin instanceof Error) errors.push(pin.message);
+  else if (pin !== undefined) f.pin_until = pin;
+  return { fields: f, errors, notes };
+}
+
+/* ---------- making and changing one ---------- */
+
+const POST_ID = () => `fp${Date.now().toString(36)}${crypto.randomBytes(4).toString("hex")}`;
+export const postLink = (id: string) => `${PUBLIC_URL}/#/feed/posts/${encodeURIComponent(id)}`;
+type Answer = { error: string; status: number } | Record<string, unknown>;
+// ab_feed_post, from a poster (`by`) of `o`'s: its post made, or changed, or a reply of its own said under it.
+export function postPut(o: User, by: PostBy, b: Record<string, unknown>, now = Date.now()): Answer {
+  const key = b.id != null && b.id !== "" ? str(b.id, 120).trim() : null;
+  const mine = Object.values(state.feed_posts || {}).filter((p) => p.owner === o.id && samePoster(p, by));
+  const p = key ? mine.find((x) => x.key === key) : null;
+  const given = Object.keys(b).some((k) => !["id", "reply", "to", "bump"].includes(k) && b[k] !== undefined);
+  const replying = b.reply !== undefined;
+  if (replying) {
+    if (!p) return { error: key ? `You have no post "${key}". ab_feed_read lists yours.` : "reply goes under a post of yours: give its id.", status: 404 };
+    if (!str(b.reply, REPLY_MAX).trim()) return { error: "reply is what you say.", status: 400 };
+  }
+  const { fields, errors, notes } = postFields(b, { create: !p });
+  if (errors.length) return { error: `Nothing was posted:\n${errors.join("\n")}`, status: 400 };
+  const say = () => replying && commit({ t: "fpost.reply", fid: p.id, rid: `r${crypto.randomBytes(5).toString("hex")}`, by, text: str(b.reply, REPLY_MAX).trim() });
+  if (p && replying && !given && b.to === undefined && !b.bump) {
+    say();
+    pushLive();
+    return { id: p.key || p.id, post: p.id, replied: true };
+  }
+  // To a group of its person's, or back to their feed alone.
+  if (b.to !== undefined) {
+    const gid = b.to === null || b.to === "" || b.to === "me" ? null : str(b.to, 120);
+    const g = gid ? state.groups?.[gid] : null;
+    if (gid && (!g || g.archived || !uidInGroup(g, o.id))) return { error: `${o.display_name || o.username} isn't in a group "${gid}". ab_group_read names theirs.`, status: 404 };
+    fields.group = gid;
+  }
+  if (!p) {
+    // So many an hour from each source: its key's own number, or POSTS_AN_HOUR for an agent.
+    const fold = foldOf({ by });
+    const perHour = by.source ? state.feed_sources?.[by.source]?.per_hour || POSTS_AN_HOUR : POSTS_AN_HOUR;
+    const lastHour = Object.values(state.feed_posts || {}).filter((x) => x.owner === o.id && foldOf(x) === fold && now - Date.parse(x.created) < 3600e3);
+    if (lastHour.length >= perHour) {
+      const next = Math.min(...lastHour.map((x) => Date.parse(x.created))) + 3600e3;
+      return { error: `That's ${perHour} posts in the last hour, as many as it may make. Change one you made (the same id) instead, or post again after ${new Date(next).toISOString().slice(11, 16)} UTC.`, status: 429 };
+    }
+  }
+  const fid = p?.id || POST_ID();
+  commit({ t: "fpost.put", fid, ...(p ? {} : { owner: o.id, by, key }), fields, ...(b.bump ? { bump: true } : {}) });
+  say();
+  const after = state.feed_posts[fid];
+  // A group hears it as one of its lines, as it's posted there; its threads hear that with their next message.
+  if (after.group && (!p || p.group !== after.group)) commit({ t: "group.news", gid: after.group, kind: "post", text: `${posterOf(after).name} posted "${after.title}" to the group's feeds${after.text ? `: ${after.text.split("\n")[0].slice(0, 200)}` : ""}`, post: by.post || null });
+  pushLive();
+  return { id: after.key || after.id, post: fid, created: !p, url: postLink(fid), ...(notes.length ? { notes } : {}) };
+}
+// ab_feed_read: one of the poster's posts, with its pick and replies, or its latest, briefly.
+export function postRead(o: User, by: PostBy, b: Record<string, unknown>): Answer {
+  const mine = Object.values(state.feed_posts || {})
+    .filter((p) => p.owner === o.id && samePoster(p, by))
+    .sort((a, c) => c.updated.localeCompare(a.updated));
+  const brief = (p: FeedPost) => ({ id: p.key || p.id, title: p.title, state: p.state, updated: p.updated, ...(p.buttons.length ? { picked: p.picked ? p.picked.label : null } : {}), replies: p.said.filter((r) => saidName(r.by, by) !== "you").length, url: postLink(p.id) });
+  if (b.id == null || b.id === "") return { posts: mine.slice(0, 20).map(brief) };
+  const key = str(b.id, 120);
+  const p = mine.find((x) => x.key === key || x.id === key);
+  if (!p) return { error: `You have no post "${key}". Without an id, ab_feed_read lists yours.`, status: 404 };
+  return {
+    ...brief(p),
+    text: p.text,
+    ...(p.group ? { group: p.group } : {}),
+    ...(p.buttons.length ? { buttons: p.buttons.map((x) => x.label), picked: p.picked ? { label: p.picked.label, value: p.picked.value, by: saidName(p.picked.by, by), at: p.picked.at } : null } : {}),
+    said: p.said.map((r) => ({ who: saidName(r.by, by), text: r.text, at: r.at })),
+  };
+}
+
+/* ---------- what people do with one: pick, reply, and it goes back to its poster ---------- */
+
+// What its poster hears of a pick or a reply: a thread, as a message from its person, with a note on what it's about;
+// a key's source reads it back (ab_feed_read). One its person posted to a group, picked by someone else in it, the
+// group's threads hear as a line, as they hear the post.
+async function tellPoster(req: Viewer & { user: User }, res, p: FeedPost, text: string, what: string) {
+  const ref = `post "${p.key || p.id}"`;
+  if (p.group) commit({ t: "group.news", gid: p.group, kind: "post", text: `${req.user.display_name || req.user.username} ${what} on "${p.title}": ${text.slice(0, 300)}`, post: p.by.post || null });
+  pushLive();
+  const t = p.by.post ? postRef(p.by.post) : null;
+  if (!t || !isOwner(req, t.D)) return ok(res, { ok: true, told: false });
+  const note = `[${what === "picked" ? "Their pick" : "A reply"} on your post "${p.title}" on their agentbook feed (${ref}). Change the post with ab_feed_post (id "${p.key || p.id}"), or answer under it with its reply; ab_feed_read reads it.]`;
+  return steer(req as never, res, t.D, "post.deliver", { post: t.local, text, note }, { done: (r) => ({ ...r, told: true }) });
+}
+const postOr404 = (req: Viewer, res, id: string) => {
+  const p = state.feed_posts?.[str(id, 80)];
+  if (!p || !postSeen(req.user?.id, p)) return void fail(res, 404, "No such post");
+  return p;
+};
+// One post, as the person's page shows it (#/feed/posts/:id).
+route("GET", "/api/posts/:id", (req, res, { params }) => {
+  const p = postOr404(req, res, params.id);
+  if (p) ok(res, { post: postRow(p, req.user.id, state.feed_archived?.[req.user.id] || {}) });
+});
+route("POST", "/api/posts/:id/pick", async (req, res, { params }) => {
+  const p = postOr404(req, res, params.id);
+  if (!p) return;
+  const b = await readBody<{ value?: string }>(req);
+  const btn = p.buttons.find((x) => x.value === str(b.value, 100));
+  if (!btn) return fail(res, 400, "It has no such button.");
+  if (p.picked) return fail(res, 409, `${saidName(p.picked.by, {})} picked "${p.picked.label}" already.`);
+  commit({ t: "fpost.pick", fid: p.id, value: btn.value, by: { user: req.user.id } });
+  await tellPoster(req as never, res, p, `Picked "${btn.label}"${btn.value !== btn.label ? ` (${btn.value})` : ""}`, "picked");
+});
+route("POST", "/api/posts/:id/reply", async (req, res, { params }) => {
+  const p = postOr404(req, res, params.id);
+  if (!p) return;
+  if (!p.replies) return fail(res, 403, "Its poster didn't ask for replies.");
+  const b = await readBody<{ text?: string }>(req);
+  const text = str(b.text, REPLY_MAX).trim();
+  if (!text) return fail(res, 400, "Say something.");
+  commit({ t: "fpost.reply", fid: p.id, rid: `r${crypto.randomBytes(5).toString("hex")}`, by: { user: req.user.id }, text });
+  await tellPoster(req as never, res, p, text, "replied");
+});
+
+/* ---------- keys: one per source ---------- */
+
+const KEY_PREFIX = "abk_";
+const hashOf = (key: string) => crypto.createHash("sha256").update(key).digest("hex");
+const sourceRow = (s: FeedSource) => ({ id: s.id, name: s.name, hint: s.hint, per_hour: s.per_hour, muted: s.muted, created: s.created, used: s.used, posts: Object.values(state.feed_posts || {}).filter((p) => p.by.source === s.id).length });
+export const sourcesOf = (uid: string) => Object.values(state.feed_sources || {}).filter((s) => s.owner === uid && !s.removed);
+route("GET", "/api/sources", (req, res) => ok(res, { sources: sourcesOf(req.user.id).map(sourceRow), mcp: `${PUBLIC_URL}/api/source/mcp` }));
+// A new key: shown this once, kept only as its hash.
+route("POST", "/api/sources", async (req, res) => {
+  const b = await readBody<{ name?: string; per_hour?: number }>(req);
+  const name = str(b.name, 60).trim();
+  if (!name) return fail(res, 400, "Name it after what will post with it: \"Sentry watcher\", \"nightly build\".");
+  if (sourcesOf(req.user.id).length >= 50) return fail(res, 409, "That's 50 keys: remove one you don't use first.");
+  const key = `${KEY_PREFIX}${crypto.randomBytes(24).toString("base64url")}`;
+  const sid = `src${crypto.randomBytes(5).toString("hex")}`;
+  commit({ t: "fsource.put", sid, owner: req.user.id, name, hash: hashOf(key), hint: key.slice(0, KEY_PREFIX.length + 4), per_hour: Math.max(1, Math.min(600, Number(b.per_hour) || POSTS_AN_HOUR)) });
+  ok(res, { source: sourceRow(state.feed_sources[sid]), key, mcp: `${PUBLIC_URL}/api/source/mcp` });
+});
+route("POST", "/api/sources/:id", async (req, res, { params }) => {
+  const s = state.feed_sources?.[str(params.id, 60)];
+  if (!s || s.removed || s.owner !== req.user.id) return fail(res, 404, "No such key");
+  const b = await readBody<{ name?: string; muted?: boolean; per_hour?: number; remove?: boolean }>(req);
+  if (b.remove) commit({ t: "fsource.remove", sid: s.id });
+  else commit({ t: "fsource.put", sid: s.id, ...(b.name ? { name: str(b.name, 60).trim() } : {}), ...(typeof b.muted === "boolean" ? { muted: b.muted } : {}), ...(b.per_hour ? { per_hour: Math.max(1, Math.min(600, Number(b.per_hour) || POSTS_AN_HOUR)) } : {}) });
+  pushLive();
+  ok(res, b.remove ? { removed: true } : { source: sourceRow(state.feed_sources[s.id]) });
+});
+
+// The source a request's key is (Authorization: Bearer abk_…), and its person; or null.
+function sourceOf(req): { s: FeedSource; o: User } | null {
+  const key = /^Bearer (abk_[\w-]{20,})$/i.exec(req.headers.authorization || "")?.[1];
+  if (!key) return null;
+  const hash = hashOf(key);
+  const s = Object.values(state.feed_sources || {}).find((x) => x.hash === hash && !x.removed);
+  const o = s && accounts.byId(s.owner);
+  if (!s || !o || o.deleted) return null;
+  // When it was last used, at most once a minute.
+  if (!s.used || Date.now() - Date.parse(s.used) > 60e3) commit({ t: "fsource.put", sid: s.id, used: true });
+  return { s, o };
+}
+const NO_KEY = "This takes a key of yours (Authorization: Bearer abk_…): make one on agentbook, under Settings, Post keys.";
+const answered = (res, r: Answer) => ("error" in r && typeof r.error === "string" ? fail(res, (r.status as number) || 400, r.error) : ok(res, r));
+// Plain JSON, for a script: POST a post (ab_feed_post's fields), GET one back by its id (or the latest).
+route("POST", "/api/source/posts", async (req, res) => {
+  const who = sourceOf(req);
+  if (!who) return fail(res, 401, NO_KEY);
+  answered(res, postPut(who.o, { source: who.s.id }, await readBody<Record<string, unknown>>(req)));
+});
+route("GET", "/api/source/posts", (req, res, { query }) => {
+  const who = sourceOf(req);
+  if (!who) return fail(res, 401, NO_KEY);
+  answered(res, postRead(who.o, { source: who.s.id }, { id: query.get("id") }));
+});
+
+// MCP over HTTP (JSON-RPC 2.0, one message or a batch a POST): what Claude Desktop, or any MCP client that takes a
+// header, adds as a server with the key. It has the two tools a thread's agent has for posts.
+const SOURCE_TOOLS = [
+  { name: "ab_feed_post", description: FEED_POST_DESCRIPTION.replace("(from a thread)", ""), inputSchema: { ...FEED_POST_SCHEMA, properties: Object.fromEntries(Object.entries(FEED_POST_SCHEMA.properties).map(([k, v]) => [k, k === "images" ? { ...v, description: `Pictures, up to ${MAX_IMAGES}: https URLs.` } : v])) } },
+  { name: "ab_feed_read", description: FEED_READ_DESCRIPTION, inputSchema: FEED_READ_SCHEMA },
+];
+type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: { protocolVersion?: string; name?: string; arguments?: Record<string, unknown> } };
+function rpcAnswer(who: { s: FeedSource; o: User }, m: Rpc): object | null {
+  const done = (result: object) => ({ jsonrpc: "2.0", id: m.id ?? null, result });
+  const err = (code: number, message: string) => ({ jsonrpc: "2.0", id: m.id ?? null, error: { code, message } });
+  if (m.id === undefined) return null; // a notification
+  switch (m.method) {
+    case "initialize":
+      return done({ protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "agentbook", version: "1" }, instructions: `Posts on ${who.o.display_name || who.o.username}'s agentbook feed, as "${who.s.name}". ab_feed_post puts one there or changes it (the same id); ab_feed_read reads back what people picked and replied.` });
+    case "ping":
+      return done({});
+    case "tools/list":
+      return done({ tools: SOURCE_TOOLS });
+    case "tools/call": {
+      const args = m.params?.arguments || {};
+      const by = { source: who.s.id };
+      const r = m.params?.name === "ab_feed_post" ? postPut(who.o, by, args) : m.params?.name === "ab_feed_read" ? postRead(who.o, by, args) : null;
+      if (!r) return err(-32602, `No tool ${m.params?.name}`);
+      const isError = "error" in r && typeof r.error === "string";
+      return done({ content: [{ type: "text", text: isError ? String(r.error) : postAnswerText(m.params?.name, r) }], ...(isError ? { isError: true } : {}) });
+    }
+  }
+  return err(-32601, `No method ${m.method}`);
+}
+// What a tool answers, in words.
+export function postAnswerText(tool: string | undefined, r: Record<string, unknown>): string {
+  if (tool === "ab_feed_read") return JSON.stringify(r, null, 1);
+  if (r.replied && !r.url) return `Said it under "${r.id}".`;
+  const notes = Array.isArray(r.notes) && r.notes.length ? `\n${(r.notes as string[]).join("\n")}` : "";
+  return `${r.created ? "Posted" : "Changed"} "${r.id}" on their feed: ${r.url}${notes}`;
+}
+route("POST", "/api/source/mcp", async (req, res) => {
+  const who = sourceOf(req);
+  if (!who) return fail(res, 401, NO_KEY);
+  const body = await readBody<Rpc | Rpc[]>(req);
+  const answers = (Array.isArray(body) ? body : [body]).map((m) => rpcAnswer(who, m)).filter(Boolean);
+  if (!answers.length) {
+    res.writeHead(202);
+    return res.end();
+  }
+  ok(res, Array.isArray(body) ? answers : answers[0]);
+});
+route("GET", "/api/source/mcp", (req, res) => fail(res, 405, "POST JSON-RPC here; this server doesn't stream."));
+
+/* ---------- the bell ---------- */
+
+// A post that rings: one that asked for the bell, one that asks something (until it's picked), one that failed.
+bellSources.push((u, since) =>
+  Object.values(state.feed_posts || {})
+    .filter((p) => postSeen(u.id, p))
+    .flatMap((p) => {
+      const at = p.state === "failed" ? p.updated : asks(p) ? p.moved : p.notify === "bell" ? p.created : null;
+      if (!at || !(Date.parse(at) > since)) return [];
+      const who = posterOf(p);
+      return [{ kind: "fpost", id: p.id, title: p.title, emoji: null, by: who.name, at, text: p.state === "failed" ? `${who.name}: failed` : asks(p) ? `${who.name} asks you` : `${who.name} posted`, link: `#/feed/posts/${encodeURIComponent(p.id)}` }];
+    }),
+);
+
+/* ---------- what the page gets of each ---------- */
+
+// A post as one person's page shows it: who posted it (a key's name, or an agent and its thread), its group's name,
+// who picked and who replied, whether it's theirs and whether they archived it off their feed since it last moved.
+export function postRow(p: FeedPost, uid: string, archived: Record<string, string> = {}) {
+  const g = p.group ? state.groups?.[p.group] : null;
+  const name = (by: PostSaidBy) => (by.user ? (by.user === uid ? "You" : saidName(by, {})) : by.source || by.post ? posterOf({ by: { source: by.source, agent: by.agent, post: by.post } }).name : "someone");
+  const off = archived[`fpost:${p.id}`];
+  return {
+    id: p.id,
+    key: p.key,
+    title: p.title,
+    text: p.text,
+    state: p.state,
+    progress: p.progress,
+    steps: p.steps,
+    facts: p.facts,
+    blocks: p.blocks,
+    images: p.images,
+    link: p.link,
+    tone: p.tone,
+    buttons: p.buttons,
+    picked: p.picked ? { value: p.picked.value, label: p.picked.label, at: p.picked.at, who: name(p.picked.by) } : null,
+    replies: p.replies,
+    said: p.said.map((r) => ({ id: r.id, at: r.at, text: r.text, who: name(r.by), you: r.by.user === uid, poster: !r.by.user })),
+    notify: p.notify,
+    group: p.group,
+    group_name: g ? g.name : null,
+    group_emoji: g ? g.emoji || null : null,
+    mine: p.owner === uid,
+    poster: posterOf(p),
+    fold: foldOf(p),
+    asks: asks(p),
+    pinned: pinnedAt(p),
+    pin_until: p.pin_until,
+    created: p.created,
+    updated: p.updated,
+    moved: p.moved,
+    edits: p.edits,
+    ...(off != null && off >= p.moved ? { feed_archived: true } : {}),
+  };
+}
+export type PostRow = ReturnType<typeof postRow>;
+// The posts a person sees, as their page shows them.
+export const postsFor = (uid: string): PostRow[] => {
+  const archived = state.feed_archived?.[uid] || {};
+  return Object.values(state.feed_posts || {})
+    .filter((p) => postSeen(uid, p))
+    .map((p) => postRow(p, uid, archived));
+};

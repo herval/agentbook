@@ -16,6 +16,8 @@
       "ab_tasks",
       "ab_show",
       "ab_reply",
+      "ab_feed_post",
+      "ab_feed_read",
       "ab_inbox",
       "ab_verdict",
       "ab_checks",

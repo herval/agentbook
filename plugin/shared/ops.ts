@@ -17,6 +17,7 @@ import type { RoutineOp } from "./routines.ts";
 import type { TalkOp } from "./talks.ts";
 import type { MarkOp } from "./marks.ts";
 import type { TaskShipOp } from "./task-ship.ts";
+import type { FeedPostOp } from "./feed-posts.ts";
 
 /* ---------- threads (the code's sessions, or posts) ---------- */
 
@@ -223,8 +224,9 @@ export type ServerOp =
   | { t: "thread.unread"; user: string; post: string }
   | { t: "thread.read_all"; user: string; posts?: string[]; at?: string }
   | { t: "news.add"; user: string; items: Omit<NewsItem, "at">[] }
-  // A page's update archived off a person's feed (`moved`: when the page last moved up it), or back (`on: false`).
-  | { t: "feed.archive"; user: string; page?: string; task?: string; moved?: string; on?: boolean }
+  // A page's update, a task's card or a post archived off a person's feed (`moved`: when it last moved up it), or
+  // back (`on: false`).
+  | { t: "feed.archive"; user: string; page?: string; task?: string; fpost?: string; moved?: string; on?: boolean }
   // A thread started on a routine from its page (`key`, which routine; `lid`, the start it went out as).
   | { t: "routine.thread"; key: string; lid: string; agent?: string | null; user?: string | null }
   | ({ t: "prefs.set"; user: string } & { [K in "auto_archive" | "private_terminals" | "agent_thread_titles"]?: boolean })
@@ -295,7 +297,7 @@ export type AuditOp = { t: "machine.audit" } & AuditLine;
 
 /* ---------- all of them ---------- */
 
-export type Op = SessionOp | AgentOp | LaunchOp | QuestionOp | FileOp | MessageOp | TodoOp | WorkspaceOp | TaskOp | FollowOp | ServerOp | WorkOp | AuditOp | PageOp | NoteOp | RoutineOp | GroupOp | GuestOp | TalkOp | TaskShipOp | MarkOp;
+export type Op = SessionOp | AgentOp | LaunchOp | QuestionOp | FileOp | MessageOp | TodoOp | WorkspaceOp | TaskOp | FollowOp | ServerOp | WorkOp | AuditOp | PageOp | NoteOp | RoutineOp | GroupOp | GuestOp | TalkOp | TaskShipOp | MarkOp | FeedPostOp;
 export type OpKind = Op["t"];
 export type OpOf<T extends OpKind> = Extract<Op, { t: T }>;
 // An op as the store logged it: numbered, and when (for one from a machine, when it happened there).

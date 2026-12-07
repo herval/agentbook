@@ -47,6 +47,8 @@ import { talkConversation, talkOf, talkQuestions, talkRecord, talkSeen } from ".
 import { shipPartsOf } from "./task-ship.ts";
 import { UI_STAMP } from "./static.ts";
 import { bellSources } from "../core/bell.ts";
+import { postsFor } from "./feed-posts.ts";
+import type { PostRow } from "./feed-posts.ts";
 
 // A line on a person's bell (addedFor): what someone put them on or in, who asks to be their contact or said yes, a
 // thread Auto-archive archived, or a thread's news. `id`: what it's about; `by`: who, by username; `seen`: from before they
@@ -150,6 +152,7 @@ interface View {
   notes?: ReturnType<typeof noteFor>[];
   workspaces?: ReturnType<typeof workspaceView>[];
   tasks?: ReturnType<typeof tasksFor>;
+  fposts?: PostRow[];
   connectors?: ReturnType<typeof connectors.summary>;
   images?: ReturnType<typeof images.summary>;
   boxes?: ReturnType<typeof boxesFor>;
@@ -420,6 +423,8 @@ export function viewForReq(req: Viewer): View {
     const off = put[`task:${t.id}`];
     Object.assign(t, { moved }, t.done || (off != null && off >= (moved || "")) ? { feed_archived: true } : {});
   }
+  // Posts on their feed, and on their groups' (feed-posts.ts).
+  v.fposts = req.user ? postsFor(req.user.id) : [];
   // A thread with an open For you to-do on itself still has pending work, so it stays Idle until that's ticked off.
   const openThreadTodos = new Set(Object.values(state.tasks || {}).filter((t) => t.scope === "thread" && !t.done && !t.removed && t.from).map((t) => t.from));
   if (openThreadTodos.size) {

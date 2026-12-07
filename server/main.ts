@@ -43,6 +43,7 @@ import "./api/passkeys.ts";
 import "./api/machines.ts";
 import "./api/images.ts";
 import "./api/threads.ts";
+import "./api/feed-posts.ts";
 import "./api/agents.ts";
 import "./api/contacts.ts";
 import "./api/feed.ts";
@@ -186,6 +187,8 @@ function sameSite(req: Req) {
 function admit(req: Req, url: URL): [number, string] | null {
   if (!url.pathname.startsWith("/api/")) return null;
   if (url.pathname.startsWith("/api/cli/")) return null; // the route checks the device token
+  // A post's source, from anywhere, with a key of its person's (api/feed-posts.ts): the route checks the key.
+  if (url.pathname === "/api/source/mcp" || url.pathname === "/api/source/posts") return null;
   if (!sameSite(req)) return [403, "agentbook only takes changes from its own page."];
   if (openRoute(req, url)) return null;
   req.user = accounts.sessionUser(cookieToken(req));

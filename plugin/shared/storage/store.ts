@@ -109,6 +109,9 @@ const PARTS: { [K in StorePart]: PartSpec<Item<State[K]>> } = {
   news: { keyed: true },
   private_off: { keyed: true },
   group_launched: { keyed: true },
+  // Posts on people's feeds, and the keys their sources post with (feed-posts.ts).
+  feed_posts: { keyed: true, columns: (p) => ({ owner: p.owner ?? null }) },
+  feed_sources: { keyed: true, columns: (s) => ({ owner: s.owner ?? null }) },
 };
 
 // On a row of a part that never changes once made (`immutable`): it changed all the same, in place (a version another
@@ -200,6 +203,8 @@ export class StoreTables {
     index("events_at", "events", "at"),
     // What you set on threads and agents, as it travels page to page (plugin/shared/marks.ts).
     scoped("thread_marks", "id text not null, data text not null"),
+    // Posts on people's feeds, and their sources' keys (plugin/shared/feed-posts.ts).
+    [scoped("feed_posts", "id text not null, owner text, data text not null"), index("feed_posts_owner", "feed_posts", "owner"), scoped("feed_sources", "id text not null, owner text, data text not null")].join("\n"),
   ];
 
   #db: DatabaseSync;
@@ -235,7 +240,7 @@ export class StoreTables {
   load(): { state: Pick<State, StorePart>; seq: number; checkpoint: number } {
     const db = this.#db;
     const scope = this.#scope;
-    const state: Pick<State, StorePart> = { agents: {}, sessions: {}, procs: {}, launches: {}, questions: [], todos: [], files: [], messages: [], outbox: [], workspaces: {}, tasks: {}, pages: {}, page_versions: [], routines: {}, routine_code: [], routine_runs: [], groups: {}, group_notes: [], group_files: [], group_events: [], group_posts: {}, notes: {}, note_versions: [], thread_guests: {}, thread_seen: {}, thread_pings: {}, talks: {}, thread_marks: {}, wip_sets: {}, page_posts: {}, agent_follows: {}, person_follows: {}, contacts: {}, thread_people: {}, feed_archived: {}, machine_cloud: {}, images: {}, image_builds: {}, boxes: {}, bell_seen: {}, bell_cleared: {}, bell_dismissed: {}, routine_threads: {}, prefs: {}, auto_archived: {}, news: {}, private_off: {}, group_launched: {} };
+    const state: Pick<State, StorePart> = { agents: {}, sessions: {}, procs: {}, launches: {}, questions: [], todos: [], files: [], messages: [], outbox: [], workspaces: {}, tasks: {}, pages: {}, page_versions: [], routines: {}, routine_code: [], routine_runs: [], groups: {}, group_notes: [], group_files: [], group_events: [], group_posts: {}, notes: {}, note_versions: [], thread_guests: {}, thread_seen: {}, thread_pings: {}, talks: {}, thread_marks: {}, wip_sets: {}, page_posts: {}, agent_follows: {}, person_follows: {}, contacts: {}, thread_people: {}, feed_archived: {}, machine_cloud: {}, images: {}, image_builds: {}, boxes: {}, bell_seen: {}, bell_cleared: {}, bell_dismissed: {}, routine_threads: {}, prefs: {}, auto_archived: {}, news: {}, private_off: {}, group_launched: {}, feed_posts: {}, feed_sources: {} };
     for (const [part, spec] of Object.entries(PARTS)) {
       const rows = db.prepare(spec.plain ? `select proc, post from ${part} where scope = ? order by rowid` : `select id, ${spec.keyed && !spec.ordered ? "null as ord" : "ord"}, data from ${part} where scope = ? ${spec.keyed && !spec.ordered ? "order by rowid" : `order by ord ${spec.newestFirst ? "desc" : "asc"}`}`).all(scope) as Row[];
       for (const r of rows) {

@@ -11,6 +11,7 @@ import type { Page, PagePost, PageVersion } from "./pages.ts";
 import type { Routine, RoutineCode, RoutineRun, RoutineThread } from "./routines.ts";
 import type { AgentFollows, AutoArchived, Box, Contact, FeedArchived, Image, ImageBuild, MachineCloud, NewsItem, PersonFollow, Prefs, ThreadPeople } from "./server.ts";
 import type { Task, WipSet, Workspace } from "./tasks.ts";
+import type { FeedPost, FeedSource } from "../feed-posts.ts";
 import type { Session } from "./threads.ts";
 
 // A store's state. Maps are by id; lists are in order, oldest first unless said. The parts marked "server only" are
@@ -97,6 +98,10 @@ export interface State {
   private_off: Record<string, string>;
   // Launches that started a thread in a group, which joined it once. Server only.
   group_launched: Record<string, true>;
+  // Posts on people's feeds (feed-posts.ts), by id. Server only.
+  feed_posts: Record<string, FeedPost>;
+  // The keys people made to post on their feeds with, by id. Server only.
+  feed_sources: Record<string, FeedSource>;
 
   // What reads a thread's history when memory may not hold it (store.ts's warm); not saved with the state.
   readonly cold?: ColdHistory;

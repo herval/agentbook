@@ -21,6 +21,7 @@ import { plainMentions } from "./mentions.ts";
 import { applyPage, pageSummary, postPages } from "./pages.ts";
 import { applyGroup, groupPostsFrom, groupSummary } from "./groups.ts";
 import { applyNote } from "./notes.ts";
+import { applyFeedPost } from "./feed-posts.ts";
 import { applyGuest } from "./guests.ts";
 import { applyTalk, mergeTalk } from "./talks.ts";
 import { applyMark, mergeMarks } from "./marks.ts";
@@ -67,7 +68,7 @@ const FILE_OPS = new Set(["file.remove", "file.blob", "file.size"]);
 const QUIET_MS = 3600e3;
 
 // A store's state before its first op: every part there, empty.
-export const emptyState = (): State => ({ seq: 0, agents: {}, sessions: {}, procs: {}, launches: {}, questions: [], todos: [], files: [], messages: [], outbox: [], workspaces: {}, tasks: {}, pages: {}, page_versions: [], routines: {}, routine_code: [], routine_runs: [], groups: {}, group_notes: [], group_files: [], group_events: [], group_posts: {}, notes: {}, note_versions: [], thread_guests: {}, thread_seen: {}, thread_pings: {}, talks: {}, thread_marks: {}, wip_sets: {}, page_posts: {}, agent_follows: {}, person_follows: {}, contacts: {}, thread_people: {}, feed_archived: {}, machine_cloud: {}, images: {}, image_builds: {}, boxes: {}, bell_seen: {}, bell_cleared: {}, bell_dismissed: {}, routine_threads: {}, prefs: {}, auto_archived: {}, news: {}, private_off: {}, group_launched: {} });
+export const emptyState = (): State => ({ seq: 0, agents: {}, sessions: {}, procs: {}, launches: {}, questions: [], todos: [], files: [], messages: [], outbox: [], workspaces: {}, tasks: {}, pages: {}, page_versions: [], routines: {}, routine_code: [], routine_runs: [], groups: {}, group_notes: [], group_files: [], group_events: [], group_posts: {}, notes: {}, note_versions: [], thread_guests: {}, thread_seen: {}, thread_pings: {}, talks: {}, thread_marks: {}, wip_sets: {}, page_posts: {}, agent_follows: {}, person_follows: {}, contacts: {}, thread_people: {}, feed_archived: {}, machine_cloud: {}, images: {}, image_builds: {}, boxes: {}, bell_seen: {}, bell_cleared: {}, bell_dismissed: {}, routine_threads: {}, prefs: {}, auto_archived: {}, news: {}, private_off: {}, group_launched: {}, feed_posts: {}, feed_sources: {} });
 
 export type Store = ReturnType<typeof createStore>;
 // What createStore takes (below).
@@ -410,6 +411,13 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
         break;
       case "mark.set":
         applyMark(state, op, now); // marks.ts
+        break;
+      case "fpost.put":
+      case "fpost.pick":
+      case "fpost.reply":
+      case "fsource.put":
+      case "fsource.remove":
+        applyFeedPost(state, op, now); // feed-posts.ts
         break;
       case "task.item":
       case "task.pr":

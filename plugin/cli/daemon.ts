@@ -2199,6 +2199,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const b = await readBody(req);
       await askOr(res, "POST", `/notes/${what}`, { ...b, ...(params.id ? { note: params.id } : {}), post, agent: state.sessions[post].agent });
     });
+  // Posts on its person's feed (ab_feed_post, ab_feed_read), which the server keeps.
+  for (const [path_, what] of [["", "put"], ["/read", "read"]])
+    route("POST", `/api/procs/:proc/fposts${path_}`, async (req, res, { params }) => {
+      const post = postOf(res, params.proc);
+      if (!post) return;
+      await askOr(res, "POST", `/fposts/${what}`, { write: await readBody(req), post, agent: state.sessions[post].agent });
+    });
   // Routines: a page's (`id`), or, without one, the ones the agent wrote, runs as, or are for its thread.
   const readRoutines = async (req, res, { params, query }) => {
     const post = postOf(res, params.proc);

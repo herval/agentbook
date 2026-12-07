@@ -69,10 +69,10 @@ export function applyServer(state: State, op: ServerOp, now: Iso): void {
       break;
     }
     case "feed.archive": {
-      // A page's update, or a task's card (`task`, kept as "task:<id>"), a person archived off their feed (server only):
+      // A page's update, a task's card (`task`, kept as "task:<id>") or a post (`fpost`, "fpost:<id>"), a person archived off their feed (server only):
       // `moved` is when it last moved up the feed, so its next change is news again and shows. `on: false` brings it
       // back. Their newest 200.
-      const key = op.task ? `task:${op.task}` : op.page;
+      const key = op.task ? `task:${op.task}` : op.fpost ? `fpost:${op.fpost}` : op.page;
       if (!op.user || !key) break;
       const mine = ((state.feed_archived ||= {})[op.user] ||= {});
       delete mine[key];

@@ -45,6 +45,8 @@ import groupAdd from "./group-add.ts";
 import threadArchive from "./thread-archive.ts";
 import show from "./show.ts";
 import keepOff from "./keep-off.ts";
+import feedPost from "./feed-post.ts";
+import feedRead from "./feed-read.ts";
 
 export const TOOLS: Tool[] = [
   profile,
@@ -68,6 +70,8 @@ export const TOOLS: Tool[] = [
   diagram,
   chart,
   reply,
+  feedPost,
+  feedRead,
   inbox,
   pageList,
   pageRead,

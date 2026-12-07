@@ -185,7 +185,44 @@ export interface Records {
   [key: `message:${string}`]: Message;
   [key: `their:${string}`]: TheirCard;
   [key: `task:${string}`]: TaskRow;
-  [key: string]: ThreadCard | PageRow | LaunchRow | Message | TheirCard | TaskRow;
+  [key: `fpost:${string}`]: FPostRow;
+  [key: string]: ThreadCard | PageRow | LaunchRow | Message | TheirCard | TaskRow | FPostRow;
+}
+// A post on the feed (ab_feed_post, or a source with its key), as one person sees it: server/api/feed-posts.ts's
+// postRow, with the quiet posts from its source that fold into its card (server/feed.ts's foldPosts).
+export interface FPostRow {
+  id: string;
+  key: string | null;
+  title: string;
+  text: string;
+  state: "running" | "done" | "failed" | null;
+  progress: { done: number; of: number; left?: string | null } | null;
+  steps: { text: string; state?: "done" | "run" | "next" | "failed" }[];
+  facts: [string, string][];
+  blocks: { type: string; title?: string | null; data: Record<string, unknown> }[];
+  images: { url: string; caption?: string | null }[];
+  link: string | null;
+  tone: "good" | "bad" | null;
+  buttons: { label: string; value: string; primary?: boolean }[];
+  picked: { value: string; label: string; at: string; who: string } | null;
+  replies: boolean;
+  said: { id: string; at: string; text: string; who: string; you: boolean; poster: boolean }[];
+  notify: "bell" | "feed" | "quiet";
+  group: string | null;
+  group_name: string | null;
+  group_emoji: string | null;
+  mine: boolean;
+  poster: { name: string; agent: string | null; thread: string | null; label: string | null; source: string | null };
+  fold: string;
+  asks: boolean;
+  pinned: boolean;
+  pin_until: string | null;
+  created: string;
+  updated: string;
+  moved: string;
+  edits: number;
+  feed_archived?: boolean;
+  folded?: { id: string; title?: string; text?: string; moved: string; tone?: string | null; link?: string | null }[];
 }
 // Something a contact on another agentbook shares with you, as their door sent it (server/api/people-things.ts's
 // theirCards): read only, opened on their profile (`rid`, its id on their page). Your Feed gets their threads and
@@ -315,6 +352,7 @@ export interface FeedCounts {
   threads: number;
   pages: number;
   tasks?: number;
+  posts?: number;
 }
 
 // One of a thread's steps (plugin/cli/drivers/steps.ts's): something it said ("say"), or a tool it used, in turn

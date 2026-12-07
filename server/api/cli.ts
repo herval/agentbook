@@ -46,6 +46,7 @@ import { searchThreadsFor } from "./thread-search.ts";
 import { groupAddFor, groupNamed, threadArchiveFor } from "./agent-threads.ts";
 import { aLine, putIn, shipFacts, taskLink, taskOpen, taskPostsOf } from "./task-ship.ts";
 import { meshChanged } from "../../plugin/shared/storage/peers.ts";
+import { postPut, postRead } from "./feed-posts.ts";
 
 // What a machine says with its hello (relay.hello): its database's epoch, its protocol and version, and what it takes
 // of each command.
@@ -286,7 +287,7 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // belongs to it (design/hubs-and-spokes.md, core/machines.ts). What it may ask is listed: a kind added later is
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
 // (sources, git, and dashboards/write, which runs the panels it writes), nor a ping to another machine's thread.
-const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "notes/list", "notes/read", "notes/write", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "group/add", "thread/read", "thread/search", "thread/archive"]);
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "notes/list", "notes/read", "notes/write", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
 const ASK_IDS = ["page", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
@@ -303,6 +304,8 @@ async function spokeAsk(D: Device, m: string, what: string, b: AskBody): Promise
   if (named("pages", b.page) || named("pages", w.page) || named("pages", w.dashboard) || named("notes", b.note) || named("notes", b.parent) || named("routines", b.routine) || named("routines", w.routine) || named("groups", b.gid)) return { error: "No such thing here: it's another machine's.", status: 404 };
   const ownThread = (id: unknown) => typeof id !== "string" || !id || id === "this" || postRef(relay.idOf(D, id))?.D === D || postRef(id)?.D === D;
   if (!ownThread(b.thread) || !ownThread(w.thread)) return { error: "No such thread here: it's another machine's.", status: 404 };
+  // A post to a group: one of its own.
+  if (what === "fposts/put" && named("groups", (w as { to?: unknown }).to)) return { error: "No such group here: it's another machine's.", status: 404 };
   if (what === "group/read") {
     const gid = b.post ? state.group_posts[relay.idOf(D, String(b.post))]?.group : null;
     if (gid && theirs(state.groups[gid])) return refuse;
@@ -462,6 +465,11 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return groupAddFor(D, o, me, b);
     case "thread/archive":
       return threadArchiveFor(D, o, me, b);
+    // Posts on its person's feed (ab_feed_post, ab_feed_read): the agent's, as this thread posts them.
+    case "fposts/put":
+      return postPut(o, { agent: me.agent, post: me.post }, b.write && typeof b.write === "object" ? (b.write as Record<string, unknown>) : {});
+    case "fposts/read":
+      return postRead(o, { agent: me.agent, post: me.post }, b.write && typeof b.write === "object" ? (b.write as Record<string, unknown>) : {});
   }
   return { error: `agentbook-server doesn't answer ${what}`, status: 404 };
 }

@@ -32,3 +32,7 @@ A card on the feed that isn't a thread's turn: something an agent or a tool says
 2. **Scripts without a session:** an API key per source (so Mute and the rate limit have something to hold), or posts always come from one of your agents.
 3. **Folding:** by `source` within an hour (the mock), or never, as tasks decided ("a card each").
 4. **Others' posts:** can a post go to people outside your groups, or only to you and your groups for now.
+
+## Built
+
+One tool (`ab_feed_post`, with `ab_feed_read`), one key per source, quiet posts folding by source: see docs/agent-tools.md, "Posts on the feed". Not built yet: images uploaded by a key (it gives https URLs), posts copied between hubs, and a webhook back to a key's source (it reads picks and replies with `ab_feed_read`).

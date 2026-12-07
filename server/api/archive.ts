@@ -4,7 +4,8 @@ import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
 import { allPosts, isOwner, markAll, ownerOf, postRef } from "../core/refs.ts";
 import { needsKeys, toSign } from "../core/commands.ts";
-import { connectors } from "../core/services.ts";
+import { connectors, pushLive } from "../core/services.ts";
+import { postSeen } from "./feed-posts.ts";
 import { viewForReq } from "./views.ts";
 import { NOT_HEADS } from "./prs.ts";
 import { titleOf } from "./cli.ts";
@@ -225,8 +226,15 @@ route("POST", "/api/launches/:id/archive", (req, res, { params }) => {
 // and the sidebar, followed, and its agents keep it up to date.
 // A task's card the same way: off your feed until the task changes again. The task stays on your Tasks as it is.
 route("POST", "/api/feed/archive", async (req, res) => {
-  const b = await readBody<{ page?: string; task?: string; archived?: boolean }>(req);
+  const b = await readBody<{ page?: string; task?: string; fpost?: string; archived?: boolean }>(req);
   if (!req.user) return fail(res, 403, "A person archives what's on their feed, not a machine.");
+  if (b.fpost) {
+    const p = state.feed_posts?.[str(b.fpost, 80)];
+    if (!p || !postSeen(req.user.id, p)) return fail(res, 404, "No such post");
+    commit({ t: "feed.archive", user: req.user.id, fpost: p.id, on: b.archived !== false, moved: p.moved });
+    pushLive();
+    return ok(res);
+  }
   if (b.task) {
     const t = viewForReq(req).tasks.find((x) => x.id === str(b.task, 200));
     if (!t) return fail(res, 404, "No such task");

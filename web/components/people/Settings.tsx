@@ -22,6 +22,7 @@ import { InstallSettingsBox } from "../InstallApp.tsx";
 import { ThemeBox } from "../ThemePick.tsx";
 import { day } from "../agents/words.ts";
 import { copyText, useSessionKey } from "./signing.ts";
+import { PostKeysBox } from "./PostKeys.tsx";
 
 // Keep the selected card while navigating from a direct Passkeys link to the main Settings page.
 const useSetNav = create<{ on: string | null; jump: string | null }>(() => ({ on: null, jump: null }));
@@ -439,7 +440,7 @@ function DeleteBox() {
 export function SettingsNav({ username, sub, keys }: { username: string; sub?: string | null; keys: Passkeys | null }) {
   const connectors = useApp((s) => s.data?.connectors);
   const on = useSetNav((s) => s.on);
-  const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["app", "phone", "App"], ["appearance", "status", "Appearance"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signin", "lock", "Signing in"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
+  const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["app", "phone", "App"], ["appearance", "status", "Appearance"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["postkeys", "spark", "Post keys"], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signin", "lock", "Signing in"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
   const base = `${personHref(username, "settings")}`;
   const jump = (e: React.MouseEvent, k: string) => {
     e.preventDefault();
@@ -489,6 +490,9 @@ export function SettingsCards({ keys, reload }: { keys: Passkeys | null; reload:
       </div>
       <div>
         <PasskeysBox keys={keys} reload={reload} />
+      </div>
+      <div>
+        <PostKeysBox />
       </div>
       <div>
         <UpdatesBox />

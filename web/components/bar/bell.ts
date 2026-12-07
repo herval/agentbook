@@ -48,7 +48,7 @@ export const addedKey = (x: BellLine) => `new:${x.kind}:${x.news || ""}:${x.id}:
 export const freshKey = (x: BellLine) => `${addedKey(x)}@${x.at}`;
 // A kind this page doesn't know (the server is newer than the page, until it reloads) isn't drawn as another kind's
 // line.
-const ADDED_KINDS = new Set(["news", "archived", "task", "group", "page", "thread", "contact-ask", "contact"]);
+const ADDED_KINDS = new Set(["news", "archived", "task", "fpost", "group", "page", "thread", "contact-ask", "contact"]);
 export const ASKING_WORDS: Record<string, string> = { blocked: "is blocked", needs_you: "needs you", stopped: "stopped" };
 
 // What the bell keeps in this page: the notifications that were new when it opened (`fresh`, their keys, marked with a

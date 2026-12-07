@@ -11,7 +11,7 @@ import { FEED_N, showFresh, useFeedList } from "../lib/feed.ts";
 import { ago, hueVars, pageStyle } from "../lib/format.ts";
 import { usePref } from "../lib/hooks.ts";
 import { pageHref, threadHref, useRoute } from "../lib/route.ts";
-import type { FeedList, LaunchRow as Launch, PageRow, TaskRow, TheirCard, Thread } from "../lib/types.ts";
+import type { FeedList, FPostRow, LaunchRow as Launch, PageRow, TaskRow, TheirCard, Thread } from "../lib/types.ts";
 import { Avatar } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { Keyed } from "./Keyed.tsx";
@@ -24,6 +24,7 @@ import { InboxDeck } from "../views/feed/InboxDeck.tsx";
 import { Workbench } from "../views/feed/Workbench.tsx";
 import { TheirRowLine } from "./people/TheirCard.tsx";
 import { TaskRowLine } from "./post/TaskFeedCard.tsx";
+import { PostRowLine, postHref } from "./post/FeedPostCard.tsx";
 import { fileData, isPicFile, openOnClick } from "./thread/FileChip.tsx";
 import { Attachment } from "./thread/Results.tsx";
 import { PageThumb } from "./visual/PageThumb.tsx";
@@ -85,6 +86,29 @@ function galleryTiles(F: FeedList | null, sort: FeedSort): ReactNode[] {
           ),
         });
       }
+    } else if (k.startsWith("fpost:")) {
+      const r = rec as unknown as FPostRow;
+      r.images.forEach((m, i) =>
+        tiles.push({
+          at: r.moved,
+          el: (
+            <figure key={`${k}:${i}`} className="gal-t" style={r.poster.agent ? hueVars(r.poster.agent) : undefined}>
+              <a className="gal-pic" href={m.url} target="_blank" rel="noopener" title={m.caption || r.title}>
+                <img src={m.url} alt={m.caption || r.title} loading="lazy" decoding="async" />
+              </a>
+              <figcaption>
+                <a className="gal-c" href={postHref(r.id)}>
+                  <span>
+                    <b>{m.caption || r.title}</b>
+                    <small>{r.poster.name}</small>
+                  </span>
+                </a>
+                <time>{ago(r.moved)}</time>
+              </figcaption>
+            </figure>
+          ),
+        }),
+      );
     } else if (k.startsWith("page:")) {
       const r = rec as unknown as PageRow;
       tiles.push({
@@ -127,6 +151,7 @@ function compactRows(F: FeedList | null): ReactNode[] {
       if (k.startsWith("page:")) return { key: k, el: <PageRowLine page={rec as unknown as PageRow} /> };
       if (k.startsWith("their:")) return { key: k, el: <TheirRowLine card={rec as TheirCard} /> };
       if (k.startsWith("task:")) return { key: k, el: <TaskRowLine task={rec as TaskRow} /> };
+      if (k.startsWith("fpost:")) return { key: k, el: <PostRowLine fpost={rec as FPostRow} /> };
       return { key: k, el: <ThreadRow thread={rec as Thread} /> };
     });
   // Each in a box of its own (Keyed), as the stylesheet rules a line between them.

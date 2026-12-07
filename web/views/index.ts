@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { Feed } from "./feed/Feed.tsx";
+import { PostPage } from "./feed/PostPage.tsx";
 import { ThreadPage } from "./thread/ThreadPage.tsx";
 import { SubPage } from "./thread/SubPage.tsx";
 import { Tasks } from "./tasks/Tasks.tsx";
@@ -30,6 +31,7 @@ import { OpenLink } from "./OpenLink.tsx";
 
 export const VIEWS: Record<string, ComponentType> = {
   feed: Feed,
+  fpost: PostPage,
   open: OpenLink,
   session: ThreadPage,
   sub: SubPage,
