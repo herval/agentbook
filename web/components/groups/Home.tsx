@@ -263,12 +263,15 @@ export function groupRight(g: GroupRow, d: GroupView | null) {
 
 // Broadcast: a box that sends a message to every thread of yours in it that isn't archived (each as if you'd written
 // it there, told it went to the whole group), and the latest ones sent, each deletable by its owner or by whoever
-// sent it. Someone else's threads in it hear it with the next message each gets.
+// sent it. Someone else's threads in it hear it with the next message each gets. To more than BROADCAST_ASK threads,
+// it asks once more first, in the card: each one it reaches starts a turn, an ended one too.
+const BROADCAST_ASK = 10;
 function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
   const me = useApp((s) => s.me?.username);
   useApp((s) => s.rows);
   const [text, setText] = useDraft(`group-note:${g.id}`);
   const [sending, setSending] = useState(false);
+  const [ask, setAsk] = useState(false);
   const live = groupThreads(g).filter((s) => !s.archived);
   const reach = live.filter((s) => s.mine !== false && !s.talk && threadCapsOf(s).replies);
   const others = live.filter((s) => !reach.includes(s));
@@ -279,6 +282,8 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
     const t = text.trim();
     if (!t) return e.currentTarget.querySelector("textarea")?.focus();
     if (sending) return;
+    if (reach.length > BROADCAST_ASK && !ask) return setAsk(true);
+    setAsk(false);
     setSending(true);
     try {
       // The first alone: a machine that keeps your passkeys asks for one once, and the rest go with this browser's key.
@@ -307,15 +312,39 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
       {g.archived ? null : (
         <form className="gnote-form" onSubmit={send}>
           <div className="text-box">
-            <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder="A message to every thread in it…" aria-label="A message to every thread in the group that isn't archived" />
+            <textarea
+              rows={1}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                setAsk(false);
+              }}
+              onKeyDown={(e) => e.key === "Escape" && ask && setAsk(false)}
+              placeholder="A message to every thread in it…"
+              aria-label="A message to every thread in the group that isn't archived"
+            />
             <button className="icon-btn" type="submit" aria-label="Send it to every thread" title="Send it to every thread" disabled={sending}>
               <Icon name="send" />
             </button>
           </div>
-          <p className="compose-reach">
-            {reach.length ? `Sends a message to all ${plural(reach.length, "thread")} in it that aren't archived: ${names(reach)}` : "Sends a message to every thread in it that isn't archived. There are none yet."}
-            {others.length ? `. ${names(others)} hear it with their next message.` : ""}
-          </p>
+          {ask ? (
+            <div className="gnote-ask" role="alert">
+              <p>Send it to all {plural(reach.length, "thread")}? Each one starts a turn, the ended ones too.</p>
+              <div className="gnote-ask-acts">
+                <button className="btn btn--sm btn--dark" type="submit" autoFocus>
+                  Send to {plural(reach.length, "thread")}
+                </button>
+                <button className="btn btn--sm btn--line" type="button" onClick={() => setAsk(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="compose-reach">
+              {reach.length ? `Sends a message to all ${plural(reach.length, "thread")} in it that aren't archived: ${names(reach)}` : "Sends a message to every thread in it that isn't archived. There are none yet."}
+              {others.length ? `. ${names(others)} hear it with their next message.` : ""}
+            </p>
+          )}
         </form>
       )}
       {notes.slice(0, 6).map((n) => (

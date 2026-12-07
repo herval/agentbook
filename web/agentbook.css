@@ -4776,6 +4776,9 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, var(--card)); tex
 .gnote-form textarea { min-height: 40px; padding: 10px 4px 10px 16px; font-size: 0.90625rem; }
 .gnote-form .icon-btn { width: 32px; height: 32px; margin: 4px 0; }
 .gnote-form .compose-reach { margin: 6px 4px 0; }
+.gnote-ask { margin: 8px 2px 0; padding: 10px 12px; border-radius: 12px; background: var(--well); font-size: 0.8125rem; }
+.gnote-ask p { margin: 0 0 8px; color: var(--ink); line-height: 1.4; }
+.gnote-ask-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .gr-add-files { margin-top: 10px; }
 .compose-reach { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 0.8125rem; }
 .compose-reach svg.i { width: 15px; height: 15px; color: var(--ink-3); }
