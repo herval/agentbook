@@ -400,9 +400,9 @@ route("POST", "/api/sessions/:id/prs", async (req, res, { params }) => {
   const known = Object.keys(p.s.prs || {}).find((k) => k.toLowerCase() === url.toLowerCase());
   if (b.off === true) {
     if (!known) return fail(res, 404, "This thread doesn't link that pull request.");
-    p.D.store.commit({ t: "session.pr", post: p.local, url: known, off: true });
+    markAll(p, "post", { t: "session.pr", url: known, off: true });
   } else {
-    p.D.store.commit({ t: "session.pr", post: p.local, url: known || url, number: pr.number, repo: pr.repo, how: "you", at: new Date().toISOString(), off: false });
+    markAll(p, "post", { t: "session.pr", url: known || url, number: pr.number, repo: pr.repo, how: "you", at: new Date().toISOString(), off: false });
     setTimeout(watchPrs, 50);
   }
   ok(res, { url: known || url });

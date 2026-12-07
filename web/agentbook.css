@@ -4212,6 +4212,8 @@ a.pg-live:hover { text-decoration: none; box-shadow: inset 0 0 0 1px color-mix(i
 .pr-gh svg.i { width: 12px; height: 12px; margin-left: 3px; transform: translateY(1.5px); }
 .pr--two { position: relative; }
 .pr--two .pr-go::after { content: ""; position: absolute; inset: 0; }
+/* no GitHub connector on this page: its link to Connectors sits over the card's own, as its #number does */
+.pr-connect a { position: relative; z-index: 1; color: var(--ink); text-decoration: underline; }
 .prl-t { display: block; margin: 2px 0 8px; color: var(--ink); font-size: 0.9375rem; font-weight: 650; overflow-wrap: anywhere; }
 .prl-rows { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; color: var(--ink-2); font-size: 0.84375rem; }
 .prl-rows li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }

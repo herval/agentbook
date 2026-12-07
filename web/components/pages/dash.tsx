@@ -10,6 +10,7 @@ import { useEffect } from "react";
 import type { FormEvent } from "react";
 import { ago, agoText, listText, webUrl } from "../../lib/format.ts";
 import { onStream } from "../../lib/live.ts";
+import { connectorsHref } from "../../lib/route.ts";
 import { signedOut } from "../../lib/session.ts";
 import { getApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -351,7 +352,14 @@ export function DashCard(props: CardProps) {
   const id = `${p.id}/${w.id}`;
   const data = a?.data ? dashData(p, w, a.data) : null;
   const note =
-    a?.error && a.stale ? (
+    a?.connect && a.error ? (
+      <p className="pn-note pn-note--bad">
+        <Icon name="alert" />
+        <span>
+          No {a.connect} connector on this page: <a href={connectorsHref()}>connect it</a> to see this panel here.
+        </span>
+      </p>
+    ) : a?.error && a.stale ? (
       <p className="pn-note pn-note--off">
         <Icon name="clock" />
         <span>

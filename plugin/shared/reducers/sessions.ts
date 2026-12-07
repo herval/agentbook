@@ -14,14 +14,15 @@ const SESSION_LIMITS = { updates: 40, changes: 8, prs: 12, runs: 40 };
 
 // A post's pull requests, by link: { url, number, repo, at, how, off, gh }. Its transcript, its agent, you and
 // GitHub each say part of it. How it came to be linked keeps the strongest (pulls.ts), and when the earliest;
-// one you unlinked (off) stays unlinked whatever finds it again, and where it stands (gh) is GitHub's to say.
+// one you unlinked (off) stays unlinked whatever finds it again, and where it stands (gh) is GitHub's to say, with
+// when a page read it (`read`).
 const PR_HOW: PrHow[] = ["opened", "worked", "you", "agent", "branch"];
 function linkPr(prs: Record<string, PostPr>, url: string, add: Partial<PostPr>): Record<string, PostPr> {
   const key = Object.keys(prs).find((k) => k.toLowerCase() === String(url).toLowerCase()) || url;
   const was: Partial<PostPr> = prs[key] || {};
   const how = [was.how, add.how].filter(Boolean).sort((a, b) => PR_HOW.indexOf(a) - PR_HOW.indexOf(b))[0] || "opened";
   const at = [was.at, add.at].filter(Boolean).sort()[0] || null;
-  return { ...prs, [key]: { ...was, url: key, number: add.number ?? was.number, repo: add.repo ?? was.repo, at, how, ...(add.off !== undefined ? { off: !!add.off } : {}), ...(add.gh !== undefined ? { gh: add.gh } : {}) } };
+  return { ...prs, [key]: { ...was, url: key, number: add.number ?? was.number, repo: add.repo ?? was.repo, at, how, ...(add.off !== undefined ? { off: !!add.off } : {}), ...(add.gh !== undefined ? { gh: add.gh, read: add.read ?? null } : {}) } };
 }
 
 // A Claude Code session that ended before anything happened in it (`claude`, then quit; or /clear or /resume

@@ -169,6 +169,8 @@ interface Deps {
   listed: () => boolean;
   // What another page set on a thread or an agent, as taken here: set on it here too (api/marks.ts).
   marked?: (mark: ThreadMark) => void;
+  // A record another page changed, as taken here (a task ticked there: api/mesh.ts closes its issue from here).
+  taken?: (kind: RecordKind, id: string) => void;
 }
 
 const recordsOf = (kind: RecordKind) => (state[kind] || {}) as unknown as Record<string, Rec>;
@@ -222,7 +224,7 @@ function differs(kind: RecordKind, id: string, record: Obj, mine: Rec): boolean 
   return canonical(got) !== canonical(here);
 }
 
-export function createRecords({ peers, fetch, isHub, listed, marked }: Deps) {
+export function createRecords({ peers, fetch, isHub, listed, marked, taken }: Deps) {
   // Each page's cursor: the seq of this page's log it took up to, whether it was a hub then (one made a hub since
   // gets everything it didn't before), and the kinds of record it said it takes (none said: BEFORE).
   const sent: Record<string, { seq: number; hub: boolean; kinds?: Takes[] }> = (() => {
@@ -402,6 +404,7 @@ export function createRecords({ peers, fetch, isHub, listed, marked }: Deps) {
       }
       if (!newer && !same && !gains && !Object.keys(rows).length) continue;
       commit({ t: "record.put", kind: t.kind, id, record: newer || same || gains ? record : null, rows, from: from.machine, ...(exact ? { exact: true } : {}) });
+      if (newer) taken?.(t.kind, id);
       n++;
     }
     return n;

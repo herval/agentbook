@@ -6,7 +6,7 @@ import { appConfig, installations, linksOf } from "../integrations/github-app.ts
 import type { Device } from "../relay.ts";
 import type { Session, Workspace } from "../../plugin/shared/types.ts";
 import { log, relay, state } from "../core/state.ts";
-import { allPosts, ownerOf } from "../core/refs.ts";
+import { allPosts, markAll, ownerOf } from "../core/refs.ts";
 import { connectors, live, pushLive } from "../core/services.ts";
 import { shipPrChanged, shipPrDue, ships } from "./task-ship.ts";
 
@@ -235,7 +235,9 @@ function prsRead(uid: string, slug, r, heads) {
       const s = p.D.store.state.sessions[p.local];
       const pr = s && (r.heads[branch] || []).find((c) => c.head !== r.base && c.updated >= s.started && (!c.closed || c.closed >= s.started));
       if (!pr || Object.keys(s.prs || {}).some((u) => u.toLowerCase() === pr.url.toLowerCase())) continue;
-      p.D.store.commit({ t: "session.pr", post: p.local, url: pr.url, number: pr.number, repo: slug, how: "branch", at: new Date().toISOString(), gh: carry(null, pr) });
+      const now = new Date().toISOString();
+      // On every page of yours: where it stands too (api/marks.ts).
+      markAll(p, "post", { t: "session.pr", url: pr.url, number: pr.number, repo: slug, how: "branch", at: now, gh: carry(null, pr), read: now });
     }
   }
 }
@@ -247,7 +249,8 @@ function prChanged(uid: string, url, card) {
     if (!pr || pr.off) continue;
     const next = carry(pr.gh, card);
     if (pr.gh && JSON.stringify(next) === JSON.stringify(pr.gh)) continue;
-    p.D.store.commit({ t: "session.pr", post: p.local, url: key, gh: next });
+    // Where it stands goes to your other pages, read now, with the lines it makes there too (api/marks.ts).
+    markAll(p, "post", { t: "session.pr", url: key, gh: next, read: new Date().toISOString() });
     for (const l of prChanges(pr.gh, next)) p.D.store.commit({ t: "session.update", post: p.local, text: l.text, pr: { url: key, number: next.number, kind: l.kind } });
   }
   shipPrChanged(uid, url, card);

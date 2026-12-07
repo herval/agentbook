@@ -8,6 +8,8 @@ import { nudgedLine, stuckLine } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, agoText, plural, webUrl } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
+import { connectorsHref } from "../../lib/route.ts";
+import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Thread } from "../../lib/types.ts";
 import type { Attachment as AttachmentRec, PlanItem, PostPr as PostPrRec, PrCard } from "../../../plugin/shared/types.ts";
@@ -217,6 +219,9 @@ async function prUnlink(e: React.MouseEvent<HTMLButtonElement>, s: Thread, url: 
 function PrCardOf({ s, p, feed }: { s: Thread; p: PostPr; feed: boolean }) {
   const x = usePrWip(p.url);
   const g = ghOf(p.gh);
+  // Where it stands comes from GitHub, read as you with your GitHub connector, on this page or another of yours
+  // (server/api/marks.ts). Not read anywhere yet, and none here: say how to see it.
+  const github = useApp((st) => !!st.data?.github);
   const href = x ? wipHref(x) : webUrl(p.url) || "#";
   const out = x ? {} : { target: "_blank", rel: "noopener" };
   const how = PR_HOW[p.how] || "";
@@ -240,19 +245,25 @@ function PrCardOf({ s, p, feed }: { s: Thread; p: PostPr; feed: boolean }) {
           {p.how === "opened" || !p.how ? "Opened" : "Linked"} {ago(p.at)} ago
         </span>
         {where && <span>{where}</span>}
+        {!github && s.mine !== false && (
+          <span className="pr-connect">
+            <a href={connectorsHref()}>Connect GitHub</a> to see where it stands
+          </span>
+        )}
       </>
     );
     const title = x?.title || p.title || `Pull request #${p.number}`;
-    // Going to its page, the whole card is the link to it (its title's, stretched), and its number to GitHub.
-    if (x)
+    // Going to its page, the whole card is the link to it (its title's, stretched), and its number to GitHub. So too
+    // when it says to connect GitHub, a link of its own.
+    if (x || (!github && s.mine !== false))
       return (
-        <div className={`pr pr--${x.pr.state} pr--two`}>
+        <div className={`pr pr--${x?.pr.state || "open"} pr--two`}>
           <div className="pr-in">
             <small>
               {p.repo || ""}, {num(p.number)}
             </small>
             <b>
-              <a className="pr-go" href={href}>
+              <a className="pr-go" href={href} {...out}>
                 {title}
               </a>
             </b>

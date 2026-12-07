@@ -7,13 +7,21 @@
 // By the thread's or agent's machine and its id there (`local`), which is the same on every page, each mark with when
 // it was set: two pages that set different marks keep both, and the later wins for the same one.
 //
+// A thread's pull requests travel the same way, two marks each, by its link lowercased: `pr:` the link (how it came
+// to be linked, and whether you unlinked it), when a page found it on a branch or you linked or unlinked it there;
+// `gh:` where it stands on GitHub, when a page read it, as you, with your GitHub connector there. Both are kept on
+// each page's own copy of the machine's store, and connectors never leave the page they're set up on: without these,
+// a page with no GitHub connector showed no pull request's state, and a link made on one page stayed there. Two apart,
+// so a page reading where one stands never undoes an unlink made on another meanwhile.
+//
 // The store applies the op with applyMark():
 //   mark.set { id, machine, of, local, set }: these marks (`set`: each with its value and when), merged with the ones
 //   it has by when each was set.
 
 import { BIO_MAX } from "./agent-profile.ts";
 import { emojiOf } from "./pictures.ts";
-import type { Avatar, Iso, State, ThreadMark } from "./types.ts";
+import { prOfUrl } from "./prs.ts";
+import type { Avatar, Iso, PostPr, PrCard, PrHow, State, ThreadMark } from "./types.ts";
 
 export type MarkOp = { t: "mark.set"; id: string; machine: string; of: ThreadMark["of"]; local: string; set: ThreadMark["set"] };
 
@@ -21,7 +29,32 @@ export type MarkOp = { t: "mark.set"; id: string; machine: string; of: ThreadMar
 // agent.hidden, agent.rename, and agent.avatar or agent.profile (the picture you or it set, not the one its runtime
 // gives it; a machine never sends either).
 export const MARKS = { post: ["archived", "hidden"], agent: ["hidden", "name", "avatar", "bio"] } as const;
-type Value = ThreadMark["set"][keyof ThreadMark["set"]]["v"];
+type Value = boolean | string | Avatar | PrLink | PrCard | null;
+// A thread's pull request as its link mark has it.
+export type PrLink = Omit<PostPr, "gh" | "read">;
+// A thread's pull request's marks, by its link: its link, and where it stands.
+export const prMark = (url: string) => `pr:${String(url).toLowerCase()}` as const;
+export const ghMark = (url: string) => `gh:${String(url).toLowerCase()}` as const;
+const isPrMark = (f: string) => (f.startsWith("pr:") || f.startsWith("gh:")) && !!prOfUrl(f.slice(3));
+const HOWS: PrHow[] = ["opened", "worked", "you", "agent", "branch"];
+// A card as GitHub said a pull request stood goes whole, but not a big one (as a machine's post.pr, protocol.ts).
+const CARD_MAX = 32 * 1024;
+// A pull request's link as it's kept: its link and number, how it came to be linked, and whether it was unlinked.
+export function linkOf(x: Partial<PostPr> | null | undefined): PrLink | undefined {
+  const pr = x && typeof x === "object" && typeof x.url === "string" ? prOfUrl(x.url) : null;
+  if (!pr || !HOWS.includes(x.how)) return undefined;
+  return { url: x.url, number: pr.number, repo: pr.repo, at: typeof x.at === "string" && x.at.length <= 40 ? x.at : null, how: x.how, ...(x.off !== undefined ? { off: !!x.off } : {}) };
+}
+// A pull request's mark's value as it's kept, for its link. Undefined when it isn't one for that mark.
+function prOf(f: string, v: unknown): PrLink | PrCard | undefined {
+  const url = f.slice(3);
+  if (f.startsWith("gh:")) {
+    const c = v as PrCard;
+    return c && typeof c === "object" && !Array.isArray(c) && Number(c.number) === prOfUrl(url)?.number && JSON.stringify(c).length <= CARD_MAX ? c : undefined;
+  }
+  const x = linkOf(v as PostPr);
+  return x && prMark(x.url) === f ? x : undefined;
+}
 // When a mark was set, for one set before marks traveled whose time nobody kept (an agent's): older than any
 // that's known, so a known one wins.
 export const LONG_AGO = "2000-01-01T00:00:00.000Z";
@@ -29,6 +62,7 @@ export const LONG_AGO = "2000-01-01T00:00:00.000Z";
 export const markId = (of: ThreadMark["of"], machine: string, local: string) => `${of}:${machine}:${local}`;
 
 const fieldsOf = (of: unknown): readonly string[] => (of === "post" || of === "agent" ? MARKS[of] : []);
+const isField = (of: unknown, f: string) => fieldsOf(of).includes(f) || (of === "post" && isPrMark(f));
 const TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 // An avatar as it travels: a picture by its hash and type, an emoji, or none (null). Undefined when it can't be one.
 export function avatarOf(v: unknown): Avatar | null | undefined {
@@ -40,13 +74,14 @@ export function avatarOf(v: unknown): Avatar | null | undefined {
 }
 // A mark's value as it's kept, or undefined when it isn't one for that field.
 function valueOf(f: string, v: unknown): Value | undefined {
+  if (isPrMark(f)) return prOf(f, v);
   if (f === "name") return typeof v === "string" && v.trim() ? v : undefined;
   if (f === "bio") return typeof v === "string" && v.length <= BIO_MAX ? v : undefined;
   if (f === "avatar") return avatarOf(v);
   return typeof v === "boolean" ? v : undefined;
 }
 const valid = (of: unknown, f: string, x: unknown): x is { v: Value; at: Iso } => {
-  if (!fieldsOf(of).includes(f) || !x || typeof x !== "object") return false;
+  if (!isField(of, f) || !x || typeof x !== "object") return false;
   const { v, at } = x as { v?: unknown; at?: unknown };
   return typeof at === "string" && !!at && valueOf(f, v) !== undefined;
 };

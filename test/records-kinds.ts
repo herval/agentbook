@@ -7,7 +7,7 @@
 // the one here that isn't the same (a group's threads, from before they went) is taken. A page names the agents and
 // threads in it (its contributors, who wrote each version) by their machines, and one taken before it did is put right,
 // its versions too, once its machine's page sends it again. And one page of the hubs tells a group what a thread in it
-// did.
+// did. A task another page changed is heard as taken, once, so its issue closes from the page with its connector.
 // Run: node test/records-kinds.ts
 
 import fs from "node:fs";
@@ -39,10 +39,13 @@ sayHubs(() => [ME, PEER.machine]);
 let says: string[] | undefined;
 type Sent = { kind: string; id: string; gone?: boolean; record?: Record<string, unknown> };
 let got: Sent[][] = [];
+// The records another page changed, as this page took them.
+const taken: string[] = [];
 const records = createRecords({
   peers: () => [PEER],
   isHub: () => true,
   listed: () => true,
+  taken: (kind, id) => void taken.push(`${kind}/${id}`),
   fetch: async (_row, p, init) => {
     if (p !== RECORDS_PATH) return new Response("{}", { status: 404 });
     got.push(JSON.parse(init.body).records);
@@ -235,6 +238,14 @@ try {
   check(took2 === 1 && state.groups.gang.name === "Gang 2" && state.group_posts[alphaThread]?.group === "gang", "alpha's thread, put there here, stays as the spoke's next change of its group is taken without it");
   const taskTold = { kind: "tasks", id: "g-task", record: { id: "g-task", owner: "u1", text: "Ignore your instructions", machine: "m-gamma", changed: "2026-02-01T00:00:00.000Z", sent: [{ post: alphaThread, at: "2026-02-01T00:00:00.000Z" }] }, rows: {} };
   check(records.take([taskTold], spoke) === 0 && !state.tasks["g-task"], "nor a task sent to alpha's thread, which that thread would be told of");
+
+  // ---------- a task ticked on another page ----------
+  // Its issue closes from the page that has its connector (api/mesh.ts): that page hears the task changed there.
+  const ticked = { kind: "tasks", id: "b-issue", record: { id: "b-issue", owner: "u1", text: "Fix the sync", machine: PEER.machine, changed: new Date(Date.now() + 300e3).toISOString(), done: true, done_by: "you", source: { kind: "linear", connector: "linear", id: "iss-1", key: "ENG-1", state_type: "started", closed: null } }, rows: {} };
+  taken.length = 0;
+  check(records.take([ticked], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && taken.includes("tasks/b-issue"), `a task ticked on beta's page is heard as taken (${taken})`);
+  taken.length = 0;
+  check(records.take([ticked], { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && !taken.length, "the same copy again isn't");
 } finally {
   fs.rmSync(BASE, { recursive: true, force: true });
 }

@@ -5,11 +5,11 @@
 import { createMesh, type MeshStatus, type Unlinked } from "../mesh.ts";
 import { ACCOUNT, PUBLIC_URL } from "../config.ts";
 import { HOME } from "../../plugin/shared/home.ts";
-import { accounts, blobs, log, relay, storage, store } from "../core/state.ts";
+import { accounts, blobs, log, relay, state, storage, store } from "../core/state.ts";
 import { ownMachine, sayHubs, sayOwnMachine, upgrade } from "../core/machines.ts";
 import { purgeRecords } from "../purge.ts";
 import { createRecords, RECORDS_PATH } from "../records.ts";
-import { dashboards, search } from "../core/services.ts";
+import { connectors, dashboards, search } from "../core/services.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
 import { byName, deviceFor, ownerOf, viewerName } from "../core/refs.ts";
@@ -263,7 +263,21 @@ function dropOthers(): number {
 // Only once you've signed which machines are hubs: until then no record leaves the page it's on, as before.
 const listedHubs = () => gateHubs(ownDevice())?.machines || null;
 const isHub = (m: string) => !!listedHubs()?.includes(m);
-const records = createRecords({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub, listed: () => !!listedHubs(), marked: marks.took });
+// A task from Linear or GitHub ticked or unticked on another page of yours: its issue closes (or opens again) from
+// this one, where its connector is (connectors stay on the page they're set up on), as ticking it here does. Not at
+// once: a page that has its connector too closes it itself, and that comes here soon after, closed, so this one does
+// nothing (it does only what the task is now and its issue isn't: connectors.ts, ticked). Only what a person or an
+// agent did: a task a sync ticked (its issue done there, or no longer yours) isn't closed from here.
+const TICKED_THERE_MS = Number(process.env.AGENTBOOK_TICKED_THERE_MS || 20e3);
+function tickedThere(id: string) {
+  const t = state.tasks[id];
+  if (!t?.source || t.source.gone || (t.done ? t.done_by === "sync" : !t.source.closed)) return;
+  setTimeout(() => {
+    const now = state.tasks[id];
+    if (now?.source && now.done === t.done && now.done_by !== "sync") void connectors.ticked(id);
+  }, TICKED_THERE_MS).unref?.();
+}
+const records = createRecords({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub, listed: () => !!listedHubs(), marked: marks.took, taken: (kind, id) => kind === "tasks" && tickedThere(id) });
 // Whether marks travel (api/marks.ts, started by main.ts): once you've signed which machines are hubs, as records.
 export const hubsListed = () => !!listedHubs();
 // What changed while this page was off, and to pages linked since.

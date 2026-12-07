@@ -124,6 +124,9 @@ export interface PanelAnswer {
   stale?: boolean;
   cached?: boolean;
   refreshing?: boolean;
+  // Its owner has no connector here that it asks (`source`): connectors stay on the page they're set up on, so a
+  // dashboard that came from another page of theirs answers here once they connect it here too.
+  connect?: string;
 }
 // What a dashboard's card and tile show of a panel: its own view's last answer, small, and when it came.
 type Face = Record<string, { at: Iso; data: WidgetData }>;
@@ -264,6 +267,7 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
       return { ...out, error: e.message };
     }
     out.source = main.c || { id: w.query.source, kind: w.query.source, name: w.query.source };
+    if (!main.c) out.connect = w.query.source;
     out.link = main.c ? connectors.link(uid, w.query.source, main.ask) : null;
     const def = defOf(w);
     const vk = viewKey(w, view, main);

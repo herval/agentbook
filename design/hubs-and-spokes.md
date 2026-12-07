@@ -31,7 +31,7 @@ Which machine a record belongs to:
 | A thread's place in a group | Goes with the group (added 2026-12-06) |
 | Anything you make by hand on a page | That page's machine |
 
-Not records, and not sent anywhere: your settings and what you've seen on a page (prefs, the bell, the feed's archive, follows) stay per page, as today, and so does how far each thread has heard a group's or its subthreads' news (each page tells what it has). **Connectors and their keys** (Datadog, GitHub, Linear) stay on the page you set them up on and are never sent: a key copied to a spoke is a key its agents can read. So a dashboard on a spoke queries only connectors set up on that spoke.
+Not records, and not sent anywhere: your settings and what you've seen on a page (prefs, the bell, the feed's archive, follows) stay per page, as today, and so does how far each thread has heard a group's or its subthreads' news (each page tells what it has). **Connectors and their keys** (Datadog, GitHub, Linear) stay on the page you set them up on and are never sent: a key copied to a spoke is a key its agents can read. So a dashboard on a spoke queries only connectors set up on that spoke. What a connector reads on one page travels instead of its key (added 2026-12-07): where a thread's pull request stands, as a mark on the thread (plugin/shared/marks.ts), and a task's state, as the task does; a task ticked on a page without its connector closes its issue from the page that has it.
 
 Later, not in the first cut: moving a record to another machine from a hub's page (say, handing a page to a spoke).
 

@@ -135,7 +135,9 @@ export interface ThreadMark {
   machine: string;
   of: "post" | "agent";
   local: string;
-  set: Partial<Record<"archived" | "hidden" | "name" | "bio" | "avatar", { v: boolean | string | Avatar | null; at: Iso }>>;
+  // A thread's pull requests go as two marks each, by its link lowercased: `pr:` its link (how it came to be linked,
+  // whether it was unlinked), `gh:` where it stands on GitHub, when it was read.
+  set: Partial<Record<"archived" | "hidden" | "name" | "bio" | "avatar", { v: boolean | string | Avatar | null; at: Iso }>> & { [pr: `pr:${string}`]: { v: Omit<PostPr, "gh" | "read">; at: Iso } } & { [gh: `gh:${string}`]: { v: PrCard; at: Iso } };
   changed: Iso;
 }
 
@@ -208,6 +210,8 @@ export interface PostPr {
   how: PrHow;
   off?: boolean;
   gh?: PrCard | null;
+  // When a page read `gh` from GitHub: of two pages' reads, the later is where it stands (plugin/shared/marks.ts).
+  read?: Iso | null;
 }
 // A pull request as GitHub said it stood (server/integrations/pulls.ts's card).
 export interface PrCard {

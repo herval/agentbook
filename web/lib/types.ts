@@ -378,6 +378,8 @@ export interface PanelAnswer {
   refreshing?: boolean;
   stale?: boolean;
   link?: string | null;
+  // No connector here that it asks, by its name or kind: connect one on this page.
+  connect?: string;
 }
 // The view a dashboard's panels were asked for: the range, and how often its answers are kept.
 export interface DashView {

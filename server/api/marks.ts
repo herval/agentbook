@@ -11,12 +11,20 @@
 // - Set before marks traveled (`before`): each thread archived or hidden here, and each agent hidden or renamed, that
 //   no mark says yet, kept as one now, with when it was set as far as this page knows (an agent's, LONG_AGO).
 // - A mark for a thread this page doesn't have yet is set once its machine sends it (hear).
+// - A thread's pull requests (api/prs.ts, api/threads.ts): a link this page made (a branch's, or one you linked or
+//   unlinked here) as its `pr:` mark, and where one stands as this page read it from GitHub as its `gh:` mark, with
+//   when. Another page takes a link it lacks, or unlinked or linked again later, and where one stands when that read
+//   is later than its own; the lines a change makes on the thread (merged, checks failing) come with it, as its own
+//   read would have made them. So a page without a GitHub connector shows where your pull requests stand, as read by
+//   one with it.
 // - A picture goes as its hash: a page that lacks its bytes asks your other pages for them (`pictureFrom`, given by
 //   main.ts), and sets it once one has them. An agent's picture is kept in the avatars folder for that (one an agent
 //   set itself came as a blob of its machine's).
-import { avatarOf, LONG_AGO, markId } from "../../plugin/shared/marks.ts";
+import { avatarOf, ghMark, linkOf, LONG_AGO, markId, prMark } from "../../plugin/shared/marks.ts";
 import { canonical } from "../../plugin/shared/signed.ts";
-import type { Avatar, ThreadMark } from "../../plugin/shared/types.ts";
+import { prChanges } from "../integrations/pulls.ts";
+import type { Avatar, PostPr, PrCard, ThreadMark } from "../../plugin/shared/types.ts";
+import type { PostRef } from "../core/types.ts";
 import type { Device } from "../relay.ts";
 import { accounts, blobs, commit, log, relay, state } from "../core/state.ts";
 import { hasPicture, savePicture } from "../avatars.ts";
@@ -42,8 +50,15 @@ function travelling(avatar: Avatar | null | undefined): Avatar | null | undefine
   return v;
 }
 
-// Kept as you set it here: archived or hidden on a thread (session.flag), hidden or renamed on an agent.
-function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null; hidden_at?: string | null } }, field: "post" | "agent", op: { t: string; archived?: boolean; hidden?: boolean; name?: string; bio?: string; avatar?: Avatar | null; default?: boolean }) {
+// A thread's pull request on this page's copy of its machine's store, by its link (any case): [its key, it].
+function prHere(D: Device, local: string, url: string): [string, PostPr] | [] {
+  const prs = D.store.state.sessions[local]?.prs || {};
+  const key = Object.keys(prs).find((k) => k.toLowerCase() === String(url).toLowerCase());
+  return key ? [key, prs[key]] : [];
+}
+// Kept as you set it here: archived or hidden on a thread (session.flag), hidden or renamed on an agent; a thread's
+// pull request linked, unlinked or read from GitHub (session.pr), as it is here now.
+function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null; hidden_at?: string | null } }, field: "post" | "agent", op: { t: string; archived?: boolean; hidden?: boolean; name?: string; bio?: string; avatar?: Avatar | null; default?: boolean; url?: string; how?: string; off?: boolean; gh?: PrCard | null }) {
   if (!listed()) return;
   const machine = machineOfDevice(ref.D);
   if (!machine || !ref.local) return;
@@ -52,6 +67,12 @@ function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null
   if (field === "post" && op.t === "session.flag") {
     if (typeof op.archived === "boolean") set.archived = { v: op.archived, at: (op.archived && ref.s?.archived_at) || now };
     if (typeof op.hidden === "boolean") set.hidden = { v: op.hidden, at: (op.hidden && ref.s?.hidden_at) || now };
+  }
+  if (field === "post" && op.t === "session.pr" && op.url) {
+    const [, pr] = prHere(ref.D, ref.local, op.url);
+    const link = linkOf(pr);
+    if (link && (op.how !== undefined || op.off !== undefined)) set[prMark(link.url)] = { v: link, at: now };
+    if (link && op.gh && pr.gh) set[ghMark(link.url)] = { v: pr.gh, at: pr.read || now };
   }
   if (field === "agent" && op.t === "agent.hidden") set.hidden = { v: !!op.hidden, at: now };
   if (field === "agent" && op.t === "agent.rename" && op.name?.trim()) set.name = { v: op.name.trim(), at: now };
@@ -89,7 +110,7 @@ export function apply(mark: ThreadMark): boolean {
       markHere(p, "post", { t: "session.flag", hidden: h.v, ...(h.v ? { when: h.at } : {}) });
       did = true;
     }
-    return did;
+    return applyPrs(p, mark.set) || did;
   }
   const a = agentRef(id);
   if (!a) return false;
@@ -114,6 +135,32 @@ export function apply(mark: ThreadMark): boolean {
       markHere(a, "agent", { t: "agent.avatar", avatar: pic });
       did = true;
     }
+  }
+  return did;
+}
+// A thread's pull requests as another page has them: a link this page lacks, or one unlinked or linked again there
+// (its mark is the latest of every page's, this one's too), and where one stands as read there later than here (a
+// card read here before reads were timed counts as read long ago). -> whether it set anything.
+function applyPrs(p: PostRef, set: ThreadMark["set"]): boolean {
+  let did = false;
+  for (const [f, x] of Object.entries(set)) {
+    if (!x || !f.startsWith("pr:")) continue;
+    const link = linkOf(x.v as PostPr);
+    if (!link) continue;
+    const [, have] = prHere(p.D, p.local, link.url);
+    if (have && !!have.off === !!link.off) continue;
+    markHere(p, "post", { t: "session.pr", ...link, off: !!link.off });
+    did = true;
+  }
+  for (const [f, x] of Object.entries(set)) {
+    if (!x || !f.startsWith("gh:")) continue;
+    const card = x.v as PrCard;
+    const [key, have] = prHere(p.D, p.local, f.slice(3));
+    // One it doesn't link here: its link came from its machine, or will.
+    if (!key || (have.gh && x.at <= (have.read || LONG_AGO)) || canonical(have.gh || null) === canonical(card)) continue;
+    markHere(p, "post", { t: "session.pr", url: key, gh: card, read: x.at });
+    for (const l of prChanges(have.gh, card)) markHere(p, "post", { t: "session.update", text: l.text, pr: { url: key, number: card.number, kind: l.kind } });
+    did = true;
   }
   return did;
 }
@@ -163,7 +210,15 @@ export function before(): number {
     };
     for (const x of Object.values(s.sessions)) {
       if (relay.shadowed(D, x.id)) continue;
-      keep("post", x.id, { ...(x.archived ? { archived: { v: true, at: x.archived_at || LONG_AGO } } : {}), ...(x.hidden ? { hidden: { v: true, at: x.hidden_at || LONG_AGO } } : {}) });
+      // Its pull requests this page linked or unlinked (its machine sends the rest), and where each stands as read here.
+      const prs: Marks = {};
+      for (const pr of Object.values(x.prs || {})) {
+        const link = linkOf(pr);
+        if (!link) continue;
+        if (link.off || link.how === "branch" || link.how === "you") prs[prMark(link.url)] = { v: link, at: LONG_AGO };
+        if (pr.gh) prs[ghMark(link.url)] = { v: pr.gh, at: pr.read || LONG_AGO };
+      }
+      keep("post", x.id, { ...(x.archived ? { archived: { v: true, at: x.archived_at || LONG_AGO } } : {}), ...(x.hidden ? { hidden: { v: true, at: x.hidden_at || LONG_AGO } } : {}), ...prs });
     }
     for (const a of Object.values(s.agents)) {
       if (relay.shadowed(D, a.id)) continue;

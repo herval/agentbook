@@ -6,12 +6,14 @@
 // kept). A thread written in after it was archived there isn't archived here, a mark for a thread this page doesn't
 // have yet is set once its machine sends it, and what was set before marks traveled is kept as marks once. An agent's
 // picture and bio go too, a picture this page lacks fetched from another page of yours first; the picture its runtime
-// gives it doesn't.
+// gives it doesn't. A thread's pull requests go as marks too: linked or unlinked on a page, and where each stands as a
+// page read it, the later read winning, with the lines a change makes on the thread.
 // Run: node test/thread-marks.ts
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { PrCard } from "../plugin/shared/types.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -172,6 +174,52 @@ try {
   known(beta);
   beta.store.commit({ t: "agent.profile", agent: "codex", avatar: { ...ownPic, blob: sha } });
   check(marks.before() >= 1 && JSON.stringify(state.thread_marks["agent:m-beta:codex"]?.set.avatar?.v) === JSON.stringify(ownPic), "before() keeps an agent's picture it set itself, by its hash");
+
+  // ---------- a thread's pull requests ----------
+  // Read from GitHub as you, with your GitHub connector, on one page: a page without one shows where they stand as
+  // that page read them. Linked or unlinked by hand, or found on a branch, on one page: so on the others.
+  const PR = "https://github.com/acme/app/pull/7";
+  const card = (state: string, extra: Record<string, unknown> = {}): PrCard => ({ number: 7, title: "Retry the sync", url: PR, state, head: "fix-sync", base: "main", sha: "abc1234", author: "me", mine: true, updated: ago(1), closed: null, mergeable: "yes", merge_state: "clean", review: null, checks: { pass: 3, fail: 0, pending: 0, skip: 0, total: 3 }, threads: 0, comments: 0, add: 4, del: 1, files: 1, merged_by: null, failing: [], reviewer: null, waiting: [], said: [], red: false, ...extra }) as PrCard;
+  alpha.store.commit({ t: "session.hello", proc: "pa4", session_id: "s-a4", agent: "claude", agent_name: "Claude", kind: "claude-code" });
+  alpha.store.commit({ t: "session.pr", post: "s-a4", url: PR, number: 7, repo: "acme/app", how: "opened", at: ago(20) });
+  known(alpha);
+  check(!state.thread_marks["post:m-alpha:s-a4"], "a pull request its machine said it opened is no mark: every page has that from the machine");
+  const readAt = ago(4);
+  markAll(postRef("s-a4"), "post", { t: "session.pr", url: PR, gh: card("open"), read: readAt });
+  const m4 = state.thread_marks["post:m-alpha:s-a4"];
+  check(m4?.set[`gh:${PR}`]?.at === readAt && (m4.set[`gh:${PR}`].v as { state?: string }).state === "open" && !m4.set[`pr:${PR}`], `where it stands, read here, is a mark, with when it was read (${JSON.stringify(m4?.set[`gh:${PR}`]?.at)})`);
+  const out3 = await send();
+  check(out3.some((r) => r.id === "post:m-alpha:s-a4"), "and goes to beta's page");
+  // beta's page read it later: merged.
+  check(take(fromBeta("post", ME, "s-a4", { [`gh:${PR}`]: { v: card("merged", { merged_by: "me", closed: ago(2) }), at: ago(2) } })) === 1, "a later read on beta's page is taken");
+  const a4 = () => alpha.store.state.sessions["s-a4"].prs[PR];
+  check(a4().gh?.state === "merged" && a4().read === ago(2).slice(0, 16) + a4().read.slice(16), `where it stands is beta's read now (${a4().gh?.state})`);
+  check(alpha.store.state.sessions["s-a4"].updates.some((u) => u.pr?.kind === "merged" && /Merged #7/.test(u.text)), "with the line that change makes on the thread, as a read here would have");
+  const lines = alpha.store.state.sessions["s-a4"].updates.length;
+  check(take(fromBeta("post", ME, "s-a4", { [`gh:${PR}`]: { v: card("open"), at: ago(10) } })) === 0 && a4().gh?.state === "merged", "an earlier read there changes nothing");
+  check(alpha.store.state.sessions["s-a4"].updates.length === lines, "nor makes a line");
+  // Unlinked on beta's page; a read there later doesn't link it again.
+  check(take(fromBeta("post", ME, "s-a4", { [`pr:${PR}`]: { v: { url: PR, number: 7, repo: "acme/app", at: ago(20), how: "opened", off: true }, at: ago(1) } })) === 1 && a4().off === true, "unlinked on beta's page, it's unlinked here");
+  check(take(fromBeta("post", ME, "s-a4", { [`gh:${PR}`]: { v: card("merged", { comments: 1 }), at: ago(0.5) } })) === 1 && a4().off === true && a4().gh?.comments === 1, "a read there since changes where it stands, and it stays unlinked");
+  markAll(postRef("s-a4"), "post", { t: "session.pr", url: PR, number: 7, repo: "acme/app", how: "you", at: new Date().toISOString(), off: false });
+  check(state.thread_marks["post:m-alpha:s-a4"].set[`pr:${PR}`]?.v.off === false && a4().how === "opened", "linked again here by hand: its mark says so, and it keeps how it came first");
+  // A branch's pull request found on beta's page, for a thread here that had none: linked here, and where it stands.
+  alpha.store.commit({ t: "session.hello", proc: "pa5", session_id: "s-a5", agent: "claude", agent_name: "Claude", kind: "claude-code" });
+  known(alpha);
+  const PR8 = "https://github.com/acme/app/pull/8";
+  check(take(fromBeta("post", ME, "s-a5", { [`pr:${PR8}`]: { v: { url: PR8, number: 8, repo: "acme/app", at: ago(3), how: "branch" }, at: ago(3) }, [`gh:${PR8}`]: { v: card("open", { number: 8, url: PR8 }), at: ago(3) } })) === 1, "a branch's pull request found on beta's page is taken");
+  const a5 = alpha.store.state.sessions["s-a5"].prs?.[PR8];
+  check(a5?.how === "branch" && a5.gh?.number === 8 && !a5.off, `it's linked here, with where it stands (${JSON.stringify(a5 && { how: a5.how, n: a5.gh?.number })})`);
+  check(take(fromBeta("post", ME, "s-a5", { [`gh:${PR8}`]: { v: card("open", { number: 9, url: PR8 }), at: ago(1) } })) === 0, "a card that isn't that pull request's isn't taken");
+  // Read before reads were timed: kept as a mark from long ago, which a read anywhere since replaces, and a page that
+  // has its own card from before doesn't take.
+  alpha.store.commit({ t: "session.hello", proc: "pa6", session_id: "s-a6", agent: "claude", agent_name: "Claude", kind: "claude-code" });
+  alpha.store.commit({ t: "session.pr", post: "s-a6", url: PR, number: 7, repo: "acme/app", how: "opened", at: ago(30) });
+  alpha.store.commit({ t: "session.pr", post: "s-a6", url: PR, gh: card("draft") });
+  known(alpha);
+  check(marks.before() >= 1 && state.thread_marks["post:m-alpha:s-a6"]?.set[`gh:${PR}`]?.at === "2000-01-01T00:00:00.000Z", "before() keeps a card read before as read long ago");
+  take(fromBeta("post", ME, "s-a6", { [`gh:${PR}`]: { v: card("open"), at: "2000-01-01T00:00:00.000Z" } }));
+  check(alpha.store.state.sessions["s-a6"].prs[PR].gh?.state === "draft", "another page's card from before doesn't replace this page's");
 
   // ---------- no list of hubs signed ----------
   listed = false;
