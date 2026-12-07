@@ -2321,6 +2321,29 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       fail(res, e.status || 400, e.message);
     }
   });
+  // A thread an agent names, as this machine knows it: its id here when it's one of this machine's, by its id or its
+  // name (the open one, when several have it); otherwise as it was named, for the server to find among the person's.
+  const localThread = (want: unknown) => {
+    const w = typeof want === "string" ? want.trim().slice(0, 300) : "";
+    if (!w || state.sessions[w]) return w || null;
+    const named = Object.values(state.sessions).filter((s) => s.label === w);
+    const open = named.filter((s) => s.state !== "done");
+    return (open.length === 1 ? open[0] : named.length === 1 ? named[0] : null)?.id || w;
+  };
+  // ab_group_add: put a thread of its person's (this one, unless it names another) in one of their groups.
+  route("POST", "/api/procs/:proc/group/threads", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const b = await readBody(req);
+    await askOr(res, "POST", "/group/add", { post, agent: state.sessions[post].agent, gid: str(b.group, 200).trim() || null, thread: localThread(b.thread), move: b.move === true }, 30e3, "group");
+  });
+  // ab_thread_archive: archive this thread, or one it started.
+  route("POST", "/api/procs/:proc/archive", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const b = await readBody(req);
+    await askOr(res, "POST", "/thread/archive", { post, agent: state.sessions[post].agent, thread: localThread(b.thread) }, 60e3, "thread");
+  });
 
   /* ---------- reads: what the server asks of this machine when someone looks ---------- */
 

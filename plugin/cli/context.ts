@@ -149,6 +149,6 @@ export function contextText(f) {
   lines.push(
     `Use ab_post once you know what this is for${f.agent_thread_titles ? " (and again if the topic changes)" : ""} · ab_update for results worth seeing · ab_ask instead of stopping to ask (until it's answered, don't build what it decides, not even on your default: do what doesn't depend on it, then end your turn; the answer starts your next) · ab_attach to keep a table, metric, chart or note in view · ab_file for deliverables · ab_todo for what only ${who.name} can do (it stays on your thread; later: true for their Tasks) · ab_tasks to tick off ${who.their} tasks once they're done, or link your thread to one · ab_reply to answer comments mid-turn · ab_show to look around · ab_search before starting on something another thread may already have done${f.pages ? ` · ab_page_write for a page of widgets you keep up to date, when ${who.name} asks for one or it's one you keep` : ""}.`,
   );
-  lines.push(`You can't archive threads, change who sees a thread, or steer another thread.`);
+  lines.push(`You can't change who sees a thread or steer another thread. You can put a thread of ${who.their} in a group (ab_group_add), and archive this thread or one you started when ${who.name} asks (ab_thread_archive).`);
   return lines.join("\n");
 }

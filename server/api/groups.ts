@@ -160,9 +160,10 @@ export function blobOk(D: Device, sha) {
 // A thread joins a group, moves to another, or leaves it (`gid` null): kept here, and its machine told (its folder
 // is one its session may write, and it hears the group's news).
 // The group it leaves (`left`) changes as the one it joins does, for the pages that send each other changes.
-export async function groupPost(gid: string, p: PostRef, by, { wait = 15e3, launch = null } = {}) {
+// `putBy`: the thread that put it in, another one's agent (ab_group_add), as the group's lines name it.
+export async function groupPost(gid: string, p: PostRef, by, { wait = 15e3, launch = null, putBy = null as string | null } = {}) {
   const left = state.group_posts[p.id]?.group;
-  commit({ t: "group.post", gid, post: p.id, agent: relay.idOf(p.D, p.s.agent), who: whoIn(p.id, gid), title: titleOf(p.s), by, ...(launch ? { launch } : {}), ...(left && left !== gid ? { left } : {}) });
+  commit({ t: "group.post", gid, post: p.id, agent: relay.idOf(p.D, p.s.agent), who: whoIn(p.id, gid), title: titleOf(p.s), by, ...(launch ? { launch } : {}), ...(left && left !== gid ? { left } : {}), ...(putBy ? { put_by: putBy } : {}) });
   await relay.command(p.D, "post.group", { post: p.local, gid: state.group_posts[p.id]?.group || null }, { by: ownerOf(p.D)?.username || null, wait }).catch(() => null);
 }
 // What a thread in a group did that the others should hear, as its machine's ops arrive (a result, a question, its

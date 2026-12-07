@@ -168,6 +168,17 @@ try {
   check(!calls().slice(mark).some((c) => c.args[0] === "stop" && c.args[1] === "bg-old") && (await session("bg-old"))?.asleep === false, "between its hello and its prompt, it isn't put to sleep again");
   hook("UserPromptSubmit", { session_id: "bg-old", prompt: "Back to it" }, 7100);
 
+  // ---------- one that archives itself sleeps once its turn ends ----------
+  mark = calls().length;
+  const selfArchived = await post(`/api/procs/${os.hostname().split(".")[0]}-7100/archive`, {});
+  check(selfArchived.status === 200 && /^This thread is archived/.test(selfArchived.text) && (await session("bg-old"))?.archived && (await session("bg-old"))?.asleep === false && !calls().slice(mark).some((c) => c.args[0] === "stop"), "a thread that archives itself (ab_thread_archive) is archived, and not stopped from under its own turn");
+  hook("Stop", { stop_hook_active: false, last_assistant_message: "Archived this thread." }, 7100);
+  const selfSlept = await until(async () => {
+    const s = await session("bg-old");
+    return s?.asleep && s;
+  }, 8000);
+  check(selfSlept?.archived && selfSlept.sleep_reason === "Archived" && stopped("bg-old"), "once that turn ends, it goes to sleep, as one you archive does");
+
   // ---------- archiving stops it, whatever it has going ----------
   mark = calls().length;
   const archived = await post("/api/sessions/bg-work/flag", { archived: true });

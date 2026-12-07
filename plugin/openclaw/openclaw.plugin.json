@@ -42,9 +42,11 @@
       "ab_note_suggest",
       "ab_group_read",
       "ab_group_write",
+      "ab_group_add",
       "ab_thread_read",
       "ab_ping",
       "ab_search",
+      "ab_thread_archive",
       "ab_keep_off"
     ]
   },

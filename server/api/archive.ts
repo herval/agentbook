@@ -13,9 +13,12 @@ import { flagsSoon } from "./task-ship.ts";
 
 // What came in while this server was down is archived once it's up, for whoever has Auto-archive on.
 setTimeout(() => Object.keys(state.prefs || {}).forEach((uid) => prefsOf(uid).auto_archive && archiveSoon(null, uid)), 5e3).unref();
+// Threads that archived themselves (ab_thread_archive), by the page's id: each goes to sleep once the turn it did
+// that in ends (archiveHear), not from under its own tool call.
+const selfArchived = new Set<string>();
 // Archive a thread (`by`: who, by username): whether it went to sleep (`slept`), and its worktree going too
-// (archiveClean: `cleans` or `clean`).
-export async function archiveThread(p: PostRef, by: string | null): Promise<{ slept?: boolean; cleans?: string; clean?: { machine: string; root: string; branch: string } }> {
+// (archiveClean: `cleans` or `clean`). `self`: the thread archives itself, mid-turn, so it sleeps when that turn ends.
+export async function archiveThread(p: PostRef, by: string | null, { self = false } = {}): Promise<{ slept?: boolean; cleans?: string; clean?: { machine: string; root: string; branch: string } }> {
   // Archiving a thread closes what it still asks you, first, so an archived thread doesn't need you: its machine
   // closes each, and its agent hears it went unanswered (an ab_ask, a driver's turn and Claude's questions go on).
   const open = p.D.store.state.questions.filter((q) => q.post === p.local && !q.answered);
@@ -26,6 +29,10 @@ export async function archiveThread(p: PostRef, by: string | null): Promise<{ sl
   markAll(p, "post", { t: "session.flag", archived: true });
   flagsSoon(ownerOf(p.D)?.id);
   let slept = false;
+  if (self) {
+    if (p.s.state !== "done" && !p.s.cloud) selfArchived.add(p.id);
+    return { slept };
+  }
   if (p.s.state !== "done" && !p.s.cloud) slept = !!((await relay.command(p.D, "post.sleep", { post: p.local, reason: "Archived" }, { by, wait: 15e3 })) as Answer)?.slept;
   return { slept, ...archiveClean(p, slept, by) };
 }
@@ -167,6 +174,7 @@ function archiveNow() {
 // What can bring a thread's work in, or let it be archived: a pull request read or linked, its branch cleaned up or
 // moved, its turn ending, a question answered; its machine's WIPs changing (every thread of its person's).
 export function archiveHear(D: Device, op, info) {
+  if (op?.t === "session.status" && op.turn === "end" && op.post) sleepSelfArchived(D, op.post);
   const uid = ownerOf(D)?.id;
   if (!uid || !prefsOf(uid).auto_archive) return;
   if (info?.includes("folders")) archiveSoon(null, uid);
@@ -176,13 +184,22 @@ export function archiveHear(D: Device, op, info) {
 }
 // An archived thread doesn't stay up, waiting on you in its own prompt. One that didn't go to sleep when it was
 // archived (Claude Code couldn't stop it, or its machine was off past the command's hour) goes when its machine
-// next connects, if the machine last said its background session was running.
+// next connects, if the machine last said its background session was running. One that archived itself waits for its
+// turn to end (sleepSelfArchived).
 export function sleepArchived(D: Device) {
   for (const s of Object.values(D.store.state.sessions)) {
     const rt = relay.infoOf(D)[`post:${s.id}`]?.rt;
-    if (!s.archived || s.off || s.state === "done" || s.asleep || s.cloud || rt?.kind !== "background" || ["stopped", "failed", "done"].includes(rt.state)) continue;
+    if (!s.archived || s.off || s.state === "done" || s.asleep || s.cloud || rt?.kind !== "background" || ["stopped", "failed", "done"].includes(rt.state) || selfArchived.has(relay.idOf(D, s.id))) continue;
     relay.command(D, "post.sleep", { post: s.id, reason: "Archived" }, { by: ownerOf(D)?.username || null, wait: 15e3 }).catch(() => {});
   }
+}
+// A thread that archived itself, its turn over: asleep now, as one you archive goes at once. Not if you wrote in it
+// since (that brought it back).
+function sleepSelfArchived(D: Device, local: string) {
+  if (!selfArchived.delete(relay.idOf(D, local))) return;
+  const s = D.store.state.sessions[local];
+  if (!s?.archived || s.off || s.state === "done" || s.asleep || s.cloud) return;
+  relay.command(D, "post.sleep", { post: local, reason: "Archived" }, { by: ownerOf(D)?.username || null, wait: 15e3 }).catch(() => {});
 }
 // Archive a start that failed out of the feed, or take back one that waits for its machine.
 route("POST", "/api/launches/:id/archive", (req, res, { params }) => {

@@ -1,0 +1,119 @@
+// What an agent does to its person's threads, as they would on the page: put one in a group (ab_group_add), and
+// archive its own thread or one it started (ab_thread_archive).
+
+import type { User } from "../accounts.ts";
+import type { Device } from "../relay.ts";
+import type { Group, State } from "../../plugin/shared/types.ts";
+import { relay, state } from "../core/state.ts";
+import { str } from "../core/http.ts";
+import type { Asker, PostRef, Reply } from "../core/types.ts";
+import { allPosts, ownerOf, postRef } from "../core/refs.ts";
+import { noFullAccess } from "../core/guards.ts";
+import { titleOf } from "./cli.ts";
+import { groupPost, uidInGroup, whoOf } from "./groups.ts";
+import { together } from "./guests.ts";
+import { keptOutFrom } from "./thread-search.ts";
+import { archiveThread } from "./archive.ts";
+
+const personOf = (o: User) => o.display_name || o.username || "The person";
+const quoted = (s: string, n = 80) => `"${s.length > n ? s.slice(0, n - 1) + "…" : s}"`;
+
+// The groups a person is in, theirs and others', that aren't archived; and them, as a line an agent picks from.
+const groupsOf = (o: User) => Object.values(state.groups).filter((g) => !g.archived && uidInGroup(g, o.id));
+const groupList = (o: User) => {
+  const all = groupsOf(o);
+  return all.length ? `${personOf(o)}'s groups: ${all.map((g) => `${quoted(g.name, 60)} (${g.id})`).join(", ")}.` : `${personOf(o)} has no groups: they make one on agentbook.`;
+};
+// One of them, by its id or its name (case aside): the group, or why not.
+export function groupNamed(o: User, want: string): { g?: Group; error?: string; status?: number } {
+  const all = groupsOf(o);
+  const byId = all.find((g) => g.id === want);
+  if (byId) return { g: byId };
+  const named = all.filter((g) => g.name.toLowerCase() === want.toLowerCase());
+  if (named.length > 1) return { error: `${named.length} groups are called ${quoted(want, 60)}: say which by its id. ${groupList(o)}`, status: 400 };
+  if (named.length) return { g: named[0] };
+  return { error: `No group ${quoted(want, 60)}. ${groupList(o)}`, status: 404 };
+}
+
+// A thread of the person's an agent names, from its own thread: this one (nothing, or "this"), or another by its id
+// (the page's, or its machine's) or its name, the one on the same machine and still open first. One the agent may
+// not reach (a workspace kept out of agent search it isn't in) is as one that isn't there.
+function namedThread(D: Device, o: User, me: Asker, want: string): { p?: PostRef; error?: string; status?: number } {
+  const here = postRef(me.post);
+  if (!want || want === "this") return { p: here };
+  const gone = { error: `No thread ${quoted(want, 60)} of ${personOf(o)}'s that you can reach. Name it by its id, from ab_search.`, status: 404 };
+  const near = new Set(together(me.post));
+  const kept = keptOutFrom(me.post);
+  const theirs = (p: PostRef | null) => !!p && ownerOf(p.D)?.id === o.id;
+  const reach = (p: PostRef) => p.id === me.post || near.has(p.id) || !kept.has(p.id);
+  const byId = postRef(want) || postRef(relay.idOf(D, want));
+  if (byId) return theirs(byId) && reach(byId) ? { p: byId } : gone;
+  let named = [...allPosts()].filter((p) => p.s.label === want && theirs(p) && reach(p));
+  for (const better of [(p: PostRef) => p.D === D, (p: PostRef) => p.s.state !== "done" && !p.s.archived]) if (named.filter(better).length) named = named.filter(better);
+  if (named.length > 1) return { error: `${named.length} threads are called ${want}: name the one you mean by its id, from ab_search.`, status: 400 };
+  return named.length ? { p: named[0] } : gone;
+}
+
+// ab_group_add: put a thread of the person's (this one, unless it names another) in a group they're in (this
+// thread's, unless it names one), as they would on the page: the same threads, the same groups. One in another group
+// stays there unless the agent says `move`, so it never takes one out of a group the person put it in by accident.
+export async function groupAddFor(D: Device, o: User, me: Asker, b: Record<string, unknown>): Promise<Reply> {
+  if (!me.post || !postRef(me.post)) return { error: "ab_group_add works from a thread.", status: 400 };
+  const want = str(b.gid, 200).trim();
+  const own = state.groups[state.group_posts[me.post]?.group];
+  if (!want && !(own && !own.archived && uidInGroup(own, o.id))) return { error: `Say which group: this thread isn't in one. ${groupList(o)}`, status: 400 };
+  const found = want ? groupNamed(o, want) : { g: own };
+  if (!found.g) return { error: found.error, status: found.status };
+  const g = found.g;
+  const t = namedThread(D, o, me, str(b.thread, 300).trim());
+  if (!t.p) return { error: t.error, status: t.status };
+  const p = t.p;
+  const self = p.id === me.post;
+  const name = self ? "This thread" : `${p.s.label} ${quoted(titleOf(p.s), 60)}`;
+  const was = state.group_posts[p.id]?.group;
+  if (was === g.id) return { text: `${name} is in ${quoted(g.name)} already.` };
+  if (was && state.groups[was] && b.move !== true) return { error: `${name} is in the group ${quoted(state.groups[was].name)}. Say move: true to move it to ${quoted(g.name)}.`, status: 409 };
+  const shared = p.s.mode === "full" ? noFullAccess({ group: g.id }) : null;
+  if (shared) return { error: `${shared} ${self ? "This thread runs" : `${p.s.label} runs`} in Full access: ${personOf(o)} takes it out of that first.`, status: 403 };
+  await groupPost(g.id, p, null, { putBy: self ? null : whoOf(me.post) });
+  const moved = was && state.groups[was] ? `, out of ${quoted(state.groups[was].name)}` : "";
+  return { text: `${self ? "This thread is" : `${p.s.label} is`} in the group ${quoted(g.name)} now${moved}: ${self ? "you'll hear" : "it hears"} what the others in it do, and its brief.` };
+}
+
+// Whether thread `local` is thread `by`, or one it started, on their machine: one an agent started from it (Claude
+// Desktop's start_session says so), or from one of those. Not one its person said it went on from (`from_by`), nor a
+// side thread they started from it: those are theirs.
+export function startedBy(st: Pick<State, "sessions">, local: string, by: string): boolean {
+  const seen = new Set<string>();
+  for (let s = st.sessions[local]; s && !seen.has(s.id); s = s.started_from ? st.sessions[s.started_from] : null) {
+    if (s.id === by) return true;
+    seen.add(s.id);
+    if (s.from_by === "you" || s.side_at) return false;
+  }
+  return false;
+}
+
+// ab_thread_archive: archive this thread, or one it started (startedBy), as its person's Archive does: out of their
+// feed, what it asks them closed, its session put to sleep. Archiving itself, it sleeps once this turn ends.
+export async function threadArchiveFor(D: Device, o: User, me: Asker, b: Record<string, unknown>): Promise<Reply> {
+  const here = me.post ? postRef(me.post) : null;
+  if (!here || here.D !== D) return { error: "ab_thread_archive works from a thread.", status: 400 };
+  const st = D.store.state;
+  const want = str(b.thread, 300).trim();
+  let local = !want || want === "this" ? here.local : st.sessions[want] ? want : postRef(want)?.D === D ? postRef(want).local : null;
+  if (!local) {
+    const named = Object.values(st.sessions).filter((s) => s.label === want && startedBy(st, s.id, here.local));
+    const open = named.filter((s) => !s.archived);
+    local = (open.length === 1 ? open[0] : named.length === 1 ? named[0] : null)?.id || null;
+    if (!local && named.length > 1) return { error: `${named.length} threads you started are called ${want}: name the one you mean by its id.`, status: 400 };
+  }
+  const p = local ? postRef(relay.idOf(D, local)) : null;
+  const self = !!p && p.local === here.local;
+  if (!p || !startedBy(st, p.local, here.local)) return { error: `${p ? `${p.s.label} isn't` : `${quoted(want, 60)} isn't`} this thread or one it started: an agent archives only those. ${personOf(o)} archives the others on agentbook.`, status: 403 };
+  const name = self ? "This thread" : `${p.s.label} ${quoted(titleOf(p.s), 60)}`;
+  if (p.s.off) return { error: `${personOf(o)} stopped following ${self ? "this thread" : p.s.label}: it's archived already, and stays so until they follow it again.`, status: 409 };
+  if (p.s.archived) return { text: `${name} is archived already.` };
+  const a = await archiveThread(p, null, { self });
+  if (self) return { text: `This thread is archived: it's out of ${personOf(o)}'s feed, and anything they write in it brings it back. Finish this turn as usual: a background session goes to sleep once it ends.` };
+  return { text: `${name} is archived${a.slept ? ", and its session is asleep" : ""}. ${personOf(o)} brings it back by writing in it.` };
+}

@@ -54,7 +54,7 @@ export type GroupOp =
   | { t: "group.edit"; gid: string; name?: string; emoji?: string; brief?: string | null; by?: By | null }
   // `by`: the username of whoever did it.
   | { t: "group.member"; gid: string; who?: { agent?: string; user?: string } | null; remove?: boolean; by?: string | null }
-  | { t: "group.post"; gid?: string | null; post?: string; agent?: string | null; who?: string; launch?: string; by?: By | null; title?: string; left?: string | null }
+  | { t: "group.post"; gid?: string | null; post?: string; agent?: string | null; who?: string; launch?: string; by?: By | null; title?: string; left?: string | null; put_by?: string }
   | { t: "group.note"; gid: string; nid: string; by?: By | null; text: string; for?: string | null; for_label?: string }
   | { t: "group.note.remove"; gid?: string; nid: string }
   | { t: "group.file"; gid: string; path: string; v: number; by?: By | null; size?: number; sha?: string | null; deleted?: boolean; restored?: number | null; replaced?: string | null; who?: string; replaced_label?: string }
@@ -197,7 +197,8 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
       // A thread started in the group joins it once (`launch`); taken out later, it stays out.
       if (op.launch) (state.group_launched ||= {})[op.launch] = true;
       if (op.agent && !memberOf(g, { agent: op.agent })) g.members.push({ agent: op.agent, at: now, by: op.by?.user || null });
-      ev(g.id, "joined", `${who} joined the group: "${line(op.title || "New thread", 90)}".`, op.post);
+      // Put in by another thread's agent (ab_group_add): who did.
+      ev(g.id, "joined", `${who} joined the group: "${line(op.title || "New thread", 90)}".${op.put_by ? ` ${line(op.put_by, 90)} put it in.` : ""}`, op.post);
       break;
     }
     case "group.note": {

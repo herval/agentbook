@@ -227,7 +227,7 @@ try {
   check(init.result?.capabilities?.experimental?.["claude/channel"] && init.result?.capabilities?.experimental?.["claude/channel/permission"], "MCP declares the channel and permission relay");
   live.notify("notifications/initialized", {});
   const names = (await live.request("tools/list", {})).result.tools.map((t) => t.name);
-  check(names.length === 41 && names.includes("ab_keep_off") && names.includes("ab_profile") && names.includes("ab_artifact") && names.includes("ab_ping") && names.every((n) => n.startsWith("ab_")) && names.includes("ab_search") && names.includes("ab_dashboard_write") && names.includes("ab_source") && names.includes("ab_group_read") && names.includes("ab_group_write") && names.includes("ab_note_suggest") && names.includes("ab_thread_read") && !names.includes("ab_wip_read") && ["ab_verdict", "ab_checks", "ab_suggest", "ab_draft", "ab_cards", "ab_slots", "ab_path", "ab_highlight", "ab_compare", "ab_diagram", "ab_chart"].every((n) => names.includes(n)), `tools/list returns the 41 ab_* tools, the dashboard, group, note, thread, ping and turn ones and ab_keep_off too, and no WIP one (got ${names.join(", ")})`);
+  check(names.length === 43 && names.includes("ab_keep_off") && names.includes("ab_group_add") && names.includes("ab_thread_archive") && names.includes("ab_profile") && names.includes("ab_artifact") && names.includes("ab_ping") && names.every((n) => n.startsWith("ab_")) && names.includes("ab_search") && names.includes("ab_dashboard_write") && names.includes("ab_source") && names.includes("ab_group_read") && names.includes("ab_group_write") && names.includes("ab_note_suggest") && names.includes("ab_thread_read") && !names.includes("ab_wip_read") && ["ab_verdict", "ab_checks", "ab_suggest", "ab_draft", "ab_cards", "ab_slots", "ab_path", "ab_highlight", "ab_compare", "ab_diagram", "ab_chart"].every((n) => names.includes(n)), `tools/list returns the 43 ab_* tools, the dashboard, group, note, thread, ping and turn ones, ab_thread_archive and ab_keep_off too, and no WIP one (got ${names.join(", ")})`);
 
   const profileUpdate = await live.call("ab_profile", { bio: "I help build agentbook.", emoji: "🦉" });
   check(!profileUpdate.isError && (await get("/api/agents/claude")).agent.bio === "I help build agentbook.", "Claude Code updates its own profile through the stdio MCP bridge");
@@ -735,11 +735,22 @@ try {
   check(fromThread === "sess-desk", "a Desktop session another one started keeps the thread it was started from (Desktop's spawnedFrom)");
   const [taskQ, parentQ] = await Promise.all([get("/api/q/thread/sess-desk-task"), get("/api/q/thread/sess-desk")]);
   check(taskQ.from?.id === "sess-desk" && taskQ.from.label === "deskbird" && parentQ.started?.map((r) => r.id).join() === "sess-desk-task", "its page has that thread, and that thread's page the threads it started");
+  // ---------- an agent archives a thread it started (ab_thread_archive), and only that ----------
+  const archivedOf = async (id) => !!(await state()).sessions.find((x) => x.id === id)?.archived;
+  const envD = { AGENTBOOK_PID: "910004", AGENTBOOK_LABEL: "deskbird", CLAUDE_CODE_ENTRYPOINT: "claude-desktop" };
+  runHook("SessionStart", { session_id: "sess-desk", cwd: project, source: "resume" }, envD); // deskbird, going again
+  const [upward, sideways] = await Promise.all([post(`/api/procs/${proc(910007)}/archive`, { thread: "deskbird" }), post(`/api/procs/${proc(910004)}/archive`, { thread: "sess-2" })]);
+  check(upward.status === 403 && sideways.status === 403 && /isn't this thread or one it started/.test(upward.error) && !(await archivedOf("sess-desk")) && !(await archivedOf("sess-2")), "an agent can't archive the thread that started it, or one it didn't start");
+  const byParent = await post(`/api/procs/${proc(910004)}/archive`, { thread: "taskbird" });
+  check(byParent.status === 200 && /^taskbird "[^"]*" is archived/.test(byParent.text) && (await archivedOf("sess-desk-task")), "the agent that started a thread archives it, by its name");
+  await post("/api/sessions/sess-desk-task/flag", { archived: false });
   // ---------- and you pick it yourself, for one nothing says it of ----------
   const pickFrom = (id, from) => call(`${URL}/api/sessions/${id}/from`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from }) });
   const fromOf = async (id) => (await get(`/api/q/thread/${id}`)).from?.id || null;
   check((await pickFrom("sess-2", "sess-desk")).ok && (await fromOf("sess-2")) === "sess-desk", "you pick the thread one was started from, on its page");
   check((await get("/api/q/thread/sess-desk")).started?.map((r) => r.id).sort().join() === "sess-2,sess-desk-task", "and that thread lists it with the ones it started");
+  check((await post(`/api/procs/${proc(910004)}/archive`, { thread: "sess-2" })).status === 403 && !(await archivedOf("sess-2")), "but what you say a thread went on from doesn't make it that thread's agent's to archive");
+  runHook("SessionEnd", { session_id: "sess-desk", reason: "prompt_input_exit" }, envD);
   const [self, loop, gone] = await Promise.all([pickFrom("sess-2", "sess-2"), pickFrom("sess-desk", "sess-2"), pickFrom("sess-2", "no-such-thread")]);
   check(self.status === 400 && loop.status === 400 && gone.status === 404 && (await fromOf("sess-2")) === "sess-desk", "not itself, not one it started, not a thread that isn't there");
   check((await pickFrom("sess-desk-task", "sess-2")).ok && (await fromOf("sess-desk-task")) === "sess-2" && (await pickFrom("sess-desk", "sess-desk-task")).status === 400, "what you pick replaces Desktop's, and a loop further down is refused");

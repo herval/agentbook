@@ -41,6 +41,8 @@ import threadRead from "./thread-read.ts";
 import ping from "./ping.ts";
 import search from "./search.ts";
 import groupWrite from "./group-write.ts";
+import groupAdd from "./group-add.ts";
+import threadArchive from "./thread-archive.ts";
 import show from "./show.ts";
 import keepOff from "./keep-off.ts";
 
@@ -84,6 +86,8 @@ export const TOOLS: Tool[] = [
   ping,
   search,
   groupWrite,
+  groupAdd,
   show,
+  threadArchive,
   keepOff,
 ];
