@@ -105,12 +105,13 @@ export function noteTies(n: Note) {
   return [...out.values()];
 }
 // `threads`: the ones its open comments talk to (what's working or waits on you); `linked`: every thread it's tied to,
-// resolved comments' too, the threads that answered or suggested in it, the one that made it and the ones that name it
-// (@note:<id>), so a thread names its note as it names its page or its group. A thread that only read it isn't about it.
+// resolved comments' too, the threads that answered or suggested in it, the one that made it, the one that changed it
+// last and the ones that name it (@note:<id>), so a thread names its note as it names its page or its group, and the
+// sidebar lists the note while one of them works. A thread that only read it isn't about it.
 const noteSummaryOf = (n: Note) => ({
   ...noteSummary(n, plainText),
   threads: [...new Set(openComments(n).map(commentThread).filter(Boolean))],
-  linked: [...new Set([n.by?.post, ...n.comments.flatMap((c) => [commentThread(c), ...c.msgs.map((m) => m.by?.post)]), ...(n.refs || []).filter((r) => r.how === "named").map(commentThread)].filter(Boolean))],
+  linked: [...new Set([n.by?.post, n.last?.by?.post, ...n.comments.flatMap((c) => [commentThread(c), ...c.msgs.map((m) => m.by?.post)]), ...(n.refs || []).filter((r) => r.how === "named").map(commentThread)].filter(Boolean))],
 });
 // Who's on it, as its share panel lists them: by username, and the note they're on it through when it's one it's
 // inside of (`from`), which only that note's panel takes them off.

@@ -208,8 +208,15 @@ a.chip:hover, button.chip:hover { text-decoration: none; filter: brightness(0.97
 .search:has(input:focus, input:not(:placeholder-shown)) .search-k { display: none; } /* not :focus-within: pressing it would hide it */
 /* your agents, under Agents in the sidebar: Choose which to show and Add agents end it, quietly */
 .nav--agents > li > a, .nav--agents .nav-pick { gap: 10px; }
-.nav .nav--agents > li.has-fold > a { padding-right: 40px; } /* its running count clear of its chevron */
+.nav .nav--agents > li.has-fold > a, .nav .nav--places > li.has-fold > a { padding-right: 40px; } /* its running count clear of its chevron */
 .nav--agents .nav-foot { display: flex; flex-wrap: wrap; gap: 0 2px; margin-top: 2px; }
+/* the groups, pages, dashboards and notes your agents are working on, under their rows in the sidebar: each by its
+   emoji, smaller than an agent's face; one whose threads only wait on you counts them by a yellow dot */
+.nav--places .pg-ico, .nav--places .gr-ico { width: 24px; height: 24px; font-size: 13px; }
+.nav--places .gr-ico { border-radius: 7px; }
+.nav--places .nt-ico { border-radius: 5px; background: var(--well); }
+.nav--places .ag-threads { padding-left: 26px; }
+.side-n.side-n--sun::before { background: var(--sun); box-shadow: 0 0 0 1.5px var(--sun-edge); }
 .nav--agents .nav-foot .nav-more[aria-pressed="true"] { color: var(--ink); font-weight: 600; } /* Done, while you pick which agents to show */
 .ag-threads { padding-left: 30px; }
 .ag-threads .wip-nav { margin: 1px 0 4px; }

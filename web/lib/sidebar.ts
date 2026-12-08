@@ -1,4 +1,5 @@
-import type { AgentRow, LaunchRow, Thread } from "./types.ts";
+import { nestsUnder } from "./subs.ts";
+import type { AgentRow, GroupRow, LaunchRow, NoteRow, PageRow, Thread } from "./types.ts";
 
 // Agents to list under Agents in the sidebar: active ones that have at least one non-archived, non-hidden thread
 // (or a thread currently launching), plus whichever agent's profile or thread is currently open. While picking which
@@ -32,4 +33,54 @@ export function sidebarAgents(
     if (hidden(a)) return false;
     return active.has(a.id) || !!a.working || has(a);
   });
+}
+
+// The groups, pages, dashboards and notes your agents are working on, for the sidebar to list under Groups, Pages,
+// Dashboards and Notes: each with a thread on it that runs or waits on you (`live`, `needs`), not archived or hidden.
+// A thread is on the page it started from or last changed (`page`), in its group (`group`), and on the notes it's tied
+// to (a note's `linked`: it made it, named it, edited it last, or commented or suggested in it; reading one isn't
+// working on it). A subthread goes under its parent when that's on the place too. Places with threads running come
+// first, then the one whose threads moved last; their threads, the ones that need you first. Archived places don't show.
+export type PlaceKind = "group" | "page" | "dashboard" | "note";
+export interface Place<T> {
+  kind: PlaceKind;
+  id: string;
+  threads: T[];
+  live: number;
+  needs: number;
+}
+// A place as sidebarPlaces reads it: its id, whether it's archived, and what else of it `K` names.
+type PlaceRow<R extends { id: string }, K extends keyof R = never> = Pick<R, "id"> & Partial<Pick<R, K | ("archived" & keyof R)>>;
+type PlaceThread = Pick<Thread, "id" | "page" | "group" | "archived" | "hidden" | "updated" | "started" | "effective" | "finished" | "open_questions" | "started_from" | "guest_of">;
+export function sidebarPlaces<T extends PlaceThread>(
+  rows: Record<string, T>,
+  { pages = [], groups = [], notes = [] }: { pages?: PlaceRow<PageRow, "kind">[]; groups?: PlaceRow<GroupRow>[]; notes?: PlaceRow<NoteRow, "linked">[] },
+  { live, needs }: { live: (s: T) => boolean; needs: (s: T) => boolean },
+): Record<PlaceKind, Place<T>[]> {
+  const going = Object.values(rows).filter((s) => !s.archived && !s.hidden && !s.finished && (live(s) || needs(s)));
+  const byPage = new Map<string, T[]>();
+  const byGroup = new Map<string, T[]>();
+  const byId = new Map<string, T>();
+  const add = (m: Map<string, T[]>, k: string | null | undefined, s: T) => k && m.set(k, [...(m.get(k) || []), s]);
+  for (const s of going) {
+    add(byPage, s.page, s);
+    add(byGroup, s.group, s);
+    byId.set(s.id, s);
+  }
+  const moved = (s: T) => String(s.updated || s.started || "");
+  const place = (kind: PlaceKind, id: string, on: T[] | undefined): Place<T> | null => {
+    if (!on?.length) return null;
+    const ids = new Set(on.map((s) => s.id));
+    const threads = on.filter((s) => !nestsUnder(s as Thread, (p) => ids.has(p))).sort((x, y) => Number(needs(y)) - Number(needs(x)) || moved(y).localeCompare(moved(x)));
+    return { kind, id, threads, live: on.filter(live).length, needs: on.filter(needs).length };
+  };
+  const last = (p: Place<T>) => p.threads.map(moved).sort().pop() || "";
+  const order = (list: (Place<T> | null)[]) => (list.filter(Boolean) as Place<T>[]).sort((x, y) => Number(!!y.live) - Number(!!x.live) || last(y).localeCompare(last(x)));
+  const open = <X extends { archived?: unknown }>(list: X[]) => list.filter((x) => !x.archived);
+  return {
+    group: order(open(groups).map((g) => place("group", g.id, byGroup.get(g.id)))),
+    page: order(open(pages).filter((p) => p.kind !== "dashboard").map((p) => place("page", p.id, byPage.get(p.id)))),
+    dashboard: order(open(pages).filter((p) => p.kind === "dashboard").map((p) => place("dashboard", p.id, byPage.get(p.id)))),
+    note: order(open(notes).map((n) => place("note", n.id, (n.linked || []).map((id) => byId.get(id)).filter((s): s is T => !!s)))),
+  };
 }
