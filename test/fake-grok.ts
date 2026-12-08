@@ -30,6 +30,18 @@ if (args[0] === "--version") {
   console.log(`grok ${version()} (test) [stable]`);
   process.exit(0);
 }
+// `grok inspect --json`: what it finds for the folder it runs in, its MCP servers among it (as grok 1.0.106 says them):
+// a plugin's agentbook (which a session's own replaces), one from Claude Code's settings, one compat turned off.
+if (args[0] === "inspect") {
+  log({ cmd: "inspect", cwd: process.cwd() });
+  const mcpServers = [
+    { name: "agentbook", transport: "stdio", target: "node", source: { type: "plugin", plugin_name: "agentbook" } },
+    { name: "linear", transport: "http", target: "https://mcp.linear.app/mcp", source: { type: "claudeJson" }, compatibilityStatus: "enabled", vendor: "claude" },
+    { name: "notes", transport: "stdio", target: "notes-mcp", source: { type: "cursorJson" }, compatibilityStatus: "disabled", vendor: "cursor" },
+  ];
+  console.log(JSON.stringify({ grokVersion: version(), cwd: process.cwd(), mcpServers }, null, 2));
+  process.exit(0);
+}
 if (args[0] === "update") {
   const latest = read("latest") || version();
   if (args.includes("--check")) {

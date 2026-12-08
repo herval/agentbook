@@ -116,7 +116,10 @@ if (args[0] === "config") {
       if (r.outcome?.optionId === "allow_once") ranCommand(sid, "rm -rf build");
       say(sid, "assistant", r.outcome?.optionId === "allow_once" ? "Deleted the build folder." : "Left it alone.");
     } else if (/^(Headline|Rename): /.test(text)) {
-      const r = await callTool(sid, "ab_post", /^Rename/.test(text) ? { title: text.slice(8), rename: true } : { title: text.slice(10) });
+      const args = /^Rename/.test(text) ? { title: text.slice(8), rename: true } : { title: text.slice(10) };
+      // As Hermes keeps an MCP server's tool call: mcp_<server>_<tool>.
+      say(sid, "assistant", "", { tool_calls: [{ id: `ab-${Date.now()}`, type: "function", function: { name: "mcp_agentbook_ab_post", arguments: JSON.stringify(args) } }] });
+      const r = await callTool(sid, "ab_post", args);
       log({ cmd: "tool", sessionId: sid, result: r });
       say(sid, "assistant", r && !r.isError ? "Set the headline." : "I have no agentbook tools.");
     } else if (/slow/i.test(text)) {

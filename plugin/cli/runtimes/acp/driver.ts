@@ -16,7 +16,8 @@ import { canon, SEEN_TOOL } from "../../transcript.ts";
 import { byTitleOnly, CARRY_ON, createAcp, readTextFile, resolveAcpPath, writeTextFile } from "../kit/acp.ts";
 import type { AcpInit, AcpServer, AcpTerminalCreateParams, AcpWriteFileParams } from "../kit/acp.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
-import { addSay, addTool, blank, KEEP, liveOf, short, summaryOf, toolDone } from "../kit/steps.ts";
+import { addSay, addTool, blank, KEEP, liveOf, quietTool, short, summaryOf, toolDone } from "../kit/steps.ts";
+import { handedMcps } from "../kit/mcps.ts";
 import type { DriverDigest, Step } from "../kit/steps.ts";
 import type { Models, Runtime, RuntimeContext, SlashCommand, SlashCommands, StartRequest } from "../runtime.ts";
 
@@ -509,7 +510,7 @@ export function createAcpRuntime(
         if (!replaying) c.reply = "";
         c.calls.set(u.toolCallId, { ...u, at });
         const t = acpToolOf(u, `${nameOf()} tool`);
-        if (t.quiet) return;
+        if (t.quiet) return void quietTool(d, u.toolCallId, t.name);
         addTool(d, { id: u.toolCallId, at, name: t.name, args: t.args, cwd: post(id)?.cwd });
         if (u.status === "completed" || u.status === "failed") {
           toolDone(d, u.toolCallId, { at, output: outputOf(u), error: u.status === "failed" ? outputOf(u) || "Failed" : null });
@@ -933,6 +934,8 @@ export function createAcpRuntime(
     },
     live: (s) => liveOf(posts.get(s.id)?.digest),
     summary: (s) => summaryOf(posts.get(s.id)?.digest, s),
+    // Its MCP servers: agentbook's, which it's handed. Any its own settings add, ACP doesn't say.
+    mcps: (id) => (ctx ? handedMcps(ctx, id) : null),
     working: (id) => !!posts.get(id)?.busy,
     blocked: () => (disposed || spec().enabled === false ? `${nameOf()} is disabled on this machine.` : !resolveCmd() ? missingMsg() : null),
     resumeCommand: () => null,

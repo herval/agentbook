@@ -5,6 +5,7 @@
 import { textOf } from "../../../shared/text.ts";
 import path from "node:path";
 import { addSay, addTool, blank, toolDone } from "../kit/steps.ts";
+import { countMcp } from "../../../shared/mcps.ts";
 import type { DriverDigest } from "../kit/steps.ts";
 
 // A thread's steps, and the turn its agent last said something in (`spoke`): a claude-cli agent's record of a run says
@@ -216,7 +217,12 @@ export function fold(d: OcDigest, m, id, at, cwd?: string) {
         addSay(d, { id: `${id}:say`, at, text });
         said = text;
         d.spoke = d.turn;
-      } else if (type === "toolcall" || type === "tool_use") addTool(d, { id: c.id ?? c.toolCallId, at, name: c.name, args: c.arguments ?? c.input, cwd });
+      } else if (type === "toolcall" || type === "tool_use") {
+        const step = d.byId.has(c.id ?? c.toolCallId);
+        addTool(d, { id: c.id ?? c.toolCallId, at, name: c.name, args: c.arguments ?? c.input, cwd });
+        // agentbook's tools, which its plugin on the gateway gives OpenClaw's agents by their own names (ab_post…).
+        if (!step && /^ab_\w+$/.test(String(c.name || ""))) countMcp((d.mcp_uses ||= {}), `mcp__agentbook__${c.name}`);
+      }
       else if (type === "tool_result" || type === "toolresult") toolDoneWith(c);
     }
     if (m.usage?.input) d.context = Number(m.usage.input) + Number(m.usage.cacheRead || 0);

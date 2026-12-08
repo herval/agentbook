@@ -48,6 +48,7 @@ import { CODE_ROOT } from "../../../shared/bundle.ts";
 import { ADMIN, ADMIN_SCOPES, connectGateway, hasAdmin, makeIdentity } from "./gateway.ts";
 import type { GatewayState } from "./gateway.ts";
 import { addSay, blank, iso, liveOf, short, skillUses, summaryOf, toolTitle } from "../kit/steps.ts";
+import { handedMcps } from "../kit/mcps.ts";
 import { poll } from "../kit/poll.ts";
 import type { Poll } from "../kit/poll.ts";
 import { going as workerGoing, shown as shownWorkers, stateOf } from "../../workers.ts";
@@ -1883,6 +1884,9 @@ export function createOpenClaw(): Runtime {
     read,
     live: (s) => liveOf(sessions.get(s.id)?.digest),
     summary: (s) => summaryOf(sessions.get(s.id)?.digest, s),
+    // Its MCP servers: agentbook's, whose tools its plugin on the gateway gives OpenClaw's agents, once it says it has
+    // them.
+    mcps: (id) => (tools?.installed ? handedMcps(ctx, id) : null),
     working: (key) => !!sessions.get(key)?.active,
     // Its history is being read, which its thread shows meanwhile.
     syncing: (key) => waiting.includes(key) || reading.has(key),

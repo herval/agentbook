@@ -290,11 +290,12 @@ export interface Skill {
   description: string;
   file?: string;
 }
-// An MCP server a session had, as its runtime listed it: `name` as its config names it ("claude.ai Linear"), `key` as
-// its tools' names carry it (mcp__claude_ai_Linear__…), how many tools it gave, and how it was when last listed: on,
-// "auth" (it needs signing in: its only tools are for that), "pending" (still connecting), "failed" (with why), or
-// "off" (gone since: it disconnected).
-export type McpState = "on" | "auth" | "pending" | "failed" | "off";
+// An MCP server a session had, as its runtime listed it (shared/mcps.ts): `name` as its config names it ("claude.ai
+// Linear"), `key` as its tools' names carry it (mcp__claude_ai_Linear__…), how many tools it gave (0 when its runtime
+// didn't say), and how it was when last listed: on, "auth" (it needs signing in), "pending" (still connecting),
+// "failed" (with why), "off" (gone since: it disconnected or was turned off), or "set" (its settings have it, and its
+// runtime doesn't say whether it connected).
+export type McpState = "on" | "auth" | "pending" | "failed" | "off" | "set";
 export interface McpServerSeen {
   name: string;
   key: string;

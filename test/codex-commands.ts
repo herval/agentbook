@@ -212,6 +212,16 @@ try {
   const mcp = await said("mcp");
   check(mcp.includes("| agentbook | Connected | 3 |") && mcp.includes("| linear | Needs you to sign in | 0 |"), "/mcp lists its MCP servers, how each is, and their tools");
   check(calls("mcpServerStatus/list", mark)[0]?.params.threadId === "th-live", "as the thread has them");
+  // Its MCP servers on its agent's page: as Codex lists them as each turn starts, the calls to each one's tools counted.
+  await post("/api/sessions/th-live/messages", { text: "check linear" });
+  await idle();
+  const agent = await until(async () => {
+    const a = await get("/api/agents/codex");
+    return a.mcps?.find((m) => m.key === "linear")?.used ? a : null;
+  });
+  const byKey = Object.fromEntries((agent?.mcps || []).map((m) => [m.key, m]));
+  check(byKey.agentbook?.state === "on" && byKey.agentbook.tools === 3 && byKey.linear?.state === "auth", "its agent's MCP tab: Codex's servers as a turn starts, agentbook's 3 tools on, Linear needing sign-in");
+  check(byKey.linear?.used === 1 && agent.mcps[0].key === "linear", "the call to Linear's tool counted, most used first");
 
   // ---------- a skill ----------
   await idle();

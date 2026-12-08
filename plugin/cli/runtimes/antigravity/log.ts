@@ -8,11 +8,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { canon, SEEN_TOOL } from "../../transcript.ts";
-import { addSay, addTool, blank, short, toolDone } from "../kit/steps.ts";
+import { addSay, addTool, blank, quietTool, short, toolDone } from "../kit/steps.ts";
 import type { DriverDigest } from "../kit/steps.ts";
 
 // Where agy keeps its data: AGENTBOOK_AGY_DATA says, for tests (agy's own --app-data-dir isn't read here).
 const DATA = () => process.env.AGENTBOOK_AGY_DATA || path.join(os.homedir(), ".gemini", "antigravity-cli");
+// Its MCP servers, as its settings have them, and the tools it last listed for each (mcp/<server>/<tool>.json).
+export const agyMcpConfig = () => process.env.AGENTBOOK_AGY_MCP_CONFIG || path.join(os.homedir(), ".gemini", "config", "mcp_config.json");
+export const agyMcpTools = () => path.join(DATA(), "mcp");
 export const transcriptOf = (id: string) => path.join(DATA(), "brain", id, ".system_generated", "logs", "transcript.jsonl");
 
 // Without --process-per-session, agy shared one MCP pool across sessions and wrote a fresh mcp/agentbook_<8hex>/
@@ -107,8 +110,9 @@ export function digestOf(records: Record<string, any>[], cwd?: string): DriverDi
       waiting = [];
       (Array.isArray(r.tool_calls) ? r.tool_calls : []).forEach((c, i) => {
         const t = namedTool(c?.name, decoded(c?.args));
-        if (!t || t.quiet) return void waiting.push(null);
         const id = `agy-${r.step_index}-${i}`;
+        if (t?.quiet) quietTool(d, id, t.name);
+        if (!t || t.quiet) return void waiting.push(null);
         addTool(d, { id, at, name: t.name, args: t.args, cwd });
         waiting.push(id);
       });

@@ -18,6 +18,7 @@ import { commandKey, type Spawn } from "./detached.ts";
 import type { Loop } from "../shared/types.ts";
 import type { Mode } from "../shared/runtimes.ts";
 import type { McpServerSeen, McpState } from "../shared/types.ts";
+import { countMcp, mcpKey, mcpTool } from "../shared/mcps.ts";
 
 // Claude Code's permission modes as a thread's (shared/runtimes.ts). Accept edits and Don't ask have none: a session
 // in one keeps the mode it had.
@@ -379,13 +380,6 @@ function parseSkills(text) {
 // connecting and those that failed, by the names their config gives them), and the servers that gave instructions
 // ("mcp_instructions_delta", by those names too). Only what it was told from the start: a long transcript read from
 // its middle doesn't know what came before (`midway`), and its servers are left as they were listed.
-// A server's name in its tools' names, as Claude Code makes it: anything but letters, digits, _ and - made _, and no
-// runs of _ (they part the server from the tool) nor one at either end. "claude.ai Linear" is claude_ai_Linear.
-export const mcpKey = (name) => String(name).replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
-const mcpTool = (name) => {
-  const m = /^mcp__(.+?)__(.+)$/.exec(String(name || ""));
-  return m ? { key: m[1], tool: m[2] } : null;
-};
 // A server's name from its key, until Claude Code names it: claude.ai's connectors and plugins' servers have names of
 // a known shape ("claude.ai Canva", "plugin:juice:juice").
 const mcpGuess = (key) => /^claude_ai_(.+)$/.exec(key)?.[1].replace(/_/g, " ").replace(/^/, "claude.ai ") || key.replace(/^plugin_([^_]+)_([^_]+)$/, "plugin:$1:$2");
@@ -693,8 +687,7 @@ function take(d, e, cwd, span) {
     if (b.type === "text" && b.text?.trim() && !filler) d.steps.push({ id: `t${d.n++}`, turn: d.turn, at, kind: "say", text: said(b.text) });
     if (b.type !== "tool_use") continue;
     if (b.name === "Skill" && b.input?.skill) d.skill_uses[b.input.skill] = (d.skill_uses[b.input.skill] || 0) + 1;
-    const mcp = mcpTool(b.name);
-    if (mcp) d.mcp_uses[mcp.key] = (d.mcp_uses[mcp.key] || 0) + 1;
+    countMcp(d.mcp_uses, b.name);
     if (b.name === "Skill" && b.input?.skill === "loop") d.slashLoop = true;
     if (b.name === "TodoWrite" && Array.isArray(b.input?.todos)) d.plan = b.input.todos.map((t) => ({ text: short(t.content, 120), now: short(t.activeForm || t.content, 120), status: t.status }));
     if (b.name === "Agent" || b.name === "Task") {

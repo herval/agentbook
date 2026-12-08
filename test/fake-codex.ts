@@ -178,6 +178,12 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
     log({ answer: "input", result: r });
     say = `You picked ${r?.answers?.color?.answers?.[0] || "nothing"}`;
   }
+  // "linear": it calls an MCP server's tool (its Linear server's list_issues).
+  if (/linear/.test(text)) {
+    const item = { type: "mcpToolCall", id: `m-${turnId}`, server: "linear", tool: "list_issues", arguments: { team: "web" }, status: "completed", result: { content: [{ type: "text", text: "3 issues" }] } };
+    broadcast("item/started", { threadId: t.id, turnId, startedAtMs: Date.now(), item: { ...item, status: "inProgress" } });
+    broadcast("item/completed", { threadId: t.id, turnId, completedAtMs: Date.now(), item });
+  }
   // "linger": a turn that takes a couple of seconds, then ends by itself.
   if (/linger/.test(text)) await sleep(2500);
   if (/slow/.test(text)) {

@@ -23,7 +23,9 @@ import path from "node:path";
 import { DatabaseSync } from "../../../shared/storage/sqlite.ts";
 import { RUNTIMES } from "../../../shared/runtimes.ts";
 import { addSay, addTool, blank, iso, liveOf, short, summaryOf, toolDone, toolTitle } from "../kit/steps.ts";
+import { handedMcps } from "../kit/mcps.ts";
 import type { DriverDigest } from "../kit/steps.ts";
+import { countMcp } from "../../../shared/mcps.ts";
 import { createAcp } from "../kit/acp.ts";
 import { poll } from "../kit/poll.ts";
 import { runtimeProviders } from "../../runtime-providers.ts";
@@ -161,7 +163,13 @@ export function createHermes(): Runtime {
     if (m.role === "user") d.turn++;
     else if (m.role === "assistant") {
       if (text) addSay(d, { id: `m${m.id}`, at, text });
-      for (const call of calls) addTool(d, { id: call.id, at, name: call.function?.name || call.name, args: call.function?.arguments ?? call.arguments, cwd });
+      for (const call of calls) {
+        const name = call.function?.name || call.name;
+        addTool(d, { id: call.id, at, name, args: call.function?.arguments ?? call.arguments, cwd });
+        // Hermes names an MCP server's tools mcp_<server>_<tool>; agentbook's are the ones it has from here.
+        const book = /^mcp_agentbook_(ab_\w+)$/.exec(String(name || ""))?.[1];
+        if (book) countMcp((d.mcp_uses ||= {}), `mcp__agentbook__${book}`);
+      }
     } else if (m.role === "tool") toolDone(d, m.tool_call_id, { at, error: /^(error|failed)\b/i.test(text) ? text : null, output: text });
     return { text, calls };
   }
@@ -397,6 +405,8 @@ export function createHermes(): Runtime {
     read: async (id) => conv(id).digest,
     live: (s) => liveOf(posts.get(s.id)?.digest),
     summary: (s) => summaryOf(posts.get(s.id)?.digest, s),
+    // Its MCP servers: agentbook's only, as its threads skip the ones its settings have (HERMES_ACP_SKIP_CONFIGURED_MCP).
+    mcps: (id) => handedMcps(ctx, id),
     working: (id) => !!posts.get(id)?.busy,
     blocked: (s) => {
       const src = posts.get(s.id)?.source;

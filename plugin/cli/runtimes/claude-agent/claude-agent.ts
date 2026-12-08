@@ -14,6 +14,7 @@
 
 import { RUNTIMES, runtimeOfProc } from "../../../shared/runtimes.ts";
 import type { Session } from "../../../shared/types.ts";
+import { bookMcp, countMcp, mcpKey, mcpSorted } from "../../../shared/mcps.ts";
 import { addSay, addTool, blank, iso, liveOf, short, summaryOf, toolDone } from "../kit/steps.ts";
 import type { DriverDigest } from "../kit/steps.ts";
 import { backoff, callApi, filesOn, githubRepo, keptFile, linkPr, offBy, openEvents, remoteRow } from "../kit/remote.ts";
@@ -278,6 +279,9 @@ export function createClaudeAgent(): Runtime {
       case "agent.mcp_tool_use":
       case "agent.custom_tool_use":
         addTool(d, { id: e.id, at, name: e.name, args: e.input, cwd: dir });
+        // Under its server: an MCP server's (GitHub's), or agentbook's, whose tools it has as custom tools.
+        if (e.type === "agent.mcp_tool_use") countMcp((d.mcp_uses ||= {}), `mcp__${mcpKey(e.mcp_server_name || "mcp")}__${e.name}`);
+        else if (/^ab_/.test(e.name || "")) countMcp((d.mcp_uses ||= {}), `mcp__agentbook__${e.name}`);
         c.calls.set(e.id, { id: e.id, name: e.name, input: e.input || {}, custom: e.type === "agent.custom_tool_use" });
         break;
       case "agent.tool_result":
@@ -560,6 +564,14 @@ export function createClaudeAgent(): Runtime {
     },
     live: (s) => liveOf(convs.get(s.id)?.digest),
     summary: (s) => summaryOf(convs.get(s.id)?.digest, s),
+    // Its MCP servers: agentbook's (its tools are custom tools here), and GitHub's for a thread on a GitHub repo while
+    // this machine has a token for it, which the thread had if it started since.
+    async mcps(id) {
+      const { tools } = await offered();
+      const cfg = kept.read();
+      const github = !!(githubRepo(post(id)?.repo) && cfg.github_token && cfg.vault_id);
+      return mcpSorted([bookMcp(tools.length), ...(github ? [{ name: "github", key: "github", tools: 0, state: "set" as const }] : [])]);
+    },
     working: (id) => !!convs.get(id)?.busy,
     blocked: (s) => (s.state === "done" ? `${NAME}'s session has ended.` : convs.get(s.id)?.stop?.type === "budget_reached" ? convs.get(s.id).blocked || null : null),
     resumeCommand: () => null,

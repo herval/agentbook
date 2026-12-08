@@ -42,10 +42,11 @@ import { runtimeProviders } from "../../runtime-providers.ts";
 import type { AcpServer } from "../kit/acp.ts";
 import { poll } from "../kit/poll.ts";
 import { onPath, onPathKept, startFolder } from "../kit/spawn.ts";
-import { addSay, addTool, blank, liveOf, short, summaryOf, toolDone } from "../kit/steps.ts";
+import { addSay, addTool, blank, liveOf, quietTool, short, summaryOf, toolDone } from "../kit/steps.ts";
+import { handedMcps, mcpServersIn, setMcp, toolFiles } from "../kit/mcps.ts";
 import type { DriverDigest, Step } from "../kit/steps.ts";
 import type { Going, Models, Runtime, RuntimeContext, StartRequest } from "../runtime.ts";
-import { bookName, callArgsKey, cleanLeakedMcpDirs, digestOf, namedTool, readLog, unansweredBookCall } from "./log.ts";
+import { agyMcpConfig, agyMcpTools, bookName, callArgsKey, cleanLeakedMcpDirs, digestOf, namedTool, readLog, unansweredBookCall } from "./log.ts";
 
 const AGENT = "antigravity";
 const NAME = "Antigravity";
@@ -279,7 +280,7 @@ export function createAntigravity(): Runtime {
         if (!replaying) c.reply = "";
         c.calls.set(u.toolCallId, { ...u, at });
         const t = toolOf(u);
-        if (t.quiet) return;
+        if (t.quiet) return void quietTool(d, u.toolCallId, t.name);
         addTool(d, { id: u.toolCallId, at, name: t.name, args: t.args, cwd: post(id)?.cwd });
         if (u.status === "completed" || u.status === "failed") toolDone(d, u.toolCallId, { at, output: outputOf(u), error: u.status === "failed" ? outputOf(u) || "Failed" : null });
         break;
@@ -701,6 +702,8 @@ export function createAntigravity(): Runtime {
     },
     live: (s) => liveOf(posts.get(s.id)?.digest),
     summary: (s) => summaryOf(posts.get(s.id)?.digest, s),
+    // Its MCP servers: agentbook's, and its settings' (mcp_config.json), with the tools it last listed for each.
+    mcps: (id) => handedMcps(ctx, id, mcpServersIn(agyMcpConfig()).filter((m) => m.name !== "agentbook").map((m) => setMcp(m.name, { off: m.off, tools: toolFiles(agyMcpTools(), m.name) }))),
     working: (id) => !!posts.get(id)?.busy,
     going: (s) => [...(posts.get(s.id)?.left.values() || [])],
     blocked: () => (!enabled ? "Antigravity is off on this machine." : !onPathKept(process.env.AGENTBOOK_AGY_BIN || "agy") ? MISSING : null),

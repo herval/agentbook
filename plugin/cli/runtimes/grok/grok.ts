@@ -47,7 +47,9 @@ import { CARRY_ON, createAcp, tasksCut } from "../kit/acp.ts";
 import type { AcpServer } from "../kit/acp.ts";
 import { poll } from "../kit/poll.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
-import { addSay, addTool, blank, liveOf, short, summaryOf, toolDone, toolTitle } from "../kit/steps.ts";
+import { addSay, addTool, blank, liveOf, quietTool, short, summaryOf, toolDone, toolTitle } from "../kit/steps.ts";
+import { handedMcps, setMcp } from "../kit/mcps.ts";
+import type { McpServerSeen } from "../../../shared/types.ts";
 import type { DriverDigest, Step } from "../kit/steps.ts";
 import type { Going, Models, Runtime, RuntimeContext, SlashCommand, SlashCommands, StartRequest } from "../runtime.ts";
 import { going as workerGoing, settle, stateOf } from "../../workers.ts";
@@ -212,7 +214,10 @@ function fold(c: Conv, u: Record<string, any>, at: string, cwd: string | undefin
       if (!replaying) c.reply = "";
       c.calls.set(u.toolCallId, { ...u, at });
       const t = toolOf(u);
-      if (t.quiet) return false;
+      if (t.quiet) {
+        quietTool(d, u.toolCallId, t.name);
+        return false;
+      }
       if (Array.isArray(t.args?.todos) && /todo/i.test(t.name)) {
         d.plan = t.args.todos.map((e) => ({ text: String(e?.content ?? e?.text ?? ""), now: String(e?.content ?? e?.text ?? ""), status: e?.status }));
         return true;
@@ -819,6 +824,29 @@ export function createGrok(): Runtime {
     changed(id);
     return { title: w.title, now: true };
   }
+  // A thread's MCP servers besides agentbook's: what grok finds for its folder (`grok inspect`: its config.toml's,
+  // Claude Code's and Cursor's, its plugins'), each folder at most once every 5 minutes. Null when grok can't say.
+  const inspected = new Map<string, { at: number; list: McpServerSeen[] }>();
+  async function ownMcps(cwd: string): Promise<McpServerSeen[] | null> {
+    const was = inspected.get(cwd);
+    if (was && Date.now() - was.at < 5 * 60e3) return was.list;
+    const out = await new Promise<string>((resolve, reject) => execFile(bin() || "grok", ["inspect", "--json"], { cwd, env: env(), timeout: 15e3, maxBuffer: 16 << 20 }, (e, o) => (e ? reject(e) : resolve(String(o))))).catch(() => null);
+    let servers: unknown;
+    try {
+      servers = out && JSON.parse(out)?.mcpServers;
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(servers)) return null;
+    const list = servers.filter((m) => m?.name && m.name !== "agentbook").map((m) => setMcp(String(m.name), { off: m.compatibilityStatus !== undefined && m.compatibilityStatus !== "enabled" }));
+    inspected.set(cwd, { at: Date.now(), list });
+    return list;
+  }
+  async function mcps(id: string) {
+    const cwd = post(id)?.cwd;
+    const own = cwd ? await ownMcps(cwd) : [];
+    return own ? handedMcps(ctx, id, own) : null;
+  }
   const run = (args: string[], timeout = 30e3) =>
     new Promise<string>((resolve, reject) => execFile(bin() || "grok", args, { env: env(), timeout, maxBuffer: 1 << 20 }, (e, out) => (e ? reject(e) : resolve(String(out)))));
   const readVersion = async () => /(\d+\.\d+\.\d+[\w.-]*)/.exec(await run(["--version"], 10e3).catch(() => ""))?.[1] || null;
@@ -894,6 +922,7 @@ export function createGrok(): Runtime {
     },
     live: (s) => liveOf(posts.get(s.id)?.digest),
     summary: (s) => summaryOf(posts.get(s.id)?.digest, s),
+    mcps,
     working: (id) => !!posts.get(id)?.busy,
     going: (s) => [...(posts.get(s.id)?.tasks.values() || [])],
     workers: { list: subsOf, steps: subSteps, stop: stopSub },

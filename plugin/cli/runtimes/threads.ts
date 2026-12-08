@@ -110,6 +110,23 @@ export function createThreads(host: CoreHost, runtimes: Runtime[]) {
     host.settle(id);
     if (host.base.pending(id).length) deliver(id);
   }
+  // The MCP servers a thread has, as its runtime lists them as a turn starts: kept when they changed. One ask at a
+  // time per thread; a runtime that fails to say leaves them as they were.
+  const listing = new Set<string>();
+  async function listMcps(rt: Runtime, id: string) {
+    if (!rt.mcps || listing.has(id)) return;
+    listing.add(id);
+    try {
+      const list = await rt.mcps(id);
+      const s = post(id);
+      if (!list || !s || JSON.stringify(s.mcps || null) === JSON.stringify(list)) return;
+      host.commit({ t: "session.mcps", post: id, mcps: list });
+    } catch (e) {
+      host.base.log(`${rt.id}: couldn't list ${id}'s MCP servers: ${e.message}`);
+    } finally {
+      listing.delete(id);
+    }
+  }
   function fact(rt: Runtime, op: FactOp) {
     if (op.t === "session.status" && op.turn === "start") revive(rt, op.post);
     const made = host.commit(op);
@@ -151,7 +168,9 @@ export function createThreads(host: CoreHost, runtimes: Runtime[]) {
       case "turn.start": {
         const s = post(e.thread);
         if (!s || (s.busy && s.state !== "done")) return;
-        return fact(rt, { t: "session.status", post: e.thread, state: "working", turn: "start", ...(e.text ? { text: e.text } : {}) });
+        const made = fact(rt, { t: "session.status", post: e.thread, state: "working", turn: "start", ...(e.text ? { text: e.text } : {}) });
+        void listMcps(rt, e.thread);
+        return made;
       }
       case "turn.end": {
         // Only a turn going ends, or one whose end now says something else (`text`, `failed`).

@@ -145,6 +145,11 @@ try {
   await post(`/api/sessions/${sid}/messages`, { text: "Headline: Write the README" });
   const titled = await until(async () => (await state()).sessions.find((x) => x.id === sid)?.title === "Write the README");
   check(titled && (await until(() => calls().find((c) => c.cmd === "tool")?.result?.content?.[0]?.text === "Thread updated.")), "and an ab_post it calls sets its thread's headline");
+  const mcps = await until(async () => {
+    const list = (await get("/api/agents/hermes")).mcps;
+    return list?.[0]?.used ? list : null;
+  });
+  check(mcps?.length === 1 && mcps[0].key === "agentbook" && mcps[0].state === "on" && mcps[0].tools > 10 && mcps[0].used === 1, "its agent's MCP tab: agentbook's, the only one its threads have, and its mcp_agentbook_ab_post call counted");
 
   // ---------- allowing what it asks ----------
   await post(`/api/sessions/${sid}/messages`, { text: "Now delete the build folder" });

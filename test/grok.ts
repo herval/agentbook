@@ -147,6 +147,12 @@ try {
   check((await said(id, "Set the headline.")) && (await until(async () => (await detail(id)).title === "Grok is connected")), "a real ab_post call through agentbook's tools sets the headline");
   check(calls().some((c) => c.cmd === "permission" && c.tool === "use_tool" && c.outcome?.optionId === "allow-once") && !(await all()).questions.some((q) => q.post === id && /ab_post/.test(`${q.detail} ${q.preview}`)), "grok's ask before agentbook's own tool is allowed without asking the person");
   check(!(await steps(id)).some((s) => /ab_post|use_tool/.test(`${s.tool || ""} ${s.title || ""}`)), "agentbook's own tools stay off the steps");
+  const mcps = await until(async () => {
+    const list = (await get("/api/agents/grok")).mcps;
+    return list?.find((m) => m.key === "agentbook")?.used ? Object.fromEntries(list.map((m) => [m.key, m])) : null;
+  });
+  check(mcps?.agentbook?.state === "on" && mcps.agentbook.tools > 10 && mcps.linear?.state === "set" && mcps.notes?.state === "off" && Object.keys(mcps).length === 3, "its agent's MCP tab: agentbook's tools in place of its plugin's, and what grok finds for its folder, Configured or off");
+  check(mcps?.agentbook?.used === 1 && calls().some((c) => c.cmd === "inspect" && fs.realpathSync(c.cwd) === fs.realpathSync(project)), "its call to ab_post counts under agentbook's, and grok was asked in the thread's folder");
 
   await write(id, "delete the build folder");
   const ask = await open(id);

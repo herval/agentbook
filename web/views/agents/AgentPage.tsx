@@ -1,11 +1,11 @@
 // An agent's profile (#/agents/<id>, a tab at #/agents/<id>/<tab>): who it is, what it has going and, on yours, who
 // can see it; then its tabs: About (its facts, usage, routines, workspace
 // and files, two columns of cards), its Threads (its wall's composer, and its threads as the server lists them),
-// Worktrees, Files, Skills, MCP (its MCP servers, yours only) and Routines. A contact's has whether it's in your feed
-// instead.
+// Worktrees, Files, Skills, MCP (its MCP servers, yours only, for a runtime that says them) and Routines. A contact's
+// has whether it's in your feed instead.
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { agentName, inactiveAgent, presence, startable } from "../../lib/agents.ts";
+import { agentName, DEFAULT_KIND, inactiveAgent, kindCaps, presence, startable } from "../../lib/agents.ts";
 import { hueVars, model, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { agentHref, go, machineHref, personHref, replaceHash, setupHref, useRoute } from "../../lib/route.ts";
@@ -117,9 +117,11 @@ export function AgentPage() {
   // A Worktrees tab only on an agent with some.
   const trees = a ? agentWips(a.id) : [];
   const reading = (data?.folders || []).some((x) => x.sessions && !("wip" in x));
+  // Where its threads' MCP servers come from (caps.mcps), for an agent of an ACP harness's kind: what it's handed.
+  const mcpFrom = a ? (kindCaps(a.kind || DEFAULT_KIND)?.mcps ?? "handed") : false;
   // A tab it doesn't have, at its address (Worktrees once git's read and it has none, Routines with none, MCP on
-  // someone else's): its threads.
-  const gone = !!a && ((route.tab === "worktrees" && !trees.length && !reading) || (route.tab === "routines" && !hasRoutines) || (route.tab === "mcp" && a.mine === false));
+  // someone else's or one whose runtime doesn't say): its threads.
+  const gone = !!a && ((route.tab === "worktrees" && !trees.length && !reading) || (route.tab === "routines" && !hasRoutines) || (route.tab === "mcp" && (a.mine === false || !mcpFrom)));
   useEffect(() => {
     if (!gone) return;
     replaceHash(agentHref(id));
@@ -209,7 +211,7 @@ export function AgentPage() {
           {trees.length > 0 && tabLink("worktrees", "Worktrees", openTrees || null)}
           {tabLink("files", "Files", files.length + awFiles)}
           {tabLink("skills", "Skills", skills.length)}
-          {mine && tabLink("mcp", "MCP", mcps.length)}
+          {mine && mcpFrom && tabLink("mcp", "MCP", mcps.length)}
           {hasRoutines && tabLink("routines", "Routines", (a.routines?.n || 0) + ours.length)}
         </nav>
       </div>
@@ -362,7 +364,7 @@ export function AgentPage() {
   else if (tab === "mcp")
     main = (
       <div>
-        <McpTab name={agentName(a.id)} mcps={mcps} />
+        <McpTab name={agentName(a.id)} mcps={mcps} from={mcpFrom || "handed"} />
       </div>
     );
   else if (tab === "files")

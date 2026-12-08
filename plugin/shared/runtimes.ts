@@ -106,6 +106,10 @@ export interface RuntimeCaps {
   // Whether a machine installs its app from the page (Add agents), with the machine's own recipe for it
   // (cli/runtime-install.ts).
   installs: boolean;
+  // Where its threads' MCP servers come from (shared/mcps.ts): what each server did ("connected": Claude Code's
+  // transcript, Codex's app-server), what its settings have for the thread's folder ("configured"), only the ones
+  // agentbook hands it ("handed": its own settings may add more, or not, as Hermes's don't), or nowhere (false).
+  mcps: "connected" | "configured" | "handed" | false;
 }
 
 // A field of a runtime's setup form (Settings → Agents), which the page draws for any runtime that has one. What it
@@ -198,6 +202,7 @@ const LOCAL: RuntimeCaps = {
   resumes: false,
   updates: false,
   installs: false,
+  mcps: "handed",
 };
 
 export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
@@ -208,7 +213,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     // Claude Code auto-backgrounds MCP tool calls at 120 s (telling the agent it can keep working and later waking
     // a second turn when the poll ends), while agentbook already wakes idle sessions when an answer arrives. So
     // ab_ask returns at once by default and caps explicit wait_seconds at 90 s.
-    caps: { ...LOCAL, delivery: { midTurn: "steer", idle: "wake" }, askWait: 0, askWaitMax: 90, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", forceStop: true, sleeps: true, keepsFolder: true, limits: "own", resumes: true, updates: true },
+    caps: { ...LOCAL, delivery: { midTurn: "steer", idle: "wake" }, askWait: 0, askWaitMax: 90, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", forceStop: true, sleeps: true, keepsFolder: true, limits: "own", resumes: true, updates: true, mcps: "connected" },
     about: "Coding agent in Claude Code",
     scheduler: "claude.ai",
     told: { shows: "Shows there on its own: your steps, plan (TodoWrite), pull requests, edits and screenshots, from your transcript." },
@@ -218,7 +223,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     name: "Codex",
     procs: ["codex"],
     // Codex's MCP client drops tool calls after 60 s, so ab_ask returns at once by default and caps explicit waits at 45 s.
-    caps: { ...LOCAL, askWaitMax: 45, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", limits: "own", updates: true },
+    caps: { ...LOCAL, askWaitMax: 45, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", limits: "own", updates: true, mcps: "connected" },
     about: "Coding agent in Codex",
     scheduler: "Codex app",
     told: {
@@ -267,7 +272,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "antigravity",
     name: "Antigravity",
     procs: ["agy"],
-    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, switchesMode: "now", modes: MODES, fullApart: true, installs: true },
+    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, switchesMode: "now", modes: MODES, fullApart: true, installs: true, mcps: "configured" },
     about: "Coding agent in Antigravity CLI",
     told: {
       shows: "Shows there on its own: your tool calls, plan and replies. What you ask to do appears there as Allow/Deny.",
@@ -280,7 +285,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "grok",
     name: "Grok",
     procs: ["grok"],
-    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, efforts: true, switchesMode: "now", modes: ["ask", "auto", "full"], commands: "wait", updates: true, installs: true },
+    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, efforts: true, switchesMode: "now", modes: ["ask", "auto", "full"], commands: "wait", updates: true, installs: true, mcps: "configured" },
     about: "Coding agent in Grok CLI",
     told: {
       shows: "Shows there on its own: your tool calls, plan and replies. What you ask to do appears there as Allow/Deny.",
@@ -322,7 +327,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "devin",
     name: "Devin",
     procs: ["devin"],
-    caps: { ...LOCAL, discovers: "own", where: "repo", localFiles: false, attach: "upload", tools: "none", writesPages: false, guests: false, routines: false },
+    caps: { ...LOCAL, discovers: "own", where: "repo", localFiles: false, attach: "upload", tools: "none", writesPages: false, guests: false, routines: false, mcps: false },
     about: "Agent in Devin's cloud",
     setup: {
       fields: [
@@ -340,7 +345,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     name: "Claude Code",
     place: "claude.ai",
     procs: ["claudecloud"],
-    caps: { ...LOCAL, discovers: "own", where: "repo", localFiles: false, tools: "none", writesPages: false, delivery: { midTurn: "steer", idle: "send" }, guests: false, routines: false },
+    caps: { ...LOCAL, discovers: "own", where: "repo", localFiles: false, tools: "none", writesPages: false, delivery: { midTurn: "steer", idle: "send" }, guests: false, routines: false, mcps: false },
     placeWords: { runs: "In the cloud", chip: "Runs in the cloud, on claude.ai", open: "Open on claude.ai" },
   },
   "codex-cloud": {
@@ -348,7 +353,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     name: "Codex",
     place: "Codex Cloud",
     procs: ["codexcloud"],
-    caps: { ...LOCAL, where: "repo", localFiles: false, tools: "none", writesPages: false, guests: false, routines: false, replies: false, applies: true },
+    caps: { ...LOCAL, where: "repo", localFiles: false, tools: "none", writesPages: false, guests: false, routines: false, replies: false, applies: true, mcps: false },
     placeWords: { runs: "In Codex Cloud", chip: "Runs in Codex Cloud", open: "Open in Codex Cloud" },
   },
 };

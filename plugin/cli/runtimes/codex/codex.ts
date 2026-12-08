@@ -48,6 +48,7 @@ import type { RpcMessage } from "../kit/rpc.ts";
 import { poll } from "../kit/poll.ts";
 import { startFolder } from "../kit/spawn.ts";
 import { blank as blankDigest, KEEP, liveOf, short, summaryOf } from "../kit/steps.ts";
+import { countMcp, mcpKey, mcpSorted } from "../../../shared/mcps.ts";
 import type { Digest, Step } from "../kit/steps.ts";
 import type { CodexFileChange } from "../../../shared/diff.ts";
 import { codexRoutines } from "./automations.ts";
@@ -55,8 +56,8 @@ import { createModelReader } from "./models.ts";
 import { createCommands } from "./commands.ts";
 import { equip, modeSettings, offerTools, turnModeSettings } from "./tools.ts";
 import { cwdOf, errorOf, failed, heartbeatOf, iso, ownTurns, PLAN, settingsOf, stepOf, unwrap } from "./items.ts";
-import type { CodexConfigRead, CodexInput, CodexItem, CodexList, CodexModel, CodexSettings, CodexSkill, CodexThread, CodexThreadReply } from "./items.ts";
-import type { AnswerEvent, OutboxEvent, PermissionEvent, Session } from "../../../shared/types.ts";
+import type { CodexConfigRead, CodexInput, CodexItem, CodexList, CodexMcpStatus, CodexModel, CodexSettings, CodexSkill, CodexThread, CodexThreadReply } from "./items.ts";
+import type { AnswerEvent, McpServerSeen, McpState, OutboxEvent, PermissionEvent, Session } from "../../../shared/types.ts";
 import type { Worker } from "../../workers.ts";
 import type { PastSession, Runtime, RuntimeContext, SideRequest, StartRequest } from "../runtime.ts";
 
@@ -483,6 +484,12 @@ export function createCodex(): Runtime {
       return void loadModels().catch(() => {});
     }
     if (method === "skills/changed") return void commands.forget();
+    if (method === "mcpServer/startupStatus/updated") {
+      if (p.status === "failed") mcpFailed.set(p.name, p.error || (p.failureReason === "reauthenticationRequired" ? "It needs you to sign in again." : "It couldn't start."));
+      else if (p.status === "ready") mcpFailed.delete(p.name);
+      mcpListed = null;
+      return;
+    }
     const id = p.threadId || p.thread?.id;
     if (method === "thread/started") {
       // A side thread's post is side()'s to make, under its own name: the fork starts with the thread's, and a thread
@@ -586,6 +593,7 @@ export function createCodex(): Runtime {
         d.steps.push(step);
         d.byId.set(item.id, step);
         d.tools++;
+        if (item.type === "mcpToolCall") countMcp((d.mcp_uses ||= {}), `mcp__${mcpKey(item.server)}__${item.tool}`);
       } else step.title = title;
       if (item.type === "fileChange") th.changes = { ...(th.changes || {}), [item.id]: item.changes as { path: string }[] };
       if (completed) {
@@ -819,6 +827,33 @@ export function createCodex(): Runtime {
     return th.digest;
   }
 
+  // A thread's MCP servers, as Codex has them (mcpServerStatus/list): for a thread loaded in its daemon, how each one
+  // is in that thread; else what its settings have, each as its tools were listed (once a minute at most). One that
+  // failed to start says why, as Codex said it (mcpServer/startupStatus/updated).
+  const MCP_STATE: Record<string, McpState> = { connected: "on", authenticationRequired: "auth", failed: "failed", starting: "pending", notStarted: "pending", cancelled: "off", disabled: "off" };
+  const mcpFailed = new Map<string, string>(); // server name -> why it last failed to start
+  let mcpListed: { at: number; list: McpServerSeen[] } | null = null;
+  function mcpOf(m: CodexMcpStatus): McpServerSeen {
+    const tools = Object.keys(m.tools || {}).length;
+    const why = m.toolsError || mcpFailed.get(m.name) || null;
+    const state: McpState = m.runtimeStatus ? MCP_STATE[m.runtimeStatus] || "set" : m.authStatus === "notLoggedIn" ? "auth" : why ? "failed" : tools ? "on" : "set";
+    return { name: m.name, key: mcpKey(m.name), tools: state === "on" ? tools : 0, state, ...(state === "failed" ? { error: short(why || "It couldn't connect.", 300) } : {}) };
+  }
+  async function mcps(id: string): Promise<McpServerSeen[] | null> {
+    const loaded = !!threads.get(id)?.subscribed;
+    if (!loaded && mcpListed && Date.now() - mcpListed.at < 60e3) return mcpListed.list;
+    const all: CodexMcpStatus[] = [];
+    let cursor: string | null = null;
+    do {
+      const r = await call<CodexList<CodexMcpStatus>>("mcpServerStatus/list", { detail: "toolsAndAuthOnly", ...(loaded ? { threadId: id } : {}), ...(cursor ? { cursor } : {}) });
+      all.push(...(r?.data || []));
+      cursor = r?.nextCursor || null;
+    } while (cursor && all.length < 300);
+    const list = mcpSorted(all.map(mcpOf));
+    if (!loaded) mcpListed = { at: Date.now(), list };
+    return list;
+  }
+
   // The skills Codex can use, for the newest thread's folder. Kept on the newest post when they change.
   async function skills() {
     const newest = Object.values(ctx.state.sessions).filter((s) => s.agent === AGENT && s.cwd).sort((a, b) => b.started.localeCompare(a.started))[0];
@@ -911,6 +946,7 @@ export function createCodex(): Runtime {
     read,
     live: (s) => liveOf(digest(s)),
     summary: (s) => summaryOf(digest(s), s),
+    mcps,
     working: (id) => !!threads.get(id)?.turn,
     blocked: () => null,
     resumeCommand: (s) => `cd ${s.cwd || s.root || "."} && codex resume ${s.session_id}`,

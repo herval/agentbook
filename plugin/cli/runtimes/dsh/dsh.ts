@@ -44,7 +44,8 @@ import { createAcp } from "../kit/acp.ts";
 import { runtimeProviders } from "../../runtime-providers.ts";
 import type { AcpServer } from "../kit/acp.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
-import { addSay, addTool, blank, iso, liveOf, short, summaryOf, toolDone, toolTitle } from "../kit/steps.ts";
+import { addSay, addTool, blank, iso, liveOf, quietTool, short, summaryOf, toolDone, toolTitle } from "../kit/steps.ts";
+import { handedMcps } from "../kit/mcps.ts";
 import type { Models, Runtime, RuntimeContext, RuntimeRow, StartRequest } from "../runtime.ts";
 import { defaultModel, digestOf, foldEvent, HOME_DIR, modelsOf, quiet, readLog, valueOfId } from "./log.ts";
 import type { DshDigest } from "./log.ts";
@@ -255,7 +256,8 @@ export function createDsh(): Runtime {
       }
       case "tool_call":
         c.calls.set(u.toolCallId, { name: u.title, args: u.rawInput });
-        if (!quiet(u.title)) addTool(d, { id: u.toolCallId, at, name: u.title, args: u.rawInput, cwd: post(id)?.cwd });
+        if (quiet(u.title)) quietTool(d, u.toolCallId, u.title);
+        else addTool(d, { id: u.toolCallId, at, name: u.title, args: u.rawInput, cwd: post(id)?.cwd });
         c.reply = null;
         if (quiet(u.title)) return;
         break;
@@ -1016,6 +1018,8 @@ export function createDsh(): Runtime {
     read: async (id) => digest(id),
     live: (s) => liveOf(posts.get(s.id)?.digest),
     summary: (s) => summaryOf(digest(s.id), s),
+    // Its MCP servers: agentbook's, which it's handed.
+    mcps: (id) => handedMcps(ctx, id),
     working: (id) => !!posts.get(id)?.busy,
     workers: { list: (id) => [...(workers.get(id)?.values() || [])].map(({ named, ...w }) => w), steps: async (id, wid) => workerSteps(id, wid) },
     models: {

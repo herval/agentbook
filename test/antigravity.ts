@@ -91,12 +91,17 @@ const fake = path.join(tmp, "fake");
 const agyMcp = path.join(tmp, "agy-data", "mcp");
 for (const dir of [project, bare, fake, path.join(tmp, "cli")]) fs.mkdirSync(dir, { recursive: true });
 for (const name of ["agentbook", "agentbook_ff553228", "agentbook_f5715880", "chrome-devtools"]) fs.mkdirSync(path.join(agyMcp, name), { recursive: true });
+// Its MCP servers, as its settings have them, and the tools it last listed for one.
+const agyMcpConfig = path.join(tmp, "agy-config", "mcp_config.json");
+fs.mkdirSync(path.dirname(agyMcpConfig), { recursive: true });
+fs.writeFileSync(agyMcpConfig, JSON.stringify({ mcpServers: { "chrome-devtools": { command: "npx", args: ["chrome-devtools-mcp"] }, "old-db": { command: "db-mcp", disabled: true } } }));
+for (const tool of ["click", "navigate_page"]) fs.writeFileSync(path.join(agyMcp, "chrome-devtools", `${tool}.json`), "{}");
 fs.writeFileSync(path.join(bare, "README.md"), "before\n");
 fs.writeFileSync(path.join(project, "README.md"), "before\n");
 fs.writeFileSync(path.join(tmp, "cli", "gate.json"), JSON.stringify({ folders: [path.join(tmp, "dev")], starts_per_hour: 1000 }));
 const port = await freePort(4660);
 const url = `http://127.0.0.1:${port}`;
-const env = { ...process.env, AGENTBOOK_HOME: tmp, AGENTBOOK_PORT: String(port), AGENTBOOK_AGY: "1", AGENTBOOK_AGY_BIN: path.join(here, "fake-agy.ts"), AGENTBOOK_AGY_DATA: path.join(tmp, "agy-data"), FAKE_AGY_DIR: fake, AGENTBOOK_CODEX: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_DSH: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CLOUD_SYNC_MS: "600000" };
+const env = { ...process.env, AGENTBOOK_HOME: tmp, AGENTBOOK_PORT: String(port), AGENTBOOK_AGY: "1", AGENTBOOK_AGY_BIN: path.join(here, "fake-agy.ts"), AGENTBOOK_AGY_DATA: path.join(tmp, "agy-data"), AGENTBOOK_AGY_MCP_CONFIG: agyMcpConfig, FAKE_AGY_DIR: fake, AGENTBOOK_CODEX: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_DSH: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CLOUD_SYNC_MS: "600000" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL", "AGENTBOOK_PROC", "CLAUDE_JOB_DIR"]) delete env[k];
 const calls = () => (fs.existsSync(path.join(fake, "calls.jsonl")) ? fs.readFileSync(path.join(fake, "calls.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((x) => JSON.parse(x)) : []);
 const acp = (method: string) => calls().filter((c) => c.method === method);
@@ -149,6 +154,12 @@ try {
   check((await said(id, "Set the headline.")) && (await until(async () => (await detail(id)).title === "Antigravity is connected")), "a real ab_post call through agentbook's tools sets the headline");
   check(calls().some((c) => c.cmd === "permission" && c.tool === "ab_post" && c.outcome?.optionId === "allow") && !(await all()).questions.some((q) => q.post === id && /ab_post/.test(`${q.detail} ${q.preview}`)), "agy's ask before agentbook's own tool is allowed without asking the person");
   check(!(await steps(id)).some((s) => /ab_post/.test(`${s.tool || ""} ${s.title || ""}`)), "agentbook's own tools stay off the steps");
+  const mcps = await until(async () => {
+    const list = (await get("/api/agents/antigravity")).mcps;
+    return list?.find((m) => m.key === "agentbook")?.used ? Object.fromEntries(list.map((m) => [m.key, m])) : null;
+  });
+  check(mcps?.agentbook?.state === "on" && mcps.agentbook.tools > 10 && mcps["chrome-devtools"]?.state === "set" && mcps["chrome-devtools"].tools === 2 && mcps["old-db"]?.state === "off", "its agent's MCP tab: agentbook's tools, and its settings' servers, Configured with the tools it keeps for them, or off");
+  check(mcps?.agentbook?.used === 1 && !mcps["chrome-devtools"].used, "its call to ab_post counts under agentbook's, though it isn't a step");
 
   await send(id, "delete the build folder");
   const ask = await open(id);

@@ -6,7 +6,7 @@
 // can, absent when it can't. What every runtime's threads can do, for the server and the page too, is its entry in
 // plugin/shared/runtimes.ts. Types only, which Node strips: nothing here runs.
 
-import type { AnswerEvent, AnswerFile, FileEvent, FileRemote, Launch, OutboxEntry, PingRef, RoutineRef, OutboxEvent, PermissionEvent, Session, State } from "../../shared/types.ts";
+import type { AnswerEvent, AnswerFile, FileEvent, FileRemote, Launch, McpServerSeen, OutboxEntry, PingRef, RoutineRef, OutboxEvent, PermissionEvent, Session, State } from "../../shared/types.ts";
 import type { Op, OpOf } from "../../shared/ops.ts";
 import type { Mode, RuntimeId, RuntimeInfo } from "../../shared/runtimes.ts";
 import type { Digest, Live, Summary } from "./kit/steps.ts";
@@ -321,6 +321,10 @@ export interface Runtime {
   fork?: { side(req: SideRequest): Promise<{ id: string }>; refuse?(s: Session): string | null };
   // Its agents' models, and why a thread's model can't be switched from here, or null.
   models?: { list(agent?: string): Models | null; refuse?(s: Session): string | null };
+  // The MCP servers a thread has (shared/mcps.ts), as its caps.mcps says it knows them: the core asks as each of its
+  // turns starts, and keeps them on the thread when they changed. Null when it can't say now (left as they were).
+  // Claude Code's come from its transcript instead, as they change (claude-code/follow.ts).
+  mcps?(thread: string): Promise<McpServerSeen[] | null> | McpServerSeen[] | null;
   // Per-agent supported modes for runtimes whose modes are discovered dynamically (generic ACP).
   modes?(): Mode[] | null;
   // Cleanly stop child processes when a dynamically added runtime is removed.

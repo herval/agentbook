@@ -4,6 +4,7 @@
 import path from "node:path";
 import { argEdits, COMMITS, filesChanged, noteEdit } from "../../changes.ts";
 import { notePrs } from "../../../shared/prs.ts";
+import { countMcp } from "../../../shared/mcps.ts";
 import { describeTool, liveStep, said, SEEN_TOOL, seenTitle, stepLink } from "../../transcript.ts";
 import type { PlanItem, PostPr, Session } from "../../../shared/types.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
@@ -72,6 +73,10 @@ export interface Digest {
   commits: Commit[];
   prs: Record<string, PostPr>;
   skill_uses: Record<string, number>;
+  // How often it called each MCP server's tools, by the server's key (shared/mcps.ts), and the calls it counted that
+  // show no step (quietTool).
+  mcp_uses?: Record<string, number>;
+  quiet?: Set<string>;
   // Its whole history, not only its latest (skillUses).
   whole?: boolean;
 }
@@ -97,7 +102,7 @@ export const iso = (t) => {
 // `prs`: the pull requests its shell commands opened or worked on (pulls.ts). `skill_uses`: how often it
 // used each skill (see skillsOf).
 export function blank(): DriverDigest {
-  return { steps: [], byId: new Map(), plan: null, turn: 0, tools: 0, errors: 0, worked: 0, context: 0, model: null, ai_title: null, n: 0, edits: [], commits: [], prs: {}, skill_uses: {}, asked: new Map() };
+  return { steps: [], byId: new Map(), plan: null, turn: 0, tools: 0, errors: 0, worked: 0, context: 0, model: null, ai_title: null, n: 0, edits: [], commits: [], prs: {}, skill_uses: {}, mcp_uses: {}, asked: new Map() };
 }
 
 export function addSay(d: Digest, { id, at, text }: { id: string; at: string | null; text: string | null | undefined }) {
@@ -114,10 +119,19 @@ export function addTool(d: DriverDigest, { id, at, name, args, cwd }: { id: stri
   d.tools++;
   trim(d);
   for (const k of skillsOf(name, args)) d.skill_uses[k] = (d.skill_uses[k] || 0) + 1;
+  countMcp((d.mcp_uses ||= {}), name);
   const edits = argEdits(name, args, cwd);
   const command = ALIASES[String(name || "").toLowerCase()]?.[0] === "Bash" ? String(parsed(args).command ?? parsed(args).cmd ?? "") : "";
   if (edits.length || COMMITS.test(command) || /\bgh\s+pr\b/.test(command)) d.asked.set(id, { edits, commits: COMMITS.test(command), command, cwd });
   return step;
+}
+// A tool call that shows no step of its own (one of agentbook's tools that says itself on the thread): only counted,
+// once, under its server.
+export function quietTool(d: Digest, id: unknown, name: unknown) {
+  const key = String(id ?? "");
+  if (!key || (d.quiet ||= new Set()).has(key)) return;
+  d.quiet.add(key);
+  countMcp((d.mcp_uses ||= {}), name);
 }
 export function toolDone(d: DriverDigest, id: string, { at, error, output }: { at: string | null; error?: string | null; output?: string | null }) {
   const step = d.byId.get(id);
@@ -229,7 +243,16 @@ export function summaryOf(d: Digest | null | undefined, s?: Session | null) {
   if (!d) return null;
   const files = s ? filesChanged(d.edits, s) : 0;
   const { uses } = skillUses(d, s);
-  return { ai_title: d.ai_title, model: d.model, plan: d.plan, context: d.context, prs: d.prs || {}, ...(Object.keys(uses).length ? { skill_uses: uses } : {}), stats: { steps: d.tools, errors: d.errors, worked_ms: d.worked, ...(files ? { files } : {}) } };
+  const mcp = mcpUses(d, s);
+  return { ai_title: d.ai_title, model: d.model, plan: d.plan, context: d.context, prs: d.prs || {}, ...(Object.keys(uses).length ? { skill_uses: uses } : {}), ...(Object.keys(mcp).length ? { mcp_uses: mcp } : {}), stats: { steps: d.tools, errors: d.errors, worked_ms: d.worked, ...(files ? { files } : {}) } };
+}
+
+// How often a post called each MCP server's tools: what its digest counted, never less than the post already says
+// for a digest of only its latest history.
+export function mcpUses(d: Pick<Digest, "mcp_uses" | "whole"> | null | undefined, s: Pick<Session, "mcp_uses"> | null | undefined) {
+  const uses: Record<string, number> = d?.whole ? {} : { ...(s?.mcp_uses || {}) };
+  for (const [k, n] of Object.entries(d?.mcp_uses || {})) uses[k] = Math.max(uses[k] || 0, n);
+  return uses;
 }
 
 // How often a post used each skill: what its digest counted. A digest of only its latest history (after a

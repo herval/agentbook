@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { SEEN_TOOL } from "../../transcript.ts";
-import { addSay, addTool, blank, iso, short, toolDone } from "../kit/steps.ts";
+import { addSay, addTool, blank, iso, quietTool, short, toolDone } from "../kit/steps.ts";
 import type { DriverDigest } from "../kit/steps.ts";
 import type { Models } from "../runtime.ts";
 
@@ -117,7 +117,8 @@ export function foldEvent(d: DshDigest, e, cwd?: string | null) {
       break;
     }
     case "tool/call":
-      if (!quiet(x.name)) addTool(d, { id: x.callId, at, name: x.name, args: x.arguments, cwd });
+      if (quiet(x.name)) quietTool(d, x.callId, x.name);
+      else addTool(d, { id: x.callId, at, name: x.name, args: x.arguments, cwd });
       break;
     case "tool/result": {
       const out = textOf(x.message?.content).trim();
