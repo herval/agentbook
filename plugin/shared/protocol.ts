@@ -216,6 +216,8 @@ const SPECS = {
   "post.where": { t: "session.where", fields: { post: ID, "cwd?": S(2000), "root?": S(2000), "repo?": S(300), "branch?": { type: "string", max: 300, nullable: true } } },
   "post.landed": { t: "session.landed", fields: { post: ID, branch: S(300) } },
   "post.skills": { t: "session.skills", fields: { post: ID, skills: ARR(OBJ(8192), 400, 512 * 1024) } },
+  // The MCP servers it had (McpServerSeen), as its runtime last listed them.
+  "post.mcps": { t: "session.mcps", fields: { post: ID, mcps: ARR(OBJ(2048), 300, 256 * 1024) } },
   "post.model": { t: "session.model", fields: { post: ID, model: { type: "string", max: 80, nullable: true } } },
   "post.mode": { t: "session.mode", fields: { post: ID, "pick?": { type: "string", enum: ["ask", "auto", "plan", "full"], nullable: true }, "mode?": { type: "string", enum: ["ask", "auto", "plan", "full"] } } },
   "post.effort": { t: "session.effort", fields: { post: ID, "pick?": { type: "string", max: 20, nullable: true }, "effort?": S(20) } },
@@ -228,7 +230,7 @@ const SPECS = {
   "post.paused": { t: "session.paused", fields: { post: ID, paused: { type: "string", max: 20, nullable: true } } },
   // Its person stopped following it, or follows it again: nothing of it comes from its machine while it's off.
   "post.off": { t: "session.off", fields: { post: ID, off: B } },
-  "post.snapshot": { t: "session.snapshot", fields: { post: ID, "ai_title?": { type: "string", max: 400, nullable: true }, "rename?": B, "model?": { type: "string", max: 120, nullable: true }, "plan?": ANY(128 * 1024), "stats?": ANY(16 * 1024), "context?": ANY(16 * 1024), "skill_uses?": ANY(64 * 1024), "started?": S(40), "prs?": OBJ(64 * 1024), "loops?": ARR(OBJ(64 * 1024), 100, 512 * 1024) } },
+  "post.snapshot": { t: "session.snapshot", fields: { post: ID, "ai_title?": { type: "string", max: 400, nullable: true }, "rename?": B, "model?": { type: "string", max: 120, nullable: true }, "plan?": ANY(128 * 1024), "stats?": ANY(16 * 1024), "context?": ANY(16 * 1024), "skill_uses?": ANY(64 * 1024), "mcp_uses?": ANY(64 * 1024), "started?": S(40), "prs?": OBJ(64 * 1024), "loops?": ARR(OBJ(64 * 1024), 100, 512 * 1024) } },
   "agent.hello": { t: "agent.hello", fields: { agent: ID, "agent_name?": S(80), "kind?": S(40), "host?": { type: "string", max: 200, nullable: true }, "version?": S(40), "config_dir?": S(4096) }, makes: (op) => [["agent", op.agent]] },
   "agent.remove": { t: "agent.remove", fields: { agent: ID } },
   "agent.avatar": { t: "agent.avatar", fields: { agent: ID, avatar: { type: "object", bytes: 4096, nullable: true }, "default?": B } },
@@ -357,13 +359,14 @@ export const STATE: Record<string, Record<string, Spec>> = {
     // How its last turn ended, if it stopped on an error: { error, text, at } (post.status, reducers/sessions.ts).
     "failed?": TO,
     // What post.snapshot and post.hello take as they are.
-    ...Object.fromEntries(["pid", "context", "plan", "stats", "skill_uses"].map((k) => [`${k}?`, TA])),
+    ...Object.fromEntries(["pid", "context", "plan", "stats", "skill_uses", "mcp_uses"].map((k) => [`${k}?`, TA])),
     "shape?": TO,
     "updates?": list(record({ "at?": T, "text?": T, "link?": T, "changes?": TO, "pr?": TO })),
     "prs?": { type: "object", values: record({ "url?": T, "number?": TN, "repo?": T, "at?": T, "how?": T, "off?": TB, "gh?": TO }) },
     "attachments?": { type: "object", values: record({ "key?": T, "type?": T, "title?": T, "data?": TO, "created?": T, "updated?": T }) },
     "runs?": { type: "object", values: record({ "mid?": T, "block?": TN, "state?": T, "by?": T, "started?": T, "ended?": T, "exit?": TN, "signal?": T, "out?": T, "cut?": TB, "error?": T }) },
     "skills?": list({ type: "object" }),
+    "mcps?": list({ type: "object" }),
     "loops?": list({ type: "object" }),
     "copies?": list({ type: "string", max: 1000 }),
     "pins?": { type: "object", values: KEY, nullable: true },

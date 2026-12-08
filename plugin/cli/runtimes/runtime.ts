@@ -109,7 +109,7 @@ type HelloOp = OpOf<"session.hello">;
 type AskOp = OpOf<"question.ask">;
 
 // The ops a runtime hands on as they are: facts about a thread the core has no rule for.
-export type FactOp = OpOf<"session.snapshot" | "session.post" | "session.attach" | "session.skills" | "session.pr" | "session.model" | "session.mode" | "session.effort" | "session.status" | "message.text" | "message.files" | "message.drop" | "file.add" | "agent.avatar" | "question.answer">;
+export type FactOp = OpOf<"session.snapshot" | "session.post" | "session.attach" | "session.skills" | "session.mcps" | "session.pr" | "session.model" | "session.mode" | "session.effort" | "session.status" | "message.text" | "message.files" | "message.drop" | "file.add" | "agent.avatar" | "question.answer">;
 
 export type RuntimeEvent =
   // An agent it runs, as it is now: said again when its name, host or version changes (the core drops what's the same).

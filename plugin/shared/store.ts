@@ -267,6 +267,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "session.where":
       case "session.landed":
       case "session.skills":
+      case "session.mcps":
       case "session.paused":
       case "session.from":
       case "session.model":
@@ -849,7 +850,7 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
     const msgs = byPost[s.id] || [];
     // Its code blocks' runs are for its own page (sessionDetail), not every list it's in (a feed card gets those of
     // the messages it shows from the server, cardRuns).
-    const { skills, skill_uses, runs, ...rest } = s;
+    const { skills, skill_uses, mcps, mcp_uses, runs, ...rest } = s;
     const work = s.state !== "done" && !s.asleep ? going(s) : null;
     const said = out ? out.last_messages : latestSaid(msgs, filesBy[s.id] || []);
     const how = stateOf(s, open[s.id], work?.length, said);

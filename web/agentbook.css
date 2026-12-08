@@ -1883,6 +1883,8 @@ svg.rs-price .low { fill: var(--green); }
 .skill p b { min-width: 0; overflow-wrap: anywhere; }
 .skill small { display: block; margin-top: 2px; color: var(--ink-2); font-size: 0.8125rem; line-height: 1.4; overflow-wrap: anywhere; }
 .skill-used { margin-left: auto; color: var(--ink-3); font-size: 0.78125rem; }
+.skill--still:hover { background: none; } /* a row that opens nothing (an MCP server) */
+.skill .mcp-error { color: var(--red-ink); }
 .skills-note { margin: -4px 0 8px; font-size: 0.84375rem; }
 .mini-tbl th, .mini-tbl td { padding-right: 16px; }
 .mini-tbl th:last-child, .mini-tbl td:last-child { padding-right: 0; }

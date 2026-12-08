@@ -1,6 +1,6 @@
 // Browser state and view types. JSON payloads come from the shared API contracts.
 import type { DiffLine } from "./said.ts";
-import type { Avatar, By, GroupEvent, GroupFile, GroupNote, Note, NoteComment, Page, PageSnapshot, PageVersion, PlanItem, PrChecks, Prefs, Question, RoutineCode, RoutineLink, RoutineRun, RoutineSchedule, Visibility, Widget, WidgetData } from "../../plugin/shared/types.ts";
+import type { Avatar, By, GroupEvent, GroupFile, GroupNote, McpServerSeen, Note, NoteComment, Page, PageSnapshot, PageVersion, PlanItem, PrChecks, Prefs, Question, RoutineCode, RoutineLink, RoutineRun, RoutineSchedule, Visibility, Widget, WidgetData } from "../../plugin/shared/types.ts";
 import type { BoatChoice, ImageView } from "./images.ts";
 import type { Term } from "./search.ts";
 import type { AgentFollowState, AgentRow, ContactState, ConnectorRow, FeedCounts, FeedMenus, GroupRow, Held, LiveLine, MachineRow, NameRef, Records, RoutineRow, RunSeen, SharedPart, Step, TaskRow, Thread, WorkspaceRow } from "../../plugin/shared/api.ts";
@@ -577,13 +577,18 @@ export interface DiffComment {
   b: number;
   lines: DiffLine[];
 }
-// An agent's page (/api/agents/:id): its files, the skills its threads used, and whether it's in your feed (a contact's).
+// An agent's page (/api/agents/:id): its files, the skills its threads used, its MCP servers (yours only), and whether
+// it's in your feed (a contact's).
 export interface AgentView {
   agent?: AgentRow;
   files?: FileRecord[];
   skills?: { name: string; description?: string; used: number; sessions: number }[];
+  mcps?: AgentMcp[];
   follow?: AgentFollowState | null;
 }
+// An MCP server an agent's threads had, as its newest thread listed it: in how many threads, when that one started
+// (`seen`), and how often they called its tools.
+export type AgentMcp = McpServerSeen & { used: number; sessions: number; seen: string };
 // A skill on its own page: what it is, its SKILL.md and file (yours only), and the threads that used it.
 export interface SkillView {
   missing?: boolean;

@@ -94,6 +94,9 @@ export interface Session {
   landed?: string;
   skills?: Skill[];
   skill_uses?: Record<string, number>;
+  // The MCP servers it had, and how often it called each one's tools, by its key (McpServerSeen).
+  mcps?: McpServerSeen[];
+  mcp_uses?: Record<string, number>;
   // Its queue held: "stopped", "ended" or "you".
   queue_paused?: string;
   // The threads its words name, each pinned as it was written (pinsOf in reducers/sessions.ts): the name as written
@@ -286,6 +289,18 @@ export interface Skill {
   name: string;
   description: string;
   file?: string;
+}
+// An MCP server a session had, as its runtime listed it: `name` as its config names it ("claude.ai Linear"), `key` as
+// its tools' names carry it (mcp__claude_ai_Linear__…), how many tools it gave, and how it was when last listed: on,
+// "auth" (it needs signing in: its only tools are for that), "pending" (still connecting), "failed" (with why), or
+// "off" (gone since: it disconnected).
+export type McpState = "on" | "auth" | "pending" | "failed" | "off";
+export interface McpServerSeen {
+  name: string;
+  key: string;
+  tools: number;
+  state: McpState;
+  error?: string;
 }
 // A step of a session's plan (TodoWrite, Codex's plan). `status`: as its agent says it ("pending", "in_progress",
 // "completed").

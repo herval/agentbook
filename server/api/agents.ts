@@ -7,6 +7,7 @@ import { blobs, relay } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { AgentRef, Answer, ReadAnswer } from "../core/types.ts";
+import type { McpServerSeen } from "../../plugin/shared/types.ts";
 import { agentRef, agentsById, deviceFor, isOwner, markAll, ownerOf } from "../core/refs.ts";
 import { sharedOf } from "../core/follows.ts";
 import { readOf, steer } from "../core/commands.ts";
@@ -272,11 +273,20 @@ function agentDetail(ref: AgentRef, req: Viewer) {
       skills[name].sessions++;
     }
   const skillList = Object.values(skills).sort((a, b) => b.used - a.used || a.name.localeCompare(b.name));
+  // Its MCP servers, for its owner: what its threads had (each as its newest thread listed it), in how many of them,
+  // and how often they called its tools. Others don't see them: they're how it's set up, like its folders.
+  const mcps: Record<string, McpServerSeen & { used: number; sessions: number; seen: string }> = {};
+  if (mine) {
+    for (const s of newest)
+      for (const m of s.mcps || []) mcps[m.key] = { ...m, used: mcps[m.key]?.used || 0, sessions: (mcps[m.key]?.sessions || 0) + 1, seen: s.started };
+    for (const s of newest) for (const [key, n] of Object.entries(s.mcp_uses || {})) if (mcps[key]) mcps[key].used += n;
+  }
+  const mcpList = Object.values(mcps).sort((a, b) => b.used - a.used || a.name.localeCompare(b.name));
   // Others see files only from posts whose work they see (whoever sees a thread does: its owner's contacts a public
   // one, the people it's shared with any), and what a skill is, not where it's kept.
   const withFiles = mine ? keys : new Set<string>(sessions.filter((s) => workShown(st.sessions[s.id], st.agents[local]) || sharedOf(req, relay.idOf(D, s.id)) === true).map((s) => s.id));
   const files = [...st.files, ...outOfMemory(st, "files", withFiles)].filter((f) => withFiles.has(f.post) && !f.embedded && !f.pending).sort((a, b) => (b.at || "").localeCompare(a.at || "")).slice(0, 60);
-  const out = mine ? { agent, files, models, hosts, skills: skillList } : { agent, files: files.map(fileForOthers), models, hosts: [], skills: skillList.map(({ name, description, used, sessions: n }) => ({ name, description, used, sessions: n })) };
+  const out = mine ? { agent, files, models, hosts, skills: skillList, mcps: mcpList } : { agent, files: files.map(fileForOthers), models, hosts: [], skills: skillList.map(({ name, description, used, sessions: n }) => ({ name, description, used, sessions: n })) };
   const q = relay.qualify(D, out);
   return { ...q, agent: { ...q.agent, machine: D.name, offline: !relay.online(D) || !!agent.offline }, follow: mine ? null : agentFollowFor(req, ref.id || relay.idOf(D, local), ownerOf(D)?.id || null) };
 }

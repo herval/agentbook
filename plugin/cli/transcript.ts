@@ -17,6 +17,7 @@ import { going, settle, stateOf } from "./workers.ts";
 import { commandKey, type Spawn } from "./detached.ts";
 import type { Loop } from "../shared/types.ts";
 import type { Mode } from "../shared/runtimes.ts";
+import type { McpServerSeen, McpState } from "../shared/types.ts";
 
 // Claude Code's permission modes as a thread's (shared/runtimes.ts). Accept edits and Don't ask have none: a session
 // in one keeps the mode it had.
@@ -227,7 +228,7 @@ const isInterrupt = (e) => {
 // edits and images. `workers`: those subagents as workers (noteWorker). `ran`: the slash commands it ran, and what
 // each printed (noteRan).
 function blank(file) {
-  return { file, offset: 0, partial: Buffer.alloc(0), cut: false, n: 0, turn: 0, turns: [], steps: [], plan: null, model: null, ai_title: null, prs: {}, worked: 0, tools: 0, errors: 0, context: 0, skills: null, skill_uses: {}, edits: [], commits: [], shots: new Map(), pictures: new Set(), subs: null, workers: null, ran: [], changed: true };
+  return { file, offset: 0, partial: Buffer.alloc(0), cut: false, n: 0, turn: 0, turns: [], steps: [], plan: null, model: null, ai_title: null, prs: {}, worked: 0, tools: 0, errors: 0, context: 0, skills: null, skill_uses: {}, mcp: null, mcp_uses: {}, edits: [], commits: [], shots: new Map(), pictures: new Set(), subs: null, workers: null, ran: [], changed: true };
 }
 
 // A slash command it ran, and what it printed. Claude Code keeps one that runs here
@@ -369,6 +370,72 @@ function parseSkills(text) {
     else if (skills.length && line.trim()) skills.at(-1).description = short(`${skills.at(-1).description} ${line}`, 200);
   }
   return skills;
+}
+
+/* ---------- MCP servers ---------- */
+
+// The MCP servers a session has, from what Claude Code tells Claude of them as they change: the tools it can find
+// ("deferred_tools_delta": tools added and removed by name, mcp__<server>__<tool>, and each time, the servers still
+// connecting and those that failed, by the names their config gives them), and the servers that gave instructions
+// ("mcp_instructions_delta", by those names too). Only what it was told from the start: a long transcript read from
+// its middle doesn't know what came before (`midway`), and its servers are left as they were listed.
+// A server's name in its tools' names, as Claude Code makes it: anything but letters, digits, _ and - made _, and no
+// runs of _ (they part the server from the tool) nor one at either end. "claude.ai Linear" is claude_ai_Linear.
+export const mcpKey = (name) => String(name).replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
+const mcpTool = (name) => {
+  const m = /^mcp__(.+?)__(.+)$/.exec(String(name || ""));
+  return m ? { key: m[1], tool: m[2] } : null;
+};
+// A server's name from its key, until Claude Code names it: claude.ai's connectors and plugins' servers have names of
+// a known shape ("claude.ai Canva", "plugin:juice:juice").
+const mcpGuess = (key) => /^claude_ai_(.+)$/.exec(key)?.[1].replace(/_/g, " ").replace(/^/, "claude.ai ") || key.replace(/^plugin_([^_]+)_([^_]+)$/, "plugin:$1:$2");
+// A server whose only tools are for signing in to it (claude.ai's connectors, until they are).
+const SIGN_IN = new Set(["authenticate", "complete_authentication"]);
+function mcpOf(d, key) {
+  d.mcp ||= new Map();
+  let m = d.mcp.get(key);
+  if (!m) d.mcp.set(key, (m = { key, name: d.mcpNames?.get(key) || mcpGuess(key), tools: new Set(), pending: false, error: null }));
+  return m;
+}
+function nameMcps(d, names) {
+  for (const name of Array.isArray(names) ? names : []) {
+    if (typeof name !== "string" || !name.trim()) continue;
+    const key = mcpKey(name);
+    (d.mcpNames ||= new Map()).set(key, name);
+    const m = d.mcp?.get(key);
+    if (m) m.name = name;
+  }
+}
+function noteMcps(d, a) {
+  for (const n of [...(a.addedNames || []), ...(a.readdedNames || [])]) {
+    const t = mcpTool(n);
+    if (t) mcpOf(d, t.key).tools.add(t.tool);
+  }
+  for (const n of a.removedNames || []) {
+    const t = mcpTool(n);
+    if (t) d.mcp?.get(t.key)?.tools.delete(t.tool);
+  }
+  const pending = Array.isArray(a.pendingMcpServers) ? a.pendingMcpServers.filter((x) => typeof x === "string" && x.trim()) : null;
+  const failed = Array.isArray(a.failedMcpServers) ? a.failedMcpServers.filter((f) => typeof f?.name === "string" && f.name.trim()) : null;
+  nameMcps(d, [...(pending || []), ...(failed || []).map((f) => f.name)]);
+  if (pending) {
+    for (const m of d.mcp?.values() || []) m.pending = false;
+    for (const name of pending) mcpOf(d, mcpKey(name)).pending = true;
+  }
+  if (failed) {
+    for (const m of d.mcp?.values() || []) m.error = null;
+    for (const f of failed) mcpOf(d, mcpKey(f.name)).error = short(f.error || f.errorCode || "It couldn't connect.", 300);
+  }
+}
+function mcpList(d): McpServerSeen[] | null {
+  if (!d?.mcp?.size || d.midway) return null;
+  return [...d.mcp.values()]
+    .map((m) => {
+      const tools = [...m.tools];
+      const state: McpState = tools.length ? (tools.every((t) => SIGN_IN.has(t)) ? "auth" : "on") : m.error ? "failed" : m.pending ? "pending" : "off";
+      return { name: m.name, key: m.key, tools: state === "on" ? tools.length : 0, state, ...(state === "failed" ? { error: m.error } : {}) };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /* ---------- loops (/loop) ---------- */
@@ -534,6 +601,10 @@ function turnAt(d, at) {
 // was, ids and times kept): none of that is its own, so it's passed over up to its own first prompt, the first one
 // written since it was made (`d.since`).
 function take(d, e, cwd, span) {
+  // Its MCP servers as Claude Code told Claude of them, the conversation it was made from included: a session made
+  // from another (or resumed) is told only what changed since.
+  if (e.type === "attachment" && e.attachment?.type === "deferred_tools_delta" && !e.isSidechain) return void noteMcps(d, e.attachment);
+  if (e.type === "attachment" && e.attachment?.type === "mcp_instructions_delta" && !e.isSidechain) return void nameMcps(d, e.attachment.addedNames);
   if (d.copied) {
     if (!isPrompt(e) || !(String(e.timestamp || "") >= d.since)) return;
     d.copied = false;
@@ -622,6 +693,8 @@ function take(d, e, cwd, span) {
     if (b.type === "text" && b.text?.trim() && !filler) d.steps.push({ id: `t${d.n++}`, turn: d.turn, at, kind: "say", text: said(b.text) });
     if (b.type !== "tool_use") continue;
     if (b.name === "Skill" && b.input?.skill) d.skill_uses[b.input.skill] = (d.skill_uses[b.input.skill] || 0) + 1;
+    const mcp = mcpTool(b.name);
+    if (mcp) d.mcp_uses[mcp.key] = (d.mcp_uses[mcp.key] || 0) + 1;
     if (b.name === "Skill" && b.input?.skill === "loop") d.slashLoop = true;
     if (b.name === "TodoWrite" && Array.isArray(b.input?.todos)) d.plan = b.input.todos.map((t) => ({ text: short(t.content, 120), now: short(t.activeForm || t.content, 120), status: t.status }));
     if (b.name === "Agent" || b.name === "Task") {
@@ -741,6 +814,7 @@ function follow(t, fn) {
   if (first && size > FIRST_READ) {
     t.offset = size - FIRST_READ;
     t.cut = true;
+    t.midway = true;
   }
   if (size <= t.offset) return false;
   read(t, t.offset, first ? size : Math.min(size, t.offset + MAX_READ), fn);
@@ -935,7 +1009,7 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     const d = digests[s.id];
     if (!d) return null;
     const files = filesChanged(d.edits, s);
-    return { ai_title: d.ai_title, model: d.model, mode: d.mode as Mode | undefined, plan: d.plan, prs: d.prs, context: d.context, skill_uses: d.skill_uses, ...(d.loops ? { loops: Object.values(d.loops as Record<string, Loop>) } : {}), stats: { steps: d.tools, errors: d.errors, worked_ms: d.worked, ...(files ? { files } : {}) } };
+    return { ai_title: d.ai_title, model: d.model, mode: d.mode as Mode | undefined, plan: d.plan, prs: d.prs, context: d.context, skill_uses: d.skill_uses, ...(Object.keys(d.mcp_uses).length ? { mcp_uses: d.mcp_uses } : {}), ...(d.loops ? { loops: Object.values(d.loops as Record<string, Loop>) } : {}), stats: { steps: d.tools, errors: d.errors, worked_ms: d.worked, ...(files ? { files } : {}) } };
   }
 
   // The images a step's results held, read back from the transcripts: [{ type, data }], data in base64.
@@ -963,6 +1037,8 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
 
   // The skills a session can use, as Claude Code listed them. Kept apart from the snapshot: it's long, and rarely changes.
   const skills = (s) => digests[s.id]?.skills || null;
+  // Its MCP servers, as they are now (mcpList), or null when it isn't known from the start.
+  const mcps = (s) => mcpList(digests[s.id]);
 
   // What the step that left a command running in the background (by Claude Code's id for it) was called.
   const taskTitle = (s, id) => digests[s.id]?.tasks?.get(id) || null;
@@ -1016,5 +1092,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { digest, poll, live, interrupted, prompted, caller, wrapUp, snapshot, skills, images, pasted, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => delete digests[key] };
+  return { digest, poll, live, interrupted, prompted, caller, wrapUp, snapshot, skills, mcps, images, pasted, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => delete digests[key] };
 }

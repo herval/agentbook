@@ -7,7 +7,7 @@ import type { Route, Scope } from "./types.ts";
 
 export const SCOPE_KEYS = ["agent", "workspace", "page", "group"] as const;
 // An agent's profile tabs, each at an address of its own.
-export const AGENT_TABS = ["threads", "about", "worktrees", "files", "skills", "routines"];
+export const AGENT_TABS = ["threads", "about", "worktrees", "files", "skills", "mcp", "routines"];
 export function scopeOf(qs: string): Scope {
   const q = new URLSearchParams(qs);
   return Object.fromEntries(SCOPE_KEYS.map((k) => [k, [...new Set((q.get(k) || "").split(",").filter(Boolean))]])) as Scope;

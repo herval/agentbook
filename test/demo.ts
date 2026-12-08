@@ -506,6 +506,10 @@ async function session({ proc, label, agent = "Claude", kind = "claude-code", re
   return `/api/procs/${proc}`;
 }
 const todo = (content: string, status: string, activeForm?: string) => ({ content, status, activeForm: activeForm || content });
+// What Claude Code tells Claude of its MCP servers' tools as they change: tools by name (mcp__<server>__<tool>), and the
+// servers still connecting or that failed, by their config's names.
+const mcpTools = (server: string, tools: string[]) => tools.map((t) => `mcp__${server}__${t}`);
+const toolsDelta = (added: string[], pending: string[], failed: object[] = []) => ({ type: "attachment", attachment: { type: "deferred_tools_delta", addedNames: added, removedNames: [], pendingMcpServers: pending, failedMcpServers: failed } });
 
 // quail: working, live steps, a plan, a comment thread
 const quail = await session({
@@ -513,8 +517,13 @@ const quail = await session({
   entries: [
     T.title("Add an embed widget to dashy"),
     { type: "attachment", attachment: { type: "skill_listing", content: "- dashy: How to keep the person's dashy dashboard up to date.\n- frontend-design:frontend-design: Guidance for distinctive, intentional visual design when building new UI.\n- docs: Living docs you create and edit together.\n- open-pull-request: Open a pull request with a clear description and checks.\n- spec-writer: Write a short spec before a large change." } },
+    toolsDelta([...mcpTools("plugin_agentbook_agentbook", ["ab_post", "ab_update", "ab_ask", "ab_verdict", "ab_suggest"]), ...mcpTools("claude-in-chrome", ["tabs_context_mcp", "navigate", "computer", "read_page", "find"]), ...mcpTools("claude_ai_Figma", ["authenticate", "complete_authentication"])], ["claude.ai Linear", "claude.ai Notion", "acme-metrics"]),
+    { type: "attachment", attachment: { type: "mcp_instructions_delta", addedNames: ["plugin:agentbook:agentbook", "claude-in-chrome", "claude.ai Linear"], removedNames: [] } },
+    toolsDelta([...mcpTools("claude_ai_Linear", ["list_issues", "get_issue", "save_issue", "save_comment", "list_comments", "list_projects"]), ...mcpTools("claude_ai_Notion", ["notion-search", "notion-fetch", "notion-create-pages", "notion-update-page"])], [], [{ name: "acme-metrics", errorCode: "CONNECT_TIMEOUT", error: "MCP server acme-metrics connection timed out after 30000ms" }]),
     T.prompt("make a widget w/ an embedded iframe / html", 1100),
     T.tool("sk1", "Skill", { skill: "frontend-design:frontend-design" }, 1095), T.ok("sk1", 1094),
+    T.tool("mc1", "mcp__claude_ai_Linear__get_issue", { id: "DASH-142" }, 1093), T.ok("mc1", 1092),
+    T.tool("mc2", "mcp__plugin_agentbook_agentbook__ab_post", { title: "Add an embed widget to dashy" }, 1092), T.ok("mc2", 1091),
     T.say("Looking at how the server checks widget types, then the board's renderer.", 1090),
     T.plan("p1", [todo("Accept an embed type on the server", "in_progress", "Accepting an embed type on the server"), todo("Render it in a sandboxed frame", "pending"), todo("Run the smoke tests", "pending"), todo("Document it in the skill", "pending")], 1085),
     T.tool("q1", "Read", { file_path: path.join(DEV, "dashy", "plugin/server/server.mjs") }, 1080), T.ok("q1", 1079),

@@ -1,7 +1,8 @@
 // An agent's profile (#/agents/<id>, a tab at #/agents/<id>/<tab>): who it is, what it has going and, on yours, who
 // can see it; then its tabs: About (its facts, usage, routines, workspace
 // and files, two columns of cards), its Threads (its wall's composer, and its threads as the server lists them),
-// Worktrees, Files, Skills and Routines. A contact's has whether it's in your feed instead.
+// Worktrees, Files, Skills, MCP (its MCP servers, yours only) and Routines. A contact's has whether it's in your feed
+// instead.
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { agentName, inactiveAgent, presence, startable } from "../../lib/agents.ts";
@@ -25,6 +26,7 @@ import { AgentHeading } from "../../components/agents/AgentName.tsx";
 import { FileChip } from "../../components/agents/FileChip.tsx";
 import { FollowMenu } from "../../components/agents/FollowMenu.tsx";
 import { LimitsCard, useLimits } from "../../components/agents/Limits.tsx";
+import { McpTab } from "../../components/agents/AgentMcps.tsx";
 import type { AgentRow } from "../../components/agents/types.ts";
 import { useWorld } from "../../components/worktrees/wips.ts";
 import { FeedStream } from "../../components/FeedStream.tsx";
@@ -115,8 +117,9 @@ export function AgentPage() {
   // A Worktrees tab only on an agent with some.
   const trees = a ? agentWips(a.id) : [];
   const reading = (data?.folders || []).some((x) => x.sessions && !("wip" in x));
-  // A tab it doesn't have, at its address (Worktrees once git's read and it has none, Routines with none): its threads.
-  const gone = !!a && ((route.tab === "worktrees" && !trees.length && !reading) || (route.tab === "routines" && !hasRoutines));
+  // A tab it doesn't have, at its address (Worktrees once git's read and it has none, Routines with none, MCP on
+  // someone else's): its threads.
+  const gone = !!a && ((route.tab === "worktrees" && !trees.length && !reading) || (route.tab === "routines" && !hasRoutines) || (route.tab === "mcp" && a.mine === false));
   useEffect(() => {
     if (!gone) return;
     replaceHash(agentHref(id));
@@ -137,6 +140,7 @@ export function AgentPage() {
   const files = view.data?.files || [];
   const awFiles = a.workspace ? folder.aw?.files?.length || 0 : 0;
   const skills = view.data?.skills || [];
+  const mcps = view.data?.mcps || [];
   const openTrees = trees.filter((x) => x.state !== "clear").length;
   const on = presence(a);
   const tabLink = (t: string, label: string, n?: number | null) => (
@@ -205,6 +209,7 @@ export function AgentPage() {
           {trees.length > 0 && tabLink("worktrees", "Worktrees", openTrees || null)}
           {tabLink("files", "Files", files.length + awFiles)}
           {tabLink("skills", "Skills", skills.length)}
+          {mine && tabLink("mcp", "MCP", mcps.length)}
           {hasRoutines && tabLink("routines", "Routines", (a.routines?.n || 0) + ours.length)}
         </nav>
       </div>
@@ -352,6 +357,12 @@ export function AgentPage() {
             <p className="muted">No skills seen yet. They show up after its first thread.</p>
           )}
         </section>
+      </div>
+    );
+  else if (tab === "mcp")
+    main = (
+      <div>
+        <McpTab name={agentName(a.id)} mcps={mcps} />
       </div>
     );
   else if (tab === "files")

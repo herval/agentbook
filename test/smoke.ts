@@ -328,6 +328,22 @@ try {
   const docs = prof?.skills.find((k) => k.name === "docs");
   check(docs?.used === 2 && /More about docs/.test(docs.description) && prof.skills[0].name === "docs" && prof.skills.some((k) => k.name === "frontend-design:frontend-design"), "the profile lists the agent's skills, most used first");
   check(!("skills" in p1), "skills stay off the feed's state");
+  // Its MCP servers, from what Claude Code tells Claude of its tools as they change (and of the servers that failed).
+  const delta = (added, pending, failed = []) => ({ type: "attachment", attachment: { type: "deferred_tools_delta", addedNames: added, removedNames: [], pendingMcpServers: pending, failedMcpServers: failed } });
+  write(
+    T1,
+    delta(["Monitor", "mcp__plugin_agentbook_agentbook__ab_post", "mcp__plugin_agentbook_agentbook__ab_update", "mcp__claude_ai_Canva__authenticate", "mcp__claude_ai_Canva__complete_authentication"], ["claude.ai Linear", "acme db"]),
+    { type: "attachment", attachment: { type: "mcp_instructions_delta", addedNames: ["plugin:agentbook:agentbook"], removedNames: [] } },
+    delta(["mcp__claude_ai_Linear__list_issues", "mcp__claude_ai_Linear__get_issue"], [], [{ name: "acme db", errorCode: "CONNECT_TIMEOUT", error: "MCP server acme db connection timed out after 30000ms" }]),
+    tool("m1", "mcp__claude_ai_Linear__list_issues", {}),
+  );
+  const mcps = await until(async () => {
+    const v = await get("/api/agents/claude");
+    return v.mcps?.find((m) => m.name === "acme db")?.state === "failed" && v.mcps.some((m) => m.used) ? v.mcps : null;
+  }, 6000);
+  const mcp = (name) => mcps?.find((m) => m.name === name);
+  check(mcp("claude.ai Linear")?.state === "on" && mcp("claude.ai Linear").tools === 2 && mcp("claude.ai Linear").used === 1 && mcp("plugin:agentbook:agentbook")?.used === 1 && mcp("claude.ai Canva")?.state === "auth" && /timed out/.test(mcp("acme db")?.error), "the profile lists the MCP servers its threads had: their tools, how often they were called, which need signing in or couldn't connect");
+  check(!("mcps" in (await state()).sessions.find((x) => x.id === "sess-1")), "MCP servers stay off the feed's state");
 
   // ---------- what it changed: each edit's size on its step, and its hunks when you open it ----------
   const edited = (id, r) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] }, toolUseResult: r });

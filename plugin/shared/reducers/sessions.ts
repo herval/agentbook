@@ -350,6 +350,10 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       if (post) post.skills = op.skills || [];
       break;
     }
+    case "session.mcps": {
+      if (post) post.mcps = op.mcps || [];
+      break;
+    }
     case "session.paused": {
       // Its queue held (`paused`: "stopped", "ended" or "you"), or going again (null).
       if (!post) break;
@@ -431,7 +435,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
         // Put away only if both were: one of them going on is the thread going on.
         for (const f of ["archived", "hidden"]) if (into[f] && !from[f]) Object.assign(into, { [f]: false, [`${f}_at`]: null });
         if (op.follow) {
-          for (const k of ["session_id", "transcript", "proc", "pid", "host", "channel", "app", "cloud", "url", "state", "busy", "doing", "turn_started", "turn_ended", "failed", "ended", "end_reason", "asleep", "slept", "sleep_reason", "ai_title", "model", "plan", "stats", "context", "skill_uses", "loops", "shape"]) {
+          for (const k of ["session_id", "transcript", "proc", "pid", "host", "channel", "app", "cloud", "url", "state", "busy", "doing", "turn_started", "turn_ended", "failed", "ended", "end_reason", "asleep", "slept", "sleep_reason", "ai_title", "model", "plan", "stats", "context", "skill_uses", "mcps", "mcp_uses", "loops", "shape"]) {
             if (from[k] !== undefined && !(k === "ai_title" && into.ai_title)) into[k] = from[k];
           }
         }
@@ -451,7 +455,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       // Its runtime's title for it (Claude Code's ai-title, a Codex thread's name) keeps the first it gave unless the
       // account allowed automatic title updates when the snapshot was captured (`rename`).
       if (op.ai_title && (!post.ai_title || op.rename)) post.ai_title = op.ai_title;
-      for (const k of ["model", "plan", "stats", "context", "skill_uses"]) if (op[k] !== undefined) post[k] = op[k];
+      for (const k of ["model", "plan", "stats", "context", "skill_uses", "mcp_uses"]) if (op[k] !== undefined) post[k] = op[k];
       // It began earlier than agentbook knew (OpenClaw's history goes further back): never later.
       if (op.started && op.started < post.started) post.started = op.started;
       if (op.prs) for (const [url, p] of Object.entries<Partial<PostPr>>(op.prs)) post.prs = linkPr(post.prs || {}, url, { url, number: p.number, repo: p.repo, at: p.at, how: p.how || "opened" });

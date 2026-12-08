@@ -7,7 +7,7 @@
 // An op names what it changes by id (`post`, `lid`, `tid`…) and says only what changes. A field the store fills in
 // when it's left out (an id, a default) is optional here. `seq` and `at` are the store's own (Logged).
 
-import type { AnswerFile, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, ImageBuild, ImageDef, Iso, Loop, MachineCloud, NewsItem, OutboxEvent, PingRef, PlanItem, PostPr, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, Workspace } from "./types.ts";
+import type { AnswerFile, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PostPr, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, Workspace } from "./types.ts";
 import type { GroupOp } from "./groups.ts";
 import type { Mode } from "./runtimes.ts";
 import type { GuestOp } from "./guests.ts";
@@ -58,6 +58,7 @@ export type SessionOp =
   | ({ t: "session.where"; post: string } & Where)
   | { t: "session.landed"; post: string; branch: string }
   | { t: "session.skills"; post: string; skills: Skill[] }
+  | { t: "session.mcps"; post: string; mcps: McpServerSeen[] }
   // Its queue held ("stopped", "ended", "you"), or going again (null).
   | { t: "session.paused"; post: string; paused: "stopped" | "ended" | "you" | null }
   // The thread it was started from: Claude Desktop's, or the one its person picked (`by: "you"`), which may be none.
@@ -71,7 +72,7 @@ export type SessionOp =
   // the thread goes on in it.
   | { t: "session.fold"; post: string; copy: string; follow?: boolean; session_id?: string }
   // What its transcript says of it. `rename`: the account allowed replacing an existing ai_title when captured.
-  | { t: "session.snapshot"; post: string; ai_title?: string | null; rename?: boolean; model?: string | null; plan?: PlanItem[] | null; stats?: SessionStats; context?: number; skill_uses?: Record<string, number>; started?: Iso; prs?: Record<string, Partial<PostPr>>; loops?: Loop[] }
+  | { t: "session.snapshot"; post: string; ai_title?: string | null; rename?: boolean; model?: string | null; plan?: PlanItem[] | null; stats?: SessionStats; context?: number; skill_uses?: Record<string, number>; mcp_uses?: Record<string, number>; started?: Iso; prs?: Record<string, Partial<PostPr>>; loops?: Loop[] }
   // What its server says of it on a machine: the group it's in, the task it ships with, the page it's on.
   | { t: "session.group"; post: string; gid: string | null }
   | { t: "session.wip"; post: string; sid: string | null }

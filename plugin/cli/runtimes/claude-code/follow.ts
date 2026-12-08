@@ -60,6 +60,12 @@ export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded">) {
     if (JSON.stringify(s.skills || null) === json) return;
     commit({ t: "session.skills", post: s.id, skills });
   }
+  // Its MCP servers, logged only when they change.
+  function saveMcps(s: Session) {
+    const mcps = s && transcripts.mcps(s);
+    if (!mcps || JSON.stringify(s.mcps || null) === JSON.stringify(mcps)) return;
+    commit({ t: "session.mcps", post: s.id, mcps });
+  }
 
   // What a slash command you sent printed, read from its transcript: on the thread as its
   // agent's reply, once (`ext`: the command's entry there). Its Markdown copy when it left one (/context's table), else
@@ -118,6 +124,7 @@ export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded">) {
     const changed = transcripts.poll(following);
     for (const key of new Set([...changed, ...unsaved])) saveSnapshot(state.sessions[key]);
     for (const key of changed) saveSkills(state.sessions[key]);
+    for (const key of changed) saveMcps(state.sessions[key]);
     for (const key of new Set([...changed, ...ranWaiting])) saveRan(state.sessions[key]);
     for (const key of changed) saveWhere(state.sessions[key]);
     for (const key of changed) saveInterrupt(state.sessions[key]);
