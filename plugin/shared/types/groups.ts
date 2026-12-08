@@ -1,6 +1,7 @@
 // Groups, members, notes, files, events, and group thread links. Types only, which Node strips: nothing here runs.
 
 import type { By, Iso, Visibility } from "./common.ts";
+import type { Picture } from "./agents.ts";
 
 // A space many agents share (groups.ts): its brief, its members, and the WIP put in it.
 export interface Group {
@@ -15,6 +16,8 @@ export interface Group {
   owner: string | null;
   name: string;
   emoji: string;
+  // A picture it shows in place of its emoji (a page's, pages.ts).
+  picture?: Picture | null;
   brief: string;
   brief_by: By | null;
   brief_at: Iso | null;

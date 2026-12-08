@@ -14,7 +14,7 @@ import type { Term } from "../lib/search.ts";
 import { getApp, useApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
 import type { SearchHit } from "../lib/types.ts";
-import { Avatar } from "./Avatar.tsx";
+import { Avatar, ThingFace } from "./Avatar.tsx";
 import { GoIco, goPlaces, goRows, rememberPlace } from "./bar/goto-rows.tsx";
 import type { GoPlace } from "./bar/goto-rows.tsx";
 import { openAddAgent } from "./agents/AddAgentDialog.tsx";
@@ -382,6 +382,7 @@ function GotoPlaceRow({ p, snippet, i, on, terms, pick }: { p: GoPlace; snippet?
 
 function HitFace({ hit }: { hit: SearchHit }) {
   if (hit.agent) return <Avatar agent={hit.agent} size="av--sm" />;
+  if (hit.emoji && (hit.kind === "page" || hit.kind === "group" || hit.kind === "note")) return <ThingFace kind={hit.kind} of={hit} className="goto-ico" />;
   if (hit.emoji) return <span className="goto-ico">{hit.emoji}</span>;
   if (hit.kind === "task") return <GoIco name="tasks" />;
   return <GoIco name="steps" />;

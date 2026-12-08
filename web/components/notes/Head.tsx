@@ -10,7 +10,7 @@ import { loadPeople } from "../../lib/session.ts";
 import { agentOf, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { agentName } from "../../lib/agents.ts";
-import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
+import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { LEVEL_SHOWN, levelOf, NoteCorner } from "../Visibility.tsx";
 import { when } from "../groups/groups.ts";
@@ -41,7 +41,7 @@ export function NoteCrumbs({ n }: { n: NoteFull }) {
         <Fragment key={p.id}>
           <span className="sep">/</span>
           <a href={noteHref(p.id)}>
-            {p.emoji} {p.title}
+            <ThingFace kind="note" of={p} inline /> {p.title}
           </a>
         </Fragment>
       ))}
@@ -207,7 +207,13 @@ export function NoteSharePanel({ n }: { n: NoteFull }) {
         return row(
           p.user,
           <>
-            On it through <a href={noteHref(p.from)}>{from ? `${from.emoji} ${from.title}` : "the note it's in"}</a>
+            On it through <a href={noteHref(p.from)}>{from ? (
+              <>
+                <ThingFace kind="note" of={from} inline /> {from.title}
+              </>
+            ) : (
+              "the note it's in"
+            )}</a>
           </>,
         );
       return row(

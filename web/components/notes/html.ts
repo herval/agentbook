@@ -2,7 +2,7 @@
 // an @ makes (a page, a widget, a note, a workspace, an agent), an agent's face on the line it was asked on, the icons
 // in the blocks' margins. These are those, as strings, ported from the old page as they were; a comment's words are
 // drawn with them too. Everything from a note or an agent is escaped here.
-import { avatarOf, avatarUrl, glyph } from "../Avatar.tsx";
+import { avatarOf, avatarUrl, faceHtml, glyph } from "../Avatar.tsx";
 import { workspaces, wsWhere } from "../../lib/agents.ts";
 import { esc, groupCss, hue, hueCss, pageCss, reEsc } from "../../lib/format.ts";
 import { agentHref, groupHref, noteHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
@@ -47,7 +47,7 @@ export interface Named {
 // in a box it's a piece of the text that deletes whole.
 export function mentionChip(n: Named & { p: PageRow }, { box = false, thread = null }: { box?: boolean; thread?: string | null } = {}) {
   const tip = n.gone ? `No longer on ${n.p.title}` : n.w ? `${n.w.title || n.w.id} (${n.w.id}), on ${n.p.title}` : `The page ${n.p.title}`;
-  const face = n.gone ? `@${esc(n.gone)}` : `<span class="mchip-em">${esc(n.p.emoji || "📄")}</span><span class="mchip-t">${esc(n.w ? n.w.title || n.w.id : n.p.title)}</span>`;
+  const face = n.gone ? `@${esc(n.gone)}` : `${faceHtml("page", n.p, "mchip-em")}<span class="mchip-t">${esc(n.w ? n.w.title || n.w.id : n.p.title)}</span>`;
   const attrs = `class="mchip${n.gone ? " mchip--gone" : ""}" data-ref="${esc(mentionRef(n))}" style="${pageCss(n.p)}" title="${esc(tip)}"`;
   if (box) return `<span ${attrs} contenteditable="false">${face}</span>`;
   return n.gone ? `<span ${attrs}>${face}</span>` : `<a ${attrs} href="${mentionHref(n, thread)}">${face}</a>`;
@@ -66,12 +66,12 @@ function taskMentionChip(t: TaskRow, { box = false } = {}) {
 }
 function groupMentionChip(g: GroupRow, { box = false } = {}) {
   const attrs = `class="mchip mchip--group" data-ref="group:${esc(g.id)}" style="${groupCss(g)}" title="${esc(`The group ${g.name}`)}"`;
-  const face = `<span class="mchip-em">${esc(g.emoji || "👥")}</span><span class="mchip-t">${esc(g.name)}</span>`;
+  const face = `${faceHtml("group", g, "mchip-em")}<span class="mchip-t">${esc(g.name)}</span>`;
   return box ? `<span ${attrs} contenteditable="false">${face}</span>` : `<a ${attrs} href="${groupHref(g)}">${face}</a>`;
 }
 export function noteMentionChip(n: NoteRow, { box = false } = {}) {
   const attrs = `class="mchip mchip--note" data-ref="note:${esc(n.id)}" title="${esc(`The note ${n.title}`)}"`;
-  const face = `<span class="mchip-em">${esc(n.emoji || "📄")}</span><span class="mchip-t">${esc(n.title)}</span>`;
+  const face = `${faceHtml("note", n, "mchip-em")}<span class="mchip-t">${esc(n.title)}</span>`;
   return box ? `<span ${attrs} contenteditable="false">${face}</span>` : `<a ${attrs} href="${noteHref(n.id)}">${face}</a>`;
 }
 function threadMentionChip(t: Thread, { box = false } = {}) {

@@ -13,11 +13,12 @@ import { threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, Visibility } from "../../lib/types.ts";
 import type { By } from "../../../plugin/shared/types.ts";
-import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
+import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { GroupCorner, levelOf, VisCorner } from "../Visibility.tsx";
 import type { Wip } from "../worktrees/wips.ts";
-import { fileBase, groupAt, groupIn, groupMine, groupPeople, groupPublic, groupThreads, useGroupUi, when } from "./groups.ts";
+import { fileBase, groupAt, groupIn, groupMine, groupPeople, groupPublic, groupThreads, loadGroup, useGroupUi, when } from "./groups.ts";
+import { ThingFacePicker } from "../agents/AvatarPicker.tsx";
 
 
 
@@ -97,7 +98,7 @@ export function GroupListRow({ g }: { g: GroupRow }) {
   const tip = at ? `Last change ${when(at)}${g.last_file ? `; ${fileBase(g.last_file.path)} ${agoText(g.last_file.at)}` : ""}` : "";
   return (
     <a className={`ls-r${g.archived ? " is-off" : ""}`} href={groupHref(g)} style={groupStyle(g)}>
-      <span className="gr-ico ls-face">{g.emoji || "👥"}</span>
+      <ThingFace kind="group" of={g} className="gr-ico ls-face" />
       <span className="ls-t">
         <b>{g.name}</b>
         <GroupCorner g={g} cls=" vis-corner--sm" />
@@ -227,7 +228,7 @@ export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
   return (
     <>
       <div className="prof-head gr-head">
-        <span className="gr-hero">{g.emoji || "👥"}</span>
+        {groupMine(g) && !g.archived ? <ThingFacePicker kind="group" of={g as GroupRow & { id: string }} className="gr-hero" btn="av-btn face-btn face-btn--group" done={loadGroup} /> : <ThingFace kind="group" of={g} className="gr-hero" />}
         <div className="prof-name">
           <h1>{g.name}</h1>
           <p className="pg-by">

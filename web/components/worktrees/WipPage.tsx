@@ -21,6 +21,7 @@ import { setTab, showAll, usePage } from "./PageState.ts";
 import { wipItemOf } from "./ship.ts";
 import { WipWord } from "./WipRow.tsx";
 import { useWorld, wipHref, wipOrder, wipPutIn, wipsIn, wipStatus, wipWhy, type Wip, type Ws } from "./wips.ts";
+import { ThingFace } from "../Avatar.tsx";
 
 // A worktree's page: its crumbs over its card, and beside it the tasks it's in, its group, and the rest of its
 // workspace's worktrees with work left (`ws`, none for one shared with you).
@@ -326,9 +327,7 @@ export function StoryList({ ev }: { ev: StoryEvent[] }) {
 
 
 const GrIco = ({ g }: { g: GroupRow }) => (
-  <span className="gr-ico" style={groupStyle(g)}>
-    {g.emoji || "👥"}
-  </span>
+  <ThingFace kind="group" of={g} className="gr-ico" style={groupStyle(g)} />
 );
 // The page says what it is, for its threads to be told: the server can't work it out.
 async function groupWipPut(g: GroupRow, x: Wip) {
@@ -383,7 +382,7 @@ export function WipGroupCard({ x }: { x: Wip }) {
   if (!put && !via.length && !mine.length) return null;
   const row = (g: GroupRow, why: string) => (
     <a className="gw-in" href={groupHref(g)} style={groupStyle(g)} key={g.id}>
-      <span className="gr-ico">{g.emoji || "👥"}</span>
+      <ThingFace kind="group" of={g} className="gr-ico" />
       <span>
         <b>{g.name}</b>
         <small>{why}</small>

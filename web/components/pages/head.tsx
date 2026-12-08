@@ -10,16 +10,17 @@ import { copyShareLink } from "../../lib/links.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { PageRow, TaskRow } from "../../lib/types.ts";
-import { Avatar, PersonAvatar } from "../Avatar.tsx";
+import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { FollowBtn } from "../post/PageFeedCard.tsx";
 import { taskPageIds } from "../tasks/tasks.ts";
 import { levelOf, PageCorner } from "../Visibility.tsx";
 import { DashChips } from "./dash.tsx";
 import { ByAvatar, saveEdit, startEdit } from "./grid.tsx";
+import { ThingFacePicker } from "../agents/AvatarPicker.tsx";
 import { byName, contributorCount, isDash, launchForPage, pageWriters, routineEvery, routineFailing, tidyPrompt, todayCount } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
-import { setPageUi, useEdit } from "./state.ts";
+import { reloadPage, setPageUi, useEdit } from "./state.ts";
 
 export function PageAvatars({ p }: { p: PageRec }) {
   const me = useApp((s) => s.me);
@@ -169,7 +170,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
   return (
     <>
       <div className={`prof-head pg-head${fold ? " is-folded" : ""}`}>
-        <span className="pg-hero">{p.emoji || "📄"}</span>
+        {p.can_edit && !p.archived ? <ThingFacePicker kind="page" of={p} className="pg-hero" btn="av-btn face-btn" done={reloadPage} /> : <ThingFace kind="page" of={p} className="pg-hero" />}
         <div className="prof-name">
           <div className="pg-title">
             <h1>{p.title}</h1>

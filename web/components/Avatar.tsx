@@ -1,6 +1,7 @@
-import { hueVars } from "../lib/format.ts";
+import { esc, hueVars } from "../lib/format.ts";
 import { agentOf, getApp, personOf, useApp } from "../lib/store.ts";
 import type { AgentSeen, Person } from "../lib/types.ts";
+import type { Avatar as Pic } from "../../plugin/shared/types.ts";
 import { Icon } from "./Icon.tsx";
 import { seniority } from "../lib/agents.ts";
 
@@ -25,10 +26,37 @@ function glyphOf(id: string, data: ReturnType<typeof getApp>["data"]): string {
 export const avatarOf = (a: AgentSeen | null | undefined) => a?.avatar || a?.avatar_default || null;
 export const avatarUrl = (agentId: string, pic: { image?: string }) => `/api/agents/${encodeURIComponent(agentId)}/avatar?v=${encodeURIComponent(pic.image)}`;
 
-function Face({ pic, src, letter }: { pic: { image?: string; emoji?: string } | null; src?: string; letter: string }) {
+// What every avatar shows, of an agent, a person, a page, a group or a note: its picture, its emoji, or its letter.
+function Face({ pic, src, letter = "", bare = false }: { pic: { image?: string; emoji?: string } | null; src?: string; letter?: string; bare?: boolean }) {
   if (pic?.image) return <img src={src} alt="" draggable={false} />;
-  if (pic?.emoji) return EMOJI.test(pic.emoji) ? <span className="em">{pic.emoji}</span> : <>{pic.emoji}</>;
+  if (pic?.emoji) return EMOJI.test(pic.emoji) && !bare ? <span className="em">{pic.emoji}</span> : <>{pic.emoji}</>;
   return <>{letter}</>;
+}
+
+// Pages, groups and notes have faces of the same shape as an avatar (Pic): a picture (`picture`, by its hash), or
+// else their emoji, or else their kind's. Their picture is served at /api/<kind>s/<id>/avatar (server/api/faces.ts).
+export type FaceKind = "page" | "group" | "note";
+type HasFace = { id?: string; emoji?: string | null; picture?: { image?: string; type?: string } | null; kind?: string } | null | undefined;
+const KIND_EMOJI: Record<FaceKind, string> = { page: "📄", group: "👥", note: "📄" };
+export const faceOf = (kind: FaceKind, r: HasFace): Pic => (r?.picture?.image && r.id ? { image: r.picture.image, type: r.picture.type } : { emoji: r?.emoji || (r?.kind === "dashboard" ? "📊" : KIND_EMOJI[kind]) });
+export const faceUrl = (kind: FaceKind, id: string, pic: { image?: string }) => `/api/${kind}s/${encodeURIComponent(id)}/avatar?v=${encodeURIComponent(pic.image)}`;
+// The face of a page, a group or a note, in the box `className` gives it (.pg-ico, .gr-ico, .pg-hero, …), or inline in
+// a line of text (`inline`: as big as the text, before its title).
+export function ThingFace({ kind, of, className = "", style, title, inline = false }: { kind: FaceKind; of: HasFace; className?: string; style?: React.CSSProperties; title?: string; inline?: boolean }) {
+  const pic = faceOf(kind, of);
+  const cls = [className, inline ? `face-in face-in--${kind}` : "", pic.image ? "has-pic" : ""].filter(Boolean).join(" ");
+  return (
+    <span className={cls || undefined} style={style} title={title}>
+      <Face pic={pic} src={pic.image ? faceUrl(kind, of.id, pic) : undefined} bare />
+    </span>
+  );
+}
+// The same, as HTML, for what's written as HTML (a note's chips): inside a box of `className`'s.
+export function faceHtml(kind: FaceKind, of: HasFace, className = ""): string {
+  const pic = faceOf(kind, of);
+  const cls = [className, pic.image ? "has-pic" : ""].filter(Boolean).join(" ");
+  const inner = pic.image ? `<img src="${esc(faceUrl(kind, of.id, pic))}" alt="" draggable="false">` : esc(pic.emoji);
+  return `<span${cls ? ` class="${cls}"` : ""}>${inner}</span>`;
 }
 
 // An agent's avatar, with a dot in its corner: green when `on` is true or "active", a green ring when "idle", grey when

@@ -11,7 +11,7 @@ import { groupHref, NO_SCOPE, noteHref, pageHref, personHref, scopeHref } from "
 import { allRows, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, GroupView, Thread } from "../../lib/types.ts";
-import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
+import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
 import { Composer } from "../Composer.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
@@ -617,9 +617,7 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
           {list.map((x) => (
             <li key={x.id} style={x.by ? hueVars(x.by.agent || "claude") : undefined}>
               <a href={href(x.id)} title={`${x.title}. ${x.put ? "You put it in the group" : `${x.by?.label} ${kind === "page" ? "keeps" : "made"} it`}`}>
-                <span className="gi-ico" aria-hidden="true">
-                  {x.emoji}
-                </span>
+                <ThingFace kind={kind} of={x} className="gi-ico" />
                 <span className="t">{x.title}</span>
                 <span className="m">{x.put ? agoText(x.at) : x.by?.label}</span>
               </a>

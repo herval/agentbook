@@ -12,7 +12,7 @@ import { ago, hueVars, pageStyle } from "../lib/format.ts";
 import { usePref } from "../lib/hooks.ts";
 import { pageHref, threadHref, useRoute } from "../lib/route.ts";
 import type { FeedList, FPostRow, LaunchRow as Launch, PageRow, TaskRow, TheirCard, Thread } from "../lib/types.ts";
-import { Avatar } from "./Avatar.tsx";
+import { Avatar, ThingFace } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { Keyed } from "./Keyed.tsx";
 import { ScopeBar, useBarSet } from "./ScopeBar.tsx";
@@ -120,7 +120,7 @@ function galleryTiles(F: FeedList | null, sort: FeedSort): ReactNode[] {
             </a>
             <figcaption>
               <a className="gal-c" href={pageHref(r)}>
-                <span className="pg-ico">{r.emoji || "📄"}</span>
+                <ThingFace kind="page" of={r} className="pg-ico" />
                 <span>
                   <b>{r.title}</b>
                   <small>

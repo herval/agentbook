@@ -5,26 +5,23 @@ import { groupHref, pageHref, workspaceHref } from "../../lib/route.ts";
 import type { GroupRow, PageRow } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
 import type { Ws } from "../worktrees/wips.ts";
+import { ThingFace } from "../Avatar.tsx";
 
 export const PgIco = ({ p }: { p: PageRow }) => (
-  <span className="pg-ico" style={pageStyle(p)}>
-    {p.emoji || "📄"}
-  </span>
+  <ThingFace kind="page" of={p} className="pg-ico" style={pageStyle(p)} />
 );
 export const GrIco = ({ g }: { g: GroupRow }) => (
-  <span className="gr-ico" style={groupStyle(g)}>
-    {g.emoji || "👥"}
-  </span>
+  <ThingFace kind="group" of={g} className="gr-ico" style={groupStyle(g)} />
 );
 export const PageChip = ({ p }: { p: PageRow }) => (
   <a className="chip chip--page" style={pageStyle(p)} href={pageHref(p)} title={`On the page ${p.title}${p.archived ? ", archived" : ""}`}>
-    {p.emoji || "📄"}
+    <ThingFace kind="page" of={p} inline />
     <span>{p.title}</span>
   </a>
 );
 export const GroupChip = ({ g }: { g: GroupRow }) => (
   <a className="chip chip--group" href={groupHref(g)} style={groupStyle(g)} title={`In the group ${g.name}`}>
-    {g.emoji || "👥"} {g.name}
+    <ThingFace kind="group" of={g} inline /> {g.name}
   </a>
 );
 export const WsChip = ({ w }: { w: Ws }) => (

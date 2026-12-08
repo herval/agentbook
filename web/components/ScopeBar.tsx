@@ -13,7 +13,7 @@ import { markAllRead, useUnreadCounts } from "../lib/read.ts";
 import { NO_SCOPE, SCOPE_KEYS, useRoute } from "../lib/route.ts";
 import { useApp } from "../lib/store.ts";
 import type { AgentRow, FeedList, GroupRow, PageRow, Scope, TaskRow } from "../lib/types.ts";
-import { Avatar } from "./Avatar.tsx";
+import { Avatar, ThingFace } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
 import { agentsByUse } from "./LeftNav.tsx";
@@ -51,14 +51,10 @@ function listOf(key: "agent" | "workspace", agents: AgentRow[]): Listed[] {
   return [...(workspaces() as WsSeen[])].sort((a, b) => (b.used || "").localeCompare(a.used || "")).map((w) => ({ id: w.id, face: <Icon name={w.repo ? "repo" : "folder"} />, name: w.name }));
 }
 const PgIco = ({ p }: { p: PageRow }) => (
-  <span className="pg-ico" style={pageStyle(p)}>
-    {p.emoji || "📄"}
-  </span>
+  <ThingFace kind="page" of={p} className="pg-ico" style={pageStyle(p)} />
 );
 const GrIco = ({ g }: { g: GroupRow }) => (
-  <span className="gr-ico" style={groupStyle(g)}>
-    {(g as GroupRow & { emoji?: string }).emoji || "👥"}
-  </span>
+  <ThingFace kind="group" of={g} className="gr-ico" style={groupStyle(g)} />
 );
 
 const MARKS: Record<string, string> = { unread: "unread", working: "live", live: "live", with: "live", needs: "needs", idle: "ring", todo: "ring", done: "i:check", clear: "i:check", stuck: "i:x", ready: "i:check", review: "i:eye", branch: "i:branch", pages: "i:page", hidden: "i:eyeOff", archived: "i:archive", threads: "i:steps", tasks: "i:tasks", groups: "i:group", notes: "i:note" };

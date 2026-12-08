@@ -1,6 +1,7 @@
 // Pages, versions, snapshots, and dashboard metadata. Types only, which Node strips: nothing here runs.
 
 import type { By, Iso, Visibility } from "./common.ts";
+import type { Picture } from "./agents.ts";
 import type { Widget } from "./widgets.ts";
 
 export type PageColor = "purple" | "teal" | "red" | "amber" | "blue" | "pink" | "green" | "gray";
@@ -16,6 +17,9 @@ export interface Page {
   alias?: string;
   title: string;
   emoji: string;
+  // A picture it shows in place of its emoji, as an avatar's (agents.ts): its hash and type, its bytes in the server's
+  // avatars folder. Null or missing: its emoji.
+  picture?: Picture | null;
   color: PageColor | null;
   about: string;
   visibility: Visibility;

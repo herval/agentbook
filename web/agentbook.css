@@ -6723,3 +6723,20 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .pk-fresh p { margin: 0 0 8px; }
 .pk-key { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 0.8125rem/1.4 var(--mono); }
 .pk-row .chip { margin-left: 6px; }
+
+/* A page's, a group's or a note's picture, in place of its emoji (ThingFace, faceHtml in Avatar.tsx): it fills the
+   box it's in (.pg-ico, .gr-ico, .pg-hero, …), or sits in a line of text as big as its letters (.face-in). */
+.has-pic { overflow: hidden; background: var(--well); }
+.has-pic > img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.face-in.has-pic { display: inline-block; width: 1.15em; height: 1.15em; border-radius: 50%; vertical-align: -0.2em; }
+.face-in--group.has-pic { border-radius: 28%; }
+.em.has-pic, .mchip-em.has-pic, .nl-em.has-pic { display: inline-block; width: 1.15em; height: 1.15em; padding: 0; border-radius: 50%; vertical-align: -0.2em; }
+.nl-em.has-pic { width: 1.3125rem; height: 1.3125rem; margin: 2px auto 0; }
+.vz-pt-empty.has-pic { width: 48px; height: 48px; margin: auto; border-radius: 50%; opacity: 1; }
+.mchip--group .mchip-em.has-pic, .face-in--group.has-pic { border-radius: 28%; }
+/* The face of a page or a group you can change: a button around it that opens the avatar menu (ThingFacePicker). */
+.face-btn { border-radius: 50%; }
+.face-btn--group { border-radius: 26px; }
+.face-btn:hover .pg-hero, .face-btn:hover .gr-hero { filter: brightness(0.96); }
+.nh-face.has-pic { display: block; width: 56px; height: 56px; border-radius: 50%; }
+.note-card .av-pick { width: fit-content; }

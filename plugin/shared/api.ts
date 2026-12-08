@@ -768,6 +768,8 @@ export interface SearchHit {
   subtitle?: string;
   agent?: string | null;
   emoji?: string | null;
+  // A page's, a group's or a note's picture, in place of its emoji.
+  picture?: { image: string; type: string } | null;
   role?: "user" | "agent";
   archived?: boolean;
   at: string;

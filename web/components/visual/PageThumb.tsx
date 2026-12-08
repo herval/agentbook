@@ -3,6 +3,7 @@
 // lately is lit. And a tick for each of a page's versions today, the latest lit.
 import { cut, miniChartOf, miniLinePoints, miniTableBars, thumbWidgets, widgetSpan } from "../../lib/visual.ts";
 import type { WidgetIn } from "../../lib/visual.ts";
+import { ThingFace } from "../Avatar.tsx";
 
 function MiniLine({ values }: { values: unknown[] | null | undefined }) {
   const pts = miniLinePoints(values || []);
@@ -85,7 +86,7 @@ export function PageThumb({ p, changed = new Set<string>() }: { p: { widgets?: W
           ))}
         </span>
       ) : (
-        <span className="vz-pt-empty">{p.emoji || "📄"}</span>
+        <ThingFace kind="page" of={p} className="vz-pt-empty" />
       )}
     </span>
   );

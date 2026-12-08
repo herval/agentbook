@@ -13,7 +13,7 @@ import { agentOf, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Thread, WorkspaceSeen } from "../../lib/types.ts";
 import type { WorkspaceIssueSync } from "../../../plugin/shared/types.ts";
-import { Avatar } from "../Avatar.tsx";
+import { Avatar, ThingFace } from "../Avatar.tsx";
 import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
 import { IssueSyncSeg, effectiveIssueSync, setWorkspaceIssueSync } from "../tasks/connectors.tsx";
@@ -418,7 +418,7 @@ export function WsPages({ w }: { w: WsFull }) {
       <h3>Pages</h3>
       {list.map((p) => (
         <a key={p.id} href={pageHref(p)} style={pageStyle(p)}>
-          <span className="pg-ico">{p.emoji || "📄"}</span>
+          <ThingFace kind="page" of={p} className="pg-ico" />
           <span>
             <b>{p.title}</b>
             <small>

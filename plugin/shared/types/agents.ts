@@ -36,3 +36,5 @@ export interface Avatar {
   emoji?: string;
   src?: string;
 }
+// A picture a page, a group or a note shows in place of its emoji: an avatar that's a picture, by its hash and type.
+export type Picture = { image: string; type: string };

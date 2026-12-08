@@ -12,7 +12,7 @@ import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
 import type { AppState } from "../../lib/store.ts";
 import type { GroupRow, NoteRow, Route, TaskRow, Thread } from "../../lib/types.ts";
 import { KINDS, isMe } from "../agents/words.ts";
-import { Avatar, PersonAvatar } from "../Avatar.tsx";
+import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { groupMine, groupThreads } from "../groups/groups.ts";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
@@ -132,17 +132,17 @@ export function goPlaces(old: Thread[] = [], s: AppState = getApp()): GoPlace[] 
     const note = t.archived ? ARCHIVED : needs ? NEEDS : live ? PULSE : t.finished ? DONE : "";
     add({ key: `thread:${t.id}`, kind: "Thread", name: t.title || t.label || "A thread", href: threadHref(t.id), face: <Avatar agent={t.agent} size="av--sm" />, sub: [t.title ? t.label : "", agentName(t.agent), ...(ws.length ? ws : [t.repo]), t.mine === false ? `@${postOwner(t)}` : ""].filter(Boolean).join(" · "), more: [t.branch, t.repo].filter(Boolean).join(" "), note, style: hueVars(t.agent), rank: t.archived || t.hidden ? RANK.away : needs || live ? RANK.going : t.finished ? RANK.landed : RANK.open, at: t.updated || t.started });
   }
-  for (const p of data.pages || []) add({ key: `page:${p.id}`, kind: "Page", name: p.title, href: pageHref(p), face: <span className="pg-ico" style={pageStyle(p)}>{p.emoji || "📄"}</span>, sub: [p.mine === false && p.owner ? `@${p.owner}` : "", firstLine(p.about)].filter(Boolean).join(" · "), note: p.archived ? ARCHIVED : "", rank: p.archived ? RANK.away : RANK.open, at: p.updated });
+  for (const p of data.pages || []) add({ key: `page:${p.id}`, kind: "Page", name: p.title, href: pageHref(p), face: <ThingFace kind="page" of={p} className="pg-ico" style={pageStyle(p)} />, sub: [p.mine === false && p.owner ? `@${p.owner}` : "", firstLine(p.about)].filter(Boolean).join(" · "), note: p.archived ? ARCHIVED : "", rank: p.archived ? RANK.away : RANK.open, at: p.updated });
   for (const n of data.notes || []) {
     const asks = noteAsks(n, s).length;
     const working = noteWorking(n, s).length;
     const note = n.archived ? ARCHIVED : asks ? NEEDS : working ? PULSE : "";
-    add({ key: `note:${n.id}`, kind: "Note", name: n.title || "Untitled", href: noteHref(n.id), face: <span className="goto-ico">{n.emoji || "📄"}</span>, sub: [(data.notes || []).find((x) => x.id === n.parent)?.title, n.start].filter(Boolean).join(" · "), note, rank: n.archived ? RANK.away : asks || working ? RANK.going : RANK.open, at: n.updated });
+    add({ key: `note:${n.id}`, kind: "Note", name: n.title || "Untitled", href: noteHref(n.id), face: <ThingFace kind="note" of={n} className="goto-ico" />, sub: [(data.notes || []).find((x) => x.id === n.parent)?.title, n.start].filter(Boolean).join(" · "), note, rank: n.archived ? RANK.away : asks || working ? RANK.going : RANK.open, at: n.updated });
   }
   for (const g of data.groups || []) {
     const needs = groupNeeds(g, rows);
     const live = groupLive(g, rows);
-    add({ key: `group:${g.id}`, kind: "Group", name: g.name, href: groupHref(g), face: <span className="gr-ico" style={groupStyle(g)}>{g.emoji || "👥"}</span>, sub: [groupMine(g) ? "" : `@${g.owner}`, firstLine(g.brief)].filter(Boolean).join(" · "), note: g.archived ? ARCHIVED : needs ? NEEDS : live ? PULSE : "", rank: g.archived ? RANK.away : needs || live ? RANK.going : RANK.open, at: g.updated });
+    add({ key: `group:${g.id}`, kind: "Group", name: g.name, href: groupHref(g), face: <ThingFace kind="group" of={g} className="gr-ico" style={groupStyle(g)} />, sub: [groupMine(g) ? "" : `@${g.owner}`, firstLine(g.brief)].filter(Boolean).join(" · "), note: g.archived ? ARCHIVED : needs ? NEEDS : live ? PULSE : "", rank: g.archived ? RANK.away : needs || live ? RANK.going : RANK.open, at: g.updated });
   }
   for (const u of s.people || (s.me ? [s.me] : [])) if (!u.deleted) add({ key: `person:${u.username}`, kind: isMe(u.username, s) ? "You" : "Person", name: u.display_name || u.username, href: personHref(u.username), face: <PersonAvatar who={u} size="av--sm" />, sub: `@${u.username}`, rank: u.disabled ? RANK.away : RANK.open });
   for (const a of data.agents || []) add({ key: `agent:${a.id}`, kind: "Agent", name: agentName(a.id), href: agentHref(a.id), face: <Avatar agent={a.id} size="av--sm" />, sub: [KINDS[a.kind] || "", a.mine === false && a.owner ? `@${a.owner}` : ""].filter(Boolean).join(" · "), note: a.offline ? <span className="muted">offline</span> : a.working ? PULSE : "", style: hueVars(a.id), rank: hiddenAgent(a) || a.offline ? RANK.away : a.working ? RANK.going : RANK.open, at: a.used });

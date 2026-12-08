@@ -1,5 +1,6 @@
 // Your agent's avatar on its profile opens a menu to change it: a picture, an emoji, or back to its own (an OpenClaw
-// agent's) or its letter. Yours on your profile does too (key: ME), and goes back to your letter.
+// agent's) or its letter. Yours on your profile does too (key: ME), and goes back to your letter. So does the face of a
+// page, a group or a note you can change (ThingFacePicker), and goes back to its emoji.
 import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 import { pickFile, post } from "../../lib/api.ts";
@@ -9,7 +10,8 @@ import { signedOut } from "../../lib/session.ts";
 import { getApp, ME, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Person } from "../../lib/types.ts";
-import { Avatar, avatarUrl, glyph, PersonAvatar } from "../Avatar.tsx";
+import { Avatar, avatarUrl, faceOf, glyph, PersonAvatar, ThingFace } from "../Avatar.tsx";
+import type { FaceKind } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import type { AgentRow } from "./types.ts";
 import { AVATAR_FROM } from "./words.ts";
@@ -35,8 +37,9 @@ async function squarePicture(file: File): Promise<Blob> {
 
 // Set an avatar: a picture (its bytes), an emoji, or none ({ avatar: null }). An agent's comes back with the state;
 // yours is only in what this page knows about you.
+// `key`: ME, an agent's id, or the address of a page's, a group's or a note's (/api/<kind>s/<id>/avatar).
 async function setAvatar(key: string, body: Blob | object): Promise<{ ok: boolean }> {
-  const url = key === ME ? "/api/me/avatar" : `/api/agents/${encodeURIComponent(key)}/avatar`;
+  const url = key === ME ? "/api/me/avatar" : key.startsWith("/api/") ? key : `/api/agents/${encodeURIComponent(key)}/avatar`;
   let r: { ok: boolean; data?: { user?: Person; error?: string } };
   if (!(body instanceof Blob)) r = await post<{ user?: Person }>(url, body);
   else {
@@ -51,8 +54,9 @@ async function setAvatar(key: string, body: Blob | object): Promise<{ ok: boolea
   return r;
 }
 
-// The menu: Upload a picture, an emoji, and back to its own (`back`, when there's one to go back to).
-function AvatarMenu({ k, face, title, emoji, back }: { k: string; face: ReactNode; title: string; emoji: string; back: ReactNode }) {
+// The menu: Upload a picture, an emoji, and back to its own (`back`, when there's one to go back to). `more`: a row of
+// its own, given what closes the menu.
+function AvatarMenu({ k, face, title, emoji, back, more, btn = "av-btn", done }: { k: string; face: ReactNode; title: string; emoji: string; back: ReactNode; more?: (close: () => void) => ReactNode; btn?: string; done?: () => void }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState(emoji);
   // The emoji box loses focus first, or the menu would wait for you to be done typing in it.
@@ -64,7 +68,7 @@ function AvatarMenu({ k, face, title, emoji, back }: { k: string; face: ReactNod
   return (
     <div className="av-pick" ref={ref}>
       <button
-        className="av-btn"
+        className={btn}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -86,7 +90,10 @@ function AvatarMenu({ k, face, title, emoji, back }: { k: string; face: ReactNod
               pickFile(async (file) => {
                 const picture = await squarePicture(file).catch(() => null);
                 if (!picture) return toast("That file isn't a picture this browser can open.");
-                if ((await setAvatar(k, picture)).ok) close();
+                if ((await setAvatar(k, picture)).ok) {
+                  close();
+                  done?.();
+                }
               }, "image/*")
             }
           >
@@ -98,7 +105,10 @@ function AvatarMenu({ k, face, title, emoji, back }: { k: string; face: ReactNod
             onSubmit={async (e) => {
               e.preventDefault();
               const v = typed.trim();
-              if (v && (await setAvatar(k, { emoji: v })).ok) close();
+              if (v && (await setAvatar(k, { emoji: v })).ok) {
+                close();
+                done?.();
+              }
             }}
           >
             <Icon name="smile" />
@@ -107,6 +117,7 @@ function AvatarMenu({ k, face, title, emoji, back }: { k: string; face: ReactNod
               Use
             </button>
           </form>
+          {more?.(close)}
           {back && (
             <button
               className="av-opt"
@@ -114,7 +125,7 @@ function AvatarMenu({ k, face, title, emoji, back }: { k: string; face: ReactNod
               role="menuitem"
               onClick={() => {
                 close();
-                setAvatar(k, { avatar: null });
+                setAvatar(k, { avatar: null }).then((r) => r.ok && done?.());
               }}
             >
               {back}
@@ -162,4 +173,17 @@ export function YourAvatarPicker() {
     </>
   ) : null;
   return <AvatarMenu k={ME} face={<PersonAvatar who={me} size="av--hero" />} title="Change your picture" emoji={me?.avatar?.emoji || getApp().me?.avatar?.emoji || ""} back={back} />;
+}
+
+// The face of a page, a group or a note, as a button that opens the same menu, for whoever can change it: a picture,
+// an emoji, or back to its emoji once it has a picture. `className`: its box (.pg-hero, .gr-hero, …); `btn`: the
+// button's; `more`: a row of the menu's own (a note's emoji picker).
+export function ThingFacePicker({ kind, of, className, btn, more, done }: { kind: FaceKind; of: { id: string; emoji?: string | null; picture?: { image: string; type: string } | null }; className: string; btn?: string; more?: (close: () => void) => ReactNode; done?: () => void }) {
+  const back = of.picture?.image ? (
+    <>
+      <ThingFace kind={kind} of={{ ...of, picture: null }} className="av av--xs" />
+      Use its emoji
+    </>
+  ) : null;
+  return <AvatarMenu k={`/api/${kind}s/${encodeURIComponent(of.id)}/avatar`} face={<ThingFace kind={kind} of={of} className={className} />} title="Change its picture" emoji={faceOf(kind, { ...of, picture: null }).emoji || ""} back={back} more={more} btn={btn} done={done} />;
 }

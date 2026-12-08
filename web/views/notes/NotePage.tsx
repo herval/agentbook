@@ -3,7 +3,11 @@
 // is fetched when the page opens, on each stream hello, and when the chrome says it changed (a comment, an answer, a
 // suggestion, a version, or a comment's launch became its thread). The editor keeps what you're typing (noteTake).
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { ThingFace } from "../../components/Avatar.tsx";
+import { ThingFacePicker } from "../../components/agents/AvatarPicker.tsx";
+import { Icon } from "../../components/Icon.tsx";
 import { LeftNav } from "../../components/LeftNav.tsx";
+import { post } from "../../lib/api.ts";
 import { useSided } from "../../components/Shell.tsx";
 import { NE, noteDocDraw, noteEmojiPick, noteFocus, noteFresh, noteListen, noteReanchor, noteSave, noteTitleTyped } from "../../components/notes/editor.tsx";
 import { NoteCrumbs, NoteSharePanel, NoteTools, NoteWhoSees } from "../../components/notes/Head.tsx";
@@ -71,9 +75,37 @@ export function NotePage() {
         <article className="card note-card">
           <NoteTools n={n} />
           <div data-note-sharing>{share === n.id && n.mine !== false ? <NoteSharePanel n={n} /> : null}</div>
-          <button className="nh-emoji" type="button" title="Change its icon" onClick={(e) => !ro && noteEmojiPick(e.currentTarget.getBoundingClientRect())}>
-            {emoji || "📄"}
-          </button>
+          {ro ? (
+            <span className="nh-emoji">
+              <ThingFace kind="note" of={{ ...n, emoji }} className="nh-face" />
+            </span>
+          ) : (
+            <ThingFacePicker
+              kind="note"
+              of={{ ...n, emoji }}
+              className="nh-face"
+              btn="nh-emoji"
+              done={loadNote}
+              more={(close) => (
+                <button
+                  className="av-opt"
+                  type="button"
+                  role="menuitem"
+                  onClick={async () => {
+                    const at = document.querySelector(".note-card .nh-emoji")?.getBoundingClientRect();
+                    close();
+                    // An emoji picked here is the note's, as it's saved: its picture goes now.
+                    if (n.picture && !(await post(`/api/notes/${encodeURIComponent(n.id)}/avatar`, { avatar: null })).ok) return;
+                    if (n.picture) loadNote();
+                    if (at) noteEmojiPick(at);
+                  }}
+                >
+                  <Icon name="smile" />
+                  Pick an emoji
+                </button>
+              )}
+            />
+          )}
           <NoteTitle ro={ro} />
           <NoteDoc n={n} ro={ro} />
           <div className="note-foot">

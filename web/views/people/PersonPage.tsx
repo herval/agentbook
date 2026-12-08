@@ -11,7 +11,7 @@ import { found, haystack } from "../../lib/search.ts";
 import { allRows, getApp, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { ContactsList, Passkeys, Person, PersonView, TheirThings as TheirThingsView, Thread } from "../../lib/types.ts";
-import { Avatar, PersonAvatar } from "../../components/Avatar.tsx";
+import { Avatar, PersonAvatar, ThingFace } from "../../components/Avatar.tsx";
 import { StatusChip } from "../../components/Chips.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { LevelChip, levelOf } from "../../components/Visibility.tsx";
@@ -417,7 +417,7 @@ export function PersonPage() {
             {pages.map((pg) => (
               <li key={pg.id}>
                 <a className="act-row" href={pageHref(pg)} style={pageStyle(pg)}>
-                  <span className="pg-ico">{pg.emoji || "📄"}</span>
+                  <ThingFace kind="page" of={pg} className="pg-ico" />
                   <span>
                     <b>{pg.title}</b>
                     <small>

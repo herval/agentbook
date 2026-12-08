@@ -16,7 +16,7 @@ import { useShallow } from "zustand/react/shallow";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, NoteRow, PageRow, TaskRow, Thread, WorkspaceRow } from "../../lib/types.ts";
 import { ago, groupStyle, hueVars, pageStyle, plural } from "../../lib/format.ts";
-import { Avatar } from "../Avatar.tsx";
+import { Avatar, ThingFace } from "../Avatar.tsx";
 import { MachineChip, StatusChip, WhereChip } from "../Chips.tsx";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
@@ -185,7 +185,7 @@ export function FromChip({ thread: s }: { thread: Thread }) {
 
 export const PageChipOf = ({ page: p }: { page: PageRow }) => (
   <a className="chip chip--page" style={pageStyle(p)} href={pageHref(p)} title={`On the page ${p.title}${p.archived ? ", archived" : ""}`}>
-    {p.emoji || "📄"}
+    <ThingFace kind="page" of={p} inline />
     <span>
       <Hl text={p.title} />
     </span>
@@ -197,12 +197,12 @@ export function PageChip({ id }: { id: string | null | undefined }) {
 }
 export const GroupChip = ({ group: g }: { group: GroupRow }) => (
   <a className="chip chip--group" href={groupHref(g)} style={groupStyle(g)} title={`In the group ${g.name}`}>
-    {g.emoji || "👥"} {g.name}
+    <ThingFace kind="group" of={g} inline /> {g.name}
   </a>
 );
 export const NoteChip = ({ note: n }: { note: NoteRow }) => (
   <a className="chip chip--note" href={noteHref(n.id)} title={`About the note ${n.title}`}>
-    {n.emoji || "📄"}
+    <ThingFace kind="note" of={n} inline />
     <span>{n.title}</span>
   </a>
 );
@@ -211,7 +211,7 @@ export function PageRef({ id }: { id: string | null | undefined }) {
   if (!p) return null;
   return (
     <a className="pg-ref" href={pageHref(p)} style={pageStyle(p)}>
-      <span className="pg-ico">{p.emoji || "📄"}</span>
+      <ThingFace kind="page" of={p} className="pg-ico" />
       <span className="pg-ref-in">
         <b>{p.title}</b>
         {p.about && <small>{p.about}</small>}
@@ -225,7 +225,7 @@ export function NoteRef({ id }: { id: string | null | undefined }) {
   if (!n) return null;
   return (
     <a className="pg-ref nt-ref" href={noteHref(n.id)}>
-      <span className="pg-ico">{n.emoji || "📄"}</span>
+      <ThingFace kind="note" of={n} className="pg-ico" />
       <span className="pg-ref-in">
         <b>{n.title}</b>
         {n.start && <small>{n.start}</small>}
@@ -240,7 +240,7 @@ export function GroupRef({ id }: { id: string | null | undefined }) {
   const brief = String(g.brief || "").split("\n").find((l) => l.trim()) || "";
   return (
     <a className="pg-ref gr-ref" href={groupHref(g)} style={groupStyle(g)}>
-      <span className="gr-ico">{g.emoji || "👥"}</span>
+      <ThingFace kind="group" of={g} className="gr-ico" />
       <span className="pg-ref-in">
         <b>{g.name}</b>
         {brief && <small>{brief.replace(/[*`]/g, "")}</small>}
@@ -328,9 +328,7 @@ function putRows(s: Thread): MenuRow[] {
       ? [
           { divider: "Group" },
           ...rows("group", groups, g || null, (y) => y.name, (y) => (
-            <span className="gr-ico" style={groupStyle(y)}>
-              {y.emoji || "👥"}
-            </span>
+            <ThingFace kind="group" of={y} className="gr-ico" style={groupStyle(y)} />
           )),
         ]
       : []),
@@ -338,9 +336,7 @@ function putRows(s: Thread): MenuRow[] {
       ? [
           { divider: "Page" },
           ...rows("page", pages, p || null, (y) => y.title, (y) => (
-            <span className="pg-ico" style={pageStyle(y)}>
-              {y.emoji || "📄"}
-            </span>
+            <ThingFace kind="page" of={y} className="pg-ico" style={pageStyle(y)} />
           )),
         ]
       : []),

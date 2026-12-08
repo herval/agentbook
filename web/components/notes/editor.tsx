@@ -19,6 +19,7 @@ import type { Block } from "../../lib/notes-md.ts";
 import { noteHref } from "../../lib/route.ts";
 import { agentOf, allRows, getApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
+import { faceHtml } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { avatarHtml, iconHtml, mentioned, mentionChip, mentionRows, namedChip, noteMentionChip, noteNamed, slug, wsMentionChip, wsNamed } from "./html.ts";
@@ -184,7 +185,7 @@ function noteBlockHtml(b: EBlock, i: number, n: number) {
   else if (b.t === "hr") inner = "<hr>";
   else if (b.t === "sub") {
     const sub = noteById(b.href);
-    inner = `<a class="nb-sub" href="${noteHref(b.href)}" contenteditable="false"><span class="em">${esc(sub?.emoji || "📄")}</span><span>${esc(sub?.title || b.label || "Untitled")}</span></a>`;
+    inner = `<a class="nb-sub" href="${noteHref(b.href)}" contenteditable="false">${faceHtml("note", sub || { emoji: "📄" }, "em")}<span>${esc(sub?.title || b.label || "Untitled")}</span></a>`;
   } else if (b.t === "raw") inner = `<div class="nb-raw" contenteditable="false" title="Markdown shows it; change it in Markdown" data-raw="${i}"></div>`;
   else inner = bt();
   return `<div class="blk blk--${b.t}${b.done ? " is-done" : ""}" data-i="${i}"${b.depth ? ` style="--depth:${b.depth}"` : ""}>${g}${inner}${noteAskBar(b)}</div>`;

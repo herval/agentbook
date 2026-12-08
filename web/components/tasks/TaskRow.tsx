@@ -9,7 +9,7 @@ import { groupHref, pageHref, taskHref, threadHref, workspaceHref } from "../../
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Scope, TaskRow } from "../../lib/types.ts";
-import { Avatar, PersonAvatar } from "../Avatar.tsx";
+import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { linked } from "../thread/Plain.tsx";
 import { TaskCorner } from "../Visibility.tsx";
@@ -234,7 +234,7 @@ export function TaskPickFace({ kind, id }: { kind: string; id: string | null }) 
     const g = id && groupById(id);
     return g ? (
       <>
-        <span className="em">{g.emoji || "👥"}</span>
+        <ThingFace kind="group" of={g} className="em" />
         <span className="opt-v">{g.name}</span>
       </>
     ) : (
@@ -599,7 +599,7 @@ export function TaskWhere({ t, scope }: { t: TaskRow; scope?: Scope }) {
   if (pg)
     return (
       <a className="task-where" href={pageHref(pg)} title={`On the page ${pg.title}`}>
-        <span className="em">{pg.emoji || "📄"}</span>
+        <ThingFace kind="page" of={pg} className="em" />
         <span>{pg.title}</span>
       </a>
     );
@@ -607,7 +607,7 @@ export function TaskWhere({ t, scope }: { t: TaskRow; scope?: Scope }) {
   if (g)
     return (
       <a className="task-where" href={groupHref(g)} title={`In the group ${g.name}`}>
-        <span className="em">{g.emoji || "👥"}</span>
+        <ThingFace kind="group" of={g} className="em" />
         <span>{g.name}</span>
       </a>
     );

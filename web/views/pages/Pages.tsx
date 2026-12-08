@@ -8,7 +8,7 @@ import { ago, pageStyle } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
 import { connectorsHref, pageHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
-import { Avatar } from "../../components/Avatar.tsx";
+import { Avatar, ThingFace } from "../../components/Avatar.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { dashFace, loadDash } from "../../components/pages/dash.tsx";
@@ -63,7 +63,7 @@ function PageTile({ p }: { p: PageRec }) {
       <PageCorner page={p} cls=" vis-corner--float" />
       <span className="pg-tile-b">
         <span className="ls-t">
-          <span className="pg-ico">{p.emoji || "📄"}</span>
+          <ThingFace kind="page" of={p} className="pg-ico" />
           <b>{p.title}</b>
         </span>
         <span className="ls-sub">

@@ -21,6 +21,7 @@
 
 import type { By, Iso, Note, NoteAccepted, NoteComment, NoteSuggestion, State } from "./types.ts";
 import { levelOf } from "./visibility.ts";
+import { pictureField } from "./picture-field.ts";
 
 // What applyNote changes of the store's state.
 type NoteState = Pick<State, "notes" | "note_versions">;
@@ -36,6 +37,8 @@ export type NoteOp =
   | { t: "note.create"; nid: string; machine?: string | null; title?: string; emoji?: string; parent?: string | null; owner?: string | null; by: By; made?: string | null; workspace?: string | null; page?: string | null; text?: string; visibility?: unknown; hand?: boolean }
   | { t: "note.write"; nid: string; by: By; hand?: boolean; text?: string; title?: string; emoji?: string; parent?: string | null; workspace?: string | null; page?: string | null }
   | { t: "note.archive"; nid: string; archived?: boolean; by?: By }
+  // Its picture, or none (null): its emoji again.
+  | { t: "note.picture"; nid: string; picture?: unknown }
   | { t: "note.visibility"; nid: string; visibility: unknown }
   // `by`: the username of who did it.
   | { t: "note.person"; nid: string; user: string; remove?: boolean; by?: string | null }
@@ -119,6 +122,10 @@ export function applyNote(state: NoteState, op: NoteOp, now: Iso): void {
       else n.updated = now;
       break;
     }
+    case "note.picture":
+      n.picture = pictureField(op.picture);
+      n.updated = now;
+      break;
     case "note.archive":
       n.archived = op.archived === false ? null : now;
       break;
@@ -218,7 +225,7 @@ export function noteSummary(n: Note, plain: (t: string) => string = (t) => t) {
   const lines = plain(n.text || "").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
   const words = lines.join(" ");
   return {
-    id: n.id, title: n.title, emoji: n.emoji, parent: n.parent, owner: n.owner, by: n.by, made: n.made, workspace: n.workspace, page: n.page,
+    id: n.id, title: n.title, emoji: n.emoji, ...(n.picture ? { picture: n.picture } : {}), parent: n.parent, owner: n.owner, by: n.by, made: n.made, workspace: n.workspace, page: n.page,
     visibility: levelOf(n.visibility), people: (n.people || []).map((p) => p.user),
     version: n.version, created: n.created, updated: n.updated, archived: n.archived, last: n.last, rev: n.rev || 0,
     start: lines.join(" · ").slice(0, 160), words: words ? words.split(" ").length : 0,

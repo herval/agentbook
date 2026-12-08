@@ -7,7 +7,7 @@ import { ago, agoText, dayTime, hueVars } from "../../lib/format.ts";
 import { useApp } from "../../lib/store.ts";
 import type { By, PageChange } from "../../../plugin/shared/types.ts";
 import type { RoutineRow } from "../../lib/types.ts";
-import { Avatar } from "../Avatar.tsx";
+import { Avatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { LaunchRow, ThreadRow } from "../ThreadRow.tsx";
 import { runTime, shelf } from "../pages/pages.ts";
@@ -39,7 +39,7 @@ export function LinkChip({ link: l, onUnlink }: { link: { kind: string; id: stri
     return (
       <span className="rl-link">
         <a href={`#/pages/${encodeURIComponent(l.id)}`} title={`Page: ${page?.title || l.id}`}>
-          {page?.emoji ? <i className="rl-emo">{page.emoji}</i> : <Icon name="page" />}
+          {page?.emoji || page?.picture ? <ThingFace kind="page" of={page} className="rl-emo" inline /> : <Icon name="page" />}
           <span>{page?.title || l.id}</span>
         </a>
         {unlink}

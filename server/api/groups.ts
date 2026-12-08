@@ -192,7 +192,7 @@ export function groupsHear(D: Device, op) {
 // files, their own threads and agents) or "own" (its owner: who's in it, who sees it, its name, WIP, Archive). A 404
 // for one they aren't in and may not see, as for one that doesn't exist (someone who only sees a public one too,
 // for anything but looking); a 403 for a person in it asking for its owner's part.
-function groupOr404(req: Viewer, res: Res, id: string, need = "own") {
+export function groupOr404(req: Viewer, res: Res, id: string, need = "own") {
   const g = state.groups[id];
   if (!(inGroup(req, g) || (need === "see" && g && groupSeen(req, g)))) return void fail(res, 404, "No such group");
   if (need === "own" && !myGroup(req, g)) return void fail(res, 403, "Only its owner can do that.");

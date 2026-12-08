@@ -17,7 +17,7 @@ import { sidebarAgents, sidebarPlaces } from "../lib/sidebar.ts";
 import type { Place, PlaceKind } from "../lib/sidebar.ts";
 import { threadRow, useApp } from "../lib/store.ts";
 import type { AgentRow, PageData, Route, Scope, Thread } from "../lib/types.ts";
-import { Avatar } from "./Avatar.tsx";
+import { Avatar, ThingFace } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
 import { cleanScope, hasScope } from "./bar/scope.ts";
@@ -287,7 +287,7 @@ function usePlacesNav(folded: Folded, fold: (key: string) => void): Partial<Reco
     }
     if (p.kind === "note") {
       const n = data?.notes?.find((x) => x.id === p.id);
-      return n ? { name: n.title || "Untitled", href: noteHref(n), face: <span className="gr-ico nt-ico">{n.emoji || "📄"}</span>, what: "note" } : null;
+      return n ? { name: n.title || "Untitled", href: noteHref(n), face: <ThingFace kind="note" of={n} className="gr-ico nt-ico" />, what: "note" } : null;
     }
     const pg = data?.pages?.find((x) => x.id === p.id);
     return pg ? { name: pg.title || "Untitled", href: pageHref(pg), face: <PgIco p={pg} />, what: p.kind } : null;

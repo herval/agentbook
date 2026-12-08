@@ -16,6 +16,7 @@ import type { Wip } from "../worktrees/wips.ts";
 import { groupById, groupThingPut, groupWipPut, thingIn, thingsToAdd, wipsToAdd, wipWhere } from "./groups.ts";
 import { WipDot } from "./parts.tsx";
 import { reEsc } from "../../lib/format.ts";
+import { ThingFace } from "../Avatar.tsx";
 
 const wordStarts = (words: string[], flags = "iu") => new RegExp(`(?<![\\p{L}\\p{N}])(${words.map(reEsc).join("|")})`, flags);
 type Marked = (s: string) => ReactNode;
@@ -72,9 +73,7 @@ const findThing = (kind: "page" | "note"): FindKind<PageRow | NoteRow> => ({
   title: (r) => r.title || "Untitled",
   row: (r, marked) => (
     <>
-      <span className="gi-ico" aria-hidden="true">
-        {r.emoji || (kind === "page" ? "📊" : "📄")}
-      </span>
+      <ThingFace kind={kind} of={{ ...r, emoji: r.emoji || (kind === "page" ? "📊" : "📄") }} className="gi-ico" />
       <span className="fb-t">
         <span className="fb-nm">{marked(r.title || "Untitled")}</span>
         {thingIn(kind, r.id) ? <span className="fb-n">in {thingIn(kind, r.id).name}</span> : null}

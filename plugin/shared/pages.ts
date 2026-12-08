@@ -11,6 +11,7 @@
 // page.archive) with applyPage(); routes check and shape what goes into them with the helpers here.
 
 import { levelOf, storedLevel } from "./visibility.ts";
+import { pictureField } from "./picture-field.ts";
 import { routinesOfPage } from "./routines.ts";
 import { BODY_MAX, plural, titled } from "./text.ts";
 import { WIDGET_MAX, WIDGETS, WIDTHS, cleanData, noteLines } from "./widgets.ts";
@@ -51,6 +52,8 @@ export type PageOp =
   | { t: "page.restore"; pid: string; v: number; by: By }
   | { t: "page.visibility"; pid: string; visibility?: unknown; show_work?: unknown }
   | { t: "page.color"; pid: string; color?: unknown }
+  // Its picture, or none (null): its emoji again.
+  | { t: "page.picture"; pid: string; picture?: unknown }
   | { t: "page.contributor"; pid: string; who?: { agent?: string; user?: string } | null; remove?: boolean; role?: string; by?: string | null }
   | { t: "page.archive"; pid: string; archived?: unknown }
   | { t: "page.post"; pid?: string | null; post: string; was?: string | null; by?: By | null }
@@ -463,6 +466,10 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
     }
     case "page.color": {
       if (p) p.color = (COLORS as unknown[]).includes(op.color) ? (op.color as PageColor) : null;
+      break;
+    }
+    case "page.picture": {
+      if (p) p.picture = pictureField(op.picture);
       break;
     }
     case "page.contributor": {

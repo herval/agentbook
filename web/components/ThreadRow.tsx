@@ -7,7 +7,7 @@ import { agentOf, threadRow, useApp } from "../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../lib/sub-status.ts";
 import { toast } from "../lib/toast.ts";
 import type { LaunchRow as Launch, PageRow, Thread } from "../lib/types.ts";
-import { Avatar, PersonAvatar, YouAvatar } from "./Avatar.tsx";
+import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "./Avatar.tsx";
 import { StatusChip } from "./Chips.tsx";
 import { Icon } from "./Icon.tsx";
 import { guestHostId, guestsOn } from "./post/PostHead.tsx";
@@ -109,7 +109,7 @@ export function ThreadRows({ list, ...opts }: { list: Thread[] } & RowOpts) {
 export function PageRowLine({ page: p }: { page: PageRow }) {
   return (
     <a className="act-row" href={pageHref(p)} style={pageStyle(p)}>
-      <span className="pg-ico">{p.emoji || "📄"}</span>
+      <ThingFace kind="page" of={p} className="pg-ico" />
       <span>
         <b>
           <Hl text={p.title} />

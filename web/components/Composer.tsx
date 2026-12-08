@@ -16,7 +16,7 @@ import { go, NO_SCOPE, scopeHref, useRoute } from "../lib/route.ts";
 import { agentOf, getApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
 import type { AgentRow, GroupRow, PageData, PageRow, Route, TaskRow } from "../lib/types.ts";
-import { Avatar, YouAvatar } from "./Avatar.tsx";
+import { Avatar, ThingFace, YouAvatar } from "./Avatar.tsx";
 import { CloudBox } from "./bar/compose-cloud.tsx";
 import type { PullFrom } from "./bar/compose-cloud.tsx";
 import { branchRequest, cloneTitle, cloudOf, composeAgents, FEED_DRAFT, launchBranch, launchEffort, launchMode, launchModel, launchVis, onItsMachine, pickedGroup, postGroups, postPages, putBack, sending, setComposeUi, useComposeUi, visToSend, wantBranches, withBranches, writesPage } from "./bar/compose-state.ts";
@@ -100,14 +100,10 @@ function routineOf(id: string, agentId: string | undefined, data: PageData): Rou
 }
 
 const PgIco = ({ p }: { p: PageRow }) => (
-  <span className="pg-ico" style={pageStyle(p)}>
-    {p.emoji || "📄"}
-  </span>
+  <ThingFace kind="page" of={p} className="pg-ico" style={pageStyle(p)} />
 );
 const GrIco = ({ g }: { g: GroupRow }) => (
-  <span className="gr-ico" style={groupStyle(g)}>
-    {g.emoji || "👥"}
-  </span>
+  <ThingFace kind="group" of={g} className="gr-ico" style={groupStyle(g)} />
 );
 // Signal-bar effort meter: one ascending bar per level the model offers, filled through the active level.
 function EffortMeter({ levels, at }: { levels: number; at: number }) {

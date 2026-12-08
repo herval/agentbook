@@ -8,7 +8,7 @@ import { wsWhere } from "../../lib/agents.ts";
 import { esc, plural, reEsc } from "../../lib/format.ts";
 import { MachineChip } from "../../lib/mentions.tsx";
 import { getApp } from "../../lib/store.ts";
-import { Avatar } from "../Avatar.tsx";
+import { Avatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
 import { namedStyle, styleProp } from "./html.ts";
@@ -92,7 +92,7 @@ function NamedRow({ x, q }: { x: PopItem; q: string }) {
   if (note)
     return (
       <>
-        <span className="mp-k mp-k--page">{note.emoji || "📄"}</span>
+        <ThingFace kind="note" of={note} className="mp-k mp-k--page" />
         <span className="mp-t">
           {name(note.title)}
           <small>
@@ -121,7 +121,7 @@ function NamedRow({ x, q }: { x: PopItem; q: string }) {
           <Icon name={(WIDGET_ICON[w.type] || "lines") as IconName} />
         </span>
       ) : (
-        <span className="mp-k mp-k--page">{p.emoji || "📄"}</span>
+        <ThingFace kind="page" of={p} className="mp-k mp-k--page" />
       )}
       <span className="mp-t">
         {name(w ? w.title || w.id : p.title)}
@@ -129,7 +129,7 @@ function NamedRow({ x, q }: { x: PopItem; q: string }) {
           {w ? (
             <>
               <span className="mp-pg">
-                {p.emoji || "📄"} {p.title}
+                <ThingFace kind="page" of={p} inline /> {p.title}
               </span>
               <code>{w.id}</code>
             </>

@@ -11,7 +11,7 @@ import type { PageRow, Widget } from "../../lib/types.ts";
 import type { WidgetData } from "../../../plugin/shared/types.ts";
 import { cellNumber, sortedRows, tableBars } from "../../lib/visual.ts";
 import type { TableData } from "../../lib/visual.ts";
-import { Avatar, PersonAvatar } from "../Avatar.tsx";
+import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { PageCorner } from "../Visibility.tsx";
@@ -286,7 +286,7 @@ export function PageFeedCard({ page }: { page: PageRow }) {
       </header>
       <h2 className="post-title">
         <a href={pageHref(p)}>
-          {p.emoji || "📄"} <Hl text={p.title} />
+          <ThingFace kind="page" of={p} inline /> <Hl text={p.title} />
         </a>
       </h2>
       <p className="post-text">

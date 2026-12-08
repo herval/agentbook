@@ -64,7 +64,7 @@ const noteMine = (req: Viewer, n: Note) => !!req.user && n.owner === req.user.id
 export const noteSeen = (req: Viewer, n: Note) => !!n && !!req.user && (onNote(n, req.user.id) || (!n.archived && seenAt(n.visibility, isContact(req, n.owner))));
 // A note this request may see ("see"), work in ("edit": its people), or move, archive and share ("own"): the note, or
 // a 404 (not visible) or 403 (visible, not theirs) sent.
-const noteOr404 = (req: Viewer, res: Res, id: string, need = "see") => {
+export const noteOr404 = (req: Viewer, res: Res, id: string, need = "see") => {
   const n = state.notes[id];
   if (!n || !noteSeen(req, n)) return void fail(res, 404, "No such note");
   if (need === "edit" && !onNote(n, req.user.id)) return void fail(res, 403, "Only the people on it can change it.");

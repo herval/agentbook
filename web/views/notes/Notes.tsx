@@ -1,7 +1,7 @@
 // Notes (#/notes): every note, and a new one. Ported from the old page's renderNotes, notesList and noteMake.
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Avatar, PersonAvatar } from "../../components/Avatar.tsx";
+import { Avatar, PersonAvatar, ThingFace } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Shell } from "../../components/Shell.tsx";
 import { NoteCorner } from "../../components/Visibility.tsx";
@@ -84,7 +84,7 @@ export function Notes() {
     return (
       <li key={n.id}>
         <a className={`nl-r${asks.length ? " is-needs" : ""}`} href={noteHref(n.id)}>
-          <span className="nl-em">{n.emoji || "📄"}</span>
+          <ThingFace kind="note" of={n} className="nl-em" />
           <span className="nl-t">
             {parent ? <span className="in">{parent.title} / </span> : null}
             {n.title}

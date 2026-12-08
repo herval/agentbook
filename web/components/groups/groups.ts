@@ -146,6 +146,7 @@ export interface GroupThing {
   id: string;
   title: string;
   emoji: string;
+  picture?: { image: string; type: string } | null;
   at: string;
   put: boolean;
   by: Thread | null;
@@ -158,7 +159,7 @@ export function groupThings(g: GroupRow, kind: "page" | "note") {
   const of = (r: PageRow | NoteRow) => (kind === "page" ? ts.find((s) => s.page === r.id) : ts.find((s) => s.id === r.by?.post)) || null;
   const list: GroupThing[] = rows
     .filter((r) => !r.archived && (put.some((x) => x.id === r.id) || of(r)))
-    .map((r) => ({ kind, id: r.id, title: r.title || "Untitled", emoji: r.emoji || (kind === "page" ? "📊" : "📄"), at: String(r.updated || ""), put: put.some((x) => x.id === r.id), by: of(r) }))
+    .map((r) => ({ kind, id: r.id, title: r.title || "Untitled", emoji: r.emoji || (kind === "page" ? "📊" : "📄"), picture: r.picture || null, at: String(r.updated || ""), put: put.some((x) => x.id === r.id), by: of(r) }))
     .sort((a, b) => b.at.localeCompare(a.at));
   const gone = put.filter((x) => !list.some((y) => y.id === x.id));
   return { list, gone };

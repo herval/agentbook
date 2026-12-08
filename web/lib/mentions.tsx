@@ -13,7 +13,7 @@ import type { MdContext } from "./markdown.ts";
 import { agentHref, groupHref, noteHref, threadHref, taskHref, workspaceHref } from "./route.ts";
 import { agentOf, allRows, getApp, threadRow, useApp } from "./store.ts";
 import type { AgentRow, GroupRow, NameRef, NoteRow, PageData, PageRow, TaskRow, Thread, Widget, WorkspaceRow } from "./types.ts";
-import { Avatar } from "../components/Avatar.tsx";
+import { Avatar, faceHtml, ThingFace } from "../components/Avatar.tsx";
 import { Icon } from "../components/Icon.tsx";
 import type { IconName } from "../components/Icon.tsx";
 
@@ -99,7 +99,7 @@ export function MentionChip({ n, thread = null }: { n: Named; thread?: string | 
     `@${n.gone}`
   ) : (
     <>
-      <span className="mchip-em">{n.p.emoji || "📄"}</span>
+      <ThingFace kind="page" of={n.p} className="mchip-em" />
       <span className="mchip-t">{n.w ? n.w.title || n.w.id : n.p.title}</span>
     </>
   );
@@ -133,7 +133,7 @@ export function TaskChip({ t }: { t: TaskRow }) {
 export function GroupChip({ g }: { g: GroupRow }) {
   return (
     <a className="mchip mchip--group" data-ref={`group:${g.id}`} style={groupStyle(g)} title={`The group ${g.name}`} href={groupHref(g)}>
-      <span className="mchip-em">{g.emoji || "👥"}</span>
+      <ThingFace kind="group" of={g} className="mchip-em" />
       <span className="mchip-t">{g.name}</span>
     </a>
   );
@@ -141,7 +141,7 @@ export function GroupChip({ g }: { g: GroupRow }) {
 export function NoteChip({ n }: { n: NoteRow }) {
   return (
     <a className="mchip mchip--note" data-ref={`note:${n.id}`} title={`The note ${n.title}`} href={noteHref(n.id)}>
-      <span className="mchip-em">{n.emoji || "📄"}</span>
+      <ThingFace kind="note" of={n} className="mchip-em" />
       <span className="mchip-t">{n.title}</span>
     </a>
   );
@@ -177,13 +177,13 @@ export function NamedChip({ x, thread = null }: { x: NamedPick; thread?: string 
 export function chipHtml(x: NamedPick): string {
   if (x.thread) return `<span class="mchip mchip--thread" data-ref="thread:${esc(x.thread.id)}"${x.thread.agent ? ` style="${hueCss(x.thread.agent)}"` : ""} title="${escAttr(threadChipTip(x.thread))}" contenteditable="false">${iconHtml("comment")}<span class="mchip-t">${esc(threadChipText(x.thread))}</span></span>`;
   if (x.agent) return `<span class="mchip mchip--agent" data-ref="agent:${esc(x.agent.id)}" style="${hueCss(x.agent.id)}" title="${escAttr(agentChipTip(x.agent))}" contenteditable="false">${iconHtml("bot")}<span class="mchip-t">${esc(agentChipText(x.agent))}</span></span>`;
-  if (x.note) return `<span class="mchip mchip--note" data-ref="note:${esc(x.note.id)}" title="${escAttr(`The note ${x.note.title}`)}" contenteditable="false"><span class="mchip-em">${esc(x.note.emoji || "📄")}</span><span class="mchip-t">${esc(x.note.title)}</span></span>`;
+  if (x.note) return `<span class="mchip mchip--note" data-ref="note:${esc(x.note.id)}" title="${escAttr(`The note ${x.note.title}`)}" contenteditable="false">${faceHtml("note", x.note, "mchip-em")}<span class="mchip-t">${esc(x.note.title)}</span></span>`;
   if (x.ws) return `<span class="mchip mchip--ws" data-ref="ws:${esc(x.ws.id)}" title="${escAttr(`The workspace ${x.ws.name}\n${wsWhere(x.ws)}`)}" contenteditable="false">${iconHtml(x.ws.repo ? "repo" : "folder")}<span class="mchip-t">${esc(x.ws.name)}</span></span>`;
   if (x.task) return `<span class="mchip mchip--task${x.task.done ? " is-done" : ""}" data-ref="task:${esc(x.task.id)}" title="${escAttr(`The task ${x.task.text}${x.task.done ? " (done)" : ""}`)}" contenteditable="false">${iconHtml("tasks")}<span class="mchip-t">${esc(x.task.text)}</span></span>`;
-  if (x.group) return `<span class="mchip mchip--group" data-ref="group:${esc(x.group.id)}" style="${groupCss(x.group)}" title="${escAttr(`The group ${x.group.name}`)}" contenteditable="false"><span class="mchip-em">${esc(x.group.emoji || "👥")}</span><span class="mchip-t">${esc(x.group.name)}</span></span>`;
+  if (x.group) return `<span class="mchip mchip--group" data-ref="group:${esc(x.group.id)}" style="${groupCss(x.group)}" title="${escAttr(`The group ${x.group.name}`)}" contenteditable="false">${faceHtml("group", x.group, "mchip-em")}<span class="mchip-t">${esc(x.group.name)}</span></span>`;
   const n: Named = { p: x.p, w: x.w, gone: x.gone };
   const tip = n.gone ? `No longer on ${n.p.title}` : n.w ? `${n.w.title || n.w.id} (${n.w.id}), on ${n.p.title}` : `The page ${n.p.title}`;
-  const face = n.gone ? `@${esc(n.gone)}` : `<span class="mchip-em">${esc(n.p.emoji || "📄")}</span><span class="mchip-t">${esc(n.w ? n.w.title || n.w.id : n.p.title)}</span>`;
+  const face = n.gone ? `@${esc(n.gone)}` : `${faceHtml("page", n.p, "mchip-em")}<span class="mchip-t">${esc(n.w ? n.w.title || n.w.id : n.p.title)}</span>`;
   return `<span class="mchip${n.gone ? " mchip--gone" : ""}" data-ref="${esc(mentionRef(n))}" style="${pageCss(n.p)}" title="${escAttr(tip)}" contenteditable="false">${face}</span>`;
 }
 // An agent named in a box: a chip that sends what you write to it (`to`: "thread:<id>", "agent:<id>" or "join:<id>").
@@ -444,7 +444,7 @@ export function NamedRow({ x, here, q }: { x: MentionRow; here: string | null; q
   if (note)
     return (
       <>
-        <span className="mp-k mp-k--page">{note.emoji || "📄"}</span>
+        <ThingFace kind="note" of={note} className="mp-k mp-k--page" />
         <span className="mp-t">
           <span className="mp-name">
             <Bold q={q} s={note.title} />
@@ -456,7 +456,7 @@ export function NamedRow({ x, here, q }: { x: MentionRow; here: string | null; q
   if (group)
     return (
       <>
-        <span className="mp-k mp-k--page">{group.emoji || "👥"}</span>
+        <ThingFace kind="group" of={group} className="mp-k mp-k--page" />
         <span className="mp-t">
           <span className="mp-name">
             <Bold q={q} s={group.name} />
@@ -507,7 +507,7 @@ export function NamedRow({ x, here, q }: { x: MentionRow; here: string | null; q
           <Icon name={WIDGET_ICON[w.type] || "lines"} />
         </span>
       ) : (
-        <span className="mp-k mp-k--page">{p.emoji || "📄"}</span>
+        <ThingFace kind="page" of={p} className="mp-k mp-k--page" />
       )}
       <span className="mp-t">
         <span className="mp-name">
@@ -518,7 +518,7 @@ export function NamedRow({ x, here, q }: { x: MentionRow; here: string | null; q
             <>
               {p.id === here ? null : (
                 <span className="mp-pg">
-                  {p.emoji || "📄"} {p.title}
+                  <ThingFace kind="page" of={p} inline /> {p.title}
                 </span>
               )}
               <code>{w.id}</code>

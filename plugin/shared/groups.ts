@@ -29,6 +29,7 @@
 // tells a group about its tasks with taskNews(); routes check what goes into them.
 
 import { levelOf, storedLevel } from "./visibility.ts";
+import { pictureField } from "./picture-field.ts";
 import type { Thread } from "./api.ts";
 import type { By, Group, GroupFile, GroupItem, GroupMember, GroupNote, GroupPost, GroupWip, Iso, Message, Session, State, Task } from "./types.ts";
 import { saidWith } from "./guests.ts";
@@ -66,6 +67,8 @@ export type GroupOp =
   // A page or a note (`kind`) in the group, or out of it (`remove`). `left`: the group it moved out of.
   | { t: "group.item"; gid: string; kind: "page" | "note"; id: string; title?: string; remove?: boolean; left?: string | null; by?: By | null }
   | { t: "group.archive"; gid: string; archived?: unknown }
+  // Its picture, or none (null): its emoji again.
+  | { t: "group.picture"; gid: string; picture?: unknown }
   | { t: "group.visibility"; gid: string; visibility?: unknown; show_work?: unknown }
   | { t: "group.seen"; gid?: string; post: string; upto: number }
   | { t: "group.news"; gid: string; text?: string; kind?: unknown; post?: string | null };
@@ -173,6 +176,12 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
         Object.assign(g, { brief: op.brief, brief_by: op.by || null, brief_at: now });
         ev(g.id, "brief", `${byName(state, op.by)} changed the brief. Read it again with ab_group_read.`, op.by?.post || null);
       }
+      g.updated = now;
+      break;
+    }
+    case "group.picture": {
+      if (!g) break;
+      g.picture = pictureField(op.picture);
       g.updated = now;
       break;
     }

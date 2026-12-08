@@ -1,6 +1,7 @@
 // Notes, comments, suggestions, references, and versions. Types only, which Node strips: nothing here runs.
 
 import type { By, Iso, Visibility } from "./common.ts";
+import type { Picture } from "./agents.ts";
 
 // A document a person writes in agentbook (notes.ts), with the comments on its words and the edits agents suggest.
 export interface Note {
@@ -14,6 +15,8 @@ export interface Note {
   id: string;
   title: string;
   emoji: string;
+  // A picture it shows in place of its emoji (a page's, pages.ts).
+  picture?: Picture | null;
   // The note it's inside of.
   parent: string | null;
   owner: string | null;

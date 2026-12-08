@@ -349,6 +349,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "page.restore":
       case "page.visibility":
       case "page.color":
+      case "page.picture":
       case "page.contributor":
       case "page.archive":
       case "page.post":
@@ -358,6 +359,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "note.create":
       case "note.write":
       case "note.archive":
+      case "note.picture":
       case "note.visibility":
       case "note.person":
       case "note.comment":
@@ -391,6 +393,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "group.wip":
       case "group.item":
       case "group.archive":
+      case "group.picture":
       case "group.visibility":
       case "group.seen":
       case "group.news":

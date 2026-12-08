@@ -50,6 +50,7 @@ import "./api/feed.ts";
 import "./api/workspaces.ts";
 import "./api/pages.ts";
 import "./api/notes.ts";
+import { startFaces } from "./api/faces.ts";
 import "./api/guests.ts";
 import "./api/search.ts";
 import "./api/thread-search.ts";
@@ -76,6 +77,7 @@ wirePeopleComments();
 wirePeopleSpaces();
 // What you set on threads and agents goes to your other machines' pages, once you've signed which are hubs.
 startMarks(hubsListed, pictureFromPages);
+startFaces(pictureFromPages);
 export { meshPeers, setMachine, unlinkMesh } from "./api/mesh.ts";
 
 // What a machine's changes set going, everywhere: its machine's data (core/state.ts's relay) only calls these.

@@ -19,6 +19,7 @@ import { FollowMenu } from "../agents/FollowMenu.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { WidgetBody } from "../pages/widgets.tsx";
 import { ChgSize, DiffView, PathParts } from "../thread/diff-view.tsx";
+import { ThingFace } from "../Avatar.tsx";
 
 const enc = encodeURIComponent;
 // A picture in their text, as a link to it (`![a](u)` and `![a][r]` both).
@@ -516,7 +517,7 @@ export function TheirTab({ who, tab, things, reload }: { who: Person; tab: strin
             things.pages.map((p) => (
               <li key={p.id}>
                 <a className="act-row" href={theirThingHref(who.username, p.id)}>
-                  <span className="pg-ico">{p.body.emoji || "📄"}</span>
+                  <ThingFace kind="page" of={p.body} className="pg-ico" />
                   <span>
                     <b>{p.body.title || "A page"}</b>
                     <small>

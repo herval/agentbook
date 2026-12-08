@@ -9,7 +9,7 @@ import { useLoad } from "../../lib/hooks.ts";
 import { pageHref, threadHref, useRoute } from "../../lib/route.ts";
 import { takeRows, useApp } from "../../lib/store.ts";
 import type { TaskRow, TaskSeen, Thread } from "../../lib/types.ts";
-import { Avatar, PersonAvatar } from "../../components/Avatar.tsx";
+import { Avatar, PersonAvatar, ThingFace } from "../../components/Avatar.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { Icon, type IconName } from "../../components/Icon.tsx";
 import { MenuPick } from "../../components/MenuPick.tsx";
@@ -422,7 +422,7 @@ function TaskPagesCard({ t }: { t: TaskRow }) {
             return (
               <li className="tk-thread" key={p.id}>
                 <a className="act-row" href={pageHref(p)} style={pageStyle(p)}>
-                  <span className="pg-ico">{p.emoji || "📄"}</span>
+                  <ThingFace kind="page" of={p} className="pg-ico" />
                   <span>
                     <b>{p.title}</b>
                     {why ? <small>{why}</small> : null}

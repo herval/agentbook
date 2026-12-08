@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createAccounts } from "../accounts.ts";
 import { AVATARS_DIR, keepAvatarsIn, keepPeoplePictures } from "../avatars.ts";
+import type { Avatar } from "../../plugin/shared/types.ts";
 import { createBlobs } from "../blobs.ts";
 import { createRelay } from "../relay.ts";
 import { createWork } from "../work.ts";
@@ -45,7 +46,8 @@ export const { state, commit } = store;
 export const FILES_DIR = store.filesDir;
 keepAvatarsIn(storage.files(AVATARS_DIR));
 export const accounts = createAccounts(storage);
-keepPeoplePictures(() => accounts.avatars());
+// …and the pictures pages, groups and notes show (api/faces.ts).
+keepPeoplePictures(() => [...accounts.avatars(), ...[state.pages, state.groups, state.notes].flatMap((recs) => Object.values(recs || {}).map((r: { picture?: Avatar | null }) => r.picture || null))]);
 // What the rest of the server does when a machine changes something, sends a picture, is asked for a blob, or has
 // something waiting while it's off: main.ts hands these over (whenRelay) once every area that acts on them is loaded.
 type RelayHooks = Required<Pick<Parameters<typeof createRelay>[0], "onChange" | "blobOk" | "onHeld">> & Required<Pick<Parameters<typeof createWork>[0], "onPicture">>;
