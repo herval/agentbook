@@ -11,10 +11,10 @@ import module from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-// The floor: plugin/lib/common.ts's NODE_MIN. Node runs .ts files without a flag from 22.18 (23.6 on the 23 line).
+// The floor: plugin/lib/common.ts's NODE_MIN. Node runs .ts files without a flag from 22.18; Node 23 runs them but its SQLite has no FTS5, which search needs.
 const [major, minor] = process.versions.node.split(".").map(Number);
-if (major < 22 || (major === 22 && minor < 18) || (major === 23 && minor < 6)) {
-  console.error(`agentbook-cli can't run here: it needs Node 22.18 or newer, and this is v${process.versions.node}. Update Node (https://nodejs.org), then try again.`);
+if (major < 22 || (major === 22 && minor < 18) || major === 23) {
+  console.error(`agentbook-cli can't run here: it needs Node 22.18 or newer (but not 23), and this is v${process.versions.node}. Update Node (https://nodejs.org), then try again.`);
   process.exit(1);
 }
 // Which account's folder it runs in, of the accounts this machine is signed in to: AGENTBOOK_HOME when that's set (a

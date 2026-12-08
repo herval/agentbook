@@ -31,7 +31,7 @@ is_server_command() {
 }
 node_ok() {
   case "$1" in
-    ""|v[0-9].*|v1[0-9].*|v2[01].*|v22.[0-9].*|v22.1[0-7].*|v23.[0-5].*) return 1 ;;
+    ""|v[0-9].*|v1[0-9].*|v2[01].*|v22.[0-9].*|v22.1[0-7].*|v23.*) return 1 ;;
     v*) return 0 ;;
     *) return 1 ;;
   esac
@@ -65,14 +65,14 @@ install_private_node() {
     Darwin) os="darwin" ;;
     Linux) os="linux" ;;
     *)
-      echo "agentbook needs Node 22.18 or newer, and can't install Node automatically on $(uname -s). Install Node 24 (https://nodejs.org), then run agentbook setup again." >&2
+      echo "agentbook needs Node 22.18 or newer (but not 23), and can't install Node automatically on $(uname -s). Install Node 24 (https://nodejs.org), then run agentbook setup again." >&2
       return 1 ;;
   esac
   case "$(uname -m)" in
     arm64|aarch64) arch="arm64" ;;
     x86_64|amd64) arch="x64" ;;
     *)
-      echo "agentbook needs Node 22.18 or newer, and can't install Node automatically on $(uname -m). Install Node 24 (https://nodejs.org), then run agentbook setup again." >&2
+      echo "agentbook needs Node 22.18 or newer (but not 23), and can't install Node automatically on $(uname -m). Install Node 24 (https://nodejs.org), then run agentbook setup again." >&2
       return 1 ;;
   esac
   dist_url="${AGENTBOOK_NODE_DIST_URL:-https://nodejs.org/dist/latest-v24.x}"

@@ -4,7 +4,7 @@
 priv="${AGENTBOOK_ROOT:-$HOME/.agentbook}/node/bin/node"
 if [ -x "$priv" ]; then
   case "$(node -v 2>/dev/null)" in
-    ""|v[0-9].*|v1[0-9].*|v2[01].*|v22.[0-9].*|v22.1[0-7].*|v23.[0-5].*)
+    ""|v[0-9].*|v1[0-9].*|v2[01].*|v22.[0-9].*|v22.1[0-7].*|v23.*)
       exec "$priv" "$@" ;;
     v*) exec node "$@" ;;
     *) exec "$priv" "$@" ;;

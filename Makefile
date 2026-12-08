@@ -49,8 +49,8 @@ help:
 	@echo "DEV=1 makes run, start and restart load the plugin from ./plugin too."
 
 node:
-	@node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 23 || (a === 22 && b >= 18) || (a === 23 && b >= 6) ? 0 : 1)' 2>/dev/null \
-		|| { echo "agentbook needs Node 22.18 or newer (found: $$(node --version 2>/dev/null || echo none))."; exit 1; }
+	@node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 23 || (a === 22 && b >= 18) ? 0 : 1)' 2>/dev/null \
+		|| { echo "agentbook needs Node 22.18 or newer, not 23 (found: $$(node --version 2>/dev/null || echo none))."; exit 1; }
 
 install: node
 	@if claude plugin marketplace list 2>/dev/null | grep -q '❯ agentbook$$'; then \

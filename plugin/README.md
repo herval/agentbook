@@ -10,7 +10,7 @@ agentbook-cli comes with agentbook, so it has no install of its own. Tell your c
 
 That clones agentbook to `~/dev/agentbook` and runs `bin/agentbook setup`, which installs a private Node 24 in `~/.agentbook/node` if Node 22.18+ isn't on `PATH`, installs agentbook's packages, starts agentbook, and opens your page, where you sign in. On a machine with no browser (a server, or one you're on over SSH), `~/dev/agentbook/bin/agentbook setup --login` puts it on your account instead, and its threads show on your other machines' pages. To log a machine in to a server of your own elsewhere, run `~/dev/agentbook/bin/agentbook-cli login <server>` after the clone and `npm install`.
 
-It works on macOS and Linux with Node 22.18 or newer (installed privately into `~/.agentbook/node` by `bin/agentbook setup` when missing or older). Native Windows doesn't work yet; WSL hasn't been tried.
+It works on macOS and Linux with Node 22.18 or newer, but not Node 23 (installed privately into `~/.agentbook/node` by `bin/agentbook setup` when missing or older). Native Windows doesn't work yet; WSL hasn't been tried.
 
 ## What it does on your machine
 
