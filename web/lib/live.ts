@@ -21,6 +21,9 @@ let tries = 0;
 let useWs = true; // false once a WebSocket never connected, twice
 let everOpened = false;
 let failed = 0;
+// A socket not open by then, or a sign-in check not answered by then, has failed: a network that swallows what's sent
+// (a phone waking while its VPN comes back) never says so, and the page would wait on it, reconnecting, for good.
+const ANSWER_MS = 10e3;
 // Others that want to hear the stream (a dashboard's panels): event name -> handlers.
 const listeners = new Map<string, Set<(d: unknown) => void>>();
 export function onStream(event: string, fn: (d: unknown) => void): () => void {
@@ -48,7 +51,13 @@ export function openLive() {
   const me: { close: () => void; closed?: boolean } = { close: () => ((me.closed = true), ws.close()) };
   stream = me;
   let opened = false;
+  let gone = false;
+  const slow = setTimeout(() => {
+    ws.close();
+    lost();
+  }, ANSWER_MS);
   ws.onopen = () => {
+    clearTimeout(slow);
     opened = everOpened = true;
     tries = 0;
     setApp({ conn: null });
@@ -63,29 +72,44 @@ export function openLive() {
     last = m.id;
     heard(m.event, m.data);
   };
-  ws.onclose = async (e) => {
-    if (me.closed || stream !== me) return;
+  ws.onclose = (e) => lost(e.code);
+  async function lost(code?: number) {
+    if (gone || me.closed || stream !== me) return;
+    gone = true;
+    clearTimeout(slow);
     // Signed out (elsewhere, or the sign-in expired): no more reconnecting; the sign-in page.
-    if (e.code === 4401) return signedOut();
+    if (code === 4401) return signedOut();
     setApp({ conn: "reconnecting" });
     if (!everOpened && !opened && ++failed >= 2) {
       useWs = false;
       return openLive();
     }
     // While the server is down (restarting) this can't be asked: try again as for any close.
-    const who = await getJSON<AuthMe>("/api/auth/me").catch(() => null);
+    const who = await getJSON<AuthMe>("/api/auth/me", { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => null);
+    if (stream !== me) return;
     if (who && !who.user) return signedOut();
     if (who?.user) setApp({ auth: who, me: who.user });
     setTimeout(() => stream === me && openLive(), Math.min(5000, 250 * 2 ** tries++));
-  };
+  }
 }
+// Back on screen (a phone unlocked, its tab picked again) or back online, a stream that's down tries again now, not
+// after its backoff or a check sent while the phone slept. A page back from the back-forward cache opens it again even
+// if it looks up: its socket was closed while the page was put away, and whether it said so isn't certain.
+function retryNow(always = false) {
+  if (!stream || (!always && !getApp().conn) || document.visibilityState === "hidden") return;
+  tries = 0;
+  openLive();
+}
+document.addEventListener("visibilitychange", () => retryNow());
+window.addEventListener("online", () => retryNow());
+window.addEventListener("pageshow", (e) => e.persisted && retryNow(true));
 function openEventStream() {
   const es = new EventSource(`/api/live?live=${encodeURIComponent(LIVE_ID)}`);
   stream = es;
   es.onopen = () => setApp({ conn: null });
   es.onerror = async () => {
     setApp({ conn: "reconnecting" });
-    const who = await getJSON<AuthMe>("/api/auth/me").catch(() => null);
+    const who = await getJSON<AuthMe>("/api/auth/me", { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => null);
     if (who && !who.user) signedOut();
     else if (who?.user) setApp({ auth: who, me: who.user });
   };
