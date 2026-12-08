@@ -296,6 +296,10 @@ export class StoreTables {
   }
   // Whether an op about a file is in its log after `seq`: the one that made it (`f<seq>`, or one with its id) or
   // the one that said its server has its bytes.
+  // Whether a file of this store's names these bytes by their sha256, as its rows were last written.
+  namesBlob(sha: string): boolean {
+    return !!this.#q("select 1 from files where scope = ? and json_extract(data, '$.blob') = ? limit 1").get(this.#scope, sha);
+  }
   fileOpAfter(seq: number, fid: string): boolean {
     return !!this.#q(`select 1 from events where scope = ? and seq > ? and (
       (json_extract(op, '$.t') = 'file.blob' and json_extract(op, '$.fid') = ?)

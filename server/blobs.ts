@@ -91,5 +91,8 @@ export function createBlobs({ storage, files }: { storage: Storage; files: Files
   }
   // Whether `who` (a person's id, or `device:<id>` for a machine) is on record as having sent these bytes.
   const sentBy = (sha: string, who: string): boolean => SHA.test(String(sha)) && tables.sentBy(String(sha), who);
-  return { put, putFile, incoming: () => files.incoming(), size: (sha: string) => (has(sha) ? files.stat(sha)?.size ?? null : null), upload, uploadOf, uploadsWith, theirs, sentBy, ref, read, has, file, forget, forgetDevices, remove: (sha: string) => has(sha) && files.remove(sha) };
+  // Whether no machine is on record as having sent these bytes: kept before machines were (only their person, if
+  // anyone), so which machine sent them isn't known.
+  const noMachineOnRecord = (sha: string): boolean => SHA.test(String(sha)) && !tables.sentByAnotherMachine(String(sha), []);
+  return { put, putFile, incoming: () => files.incoming(), size: (sha: string) => (has(sha) ? files.stat(sha)?.size ?? null : null), upload, uploadOf, uploadsWith, theirs, sentBy, noMachineOnRecord, ref, read, has, file, forget, forgetDevices, remove: (sha: string) => has(sha) && files.remove(sha) };
 }
