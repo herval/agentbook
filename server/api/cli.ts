@@ -268,9 +268,12 @@ route("GET", "/api/cli/blobs/:id", (req, res, { params }) => {
   // spoke, a group it has a thread in, as group.sync sends it only those.
   const spoke = spokeAsking(D);
   const inGroup = (sha: string) => (spoke ? state.group_files.some((v) => v.sha === sha && Object.entries(state.group_posts).some(([post, gp]) => gp.group === v.group && postRef(post)?.D === D)) : groupBlobOf(sha, ownerOf(D)?.id));
-  // Or bytes this machine sent itself, for a hub that hasn't got them, once its own copy went (file-keep.ts).
+  // Or bytes this machine sent itself, for a hub that hasn't got them, once its own copy went (file-keep.ts). Bytes kept
+  // before machines were on record as their senders are its own if a file of its own names them: without that, a
+  // machine's files from then never reached a hub once its copy went.
   const sha = /^[0-9a-f]{64}$/.test(params.id) ? params.id : null;
-  const buf = u && u.owner === ownerOf(D)?.id ? blobs.read(u.sha) : sha && (blobs.sentBy(sha, `device:${D.id}`) || inGroup(sha)) ? blobs.read(sha) : null;
+  const own = (x: string) => blobs.sentBy(x, `device:${D.id}`) || (blobs.noMachineOnRecord(x) && blobs.theirs(x, ownerOf(D)?.id) && (D.store.state.files.some((f) => f.blob === x) || D.store.tables.namesBlob(x)));
+  const buf = u && u.owner === ownerOf(D)?.id ? blobs.read(u.sha) : sha && (own(sha) || inGroup(sha)) ? blobs.read(sha) : null;
   if (!buf) return fail(res, 404, "No such file");
   res.writeHead(200, { "content-type": "application/octet-stream", "content-length": buf.length, "cache-control": "no-store" });
   res.end(buf);

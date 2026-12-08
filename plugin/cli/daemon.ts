@@ -2872,7 +2872,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   // Files a month old that its server has go from here (file-keep.ts): a minute after it connects, and every few
   // hours after that.
-  const fileKeep = createFileKeep({ store, blobPut, hubsHave, log });
+  const fileKeep = createFileKeep({ store, blobPut, hubsHave, everyPageKeepsBytes, log });
+  // A linked page that isn't a hub (no hubs signed yet) gets threads without their files' bytes, and asks this machine.
+  function everyPageKeepsBytes() {
+    return peerUplinks().every((u) => u === uplink || u.status?.().bytes_whole !== undefined);
+  }
   // Whether every hub this machine sends bytes to has a file's: it took the ops about it (which go only after their
   // bytes), and every file this machine had when it last connected. One that's off, or behind, keeps the copy here.
   function hubsHave(f: { id: string }) {

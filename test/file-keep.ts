@@ -79,6 +79,26 @@ try {
   store.setAcked(store.state.seq);
   const r = await keep.sweep();
   check(here(offline) && r.sent === 0 && !store.state.files.find((x) => x.id === offline.id)?.blob, "a server out of reach takes nothing, and the file stays");
+  reachable = true;
+
+  // A copy of one its agent made, or of one its driver keeps itself (OpenClaw's), goes as soon as its server and every
+  // hub have it, once every page this machine sends threads to keeps their bytes. One someone sent stays its month:
+  // its agent was handed this copy's path.
+  const made = file("agent-made", { days: 2, blob: true });
+  const sent = file("sent-to-agent", { days: 2, blob: true, fid: "u_def456" });
+  const tb = Buffer.from("openclaw's clip ".repeat(50));
+  fs.writeFileSync(path.join(FILES, "openclaw-clip"), tb);
+  const theirs = store.commit({ t: "file.add", post: "s1", from: "human", name: "clip.mp4", size: tb.length, stored: "openclaw-clip", remote: { source: "/gateway/clip.mp4", seq: null, type: "video", title: "clip.mp4" }, blob: sha(tb) });
+  store.state.files.find((x) => x.id === theirs.fid).at = new Date(Date.now() - 2 * DAY).toISOString();
+  const theirsHere = () => fs.existsSync(path.join(FILES, "openclaw-clip"));
+  store.setAcked(store.state.seq);
+  await createFileKeep({ store, blobPut, everyPageKeepsBytes: () => false }).sweep();
+  check(here(made) && theirsHere(), "while a linked page that isn't a hub opens files by asking this machine, a 2-day-old agent's copy stays");
+  await createFileKeep({ store, blobPut, everyPageKeepsBytes: () => true, hubsHave: () => false }).sweep();
+  check(here(made) && theirsHere(), "and while a hub lacks it");
+  const early = await createFileKeep({ store, blobPut, everyPageKeepsBytes: () => true }).sweep();
+  check(!here(made) && !theirsHere() && early.kept >= 2, "once every page keeps bytes and every hub has it, the copy of one its agent made goes, and of one OpenClaw keeps");
+  check(here(sent), "one someone sent its agent stays until it's a month old");
 } catch (e) {
   check(false, `crashed: ${e.stack}`);
 } finally {

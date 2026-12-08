@@ -300,6 +300,26 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     const bobFetches = await fetch(`${BASE}/api/cli/blobs/${aliceSha}`, { headers: { authorization: `Bearer ${bm.token}` } });
     check(bobFetches.status === 404, `bob's machine can't fetch bytes alice's machine sent by their sha256 (${bobFetches.status})`);
 
+    // Bytes kept before machines were on record as their senders (only their person is, as for one sent from the page):
+    // her machine fetches them back once a file of its own names them, for a hub that lacks them. Not before, not her
+    // other machine for bytes her first one is on record as sending, and not bob's machine, even naming them.
+    {
+      const old = Buffer.from("SECRETA-bytes: a video from before machines were on record");
+      const oldSha = crypto.createHash("sha256").update(old).digest("hex");
+      await fetch(`${BASE}/api/upload?draft=1&name=old.mp4`, { method: "POST", headers: { cookie: jar.alice, "content-type": "application/octet-stream" }, body: old });
+      const fetchAs = (m: { token: string }, sha: string) => fetch(`${BASE}/api/cli/blobs/${sha}`, { headers: { authorization: `Bearer ${m.token}` } });
+      const unnamed = await fetchAs(am, oldSha);
+      await am.ops([["file.add", { fid: "f-old", post: "a-thread", from: "agent", name: "old.mp4", size: old.length, blob: oldSha }]]);
+      const named = await fetchAs(am, oldSha);
+      const got = Buffer.from(await named.arrayBuffer());
+      check(unnamed.status === 404 && named.status === 200 && got.equals(old), `her machine fetches bytes from before machines were on record once a file of its own names them (${unnamed.status}, then ${named.status})`);
+      await bm.ops([["file.add", { fid: "f-hers", post: "b-thread", from: "agent", name: "old.mp4", size: old.length, blob: oldSha }]]);
+      check((await fetchAs(bm, oldSha)).status === 404, "bob's machine can't, even naming them in a file of his");
+      const am2 = await machine("alice", "alicemac2");
+      await am2.ops([["agent.hello", { agent: "claude", agent_name: "Claude", kind: "claude-code" }], hello("a2-thread", "lark", "her other machine's thread"), ["file.add", { fid: "f-a2", post: "a2-thread", from: "agent", name: "letter.txt", size: 31, blob: aliceSha }]]);
+      check((await fetchAs(am2, aliceSha)).status === 404, "nor can her other machine fetch bytes her first one is on record as sending, naming them");
+    }
+
     // His bytes, and hers, named on his thread by their sha256: a step's picture each, his agent's avatar, his group's file.
     const bobSha = await bm.put(Buffer.from("bob's own screenshot"));
     await bm.ops([
