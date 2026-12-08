@@ -1,5 +1,5 @@
-// Records travel page to page (design/hubs-and-spokes.md): the pages (dashboards too), notes, groups, routines, tasks
-// and workspaces on this page go to the pages of your other machines, as threads do. Each record belongs to one machine
+// Records travel page to page (design/hubs-and-spokes.md): the pages (dashboards too), notes, groups, routines, tasks,
+// workspaces, and posts on the feed with the keys that post them, on this page go to the pages of your other machines, as threads do. Each record belongs to one machine
 // (core/machines.ts), and goes to every hub's page, and to its own machine's page when that's another one: a spoke's
 // page gets its own records and no other machine's, and a hub's gets them all.
 //
@@ -48,7 +48,7 @@ import { commit, log, state, store } from "./core/state.ts";
 import { idHere, ownMachine, recordMachine, refOf, type Ref } from "./core/machines.ts";
 
 export const RECORDS_PATH = "/api/cli/mesh/records";
-const KINDS: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks", "workspaces", "talks", "thread_guests", "thread_marks"];
+const KINDS: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks", "workspaces", "talks", "thread_guests", "thread_marks", "feed_posts", "feed_sources"];
 // What a page takes, as it says: the kinds of record, a group's threads with it, and the ids a page or a note names
 // and a record's rows name, by their machines (`refs_all`: one that says so for the first time had taken those as
 // they were, another machine's "claude" as its own, so it's sent every record again and puts them right). One that
@@ -113,6 +113,12 @@ const IDS: Partial<Record<RecordKind, (r: Obj, f: (id: string) => string) => voi
     each(t.posts, "post", f);
     each(t.sent, "post", f);
     each(t.sent, "launch", f);
+  },
+  // A post on the feed: who posted it, who picked, who replied (an agent's thread; a person or a key names none).
+  feed_posts: (p, f) => {
+    by(p.by, f);
+    by((p.picked as Obj | null)?.by, f);
+    byEach(p.said, f);
   },
   thread_guests: (g, f) => ["host", "agent", "launch", "post"].forEach((k) => !(k === "host" && isTalkId(g.host)) && at(g, k, f)),
 };

@@ -106,6 +106,9 @@ export interface FeedPost {
   // How many times it changed after it was made.
   edits: number;
   rev: number;
+  // The machine it belongs to, and when it last changed: it travels between your hubs (server/records.ts).
+  machine?: string | null;
+  changed?: string;
 }
 // A key a person made for something to post on their feed with: its name ("Sentry watcher"), never the key itself,
 // only its hash. `muted`: its posts are kept off the feed until it's unmuted. `per_hour`: how many posts it may make an
@@ -122,6 +125,9 @@ export interface FeedSource {
   created: Iso;
   used: Iso | null;
   removed?: boolean;
+  // The machine it belongs to, and when it last changed: it travels between your hubs (server/records.ts).
+  machine?: string | null;
+  changed?: string;
 }
 
 // The fields a poster sets, each one it gives replacing what the post had.

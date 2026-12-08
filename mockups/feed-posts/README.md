@@ -35,4 +35,4 @@ A card on the feed that isn't a thread's turn: something an agent or a tool says
 
 ## Built
 
-One tool (`ab_feed_post`, with `ab_feed_read`), one key per source, quiet posts folding by source: see docs/agent-tools.md, "Posts on the feed". Not built yet: images uploaded by a key (it gives https URLs), posts copied between hubs, and a webhook back to a key's source (it reads picks and replies with `ab_feed_read`).
+One tool (`ab_feed_post`, with `ab_feed_read`), one key per source, quiet posts folding by source: see docs/agent-tools.md, "Posts on the feed". Not built yet: images uploaded by a key (it gives https URLs), and a webhook back to a key's source (it reads picks and replies with `ab_feed_read`).

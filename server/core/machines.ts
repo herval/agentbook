@@ -120,6 +120,11 @@ function makerOf(op: Op): Maker | null {
       return state.routines?.[op.rid] ? null : { post: op.thread || op.by?.post || null, agent: op.agent || op.by?.agent || null };
     case "task.add":
       return { post: op.posts?.[0]?.post || op.sent?.find((s) => s.post)?.post || null, agent: op.agent || null };
+    // A post: its agent's machine; a key's (a source), the page it was posted to. A key: the page it was made on.
+    case "fpost.put":
+      return state.feed_posts?.[op.fid] ? null : { post: op.by?.post || null, agent: op.by?.agent || null };
+    case "fsource.put":
+      return state.feed_sources?.[op.sid] ? null : {};
   }
   return null;
 }

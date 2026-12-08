@@ -246,6 +246,23 @@ try {
   check(records.take([ticked], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && taken.includes("tasks/b-issue"), `a task ticked on beta's page is heard as taken (${taken})`);
   taken.length = 0;
   check(records.take([ticked], { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && !taken.length, "the same copy again isn't");
+
+  // ---------- posts on the feed, and the keys that post them ----------
+  // A key made here, and a post with it: both this machine's, both go; a pick on another hub comes back, later wins.
+  commit({ t: "fsource.put", sid: "src1", owner: "u1", name: "nightly build", hash: "h".repeat(64), hint: "abk_xxxx", per_hour: 20 });
+  commit({ t: "fpost.put", fid: "fp1", owner: "u1", by: { source: "src1" }, key: "build", fields: { title: "Nightly build", buttons: [{ label: "Ship", value: "ship" }] } });
+  check(state.feed_sources.src1?.machine === ME && state.feed_posts.fp1?.machine === ME, `a key and its post are this machine's (${state.feed_sources.src1?.machine}, ${state.feed_posts.fp1?.machine})`);
+  says = ALL;
+  const posted = await send();
+  check(posted.some((r) => r.kind === "feed_sources" && r.id === "src1") && posted.some((r) => r.kind === "feed_posts" && r.id === "fp1" && r.record?.title === "Nightly build"), `the key and the post go to the other hub (${posted.map((r) => `${r.kind}/${r.id}`)})`);
+  check(!JSON.stringify(posted).includes("abk_") || posted.every((r) => r.kind !== "feed_sources" || !("key" in (r.record || {}))), "a key goes as its hash, never itself");
+  const picked = { kind: "feed_posts", id: "fp1", record: { ...state.feed_posts.fp1, picked: { value: "ship", label: "Ship", by: { user: "u1" }, at: new Date().toISOString() }, changed: new Date(Date.now() + 400e3).toISOString() }, rows: {} };
+  check(records.take([picked], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && state.feed_posts.fp1.picked?.value === "ship", "a pick made on beta's page comes back");
+  // An agent's post on beta: beta's, named by its thread there.
+  const betaPost = { kind: "feed_posts", id: "fp2", record: { id: "fp2", key: "deploy", owner: "u1", by: { agent: "claude", post: "post-b" }, group: null, title: "Rolled out", text: "", state: "done", progress: null, steps: [], facts: [], blocks: [], images: [], link: null, tone: null, buttons: [], picked: null, replies: false, said: [], notify: "feed", pin_until: null, created: "2026-03-01T00:00:00.000Z", updated: "2026-03-01T00:00:00.000Z", moved: "2026-03-01T00:00:00.000Z", edits: 0, rev: 1, machine: PEER.machine, changed: "2026-03-01T00:00:00.000Z" }, rows: {}, refs: { "post-b": { machine: PEER.machine, local: "post-b" }, claude: { machine: PEER.machine, local: "claude" } } };
+  check(records.take([betaPost], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && state.feed_posts.fp2?.title === "Rolled out", "beta's agent's post is taken");
+  const spokePost = { ...betaPost, id: "fp3", record: { ...betaPost.record, id: "fp3", machine: PEER.machine } };
+  check(records.take([spokePost], { machine: "m-gamma", hub: false, kinds: ALL }) === 0 && !state.feed_posts.fp3, "a spoke can't hand on another machine's post");
 } finally {
   fs.rmSync(BASE, { recursive: true, force: true });
 }

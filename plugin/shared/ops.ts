@@ -212,7 +212,7 @@ export type FollowOp =
 type CloudPatch = { [K in "v" | "image" | "secrets" | "setting" | "setup_error" | "updating" | "gone" | "login"]?: MachineCloud[K] | false | null };
 
 // The records that belong to a machine, by their part of the state.
-export type RecordKind = "pages" | "tasks" | "notes" | "routines" | "groups" | "workspaces" | "talks" | "thread_guests" | "thread_marks";
+export type RecordKind = "pages" | "tasks" | "notes" | "routines" | "groups" | "workspaces" | "talks" | "thread_guests" | "thread_marks" | "feed_posts" | "feed_sources";
 // The rows that hang off them.
 export type RecordRows = "page_versions" | "note_versions" | "routine_code" | "routine_runs" | "group_notes" | "group_files" | "group_events";
 export type ServerOp =
