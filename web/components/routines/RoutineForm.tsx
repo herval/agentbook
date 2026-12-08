@@ -3,6 +3,7 @@
 // routines store (useRoutineUi's `form`), so it stays as the page redraws.
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { post } from "../../lib/api.ts";
 import { agentName, DEFAULT_KIND, fromNow, machineOf, workspaces } from "../../lib/agents.ts";
 import { go, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
@@ -248,10 +249,10 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
     const body: Record<string, unknown> = { name: f.name.trim(), prompt: f.prompt.trim(), schedule: scheduleOfForm(f), links: f.links, thread: into || null };
     if (!into) Object.assign(body, { agent: f.agent, root: f.root.trim().replace(/^~(?=\/|$)/, data.home || "~") });
     setBusy(true);
-    const res = await fetch(f.rid ? `/api/routines/${encodeURIComponent(f.rid)}` : "/api/routines", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const out = await res.json().catch(() => ({}));
+    // post: a change your machines run only once your passkey OKs it (428) asks for it and goes again, signed.
+    const { ok, data: out } = await post<{ id?: string; name?: string; next?: string; passkey?: boolean }>(f.rid ? `/api/routines/${encodeURIComponent(f.rid)}` : "/api/routines", body, { quiet: true });
     setBusy(false);
-    if (!res.ok) return setRoutineUi({ err: out.error || `Something went wrong (HTTP ${res.status})` });
+    if (!ok) return setRoutineUi({ err: out.passkey ? "" : out.error || "Something went wrong." });
     setRoutineUi({ form: null, err: "" });
     toast(f.rid ? "Saved. Its next run uses it." : `Made ${out.name}. ${out.next ? `Its first run is ${fromNow(out.next)}.` : "It runs when you press Run."}`);
     if (f.rid || route.name === "page") bumpRoutines();

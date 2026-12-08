@@ -213,6 +213,14 @@ try {
   check(ran.status === 200, `you run it (${ran.error || "started"})`);
   const words = await until(async () => (await messages()).find((m) => (m.text || "").startsWith('This is a run of the routine "Deploy check"')), 15000);
   check(!!words && words.text.endsWith("Is the deploy done?") && /Its owner pressed Run now/.test(words.text) && /its owner's to make, and before giving up on something only they can fix/.test(words.text), "its run reaches the thread with what the laptop says of it, from the OK, and the prompt you OK'd");
+  // A change whose passkey prompt didn't go through, saved again as it was: it asks again, rather than saving it to
+  // wait while the old version keeps running.
+  const rp = `/api/routines/${encodeURIComponent(routine.final.id)}`;
+  const change = { prompt: "Is the deploy done? Check CI too." };
+  const dropped = await post(rp, change);
+  check(dropped.status === 428, "changing it asks your passkey");
+  const resaved = await signedPost(rp, change, phone);
+  check(resaved.first.status === 428 && resaved.final.status === 200 && resaved.final.live_v === 2, `saved again as it was, it asks again, and signed, it runs (${resaved.final.error || `v${resaved.final.live_v}`})`);
 
   // ---------- a second passkey, and taking it off ----------
   const laptopKey = makePasskey(-257, "Windows Hello");

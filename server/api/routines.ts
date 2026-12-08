@@ -517,8 +517,11 @@ async function ownerWritesRoutine(req: Req, res: Res, r: Routine | null) {
   if (!x) return fail(res, 400, "That routine couldn't be made.");
   // What its owner writes is OK'd as they write it: signed, when their machines keep their passkeys (the same
   // request again, with the signature, OKs the version the first one made).
+  // What they sent may be the version already waiting (a save whose passkey prompt didn't go through, saved again):
+  // that's theirs too, so it's OK'd now rather than left waiting while the old one runs.
   const c = versionOf(state, rid, x.code_v);
-  if (c && !c.ok && !c.passed && (x.code_v !== before || b.signed)) {
+  const wrote = x.kind === "agent" && ["prompt", "agent", "root", "model"].some((k) => input[k] !== undefined);
+  if (c && !c.ok && !c.passed && (x.code_v !== before || b.signed || wrote)) {
     const signed = okOr428(req, res, x, c, true, b);
     if (signed === false) return;
     commit({ t: "routine.ok", rid, v: x.code_v, use: true, by: { user }, ...(signed ? { signed } : {}) });

@@ -27,9 +27,9 @@ export function dropWatch(body: LiveWatchRequest): void {
 }
 
 // What the server answers, as `T` says of the route (`Said`, what most say, when it's not given). A failure says why
-// in a toast.
-export async function post<T extends object = Said>(url: string, body?: object): Promise<Reply<T & Said>>;
-export async function post(url: string, body?: object): Promise<Reply> {
+// in a toast, unless `quiet` (a form that shows it itself); a passkey that wouldn't sign says so in one either way.
+export async function post<T extends object = Said>(url: string, body?: object, opts?: { quiet?: boolean }): Promise<Reply<T & Said>>;
+export async function post(url: string, body?: object, { quiet = false }: { quiet?: boolean } = {}): Promise<Reply> {
   let res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
   let data: Said = await res.json().catch(() => ({}));
   // A machine of yours that keeps your passkeys takes this only signed: the server says what to sign, and it goes
@@ -50,7 +50,7 @@ export async function post(url: string, body?: object): Promise<Reply> {
   }
   if (res.status === 401) signedOut();
   // One that didn't go as you have no passkey on this page to sign it with asks you to make one.
-  else if (!res.ok && !(data.needs_passkey && askPasskeyFor(data.needs_passkey))) toast(data.error || `Something went wrong (HTTP ${res.status})`);
+  else if (!res.ok && !(data.needs_passkey && askPasskeyFor(data.needs_passkey)) && !quiet) toast(data.error || `Something went wrong (HTTP ${res.status})`);
   return { ok: res.ok, data };
 }
 
