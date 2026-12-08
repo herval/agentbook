@@ -110,8 +110,8 @@ export function createThreads(host: CoreHost, runtimes: Runtime[]) {
     host.settle(id);
     if (host.base.pending(id).length) deliver(id);
   }
-  // The MCP servers a thread has, as its runtime lists them as a turn starts: kept when they changed. One ask at a
-  // time per thread; a runtime that fails to say leaves them as they were.
+  // The MCP servers a thread has, as its runtime lists them: kept when they changed. One ask at a time per thread; a
+  // runtime that fails to say leaves them as they were.
   const listing = new Set<string>();
   async function listMcps(rt: Runtime, id: string) {
     if (!rt.mcps || listing.has(id)) return;
@@ -125,6 +125,24 @@ export function createThreads(host: CoreHost, runtimes: Runtime[]) {
       host.base.log(`${rt.id}: couldn't list ${id}'s MCP servers: ${e.message}`);
     } finally {
       listing.delete(id);
+    }
+  }
+  // Each of a runtime's agents' newest thread, asked once it's connected and again when another is newest (one seen
+  // or started), so an agent's MCP tab doesn't wait for one of its threads to start a turn. `again`: the runtime said
+  // what they have may have changed. A list changing doesn't make a thread newer.
+  const newestAsked = new Map<string, string>();
+  async function listNewest(rt: Runtime, agent?: string, again = false) {
+    if (!rt.mcps) return;
+    const newest = new Map<string, State["sessions"][string]>();
+    for (const s of Object.values(state.sessions)) {
+      if (!s.agent || (agent && s.agent !== agent) || runtimeOf(s) !== rt) continue;
+      const n = newest.get(s.agent);
+      if (!n || s.started > n.started) newest.set(s.agent, s);
+    }
+    for (const [a, s] of newest) {
+      if (!again && newestAsked.get(a) === s.id) continue;
+      newestAsked.set(a, s.id);
+      await listMcps(rt, s.id);
     }
   }
   function fact(rt: Runtime, op: FactOp) {
@@ -152,6 +170,7 @@ export function createThreads(host: CoreHost, runtimes: Runtime[]) {
         const proc = rest.proc || (prev && runtimeOfProc(prev.proc) === rt.id ? prev.proc : `${rt.info.procs[0]}:${thread}`);
         const agent = rest.agent || prev?.agent;
         const g = rest.cwd && rest.root === undefined ? host.base.gitInfo(rest.cwd) : null;
+        if (!prev && agent) queueMicrotask(() => void listNewest(rt, agent));
         return host.commit({
           t: "session.hello",
           ...rest,
@@ -198,6 +217,8 @@ export function createThreads(host: CoreHost, runtimes: Runtime[]) {
         return host.commit({ t: "session.gone", post: e.thread, ...(e.reason !== undefined ? { reason: e.reason } : {}), ...(e.ended ? { ended: e.ended } : {}) });
       case "fact":
         return fact(rt, e.op);
+      case "mcps":
+        return void listNewest(rt, undefined, true);
     }
   }
 
@@ -205,12 +226,16 @@ export function createThreads(host: CoreHost, runtimes: Runtime[]) {
 
   const contextOf = (rt: Runtime): RuntimeContext => ({ ...host.base, emit: (e) => emit(rt, e), echo, echoed: isEcho, deliver: (id) => void deliver(id) });
   function connect() {
-    for (const rt of runtimes) rt.connect(contextOf(rt));
+    for (const rt of runtimes) {
+      rt.connect(contextOf(rt));
+      void listNewest(rt);
+    }
   }
   function add(rt: Runtime) {
     runtimes.push(rt);
     if (!byId.has(rt.id)) byId.set(rt.id, rt);
     rt.connect(contextOf(rt));
+    void listNewest(rt);
   }
   function remove(rt: Runtime) {
     const i = runtimes.indexOf(rt);

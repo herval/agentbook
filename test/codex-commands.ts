@@ -93,6 +93,9 @@ try {
   check(calls("model/list").length >= 3, "temporary startup catalog failures recover without a restart or a 30-minute wait");
   const bootCalls = codexLog();
   check(bootCalls.findIndex((e) => e.method === "model/list") > bootCalls.findIndex((e) => e.method === "initialized"), "an account event during the handshake waits for initialization before listing models");
+  // Its agent's MCP tab before any of its threads starts a turn: its newest thread's servers, asked as it's first seen.
+  const early = await until(async () => (await get("/api/agents/codex")).mcps?.find((m) => m.key === "linear"));
+  check(early?.state === "auth" && !calls("turn/start").length, "its agent's MCP tab fills before any turn starts");
 
   // ---------- the / list ----------
   const listed = await get("/api/sessions/th-live/commands");

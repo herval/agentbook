@@ -450,6 +450,7 @@ export function createOpenClaw(): Runtime {
       const has = new Set(r?.tools || []);
       tools = { installed: true, version: r?.plugin || null, missing: offered.map((t) => t.name).filter((n) => !has.has(n)) };
       if (tools.missing.length) log(`openclaw: agentbook's plugin on the gateway is ${tools.version}, without ${tools.missing.join(", ")}: install it again from ${PLUGIN_DIR}`);
+      ctx.emit({ e: "mcps" });
     } catch (e) {
       tools = /unknown method/i.test(e.message) ? { installed: false } : { installed: null, error: e.message };
     }

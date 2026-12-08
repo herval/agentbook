@@ -119,6 +119,9 @@ export type RuntimeEvent =
   | ({ e: "thread"; thread: string } & Partial<Omit<HelloOp, "t" | "session_id">>)
   // Its turn began: a thread that was done is back first.
   | { e: "turn.start"; thread: string; text?: string }
+  // What its threads have from MCP may have changed (it learned agentbook's tools are there): the core asks `mcps`
+  // again for each of its agents' newest thread.
+  | { e: "mcps" }
   // Its turn ended: its state (idle, or waiting on you), what it's on, the error that ended it. Prompts still open on
   // it were settled in its own app, so they close; what was held for it goes.
   | { e: "turn.end"; thread: string; state?: "idle" | "waiting"; text?: string; failed?: string | null }
@@ -321,9 +324,10 @@ export interface Runtime {
   fork?: { side(req: SideRequest): Promise<{ id: string }>; refuse?(s: Session): string | null };
   // Its agents' models, and why a thread's model can't be switched from here, or null.
   models?: { list(agent?: string): Models | null; refuse?(s: Session): string | null };
-  // The MCP servers a thread has (shared/mcps.ts), as its caps.mcps says it knows them: the core asks as each of its
-  // turns starts, and keeps them on the thread when they changed. Null when it can't say now (left as they were).
-  // Claude Code's come from its transcript instead, as they change (claude-code/follow.ts).
+  // The MCP servers a thread has (shared/mcps.ts), as its caps.mcps says it knows them: the core asks for each of its
+  // agents' newest thread once it's connected (and again on `{ e: "mcps" }`), then as each turn starts, and keeps
+  // them on the thread when they changed. Null when it can't say now (left as they were). Claude Code's come from its
+  // transcript instead, as they change (claude-code/follow.ts).
   mcps?(thread: string): Promise<McpServerSeen[] | null> | McpServerSeen[] | null;
   // Per-agent supported modes for runtimes whose modes are discovered dynamically (generic ACP).
   modes?(): Mode[] | null;

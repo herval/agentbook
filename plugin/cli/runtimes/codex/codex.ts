@@ -840,6 +840,8 @@ export function createCodex(): Runtime {
     return { name: m.name, key: mcpKey(m.name), tools: state === "on" ? tools : 0, state, ...(state === "failed" ? { error: short(why || "It couldn't connect.", 300) } : {}) };
   }
   async function mcps(id: string): Promise<McpServerSeen[] | null> {
+    if (!enabled) return null;
+    await connect();
     const loaded = !!threads.get(id)?.subscribed;
     if (!loaded && mcpListed && Date.now() - mcpListed.at < 60e3) return mcpListed.list;
     const all: CodexMcpStatus[] = [];
