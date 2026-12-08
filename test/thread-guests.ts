@@ -108,7 +108,7 @@ try {
   const call = calls.findLast((c) => c.args.some((a) => /migration look safe/.test(a)));
   const prompt = call?.args.find((a) => /migration look safe/.test(a)) || "";
   check(call && fs.realpathSync(call.cwd) === fs.realpathSync(project), `it works in the thread's folder (${call?.cwd})`);
-  check(prompt.startsWith("@Claude does the migration look safe") && /brought you into their thread .* \(swallow, Claude\)/.test(prompt) && /You're a guest there/.test(prompt) && /Done: each message on a card/.test(prompt) && /never commit, stash or reset there/.test(prompt), "it's told what you wrote, then the thread it's in, what was said there, and how to work beside its agent");
+  check(prompt.startsWith("@Claude does the migration look safe") && /brought you into their thread .* \(swallow, Claude\)/.test(prompt) && /You're a guest there/.test(prompt) && /Done: each message on a card/.test(prompt) && /don't commit, stash or reset there without asking .* first/.test(prompt), "it's told what you wrote, then the thread it's in, what was said there, and how to work beside its agent");
   let detail = await owner.get("/api/sessions/sess-host");
   check(detail.guests?.length === 1 && detail.guests[0].effective === "starting", "the thread lists it while it starts");
   const startingFeed = await owner.get("/api/q/feed?filter=all&n=100");

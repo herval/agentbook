@@ -175,9 +175,9 @@ function guestBrief(p: PostRef, known, user, place) {
   const its = where ? `${p.s.label} works in ${where}${p.s.branch ? `, on branch ${p.s.branch}` : ""}${place.how === "same" ? "" : `, on ${p.D.name}`}` : null;
   const works =
     place.how === "same"
-      ? `${its}, and so do you: read anything, change files only when ${person} asks you to, and never commit, stash or reset there.`
+      ? `${its}, and so do you: read anything, change files only when ${person} asks you to, and don't commit, stash or reset there without asking ${person} first: it's ${p.s.label}'s work in progress, and ${person}'s yes is what makes it yours to change.`
       : place.how === "checkout"
-        ? `${its}. You work on ${known.D.name}, in ${place.root}: that machine's checkout of the same workspace, as it stands there. It can be on another branch, and has nothing ${p.s.label} hasn't pushed. Read anything, change files only when ${person} asks you to, and never commit, stash or reset there.`
+        ? `${its}. You work on ${known.D.name}, in ${place.root}: that machine's checkout of the same workspace, as it stands there. It can be on another branch, and has nothing ${p.s.label} hasn't pushed. Read anything, change files only when ${person} asks you to, and don't commit, stash or reset there without asking ${person} first: it's ${p.s.label}'s work in progress, and ${person}'s yes is what makes it yours to change.`
         : place.how === "own"
           ? `${its ? `${its}. ` : ""}You work in a folder of this thread's own on ${known.D.name}, with nothing of ${person}'s in it: what's said in the thread is what you have to go on.`
           : `${its ? `${its}. ` : ""}You have no folder there, and can't read its files: what's said in the thread is what you have to go on.`;
