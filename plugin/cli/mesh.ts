@@ -239,7 +239,7 @@ export function createCliMesh({ home, peers, machine, log, owner, hubs = null }:
       started = true;
       acct = createAccountList({ home, login, log, unlinked: unlinkedHere });
       irohServe(serve);
-      iroh = await startIroh({ key: login.key, admit: acct.admit, log, relay: login.relay });
+      iroh = await startIroh({ key: login.key, admit: acct.admit, log, relay: login.relay, restarted: () => meshChanged.emit("changed") });
       if (!iroh) log(`mesh: this machine links to none of your pages: ${irohWhy() || "iroh isn't up here"}`);
       else meshChanged.emit("changed");
       const again = () =>

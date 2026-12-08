@@ -39,6 +39,8 @@ const DIAL_MS = Number(process.env.AGENTBOOK_IROH_DIAL_MS || 10e3);
 // A read on a stream can't be called off (iroh-ffi #294, #309): a call that went unanswered leaves one waiting. After
 // this many on one connection, it's closed (which ends them) and the next call dials again.
 const UNANSWERED_MAX = 3;
+// How often an endpoint is looked at, in case it stopped with nothing else saying so (makeIroh).
+const WATCH_MS = 10e3;
 
 export type IrohHow = { mode: "off" } | { mode: "local"; dir: string } | { mode: "relay"; relay: string };
 // `relay`: the sign-in relay this machine logged in through, whose address is its iroh relay's too.
@@ -103,7 +105,8 @@ const text = (s: string) => Array.from(Buffer.from(s));
 // Starts this machine's endpoint, with its login key ({ x, d }: Ed25519, as a JWK has it). `admit(key)`: whether a
 // machine connecting here with that key is let in (one on the account); any other is closed before a stream is read.
 // -> the endpoint, or null when there's none (AGENTBOOK_IROH=0, or iroh isn't installed: irohWhy says).
-export function startIroh(o: { key: { x: string; d: string }; admit: (key: string) => Promise<boolean>; log: (line: string) => void; relay: string }): Promise<IrohNode | null> {
+// `restarted`: told once the endpoint, having stopped on its own, is up again (makeIroh).
+export function startIroh(o: { key: { x: string; d: string }; admit: (key: string) => Promise<boolean>; log: (line: string) => void; relay: string; restarted?: () => void }): Promise<IrohNode | null> {
   if (held.node) return Promise.resolve(held.node);
   const how = irohHow(o.relay);
   if (how.mode === "off") return Promise.resolve(null);
@@ -125,8 +128,10 @@ export function startIroh(o: { key: { x: string; d: string }; admit: (key: strin
 }
 
 // An endpoint, as startIroh makes this process's (a test makes several). `serve`: what takes the streams other
-// machines open (the page's HTTP server, as irohServe said, unless given). Throws why it can't.
-export async function makeIroh({ key, admit, log, serve, how }: { key: { x: string; d: string }; admit: (key: string) => Promise<boolean>; log: (line: string) => void; serve?: (s: IrohSocket) => void; how: IrohHow }): Promise<IrohNode> {
+// machines open (the page's HTTP server, as irohServe said, unless given). `restarted`: told once an endpoint that
+// stopped on its own is up again. `bound`: each endpoint as it's bound (a test stops one, as iroh can). Throws why it
+// can't.
+export async function makeIroh({ key, admit, log, serve, how, restarted, bound }: { key: { x: string; d: string }; admit: (key: string) => Promise<boolean>; log: (line: string) => void; serve?: (s: IrohSocket) => void; how: IrohHow; restarted?: () => void; bound?: (ep: Endpoint) => void }): Promise<IrohNode> {
   if (how.mode === "off") throw new Error("iroh is off here (AGENTBOOK_IROH=0)");
   let iroh: Iroh;
   try {
@@ -137,26 +142,41 @@ export async function makeIroh({ key, admit, log, serve, how }: { key: { x: stri
     log(`iroh: couldn't load @number0/iroh (${String(e.code || e.message).slice(0, 120)})`);
     throw new Error("iroh isn't installed here (npm install)");
   }
-  let ep: Endpoint;
-  try {
-    const b = iroh.Endpoint.builder();
-    iroh.presetMinimal(b);
-    b.secretKey(bytes(key.d));
-    b.alpns([text(ALPN)]);
-    if (how.mode === "local") {
-      b.relayMode(iroh.RelayMode.disabled());
-      b.bindAddr("127.0.0.1:0");
-    } else b.relayMode(iroh.RelayMode.customFromUrls([how.relay]));
-    ep = await b.bind();
-  } catch (e) {
-    throw new Error(`iroh wouldn't start here (${e.message})`);
+  // This machine's endpoint, with its key. One can stop on its own, inside iroh, with nothing here closing it (it did
+  // under load in test/hubs.ts: "endpoint driver future was dropped", then "endpoint stopping" for every dial); it's
+  // then bound again, with the same key, in its place (died), rather than leaving this machine off every other until
+  // it starts again.
+  async function bind(): Promise<Endpoint> {
+    let e: Endpoint;
+    try {
+      const b = iroh.Endpoint.builder();
+      iroh.presetMinimal(b);
+      b.secretKey(bytes(key.d));
+      b.alpns([text(ALPN)]);
+      if (how.mode === "local") {
+        b.relayMode(iroh.RelayMode.disabled());
+        b.bindAddr("127.0.0.1:0");
+      } else if (how.mode === "relay") b.relayMode(iroh.RelayMode.customFromUrls([how.relay]));
+      e = await b.bind();
+    } catch (err) {
+      throw new Error(`iroh wouldn't start here (${err.message})`);
+    }
+    if (Buffer.from(e.id().toBytes()).toString("base64url") !== key.x) {
+      await e.close().catch(() => {});
+      throw new Error("iroh made another key than this machine's");
+    }
+    bound?.(e);
+    return e;
   }
-  const self = Buffer.from(ep.id().toBytes()).toString("base64url");
-  if (self !== key.x) {
-    await ep.close().catch(() => {});
-    throw new Error("iroh made another key than this machine's");
-  }
+  let ep = await bind();
+  const self = key.x;
+  const where = how.mode === "relay" ? `through ${how.relay}` : "on 127.0.0.1";
   const served = serve ?? ((s: IrohSocket) => (held.serve ? held.serve(s) : s.destroy()));
+  // `closing`: this node is closing it, so its stopping is ours. Its connections and dials go with it; until the new
+  // one is up, a call fails at once, as to a machine that's off, and what sent it sends it again later as it would.
+  let closing = false;
+  let restarting: Promise<void> | null = null;
+  const STOPPED = /endpoint driver future was dropped|endpoint stopping/i;
   const keyOf = (c: Connection) => Buffer.from(c.remoteId().toBytes()).toString("base64url");
 
   // ---------- connections, one kept to each machine ----------
@@ -165,10 +185,11 @@ export async function makeIroh({ key, admit, log, serve, how }: { key: { x: stri
   const dialing = new Map<string, Promise<Connection>>();
   // A connection to the machine with `k`, made either way: calls to it go over it, and the streams it opens are the
   // page's to answer.
-  function keep(k: string, conn: Connection) {
+  function keep(k: string, conn: Connection, e: Endpoint) {
     conns.set(k, { conn, unanswered: [] });
-    const gone = () => {
+    const gone = (why?: unknown) => {
       if (conns.get(k)?.conn === conn) conns.delete(k);
+      stopped(e, String((why as Error)?.message ?? why ?? ""));
     };
     conn.closed().then(gone, gone);
     void (async () => {
@@ -200,6 +221,8 @@ export async function makeIroh({ key, admit, log, serve, how }: { key: { x: stri
     return p;
   }
   async function dial(k: string): Promise<Connection> {
+    if (restarting) throw new Error("this machine's iroh endpoint is starting again");
+    const e = ep;
     let addrs: string[] | null = null;
     if (how.mode === "local") {
       try {
@@ -210,45 +233,99 @@ export async function makeIroh({ key, admit, log, serve, how }: { key: { x: stri
     }
     const to = new iroh.EndpointAddr(iroh.EndpointId.fromBytes(bytes(k)), how.mode === "relay" ? how.relay : null, addrs);
     let late = false;
-    const dialed = ep.connect(to, text(ALPN));
+    const dialed = e.connect(to, text(ALPN));
     dialed.then((c) => late && c.close(0n, text("dialed too late")), () => {});
-    const conn = await Promise.race([dialed, new Promise<never>((_, no) => setTimeout(() => no(new Error(`it didn't answer in ${Math.round(DIAL_MS / 1000)} s: is it on, with iroh?`)), DIAL_MS).unref())]).catch((e) => {
+    const conn = await Promise.race([dialed, new Promise<never>((_, no) => setTimeout(() => no(new Error(`it didn't answer in ${Math.round(DIAL_MS / 1000)} s: is it on, with iroh?`)), DIAL_MS).unref())]).catch((err) => {
       late = true;
-      throw e;
+      stopped(e, err.message);
+      throw err;
     });
-    keep(k, conn);
+    keep(k, conn, e);
     return conn;
   }
 
   // ---------- machines connecting here ----------
   let refusedAt = 0;
-  void (async () => {
-    for (;;) {
-      let incoming: Awaited<ReturnType<Endpoint["acceptNext"]>>;
-      try {
-        incoming = await ep.acceptNext();
-      } catch (e) {
-        return log(`iroh: stopped taking connections: ${e.message}`);
-      }
-      if (!incoming) return;
-      void (async () => {
-        const conn = await (await incoming.accept()).connect();
-        const k = keyOf(conn);
-        if (Buffer.from(conn.alpn()).toString() !== ALPN) return conn.close(1n, text("not agentbook"));
-        if (!(await admit(k).catch(() => false))) {
-          if (Date.now() - refusedAt > 60e3) log(`iroh: refused a connection from ${k.slice(0, 8)}…, which isn't one of your machines`);
-          refusedAt = Date.now();
-          return conn.close(2n, text("not a machine on this account"));
+  function accept(e: Endpoint) {
+    void (async () => {
+      for (;;) {
+        let incoming: Awaited<ReturnType<Endpoint["acceptNext"]>>;
+        try {
+          incoming = await e.acceptNext();
+        } catch (err) {
+          return stopped(e, `it stopped taking connections: ${err.message}`, true);
         }
-        keep(k, conn);
-      })().catch((e) => log(`iroh: a connection here didn't go through: ${e.message}`));
-    }
-  })();
-
-  if (how.mode === "local") {
+        if (!incoming) return stopped(e, "it stopped taking connections", true);
+        void (async () => {
+          const conn = await (await incoming.accept()).connect();
+          const k = keyOf(conn);
+          if (Buffer.from(conn.alpn()).toString() !== ALPN) return conn.close(1n, text("not agentbook"));
+          if (!(await admit(k).catch(() => false))) {
+            if (Date.now() - refusedAt > 60e3) log(`iroh: refused a connection from ${k.slice(0, 8)}…, which isn't one of your machines`);
+            refusedAt = Date.now();
+            return conn.close(2n, text("not a machine on this account"));
+          }
+          keep(k, conn, e);
+        })().catch((err) => log(`iroh: a connection here didn't go through: ${err.message}`));
+      }
+    })();
+  }
+  // Where it answers, for the other machines to dial (tests: a file, by its key).
+  const listed = () => {
+    if (how.mode !== "local") return;
     fs.mkdirSync(how.dir, { recursive: true });
     fs.writeFileSync(addrFile(self), JSON.stringify({ addrs: ep.boundSockets().filter((a) => a.startsWith("127.0.0.1:")) }));
+  };
+  accept(ep);
+  listed();
+
+  // ---------- an endpoint that stopped on its own, bound again ----------
+  // What `e` did says it stopped (`sure`), or why it failed reads as an endpoint that did. Only the one in use counts:
+  // the old one's connections end with it after it's replaced.
+  function stopped(e: Endpoint, why: string, sure = false) {
+    if (e !== ep || closing || restarting) return;
+    let closed = sure;
+    try {
+      closed ||= e.isClosed();
+    } catch {
+      closed = true;
+    }
+    if (closed || STOPPED.test(why)) died(why);
   }
+  function died(why: string) {
+    restarting = (async () => {
+      log(`iroh: this machine's endpoint stopped (${why.split("\n")[0].slice(0, 160)}), though nothing here closed it: starting it again`);
+      if (how.mode === "local") fs.rmSync(addrFile(self), { force: true });
+      const old = ep;
+      for (const c of conns.values()) {
+        try {
+          c.conn.close(0n, text("its endpoint stopped"));
+        } catch {}
+      }
+      conns.clear();
+      dialing.clear();
+      await old.close().catch(() => {});
+      for (let wait = 1000, tries = 1; !closing; wait = Math.min(wait * 2, 60e3), tries++) {
+        try {
+          const e = await bind();
+          if (closing) return void (await e.close().catch(() => {}));
+          ep = e;
+          break;
+        } catch (err) {
+          if (tries === 1) log(`iroh: couldn't start this machine's endpoint again (${err.message}): trying again, less often each time`);
+          await new Promise((r) => setTimeout(r, wait).unref());
+        }
+      }
+      if (closing) return;
+      accept(ep);
+      listed();
+      log(`iroh: this machine is on iroh again, ${where}`);
+      restarted?.();
+    })().finally(() => (restarting = null));
+  }
+  // One can stop with nothing else to say so: looked at now and then.
+  const watch = setInterval(() => stopped(ep, ""), WATCH_MS);
+  watch.unref();
 
   // ---------- calls ----------
   const unreachable = (e: Error) => Object.assign(new TypeError("fetch failed"), { cause: { code: "IROH_UNREACHABLE", message: e.message } });
@@ -315,7 +392,7 @@ export async function makeIroh({ key, admit, log, serve, how }: { key: { x: stri
 
   const node: IrohNode = {
     key: self,
-    where: how.mode === "local" ? "on 127.0.0.1" : `through ${how.relay}`,
+    where,
     fetch: call,
     connected: (k) => !!open(k),
     path(k) {
@@ -332,6 +409,8 @@ export async function makeIroh({ key, admit, log, serve, how }: { key: { x: stri
       c?.conn.close(0n, text("unlinked"));
     },
     async close() {
+      closing = true;
+      clearInterval(watch);
       if (held.node === node) held.node = null;
       if (how.mode === "local") fs.rmSync(addrFile(self), { force: true });
       await ep.close();

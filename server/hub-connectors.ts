@@ -50,7 +50,7 @@ export function createHubConnectors(d: Deps) {
       const r = await d.fetch(row, CONNECTORS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(30e3) });
       if (r.status >= 500) throw new Error(`its page answered ${r.status}`);
       delete missed[row.name];
-      // Older code (404), or not a hub there yet (409): it's sent again as this page next changes something.
+      // Older code (404), or not a hub there yet (403, until the signed list reaches it): it's sent again as this page next changes something, or hears from it.
       if (!r.ok) return void d.log(`connectors: ${row.name}'s page didn't take this page's connectors (${r.status})`);
       sent.set(row.name, sig);
     } catch (e) {

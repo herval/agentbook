@@ -410,7 +410,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     started = true;
     const login = acct.login();
     // This machine on iroh, as its key: its daemon sends over it to the machines it's linked to.
-    iroh = await startIroh({ key: login.key, admit: acct.admit, log, relay: login.relay });
+    iroh = await startIroh({ key: login.key, admit: acct.admit, log, relay: login.relay, restarted: () => meshChanged.emit("changed") });
     if (iroh) meshChanged.emit("changed");
     const again = () =>
       setTimeout(() => {

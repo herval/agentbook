@@ -2,7 +2,8 @@
 // Two machines' iroh endpoints (plugin/shared/iroh.ts), in one process, on 127.0.0.1 with no relay
 // (AGENTBOOK_IROH=local): HTTP over a stream of its own for each call, into a page's own HTTP server, which knows which
 // machine is calling from the connection; a machine off the account is closed before its first stream; a call that
-// goes unanswered leaves the connection usable, and a few of them make it again.
+// goes unanswered leaves the connection usable, and a few of them make it again; an endpoint that stops on its own
+// (inside iroh) is bound again, with its key, and its machine is reached again.
 // Run: node test/iroh.ts
 
 import crypto from "node:crypto";
@@ -10,6 +11,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import type { Endpoint } from "@number0/iroh";
 import { makeIroh, type IrohHow, type IrohNode } from "../plugin/shared/iroh.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -19,6 +21,14 @@ const check = (cond: unknown, label: string) => {
   if (!cond) failures++;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async <T>(fn: () => T | Promise<T>, ms: number): Promise<T> => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v || Date.now() > end) return v;
+    await sleep(100);
+  }
+};
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-iroh-"));
 const how: IrohHow = { mode: "local", dir };
@@ -55,7 +65,9 @@ let onAccount = new Set([ka.x]);
 const nodes: IrohNode[] = [];
 try {
   const a = await makeIroh({ key: ka, admit: async () => true, log, how, serve: (s) => s.destroy() });
-  const b = await makeIroh({ key: kb, admit: async (k) => onAccount.has(k), log, how, serve: (s) => page.emit("connection", s) });
+  let bEndpoint: Endpoint | null = null;
+  let bRestarted = 0;
+  const b = await makeIroh({ key: kb, admit: async (k) => onAccount.has(k), log, how, serve: (s) => page.emit("connection", s), bound: (e) => (bEndpoint = e), restarted: () => bRestarted++ });
   const c = await makeIroh({ key: kc, admit: async () => true, log, how, serve: (s) => s.destroy() });
   nodes.push(a, b, c);
   check(a.key === ka.x && b.key === kb.x, "each endpoint is its machine's login key");
@@ -113,6 +125,16 @@ try {
   const redialed = await a.fetch(b.key, "/again").then((r) => r.json() as Promise<Json>, (e) => ({ error: e.cause?.message || e.message }) as Json);
   check(redialed?.path === "/again", `then the next call dials beta again (${JSON.stringify(redialed)})`);
 
+  // beta's endpoint stops on its own, as one did inside iroh under load (nothing of beta's closed it).
+  const first = bEndpoint;
+  const from = lines.length;
+  await first.close();
+  const again = await until(() => lines.slice(from).some((l) => /iroh: this machine is on iroh again, on 127\.0\.0\.1/.test(l)), 10e3);
+  check(lines.slice(from).some((l) => /iroh: this machine's endpoint stopped \(.+\), though nothing here closed it: starting it again/.test(l)) && again, "an endpoint that stops on its own says so, and is started again");
+  check(bEndpoint !== first && b.key === kb.x && bRestarted === 1, "with the machine's key, in the same node, and its mesh is told");
+  const back = await until(() => a.fetch(b.key, "/back").then((r) => r.json() as Promise<Json>, () => null), 15e3);
+  check(back?.path === "/back" && back.from === a.key, `alpha's calls reach beta's page again, over the new endpoint (${JSON.stringify(back)})`);
+
   // A machine that isn't up.
   const t3 = Date.now();
   const nobody = await a.fetch(newKey().x, "/api/cli/hello").then(
@@ -135,6 +157,8 @@ try {
   for (const n of nodes) await n.close().catch(() => {});
   page.close();
 }
+await sleep(500);
+check(lines.filter((l) => /starting it again/.test(l)).length === 1, "an endpoint closed on purpose isn't started again");
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failures ? `\n${failures} failed` : "\nAll checks passed");
 process.exit(failures ? 1 : 0);
