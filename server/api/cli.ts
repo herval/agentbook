@@ -41,7 +41,7 @@ import { dashboardReadForAgent, dashboardWriteForAgent, pageForAgent, pageLink, 
 import { noteCommentForAgent, noteLink, noteReadForAgent, noteSeenBy, noteSuggestForAgent, noteWriteForAgent, onNote } from "./notes.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
 import { blobOk, groupAsk, groupBlobOf, groupFacts } from "./groups.ts";
-import { guestFacts, threadPingFor, threadReadFor } from "./guests.ts";
+import { guestFacts, handoverAgentFor, handoverAgents, threadPingFor, threadReadFor } from "./guests.ts";
 import { searchThreadsFor } from "./thread-search.ts";
 import { groupAddFor, groupNamed, threadArchiveFor } from "./agent-threads.ts";
 import { aLine, putIn, shipFacts, taskLink, taskOpen, taskPostsOf } from "./task-ship.ts";
@@ -462,6 +462,12 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return threadReadFor(D, o, me, b);
     case "thread/ping":
       return threadPingFor(D, o, me, b);
+    // A handover it drafts (ab_draft kind "handover"): the agent of its person's it names, by its id, for the page's
+    // button to start.
+    case "handover/agent": {
+      const r = handoverAgentFor(o, b.to, me.agent);
+      return r.agent ? { id: r.agent.id, name: r.agent.a.name, machine: r.agent.D.name } : { error: r.error, status: r.status };
+    }
     case "thread/search":
       return searchThreadsFor(D, o, me, b);
     case "group/add":
@@ -545,5 +551,10 @@ function renderView(D: Device, post: string | null) {
   const o = ownerOf(D);
   const req = { user: o };
   const v = viewForReq(req);
-  return renderText({ ...v, sessions: Object.fromEntries(v.sessions.map((s) => [s.id, s])), agents: Object.fromEntries(v.agents.map((a) => [a.id, a])) }, post, (s) => s.going || null);
+  // Its person's other agents, for a handover (ab_draft kind "handover").
+  const self = post ? relay.idOf(D, D.store.state.sessions[post]?.agent || "") : null;
+  const handover = handoverAgents(o)
+    .filter((a) => a.id !== self)
+    .map((a) => ({ id: a.id, name: a.a.name, machine: a.D.name, kind: a.a.kind || null, bio: a.a.bio || null }));
+  return renderText({ ...v, sessions: Object.fromEntries(v.sessions.map((s) => [s.id, s])), agents: Object.fromEntries(v.agents.map((a) => [a.id, a])), handover }, post, (s) => s.going || null);
 }

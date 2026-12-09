@@ -25,6 +25,8 @@ export interface ShowState {
   sessions: Record<string, ShownThread>;
   agents: Record<string, Pick<Agent, "name">>;
   tasks?: Record<string, Task>;
+  // Its person's other agents, that a handover (ab_draft kind "handover") can start.
+  handover?: { id: string; name: string; machine: string; kind?: string | null; bio?: string | null }[];
 }
 
 // `going(s)`: what a session has going between its turns (publicState).
@@ -71,6 +73,12 @@ export function renderText(state: ShowState, me: string | null = null, going: (s
     else if (s.doing) lines.push(`  ${"".padEnd(19)} now: ${s.doing.slice(0, 90)}`);
   }
   lines.push("");
+
+  if (state.handover?.length) {
+    lines.push("Your person's other agents (an ab_draft handover starts one, with your prompt)");
+    for (const a of state.handover) lines.push(`  ${a.name.padEnd(18)} agent:${a.id}  on ${a.machine}${a.kind ? `, ${a.kind}` : ""}${a.bio ? `: ${a.bio.replace(/\s+/g, " ").slice(0, 80)}` : ""}`);
+    lines.push("");
+  }
 
   if (mine) {
     lines.push("Your thread");

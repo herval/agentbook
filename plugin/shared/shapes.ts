@@ -89,7 +89,7 @@ export const STAGES: VerdictStage[] = ["idle", "done"];
 // A check: it failed, or it wasn't checked. One that passed still comes from older plugins and is kept, but the page
 // shows only what could still be wrong.
 export const CHECKS: ShapeCheck["status"][] = ["failed", "not_checked"];
-export const DRAFTS: DraftKind[] = ["email", "pull_request", "invite", "message"];
+export const DRAFTS: DraftKind[] = ["email", "pull_request", "invite", "message", "handover"];
 // How its cards are picked: several (they can go together, the default): their buttons pick, and Continue sends what
 // you picked as one message; one (they're alternatives): a button sends at once.
 export const PICKS: TurnShape["cardsPick"][] = ["several", "one"];
@@ -138,6 +138,12 @@ function draftOf(d: DraftGiven | null | undefined): { error?: string; draft?: Dr
     if (!when(d.when)) return fail("an invite needs when it is, a time like 2026-10-30T15:00");
     const minutes = num(d.minutes);
     return { draft: { kind: "invite", title: text(d.title, 200), when: when(d.when), minutes: minutes && minutes > 0 ? Math.min(Math.round(minutes), 1440) : null, attendees: list(d.attendees, 20, 200), where: text(d.where, 200) || null, body: body(d.body, 2000), action } };
+  }
+  // A handover: the agent of theirs it goes to (as ab_show lists it, or its name) and the prompt it starts with.
+  if (d.kind === "handover") {
+    if (!text(d.to, 200)) return fail("a handover needs the agent it goes to: its id as ab_show lists your person's agents, or its name");
+    if (!body(d.body, LIMITS.body)) return fail("a handover needs the prompt that agent starts with");
+    return { draft: { kind: "handover", to: text(d.to, 200).replace(/^@/, ""), ...(text(d.title, 200) ? { title: text(d.title, 200) } : {}), body: body(d.body, LIMITS.body), action } };
   }
   if (!text(d.to, 200)) return fail("a message needs who or where it goes: \"#releases\", \"Lena on Slack\"");
   if (!body(d.body, 4000)) return fail("a message needs its text");

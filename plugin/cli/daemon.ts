@@ -2042,6 +2042,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!post) return;
     const r = shapeOf(b);
     if (r.error) return fail(res, 400, r.error);
+    // A handover names the agent it goes to as the agent wrote it: the server says which of its person's agents that
+    // is, by its id, for the page's button, or why none (it can't be reached: as written, the page finds it by name).
+    const h = r.shape.drafts?.[0]?.kind === "handover" ? r.shape.drafts[0] : null;
+    if (h) {
+      const a = await ask("POST", "/handover/agent", { post, agent: state.sessions[post]?.agent, to: h.to });
+      if (a.error && a.status && a.status < 500) return fail(res, a.status, a.error);
+      if (!a.error && a.id) h.to = a.id;
+    }
     if (r.shape.drafts) r.shape.drafts = withDraft(state.sessions[post]?.shape?.drafts, r.shape.drafts[0]);
     commit({ t: "session.shape", post, shape: r.shape });
     // Its pictures on this machine (a compare's screenshots, a card's mockup) go up for the server to keep, as a

@@ -463,6 +463,38 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   if (gid && res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
 });
 
+/* ---------- handovers: work an agent drafts for another of its person's agents (ab_draft kind "handover") ---------- */
+
+// The agents person `o` could hand work to, on their machines: those that can join a thread as a guest, not
+// deactivated, on a machine still theirs. Their click starts one as a guest in the thread (POST .../guests).
+export function handoverAgents(o: User | null | undefined): AgentRef[] {
+  if (!o) return [];
+  const out: AgentRef[] = [];
+  for (const D of relay.devices.values()) {
+    if (ownerOf(D)?.id !== o.id || accounts.deviceById(D.id)?.revoked) continue;
+    for (const [local, a] of Object.entries(D.store.state.agents)) if (!a.hidden && guestKind(a)) out.push({ D, local, a, id: relay.idOf(D, local) });
+  }
+  return out;
+}
+// The agent a handover goes to, as its draft names it (`to`): its id (agent:<id>, or <machine>~<agent>), or its name
+// when only one of theirs has it; not `self`, the agent handing it over. -> { agent } or { error, status }, the error
+// saying which agents of theirs it could go to.
+export function handoverAgentFor(o: User | null | undefined, to: unknown, self: string | null = null): { agent?: AgentRef; error?: string; status?: number } {
+  const want = String(to ?? "").trim().replace(/^@/, "").replace(/^agent:/, "");
+  const person = o?.display_name || o?.username || "your person";
+  const theirs = handoverAgents(o);
+  const named = want ? namedAgentRef(want, o?.id) : null;
+  const byName = theirs.filter((a) => want && (a.a.name || "").toLowerCase() === want.toLowerCase());
+  const hit = (named && o && ownerOf(named.D)?.id === o.id ? named : null) || (byName.length === 1 ? byName[0] : null);
+  if (hit && hit.id === self) return { error: "That's you: a handover goes to another of their agents.", status: 400 };
+  if (hit && hit.a.hidden) return { error: `${hit.a.name} is deactivated: ${person} would have to activate it first.`, status: 409 };
+  if (hit && !guestKind(hit.a)) return { error: NOT_A_GUEST(hit.a), status: 400 };
+  if (hit) return { agent: hit };
+  const others = theirs.filter((a) => a.id !== self).map((a) => `${a.a.name} (agent:${a.id}, on ${a.D.name})`);
+  const why = byName.length > 1 ? `More than one of ${person}'s agents is named ${want}: name it by its id.` : `${person} has no agent ${want || "by that name"}.`;
+  return { error: `${why} ${others.length ? `Theirs: ${others.join("; ")}.` : "They have no other agent that can take it."}`, status: 404 };
+}
+
 /* ---------- peer-to-peer pings between agents sharing a thread ---------- */
 
 // The peer pings a thread's agents sent each other since its person last wrote there.

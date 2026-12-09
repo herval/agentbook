@@ -40,13 +40,14 @@ export interface ShapeCheck {
   // What to send to have it check that.
   do?: string;
 }
-export type DraftKind = "email" | "pull_request" | "invite" | "message";
-// A draft an agent made for the person: an email, a pull request, an invite or a message; the fields are its kind's.
+export type DraftKind = "email" | "pull_request" | "invite" | "message" | "handover";
+// A draft an agent made for the person: an email, a pull request, an invite, a message, or a handover (work for another
+// of their agents: `to` names it, `body` is what it starts with, `title` what it's for); the fields are its kind's.
 export interface Draft {
   kind: DraftKind;
   action: string | null;
   body: string;
-  // An email's people (a list), or where a message goes (a line).
+  // An email's people (a list), where a message goes (a line), or the agent a handover goes to (its id or name).
   to?: string | string[];
   cc?: string[];
   from?: string | null;
