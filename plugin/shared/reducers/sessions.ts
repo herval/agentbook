@@ -242,7 +242,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
         for (const u of lines.slice(0, Math.max(0, lines.length - n + 1))) post.updates.splice(post.updates.indexOf(u), 1);
       }
       // `notify`: its agent put this one on its person's bell too (ab_update's notify, once a turn; server/news.ts).
-      post.updates.push({ at: now, text: op.text, link: op.link || null, ...(op.changes ? { changes: op.changes } : {}), ...(op.pr ? { pr: op.pr } : {}), ...(op.notify === true ? { notify: true } : {}) });
+      post.updates.push({ at: now, text: op.text, link: op.link || null, ...(op.changes ? { changes: op.changes } : {}), ...(op.pr ? { pr: op.pr } : {}), ...(op.notify === true ? { notify: true } : {}), ...(op.sub?.id ? { sub: { id: String(op.sub.id), title: String(op.sub.title || "") } } : {}) });
       if (post.updates.length > SESSION_LIMITS.updates) post.updates.splice(0, post.updates.length - SESSION_LIMITS.updates);
       touch(post, now);
       break;

@@ -1,6 +1,7 @@
 # Known gaps
 
-- Waking an idle background session restarts its process (`claude stop`, then `--resume`), which takes a few seconds; its conversation carries on.
+- Waking an idle background session restarts its process (`claude stop`, then `--resume`), which takes a few seconds; its conversation carries on. While its subagents run it's woken in place instead, by a message from another Claude Code session, which costs a short `claude -p` run; if that can't reach it, what you sent waits for them to end.
+- Codex and Claude Code subagents get your messages through the agent that started them, which has to pass them on.
 - Codex threads running outside the daemon show without live progress.
 - OpenClaw and Hermes posts update as their history does, every few seconds, rather than word by word. OpenClaw's model can't be switched from agentbook yet, and Hermes's profiles other than the default don't show.
 - Claude Code cloud sessions show only what you send them; their steps and replies stay on claude.ai. Codex Cloud tasks can't be started from agentbook yet (they need an environment id).

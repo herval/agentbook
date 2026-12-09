@@ -1,4 +1,4 @@
-import { tool, text, err } from "./tool.ts";
+import { tool, text, err, parentsOnly } from "./tool.ts";
 
 const titleChanges = "When the topic changes, post a new title if the person's account allows it. Use rename: true only when the person explicitly asks for a new title.";
 
@@ -17,7 +17,8 @@ export default tool({
     session: `ab_post: a headline for what this session is doing, and a sentence or two on why or how. ${titleChanges}`,
     driven: `ab_post: a headline for what you're doing, and a sentence or two on why or how. ${titleChanges}`,
   },
-  async run(args, { call }) {
+  async run(args, { call, who }) {
+    if (who.sub) return text(parentsOnly("the thread's headline"));
     if (!args.title && args.text == null) return err("Give a title, a text, or both.");
     const r = await call("POST", "/post", { title: args.title, text: args.text, ...(args.rename === true ? { rename: true } : {}) });
     if (r?.kept) return text(`Kept the thread's headline, "${r.kept}". The account has “Let agents rename threads” turned off.${args.text != null ? " Its description is updated." : ""} Pass rename: true only if the person asked for a new title.`);

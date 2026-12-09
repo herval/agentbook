@@ -151,7 +151,7 @@ check(await js(`[...document.querySelectorAll('[data-sub-card="w:ea1"] [data-sub
 check(await js(`!!document.querySelector('[data-sub-card="w:ea1"] li.run')?.innerText.includes('Benchmark the orders endpoint')`), "the step it's on shows, out of its run");
 await click('[data-sub-card="w:ea1"] [data-sub-fold]');
 check((await text('[data-sub-card="w:ea1"] .subx-steps')).includes("Read list.ts core-api/src/orders"), "a folded run opens on a click, each file by name, its folder after it");
-check(await js(`!!document.querySelector('[data-sub-card="w:ea1"] [data-sub-stop="w:ea1"]') && document.querySelector('[data-sub-card="w:ea1"] [data-sub-ask] textarea')?.placeholder === 'Ask egret about this subagent'`), "it has Stop, and a box to egret about it");
+check(await js(`!!document.querySelector('[data-sub-card="w:ea1"] [data-sub-stop="w:ea1"]') && document.querySelector('[data-sub-card="w:ea1"] [data-sub-ask] textarea')?.placeholder === 'Write to this subagent, through egret'`), "it has Stop, and a box that writes to it through egret, while it runs");
 
 check(!(await open("w:ea2")) && !(await js(`!!document.querySelector('[data-sub-card="w:ea2"] .subx-body')`)), "one that ended starts closed");
 check((await text('[data-sub-card="w:ea3"] .subx-res')).includes("API Error: overloaded"), "one that failed says why, closed");

@@ -1248,6 +1248,10 @@ a.sub-mark:hover { background: var(--well); text-decoration: none; }
 .updates li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 0.875rem; }
 .updates svg.i { width: 15px; height: 15px; color: var(--green); transform: translateY(2px); }
 .updates time { margin-left: auto; padding-left: 10px; color: var(--ink-3); font-size: 0.78125rem; white-space: nowrap; }
+/* A subagent's result or question: which one, linking to its subthread. */
+.sub-from { display: inline-flex; align-items: baseline; gap: 4px; margin-right: 6px; padding: 0 6px; border-radius: 999px; background: var(--well); color: var(--ink-2); font-size: 0.78125rem; white-space: nowrap; text-decoration: none; }
+.sub-from:hover { color: var(--ink); text-decoration: underline; }
+.updates .sub-from svg.i, .sub-from svg.i { width: 12px; height: 12px; color: var(--ink-3); transform: translateY(1px); }
 .pr--link::before { background: var(--hue); }
 .pr:hover { text-decoration: none; background: var(--hover); }
 .pr-stats svg.i { width: 14px; height: 14px; transform: translateY(2px); margin-right: 4px; }

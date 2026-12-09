@@ -207,7 +207,7 @@ const SPECS = {
   "post.gone": { t: "session.gone", fields: { post: ID, "reason?": S(200), "ended?": S(40) } },
   "post.sleep": { t: "session.sleep", fields: { post: ID, "reason?": S(200) } },
   "post.post": { t: "session.post", fields: { post: ID, "title?": S(200), "text?": { type: "string", max: 8000, nullable: true }, "rename?": B, "pins?": PINS } },
-  "post.update": { t: "session.update", fields: { post: ID, text: S(600), "link?": { type: "string", max: 2000, nullable: true }, "changes?": OBJ(16 * 1024), "pr?": OBJ(4096), "notify?": B, "pins?": PINS } },
+  "post.update": { t: "session.update", fields: { post: ID, text: S(600), "link?": { type: "string", max: 2000, nullable: true }, "changes?": OBJ(16 * 1024), "pr?": OBJ(4096), "notify?": B, "sub?": OBJ(512), "pins?": PINS } },
   "post.pr": { t: "session.pr", fields: { post: ID, url: S(500), "number?": N, "repo?": S(300), "how?": S(20), "at?": S(40), "off?": B, "gh?": { type: "object", bytes: 32 * 1024, nullable: true } } },
   "post.attach": { t: "session.attach", fields: { post: ID, key: S(60), "type?": S(20), "title?": S(200), "data?": OBJ(512 * 1024), "remove?": B } },
   // How its turn went, to show on the reply that ends it: its verdict, what it didn't check, the
@@ -242,7 +242,7 @@ const SPECS = {
   "launch.started": { t: "launch.started", fields: { lid: ID, session: S(200) } },
   "launch.retry": { t: "launch.retry", fields: { lid: ID } },
   "launch.failed": { t: "launch.fail", fields: { lid: ID, error: S(2000) } },
-  "question.ask": { t: "question.ask", fields: { post: ID, qid: ID, "kind?": S(20), title: S(600), "detail?": S(2000), "preview?": S(8000), "options?": ARR(OBJ(1024), 8), "default?": { type: "string", max: 400, nullable: true }, "until?": { type: "string", max: 40, nullable: true }, "key?": { type: "string", max: 120, nullable: true }, "request_id?": { type: "string", max: 40, nullable: true }, "tool_name?": { type: "string", max: 120, nullable: true }, "hook?": B, "blocks?": B, "other?": B, "pins?": PINS }, makes: (op) => [["question", op.qid]] },
+  "question.ask": { t: "question.ask", fields: { post: ID, qid: ID, "kind?": S(20), title: S(600), "detail?": S(2000), "preview?": S(8000), "options?": ARR(OBJ(1024), 8), "default?": { type: "string", max: 400, nullable: true }, "until?": { type: "string", max: 40, nullable: true }, "key?": { type: "string", max: 120, nullable: true }, "request_id?": { type: "string", max: 40, nullable: true }, "tool_name?": { type: "string", max: 120, nullable: true }, "hook?": B, "blocks?": B, "other?": B, "sub?": OBJ(512), "pins?": PINS }, makes: (op) => [["question", op.qid]] },
   "question.answer": { t: "question.answer", fields: { qid: ID, value: { type: "any", bytes: 8192 }, "by?": S(20), "user?": { type: "string", max: 80, nullable: true }, "file_id?": { type: "string", max: 300, nullable: true }, "file?": { type: "object", bytes: 4096, nullable: true }, "mode?": { type: "string", enum: ["ask", "auto", "plan", "full"] } } },
   "file.add": { t: "file.add", fields: { fid: ID, "post?": { type: "string", max: 300, nullable: true }, from: S(20), name: S(300), "title?": S(300), "size?": N, "stored?": { type: "string", max: 400, nullable: true }, "blob?": { type: "string", max: 80, nullable: true }, "type?": { type: "string", max: 120, nullable: true }, "draft?": B, "embedded?": B, "pending?": B, "silent?": B, "remote?": ANY(4096), "artifact?": { type: "string", max: 300, nullable: true } }, makes: (op) => [["file", op.fid]] },
   "file.size": { t: "file.size", fields: { fid: ID, size: N } },
@@ -361,7 +361,7 @@ export const STATE: Record<string, Record<string, Spec>> = {
     // What post.snapshot and post.hello take as they are.
     ...Object.fromEntries(["pid", "context", "plan", "stats", "skill_uses", "mcp_uses"].map((k) => [`${k}?`, TA])),
     "shape?": TO,
-    "updates?": list(record({ "at?": T, "text?": T, "link?": T, "changes?": TO, "pr?": TO })),
+    "updates?": list(record({ "at?": T, "text?": T, "link?": T, "changes?": TO, "pr?": TO, "sub?": TO })),
     "prs?": { type: "object", values: record({ "url?": T, "number?": TN, "repo?": T, "at?": T, "how?": T, "off?": TB, "gh?": TO }) },
     "attachments?": { type: "object", values: record({ "key?": T, "type?": T, "title?": T, "data?": TO, "created?": T, "updated?": T }) },
     "runs?": { type: "object", values: record({ "mid?": T, "block?": TN, "state?": T, "by?": T, "started?": T, "ended?": T, "exit?": TN, "signal?": T, "out?": T, "cut?": TB, "error?": T }) },
@@ -390,6 +390,7 @@ export const STATE: Record<string, Record<string, Spec>> = {
     "value?": TA,
     "file?": TO,
     "routine?": TO,
+    "sub?": TO,
   },
   files: {
     id: KEY,

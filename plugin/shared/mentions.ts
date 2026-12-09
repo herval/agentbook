@@ -73,6 +73,8 @@ export interface NamedAgent {
   bio?: string | null;
   online?: boolean;
   threads?: { id: string; label?: string | null; title: string; status: string }[];
+  // The message's thread's agent can bring it in with ab_ping: it's its person's own, and can join a thread.
+  joins?: boolean;
 }
 // Something a message names (`ref`, as written), and where in it (`at`): a page (with one of its widgets, or null), a
 // workspace, a task, a group, a note, a thread or an agent.
@@ -259,7 +261,8 @@ function agentIs(ref: string, a: NamedAgent): string {
     .slice(0, 3)
     .map((th) => `${th.label ? `${th.label} ` : ""}"${oneLine(th.title, 60)}" (${th.status}, thread ${th.id})`)
     .join("; ");
-  return `- @${ref}: ${a.whose ? `${a.whose}'s ` : "the "}agent "${a.name}"${meta.length ? ` (${meta.join(", ")})` : ""}${bio ? ` — ${bio}` : ""}${active ? `; active threads: ${active}` : ""}`;
+  const join = a.joins ? `; ab_ping({ to: "agent:${a.id}", text }) reaches it, bringing it into this thread as a guest if it isn't in it yet` : "";
+  return `- @${ref}: ${a.whose ? `${a.whose}'s ` : "the "}agent "${a.name}"${meta.length ? ` (${meta.join(", ")})` : ""}${bio ? ` — ${bio}` : ""}${active ? `; active threads: ${active}` : ""}${join}`;
 }
 
 // The note an agent gets after a message that names pages, widgets, workspaces, tasks, groups, notes, threads or agents:

@@ -119,7 +119,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   // thread never hears of. Its owner's alone, in words: what it names of pages and widgets comes with it, as a note.
   if (b.side) {
     if (/^\s*\//.test(text)) return fail(res, 400, "A side thread starts from words, not a slash command.");
-    const note = mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { tasks: {}, groups: {}, notes: notesNamed(req.user, text), threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id) });
+    const note = mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { tasks: {}, groups: {}, notes: notesNamed(req.user, text), threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id, { ping: true }) });
     return steer(req, res, p.D, "post.side", { post: p.local, text, files, ...(note ? { note } : {}) }, { wait: 60e3, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
   }
   // `command`: a slash command's name, when the text is one its agent runs.
@@ -130,7 +130,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   if (!command) {
     links.notes = notesNamed(req.user, text);
     links.threads = threadsNamed(req, text);
-    links.agents = agentsNamed(req, text, p.id);
+    links.agents = agentsNamed(req, text, p.id, { ping: true });
   }
   noteRefs(links.notes, { post: p.id });
   // What the others in its conversation said since it last heard (its guests, or the thread it's a guest in) comes with

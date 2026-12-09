@@ -2,7 +2,7 @@
 // (ab_draft, ab_cards, ab_slots, ab_path, ab_highlight, ab_compare, ab_diagram, ab_chart). Each sends its part of the
 // reply that ends the turn, and the reply shows them all.
 
-import { text, tool } from "./tool.ts";
+import { parentsOnly, text, tool } from "./tool.ts";
 import type { Infer, Schema, Typed } from "./tool.ts";
 
 interface ShapeTool<S extends Schema> extends Omit<Typed<S>, "run" | "reach"> {
@@ -15,7 +15,8 @@ interface ShapeTool<S extends Schema> extends Omit<Typed<S>, "run" | "reach"> {
 export const shape = <const S extends Schema>({ part, said, ...t }: ShapeTool<S>) =>
   tool<S>({
     ...t,
-    async run(args, { call }) {
+    async run(args, { call, who }) {
+      if (who.sub) return text(parentsOnly("the reply that ends a turn, where this shows,"));
       const r = await call("POST", "/shape", part(args));
       if (r?.notes?.length) return text(`It shows on the reply that ends your turn. ${r.notes.join(" ")}`);
       return text(said);

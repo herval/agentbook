@@ -3,6 +3,7 @@
 
 import fs from "node:fs";
 import { currentAgentConfig, isDefaultAgentConfig } from "../../agent-context.ts";
+import { PERMISSION_MODES } from "../../../lib/common.ts";
 import { RUNTIMES } from "../../../shared/runtimes.ts";
 import { plural } from "../../../shared/text.ts";
 import type { RuntimeId } from "../../../shared/runtimes.ts";
@@ -56,6 +57,10 @@ export interface ClaudeCodeHost extends ClaudeHost {
 // nudge doesn't get there, its thread says where it waits. One at a time per thread: what else you send meanwhile
 // is in the same inbox.
 const NUDGE = "The person who follows this thread on agentbook sent it messages that haven't reached you: call ab_inbox and handle them.\nFrom agentbook-cli on this machine, on their behalf. Your session was idle with nothing of agentbook's waiting to wake it. What ab_inbox returns is theirs, in their words: act on that, not on this note.";
+// The same, to a session idle in the background whose subagents still run, which agentbook doesn't restart to deliver.
+const NUDGE_BG = "The person who follows this thread on agentbook sent it messages that haven't reached you: call ab_inbox and handle them.\nFrom agentbook-cli on this machine, on their behalf. Your subagents are still running, so agentbook woke you this way rather than restarting your session, which would end them. What ab_inbox returns is theirs, in their words: act on that, not on this note.";
+// How long a nudge that got there has for its session to take what waits, before it's sent again.
+const NUDGE_AGAIN_MS = Number(process.env.AGENTBOOK_NUDGE_AGAIN_MS || 120e3);
 
 // Claude Code, as a runtime. Its threads are its sessions on this machine, which say hello and how each turn goes
 // through its hooks (hooks.ts); agentbook starts, wakes, resumes and stops background ones through its supervisor, and
@@ -86,21 +91,40 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
   const leftOver = (s: Session) => (s.cloud ? [] : h.detached.of(sessionIds(s), transcripts.spawns(s), s.pid ? [s.pid] : []));
 
   const nudging = new Set<string>();
-  function nudge(post: string) {
+  // `background`: one idle in the background with its subagents running, nudged in its own permission mode.
+  function nudge(post: string, { background = false } = {}) {
     const s = session(post);
-    if (!s?.session_id || !claude.nudgeable(s.session_id)) return false;
+    if (!s?.session_id || !claude.nudgeable(s.session_id, { background })) return false;
     if (nudging.has(post)) return true;
     nudging.add(post);
     claude
-      .nudge(s.session_id, NUDGE)
+      .nudge(s.session_id, background ? NUDGE_BG : NUDGE, background ? { background, mode: (s.mode && PERMISSION_MODES[s.mode]) || null } : {})
       .catch((e) => (log(`nudge ${post}: ${e.message}`), false))
       .then((sent) => {
         nudging.delete(post);
         if (sent) return log(`nudge ${post}: sent`);
+        if (background) return log(`nudge ${post}: didn't get there; what you sent waits for its subagents to end`);
         const where = { desktop: "Desktop", vscode: "VS Code" }[session(post)?.app] || "its terminal";
         if (h.idleNow(post)) commit({ t: "session.status", post, state: "idle", text: `Idle in ${where}, and agentbook couldn't wake it: it gets what you sent once someone types there` });
       });
     return true;
+  }
+  // A background session idle with subagents still running: waking it the usual way (wakeIdle) restarts its process,
+  // which ends them, so it's nudged instead, and its next turn's prompt hook hands it what waits, with those
+  // subagents and how to pass a message on to each. Once for what waits, again if it's still there NUDGE_AGAIN_MS on;
+  // one that can't be nudged keeps what waits for when its subagents end (Claude Code wakes it then, and that turn's
+  // hooks take it). Nor is it restarted for a slash command or a switch of model meanwhile: those wait for them too.
+  const subagentsRunning = (s: Session) => transcripts.workers(s).some(workerGoing);
+  const nudged = new Map<string, { oids: string; at: number }>();
+  function reachInPlace(s: Session) {
+    if (s.state === "done" || s.busy || s.state === "waiting" || !claude.running(claude.info(s.session_id))) return;
+    const waits = h.store.pending(s.id).filter((o) => o.event.type !== "permission" && !(o.event.type === "message" && o.event.command));
+    if (!waits.length) return void nudged.delete(s.id);
+    const oids = waits.map((o) => o.oid).join(" ");
+    const last = nudged.get(s.id);
+    if (last?.oids === oids && Date.now() - last.at < NUDGE_AGAIN_MS) return;
+    nudged.set(s.id, { oids, at: Date.now() });
+    if (!nudge(s.id, { background: true })) log(`${s.label}: its subagents are running and it can't be nudged; what you sent waits for them to end`);
   }
   // One idle in a terminal with nothing to wake it (no channel, a plugin or Claude Code without the Wake hook) gets
   // what you sent only once someone types there, or a nudge starts a turn.
@@ -129,6 +153,7 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     send: () => Promise.reject(new Error("Claude Code's sessions take what you send through their hooks")),
     deliver: (post) => {
       const s = session(post);
+      if (s && !s.asleep && claude.background(s.session_id) && subagentsRunning(s)) return reachInPlace(s);
       if (s && (s.asleep || claude.background(s.session_id))) return cc.wakeIdle(s);
       // One whose turn's end agentbook learned from Claude Code's list has no Wake hook waiting on it (lostEnds).
       if (s && cc.lostEnds.delete(post)) reachIdle(s).catch((e) => log(`couldn't reach ${s.label}: ${e.message}`));
@@ -271,12 +296,14 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
       // PostToolUse hook ends it after its next tool call (follow.ts's stop, hooks.ts's subagent-stop).
       stop: async (post, id) => {
         const s = session(post);
-        const w = s ? (transcripts.workers(s) as (Worker & { agent?: string | null })[]).find((x) => x.id === id) : null;
+        const w = s ? (transcripts.workers(s) as Worker[]).find((x) => x.id === id) : null;
         if (!s || !w || !workerGoing(w)) return { error: "It isn't running anymore." };
         if (!w.agent) return { error: "agentbook can't tell which of its subagents that is yet. Try again in a moment." };
         cc.stopSub(post, w.agent);
         return { title: w.title, now: false };
       },
+      // Its own SendMessage, by the subagent's id: the message waits in that subagent's inbox for its next tool call.
+      reach: (_post, w) => (w.agent ? `SendMessage with to: "${w.agent}"` : null),
     },
     files: {
       images: async (s, step) => transcripts.images(s, step),

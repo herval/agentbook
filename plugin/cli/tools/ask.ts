@@ -21,7 +21,10 @@ export function askWaitSeconds(proc: string | null | undefined, sent: unknown): 
 // working on something else", agents built what they'd asked about on their default while it waited in Needs you,
 // and the answer came after it was done, when it no longer mattered. A default applies only at its deadline (the
 // daemon answers with it then), never sooner.
-function holding({ driven, defaulted, until }) {
+function holding({ driven, defaulted, until, sub = false }) {
+  // A subagent's question shows as its subthread's, and its answer goes to the agent that started it, to pass on: ending
+  // its turn would end it, so it waits on what's left, or ends saying it's waiting.
+  if (sub) return "Until it's answered, don't build what it decides, not even on your default. Do only what doesn't depend on it. The answer goes to the agent that started you, which passes it on to you; if nothing's left to do before then, end with what you have and say you're waiting on it.";
   const later = defaulted && until ? ` If nobody answers by ${until}, you'll hear that the default applies.` : defaulted ? " Its default has no deadline (until), so it never applies: it waits for their answer." : "";
   return `Until it's answered, don't build what it decides, not even on your default. Do only what doesn't depend on it, then end your turn: the answer ${driven ? "comes as your next message" : "starts your next turn"}.${later}`;
 }
@@ -59,10 +62,10 @@ export default tool({
   async run(args, { who, call, driven }) {
     const options = Array.isArray(args.options) ? args.options : [];
     const kind = args.kind || (options.length ? "choice" : "text");
-    const { id } = await call("POST", "/questions", { title: args.question, kind, options, detail: args.detail, preview: args.preview, default: args.default, until: args.until, key: args.key });
+    const { id } = await call("POST", "/questions", { title: args.question, kind, options, detail: args.detail, preview: args.preview, default: args.default, until: args.until, key: args.key, ...(who.sub ? { sub: who.sub } : {}) });
     const wait = askWaitSeconds(who.proc, args.wait_seconds);
-    const open = holding({ driven, defaulted: args.default != null && args.default !== "", until: args.until });
-    if (!wait) return text(`Asked (question ${id}): it's in their Needs you. ${open}`);
+    const open = holding({ driven, defaulted: args.default != null && args.default !== "", until: args.until, sub: !!who.sub });
+    if (!wait) return text(`Asked (question ${id}): it's in their Needs you${who.sub ? ", as from your subthread" : ""}. ${open}`);
     awaiting.add(id);
     try {
       const end = Date.now() + wait * 1000;

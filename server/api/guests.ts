@@ -3,8 +3,8 @@
 import crypto from "node:crypto";
 import { levelOf } from "../../plugin/shared/visibility.ts";
 import { workspacesOf } from "../feed.ts";
-import { expandMentions, mentionNote } from "../../plugin/shared/mentions.ts";
-import { guestsOf, NEWS_LINES, newsQuote, newsText, PING_HEAD, PING_MAX_HOPS, READ_FILES, saidWith } from "../../plugin/shared/guests.ts";
+import { AGENT_MENTION, expandMentions, mentionNote } from "../../plugin/shared/mentions.ts";
+import { guestsOf, NEWS_LINES, newsQuote, newsText, PING_HEAD, PING_MAX_HOPS, READ_FILES, pingHeader, saidWith } from "../../plugin/shared/guests.ts";
 import { talkTitle } from "../../plugin/shared/talks.ts";
 import { postForGroup } from "../../plugin/shared/groups.ts";
 import { conversationOf, fileOf, sessionDetail } from "../../plugin/shared/store.ts";
@@ -16,7 +16,7 @@ import type { Agent, Iso, Message as StoredMessage, PingRef, Question, ThreadGue
 import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
-import type { Answer, Asker, PostRef, ReadAnswer, StepsAnswer } from "../core/types.ts";
+import type { AgentRef, Answer, Asker, PostRef, ReadAnswer, StepsAnswer } from "../core/types.ts";
 import { agentRef, isOwner, ownerOf, postRef, takesFolders, viewerName } from "../core/refs.ts";
 import { fileForOthers } from "../policy.ts";
 import { postOr404, seesPost, sharedOf, threadPeople } from "../core/follows.ts";
@@ -168,8 +168,10 @@ export function threadNewsFor(post: string) {
 }
 // What a guest is told when it joins, after what you wrote: the thread it's in (as a thread is described to its group,
 // postForGroup), where it works, and how its words reach the thread.
-function guestBrief(p: PostRef, known, user, place) {
+// `pinged`: the agent in the thread that brought it in with ab_ping, the person having named it there.
+function guestBrief(p: PostRef, known, user, place, pinged: PostRef | null = null) {
   const person = user?.display_name || user?.username || "The person";
+  const brought = pinged ? `${pinged.s.label} (${pinged.agent?.name || "an agent"}) brought you into ${person}'s thread "${titleOf(p.s)}" on agentbook (${`${p.s.label}, ${p.agent?.name || "an agent"}`}), ${postLink(p.id)}, where ${person} named you, with a message for you` : null;
   const name = `${p.s.label}, ${p.agent?.name || "an agent"}`;
   const where = takesFolders(p.D, p.s.agent) && !p.s.cloud ? p.s.cwd || p.s.root : null;
   const its = where ? `${p.s.label} works in ${where}${p.s.branch ? `, on branch ${p.s.branch}` : ""}${place.how === "same" ? "" : `, on ${p.D.name}`}` : null;
@@ -184,7 +186,7 @@ function guestBrief(p: PostRef, known, user, place) {
   // Agents with agentbook's tools read the rest themselves; the others may have them (its plugin for OpenClaw, Hermes's).
   const rest = capsOf(known.a.kind).tools === "sure" ? "ab_thread_read has the rest of the thread, and the files handed over in it." : "If you have agentbook's tools, ab_thread_read has the rest of the thread, and the files handed over in it.";
   return [
-    `[${person} brought you into their thread "${titleOf(p.s)}" on agentbook (${name}), ${postLink(p.id)}. You're a guest there: what you say shows in that thread. ${person}'s messages that @ you come to you; the rest go to ${p.s.label}, and you'll hear them with your next message.`,
+    `[${brought || `${person} brought you into their thread "${titleOf(p.s)}" on agentbook (${name}), ${postLink(p.id)}`}. You're a guest there: what you say shows in that thread. ${person}'s messages that @ you come to you; the rest go to ${p.s.label}, and you'll hear them with your next message.`,
     postForGroup(groupState({ messagesOf: p.id }), { ...p.s, id: p.id }, { person, filesOf: (m) => filesIn(p.D, m) }),
     `${works} ${rest}]`,
   ].join("\n");
@@ -428,7 +430,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
     const gid = joinAs(req, p.id, gp);
     const notes = notesNamed(req.user, text);
     noteRefs(notes, { post: gp.id });
-    const note = [mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, gp.id) }), joinBrief(p, gp, req.user)].filter(Boolean).join("\n\n");
+    const note = [mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, gp.id, { ping: true }) }), joinBrief(p, gp, req.user)].filter(Boolean).join("\n\n");
     const busy = sessionDetail(gp.D.store.state, gp.local)?.effective === "working";
     await steer(req, res, gp.D, "post.deliver", { post: gp.local, text, files, note, ...(busy ? { queue: true } : {}) }, { done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
     // Its machine wouldn't take it (or wants it signed first, and the page asks again): it isn't in it.
@@ -448,7 +450,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   if (!text) return fail(res, 400, `Say what ${known.a.name} should do.`);
   const lid = launchId();
   const notes = notesNamed(req.user, text);
-  const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id) }), guestBrief(p, known, req.user, place)].filter(Boolean).join("\n\n");
+  const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id, { ping: true }) }), guestBrief(p, known, req.user, place)].filter(Boolean).join("\n\n");
   // A guest by the launch its machine starts: a start the page signs after a 428 is that request's, with its launch id.
   let gid = null as string | null;
   const sending = (a: Record<string, unknown>) => {
@@ -471,12 +473,65 @@ export function resetPingHops(post: string): void {
   if (host && pingHops(host) > 0) commit({ t: "thread.ping_hops", host, hops: 0 });
 }
 
-// ab_ping: an agent messages another in its thread's conversation, up to PING_MAX_HOPS between its person's messages.
-// Not one on a machine that runs only what its person signed with their passkey: nothing they signed covers a ping.
+// An agent its person named in a thread's conversation (`all`) for context, `@agent:<id>` in what they wrote there (its
+// agents get a note on it, "Named"), as `to` says it: its id, with or without "@agent:", or its name when one named
+// agent has it. Only one of theirs. -> it, with the last message of theirs that named it (`said`); null for none.
+function namedAgentIn(all: string[], to: string, o: User): (AgentRef & { said: string }) | null {
+  const want = to.replace(/^@/, "").replace(/^agent:/, "");
+  const found = new Map<string, AgentRef & { said: string; at: string }>();
+  for (const id of all) {
+    const p = postRef(id);
+    if (!p) continue;
+    for (const m of conversationOf(p.D.store.state, p.local)) {
+      if (m.from !== "human" || m.ping || !String(m.text || "").includes("@agent:")) continue;
+      for (const x of String(m.text).matchAll(AGENT_MENTION)) {
+        const a = agentRef(x[2]);
+        const key = a && relay.idOf(a.D, a.local);
+        if (a && o && ownerOf(a.D)?.id === o.id && !(String(found.get(key)?.at || "") > String(m.at))) found.set(key, { ...a, said: String(m.text), at: String(m.at) });
+      }
+    }
+  }
+  const named = [...found.values()];
+  const w = agentRef(want);
+  const byName = named.filter((a) => (a.a.name || "").toLowerCase() === want.toLowerCase());
+  return named.find((a) => a.id === want || (w && w.D === a.D && w.local === a.local)) || (byName.length === 1 ? byName[0] : null);
+}
+// ab_ping to an agent its person named in the conversation that isn't in it: it joins as a guest, as if they'd @-ed it
+// into the thread's box, in a thread of its own where the thread works. It starts with what they wrote that named it,
+// which is theirs, and is told the ping with it, as a peer's: shown as theirs, the ping would put words in their mouth.
+// A ping's rules hold: their own agent, on a machine that runs without their passkey, within the hops.
+async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: string }, text: string, o: User) {
+  const person = o.display_name || o.username || "your person";
+  if (!guestKind(known.a)) return { error: NOT_A_GUEST(known.a), status: 400 };
+  if (signingOf(known.D) || linkedHere(known.D) || needsKeys(known.D)) return { error: `${known.a.name} is on ${known.D.name}, which runs only what ${person} signs with their passkey, so a ping can't bring it in: ${person} can, by @-ing it in the thread's box.`, status: 403 };
+  const inactive = relay.startError(known.D, "post.start", { agent: known.local });
+  if (inactive) return { error: inactive.error, status: inactive.status };
+  const prevHops = pingHops(host.id);
+  if (prevHops >= PING_MAX_HOPS) return { error: `Reached the peer-ping limit (${PING_MAX_HOPS}/${PING_MAX_HOPS}) since the person's last message. Wait for them to reply.`, status: 429 };
+  const ping: PingRef = { id: `pg-${crypto.randomBytes(8).toString("hex")}`, from_post: sender.id, from_label: sender.s.label || sender.agent?.name || "peer", from_agent: sender.agent?.name || "agent", hop: prevHops + 1, max_hops: PING_MAX_HOPS };
+  const place = guestPlace({ user: o }, host, known);
+  const lid = launchId();
+  const gid = relay.idOf(known.D, lid);
+  commit({ t: "thread.ping_hops", host: host.id, hops: ping.hop });
+  commit({ t: "thread.guest", gid, host: host.id, agent: known.id, launch: gid, by: { agent: sender.agent?.name || "agent", post: sender.id } });
+  const note = `${guestBrief(host, known, o, place, sender)}\n\n${pingHeader(ping, host.id, PING_MAX_HOPS)}\n\n${text}`;
+  const r = (await relay.command(known.D, "post.start", { lid, agent: known.local, prompt: known.said.slice(0, 12000), files: [], ...place.args, note: note.slice(0, 16000) }, { by: o.username || null, wait: 60e3 })) as Answer;
+  if (r?.error && r.status) {
+    commit({ t: "thread.guest", gid, remove: true });
+    commit({ t: "thread.ping_hops", host: host.id, hops: prevHops });
+    return { error: `${known.a.name} couldn't join: ${r.error}`, status: r.status };
+  }
+  live.mark({ thread: host.id });
+  const when = r?.queued ? `; ${known.D.name} is off, so it starts once it's back` : "";
+  return { text: `${known.a.name} wasn't in this thread, and ${person} named it here, so your ping brought it in as a guest, in a thread of its own: it starts with what ${person} wrote that named it, and your message (hop ${ping.hop}/${PING_MAX_HOPS})${when}. What it says shows in this thread; ab_ping reaches it by its thread's name from now on.`, hop: ping.hop, max_hops: PING_MAX_HOPS, guest: gid };
+}
+
+// ab_ping: an agent messages another in its thread's conversation, up to PING_MAX_HOPS between its person's messages,
+// or brings in one its person named there (pingIn). Not one on a machine that runs only what its person signed with
+// their passkey: nothing they signed covers a ping.
 export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unknown; text?: unknown }) {
   if (!me.post) return { error: "ab_ping works from a thread.", status: 400 };
   const all = together(me.post);
-  if (all.length < 2) return { error: "This thread has no other agents in it to ping.", status: 404 };
   const host = all[0];
   const sender = postRef(me.post);
   if (!sender) return { error: "That thread isn't here any more.", status: 404 };
@@ -488,7 +543,6 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
     .filter((id) => id !== me.post && !talkOf(id))
     .map((id) => postRef(id))
     .filter((p): p is PostRef => !!p);
-  if (!peers.length) return { error: "No other active agent in this thread to ping.", status: 404 };
   const lower = to.toLowerCase();
   const exact = peers.filter((p) => p.id === to || p.s.label === to || (p.s.label || "").toLowerCase() === lower);
   let target: PostRef | null = exact.length === 1 ? exact[0] : null;
@@ -497,9 +551,17 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
     if (byAgent.length === 1) target = byAgent[0];
     else if (byAgent.length > 1) return { error: `More than one ${to} is in this thread: name its thread instead (${byAgent.map((p) => p.s.label).join(", ")}).`, status: 400 };
   }
+  // One its person named here for context (`agent:<id>`): its thread here, or, not in it yet, the ping brings it in. Not
+  // into a thread of theirs with no agent of its own (a talk), where they bring agents in themselves.
+  const named = !target && !talkOf(host) && postRef(host) ? namedAgentIn(all, to, o) : null;
+  const ins = named ? peers.filter((p) => p.D === named.D && p.s.agent === named.local) : [];
+  if (ins.length > 1) return { error: `More than one ${named.a.name} is in this thread: name its thread instead (${ins.map((p) => p.s.label).join(", ")}).`, status: 400 };
+  if (ins.length === 1) target = ins[0];
+  else if (named) return pingIn(postRef(host), sender, named, text, o);
   if (!target) {
+    if (!peers.length) return { error: `This thread has no other agents in it to ping, and "${to}" isn't an agent of your person's they named in it (@agent:<id>), which a ping would bring in.`, status: 404 };
     const names = peers.map((p) => `${p.s.label} (${p.agent?.name || "agent"})`).join(", ");
-    return { error: `No peer "${to}" in this thread. Available peers: ${names}.`, status: 404 };
+    return { error: `No peer "${to}" in this thread. Available peers: ${names}. An agent of your person's they named in it (@agent:<id>) joins it when you ping it.`, status: 404 };
   }
   if (ownerOf(target.D)?.id !== o?.id) return { error: `${target.s.label} is someone else's agent: a ping reaches only your person's.`, status: 403 };
   if (signingOf(target.D) || linkedHere(target.D) || needsKeys(target.D)) {

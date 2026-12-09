@@ -328,19 +328,25 @@ function SideMsg({ m, r, old, known }: { m: Message; r: Thread; old: boolean; kn
 
 // To its parent, about it, as a message from you (which waits for a turn that's running to end): what the box under
 // a subagent, a command or a process writes, since those hear only from their parent.
+// A subagent still running is only reached through its parent, which passes what you wrote on to it (its machine tells
+// it which of its subagents are running and how to reach each), so it goes now rather than waiting for the parent's
+// turn, and for that subagent, to end. About anything else, it waits for the parent's turn as any message does.
 export function SubAsk({ t, x, compact = false }: { t: Thread; x: Sub; compact?: boolean }) {
   const what = SUB_KINDS[x.kind].toLowerCase();
+  const live = x.kind === "subagent" && runs(x);
+  if (live) return <SubBox to={t} label={t.label} id={x.id} wrap={(said) => `For your subagent "${x.title}", which is still running: pass this on to it.\n\n${said}`} queue={false} placeholder={`Write to this subagent, through ${t.label}`} note={compact ? null : `Goes to ${t.label} now, which passes it on to this subagent.`} compact={compact} />;
   return <SubBox to={t} label={t.label} id={x.id} wrap={(said) => `About your ${what} "${x.title}":\n\n${said}`} placeholder={`Ask ${t.label} about this ${what}`} note={compact ? null : `Goes to ${t.label}, quoting this ${what}.`} compact={compact} />;
 }
 
-export function SubBox({ to, label, id, wrap = (said) => said, placeholder, note = null, compact = false }: { to: Thread; label: string; id?: string; wrap?: (said: string) => string; placeholder: string; note?: string | null; compact?: boolean }) {
+// `queue`: whether it waits for the thread's turn to end; by default, while it works.
+export function SubBox({ to, label, id, wrap = (said) => said, queue, placeholder, note = null, compact = false }: { to: Thread; label: string; id?: string; wrap?: (said: string) => string; queue?: boolean; placeholder: string; note?: string | null; compact?: boolean }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const send = async () => {
     const said = text.trim();
     if (!said || sending) return;
     setSending(true);
-    const r = await sayToThread(to.id, wrap(said), { queue: queues(to) });
+    const r = await sayToThread(to.id, wrap(said), { queue: queue ?? queues(to) });
     setSending(false);
     if (r.ok) setText("");
   };

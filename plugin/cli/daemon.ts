@@ -81,7 +81,7 @@ import { cleanUp, discard, listWip, wipDetail, wipDiff } from "./wip.ts";
 import { conversationOf, createStore, fileOf, foldedInto, helloLaunch, keepsNothing, PASSING_ERRORS, publicState, queued, CLI_HOME, HOME } from "../shared/store.ts";
 import { githubRepo, prOfUrl, prUrl } from "../shared/prs.ts";
 import { machineName } from "../shared/ids.ts";
-import { goingOf as workersGoing, shown as shownWorkers } from "./workers.ts";
+import { going as workerGoing, goingOf as workersGoing, shown as shownWorkers } from "./workers.ts";
 import { localPicture, names, picture, postWords, readPicture, PICTURE_MAX, pictureOf } from "../shared/pictures.ts";
 import { profileError } from "../shared/agent-profile.ts";
 import { isLevel } from "../shared/visibility.ts";
@@ -97,7 +97,7 @@ import { createDetached } from "./detached.ts";
 import { createFileKeep } from "./file-keep.ts";
 import type { stayUp } from "./crash.ts";
 import type { Worker } from "./workers.ts";
-import type { FileRecord, Launch, Loop, Message, OutboxEntry, PostPr, Question, Session } from "../shared/types.ts";
+import type { FileRecord, Launch, Loop, Message, OutboxEntry, OutboxEvent, PostPr, Question, Session, SubRef } from "../shared/types.ts";
 import type { Logged, Op, OpKind, OpOf } from "../shared/ops.ts";
 import { CODE_ROOT } from "../shared/bundle.ts";
 
@@ -378,6 +378,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         context: (q) => contextFor(q),
         // What changed in a thread's group since it last heard, to send with what it gets anyway (a promise of text).
         news: (id) => groupNews(id),
+        subs: (id, events) => subagentsNote(id, events),
         mcp: (proc, cwd, { bridged = false } = {}) => ({ url: mcpUrl(proc, cwd, bridged) }),
         // The same tools for every thread of an agent, wherever it was started (Codex's own config entry for them).
         // It holds a key of its own, also while local_key waits, so it still works once that's on.
@@ -550,6 +551,35 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     return { kind: a.kind, id: a.id, state: a.state, status: a.status, waiting_for: a.waitingFor || null };
   }
   const workersOf = (s: Session) => (!s || s.cloud ? [] : shownWorkers(rtOf(s)?.workers?.list(s.id)));
+  // What its agent hears of its subagents with what it takes (`events`), each subagent by its title and how its agent
+  // passes a message on to it (its runtime's `workers.reach`), as they are when it takes them: one that waited in the
+  // queue may find them done. Null when there's nothing to say, or none it can reach.
+  // - With a message of yours, those still running, so one for them goes on to them rather than being answered with
+  //   "it's busy".
+  // - With the answer to a question one of them asked (ab_ask from the subagent, which shows as its subthread's): that
+  //   it's that subagent's, to pass on, finished or not (a message starts one that finished again).
+  function subagentsNote(post: string, events: { event: OutboxEvent | { type: string } }[]): string | null {
+    const s = state.sessions[post];
+    const rt = s && !s.cloud ? rtOf(s) : null;
+    const reach = rt?.workers?.reach;
+    if (!reach) return null;
+    const all = rt.workers.list(post) || [];
+    const title = (w: Worker) => String(w.title || "A subagent").slice(0, 120);
+    const lines: string[] = [];
+    if (events.some((e) => e.event.type === "message")) {
+      const known = all.filter(workerGoing).map((w) => ({ title: title(w), how: reach(post, w) })).filter((x) => x.how);
+      const list = known.map((x) => `"${x.title}" (${x.how})`).join(", ");
+      if (known.length) lines.push(`Your subagent${known.length > 1 ? "s" : ""} still running: ${list}. If what the person wrote is for ${known.length > 1 ? "one of them" : "it"}, or changes what ${known.length > 1 ? "one is" : "it's"} doing, pass it on to that subagent now and tell the person you did, rather than answering that it's busy or waiting for it to finish.`);
+    }
+    for (const { event: e } of events) {
+      if (e.type !== "answer" || !("question_id" in e)) continue;
+      const q = state.questions.find((x) => x.id === e.question_id);
+      const w = q?.sub && all.find((x) => x.id === q.sub.id);
+      const how = w && reach(post, w);
+      if (how) lines.push(`Your subagent "${title(w)}" asked "${String(q.title).slice(0, 200)}", so that answer is its: pass it on to it now (${how})${workerGoing(w) ? "" : ", which starts it again"}.`);
+    }
+    return lines.join("\n\n") || null;
+  }
   // What a session has going beside its turns: what it left running in the background (a shell watching a CI run, a
   // monitor), as its runtime lists it (Claude Code's: what it lists for a background session, and for any other, what
   // its transcript says), from the call that started it, during its turn too, so the page can show it, read what it
@@ -1672,8 +1702,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       // A slash command isn't for Claude to read: it waits for its turn to end, and agentbook wakes it with it.
       return store.pending(post).filter((e) => (!held || e.event.type === "permission") && !(taking && e.event.type === "answer" && mcp.awaited(e.event.question_id)) && !(e.event.type === "message" && e.event.command));
     };
-    // What changed in its group rides along as an event of its own, never in the outbox.
-    type Taken = OutboxEntry | { oid: null; post: string; event: { type: "group"; text: string } };
+    // What changed in its group, and its subagents still running, ride along as events of their own, never in the outbox.
+    type Taken = OutboxEntry | { oid: null; post: string; event: { type: "group" | "note"; text: string } };
     let events: Taken[] = take();
     while (!events.length && !closed && Date.now() < deadline) {
       await new Promise<void>((resolve) => {
@@ -1703,6 +1733,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       events = events.length && state.procs[params.proc] === post ? take() : [];
       if (events.length) commit({ t: "outbox.ack", oids: events.map((e) => e.oid) });
       if (news && (events.length || query.get("news") === "1")) events = [...events, { oid: null, post, event: { type: "group", text: news } }];
+      // A message of yours comes with its subagents still running and how to reach each, so one for them goes on to
+      // them; an answer to a subagent's question, with that it's the subagent's.
+      const subs = subagentsNote(post, events);
+      if (subs) events = [...events, { oid: null, post, event: { type: "note", text: subs } }];
     }
     // `open=1` (ab_inbox): the post's own questions still waiting on the person, not its permission prompts.
     const open = query.get("open") === "1" ? state.questions.filter((q) => q.post === post && !q.answered && q.kind !== "permission").map((q) => ({ id: q.id, title: q.title })) : null;
@@ -1755,6 +1789,27 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (s || Date.now() > end) return s;
     }
   }
+  // Which of a thread's subagents made this call to agentbook's tools, when one did, so what it posts or asks shows
+  // as its subthread's. A Codex subagent calls from a thread of its own (`child`), which agentbook files under the
+  // thread that spawned it. Claude Code's share their session's server: the call's id (its `_meta`) is looked for in
+  // their transcripts, for a moment as in callerOf, and only while one is going.
+  async function subOf(proc: string, m, child: string | null): Promise<SubRef | null> {
+    if (m?.method !== "tools/call") return null;
+    const s = state.sessions[postKeyOf(proc)];
+    const list = (s && rtOf(s)?.workers?.list(s.id)) || [];
+    const ref = (w: Worker) => ({ id: w.id, title: str(w.title || "A subagent", 200) });
+    if (child) {
+      const w = list.find((x) => x.id === child);
+      return w ? ref(w) : null;
+    }
+    const id = m.params?._meta?.["claudecode/toolUseId"];
+    if (typeof id !== "string" || !s?.session_id || !list.some(workerGoing)) return null;
+    for (const end = Date.now() + CALLER_WAIT; ; await new Promise((r) => setTimeout(r, 150))) {
+      const from = transcripts.callFrom(s, id);
+      if (from) return from === "own" ? null : ref(from.worker);
+      if (Date.now() > end) return null;
+    }
+  }
   route("POST", "/api/mcp", async (req, res, { query }) => {
     const fixed = query.get("proc");
     const forCodex = !fixed && query.get("agent") === "codex";
@@ -1768,10 +1823,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const whoFor = async (m) => {
       const thread = forCodex && codexThreadOf(m);
       const redirected = !forCodex ? await callerOf(fixed, m) : null;
-      const proc = forCodex ? `codex:${thread ? (byId("codex")?.threadOf?.(thread) ?? thread) : ""}` : redirected?.proc || fixed;
+      const owner = forCodex && thread ? (byId("codex")?.threadOf?.(thread) ?? thread) : null;
+      const proc = forCodex ? `codex:${owner || ""}` : redirected?.proc || fixed;
       const launch = proc.startsWith("launch:") ? state.launches[proc.slice(7)] : null;
       const cwd = (redirected ? redirected.cwd : query.get("cwd")) || state.sessions[postKeyOf(proc)]?.cwd || launch?.root || null;
-      return { proc, live: query.get("live") === "1", codex: forCodex, cwd, login: !started, loginLost: loginLost() };
+      const sub = await subOf(proc, m, owner && owner !== thread ? thread : null);
+      return { proc, live: query.get("live") === "1", codex: forCodex, cwd, login: !started, loginLost: loginLost(), sub };
     };
     const answers = (await Promise.all((Array.isArray(body) ? body : [body]).map(async (m) => mcp.handle(m, await whoFor(m))))).filter(Boolean);
     if (!answers.length) {
@@ -1868,6 +1925,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     await askOr(res, "POST", "/profile", { post, ...fields }, 30000);
   });
 
+  // The subagent a tool call came from (mcp.ts's who.sub), as a route takes it.
+  const subRef = (x): SubRef | null => (x && typeof x === "object" && x.id ? { id: str(x.id, 200), title: str(x.title || "A subagent", 200) } : null);
   route("POST", "/api/procs/:proc/updates", async (req, res, { params }) => {
     const b = await readBody(req);
     const post = postOf(res, params.proc);
@@ -1878,7 +1937,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const s = state.sessions[post];
     const used = b.notify === true && (s?.updates || []).some((u) => u.notify && u.at >= (s.turn_started || ""));
     const notify = b.notify === true && !used;
-    commit({ t: "session.update", post, text: str(b.text, 300), link: /^https?:\/\//.test(b.link || "") ? str(b.link, 500) : null, ...(notify ? { notify: true } : {}) });
+    const sub = subRef(b.sub);
+    commit({ t: "session.update", post, text: str(b.text, 300), link: /^https?:\/\//.test(b.link || "") ? str(b.link, 500) : null, ...(notify ? { notify: true } : {}), ...(sub ? { sub } : {}) });
     keepPictures(post, b.text);
     if (b.link) agentLinked(post, String(b.link));
     ok(res, b.notify === true ? { ok: true, notified: notify } : undefined);
@@ -2013,6 +2073,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       request_id: b.request_id ? str(b.request_id, 20) : null,
       tool_name: b.tool_name ? str(b.tool_name, 60) : null,
       other: !!b.other, // a poll that takes an answer of your own too
+      ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}), // one of its subagents asked it
     });
     ok(res, { id: op.qid });
   });

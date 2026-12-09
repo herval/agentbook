@@ -160,6 +160,14 @@ export interface SessionUpdate {
   pr?: { url: string; number: number | null; kind: PrLineKind };
   // Its agent put it on its person's bell too.
   notify?: true;
+  // One of its agent's subagents posted it (ab_update from the subagent): it shows as that subthread's.
+  sub?: SubRef;
+}
+// A subagent of a thread's agent, as what it posted or asked names it: its worker's id (its subthread is w:<id>) and
+// title, kept as they were then.
+export interface SubRef {
+  id: string;
+  title: string;
 }
 // What a turn changed: its files' totals, the last edit (`last`, to say it once), its biggest files as tiles, and how
 // far it reaches.

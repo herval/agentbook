@@ -476,21 +476,25 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
   const running = (a: ClaudeAgentRow | null | undefined) => !!a?.pid && !["stopped", "failed"].includes(a.state);
 
   // A session idle in a terminal or Desktop with nothing of agentbook's waiting to wake it (its Wake hook ran out, or
-  // it has none): another session's message starts a turn there, so a short headless run sends it one with Claude
-  // Code's own SendMessage. A session's name is its address, so one whose name another running session has can't be
-  // told apart, and isn't nudged. `nudgeable` says whether it can be, from the list in hand; `nudge` resolves true
-  // once Claude Code says the message is in that session's inbox. The receiving session may still hold it for its
-  // person (another permission mode) or refuse it.
-  const nudgeable = (sessionId: string | null | undefined) => {
+  // it has none), or one idle in the background whose subagents are still running (waking it the usual way restarts
+  // its process, which ends them): another session's message starts a turn there, in the process it's in, so a short
+  // headless run sends it one with Claude Code's own SendMessage. A session's name is its address, so one whose name
+  // another running session has can't be told apart, and isn't nudged. `nudgeable` says whether it can be, from the
+  // list in hand (`background`: one in the background may be); `nudge` resolves true once Claude Code says the message
+  // is in that session's inbox. The receiving session holds one sent from another permission mode for its person,
+  // whom a background session has none of, so the run sends it in the session's own (`mode`, Claude Code's word for
+  // it). It may still refuse it.
+  const nudgeable = (sessionId: string | null | undefined, { background = false } = {}) => {
     const a = info(sessionId);
-    if (!a?.name || a.kind !== "interactive" || !running(a) || /["\\\n\r\[\]]/.test(a.name) || process.env.AGENTBOOK_NUDGE === "0") return null;
+    if (!a?.name || !(a.kind === "interactive" || (background && a.kind === "background")) || !running(a) || /["\\\n\r\[\]]/.test(a.name) || process.env.AGENTBOOK_NUDGE === "0") return null;
     return [...sessions.values()].filter((x) => x.name === a.name && running(x)).length === 1 ? a.name : null;
   };
-  async function nudge(sessionId: string, text: string) {
-    const name = nudgeable(sessionId);
+  async function nudge(sessionId: string, text: string, { background = false, mode = null }: { background?: boolean; mode?: string | null } = {}) {
+    const name = nudgeable(sessionId, { background });
     if (!name) return false;
     const prompt = `Call the SendMessage tool exactly once, with to: ${JSON.stringify(name)} and message: ${JSON.stringify(text)}. Call no other tool. Then answer with the one word "sent".`;
-    const out = await run(["-p", prompt, "--model", "haiku", "--allowedTools", "SendMessage", "--output-format", "stream-json", "--verbose", "--no-session-persistence"], { cwd: os.homedir(), timeout: 90000 });
+    const as = mode ? ["--permission-mode", mode, ...(mode === "bypassPermissions" ? ["--allow-dangerously-skip-permissions"] : [])] : [];
+    const out = await run(["-p", prompt, "--model", "haiku", "--allowedTools", "SendMessage", ...as, "--output-format", "stream-json", "--verbose", "--no-session-persistence"], { cwd: os.homedir(), timeout: 90000 });
     // The tool's own result, not what the model says of it.
     for (const line of out.split("\n")) {
       let m = null;

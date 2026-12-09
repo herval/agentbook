@@ -4,6 +4,7 @@
 
 import { fromServer } from "../context.ts";
 import { isDrivenProc } from "../../shared/runtimes.ts";
+import type { SubRef } from "../../shared/types.ts";
 
 // A machine's files, as an agent's tools read them: this one's, or (`who.disk`) another's, through its driver.
 export interface Disk {
@@ -23,7 +24,12 @@ export interface Who {
   login?: boolean;
   // Why its login to the server was lost, or null.
   loginLost?: string | null;
+  // The subagent of the thread's agent that made the call, when one did: what it posts or asks is its subthread's.
+  sub?: SubRef | null;
 }
+// What a subagent hears when it calls a tool that's its parent's to call: the headline, and the reply that ends a turn.
+export const parentsOnly = (what: string) =>
+  `Not done: ${what} belongs to the agent that started you; you're its subagent. To tell the person something, use ab_update (a result) or ab_ask (a question): both show as from your subthread. To tell that agent, send it a message (Claude Code: SendMessage with to: "main").`;
 
 // Agents agentbook runs through a runtime other than Claude Code: it registers their posts and hands them what the
 // person sends.
