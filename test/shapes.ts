@@ -10,7 +10,7 @@ import { shapeOf, withDraft } from "../plugin/shared/shapes.ts";
 import type { Draft, TurnShape } from "../plugin/shared/types.ts";
 import { createStore, publicState, sessionDetail } from "../plugin/shared/store.ts";
 import { contextText } from "../plugin/cli/context.ts";
-import { renderText } from "../server/show.ts";
+import { QUIET_MS, SHOWN_MAX, renderText } from "../server/show.ts";
 import { EMPTY_PICKS, planReplyChoices } from "../web/components/thread/reply-choices.ts";
 import { clearReplyPicks, pickCard, pickCompare, pickSlot, pickTodo, toggleDraftPick, useReply } from "../web/components/thread/reply-state.ts";
 
@@ -53,6 +53,30 @@ check(hand.kind === "handover" && hand.to === "agent:box~claude-2" && hand.title
 check(withDraft([{ kind: "handover", action: null, to: "a", body: "1" }, { kind: "handover", action: null, to: "b", body: "2" }], { kind: "handover", action: null, to: "a", body: "3" }).map((d) => d.body).join() === "2,3", "a handover to the same agent replaces the last");
 const shownWith = renderText({ questions: [], sessions: {}, agents: {}, handover: [{ id: "box~claude-2", name: "Personal Claude", machine: "box", kind: "claude-code", bio: "Has  my\nDrive" }] }, null, () => null);
 check(/Your person's other agents .*handover/.test(shownWith) && shownWith.includes("Personal Claude") && shownWith.includes("agent:box~claude-2  on box, claude-code: Has my Drive") && !/other agents/.test(renderText({ questions: [], sessions: {}, agents: {} }, null, () => null)), "ab_show lists the person's other agents for a handover, by id, and nothing when there are none");
+// ab_show lists only what's going: a session that sleeps never ends, so hundreds of them asleep for months, or put
+// away, made it thousands of lines, more than an agent could read.
+{
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const row = (id: string, o: Record<string, unknown>) => [id, { id, agent: "claude", label: id, state: "idle", updated: ago(3600e3), title: `T ${id}`, updates: [], attachments: {}, ...o }];
+  const crowd = Object.fromEntries([
+    row("old-asleep", { asleep: true, updated: ago(90 * 86400e3) }),
+    row("old-idle", { updated: ago(QUIET_MS + 3600e3) }),
+    row("archived", { archived: true }),
+    row("hidden", { hidden: true }),
+    row("ended", { state: "done" }),
+    row("old-working", { state: "working", effective: "working", updated: ago(9 * 86400e3) }),
+    row("old-needs", { effective: "needs", updated: ago(9 * 86400e3) }),
+    row("me", { updated: ago(30 * 86400e3) }),
+    row("fresh-asleep", { asleep: true, updated: ago(30e3) }),
+    ...Array.from({ length: SHOWN_MAX }, (_, i) => row(`r${String(i).padStart(2, "0")}`, { updated: ago((i + 2) * 60e3) })),
+  ]);
+  const out = renderText({ questions: [], sessions: crowd, agents: {}, tasks: {} }, "me", () => null);
+  const rows = out.split("Sessions going")[1].split("\n\n")[0].split("\n").slice(1).filter((l) => /^ {2}\S/.test(l) && !/^ {2}and \d+ more/.test(l)).map((l) => l.trim().split(/\s+/)[0]);
+  check(!["old-asleep", "old-idle", "archived", "hidden", "ended"].some((x) => rows.includes(x)), "ab_show leaves out threads asleep or quiet for days, archived, hidden or ended");
+  check(rows.slice(0, 2).sort().join() === "old-needs,old-working" && rows.length === SHOWN_MAX && rows.includes("fresh-asleep") && !rows.includes("me"), "it lists what's working or needs the person first, however old, then the latest (asleep too), at most " + SHOWN_MAX);
+  const more = out.match(/and (\d+) more \((\d+) past the latest 30, the rest quiet for over 2 days or archived\): ab_search finds them/);
+  check(/Sessions going \(33\)/.test(out) && more?.[1] === "8" && more?.[2] === "3" && /Your thread\n {2}Title: T me/.test(out), "and says how many more, and how ab_search finds them; its own thread has its own part");
+}
 const d1: Draft = { kind: "email", action: null, body: "", subject: "A" };
 check(withDraft([d1, { kind: "pull_request", action: null, body: "", title: "B" }], { kind: "email", action: null, subject: "A", body: "new" }).map((d) => d.body || d.title).join() === "B,new" && withDraft([{ kind: "email", action: null, body: "", subject: "1" }, { kind: "email", action: null, body: "", subject: "2" }, { kind: "email", action: null, body: "", subject: "3" }], { kind: "email", action: null, body: "", subject: "4" }).map((d) => d.subject).join() === "2,3,4", "a draft joins the turn's others: one with the same subject replaces it, three at most");
 const cards = shapeOf({ cards: [{ title: "Tasca do Chico", image: "https://x.test/a.jpg", facts: ["★ 4.6", "€€", "6 min walk", "a", "b", "c"], badge: "Takes 4 at 20:30", actions: ["Book 20:30", { label: "Map", says: "Send me the map" }, "c", "d"] }, { title: "TAP to Tokyo", price: { value: "812", unit: "€", limit: 800, series: [842, "830", "x", 812], from: "Sep 22", to: "today" } }] }).shape.cards;
