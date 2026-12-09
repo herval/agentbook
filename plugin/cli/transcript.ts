@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { COMMITS, diffTexts, filesChanged, noteEdit, shaIn, sizeOf } from "./changes.ts";
 import { notePrs } from "../shared/prs.ts";
-import { going, settle, stateOf, type Worker } from "./workers.ts";
+import { going, KEPT_MS, settle, stateOf, type Worker } from "./workers.ts";
 import { commandKey, type Spawn } from "./detached.ts";
 import type { Loop } from "../shared/types.ts";
 import type { Mode } from "../shared/runtimes.ts";
@@ -847,13 +847,15 @@ function followSubs(d, cwd) {
         meta = JSON.parse(fs.readFileSync(path.join(dir, n.replace(/\.jsonl$/, ".meta.json")), "utf8"));
       } catch {}
       sub = d.subs[n] = { file: path.join(dir, n), offset: 0, partial: Buffer.alloc(0), cut: false, step: meta?.toolUseId || null, names: new Map() };
-      // One started before the part of a long transcript that was read: a worker from what it says of itself.
-      if (meta?.toolUseId && !meta.finished && !(meta.spawnDepth > 1) && !d.workers?.has(meta.toolUseId)) {
-        let at = null;
+      // One started before the part of a long transcript that was read, or of a session agentbook hasn't followed
+      // (quietDigest): a worker from what it says of itself, one that finished done as of its transcript's last line.
+      if (meta?.toolUseId && !(meta.spawnDepth > 1) && !d.workers?.has(meta.toolUseId)) {
+        let st = null;
         try {
-          at = fs.statSync(sub.file).birthtime.toISOString();
+          st = fs.statSync(sub.file);
         } catch {}
-        noteWorker(d, { id: meta.toolUseId, input: { description: meta.description } }, at);
+        noteWorker(d, { id: meta.toolUseId, input: { description: meta.description } }, st ? st.birthtime.toISOString() : null);
+        if (meta.finished) settle(d.workers.get(meta.toolUseId), "done", st ? st.mtime.toISOString() : null);
       }
     }
     // Its file is named for Claude Code's id for it (agent-<id>.jsonl), the one its own hooks carry (agent_id): known
@@ -954,8 +956,11 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     } catch {
       return null;
     }
+    delete quiet[s.id];
     d = digests[s.id] = Object.assign(blank(file), { since, copied: !!since });
     follow(d, (e, span) => take(d, e, s.cwd, span));
+    // Its subagents may have started before the part of a long one that was read.
+    if (d.midway) d.subs ||= {};
     followSubs(d, s.cwd);
     return d;
   }
@@ -1059,11 +1064,28 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
   // The slash commands it ran, and what each printed (noteRan).
   const ran = (s) => digests[s.id]?.ran || [];
 
+  // A session agentbook isn't following (asleep or ended since before it started): what its subagents did, from their
+  // own transcripts alone (followSubs), so its page still shows them after a restart without reading its own, which
+  // can run to tens of megabytes. Only for one active in the last day: older subagents aren't shown (workers.ts).
+  // Once it wakes, its digest takes over.
+  const quiet = {}; // post id -> that digest, or null
+  function quietDigest(s) {
+    if (s.id in quiet) return quiet[s.id];
+    const last = Date.parse(s.ended || s.slept || s.updated || "");
+    if (!(Date.now() - last < KEPT_MS)) return (quiet[s.id] = null);
+    const file = locate(s);
+    if (!file) return null;
+    const d = Object.assign(blank(file), { subs: {} });
+    followSubs(d, s.cwd);
+    return (quiet[s.id] = d);
+  }
+
   // The subagents it started, as workers (noteWorker), each with its last step while it's going. They run in its
   // process, so one can't outlive it: those still going when it ended or fell asleep stopped then.
   function workers(s) {
     const over = s.state === "done" ? s.ended : s.asleep ? s.slept : null;
-    return [...(digests[s.id]?.workers?.values() || [])].map((w) => (!going(w) ? { ...w, step: null } : over ? { ...w, state: "stopped", ended: over, step: null } : { ...w }));
+    const d = digests[s.id] || (over ? quietDigest(s) : null);
+    return [...(d?.workers?.values() || [])].map((w) => (!going(w) ? { ...w, step: null } : over ? { ...w, state: "stopped", ended: over, step: null } : { ...w }));
   }
 
   // Which of these sessions is making this call to one of agentbook's tools through a server they share (noteCall),
@@ -1117,5 +1139,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { digest, poll, live, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, images, pasted, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => delete digests[key] };
+  return { digest, poll, live, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, images, pasted, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
 }
