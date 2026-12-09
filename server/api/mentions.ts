@@ -10,7 +10,7 @@ import { agentPublic } from "../policy.ts";
 import { capsOf } from "../../plugin/shared/runtimes.ts";
 import { accounts, relay } from "../core/state.ts";
 import type { Viewer } from "../core/http.ts";
-import { agentRef, allPosts, isOwner, ownerName, ownerOf, postRef } from "../core/refs.ts";
+import { allPosts, isOwner, namedAgentRef, ownerName, ownerOf, postRef } from "../core/refs.ts";
 import { isContact, seesPost, seesWork } from "../core/follows.ts";
 import { postLink, titleOf } from "./cli.ts";
 import { talkConversation, talkOf, talkPerson, talkRecord, talkSeen } from "./talks.ts";
@@ -110,7 +110,7 @@ export function agentsNamed(req: Viewer, text: string | null | undefined, fromPo
   for (const m of String(text).matchAll(AGENT_MENTION)) {
     const ref = m[2];
     if (ref in out) continue;
-    const a = agentRef(ref);
+    const a = namedAgentRef(ref, req.user.id);
     if (!a) continue;
     const mine = isOwner(req, a.D);
     if (!mine && !(agentPublic(a.a) && isContact(req, ownerOf(a.D)?.id))) continue;

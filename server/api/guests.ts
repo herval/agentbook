@@ -17,7 +17,7 @@ import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
 import type { AgentRef, Answer, Asker, PostRef, ReadAnswer, StepsAnswer } from "../core/types.ts";
-import { agentRef, isOwner, ownerOf, postRef, takesFolders, viewerName } from "../core/refs.ts";
+import { agentRef, isOwner, namedAgentRef, ownerOf, postRef, takesFolders, viewerName } from "../core/refs.ts";
 import { fileForOthers } from "../policy.ts";
 import { postOr404, seesPost, sharedOf, threadPeople } from "../core/follows.ts";
 import { canStart, linkedHere, needsKeys, signingOf, steer } from "../core/commands.ts";
@@ -485,14 +485,14 @@ function namedAgentIn(all: string[], to: string, o: User): (AgentRef & { said: s
     for (const m of conversationOf(p.D.store.state, p.local)) {
       if (m.from !== "human" || m.ping || !String(m.text || "").includes("@agent:")) continue;
       for (const x of String(m.text).matchAll(AGENT_MENTION)) {
-        const a = agentRef(x[2]);
+        const a = namedAgentRef(x[2], o?.id);
         const key = a && relay.idOf(a.D, a.local);
         if (a && o && ownerOf(a.D)?.id === o.id && !(String(found.get(key)?.at || "") > String(m.at))) found.set(key, { ...a, said: String(m.text), at: String(m.at) });
       }
     }
   }
   const named = [...found.values()];
-  const w = agentRef(want);
+  const w = namedAgentRef(want, o?.id);
   const byName = named.filter((a) => (a.a.name || "").toLowerCase() === want.toLowerCase());
   return named.find((a) => a.id === want || (w && w.D === a.D && w.local === a.local)) || (byName.length === 1 ? byName[0] : null);
 }
