@@ -31,6 +31,7 @@ export const DRAFT_GO: Record<DraftKind, string> = {
   pull_request: "Open the pull request",
   invite: "Send the invite",
   message: "Send",
+  handover: "Hand it over",
 };
 
 export const listOf = (v: string | string[] | null | undefined): string[] => (Array.isArray(v) ? v : v ? [v] : []);
@@ -42,13 +43,16 @@ export const draftName = (d: Draft): string =>
       ? `the pull request “${d.title}”`
       : d.kind === "invite"
         ? `the invite “${d.title}”`
-        : `the message to ${listOf(d.to).join(", ")}`;
+        : d.kind === "handover"
+          ? `the handover${d.title ? ` “${d.title}”` : ""}`
+          : `the message to ${listOf(d.to).join(", ")}`;
 
 export const DRAFT_SAY: Record<DraftKind, (d: Draft) => string> = {
   email: (d) => `Send the email “${d.subject}” as drafted.`,
   pull_request: (d) => `Open the pull request “${d.title}” as drafted.`,
   invite: (d) => `Send the invite “${d.title}” as drafted.`,
   message: (d) => `Send the message to ${listOf(d.to).join(", ")} as drafted.`,
+  handover: (d) => `Hand ${d.title ? `“${d.title}”` : "it"} over as drafted.`,
 };
 
 export const draftSays = (d: Draft): string => (d.action ? `${d.action}: ${draftName(d)}, as drafted.` : DRAFT_SAY[d.kind](d));
@@ -94,12 +98,13 @@ export function planReplyChoices(
   const picked: { keys: string[]; line: string; hasSlot?: boolean }[] = [];
   let anchor: ChoiceAnchor | null = null;
 
+  // A handover isn't one: its button starts another agent, and sends this one nothing (reply-made.tsx).
   const drafts = sh.drafts || [];
-  const draftUnits = drafts.length;
+  const draftUnits = drafts.filter((d) => d.kind !== "handover").length;
   let draftRem = 0;
   if (draftUnits > 0) anchor = "drafts";
   drafts.forEach((d, i) => {
-    if (gone(`d${i}`)) return;
+    if (d.kind === "handover" || gone(`d${i}`)) return;
     draftRem++;
     if (picks.drafts[i]) picked.push({ keys: [`d${i}`], line: draftSays(d) });
   });

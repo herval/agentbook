@@ -8,8 +8,8 @@ import type { Infer, Schema, Typed } from "./tool.ts";
 interface ShapeTool<S extends Schema> extends Omit<Typed<S>, "run" | "reach"> {
   // Its part of the turn's shape, from what the agent sent.
   part(args: Infer<S>): object;
-  // What the agent hears once it's taken.
-  said: string;
+  // What the agent hears once it's taken (from what it sent, for one that differs by kind).
+  said: string | ((args: Infer<S>) => string);
 }
 
 export const shape = <const S extends Schema>({ part, said, ...t }: ShapeTool<S>) =>
@@ -19,6 +19,6 @@ export const shape = <const S extends Schema>({ part, said, ...t }: ShapeTool<S>
       if (who.sub) return text(parentsOnly("the reply that ends a turn, where this shows,"));
       const r = await call("POST", "/shape", part(args));
       if (r?.notes?.length) return text(`It shows on the reply that ends your turn. ${r.notes.join(" ")}`);
-      return text(said);
+      return text(typeof said === "function" ? said(args) : said);
     },
   });

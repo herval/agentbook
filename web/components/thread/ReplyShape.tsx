@@ -23,7 +23,7 @@ import { fileData, isPicFile, openOnClick } from "./FileChip.tsx";
 import { linked } from "./Plain.tsx";
 import { Attachment } from "./Results.tsx";
 import { planReplyChoices } from "./reply-choices.ts";
-import { AheadLine, CardsBlock, ChoicesBar, CompareBlock, DraftCard, GoBtn, SlotsBlock, whenText } from "./reply-made.tsx";
+import { AheadLine, CardsBlock, ChoicesBar, CompareBlock, DraftCard, GoBtn, HandoverCard, SlotsBlock, whenText } from "./reply-made.tsx";
 import type { ReplyCx } from "./reply-made.tsx";
 import { markQuickSent, pickTodo, quickSentNow, toggleMsgOpen, toggleOpenKey, useMsgOpen, useQuickSent, useReply, useReplyPicks } from "./reply-state.ts";
 import { sayToThread } from "./send.ts";
@@ -452,9 +452,7 @@ export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }:
   const after = (
     <>
       {pics}
-      {(sh.drafts || []).map((d, i) => (
-        <DraftCard cx={cx} d={d} i={i} key={`d${i}`} />
-      ))}
+      {(sh.drafts || []).map((d, i) => (d.kind === "handover" ? <HandoverCard cx={cx} d={d} i={i} key={`h${i}`} /> : <DraftCard cx={cx} d={d} i={i} key={`d${i}`} />))}
       {plan.anchor === "drafts" && bar}
       {sh.cards?.length > 0 && <CardsBlock cx={cx} cards={sh.cards} pick={sh.cardsPick} />}
       {plan.anchor === "cards" && bar}

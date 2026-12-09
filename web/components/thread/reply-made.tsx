@@ -6,6 +6,8 @@ import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { plural } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { setDraft } from "../../lib/hooks.ts";
+import { threadHref } from "../../lib/route.ts";
+import { useApp } from "../../lib/store.ts";
 import type { Message, Thread } from "../../lib/types.ts";
 import { openPicture } from "../../lib/viewer.ts";
 import type { Card, Compare, Draft, Slots } from "../../../plugin/shared/types.ts";
@@ -13,6 +15,8 @@ import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { MovedNumbers } from "../visual/MovedNumbers.tsx";
 import { peekOf } from "./Bubble.tsx";
+import { guestParent, guestPlaceWords, guestsOn, sendToGuests } from "./Guests.tsx";
+import { handoverAgent } from "./guest-rows.ts";
 import { linked } from "./Plain.tsx";
 import { DRAFT_GO, cardSays, compareSays, draftName, draftSays, listOf, slotSays } from "./reply-choices.ts";
 import type { ReplyChoicePlan } from "./reply-choices.ts";
@@ -273,6 +277,75 @@ export function DraftCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
       </p>
       <div className="rs-mail-b">{linked(body)}</div>
       <div className="rs-acts">{acts}</div>
+    </div>
+  );
+}
+
+// A handover (ab_draft kind "handover"): work for another of your agents, the one it names, with the prompt it starts
+// with. Its button brings that agent into this thread (its parent, for a guest's), in a thread of its own, as @-ing it
+// in the box does: this thread's agent is sent nothing, and hears what it says with its next message. Once it's in,
+// the card says so, with a link to its thread, after a reload too. Edit puts what to change in the box, for this
+// thread's agent.
+export function HandoverCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
+  const { s, m, act } = cx;
+  const agents = useApp((st) => st.data?.agents);
+  const a = handoverAgent(d.to, agents || []);
+  const key = `d${i}`;
+  const openKey = `rs:${m.id}:${key}`;
+  const open = cx.open(openKey);
+  const host = guestParent(s) || s;
+  const joined = a ? guestsOn(host).find((g) => g.agent === a.id && String((g as Thread & { at?: string }).at || "") >= String(m.at || "")) : null;
+  const name = a?.name || listOf(d.to)[0] || "an agent";
+  const start = async () => {
+    const keys = [`${m.id}:${key}`];
+    if (!a || actedNow(keys)) return;
+    markActed(keys, true);
+    const r = await sendToGuests(s.id, { to: [`agent:${a.id}`], host: false }, { text: String(d.body || ""), files: [] });
+    if (!r.ok) markActed(keys, false);
+  };
+  const body = String(d.body || "");
+  const cut = body.length > 500 || body.split("\n").length > 8;
+  const acts = joined ? (
+    <span className="rs-done">
+      <Icon name="check" />
+      {name} took it in <a href={threadHref(joined.id)}>{joined.label || "a thread of its own"}</a>
+    </span>
+  ) : !act ? null : cx.gone(key) ? (
+    <AheadLine what={`Starting ${name}`} />
+  ) : !a ? (
+    <span className="muted">None of your agents that can join a thread is called {name}: say which one in the box.</span>
+  ) : (
+    <>
+      <button className="btn btn--dark btn--sm" type="button" onClick={start}>
+        {d.action || `Start ${a.name}`}
+      </button>
+      <button className="btn btn--line btn--sm" type="button" onClick={() => editDraft(s.id, `About ${draftName(d)}: `)}>
+        Edit
+      </button>
+    </>
+  );
+  return (
+    <div className="rs-card" data-handover={a?.id || ""}>
+      <p className="rs-kind">
+        <Icon name="bot" />
+        Handover to {name}
+        {a?.machine && <span className="r">{a.machine}</span>}
+      </p>
+      {d.title && (
+        <div className="rs-pr-h">
+          <h4>{d.title}</h4>
+        </div>
+      )}
+      <div className={`rs-mail-b${cut && !open ? " is-cut" : ""}`}>{linked(body)}</div>
+      <div className="rs-acts">
+        {acts}
+        {cut && (
+          <button className="rs-ghost" type="button" onClick={() => toggleOpenKey(openKey)}>
+            {open ? "Less" : "Read it all"}
+          </button>
+        )}
+        {a && act && !joined && !cx.gone(key) && <span className="muted">{guestPlaceWords(host, a)}</span>}
+      </div>
     </div>
   );
 }

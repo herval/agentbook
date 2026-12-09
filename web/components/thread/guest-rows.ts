@@ -129,6 +129,16 @@ export function guestRows(id: string, words: string[], menu = false): GuestRow[]
   const joins = joinRows(host, words, menu).map((r) => (where ? { ...r, parent: where } : r));
   return [...inIt, ...bring, ...joins].filter((r) => hit(r.hay));
 }
+// The agent of yours a handover (ab_draft kind "handover") goes to, as its `to` names it: by its id (as its machine
+// found it when the agent drafted it), agent:<id>, or its name when only one of yours has it. Null for none: it can't
+// join a thread, it's deactivated, or nothing of yours is called that.
+export function handoverAgent(to: string | string[] | null | undefined, agents: AgentSeen[] = dataOf()?.agents || []): AgentSeen | null {
+  const want = String(Array.isArray(to) ? to[0] || "" : to || "").trim().replace(/^@/, "").replace(/^agent:/, "");
+  if (!want) return null;
+  const yours = agents.filter((a) => a.mine !== false && !hiddenAgent(a) && guestKind(a.kind));
+  const byName = yours.filter((a) => a.name.toLowerCase() === want.toLowerCase());
+  return yours.find((a) => a.id === want) || (byName.length === 1 ? byName[0] : null);
+}
 // Your threads that are running, for a box's @ (`s`: the thread it's in, null in the composer): one joins as it is,
 // with its session, its folder and what it knows. The menu caps results so running threads don't bury context mentions;
 // a name typed by hand still resolves any running thread.
