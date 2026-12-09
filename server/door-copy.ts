@@ -294,9 +294,13 @@ export function createDoorCopy(d: Deps) {
       const r = await d.fetch(row, DOOR_COPY_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c), signal: AbortSignal.timeout(60e3) });
       if (r.status >= 500) throw new Error(`its page answered ${r.status}`);
       delete missed[row.name];
-      // Older code (404), not a hub there yet (403), or it hasn't heard this machine runs your door (409, and it asks
-      // the relay now): sent again as something here changes, or that page says hello again.
-      if (!r.ok) return void d.log(`door copy: ${row.name}'s page didn't take it (${r.status})`);
+      // It hasn't heard this machine runs your door (409, and it asks the relay now): again in a minute. Older code
+      // (404) or not a hub there yet (403): again once something here changes, or that page says hello again.
+      if (!r.ok) {
+        if (r.status === 409) soon(60e3);
+        else sentSig.set(row.name, sig);
+        return void d.log(`door copy: ${row.name}'s page didn't take it (${r.status})`);
+      }
       sentSig.set(row.name, sig);
     } catch (e) {
       const n = (missed[row.name] = (missed[row.name] || 0) + 1);
