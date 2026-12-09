@@ -23,6 +23,19 @@ export function agentRef(id: string): AgentRef | null {
   const a = r && r.D.store.state.agents[r.local];
   return a ? { D: r.D, local: r.local, a, id } : null;
 }
+// An agent a message names (@agent:<id>), as `uid`'s own: by its id on this page, or, written on another of their pages,
+// which may call it otherwise, "<machine>~<id>" (the page's id when another machine has that id there), by its
+// machine's name and its id on it. null for none, or when two of their machines have that name.
+export function namedAgentRef(id: string, uid: string | null | undefined): AgentRef | null {
+  const a = agentRef(id);
+  if (a) return a;
+  const i = id.lastIndexOf("~");
+  if (!uid || i <= 0) return null;
+  const machine = id.slice(0, i);
+  const local = id.slice(i + 1);
+  const hits = [...relay.devices.values()].filter((D) => (D.name === machine || D.id === machine) && ownerOf(D)?.id === uid && D.store.state.agents[local]);
+  return hits.length === 1 ? { D: hits[0], local, a: hits[0].store.state.agents[local], id: relay.idOf(hits[0], local) } : null;
+}
 // Whether an agent works in a folder of the machine that starts it. OpenClaw's agents work in their own workspace
 // (Devin's and Claude Agent's where they run), so a folder means nothing to them, and the machine's gate refuses one
 // it doesn't share, such as the workspace's path on the gateway's machine.

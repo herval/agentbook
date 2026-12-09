@@ -182,16 +182,19 @@ try {
   const solo = agent("p-solo");
   const unnamed = await solo.post("/thread/ping", { to: "agent:claude", text: "hi" });
   check(unnamed.status === 404 && /named in it/.test(unnamed.error), "a ping to an agent the person didn't name in the thread is refused", unnamed.error);
-  await owner.post("/api/sessions/sess-solo/messages", { text: "Say hi to @agent:claude" });
+  // Named as another of the person's pages may name it, "<machine>~claude": this page calls it "claude".
+  const machine = (await owner.get("/api/sessions/sess-solo")).machine;
+  const said = `Say hi to @agent:${machine}~claude`;
+  await owner.post("/api/sessions/sess-solo/messages", { text: said });
   const told = JSON.stringify((await solo.get("/events?ack=1")).events || []);
-  check(/ab_ping\(\{ to: \\"agent:claude\\"/.test(told), "the note on the named agent says ab_ping reaches it", told.slice(0, 800));
+  check(!!machine && /ab_ping\(\{ to: \\"agent:claude\\"/.test(told), "the note on an agent named by its machine and id says ab_ping reaches it, by this page's id", told.slice(0, 800));
   fs.writeFileSync(path.join(FAKE, "next.txt"), "guest-pinged-1");
-  const brought = await solo.post("/thread/ping", { to: "agent:claude", text: "hi from barbet" });
+  const brought = await solo.post("/thread/ping", { to: `agent:${machine}~claude`, text: "hi from barbet" });
   check(brought.status === 200 && brought.hop === 1 && brought.guest && /brought it in as a guest/.test(brought.text), "the ping brings the named agent in as a guest", JSON.stringify(brought));
   const calls = fs.readFileSync(path.join(FAKE, "calls.jsonl"), "utf8");
   const pingedStart = calls.trim().split("\n").map((l) => JSON.parse(l)).filter((c) => JSON.stringify(c).includes("hi from barbet"));
   check(pingedStart.length === 1 && /Peer message from barbet/.test(JSON.stringify(pingedStart[0])) && JSON.stringify(pingedStart[0]).includes("barbet (Claude) brought you into"), "it's told the ping, under the peer header, and who brought it in", calls.slice(-1500));
-  check(String(pingedStart[0]?.args?.[0] || "").startsWith("Say hi to @agent:claude\n\n"), "it starts with what the person wrote that named it, so the ping isn't shown as theirs", JSON.stringify(pingedStart[0]).slice(0, 300));
+  check(String(pingedStart[0]?.args?.[0] || "").startsWith(`${said}\n\n`), "it starts with what the person wrote that named it, so the ping isn't shown as theirs", JSON.stringify(pingedStart[0]).slice(0, 300));
   const soloDetail = await owner.get("/api/sessions/sess-solo");
   check(soloDetail.guests?.length === 1, "the thread lists it as its guest", JSON.stringify(soloDetail.guests));
   await req("POST", "/api/hello", { body: { proc: "p-pinged", label: "kite", agent: "Claude", session_id: "guest-pinged-1", cwd: project } });
