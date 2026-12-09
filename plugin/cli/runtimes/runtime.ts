@@ -118,6 +118,9 @@ export type FactOp = OpOf<"session.snapshot" | "session.post" | "session.attach"
 export type RuntimeEvent =
   // An agent it runs, as it is now: said again when its name, host or version changes (the core drops what's the same).
   | { e: "agent"; agent: string; name: string; kind?: string; host?: string | null; version?: string }
+  // An agent it ran that its own app no longer has (deleted from OpenClaw's config): it leaves the lists, and its
+  // threads stay to read. Said again (`agent`), it's back.
+  | { e: "agent.gone"; agent: string }
   // A thread, seen (one started elsewhere), started, or back (a revived one). The core names it, fills in its proc,
   // kind, host and git facts, and keeps a Private terminals' one off. `thread` is its id here (its post's).
   | ({ e: "thread"; thread: string } & Partial<Omit<HelloOp, "t" | "session_id">>)

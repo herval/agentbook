@@ -90,6 +90,8 @@ export type AgentOp =
   // The name its owner gave it, kept over the one its runtime says.
   | { t: "agent.rename"; agent: string; name: string }
   | { t: "agent.hidden"; agent: string; hidden: boolean }
+  // Its runtime no longer has it, or has it again (Agent's `gone`).
+  | { t: "agent.gone"; agent: string; gone: boolean }
   // An agent gone for good, with its threads, their processes and starts, and who follows it: one of a runtime
   // agentbook dropped (shared/runtimes.ts's RETIRED) that never did anything (cli/daemon.ts's retire).
   | { t: "agent.remove"; agent: string }

@@ -19,7 +19,7 @@ const PORT = testPort(4600);
 const URL = `http://127.0.0.1:${PORT}`;
 const FAKE = path.join(HOME, "openclaw");
 fs.mkdirSync(FAKE);
-const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_OPENCLAW_BIN: path.join(TEST, "fake-openclaw.ts"), FAKE_OPENCLAW_DIR: FAKE, AGENTBOOK_OPENCLAW_SYNC_MS: "300", AGENTBOOK_OPENCLAW_PAGE: "2", AGENTBOOK_OPENCLAW_WS_DIRS: "20", AGENTBOOK_OPENCLAW_WS_MS: "5000", AGENTBOOK_CLOUD_SYNC_MS: "600000" };
+const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_OPENCLAW_BIN: path.join(TEST, "fake-openclaw.ts"), FAKE_OPENCLAW_DIR: FAKE, AGENTBOOK_OPENCLAW_SYNC_MS: "300", AGENTBOOK_OPENCLAW_AGENTS_MS: "1500", AGENTBOOK_OPENCLAW_PAGE: "2", AGENTBOOK_OPENCLAW_WS_DIRS: "20", AGENTBOOK_OPENCLAW_WS_MS: "5000", AGENTBOOK_CLOUD_SYNC_MS: "600000" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OPENCLAW"]) delete env[k];
 
 // What OpenClaw has: an agent with an emoji, a conversation from this morning with a command in it, a cron job's
@@ -952,6 +952,27 @@ try {
   });
   const scoutFiles = Object.fromEntries(((await get(`/api/sessions/${enc(SCOUT)}`)).messages || []).filter((m) => m.from === "agent" && m.files?.length).map((m) => [m.text, m.files.map((f) => f.name).join()]));
   check(tidied && tidied.includes("agent:Here's the chart.") && !tidied.some((m) => /Inter-session|MEDIA:|System:|Exec completed/.test(m)) && tidied.includes("human:Find a cheaper GPU host") && scoutFiles["Here's the chart."] === "chart.png" && scoutFiles[""] === "clip.mp4", "a post copied before keeps what was said, without OpenClaw's notes or what it told its agent, its replies' MEDIA: lines now their files");
+
+  // ---------- agents deleted from OpenClaw ----------
+  const listedBefore = read().agents;
+  edit((s) => {
+    s.agents = s.agents.filter((a) => a.id !== "scout" && a.id !== "quiet");
+  });
+  const left = await until(async () => {
+    const s = await state();
+    const a = (id) => s.agents.find((x) => x.id === id);
+    return a("openclaw-quiet")?.gone && a("openclaw-scout")?.gone && s;
+  });
+  check(left && !left.agents.find((x) => x.id === "openclaw-main")?.gone && !left.agents.find((x) => x.id === "openclaw-scout")?.hidden, "an agent deleted from OpenClaw is gone, not deactivated, and the others stay");
+  check(left?.sessions.some((x) => x.id === "agent:scout:main"), "and its threads stay to read");
+  edit((s) => {
+    s.agents = listedBefore;
+  });
+  const back = await until(async () => {
+    const s = await state();
+    return !s.agents.find((x) => x.id === "openclaw-scout")?.gone && s.agents.find((x) => x.id === "openclaw-scout") && s;
+  });
+  check(back, "listed again, it's back");
 
   // ---------- a command that isn't there ----------
   check(!/OpenClaw isn't installed/.test(serverLog), "agentbook found the openclaw command");

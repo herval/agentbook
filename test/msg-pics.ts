@@ -22,6 +22,8 @@ let tick = 0;
 const msg = (id: string, more: Partial<Message> & { guest?: string }): Message => ({ id, post: "p", from: "agent", via: "dash", text: "", file_id: null, files: [], at: new Date(Date.UTC(2026, 11, 1, 10, 0, tick++)).toISOString(), ...more });
 const thread = { id: "p", last_files: [file("f1", "a.png"), file("f2", "b.jpg"), file("f3", "notes.md")], last_pictures: [file("f4", "c.webp"), file("f5", "d.png", { draft: true })] } as unknown as Thread;
 const known = knownFiles(thread, [file("f6", "e.gif")]);
+// A card's thread has `files` as a count: passed along as if it were its files, it's none, and nothing throws.
+check(knownFiles({ ...thread, files: 3 } as unknown as Thread, 3 as unknown as null).size === knownFiles(thread).size, "a count for files is no files");
 const ids = (m: Message) => (m.files || []).map((f) => f.id).join();
 
 check(known.size === 6 && known.get("f6")?.name === "e.gif" && known.get("f4")?.name === "c.webp", "a thread's files are known from its page's list and its card's latest files and pictures");

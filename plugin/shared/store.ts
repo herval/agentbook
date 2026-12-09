@@ -283,6 +283,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "agent.visibility":
       case "agent.rename":
       case "agent.hidden":
+      case "agent.gone":
       case "agent.remove":
       case "agent.visual":
         applyAgent(state, op, now);

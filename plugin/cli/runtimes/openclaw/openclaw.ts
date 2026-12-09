@@ -86,6 +86,7 @@ function toolInput(request: { detail?: string; description?: string }): string {
 const EVENTS = new Set(["sessions.changed", "session.message", "session.tool", "chat", "exec.approval.requested", "exec.approval.resolved", "plugin.approval.requested", "plugin.approval.resolved", "question.requested", "question.resolved", "cron", "skills.changed"]);
 const CRON_MS = Number(process.env.AGENTBOOK_OPENCLAW_CRON_MS || 30000); // how often its routines are listed
 const SKILLS_MS = Number(process.env.AGENTBOOK_OPENCLAW_SKILLS_MS || 30 * 60e3); // how often its agents' skills are listed
+const AGENTS_MS = Number(process.env.AGENTBOOK_OPENCLAW_AGENTS_MS || 5 * 60e3); // and its agents themselves
 // agentbook's plugin for OpenClaw, which gives its agents agentbook's tools: installed on the gateway's machine.
 export const PLUGIN_DIR = path.join(CODE_ROOT, "openclaw");
 
@@ -592,6 +593,17 @@ export function createOpenClaw(): Runtime {
       // Where it runs (the gateway's machine), so every machine that reaches it knows it by one id (server/relay.ts).
       const where = hostName();
       ctx.emit({ e: "agent", agent: agentId(a.id), name: one.name, kind: "openclaw", ...(where ? { host: where } : {}) });
+    }
+    // One it lists no more was deleted there: it leaves the list too. Not on an answer with none (a gateway always
+    // has its default agent), which says nothing about what it has.
+    if (listed.length) {
+      const ids = new Set(listed.map((a) => agentId(a.id)));
+      for (const id of Object.keys(ctx.state.agents)) {
+        if (!owns(id) || ids.has(id) || ctx.state.agents[id].gone) continue;
+        agents.delete(id.slice(AGENT.length));
+        log(`OpenClaw: ${ctx.state.agents[id].name} is gone from its gateway`);
+        ctx.emit({ e: "agent.gone", agent: id });
+      }
     }
     agentsAt = Date.now();
     lastListed = listed;
@@ -1191,7 +1203,7 @@ export function createOpenClaw(): Runtime {
   async function sync() {
     if (!enabled) return;
     try {
-      if (Date.now() - agentsAt > 5 * 60e3) await loadAgents();
+      if (Date.now() - agentsAt > AGENTS_MS) await loadAgents();
       if (Date.now() - presenceAt > 5 * 60e3) await loadPresence();
       const rows = await listSessions();
       if (!gw && !connected) reached(true); // through the command; a gateway's connection says for itself

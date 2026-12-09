@@ -123,6 +123,8 @@ try {
   fs.mkdirSync(path.join(from, "lost+found"), { mode: 0o000 });
   const third = path.join(HOME, "copy3");
   check(throws(() => backupData({ from, to: third })) === null && !fs.existsSync(path.join(third, "lost+found")), "a volume's lost+found (root's, unreadable) is left out");
+  // Readable again first: a recursive rm reads a folder before it removes it, and this one no one can read.
+  fs.chmodSync(path.join(from, "lost+found"), 0o700);
   fs.rmSync(path.join(from, "lost+found"), { recursive: true, force: true });
 } catch (e) {
   check(false, `crashed: ${e.stack}`);
