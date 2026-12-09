@@ -4165,6 +4165,8 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .tkf-in .wp-prog .wp-bar i { height: 6px; }
 .tkf-threads { margin-top: 8px; }
 .tkf-threads .act-row { padding: 7px 8px; }
+/* Its red reason already says it couldn't start, and a phone needs the room for that reason. */
+.tkf-threads .launch-failed { display: none; }
 .tkf-more { margin: 2px 0 0; color: var(--ink-3); font-size: 0.8125rem; }
 .tkf-more a { color: var(--ink-2); font-weight: 600; }
 .tkf-hist { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
@@ -4177,8 +4179,6 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .av--brand { display: grid; place-items: center; background: var(--bg); color: var(--ink-2); }
 .av--brand .src-ico, .av--brand svg { width: 18px; height: 18px; }
 .tkf-row { --hue: #2f62c4; --tint: #e6eefb; }
-/* Its red reason already says it couldn't start, and a phone needs the room for that reason. */
-.tkf-threads .launch-failed { display: none; }
 .tkf-row > .tick-box { margin: 0 5px; } /* where a thread's row has its face (28px) */
 .tkf-row > time { margin-left: auto; }
 .tkf-row-t { display: flex; flex: 1; flex-direction: column; min-width: 0; color: inherit; }
