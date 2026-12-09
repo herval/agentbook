@@ -49,6 +49,12 @@ export function applyAgent(state: State, op: AgentOp, now: Iso): void {
       if (a) a.hidden = !!op.hidden;
       break;
     }
+    case "agent.gone": {
+      const a = state.agents[op.agent];
+      if (a && op.gone) a.gone = true;
+      else if (a) delete a.gone;
+      break;
+    }
     case "agent.remove": {
       // An agent gone for good: its threads, their processes and starts, and who follows it go with it. Only one of
       // a runtime agentbook dropped whose threads never did anything is removed (cli/daemon.ts's retire), so

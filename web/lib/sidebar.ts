@@ -31,8 +31,9 @@ export function sidebarAgents(
     if (shutAll) return !hidden(a) && has(a);
     // A machine logged out (Disconnect, Unlink) keeps its threads, but its agents take nothing more, so they stay off
     // the list as they do off the Agents tab, unless you're on one's profile or thread. A machine that logs in again
-    // with a new store comes back as a new machine of the same name, and its agents would show twice.
-    if (a.machine_gone) return !editing && has(a);
+    // with a new store comes back as a new machine of the same name, and its agents would show twice. So does one its
+    // runtime no longer has (deleted from OpenClaw).
+    if (a.machine_gone || a.gone) return !editing && has(a);
     if (editing && a.mine !== false) return true;
     if (hidden(a)) return false;
     return active.has(a.id) || !!a.working || has(a);

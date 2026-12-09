@@ -233,6 +233,7 @@ const SPECS = {
   "post.snapshot": { t: "session.snapshot", fields: { post: ID, "ai_title?": { type: "string", max: 400, nullable: true }, "rename?": B, "model?": { type: "string", max: 120, nullable: true }, "plan?": ANY(128 * 1024), "stats?": ANY(16 * 1024), "context?": ANY(16 * 1024), "skill_uses?": ANY(64 * 1024), "mcp_uses?": ANY(64 * 1024), "started?": S(40), "prs?": OBJ(64 * 1024), "loops?": ARR(OBJ(64 * 1024), 100, 512 * 1024) } },
   "agent.hello": { t: "agent.hello", fields: { agent: ID, "agent_name?": S(80), "kind?": S(40), "host?": { type: "string", max: 200, nullable: true }, "version?": S(40), "config_dir?": S(4096) }, makes: (op) => [["agent", op.agent]] },
   "agent.remove": { t: "agent.remove", fields: { agent: ID } },
+  "agent.gone": { t: "agent.gone", fields: { agent: ID, gone: B } },
   "agent.avatar": { t: "agent.avatar", fields: { agent: ID, avatar: { type: "object", bytes: 4096, nullable: true }, "default?": B } },
   "launch.add": { t: "launch.add", fields: { lid: ID, agent: ID, "root?": { type: "string", max: 2000, nullable: true }, "branch?": { type: "string", max: 300, nullable: true }, "prompt?": S(12000), "files?": ARR(ID, 50), "post?": { type: "string", max: 300, nullable: true }, "resume?": B, "named?": B, "teleport?": { type: "string", max: 200, nullable: true }, "visibility?": { type: "string", max: 20, nullable: true }, "cloning?": { type: "string", max: 300, nullable: true }, "step?": { type: "string", max: 200, nullable: true }, "task?": { type: "string", max: 600, nullable: true }, "page?": { type: "string", max: 120, nullable: true }, "cwd?": { type: "string", max: 2000, nullable: true }, "model?": { type: "string", max: 80, nullable: true }, "effort?": { type: "string", max: 20, nullable: true }, "mode?": { type: "string", max: 10, nullable: true }, "group?": { type: "string", max: 120, nullable: true }, "routine?": ROUTINE_REF, "noted?": B, "user?": { type: "string", max: 80, nullable: true }, "side_of?": ID }, makes: (op) => [["launch", op.lid]] },
   "launch.cloned": { t: "launch.cloned", fields: { lid: ID } },
@@ -371,7 +372,7 @@ export const STATE: Record<string, Record<string, Spec>> = {
     "copies?": list({ type: "string", max: 1000 }),
     "pins?": { type: "object", values: KEY, nullable: true },
   },
-  agents: { id: KEY, name: KEY, "glyph?": T, "kind?": T, "host?": T, "version?": T, "created?": T, "hidden?": TB, "bio?": S(500), "avatar?": TO, "avatar_default?": TO },
+  agents: { id: KEY, name: KEY, "glyph?": T, "kind?": T, "host?": T, "version?": T, "created?": T, "hidden?": TB, "gone?": TB, "bio?": S(500), "avatar?": TO, "avatar_default?": TO },
   launches: {
     id: KEY,
     ...Object.fromEntries(["agent", "root", "cwd", "branch", "prompt", "at", "post", "teleport", "visibility", "step", "task", "page", "group", "model", "effort", "mode", "error", "session", "archived"].map((k) => [`${k}?`, T])),
