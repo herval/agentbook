@@ -56,7 +56,7 @@ export function CloudAgents({ username, openKind, machine, addOnly = false }: { 
           if (addOnly && !loading && !hosts.length) return null;
           const best = hosts[0];
           const row = best?.row;
-          const profile = row?.ok && data.agents?.find((a) => a.mine !== false && a.kind === id && a.machine === best.name);
+          const profile = row?.ok && data.agents?.find((a) => a.mine !== false && !a.machine_gone && a.kind === id && a.machine === best.name);
           const expanded = !!best && open === id;
           const toggle = () => setOpen(expanded ? null : id);
           const unconnected = row?.status === "Not connected";

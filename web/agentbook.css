@@ -283,8 +283,12 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .theme-pick button.is-on { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
 /* an agent's name on one line, where it runs after it in grey */
 .ag-name { display: flex; flex: 0 1 auto; align-items: baseline; gap: 6px; min-width: 0; }
-.ag-name b { min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.ag-name small { flex: none; max-width: 45%; overflow: hidden; color: var(--ink-3); font-size: 0.78125rem; font-weight: 450; text-overflow: ellipsis; white-space: nowrap; }
+/* Where it runs gives way first, down to a few letters, and only once the row is out of room. A % max-width on it
+   measured this box, as wide as its words, so a short name ("Codex") clipped it with room to spare; and a name that
+   shares the shrinking loses a fraction of a pixel to it, enough for "Clau…". */
+.ag-name b { flex: none; max-width: 100%; min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.ag-name b:not(:last-child) { max-width: calc(100% - 2.25rem - 6px); }
+.ag-name small { flex: 0 1 auto; min-width: 2.25rem; overflow: hidden; color: var(--ink-3); font-size: 0.78125rem; font-weight: 450; text-overflow: ellipsis; white-space: nowrap; }
 
 .ring { position: relative; width: 52px; height: 52px; }
 .ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
