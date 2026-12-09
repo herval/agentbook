@@ -72,4 +72,17 @@ assert.deepEqual(
   "contacts' agents appear when they have a non-archived thread",
 );
 
+// A machine logged out, then logged in again with a fresh store under the same name: the old machine's Codex keeps its
+// threads, but only the new one's is listed.
+const relinked = [agent("codex", { machine: "laptop" }), agent("old-codex", { machine: "laptop", offline: true, machine_gone: true })];
+const relinkedRows = { t7: { agent: "codex", archived: false, hidden: false }, t8: { agent: "old-codex", archived: false, hidden: false } };
+
+assert.deepEqual(ids(sidebarAgents(relinked, relinkedRows)), ["codex"], "a logged-out machine's agent is off the list, open threads or not");
+assert.deepEqual(ids(sidebarAgents(relinked, relinkedRows, { editing: true })), ["codex"], "and has no switch while picking");
+assert.deepEqual(
+  ids(sidebarAgents(relinked, relinkedRows, { has: (a) => a.id === "old-codex" })),
+  ["codex", "old-codex"],
+  "unless you're on its profile or one of its threads",
+);
+
 console.log("All sidebar agent checks passed.");

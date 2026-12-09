@@ -17,7 +17,7 @@ function CreateAgentForm({ runtime, machine, done }: { runtime: RuntimeRow; mach
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const config = isRuntimeId(runtime.kind) && AGENT_CONFIGS[runtime.kind];
-  const defaultInUse = useApp(s => s.data?.agents?.some(a => a.machine === machine && a.kind === runtime.kind && (!a.config_dir || a.config_dir === runtime.config_dir)));
+  const defaultInUse = useApp(s => s.data?.agents?.some(a => !a.machine_gone && a.machine === machine && a.kind === runtime.kind && (!a.config_dir || a.config_dir === runtime.config_dir)));
   const defaultDir = runtime.config_dir || (config ? `~/${config.directory}` : "");
   return <form className="stack new-agent-form" onSubmit={async event => {
     event.preventDefault();
@@ -77,14 +77,14 @@ export function NewAgent({ machine, openKind, done }: { machine: string; openKin
   const local = (runtimes?.runtimes || []).filter(r => !r.remote && !isCloudRuntime(r.kind));
   const supportsProfiles = (r: RuntimeRow) => isRuntimeId(r.kind) && !!AGENT_CONFIGS[r.kind];
   const canCreate = (r: RuntimeRow) => supportsProfiles(r) && !!runtimes?.profiles;
-  const available = local.filter(r => supportsProfiles(r) || !(r.kind === "openclaw" ? r.ok : agents.some(a => a.machine === machine && a.kind === r.kind)));
+  const available = local.filter(r => supportsProfiles(r) || !(r.kind === "openclaw" ? r.ok : agents.some(a => !a.machine_gone && a.machine === machine && a.kind === r.kind)));
   const runtime = local.find(r => r.kind === selected);
   // Whether the picked type was ready when picked: one set up in this box made its agent already, so the box names
   // that one instead of offering another. OpenClaw's agents are its gateway's, renamed on Agents.
   const [readyWhenPicked, setReadyWhenPicked] = useState<boolean | null>(null);
   useEffect(() => { if (runtime && readyWhenPicked === null) setReadyWhenPicked(!!runtime.ok); }, [runtime, readyWhenPicked]);
   const setUpHere = readyWhenPicked === false;
-  const made = runtime?.ok && runtime.kind !== "openclaw" ? agents.find(a => a.machine === machine && a.kind === runtime.kind && (!a.config_dir || a.config_dir === runtime.config_dir)) : undefined;
+  const made = runtime?.ok && runtime.kind !== "openclaw" ? agents.find(a => !a.machine_gone && a.machine === machine && a.kind === runtime.kind && (!a.config_dir || a.config_dir === runtime.config_dir)) : undefined;
   return <div className="new-agent">
     {error && <p role="alert" className="auth-err">{error} <button className="btn btn--sm" onClick={() => void load()}>Retry</button></p>}
     {offline && <p className="muted">{machine} is offline. Add an agent when it reconnects.</p>}

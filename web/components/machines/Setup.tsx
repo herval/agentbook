@@ -126,7 +126,7 @@ export function SetupAgents({ machine, openKind, onlyKind, onLoaded }: { machine
       if (stale) return `Its plugin is behind: its agents don't have ${stale.join(", ")}`;
       if (o?.state === "pairing") return "Approve agentbook on the gateway";
       if (o?.admin?.state === "asked") return "Approve admin on the gateway";
-      if (o?.mode === "gateway" && o.url && x.ok) return `${plural((data?.agents || []).filter((a) => a.kind === "openclaw" && a.machine === on).length, "agent")} through ${o.url.replace(/^wss?:\/\//, "")}`;
+      if (o?.mode === "gateway" && o.url && x.ok) return `${plural((data?.agents || []).filter((a) => a.kind === "openclaw" && !a.machine_gone && a.machine === on).length, "agent")} through ${o.url.replace(/^wss?:\/\//, "")}`;
       return x.ok ? x.detail : "On another machine, through its gateway";
     }
     return x.ok ? `On ${on}` : x.detail;
@@ -140,7 +140,7 @@ export function SetupAgents({ machine, openKind, onlyKind, onLoaded }: { machine
       <div className="setup-rows">
         {rows.map((x) => {
           // One it found is an agent of yours there (OpenClaw's are several): its name opens it.
-          const a = x.ok && x.kind !== "openclaw" && (data?.agents || []).find((g) => g.mine !== false && g.machine === machine && g.kind === x.kind);
+          const a = x.ok && x.kind !== "openclaw" && (data?.agents || []).find((g) => g.mine !== false && !g.machine_gone && g.machine === machine && g.kind === x.kind);
           const can = setupable(x);
           const isOpen = can && open === x.kind;
           const tone = needs(x) ? ` chip--${needs(x)}` : x.ok ? " chip--done" : "";
