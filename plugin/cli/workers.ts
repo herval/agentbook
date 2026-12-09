@@ -58,7 +58,7 @@ const STATES = {
 };
 export const stateOf = (word) => STATES[word] || null;
 
-const KEPT_MS = 24 * 3600e3; // ones that ended show for a day
+export const KEPT_MS = 24 * 3600e3; // ones that ended show for a day
 const SHOWN = 8;
 
 // A thread's workers as its page shows them: those going, and those that ended in the last day, the newest first.
