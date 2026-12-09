@@ -102,6 +102,8 @@ export interface DoorTakeover {
 // Renewed this long before its certificate runs out (7 days), and checked this often.
 const RENEW_MS = 3 * 86400e3;
 const CHECK_MS = Number(process.env.AGENTBOOK_DOOR_CHECK_MS || 6 * 3600e3);
+// How long a machine that handed your door over waits for your primary to have it certified before running it again.
+const HANDOVER_MS = 90e3;
 
 export function createDoor(d: DoorDeps) {
   const people = d.storage.use(PeopleTables);
@@ -122,6 +124,8 @@ export function createDoor(d: DoorDeps) {
   // The machine the relay last said runs your door (its id), and how a hub takes it over (./door-copy.ts).
   let homeMachine: string | null = null;
   let takeover: DoorTakeover | null = null;
+  // When this machine last handed your door over to your primary (handOver).
+  let handedAt = 0;
   const KEY_FILE = path.join(DIR, "key.json");
 
   const login = (): MachineLogin | null => (d.account ? machineLogin(d.home) : null);
@@ -182,6 +186,9 @@ export function createDoor(d: DoorDeps) {
       // it; the primary takes it from a machine still on your account only with the copy it sent, so it keeps its key.
       if (!takeover.primaryHere()) {
         if (other) return elsewhere(`Your door runs on ${other.name}.`);
+        // Just handed over to your primary, which has the relay certify it there in a moment: not started again
+        // meanwhile, so the two never run with one key. If that never comes, the check handOver set starts it again.
+        if (door?.machine === l.machine && Date.now() - handedAt < HANDOVER_MS) return stopProcess();
         if (door?.machine !== l.machine) {
           await stopProcess();
           return say({ state: "off", handle: myHandle(), why: door ? "the machine that handled them is gone from your account, and your primary hub takes over" : "your primary hub sets it up" });
@@ -514,11 +521,12 @@ export function createDoor(d: DoorDeps) {
   // until the hub has the door certified, and if that never comes, a check in a minute and a half starts it here again.
   async function handOver<T>(last: () => T): Promise<T> {
     if (status.state !== "up") throw Object.assign(new Error("Your door doesn't run on this machine."), { status: 409 });
+    handedAt = Date.now();
     await stopProcess();
     await drain();
     const r = last();
     say({ ...status, state: "starting", why: "Moving to another machine of yours." });
-    setTimeout(() => void check().catch((e) => d.log(`door: ${e.message}`)), 90e3).unref?.();
+    setTimeout(() => void check().catch((e) => d.log(`door: ${e.message}`)), HANDOVER_MS + 1000).unref?.();
     return r;
   }
   let soon: NodeJS.Timeout | null = null;
