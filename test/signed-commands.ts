@@ -15,7 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnAgentbook, testPort } from "./harness.ts";
+import { spawnAgentbook, testPort, UNMARKED } from "./harness.ts";
 import { type Passkey, makePasskey, makeSession, signPayload } from "./fake-passkey.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -34,7 +34,7 @@ spawnSync("git", ["-C", project, "init", "-q", "-b", "main"]);
 // Where the page is, as the passkey's signatures say: a site of its own, on https.
 const site = { origin: "https://agentbook.test", rpId: "agentbook.test" };
 
-const common = { ...process.env, AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_TERMINAL: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_RUNTIME_MS: "300", CLAUDE_CONFIG_DIR: path.join(BASE, "claude"), AGENTBOOK_UPLINK_MS: "50" };
+const common = { ...process.env, ...UNMARKED, AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_TERMINAL: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_RUNTIME_MS: "300", CLAUDE_CONFIG_DIR: path.join(BASE, "claude"), AGENTBOOK_UPLINK_MS: "50" };
 for (const k of Object.keys(common)) if (/^AGENTBOOK_(PLUGIN_DIR|CHANNEL|HUB|HUB_TOKEN|SERVER|SERVER_TOKEN|TOKEN|URL|OWNER|LAUNCH_ID)$/.test(k)) delete common[k];
 const hubEnv = { ...common, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: path.join(BASE, "hub"), AGENTBOOK_MACHINE: "hub" };
 // The laptop logs in with agentbook-cli login, so it finds its server in what that saved.

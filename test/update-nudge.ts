@@ -11,7 +11,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnAgentbook, spawnTied, testPort, cliKey } from "./harness.ts";
+import { spawnAgentbook, spawnTied, testPort, cliKey, UNMARKED } from "./harness.ts";
 import { createStore } from "../plugin/shared/store.ts";
 import { createUplink } from "../plugin/cli/uplink.ts";
 import { VERSION, olderVersion } from "../plugin/lib/common.ts";
@@ -66,7 +66,7 @@ fs.mkdirSync(bin);
 fs.mkdirSync(path.join(USER, ".claude"), { recursive: true });
 fs.writeFileSync(path.join(bin, "claude"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 
-const env = { ...process.env, HOME: USER, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: path.join(USER, ".claude"), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", AGENTBOOK_CLAUDE_ROUTINES: "0", AGENTBOOK_HOME: DATA, AGENTBOOK_PORT: String(CLI_PORT), AGENTBOOK_MACHINE: "laptop", AGENTBOOK_CLAUDE: path.join(bin, "claude"), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_SERVER: SERVER, AGENTBOOK_SERVER_TOKEN: "test-token" };
+const env = { ...process.env, ...UNMARKED, HOME: USER, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: path.join(USER, ".claude"), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", AGENTBOOK_CLAUDE_ROUTINES: "0", AGENTBOOK_HOME: DATA, AGENTBOOK_PORT: String(CLI_PORT), AGENTBOOK_MACHINE: "laptop", AGENTBOOK_CLAUDE: path.join(bin, "claude"), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_SERVER: SERVER, AGENTBOOK_SERVER_TOKEN: "test-token" };
 for (const k of ["AGENTBOOK_START_UNLINKED", "AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_HUB_TOKEN", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_LABEL", "AGENTBOOK_PROC", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_CLI_LATEST", "CLAUDE_JOB_DIR", "CLAUDE_CODE_ENTRYPOINT"]) delete env[k];
 
 let n = 0;

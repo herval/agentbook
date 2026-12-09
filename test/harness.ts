@@ -36,6 +36,11 @@ const REPO = path.resolve(HERE, "..");
 // POST /api/auth/test-person through it. A test that calls the server's own port sends it itself.
 export const TEST_PEOPLE = "harness-people";
 // The key the server seals connectors' API keys with (AGENTBOOK_SECRET_KEY), unless a test gives its own ("" for none).
+// The checkout tests run from may be someone's install of agentbook (cloned with agentbook.install=clone), which
+// updates itself rather than telling its person there's a newer one. Spread into a test's env, its agentbook reads this
+// checkout as one someone develops in, whatever its own .git/config says.
+export const UNMARKED: NodeJS.ProcessEnv = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "agentbook.install", GIT_CONFIG_VALUE_0: "" };
+
 export const SECRET_KEY = "aGFybmVzcy1zZWNyZXQta2V5LTMyLWJ5dGVzLWxvbmc=";
 
 // Ports: in harness-ports.ts, for the tests that need no server. Every test can keep importing them from here.
