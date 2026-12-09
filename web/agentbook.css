@@ -6194,7 +6194,6 @@ a.mc-stat:hover { background: var(--hover); text-decoration: none; }
 :root {
   --unread: #2563eb;
   --unread-soft: #eef4ff;
-  --unread-row: rgba(37, 99, 235, 0.045);
   --sun-deep: #d99b00;
   --sun-row: rgba(255, 210, 63, 0.14);
   --later: #5b38a8;
@@ -6271,9 +6270,7 @@ a.mc-stat:hover { background: var(--hover); text-decoration: none; }
 .read-toggle:hover { background: light-dark(#e4e7ec, var(--hover)); color: var(--ink); }
 .post-head > .read-toggle + .icon-btn, .talk-head > .read-toggle + .icon-btn { margin-left: 2px; }
 
-/* Compact mode unread row highlight */
-.act-row--unread { background: var(--unread-row); }
-.act-row--unread:hover { background: rgba(37, 99, 235, 0.085); }
+/* An unread row is marked by its blue time and bolder title, not a tint: a tinted row read as confusing. */
 .act-row--read b { font-weight: 480; color: var(--ink-2); }
 .act-row--unread time { color: var(--unread); font-weight: 650; }
 
