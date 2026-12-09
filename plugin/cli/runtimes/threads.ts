@@ -74,6 +74,7 @@ export function createThreads(host: CoreHost, runtimes: Runtime[]) {
               attached: host.base.attached,
               describe: host.base.describe,
               news: host.base.news,
+              subs: host.base.subs,
               undelivered: host.undelivered,
               log: host.base.log,
               name: rt.voice || rt.info.name,

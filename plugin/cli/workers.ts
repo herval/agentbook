@@ -9,6 +9,8 @@
 // - `step`: what it last started, as a step is called ({ title, at }), when the runtime says.
 // - `n`: how many tools it started, where agentbook can read its steps (read.worker): a Claude Code subagent's, from
 //   its transcript; an OpenClaw one's, from its session's history. None where it can't.
+// - `agent`: what its runtime calls it, and its parent agent addresses it by (Claude Code's agent id, a Codex agent's
+//   task name), when that isn't `id`. Never shown on the page.
 
 export type WorkerState = "queued" | "running" | "done" | "failed" | "timed out" | "stopped";
 export interface Worker {
@@ -21,6 +23,7 @@ export interface Worker {
   error?: string | null;
   step?: { title: string; at: string | null } | null;
   n?: number;
+  agent?: string | null;
 }
 
 export const going = (w: Pick<Worker, "state">) => w.state === "queued" || w.state === "running";

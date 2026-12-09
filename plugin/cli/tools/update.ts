@@ -17,9 +17,9 @@ export default tool({
     session: "ab_update: a result worth seeing, past tense: shipped, merged, found, decided, blocked. A few per session, not every step. With notify: true, the one of a turn they'd want to hear of right away: it goes on their bell.",
     driven: "ab_update: a result worth seeing, past tense: shipped, merged, found, decided, blocked. A few, not every step. With notify: true, the one of a turn they'd want to hear of right away: it goes on their bell.",
   },
-  async run(args, { call }) {
-    const r = await call("POST", "/updates", { text: args.text, link: args.link, ...(args.notify === true ? { notify: true } : {}) });
-    if (args.notify !== true) return text("Added to your thread.");
+  async run(args, { call, who }) {
+    const r = await call("POST", "/updates", { text: args.text, link: args.link, ...(args.notify === true ? { notify: true } : {}), ...(who.sub ? { sub: who.sub } : {}) });
+    if (args.notify !== true) return text(who.sub ? "Added to the thread, as from your subthread." : "Added to your thread.");
     const long = String(args.text || "").trim().length > LIMITS.bell;
     return text(r?.notified ? `Added to your thread, and to their bell${long ? `, where only its first sentence or clause shows: a bell line is under ${LIMITS.bell} characters. Write the next one that short` : ""}.` : "Added to your thread. Not to their bell: it has one from this turn already.");
   },

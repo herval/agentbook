@@ -31,6 +31,7 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
         blocks: !!op.blocks, // its turn can't go on without the answer (Codex's and OpenClaw's questions)
         other: !!op.other, // takes an answer of your own besides its options
         routine: op.routine || null, // the OK for a page routine's version: { rid, v, yes } (routines.ts)
+        ...(op.sub?.id ? { sub: { id: String(op.sub.id), title: String(op.sub.title || "") } } : {}), // a subagent of its agent asked it
         asked: now,
         answered: null,
         value: null,

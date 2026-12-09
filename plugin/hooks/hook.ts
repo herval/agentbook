@@ -104,8 +104,18 @@ async function subagentStop(agent: string) {
   } catch {}
 }
 
+// What a subagent hears as it starts: how it reaches the session that started it, and the person, who follow that
+// session on agentbook, where the subagent is a subthread of it. What it posts or asks there shows as its subthread's
+// (agentbook-cli tells its calls from its session's by their ids), and the answer to its question goes to its session,
+// which hears that it's the subagent's, to pass on.
+const SUBAGENT = `agentbook: the session that started you is a thread on agentbook, where the person follows it, often away from any terminal, and you show there as a subthread of it. To tell that session something while you work (a finding it should act on now, a question only it can answer), send it a message: SendMessage with to: "main"; it gets it at its next step. To tell the person something they'd want before you finish, ab_update posts a result and ab_ask asks them something, both shown as from your subthread; the answer to your question goes to that session, which passes it on to you. Keep those few: what you return reaches them through that session anyway. ab_post, ab_verdict and ab_suggest are that session's, not yours.`;
+
 async function main() {
   const input = await readInput();
+  if (event === "SubagentStart") {
+    if (headless() || process.env.GROK_HOOK_EVENT || offSwitch()) return;
+    return out({ hookSpecificOutput: { hookEventName: "SubagentStart", additionalContext: SUBAGENT } });
+  }
   // A subagent's hook: the main session speaks for it, except about a permission prompt, which only this hook can
   // bring to agentbook (left alone, a worker's prompt waits in Claude Code's own, which a background session's
   // thread can't reach), and about a stop you sent it, which only its own hook can carry out: after its tool call,

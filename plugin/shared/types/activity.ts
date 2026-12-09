@@ -4,7 +4,7 @@ import type { Mode } from "../runtimes.ts";
 import type { DoneBy, Iso, RoutineRef, Visibility } from "./common.ts";
 import type { PingRef } from "./guests.ts";
 import type { TurnShape } from "./shapes.ts";
-import type { RunState, ThreadLife } from "./threads.ts";
+import type { RunState, SubRef, ThreadLife } from "./threads.ts";
 
 // The parts that make a thread's history, which memory holds whole for a thread or not at all.
 export type HistoryPart = "questions" | "files" | "messages";
@@ -90,6 +90,8 @@ export interface Question {
   other?: boolean;
   // The OK for a page routine's version.
   routine?: QuestionRoutine | null;
+  // One of its agent's subagents asked it: its answer goes to the agent, to pass on.
+  sub?: SubRef | null;
   asked: Iso;
   answered: Iso | null;
   value: string | null;

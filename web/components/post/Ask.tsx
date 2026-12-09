@@ -16,6 +16,7 @@ import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { modesOf, switchesHere } from "../thread/Switch.tsx";
 import { RetryButton, TurnRetryBox } from "../thread/TurnRetryBox.tsx";
+import { SubFrom } from "../thread/SubFrom.tsx";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
 
 // A bare URL in plain text, without the punctuation, emphasis or quote that ends it.
@@ -223,7 +224,12 @@ export function AskBlock({ q }: { q: Question }) {
           </button>
         )}
       </p>
-      {q.kind !== "permission" && <p className="ask-q">{q.title}</p>}
+      {q.kind !== "permission" && (
+        <p className="ask-q">
+          {q.sub && <SubFrom parent={q.post} sub={q.sub} />}
+          {q.title}
+        </p>
+      )}
       {body}
       {/* Claude's questions take an answer of your own too, as its terminal prompt does. */}
       {q.other && (q.kind === "choice" || q.kind === "multi") && textForm(true)}

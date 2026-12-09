@@ -1221,7 +1221,8 @@ try {
     const old = s.sessions.find((x) => x.id === "th-old");
     return live?.updates?.some((u) => u.text === "Fixed the login redirect") && old?.updates?.some((u) => u.text === "Profiled the parser") ? { live, old } : null;
   }, 4000);
-  check(fromApp.body.result.content[0].text === "Added to your thread." && fromWorker.body.result.content[0].text === "Added to your thread." && landed, `a call says which Codex thread made it: its post gets it, and an agent a thread spawned writes to that thread's (${JSON.stringify([fromApp.body.result.content[0].text, fromWorker.body.result.content[0].text])})`);
+  check(fromApp.body.result.content[0].text === "Added to your thread." && fromWorker.body.result.content[0].text === "Added to the thread, as from your subthread." && landed, `a call says which Codex thread made it: its post gets it, and an agent a thread spawned writes to that thread's (${JSON.stringify([fromApp.body.result.content[0].text, fromWorker.body.result.content[0].text])})`);
+  check(landed?.old?.updates?.find((u) => u.text === "Profiled the parser")?.sub?.id === "th-agent-1" && !landed?.live?.updates?.find((u) => u.text === "Fixed the login redirect")?.sub, "what the spawned agent posted shows as its subthread's, and the thread's own as the thread's");
   check(unsaid.body.result.isError && /which thread/.test(unsaid.body.result.content[0].text) && !landed?.live.updates.some((u) => u.text === "Lost"), "and one that doesn't say lands nowhere");
 
   await post("/api/sessions/th-live/messages", { text: "ask me something" });

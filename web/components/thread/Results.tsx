@@ -30,6 +30,7 @@ import { InlineMd } from "../worktrees/PageText.tsx";
 import { prWhy, usePrWip, wipHref } from "../worktrees/wips.ts";
 import { LinkCards, peekOf } from "./Bubble.tsx";
 import { ChangeLine } from "./Changes.tsx";
+import { SubFrom } from "./SubFrom.tsx";
 import { Sec, unfoldSec, useSecOpen } from "./Sec.tsx";
 import { PR_ASK } from "../worktrees/wips.ts";
 
@@ -429,6 +430,7 @@ function UpdateLine({ s, u, feed }: { s: Thread; u: Thread["updates"][number]; f
     <li className={cards ? "has-lk" : undefined}>
       <Icon name="check" />
       <span>
+        {u.sub && <SubFrom parent={s.id} sub={u.sub} />}
         <InlineMd text={u.text} peek={peekOf(s)} pics={postPics(s)} from={s.id} />
         {link && (
           <>

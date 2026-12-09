@@ -24,6 +24,8 @@ export interface DeliveryOpts {
   attached(files: AnswerFile[] | undefined): string;
   describe(event: OutboxEvent): string;
   news?(id: string): Promise<string | null> | string | null;
+  // What its agent hears of its subagents with these events (agentbook-cli's subagentsNote).
+  subs?(id: string, events: OutboxEntry[]): string | null;
   undelivered(id: string, events: OutboxEntry[], why: string): void;
   log(line: string): void;
   name: string;
@@ -81,12 +83,15 @@ export function deliverer(o: DeliveryOpts) {
           else if (e.type === "message") texts.push(`${e.text || ""}${o.attached(e.files)}`.trim());
           else if (e.type !== "permission") texts.push(o.describe(e));
         }
-        // What changed in its group since it last heard rides along; it never makes a message of its own.
+        // What changed in its group since it last heard rides along, and what it hears of its subagents (with a message
+        // of yours, those still running; with an answer to one's question, that it's that one's); neither makes a
+        // message of its own.
         const news = texts.length || files.length ? await Promise.resolve(o.news?.(id)).catch(() => null) : null;
+        const subs = o.subs?.(id, events) || null;
         if (texts.length || files.length) {
-          const text = [...texts, news].filter(Boolean).join("\n\n");
+          const text = [...texts, news, subs].filter(Boolean).join("\n\n");
           o.echo?.(id, text);
-          await o.send(id, text, files, { owner: owner && !news });
+          await o.send(id, text, files, { owner: owner && !news && !subs });
         }
         o.ack(events.map((x) => x.oid));
       }

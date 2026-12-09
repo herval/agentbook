@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { COMMITS, diffTexts, filesChanged, noteEdit, shaIn, sizeOf } from "./changes.ts";
 import { notePrs } from "../shared/prs.ts";
-import { going, settle, stateOf } from "./workers.ts";
+import { going, settle, stateOf, type Worker } from "./workers.ts";
 import { commandKey, type Spawn } from "./detached.ts";
 import type { Loop } from "../shared/types.ts";
 import type { Mode } from "../shared/runtimes.ts";
@@ -128,6 +128,13 @@ export function describeTool(name, input: ToolInput = {}, cwd = "") {
       return input.description ? short(input.description) : `Run ${short(input.command, 70)}`;
     case "Monitor":
       return input.description ? `Watch ${short(input.description)}` : `Watch ${short(input.command, 70)}`;
+    // A message to another agent: a subagent's to the session that started it ("main"), the session's to one of its
+    // subagents (by its id), or to another session.
+    case "SendMessage": {
+      const said = typeof input.message === "string" ? input.message : typeof input.summary === "string" ? input.summary : "";
+      const to = String(input.to || "");
+      return `${to === "main" ? "Tell its parent" : `Message ${short(to, 30)}`}${said ? `: ${short(said, 80)}` : ""}`;
+    }
     case "Read":
       return `Read ${short(rel(input.file_path), 70)}`;
     case "Edit":
@@ -204,7 +211,14 @@ const SHARED_CALL = /^mcp__(?!plugin_).+__(ab_[a-z_]+)$/;
 const CALLS_KEEP = 40;
 // A call's arguments, the same text whatever order their keys came in.
 export const canon = (x) => JSON.stringify(x ?? {}, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((key) => [key, v[key]])) : v));
+// Its own calls to agentbook's tools (any server's), by id, the newest few: so a call from one of its subagents is
+// told from its own (callFrom).
+const OWN_CALL = /^mcp__.+__ab_[a-z_]+$/;
 function noteCall(d, b, at) {
+  if (OWN_CALL.test(b.name || "")) {
+    (d.abCalls ||= new Set()).add(b.id);
+    if (d.abCalls.size > CALLS_KEEP) d.abCalls.delete(d.abCalls.values().next().value);
+  }
   const name = SHARED_CALL.exec(b.name)?.[1];
   if (!name) return;
   (d.calls ||= new Map()).set(b.id, { name, args: canon(b.input), at });
@@ -1073,6 +1087,24 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return found?.s || null;
   }
 
+  // Who in a session made this call to one of agentbook's tools, by its id (Claude Code's `_meta`), as its
+  // transcripts say right now: { worker } when one of its subagents did (that subagent's transcript has the call),
+  // "own" when the session did, null when no transcript has it yet (each is written a moment after the call is made).
+  function callFrom(s, id: string): { worker: Worker } | "own" | null {
+    const d = digest(s);
+    if (!d) return null;
+    follow(d, (e, span) => take(d, e, s.cwd, span));
+    followSubs(d, s.cwd);
+    if (d.abCalls?.has(id)) return "own";
+    for (const sub of Object.values(d.subs || {}) as { names: Map<string, string>; step: string | null }[]) {
+      if (!sub.names.has(id)) continue;
+      // A subagent's own subagent isn't on the thread: its call counts as the session's.
+      const w = sub.step ? d.workers?.get(sub.step) : null;
+      return w ? { worker: w } : "own";
+    }
+    return null;
+  }
+
   // The next-step box its turn ended on (noteWrapUp), as its transcript says right now: { ask, replies }, once; null
   // when this turn made none.
   function wrapUp(s) {
@@ -1085,5 +1117,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { digest, poll, live, interrupted, prompted, caller, wrapUp, snapshot, skills, mcps, images, pasted, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => delete digests[key] };
+  return { digest, poll, live, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, images, pasted, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => delete digests[key] };
 }

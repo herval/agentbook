@@ -111,6 +111,17 @@
           }
         ]
       }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/lib/agentbook-node\" \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.mjs\" SubagentStart",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

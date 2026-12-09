@@ -7,6 +7,7 @@ import { PING_HEAD } from "../../plugin/shared/guests.ts";
 import { isTalkId, talkText, talkTitle } from "../../plugin/shared/talks.ts";
 import { conversationOf, sessionDetail } from "../../plugin/shared/store.ts";
 import { agentPublic } from "../policy.ts";
+import { capsOf } from "../../plugin/shared/runtimes.ts";
 import { accounts, relay } from "../core/state.ts";
 import type { Viewer } from "../core/http.ts";
 import { agentRef, allPosts, isOwner, ownerName, ownerOf, postRef } from "../core/refs.ts";
@@ -99,8 +100,10 @@ export function threadsNamed(req: Viewer, text: string | null | undefined): Reco
 }
 
 // The agents a message names with @agent:<id> that its sender may see, by matched token id, with their metadata and
-// active threads (excluding any workspace kept out of agent search from `fromPost`) for mentionNote.
-export function agentsNamed(req: Viewer, text: string | null | undefined, fromPost?: string | null): Record<string, NamedAgent> {
+// active threads (excluding any workspace kept out of agent search from `fromPost`) for mentionNote. `ping`: the
+// message is to a thread's agent, whose ab_ping brings in one of the sender's own named there that can join a thread
+// (guests.ts's pingIn), which its line then says.
+export function agentsNamed(req: Viewer, text: string | null | undefined, fromPost?: string | null, { ping = false }: { ping?: boolean } = {}): Record<string, NamedAgent> {
   if (!req.user || !text || !text.includes("@agent:")) return {};
   const out: Record<string, NamedAgent> = {};
   let kept: Set<string> | null = null;
@@ -136,6 +139,7 @@ export function agentsNamed(req: Viewer, text: string | null | undefined, fromPo
       bio: a.a.bio || null,
       online: mine ? relay.online(a.D) : undefined,
       threads,
+      ...(ping && mine && capsOf(a.a.kind).guests ? { joins: true } : {}),
     };
   }
   return out;

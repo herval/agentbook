@@ -81,6 +81,10 @@ export interface RuntimeContext {
   context(q: { post?: string; launch?: string; cwd?: string; background?: boolean }): Promise<string>;
   // What changed in a thread's group since it last heard, or null (or a promise of it: those who hear it wait for it).
   news?(id: string): Promise<string | null> | string | null;
+  // What its agent hears of its subagents with these events (agentbook-cli's subagentsNote): with a message of yours,
+  // those still running and how it passes a message on to each; with the answer to one's question, that it's that
+  // one's. Null for nothing.
+  subs?(id: string, events: OutboxEntry[]): string | null;
   // agentbook's MCP server for a post (`proc`), with paths relative to `cwd`.
   mcp(proc: string, cwd: string, opts?: { bridged?: boolean }): { url: string };
   // The same tools for every thread of an agent, wherever it was started.
@@ -347,7 +351,14 @@ export interface Runtime {
   // `stop`: stop one that's going, where the runtime can: `now` when it has stopped (a Codex agent's turn,
   // interrupted), else it ends after the step it's on (a Claude Code subagent, by its own hook). agentbook-cli tells its
   // agent who stopped it, so it doesn't take it for a failure and start it again.
-  workers?: { list(thread: string): Worker[]; steps?(thread: string, worker: string): Promise<unknown>; stop?(thread: string, worker: string): Promise<{ error: string } | { title: string; now: boolean }> };
+  // `reach`: how its agent passes a message on to one that's running, in words naming the tool and the address it takes
+  // ('SendMessage with to: "a1b2"'), or null where it has no way to (agentbook-cli's subagentsNote).
+  workers?: {
+    list(thread: string): Worker[];
+    steps?(thread: string, worker: string): Promise<unknown>;
+    stop?(thread: string, worker: string): Promise<{ error: string } | { title: string; now: boolean }>;
+    reach?(thread: string, worker: Worker): string | null;
+  };
   files?: {
     // A file a thread names, when it's read through the runtime (its files aren't on this disk).
     read?(s: Session, p: string): Promise<RuntimeFile>;

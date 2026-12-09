@@ -7,7 +7,7 @@
 // An op names what it changes by id (`post`, `lid`, `tid`…) and says only what changes. A field the store fills in
 // when it's left out (an id, a default) is optional here. `seq` and `at` are the store's own (Logged).
 
-import type { AnswerFile, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PostPr, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, Workspace } from "./types.ts";
+import type { AnswerFile, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PostPr, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, Workspace } from "./types.ts";
 import type { GroupOp } from "./groups.ts";
 import type { Mode } from "./runtimes.ts";
 import type { GuestOp } from "./guests.ts";
@@ -43,7 +43,7 @@ export type SessionOp =
   // Its headline (ab_post). The machine records permission to replace an existing title in `rename`.
   | { t: "session.post"; post: string; title?: string; text?: string | null; rename?: boolean; pins?: Record<string, string> }
   // A result (ab_update), or agentbook's own line for a turn's changes or a pull request's.
-  | { t: "session.update"; post: string; text: string; link?: string | null; changes?: TurnChanges; pr?: SessionUpdate["pr"]; notify?: boolean; pins?: Record<string, string> }
+  | { t: "session.update"; post: string; text: string; link?: string | null; changes?: TurnChanges; pr?: SessionUpdate["pr"]; notify?: boolean; sub?: SubRef | null; pins?: Record<string, string> }
   // One of its pull requests linked (`how`), unlinked or linked again (`off`), or as GitHub says it stands (`gh`).
   | ({ t: "session.pr"; post: string; url: string } & Partial<Omit<PostPr, "url">>)
   | { t: "session.attach"; post: string; key: string; type?: AttachmentType; title?: string; data?: AttachmentData; remove?: boolean }
@@ -113,7 +113,7 @@ export type LaunchOp =
 /* ---------- questions, files and messages ---------- */
 
 export type QuestionOp =
-  | { t: "question.ask"; post: string; qid?: string; kind?: string; title: string; detail?: string; preview?: string; options?: QuestionOption[]; default?: string | null; until?: Iso | null; key?: string | null; request_id?: string | null; tool_name?: string | null; hook?: boolean; blocks?: boolean; other?: boolean; routine?: QuestionRoutine | null; pins?: Record<string, string> }
+  | { t: "question.ask"; post: string; qid?: string; kind?: string; title: string; detail?: string; preview?: string; options?: QuestionOption[]; default?: string | null; until?: Iso | null; key?: string | null; request_id?: string | null; tool_name?: string | null; hook?: boolean; blocks?: boolean; other?: boolean; routine?: QuestionRoutine | null; sub?: SubRef | null; pins?: Record<string, string> }
   // `by`: "human" (with `user`, who), or what answered it instead ("terminal", "gone", "skipped", "expired"…).
   | { t: "question.answer"; qid: string; value: string | null; by?: string; user?: string | null; file_id?: string | null; file?: AnswerFile | null; mode?: Mode };
 

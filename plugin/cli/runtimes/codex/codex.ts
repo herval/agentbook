@@ -242,6 +242,8 @@ export function createCodex(): Runtime {
   function noteAgents(id: string, item, at: string) {
     if (item.type === "subAgentActivity" && item.agentThreadId) {
       const w = item.kind === "started" ? worker(id, item.agentThreadId, { title: item.agentPath, at }) : thread(id).workers?.get(item.agentThreadId);
+      // Its task name, which its parent's collaboration tools take, as well as its id.
+      if (w && item.agentPath && !w.agent) w.agent = String(item.agentPath);
       if (w) settle(w, stateOf(item.kind) || AGENT_STATES[item.kind], at);
       return;
     }
@@ -955,7 +957,9 @@ export function createCodex(): Runtime {
     fork: { side },
     models: { list: () => modelReader.get() },
     commands: { list: (s) => commands.list(s), run: (id, text, name) => commands.run(id, text, name) },
-    workers: { list: workersOf, steps: workerStepsOf, stop: stopWorker },
+    // A message for one that's running goes from its parent, whose collaboration tools reach it (Codex refuses one from
+    // outside): followup_task delivers it at the agent's next message boundary, by its task name or its id.
+    workers: { list: workersOf, steps: workerStepsOf, stop: stopWorker, reach: (_thread, w) => `followup_task with target: "${w.agent || w.id}"` },
     routines,
     limits: { read: (agent) => (agent === AGENT && enabled ? limits() : null) },
     threadOf: postOf,
