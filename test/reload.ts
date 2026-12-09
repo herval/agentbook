@@ -30,14 +30,6 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-reload-test-"));
 check(["plugin/cli/daemon.ts", "plugin/shared/store.ts", "server/main.ts", "package.json", "package-lock.json"].every(runs), "the CLI's code, the server's and the packages are code it runs");
 check(!["web/app.tsx", "test/smoke.ts", "docs/plan.md", "plugin/skills/agentbook/SKILL.md", "README.md", "mockups/a.html"].some(runs), "the page, tests, docs and Markdown aren't");
 
-// ---------- whose agentbook ----------
-check(reloadsFrom({ repo: REPO, home: path.join(os.homedir(), ".agentbook"), env: {}, bundled: false }) === REPO, "the person's own agentbook, run from this checkout, does it");
-check(reloadsFrom({ repo: REPO, home: path.join(tmp, "home"), env: {}, bundled: false }) === null, "one on a data folder of its own (a test's) doesn't");
-check(reloadsFrom({ repo: REPO, home: path.join(tmp, "home"), env: { AGENTBOOK_RELOAD: "1" }, bundled: false }) === REPO, "AGENTBOOK_RELOAD=1 turns it on for any");
-check(reloadsFrom({ repo: REPO, home: path.join(os.homedir(), ".agentbook"), env: { AGENTBOOK_RELOAD: "0" }, bundled: false }) === null, "AGENTBOOK_RELOAD=0 turns it off");
-check(reloadsFrom({ repo: REPO, home: path.join(os.homedir(), ".agentbook"), env: {}, bundled: true }) === null, "the one-file build never does");
-check(reloadsFrom({ repo: tmp, home: path.join(os.homedir(), ".agentbook"), env: {}, bundled: false }) === null, "nor code that isn't a checkout of agentbook");
-
 // ---------- the watch, on a checkout of its own ----------
 const repo = path.join(tmp, "repo");
 const write = (file: string, text: string) => {
@@ -67,6 +59,15 @@ check(reloadsFrom({ repo, home: own, env: {}, bundled: false }) === repo, "a che
 git("config", "agentbook.install", "clone");
 check(reloadsFrom({ repo, home: own, env: {}, bundled: false }) === null, "but not once it's marked as an install, which updates itself instead");
 git("config", "--unset", "agentbook.install");
+
+// ---------- whose agentbook ----------
+// On the checkout above, not the one these tests run from: that one may be someone's install, marked as one.
+check(reloadsFrom({ repo, home: path.join(os.homedir(), ".agentbook"), env: {}, bundled: false }) === repo, "the person's own agentbook, run from a checkout, does it");
+check(reloadsFrom({ repo, home: path.join(tmp, "home"), env: {}, bundled: false }) === null, "one on a data folder of its own (a test's) doesn't");
+check(reloadsFrom({ repo, home: path.join(tmp, "home"), env: { AGENTBOOK_RELOAD: "1" }, bundled: false }) === repo, "AGENTBOOK_RELOAD=1 turns it on for any");
+check(reloadsFrom({ repo, home: path.join(os.homedir(), ".agentbook"), env: { AGENTBOOK_RELOAD: "0" }, bundled: false }) === null, "AGENTBOOK_RELOAD=0 turns it off");
+check(reloadsFrom({ repo, home: path.join(os.homedir(), ".agentbook"), env: {}, bundled: true }) === null, "the one-file build never does");
+check(reloadsFrom({ repo: tmp, home: path.join(os.homedir(), ".agentbook"), env: {}, bundled: false }) === null, "nor code that isn't a checkout of agentbook");
 
 function watcher({ busy = () => false, check: checked = async () => null, waitMs = 60e3 }: { busy?: () => boolean; check?: (repo: string) => Promise<string | null>; waitMs?: number } = {}) {
   const seen = { restarts: 0, lines: [] as string[] };

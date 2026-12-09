@@ -11,7 +11,9 @@ export type KnownFile = Pick<FileRecord, "id" | "name"> & Partial<Omit<FileRecor
 export function knownFiles(s: Thread | ThreadDetail, page?: KnownFile[] | null): Map<string, KnownFile> {
   const t = s as Thread;
   const out = new Map<string, KnownFile>();
-  for (const f of [...(page || []), ...(t.last_files || []), ...(t.last_pictures || [])]) if (f?.id && !out.has(f.id)) out.set(f.id, f);
+  const list = (v: unknown): KnownFile[] => (Array.isArray(v) ? v : []);
+  // A card's thread has `files` as a count, not a list: only a list is files.
+  for (const f of [...list(page), ...list(t.last_files), ...list(t.last_pictures)]) if (f?.id && !out.has(f.id)) out.set(f.id, f);
   return out;
 }
 

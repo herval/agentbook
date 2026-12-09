@@ -253,7 +253,7 @@ function GuestConvo({ parent, x }: { parent: Thread; x: Sub }) {
   const qs = useOpenQs(r.id);
   const said = x.said || [];
   const shown = all ? said : said.slice(-MSGS_SHOWN);
-  const known = knownFiles(parent, (parent as ThreadDetail).files);
+  const known = knownFiles(parent, Array.isArray((parent as ThreadDetail).files) ? (parent as ThreadDetail).files : null);
   const working = runs(x) && x.state !== "needs" && x.state !== "starting";
   return (
     <div className="subx-chat">
