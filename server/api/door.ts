@@ -135,23 +135,7 @@ store.onChange((op: Op) => {
 // Your door: where it runs, how it is, and your invite link.
 route("GET", "/api/door", (req, res) => {
   if (!req.user || req.user.id !== me()?.id) return fail(res, 403, "Only the page's person has a door here.");
-  ok(res, { door: door.status(), ...copy.about() });
-});
-// What this machine keeps of your door (./mesh.ts, ../door-copy.ts): whether it's a hub, and its copy from the home.
-type Copy = { about: () => { hub: boolean; listed: boolean; copy: { at: string; from: string; key: boolean } | null }; moveHere: () => Promise<{ handed: boolean }> };
-let copy: Copy = { about: () => ({ hub: false, listed: false, copy: null }), moveHere: async () => ({ handed: false }) };
-export const sayCopy = (c: Copy) => void (copy = c);
-export const copyAbout = () => copy.about();
-// Your door here, on this hub, with the key its home sent: you asked on the Machines tab.
-route("POST", "/api/door/move", async (req, res) => {
-  if (!req.user || req.user.id !== me()?.id) return fail(res, 403, "Only the page's person moves their door.");
-  try {
-    const r = await copy.moveHere();
-    log(`door: moved here${r.handed ? "" : ", without its home handing it over"}`);
-    ok(res, { door: door.status(), ...copy.about(), handed: r.handed });
-  } catch (e) {
-    fail(res, e.status || 500, e.message);
-  }
+  ok(res, { door: door.status() });
 });
 // Someone to ask to be your contact: by the invite link they gave you (their row here, made the first time, with a hello
 // to their door for their card), or by the username of someone your page knows already. Nobody else can be found. Then

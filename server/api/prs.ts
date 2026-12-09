@@ -7,6 +7,8 @@ import type { Device } from "../relay.ts";
 import type { Session, Workspace } from "../../plugin/shared/types.ts";
 import { log, relay, state } from "../core/state.ts";
 import { allPosts, markAll, ownerOf } from "../core/refs.ts";
+import { primaryHere } from "../core/machines.ts";
+import { isSpokePage } from "../core/commands.ts";
 import { connectors, live, pushLive } from "../core/services.ts";
 import { shipPrChanged, shipPrDue, ships } from "./task-ship.ts";
 
@@ -155,6 +157,8 @@ function prDue(uid: string, s, id: string, p, now) {
   return now - last > every;
 }
 export function watchPrs() {
+  // Your primary hub reads them for every hub (where each stands goes to the others as marks); a spoke reads its own.
+  if (!primaryHere() && !isSpokePage()) return;
   const now = Date.now();
   const byOwner = new Map(); // uid -> Map("github.com/owner/name" -> { numbers, heads: branch -> [post refs] })
   for (const p of allPosts()) {

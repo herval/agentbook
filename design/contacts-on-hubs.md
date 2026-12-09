@@ -1,7 +1,8 @@
 # Contacts on every hub
 
 Decided and built, 2026-12-09: the door's key goes to every hub (server/door-copy.ts). Builds on
-design/hubs-and-spokes.md.
+design/hubs-and-spokes.md. Who runs the door is now your primary hub (design/primary-hub.md), which replaced "Run the
+door here" below.
 
 ## The problem
 

@@ -48,6 +48,9 @@ export interface HubsEnvelope {
   kind: "mesh.hubs";
   hubs: string[];
   at: Iso;
+  // The hub you picked as primary (design/primary-hub.md): it runs your door, your connectors' syncs and the
+  // background reads of your pull requests. A list from before there was a primary has none.
+  primary?: string;
 }
 export interface HubList {
   envelope: HubsEnvelope;
@@ -61,10 +64,11 @@ export const isHubsEnvelope = (e: unknown): e is HubsEnvelope => {
   const x = e as Partial<HubsEnvelope> | null;
   if (!x || typeof x !== "object" || x.v !== 1 || x.kind !== "mesh.hubs" || typeof x.at !== "string" || !Number.isFinite(Date.parse(x.at))) return false;
   if (!Array.isArray(x.hubs) || x.hubs.length > HUBS_MAX || !x.hubs.every((h) => typeof h === "string" && !!h && h.length <= 120)) return false;
+  if (x.primary !== undefined && (typeof x.primary !== "string" || !x.hubs.includes(x.primary))) return false;
   return x.hubs.every((h, i) => i === 0 || x.hubs[i - 1] < h);
 };
-// A list of hubs to sign, from ids in any order.
-export const hubsEnvelope = (hubs: string[], at: Iso = new Date().toISOString()): HubsEnvelope => ({ v: 1, kind: "mesh.hubs", hubs: [...new Set(hubs)].sort(), at });
+// A list of hubs to sign, from ids in any order, and the one that's primary (none: left out).
+export const hubsEnvelope = (hubs: string[], at: Iso = new Date().toISOString(), primary: string | null = null): HubsEnvelope => ({ v: 1, kind: "mesh.hubs", hubs: [...new Set(hubs)].sort(), at, ...(primary ? { primary } : {}) });
 // The page a passkey's signature was made on, as its client data says, or null.
 export function signedOrigin(sig: Partial<PasskeySignature> | null | undefined): string | null {
   try {

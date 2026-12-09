@@ -112,13 +112,6 @@ export interface DoorStatus {
   expires?: string | null;
   invite?: string | null;
 }
-// Whether this machine is a hub (and whether you've signed which are), and its copy of your door: when its home made
-// it, which machine that is (its id), and whether it holds the door's key, so this machine can run it.
-export interface DoorCopyView {
-  hub: boolean;
-  listed: boolean;
-  copy: { at: string; from: string; key: boolean } | null;
-}
 // A machine waiting to be connected with a code (agentbook-cli login): its name, where it asked from, and the machine
 // of yours it replaces.
 export interface DeviceRequest {
@@ -446,8 +439,6 @@ export interface PersonView {
   // Someone on another agentbook: their @handle and whether their door answers. Yours: your door.
   remote?: RemoteInfo | null;
   door?: DoorStatus;
-  // Yours: what this page's machine keeps of your door from the machine that runs it (server/door-copy.ts).
-  door_copy?: DoorCopyView;
   // Yours, on this page's own machine: how it links your machines (server/mesh.ts status).
   mesh?: MeshStatus;
   passkeys?: Passkeys | null;
@@ -468,6 +459,9 @@ export interface HubsView {
   here: "hub" | "spoke";
   can: boolean;
   machines: { id: string; name: string; hub: boolean; page: boolean }[];
+  // Your primary hub (server/primary.ts): the one you picked (`picked`: false when your list names none, and this one
+  // stands in), and the one acting as primary now, since when. Null with no list signed.
+  primary: { chosen: string | null; picked: boolean; acting: string | null; since: string | null } | null;
 }
 export interface DeviceRow {
   id: string;

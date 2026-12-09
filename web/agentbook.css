@@ -5848,6 +5848,8 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .mc-dot--off { background: var(--ink-3); }
 .mc-dot--bad { background: var(--red); }
 .mc-top .seg { flex: none; }
+/* Primary, Hub and Spoke side by side leave the machine's name room on a phone. */
+@media (max-width: 480px) { .mc-top .seg button { padding: 3px 7px; } }
 .mc-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .mc-stat { display: grid; padding: 8px 12px 9px; border-radius: 12px; background: var(--well); color: inherit; }
 a.mc-stat:hover { background: var(--hover); text-decoration: none; }

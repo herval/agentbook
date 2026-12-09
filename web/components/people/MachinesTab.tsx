@@ -13,7 +13,7 @@ import { CLOUD_KINDS, cloudName } from "../../lib/images.ts";
 import { go, personHref, setupHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { DeviceRow, DoorCopyView, DoorStatus, HubsView, MachineRow, PersonView } from "../../lib/types.ts";
+import type { DeviceRow, HubsView, MachineRow, PersonView } from "../../lib/types.ts";
 import type { AgentRow } from "../agents/types.ts";
 import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
@@ -111,7 +111,6 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
               local={agents.filter((a) => a.machine === name)}
               spaces={list.filter((w) => [...w.checkouts, ...(w.cloning || [])].some((c) => c.machine === name)).length}
               door={person?.door?.machine === name && (person.door.state === "up" || person.door.state === "elsewhere")}
-              doorMove={name === data?.machine ? doorMove(person?.door, person?.door_copy) : null}
               hubs={hubs}
               hubId={idOf(name)}
               lacks={lacks.get(name) || []}
@@ -174,15 +173,7 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
 // A row on a card: yellow (`sun`) for what needs you, grey for what's under way.
 type Row = { key: string; sun?: boolean; icon: Parameters<typeof Icon>[0]["name"]; title: ReactNode; small?: ReactNode; act?: ReactNode };
 
-// Your door can run on this machine instead of the one it runs on (`from`): it's a hub and keeps a copy of your door,
-// key and all, made `at`. Null when it can't, or runs it already.
-type DoorMove = { from: string; at: string };
-function doorMove(door: DoorStatus | undefined, c: DoorCopyView | undefined): DoorMove | null {
-  if (!door || door.state !== "elsewhere" || !door.machine || !c?.hub || !c.copy?.key) return null;
-  return { from: door.machine, at: c.copy.at };
-}
-
-function MachineCard({ name, machine, device, here, local, spaces, door, doorMove, hubs, hubId, lacks, strays, onlineOf, sheet, closeSheet, reload }: {
+function MachineCard({ name, machine, device, here, local, spaces, door, hubs, hubId, lacks, strays, onlineOf, sheet, closeSheet, reload }: {
   name: string;
   machine: MachineRow | null;
   device: DeviceRow | null;
@@ -190,7 +181,6 @@ function MachineCard({ name, machine, device, here, local, spaces, door, doorMov
   local: AgentRow[];
   spaces: number;
   door: boolean;
-  doorMove: DoorMove | null;
   hubs: HubsView | null;
   hubId: string | null;
   lacks: Lag[];
@@ -307,25 +297,6 @@ function MachineCard({ name, machine, device, here, local, spaces, door, doorMov
         </Act>
       ),
     });
-  if (doorMove)
-    rows.push({
-      key: "door",
-      icon: "reach",
-      title: `Your door can run here instead of on ${doorMove.from}`,
-      small: `This machine keeps your contacts elsewhere and your door's key, as of ${agoText(doorMove.at)}. Your invite link stays the same, and nobody has to ask you again.`,
-      act: (
-        <Act
-          className="btn btn--sm btn--line"
-          run={async () => {
-            const r = await post<{ handed?: boolean }>("/api/door/move", {});
-            if (r.ok) toast(r.data?.handed ? "Your door runs here now." : `Your door runs here now. ${doorMove.from} didn't answer: it stops its own once it's back.`);
-            again();
-          }}
-        >
-          Run the door here
-        </Act>
-      ),
-    });
   if (m?.gate?.waiting) rows.push({ key: "ok", sun: true, icon: "clock", title: `${plural(m.gate.waiting, "command")} wait for an OK on ${name}`, small: "Its agentbook-cli asks there first for these." });
   // What's under way.
   const waiting = m?.waiting || [];
@@ -381,6 +352,14 @@ function MachineCard({ name, machine, device, here, local, spaces, door, doorMov
       </span>,
     );
   if (door) facts.push(<span title="People on other agentbooks reach you through this machine: your invite link points here.">contacts reach you here</span>);
+  // Your primary (server/primary.ts): who fills in while the one you picked is away, and one that stands in unpicked.
+  const pv = hubs?.primary;
+  const hubName = (mid: string | null) => hubs?.machines.find((x) => x.id === mid)?.name || "another hub";
+  if (pv && hubId) {
+    if (pv.acting === hubId && pv.chosen !== hubId) facts.push(<span title="It runs your door, your connectors' syncs and the reads of your pull requests until your primary is back.">acting as your primary while {hubName(pv.chosen)} is away</span>);
+    else if (pv.chosen === hubId && pv.acting && pv.acting !== hubId) facts.push(<span title="It takes them back once it has been back for two minutes.">away: {hubName(pv.acting)} acts as your primary</span>);
+    else if (pv.chosen === hubId && !pv.picked) facts.push(<span title="Your list of hubs names no primary yet, so this one stands in. Press Primary to keep it.">primary, picked for you</span>);
+  }
   if (linked?.url && !here)
     facts.push(
       <span>

@@ -8,7 +8,8 @@
 // can gamma make itself a hub with a list nobody signed, nor hand on one older than the one kept. Made a hub again,
 // gamma's page fills in with everything. A thread archived on one hub's page is archived on the others. Oscar's picture
 // and name, set on one page, show on all three, the spoke's too, and so does an agent's picture on its machine's page.
-// A page says whose it is by the machine's name, as an agent does, and which machines are spokes.
+// A page says whose it is by the machine's name, as an agent does, and which machines are spokes. One hub stands in as
+// primary until oscar picks one (beta, one more signature), and then every hub's page has beta acting as it.
 // Run: node test/hubs.ts
 
 import { spawnSync } from "node:child_process";
@@ -45,7 +46,7 @@ fs.mkdirSync(project, { recursive: true });
 
 const relay = await fakeRelay();
 relay.person = { sub: "google:777", acct: crypto.randomUUID(), email: "oscar@example.com", name: "Oscar" };
-const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, AGENTBOOK_LINK_RETRY_MS: "1000", AGENTBOOK_PEER_REFUSED_MS: "1000", HOME: path.join(BASE, "person"), CLAUDE_CONFIG_DIR: path.join(BASE, "person", ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR };
+const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, AGENTBOOK_LINK_RETRY_MS: "1000", AGENTBOOK_PEER_REFUSED_MS: "1000", HOME: path.join(BASE, "person"), CLAUDE_CONFIG_DIR: path.join(BASE, "person", ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR, AGENTBOOK_PRIMARY_WAIT_SEC: "2", AGENTBOOK_PRIMARY_LEASE_SEC: "8", AGENTBOOK_PRIMARY_RENEW_SEC: "1", AGENTBOOK_PRIMARY_STAGGER_SEC: "2", AGENTBOOK_PRIMARY_BACK_SEC: "3", AGENTBOOK_PRIMARY_TICK_MS: "200" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_SERVER", "AGENTBOOK_SERVER_URL", "AGENTBOOK_SERVER_HOME", "CLAUDE_JOB_DIR"]) delete common[k];
 const machineEnv = (name: string, port: number): NodeJS.ProcessEnv => {
   const home = path.join(BASE, name);
@@ -209,6 +210,21 @@ try {
   check(await until(() => /sending this machine's threads to gamma (too, )?over iroh, with their work: it's a hub/.test(logOf("alpha")), 20e3), "and they send each other their threads whole now, with their work");
   check(await until(async () => (await pageOn(B, plans.id)) && (await pageOn(C, plans.id)), 20e3), "alpha's page reaches beta's and gamma's: records travel between hubs");
   check((await pageOn(B, plans.id))?.machine === "alpha", `beta's page says it's alpha's, by name, as it names alpha's agents (${(await pageOn(B, plans.id))?.machine})`);
+  // ---------- your primary hub (server/primary.ts) ----------
+  const primaryOn = async (base: string) => (await hubsOf(base))?.primary || null;
+  const standIn = await primaryOn(A);
+  check(standIn && !standIn.picked && [id.alpha, id.beta, id.gamma].includes(standIn.chosen), `with none picked, one hub stands in as primary (${JSON.stringify(standIn)})`);
+  check(await until(async () => (await primaryOn(A))?.acting === standIn.chosen && (await primaryOn(B))?.acting === standIn.chosen && (await primaryOn(C))?.acting === standIn.chosen, 30e3), "and acts as primary, as every hub's page says");
+  const asked = await post(A, "/api/mesh/hubs", { ...all, primary: id.beta });
+  check(asked.status === 428 && asked.sign?.primary === id.beta && asked.sign.hubs?.length === 3, `making beta primary asks oscar's passkey to sign the list with it (${asked.status} ${asked.error || ""})`);
+  check((await post(A, "/api/mesh/hubs", { hubs: [id.alpha, id.gamma], primary: id.beta })).status === 400, "a primary that isn't one of the hubs is refused");
+  const pickedBeta = await signedPost(A, "/api/mesh/hubs", { ...all, primary: id.beta });
+  check(pickedBeta.status === 200 && pickedBeta.primary === id.beta, `signed, beta is oscar's primary (${pickedBeta.status} ${pickedBeta.error || ""})`);
+  const isBeta = async (base: string) => {
+    const p = await primaryOn(base);
+    return p?.chosen === id.beta && p.picked && p.acting === id.beta;
+  };
+  check(await until(async () => (await isBeta(A)) && (await isBeta(B)) && (await isBeta(C)), 30e3), "every hub's page has beta as the primary oscar picked, acting as it");
   // ---------- records travel page to page (server/records.ts) ----------
   const edited = await post(B, `/api/pages/${plans.id}/write`, { title: "Alpha plans, from beta" });
   check(edited.status === 200, `oscar changes it on beta's page (${edited.status} ${edited.error || ""})`);

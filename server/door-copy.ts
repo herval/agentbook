@@ -10,9 +10,9 @@
 // - The key goes opened, over the iroh link between two machines of yours, which is encrypted, as connectors' keys do
 //   (./hub-connectors.ts); each hub seals it with its own secret key (./secrets.ts) as it takes it. Never to a spoke,
 //   or to any machine before you've signed which ones are hubs.
-// - Taking it over (./door.ts): once the home is gone from your account, or you ask on the Machines tab (moveHere,
-//   handing over from the home first: handOver), a hub writes the key into its door's folder, starts the door, has the
-//   relay certify it there, and sends what waited to go out.
+// - Taking it over (./door.ts): your primary hub runs your door (./primary.ts). Once it's primary, the home hands the
+//   door over to it (handOverFrom; unreachable, it takes it with the last copy), and it writes the key into its door's
+//   folder, starts the door, has the relay certify it there, and sends what waited to go out.
 // - Sent soon after anything changes (a message in or out, a contact), to each hub linked to the home; again only once
 //   something did since that page last took it, or once it said hello again. One that couldn't be reached gets it a
 //   minute later, three times, then as it's next heard from.
@@ -61,7 +61,7 @@ interface Deps {
   // Ops that say what the home already did, so nothing of them goes to anyone's door from here.
   quietly: (fn: () => void) => void;
   account: () => { account: string; person: string } | null;
-  door: Pick<Door, "status" | "db" | "ownKey" | "usernameFor" | "home" | "checkSoon" | "handOver" | "moveHere">;
+  door: Pick<Door, "status" | "db" | "ownKey" | "usernameFor" | "home" | "checkSoon" | "handOver">;
   // This page's own secret key (asked for once it's made: core/services.ts loads ./api/mesh.ts on its way).
   secrets: () => Pick<Secrets, "ready" | "problem" | "seal" | "open">;
   // A setting of this page's (the store's meta).
@@ -323,36 +323,32 @@ export function createDoorCopy(d: Deps) {
   const forget = (name?: string) => (name ? sentSig.delete(name) : sentSig.clear());
 
   // ---------- moving it ----------
-  // Asked by a hub you're moving your door to: it stops here, and the hub gets what it left.
+  // Asked by your primary of the machine that runs your door now: it stops here, and the primary gets what it left.
   const handOver = () => d.door.handOver(() => make());
-  // Your door on this hub: the home hands it over first (a copy that has everything, and its door stopped, so two
-  // never run with one key); a home that can't be reached stops its own once it hears the relay names this one.
-  async function moveHere(): Promise<{ handed: boolean }> {
-    const a = d.account();
-    const self = d.self();
-    if (!a || !self) throw Object.assign(new Error("This page is nobody's yet."), { status: 409 });
-    if (!d.isHub(self)) throw Object.assign(new Error("Only one of your hubs runs your door: sign this machine in as one first."), { status: 409 });
-    if (!kept()) throw Object.assign(new Error("This machine has no copy of your door yet: its home sends one to each of your hubs."), { status: 409 });
-    const home = d.door.home();
-    const row = home ? d.peers().find((r) => r.machine === home && r.site) : null;
-    let handed = false;
-    if (row) {
-      try {
-        const r = await d.fetch(row, HANDOVER_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(60e3) });
-        if (r.ok) {
-          const b = (await r.json()) as { copy?: unknown };
-          const t = take(b.copy, home!);
-          handed = !("error" in t);
-        } else d.log(`door copy: ${row.name}'s page didn't hand your door over (${r.status}); taking it with the copy from ${keptRow()?.at}`);
-      } catch (e) {
-        d.log(`door copy: couldn't reach ${row.name}'s page to hand your door over (${e.cause?.message || e.message}); taking it with the copy from ${keptRow()?.at}`);
+  // This machine, your primary, takes your door from the machine that runs it (`home`): that one hands it over first
+  // (a copy that has everything, and its door stopped, so two never run with one key). One that can't be reached
+  // stops its own once it hears the relay names this one. -> whether it handed it over.
+  async function handOverFrom(home: string): Promise<boolean> {
+    const row = d.peers().find((r) => r.machine === home && r.site);
+    if (!row) return false;
+    try {
+      const r = await d.fetch(row, HANDOVER_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(60e3) });
+      if (r.ok) {
+        const b = (await r.json()) as { copy?: unknown };
+        return !("error" in take(b.copy, home));
       }
+      d.log(`door copy: ${row.name}'s page didn't hand your door over (${r.status}); taking it with the copy from ${keptRow()?.at}`);
+    } catch (e) {
+      d.log(`door copy: couldn't reach ${row.name}'s page to hand your door over (${e.cause?.message || e.message}); taking it with the copy from ${keptRow()?.at}`);
     }
-    await d.door.moveHere();
+    return false;
+  }
+  // The machine that ran your door hears it runs here now, and stops its own.
+  function tookFrom(home: string): void {
+    const row = d.peers().find((r) => r.machine === home && r.site);
     if (row) void d.fetch(row, DOOR_CHECK_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(20e3) }).catch(() => {});
-    return { handed };
   }
 
-  return { make, take, kept, sent, about, soon, forget, sendTo, handOver, moveHere };
+  return { make, take, kept, sent, about, soon, forget, sendTo, handOver, handOverFrom, tookFrom };
 }
 export type DoorCopier = ReturnType<typeof createDoorCopy>;

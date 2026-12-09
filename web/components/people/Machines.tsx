@@ -77,28 +77,38 @@ export function RetryLinks({ reload }: { reload: () => unknown }) {
 // the confirmation. On a spoke's page it only shows the role.
 export function HubSwitch({ hubs, id, reload }: { hubs: HubsView; id: string; reload: () => unknown }) {
   const m = hubs.machines.find((x) => x.id === id);
-  const [busy, setBusy] = useState<"hub" | "spoke" | null>(null);
+  const [busy, setBusy] = useState<Role | null>(null);
   if (!m) return null;
-  const role = !hubs.signed ? null : m.hub ? "hub" : "spoke";
+  const chosen = hubs.primary?.chosen || null;
+  const role: Role | null = !hubs.signed ? null : m.hub ? (chosen === id ? "primary" : "hub") : "spoke";
   const tips = {
+    primary: "Primary: a hub that also runs your door (your contacts on other agentbooks), your connectors' syncs and the reads of your pull requests. Another hub fills in while it's offline",
     hub: "Hub: gets every machine's threads, with their work and files, and their pages, notes, routines and tasks",
     spoke: "Spoke: keeps only its own threads and records, and gets nothing of your other machines'",
   };
-  const pick = async (to: "hub" | "spoke") => {
-    if (to === role || busy) return;
-    const want =
-      to === "hub" ? (role === null ? [id] : hubs.machines.filter((x) => x.hub || x.id === id).map((x) => x.id)) : hubs.machines.filter((x) => x.hub && x.id !== id).map((x) => x.id);
+  const pick = async (to: Role) => {
+    if ((to === role && (to !== "primary" || hubs.primary?.picked)) || busy) return;
+    const others = hubs.machines.filter((x) => x.hub && x.id !== id).map((x) => x.id);
+    const want = to === "spoke" ? others : role === null ? [id] : [...others, id];
     if (!want.length) return void toast("Keep at least one hub: it's where your machines' threads are kept.");
     setBusy(to);
-    const r = await post<{ hubs?: string[] }>("/api/mesh/hubs", { hubs: want });
+    const r = await post<{ hubs?: string[] }>("/api/mesh/hubs", { hubs: want, ...(to === "primary" ? { primary: id } : {}) });
     setBusy(null);
     if (!r.ok) return;
-    toast(to === "spoke" ? `${m.name} is a spoke now: it keeps only its own threads.` : role === null ? `${m.name} is your hub now. Your other machines are spokes.` : `${m.name} is a hub now: it gets every machine's threads.`);
+    toast(
+      to === "primary"
+        ? `${m.name} is your primary now: it runs your door, your connectors' syncs and reads of your pull requests.`
+        : to === "spoke"
+          ? `${m.name} is a spoke now: it keeps only its own threads.`
+          : role === null
+            ? `${m.name} is your hub now. Your other machines are spokes.`
+            : `${m.name} is a hub now: it gets every machine's threads.`,
+    );
     reload();
   };
   return (
     <div className="seg" role="radiogroup" aria-label={`${m.name}'s role`} data-role={role || "unset"}>
-      {(["hub", "spoke"] as const).map((r) => (
+      {(["primary", "hub", "spoke"] as const).map((r) => (
         <button
           key={r}
           type="button"
@@ -109,12 +119,13 @@ export function HubSwitch({ hubs, id, reload }: { hubs: HubsView; id: string; re
           title={hubs.can ? tips[r] : `${tips[r]}. Change it on a hub's page.`}
           onClick={() => pick(r)}
         >
-          {busy === r ? "Signing…" : r === "hub" ? "Hub" : "Spoke"}
+          {busy === r ? "Signing…" : r === "primary" ? "Primary" : r === "hub" ? "Hub" : "Spoke"}
         </button>
       ))}
     </div>
   );
 }
+type Role = "primary" | "hub" | "spoke";
 
 // How this page's machine links your others, over the rows: agentbook's relay answering it (its certificate and your
 // machines' list come from there), or what's wrong, since when, with Retry.

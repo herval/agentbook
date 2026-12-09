@@ -30,6 +30,11 @@ export const ownMachine = (): string | null => own().id;
 // null with none signed yet, when your machines share as they did before there were hubs.
 let hubs: () => string[] | null = () => null;
 export const sayHubs = (f: typeof hubs) => void (hubs = f);
+// Whether this page runs what your primary hub runs (server/primary.ts, as server/api/mesh.ts says): it's the hub
+// acting as primary, or no list of hubs is signed (every page does it itself, as before).
+let primary: () => boolean = () => true;
+export const sayPrimary = (f: typeof primary) => void (primary = f);
+export const primaryHere = (): boolean => primary();
 // A machine asking this page for its agents that's a spoke, and so sees only what's its own here (a machine with no
 // page of its own asks a hub): its id. Null for this page's own machine, a hub, someone else's machine, and any
 // machine while no list is signed.

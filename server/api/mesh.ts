@@ -6,11 +6,12 @@ import { createMesh, type MeshStatus, type Unlinked } from "../mesh.ts";
 import { ACCOUNT, PUBLIC_URL } from "../config.ts";
 import { HOME } from "../../plugin/shared/home.ts";
 import { accounts, blobs, commit, log, relay, state, storage, store } from "../core/state.ts";
-import { ownMachine, sayHubs, sayOwnMachine, upgrade } from "../core/machines.ts";
+import { ownMachine, sayHubs, sayOwnMachine, sayPrimary, upgrade } from "../core/machines.ts";
 import { purgeRecords } from "../purge.ts";
 import { createRecords, RECORDS_PATH } from "../records.ts";
 import { CONNECTORS_PATH, createHubConnectors } from "../hub-connectors.ts";
 import { createDoorCopy, DOOR_CHECK_PATH, DOOR_COPY_PATH, HANDOVER_PATH } from "../door-copy.ts";
+import { createPrimary, PRIMARY_PATH, type PrimaryView } from "../primary.ts";
 import { connectors, dashboards, search, secrets } from "../core/services.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
@@ -31,7 +32,7 @@ import { AccountTables } from "../storage/accounts.ts";
 import { hasPicture, pictureBytes, prunePictures, savePicture } from "../avatars.ts";
 import { allAgents } from "./agents.ts";
 import type { Avatar } from "../../plugin/shared/types.ts";
-import { door, quietly, sayCopy } from "./door.ts";
+import { door, quietly } from "./door.ts";
 
 const mesh = createMesh({
   storage,
@@ -209,7 +210,11 @@ export interface HubsView {
   here: "hub" | "spoke";
   can: boolean;
   machines: { id: string; name: string; hub: boolean; page: boolean }[];
+  // Your primary hub (server/primary.ts): the one you picked, and the one acting as primary now. Null with no list.
+  primary: PrimaryView | null;
 }
+// Set once the primary is made, below.
+let primaryView: () => PrimaryView | null = () => null;
 export function hubsView(): HubsView | null {
   const self = mesh.self();
   if (!self) return null;
@@ -219,7 +224,7 @@ export function hubsView(): HubsView | null {
   const all = [{ id: self, name: mesh.machine() || "this machine" }, ...mesh.machines().filter((m) => m.id !== self).map((m) => ({ id: m.id, name: peers.byMachine(m.id)?.name || m.name }))];
   const machines = all.map((m) => ({ ...m, page: page(m.id), hub: h ? h.machines.includes(m.id) : page(m.id) }));
   const here = machines[0].hub ? "hub" : "spoke";
-  return { signed: h?.at || null, here, can: here === "hub", machines };
+  return { signed: h?.at || null, here, can: here === "hub", machines, primary: h ? primaryView() : null };
 }
 // This page's own machine, for what belongs to it (core/machines.ts); what was made before records had machines says
 // whose it is, once its machine says hello here (its id known).
@@ -300,6 +305,9 @@ export function hubsHeard(D: Device): void {
   records.soon(1000);
   hubConnectors.soon(1000);
   doorCopy.soon(1000);
+  // Another list may pick another primary.
+  primary.tick();
+  door.checkSoon();
 }
 // ---------- connectors, hub to hub (server/hub-connectors.ts) ----------
 // Once you've signed which machines are hubs, and only between them.
@@ -316,6 +324,7 @@ setImmediate(() =>
     nameOf: (m) => storage.use(PeerTables).byMachine(m)?.name || null,
     person: () => ACCOUNT?.person || null,
     told: () => hubConnectors.soon(),
+    primary: () => primary.acting(),
   }),
 );
 setTimeout(() => hubConnectors.soon(0), 5000).unref();
@@ -338,7 +347,7 @@ route("POST", CONNECTORS_PATH, async (req, res) => {
 
 // ---------- your door, from its home to every hub (server/door-copy.ts) ----------
 // Once you've signed which machines are hubs, and only to them. Without a list, any machine of yours takes the door
-// once the one it ran on is gone, as before; with one, only a hub.
+// once the one it ran on is gone, as before; with one, your primary hub runs it (below).
 const doorCopy = createDoorCopy({
   people: door.people,
   accounts,
@@ -356,20 +365,45 @@ const doorCopy = createDoorCopy({
   changed: pushLive,
   log,
 });
-door.takeover({
-  mayTake: () => {
-    const m = ownMachine();
-    return !listedHubs() || (!!m && isHub(m));
+// ---------- your primary hub (server/primary.ts) ----------
+// The hub that runs your door, your connectors' syncs and the background reads of your pull requests; while the one
+// you picked is offline, another hub acts as primary.
+const primary = createPrimary({
+  self: ownMachine,
+  list: () => {
+    const h = gateHubs(ownDevice());
+    return h ? { hubs: h.machines, primary: h.list?.envelope.primary || null } : null;
   },
+  doorHome: () => door.home(),
+  peers: () => storage.use(PeerTables).list(),
+  fetch: (row, p, init) => mesh.peerFetch(row, p, init),
+  meta: { get: (k) => store.tables.meta(k), set: (k, v) => store.tables.setMeta(k, v) },
+  changed: (acting, was) => {
+    const name = (m: string | null) => (!m ? "no machine" : m === ownMachine() ? "this machine" : storage.use(PeerTables).byMachine(m)?.name || m);
+    log(`primary: ${name(acting)} acts as your primary now${was ? `, not ${name(was)}` : ""}`);
+    door.checkSoon();
+    pushLive();
+  },
+  log,
+});
+primaryView = () => primary.view();
+sayPrimary(() => primary.here());
+primary.start();
+meshChanged.on("hello", () => primary.announce());
+// Another hub of yours says who it knows acts as primary: this one answers with who it knows.
+route("POST", PRIMARY_PATH, async (req, res) => {
+  if (!ownPage(req, res)) return;
+  const b = await readBody<{ lease?: unknown }>(req).catch((): { lease?: unknown } => ({}));
+  if (b.lease) primary.take(b.lease);
+  ok(res, { lease: primary.lease() });
+});
+door.takeover({
+  listed: () => !!listedHubs(),
+  primaryHere: () => primary.here(),
   kept: () => doorCopy.kept(),
   sent: () => doorCopy.sent(),
-});
-sayCopy({
-  about: () => {
-    const m = ownMachine();
-    return { hub: !!m && isHub(m), listed: !!listedHubs(), copy: doorCopy.about() };
-  },
-  moveHere: () => doorCopy.moveHere(),
+  handOverFrom: (home) => doorCopy.handOverFrom(home),
+  tookFrom: (home) => doorCopy.tookFrom(home),
 });
 door.onUp(() => doorCopy.soon(1000));
 store.onChange((op) => op.t === "contact" && doorCopy.soon());
@@ -402,13 +436,19 @@ route("POST", DOOR_COPY_PATH, async (req, res) => {
     return fail(res, 409, `This page hasn't heard that ${row.name} runs your door: it asks the relay now.`);
   }
   const r = doorCopy.take(await readBody(req).catch(() => null), row.machine!);
-  "error" in r ? fail(res, r.status, r.error) : ok(res, r);
+  if ("error" in r) return fail(res, r.status, r.error);
+  // This machine, your primary, has what it needs to run your door now.
+  if (primary.here()) door.checkSoon();
+  ok(res, r);
 });
 // A hub you're moving your door to asks its home for it: the door stops here, and the hub gets everything it left.
 route("POST", HANDOVER_PATH, async (req, res) => {
   const row = ownPage(req, res);
   if (!row) return;
-  if (!isHub(row.machine!)) return fail(res, 403, "Only one of your hubs takes your door.");
+  if (primary.acting() !== row.machine) {
+    primary.announce();
+    return fail(res, 409, `This page doesn't know ${row.name} as your primary: only your primary takes your door.`);
+  }
   if (door.status().state !== "up") return fail(res, 409, "Your door doesn't run on this machine.");
   try {
     ok(res, { copy: await doorCopy.handOver() });
@@ -518,7 +558,7 @@ route("POST", HUBS_PATH, async (req, res) => {
 // Only on a hub's page: a spoke's page has none of the others' threads, nor do they take what it hands them unsigned.
 route("POST", "/api/mesh/hubs", async (req, res) => {
   if (!req.user || req.user.id !== ACCOUNT?.person) return fail(res, 403, "Only this page's own person says which of their machines are hubs.");
-  const b = await readBody<SignedBody & { hubs?: unknown }>(req).catch((): SignedBody & { hubs?: unknown } => ({}));
+  const b = await readBody<SignedBody & { hubs?: unknown; primary?: unknown }>(req).catch((): SignedBody & { hubs?: unknown; primary?: unknown } => ({}));
   const self = mesh.self();
   const own = ownDevice();
   if (!self || !own) return fail(res, 409, "This page's machine isn't on your agentbook account, so it has no other machines to say this of.");
@@ -527,14 +567,18 @@ route("POST", "/api/mesh/hubs", async (req, res) => {
   if (!view?.can) return fail(res, 409, `${own.name} is a spoke: say which machines are hubs on a hub's page.`);
   const known = new Set([self, ...mesh.machines().map((m) => m.id)]);
   if (!Array.isArray(b.hubs) || !b.hubs.every((id) => typeof id === "string" && known.has(id))) return fail(res, 400, "Name your machines by their ids on your account.");
-  const want = hubsEnvelope(b.hubs as string[]);
+  // Your primary: the one asked for, or the one you picked before while it's still a hub.
+  if (b.primary !== undefined && b.primary !== null && (typeof b.primary !== "string" || !(b.hubs as string[]).includes(b.primary))) return fail(res, 400, "Your primary has to be one of your hubs.");
+  const before = gateHubs(own)?.list?.envelope.primary || null;
+  const pick = typeof b.primary === "string" ? b.primary : before && (b.hubs as string[]).includes(before) ? before : null;
+  const want = hubsEnvelope(b.hubs as string[], undefined, pick);
   if (!want.hubs.length) return fail(res, 400, "Keep at least one hub: it's where your machines' threads are kept.");
   // Signed always: your other machines take it only signed, whether or not this one keeps your passkeys.
   const keys = keysOf(req.user.id);
   if (!keys.length) return fail(res, 409, "Make a passkey first, in Settings → Passkeys: your machines take a list of hubs only when your passkey signs it.");
   if (!b.signed) return fail(res, 428, "Your machines take this once your passkey signs it.", { sign: want, keys });
   const e = b.signed.envelope as unknown;
-  if (!isHubsEnvelope(e) || canonical(e.hubs) !== canonical(want.hubs) || Math.abs(Date.now() - Date.parse(e.at)) > 5 * 60e3) return fail(res, 409, "That's signed for another list, or too long ago: try again.");
+  if (!isHubsEnvelope(e) || canonical(e.hubs) !== canonical(want.hubs) || (e.primary || null) !== (want.primary || null) || Math.abs(Date.now() - Date.parse(e.at)) > 5 * 60e3) return fail(res, 409, "That's signed for another list, or too long ago: try again.");
   const list: HubList = { envelope: e, sig: b.signed.sig as HubList["sig"] };
   const r = (await relay.command(own, "mesh.hubs", { list }, { by: viewerName(req), wait: 15e3 })) as Answer;
   if (r?.error) return fail(res, r.status || 409, r.error);
@@ -543,9 +587,11 @@ route("POST", "/api/mesh/hubs", async (req, res) => {
   mesh.spreadHubs(list);
   setTimeout(dropOthers, 1000).unref();
   const names = Object.fromEntries([[self, own.name], ...mesh.machines().map((m) => [m.id, m.name])]);
-  log(`mesh: your hubs are ${list.envelope.hubs.map((id) => names[id] || id).join(", ")} now, as @${viewerName(req)} signed`);
+  log(`mesh: your hubs are ${list.envelope.hubs.map((id) => names[id] || id).join(", ")} now${list.envelope.primary ? `, ${names[list.envelope.primary] || list.envelope.primary} your primary` : ""}, as @${viewerName(req)} signed`);
+  primary.tick();
+  primary.announce();
   pushLive();
-  ok(res, { hubs: list.envelope.hubs, at: list.envelope.at });
+  ok(res, { hubs: list.envelope.hubs, at: list.envelope.at, primary: list.envelope.primary || null });
 });
 
 // ---------- unlinking ----------

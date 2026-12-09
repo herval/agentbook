@@ -4,7 +4,8 @@
 // A Linear connector set up on alpha goes to beta, its key sealed there with beta's key, and only one hub runs its
 // syncs (its lease): beta brings in no task while alpha runs it, and says alpha does. A setting changed on beta comes
 // back to alpha, without its keys. Alpha gone, beta takes the lease once it lapses and brings in the same issues as the
-// same tasks (their ids are the issue's). Two hubs that both took it: the one that had it first keeps it. A sign-in is
+// same tasks (their ids are the issue's). Two hubs that both took it: the one that had it first keeps it. Whichever hub
+// is your primary (server/primary.ts) runs it, at once, whoever held it before. A sign-in is
 // renewed once, by the hub that runs it, and the others get the new tokens. A connector removed on one goes from the
 // others. A key named from a machine's environment, and someone else's connector, stay where they are; a page that
 // isn't a hub sends and takes none, and one that became a spoke drops those the hubs sent it. The transport sends the
@@ -57,6 +58,8 @@ const { ConnectorTables } = await import("../server/storage/connectors.ts");
 type Connectors = ReturnType<typeof createConnectors>;
 type Task = { id: string; owner: string; text: string; done: boolean; removed: boolean; rank: number; source: Record<string, unknown> };
 
+// The hub acting as your primary (server/primary.ts), as both pages hear it; null: none known, and leases decide.
+let primaryIs: string | null = null;
 const ALPHA = "m-alpha";
 const BETA = "m-beta";
 const NAMES: Record<string, string> = { [ALPHA]: "alpha", [BETA]: "beta" };
@@ -82,7 +85,7 @@ function makeHub(machine: string, file: string, key = newKey()) {
   const logs: string[] = [];
   const c = createConnectors({ state, commit, log: (l) => void logs.push(l), storage, secrets, ownerOf: (u) => (u ? accounts[u] || null : accounts.oscar), workspaceOf: () => null, changed: () => {} });
   const hub = { on: true, told: 0 };
-  c.hubs({ self: () => (hub.on ? machine : null), others: () => 1, isHub: (m) => m === ALPHA || m === BETA, nameOf: (m) => NAMES[m] || null, person: () => ME, told: () => void hub.told++ });
+  c.hubs({ self: () => (hub.on ? machine : null), others: () => 1, isHub: (m) => m === ALPHA || m === BETA, nameOf: (m) => NAMES[m] || null, person: () => ME, told: () => void hub.told++, primary: () => primaryIs });
   return { c, tasks, secrets, storage, logs, hub, key, machine };
 }
 type Hub = ReturnType<typeof makeHub>;
@@ -160,6 +163,13 @@ try {
   const refreshes = linear.oauth.seen.filter((p) => p.grant_type === "refresh_token");
   check(renewed && refreshes.length === 1, `the hub that runs it renews its sign-in once, and the other gets the new tokens (${refreshes.length} renewals)`);
   check(!alpha.c.runs("linear") && beta.c.runs("linear"), "alpha, back, leaves it to beta, which holds its lease");
+
+  // ---------- your primary hub runs it ----------
+  primaryIs = ALPHA;
+  check(await until(() => alpha.c.runs("linear") && !beta.c.runs("linear") && seen(beta)[0]?.runs_on === "alpha", 4000), "alpha, made your primary, runs it at once though beta held its lease, and beta says alpha runs it");
+  primaryIs = BETA;
+  check(await until(() => beta.c.runs("linear") && !alpha.c.runs("linear"), 4000), "and beta, made primary again, takes it back");
+  primaryIs = null;
 
   // ---------- removed on one, removed on the others ----------
   check(beta.c.remove("linear", ME), "removed on beta");

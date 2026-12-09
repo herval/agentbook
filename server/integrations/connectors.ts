@@ -189,8 +189,10 @@ const SYNC_DEBOUNCE_MS = Number(process.env.AGENTBOOK_CONNECTOR_DEBOUNCE_MS ?? (
 // most this often when it won't be.
 const RENEW_MS = Number(process.env.AGENTBOOK_GITHUB_RENEW_SEC || 1800) * 1000;
 const RENEW_RETRY_MS = Number(process.env.AGENTBOOK_GITHUB_RENEW_RETRY_SEC || 60) * 1000;
-// A connector shared with your other hubs runs on one of them (its lease), which renews it each minute: one that goes
-// five without lapses, and another hub takes it. A page that just started waits a while to hear who has it first.
+// A connector shared with your other hubs runs on your primary hub (server/primary.ts), which holds its lease and
+// renews it each minute, the lease carrying how its last sync went to the others. While no hub is known to act as
+// primary, a lease that goes five minutes without renewing goes to another hub, and a page that just started waits a
+// while to hear who has it first.
 const LEASE_MS = Number(process.env.AGENTBOOK_CONNECTOR_LEASE_SEC || 300) * 1000;
 const LEASE_RENEW_MS = Number(process.env.AGENTBOOK_CONNECTOR_LEASE_RENEW_SEC || 60) * 1000;
 const LEASE_WAIT_MS = Number(process.env.AGENTBOOK_CONNECTOR_LEASE_WAIT_SEC || 90) * 1000;
@@ -343,6 +345,9 @@ export interface HubSide {
   nameOf: (machine: string) => string | null;
   person: () => string | null;
   told: () => void;
+  // The hub acting as your primary (server/primary.ts), which runs every shared connector; null while no hub is known
+  // to, when each one's lease decides as before.
+  primary?: () => string | null;
 }
 // A sign-in's tokens (github-app.ts, linear-app.ts).
 export interface AppTokens {
@@ -405,11 +410,14 @@ export function createConnectors(host: ConnectorsHost) {
   const travels = (c: Connector) => !!me() && !config.error && !c.locked && !c.api_key.startsWith("$") && !!KINDS[c.kind] && !!hub.person() && host.ownerOf(c.owner)?.id === hub.person();
   // Whether one hub runs it for all: not one that looks after machines, which each page does for its own (cloud.ts).
   const leased = (c: Connector) => travels(c) && !KINDS[c.kind].machines;
-  // Whether this page runs its syncs and renewals: one it doesn't share, or whose lease it holds.
+  // The hub acting as your primary, which runs every one that's shared (null: none known, and leases decide).
+  const primary = () => hub?.primary?.() || null;
+  // Whether this page runs its syncs and renewals: one it doesn't share, or whose lease it holds, while it's primary.
   function runsHere(c: Connector): boolean {
     if (!leased(c)) return true;
     const l = leases.get(c.id);
-    return live(l) && l.machine === me();
+    const p = primary();
+    return live(l) && l.machine === me() && (!p || p === me());
   }
   // The lease of the hub that runs it, when that's another.
   function elsewhere(c: Connector): Lease | null {
@@ -424,9 +432,13 @@ export function createConnectors(host: ConnectorsHost) {
     if (!self || !leased(c) || c.off || !keyOf(c)) return;
     const l = leases.get(c.id);
     const now = Date.now();
+    const p = primary();
+    // Your primary runs it whoever held it before; any other hub leaves it to the primary.
+    if (p && p !== self) return;
+    if (p === self && live(l) && l.machine !== self) return hold(c);
     if (live(l) && l.machine !== self) return;
     if (live(l) && Date.parse(l.until) - now > LEASE_MS - LEASE_RENEW_MS) return;
-    if (!live(l) && hub.others() > 0 && (now - started < LEASE_WAIT_MS || now - (arrived.get(c.id) || 0) < LEASE_WAIT_MS)) return;
+    if (!p && !live(l) && hub.others() > 0 && (now - started < LEASE_WAIT_MS || now - (arrived.get(c.id) || 0) < LEASE_WAIT_MS)) return;
     hold(c, live(l) ? l.since : null);
   }
   // This page runs it from now on (a new one set up here: the others hear so with it).
@@ -475,7 +487,10 @@ export function createConnectors(host: ConnectorsHost) {
     if (!l || typeof l !== "object" || typeof l.machine !== "string" || l.machine === self || !hub.isHub(l.machine) || [l.since, l.until].some((t) => typeof t !== "string" || Number.isNaN(Date.parse(t)))) return false;
     const have = leases.get(id);
     const now = new Date().toISOString();
-    const take = !have ? true : have.machine === l.machine ? l.until > have.until : have.until <= now ? l.until > now || l.until > have.until : l.until > now && (l.since < have.since || (l.since === have.since && l.machine < have.machine));
+    const p = primary();
+    // Your primary's word on its own lease wins; no other hub's wins over the primary's, or this page's while it's primary.
+    if (p === self || (p && have?.machine === p && l.machine !== p && have.until > now)) return false;
+    const take = !have || (p && l.machine === p && l.until > now) ? true : have.machine === l.machine ? l.until > have.until : have.until <= now ? l.until > now || l.until > have.until : l.until > now && (l.since < have.since || (l.since === have.since && l.machine < have.machine));
     if (!take) return false;
     const st = statusFrom(l.status);
     leases.set(id, { machine: l.machine, since: l.since, until: l.until, ...(st ? { status: st } : {}) });

@@ -107,7 +107,6 @@ function page(name: string, machine: string): Page {
       home: () => p.door.home,
       checkSoon: () => void p.door.checks++,
       handOver: async <T>(last: () => T) => last(),
-      moveHere: async () => {},
     } as never,
     secrets: () => sealer,
     meta: { get: (k) => meta.get(k) ?? null, set: (k, v) => void meta.set(k, v) },

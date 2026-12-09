@@ -1,7 +1,7 @@
 # The primary hub
 
-A plan, 2026-12-09. Builds on design/hubs-and-spokes.md and design/contacts-on-hubs.md, and replaces that branch's
-"Run the door here".
+Planned and built 2026-12-09. Builds on design/hubs-and-spokes.md and design/contacts-on-hubs.md, and replaces that
+branch's "Run the door here".
 
 ## The problem
 
@@ -62,8 +62,29 @@ Tests: picking a primary moves the door and syncs to it; with the primary stoppe
 lapses and gets a contact's message at the same key; the primary comes back and takes the job back; a spoke is never
 primary.
 
-## Open choices
+## As built
 
-- **The failover delay.** 5 minutes, as connector leases use now. Shorter means more flapping when a laptop sleeps.
-- **Taking back.** Your pick takes the job back as soon as it's been up for 2 minutes. Alternatively, the acting
-  primary keeps it until you press Make primary.
+- `plugin/shared/signed.ts`: the signed hub list has an optional `primary`, one of its hubs. agentbook-cli versions
+  from before it take such a list as before, since the passkey's signature covers the whole list.
+- `server/primary.ts`: the lease. It is passed between hubs at `POST /api/cli/mesh/primary`, and each answer carries
+  the answerer's view, so both hubs agree after one call. A hub's own lease is kept in its store, so a restart doesn't
+  hand it on. A page listens 90 seconds after it starts, or after its machine wakes, before taking a lease nobody
+  holds. A hub you've just picked takes over at once; one coming back waits 2 minutes. `AGENTBOOK_PRIMARY_*` set the
+  times, for tests.
+- `server/core/machines.ts`: `primaryHere()`, true on the acting primary, or on every page when no list is signed.
+- Connectors (`integrations/connectors.ts`): the acting primary takes every shared connector's lease, whoever held it,
+  and no other hub runs one. The lease records stay, since they carry each connector's last sync to the other hubs.
+  While no hub is known to act as primary, leases work as before.
+- The door (`server/door.ts`): with a list signed, only the acting primary takes it. From a machine still on your
+  account it takes it only with that machine's copy: it asks it to hand over first (`door-copy.ts`, `handOverFrom`),
+  then tells it to check (`tookFrom`). The home hands over only to the hub it knows as primary.
+- Pull requests (`api/prs.ts`, `watchPrs`): read in the background by the acting primary, and by a spoke for its own.
+  A page you have open still reads its own workspaces.
+- Machines tab: Primary, Hub, Spoke on each card, plus "acting as your primary while … is away", "away: … acts as
+  your primary" and "primary, picked for you".
+- Tests: `test/primary.ts` (the lease: pick, failover in order, take-back, restart, split brain, a new pick),
+  `test/connectors-hubs.ts` (the primary runs a connector at once), and `test/hubs.ts` (signing a primary, and every
+  page agreeing on it).
+
+The open choices were settled as planned: 5 minutes before another hub fills in, and your pick takes over again by
+itself after 2 minutes back.
