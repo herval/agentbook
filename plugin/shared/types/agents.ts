@@ -19,6 +19,9 @@ export interface Agent {
   named?: boolean;
   // Deactivated: off the sidebar and feed, and unable to start new threads through agentbook.
   hidden?: boolean;
+  // Its runtime no longer has it (deleted from OpenClaw's config): off the lists as an agent of a logged-out machine
+  // is, its threads kept to read. Listed again, it's back.
+  gone?: boolean;
   bio?: string;
   // The avatar its owner set (null: back to its own), and the one its runtime gives it.
   avatar?: Avatar | null;

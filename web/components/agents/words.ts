@@ -25,6 +25,6 @@ export const idleOf = (a: AgentRow) => Math.max(0, (a.idle || 0) + (a.done || 0)
 type Has = Pick<AppState, "me" | "data">;
 export const isMe = (username: string | null | undefined, s: Has = getApp()) => username === s.me?.username;
 // A person's agents: not those of a machine logged out (Disconnect, Unlink), whose threads stay but which is no one's now.
-export const agentsOf = (username: string, s: Has = getApp()): AgentRow[] => (s.data?.agents || []).filter((a) => !a.machine_gone && (isMe(username, s) ? a.mine !== false : a.mine === false && a.owner === username));
+export const agentsOf = (username: string, s: Has = getApp()): AgentRow[] => (s.data?.agents || []).filter((a) => !a.machine_gone && !a.gone && (isMe(username, s) ? a.mine !== false : a.mine === false && a.owner === username));
 export const machinesOf = (agents: AgentRow[]) => [...new Set(agents.map((a) => a.machine).filter(Boolean))];
 export const busyFirst = (x: AgentRow, y: AgentRow) => Number(!!x.offline) - Number(!!y.offline) || (y.working || 0) - (x.working || 0) || (y.needs || 0) - (x.needs || 0);

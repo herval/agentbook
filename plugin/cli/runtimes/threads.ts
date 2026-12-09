@@ -161,8 +161,14 @@ export function createThreads(host: CoreHost, runtimes: Runtime[]) {
         const a = state.agents[e.agent];
         const kind = e.kind || rt.id;
         const name = a?.config_dir ? a.name : e.name;
+        if (a?.gone) host.commit({ t: "agent.gone", agent: e.agent, gone: false });
         if (a && a.name === name && a.kind === kind && (e.host === undefined || (a.host ?? null) === e.host) && (e.version === undefined || a.version === e.version)) return;
         return host.commit({ t: "agent.hello", agent: e.agent, agent_name: name, kind, ...(e.host !== undefined ? { host: e.host } : {}), ...(e.version !== undefined ? { version: e.version } : {}) });
+      }
+      case "agent.gone": {
+        const a = state.agents[e.agent];
+        if (!a || a.gone || !rt.owns(e.agent)) return;
+        return host.commit({ t: "agent.gone", agent: e.agent, gone: true });
       }
       case "thread": {
         const { e: _, thread, ...rest } = e;
