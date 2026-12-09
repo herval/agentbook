@@ -96,10 +96,8 @@ export function createPrimary(d: Deps) {
     const me = d.self();
     if (!me) return;
     const now = Date.now();
-    const took = lease?.machine !== me || !live(lease);
     lease = { machine: me, since: since || new Date(now).toISOString(), until: new Date(now + LEASE_MS).toISOString() };
     d.meta.set(KEPT, JSON.stringify(lease));
-    if (took) d.log("primary: this machine acts as your primary now");
     changed();
     announce();
   }
