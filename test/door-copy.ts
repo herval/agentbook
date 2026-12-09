@@ -1,0 +1,267 @@
+#!/usr/bin/env node
+// Your door on every hub (server/door-copy.ts, design/contacts-on-hubs.md). oscar's machines alpha (the door's home),
+// beta (a hub) and gamma (a spoke), each one page over its own database and secret key, in one process; what one
+// page sends another goes straight to the other's take, as the iroh link would carry it.
+//   - alpha's copy reaches beta: bob and carol, with the ids alpha gave them; bob a contact, carol's ask with what she
+//     said; bob's things, his comment, the group he's in; the door's key, sealed with beta's own secret key and never
+//     in its database in plain; what waits to go out. gamma, a spoke, gets nothing.
+//   - What changes on alpha changes on beta (a contact removed, an ask of oscar's); nothing is sent again until
+//     something changed; an older copy, another account's, or a key that doesn't hold, is refused. Someone beta knew
+//     already keeps beta's id.
+//   - A door that starts on another machine with the copied key is the same door: bob's door, dialing the key it
+//     knew, reaches it there.
+// Run: node test/door-copy.ts
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import type { Json } from "./harness-types.ts";
+
+let failures = 0;
+const check = (cond: unknown, label: string): void => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
+  if (!cond) failures++;
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async <T>(fn: () => T | Promise<T>, ms = 15e3): Promise<T> => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v || Date.now() > end) return v;
+    await sleep(50);
+  }
+};
+
+const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-door-copy-")));
+process.env.AGENTBOOK_HOME = BASE;
+for (const k of ["AGENTBOOK_SERVER_HOME", "AGENTBOOK_URL", "AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_SECRET_KEY"]) delete process.env[k];
+const { createDoorCopy, DOOR_COPY_PATH } = await import("../server/door-copy.ts");
+const { createSecrets, newKey } = await import("../server/secrets.ts");
+const { createAccounts } = await import("../server/accounts.ts");
+const { Storage } = await import("../plugin/shared/storage.ts");
+const { PeopleTables } = await import("../server/storage/people.ts");
+const { PageSide } = await import("../plugin/shared/door/db.ts");
+const { applyFollow, contactKey } = await import("../plugin/shared/reducers/follows.ts");
+const { spawnDoor, irohModule } = await import("../plugin/door/spawn.ts");
+const { fakeRelay } = await import("./fake-relay.ts");
+type Copier = ReturnType<typeof createDoorCopy>;
+type Op = Parameters<Parameters<typeof createDoorCopy>[0]["commit"]>[0];
+
+const ACCT = "acct-oscar";
+const ME = "u-oscar";
+const ALPHA = "m-alpha";
+const BETA = "m-beta";
+const GAMMA = "m-gamma";
+const HUBS = [ALPHA, BETA];
+const keyPair = () => {
+  const jwk = crypto.generateKeyPairSync("ed25519").privateKey.export({ format: "jwk" }) as { x: string; d: string };
+  return { x: jwk.x, d: jwk.d };
+};
+const DOOR_KEY = keyPair();
+const acctKey = () => keyPair().x;
+
+// One page of oscar's: its own database, secret key and contacts, and what it knows of oscar's door.
+interface Page {
+  name: string;
+  machine: string;
+  file: string;
+  storage: InstanceType<typeof Storage>;
+  people: InstanceType<typeof PeopleTables>;
+  accounts: ReturnType<typeof createAccounts>;
+  state: { contacts: Json; person_follows: Json };
+  meta: Map<string, string>;
+  door: { state: "up" | "elsewhere"; db: InstanceType<typeof PageSide> | null; key: { x: string; d: string } | null; home: string | null; checks: number };
+  copy: Copier;
+  sent: string[];
+  secret: string;
+}
+const pages: Record<string, Page> = {};
+function page(name: string, machine: string): Page {
+  const file = path.join(BASE, `${name}.db`);
+  const storage = Storage.at(file);
+  const accounts = createAccounts(storage);
+  accounts.create({ username: "oscar", display_name: "Oscar", role: "admin", uid: ME });
+  const state = { contacts: {}, person_follows: {} };
+  const meta = new Map<string, string>();
+  const secret = newKey();
+  const sealer = createSecrets(secret);
+  const p = { name, machine, file, storage, people: storage.use(PeopleTables), accounts, state, meta, door: { state: "elsewhere" as const, db: null, key: null, home: ALPHA, checks: 0 }, sent: [] as string[], secret } as unknown as Page;
+  const usernameFor = (handle: string) => {
+    if (!accounts.byUsername(handle)) return handle;
+    for (let n = 2; ; n++) if (!accounts.byUsername(`${handle}-${n}`)) return `${handle}-${n}`;
+  };
+  p.copy = createDoorCopy({
+    people: p.people,
+    accounts,
+    contacts: () => state.contacts as never,
+    commit: (op: Op) => applyFollow(state as never, op as never, new Date().toISOString()),
+    quietly: (fn) => fn(),
+    account: () => ({ account: ACCT, person: ME }),
+    door: {
+      status: () => ({ state: p.door.state, key: p.door.key?.x ?? null }),
+      db: () => p.door.db,
+      ownKey: () => p.door.key,
+      usernameFor,
+      home: () => p.door.home,
+      checkSoon: () => void p.door.checks++,
+      handOver: async <T>(last: () => T) => last(),
+      moveHere: async () => {},
+    } as never,
+    secrets: () => sealer,
+    meta: { get: (k) => meta.get(k) ?? null, set: (k, v) => void meta.set(k, v) },
+    self: () => machine,
+    peers: () => Object.values(pages).filter((o) => o !== p).map((o) => ({ name: o.name, machine: o.machine, site: `https://${o.name}.example-net.ts.net`, key: "k" }) as never),
+    // As the route in server/api/mesh.ts takes it: only on a hub, only from the machine it heard is home.
+    fetch: async (row, p2, init) => {
+      const to = pages[(row as { name: string }).name];
+      p.sent.push(to.name);
+      if (p2 !== DOOR_COPY_PATH) return new Response("{}", { status: 404 });
+      if (!HUBS.includes(to.machine)) return new Response("{}", { status: 403 });
+      if (to.door.home !== machine) return new Response("{}", { status: 409 });
+      const r = to.copy.take(JSON.parse(init.body), machine);
+      return new Response(JSON.stringify(r), { status: "error" in r ? r.status : 200 });
+    },
+    isHub: (m) => HUBS.includes(m),
+    changed: () => {},
+    log: () => {},
+  });
+  pages[name] = p;
+  return p;
+}
+const remote = (p: Page, uid: string, acct: string, handle: string, key = acctKey()) => {
+  p.accounts.create({ username: handle, display_name: handle, role: "member", uid });
+  p.people.putPerson({ user_id: uid, acct, handle, door_key: key });
+  return key;
+};
+const commit = (p: Page, op: Op) => applyFollow(p.state as never, op as never, new Date().toISOString());
+const contactOn = (p: Page, uid: string) => (p.state.contacts as Record<string, Json>)[contactKey(ME, uid)] || null;
+const sentTo = (p: Page, name: string) => p.sent.filter((n) => n === name).length;
+
+const relay = await fakeRelay();
+const procs: { stop: () => Promise<unknown> }[] = [];
+try {
+  // ---------- alpha, the home, with bob a contact and carol asking ----------
+  const alpha = page("alpha", ALPHA);
+  const beta = page("beta", BETA);
+  const gamma = page("gamma", GAMMA);
+  alpha.door = { state: "up", db: new PageSide(path.join(BASE, "alpha-door.db")), key: DOOR_KEY, home: ALPHA, checks: 0 };
+  const bobKey = remote(alpha, "u-bob", "acct-bob", "bob");
+  remote(alpha, "u-carol", "acct-carol", "carol");
+  alpha.people.setCard("u-bob", { name: "Bob B", bio: "builds boats", picture: null }, "2026-01-02T00:00:00.000Z");
+  commit(alpha, { t: "contact", user: ME, person: "u-bob", act: "ask" });
+  commit(alpha, { t: "contact", user: "u-bob", person: ME, act: "yes" });
+  commit(alpha, { t: "contact", user: "u-carol", person: ME, act: "ask", note: "we met at the meetup" });
+  alpha.people.putRecord({ owner: "u-bob", rid: "thread:t-1", type: "thread", v: "1", body: JSON.stringify({ title: "Ledger import" }), space: null, author: "acct-bob", mentions: "[]", seen: "2026-01-03T00:00:00.000Z", got: "2026-01-03T00:00:00.000Z", item: null });
+  alpha.people.putComment({ id: "c-1", thread: "p-1", user_id: "u-bob", text: "looks good", at: "2026-01-03T00:00:00.000Z", author: "acct-bob" });
+  alpha.people.setSpacePerson("g-1", "u-bob", "in", "2026-01-03T00:00:00.000Z");
+  alpha.door.db!.putPerson({ acct: "acct-bob", handle: "bob", key: bobKey });
+  alpha.door.db!.send("acct-bob", "records", { items: [] }, "feed");
+
+  alpha.copy.soon(0);
+  const bobThere = await until(() => beta.people.byAcct("acct-bob"));
+  check(bobThere?.user_id === "u-bob" && beta.people.byAcct("acct-carol")?.user_id === "u-carol", "beta has bob and carol, with the ids alpha gave them");
+  check(beta.accounts.byId("u-bob")?.username === "bob" && bobThere?.door_key === bobKey && bobThere?.name === "Bob B", "as people on its page, with bob's door key and his card");
+  check(contactOn(beta, "u-bob")?.at && !contactOn(beta, "u-bob")?.ask, "bob is oscar's contact on beta");
+  check(contactOn(beta, "u-carol")?.ask === "u-carol" && contactOn(beta, "u-carol")?.note === "we met at the meetup", "carol's ask is there, with what she said");
+  check(beta.people.records({ owner: "u-bob" })[0]?.rid === "thread:t-1" && beta.people.comment("c-1")?.text === "looks good" && beta.people.spacePerson("g-1", "u-bob")?.state === "in", "and bob's thread, his comment, and the group he's in");
+  const kept = JSON.parse(beta.meta.get("door_copy") || "{}");
+  check(String(kept.key).startsWith("sealed:v1:") && kept.x === DOOR_KEY.x, "beta keeps the door's key sealed");
+  check(createSecrets(alpha.secret).open(kept.key, `door-key:${ACCT}`).why === "other", "with its own secret key, not alpha's");
+  check(!beta.meta.get("door_copy")!.includes(DOOR_KEY.d) && ![beta.file, `${beta.file}-wal`].some((f) => fs.existsSync(f) && fs.readFileSync(f).includes(DOOR_KEY.d)), "nothing beta keeps has the door's key in plain");
+  const open = beta.copy.kept();
+  check(open?.key.d === DOOR_KEY.d && open.outbox.length === 1 && open.outbox[0].to_acct === "acct-bob" && open.outbox[0].dedupe === "feed", "beta opens it to run the door, with what waited to go out to bob");
+  check(sentTo(alpha, "gamma") === 0 && !gamma.people.byAcct("acct-bob") && !gamma.meta.get("door_copy"), "gamma, a spoke, gets nothing: no people, no key");
+  check(beta.copy.about()?.key === true && beta.copy.about()?.from === ALPHA, "beta says it has a copy from alpha that holds the key");
+
+  // ---------- what changes on alpha changes on beta ----------
+  const before = sentTo(alpha, "beta");
+  alpha.copy.soon(0);
+  await sleep(200);
+  check(sentTo(alpha, "beta") === before, "nothing is sent again while nothing changed");
+  commit(alpha, { t: "contact", user: ME, person: "u-bob", act: "remove" });
+  commit(alpha, { t: "contact", user: ME, person: "u-carol", act: "yes" });
+  remote(alpha, "u-dave", "acct-dave", "dave");
+  commit(alpha, { t: "contact", user: ME, person: "u-dave", act: "ask", note: "hi dave" });
+  alpha.people.dropComment("c-1");
+  alpha.copy.soon(0);
+  check(await until(() => !contactOn(beta, "u-bob") && contactOn(beta, "u-carol")?.at && contactOn(beta, "u-dave")?.ask === ME), "bob removed, carol a contact, oscar's ask of dave: beta has it as alpha does");
+  check(!beta.people.comment("c-1"), "and bob's comment, gone from alpha, is gone from beta");
+
+  // ---------- what's refused ----------
+  const copy = alpha.copy.make()!;
+  const old = { ...copy, at: "2020-01-01T00:00:00.000Z", contacts: [] };
+  check((beta.copy.take(old, ALPHA) as Json).took === false && contactOn(beta, "u-carol")?.at, "an older copy from alpha changes nothing");
+  check((beta.copy.take({ ...copy, acct: "acct-mallory" }, ALPHA) as Json).status === 400, "another account's isn't taken");
+  check((beta.copy.take({ ...copy, key: { x: keyPair().x, d: DOOR_KEY.d } }, ALPHA) as Json).status === 400, "nor one whose key doesn't hold");
+  beta.door.home = GAMMA;
+  const n = sentTo(alpha, "beta");
+  alpha.people.setCard("u-carol", { name: "Carol C", bio: null, picture: null }, "2026-02-01T00:00:00.000Z");
+  alpha.copy.soon(0);
+  await until(() => sentTo(alpha, "beta") > n);
+  check(beta.people.byAcct("acct-carol")?.name !== "Carol C", "a page that heard another machine runs the door takes none from alpha");
+  beta.door.home = ALPHA;
+
+  // ---------- someone beta knew already ----------
+  remote(beta, "u-erin-beta", "acct-erin", "erin");
+  remote(alpha, "u-erin", "acct-erin", "erin");
+  commit(alpha, { t: "contact", user: "u-erin", person: ME, act: "ask" });
+  alpha.copy.soon(0);
+  check(await until(() => contactOn(beta, "u-erin-beta")?.ask === "u-erin-beta"), "erin, whom beta knew, keeps beta's id there, and her ask is hers");
+  check(!beta.accounts.byId("u-erin") && beta.people.byAcct("acct-carol")?.name === "Carol C", "no second erin is made, and carol's card came too");
+  beta.copy.sent();
+  check(beta.copy.kept()?.outbox.length === 0, "once beta's door sent what waited, a restart doesn't send it again");
+
+  // ---------- the same door on another machine ----------
+  if (!irohModule()) console.log("SKIP  iroh isn't installed here (npm install): the door moving isn't tried");
+  else {
+    const IROH_DIR = path.join(BASE, "iroh");
+    fs.mkdirSync(IROH_DIR);
+    const lines: string[] = [];
+    const up = async (name: string, dir: string, acct: string) => {
+      const proc = spawnDoor({ dir, account: acct, relay: relay.url, iroh: { mode: "local", dir: IROH_DIR }, log: (l) => lines.push(`${name}: ${l}`), extra: ["--retry-ms", "300"] })!;
+      procs.push(proc);
+      const side = await until(() => (fs.existsSync(path.join(dir, "door.db")) ? new PageSide(path.join(dir, "door.db")) : null));
+      const key = await until(() => side.self("why") === "" && Number(side.self("pid")) === proc.child.pid && side.self("key"));
+      if (!key) throw new Error(`${name}'s door didn't start: ${lines.join("\n")}`);
+      side.setConfig("certificate", relay.certifyDoor(acct, key).certificate);
+      side.setConfig("handle", name);
+      side.setConfig("card", JSON.stringify({ handle: name, name }));
+      const sock = net.connect(side.self("socket")!);
+      await new Promise((r) => sock.once("connect", r));
+      return { proc, side, key, nudge: () => sock.write("outbox\n"), sock };
+    };
+    const homeDir = path.join(BASE, "alpha-home", "door");
+    const bob = await up("bob", path.join(BASE, "bob", "door"), "acct-bob");
+    const oscar = await up("oscar", homeDir, ACCT);
+    bob.side.putPerson({ acct: ACCT, handle: "oscar", key: oscar.key, rel: ["contact"] });
+    oscar.side.putPerson({ acct: "acct-bob", handle: "bob", key: bob.key, rel: ["contact"] });
+    bob.side.send(ACCT, "hello", {});
+    bob.nudge();
+    check(await until(() => bob.side.inboxAfter(0).some((r) => r.kind === "card" && r.from_handle === "oscar")), "bob's door reaches oscar's on alpha");
+    // Alpha's door stops; beta writes the key it kept into its own door's folder, as server/door.ts does, and starts it.
+    oscar.sock.destroy();
+    await oscar.proc.stop();
+    const betaDir = path.join(BASE, "beta-home", "door");
+    fs.mkdirSync(betaDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(betaDir, "key.json"), fs.readFileSync(path.join(homeDir, "key.json")), { mode: 0o600 });
+    const moved = await up("oscar", betaDir, ACCT);
+    check(moved.key === oscar.key, "beta's door starts with the key alpha's had");
+    moved.side.putPerson({ acct: "acct-bob", handle: "bob", key: bob.key, rel: ["contact"] });
+    bob.side.send(ACCT, "ask", { note: "still there?" });
+    bob.nudge();
+    const got = await until(() => moved.side.inboxAfter(0).find((r) => r.kind === "ask"));
+    check(got?.from_acct === "acct-bob" && got.body.note === "still there?", "bob's door, dialing the key it knew, reaches oscar's door on beta");
+    moved.sock.destroy();
+    bob.sock.destroy();
+  }
+} catch (e) {
+  check(false, `no error: ${e.stack}`);
+} finally {
+  await Promise.all(procs.map((p) => p.stop().catch(() => {})));
+  await relay.close();
+  fs.rmSync(BASE, { recursive: true, force: true });
+}
+console.log(failures ? `${failures} failed` : "all passed");
+process.exit(failures ? 1 : 0);

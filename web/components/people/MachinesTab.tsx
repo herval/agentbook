@@ -13,7 +13,7 @@ import { CLOUD_KINDS, cloudName } from "../../lib/images.ts";
 import { go, personHref, setupHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { DeviceRow, HubsView, MachineRow, PersonView } from "../../lib/types.ts";
+import type { DeviceRow, DoorCopyView, DoorStatus, HubsView, MachineRow, PersonView } from "../../lib/types.ts";
 import type { AgentRow } from "../agents/types.ts";
 import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
@@ -111,6 +111,7 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
               local={agents.filter((a) => a.machine === name)}
               spaces={list.filter((w) => [...w.checkouts, ...(w.cloning || [])].some((c) => c.machine === name)).length}
               door={person?.door?.machine === name && (person.door.state === "up" || person.door.state === "elsewhere")}
+              doorMove={name === data?.machine ? doorMove(person?.door, person?.door_copy) : null}
               hubs={hubs}
               hubId={idOf(name)}
               lacks={lacks.get(name) || []}
@@ -173,7 +174,15 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
 // A row on a card: yellow (`sun`) for what needs you, grey for what's under way.
 type Row = { key: string; sun?: boolean; icon: Parameters<typeof Icon>[0]["name"]; title: ReactNode; small?: ReactNode; act?: ReactNode };
 
-function MachineCard({ name, machine, device, here, local, spaces, door, hubs, hubId, lacks, strays, onlineOf, sheet, closeSheet, reload }: {
+// Your door can run on this machine instead of the one it runs on (`from`): it's a hub and keeps a copy of your door,
+// key and all, made `at`. Null when it can't, or runs it already.
+type DoorMove = { from: string; at: string };
+function doorMove(door: DoorStatus | undefined, c: DoorCopyView | undefined): DoorMove | null {
+  if (!door || door.state !== "elsewhere" || !door.machine || !c?.hub || !c.copy?.key) return null;
+  return { from: door.machine, at: c.copy.at };
+}
+
+function MachineCard({ name, machine, device, here, local, spaces, door, doorMove, hubs, hubId, lacks, strays, onlineOf, sheet, closeSheet, reload }: {
   name: string;
   machine: MachineRow | null;
   device: DeviceRow | null;
@@ -181,6 +190,7 @@ function MachineCard({ name, machine, device, here, local, spaces, door, hubs, h
   local: AgentRow[];
   spaces: number;
   door: boolean;
+  doorMove: DoorMove | null;
   hubs: HubsView | null;
   hubId: string | null;
   lacks: Lag[];
@@ -294,6 +304,25 @@ function MachineCard({ name, machine, device, here, local, spaces, door, hubs, h
       act: (
         <Act className="btn btn--sm btn--line" run={async () => ((await post(`/api/mesh/${enc(name)}/vouch`, {})).ok && toast(`This machine takes what you sign on ${name}'s page now.`), again())}>
           Sign once
+        </Act>
+      ),
+    });
+  if (doorMove)
+    rows.push({
+      key: "door",
+      icon: "reach",
+      title: `Your door can run here instead of on ${doorMove.from}`,
+      small: `This machine keeps your contacts elsewhere and your door's key, as of ${agoText(doorMove.at)}. Your invite link stays the same, and nobody has to ask you again.`,
+      act: (
+        <Act
+          className="btn btn--sm btn--line"
+          run={async () => {
+            const r = await post<{ handed?: boolean }>("/api/door/move", {});
+            if (r.ok) toast(r.data?.handed ? "Your door runs here now." : `Your door runs here now. ${doorMove.from} didn't answer: it stops its own once it's back.`);
+            again();
+          }}
+        >
+          Run the door here
         </Act>
       ),
     });

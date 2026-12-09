@@ -28,7 +28,7 @@ import { contactFor } from "./contacts.ts";
 import { contactOf } from "../core/follows.ts";
 import { hubsView, irohWhyHere, meshStatus, notLinked, profileEdited } from "./mesh.ts";
 import { canonical } from "../../plugin/shared/signed.ts";
-import { door, remoteInfo } from "./door.ts";
+import { copyAbout, door, remoteInfo } from "./door.ts";
 import { meshChanged } from "../../plugin/shared/storage/peers.ts";
 
 // --- people: who's signed in, profiles, and the machines they connect ---
@@ -121,7 +121,7 @@ route("GET", "/api/people/:username", (req, res, { params }) => {
   const workspaces = mine ? undefined : Object.values(state.workspaces).filter((w) => w.owner === user.id && wsShownTo(req, w)).map((w) => ({ id: w.id, name: w.name, repo: w.repo, visibility: wsLevel(w) }));
   // Whether you're contacts, or asking (./contacts.ts). Someone elsewhere: their @handle and whether their door
   // answers (./door.ts). Yours: your door.
-  ok(res, { user, me: mine, agents, workspaces, devices: mine ? devicesOf(user.id) : undefined, not_linked: mine ? notLinked() : undefined, iroh_why: mine ? irohWhyHere() : undefined, contact: mine ? null : contactFor(req, user), remote: remoteInfo(user.id), door: mine && user.id === ACCOUNT?.person ? door.status() : undefined, mesh: mine && user.id === ACCOUNT?.person ? meshStatus() : undefined, hubs: mine && user.id === ACCOUNT?.person ? hubsView() : undefined });
+  ok(res, { user, me: mine, agents, workspaces, devices: mine ? devicesOf(user.id) : undefined, not_linked: mine ? notLinked() : undefined, iroh_why: mine ? irohWhyHere() : undefined, contact: mine ? null : contactFor(req, user), remote: remoteInfo(user.id), door: mine && user.id === ACCOUNT?.person ? door.status() : undefined, door_copy: mine && user.id === ACCOUNT?.person ? copyAbout() : undefined, mesh: mine && user.id === ACCOUNT?.person ? meshStatus() : undefined, hubs: mine && user.id === ACCOUNT?.person ? hubsView() : undefined });
 });
 
 // Someone the page's person takes off their page, for good (server/purge.ts): their sign-ins end, and with them their

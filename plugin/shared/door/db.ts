@@ -162,6 +162,16 @@ export class PageSide extends DoorDb {
   waitingFor(to: string): number {
     return Number((this.db.prepare("select count(*) as n from outbox o where o.to_acct = ? and not exists (select 1 from sent s where s.outbox = o.n and s.to_acct = o.to_acct)").get(to) as Row).n);
   }
+  // Every row that waits, oldest first, with what it's about as send was told (`dedupe`): what a hub's copy of your
+  // door sends once it runs the door (server/door-copy.ts).
+  waiting(limit = 5000): (OutboxRow & { dedupe: string | null })[] {
+    const rows = this.db.prepare("select * from outbox o where not exists (select 1 from sent s where s.outbox = o.n and s.to_acct = o.to_acct) order by o.n limit ?").all(limit) as Row[];
+    return rows.map((r) => {
+      const d = r.dedupe == null ? null : String(r.dedupe);
+      const to = String(r.to_acct);
+      return { n: Number(r.n), at: Number(r.at), to_acct: to, kind: String(r.kind), body: JSON.parse(String(r.body)), dedupe: d && d.startsWith(`${to}|`) ? d.slice(to.length + 1) : d };
+    });
+  }
   // What came in after `n`, oldest first.
   inboxAfter(n: number, limit = 200): InboxRow[] {
     const rows = this.db.prepare("select * from inbox where n > ? order by n limit ?").all(n, limit) as Row[];

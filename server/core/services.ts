@@ -71,7 +71,7 @@ export const live = createLive({ threadOf: threadSeen, deviceOf: (id) => relay.r
 
 // Connectors (Linear, …) fill their owner's Tasks. Each is one person's own, with their own API key, and everyone's
 // are kept in the database, their keys sealed with AGENTBOOK_SECRET_KEY; see connectors.ts and secrets.ts.
-const secrets = createSecrets();
+export const secrets = createSecrets();
 if (secrets.problem) log(secrets.problem);
 export const connectors = createConnectors({
   state,

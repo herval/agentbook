@@ -1,6 +1,7 @@
 # Contacts on every hub
 
-A proposal, 2026-12-09. Builds on design/hubs-and-spokes.md.
+Decided and built, 2026-12-09: the door's key goes to every hub (server/door-copy.ts). Builds on
+design/hubs-and-spokes.md.
 
 ## The problem
 
@@ -69,15 +70,21 @@ can come later.
 ### Upgrading
 
 A page that's home already sends its first snapshot as it runs the new code. Existing remote people keep the ids the
-home gave them, and a hub that made rows of its own for the same account (it was home once) keeps the home's id and
-moves anything of its own onto it, once.
+home gave them. A hub that made rows of its own for the same account (it was home once) keeps its own id for that
+person, and the snapshot's contacts, records, comments and spaces are mapped onto it by account, rather than moving
+anything of its own onto the home's id.
 
-## Build order
+## As built
 
-1. hub-people.ts: the snapshot from the home and taking it on a hub, beside hub-connectors.ts; the key sealed at rest.
-2. People pages on a hub that isn't home show what it took.
-3. Taking over with the snapshot; only hubs take the door.
-4. Run the door here, with the mesh nudge to the old home.
-
-Tests: a contact made on one hub reaches a second hub; that hub takes over after the first is revoked, and a message
-from the contact's door, still dialing the old key, arrives there; a spoke never gets the key.
+- server/door-copy.ts makes the snapshot on the home, sends it to hubs (server/api/mesh.ts: `POST
+  /api/cli/mesh/door-copy`), and takes it on a hub. Contacts are made to match with `contact` ops, applied quietly
+  (api/door.ts) so none goes out; a hub refuses a snapshot from a machine other than the one the relay last named,
+  and asks the relay again.
+- server/door.ts takes the door over with the kept key when the home is gone from the account, or when you press
+  **Run the door here** (`POST /api/door/move`): the hub asks the home to hand over first (`POST
+  /api/cli/mesh/door-handover`, which stops its door and returns a last snapshot), then has the relay certify the key
+  here, then nudges the old home to check (`POST /api/cli/mesh/door-check`). With a hub list signed, a spoke never
+  takes the door.
+- Snapshots travel only once a hub list is signed, as connectors do. Without one, a move still makes a new key.
+- test/door-copy.ts: a copy reaching a hub and not a spoke, changes following, what's refused, and a door process
+  started elsewhere with the copied key still reached by a contact's door dialing it.

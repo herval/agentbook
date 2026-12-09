@@ -26,9 +26,10 @@ export const door = createDoor({ storage, accounts, home: HOME, account: ACCOUNT
 // The page's person: the one whose door it is.
 const me = (): User | null => (ACCOUNT ? accounts.byId(ACCOUNT.person) : null);
 
-// Ops applied for what came through the door, which aren't sent back out.
+// Ops applied for what came through the door, which aren't sent back out: and what a hub takes of its home's copy
+// (../door-copy.ts), which its home sent already.
 let fromDoor = 0;
-function applying(fn: () => void) {
+export function quietly(fn: () => void) {
   fromDoor++;
   try {
     fn();
@@ -62,6 +63,9 @@ export function syncRel() {
   });
 }
 
+// A door that's just up (at start, or taken over with a hub's copy) has them all.
+door.onUp(syncRel);
+
 // One person's, now: before a message that needs their door to take what they send next.
 export const syncRelNow = (uid: string) => door.setRel(uid, relOf(uid));
 // Everything they may see, again: asked of someone who just let you see more, as what they sent before your page knew
@@ -78,7 +82,7 @@ door.on("ask", (row, who) => {
   const m = me();
   const b = bodyOf<{ note?: string; space?: string }>(row);
   if (!m || b.space || contactOf(who.user_id, m.id)) return;
-  applying(() => commit({ t: "contact", user: who.user_id, person: m.id, act: "ask", note: b.note ? String(b.note).slice(0, 500) : null }));
+  quietly(() => commit({ t: "contact", user: who.user_id, person: m.id, act: "ask", note: b.note ? String(b.note).slice(0, 500) : null }));
   log(`door: @${who.handle} asks to be your contact`);
   syncRel();
 });
@@ -86,7 +90,7 @@ door.on("take_back", (row, who) => {
   const m = me();
   const b = bodyOf<{ space?: string }>(row);
   if (!m || b.space) return;
-  if (contactRecord(who.user_id, m.id)?.ask === who.user_id) applying(() => commit({ t: "contact", user: who.user_id, person: m.id, act: "take_back" }));
+  if (contactRecord(who.user_id, m.id)?.ask === who.user_id) quietly(() => commit({ t: "contact", user: who.user_id, person: m.id, act: "take_back" }));
   syncRel();
 });
 // Their answer to your ask: yes, and you're contacts, so each sees what the other made public; or no.
@@ -95,7 +99,7 @@ door.on("answer", (row, who) => {
   const b = bodyOf<{ yes: boolean }>(row);
   const c = m ? contactRecord(who.user_id, m.id) : null;
   if (!m || !c || c.at || c.ask !== m.id) return;
-  applying(() => commit({ t: "contact", user: who.user_id, person: m.id, act: b.yes ? "yes" : "no" }));
+  quietly(() => commit({ t: "contact", user: who.user_id, person: m.id, act: b.yes ? "yes" : "no" }));
   log(`door: @${who.handle} ${b.yes ? "said yes: you're contacts" : "said no"}`);
   syncRelNow(who.user_id);
   if (b.yes) wantAll(who.user_id);
@@ -105,7 +109,7 @@ door.on("answer", (row, who) => {
 door.on("remove", (row, who) => {
   const m = me();
   if (!m || !contactRecord(who.user_id, m.id)) return;
-  applying(() => commit({ t: "contact", user: who.user_id, person: m.id, act: "remove" }));
+  quietly(() => commit({ t: "contact", user: who.user_id, person: m.id, act: "remove" }));
   for (const fn of removeHooks) void fn(who);
   log(`door: @${who.handle} removed you from their contacts`);
   syncRel();
@@ -131,7 +135,23 @@ store.onChange((op: Op) => {
 // Your door: where it runs, how it is, and your invite link.
 route("GET", "/api/door", (req, res) => {
   if (!req.user || req.user.id !== me()?.id) return fail(res, 403, "Only the page's person has a door here.");
-  ok(res, { door: door.status() });
+  ok(res, { door: door.status(), ...copy.about() });
+});
+// What this machine keeps of your door (./mesh.ts, ../door-copy.ts): whether it's a hub, and its copy from the home.
+type Copy = { about: () => { hub: boolean; listed: boolean; copy: { at: string; from: string; key: boolean } | null }; moveHere: () => Promise<{ handed: boolean }> };
+let copy: Copy = { about: () => ({ hub: false, listed: false, copy: null }), moveHere: async () => ({ handed: false }) };
+export const sayCopy = (c: Copy) => void (copy = c);
+export const copyAbout = () => copy.about();
+// Your door here, on this hub, with the key its home sent: you asked on the Machines tab.
+route("POST", "/api/door/move", async (req, res) => {
+  if (!req.user || req.user.id !== me()?.id) return fail(res, 403, "Only the page's person moves their door.");
+  try {
+    const r = await copy.moveHere();
+    log(`door: moved here${r.handed ? "" : ", without its home handing it over"}`);
+    ok(res, { door: door.status(), ...copy.about(), handed: r.handed });
+  } catch (e) {
+    fail(res, e.status || 500, e.message);
+  }
 });
 // Someone to ask to be your contact: by the invite link they gave you (their row here, made the first time, with a hello
 // to their door for their card), or by the username of someone your page knows already. Nobody else can be found. Then

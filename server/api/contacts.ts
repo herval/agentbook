@@ -15,7 +15,7 @@ import { groupOwner, groupPeople, personLeaves } from "./groups.ts";
 import { onNote } from "./notes.ts";
 import { pageOwner } from "./pages.ts";
 import { threadOwnerId } from "./tasks.ts";
-import { onRemoved, remoteInfo } from "./door.ts";
+import { door, onRemoved, remoteInfo } from "./door.ts";
 import { ACCOUNT } from "../config.ts";
 
 // How a request's person and someone else stand: contacts (`since`), or asking (`asked`: they asked them;
@@ -67,6 +67,9 @@ route("POST", "/api/people/:username/contact", async (req, res, { params }) => {
   if (u.id === req.user.id) return fail(res, 400, "That's you.");
   const act = String(b.act || "") as ContactAct;
   if (!ACTS.includes(act)) return fail(res, 400, "Ask, take back, yes, no or remove?");
+  // Someone elsewhere hears it from your door, so it's said where your door runs: a hub shows its home's copy.
+  const s = door.isRemote(u.id) ? door.status() : null;
+  if (s && s.state !== "up") return fail(res, 409, s.state === "elsewhere" ? `Your door runs on ${s.machine}: do this on its page.` : "Your door isn't up on this page yet.");
   const c = contactRecord(req.user.id, u.id);
   if (act === "ask") {
     if (c?.at) return fail(res, 409, `@${u.username} is your contact already.`);

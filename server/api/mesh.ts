@@ -5,21 +5,22 @@
 import { createMesh, type MeshStatus, type Unlinked } from "../mesh.ts";
 import { ACCOUNT, PUBLIC_URL } from "../config.ts";
 import { HOME } from "../../plugin/shared/home.ts";
-import { accounts, blobs, log, relay, state, storage, store } from "../core/state.ts";
+import { accounts, blobs, commit, log, relay, state, storage, store } from "../core/state.ts";
 import { ownMachine, sayHubs, sayOwnMachine, upgrade } from "../core/machines.ts";
 import { purgeRecords } from "../purge.ts";
 import { createRecords, RECORDS_PATH } from "../records.ts";
 import { CONNECTORS_PATH, createHubConnectors } from "../hub-connectors.ts";
-import { connectors, dashboards, search } from "../core/services.ts";
+import { createDoorCopy, DOOR_CHECK_PATH, DOOR_COPY_PATH, HANDOVER_PATH } from "../door-copy.ts";
+import { connectors, dashboards, search, secrets } from "../core/services.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
-import type { Viewer } from "../core/http.ts";
+import type { Req, Res, Viewer } from "../core/http.ts";
 import { byName, deviceFor, ownerOf, viewerName } from "../core/refs.ts";
 import { keysOf, sayIfSpoke } from "../core/commands.ts";
 import type { Answer, SignedBody } from "../core/types.ts";
 import { deviceOf, logRefused } from "./cli.ts";
 import { firstAccountMade } from "./people.ts";
 import { terminals } from "./terminals.ts";
-import { meshChanged, PeerTables } from "../../plugin/shared/storage/peers.ts";
+import { meshChanged, PeerTables, type PeerRow } from "../../plugin/shared/storage/peers.ts";
 import { HUBS_PATH } from "../../plugin/shared/mesh-link.ts";
 import { canonical, hubsEnvelope, isHubsEnvelope, type HubList } from "../../plugin/shared/signed.ts";
 import type { Device } from "../relay.ts";
@@ -30,7 +31,7 @@ import { AccountTables } from "../storage/accounts.ts";
 import { hasPicture, pictureBytes, prunePictures, savePicture } from "../avatars.ts";
 import { allAgents } from "./agents.ts";
 import type { Avatar } from "../../plugin/shared/types.ts";
-import { door } from "./door.ts";
+import { door, quietly, sayCopy } from "./door.ts";
 
 const mesh = createMesh({
   storage,
@@ -298,6 +299,7 @@ export function hubsHeard(D: Device): void {
   marks.before();
   records.soon(1000);
   hubConnectors.soon(1000);
+  doorCopy.soon(1000);
 }
 // ---------- connectors, hub to hub (server/hub-connectors.ts) ----------
 // Once you've signed which machines are hubs, and only between them.
@@ -332,6 +334,93 @@ route("POST", CONNECTORS_PATH, async (req, res) => {
   if (!isHub(row.machine)) return fail(res, 403, "Only one of your hubs sends connectors: a spoke's are its own.");
   const r = connectors.takeShared(await readBody(req).catch(() => null), row.name);
   "error" in r ? fail(res, r.status, r.error) : ok(res, r);
+});
+
+// ---------- your door, from its home to every hub (server/door-copy.ts) ----------
+// Once you've signed which machines are hubs, and only to them. Without a list, any machine of yours takes the door
+// once the one it ran on is gone, as before; with one, only a hub.
+const doorCopy = createDoorCopy({
+  people: door.people,
+  accounts,
+  contacts: () => state.contacts || {},
+  commit,
+  quietly,
+  account: () => ACCOUNT,
+  door,
+  secrets: () => secrets,
+  meta: { get: (k) => store.tables.meta(k), set: (k, v) => store.tables.setMeta(k, v) },
+  self: ownMachine,
+  peers: () => storage.use(PeerTables).list(),
+  fetch: (row, p, init) => mesh.peerFetch(row, p, init),
+  isHub,
+  changed: pushLive,
+  log,
+});
+door.takeover({
+  mayTake: () => {
+    const m = ownMachine();
+    return !listedHubs() || (!!m && isHub(m));
+  },
+  kept: () => doorCopy.kept(),
+  sent: () => doorCopy.sent(),
+});
+sayCopy({
+  about: () => {
+    const m = ownMachine();
+    return { hub: !!m && isHub(m), listed: !!listedHubs(), copy: doorCopy.about() };
+  },
+  moveHere: () => doorCopy.moveHere(),
+});
+door.onUp(() => doorCopy.soon(1000));
+store.onChange((op) => op.t === "contact" && doorCopy.soon());
+// What came through the door changes your people's tables, not ops: looked at every couple of minutes, and sent only
+// once something did.
+setInterval(() => doorCopy.soon(0), 120e3).unref();
+meshChanged.on("changed", () => doorCopy.soon());
+meshChanged.on("hello", () => {
+  doorCopy.forget();
+  doorCopy.soon();
+});
+// Your page's own machines only: another machine of this page's person's, linked to this one.
+function ownPage(req: Req, res: Res): PeerRow | null {
+  const D = deviceOf(req, res);
+  if (!D) return null;
+  const row = mesh.get(D.name);
+  if (!row?.machine || !row.site) return void fail(res, 403, "Only another page of yours linked to this one asks this."), null;
+  if (!ACCOUNT?.person || ownerOf(D)?.id !== ACCOUNT.person) return void fail(res, 403, "That machine isn't this page's person's."), null;
+  return row;
+}
+// The home sends this hub a copy of your door.
+route("POST", DOOR_COPY_PATH, async (req, res) => {
+  const row = ownPage(req, res);
+  if (!row) return;
+  const self = ownMachine();
+  if (!self || !isHub(self)) return fail(res, 403, "Only your hubs keep a copy of your door: this machine isn't one.");
+  if (door.status().state === "up") return fail(res, 409, "Your door runs on this machine.");
+  if (door.home() !== row.machine) {
+    door.checkSoon();
+    return fail(res, 409, `This page hasn't heard that ${row.name} runs your door: it asks the relay now.`);
+  }
+  const r = doorCopy.take(await readBody(req).catch(() => null), row.machine!);
+  "error" in r ? fail(res, r.status, r.error) : ok(res, r);
+});
+// A hub you're moving your door to asks its home for it: the door stops here, and the hub gets everything it left.
+route("POST", HANDOVER_PATH, async (req, res) => {
+  const row = ownPage(req, res);
+  if (!row) return;
+  if (!isHub(row.machine!)) return fail(res, 403, "Only one of your hubs takes your door.");
+  if (door.status().state !== "up") return fail(res, 409, "Your door doesn't run on this machine.");
+  try {
+    ok(res, { copy: await doorCopy.handOver() });
+  } catch (e) {
+    fail(res, e.status || 500, e.message);
+  }
+});
+// Another machine of yours runs your door now: this page asks the relay again, and stops its own.
+route("POST", DOOR_CHECK_PATH, (req, res) => {
+  if (!ownPage(req, res)) return;
+  door.checkSoon();
+  ok(res, {});
 });
 
 // Another page of yours sends this one records: taken from a hub's whatever machine they're of, from any other page

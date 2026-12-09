@@ -279,7 +279,7 @@ function InviteLink({ door }: { door: DoorStatus }) {
   return (
     <p className="fl-invite fl-invite--off">
       {door.state === "elsewhere"
-        ? `Your door runs on ${door.machine}: your invite link and contacts on other agentbooks are on its page.`
+        ? `Your door runs on ${door.machine}: your invite link is on its page, and so is asking, answering or removing someone on another agentbook. Your hubs show your contacts there too.`
         : door.state === "starting"
           ? "Your door is starting. Your invite link shows here once it's up."
           : `No door here, so nobody on another agentbook can add you as a contact yet${door.why ? `: ${door.why}` : "."}`}

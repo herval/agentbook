@@ -82,6 +82,16 @@ export function readInvite(raw: string, relay: string): Invite | { error: string
 }
 // Who a row in the inbox is from: their row here, made for an ask from someone new.
 export type Handler = (row: InboxRow, who: RemotePersonRow & { user: User }) => void | Promise<void>;
+// The door's own key, as key.json in its folder has it (plugin/door/main.ts): an Ed25519 JWK's x and d.
+export type DoorKey = { x: string; d: string };
+// What a hub kept of your door from its home (./door-copy.ts), for running it here: whether this machine may take
+// it (a hub, once you've signed which machines are), and the copy's key and what waited to go out.
+export interface DoorTakeover {
+  mayTake: () => boolean;
+  kept: () => { key: DoorKey; outbox: { to_acct: string; kind: string; body: Record<string, unknown>; dedupe: string | null }[] } | null;
+  // Its outbox is in this door's now.
+  sent: () => void;
+}
 
 // Renewed this long before its certificate runs out (7 days), and checked this often.
 const RENEW_MS = 3 * 86400e3;
@@ -103,6 +113,12 @@ export function createDoor(d: DoorDeps) {
   let stopping = false;
   let started = false;
   let draining = false;
+  // The machine the relay last said runs your door (its id), and how a hub takes it over (./door-copy.ts).
+  let homeMachine: string | null = null;
+  let takeover: DoorTakeover | null = null;
+  // You asked for the door here (moveHere): this check takes it whatever machine runs it now.
+  let moving = false;
+  const KEY_FILE = path.join(DIR, "key.json");
 
   const login = (): MachineLogin | null => (d.account ? machineLogin(d.home) : null);
   const owner = (): User | null => (d.account ? d.accounts.byId(d.account.person) : null);
@@ -139,24 +155,56 @@ export function createDoor(d: DoorDeps) {
     timer.unref?.();
   }
   // Whether this machine is home, and the door running and certified if so: at start, and every few hours, as the
-  // relay's word on which machine runs it can change (another machine of yours took it).
-  async function check(): Promise<void> {
+  // relay's word on which machine runs it can change (another machine of yours took it). One at a time, so a check
+  // that finds the door elsewhere never stops one that's being taken over here.
+  let checking: Promise<void> = Promise.resolve();
+  const check = (): Promise<void> => (checking = checking.catch(() => {}).then(checkNow));
+  async function checkNow(): Promise<void> {
     const l = login();
     if (!l || stopping) return;
     const r = await mine();
     if (r.status !== 200) throw new Error(`The relay said ${r.status} ${r.body.error || ""} for this account's door.`);
     const { door } = r.body;
-    if (door && door.machine !== l.machine) {
+    homeMachine = door?.machine ?? null;
+    if (door && door.machine !== l.machine && !moving) {
       const other = (l.machines || []).find((m) => m.id === door.machine && !m.revoked);
       if (other) {
         await stopProcess();
+        db?.close();
+        db = null;
         return say({ state: "elsewhere", machine: other.name, handle: myHandle(), key: door.key, why: `Your door runs on ${other.name}.` });
       }
-      // The machine that ran it is gone from the account: this one takes it.
+      // The machine that ran it is gone from the account: this one takes it, if it's a hub.
+    }
+    const taking = door?.machine !== l.machine;
+    if (taking && takeover && !takeover.mayTake()) {
+      await stopProcess();
+      return say({ state: "off", handle: myHandle(), why: door ? "The machine your door ran on is gone from your account: one of your hubs runs it now." : "One of your hubs runs your door." });
+    }
+    // Taking it with the key its home had (a hub's copy), so it's the same door: the same address and invite link.
+    const kept = taking ? takeover?.kept() : null;
+    if (moving && taking && !kept) throw Object.assign(new Error("This machine has no copy of your door yet: its home sends one to each of your hubs."), { status: 409 });
+    if (kept && ownKey()?.x !== kept.key.x) {
+      await stopProcess();
+      db?.close();
+      db = null;
+      fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(KEY_FILE, JSON.stringify(kept.key), { mode: 0o600 });
+      d.log("door: taking it over with the key your hubs keep");
     }
     if (!proc) await spawn();
     const key = await keyOf();
     if (!key) return say({ state: "off", why: "The door didn't start: see the log." });
+    if (kept && key === kept.key.x) {
+      for (const o of kept.outbox) {
+        const p = people.byAcct(o.to_acct);
+        if (!p) continue;
+        if (!db!.person(o.to_acct)) db!.putPerson({ acct: p.acct, handle: p.handle, key: p.door_key });
+        db!.send(o.to_acct, o.kind, o.body, o.dedupe ?? undefined);
+      }
+      takeover!.sent();
+      nudge();
+    }
     const left = Date.parse(db?.config("expires") || "") - Date.now();
     if (!(left > RENEW_MS) || door?.key !== key || door?.machine !== l.machine) await certify();
     writeCard();
@@ -164,6 +212,14 @@ export function createDoor(d: DoorDeps) {
     const handle = db!.config("handle");
     say({ state: "up", handle, key, machine: l.name, expires: db!.config("expires"), invite: handle ? inviteLink(d.account!.relay, { acct: d.account!.account, key, handle }) : null });
     if (was !== "up") for (const fn of ups) fn();
+  }
+  function ownKey(): DoorKey | null {
+    try {
+      const k = JSON.parse(fs.readFileSync(KEY_FILE, "utf8"));
+      return typeof k.x === "string" && typeof k.d === "string" ? { x: k.x, d: k.d } : null;
+    } catch {
+      return null;
+    }
   }
   async function spawn() {
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
@@ -441,11 +497,53 @@ export function createDoor(d: DoorDeps) {
     return r && db ? db.waitingFor(r.acct) : 0;
   };
 
+  // Asked of the home by a hub you're moving the door to (./door-copy.ts): its process stops at once, so the two never
+  // run with one key, and `last` makes the copy the hub takes from what it left. The relay still names this machine
+  // until the hub has the door certified, and if that never comes, a check in a minute and a half starts it here again.
+  async function handOver<T>(last: () => T): Promise<T> {
+    if (status.state !== "up") throw Object.assign(new Error("Your door doesn't run on this machine."), { status: 409 });
+    await stopProcess();
+    await drain();
+    const r = last();
+    say({ ...status, state: "starting", why: "Moving to another machine of yours." });
+    setTimeout(() => void check().catch((e) => d.log(`door: ${e.message}`)), 90e3).unref?.();
+    return r;
+  }
+  // Your door here, with the key a hub keeps (you asked, on the Machines tab): the relay names this machine once it
+  // certifies it, and the machine it ran on stops at its next check.
+  async function moveHere(): Promise<void> {
+    if (!started) throw Object.assign(new Error("There's no door on this page."), { status: 409 });
+    moving = true;
+    try {
+      await check();
+    } finally {
+      moving = false;
+    }
+  }
+  let soon: NodeJS.Timeout | null = null;
+  // Again soon, whatever it said last: another machine says it runs your door now.
+  const checkSoon = () => {
+    if (!started || stopping || soon) return;
+    soon = setTimeout(() => {
+      soon = null;
+      void check().catch((e) => d.log(`door: ${e.message}`));
+    }, 1000);
+    soon.unref?.();
+  };
+
   return {
     start,
     stop,
     // Again now: the page's person was just made, so there's a username for your handle.
     recheck: () => void (started && status.state !== "elsewhere" ? check().catch((e) => d.log(`door: ${e.message}`)) : null),
+    checkSoon,
+    // The machine that runs your door as the relay said when this page last asked (its id), or null.
+    home: () => homeMachine,
+    takeover: (t: DoorTakeover) => void (takeover = t),
+    moveHere,
+    handOver,
+    ownKey,
+    usernameFor,
     status: () => ({ ...status }),
     onUp: (fn: () => void) => ups.push(fn),
     fromInvite,
