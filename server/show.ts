@@ -8,7 +8,7 @@ import type { GoingItem } from "./relay.ts";
 // A thread as ab_show reads it: a store's, or a row of the page's view, which says how it stands (`effective`), why
 // its turn ended needing its person (`asking`), what it has going between its turns (`going`), and `mine: false` for
 // someone else's (whose agent it doesn't name, unless they may see it).
-export type ShownThread = Partial<Pick<Session, "label" | "state" | "updated" | "repo" | "branch" | "busy" | "asleep" | "archived" | "failed" | "title" | "ai_title" | "prompt" | "text" | "doing" | "attachments">> & {
+export type ShownThread = Partial<Pick<Session, "label" | "state" | "updated" | "repo" | "branch" | "busy" | "asleep" | "archived" | "hidden" | "failed" | "title" | "ai_title" | "prompt" | "text" | "doing" | "attachments">> & {
   id: string;
   agent: string | null;
   updates?: { at: Iso; text: string }[];
@@ -29,6 +29,11 @@ export interface ShowState {
   handover?: { id: string; name: string; machine: string; kind?: string | null; bio?: string | null }[];
 }
 
+// The threads ab_show lists as going, so a session doesn't duplicate their work: not ended, archived or hidden, and
+// working, needing the person, or busy in the background, or moved in the last QUIET_MS. A session that sleeps never
+// ends, so one asleep for months isn't going. Those first, then the latest, SHOWN_MAX at most; ab_search finds the rest.
+export const SHOWN_MAX = 30;
+export const QUIET_MS = 2 * 86400e3;
 // `going(s)`: what a session has going between its turns (publicState).
 export function renderText(state: ShowState, me: string | null = null, going: (s: ShownThread) => { title: string }[] | null = () => null): string {
   const ago = (iso: Iso) => {
@@ -59,19 +64,31 @@ export function renderText(state: ShowState, me: string | null = null, going: (s
   for (const s of asking) lines.push(`  ${"thread".padEnd(7)}  ${s.asking.kind.padEnd(10)} ${s.label.padEnd(10)} ${s.asking.line}`);
   lines.push("");
 
-  const running = Object.values(state.sessions).filter((s) => s.state !== "done");
-  lines.push(`Sessions running (${running.length})`);
-  for (const s of running.sort((a, b) => b.updated.localeCompare(a.updated))) {
+  // The page's word for it when it came from the feed (publicState: a turn that ended needs you or blocked too).
+  const effOf = (s: ShownThread) => s.effective || effective(s, open[s.id], (s.asleep ? null : going(s))?.length);
+  const now = Date.now();
+  const live = (s: ShownThread) => ["working", "needs"].includes(effOf(s)) || !!(!s.asleep && going(s)?.length);
+  const listed = Object.values(state.sessions)
+    .filter((s) => s.state !== "done" && !s.archived && !s.hidden)
+    .filter((s) => live(s) || now - Date.parse(s.updated || "") < QUIET_MS)
+    .sort((a, b) => Number(live(b)) - Number(live(a)) || String(b.updated || "").localeCompare(String(a.updated || "")));
+  const shown = listed.slice(0, SHOWN_MAX);
+  const rest = Object.values(state.sessions).filter((s) => s.state !== "done").length - shown.length;
+  const past = listed.length - shown.length;
+  lines.push(`Sessions going (${listed.length})`);
+  if (!shown.length) lines.push("  none");
+  for (const s of shown) {
     const where = [s.repo, s.branch].filter(Boolean).join(" @ ");
     const work = s.asleep ? null : going(s);
-    // The page's word for it when it came from the feed (publicState: a turn that ended needs you or blocked too).
-    const eff = s.effective || effective(s, open[s.id], work?.length);
+    const eff = effOf(s);
     const stage = s.finished && (eff === "idle" || eff === "done") ? "done" : eff === "done" ? "idle" : eff;
     lines.push(`  ${s.label.padEnd(10)} ${stage.padEnd(8)} ${title(s).slice(0, 60).padEnd(60)} ${where}  (${ago(s.updated)})`);
     if (work?.length) lines.push(`  ${"".padEnd(19)} now, in the background: ${work.map((w) => w.title).join("; ").slice(0, 90)}`);
     else if (s.asking) lines.push(`  ${"".padEnd(19)} ended its turn ${s.asking.kind === "blocked" ? "blocked" : "needing you"}: ${s.asking.line.slice(0, 90)}`);
     else if (s.doing) lines.push(`  ${"".padEnd(19)} now: ${s.doing.slice(0, 90)}`);
   }
+  const quiet = `quiet for over ${Math.round(QUIET_MS / 86400e3)} days or archived`;
+  if (rest > 0) lines.push(`  and ${rest} more${past > 0 ? ` (${past} past the latest ${SHOWN_MAX}, the rest ${quiet})` : `, ${quiet}`}: ab_search finds them`);
   lines.push("");
 
   if (state.handover?.length) {
