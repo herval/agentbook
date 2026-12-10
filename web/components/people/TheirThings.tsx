@@ -390,7 +390,7 @@ function NoteOf({ t, things, who, reload }: { t: TheirThing; things: Things; who
   );
 }
 
-// The groups, tasks, pages and notes of theirs you're asked into or in: yes or no, open, leave.
+// The groups, tasks, pages and notes of theirs you're invited into or in: accept or decline, open, leave.
 const KIND_WORD: Record<TheirSpace["kind"], string> = { group: "group", task: "task", page: "page", note: "note" };
 function TheirSpaces({ who, things, reload }: { who: Person; things: Things; reload: () => unknown }) {
   const spaces = useLoad<{ spaces: TheirSpace[] }>(`/api/people/${enc(who.username)}/spaces`);
@@ -414,16 +414,16 @@ function TheirSpaces({ who, things, reload }: { who: Person; things: Things; rel
               <b>{x.name || `A ${KIND_WORD[x.kind]}`}</b>
               <small>
                 their {KIND_WORD[x.kind]}
-                {x.state === "asked" ? ` · they asked you in ${agoText(x.at)}` : " · you're in it"}
+                {x.state === "asked" ? ` · they invited you ${agoText(x.at)}` : " · you're in it"}
               </small>
             </span>
             {x.state === "asked" ? (
               <>
                 <button className="btn btn--sm" type="button" onClick={() => act(x, "", { yes: true }, "You're in. What's in it comes from their agentbook.")}>
-                  Say yes
+                  Accept invitation
                 </button>
-                <button className="btn btn--sm btn--line" type="button" onClick={() => act(x, "", { yes: false }, "Said no.")}>
-                  No
+                <button className="btn btn--sm btn--line" type="button" onClick={() => act(x, "", { yes: false }, "Declined.")}>
+                  Decline
                 </button>
               </>
             ) : (
