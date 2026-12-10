@@ -2540,6 +2540,10 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .put-add { display: inline-flex; align-items: center; justify-content: center; height: 20px; min-width: 24px; padding: 0 6px; border: 1px dashed var(--line-2); border-radius: 7px; background: none; color: var(--ink-3); }
 .put-add svg.i { width: 12px; height: 12px; stroke-width: 2.4; }
 .put-add:hover, .put-add[aria-expanded="true"] { border-style: solid; background: var(--well); color: var(--ink); }
+/* A thread's folder that isn't a workspace yet: its chip opens a menu that adds it as one. */
+button.chip--track { border: 0; line-height: inherit; }
+.chip--track[aria-expanded="true"] { background: var(--line); color: var(--ink); }
+.track-menu .pk-div:first-of-type { margin-top: 0; padding-top: 4px; border-top: 0; font-weight: 500; overflow-wrap: anywhere; }
 .fb-menu.put-menu { width: 300px; }
 .put-menu .pk-div:first-of-type { margin-top: 0; padding-top: 4px; border-top: 0; }
 .put-menu .wip-dot, .put-menu .fb-row > svg.i { width: 22px; }
