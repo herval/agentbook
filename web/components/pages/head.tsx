@@ -203,7 +203,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
                 ) : null}
               </p>
               {p.about ? <p className="pg-about">{p.about}</p> : null}
-              <p className="prof-vis">{p.archived ? "Archived: off the feed and the sidebar." : levelOf(p.visibility) === "public" ? "Your contacts can see it. Only its contributors can change it." : "Only you and its contributors can see it, and change it."}</p>
+              <p className="prof-vis">{p.archived ? "Archived: off the feed and the sidebar." : levelOf(p.visibility) === "public" ? "Your contacts can see it. Only you and its contributors change it, with any agent of yours or theirs." : "Only you and its contributors see it and change it, with any agent of yours or theirs."}</p>
               <div className="prof-now">
                 {dash ? <DashChips p={p} /> : null}
                 <PageRoutineChip p={p} />
