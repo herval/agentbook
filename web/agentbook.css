@@ -309,12 +309,16 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 
 .post { padding: 14px 0 6px; }
 .post > * { margin-left: 16px; margin-right: 16px; }
-/* the buttons at its end (Mark unread) go under it once its words would get under 6em wide (a phone with its text
-   size up), rather than standing them one per line */
+/* the buttons at its end (a card's corner) go under it once its words would get under 6em wide (a phone with its text
+   size up), rather than standing them one per line; a thread's own sit in its words (.post-tools) */
 .post-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
 .post-who { flex: 1; min-width: min(100%, 6em); overflow-wrap: anywhere; }
 .post-who > b { font-size: 0.9375rem; font-weight: 650; }
 .post-who .verb { color: var(--ink-2); }
+/* a thread's buttons (Mark unread, its link, who sees it), at the right of its first line: its words go around them and
+   its chips under them, the whole width, rather than in what's left beside them, one per line on a phone */
+.post-tools { display: flex; float: right; align-items: flex-start; gap: 10px; margin-left: 10px; overflow-wrap: normal; }
+.post-tools ~ .post-meta { clear: right; }
 .post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; color: var(--ink-3); font-size: 0.78125rem; }
 .post-title { margin-top: 12px; margin-bottom: 4px; font-size: 1.125rem; font-weight: 650; line-height: 1.3; letter-spacing: -0.012em; }
 .post-text { margin-top: 6px; margin-bottom: 0; color: var(--ink); font-size: 0.9375rem; line-height: 1.5; }
@@ -2248,10 +2252,10 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .vis-corner.is-ro:hover { background: none; color: var(--ink-3); }
 .vis-corner--sm { width: 22px; height: 22px; border-radius: 6px; }
 .vis-corner--sm svg.i { width: 14px; height: 14px; }
-.post-head > .icon-btn { width: 28px; height: 28px; margin: -3px -4px 0 0; border-radius: 8px; }
-.post-head > .icon-btn svg.i { width: 16px; height: 16px; }
-.post-head > .vis-corner { margin: -3px -4px 0 auto; }
-.post-head > .talk-with + .vis-corner, .post-head > .icon-btn + .vis-corner { margin-left: -4px; }
+:is(.post-head, .post-tools) > .icon-btn { width: 28px; height: 28px; margin: -3px -4px 0 0; border-radius: 8px; }
+:is(.post-head, .post-tools) > .icon-btn svg.i { width: 16px; height: 16px; }
+:is(.post-head, .post-tools) > .vis-corner { margin: -3px -4px 0 auto; }
+:is(.post-head, .post-tools) > :is(.talk-with, .icon-btn) + .vis-corner { margin-left: -4px; }
 .ls-t .vis-corner--sm { margin: -2px -4px; }
 .pg-tile { position: relative; }
 .vis-corner--float { position: absolute; top: 8px; right: 8px; z-index: 1; background: var(--card); box-shadow: 0 0 0 1px var(--line); }
@@ -6291,7 +6295,7 @@ a.mc-stat:hover { background: var(--hover); text-decoration: none; }
 }
 .read-toggle svg.i { width: 13px; height: 13px; }
 .read-toggle:hover { background: light-dark(#e4e7ec, var(--hover)); color: var(--ink); }
-.post-head > .read-toggle + .icon-btn, .talk-head > .read-toggle + .icon-btn { margin-left: 2px; }
+.post-tools > .read-toggle + .icon-btn { margin-left: 2px; }
 
 /* An unread row is marked by its blue time and bolder title, not a tint: a tinted row read as confusing. */
 .act-row--read b { font-weight: 480; color: var(--ink-2); }
