@@ -90,12 +90,12 @@ try {
   await heron.post("/post", { title: "Tasks in a sheet on phones" });
 
   // ---------- making one ----------
-  const made = await owner.post("/api/groups", { name: "agentbook 0.4", emoji: "🚀", brief: "Ship 0.4 by Tuesday.\n- Land on main; never force-push.", agents: ["claude"] });
+  const made = await owner.post("/api/groups", { name: "agentbook 0.4", emoji: "🚀", brief: "Ship 0.4 by Tuesday.\n- Land on main; never force-push." });
   const id = made.id;
-  check(made.status === 200 && id === "agentbook-0-4", "its owner makes a group, with a name, an emoji, a brief and its agents");
+  check(made.status === 200 && id === "agentbook-0-4", "its owner makes a group, with a name, an emoji and a brief");
   check((await alice.post("/api/groups", { name: "Mine" })).status === 403, "someone else can't make one on this machine");
   let g = (await stateOf(owner.get)).groups?.find((x) => x.id === id);
-  check(g && g.emoji === "🚀" && g.posts === 0 && g.members.some((m) => m.agent === "claude"), "it's in its owner's state, with its members and no threads yet");
+  check(g && g.emoji === "🚀" && g.posts === 0 && g.members.length === 0, "it's in its owner's state, with no threads yet and nobody else in it");
   check(!((await stateOf(alice.get)).groups || []).length && (await alice.get(`/api/groups/${id}`)).status === 404, "nobody else sees it");
   check(fs.existsSync(path.join(HOME, "cli", "groups", id)), "its folder is there, in agentbook's data folder");
 
@@ -104,12 +104,12 @@ try {
   await owner.post(`/api/groups/${id}/threads`, { post: "sess-b" });
   g = (await stateOf(owner.get)).groups.find((x) => x.id === id);
   const sessions = (await stateOf(owner.get)).sessions;
-  check(g.posts === 2 && sessions.find((s) => s.id === "sess-a")?.group === id && g.members.some((m) => m.agent === "codex"), "threads join it, and a thread's agent joins with it");
+  check(g.posts === 2 && sessions.find((s) => s.id === "sess-a")?.group === id && g.members.length === 0, "threads join it, one by one: their agents aren't members (members are people)");
   check((await owner.get("/api/q/thread/sess-a")).records?.["thread:sess-a"]?.group === id, "a thread's page knows its group too (its group card)");
 
   // ---------- what a thread in it is told ----------
   const told = (await osprey.get("/context")).text || "";
-  check(/This thread is in the group "agentbook 0\.4" \(http[^)]+#\/groups\/agentbook-0-4\), with oscar, Claude/.test(told), "a thread in a group is told which group, with its link and who's in it");
+  check(/This thread is in the group "agentbook 0\.4" \(http[^)]+#\/groups\/agentbook-0-4\), with oscar\./.test(told), "a thread in a group is told which group, with its link and who's in it");
   check(/The group's brief, from oscar:\n  Ship 0\.4 by Tuesday\.\n  - Land on main; never force-push\./.test(told), "and the brief, word for word");
   check(/The other threads in it:\n  heron \(Codex\) "Tasks in a sheet on phones": idle\./.test(told) && !/osprey \(Claude\) "Groups/.test(told), "and the other threads in it and where each stands, not itself");
   check(told.includes(`are in ~`) || told.includes(`are in ${path.join(HOME, "cli", "groups", id)}`), "and where its files are");

@@ -188,7 +188,8 @@ try {
   check(q && q.post === "sess-a" && q.kind === "approve" && q.options[0].label === "Turn it on" && /fake: stats/.test(q.detail) && /ctx\.tool/.test(q.preview), "the OK is a question on the agent's post, with what it reaches and its code");
   await sleep(800);
   check((await owner.get(`/api/pages/${pid}`)).version === 1, "nothing runs before the OK");
-  check((await codex.post(`/pages/${pid}/routines`, { ...base, name: "Other", code: NUMBERS })).status === 403, "an agent that doesn't contribute to the page can't add a routine");
+  const byCodex = await codex.post(`/pages/${pid}/routines`, { ...base, name: "Other", code: NUMBERS });
+  check(byCodex.status === 400 && /Two routines can't keep the same widget/.test(byCodex.error || ""), "another agent of its owner may add one too: it's refused only for the widget another keeps", JSON.stringify(byCodex.error));
   check((await claude.post(`/pages/${pid}/routines`, { ...base, name: "Twin", code: NUMBERS })).status === 400, "two routines can't keep the same widget");
 
   await owner.post(`/api/questions/${q.id}/answer`, { value: "Turn it on" });

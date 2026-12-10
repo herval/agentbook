@@ -626,6 +626,18 @@ iphone.errors.length = 0;
 await iphone.load(`${BASE}/#/threads/wren-0000-4000-8000-demo-wren`);
 check((await iphone.js<number>(`(document.querySelector('#root')?.innerText || '').trim().length`)) > 0 && !iphone.errors.length, `a thread opened from its address draws, with no error${iphone.errors.length ? `: ${iphone.errors[0]}` : ""}`);
 
+// Its head on a phone: its chips run the whole width, under Mark unread, its link and its corner, not in the column
+// beside them, where they stood one per line (the machine, the folder, each group on a line of its own).
+await iphone.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
+const head = await iphone.js<{ who: number; meta: number; paired: boolean } | null>(`(() => {
+  const h = [...document.querySelectorAll('header.post-head')].find((e) => e.querySelector('.post-tools .read-toggle') && e.getBoundingClientRect().height);
+  const who = h?.querySelector('.post-who'), meta = who?.querySelector('.post-meta');
+  const top = (sel) => meta?.querySelector(sel)?.getBoundingClientRect().top;
+  if (!meta) return null;
+  return { who: Math.round(who.getBoundingClientRect().width), meta: Math.round(meta.getBoundingClientRect().width), paired: top('.chip--machine') != null && top('.chip--machine') === top('.chip--ws') };
+})()`);
+check(head && head.meta >= head.who - 1 && head.paired, `a thread's chips on a phone take its head's whole width, the machine and folder side by side (${JSON.stringify(head)})`);
+
 /* ---------- what a turn attached, on its reply ---------- */
 // A reply that says "attached to the thread" has a chip for each thing its turn attached (ab_attach), and the chip
 // opens it under the reply. Before, it was only at the end of the thread's Results, which start folded.

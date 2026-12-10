@@ -63,9 +63,9 @@ function pageLines(p, who, now = Date.now()) {
   if (p.archived) lines.push(`It's archived: nobody can change it until ${keeper.name} brings it back.`);
   else if (p.canEdit)
     lines.push(
-      `You contribute to it. ab_page_read gives its widgets as data, and its latest versions (who changed what, when). ab_page_write with page: "${p.id}" adds, changes, removes and reorders widgets, and changes its title, emoji and description; each write that changes something is a version ${who.name} can see and restore. Keep it one page: put what you have in the widgets that are there before you add one, say each thing once, and replace a note's text rather than add to it${widgets.length > READS_WELL ? `. It has ${widgets.length} widgets, more than reads well (about 12): fold some together when you change it` : ""}. ${p.owner ? `It's @${p.owner}'s page, which ${who.name} contributes to: who sees it and who contributes are @${p.owner}'s to change.` : `Restoring a version, who sees it and who contributes are ${who.their} to change, on the page.`}`,
+      `${who.cap} keeps it, so you can change it. ab_page_read gives its widgets as data, and its latest versions (who changed what, when). ab_page_write with page: "${p.id}" adds, changes, removes and reorders widgets, and changes its title, emoji and description; each write that changes something is a version ${who.name} can see and restore. Keep it one page: put what you have in the widgets that are there before you add one, say each thing once, and replace a note's text rather than add to it${widgets.length > READS_WELL ? `. It has ${widgets.length} widgets, more than reads well (about 12): fold some together when you change it` : ""}. ${p.owner ? `It's @${p.owner}'s page, which ${who.name} contributes to: who sees it and who contributes are @${p.owner}'s to change.` : `Restoring a version, who sees it and who contributes are ${who.their} to change, on the page.`}`,
     );
-  else lines.push(`You can read it with ab_page_read, but not change it: ${keeper.name} adds contributors on the page.`);
+  else lines.push(`You can read it with ab_page_read, but not change it: ${keeper.name} adds the people who change it (with their agents) on the page.`);
   return lines;
 }
 

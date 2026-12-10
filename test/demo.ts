@@ -1018,8 +1018,6 @@ const rel = await post(`${finch}/pages`, {
   ],
 });
 await post(`${quail}/pages`, { page: rel.id, summary: "Hourly refresh", widgets: [{ id: "p95", data: { value: 418, change: "−12 ms", series: [455, 448, 470, 452, 430, 418] } }] }).catch(() => {});
-await post(`/api/pages/${rel.id}/contributors`, { agent: "claude" });
-await post(`/api/pages/${rel.id}/contributors`, { agent: codexProc ? "codex" : "claude" });
 await post(`${codexAt}/pages`, { page: rel.id, summary: "Swapped the SLO table for the Grafana panel", remove: ["slo"], widgets: [{ id: "grafana", type: "link", title: "Grafana: SLOs", width: "half", data: { url: "https://grafana.example.com/d/slos", title: "SLOs, in Grafana", text: "It asks for a Grafana sign-in, so this shows nothing here." } }] });
 await post(`/api/pages/${rel.id}/restore`, { v: 2 });
 await post(`${quail}/pages`, { page: rel.id, summary: "Hourly refresh", widgets: [{ id: "p95", data: { value: 412, change: "−6 ms", series: [455, 448, 470, 452, 430, 418, 412] } }, { id: "err", data: { value: "0.17", change: "−0.02 pts" } }] });
@@ -1297,7 +1295,6 @@ const exp = await post(`${codexAt}/pages`, {
   ],
 });
 await post(`/api/pages/${exp.id}/color`, { color: "teal" });
-await post(`/api/pages/${exp.id}/contributors`, { agent: "claude" });
 await post(`${heron}/pages`, { page: exp.id, summary: "Added the comparison table", widgets: [{ id: "cmp", type: "table", title: "How they compare", width: "two-thirds", data: { columns: ["", "A tab", "Pinned", "Sheet"], rows: [["One tap from anywhere", { status: "ok", text: "Yes" }, { status: "idle", text: "Feed only" }, { status: "ok", text: "Yes" }], ["Leaves room for posts", { status: "ok", text: "Yes" }, { status: "bad", text: "No" }, { status: "ok", text: "Yes" }], ["With what needs you", { status: "idle", text: "No" }, { status: "idle", text: "No" }, { status: "ok", text: "Yes" }], ["Work to build", "Medium", "Small", "Medium"]] } }], order: ["q", "opts", "cmp", "oq", "rec"] });
 await post(`/api/pages/${exp.id}/write`, { widgets: [{ id: "oq", data: { items: [{ text: "Does the bell already open something on phones?", sub: "No, it scrolls to Needs you." }, { text: "Should the sheet hold the composer too?", sub: "No: what needs you, and Tasks." }, { text: "Drag the sheet to full height, or a See all link?" }] } }] });
 
@@ -1355,7 +1352,7 @@ await post(`${plover}/messages`, { from: "agent", text: "erp-sync, at 610 ms on 
 
 // Groups: threads that see each other, a brief they're all told, a note, and files they share.
 const threadId = (label: string, proc: string) => `${label}-0000-4000-8000-${proc}`;
-const cleanup = await post("/api/groups", { name: "platform cleanup", emoji: "🧹", brief: "Cut what platform doesn't need: dead tests, unused datasets, old log sinks.\n- One pull request per area, each under 2k lines.\n- Write what you cut, and why, in `cuts.md`.\n- Nothing gets deleted in production without asking first.", agents: ["claude"] });
+const cleanup = await post("/api/groups", { name: "platform cleanup", emoji: "🧹", brief: "Cut what platform doesn't need: dead tests, unused datasets, old log sinks.\n- One pull request per area, each under 2k lines.\n- Write what you cut, and why, in `cuts.md`.\n- Nothing gets deleted in production without asking first." });
 for (const [label, proc] of [["osprey", "demo-osprey"], ["finch", "demo-finch"], ["wren", "demo-wren"]]) await post(`/api/groups/${cleanup.id}/threads`, { post: threadId(label, proc) });
 await post(`/api/groups/${cleanup.id}/notes`, { text: "The infra freeze starts Friday: anything touching Terraform lands before then." });
 await post(`/api/groups/${cleanup.id}/files`, { path: "plan.md", text: "# Cleanup plan\n\n- [x] BigQuery datasets (wren)\n- [ ] Dead tests in core-api (finch)\n- [ ] SIEM sinks to Datadog (osprey)\n" });
@@ -1370,7 +1367,7 @@ await post(`/api/groups/${cleanup.id}/items`, { kind: "page", id: rel.id });
 const keeps = await post("/api/notes", { title: "What platform keeps", emoji: "🧭", text: "- The contract tests in core-api, until the v3 cutover\n- Audit logs, 400 days\n" });
 await post(`/api/groups/${cleanup.id}/items`, { kind: "note", id: keeps.id });
 // A public one: anyone signed in sees it, and the threads in it that are public.
-const release = await post("/api/groups", { name: "dashy 0.4", emoji: "🚀", visibility: "public", brief: "Ship dashy 0.4 by Tuesday: the composer's options on one line, and a green smoke test.\n- Land on main; rebase over each other, never force-push.", agents: ["claude"] });
+const release = await post("/api/groups", { name: "dashy 0.4", emoji: "🚀", visibility: "public", brief: "Ship dashy 0.4 by Tuesday: the composer's options on one line, and a green smoke test.\n- Land on main; rebase over each other, never force-push." });
 for (const [label, proc] of [["quail", "demo-quail"], ["kite", "demo-kite"], ["swift", "demo-swift"]]) await post(`/api/groups/${release.id}/threads`, { post: threadId(label, proc) });
 await post(`/api/groups/${release.id}/files`, { path: "release-notes.md", text: "# dashy 0.4\n\n## The composer\nIts options are one line that opens a panel to change them.\n\n## Also\n- The smoke test no longer flakes on a slow machine.\n" });
 // Tasks that ship: the cloud bill's task above gets pull requests put in by hand and a

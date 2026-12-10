@@ -3,7 +3,6 @@
 // right. Ported from the old page's groupTimeline, groupAddThread, groupLeft, groupRight, groupTasks and groupWipCard.
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { agentName } from "../../lib/agents.ts";
 import { pickFile, post } from "../../lib/api.ts";
 import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
@@ -53,7 +52,7 @@ export function GroupTimeline({ g }: { g: GroupRow }) {
   const canAdd = groupIn(g) && !g.archived;
   const empty = (
     <section className="card empty-card">
-      <p>{!groupIn(g) ? "None of its threads are public." : g.archived ? "No threads in it. Bring it back to start one." : `No threads in it yet. Start one above${canAdd && addable(g).length ? ", or add one of yours" : ""}.`}</p>
+      <p>{!groupIn(g) ? "None of its threads are public." : g.archived ? "No threads in it. Unarchive it to start one." : `No threads in it yet. Start one above${canAdd && addable(g).length ? ", or add one of yours" : ""}.`}</p>
       <GroupAddThread g={g} />
     </section>
   );
@@ -141,19 +140,19 @@ function WhoCard({ g }: { g: GroupRow }) {
   useApp((s) => s.rows);
   const mine = groupMine(g);
   const ts = groupThreads(g);
-  // What an agent in it is doing here: asking you, working, or how many threads it has here.
-  const doing = (agentId: string) => {
-    const theirs = ts.filter((s) => s.agent === agentId);
+  // What someone's threads in it are doing: asking you, working, or how many there are.
+  const doing = (theirs: typeof ts, none: string) => {
     const ask = theirs.find((s) => s.effective === "needs");
     const live = theirs.find((s) => s.effective === "working");
     if (ask) return <small className="sun">{ask.label} needs you</small>;
     if (live) return <small>{`${live.label}: ${live.doing || "working"}`}</small>;
-    return <small>{theirs.length ? `${plural(theirs.length, "thread")} here` : "No threads here yet"}</small>;
+    return <small>{theirs.length ? `${plural(theirs.length, "thread")} here` : none}</small>;
   };
   const owner = g.owner || "?";
-  // The people in it, each with how many of their threads are here (the ones you see).
+  const threadsOf = (u: string) => ts.filter((s) => (u === me ? s.mine !== false : s.owner === u));
+  // The people in it, each with what their threads here are doing (the ones you see).
   const person = (u: string) => {
-    const theirs = ts.filter((s) => (u === me ? s.mine !== false : s.owner === u));
+    const theirs = threadsOf(u);
     return (
       <div className="mem" key={`u:${u}`}>
         {u === me ? <YouAvatar size="av--sm" /> : <PersonAvatar who={u} size="av--sm" />}
@@ -165,7 +164,7 @@ function WhoCard({ g }: { g: GroupRow }) {
               <b>@{u}</b>
             </a>
           )}
-          <small>{theirs.length ? `${plural(theirs.length, "thread")} here` : "In it"}</small>
+          {doing(theirs, "In it")}
         </span>
       </div>
     );
@@ -180,7 +179,7 @@ function WhoCard({ g }: { g: GroupRow }) {
           <YouAvatar size="av--sm" />
           <span>
             <b>You</b>
-            <small>Its owner</small>
+            {doing(threadsOf(me), "Its owner")}
           </span>
         </div>
       ) : (
@@ -190,22 +189,11 @@ function WhoCard({ g }: { g: GroupRow }) {
             <a href={personHref(g.owner)}>
               <b>@{g.owner}</b>
             </a>
-            <small>Its owner</small>
+            {doing(threadsOf(owner), "Its owner")}
           </span>
         </div>
       )}
       {groupPeople(g).map(person)}
-      {(g.members || [])
-        .filter((m) => m.agent)
-        .map((m) => (
-          <div className="mem" key={`a:${m.agent}`} style={hueVars(m.agent)}>
-            <Avatar agent={m.agent} size="av--sm" on={ts.some((s) => s.agent === m.agent && s.effective !== "done") ? "active" : false} />
-            <span>
-              <b>{agentName(m.agent)}</b>
-              {doing(m.agent)}
-            </span>
-          </div>
-        ))}
     </section>
   );
 }

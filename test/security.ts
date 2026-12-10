@@ -2,10 +2,9 @@
 // Security regressions, from the audit:
 //  A) A machine's first-state sync (the one thing it sends that no op schema covers) can't crash the server. A
 //     malformed bulk state is refused whole, nothing is taken, and the page's view of that machine doesn't throw.
-//  B) Only a page's owner may point an agent at it. A second person can't make their agent a contributor of
-//     someone else's page through POST /api/launch (which would then let the agent rewrite it). The same guard
-//     is on the routine-link path (server/api/routines.ts routineLaunch): a run only grants its agent write to pages the
-//     routine's owner owns.
+//  B) Only the people who keep a page (its owner and its contributors, people all) point an agent at it, and only
+//     their agents change it. A second person can't point their agent at someone else's page through POST
+//     /api/launch, nor have it write there, until its owner adds them; then every agent of theirs can.
 //  C) One person's things don't reach another's through what names them:
 //     naming a page in a message or a start (@mentions), linking a thread to a routine, a start that says which page
 //     it's for, a task for an agent by its name, a page's contributors, /api/health, and bytes named by their sha256.
@@ -186,12 +185,12 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     check(deny.status === 403, "bob can't point his agent at alice's page: /api/launch is refused");
     check(after?.version === before?.version && (after?.contributors || []).length === 0, "and alice's page gets no new contributor and no new version");
 
-    // The allowed case: bob points his agent at his own page, and it becomes a contributor (the start just queues,
-    // since his machine is off).
+    // The allowed case: bob points his agent at his own page (the start just queues, since his machine is off). It
+    // isn't listed: a page's contributors are people, and every agent of its owner's changes it.
     const mine = (await call("bob", "POST", "/api/pages", { title: "Bob's notes" })).json?.id;
     const allow = await call("bob", "POST", "/api/launch", { agent: bobAgent, page: mine, prompt: "keep my notes" });
     const minePage = (await call("bob", "GET", `/api/pages/${mine}`)).json;
-    check(allow.status === 200 && (minePage?.contributors || []).some((c) => c.agent), "but bob may point it at his own page, and his agent becomes a contributor of it");
+    check(allow.status === 200 && (minePage?.contributors || []).length === 0, "but bob may point it at his own page, which lists no agent");
   } catch (e) {
     check(false, `B crashed: ${e.stack}`);
   } finally {
@@ -354,11 +353,19 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     const own = await call("bob", "POST", "/api/routines", { name: "Mine", prompt: "Say what it's doing.", links: [{ kind: "thread", id: "b-thread" }] });
     check(peek.status === 404 && own.status === 200, "bob can't link alice's private thread to a routine, only his own");
 
-    // Her page's contributors: her agents and people here, not his agent.
+    // Her page's contributors are people: his agent writes it once she adds him, and not before.
+    const roadmapV = async () => (await call("alice", "GET", `/api/pages/${roadmap}`)).json?.version;
+    const v0 = await roadmapV();
+    const early = await bm.ask("pages/write", { post: "b-thread", agent: "claude", write: { page: roadmap, widgets: [{ id: "n", type: "note", title: "Plan", data: { text: "Mine now" } }] } });
+    check(!!early?.error && !early.id && (await roadmapV()) === v0, `bob's agent can't change alice's page while he doesn't keep it (${early?.error})`);
+    const routineEarly = await bm.ask("routines/write", { post: "b-thread", agent: "claude", page: roadmap, write: { name: "Numbers", code: "export default () => ({})" } });
+    check(/Only the people who keep/.test(routineEarly?.error || "") && !Object.values((await call("alice", "GET", `/api/pages/${roadmap}`)).json?.routines || {}).length, `nor give it a routine (${routineEarly?.error})`);
     const addAgent = await call("alice", "POST", `/api/pages/${roadmap}/contributors`, { agent: bobAgent });
     const addBob = await call("alice", "POST", `/api/pages/${roadmap}/contributors`, { user: "bob" });
     const contributors = (await call("alice", "GET", `/api/pages/${roadmap}`)).json?.contributors || [];
-    check(addAgent.status === 404 && addBob.status === 200 && !contributors.some((c) => c.agent === bobAgent), "alice's page takes bob as a contributor, not his agent");
+    check(addAgent.status === 400 && addBob.status === 200 && contributors.map((c) => c.user).join() === "bob", "alice's page takes bob as a contributor, not his agent");
+    const later = await bm.ask("pages/write", { post: "b-thread", agent: "claude", write: { page: roadmap, widgets: [{ id: "n", type: "note", title: "Plan", data: { text: "Ship it, with bob" } }] } });
+    check(later?.id === roadmap && (await roadmapV()) === v0 + 1, `and once he's on it, his agent changes it (${later?.error || "ok"})`);
 
     // /api/health: up, and nothing of how busy anyone's machines are.
     const health = await anon("GET", "/api/health");

@@ -22,7 +22,7 @@ import { STEERS, cleanPath, notesOf, postsIn } from "../../plugin/shared/groups.
 import { contributes } from "../../plugin/shared/pages.ts";
 import type { InboxRow } from "../../plugin/shared/door/db.ts";
 import type { User } from "../accounts.ts";
-import { accounts, commit, log, relay, state, store } from "../core/state.ts";
+import { accounts, commit, log, state, store } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
 import type { Asker } from "../core/types.ts";
@@ -35,7 +35,7 @@ import type { Op } from "../../plugin/shared/ops.ts";
 import { addRel, door, syncRel, syncRelNow, type Who } from "./door.ts";
 import { alsoFed, alsoFeed, feedSoon, keepRecord, named, type Item } from "./people-things.ts";
 import { OWNER_STEERS, groupState, groupWrite, personLeaves, syncGroup, uidInGroup, groupPeople, groupOwner } from "./groups.ts";
-import { pageOwner } from "./pages.ts";
+import { pageOwner, threadPages } from "./pages.ts";
 import { onTask } from "./tasks.ts";
 import { pageWrite } from "./pages.ts";
 import { noteCommentForAgent, noteSuggestForAgent, noteTies } from "./notes.ts";
@@ -88,7 +88,7 @@ function isIn(space: string, uid: string): boolean {
   if (!sp || !t || !u) return false;
   if (sp.kind === "group") return uidInGroup(t as never, uid);
   if (sp.kind === "task") return onTask(t as never, uid);
-  if (sp.kind === "page") return contributes(t as never, { user: u.username });
+  if (sp.kind === "page") return contributes(t as never, u.username);
   return (t.people || []).some((p: Row) => p.user === uid);
 }
 // In it, and said yes through their door.
@@ -359,8 +359,8 @@ recordSources.push((viewer) => {
 alsoFed((uid) => people().spacePeople({ uid }).some((r) => r.state === "in"));
 addRel((uid) => [...(people().spacePeople({ uid }).length ? ["member"] : []), ...(people().spacesIn(uid).some((x) => x.state === "in") ? ["home"] : [])]);
 
-// Decision 5: a thread of yours in a group with someone elsewhere in it, or whose agent writes a page they're on,
-// doesn't run in Full access while they are.
+// Decision 5: a thread of yours in a group with someone elsewhere in it, or on a page they're on, doesn't run in Full
+// access while they are.
 // Asked counts: they may say yes any time, without you.
 const elsewhereIn = (space: string) =>
   people()
@@ -373,14 +373,12 @@ fullAccessGuards.push(({ post, group }) => {
     const them = elsewhereIn(`group:${gid}`);
     if (them.length) return `It's in the group "${state.groups[gid]?.name || gid}" with @${them.join(", @")} on another agentbook: what they write reaches its threads, so none of them runs in Full access while they're in it.`;
   }
-  const p = post ? postRef(post) : null;
-  const agent = p ? relay.idOf(p.D, p.s.agent) : null;
-  if (agent) {
-    for (const pg of Object.values(state.pages) as Row[]) {
-      if (!contributes(pg as never, { agent })) continue;
-      const them = elsewhereIn(`page:${pg.id}`);
-      if (them.length) return `Its agent writes the page "${pg.title}", which @${them.join(", @")} on another agentbook writes too: it doesn't run in Full access while they do.`;
-    }
+  // A thread is on a page its person put it on, started it from, or that it wrote (threadPages): it reads what's there.
+  const pid = post ? threadPages()[post] : null;
+  const pg = pid ? state.pages[pid] : null;
+  if (pg) {
+    const them = elsewhereIn(`page:${pg.id}`);
+    if (them.length) return `It's on the page "${pg.title}", which @${them.join(", @")} on another agentbook writes too: it doesn't run in Full access while they do.`;
   }
   // A note's threads (in its comments, that wrote it, that name or read it) read what the people on it write there.
   if (post) {
@@ -562,7 +560,7 @@ elsewhere.pages = (o) => {
       const name = accounts.byId(x.home)?.username;
       const pg = name ? pageElsewhere(`@${name}/${parseSpace(x.space)!.id}`) : null;
       const where = `on @${name}'s agentbook`;
-      return pg ? [{ id: `@${name}/${pg.pid}`, title: pg.page.title, emoji: pg.page.emoji || "📄", about: pg.page.about || "", version: pg.page.version || 1, updated: pg.page.updated || null, visibility: `@${name}'s`, can_edit: true, contributors: [], url: `(${where})`, owner: `@${name}`, elsewhere: `@${name}'s, ${where}: you read their copy, and a write is a proposal they apply as a new version` }] : [];
+      return pg ? [{ id: `@${name}/${pg.pid}`, title: pg.page.title, emoji: pg.page.emoji || "📄", about: pg.page.about || "", version: pg.page.version || 1, updated: pg.page.updated || null, visibility: `@${name}'s`, can_edit: true, kept_by: [`@${name}`], url: `(${where})`, owner: `@${name}`, elsewhere: `@${name}'s, ${where}: you read their copy, and a write is a proposal they apply as a new version` }] : [];
     });
 };
 elsewhere.readPage = (o, id) => {

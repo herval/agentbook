@@ -110,7 +110,7 @@ try {
   await finch.post("/post", { title: "Ledger import: the UI" });
   check(!!(await until(async () => (await stateOf(alice.get)).sessions?.some((s) => s.id === "a1" && s.mine))), "alice's thread is on the hub for her");
 
-  const G = (await oscar.post("/api/groups", { name: "Ledger import", emoji: "📒", brief: "Import Acme's ledger, end to end.", agents: ["claude"] })).id;
+  const G = (await oscar.post("/api/groups", { name: "Ledger import", emoji: "📒", brief: "Import Acme's ledger, end to end." })).id;
   await oscar.post(`/api/groups/${G}/threads`, { post: "h1" });
 
   // ---------- before she's in it ----------
@@ -134,7 +134,6 @@ try {
   check((await needsOf(alice)) === needsWith - 1, "she dismisses it: off Needs you");
   const hers = await groupIn(alice, G);
   check(hers && hers.mine === false && hers.in === true && hers.owner === "oscar" && hers.members.some((m) => m.user === "alice"), "it's on her Groups, as oscar's, with her in it");
-  check(!hers.members.some((m) => m.agent), "without oscar's private agent among its members");
   const d = await alice.get(`/api/groups/${G}`);
   check(d.status === 200 && d.thread_ids?.includes("h1") && Array.isArray(d.notes) && d.told === null, "she opens it: its threads and notes, not what its threads are told");
   check((await sees(alice, "h1")) && !(await sees(alice, "h2")), "she sees the thread in it, not his other one");
@@ -175,7 +174,7 @@ try {
   check((await oscar.get(`/api/groups/${G}`)).pages?.[0]?.id === hisPage.id && !("pages" in (await alice.get(`/api/groups/${G}`))) && !((await groupIn(alice, G)) as { pages?: unknown }).pages, "a page he put in it is his: she doesn't see it there");
   const ownersOnly = await Promise.all([alice.post(`/api/groups/${G}/visibility`, { visibility: "public" }), alice.post(`/api/groups/${G}/archive`, { archived: true }), alice.post(`/api/groups/${G}/members`, { user: "bob" }), alice.post(`/api/groups/${G}/wips`, { wip: { id: "x-pr1", kind: "pr", title: "x", ref: "#1", repo: "app" } }), alice.post(`/api/groups/${G}/items`, { kind: "page", id: hisPage.id, remove: true })]);
   check(ownersOnly.every((r) => r.status === 403) && !(await groupIn(bob, G)) && (await oscar.get(`/api/groups/${G}`)).pages?.length === 1, "who sees it, Archive, who's in it, its WIP and its pages are his: 403");
-  check((await alice.post(`/api/groups/${G}/members`, { agent: "claude", remove: true })).status !== 200 && (await groupIn(oscar, G)).members.some((m) => m.agent === "claude"), "she doesn't take his agent out");
+  check((await oscar.post(`/api/groups/${G}/members`, { agent: "claude" })).status === 400 && (await groupIn(oscar, G)).members.every((m) => m.user), "its members are people: an agent isn't put in it");
   check((await alice.post(`/api/groups/${G}/threads`, { post: "h1", remove: true })).status === 404 && (await groupIn(oscar, G)).posts === 1, "nor his thread");
   await oscar.post("/api/sessions/h2/visibility", { visibility: "public" });
   check((await sees(alice, "h2")) && (await alice.post(`/api/groups/${G}/threads`, { post: "h2" })).status === 404, "nor puts a thread of his in it, even one she sees: only her own");
@@ -185,7 +184,7 @@ try {
   check((await alice.post(`/api/groups/${G}/threads`, { post: "a1" })).status === 200, "she puts her thread in it");
   const hisView = await groupIn(oscar, G);
   const herAgent = (await stateOf(alice.get)).agents.find((a) => a.mine !== false)?.id;
-  check(hisView.posts === 2 && !!herAgent && hisView.members.some((m) => m.agent === herAgent), "it's in the group, and her agent joins with it");
+  check(hisView.posts === 2 && !!herAgent && hisView.members.map((m) => m.user).join() === "alice", "it's in the group; its members stay its people");
   check((await sees(oscar, "a1")) && (await feedHas(oscar, "a1")) && !(await sees(bob, "a1")), "oscar sees her thread, on his feed too; bob doesn't");
   check((await oscar.post("/api/sessions/a1/messages", { text: "hi" })).status === 403, "and only she writes to it");
   check(!(await sees(carol, "a1")) && !(await sees(carol, "h1")), "nobody else does either");
@@ -238,7 +237,7 @@ try {
   check((await alice.post(`/api/groups/${G}/leave`)).status === 200, "alice leaves it");
   check(!(await groupIn(alice, G)) && (await alice.get(`/api/groups/${G}`)).status === 404 && !(await sees(alice, "h1")) && !(await feedHas(alice, "h1")), "it and its threads are gone for her");
   const left = await groupIn(oscar, G);
-  check(left.posts === 1 && !left.members.some((m) => m.user === "alice" || m.agent === herAgent) && !(await sees(oscar, "a1")), "her thread and agent left with her, and oscar doesn't see her thread any more");
+  check(left.posts === 1 && !left.members.some((m) => m.user === "alice") && !(await sees(oscar, "a1")), "her thread left with her, and oscar doesn't see her thread any more");
   const toldAfter = (await wren.get("/context")).text || "";
   check(!/People in it|@alice's|finch/.test(toldAfter), "his thread isn't told about her or her thread any more");
   check(/alice left the group/.test(await prompted(wren)), "and hears she left");
@@ -270,18 +269,19 @@ try {
   check((await oscar.post(`/api/pages/${P}/visibility`, { show_work: false })).status === 400 && (await alice.get("/api/sessions/h1/steps")).status === 200 && (await oscar.get(`/api/pages/${P}`)).visibility === "private", "nobody switches the work off (no such switch): she still sees its steps; the page stays private");
   check((await alice.post("/api/sessions/h1/messages", { text: "hi" })).status === 403, "and only oscar writes to it");
   check(/This thread is on the page "Ledger import: status" \([^)]+\), which @alice keeps with oscar\. They see this thread, its steps and changes too: keep secrets out of it\./.test((await wren.get("/context")).text || ""), "wren is told she sees it");
-  // She starts threads on it, on her own agents, which can then
-  // change it: each goes on it, put there by her.
+  // She starts threads on it, on her own agents, which change it: she keeps it, so every agent of hers does.
   check((await bob.post("/api/launch", { prompt: "Add the totals.", agent: herAgent, page: P })).status === 403, "bob can't set her agent on it");
   const started = await alice.post("/api/launch", { prompt: "Add the UI's status to the page.", agent: herAgent, page: P });
   check(started.status === 200 && !!started.lid, "alice starts a thread on it with her own agent");
-  check(((await oscar.get(`/api/pages/${P}`)).contributors || []).some((c) => c.agent === herAgent && c.by === "alice"), "which is on it now, put there by her");
+  check(((await oscar.get(`/api/pages/${P}`)).contributors || []).map((c) => c.user).join() === "alice", "which isn't listed on it: she is");
   check((await alice.post(`/api/pages/${P}/threads`, { post: "a1" })).status === 200 && (await sees(oscar, "a1")) && !(await sees(bob, "a1")) && !(await sees(bob, "h1")), "she puts her own thread on it: oscar sees it, bob sees neither");
   check(/It's @oscar's page, which alice contributes to: who sees it and who contributes are @oscar's to change\./.test((await until(async () => { const t = (await finch.get("/context")).text || ""; return /oscar's page/.test(t) && t; })) || ""), "her thread on it is told it's oscar's page, his to say who sees and changes it");
   check((await alice.post(`/api/pages/${P}/threads`, { post: "h2" })).status === 404, "but not one of his");
+  const hersWrote = await finch.post("/pages", { page: P, widgets: [{ id: "ui", type: "note", data: { text: "The UI reads both formats." } }] });
+  check(hersWrote.status === 200 && hersWrote.changed, "her agent changes it, as she keeps it");
   await oscar.post(`/api/pages/${P}/contributors`, { user: "alice", remove: true });
   check(!(await sees(alice, "h1")) && !(await sees(oscar, "a1")), "taken off it, she doesn't see his thread, nor he hers");
-  check(!((await oscar.get(`/api/pages/${P}`)).contributors || []).some((c) => c.agent === herAgent), "and her agent is off it with her");
+  check((await finch.post("/pages", { page: P, widgets: [{ id: "ui", type: "note", data: { text: "Mine again." } }] })).status === 403, "and her agents can't change it any more");
   const refused = await alice.post("/api/launch", { prompt: "One more.", agent: herAgent, page: P });
   check(refused.status === 403 && /Only the people who keep/.test(refused.error || ""), "so she can't start one there any more");
 

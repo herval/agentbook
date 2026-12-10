@@ -42,10 +42,9 @@ export interface GroupItem {
   at: Iso;
   by: By | null;
 }
-// An agent or a person (a username) in a group, and who put them there (a username).
+// A person (a username) in a group, and who put them there (a username). Their agents' threads join it one by one.
 export interface GroupMember {
-  agent?: string;
-  user?: string;
+  user: string;
   at: Iso;
   by: string | null;
 }

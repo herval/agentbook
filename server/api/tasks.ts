@@ -107,14 +107,14 @@ export function groupShares(uid: string) {
 // anything changes, or a machine's launches do (a thread started from a page is on it).
 export const pageSharesMemo = new Map();
 store.onChange(() => pageSharesMemo.clear());
-export const pagePeopleIds = (p: Page) => [pageOwner(p), ...(p.contributors || []).filter((c) => c.user).map((c) => accounts.byUsername(c.user)).filter((u) => u && !u.deleted).map((u) => u.id)].filter(Boolean);
+export const pagePeopleIds = (p: Page) => [pageOwner(p), ...(p.contributors || []).map((c) => accounts.byUsername(c.user)).filter((u) => u && !u.deleted).map((u) => u.id)].filter(Boolean);
 export function pageShares(uid: string) {
   let out = pageSharesMemo.get(uid);
   if (out) return out;
   out = new Map();
   const people = new Map(); // page id -> the account ids of everyone keeping it, for the pages with people that uid keeps
   for (const p of Object.values(state.pages)) {
-    if (!(p.contributors || []).some((c) => c.user)) continue;
+    if (!p.contributors?.length) continue;
     const ids = pagePeopleIds(p);
     if (ids.length > 1 && ids.includes(uid)) people.set(p.id, new Set(ids));
   }

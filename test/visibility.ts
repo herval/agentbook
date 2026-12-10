@@ -161,11 +161,11 @@ try {
   check((await oscar.post(`/api/pages/${page}/visibility`, { visibility: "public" })).status === 200 && (await shows(alice, `/api/pages/${page}`)) && !(await shows(bob, `/api/pages/${page}`)) && !(await shows(nobody, `/api/pages/${page}`)), "public: alice sees it, bob doesn't, nor someone signed out");
   check((await stateOf(alice.get)).pages?.some((p) => p.id === page), "it's among the pages she sees");
 
-  const group = (await oscar.post("/api/groups", { name: "Platform", emoji: "🧱", agents: ["claude"] })).id;
-  const empty = (await oscar.post("/api/groups", { name: "Billing", emoji: "🧾", agents: [] })).id;
+  const group = (await oscar.post("/api/groups", { name: "Platform", emoji: "🧱" })).id;
+  const empty = (await oscar.post("/api/groups", { name: "Billing", emoji: "🧾" })).id;
   check(!(await shows(alice, `/api/groups/${group}`)), "a new group is private");
   check((await oscar.post(`/api/groups/${group}/visibility`, { visibility: "public" })).status === 200 && (await shows(alice, `/api/groups/${group}`)) && !(await shows(bob, `/api/groups/${group}`)), "public: alice sees the group, bob doesn't");
-  check((await oscar.post(`/api/groups/${empty}/visibility`, { visibility: "public" })).status === 200 && (await shows(alice, `/api/groups/${empty}`)), "a public group with no agent in it too: who sees it is whose contact you are");
+  check((await oscar.post(`/api/groups/${empty}/visibility`, { visibility: "public" })).status === 200 && (await shows(alice, `/api/groups/${empty}`)), "another public group too: who sees it is whose contact you are");
   check((await alice.post(`/api/groups/${group}/visibility`, { visibility: "private" })).status !== 200, "and only oscar changes who sees it");
 
   const task = (await oscar.post("/api/tasks", { text: "Ship the importer" })).id;

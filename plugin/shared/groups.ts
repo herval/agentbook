@@ -2,11 +2,10 @@
 // the others. It has a brief every post in it is told, notes people leave that reach every post in it with its next message,
 // and a folder of files every agent in it reads and writes, each change kept as a version.
 //
-// A group lives on agentbook-server, like a page, and is its owner's. Its members are agents ({ agent }) and the
-// people its owner put in it ({ user }: a username), who see all of it and every post in
-// it. Like a page, it's private (its owner and its people) or public (its owner's contacts see it: policy.ts says what).
-// Being a member doesn't put an agent's posts in it: a post is in a group when it was started there or added to
-// it, and it's in one group at most. Posts are their machines', so the server keeps which group each is in itself
+// A group lives on agentbook-server, like a page, and is its owner's. Its members are the people its owner put in it
+// ({ user }: a username), who see all of it and every post in it; agents aren't members. Like a page, it's private (its
+// owner and its people) or public (its owner's contacts see it: policy.ts says what). A post is in a group when it
+// was started there or added to it, by its person, and it's in one group at most. Posts are their machines', so the server keeps which group each is in itself
 // (`group_posts`: post -> { group, seen, agent, who }), and an op about a post carries what its machine says of it
 // (`who`: "heron (Codex)", `title`). Its folder is on each of its owner's machines (plugin/cli/group-files.ts).
 //
@@ -31,7 +30,7 @@
 import { levelOf, storedLevel } from "./visibility.ts";
 import { pictureField } from "./picture-field.ts";
 import type { Thread } from "./api.ts";
-import type { By, Group, GroupFile, GroupItem, GroupMember, GroupNote, GroupPost, GroupWip, Iso, Message, Session, State, Task } from "./types.ts";
+import type { By, Group, GroupFile, GroupItem, GroupNote, GroupPost, GroupWip, Iso, Message, Session, State, Task } from "./types.ts";
 import { saidWith } from "./guests.ts";
 import { plural } from "./text.ts";
 
@@ -55,9 +54,10 @@ export interface GroupReader {
 type WipGiven = Pick<GroupWip, "id" | "kind" | "title" | "ref" | "repo"> & { url?: string | null };
 // The ops applyGroup applies (below).
 export type GroupOp =
-  | { t: "group.create"; gid: string; machine?: string | null; owner?: string | null; name: string; emoji?: string; brief?: string; by?: By | null; visibility?: unknown; members?: { agent?: string; user?: string }[] }
+  | { t: "group.create"; gid: string; machine?: string | null; owner?: string | null; name: string; emoji?: string; brief?: string; by?: By | null; visibility?: unknown; members?: { user: string }[] }
   | { t: "group.edit"; gid: string; name?: string; emoji?: string; brief?: string | null; by?: By | null }
-  // `by`: the username of whoever did it.
+  // A person put in it or taken out (`who.user`); `who.agent`: an agent listed from before members were people, taken
+  // off the list (its threads stay in it). `by`: the username of whoever did it.
   | { t: "group.member"; gid: string; who?: { agent?: string; user?: string } | null; remove?: boolean; by?: string | null }
   | { t: "group.post"; gid?: string | null; post?: string; agent?: string | null; who?: string; launch?: string; by?: By | null; title?: string; left?: string | null; put_by?: string }
   | { t: "group.note"; gid: string; nid: string; by?: By | null; text: string; for?: string | null; for_label?: string; told?: string[] }
@@ -109,7 +109,8 @@ export function cleanPath(p: unknown): string | null {
 }
 
 export const groupPublic = (g: Pick<Group, "visibility"> | null | undefined): boolean => storedLevel(g?.visibility) === "public";
-export const memberOf = (g: Pick<Group, "members"> | null | undefined, who: { agent?: string; user?: string } | null | undefined): boolean => !!g && !!who && (g.members || []).some((m) => (who.agent && m.agent === who.agent) || (who.user && m.user === who.user));
+// Whether a person (a username) is one of the people its owner put in it. Its owner isn't listed.
+export const memberOf = (g: Pick<Group, "members"> | null | undefined, user: string | null | undefined): boolean => !!g && !!user && (g.members || []).some((m) => m.user === user);
 
 /* ---------- who did it, in words ---------- */
 
@@ -161,7 +162,7 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
         brief_at: op.brief ? now : null,
         visibility: levelOf(op.visibility),
         by: op.by || null,
-        members: (op.members || []).map((m) => ({ ...m, at: now, by: op.by?.user || null })),
+        members: (op.members || []).filter((m) => m?.user).map((m) => ({ user: m.user, at: now, by: op.by?.user || null })),
         created: now,
         updated: now,
         archived: null,
@@ -187,20 +188,22 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
     }
     case "group.member": {
       if (!g || !op.who) break;
-      const same = (m: GroupMember) => (op.who.agent && m.agent === op.who.agent) || (op.who.user && m.user === op.who.user);
-      const was = g.members.some(same);
-      if (op.remove) {
-        g.members = g.members.filter((m) => !same(m));
-        // Its posts leave with it.
-        if (op.who.agent) for (const post of postsOfGroup(state, g.id)) if (state.group_posts[post].agent === op.who.agent) leave(state, post, now, op.seq);
-      } else if (!was) g.members.push({ ...op.who, at: now, by: op.by || null });
+      if (op.who.agent) {
+        g.members = g.members.filter((m) => (m as { agent?: string }).agent !== op.who.agent);
+        break;
+      }
+      const user = op.who.user;
+      if (!user) break;
+      const was = memberOf(g, user);
+      if (op.remove) g.members = g.members.filter((m) => m.user !== user);
+      else if (!was) g.members.push({ user, at: now, by: op.by || null });
       // A person coming in or going is news for the posts in it: who reads them changed.
-      if (op.who.user && was === !!op.remove) ev(g.id, "member", op.remove ? (op.by === op.who.user ? `${op.who.user} left the group.` : `${op.by || "Its owner"} took ${op.who.user} out of the group.`) : `${op.by || "Its owner"} put ${op.who.user} in the group: they see every thread in it.`);
+      if (was === !!op.remove) ev(g.id, "member", op.remove ? (op.by === user ? `${user} left the group.` : `${op.by || "Its owner"} took ${user} out of the group.`) : `${op.by || "Its owner"} put ${user} in the group: they see every thread in it.`);
       g.updated = now;
       break;
     }
     case "group.post": {
-      // A post joins a group (`gid`), moves to another, or leaves (`gid` null). Its agent (`agent`) joins with it.
+      // A post joins a group (`gid`), moves to another, or leaves (`gid` null). `agent`: its agent.
       // `left`: the group it was in, which changes too (store.ts, recordsOfOp).
       const m = op.post ? membership(state, op.post) : null;
       if (!op.post || (op.gid && !g) || (m?.group || null) === (op.gid || null)) break;
@@ -212,7 +215,6 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
       inStep(state, op.post);
       // A thread started in the group joins it once (`launch`); taken out later, it stays out.
       if (op.launch) (state.group_launched ||= {})[op.launch] = true;
-      if (op.agent && !memberOf(g, { agent: op.agent })) g.members.push({ agent: op.agent, at: now, by: op.by?.user || null });
       // Put in by another thread's agent (ab_group_add): who did.
       ev(g.id, "joined", `${who} joined the group: "${line(op.title || "New thread", 90)}".${op.put_by ? ` ${line(op.put_by, 90)} put it in.` : ""}`, op.post);
       break;
@@ -356,10 +358,6 @@ function membership(state: State, post: string): GroupPost | null {
   if (!s?.group || !state.groups[s.group]) return null;
   return (state.group_posts[post] = { group: s.group, seen: s.group_seen || 0, agent: s.agent || null, who: byName(state, { post }), at: s.updated || null });
 }
-const postsOfGroup = (state: State, gid: string): string[] => {
-  for (const s of Object.values(state.sessions || {})) if (s.group) membership(state, s.id);
-  return Object.keys(state.group_posts).filter((post) => state.group_posts[post].group === gid);
-};
 // A store that has the post itself keeps its group on it too.
 function inStep(state: State, post: string): void {
   const s = state.sessions?.[post];
@@ -486,11 +484,11 @@ function postLine(state: GroupRead, s: Session, person: string, f: GroupReader =
 const noteLine = (state: GroupRead, n: GroupNote): string => `${byName(state, n.by)}, ${ago(n.at)}${n.for && state.sessions[n.for] ? `, for ${state.sessions[n.for].label}` : ""}: ${line(n.text, 300)}`;
 const taskLine = (state: Pick<State, "agents">, t: Task): string => `[${t.id}] ${line(t.text, 160)}${t.agent && state.agents[t.agent] ? ` (for ${state.agents[t.agent].name})` : ""}`;
 // Who's in it, the reading post's person first, then its owner when that's someone else. `f.owner`: its owner's username.
-const memberNames = (state: Pick<State, "agents">, g: Group, person: string, f: GroupReader = {}): string[] => [person, ...(f.owner && f.username && f.owner !== f.username ? [`${f.owner} (its owner)`] : []), ...g.members.map((m) => (m.agent ? state.agents[m.agent]?.name || m.agent : m.user)).filter((n) => n && n !== person && n !== f.username && n !== f.owner)];
+const memberNames = (g: Group, person: string, f: GroupReader = {}): string[] => [person, ...(f.owner && f.username && f.owner !== f.username ? [`${f.owner} (its owner)`] : []), ...g.members.map((m) => m.user).filter((n) => n && n !== person && n !== f.username && n !== f.owner)];
 // The people in it (its owner, and the ones its owner put in it), when there are any besides its owner: who reads
 // every post in it. `f.work`: whether they see its posts' steps and changes too.
 const peopleLine = (g: Group, f: GroupReader = {}): string | null => {
-  const people = g.members.filter((m) => m.user).map((m) => m.user);
+  const people = g.members.map((m) => m.user);
   if (!people.length) return null;
   return `People in it: ${[f.owner ? `${f.owner} (its owner)` : null, ...people].filter(Boolean).join(", ")}. Each of them sees every thread in it, this one too${f.work !== false ? ", its steps and changes too" : ""}: keep secrets out of it.`;
 };
@@ -510,7 +508,7 @@ export function groupBlock(state: GroupRead, post: string, f: GroupReader): stri
   const shown = others.slice(0, 8);
   const notes = notesOf(state, g.id).slice(-5);
   const files = filesOf(state, g.id);
-  const out = [`This thread is in the group "${g.name}"${f.link ? ` (${f.link})` : ""}, with ${memberNames(state, g, person, f).join(", ")}.`];
+  const out = [`This thread is in the group "${g.name}"${f.link ? ` (${f.link})` : ""}, with ${memberNames(g, person, f).join(", ")}.`];
   const people = peopleLine(g, f);
   if (people) out.push(people);
   if (groupPublic(g)) out.push(`The group is public: its owner's contacts see its brief and its files, and the threads in it that are public themselves. Keep secrets out of its files.`);
@@ -542,7 +540,7 @@ export function groupOverview(state: GroupRead, post: string, f: GroupReader): s
     .filter((x) => x.id !== post)
     .sort((a, b) => rank(state, a) - rank(state, b) || String(b.updated).localeCompare(String(a.updated)));
   const files = filesOf(state, g.id);
-  const out = [`${g.emoji} ${g.name}${f.link ? `  ${f.link}` : ""}`, `Members: ${memberNames(state, g, person, f).join(", ")}`, ...(peopleLine(g, f) ? [peopleLine(g, f)] : []), ""];
+  const out = [`${g.emoji} ${g.name}${f.link ? `  ${f.link}` : ""}`, `Members: ${memberNames(g, person, f).join(", ")}`, ...(peopleLine(g, f) ? [peopleLine(g, f)] : []), ""];
   out.push(g.brief?.trim() ? `Brief${g.brief_by?.user ? ` (from ${g.brief_by.user}, ${ago(g.brief_at)})` : ""}:\n${indent(g.brief.trim())}` : "No brief yet.", "");
   out.push(`Other threads (${others.length}):`, ...(others.length ? others.slice(0, 30).map((x) => `  ${postLine(state, x, person, f)}`) : ["  none yet"]));
   if (others.length) out.push('  Read one with ab_group_read({ thread: "<its name>" }).');

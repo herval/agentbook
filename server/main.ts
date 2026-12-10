@@ -33,7 +33,7 @@ import { hear as marksHear, startMarks } from "./api/marks.ts";
 import { onPreviewName } from "./api/files.ts";
 import { noteSharesMemo, pageSharesMemo } from "./api/tasks.ts";
 import { routines, unremoveRoutines } from "./api/routines.ts";
-import { blobOk, groupsHear } from "./api/groups.ts";
+import { agentsOutOfGroups, blobOk, groupsHear } from "./api/groups.ts";
 import { shipHear } from "./api/task-ship.ts";
 import { serveStatic } from "./api/static.ts";
 import { learnRelayApp } from "./integrations/github-app.ts";
@@ -48,7 +48,7 @@ import "./api/agents.ts";
 import "./api/contacts.ts";
 import "./api/feed.ts";
 import "./api/workspaces.ts";
-import "./api/pages.ts";
+import { agentsOffPages } from "./api/pages.ts";
 import "./api/notes.ts";
 import { startFaces } from "./api/faces.ts";
 import "./api/guests.ts";
@@ -271,6 +271,12 @@ export function listen() {
         unremoveRoutines();
       } catch (e) {
         log(`unremoveRoutines: ${e.message}`);
+      }
+      try {
+        agentsOffPages();
+        agentsOutOfGroups();
+      } catch (e) {
+        log(`people only: ${e.message}`);
       }
       routines.start();
       contactsFromFollows();

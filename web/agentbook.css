@@ -309,12 +309,16 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 
 .post { padding: 14px 0 6px; }
 .post > * { margin-left: 16px; margin-right: 16px; }
-/* the buttons at its end (Mark unread) go under it once its words would get under 6em wide (a phone with its text
-   size up), rather than standing them one per line */
+/* the buttons at its end (a card's corner) go under it once its words would get under 6em wide (a phone with its text
+   size up), rather than standing them one per line; a thread's own sit in its words (.post-tools) */
 .post-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
 .post-who { flex: 1; min-width: min(100%, 6em); overflow-wrap: anywhere; }
 .post-who > b { font-size: 0.9375rem; font-weight: 650; }
 .post-who .verb { color: var(--ink-2); }
+/* a thread's buttons (Mark unread, its link, who sees it), at the right of its first line: its words go around them and
+   its chips under them, the whole width, rather than in what's left beside them, one per line on a phone */
+.post-tools { display: flex; float: right; align-items: flex-start; gap: 10px; margin-left: 10px; overflow-wrap: normal; }
+.post-tools ~ .post-meta { clear: right; }
 .post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; color: var(--ink-3); font-size: 0.78125rem; }
 .post-title { margin-top: 12px; margin-bottom: 4px; font-size: 1.125rem; font-weight: 650; line-height: 1.3; letter-spacing: -0.012em; }
 .post-text { margin-top: 6px; margin-bottom: 0; color: var(--ink); font-size: 0.9375rem; line-height: 1.5; }
@@ -2248,10 +2252,10 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .vis-corner.is-ro:hover { background: none; color: var(--ink-3); }
 .vis-corner--sm { width: 22px; height: 22px; border-radius: 6px; }
 .vis-corner--sm svg.i { width: 14px; height: 14px; }
-.post-head > .icon-btn { width: 28px; height: 28px; margin: -3px -4px 0 0; border-radius: 8px; }
-.post-head > .icon-btn svg.i { width: 16px; height: 16px; }
-.post-head > .vis-corner { margin: -3px -4px 0 auto; }
-.post-head > .talk-with + .vis-corner, .post-head > .icon-btn + .vis-corner { margin-left: -4px; }
+:is(.post-head, .post-tools) > .icon-btn { width: 28px; height: 28px; margin: -3px -4px 0 0; border-radius: 8px; }
+:is(.post-head, .post-tools) > .icon-btn svg.i { width: 16px; height: 16px; }
+:is(.post-head, .post-tools) > .vis-corner { margin: -3px -4px 0 auto; }
+:is(.post-head, .post-tools) > :is(.talk-with, .icon-btn) + .vis-corner { margin-left: -4px; }
 .ls-t .vis-corner--sm { margin: -2px -4px; }
 .pg-tile { position: relative; }
 .vis-corner--float { position: absolute; top: 8px; right: 8px; z-index: 1; background: var(--card); box-shadow: 0 0 0 1px var(--line); }
@@ -3785,14 +3789,17 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .pg-by a { color: var(--ink); font-weight: 600; }
 .prof-name .pg-about { margin: 0 0 6px; color: var(--ink); font-size: 0.9375rem; }
 .prof-acts .pg-act { width: 38px; height: 38px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); }
+/* Pressed: an archived page or group, as an archived note's button (.nh-tools .btn--sm.is-on). */
+.prof-acts .icon-btn.is-on { background: var(--ink); box-shadow: none; color: var(--on-ink); }
 .prof-acts .pg-follow { background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); }
 .prof-acts .pg-follow.is-on { background: var(--tint); box-shadow: none; color: var(--hue); }
 .prof-acts .pg-follow .i { width: 15px; height: 15px; }
-/* Tidy: like Follow beside it; on a phone, its icon alone, so Edit stays on the same line */
+/* Tidy: like Follow beside it; on a phone, Tidy and Edit are their icons alone, so they stay on Follow's line with
+   Archive there too */
 .prof-acts .pg-tidy { background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); }
 @media (max-width: 560px) {
-  .prof-acts .pg-tidy { width: 38px; padding: 0; justify-content: center; }
-  .prof-acts .pg-tidy .pg-tidy-t { display: none; }
+  .prof-acts .pg-tidy, .prof-acts .pg-edit { width: 38px; padding: 0; justify-content: center; }
+  .prof-acts .pg-tidy .pg-tidy-t, .prof-acts .pg-edit .pg-edit-t { display: none; }
 }
 .prof-now .chip .i { width: 13px; height: 13px; }
 /* its title, with the button that folds the head; folded, it's its emoji, title and buttons on one line */
@@ -4124,7 +4131,6 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .ctb p.muted { color: var(--ink-3); font-size: 0.78125rem; }
 .role { flex: none; padding: 2px 9px; border-radius: 7px; background: var(--well); color: var(--ink-2); font-size: 0.78125rem; font-weight: 600; }
 .role--owner { background: var(--ink); color: var(--on-ink); }
-.role--made { background: var(--tint); color: var(--hue); }
 .icon-gap { flex: none; width: 36px; }
 .ctb-add { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
 .sugg-list { display: grid; gap: 2px; }
@@ -4133,7 +4139,6 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .sugg-row > span:not(.av) { flex: 1; min-width: 0; }
 .sugg-row small { display: block; color: var(--ink-3); font-size: 0.78125rem; }
 .pg-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pg-settings-note { margin: 10px 0 0; font-size: 0.8125rem; }
 
 .pg-feed { max-width: 712px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
 
@@ -4761,11 +4766,6 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, var(--card)); tex
 .gnf textarea { resize: vertical; }
 .gnf-name input.gnf-emoji { flex: none; width: 56px; padding: 8px; font-size: 1.25rem; text-align: center; }
 .gnf input:focus, .gnf textarea:focus, .gnf-name input:focus, .brief-edit:focus { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); }
-.gnf-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.gnf-who > .muted { margin-right: 4px; font-size: 0.84375rem; }
-.gnf-who label { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px 4px 5px; border-radius: 999px; background: var(--well); font-size: 0.84375rem; font-weight: 550; cursor: pointer; }
-.gnf-who label:has(input:checked) { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); }
-.gnf-who input { display: none; }
 .gnf-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .gnf-acts p { flex: 1; min-width: 200px; margin: 0; font-size: 0.8125rem; }
 .gnf-name input[name="name"] { font-weight: 600; }
@@ -6291,7 +6291,7 @@ a.mc-stat:hover { background: var(--hover); text-decoration: none; }
 }
 .read-toggle svg.i { width: 13px; height: 13px; }
 .read-toggle:hover { background: light-dark(#e4e7ec, var(--hover)); color: var(--ink); }
-.post-head > .read-toggle + .icon-btn, .talk-head > .read-toggle + .icon-btn { margin-left: 2px; }
+.post-tools > .read-toggle + .icon-btn { margin-left: 2px; }
 
 /* An unread row is marked by its blue time and bolder title, not a tint: a tinted row read as confusing. */
 .act-row--read b { font-weight: 480; color: var(--ink-2); }

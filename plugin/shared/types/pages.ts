@@ -42,11 +42,9 @@ export interface Page {
   kind?: "dashboard";
   dash?: PageDash;
 }
-// An agent or person who changes a page: the agent that made it, or an editor its owner added.
+// A person its owner added who changes a page (a username), with every agent of theirs. Its owner isn't listed.
 export interface PageContributor {
-  agent?: string;
-  user?: string;
-  role: "made" | "editor";
+  user: string;
   at?: Iso;
   // Who added them: a username.
   by?: string | null;

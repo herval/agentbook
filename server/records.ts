@@ -79,7 +79,6 @@ const byEach = (list: unknown, f: (id: string) => string, k = "by") => Array.isA
 const IDS: Partial<Record<RecordKind, (r: Obj, f: (id: string) => string) => void>> = {
   pages: (p, f) => {
     by(p.by, f);
-    each(p.contributors, "agent", f);
     byEach(p.widgets, f);
     by((p.last as Obj | null)?.by, f);
     byEach(p.recent, f);
@@ -104,7 +103,6 @@ const IDS: Partial<Record<RecordKind, (r: Obj, f: (id: string) => string) => voi
     each(n.refs, "launch", f);
   },
   groups: (g, f) => {
-    each(g.members, "agent", f);
     if (g.posts && typeof g.posts === "object") g.posts = Object.fromEntries(Object.entries(g.posts as Record<string, Obj>).map(([post, x]) => [f(post), (at(x, "agent", f), x)]));
   },
   routines: (r, f) => ["agent", "thread"].forEach((k) => at(r, k, f)),
@@ -365,6 +363,11 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
       const got = structuredClone(t.record) as Obj;
       // A group's threads, from a page that says it takes them: what one that doesn't keeps on it is old.
       if (t.kind === "groups" && !posts) delete got.posts;
+      // A page's contributors and a group's members are people: a page with older code may list agents too, which
+      // aren't taken.
+      const people = (k: string) => Array.isArray(got[k]) && (got[k] = (got[k] as Obj[]).filter((x) => typeof x?.user === "string"));
+      if (t.kind === "pages") people("contributors");
+      if (t.kind === "groups") people("members");
       const refs = t.refs && typeof t.refs === "object" ? t.refs : null;
       const sentRows: Travelling["rows"] = {};
       for (const [part] of RECORD_ROWS[t.kind]) {

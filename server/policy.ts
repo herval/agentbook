@@ -14,15 +14,16 @@
 //   prompts, to-dos, Stop, the model, posting. Others never see questions, to-dos or posts still starting.
 // - An agent's routines (what it does on a schedule) are how it's set up: only its owner sees them.
 // - Pages, groups, tasks, notes, workspaces and worktrees are a person's, and private or public, as visibility.ts says.
-// - A page (pages.ts) is private (its owner and its contributors) or public (its owner's contacts too). Only its
-//   contributors change it, and only its owner says who they are and who sees it. Others see which agent
+// - A page (pages.ts) is private (its owner and its contributors) or public (its owner's contacts too). Only the
+//   people who keep it (its owner and its contributors, people all) change it, by hand or with any agent of theirs, and
+//   only its owner says who they are and who sees it. Others see which agent
 //   and which post wrote what only for agents and posts they may see. The people who keep it (its owner and the people
 //   among its contributors) see every thread on it that's one of theirs, a private one too, with its work, as for a
 //   group or a shared task (main.ts, pageShares).
 // - A group (groups.ts) is private (its owner and the people in it) or public (its owner's contacts too). The people
 //   its owner put in it see all of it but its tasks, and every thread in it, a private
 //   one too, with its work; they edit its brief, leave notes, change its files and add their own threads; the rest is
-//   its owner's. A contact sees what a public one is: its name, brief, the members that are agents they see, and its
+//   its owner's. A contact sees what a public one is: its name, brief, the people in it, and its
 //   files (never who wrote one they may not see); and the threads in it they may see anyway, being in a public group
 //   doesn't make a thread public. Never its notes, what its threads are told, or its tasks.
 // - A task is its owner's and the people they put on it. Every thread on it shows to all
@@ -235,7 +236,7 @@ export interface GroupPublic extends Partial<Pick<GroupView, "id" | "name" | "em
   archived: Iso | null;
   by: By | null;
   brief_by: By | null;
-  members: Partial<Pick<GroupMember, "agent" | "user" | "at">>[];
+  members: Pick<GroupMember, "user" | "at">[];
   last_file: ReturnType<typeof groupFileFor> | null;
 }
 // Of a group, to others: what it is, not its notes or who's told what. Its threads they see, they count themselves.
@@ -244,8 +245,7 @@ const GROUP: (keyof GroupView)[] = ["id", "name", "emoji", "brief", "brief_at", 
 const GROUP_FILE: (keyof GroupFile)[] = ["id", "group", "path", "v", "at", "size", "deleted", "restored"];
 export const groupFileFor = (v: GroupFile, agentShown: Shown, postShown: Shown) => ({ ...pick(v, GROUP_FILE), by: knownBy(v.by, agentShown, postShown) });
 // A group (in brief, or with its files) as a viewer sees it, or null if they may not: all of it for its owner; for
-// a person in it (`person`), all of it too, but who did what only as they may know it and its agents only when
-// they see them; what it is for its owner's contacts (`contact`) when it's public and not archived.
+// a person in it (`person`), all of it too, but who did what only as they may know it; what it is for its owner's contacts (`contact`) when it's public and not archived.
 export function groupFor<G extends GroupView>(g: G, { owner, ownerName, person = false, contact = false, agentShown = () => false, postShown = () => false }: GroupWho) {
   if (owner) return { ...g, owner: ownerName, mine: true, in: true };
   if (person) {
@@ -256,7 +256,7 @@ export function groupFor<G extends GroupView>(g: G, { owner, ownerName, person =
       in: true,
       by: knownBy(g.by, agentShown, postShown),
       brief_by: knownBy(g.brief_by, agentShown, postShown),
-      members: (g.members || []).filter((m) => (m.agent ? agentShown(m.agent) : !!m.user)).map((m) => pick(m, ["agent", "user", "at"])),
+      members: (g.members || []).map((m) => pick(m, ["user", "at"])),
       last_file: g.last_file ? groupFileFor(g.last_file, agentShown, postShown) : null,
       wips: (g.wips || []).map((w) => ({ ...w, by: knownBy(w.by, agentShown, postShown) })),
       // Its pages and notes are its owner's, as its tasks are.
@@ -273,7 +273,7 @@ export function groupFor<G extends GroupView>(g: G, { owner, ownerName, person =
     archived: null,
     by: g.by?.user ? { user: g.by.user } : null,
     brief_by: g.brief_by?.user ? { user: g.brief_by.user } : null,
-    members: (g.members || []).filter((m) => (m.agent ? agentShown(m.agent) : !!m.user)).map((m) => pick(m, ["agent", "user", "at"])),
+    members: (g.members || []).map((m) => pick(m, ["user", "at"])),
     last_file: g.last_file ? groupFileFor(g.last_file, agentShown, postShown) : null,
   };
   return seen;
@@ -350,7 +350,7 @@ export interface PageSeen extends PageView {
 // may see a post, by its id, to say which post wrote what.
 export function pageFor(p: PageView, agents: Map<string, Leveled>, owner: boolean, ownerName: string, viewer: string | null, postShown: Shown = () => false, contact = false): PageSeen | null {
   if (owner) return { ...p, owner: ownerName, mine: true, can_edit: true };
-  const editor = contributes(p, { user: viewer });
+  const editor = contributes(p, viewer);
   if (!editor && (!seenAt(p.visibility, contact) || p.archived)) return null;
   const agentShown = (id: string) => contact && agentPublic(agents.get(id));
   const known = (by: By) => {
@@ -360,7 +360,7 @@ export function pageFor(p: PageView, agents: Map<string, Leveled>, owner: boolea
     if ("post" in by) out.post = by.post && postShown(by.post) ? by.post : null;
     return out;
   };
-  const out: PageSeen = { ...p, owner: ownerName, mine: false, can_edit: editor, by: known(p.by), contributors: (p.contributors || []).map((c) => (c.agent && !agentShown(c.agent) ? { ...c, agent: null } : c)) };
+  const out: PageSeen = { ...p, owner: ownerName, mine: false, can_edit: editor, by: known(p.by) };
   out.widgets = (p.widgets || []).map((w) => ({ ...w, by: known(w.by) }));
   if (p.last) out.last = { ...p.last, by: known(p.last.by) };
   if (p.recent) out.recent = p.recent.map((r) => ({ ...r, by: known(r.by) }));

@@ -184,7 +184,7 @@ export function upgrade(): number {
       n++;
     }
   };
-  each("pages", (p) => ({ post: p.by?.post, agent: p.by?.agent || p.contributors?.find((c) => c.role === "made" && c.agent)?.agent }));
+  each("pages", (p) => ({ post: p.by?.post, agent: p.by?.agent }));
   each("notes", (x) => ({ post: x.by?.post, agent: x.made || x.by?.agent }));
   each("groups", (g) => ({ post: g.by?.post, agent: g.by?.agent }));
   each("routines", (r) => ({ post: r.thread, agent: r.agent || r.by?.agent }));

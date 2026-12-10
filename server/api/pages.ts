@@ -10,7 +10,7 @@ import { everyText } from "../../plugin/shared/routines.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { Iso, Page } from "../../plugin/shared/types.ts";
-import { accounts, blobs, commit, firstAdmin, relay, state } from "../core/state.ts";
+import { accounts, blobs, commit, firstAdmin, log, relay, state } from "../core/state.ts";
 import { fail, isColor, ok, readBody, route, str } from "../core/http.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
@@ -45,12 +45,29 @@ interface PageWriteBody {
 export const pageOwner = (p: Pick<Page, "owner">) => p.owner || firstAdmin()?.id || null;
 export const pageOwnerName = (p: Page) => accounts.byId(pageOwner(p))?.username || "";
 export const pageMine = (req: Viewer, p: Page) => !!req.user && pageOwner(p) === req.user.id;
+// Whether a person keeps a page (its owner, or one of its contributors): they change it, by hand or with any agent
+// of theirs. An agent's person is its machine's.
+export const pageKeptBy = (p: Page, o: Pick<User, "id" | "username"> | null | undefined) => !!o && (pageOwner(p) === o.id || contributes(p, o.username));
+// What an agent whose person doesn't keep a page hears when it would change it.
+const notKept = (p: Page) => ({ error: `Only the people who keep "${p.title}" change it (${pageOwnerName(p) ? `@${pageOwnerName(p)}` : "its owner"} and its contributors), and your person isn't one of them: its owner adds people on its Contributors tab.`, status: 403 });
 export const pageLink = (id: string) => `${SELF_URL}/#/pages/${encodeURIComponent(id)}`;
 // A page this request may see, without answering for it.
 export const pageSeen = (req: Viewer, id: string) => {
   const p = state.pages[id];
-  return !!p && (pageMine(req, p) || contributes(p, { user: viewerName(req) }) || (seenAt(p.visibility, isContact(req, pageOwner(p))) && !p.archived));
+  return !!p && (pageMine(req, p) || contributes(p, viewerName(req)) || (seenAt(p.visibility, isContact(req, pageOwner(p))) && !p.archived));
 };
+// Pages from when agents were contributors (the one that made it, and the ones people added or started threads with
+// on it): each comes off its list, as every agent of the people who keep a page changes it now. Once, at start.
+export function agentsOffPages() {
+  let n = 0;
+  for (const p of Object.values(state.pages))
+    for (const c of [...(p.contributors || [])] as { agent?: string; user?: string }[])
+      if (c.agent && !c.user) {
+        commit({ t: "page.contributor", pid: p.id, who: { agent: c.agent }, remove: true, by: null });
+        n++;
+      }
+  if (n) log(`pages: ${n} agent${n === 1 ? "" : "s"} off the contributors of pages, which are people now`);
+}
 // The pages a person may see, by id: what a message or a prompt of theirs may name (mentions.ts).
 export const pagesSeenBy = (user: User | null) => Object.fromEntries(Object.entries(state.pages).filter(([id]) => pageSeen({ user }, id)));
 // Every machine's launches for pages, by the page's ids (`page`: one page's only).
@@ -68,7 +85,7 @@ export const threadPages = () => postPages({ launches: pageLaunches(), page_vers
 export function pageOr404(req: Viewer, res: Res, id: string, need = "see") {
   const p = state.pages[id];
   const mine = !!p && pageMine(req, p);
-  const editor = !!p && contributes(p, { user: viewerName(req) });
+  const editor = !!p && contributes(p, viewerName(req));
   if (!p || !(mine || editor || (seenAt(p.visibility, isContact(req, pageOwner(p))) && !p.archived))) return void fail(res, 404, "No such page");
   if (need === "edit" && !mine && !editor) return void fail(res, 403, "Only its contributors can change it.");
   if (need === "manage" && !mine) return void fail(res, 403, "Only its owner can do that.");
@@ -79,8 +96,8 @@ export function pageOr404(req: Viewer, res: Res, id: string, need = "see") {
 const asSeen = (req: Viewer, p: Page) => named(pageFor(p, agentsById(), pageMine(req, p), pageOwnerName(p), viewerName(req), (id) => seesPost(req, postRef(id)), isContact(req, pageOwner(p))));
 // A page as the web has it: its machine by name, as it names an agent's (core/machines.ts keeps its id on the account).
 export const named = <T extends { machine?: string | null }>(p: T | null): T | null => p && { ...p, machine: machineName(recordMachine(p)) };
-// A page an agent of a machine reaches: its person's own, ones they contribute to, and public ones of their contacts'.
-export const pageReachable = (p: Page, o: User) => pageOwner(p) === o.id || contributes(p, { user: o.username }) || seenAt(p.visibility, contactOf(o.id, pageOwner(p)));
+// A page an agent of a machine reaches: one its person keeps, and public ones of their contacts'.
+export const pageReachable = (p: Page, o: User) => pageKeptBy(p, o) || seenAt(p.visibility, contactOf(o.id, pageOwner(p)));
 
 // What a write asks for, checked and merged over the page as it is: its widgets, whole, and the rest as given.
 // It throws with what's wrong in all of its widgets at once, and says what was cut or left out of them (`notes`).
@@ -180,7 +197,7 @@ route("POST", "/api/pages/:id/live", async (req, res, { params }) => {
     asked = b.params;
   }
   const inputs = { ...filterInputs(p, b.filters), params: asked };
-  const fresh = pageMine(req, p) || contributes(p, { user: viewerName(req) });
+  const fresh = pageKeptBy(p, req.user);
   const live = Object.values(state.routines).filter((r) => r.page === p.id && !r.archived && r.schedule?.kind === "live" && r.on && r.live_v && (!widget || r.keeps.includes(widget)));
   const out = await Promise.all(live.map(async (r) => ({ id: r.id, name: r.name, every: r.schedule.everyMs, keeps: r.keeps, ...((await routines.liveRun(r.id, inputs, { fresh })) || { at: null, widgets: null }) })));
   ok(res, { routines: out });
@@ -296,34 +313,20 @@ route("POST", "/api/pages/:id/color", async (req, res, { params }) => {
   commit({ t: "page.color", pid: p.id, color: (await readBody<{ color?: string | null }>(req)).color || null });
   ok(res);
 });
-// Add a contributor (an agent of the page's owner, or a person with an account here), or take one off.
+// Add a contributor (a person with an account here, and with them every agent of theirs), or take one off.
 route("POST", "/api/pages/:id/contributors", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id, "manage");
   if (!p) return;
-  const b = await readBody<{ agent?: string; user?: string; remove?: boolean }>(req);
-  let who;
-  if (b.agent) {
-    const a = agentRef(b.agent);
-    // Its owner's agents: someone else's agent would write it as they please.
-    if (!b.remove && (!a || ownerOf(a.D)?.id !== pageOwner(p))) return fail(res, 404, "No such agent of yours.");
-    if (a && !b.remove && !writesPages(a.a.kind)) return fail(res, 400, `${a.a.name} can't write pages: it doesn't have agentbook's tools.`);
-    who = { agent: String(b.agent) };
-  } else if (b.user) {
-    const u = accounts.byUsername(b.user);
-    if (!u) return fail(res, 404, "No one with that username here.");
-    if (u.id === pageOwner(p)) return fail(res, 400, "That's its owner, who can always change it.");
-    const stranger = b.remove ? null : notContact(pageOwner(p), u);
-    if (stranger) return fail(res, 409, stranger);
-    const asked = elsewhere.ask(`page:${p.id}`, p.title, u.id, !!b.remove);
-    if (asked) return asked.error ? fail(res, asked.status || 400, asked.error) : ok(res, asked);
-    who = { user: u.username };
-  } else return fail(res, 400, "Say which agent or user.");
-  commit({ t: "page.contributor", pid: p.id, who, remove: !!b.remove, by: viewerName(req) });
-  // A person taken off takes their agents with them: they put those on it, starting threads there.
-  if (b.remove && who.user) {
-    const uid = accounts.byUsername(who.user)?.id;
-    for (const c of p.contributors || []) if (c.agent && c.role !== "made" && uid && agentRef(c.agent) && ownerOf(agentRef(c.agent).D)?.id === uid) commit({ t: "page.contributor", pid: p.id, who: { agent: c.agent }, remove: true, by: viewerName(req) });
-  }
+  const b = await readBody<{ user?: string; remove?: boolean }>(req);
+  if (!b.user) return fail(res, 400, "Say who: a page's contributors are people, and every agent of theirs changes it.");
+  const u = accounts.byUsername(str(b.user, 80).trim().replace(/^@/, ""));
+  if (!u) return fail(res, 404, "No one with that username here.");
+  if (u.id === pageOwner(p)) return fail(res, 400, "That's its owner, who can always change it.");
+  const stranger = b.remove ? null : notContact(pageOwner(p), u);
+  if (stranger) return fail(res, 409, stranger);
+  const asked = elsewhere.ask(`page:${p.id}`, p.title, u.id, !!b.remove);
+  if (asked) return asked.error ? fail(res, asked.status || 400, asked.error) : ok(res, asked);
+  commit({ t: "page.contributor", pid: p.id, who: { user: u.username }, remove: !!b.remove, by: viewerName(req) });
   ok(res);
 });
 route("POST", "/api/pages/:id/archive", async (req, res, { params }) => {
@@ -333,8 +336,7 @@ route("POST", "/api/pages/:id/archive", async (req, res, { params }) => {
   ok(res);
 });
 // Put one of your threads on the page, moving it off the one it's on, or take it off (`remove`): by hand, ahead of
-// the page it worked out (postPages), and its agent hears so with its next message (pageNewsFor). On a page of
-// yours, its agent becomes one of the page's contributors, as for a thread started there (POST /api/launch).
+// the page it worked out (postPages), and its agent hears so with its next message (pageNewsFor).
 route("POST", "/api/pages/:id/threads", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id, "edit");
   if (!p) return;
@@ -351,9 +353,7 @@ route("POST", "/api/pages/:id/threads", async (req, res, { params }) => {
     }
     return ok(res);
   }
-  if (p.archived) return fail(res, 400, `"${p.title}" is archived. Bring it back to put threads on it.`);
-  const aid = t.s.agent ? relay.idOf(t.D, t.s.agent) : null;
-  if (aid && writesPages(t.agent?.kind) && !contributes(p, { agent: aid })) commit({ t: "page.contributor", pid: p.id, who: { agent: aid }, by: viewerName(req) });
+  if (p.archived) return fail(res, 400, `"${p.title}" is archived. Unarchive it to put threads on it.`);
   if (on !== p.id) {
     commit({ t: "page.post", post: t.id, pid: p.id, was: on, by: byYou(req) });
     await tell(p.id);
@@ -371,8 +371,7 @@ export function pageNewsFor(post: string) {
   const o = ownerOf(p.D);
   const person = o?.display_name || o?.username || "The person";
   if (!m.page) return `${person} took this thread off the page "${pg.title}" (${pg.id}): it isn't one of the page's threads any more.`;
-  const aid = p.s.agent ? relay.idOf(p.D, p.s.agent) : null;
-  const edit = !!aid && contributes(pg, { agent: aid });
+  const edit = writesPages(p.agent?.kind) && pageKeptBy(pg, o);
   return `${person} put this thread on the page "${pg.title}" (${pg.id}, v${pg.version}): it's one of the page's threads now. ab_page_read reads it${edit ? `; ab_page_write with page: "${pg.id}" changes it` : "; you can't change it"}.`;
 }
 // Where a post that changes a page starts, on a machine: where its latest post there with a folder worked, or the
@@ -383,8 +382,8 @@ export function pageRoot(id: string, D: Device) {
 }
 
 // --- agents, through their machine (ab_page_list, ab_page_read, ab_page_write) ---
-// An agent reads its person's pages and the ones it may see, and changes the ones it contributes to.
-export const pageForAgent = (p: Page, agent) => ({ id: p.id, ...(p.kind ? { kind: p.kind } : {}), title: p.title, emoji: p.emoji, about: p.about, visibility: p.visibility, version: p.version, updated: p.updated, url: pageLink(p.id), can_edit: contributes(p, { agent }), archived: !!p.archived, contributors: p.contributors.map((c) => (c.agent ? agentRef(c.agent)?.a.name || c.agent : `@${c.user}`)) });
+// An agent reads the pages it may see, and changes the ones its person (`o`) keeps.
+export const pageForAgent = (p: Page, o: User) => ({ id: p.id, ...(p.kind ? { kind: p.kind } : {}), title: p.title, emoji: p.emoji, about: p.about, visibility: p.visibility, version: p.version, updated: p.updated, url: pageLink(p.id), can_edit: pageKeptBy(p, o), archived: !!p.archived, kept_by: [pageOwnerName(p), ...p.contributors.map((c) => c.user)].filter(Boolean).map((u) => `@${u}`) });
 function pageReadForAgent(D: Device, o: User, me: Asker, id: string) {
   const p = state.pages[id];
   if (!p || !pageReachable(p, o)) return { error: `No page "${id}". ab_page_list lists them.`, status: 404 };
@@ -395,8 +394,8 @@ function pageReadForAgent(D: Device, o: User, me: Asker, id: string) {
   // A tasks widget shows the person's tasks on the page: they're its items.
   const items = p.widgets.some((w) => w.type === "tasks") ? pageTaskRows(o.id, p.id, me.agent) : null;
   // A dashboard's panels are their queries (no numbers): dashboardReadForAgent adds what they answer.
-  if (p.kind === "dashboard") return { ...pageForAgent(p, me.agent), dash: p.dash, versions, panels: p.widgets.map(({ id: wid, type, title, width, stack, data, query, shape, thresholds, markers }) => ({ id: wid, type, title, width, ...(stack ? { stack } : {}), ...(query ? { query, shape, ...(thresholds ? { thresholds } : {}), ...(markers ? { markers } : {}) } : { data }) })) };
-  return { ...pageForAgent(p, me.agent), versions, widgets: p.widgets.map(({ id: wid, type, title, width, stack, data }) => ({ id: wid, type, title, width, ...(stack ? { stack } : {}), ...(keptBy[wid] ? { kept_by: keptBy[wid] } : {}), data: type === "tasks" ? { items } : data })) };
+  if (p.kind === "dashboard") return { ...pageForAgent(p, o), dash: p.dash, versions, panels: p.widgets.map(({ id: wid, type, title, width, stack, data, query, shape, thresholds, markers }) => ({ id: wid, type, title, width, ...(stack ? { stack } : {}), ...(query ? { query, shape, ...(thresholds ? { thresholds } : {}), ...(markers ? { markers } : {}) } : { data }) })) };
+  return { ...pageForAgent(p, o), versions, widgets: p.widgets.map(({ id: wid, type, title, width, stack, data }) => ({ id: wid, type, title, width, ...(stack ? { stack } : {}), ...(keptBy[wid] ? { kept_by: keptBy[wid] } : {}), data: type === "tasks" ? { items } : data })) };
 }
 // A dashboard as an agent reads it: its panels, and what each answered for the range it opens on (kept a minute or
 // so for everyone, so reading it again soon asks nothing).
@@ -419,7 +418,7 @@ function testLine(w, a) {
   const drew = w.type === "metric" ? `${d.value}${d.unit ? ` ${d.unit}` : ""}${d.change ? ` (${d.change})` : ""}${d.status ? `, ${d.status}` : ""}` : w.type === "chart" ? `${d.series?.length || 0} series of ${d.x?.length || 0} points${d.series?.length ? `: ${d.series.map((x) => x.name).slice(0, 6).join(", ")}` : ""}${d.series?.length && d.series.every((x) => x.values.every((v) => v == null)) ? " (all empty)" : ""}` : w.type === "table" ? `${d.rows?.length || 0} rows${d.rows?.[0] ? `, the first ${JSON.stringify(d.rows[0])}` : ""} (columns ${JSON.stringify(d.columns || [])})` : `${d.items?.length || 0} items${d.items?.[0] ? `, the first "${d.items[0].text}"` : ""}`;
   return `${w.id}: ${drew} (${a.ms ?? "?"} ms${a.cached ? ", kept from a moment ago" : ""})${a.notes?.length ? `. ${a.notes.join(" ")}` : ""}`;
 }
-// Make a dashboard, or change one it contributes to (dashboards-plan.md). Its panels are checked (a panel has a
+// Make a dashboard, or change one its person keeps (dashboards-plan.md). Its panels are checked (a panel has a
 // query, never numbers), and each one that's new or changed runs once, for the range it opens on and its variables'
 // defaults, as its owner's connectors answer: a write whose panels fail isn't saved (unless keep_failing), and
 // `test` runs them without saving anything.
@@ -429,7 +428,7 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
   const p = id ? state.pages[id] : null;
   if (p && !pageReachable(p, o)) return { error: `No dashboard "${id}". ab_page_list lists them.`, status: 404 };
   if (p && p.kind !== "dashboard") return { error: `"${p.title}" is a page, not a dashboard: ab_page_write changes it.`, status: 400 };
-  if (p && !contributes(p, { agent: me.agent })) return { error: `${agentRef(me.agent)?.a.name || "This agent"} isn't a contributor of "${p.title}". Its owner adds contributors on its Contributors tab.`, status: 403 };
+  if (p && !pageKeptBy(p, o)) return notKept(p);
   if (p?.archived) return { error: `"${p.title}" is archived.`, status: 400 };
   const title = str(b.title, 120).trim();
   if (!p && !title) return { error: id ? `No dashboard "${id}". Give a title to make it, or see ab_page_list.` : "A new dashboard needs a title.", status: 400 };
@@ -474,7 +473,7 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
   if (failed.length && !b.keep_failing) return { error: `Nothing was saved: ${failed.length === 1 ? "a panel" : `${failed.length} panels`} failed its test run, ${ran.view ? `for ${ran.view.range || "its range"} with ${JSON.stringify(ran.view.vars)}` : ""}:\n${lines.join("\n")}\nFix the query (ab_source discover and query help), or send keep_failing: true to save it as it is.`, status: 400 };
   const meta = { title: title || undefined, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, about: b.about != null ? str(b.about, 600) : undefined, summary: b.summary ? str(b.summary, 200) : undefined };
   if (!p) {
-    commit({ t: "page.create", pid, kind: "dashboard", dash, title, emoji: meta.emoji || "📊", about: meta.about || "", by, owner: o.id, contributors: [{ agent: me.agent, role: "made" }], widgets: panels, summary: meta.summary || "Made the dashboard" });
+    commit({ t: "page.create", pid, kind: "dashboard", dash, title, emoji: meta.emoji || "📊", about: meta.about || "", by, owner: o.id, contributors: [], widgets: panels, summary: meta.summary || "Made the dashboard" });
     dashboards.tidy(state.pages[pid]);
     return { id: pid, version: 1, created: true, url: pageLink(pid), notes, tests };
   }
@@ -533,13 +532,13 @@ export function postPage(post: string, launch, agent, o = null) {
     // Someone else's page its person contributes to: who sees it and who changes it are its owner's to say.
     owner: o && pageOwner(p) !== o.id ? pageOwnerName(p) || null : null,
     archived: !!p.archived,
-    canEdit: !!agent && contributes(p, { agent }),
+    canEdit: !!agent && pageKeptBy(p, o),
     last: p.last ? { at: p.last.at, by: versionBy(p.last.by, post, o), summary: p.last.summary } : null,
     widgets: p.widgets.map((w) => ({ id: w.id, title: w.title, what: outline(w) })),
     others: others.map((x) => ({ label: x.s.label, agent: x.agent?.name, title: titleOf(x.s), working: x.s.busy || x.s.state === "working" })),
   };
 }
-// Make a page (no `page`, or one that doesn't exist yet, with a title), or change one it contributes to.
+// Make a page (no `page`, or one that doesn't exist yet, with a title), or change one its person keeps.
 export function pageWriteForAgent(D: Device, o: User, me: Asker, b): Reply & { id?: string } {
   const by = { agent: me.agent, post: me.post };
   const p = b.page ? state.pages[str(b.page, 60)] : null;
@@ -555,11 +554,11 @@ export function pageWriteForAgent(D: Device, o: User, me: Asker, b): Reply & { i
     const { tasks, notes, ...made } = w;
     w = made;
     const pid = pageId(b.page || title, (id) => !!state.pages[id]);
-    commit({ t: "page.create", pid, title, emoji: w.emoji, about: w.about || "", color: isColor(b.color) ? b.color : null, by, owner: o.id, contributors: [{ agent: me.agent, role: "made" }], widgets: w.widgets, summary: w.summary });
+    commit({ t: "page.create", pid, title, emoji: w.emoji, about: w.about || "", color: isColor(b.color) ? b.color : null, by, owner: o.id, contributors: [], widgets: w.widgets, summary: w.summary });
     const advice = pageAdvice({ after: state.pages[pid]?.widgets || w.widgets, written: w.widgets, made: true }).lines;
     return { id: pid, version: 1, created: true, url: pageLink(pid), notes, advice, ...pageTasksFrom(o, me, pid, tasks) };
   }
-  if (!contributes(p, { agent: me.agent })) return { error: `${agentRef(me.agent)?.a.name || "This agent"} isn't a contributor of "${p.title}". Its owner adds contributors on the page's Contributors tab.`, status: 403 };
+  if (!pageKeptBy(p, o)) return notKept(p);
   if (p.archived) return { error: `"${p.title}" is archived.`, status: 400 };
   if (p.kind === "dashboard") return { error: `"${p.title}" is a dashboard: its panels hold queries, and ab_dashboard_write changes them.`, status: 400 };
   let w;

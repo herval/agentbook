@@ -21,7 +21,7 @@ A code module: export default async function (ctx) { ...; return { widgets: [{ i
     type: "object",
     properties: {
       kind: { type: "string", enum: ["code", "agent"], description: "code (the default): a module with no model. agent: a prompt an agent runs." },
-      page: { type: "string", description: "A page it's linked to, from ab_page_list (you must contribute to it): a code routine keeps its widgets; an agent routine's runs start from it. More pages go in links." },
+      page: { type: "string", description: "A page it's linked to, from ab_page_list (one you can change: your person keeps it): a code routine keeps its widgets; an agent routine's runs start from it. More pages go in links." },
       thread: { type: "string", description: "The thread its runs continue: \"this\" for yours. Each agent run is a message to it; a code run's line is posted there. Leave it out for a new thread each run." },
       links: { type: "array", description: "What else it's linked to: [{ kind: 'page' | 'thread' | 'agent', id }]. Each shows it, and each run is told about them. 'this' is your thread.", items: { type: "object", properties: { kind: { type: "string", enum: ["page", "thread", "agent"] }, id: { type: "string" } } } },
       routine: { type: "string", description: "The routine's id, to change one (ab_routine_read lists them). Leave it out to make one; the same name in the same place changes that one." },

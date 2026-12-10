@@ -79,6 +79,52 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
         <YouAvatar size="" />
       )}
       <div className="post-who">
+        {/* At the right of its first line, as a thread's (PostHead): its chips go under them, not beside them. */}
+        <div className="post-tools">
+          {gs.length ? (
+            <span className="talk-with" title={`With ${gs.map((g) => (g.label ? `${g.label} (${agentOf(g.agent).name})` : agentOf(g.agent).name)).join(", ")}`}>
+              With
+              <span className="faces">
+                {gs.map((g) => (
+                  <a href={threadHref(g.id)} className={g.effective === "needs" ? "is-asks" : undefined} key={g.id}>
+                    <Avatar agent={g.agent} size="av--sm" on={g.effective === "working" || g.effective === "starting" ? "active" : false} />
+                  </a>
+                ))}
+              </span>
+            </span>
+          ) : (
+            <span className="talk-with talk-alone">{others ? `Just @${s.owner}` : "Just you"}</span>
+          )}
+          {full && !s.archived && !s.hidden && (
+            <button
+              type="button"
+              className="read-toggle"
+              title={s.unread ? "Mark read" : "Mark unread"}
+              onClick={() => void (s.unread ? markRead(s.id, { label: s.label || s.title }) : markUnread(s.id, { label: s.label || s.title }))}
+            >
+              {s.unread ? (
+                <>
+                  <Icon name="check" />
+                  <span>Mark read</span>
+                </>
+              ) : (
+                <span>Mark unread</span>
+              )}
+            </button>
+          )}
+          {full && (
+            <button
+              className="icon-btn"
+              type="button"
+              aria-label="Copy its link"
+              title="Copy its link"
+              onClick={() => void copyShareLink("thread", s.id, { fallback: location.origin + location.pathname + threadHref(s.id) })}
+            >
+              <Icon name="link" />
+            </button>
+          )}
+          <VisCorner kind="talk" id={s.id} level={s.visibility} mine={s.mine !== false} words={privateWords(s)} />
+        </div>
         {others ? (
           <a href={personHref(s.owner)}>
             <b>@{s.owner}</b>
@@ -109,49 +155,6 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
           ) : null}
         </div>
       </div>
-      {gs.length ? (
-        <span className="talk-with" title={`With ${gs.map((g) => (g.label ? `${g.label} (${agentOf(g.agent).name})` : agentOf(g.agent).name)).join(", ")}`}>
-          With
-          <span className="faces">
-            {gs.map((g) => (
-              <a href={threadHref(g.id)} className={g.effective === "needs" ? "is-asks" : undefined} key={g.id}>
-                <Avatar agent={g.agent} size="av--sm" on={g.effective === "working" || g.effective === "starting" ? "active" : false} />
-              </a>
-            ))}
-          </span>
-        </span>
-      ) : (
-        <span className="talk-with talk-alone">{others ? `Just @${s.owner}` : "Just you"}</span>
-      )}
-      {full && !s.archived && !s.hidden && (
-        <button
-          type="button"
-          className="read-toggle"
-          title={s.unread ? "Mark read" : "Mark unread"}
-          onClick={() => void (s.unread ? markRead(s.id, { label: s.label || s.title }) : markUnread(s.id, { label: s.label || s.title }))}
-        >
-          {s.unread ? (
-            <>
-              <Icon name="check" />
-              <span>Mark read</span>
-            </>
-          ) : (
-            <span>Mark unread</span>
-          )}
-        </button>
-      )}
-      {full && (
-        <button
-          className="icon-btn"
-          type="button"
-          aria-label="Copy its link"
-          title="Copy its link"
-          onClick={() => void copyShareLink("thread", s.id, { fallback: location.origin + location.pathname + threadHref(s.id) })}
-        >
-          <Icon name="link" />
-        </button>
-      )}
-      <VisCorner kind="talk" id={s.id} level={s.visibility} mine={s.mine !== false} words={privateWords(s)} />
     </header>
   );
 }

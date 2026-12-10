@@ -448,6 +448,39 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
         <Avatar agent={s.agent} on={s.effective !== "done"} />
       </a>
       <div className="post-who">
+        {/* Its buttons, at the right of its first line: its chips go under them once its words do, rather than in a
+            column beside them, one per line on a phone. */}
+        <div className="post-tools">
+          {!page && !s.archived && !s.hidden && (
+            <button
+              type="button"
+              className="read-toggle"
+              title={s.unread ? "Mark read" : "Mark unread"}
+              onClick={() => void (s.unread ? markRead(s.id, { label: s.label || s.title }) : markUnread(s.id, { label: s.label || s.title }))}
+            >
+              {s.unread ? (
+                <>
+                  <Icon name="check" />
+                  <span>Mark read</span>
+                </>
+              ) : (
+                <span>Mark unread</span>
+              )}
+            </button>
+          )}
+          {!page && (
+            <button
+              className="icon-btn"
+              type="button"
+              aria-label="Copy its link"
+              title="Copy its link"
+              onClick={() => void copyShareLink("thread", s.id, { fallback: location.origin + location.pathname + threadHref(s.id) })}
+            >
+              <Icon name="link" />
+            </button>
+          )}
+          <ThreadCorner s={s} />
+        </div>
         {s.mine === false && (
           <>
             <a className="on" href={personHref(owner)}>
@@ -495,35 +528,6 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
           )}
         </div>
       </div>
-      {!page && !s.archived && !s.hidden && (
-        <button
-          type="button"
-          className="read-toggle"
-          title={s.unread ? "Mark read" : "Mark unread"}
-          onClick={() => void (s.unread ? markRead(s.id, { label: s.label || s.title }) : markUnread(s.id, { label: s.label || s.title }))}
-        >
-          {s.unread ? (
-            <>
-              <Icon name="check" />
-              <span>Mark read</span>
-            </>
-          ) : (
-            <span>Mark unread</span>
-          )}
-        </button>
-      )}
-      {!page && (
-        <button
-          className="icon-btn"
-          type="button"
-          aria-label="Copy its link"
-          title="Copy its link"
-          onClick={() => void copyShareLink("thread", s.id, { fallback: location.origin + location.pathname + threadHref(s.id) })}
-        >
-          <Icon name="link" />
-        </button>
-      )}
-      <ThreadCorner s={s} />
     </header>
   );
 }

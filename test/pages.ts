@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Pages: an agent makes one and keeps it up to date, every change is a version, an older one can be restored,
-// only contributors change it, and only its owner says who they are and who sees it. Pages and their versions
+// only the people who keep it (its owner and its contributors, people all) change it, by hand or with any agent of
+// theirs, and only its owner says who they are and who sees it. Pages and their versions
 // survive a restart. Run: node test/pages.ts
 
 import fs from "node:fs";
@@ -206,7 +207,7 @@ try {
   check(made.status === 200 && made.created && made.id === "reliability-platform" && made.version === 1 && /#\/pages\/reliability-platform$/.test(made.url), "an agent makes a page: its id comes from its title, and it's v1");
   const id = made.id;
   let page = (await stateOf(owner.get)).pages.find((p) => p.id === id);
-  check(page && page.visibility === "private" && page.mine && page.can_edit && page.widgets.length === 2 && page.contributors.some((c) => c.agent === "claude" && c.role === "made"), "its owner sees it, private, with the agent that made it as a contributor");
+  check(page && page.visibility === "private" && page.mine && page.can_edit && page.widgets.length === 2 && page.contributors.length === 0 && page.by.agent === "claude", "its owner sees it, private, made by the agent, with no contributors: it's its owner's");
   check(!(await stateOf(alice.get)).pages.some((p) => p.id === id) && (await alice.get(`/api/pages/${id}`)).status === 404, "someone else doesn't see a private page");
   check((await nobody.get(`/api/pages/${id}`)).status === 401, "signed out sees nothing");
   const again = await claude.post("/pages", { title: "Reliability: platform" });
@@ -235,13 +236,11 @@ try {
   const att2 = await claude.post("/attachments", { key: "slo", type: "table", data: { columns: ["Service", "SLO"], rows: [{ Service: "api", SLO: "99.9%" }], extra: 1 } });
   check(att2.status === 200 && att2.notes?.length === 1 && /left out data\.extra/.test(att2.notes[0]), "and what was left out of it comes back");
 
-  // ---------- only contributors change it ----------
-  const refused = await codex.post("/pages", { page: id, widgets: [{ id: "graf", type: "link", title: "Grafana", data: { url: "https://grafana.example" } }] });
-  check(refused.status === 403 && /isn't a contributor/.test(refused.error), "an agent that isn't a contributor can't change it");
-  check((await alice.post(`/api/pages/${id}/contributors`, { agent: "codex" })).status === 404, "only its owner adds contributors (someone else can't even see it)");
-  check((await owner.post(`/api/pages/${id}/contributors`, { agent: "codex" })).status === 200, "its owner adds an agent as a contributor");
+  // ---------- every agent of its owner changes it ----------
+  check((await alice.post(`/api/pages/${id}/contributors`, { user: "oscar" })).status === 404, "only its owner adds contributors (someone else can't even see it)");
+  check((await owner.post(`/api/pages/${id}/contributors`, { agent: "codex" })).status === 400, "and they're people: an agent isn't added");
   const v3 = await codex.post("/pages", { page: id, remove: ["slo"], widgets: [{ id: "graf", type: "link", title: "Grafana", data: { url: "https://grafana.example" } }] });
-  check(v3.status === 200 && v3.version === 3, "a contributor agent changes it");
+  check(v3.status === 200 && v3.version === 3, "another agent of its owner changes it, without being added");
 
   // ---------- versions, and restoring one ----------
   let detail = await owner.get(`/api/pages/${id}`);
@@ -276,8 +275,8 @@ try {
   check(byHand.status === 200 && byHand.version === 5, "a person who contributes changes it by hand");
   page = (await stateOf(owner.get)).pages.find((p) => p.id === id);
   check(page.widgets[0].id === "n" && page.last.hand && page.last.by.user === "alice", "their version is by hand, by them, in the order they gave");
-  check((await alice.post(`/api/pages/${id}/contributors`, { agent: "claude", remove: true })).status === 403, "a contributor still can't say who else is one");
-  check((await owner.post(`/api/pages/${id}/contributors`, { agent: "claude", remove: true })).status === 200 && (await stateOf(owner.get)).pages.find((p) => p.id === id).contributors.some((c) => c.agent === "claude"), "the agent that made it stays a contributor");
+  check((await alice.post(`/api/pages/${id}/contributors`, { user: "alice", remove: true })).status === 403, "a contributor still can't say who else is one");
+  check((await stateOf(owner.get)).pages.find((p) => p.id === id).contributors.map((c) => c.user).join() === "alice", "its contributors are its people: alice");
 
   // ---------- following: each person's own, and what puts a page on their feed ----------
   check((await followedBy(owner)) === true && (await followedBy(alice)) === true, "its owner follows it from the start, and so does a person who contributes to it");
@@ -337,7 +336,7 @@ try {
   // ---------- a launch for a page ----------
   const launched = await owner.post("/api/launch", { prompt: "Add an error budget chart", agent: "codex", page: blank.id });
   check(launched.status === 200 || launched.status === 500, "a post can be started for a page");
-  check((await stateOf(owner.get)).pages.find((p) => p.id === blank.id).contributors.some((c) => c.agent === "codex"), "and the agent it's for becomes a contributor");
+  check((await stateOf(owner.get)).pages.find((p) => p.id === blank.id).contributors.length === 0, "and its agent isn't added as a contributor: it's its owner's");
 
   // ---------- a post written from a page knows the page, and keeps knowing it when it's written on again ----------
   fs.writeFileSync(path.join(FAKE, "next.txt"), "sess-page");
@@ -346,7 +345,7 @@ try {
   const kite = agent("box-3");
   const ctx = (await kite.get("/context")).text || "";
   check(fromPage.status === 200 && /oscar started this thread from the page "Reliability: platform" \(reliability-platform, http/.test(ctx), "a post written from a page is told which page \"this\" is");
-  check(/Its widgets, by id: n \(/.test(ctx) && /p95 \("p95 latency", a number, 388 ms\)/.test(ctx) && /last changed just now by @alice, by hand: "Added Notes"/.test(ctx) && /Also open on it: Claude osprey, "New thread"/.test(ctx) && /You contribute to it/.test(ctx), "and what's on it, who changed it last, the other posts on it, and that it can change it");
+  check(/Its widgets, by id: n \(/.test(ctx) && /p95 \("p95 latency", a number, 388 ms\)/.test(ctx) && /last changed just now by @alice, by hand: "Added Notes"/.test(ctx) && /Also open on it: Claude osprey, "New thread"/.test(ctx) && /keeps it, so you can change it/.test(ctx), "and what's on it, who changed it last, the other posts on it, and that it can change it");
   check(/may be a question about it rather than a change/.test(ctx), "and that what it was asked may be a question, not a change");
   check((await owner.get(`/api/pages/${id}`)).posts.find((x) => x.post === "sess-page")?.versions === 0, "a thread started from a page is among its threads, though it changed nothing");
   await req("POST", "/api/hello", { body: { proc: "box-9", label: "wren", agent: "Claude", session_id: "sess-none", cwd: project } });
@@ -527,6 +526,9 @@ try {
   delete onePage.pages;
   db.prepare("update tasks set data = ? where scope = 'server' and id = ?").run(JSON.stringify({ ...onePage, page: lid }), indexNow.id);
   db.prepare("update tasks set data = ? where scope = 'server' and id = ?").run(JSON.stringify({ ...JSON.parse(oldRow.data), text: "Submit the three listings to Product Hunt, Hacker News and the indie hackers forum, each with its own copy" }), listings.id);
+  // A page from when agents were contributors: the one that made it, and one added.
+  const pageRow = db.prepare("select data from pages where scope = 'server' and id = ?").get(id) as { data: string };
+  db.prepare("update pages set data = ? where scope = 'server' and id = ?").run(JSON.stringify({ ...JSON.parse(pageRow.data), contributors: [{ agent: "claude", role: "made" }, { agent: "codex", role: "editor" }, { user: "alice", role: "editor", by: "oscar" }] }), id);
   db.close();
   await start();
   const migrated = (await stateOf(owner.get)).tasks.find((t) => t.id === listings.id);
@@ -535,7 +537,8 @@ try {
   check(migrated.text === "Submit the three listings to Product Hunt, Hacker News and the indie hackers…" && migrated.note === "…forum, each with its own copy\n\n10 min of copy-paste", "a long task from before titles gets one once the server starts, the rest on top of its note");
   check((await feedOf(owner, "archived")).includes(`page:${card.id}`) && !(await feedOf(owner)).includes(`page:${card.id}`), "an archived update stays archived over a restart");
   const back = await owner.get(`/api/pages/${id}`);
-  check(back.version === 5 && back.history.length === 5 && back.widgets[0].id === "n" && back.contributors.some((c) => c.agent === "codex"), "pages, their versions and contributors survive a restart");
+  check(back.version === 5 && back.history.length === 5 && back.widgets[0].id === "n", "pages and their versions survive a restart");
+  check(back.contributors.map((c) => c.user || `agent:${c.agent}`).join() === "alice", `the agents from when agents were contributors come off it as the server starts, its people stay (${JSON.stringify(back.contributors)})`);
   check((await stateOf(owner.get)).pages.find((p) => p.id === id)?.followed === false, "and so does unfollowing one");
   check((await stateOf(owner.get)).tasks.filter((t) => onPg(t, "launch")).length === 5 && (await stateOf(owner.get)).tasks.find((t) => t.text === "Trim the meta descriptions")?.note, "and so do a page's tasks, with their notes");
   const after = await claude.post("/pages", { page: id, widgets: [{ id: "p95", data: { value: 377 } }] });
