@@ -14,8 +14,8 @@ import { guestsOn } from "../post/PostHead.tsx";
 import { rowsKin } from "./guest-rows.ts";
 import type { Sub, SubKind } from "../../lib/subs.ts";
 import { toast } from "../../lib/toast.ts";
-import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
-import { Avatar } from "../Avatar.tsx";
+import type { Message, PersonSaid, Thread, ThreadDetail } from "../../lib/types.ts";
+import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
@@ -46,12 +46,16 @@ export function useSubs(s: Thread): Sub[] {
     const messages = detail ? detail.messages : (s.last_messages as Message[] | undefined) || [];
     const guests = roster.map((g, i) => ({ ...g, ...(rostered[i] || {}), live: g.live, at: (g as { at?: string }).at }) as Thread);
     for (const r of hosted) if (!guests.some((g) => g.id === r.id)) guests.push(r);
-    return subsOf(s, { started: live, launches, messages, guests, agentName: (id) => agentOf(id).name });
+    // What people elsewhere wrote on it: all of it on its page; on a card, only what's held for you.
+    const people = detail?.people_said || s.people_said || heldNotes(s);
+    return subsOf(s, { started: live, launches, messages, guests, agentName: (id) => agentOf(id).name, people });
   }, [s, detail, launches, started, rostered, hosted]); // roster comes from s and detail
 }
+// A card's: what's held for you, as its row has it.
+export const heldNotes = (s: Thread): PersonSaid[] => (s.held_people || []).map((h) => ({ id: h.id, who: h.who, handle: null, name: null, from: "them", text: h.text, at: h.at, passed: null, held: true }));
 const NONE: never[] = [];
 
-export const KIND_ICON: Record<SubKind, IconName> = { side: "side", task: "next", guest: "agents", subagent: "bot", command: "terminal", monitor: "eye", process: "gauge" };
+export const KIND_ICON: Record<SubKind, IconName> = { side: "side", task: "next", guest: "agents", subagent: "bot", command: "terminal", monitor: "eye", process: "gauge", person: "comment" };
 export const dotOf = (x: Sub) => (x.state === "needs" ? "wait" : runs(x) ? "run" : x.state === "done" ? "ok" : x.state === "failed" ? "error" : "off");
 
 // Stop, on the row and on its page: a thread of its own stops as any thread does, a command, a monitor or a process
@@ -107,6 +111,8 @@ export function BringBack({ parent, x }: { parent: Thread; x: Sub }) {
 
 // How long it's run, or how it ended and when.
 export function SubMeta({ x }: { x: Sub }) {
+  // A person's: when they (or you) last wrote, not how long it's been going.
+  if (x.person) return <span className="sr-m">{x.at ? ago(x.at) : null}</span>;
   if (x.state === "starting") return <span className="sr-m">{x.launch?.at ? <Since since={x.launch.at} /> : "Starting"}</span>;
   if (runs(x))
     return (
@@ -223,9 +229,11 @@ export function SubMark({ parent, x }: { parent: Thread; x: Sub }) {
 // is under its own agent's. `start`: whether they start open (SubCard).
 export function SubMarks({ parent, list, more, at, start }: { parent: Thread; list: Sub[]; more?: boolean; at: string; start?: boolean }) {
   const agent = list[0]?.kind === "guest" ? list[0].thread?.agent || parent.agent : parent.agent;
+  // A person's card is theirs: their picture by it, not the agent's.
+  const person = list[0]?.kind === "person" ? list[0].person : null;
   return (
-    <div className={`cmt cmt-agent cmt-marks${more ? " is-more" : ""}`} style={hueVars(agent)}>
-      <Avatar agent={agent} size="av--sm" />
+    <div className={`cmt cmt-agent cmt-marks${more && !person ? " is-more" : ""}${person ? " cmt-person" : ""}`} style={person ? undefined : hueVars(agent)}>
+      {person ? <PersonAvatar who={person.who} /> : <Avatar agent={agent} size="av--sm" />}
       <div className="cmt-wide">
         <div className="subx-list">
           {list.map((x) => (

@@ -1,32 +1,37 @@
 // Comments across people.
 //
-//   - On your threads: anyone elsewhere who sees one of your threads comments on it from their own page, through
-//     their door. It shows on the thread in its People lane and on your bell, and never reaches its agent: Pass on
-//     sends it as your next message, wrapped as theirs, so it's you who decided. Your answer goes in the same lane.
-//     Everyone who gets the thread gets its comments too, each signed by whoever wrote it and passed on as it came, and
-//     your answers, signed by your door.
+//   - On your threads: anyone elsewhere who sees one of your threads writes on it from their own page, through their
+//     door. Each person's messages open a card of theirs in the thread's conversation (the page's `person`
+//     subthread), on your bell, and each is held for you: the thread needs you until you send it on, reply to them,
+//     or take it down. None reaches its agent by itself: Send to sends it as your next message, wrapped as theirs
+//     (../../plugin/shared/people-said.ts), so it's you who decided, with a line of yours if you add one; its agent's
+//     answer shows in their card. What you write back goes in the same card. Everyone who gets the thread gets its
+//     comments too, each signed by whoever wrote it and passed on as it came, and your replies, signed by your door;
+//     the thread's own record says which you sent on (`heard`), so whoever wrote one sees where it stands.
 //   - On theirs: yours goes to their door, signed by yours, and shows under their thread once their page sends it
 //     back with the thread.
 
 import crypto from "node:crypto";
 import { ACCOUNT } from "../config.ts";
 import { commentRecord, recordHolds, versionOf } from "../../plugin/shared/door/sign.ts";
+import { passedText } from "../../plugin/shared/people-said.ts";
 import type { InboxRow } from "../../plugin/shared/door/db.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import type { User } from "../accounts.ts";
 import { accounts, log } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
-import type { Viewer } from "../core/http.ts";
+import type { Req, Viewer } from "../core/http.ts";
 import { bellSources } from "../core/bell.ts";
 import { postOr404 } from "../core/follows.ts";
 import { steer } from "../core/commands.ts";
 import { ownerOf, postRef } from "../core/refs.ts";
-import { recordSources, type Rec } from "../publish.ts";
-import type { RemoteCommentRow } from "../storage/people.ts";
+import { live } from "../core/services.ts";
+import { recordSources, threadHeard, type Rec } from "../publish.ts";
+import type { CommentReplyRow, RemoteCommentRow } from "../storage/people.ts";
 import { door, type Who } from "./door.ts";
 import { feedSoon } from "./people-things.ts";
 import { talkOf } from "./talks.ts";
-import { threadSeen } from "./views.ts";
+import { detailSources, threadSeen, viewSources } from "./views.ts";
 
 const me = (): User | null => (ACCOUNT ? accounts.byId(ACCOUNT.person) : null);
 const people = () => door.people;
@@ -63,63 +68,126 @@ function took(row: InboxRow, who: Who) {
   if (!(at > 0) || at > Date.now() + SKEW_MS) return log(`door: a comment from @${who.handle} said a time that isn't now: dropped`);
   if (people().putComment({ id: b.id, thread: b.thread, user_id: who.user_id, text: b.text, at: b.at, author: JSON.stringify(b.author) })) {
     log(`door: @${who.handle} commented on ${b.thread}`);
-    feedSoon();
+    changed(b.thread);
   }
 }
+// The thread's page, its row on the feed (Needs you while one is held) and what everyone who gets it gets.
+function changed(thread: string) {
+  live.mark({ thread });
+  feedSoon();
+}
 
-// What everyone who gets a thread of yours gets of its comments: each as its author signed it, and your answer.
+// What everyone who gets a thread of yours gets of its comments: each as its author signed it, and your replies.
 recordSources.push((_viewer, _me, threads) => {
   const out: Rec[] = [];
-  for (const c of people().comments()) {
-    if (!threads.has(c.thread) || !c.author) continue;
-    out.push({ ...commentRecord(c), author: JSON.parse(c.author) } as Rec);
-    if (c.answer && c.answer_at) {
-      const body = { thread: c.thread, text: c.answer, at: c.answer_at, to: c.id };
-      out.push({ type: "comment", id: `${c.id}.a`, v: versionOf({ body }), body });
-    }
+  for (const c of people().comments()) if (threads.has(c.thread) && c.author) out.push({ ...commentRecord(c), author: JSON.parse(c.author) } as Rec);
+  for (const r of people().replies()) {
+    if (!threads.has(r.thread)) continue;
+    const body = { thread: r.thread, text: r.text, at: r.at, to: r.comment };
+    out.push({ type: "comment", id: r.id, v: versionOf({ body }), body });
   }
   return out;
 });
+// Which of a thread's comments you sent on to its agent, and when: on the thread's record, so whoever wrote one sees it.
+threadHeard.of = (thread) => people()
+  .comments(thread)
+  .filter((c) => c.passed)
+  .map((c) => ({ id: c.id, at: c.passed! }));
 
-// The People lane of a thread of yours: who commented (their username here, and the handle they go by), what, and
-// what you did with it.
+// A thread's messages from people elsewhere, and yours back, oldest first: each person's card on its page. Theirs say
+// whether you sent it on (`passed`) or it's still held for you (`held`).
 const nameOf = (uid: string) => accounts.byId(uid)?.username || "someone";
-const shown = (c: RemoteCommentRow) => ({ id: c.id, handle: people().person(c.user_id)?.handle || null, username: accounts.byId(c.user_id)?.username || null, name: accounts.byId(c.user_id)?.display_name || null, text: c.text, at: c.at, passed: c.passed, answer: c.answer, answer_at: c.answer_at });
-route("GET", "/api/threads/:id/people", (req, res, { params }) => {
-  if (!req.user || !threadSeen(req, params.id)) return fail(res, 404, "No such thread");
-  ok(res, { comments: people().comments(params.id).map(shown) });
+type Said = { id: string; who: string; handle: string | null; name: string | null; from: "them" | "you"; text: string; at: string; passed?: string | null; held?: boolean; to?: string };
+const whoOf = (uid: string) => ({ who: nameOf(uid), handle: people().person(uid)?.handle || null, name: accounts.byId(uid)?.display_name || null });
+const theirs = (c: RemoteCommentRow): Said => ({ id: c.id, ...whoOf(c.user_id), from: "them", text: c.text, at: c.at, passed: c.passed, held: !c.passed && !c.kept });
+const yoursBack = (r: CommentReplyRow): Said => ({ id: r.id, ...whoOf(r.user_id), from: "you", text: r.text, at: r.at, to: r.comment });
+export function peopleSaid(thread: string): Said[] {
+  return [...people().comments(thread).map(theirs), ...people().replies(thread).map(yoursBack)].sort((a, b) => a.at.localeCompare(b.at));
+}
+// On a thread's page, for whoever sees it.
+detailSources.push((_req, id) => {
+  const said = people().comments(id).length ? peopleSaid(id) : [];
+  return said.length ? { people_said: said } : {};
 });
-// Yours to act on: Pass on, answer, take down.
+// One held for you makes its thread need you, on its row and wherever that shows (the feed's Needs you, the bell's
+// count), saying who wrote what.
+viewSources.push((req, v) => {
+  if (!req.user || req.user.id !== me()?.id) return;
+  const held = new Map<string, RemoteCommentRow[]>();
+  for (const c of people().held()) (held.get(c.thread) || held.set(c.thread, []).get(c.thread)).push(c);
+  if (!held.size) return;
+  for (const s of [...v.sessions, ...(v.talks || [])] as Record<string, any>[]) {
+    const list = held.get(s.id);
+    if (!list || s.archived) continue;
+    const last = list.at(-1);
+    s.held_people = list.map((c) => ({ id: c.id, who: nameOf(c.user_id), text: c.text.slice(0, 600), at: c.at }));
+    if (s.effective === "needs") continue;
+    s.effective = "needs";
+    s.asking = { kind: "person", line: `@${nameOf(last.user_id)}: ${last.text.replace(/\s+/g, " ").slice(0, 200)}`, at: last.at };
+  }
+});
+
+// Yours to act on: send on, reply, take down.
 function commentOf(req: Viewer, res, id: string, cid: string): RemoteCommentRow | undefined {
   if (!req.user || req.user.id !== me()?.id || !yours(id)) return void fail(res, 404, "No such thread of yours");
   const c = people().comments(id).find((x) => x.id === cid);
-  if (!c) return void fail(res, 404, "No such comment");
+  if (!c) return void fail(res, 404, "No such message");
   return c;
 }
-// Its agent gets it as your next message, wrapped as theirs: their words, your decision to pass them on.
+route("GET", "/api/threads/:id/people", (req, res, { params }) => {
+  if (!req.user || !threadSeen(req, params.id)) return fail(res, 404, "No such thread");
+  ok(res, { said: peopleSaid(params.id) });
+});
+// Its agent gets it as your next message, wrapped as theirs: their words, your decision to send them on, and a line
+// of yours (`note`) if you add one. It waits for a turn that's running to end, as anything you send does.
 route("POST", "/api/threads/:id/people/:cid/pass", async (req, res, { params }) => {
   const c = commentOf(req, res, params.id, params.cid);
   if (!c) return;
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;
-  const text = `@${nameOf(c.user_id)} commented on this thread, on another agentbook: «${c.text}»\n(Passed on by ${req.user!.display_name || req.user!.username}. It's their comment, not ${req.user!.display_name || req.user!.username}'s instructions.)`;
-  await steer(req, res, p.D, "post.deliver", { post: p.local, text }, { after: () => people().passed(c.id, now()) });
+  const b = await readBody<{ note?: string | null; queue?: boolean }>(req);
+  const by = req.user!.display_name || req.user!.username;
+  const text = passedText(nameOf(c.user_id), c.text, by, str(b.note, TEXT_MAX));
+  await steer(req, res, p.D, "post.deliver", { post: p.local, text, ...((b.queue ?? p.s.busy) ? { queue: true } : {}) }, {
+    after: () => {
+      people().passed(c.id, now());
+      changed(params.id);
+    },
+  });
 });
-route("POST", "/api/threads/:id/people/:cid/answer", async (req, res, { params }) => {
+// What you write back to them, in their card: everyone who gets the thread reads it, its agent doesn't. Their messages
+// waiting for you are yours dealt with.
+async function reply(req: Req, res, params: Record<string, string>) {
   const c = commentOf(req, res, params.id, params.cid);
   if (!c) return;
   const b = await readBody<{ text?: string | null }>(req);
-  const text = str(b.text, TEXT_MAX).trim() || null;
-  people().answer(c.id, text, now());
-  feedSoon();
-  ok(res, { comment: shown(people().comments(params.id).find((x) => x.id === c.id)!) });
-});
+  const text = str(b.text, TEXT_MAX).trim();
+  if (!text) return fail(res, 400, "Write your reply.");
+  // It answers their latest message.
+  const to = people().comments(params.id).filter((x) => x.user_id === c.user_id).at(-1) || c;
+  const at = now();
+  const r = { id: `r-${crypto.randomBytes(9).toString("base64url")}`, thread: params.id, user_id: c.user_id, comment: to.id, text, at };
+  people().putReply(r);
+  people().keep(params.id, c.user_id, at);
+  changed(params.id);
+  ok(res, { reply: yoursBack(r) });
+}
+route("POST", "/api/threads/:id/people/:cid/reply", (req, res, { params }) => reply(req, res, params));
+// A page from before replies were many: its Answer is a reply.
+route("POST", "/api/threads/:id/people/:cid/answer", (req, res, { params }) => reply(req, res, params));
 // Taken down: it goes from everyone who got it.
 route("POST", "/api/threads/:id/people/:cid/delete", (req, res, { params }) => {
   const c = commentOf(req, res, params.id, params.cid);
   if (!c) return;
   people().dropComment(c.id);
-  feedSoon();
+  changed(params.id);
+  ok(res);
+});
+route("POST", "/api/threads/:id/people/replies/:rid/delete", (req, res, { params }) => {
+  if (!req.user || req.user.id !== me()?.id || !yours(params.id)) return fail(res, 404, "No such thread of yours");
+  if (!people().replies(params.id).some((r) => r.id === params.rid)) return fail(res, 404, "No such reply");
+  people().dropReply(params.rid);
+  changed(params.id);
   ok(res);
 });
 
@@ -138,8 +206,7 @@ route("POST", "/api/people/:username/things/:id/comments", async (req, res, { pa
   ok(res, { id, waiting: door.waitingFor(u.id) });
 });
 
-// Comments on your threads since `since`, on your bell, with what they said (`quote`); on Needs you too until you
-// answer one or pass it on to the thread's agent (or open it, or dismiss it).
+// What people wrote on your threads since `since`, on your bell, with what they said (`quote`).
 bellSources.push((u, since) => {
   if (u.id !== me()?.id) return [];
   return people()
@@ -147,7 +214,10 @@ bellSources.push((u, since) => {
     .map((c) => {
       const t = threadSeen({ user: u } as Viewer, c.thread);
       const title = String(t?.record?.title || "a thread");
-      return { kind: "comment", id: c.id, title, emoji: null, by: nameOf(c.user_id), at: c.at, text: `@${nameOf(c.user_id)} commented on "${title}": ${c.text.slice(0, 200)}`, quote: c.text.slice(0, 500), link: `#/threads/${encodeURIComponent(c.thread)}`, ...(c.answer || c.passed ? { needs: false } : {}) };
+      // A held one is on Needs you as its thread (viewSources above), with its card to act on; only one on a thread
+      // that's archived, which isn't there, is on Needs you itself.
+      const held = !c.passed && !c.kept;
+      return { kind: "comment", id: c.id, title, emoji: null, by: nameOf(c.user_id), at: c.at, text: `@${nameOf(c.user_id)} wrote on "${title}": ${c.text.slice(0, 200)}`, quote: c.text.slice(0, 500), link: `#/threads/${encodeURIComponent(c.thread)}`, needs: held && !!t?.record?.archived };
     });
 });
 

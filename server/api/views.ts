@@ -137,7 +137,7 @@ interface MachineRow {
 }
 // The page as one person sees it (viewForReq): every machine's part they may see, with the page's ids, and theirs:
 // "this machine" (`machine`), the bell, their groups, threads, notes, workspaces, tasks, connectors and the rest.
-interface View {
+export interface View {
   seq: number;
   agents: AgentRow[];
   sessions: ThreadRow[];
@@ -369,6 +369,7 @@ export function viewForReq(req: Viewer): View {
   for (const g of v.groups) if (!g.mine) g.posts = v.sessions.filter((s) => s.group === g.id).length;
   // Threads people started themselves: theirs, and others' public ones, shaped as threads.
   v.talks = req.user ? Object.values(state.talks || {}).filter((t) => talkSeen(req, t)).map((t) => ({ ...talkRecord(req, t), pinned: pins.has(t.id), pinned_at: pins.get(t.id) || null })) : [];
+  for (const fn of viewSources) fn(req, v);
   // A thread that's a guest in another (guests.ts): link its card back to its host when the viewer may see that host.
   const seenHosts = new Set([...v.sessions.map((x) => x.id), ...v.talks.map((t) => t.id)]);
   for (const g of Object.values(state.thread_guests || {})) {
@@ -628,6 +629,11 @@ export function liveHeard(D: Device, op, info) {
   else if (op.t === "post.changes") live.mark({ thread, changes: op.scope });
   else live.mark({ thread });
 }
+// More of a thread's page from parts that keep their own (./people-comments.ts: what people elsewhere wrote on it),
+// and more of every row of the view (a thread that needs you for what they wrote).
+export const detailSources: ((req: Viewer, id: string) => Record<string, unknown>)[] = [];
+export const viewSources: ((req: Viewer, v: View) => void)[] = [];
+const moreOf = (req: Viewer, id: string) => Object.assign({}, ...detailSources.map((fn) => fn(req, id)));
 // A thread on its own page, as a request's person sees it: { p, mine, detail } with every message, or null when
 // they may not see it.
 export function threadDetail(req: Viewer, id: string) {
@@ -650,7 +656,7 @@ export function threadDetail(req: Viewer, id: string) {
   const pinnedAt = req.user ? accounts.pins(req.user.id).get(p.id) || null : null;
   const names = namesFor(req, [d]);
   if (names) d.title = titleNamed(d.title, ...names);
-  const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { people: threadPeopleRows(p.id) } : {}) };
+  const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { people: threadPeopleRows(p.id) } : {}), ...moreOf(req, p.id) };
   return { p, mine, detail };
 }
 // The code blocks of a thread's messages that were run (post.run), each as its latest run went: as its machine kept
@@ -694,7 +700,7 @@ export function threadSeen(req: Viewer, id: string): ThreadSnapshot | null {
     const questions = talkQuestions(req, tk);
     const messages = talkConversation(req, tk);
     const unread = unreadForThread(req, { ...record, last_messages: messages.slice(-6) }, questions);
-    return { record: { ...record, ...(unread || {}), pinned: !!pinnedAt, pinned_at: pinnedAt, questions, files: guestFiles(req, messages) }, messages, live: null, runs: null, work: false };
+    return { record: { ...record, ...(unread || {}), pinned: !!pinnedAt, pinned_at: pinnedAt, questions, files: guestFiles(req, messages), ...moreOf(req, tk.id) }, messages, live: null, runs: null, work: false };
   }
   const t = threadDetail(req, id);
   if (!t) return null;

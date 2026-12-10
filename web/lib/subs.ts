@@ -4,11 +4,14 @@
 // command or a monitor it left running after its turn (`going`), and a process it set running on its own (`left`,
 // detached.ts). Each is one row wherever it shows (SubRow): where it started in the conversation, the Subthreads dock
 // by the reply box, the side column, the feed card's line. What it can do (`can`) is what its row and its page offer:
-// open it, stop it, write to it, bring its reply back.
+// open it, stop it, write to it, bring its reply back. And someone on another agentbook who wrote on it (a person,
+// server/api/people-comments.ts): their messages, held for you until you send one on to its agent, reply or take it
+// down, your replies, and once you send one on, that message and its agent's answer, all in their card.
 import { TALK_ID } from "../../plugin/shared/talks.ts";
-import type { Going, LaunchRow, Left, Message, Step, Thread, Worker } from "./types.ts";
+import { passedWho } from "../../plugin/shared/people-said.ts";
+import type { Going, LaunchRow, Left, Message, PersonSaid, Step, Thread, Worker } from "./types.ts";
 
-export type SubKind = "side" | "task" | "guest" | "subagent" | "command" | "monitor" | "process";
+export type SubKind = "side" | "task" | "guest" | "subagent" | "command" | "monitor" | "process" | "person";
 export type SubState = "starting" | "running" | "needs" | "idle" | "done" | "failed" | "stopped";
 export interface SubCan {
   // Where it opens: a thread's own page, a subagent's steps, a command's output, a process's line, or nowhere.
@@ -41,9 +44,11 @@ export interface Sub {
   // Where its card sits in its parent's conversation: when it last had a message (what it said, what you said to it),
   // so a new one moves it down; else when it started.
   at: string;
-  // A guest's messages, as its parent's conversation has them: what it said there and what you said to it. They show
-  // in its card, not among its parent's own.
+  // A guest's messages, as its parent's conversation has them: what it said there and what you said to it. A person's:
+  // what you sent on to its agent of theirs, and its agent's answers. They show in its card, not among its parent's own.
   said?: Message[];
+  // A person's: who (their username here), and what they wrote and you wrote back, oldest first.
+  person?: { who: string; handle: string | null; name: string | null; notes: PersonSaid[] };
   thread?: Thread;
   launch?: LaunchRow;
   worker?: Worker;
@@ -52,7 +57,7 @@ export interface Sub {
   can: SubCan;
 }
 
-export const SUB_KINDS: Record<SubKind, string> = { side: "Side thread", task: "Task", guest: "Guest", subagent: "Subagent", command: "Command", monitor: "Monitor", process: "Process" };
+export const SUB_KINDS: Record<SubKind, string> = { side: "Side thread", task: "Task", guest: "Guest", subagent: "Subagent", command: "Command", monitor: "Monitor", process: "Process", person: "Person" };
 export const runs = (x: Sub) => x.state === "starting" || x.state === "running" || x.state === "needs";
 
 const W_STATE: Record<string, SubState> = { running: "running", queued: "starting", done: "done", failed: "failed", "timed out": "failed", stopped: "stopped" };
@@ -83,9 +88,11 @@ export interface SubsIn {
   guests?: Thread[] | null;
   // An agent's name, for a guest whose thread is still starting (it has no label yet).
   agentName?: (id: string | null | undefined) => string;
+  // What people elsewhere wrote on it, and your replies (its page's).
+  people?: PersonSaid[] | null;
 }
 
-export function subsOf(t: Thread, { started, launches, messages, guests, agentName }: SubsIn = {}): Sub[] {
+export function subsOf(t: Thread, { started, launches, messages, guests, agentName, people }: SubsIn = {}): Sub[] {
   const mine = t.mine !== false;
   const out: Sub[] = [];
   const workers = mine ? t.workers || [] : [];
@@ -189,6 +196,52 @@ export function subsOf(t: Thread, { started, launches, messages, guests, agentNa
   // What it set running on its own, which nothing tracks: its owner's to see and stop.
   if (mine)
     for (const p of t.left || []) out.push({ id: `p:${p.id}`, kind: "process", name: p.title, title: p.title, state: "running", started: p.started, at: p.started, now: p.now, left: p, can: { open: "process", stop: true, say: "parent", back: false } });
+  out.push(...peopleSubs(people || [], messages || []));
+  return out;
+}
+
+// Each person who wrote on it, a card: what they wrote and you wrote back, and what of theirs you sent on to its agent
+// with its answer (its own messages from the one you sent, up to the next of yours). It needs you while one of theirs
+// is held.
+function peopleSubs(said: PersonSaid[], messages: Message[]): Sub[] {
+  const by = new Map<string, PersonSaid[]>();
+  for (const n of said) (by.get(n.who) || by.set(n.who, []).get(n.who)).push(n);
+  const own = messages.filter((m) => !m.guest && !m.queued);
+  // What you sent on of someone's, by whose words it quotes: their card has it even where only what's held is known.
+  const sentOf = (m: Message) => (m.from === "human" ? passedWho(m.text) : null);
+  for (const m of own) {
+    const who = sentOf(m);
+    if (who && !by.has(who)) by.set(who, []);
+  }
+  const out: Sub[] = [];
+  for (const [who, notes] of by) {
+    const theirs = notes.filter((n) => n.from === "them");
+    const first = theirs[0] || notes[0];
+    // Each message you sent on of theirs, and its agent's answer: what it said after, up to your next message.
+    const inCard: Message[] = [];
+    for (let i = 0; i < own.length; i++) {
+      if (sentOf(own[i]) !== who) continue;
+      inCard.push(own[i]);
+      for (let j = i + 1; j < own.length && own[j].from !== "human"; j++) inCard.push(own[j]);
+    }
+    const held = theirs.filter((n) => n.held);
+    const last = notes.at(-1);
+    const lastSaid = inCard.at(-1);
+    const name = `@${who}`;
+    out.push({
+      id: `u:${who}`,
+      kind: "person",
+      name,
+      title: first?.name || name,
+      state: held.length ? "needs" : "idle",
+      started: first?.at || inCard[0]?.at || "",
+      at: latest(last?.at, lastSaid?.at),
+      said: inCard,
+      result: last && !(lastSaid && lastSaid.at > last.at) ? firstPara(last.text) : lastSaid ? firstPara(lastSaid.text) : null,
+      person: { who, handle: first?.handle || null, name: first?.name || null, notes },
+      can: { open: null, stop: false, say: null, back: false },
+    });
+  }
   return out;
 }
 const runsState = (s: SubState) => s === "starting" || s === "running" || s === "needs";
@@ -227,9 +280,9 @@ export function inCards(subs: Sub[]): Set<string> {
   }
   return ids;
 }
-// A thread of its own (a side thread, a task, a guest), whose card is a conversation: it starts open, with its latest
-// messages and a box, since they're its parent's conversation's too. The rest start closed.
-export const talks = (x: Sub) => !!x.thread && (x.kind === "guest" || x.kind === "side" || x.kind === "task");
+// A thread of its own (a side thread, a task, a guest), or a person's, whose card is a conversation: it starts open,
+// with its latest messages and a box, since they're its parent's conversation's too. The rest start closed.
+export const talks = (x: Sub) => (!!x.thread && (x.kind === "guest" || x.kind === "side" || x.kind === "task")) || x.kind === "person";
 
 // The dock's order: running first, oldest first; then the ended, newest first.
 export function dockOrder(list: Sub[]): Sub[] {

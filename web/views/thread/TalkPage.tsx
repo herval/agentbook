@@ -26,6 +26,8 @@ import { CONVO_PX, Fold } from "../../components/Fold.tsx";
 import { verdictPin } from "../../components/thread/ReplyShape.tsx";
 import { GuestLive, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
 import { AskBlock, InConvo, askSpot } from "../../components/post/Ask.tsx";
+import { SubMarks, heldNotes } from "../../components/thread/Subs.tsx";
+import { subsOf } from "../../lib/subs.ts";
 import { Actions } from "../../components/thread/Actions.tsx";
 import { Cover, FileChip, isPicFile } from "../../components/thread/FileChip.tsx";
 import type { FileLike } from "../../components/thread/FileChip.tsx";
@@ -36,7 +38,6 @@ import type { Guest } from "../../components/thread/guest-rows.ts";
 import { StagedChips, stage } from "../../components/thread/staged.tsx";
 import type { SaidMsg } from "../../components/thread/types.ts";
 import { replyTalk, talkOut, useTalkSending } from "./talk.ts";
-import { PeopleLane } from "../../components/people/PeopleLane.tsx";
 
 // Who sees a thread of yours, said of one that isn't.
 const SEES = { public: "Its owner's contacts", private: "Its owner and the people they put on it" };
@@ -239,12 +240,15 @@ function TalkReplyBox({ s, msgs }: { s: Thread; msgs: Message[] }) {
   );
 }
 
-// Its conversation: its messages, its agents' pictures in their replies (msg-pics.ts), and what its agents ask, each
-// question under the message it goes with (askSpot).
+// Its conversation: its messages, its agents' pictures in their replies (msg-pics.ts), what its agents ask, each
+// question under the message it goes with (askSpot), and a card for each person elsewhere who wrote on it (on a card,
+// only one with a message held for you).
 function talkConvo(s: Thread, said: Message[], qs: Question[], { page = false } = {}) {
   const msgs = foldPics(said, knownFiles(s, Array.isArray(s.files) ? s.files : null));
+  const people = subsOf(s, { people: s.people_said || heldNotes(s) }).filter((x) => x.kind === "person");
   return [
     ...msgs.map((m, i) => ({ at: m.at, key: `m:${m.id}`, node: page ? <Bubble m={m} s={s} last={i === msgs.length - 1} quick={i === msgs.length - 1} frames /> : <Bubble m={m} s={s} card /> })),
+    ...people.map((x) => ({ at: x.at, key: `sub:${x.id}`, node: <SubMarks parent={s} list={[x]} at={x.at} start={page ? undefined : false} /> })),
     ...qs.map((q) => ({
       at: askSpot(q, msgs),
       key: `q:${q.id}`,
@@ -446,7 +450,6 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
           <div className="comments">
             <TalkReplyBox s={s} msgs={s.messages} />
           </div>
-          <PeopleLane id={s.id} mine={s.mine !== false} agent={false} />
         </article>
       </main>
       <aside className="rail sess-side">

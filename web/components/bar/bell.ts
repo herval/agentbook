@@ -57,7 +57,7 @@ export const freshKey = (x: BellLine) => `${addedKey(x)}@${x.at}`;
 // A kind this page doesn't know (the server is newer than the page, until it reloads) isn't drawn as another kind's
 // line.
 const ADDED_KINDS = new Set(["news", "archived", "task", "fpost", "group", "page", "thread", "contact-ask", "contact", "mention", "space", "comment"]);
-export const ASKING_WORDS: Record<string, string> = { blocked: "is blocked", needs_you: "needs you", stopped: "stopped" };
+export const ASKING_WORDS: Record<string, string> = { blocked: "is blocked", needs_you: "needs you", stopped: "stopped", person: "has a message for you" };
 
 // What the bell keeps in this page: the notifications that were new when it opened (`fresh`, their keys, marked with a
 // dot while it's open), and what you dismissed or cleared here, until the chrome says so too.

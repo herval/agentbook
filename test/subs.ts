@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // A thread's subthreads (web/lib/subs.ts): one shape for side threads, threads it started, guests, subagents, what it
 // left running after its turn and what it set running on its own; what each can do; the dock's order; and which
-// threads go under their parent on the feed and in the sidebar.
+// threads go under their parent on the feed and in the sidebar. And a person elsewhere who wrote on it: one card each,
+// held for you, with what you sent on to its agent and its answer.
 // Run: node test/subs.ts
 
+import { passedText } from "../plugin/shared/people-said.ts";
 import { dockOrder, fullName, hasCard, inCards, needsYouIn, nestsUnder, parentOf, rowsUnder, runs, saidRuns, statusSub, statusSubVerb, subLine, subsOf, talks } from "../web/lib/subs.ts";
 import type { Step, Thread } from "../web/lib/types.ts";
 
@@ -146,6 +148,36 @@ check(shows([{ ...guest, effective: "working" }, sideOf({ effective: "needs" })]
 check(shows([sideOf({}), { id: "heron", started_from: "ibis", effective: "needs" } as unknown as Thread], { ...idle, effective: "done" } as Thread) === "needs:heron", "from further down, and on a parent that ended too");
 check(!shows([sideOf({ effective: "needs" })], { ...idle, effective: "waiting" } as Thread), "a parent waiting for its owner shows that");
 check(statusSubVerb(sideOf({ effective: "needs" })) === "needs you in ibis" && statusSubVerb(sideOf({ effective: "working" })) === "has ibis working" && statusSubVerb({ id: "l9" } as never) === "has a subthread starting", "its head says which, and how");
+
+// People elsewhere who wrote on it: a card each (by who), held for you until you send one on, reply or take it down;
+// what you sent on and its agent's answer are in the card, not among the thread's own messages.
+{
+  const said = [
+    { id: "c1", who: "bob", handle: "bob", name: "Bob Builder", from: "them", text: "Did you try the other branch?", at: T(40), passed: T(41), held: false },
+    { id: "c2", who: "carol", handle: "carol", name: null, from: "them", text: "Ship it?", at: T(42), passed: null, held: true },
+    { id: "c3", who: "bob", handle: "bob", name: "Bob Builder", from: "them", text: "And the flaky one?", at: T(50), passed: null, held: false },
+    { id: "r1", who: "bob", handle: "bob", name: "Bob Builder", from: "you", text: "Not yet", at: T(51), to: "c3" },
+  ] as never;
+  const sent = { id: "ms", from: "human", text: passedText("bob", "Did you try the other branch?", "Alice", "worth a look"), at: T(41) };
+  const answer = { id: "ma", from: "agent", text: "Yes: the other branch passes.", at: T(44) };
+  const next = { id: "mn", from: "human", text: "Thanks, merge it", at: T(60) };
+  const after = { id: "mx", from: "agent", text: "Merged.", at: T(61) };
+  const ps = subsOf(parent, { messages: [sent, answer, next, after], people: said } as never).filter((x) => x.kind === "person");
+  const bob = ps.find((x) => x.id === "u:bob");
+  const carol = ps.find((x) => x.id === "u:carol");
+  check(ps.length === 2 && bob?.name === "@bob" && bob.person?.notes.length === 3 && carol?.person?.notes.length === 1, "one card for each person who wrote on it, with what they wrote and your replies");
+  check(carol?.state === "needs" && bob?.state === "idle" && runs(carol!) && !runs(bob!), "one with a message held for you needs you; one dealt with doesn't");
+  check(bob?.said?.map((m) => m.id).join() === "ms,ma", "what you sent on of theirs and its agent's answer are in their card, up to your next message");
+  check([...inCards(ps)].sort().join() === "ma,ms", "and not among the thread's own messages");
+  check(bob?.at === T(51) && bob.started === T(40) && hasCard(bob) && talks(bob), "its card sits at its latest, opens as a conversation");
+  check(subLine(carol!) === "Needs you" && bob?.result === "Not yet", "its line says it needs you, or what was said last");
+  // A feed card knows only what's held: what you sent on still goes in their card, by whose words it quotes.
+  const fed = subsOf(parent, { messages: [sent, answer, next], people: [said[2]] } as never).filter((x) => x.kind === "person");
+  check(fed.length === 1 && fed[0].said?.map((m) => m.id).join() === "ms,ma", "where only what's held is known, what you sent on of theirs is still in their card");
+  const gone = subsOf(parent, { messages: [sent, answer], people: [] } as never).filter((x) => x.kind === "person");
+  check(gone.length === 1 && gone[0].id === "u:bob" && gone[0].state === "idle" && gone[0].started === T(41) && gone[0].result === "Yes: the other branch passes.", "and with none of theirs at all, the card is what you sent on and the answer");
+  check(!subsOf(parent, { messages: [{ id: "mq", from: "human", text: "@bob wrote this, quoting: «hi»", at: T(41) }], people: [] } as never).some((x) => x.kind === "person"), "a message that only looks like one is the thread's");
+}
 
 // A subagent's card in the conversation: what it said, each on its own, and the tool steps between in runs that fold;
 // while it works, the step it's on out of its run, so it shows.

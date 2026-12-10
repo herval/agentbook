@@ -9,7 +9,10 @@
 //                   `mentions` whom it names (accounts), `named_at` since when it names you (null while it
 //                   doesn't), `seen` when their door last said it's still yours to see (a copy not heard of for 14
 //                   days goes)
-//   remote_comments comments people made on your threads, in the thread's People lane: never sent to its agent
+//   remote_comments what people elsewhere wrote on your threads, each in its person's card there: never sent to its
+//                   agent unless you send it on (`passed`); held until you do, reply to them (`kept`) or take it down
+//   comment_replies what you wrote back in someone's card on a thread of yours (`user_id` theirs; `comment` the
+//                   latest of theirs it answers), which everyone who gets the thread gets
 //   space_people    people elsewhere you asked into a group, task, page or note of yours (`space`: group:<id>, …),
 //                   and whether they said yes (asked, in)
 //   spaces_in       the ones of other people's you're asked into or in, by their home (its owner's user id)
@@ -54,7 +57,9 @@ export type RemoteCommentRow = {
   answer: string | null;
   author: string | null;
   answer_at: string | null;
+  kept: string | null;
 };
+export type CommentReplyRow = { id: string; thread: string; user_id: string; comment: string; text: string; at: string };
 export type SpacePersonRow = { space: string; user_id: string; state: "asked" | "in"; at: string };
 export type SpaceInRow = { home: string; space: string; name: string | null; state: "asked" | "in"; at: string };
 
@@ -79,6 +84,14 @@ export class PeopleTables {
     `create index remote_records_author on remote_records (author, type);`,
     // Since when a record names you: a new version of the thread isn't a new mention (people-things.ts's bell).
     `alter table remote_records add column named_at text;`,
+    // Someone's comment opens a card of theirs on the thread, held for you; what you write back there is a reply of its
+    // own (many per person), not one answer per comment. An answer already given is the first reply, under the id it
+    // went out with; what came before this was seen in the People lane, so none of it is held.
+    `alter table remote_comments add column kept text;
+     create table comment_replies (id text primary key, thread text not null, user_id text not null, comment text not null, text text not null, at text not null);
+     create index comment_replies_thread on comment_replies (thread);
+     insert into comment_replies (id, thread, user_id, comment, text, at) select id || '.a', thread, user_id, id, answer, answer_at from remote_comments where answer is not null and answer_at is not null;
+     update remote_comments set kept = coalesce(answer_at, at) where passed is null;`,
   ];
 
   #db: DatabaseSync;
@@ -177,11 +190,32 @@ export class PeopleTables {
   passed(id: string, at: string): void {
     this.#db.prepare("update remote_comments set passed = ? where id = ?").run(at, id);
   }
-  answer(id: string, text: string | null, at: string): void {
-    this.#db.prepare("update remote_comments set answer = ?, answer_at = ? where id = ?").run(text, text ? at : null, id);
+  setKept(id: string, at: string): void {
+    this.#db.prepare("update remote_comments set kept = ? where id = ?").run(at, id);
+  }
+  // Held no more, without its agent seeing it: you replied to them.
+  keep(thread: string, uid: string, at: string): void {
+    this.#db.prepare("update remote_comments set kept = ? where thread = ? and user_id = ? and passed is null and kept is null").run(at, thread, uid);
+  }
+  // Comments held for you, on one thread or all of them, oldest first.
+  held(thread: string | null = null): RemoteCommentRow[] {
+    const q = "select * from remote_comments where passed is null and kept is null";
+    const rows = thread ? this.#db.prepare(`${q} and thread = ? order by at`).all(thread) : this.#db.prepare(`${q} order by at`).all();
+    return (rows as RemoteCommentRow[]).map((r) => ({ ...r }));
   }
   dropComment(id: string): void {
     this.#db.prepare("delete from remote_comments where id = ?").run(id);
+  }
+  // What you wrote back, on one thread or all.
+  replies(thread: string | null = null): CommentReplyRow[] {
+    const rows = thread ? this.#db.prepare("select * from comment_replies where thread = ? order by at").all(thread) : this.#db.prepare("select * from comment_replies order by at").all();
+    return (rows as CommentReplyRow[]).map((r) => ({ ...r }));
+  }
+  putReply(r: CommentReplyRow): void {
+    this.#db.prepare("insert into comment_replies (id, thread, user_id, comment, text, at) values (?, ?, ?, ?, ?, ?)").run(r.id, r.thread, r.user_id, r.comment, r.text, r.at);
+  }
+  dropReply(id: string): void {
+    this.#db.prepare("delete from comment_replies where id = ?").run(id);
   }
 
   // ---------- people elsewhere in your groups, tasks, pages and notes ----------

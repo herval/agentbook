@@ -26,7 +26,7 @@ import type { Contact } from "../plugin/shared/types.ts";
 import type { createAccounts } from "./accounts.ts";
 import type { Door, DoorKey } from "./door.ts";
 import type { Secrets } from "./secrets.ts";
-import type { PeopleTables, RemoteCommentRow, RemotePersonRow, RemoteRecordRow, SpaceInRow, SpacePersonRow } from "./storage/people.ts";
+import type { CommentReplyRow, PeopleTables, RemoteCommentRow, RemotePersonRow, RemoteRecordRow, SpaceInRow, SpacePersonRow } from "./storage/people.ts";
 
 export const DOOR_COPY_PATH = "/api/cli/mesh/door-copy";
 export const HANDOVER_PATH = "/api/cli/mesh/door-handover";
@@ -47,6 +47,8 @@ export interface DoorCopy {
   spaces_in: SpaceInRow[];
   space_threads: SpaceThread[];
   comments: RemoteCommentRow[];
+  // What you wrote back in someone's card (a home before these had each comment's one `answer` instead).
+  replies?: CommentReplyRow[];
   records: RemoteRecordRow[];
   outbox: Out[];
 }
@@ -121,6 +123,7 @@ export function createDoorCopy(d: Deps) {
       spaces_in: d.people.spacesIn(),
       space_threads: d.people.spaceThreads(),
       comments: d.people.comments(),
+      replies: d.people.replies(),
       records: d.people.records(),
       outbox: db.waiting().map(({ to_acct, kind, body, dedupe }) => ({ to_acct, kind, body, dedupe })),
     };
@@ -234,9 +237,21 @@ export function createDoorCopy(d: Deps) {
       const had = d.people.comment(x.id);
       if (!had) d.people.putComment({ ...x, user_id: uid });
       if (x.passed && had?.passed !== x.passed) d.people.passed(x.id, x.passed);
-      if ((had?.answer ?? null) !== (x.answer ?? null)) d.people.answer(x.id, x.answer ?? null, x.answer_at || c.at);
+      // Held until the home says otherwise; one from a home that didn't hold them isn't.
+      const kept = x.kept !== undefined ? x.kept : x.passed ? null : x.answer_at || x.at;
+      if (kept && (had?.kept ?? null) !== kept) d.people.setKept(x.id, kept);
     }
     for (const x of d.people.comments()) if (!comments.has(x.id)) d.people.dropComment(x.id);
+    const said = c.replies ? list<CommentReplyRow>(c.replies) : list<RemoteCommentRow>(c.comments).filter((x) => x.answer && x.answer_at).map((x) => ({ id: `${x.id}.a`, thread: x.thread, user_id: x.user_id, comment: x.id, text: x.answer!, at: x.answer_at! }));
+    const replies = new Set<string>();
+    const hadReplies = new Set(d.people.replies().map((r) => r.id));
+    for (const r of said) {
+      const uid = L(r.user_id);
+      if (!uid || !str(r.id) || !str(r.thread) || !str(r.comment) || typeof r.text !== "string") continue;
+      replies.add(r.id);
+      if (!hadReplies.has(r.id)) d.people.putReply({ ...r, user_id: uid });
+    }
+    for (const r of d.people.replies()) if (!replies.has(r.id)) d.people.dropReply(r.id);
     const sp = new Set<string>();
     for (const x of list<SpacePersonRow>(c.space_people)) {
       const uid = L(x.user_id);

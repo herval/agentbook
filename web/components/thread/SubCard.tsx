@@ -4,18 +4,22 @@
 // in the conversation, and what you said to it) with its question still open; and the box, which writes to it when
 // it takes messages, else to its parent about it. A thread of its own's starts open, as does one with a question for
 // you; the rest start closed, a line with its state, Stop while it runs and how it ended, and a click opens them. Its
-// own page (SubPage, or a thread's) is a link away for all of it.
+// own page (SubPage, or a thread's) is a link away for all of it. A person's card (someone elsewhere who wrote on the
+// thread) is what they wrote and what you wrote back, each message of theirs held until you send it on to the agent or
+// take it down, and once sent on, the agent's answer; its box replies to them.
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { query } from "../../lib/api.ts";
+import { post, query } from "../../lib/api.ts";
 import { clock } from "../../lib/format.ts";
+import { toast } from "../../lib/toast.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { SUB_KINDS, firstPara, fullName, hrefOf, runs, saidRuns, subLine, talks } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
-import type { LiveLine, Message, Question, Step, StepsRead, Thread, ThreadDetail } from "../../lib/types.ts";
+import type { LiveLine, Message, PersonSaid, Question, Step, StepsRead, Thread, ThreadDetail } from "../../lib/types.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
-import { Avatar, YouAvatar } from "../Avatar.tsx";
+import { passedFrom } from "../../../plugin/shared/people-said.ts";
+import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { enterSends } from "../MsgBox.tsx";
 import { Markdown } from "../Markdown.tsx";
@@ -53,7 +57,8 @@ export function openSubCard(id: string): boolean {
 
 // Its line on the card, by its name: its kind, and what it's on while it runs (when what it's on isn't under it), or
 // that a thread of its own replied. How it ended is beside it (SubMeta), and under it.
-function lineOf(x: Sub, open: boolean): string {
+function lineOf(x: Sub, open: boolean, parent: Thread): string {
+  if (x.person) return personLine(x, parent);
   const kind = SUB_KINDS[x.kind];
   const replied = x.kind === "guest" ? !!x.result : !!x.thread?.reply;
   const say = runs(x) ? (open && x.state !== "starting" ? null : subLine(x)) : replied && x.state === "idle" ? "Replied" : null;
@@ -71,7 +76,8 @@ function useOpenQs(id: string | undefined): Question[] {
 // open (a thread of its own's does, but on a feed card).
 export function SubCard({ parent, x, skip, start }: { parent: Thread; x: Sub; skip?: string; start?: boolean }) {
   const asks = useOpenQs(x.thread?.id);
-  const open = useCards((s) => s.open[x.id]) ?? (asks.length > 0 || (start ?? talks(x)));
+  // A person's with a message held for you starts open, even on a card.
+  const open = useCards((s) => s.open[x.id]) ?? (asks.length > 0 || (x.person && x.state === "needs") || (start ?? talks(x)));
   const href = x.can.open ? hrefOf(parent.id, x) : null;
   const toggle = () => setOpen(x.id, !open);
   return (
@@ -80,7 +86,7 @@ export function SubCard({ parent, x, skip, start }: { parent: Thread; x: Sub; sk
         <button className="subx-t" type="button" aria-expanded={open} data-sub-toggle={x.id} onClick={toggle} title={open ? "Close it" : "Open it here"}>
           <span className={`rt-dot rt-dot--${dotOf(x)}`} />
           <b title={fullName(x)}>{x.name}</b>
-          <small>{lineOf(x, open)}</small>
+          <small>{lineOf(x, open, parent)}</small>
           <SubMeta x={x} />
         </button>
         <SubStop parent={parent} x={x} big={open} />
@@ -107,6 +113,8 @@ function SubOpen({ parent, x, skip }: { parent: Thread; x: Sub; skip?: string })
         <SubSaid t={parent} x={x} />
       ) : x.kind === "guest" ? (
         <GuestConvo parent={parent} x={x} />
+      ) : x.person ? (
+        <PersonConvo parent={parent} x={x} />
       ) : x.going ? (
         <SubOutput t={parent} x={x} />
       ) : x.left ? (
@@ -118,7 +126,7 @@ function SubOpen({ parent, x, skip }: { parent: Thread; x: Sub; skip?: string })
       ) : x.thread ? (
         <SideConvo x={x} skip={skip} />
       ) : null}
-      {!x.thread && x.result && runs(x) && <p className="subx-res">{x.result}</p>}
+      {!x.thread && !x.person && x.result && runs(x) && <p className="subx-res">{x.result}</p>}
       {toParent && <SubAsk t={parent} x={x} compact />}
       {x.thread && x.can.say === "direct" && <SubBox to={x.thread} label={x.name} placeholder={`Write to ${x.name}`} compact />}
       {x.can.back && (
@@ -321,6 +329,183 @@ function SideMsg({ m, r, old, known }: { m: Message; r: Thread; old: boolean; kn
         )}
       </div>
     </div>
+  );
+}
+
+/* ---------- a person's: what they wrote, held for you, and what you wrote back ---------- */
+
+// Who a person's messages go to once you send them on: the thread's agent, by its name; none on a thread of your own.
+const agentTo = (t: Thread) => (t.talk ? null : t.label || "its agent");
+const mayAct = (t: Thread) => t.mine !== false;
+function personLine(x: Sub, t: Thread): string {
+  const notes = x.person.notes;
+  const held = notes.filter((n) => n.held).length;
+  if (held) return held === 1 ? "Held for you" : `${held} held for you`;
+  const last = notes.at(-1);
+  if (last?.from === "you") return "You replied";
+  if (last?.passed) return `Sent to ${agentTo(t) || "its agent"}`;
+  return SUB_KINDS.person;
+}
+// What you did with one, said: it goes to everyone who got it once taken down; it goes to the agent once sent on.
+async function personAct(t: Thread, n: PersonSaid, what: "pass" | "delete", body: Record<string, unknown> = {}): Promise<boolean> {
+  const r = await post(`/api/threads/${encodeURIComponent(t.id)}/people/${encodeURIComponent(n.id)}/${what}`, body);
+  if (!r.ok) return false;
+  toast(what === "pass" ? `Sent to ${agentTo(t)}.` : "Taken down.");
+  return true;
+}
+// Theirs, yours back, and what you sent on with its agent's answer, in the order they came. A message of theirs held
+// for you says so under it, with Send to (the agent gets it as your message, wrapped as theirs) and Dismiss.
+function PersonConvo({ parent, x }: { parent: Thread; x: Sub }) {
+  const [all, setAll] = useState(false);
+  const p = x.person;
+  const to = agentTo(parent);
+  const mine = mayAct(parent);
+  const known = knownFiles(parent, Array.isArray((parent as ThreadDetail).files) ? (parent as ThreadDetail).files : null);
+  const items = [...p.notes.map((n) => ({ at: n.at, n })), ...(x.said || []).map((m) => ({ at: m.at, m }))].sort((a, b) => a.at.localeCompare(b.at));
+  const shown = all ? items : items.slice(-6);
+  const held = p.notes.filter((n) => n.held);
+  // One you sent on whose message is in the card says so there, with your note: not under theirs too.
+  const sent = new Set(p.notes.filter((n) => n.passed && (x.said || []).some((m) => m.from === "human" && passedFrom(m.text, p.who, n.text))).map((n) => n.id));
+  return (
+    <div className="subx-chat person-chat">
+      {items.length > shown.length && (
+        <button className="more-c" type="button" data-sub-all={x.id} onClick={() => setAll(true)}>
+          View all {items.length} messages
+        </button>
+      )}
+      {shown.map((it) =>
+        "n" in it ? (
+          <PersonNote key={it.n.id} t={parent} p={p} n={it.n} to={to} mine={mine} sentBelow={sent.has(it.n.id)} />
+        ) : it.m.from === "human" ? (
+          <SentOn key={it.m.id} m={it.m} to={to} />
+        ) : (
+          <SideMsg key={it.m.id} m={it.m} r={parent} old={false} known={known} />
+        ),
+      )}
+      {mine && <PersonBox t={parent} p={p} held={held} to={to} />}
+    </div>
+  );
+}
+// Their words as text: no pictures that load from an address they picked.
+const theirText = (t: string) => t.replace(/!\[/g, "[");
+function PersonNote({ t, p, n, to, mine, sentBelow }: { t: Thread; p: Sub["person"]; n: PersonSaid; to: string | null; mine: boolean; sentBelow: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const you = n.from === "you";
+  const act = async (what: "pass" | "delete") => {
+    setBusy(true);
+    await personAct(t, n, what, what === "pass" ? { queue: queues(t) } : {});
+    setBusy(false);
+  };
+  return (
+    <div className={`subx-msg${you ? " you" : ""}${n.held ? " is-held" : ""}`} data-person-msg={n.id}>
+      {you ? <YouAvatar /> : <PersonAvatar who={p.who} />}
+      <div className="subx-bub">
+        <b className="who">
+          {you ? "You" : p.name || `@${p.who}`} <time>{clock(n.at)}</time>
+        </b>
+        <Markdown text={theirText(n.text)} />
+        {n.passed && !sentBelow && <p className="person-state">Sent to {to || "its agent"} · {clock(n.passed)}</p>}
+        {n.held && (
+          <div className="person-held">
+            <p>
+              <Icon name="hand" />
+              {to ? `Held: ${to} hasn't seen this.` : "Held for you."}
+            </p>
+            {mine && (
+              <div className="person-acts">
+                {to && (
+                  <button className="btn btn--sm" type="button" disabled={busy} data-person-pass={n.id} title={`${to} gets it as your next message, quoted as @${p.who}'s`} onClick={() => act("pass")}>
+                    <Icon name="send" />
+                    Send to {to}
+                  </button>
+                )}
+                <button className="btn btn--sm btn--line" type="button" disabled={busy} data-person-dismiss={n.id} title="Take it down: it goes from everyone who got it" onClick={() => act("delete")}>
+                  Dismiss
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+// The message you sent on, which quotes theirs above it: a line saying so, with the note you added.
+function SentOn({ m, to }: { m: Message; to: string | null }) {
+  const note = String(m.text || "").split(/\n\n/).slice(1).join("\n\n").replace(/^[^\n]*? adds: /, "").trim();
+  return (
+    <p className="person-sent" data-sub-msg={m.id}>
+      <Icon name="send" />
+      <span>
+        You sent it to {to || "its agent"}
+        {note ? <>: “{note}”</> : null}
+      </span>
+      <time>{clock(m.at)}</time>
+    </p>
+  );
+}
+// Reply to them: everyone who sees the thread reads it, its agent doesn't. With one of theirs held, what you write can
+// go with it to the agent instead, as your note.
+function PersonBox({ t, p, held, to }: { t: Thread; p: Sub["person"]; held: PersonSaid[]; to: string | null }) {
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const latest = p.notes.filter((n) => n.from === "them").at(-1);
+  const name = `@${p.who}`;
+  const reply = async () => {
+    const said = text.trim();
+    if (!said || sending || !latest) return;
+    setSending(true);
+    const r = await post(`/api/threads/${encodeURIComponent(t.id)}/people/${encodeURIComponent(latest.id)}/reply`, { text: said });
+    setSending(false);
+    if (r.ok) setText("");
+  };
+  const withNote = async () => {
+    const n = held.at(-1);
+    if (!n || sending) return;
+    setSending(true);
+    const ok = await personAct(t, n, "pass", { note: text.trim(), queue: queues(t) });
+    setSending(false);
+    if (ok) setText("");
+  };
+  const placeholder = held.length && to ? `Reply to ${name}, or write a note for ${to}` : `Reply to ${name}`;
+  return (
+    <form
+      className="cmt-form sub-ask subx-box person-box"
+      data-person-box={p.who}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void reply();
+      }}
+    >
+      <div className="cmt-in">
+        <div className="text-box">
+          <textarea
+            rows={1}
+            value={text}
+            placeholder={placeholder}
+            aria-label={placeholder}
+            onChange={(e) => setText(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends(e)) {
+                e.preventDefault();
+                void reply();
+              }
+            }}
+          />
+          <button className="btn btn--dark reply-send" type="submit" aria-label={`Reply to ${name}`} title={`Reply to ${name}: everyone who sees this thread reads it, ${to || "its agent"} doesn't`} disabled={!text.trim() || sending}>
+            <Icon name="arrowUp" />
+          </button>
+        </div>
+      </div>
+      {held.length > 0 && to && text.trim() && (
+        <p className="person-note-go">
+          <button className="btn btn--sm btn--line" type="button" disabled={sending} data-person-note onClick={() => void withNote()}>
+            <Icon name="send" />
+            Send it to {to} with this note
+          </button>
+        </p>
+      )}
+    </form>
   );
 }
 

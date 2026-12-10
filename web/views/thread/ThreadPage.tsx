@@ -44,7 +44,6 @@ import { saidShort } from "../../lib/said.ts";
 import type { ThreadX } from "../../components/thread/types.ts";
 import { TalkPage } from "./TalkPage.tsx";
 import { Keyed } from "../../components/Keyed.tsx";
-import { PeopleLane } from "../../components/people/PeopleLane.tsx";
 
 // How many of its steps its side column shows until you ask for all.
 const SIDE_STEPS = 6;
@@ -251,9 +250,6 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
           </Keyed>
           <Keyed k="todos">
             <ThreadTodos thread={t} />
-          </Keyed>
-          <Keyed k="people">
-            <PeopleLane id={t.id} mine={detail.mine !== false} />
           </Keyed>
           {/* Its actions (Pin, Hide, Archive) with its conversation's switches (Thinking, Diffs, Raw output) at the
               row's end, then its conversation, collapsed to its last three, and the box to reply, in the page, on a

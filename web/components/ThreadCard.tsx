@@ -119,7 +119,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
   const qs = open.filter((q) => !guests.has(q.post));
   const msgs = foldPics((s.last_messages || []).filter((m) => !theirs.has(m.id)), knownFiles(s));
   const since = msgs[0]?.at || "";
-  const carded = subs.filter((x) => talks(x) && ((x.at && x.at >= since) || x.state === "needs" || asking.has(x.thread.id)));
+  const carded = subs.filter((x) => talks(x) && ((x.at && x.at >= since) || x.state === "needs" || asking.has(x.thread?.id)));
   const plan = live?.plan || s.plan;
   const showPlan = s.effective !== "done" && plan?.length && plan.some((t) => t.status !== "completed");
   // Its latest messages, with a question still open among them, and its subthreads' cards, as on its page.

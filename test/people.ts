@@ -16,7 +16,8 @@
 //     kept from bob's agents.
 //   - carol, whom alice names in a thread and bob doesn't know: the thread names her by her account, so bob's page
 //     names nobody, and carol's bell rings once she sees alice's thread.
-//   - Taking part: bob comments on alice's thread (its People lane, her bell, her agent only once she passes it on);
+//   - Taking part: bob writes on alice's thread (his card on it, held: the thread needs her, on her bell; her agent
+//     gets it only once she sends it on, with a line of hers; her replies, and bob sees it went to her agent);
 //     a group of alice's with bob and carol in it once each says yes (bob's thread reaches carol signed by bob, a copy
 //     alice's door changed is refused, bob's note reaches alice's thread as his, a proposal from outside it or a file
 //     named ../x is refused, leaving takes his thread back); a page bob's agent writes from his machine (a version
@@ -179,7 +180,11 @@ function turn(w: Who, session: string, pid: string, prompt: string, said: string
 
 const alice = await person("alice", await freePort(6710, 40));
 // What alice's agent's thread has been sent: its conversation on her page, which its agent reads at its next turn.
-const agentGot = async (id: string): Promise<string> => JSON.stringify(await get(alice, `/api/q/thread/${encodeURIComponent(id)}?n=40`));
+// What alice's thread's messages say (its agent got them): not what people elsewhere wrote on it, which is beside them.
+const agentGot = async (id: string): Promise<string> => {
+  const q = await get(alice, `/api/q/thread/${encodeURIComponent(id)}?n=40`);
+  return JSON.stringify((q.messages || []).map((k: string) => q.records?.[k]?.text));
+};
 const bob = await person("bob", await freePort(6760, 40));
 const carol = await person("carol", await freePort(6810, 40));
 const bob2 = { ...(await person("bob2", await freePort(6860, 40))), username: "bob" };
@@ -493,26 +498,51 @@ try {
   check(await has([thread?.id]), "alice's agent public again: bob sees its thread");
   const commented = await post(bob, `/api/people/alice/things/${encodeURIComponent(thread?.id)}/comments`, { text: "COMMENT-bob did you try the other branch?" });
   check(commented.status === 200, `bob comments on her agent's thread, from his own page (${commented.status} ${commented.error || ""})`);
-  const lane = await until(async () => (await get(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people`)).comments?.find((c: Json) => c.handle === "bob" && /COMMENT-bob/.test(c.text)));
-  check(lane, "it's in the thread's People lane on alice's page, as bob's");
+  const saidOn = async () => ((await get(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people`)).said || []) as Json[];
+  const lane = await until(async () => (await saidOn()).find((c: Json) => c.from === "them" && c.handle === "bob" && /COMMENT-bob/.test(c.text)));
+  check(lane?.who === "bob" && lane.held === true, `it's in bob's card on alice's page, held for her (${JSON.stringify(lane)})`);
   check(await until(async () => (await bell(alice)).find((x) => x.kind === "comment" && x.by === "bob")), "and on her bell");
+  const needs = await until(async () => {
+    const f = await get(alice, `/api/q/feed?feed=1&n=100&filter=needs`);
+    const key = `thread:${thread?.id}`;
+    return (f.list || []).includes(key) ? f.records?.[key] : null;
+  });
+  check(needs?.effective === "needs" && needs.asking?.kind === "person" && /^@bob: COMMENT-bob/.test(needs.asking.line) && needs.held_people?.[0]?.id === lane?.id, `her thread needs her while it's held, saying who wrote what (${JSON.stringify(needs?.asking)})`);
+  // On her bell too, with what he wrote; on Needs you once, as its thread, not as a line of its own as well.
   const aliceNeeds = async () => ((await side(alice)).data?.unread_counts?.needs || 0) as number;
   const commentLine = (await bell(alice)).find((x) => x.kind === "comment" && x.by === "bob");
   const needsCommented = await aliceNeeds();
-  check(commentLine?.needs === true && /COMMENT-bob/.test(commentLine.quote) && needsCommented >= 1, `and on her Needs you, with what he wrote, until she answers it or passes it on (${JSON.stringify(commentLine)})`);
+  check(commentLine?.needs === false && /COMMENT-bob/.test(commentLine.quote) && needsCommented >= 1, `on her bell with what he wrote, counted on her Needs you as its thread (${JSON.stringify(commentLine)}, ${needsCommented})`);
   check(!(await agentGot(thread?.id)).includes("COMMENT-bob"), "her agent doesn't get it");
-  const passed = await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${lane?.id}/pass`, {});
+  const passed = await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${lane?.id}/pass`, { note: "NOTE-alice worth a look" });
   const gotIt = await until(async () => ((await agentGot(thread?.id)).includes("COMMENT-bob") ? agentGot(thread?.id) : null));
-  check(passed.status === 200 && /@bob commented on this thread/.test(gotIt || "") && /Passed on by Alice/.test(gotIt || ""), `alice passes it on: her agent gets it as her message, wrapped as bob's (${passed.status} ${passed.error || ""})`);
-  check(await until(async () => (await bell(alice)).find((x) => x.kind === "comment" && x.by === "bob")?.needs === false && (await aliceNeeds()) === needsCommented - 1), "passed on, it's off her Needs you, still on her bell");
-  check(await until(async () => (await get(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people`)).comments?.find((c: Json) => c.id === lane?.id)?.passed), "and its lane says she did");
-  await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${lane?.id}/answer`, { text: "ANSWER-alice not yet" });
+  check(passed.status === 200 && /@bob wrote on this thread, from another agentbook: «COMMENT-bob/.test(gotIt || "") && /Alice Liddell passed it on to you/.test(gotIt || "") && /Alice Liddell adds: NOTE-alice/.test(gotIt || ""), `alice sends it on: her agent gets it as her message, wrapped as bob's, with her line (${passed.status} ${passed.error || ""})`);
+  const after = await until(async () => (await saidOn()).find((c: Json) => c.id === lane?.id && c.passed));
+  check(after && after.held === false, "and his card says she did: it's held no more");
+  check(await until(async () => {
+    const f = await get(alice, `/api/q/feed?feed=1&n=100&filter=needs`);
+    return !(f.list || []).includes(`thread:${thread?.id}`);
+  }), "nor does her thread need her for it");
+  check(await until(async () => (await aliceNeeds()) === needsCommented - 1), "and her Needs you counts one less");
+  const heard = await until(async () => (await get(bob, `/api/people/alice/things/${encodeURIComponent(thread?.id)}`)).thing?.body?.heard?.find((h: Json) => h.id === lane?.id));
+  check(!!heard?.at, `bob's page hears she sent his comment on to her agent (${JSON.stringify(heard)})`);
+  // A second message of his is held again, and a reply deals with it without her agent.
+  const second = await post(bob, `/api/people/alice/things/${encodeURIComponent(thread?.id)}/comments`, { text: "COMMENT2-bob and the flaky one?" });
+  const two = await until(async () => (await saidOn()).find((c: Json) => c.from === "them" && /COMMENT2-bob/.test(c.text)));
+  check(second.status === 200 && two?.held === true, "his next message comes held, in the same card (by him)");
+  const replied = await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${two?.id}/reply`, { text: "REPLY-alice not yet" });
+  check(replied.status === 200 && replied.reply?.to === two?.id && replied.reply.from === "you", `alice replies in his card (${JSON.stringify(replied)})`);
+  const now = await saidOn();
+  check(now.find((c: Json) => c.id === two?.id)?.held === false && now.at(-1)?.text === "REPLY-alice not yet" && !(await agentGot(thread?.id)).includes("COMMENT2-bob"), "which deals with it: held no more, and her agent never got it");
+  await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${two?.id}/reply`, { text: "REPLY2-alice later today" });
+  check((await saidOn()).filter((c: Json) => c.from === "you").length === 2, "she can reply again: replies are many");
+  const rid = replied.reply?.id;
   const onCarol = await until(async () => {
     const t = await get(carol, `/api/people/alice/things/${encodeURIComponent(lane?.id)}`);
-    const a = await get(carol, `/api/people/alice/things/${encodeURIComponent(`${lane?.id}.a`)}`);
+    const a = await get(carol, `/api/people/alice/things/${encodeURIComponent(rid)}`);
     return t.thing && a.thing ? { t: t.thing, a: a.thing } : null;
   }, 30e3);
-  check(onCarol?.t.author === "bob" && /COMMENT-bob/.test(onCarol.t.body.text) && onCarol.a.author === "alice" && onCarol.a.body.to === lane?.id, `carol, who sees the thread, gets bob's comment signed by bob, and alice's answer (${JSON.stringify(onCarol)?.slice(0, 300)})`);
+  check(onCarol?.t.author === "bob" && /COMMENT-bob/.test(onCarol.t.body.text) && onCarol.a.author === "alice" && onCarol.a.body.to === two?.id, `carol, who sees the thread, gets bob's comment signed by bob, and alice's reply (${JSON.stringify(onCarol)?.slice(0, 300)})`);
 
   // ---------- a group with people elsewhere in it ----------
   const gid = (await post(alice, "/api/groups", { name: "Ledger import" })).id;

@@ -110,7 +110,8 @@ export const FIELDS: Record<RecordType, Record<string, Field>> = {
   // A thread: its title and headline, its agent (an agent record's id), how it stands, when, its pull requests, the
   // results it said (ab_update), and its latest messages (`earlier`: how many before them aren't in it). `talk`: a
   // thread of your own rather than an agent's.
-  thread: { title: text(300), headline: text(500), agent: text(200), state: text(20), busy: yes, talk: yes, started: when, updated: when, prs: list(PR, 20), updates: list(shape({ text: text(500), at: when }), 50), messages: list(MESSAGE, THREAD_MESSAGES), earlier: count, plan: list(PLAN_ITEM, 50) },
+  // `heard`: the comments on it its owner sent on to its agent (by their ids), and when (./api/people-comments.ts).
+  thread: { title: text(300), headline: text(500), agent: text(200), state: text(20), busy: yes, talk: yes, started: when, updated: when, prs: list(PR, 20), updates: list(shape({ text: text(500), at: when }), 50), messages: list(MESSAGE, THREAD_MESSAGES), earlier: count, plan: list(PLAN_ITEM, 50), heard: list(shape({ id: text(100), at: when }), 200) },
   // A turn of a thread's (`thread`: its record's id): its steps, the files it changed with their diffs, their totals
   // and its commits. `cut`: what was left out to fit (steps, files, diff lines).
   work: { thread: text(200), turn: count, steps: list(STEP, WORK_STEPS), files: list(FILE, WORK_FILES), totals: shape({ files: count, add: count, del: count }), commits: list(COMMIT, 20), cut: shape({ steps: count, files: count, lines: count }), updated: when },
@@ -189,6 +190,9 @@ function tidyFor(id: string): Tidy {
   return p ? tidier(relay.infoOf(p.D)?.machine?.home, p.s.cwd) : asIs;
 }
 
+// Which of a thread's comments its owner sent on to its agent: ./api/people-comments.ts says.
+export const threadHeard: { of: (thread: string) => { id: string; at: string }[] } = { of: () => [] };
+
 // A thread's record, with its latest messages within THREAD_BYTES; `named`: whom each @handle names.
 export function threadRecord(row: Row, messages: Row[], named: Named, tidy: Tidy = tidyFor(String(row.id))): Rec {
   const shown: Row[] = [];
@@ -206,7 +210,8 @@ export function threadRecord(row: Row, messages: Row[], named: Named, tidy: Tidy
   const updates = (row.updates || []).map((u: Row) => ({ text: u.text, at: u.at }));
   const title = row.title || row.ai_title || row.label || "A thread";
   const plan = Array.isArray(row.plan) ? row.plan.map((x: Row) => ({ text: x.text, status: x.status })) : undefined;
-  const body = tidy({ title, headline: row.text, agent: row.agent, state: row.state || row.effective, ...(row.finished ? { finished: true } : {}), busy: !!row.busy, talk: !!row.talk, started: row.started, updated: row.updated || row.last_at, prs, updates, messages: shown, earlier, plan });
+  const heard = threadHeard.of(String(row.id));
+  const body = tidy({ title, headline: row.text, agent: row.agent, state: row.state || row.effective, ...(row.finished ? { finished: true } : {}), busy: !!row.busy, talk: !!row.talk, started: row.started, updated: row.updated || row.last_at, prs, updates, messages: shown, earlier, plan, ...(heard.length ? { heard } : {}) });
   return rec("thread", row.id, body, mentioned(named, title, row.text, ...shown.map((m) => m.text)));
 }
 

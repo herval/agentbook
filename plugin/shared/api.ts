@@ -93,6 +93,11 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   routine?: { id: string; name: string } | null;
   // The people its owner put on it, on its owner's page.
   people?: { user: string; display_name: string; at: string }[];
+  // What people on other agentbooks wrote on it, and its owner's replies, oldest first: each person's card on its page
+  // (server/api/people-comments.ts).
+  people_said?: PersonSaid[];
+  // Theirs still held for its owner, on its row: it needs them until they send each on, reply, or take it down.
+  held_people?: { id: string; who: string; text: string; at: string }[];
   // Per-viewer unread state derived from notable thread events and read cursors.
   unread?: boolean;
   unread_reason?: UnreadReason | null;
@@ -890,4 +895,20 @@ export function feedQuery(search: URLSearchParams): QueryInput<"/api/q/feed"> {
     after: search.get("after") ?? undefined,
     n: count == null ? undefined : Number(count),
   };
+}
+
+// Someone's message on a thread of yours from their agentbook (`from: "them"`, which you sent on to its agent
+// (`passed`), or is still held for you), or what you wrote back (`from: "you"`, `to`: the message of theirs it answers).
+// `who`: their username on your page; `handle`: what they go by.
+export interface PersonSaid {
+  id: string;
+  who: string;
+  handle: string | null;
+  name: string | null;
+  from: "them" | "you";
+  text: string;
+  at: string;
+  passed?: string | null;
+  held?: boolean;
+  to?: string;
 }

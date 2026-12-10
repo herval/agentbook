@@ -93,26 +93,33 @@ function SendBox({ to, body, label, placeholder, sent }: { to: string; body: (te
     </div>
   );
 }
-// Comments on a thread of theirs, each by whoever wrote it; their answers under the ones they answer.
-function CommentsOf({ comments }: { comments: TheirThing[] }) {
+// Comments on a thread of theirs, each by whoever wrote it, and their replies, in the order they came. Under each
+// comment, where it stands on their side (the thread's `heard`): sent on to its agent, replied to, or waiting for them,
+// since its agent gets none until they send it on.
+function CommentsOf({ comments, heard = [], owner, agent }: { comments: TheirThing[]; heard?: { id: string; at: string }[]; owner: string; agent: string | null }) {
   if (!comments.length) return null;
-  const answers = new Map(comments.filter((c) => c.body.to).map((c) => [c.body.to, c]));
+  const sent = new Map(heard.map((h) => [h.id, h.at]));
+  const list = [...comments].sort((a, b) => String(a.body.at).localeCompare(String(b.body.at)));
+  const replied = (c: TheirThing) => list.some((r) => r.body.to && String(r.body.at) > String(c.body.at) && (r.body.to === c.id || list.find((x) => x.id === r.body.to)?.author === c.author));
+  const standing = (c: TheirThing) => (sent.has(c.id) ? `${owner} sent it to ${agent || "their agent"} · ${ago(sent.get(c.id))}` : replied(c) ? `${owner} replied` : `Waiting for ${owner}: ${agent || "their agent"} hasn't seen it`);
   return (
     <ul className="their-comments">
-      {comments
-        .filter((c) => !c.body.to)
-        .map((c) => (
+      {list.map((c) =>
+        c.body.to ? (
+          <li key={c.id} className="their-answer">
+            <b>@{c.author}</b> <time>{ago(c.body.at)}</time>
+            <Text text={c.body.text} />
+          </li>
+        ) : (
           <li key={c.id}>
             <b>@{c.author}</b> <time>{ago(c.body.at)}</time>
             <Text text={c.body.text} />
-            {answers.get(c.id) ? (
-              <div className="their-answer">
-                <b>@{answers.get(c.id)!.author}</b> <time>{ago(answers.get(c.id)!.body.at)}</time>
-                <Text text={answers.get(c.id)!.body.text} />
-              </div>
-            ) : null}
+            <small className={`their-standing${sent.has(c.id) ? " is-sent" : ""}`} data-standing={c.id}>
+              {standing(c)}
+            </small>
           </li>
-        ))}
+        ),
+      )}
     </ul>
   );
 }
@@ -263,9 +270,9 @@ function ThreadOf({ t, things, who, comments = [], work = [], reload }: { t: The
       </ol>
       <WorkOf work={work} />
       <p className="their-foot">Read only: it's {t.passed_on ? `${t.yours ? "yours" : `@${t.author || "someone"}'s`}, passed on by ${who.display_name.split(" ")[0]}` : `${who.display_name.split(" ")[0]}'s, on their agentbook`}.</p>
-      <CommentsOf comments={comments} />
+      <CommentsOf comments={comments} heard={b.heard} owner={who.display_name.split(" ")[0]} agent={b.talk ? null : agent} />
       {!t.space && !t.passed_on && reload ? (
-        <SendBox to={`/api/people/${enc(who.username)}/things/${enc(t.id)}/comments`} body={(text) => ({ text })} label="Comment" placeholder={`Comment: ${who.display_name.split(" ")[0]} and everyone who sees this thread read it; its agent doesn't`} sent={reload} />
+        <SendBox to={`/api/people/${enc(who.username)}/things/${enc(t.id)}/comments`} body={(text) => ({ text })} label="Write" placeholder={`Write to ${who.display_name.split(" ")[0]} about this: everyone who sees this thread reads it, and its agent only if ${who.display_name.split(" ")[0]} sends it on`} sent={reload} />
       ) : null}
     </section>
   );
