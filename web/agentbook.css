@@ -6158,6 +6158,18 @@ a.mc-stat:hover { background: var(--hover); text-decoration: none; }
 .privacy-who .chip-x:hover { background: var(--well); color: var(--ink); }
 .privacy-who .chip-x svg { width: 11px; height: 11px; }
 
+/* A machine of yours runs an older agentbook (machines/UpdateBanner.tsx): a yellow strip under the top bar. Its ✕ is
+   the install banner's. */
+.update-banner { background: var(--sun-card); border-bottom: 1px solid var(--sun-edge); }
+.update-banner-in { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 1440px; margin: 0 auto; padding: 7px 16px; font-size: 0.84375rem; line-height: 1.35; color: var(--ink); }
+.update-banner-in > svg.i { flex: none; width: 16px; height: 16px; color: var(--sun-ink); }
+.update-banner-in > p { flex: 1; min-width: min(100%, 12em); margin: 0; }
+.update-banner-in b { font-weight: 600; }
+.update-banner .install-x:hover { background: var(--sun-edge); }
+@media (max-width: 640px) {
+  .update-banner-in { padding: 7px 12px; gap: 6px 8px; font-size: 0.8125rem; }
+}
+
 /* Add-to-Home-Screen / desktop app install banner, dialog, and Settings controls (InstallApp.tsx). */
 .install-banner { background: var(--card); border-bottom: 1px solid var(--line); }
 .install-banner-in { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: 1440px; margin: 0 auto; padding: 8px 16px; }

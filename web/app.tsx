@@ -10,6 +10,7 @@ import { LeftNav } from "./components/LeftNav.tsx";
 import { Toaster } from "./components/Toaster.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { AddAgentDialog } from "./components/agents/AddAgentDialog.tsx";
+import { UpdateBanner } from "./components/machines/UpdateBanner.tsx";
 import { Onboarding, isOnboarding } from "./components/welcome/WelcomeCard.tsx";
 import { AddWsDialog } from "./components/workspaces/AddWs.tsx";
 import { closeDrawer, useChrome } from "./lib/chrome.ts";
@@ -72,6 +73,7 @@ function SignedIn() {
   return (
     <>
       <TopBar />
+      <UpdateBanner />
       <InstallBanner />
       <div data-view>
         <View key={viewKey(route)} />
