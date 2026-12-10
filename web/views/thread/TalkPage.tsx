@@ -18,7 +18,7 @@ import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { MsgBox } from "../../components/MsgBox.tsx";
 import { useSided } from "../../components/Shell.tsx";
-import { ThreadPeople, VisCorner, levelOf } from "../../components/Visibility.tsx";
+import { ShareAsk, ThreadPeople, VisCorner, levelOf } from "../../components/Visibility.tsx";
 import { WsChip } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { Bubble, SaidText } from "../../components/thread/Bubble.tsx";
@@ -210,6 +210,7 @@ function TalkReplyBox({ s, msgs }: { s: Thread; msgs: Message[] }) {
   return (
     <>
       <TalkToRow s={s} msgs={msgs} />
+      <ShareAsk thread={s} />
       <form
         className="cmt-form"
         data-comment={s.id}

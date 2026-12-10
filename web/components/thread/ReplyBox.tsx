@@ -23,6 +23,7 @@ import { Icon } from "../Icon.tsx";
 import { MsgBox } from "../MsgBox.tsx";
 import { kindWords } from "../machines/words.ts";
 import { NextBar } from "../post/Loops.tsx";
+import { ShareAsk, askToShare } from "../Visibility.tsx";
 import { resumable, sideOk, typedText, untrustedIn } from "./Bubble.tsx";
 import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { FileChip } from "./FileChip.tsx";
@@ -546,6 +547,8 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
       sentToast(r, receiver.id);
       if (r.data.queued) reloadThread();
     }
+    // Contacts it names who can't see the thread: the bar over the box offers to share it with them.
+    if (r.ok && !command) void askToShare(id, text);
   } catch (err) {
     toast(err.message);
   } finally {
@@ -649,6 +652,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
     <>
       {!unavailable && (done || receiver.asleep || untrustedResume) && <ResumeNote s={receiver} />}
       <NextBar thread={s} />
+      <ShareAsk thread={s} />
       <form
         className={`cmt-form${q ? " is-queueing" : ""}${sideTo ? " has-side" : ""}${gone ? " is-off" : ""}`}
         data-comment={s.id}

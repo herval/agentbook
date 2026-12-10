@@ -85,6 +85,8 @@ type ThreadRow = MachineQ["sessions"][number] & {
   guest_of?: string;
   pinned?: boolean;
   pinned_at?: Iso | null;
+  // The people you put on it (yours only): threadPeopleRows.
+  people?: ReturnType<typeof threadPeopleRows>;
   // A thread's row is no talk (talkRecord's rows are), so it has none of a talk's agents.
   talk?: false;
 };
@@ -344,6 +346,8 @@ export function viewForReq(req: Viewer): View {
   for (const p of v.pages) if (p.kind === "dashboard") p.face = dashboards.face(state.pages[p.id]);
   const pins = req.user ? accounts.pins(req.user.id) : new Map();
   for (const s of v.sessions) Object.assign(s, { pinned: pins.has(s.id), pinned_at: pins.get(s.id) || null });
+  // The people you put on a thread of yours, on its row too: its card's + menu ticks them, and its corner says so.
+  for (const s of v.sessions) if (s.mine !== false && state.thread_people?.[s.id]) s.people = threadPeopleRows(s.id);
   // The groups they see (theirs, and others' public ones), and the group each thread they see is in. Others' count
   // only the threads in them they see.
   v.groups = groupsOf(req);

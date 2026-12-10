@@ -13,6 +13,7 @@ import { msgsOf, setTalkTo, talkNamed, talkToNow, targetName, threadForReply } f
 import { putBackStaged, saidWith, takeStaged } from "../../components/thread/staged.tsx";
 import { getCompose } from "../../components/bar/compose.ts";
 import { launchMode } from "../../components/bar/compose-state.ts";
+import { askToShare } from "../../components/Visibility.tsx";
 
 export { talkAgents, talkNamed, talkRows, talkTarget, talkToNow, setTalkTo, useTalkTo } from "../../components/thread/guest-rows.ts";
 
@@ -92,6 +93,8 @@ export async function replyTalk(id: string, text: string): Promise<boolean> {
       if (went.ok && (joins.length || asIs.length)) toast([joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} this thread, in a thread of ${joins.length > 1 ? "their" : "its"} own.` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} this thread, as ${asIs.length > 1 ? "they are" : "it is"}.` : ""].filter(Boolean).join(" "));
       const route = getApp().route;
       if (route.name === "session" && route.id === id) reloadThread();
+      // Contacts it names who can't see it: the bar over the box offers to share it with them.
+      void askToShare(id, text);
     }
   } catch (err) {
     toast(err.message);
