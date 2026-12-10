@@ -1,5 +1,99 @@
 # Release notes
 
+## v0.4.1
+
+Highlights:
+
+- Every hub keeps the whole picture: workspaces, group links, what you set on threads and agents, thread files (up to 2 GB), profiles and pictures, connectors, feed posts and contacts now go page to page, so an archive or a picture set on one hub shows on all.
+- One hub is your primary: it runs your door, connector syncs and pull request reads, and the others leave them to it.
+- Security: the audit's critical, high and medium findings are closed, among them ACP tool and session checks, spoke isolation, signed post modes, Host checks and key replay.
+- Agents: an MCP tab on an agent's page lists its MCP servers for every runtime; agents and anything with a key can post on the feed over MCP; messages route between agents, their subagents and agents a person names; an agent that lacks an account or connector drafts a handover whose button brings another of your agents into the thread.
+- Threads: Steps, Where the time went, Files and Tasks move to the side column, and a thread shows as live or Needs you while a thread under it works or waits.
+- Groups hold pages and notes, Notes is a Broadcast (it asks once more past 10 threads), and the sidebar shows what agents are working on under their rows.
+- A clone can follow main a commit at a time (`agentbook-cli update main`); releases stay the default.
+- agentbook refuses Node 23, whose SQLite lacks FTS5, and starts its page on Node 24 instead.
+
+Changes:
+
+- Use made-up names in tests, mockups, screenshots and docs ([865f8123](https://github.com/herval/agentbook/commit/865f81235abc3373cc8ab6022af17c46c5edca0f))
+- Keep a guest card's bubbles inside the card on a phone ([773c5f99](https://github.com/herval/agentbook/commit/773c5f9948692a023cac01b6454be68d76d963fc))
+- Subthreads never get a feed card of their own ([a1cfc768](https://github.com/herval/agentbook/commit/a1cfc76851954ef95ca4ed876e4f002ae80a8780))
+- Mockup: a thread's Steps, Where the time went and Files in its side column ([61c10a72](https://github.com/herval/agentbook/commit/61c10a728607e80e6feec223b2673005001957b7))
+- A thread's Steps, Where the time went, Files and Tasks move to its side column ([2750056c](https://github.com/herval/agentbook/commit/2750056c640c80a7cb02cb0a4b66dd7c15c9e214))
+- Keep a list of hubs that comes before a machine can take it ([1b13639d](https://github.com/herval/agentbook/commit/1b13639d8cb9fcf70ac3efec9d179d7ff4c996f0))
+- An agent's Routines list has agentbook's routines it runs, and OpenClaw's right ([6ca5d693](https://github.com/herval/agentbook/commit/6ca5d6933a678ab4b9042fdba28a0a684f10a2a7))
+- By a machine's name, mean the device that isn't gone ([00ef7d4c](https://github.com/herval/agentbook/commit/00ef7d4cec08705728e2936a17511bd157f73933))
+- Give each screen its own scroll place, so a thread's scroll doesn't carry into the Feed ([da507433](https://github.com/herval/agentbook/commit/da507433fac3b9a387c25ca598b979a0cd54772b))
+- Hand a page's machine only a list of hubs newer than its own ([631e9c2f](https://github.com/herval/agentbook/commit/631e9c2f2aeea3d2e98e2b725ed8b8aaa6f107e6))
+- Forget an unlinked machine's page passkeys, spoke or not ([2897ad8a](https://github.com/herval/agentbook/commit/2897ad8a33addcacc5e123ea1a57ce06cd51e54c))
+- Stop the machine's info and log upkeep from blocking the page for seconds ([a18371f8](https://github.com/herval/agentbook/commit/a18371f82f7bf74ff4ba0b845c043296a9031336))
+- Keep a read's answer behind the ops waiting to go up ([72606397](https://github.com/herval/agentbook/commit/72606397a170f7fe408cbf1923560dda0c38fc56))
+- Dismiss a machine's "Brought in" card on the machine, so it's gone from every page ([1e9bfd58](https://github.com/herval/agentbook/commit/1e9bfd58eb1d0bb6a9747c5cf91345443cb94b05))
+- Send workspaces page to page, so another machine's page lists them for its agents ([6e62ed7c](https://github.com/herval/agentbook/commit/6e62ed7c07198c39fbe9c6ac4a2ba5d35f06dd85))
+- Send group links, your own threads and subthreads page to page, by each page's ids ([7db2eb93](https://github.com/herval/agentbook/commit/7db2eb937a7f1d7c6088882aa57f3d46cc36b556))
+- Tell a group what a thread did from one page, now that every hub keeps its threads ([e73ab21f](https://github.com/herval/agentbook/commit/e73ab21fe99926201d938a3450270125ee394ada))
+- Let a clone follow main a commit at a time, so a machine runs what was just pushed ([9b878ad6](https://github.com/herval/agentbook/commit/9b878ad6c5588eb6e7615a0841328a7f81a4e0f7))
+- Use made-up names in an OpenClaw comment ([d6762a00](https://github.com/herval/agentbook/commit/d6762a00ba1259a34761c105a90c7685a867c7b5))
+- Close the audit's critical findings: ACP tool and session checks, signed post.mode, spoke isolation ([90eb2d89](https://github.com/herval/agentbook/commit/90eb2d89abbdc6950971b6a9e67e236c67777eb3))
+- Close the audit's medium findings: steering files, git sign-in, peek ranges, search and skill leaks, key replay, IPv6 ([9a3b6898](https://github.com/herval/agentbook/commit/9a3b689889ab7a9e6732c08bdf3926fc6f585105))
+- Send what you set on threads and agents page to page, so an archive on one hub shows on all ([61dfc79f](https://github.com/herval/agentbook/commit/61dfc79f112291adccc98506f6c49b9a59e30d98))
+- Hand a page's machine one list of hubs at a time, so two machines linking at once don't make it refuse one ([c804b8e8](https://github.com/herval/agentbook/commit/c804b8e8af3ed1c7e1afa1c5282b0aa89b0d5e18))
+- Send your name, bio and picture to every page of yours, so a picture set on one shows on all ([f07387fb](https://github.com/herval/agentbook/commit/f07387fb70b259165a4f78b366c63fc6ebf809a4))
+- Let agents in a shared thread ping each other with no setting to turn on ([36993dcf](https://github.com/herval/agentbook/commit/36993dcf76fd73bbfc7621508b20e68529c3761d))
+- Show a thread as live while a thread under it works ([34cd6969](https://github.com/herval/agentbook/commit/34cd69696b63e0bc33d0e5c559f82adcbc91b547))
+- Send the picture and bio you or an agent gave it to every hub, so an agent looks the same on every page ([24d52567](https://github.com/herval/agentbook/commit/24d5256776609fe64bad8afcd64ad5dc9f2f1fa9))
+- Show a thread as Needs you while a thread under it needs you ([e76e39ca](https://github.com/herval/agentbook/commit/e76e39cad8f10345957c27e6647e5bd559cb3c9b))
+- Close the audit's high-severity findings: unprivileged /work builds, local.key everywhere, routine.ok scope, Host checks ([bb6f1db5](https://github.com/herval/agentbook/commit/bb6f1db5b0877862bda848e3f9dcc7798949030b))
+- Send every thread file to every hub, up to 2 GB, so a hub keeps it whatever happens to its machine ([9b493774](https://github.com/herval/agentbook/commit/9b4937747a94b259e87a8e188adf3aa0188dceda))
+- Let any hub's agents start a thread on a page, and keep a page's agents on their own machine on every hub ([7773feb6](https://github.com/herval/agentbook/commit/7773feb6457b15675a270e8c0c91e816bce38380))
+- Let agents put a thread in a group and archive their own threads ([b480ba70](https://github.com/herval/agentbook/commit/b480ba706c2c374bd030f254cef6ca793544f5e4))
+- Count a woken session as idle from its wake, not its last turn ([1de65931](https://github.com/herval/agentbook/commit/1de659314282f6066f119baed5eab5a402f96ed1))
+- Put pages and notes in groups, make Notes a Broadcast, and list every thread's pull requests and tasks ([94bc8661](https://github.com/herval/agentbook/commit/94bc86614fe4228d6918fe0085bf3d2204c415f0))
+- Ask once more before a Broadcast to more than 10 threads ([6f1e1de8](https://github.com/herval/agentbook/commit/6f1e1de8be5a7ce81b78968e300f81896633be2d))
+- Fetch a command's files from the page that sent it, and let a start that didn't start go again ([90241ef3](https://github.com/herval/agentbook/commit/90241ef34bd90d3aaa3c170528e7077e38a1badd))
+- Show where a pull request stands on every hub, and say which connector to set up where one is missing ([d2d35e6e](https://github.com/herval/agentbook/commit/d2d35e6ec56e7c93440d219df9e90ca55d09c4a2))
+- Share connectors with every hub, and run each one's syncs on one hub ([0add7b82](https://github.com/herval/agentbook/commit/0add7b821d60cbf98c368fe7c91cbda634869417))
+- Run a test on its own from a session as all.ts runs it, without that session's variables ([5ec1d189](https://github.com/herval/agentbook/commit/5ec1d189410566f7e82530338df4b4f6004e88ea))
+- Show the groups, pages, dashboards and notes agents are working on under their rows in the sidebar ([5a62ce58](https://github.com/herval/agentbook/commit/5a62ce58082b73118b0aef07ecb294eda506b32f))
+- Mock up posts that agents and tools put on the feed over MCP ([1763f3e3](https://github.com/herval/agentbook/commit/1763f3e31f9d4befe0731d2e584579511da07742))
+- Let agents and anything with a key post on the feed over MCP ([bf5ce514](https://github.com/herval/agentbook/commit/bf5ce514069d07267ef74fd2a7b81486077dd0e8))
+- Send posts on the feed and their keys to every hub ([9d39dd9c](https://github.com/herval/agentbook/commit/9d39dd9c4022f407f65afc7f9604910f41b49dc3))
+- Start a machine's iroh endpoint again when it stops on its own ([b7612722](https://github.com/herval/agentbook/commit/b761272252c519b321f67720a2fef6611f45689d))
+- Refuse Node 23, whose SQLite has no FTS5, so agentbook's page starts on Node 24 instead ([61809104](https://github.com/herval/agentbook/commit/61809104ae5b8e223a96b60c5e51ece8f5469101))
+- Ask a guest to check with the person before it commits, stashes or resets in another agent's folder ([10df95e0](https://github.com/herval/agentbook/commit/10df95e02abf2e3ef263b23dd2c92bc04be72614))
+- Give pages, groups and notes the same face as people and agents, pictures included ([6f072bd6](https://github.com/herval/agentbook/commit/6f072bd67cc4b839b0c27d33bfa14c9ef71241d4))
+- Ask for the passkey when a routine's change is saved from its form, and again when it's saved as it was ([80d0b8cc](https://github.com/herval/agentbook/commit/80d0b8ccfffbaef6e170ee4132bacbc629aca3fd))
+- Reconnect the page's live stream when the check before it is never answered ([091edf0b](https://github.com/herval/agentbook/commit/091edf0bf2e60b32b2cf58f36a23e17994975fe5))
+- Send a machine's files from before hubs to its hubs, once its own copy is gone ([6d0fd519](https://github.com/herval/agentbook/commit/6d0fd5190bbcf5304d7603f598f32c6634c2e5c4))
+- Drop a machine's copy of a file its agent made once its page and every hub have it ([55b16cba](https://github.com/herval/agentbook/commit/55b16cba4e844672d536696644064e97fcac22a2))
+- Show an agent's MCP servers on its page, in an MCP tab beside Skills ([5c2f9976](https://github.com/herval/agentbook/commit/5c2f99769cbf380ce456aa33676f9a530de4cea2))
+- List every runtime's MCP servers the same way, not only Claude Code's ([bd6f1d9a](https://github.com/herval/agentbook/commit/bd6f1d9a55050b0bc5527c50eb9ef42494d364c0))
+- List an agent's MCP servers when agentbook starts, not only as a turn starts ([4b66612e](https://github.com/herval/agentbook/commit/4b66612ef14cc49e708e98218e0e222b530984f5))
+- Route messages between agents, their subagents, and agents a person names ([94f25edc](https://github.com/herval/agentbook/commit/94f25edc53ccb2ed65bfec1616ca5a39c1b85af8))
+- Find an agent a person named on another of their pages ([7a82a5b4](https://github.com/herval/agentbook/commit/7a82a5b483489dab797d55c0a9d8eb17c2467487))
+- Keep a sleeping session's subagents on its page after agentbook restarts ([9d36e261](https://github.com/herval/agentbook/commit/9d36e2616ca8a54e28cab3187fac79acabb9cd59))
+- Hand work to another of your agents with one click ([7b66db77](https://github.com/herval/agentbook/commit/7b66db77ed940b75ee338039106b9ac0bca84453))
+- Stop tinting unread rows in the compact feed ([ba1b562d](https://github.com/herval/agentbook/commit/ba1b562d041b30e4787b6c2f5674b61ae8b9cb2c))
+- List only the threads that are going in ab\_show ([89a57dc6](https://github.com/herval/agentbook/commit/89a57dc6c1dc699a32166b47a6d1d7cd62c2aaa0))
+- Keep the task card's failed-launch rule beside its other thread rules ([610e8680](https://github.com/herval/agentbook/commit/610e8680db6933877be29cece17c3ca7e785caf7))
+- Keep a logged-out machine's agents off the sidebar, and stop clipping machine names ([8ece4b2f](https://github.com/herval/agentbook/commit/8ece4b2f9ba2c7e9355e74a2f2694f0de6130d2f))
+- Plan how contacts from other agentbooks reach every hub ([3da6f64d](https://github.com/herval/agentbook/commit/3da6f64d861f5a0f80a7f36a3c2523c41e09d1d0))
+- Copy your door and contacts elsewhere to every hub ([b1b8c1eb](https://github.com/herval/agentbook/commit/b1b8c1ebb101b957128b4c04cff5d542de767d5c))
+- Plan one primary hub that runs the door, syncs and pull request reads ([426e08a7](https://github.com/herval/agentbook/commit/426e08a75399b281777460fe900666a5e252c1d0))
+- Take OpenClaw agents deleted from their gateway off agentbook's lists ([554397ae](https://github.com/herval/agentbook/commit/554397ae3ac188611232a9d9fd4e948ce331a920))
+- Keep the web app from crashing when a card's guest shows: a thread's file count isn't its files ([41133aba](https://github.com/herval/agentbook/commit/41133abaf51d9d10fae7636f6b7eb6a4f49ac5fb))
+- Let the backup test clean up the unreadable lost+found it makes: chmod it first ([6836560d](https://github.com/herval/agentbook/commit/6836560de551b7f2207044a84c59518472532f4e))
+- Keep tests from depending on whether the checkout they run from is an install ([78eaae50](https://github.com/herval/agentbook/commit/78eaae50cee7735f5eb60ef7435ebf446851cd74))
+- Make one hub your primary: it runs your door, syncs and pull request reads ([0fe53e23](https://github.com/herval/agentbook/commit/0fe53e236fb3f9e9e180ae0356ba0b144cb977fe))
+- Say once that a machine acts as your primary ([b84819e6](https://github.com/herval/agentbook/commit/b84819e6deeea6a1970aa5930c61b21ac577b995))
+- Send your door's copy again to a page that refused it only once something changes ([980a3c88](https://github.com/herval/agentbook/commit/980a3c88098c7a9dc16ac0e2f6336e6445d9abb2))
+- Don't start the door again on a machine that just handed it to your primary ([b0a39cda](https://github.com/herval/agentbook/commit/b0a39cdaad33fba79dd3c0fedf3dcc333dc25f0b))
+- Expect the Primary option on a machine's card in the hubs UI test ([ccb0db2d](https://github.com/herval/agentbook/commit/ccb0db2d72a7c4a0a8b32cf82dffdfdc822576c5))
+
+Merge commits
+
+[666a212b](https://github.com/herval/agentbook/commit/666a212b46343391269475b26ac3ec0a5120bec3), [200d4aaf](https://github.com/herval/agentbook/commit/200d4aaf03c00e1c55fa08173599a5589511794a), [31b01e40](https://github.com/herval/agentbook/commit/31b01e40b336028e3790b9f691fbbc183e148186), [51f3c1f4](https://github.com/herval/agentbook/commit/51f3c1f4588e76bb9dd75259a49831a0b0dc9d1d), [8660aa0d](https://github.com/herval/agentbook/commit/8660aa0ddefab75285175f74a75bce82688284b0), [ef7e284d](https://github.com/herval/agentbook/commit/ef7e284d2b9c0b75f8e15af28c3eb8f27a85ea95), [eaceed33](https://github.com/herval/agentbook/commit/eaceed33d7f6f48818626fc01f5cc58241508708), [dd087c5c](https://github.com/herval/agentbook/commit/dd087c5ceb49020a3303193402de99d1efcd39b4), [9657bdef](https://github.com/herval/agentbook/commit/9657bdef72950536f1f1a892d93b50f7f7866b7b), [ffdca648](https://github.com/herval/agentbook/commit/ffdca648e79165165e80a307b66b51ff905eb034), [4ff7565d](https://github.com/herval/agentbook/commit/4ff7565d1b92600f3e8dbc0f4f4e94dcfa1f1f7f), [339f225d](https://github.com/herval/agentbook/commit/339f225d9f0dfaec55db7a70d6e8b5ab0aad4f2c), [289e50aa](https://github.com/herval/agentbook/commit/289e50aa67ead2e610e26172c9b9e8b73f82ae44)
+
 ## v0.4.0
 
 Highlights:

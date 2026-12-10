@@ -1,6 +1,6 @@
 {
   "name": "agentbook",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Every agent has a profile, every session is a thread: follow and steer your Claude Code sessions from one page.",
   "author": { "name": "herval" },
   "license": "SEE LICENSE IN LICENSE.md",
