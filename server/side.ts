@@ -15,6 +15,7 @@ import type { FeedThread, FeedView, Workspaces } from "./feed.ts";
 import type { FolderInfo } from "./relay.ts";
 import { THREAD_MENTION } from "../plugin/shared/mentions.ts";
 import type { Iso, Question } from "../plugin/shared/types.ts";
+import { addedKey } from "../plugin/shared/api.ts";
 import type { AgentRow, ConnectorRow, FolderRow, GroupRow, LaunchRow, MachineRow, NoteRow, PageData, PageRow, RoutineRow, SideQ, SideRecord, TaskRow, Thread, WorkspaceRow } from "../plugin/shared/api.ts";
 
 // A thread as the chrome reads it, besides what the feed does.
@@ -242,7 +243,9 @@ export function sideOf(v: SideView): Side {
     (v.agents || []).filter((a) => a.mine !== false).reduce((n, a) => n + (a.routines?.failed || []).filter((r) => !gone(`${a.id}/${r.id}`, r.at)).length, 0);
   const needsThreads = feedThreads.filter((s) => s.effective === "needs").length;
   const unreadUpdates = feedThreads.filter((s) => s.unread && s.effective !== "needs").length;
-  const needsTotal = needsThreads + failedRoutines;
+  // Someone asking you something, naming you, or putting you in something of theirs (addedFor's `needs`).
+  const asksYou = (v.added || []).filter((x) => x.needs && !gone(addedKey(x), x.at)).length;
+  const needsTotal = needsThreads + failedRoutines + asksYou;
   const unread_counts = { total: needsTotal + unreadUpdates, needs: needsTotal, updates: unreadUpdates };
 
   // `added`: the bell's notifications, each `seen` or not (main.ts, addedFor). `dismissed`:

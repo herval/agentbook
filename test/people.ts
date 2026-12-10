@@ -477,6 +477,16 @@ try {
   await until(() => askOf(alice, "carol"));
   await post(alice, "/api/people/carol/contact", { act: "yes" });
   check(await until(async () => (await bell(carol)).find((x) => x.kind === "mention" && x.by === "alice"), 30e3), "once she's alice's contact and sees it, her bell says alice named her");
+  const named1 = (await bell(carol)).find((x) => x.kind === "mention" && x.by === "alice");
+  const carolNeeds = async () => ((await side(carol)).data?.unread_counts?.needs || 0) as number;
+  const needsNamed = await carolNeeds();
+  check(named1?.needs === true && needsNamed >= 1, `and her Needs you (${needsNamed})`);
+  await post(alice, `/api/talks/${encodeURIComponent(named)}/messages`, { text: "MENTION-again any news?" });
+  check(await until(async () => JSON.stringify((await get(carol, `/api/people/alice/things/${encodeURIComponent(named)}`)).thing?.body || {}).includes("MENTION-again"), 30e3), "alice writes in it again: carol's copy has it");
+  const named2 = (await bell(carol)).find((x) => x.kind === "mention" && x.by === "alice");
+  check(named2?.at === named1?.at && (await carolNeeds()) === needsNamed, `that's no new mention: it keeps when she was named (${named1?.at} -> ${named2?.at})`);
+  await post(carol, "/api/bell/dismiss", { key: `new:mention::${named1?.id}:alice`, at: named1?.at });
+  check((await carolNeeds()) === needsNamed - 1, "she dismisses it: off her Needs you");
 
   // ---------- comments ----------
   await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/visibility`, { visibility: "public" });
@@ -510,8 +520,13 @@ try {
   check(!(await members()).length, "neither is in it before they say yes");
   const bobAsk = await until(async () => (await get(bob, "/api/people/alice/spaces")).spaces?.find((x: Json) => x.space === `group:${gid}` && x.state === "asked"));
   check(bobAsk?.name === "Ledger import" && (await until(async () => (await bell(bob)).find((x) => x.kind === "space" && x.by === "alice"))), "bob's page has her ask, by the group's name, on his bell");
+  const invited = (await bell(bob)).find((x) => x.kind === "space" && x.by === "alice");
+  const bobNeeds = async () => ((await side(bob)).data?.unread_counts?.needs || 0) as number;
+  const needsInvited = await bobNeeds();
+  check(invited?.needs === true && invited.space === `group:${gid}` && needsInvited >= 1, `and on his Needs you, saying which group, to answer it there (${JSON.stringify(invited)})`);
   await until(async () => (await get(carol, "/api/people/alice/spaces")).spaces?.find((x: Json) => x.space === `group:${gid}`));
   await post(bob, `/api/people/alice/spaces/group/${gid}`, { yes: true });
+  check(!(await bell(bob)).some((x) => x.kind === "space" && x.by === "alice") && (await bobNeeds()) === needsInvited - 1, "he accepts: off his bell and Needs you");
   await post(carol, `/api/people/alice/spaces/group/${gid}`, { yes: true });
   check(await until(async () => ["bob", "carol"].every((u) => members().then((m) => m.includes(u)))), "each says yes: both are in it on alice's page");
   const theirGroup = (w: Who) => until(async () => (await get(w, "/api/people/alice/things")).groups?.find((g: Json) => g.id === gid));

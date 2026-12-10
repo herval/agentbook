@@ -229,7 +229,10 @@ export async function keepRecord(who: Who, it: Item): Promise<boolean> {
   // Someone's own record isn't replaced by one they pass on with its id.
   const was = people().record(who.user_id, keyOf(it));
   if (passedOn && was && !was.item) return false;
-  people().putRecord({ owner: who.user_id, rid: keyOf(it), type: it.type, v: it.v, body: JSON.stringify(body), space: it.space || null, author: by.acct, mentions: JSON.stringify((it.mentions || []).slice(0, 50)), seen: at, got: at, item: it.space || passedOn ? JSON.stringify(it) : null });
+  const mentions = (it.mentions || []).slice(0, 50);
+  // Since when it names you: from the version that first did, while it still does.
+  const namedAt = ACCOUNT?.account && mentions.includes(ACCOUNT.account) ? was?.named_at || at : null;
+  people().putRecord({ owner: who.user_id, rid: keyOf(it), type: it.type, v: it.v, body: JSON.stringify(body), space: it.space || null, author: by.acct, mentions: JSON.stringify(mentions), seen: at, got: at, item: it.space || passedOn ? JSON.stringify(it) : null, named_at: namedAt });
   // Their own card: their avatar is theirs here too, everywhere your page shows them. The emoji they picked; or the
   // picture they show, which comes in their door's card (../door.ts): a hello for it when it's new to this page.
   if (it.type === "person" && !passedOn) {
@@ -445,12 +448,14 @@ bellSources.push((u, since) => {
   if (!mine || u.id !== me()?.id) return [];
   const out = [];
   for (const r of people().records({ type: "thread" })) {
-    if (!(Date.parse(r.got) > since)) continue;
     if (!(JSON.parse(r.mentions || "[]") as string[]).includes(mine)) continue;
+    // When it first named you, not when it last changed: a new message in it isn't a new mention.
+    const at = r.named_at || r.got;
+    if (!(Date.parse(at) > since)) continue;
     const owner = accounts.byId(r.owner);
     const by = personOfAcct(r.author)?.username || owner?.username || null;
     const b = JSON.parse(r.body);
-    out.push({ kind: "mention", id: `${owner?.username}/${r.rid}`, title: b.title || "A thread", emoji: null, by, at: r.got, text: `@${by} named you in "${b.title || "a thread"}"`, link: `#/people/${encodeURIComponent(owner?.username || "")}/things/${encodeURIComponent(r.rid)}` });
+    out.push({ kind: "mention", id: `${owner?.username}/${r.rid}`, title: b.title || "A thread", emoji: null, by, at, text: `@${by} named you in "${b.title || "a thread"}"`, link: `#/people/${encodeURIComponent(owner?.username || "")}/things/${encodeURIComponent(r.rid)}` });
   }
   return out;
 });

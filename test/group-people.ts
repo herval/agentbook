@@ -126,6 +126,12 @@ try {
   const addedOf = async (who: Person) => (await who.get("/api/q/side")).data?.added || [];
   check((await addedOf(alice)).some((x) => x.kind === "group" && x.id === G && x.by === "oscar" && x.title === "Ledger import"), "the bell tells her oscar put her in it");
   check(!(await addedOf(oscar)).length && !(await addedOf(bob)).length, "and nobody else anything");
+  const needsOf = async (who: Person) => ((await who.get("/api/q/side")).data?.unread_counts?.needs || 0) as number;
+  const putIn = (await addedOf(alice)).find((x) => x.kind === "group" && x.id === G);
+  const needsWith = await needsOf(alice);
+  check(putIn?.needs === true && needsWith >= 1, `it's on her Needs you (${needsWith})`);
+  await alice.post("/api/bell/dismiss", { key: `new:group::${G}:oscar`, at: putIn?.at });
+  check((await needsOf(alice)) === needsWith - 1, "she dismisses it: off Needs you");
   const hers = await groupIn(alice, G);
   check(hers && hers.mine === false && hers.in === true && hers.owner === "oscar" && hers.members.some((m) => m.user === "alice"), "it's on her Groups, as oscar's, with her in it");
   check(!hers.members.some((m) => m.agent), "without oscar's private agent among its members");

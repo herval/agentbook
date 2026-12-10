@@ -1,14 +1,16 @@
 // Compact right-rail Needs you card shown on Feed in non-Inbox modes (Cards, Compact, Pictures),
-// hidden whenever nothing needs attention.
+// hidden whenever nothing needs attention: questions, threads asking, failing routines, and what someone asks you,
+// names you in or put you in (bar/invites.tsx).
 import { ago } from "../../lib/format.ts";
 import { openInbox } from "../../lib/read.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp, useThreadRow } from "../../lib/store.ts";
 import type { Question } from "../../lib/types.ts";
-import { Avatar } from "../../components/Avatar.tsx";
+import { Avatar, PersonAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { ASKING_WORDS, useBellLists } from "../../components/bar/bell.ts";
-import type { AskingThread, Failing } from "../../components/bar/bell.ts";
+import type { AskingThread, BellLine, Failing } from "../../components/bar/bell.ts";
+import { inviteHref, inviteWhat, openedInvite } from "../../components/bar/invites.tsx";
 
 function QuestionRow({ q }: { q: Question }) {
   const s = useThreadRow(q.post);
@@ -53,8 +55,22 @@ function FailingRow({ f }: { f: Failing }) {
   );
 }
 
+// Who, what, and when; an ask is answered where it opens (their profile, with Accept and Decline), or in the Inbox.
+function InviteRow({ x }: { x: BellLine }) {
+  return (
+    <a className="rail-need-row" data-invite={x.kind} href={inviteHref(x)} onClick={() => openedInvite(x)}>
+      <PersonAvatar who={x.by} size="av--xs" />
+      <span className="rail-need-txt">
+        <b>{x.title}</b>
+        <small>{inviteWhat(x)}</small>
+      </span>
+      <time>{ago(x.at)}</time>
+    </a>
+  );
+}
+
 export function NeedsRailCard() {
-  const { questions, asking, failed, needs } = useBellLists();
+  const { questions, asking, failed, invites, needs } = useBellLists();
   const rows = useApp((s) => s.rows);
   if (!needs) return null;
   const qPostIds = new Set(questions.map((q) => q.post));
@@ -78,6 +94,9 @@ export function NeedsRailCard() {
         ))}
         {failed.slice(0, 3).map((f) => (
           <FailingRow key={f.key} f={f} />
+        ))}
+        {invites.slice(0, 4).map((x) => (
+          <InviteRow key={`${x.kind}:${x.id}:${x.at}`} x={x} />
         ))}
       </div>
     </section>

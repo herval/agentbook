@@ -711,7 +711,13 @@ export interface Added {
   by?: string;
   at?: string;
   seen?: boolean;
+  news?: string;
+  // On Needs you too, until it's answered, opened or dismissed (server/api/views.ts addedFor).
+  needs?: boolean;
 }
+// The key a line under the bell is dismissed by (bell.dismiss, with when it happened: the same thing again later is a
+// new line).
+export const addedKey = (x: Pick<Added, "kind" | "news" | "id"> & { by?: string | null }) => `new:${x.kind}:${x.news || ""}:${x.id}:${x.by || ""}`;
 
 // A shared machine (Box), as its seat sees it.
 export interface BoxRow {

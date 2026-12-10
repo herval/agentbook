@@ -8,12 +8,17 @@
 // an agent flagged, a thread Auto-archive archived) and what someone else put you in (New for you) (addedFor on the
 // server): a line each under the bell for a week, until you dismiss it or clear them all (Clear notifications). The
 // bell's badge counts the ones since you last opened it, and those have a dot while it's open (useBell's `fresh`).
+// What someone else asks you, names you in or put you in (`needs` on its line: an ask to be your contact or into
+// something of theirs, a mention, a group, task, page or thread of theirs) is on Needs you too (`invites`), until you
+// answer it, open it or dismiss it (./invites.tsx).
 import { useMemo } from "react";
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
 import { agentHref, routineHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { Added, PageData, Question, RoutineRow, Thread } from "../../lib/types.ts";
+import { addedKey } from "../../../plugin/shared/api.ts";
+export { addedKey };
 
 // A line under the bell, as the server's addedFor sends it: what someone put you in, or a thread's news (`news`:
 // "turn", "pr", a flag) or that Auto-archive archived it (kind "archived").
@@ -30,6 +35,8 @@ export type BellLine = Added & {
   mins?: number;
   pr?: { url?: string; number?: number | null } | null;
   link?: string | null;
+  // An ask into something of theirs: which (group:<id>, task:<id>, page:<id>, note:<id>), to answer it.
+  space?: string;
 };
 // A thread whose last turn ended asking you something, blocked, or stopped by an API error (store.ts endedAsking).
 export type AskingThread = Thread & { asking?: { kind: string; line?: string; at: string } | null };
@@ -44,11 +51,10 @@ export interface Failing {
   agent: string | null;
 }
 
-export const addedKey = (x: BellLine) => `new:${x.kind}:${x.news || ""}:${x.id}:${x.by || ""}`;
 export const freshKey = (x: BellLine) => `${addedKey(x)}@${x.at}`;
 // A kind this page doesn't know (the server is newer than the page, until it reloads) isn't drawn as another kind's
 // line.
-const ADDED_KINDS = new Set(["news", "archived", "task", "fpost", "group", "page", "thread", "contact-ask", "contact"]);
+const ADDED_KINDS = new Set(["news", "archived", "task", "fpost", "group", "page", "thread", "contact-ask", "contact", "mention", "space", "comment"]);
 export const ASKING_WORDS: Record<string, string> = { blocked: "is blocked", needs_you: "needs you", stopped: "stopped" };
 
 // What the bell keeps in this page: the notifications that were new when it opened (`fresh`, their keys, marked with a
@@ -104,6 +110,7 @@ export interface BellLists {
   questions: Question[];
   asking: AskingThread[];
   failed: Failing[];
+  invites: BellLine[];
   added: BellLine[];
   // What waits on you (the tab's title counts it), and that with what's new since you last opened the bell (its badge).
   needs: number;
@@ -116,9 +123,10 @@ export function bellLists(data: PageData | null, rows: Record<string, Thread>, l
   const asking = askingThreads(rows).filter((s) => !gone(`ask:${s.id}`, s.asking.at));
   const failed = failingRoutines(data, dismissed);
   const added = ((data?.added || []) as BellLine[]).filter((x) => ADDED_KINDS.has(x.kind) && !gone(addedKey(x), x.at) && !local.cleared.has(freshKey(x)));
-  const needs = questions.length + asking.length + failed.length;
-  // News and what someone put you in count on the bell until you open it; the tab's title counts only what waits on you.
-  return { questions, asking, failed, added, needs, told: needs + added.filter((x) => !x.seen).length };
+  const invites = added.filter((x) => x.needs);
+  const needs = questions.length + asking.length + failed.length + invites.length;
+  // News counts on the bell until you open it; the tab's title counts only what waits on you.
+  return { questions, asking, failed, invites, added, needs, told: needs + added.filter((x) => !x.seen && !x.needs).length };
 }
 export function useBellLists(): BellLists {
   const data = useApp((s) => s.data);

@@ -530,16 +530,16 @@ route("POST", "/api/spaces/:kind/:id/elsewhere/:username/take-back", (req, res, 
   ok(res, r);
 });
 
-// Asks into theirs, on your bell.
-bellSources.push((u, since) => {
+// Asks into theirs, on your bell and Needs you until you say yes or no (or dismiss it), however old.
+bellSources.push((u, _since, cleared) => {
   if (u.id !== me()?.id) return [];
   return people()
     .spacesIn()
-    .filter((x) => x.state === "asked" && Date.parse(x.at) > since)
+    .filter((x) => x.state === "asked" && Date.parse(x.at) > cleared)
     .map((x) => {
       const name = accounts.byId(x.home)?.username || null;
       const sp = parseSpace(x.space)!;
-      return { kind: "space", id: `${x.home}/${x.space}`, title: x.name || WORDS[sp.kind], emoji: null, by: name, at: x.at, text: `@${name} asks you into ${WORDS[sp.kind].replace("the ", "their ")} "${x.name || sp.id}"`, link: `#/people/${encodeURIComponent(name || "")}` };
+      return { kind: "space", id: `${x.home}/${x.space}`, title: x.name || WORDS[sp.kind], emoji: null, by: name, at: x.at, space: x.space, text: `@${name} invited you to ${WORDS[sp.kind].replace("the ", "their ")} "${x.name || sp.id}"`, link: `#/people/${encodeURIComponent(name || "")}` };
     });
 });
 

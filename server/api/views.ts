@@ -71,6 +71,8 @@ interface BellLine {
   pr?: NewsItem["pr"];
   link?: string;
   seen?: boolean;
+  needs?: boolean;
+  space?: string;
 }
 // One machine's part of the page as a person sees it (machineSeen's): policy.ts's viewFor, all of it for its owner
 // and the public part for others, with the page's ids. The page's view gathers its rows from each machine's.
@@ -204,11 +206,17 @@ function withoutKeptOff<V extends { sessions: { id: string }[]; questions?: { po
 // their contact or said yes to their ask, and their threads' news, in the last week, newest first. `by`: who, by username. They stay until the person dismisses one (bell.dismiss) or
 // clears them all (bell.clear); the
 // ones from before they last opened the bell say `seen`, and are off its count.
+//
+// Some are on Needs you too (`needs`), until the person answers, opens or dismisses them: someone asks them something
+// (to be their contact, into a group, task, page or note elsewhere), names them in a thread, or put them in something
+// of theirs here. An ask stays there however old, while it waits for their answer.
 const ADDED_DAYS = 7;
+const NEEDS_KINDS = new Set(["contact-ask", "space", "mention", "task", "group", "page", "thread"]);
 export function addedFor(req: Viewer): BellLine[] {
   const u = req?.user;
   if (!u) return [];
-  const since = Math.max(Date.now() - ADDED_DAYS * 864e5, Date.parse(state.bell_cleared?.[u.id] || "") || 0);
+  const cleared = Date.parse(state.bell_cleared?.[u.id] || "") || 0;
+  const since = Math.max(Date.now() - ADDED_DAYS * 864e5, cleared);
   const seenAt = Date.parse(state.bell_seen?.[u.id] || "") || 0;
   const out: BellLine[] = [];
   const add = (kind: string, id: string, title: string, emoji: string | null, m: { by?: string | null; at?: Iso; level?: string } | undefined) => {
@@ -230,7 +238,7 @@ export function addedFor(req: Viewer): BellLine[] {
     const who = accounts.byId(c.a === u.id ? c.b : c.a);
     if (!who || !liveAccount(who.id)) continue;
     const name = who.display_name || who.username;
-    if (!c.at && c.ask === who.id && Date.parse(c.ask_at) > since) out.push({ kind: "contact-ask", id: who.username, title: name, emoji: null, by: who.username, at: c.ask_at, ...(c.note ? { text: c.note } : {}) });
+    if (!c.at && c.ask === who.id && Date.parse(c.ask_at) > cleared) out.push({ kind: "contact-ask", id: who.username, title: name, emoji: null, by: who.username, at: c.ask_at, ...(c.note ? { text: c.note } : {}) });
     else if (c.at && c.by === u.id && Date.parse(c.at) > since) out.push({ kind: "contact", id: who.username, title: name, emoji: null, by: who.username, at: c.at });
   }
   // A thread of theirs Auto-archive archived: its agent (by its page id), its name and why ("#12 merged").
@@ -250,8 +258,11 @@ export function addedFor(req: Viewer): BellLine[] {
     out.push({ kind: "news", news: x.kind, id: p.id, title: titleOf(p.s), emoji: null, by: null, at: x.at, text: bellLine(x), agent: relay.idOf(p.D, p.s.agent), label: p.s.label || null, ...(x.verdict ? { verdict: x.verdict } : {}), ...(x.mins ? { mins: x.mins } : {}), ...(x.pr ? { pr: x.pr } : {}), ...(x.link ? { link: x.link } : {}) });
   }
   // And what other parts keep (../core/bell.ts): someone elsewhere naming you.
-  for (const fn of bellSources) out.push(...fn(u, since));
-  for (const x of out) if (!(Date.parse(x.at) > seenAt)) x.seen = true;
+  for (const fn of bellSources) out.push(...fn(u, since, cleared));
+  for (const x of out) {
+    if (!(Date.parse(x.at) > seenAt)) x.seen = true;
+    if (NEEDS_KINDS.has(x.kind)) x.needs = true;
+  }
   return out.sort((a, b) => b.at.localeCompare(a.at));
 }
 

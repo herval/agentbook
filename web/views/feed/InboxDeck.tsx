@@ -1,5 +1,6 @@
 // Unified Inbox Card Deck view inside Feed's regular 3-column Shell (desktop) and full-bleed Swipe Deck (mobile).
-// Supports both unread/needs-you threads and failing routines, cycling kept-unread items to the back of the deck.
+// Supports unread/needs-you threads, failing routines, and what someone asks you, names you in or put you in
+// (bar/invites.tsx), cycling kept-unread items to the back of the deck.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { agentName } from "../../lib/agents.ts";
@@ -19,7 +20,8 @@ import { FeedMore } from "../../components/ThreadCard.tsx";
 import { AskBlock, threadQs } from "../../components/post/Ask.tsx";
 import { guestsOn } from "../../components/post/PostHead.tsx";
 import { dismiss, useBellLists } from "../../components/bar/bell.ts";
-import type { AskingThread, Failing } from "../../components/bar/bell.ts";
+import type { AskingThread, BellLine, Failing } from "../../components/bar/bell.ts";
+import { InviteActs, dismissInvite, inviteHref, inviteNote, inviteWhat, isAsk } from "../../components/bar/invites.tsx";
 import { peekOf } from "../../components/thread/Bubble.tsx";
 import { hasShape, linesOf, QuickRow, ShapedBody } from "../../components/thread/ReplyShape.tsx";
 import { toggleMsgOpen, useMsgOpen } from "../../components/thread/reply-state.ts";
@@ -30,7 +32,8 @@ import { postPics } from "../../lib/markdown.ts";
 
 export type InboxItem =
   | { kind: "thread"; key: string; id: string; needs: boolean; title: string; sub: string; time: string; thread: Thread }
-  | { kind: "routine"; key: string; id: string; needs: true; title: string; sub: string; time: string; failing: Failing };
+  | { kind: "routine"; key: string; id: string; needs: true; title: string; sub: string; time: string; failing: Failing }
+  | { kind: "invite"; key: string; id: string; needs: true; title: string; sub: string; time: string; line: BellLine };
 
 interface InboxUiState {
   selected: string | null;
@@ -45,7 +48,7 @@ export const useInboxUi = create<InboxUiState>(() => ({
   undo: null,
 }));
 
-function buildInboxItems(F: FeedList | null, failed: Failing[], later: string[], status = "all") {
+function buildInboxItems(F: FeedList | null, failed: Failing[], invites: BellLine[], later: string[], status = "all") {
   const laterSet = new Set(later);
   const laterRank = new Map(later.map((k, i) => [k, i]));
   const raw: InboxItem[] = [];
@@ -94,6 +97,9 @@ function buildInboxItems(F: FeedList | null, failed: Failing[], later: string[],
         failing: f,
       });
     }
+    for (const x of invites) {
+      raw.push({ kind: "invite", key: `invite:${x.kind}:${x.id}:${x.by || ""}`, id: x.id, needs: true, title: x.title, sub: inviteWhat(x), time: ago(x.at), line: x });
+    }
   }
 
   // Float Needs you above passive updates; cycled Later items move to the back of their group.
@@ -109,15 +115,15 @@ function buildInboxItems(F: FeedList | null, failed: Failing[], later: string[],
   });
   // With more pages to come, count all matching threads plus the routine cards in this deck.
   const threads = unreadOnly ? F?.counts.states.unread : F?.counts.threads;
-  const remaining = F?.next && threads != null ? threads + (customStatus ? 0 : failed.length) : raw.length;
+  const remaining = F?.next && threads != null ? threads + (customStatus ? 0 : failed.length + invites.length) : raw.length;
   return { items: raw, remaining };
 }
 
 function useInboxItems(F: FeedList | null, status = "all"): { items: InboxItem[]; current: InboxItem | null; index: number; remaining: number } {
   const selected = useInboxUi((s) => s.selected);
   const later = useInboxUi((s) => s.later);
-  const { failed } = useBellLists();
-  const { items, remaining } = useMemo(() => buildInboxItems(F, failed, later, status), [F, failed, later, status]);
+  const { failed, invites } = useBellLists();
+  const { items, remaining } = useMemo(() => buildInboxItems(F, failed, invites, later, status), [F, failed, invites, later, status]);
   const idx = selected ? items.findIndex((x) => x.key === selected) : -1;
   const index = idx >= 0 ? idx : 0;
   return { items, current: items[index] || null, index, remaining };
@@ -167,6 +173,55 @@ function InboxReplyBody({ m, s, quick, back }: { m: Message; s: Thread; quick: b
       )}
       {picks ? <QuickRow s={s} m={m} picks={picks} /> : null}
     </div>
+  );
+}
+
+// Someone asking you something, naming you, or putting you in something of theirs: who, what, the note an ask came
+// with; Accept and Decline (an ask) or Open, and Dismiss.
+function InviteCardBody({ x, back }: { x: BellLine; back: boolean }) {
+  const note = inviteNote(x);
+  return (
+    <>
+      <div className="inbox-card-head" data-invite={x.kind}>
+        <div className="inbox-who">
+          <PersonAvatar who={x.by} />
+          <div className="inbox-who-txt">
+            <div className="inbox-who-l1">
+              <a className="inbox-head-title" href={inviteHref(x)}>
+                {x.title}
+              </a>
+            </div>
+            <div className="inbox-who-l2">
+              {inviteWhat(x)} · {ago(x.at)} ago
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="inbox-card-scroll">
+        <div className="inbox-asking-note">
+          <span className="chip chip--sun">Needs you</span>
+          <p>{x.kind === "contact-ask" ? "Accept, and you each see what the other made public." : isAsk(x) ? "Accept to join it; until then, nothing in it reaches you." : x.kind === "mention" ? "They named you in a thread you can see." : "You're in it now."}</p>
+        </div>
+        {note ? <p className="inbox-invite-note">“{note}”</p> : null}
+      </div>
+      {!back && (
+        <div className="inbox-card-dock">
+          <div className="inbox-rt-acts">
+            <InviteActs x={x} />
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                void dismissInvite(x);
+                toast(`Dismissed · ${x.title}`);
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -224,6 +279,8 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
       </>
     );
   }
+
+  if (item.kind === "invite") return <InviteCardBody x={item.line} back={back} />;
 
   const s = item.thread;
   const own = (s as Thread & { questions?: Question[] }).questions;
@@ -325,6 +382,12 @@ export function InboxDeck({ feed, status = "all" }: { feed: FeedList | null; sta
 
   const handleMarkRead = (it: InboxItem) => {
     advanceAfter(it.key);
+    if (it.kind === "invite") {
+      void dismissInvite(it.line);
+      useInboxUi.setState({ undo: null });
+      toast(isAsk(it.line) ? `Off Needs you · answer it on @${it.line.by}'s profile` : `Dismissed · ${it.title}`);
+      return;
+    }
     if (it.kind === "routine") {
       const f = it.failing;
       void dismiss(f.key, f.at);

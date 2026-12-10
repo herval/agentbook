@@ -6,8 +6,9 @@
 //                   gave it
 //   remote_records  what they publish that you may see (server/publish.ts's lists, in their words), by its id on
 //                   their page: kept to show, never given to your agents; `author` is who wrote it (their account),
-//                   `mentions` whom it names (accounts), `seen` when their door last said it's still yours to see (a
-//                   copy not heard of for 14 days goes)
+//                   `mentions` whom it names (accounts), `named_at` since when it names you (null while it
+//                   doesn't), `seen` when their door last said it's still yours to see (a copy not heard of for 14
+//                   days goes)
 //   remote_comments comments people made on your threads, in the thread's People lane: never sent to its agent
 //   space_people    people elsewhere you asked into a group, task, page or note of yours (`space`: group:<id>, …),
 //                   and whether they said yes (asked, in)
@@ -41,6 +42,7 @@ export type RemoteRecordRow = {
   seen: string;
   got: string;
   item?: string | null;
+  named_at?: string | null;
 };
 export type RemoteCommentRow = {
   id: string;
@@ -75,6 +77,8 @@ export class PeopleTables {
     `drop table remote_follows;`,
     // Canonical thread links (#thread/<acct>/<id>) resolve passed-on group threads by their author's account.
     `create index remote_records_author on remote_records (author, type);`,
+    // Since when a record names you: a new version of the thread isn't a new mention (people-things.ts's bell).
+    `alter table remote_records add column named_at text;`,
   ];
 
   #db: DatabaseSync;
@@ -123,8 +127,8 @@ export class PeopleTables {
   }
   putRecord(r: RemoteRecordRow): void {
     this.#db
-      .prepare("insert into remote_records (owner, rid, type, v, body, space, author, mentions, seen, got, item) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (owner, rid) do update set type = excluded.type, v = excluded.v, body = excluded.body, space = excluded.space, author = excluded.author, mentions = excluded.mentions, seen = excluded.seen, got = excluded.got, item = excluded.item")
-      .run(r.owner, r.rid, r.type, r.v, r.body, r.space, r.author, r.mentions, r.seen, r.got, r.item ?? null);
+      .prepare("insert into remote_records (owner, rid, type, v, body, space, author, mentions, seen, got, item, named_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (owner, rid) do update set type = excluded.type, v = excluded.v, body = excluded.body, space = excluded.space, author = excluded.author, mentions = excluded.mentions, seen = excluded.seen, got = excluded.got, item = excluded.item, named_at = excluded.named_at")
+      .run(r.owner, r.rid, r.type, r.v, r.body, r.space, r.author, r.mentions, r.seen, r.got, r.item ?? null, r.named_at ?? null);
   }
   // What came for `space` from someone (their user id): a home's, when it was yours (`owner` its sender).
   dropSpaceRecords(owner: string, space: string): void {

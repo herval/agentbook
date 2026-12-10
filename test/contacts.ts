@@ -116,6 +116,8 @@ const inFeed = async (who: Person, id: string) => ((await who.get("/api/q/feed?f
 const onPeople = async (who: Person, id: string) => ((await who.get("/api/q/feed?people=1&sort=activity&n=100")).list || []).includes(`thread:${id}`);
 const bell = async (who: Person) => ((await stateOf(who.get)).added || []) as Json[];
 const contacts = async (who: Person) => (await who.get("/api/contacts")) as Json;
+// How many things Needs you counts for them (the tab's title, the Needs you card): an ask among them.
+const needsOf = async (who: Person) => ((await who.get("/api/q/side")).data?.unread_counts?.needs || 0) as number;
 const isContact = async (who: Person, of: string) => !!(await contacts(who)).contacts?.some((c) => c.user === of);
 const contact = (who: Person, of: string, act: string, note?: string) => who.post(`/api/people/${of}/contact`, { act, ...(note ? { note } : {}) });
 
@@ -144,16 +146,21 @@ async function serverPart() {
     check((await contact(alice, "alice", "ask")).status === 400 && (await contact(alice, "zed", "ask")).status === 404, "nor oneself, nor someone not here");
     check((await contact(alice, "oscar", "befriend")).status === 400, "asking is ask, take back, yes, no or remove");
     check((await contact(alice, "oscar", "take_back")).status === 409 && (await contact(alice, "oscar", "yes")).status === 409 && (await contact(alice, "oscar", "remove")).status === 409, "with nothing asked, there's nothing to take back, say yes to or remove");
+    const needsBefore = await needsOf(oscar);
     const asked = await contact(alice, "oscar", "ask", "We met at the meetup");
     check(asked.status === 200 && asked.contact?.asked && !asked.contact.contact, "alice asks oscar");
     const toHim = (await oscar.get("/api/people/alice")).contact;
     check(toHim?.asks_you && toHim.note === "We met at the meetup" && !toHim.contact, "her profile tells oscar she asks, with what she said");
     check((await bell(oscar)).some((x) => x.kind === "contact-ask" && x.by === "alice" && x.text === "We met at the meetup"), "it's on his bell");
+    const askLine = (await bell(oscar)).find((x) => x.kind === "contact-ask" && x.by === "alice");
+    check(askLine?.needs === true && (await needsOf(oscar)) === needsBefore + 1, `and on his Needs you, until he answers it (${needsBefore} -> ${await needsOf(oscar)})`);
+    await oscar.post("/api/bell/dismiss", { key: `new:contact-ask::alice:alice`, at: askLine?.at });
+    check((await needsOf(oscar)) === needsBefore && (await contacts(oscar)).asks?.some((x: Json) => x.user === "alice"), "he dismisses it: off Needs you, still waiting in his Contacts");
     check(!(await sees(alice, "sess-a")), "asking shows her nothing");
     check((await contact(alice, "oscar", "yes")).status === 409, "she can't say yes to her own ask");
 
     check((await contact(oscar, "alice", "no")).status === 200 && !(await contacts(oscar)).asks?.length && !(await oscar.get("/api/people/alice")).contact?.asks_you, "oscar says no: the ask is gone");
-    check(!(await bell(oscar)).some((x) => x.kind === "contact-ask" && x.by === "alice"), "and off his bell");
+    check(!(await bell(oscar)).some((x) => x.kind === "contact-ask" && x.by === "alice") && (await needsOf(oscar)) === needsBefore, "and off his bell and Needs you");
     await contact(alice, "oscar", "ask");
     check((await contact(alice, "oscar", "take_back")).status === 200 && !(await contacts(oscar)).asks?.length, "she asks again, then takes it back");
     await contact(alice, "oscar", "ask");

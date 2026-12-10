@@ -1,5 +1,10 @@
 // More lines for a person's bell (api/views.ts's addedFor), from parts that keep their own: someone elsewhere naming
-// you in what they publish (api/people-things.ts). Each source gives its lines since `since`, as addedFor's are.
+// you in what they publish (api/people-things.ts), asking you into something of theirs (api/people-spaces.ts). Each
+// source gives its lines since `since`, as addedFor's are; an ask still waiting for your answer, since `cleared`
+// (when you last cleared them all) however old it is.
+//
+// `needs`: it's on Needs you, until you answer it, open it or dismiss it: someone asks you something or names you
+// (addedFor's NEEDS_KINDS). `space`: the group, task, page or note an ask is into (group:<id>), to answer it there.
 import type { User } from "../accounts.ts";
 
 export interface BellExtra {
@@ -11,5 +16,7 @@ export interface BellExtra {
   at: string;
   text?: string;
   link?: string;
+  needs?: boolean;
+  space?: string;
 }
-export const bellSources: ((u: User, since: number) => BellExtra[])[] = [];
+export const bellSources: ((u: User, since: number, cleared: number) => BellExtra[])[] = [];
