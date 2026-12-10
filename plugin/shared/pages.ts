@@ -1,7 +1,8 @@
 // Pages: a page of widgets that agents (and people) keep up to date: a reliability dashboard, a product
 // exploration, a blog post draft. A page lives on the machine where it was made, like a post, and is its
 // owner's (the machine's). It's private (its owner and its contributors) or public (its owner's contacts), and
-// only its contributors change it: the agents and people its owner added, and the agent that made it.
+// only the people who keep it change it: its owner and the people they added (its contributors), each by hand or
+// with any agent of theirs.
 //
 // Every change is a version, with who made it (an agent in one of its posts, or a person by hand), what it
 // changed widget by widget, and a copy of the page as it then was. Restoring an older version saves it as a
@@ -54,7 +55,8 @@ export type PageOp =
   | { t: "page.color"; pid: string; color?: unknown }
   // Its picture, or none (null): its emoji again.
   | { t: "page.picture"; pid: string; picture?: unknown }
-  | { t: "page.contributor"; pid: string; who?: { agent?: string; user?: string } | null; remove?: boolean; role?: string; by?: string | null }
+  // A person added (`who.user`) or taken off; `who.agent`: an agent listed from before contributors were people, taken off.
+  | { t: "page.contributor"; pid: string; who?: { agent?: string; user?: string } | null; remove?: boolean; by?: string | null }
   | { t: "page.archive"; pid: string; archived?: unknown }
   | { t: "page.post"; pid?: string | null; post: string; was?: string | null; by?: By | null }
   | { t: "page.told"; pid?: undefined; post: string };
@@ -342,8 +344,8 @@ export function changesBetween(before: PageShape, after: PageShape): PageChange[
 
 /* ---------- who sees and changes it ---------- */
 
-// `who`: { agent } or { user }. The page's owner is the machine's, and isn't listed.
-export const contributes = (p: Pick<Page, "contributors">, who: { agent?: string; user?: string } | null | undefined): boolean => !!who && (p.contributors || []).some((c) => (who.agent && c.agent === who.agent) || (who.user && c.user === who.user));
+// Whether a person (a username) is one of its contributors. Its owner isn't listed.
+export const contributes = (p: Pick<Page, "contributors">, user: string | null | undefined): boolean => !!user && (p.contributors || []).some((c) => c.user === user);
 export const pagePublic = (p: Pick<Page, "visibility"> | null | undefined): boolean => storedLevel(p?.visibility) === "public";
 
 /* ---------- applying the ops (the store calls this) ---------- */
@@ -473,11 +475,12 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
       break;
     }
     case "page.contributor": {
-      // Added (as an editor) or taken off. What they wrote stays in its versions.
+      // A person added or taken off; an agent listed from before, taken off. What they wrote stays in its versions.
       if (!p || !op.who) break;
-      const same = (c: PageContributor) => (op.who.agent && c.agent === op.who.agent) || (op.who.user && c.user === op.who.user);
-      if (op.remove) p.contributors = p.contributors.filter((c) => !same(c) || c.role === "made");
-      else if (!p.contributors.some(same)) p.contributors.push({ ...op.who, role: op.role === "made" ? "made" : "editor", at: now, by: op.by || null });
+      if (op.who.agent) p.contributors = p.contributors.filter((c) => (c as { agent?: string }).agent !== op.who.agent);
+      else if (!op.who.user) break;
+      else if (op.remove) p.contributors = p.contributors.filter((c) => c.user !== op.who.user);
+      else if (!contributes(p, op.who.user)) p.contributors.push({ user: op.who.user, at: now, by: op.by || null });
       break;
     }
     case "page.archive": {

@@ -8,7 +8,7 @@ import { uuidv7 } from "../../plugin/shared/ids.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { Group } from "../../plugin/shared/types.ts";
-import { accounts, blobs, commit, firstAdmin, relay, state } from "../core/state.ts";
+import { accounts, blobs, commit, firstAdmin, log, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { noFullAccess } from "../core/guards.ts";
 import { elsewhere } from "../core/elsewhere.ts";
@@ -21,7 +21,7 @@ import { rowsFor } from "./views.ts";
 import { SELF_URL, titleOf } from "./cli.ts";
 import { fileHeaders } from "./files.ts";
 import { pageMine, pageNewsFor } from "./pages.ts";
-import { ownersAgent, threadOf } from "./routines.ts";
+import { threadOf } from "./routines.ts";
 import { threadNewsFor } from "./guests.ts";
 import { taskNewsFor } from "./task-ship.ts";
 
@@ -34,7 +34,7 @@ import { taskNewsFor } from "./task-ship.ts";
 export const groupOwner = (g: Group) => g?.owner || firstAdmin()?.id || null;
 export const myGroup = (req: Viewer, g: Group) => !!req.user && !!g && groupOwner(g) === req.user.id;
 // The people in a group besides its owner, by username, and everyone in it (its owner first), by account id.
-export const groupPeople = (g: Group) => (g?.members || []).filter((m) => m.user).map((m) => m.user);
+export const groupPeople = (g: Group) => (g?.members || []).map((m) => m.user);
 export const groupUids = (g: Group) => [groupOwner(g), ...groupPeople(g).map((u) => accounts.byUsername(u)).filter((u) => u && !u.deleted).map((u) => u.id)].filter(Boolean);
 export const uidInGroup = (g: Group, uid: string) => !!g && !!uid && groupUids(g).includes(uid);
 // A request's person is in it: its owner, or one of its people.
@@ -250,14 +250,13 @@ route("POST", "/api/groups", async (req, res) => {
   if (!req.user) return fail(res, 401, "Sign in first.");
   // Its folder is on its owner's machines, so there's one to keep it.
   if (![...relay.devices.values()].some((D) => isOwner(req, D))) return fail(res, 403, "A group's files are a folder on your machines: log one in to this agentbook first (agentbook-cli login).");
-  const b = await readBody<{ name?: string; post?: string; agents?: string[]; emoji?: string; brief?: string; visibility?: string }>(req);
+  const b = await readBody<{ name?: string; post?: string; emoji?: string; brief?: string; visibility?: string }>(req);
   const name = str(b.name, 80).trim();
   if (!name) return fail(res, 400, "A group needs a name.");
   const gid = groupId(name, (id) => !!state.groups[id]);
   const p = b.post ? postRef(str(b.post, 300)) : null;
   const post = p && isOwner(req, p.D) ? p : null;
-  const agents = [...new Set([...(Array.isArray(b.agents) ? b.agents : []).map((a) => ownersAgent(req, a)).filter(Boolean), ...(post ? [relay.idOf(post.D, post.s.agent)] : [])])];
-  commit({ t: "group.create", gid, owner: req.user.id, name, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, brief: str(b.brief, 8000), visibility: levelOf(b.visibility), by: byYou(req), members: agents.map((agent) => ({ agent })) });
+  commit({ t: "group.create", gid, owner: req.user.id, name, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, brief: str(b.brief, 8000), visibility: levelOf(b.visibility), by: byYou(req) });
   if (post) await groupPost(gid, post, byYou(req));
   await syncGroup(gid, { wait: 15e3 });
   ok(res, { id: gid });
@@ -281,43 +280,41 @@ route("POST", "/api/groups/:id/visibility", async (req, res, { params }) => {
   commit({ t: "group.visibility", gid: g.id, visibility });
   ok(res);
 });
-// Who's in it. An agent (`agent`): anyone in it adds theirs, or takes it out; its owner takes out anyone's. A person
-// (`user`, by username): its owner puts them in or takes them out, and their threads and agents leave with them.
+// Who's in it: people (`user`, by username), each with every agent of theirs. Its owner puts them in or takes them
+// out, and their threads leave with them.
 route("POST", "/api/groups/:id/members", async (req, res, { params }) => {
   const g = groupOr404(req, res, params.id, "in");
   if (!g) return;
-  const b = await readBody<{ user?: string | null; remove?: boolean; agent?: string }>(req);
-  if (b.user != null) {
-    if (!myGroup(req, g)) return fail(res, 403, "Only its owner says who's in it.");
-    const u = accounts.byUsername(str(b.user, 80).trim().replace(/^@/, ""));
-    if (!u || u.deleted || (u.disabled && !b.remove)) return fail(res, 404, "No one with that username here.");
-    if (u.id === groupOwner(g)) return fail(res, 400, "That's its owner, who's always in it.");
-    const stranger = b.remove ? null : notContact(groupOwner(g), u);
-    if (stranger) return fail(res, 409, stranger);
-    const asked = elsewhere.ask(`group:${g.id}`, g.name, u.id, !!b.remove);
-    if (asked) return asked.error ? fail(res, asked.status || 400, asked.error) : ok(res, asked);
-    if (b.remove) await personLeaves(g, u, viewerName(req));
-    else if (!groupPeople(g).includes(u.username)) commit({ t: "group.member", gid: g.id, who: { user: u.username }, by: viewerName(req) });
-    syncGroup(g.id).catch(() => {});
-    return ok(res, { user: u.username });
-  }
-  const known = b.agent ? agentRef(String(b.agent)) : null;
-  const agent = b.agent ? ownersAgent(req, b.agent) || (b.remove && myGroup(req, g) && known && g.members.some((m) => m.agent === known.id) ? known.id : null) : null;
-  if (!agent) return fail(res, 404, "No such agent of yours.");
-  await agentLeavesOrJoins(g, agent, !!b.remove, viewerName(req));
-  ok(res);
+  const b = await readBody<{ user?: string | null; remove?: boolean }>(req);
+  if (!b.user) return fail(res, 400, "Say who: a group's members are people, and their threads join it one by one.");
+  if (!myGroup(req, g)) return fail(res, 403, "Only its owner says who's in it.");
+  const u = accounts.byUsername(str(b.user, 80).trim().replace(/^@/, ""));
+  if (!u || u.deleted || (u.disabled && !b.remove)) return fail(res, 404, "No one with that username here.");
+  if (u.id === groupOwner(g)) return fail(res, 400, "That's its owner, who's always in it.");
+  const stranger = b.remove ? null : notContact(groupOwner(g), u);
+  if (stranger) return fail(res, 409, stranger);
+  const asked = elsewhere.ask(`group:${g.id}`, g.name, u.id, !!b.remove);
+  if (asked) return asked.error ? fail(res, asked.status || 400, asked.error) : ok(res, asked);
+  if (b.remove) await personLeaves(g, u, viewerName(req));
+  else if (!groupPeople(g).includes(u.username)) commit({ t: "group.member", gid: g.id, who: { user: u.username }, by: viewerName(req) });
+  syncGroup(g.id).catch(() => {});
+  ok(res, { user: u.username });
 });
-// An agent joins a group, or leaves it with its threads in it (their machines hear so).
-async function agentLeavesOrJoins(g: Group, agent, remove, by) {
-  const leaving = remove ? Object.entries(state.group_posts).filter(([, m]) => m.group === g.id && m.agent === agent).map(([post]) => postRef(post)).filter(Boolean) : [];
-  commit({ t: "group.member", gid: g.id, who: { agent }, remove, by });
-  for (const p of leaving) await relay.command(p.D, "post.group", { post: p.local, gid: null }, { by: ownerOf(p.D)?.username || null, wait: 15e3 }).catch(() => null);
+// Groups from when agents were members: each comes off its list (its threads stay in it), as members are people now.
+// Once, at start.
+export function agentsOutOfGroups() {
+  let n = 0;
+  for (const g of Object.values(state.groups))
+    for (const m of [...(g.members || [])] as { agent?: string; user?: string }[])
+      if (m.agent && !m.user) {
+        commit({ t: "group.member", gid: g.id, who: { agent: m.agent }, remove: true, by: null });
+        n++;
+      }
+  if (n) log(`groups: ${n} agent${n === 1 ? "" : "s"} off the members of groups, which are people now`);
 }
-// A person leaves a group (or is taken out): their threads in it and their agents leave with them, and their
-// machines stop keeping its folder in step (as for an archived group: what's in it stays where it is).
+// A person leaves a group (or is taken out): their threads in it leave with them, and their machines stop keeping
+// its folder in step (as for an archived group: what's in it stays where it is).
 export async function personLeaves(g: Group, u: User, by) {
-  const theirs = (m) => m.agent && agentRef(m.agent) && ownerOf(agentRef(m.agent).D)?.id === u.id;
-  for (const m of g.members.filter(theirs)) await agentLeavesOrJoins(g, m.agent, true, by);
   for (const [post, m] of Object.entries(state.group_posts)) {
     const p = m.group === g.id ? postRef(post) : null;
     if (p && ownerOf(p.D)?.id === u.id) await groupPost(null, p, by ? { user: by } : null);

@@ -89,7 +89,7 @@ let ids;
   fs.writeFileSync(path.join(HOME, "files", "groups", "ship", planSha), plan);
   fs.mkdirSync(path.join(HOME, "groups", "ship"), { recursive: true });
   fs.writeFileSync(path.join(HOME, "groups", "ship", "plan.md"), plan);
-  old.commit({ t: "group.create", gid: "ship", name: "Ship it", brief: "Ship by Friday.", by: { user: "oscar" }, members: [{ agent: "claude" }] });
+  old.commit({ t: "group.create", gid: "ship", name: "Ship it", brief: "Ship by Friday.", by: { user: "oscar" }, members: [] });
   old.commit({ t: "group.post", gid: "ship", post: "s1", by: { user: "oscar" } });
   old.commit({ t: "group.file", gid: "ship", path: "plan.md", v: 1, by: { agent: "claude", post: "s1" }, size: plan.length, sha: planSha });
   // It last ran as "laptop" (its host has another name now).

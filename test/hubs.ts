@@ -251,8 +251,7 @@ try {
   const wsDel = await post(B, `/api/workspaces/${scratch.id}/delete`, {});
   check(wsDel.status === 200, `oscar deletes that one on beta's page (${wsDel.status})`);
   check(await until(async () => !(await wsOn(A, "Scratch")) && !(await wsOn(C, "Scratch")), 20e3), "and it's gone from alpha's and gamma's pages too");
-  // A group goes with the threads in it, and its agents by each page's own ids for them: the three machines' Claudes
-  // are "claude" and two others on each page, not always the same machine's.
+  // A group goes with the threads in it; its members are people, so none of the three machines' agents is listed.
   const crew = await post(A, "/api/groups", { name: "Crew", post: "alpha-1" });
   check(crew.status === 200 && crew.id, `oscar makes a group on alpha's page with alpha's thread in it (${crew.status} ${crew.error || ""})`);
   const groupOn = async (base: string) => {
@@ -263,11 +262,8 @@ try {
   check(await until(async () => (await inCrew(B, "alpha-1")) && (await inCrew(C, "alpha-1")), 20e3), "beta's and gamma's pages have it in the group too");
   for (const t of ["beta-1", "gamma-1"]) check((await post(A, `/api/groups/${crew.id}/threads`, { post: t })).status === 200, `and puts ${t} in it`);
   check(await until(async () => (await inCrew(B, "gamma-1")) && (await inCrew(C, "gamma-1")), 20e3), "which the other pages have too");
-  // Each page's ids for the three machines' Claudes, and the group's agents as each page has them.
-  const idsOn = async (base: string) => (await Promise.all(["alpha-1", "beta-1", "gamma-1"].map((t) => threadOn(base, t)))).map((s) => s?.agent).sort();
-  const members = async (base: string) => ((await groupOn(base))?.members || []).map((m: Json) => m.agent).sort();
-  const table = await Promise.all([A, B, C].map(async (base) => ({ ids: await idsOn(base), members: await members(base) })));
-  check(table.every((x) => x.ids.length === 3 && new Set(x.ids).size === 3 && x.members.join() === x.ids.join()), `its agents are in it by each page's own ids for them (${table.map((x) => `${x.ids} / ${x.members}`).join("; ")})`);
+  const members = await Promise.all([A, B, C].map(async (base) => (await groupOn(base))?.members || []));
+  check(members.every((m) => m.length === 0), `and no page lists an agent among its members (${JSON.stringify(members)})`);
   const out = await post(B, `/api/groups/${crew.id}/threads`, { post: "alpha-1", remove: true });
   check(out.status === 200, `oscar takes it out on beta's page (${out.status} ${out.error || ""})`);
   check(await until(async () => !(await inCrew(A, "alpha-1")) && !(await inCrew(C, "alpha-1")), 20e3), "and it's out on alpha's and gamma's pages too");

@@ -4131,7 +4131,6 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .ctb p.muted { color: var(--ink-3); font-size: 0.78125rem; }
 .role { flex: none; padding: 2px 9px; border-radius: 7px; background: var(--well); color: var(--ink-2); font-size: 0.78125rem; font-weight: 600; }
 .role--owner { background: var(--ink); color: var(--on-ink); }
-.role--made { background: var(--tint); color: var(--hue); }
 .icon-gap { flex: none; width: 36px; }
 .ctb-add { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
 .sugg-list { display: grid; gap: 2px; }
@@ -4767,11 +4766,6 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, var(--card)); tex
 .gnf textarea { resize: vertical; }
 .gnf-name input.gnf-emoji { flex: none; width: 56px; padding: 8px; font-size: 1.25rem; text-align: center; }
 .gnf input:focus, .gnf textarea:focus, .gnf-name input:focus, .brief-edit:focus { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); }
-.gnf-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.gnf-who > .muted { margin-right: 4px; font-size: 0.84375rem; }
-.gnf-who label { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px 4px 5px; border-radius: 999px; background: var(--well); font-size: 0.84375rem; font-weight: 550; cursor: pointer; }
-.gnf-who label:has(input:checked) { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); }
-.gnf-who input { display: none; }
 .gnf-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .gnf-acts p { flex: 1; min-width: 200px; margin: 0; font-size: 0.8125rem; }
 .gnf-name input[name="name"] { font-weight: 600; }

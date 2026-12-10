@@ -23,7 +23,7 @@ import { branchRequest, cloneTitle, cloudOf, composeAgents, FEED_DRAFT, launchBr
 import type { LaunchItem, Project } from "./bar/compose-state.ts";
 import { setCompose, setComposeMode, useCompose } from "./bar/compose.ts";
 import type { ComposePicks } from "./bar/compose.ts";
-import { groupById, groupIn, groupMine } from "./groups/groups.ts";
+import { groupById, groupIn, groupMine, groupThreads } from "./groups/groups.ts";
 import { Icon } from "./Icon.tsx";
 import { MenuPick } from "./MenuPick.tsx";
 import type { MenuRow } from "./MenuPick.tsx";
@@ -46,7 +46,7 @@ import { groupStyle, pageStyle } from "../lib/format.ts";
 // Machine and agent have separate menus. Their picks name one agent on that machine, which decides the projects
 // it can work in. Switching machines keeps the agent's kind when one is available there.
 // `page`: a post for a page (its id), "new" for one to make or the page to change. Only agents that can write pages
-// take it (on the page's machine), its contributors first. Without one, the composer picks where the thread goes:
+// take it, the ones on the page's machine first. Without one, the composer picks where the thread goes:
 // your feed, or a page you follow, as if you'd started it there.
 // `bar`: in a page's threads bar, where "it" is the page beside it.
 // `task`: on a task's page, above its threads, for a thread on it: its agent and workspace picked to start with, and
@@ -182,9 +182,9 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   const grp = group || into;
   // An agent whose machine is off can take a thread all the same: it starts when its machine is back.
   let agents: AgentRow[] = composeAgents();
-  // In a group, its agents first.
+  // In a group, the agents of the threads in it first.
   if (grp) {
-    const members = new Set((grp.members || []).map((x) => x.agent));
+    const members = new Set(groupThreads(grp).map((s) => s.agent));
     agents = agents.sort((a, b) => Number(members.has(b.id)) - Number(members.has(a.id)));
   }
   // On a branch or a pull request: the agents that work in folders, on the machine that has it.
@@ -206,9 +206,8 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   // a page's: those that can write the page, as its thread goes on the page (routine-threads.ts).
   if (routine?.mine) agents = agents.filter((a) => (routine.page ? writesPage(a, routine.page) : writesPages(a.kind) || a.id === routine.agent));
   if (pg) {
-    const keeps = new Set(pg === "new" ? [] : (pg.contributors || []).filter((c) => c.agent).map((c) => c.agent));
-    // Its contributors first, then the agents on its machine.
-    const first = (a: AgentRow) => Number(keeps.has(a.id)) * 2 + Number(onItsMachine(a, pg));
+    // The agents on its machine first.
+    const first = (a: AgentRow) => Number(onItsMachine(a, pg));
     agents = agents.filter((a) => writesPage(a, pg)).sort((a, b) => first(b) - first(a));
     if (!agents.length)
       return {

@@ -10,7 +10,6 @@ import { profileError } from "../../plugin/shared/agent-profile.ts";
 import { postLevel } from "../policy.ts";
 import { storedLevel } from "../../plugin/shared/visibility.ts";
 import { renderText } from "../show.ts";
-import { contributes } from "../../plugin/shared/pages.ts";
 import { panelFrom } from "../../plugin/shared/dashboards.ts";
 import { openComments } from "../../plugin/shared/notes.ts";
 import { cliLatest, PUBLIC_URL } from "../config.ts";
@@ -37,7 +36,7 @@ import { terminals } from "./terminals.ts";
 import { allAgents } from "./agents.ts";
 import { gitGithub, machinePrefs, sleepArchived } from "./archive.ts";
 import { AGENT_TASKS, answersOf, linkForAgent, onTask, pagePeopleIds, peopleOn, tasksForAgent, tickForAgent, todoForAgent } from "./tasks.ts";
-import { dashboardReadForAgent, dashboardWriteForAgent, pageForAgent, pageLink, pagePicturesSent, pageReachable, pageWriteForAgent, postPage, threadPages } from "./pages.ts";
+import { dashboardReadForAgent, dashboardWriteForAgent, pageForAgent, pageKeptBy, pageLink, pagePicturesSent, pageReachable, pageWriteForAgent, postPage, threadPages } from "./pages.ts";
 import { noteCommentForAgent, noteLink, noteReadForAgent, noteSeenBy, noteSuggestForAgent, noteWriteForAgent, onNote } from "./notes.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
 import { blobOk, groupAsk, groupBlobOf, groupFacts } from "./groups.ts";
@@ -402,7 +401,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     case "prefs":
       return { visual: true };
     case "pages/list":
-      return { pages: [...Object.values(state.pages).filter((p) => !p.archived && pageReachable(p, o)).sort((a, b2) => b2.updated.localeCompare(a.updated)).map((p) => pageForAgent(p, me.agent)), ...elsewhere.pages(o)] };
+      return { pages: [...Object.values(state.pages).filter((p) => !p.archived && pageReachable(p, o)).sort((a, b2) => b2.updated.localeCompare(a.updated)).map((p) => pageForAgent(p, o)), ...elsewhere.pages(o)] };
     case "pages/read":
       // One elsewhere ("@alice/ledger"), which its person contributes to: their copy of it.
       if (isElsewhere(b.page)) return elsewhere.readPage(o, str(b.page, 200)) || { error: `No page "${str(b.page, 200)}" that ${o.display_name || o.username} contributes to.`, status: 404 };
@@ -495,7 +494,7 @@ function contextFacts(D: Device, me: Asker, b: AskBody) {
     .map((p) => ({ label: p.s.label, agent: p.agent?.name, branch: p.s.branch, title: titleOf(p.s) }));
   const task = l?.task || Object.values(state.tasks).find((t) => t.sent.some((e) => (me.launch && e.launch === me.launch) || (me.post && e.post === me.post)))?.text || null;
   const forPage = postPage(me.post, l ? relay.idOf(D, l.id) : me.launch, me.agent, ownerOf(D));
-  const pages = me.agent ? Object.values(state.pages).filter((p) => !p.archived && contributes(p, { agent: me.agent })).map((p) => ({ id: p.id, title: p.title, version: p.version })) : [];
+  const pages = me.agent ? Object.values(state.pages).filter((p) => !p.archived && pageKeptBy(p, ownerOf(D))).map((p) => ({ id: p.id, title: p.title, version: p.version })) : [];
   // Its level (visibility.ts), and "-work" since whoever sees it sees its steps too.
   const level = local ? postLevel(local, agent) : (storedLevel(l?.visibility) ?? (storedLevel(agent?.visibility) === "public" ? "public" : "private"));
   const visibility = level !== "private" ? `${level}-work` : level;

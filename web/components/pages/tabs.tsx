@@ -1,18 +1,15 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { agentName } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
-import { agoText, hueVars, PAGE_COLORS, plural } from "../../lib/format.ts";
-import { agentHref, pageHref, personHref, threadHref } from "../../lib/route.ts";
+import { agoText, PAGE_COLORS, plural } from "../../lib/format.ts";
+import { pageHref, personHref, threadHref } from "../../lib/route.ts";
 import { loadPeople } from "../../lib/session.ts";
-import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
+import { threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { PageVersionRow } from "../../lib/types.ts";
 import type { PageChange } from "../../../plugin/shared/types.ts";
-import { KINDS } from "../agents/words.ts";
-import { Avatar, PersonAvatar } from "../Avatar.tsx";
+import { PersonAvatar } from "../Avatar.tsx";
 import { Composer } from "../Composer.tsx";
-import { writesPage } from "../bar/compose-state.ts";
 import { RowChanges } from "../post/PageFeedCard.tsx";
 import { Icon } from "../Icon.tsx";
 import { RoutineItem } from "../routines/parts.tsx";
@@ -411,9 +408,6 @@ export function RoutinesTab({ p }: { p: PageRec }) {
   );
 }
 
-// An agent's kind in words: "Coding agent in Claude Code", and offline when it is.
-const agentKind = (a: { kind?: string; offline?: boolean }) => `${KINDS[a.kind] || a.kind}${a.offline ? ", offline" : ""}`;
-
 // Making someone a contributor. Your private threads on the page show to them from then on, so agentbook says which
 // first.
 async function addPageContributor(p: PageRec, who: string, sure = false) {
@@ -429,7 +423,7 @@ async function addPageContributor(p: PageRec, who: string, sure = false) {
   if (res.ok && !saidAsked(res.data, `"${p.title}"`)) toast(`@${user} can change this page now, and sees it and its threads on their feed when they change.`);
 }
 
-// Who changes it: its owner, the agent that made it, and the agents and people its owner added.
+// Who changes it: its owner and the people they added, each by hand or with any agent of theirs.
 export function ContributorsTab({ p }: { p: PageRec }) {
   const me = useApp((s) => s.me);
   const data = useApp((s) => s.data);
@@ -437,66 +431,46 @@ export function ContributorsTab({ p }: { p: PageRec }) {
   const detail = usePageDetail(p);
   const ask = usePageUi((s) => (s.ask?.page === p.id ? s.ask : null));
   useEffect(() => void loadPeople(), []);
-  const versionsBy = (who: { agent?: string; user?: string }) => (detail ? (detail.history || []).filter((v) => (who.agent ? v.by?.agent && onPageMachine(p, v.by.agent) === who.agent : v.by?.user === who.user)) : []);
-  const made = (who: { agent?: string; user?: string }) => {
-    const vs = versionsBy(who);
+  // Whose a version is: the person who made it by hand, or whose agent did (one this page knows).
+  const whose = (by: { agent?: string | null; user?: string | null } | null | undefined) => {
+    if (by?.user) return by.user;
+    const a = by?.agent ? (data?.agents || []).find((x) => x.id === onPageMachine(p, by.agent)) : null;
+    return a ? (a.mine === false ? a.owner || null : me?.username || null) : null;
+  };
+  const made = (user: string | null | undefined) => {
+    const vs = detail && user ? (detail.history || []).filter((v) => whose(v.by) === user) : [];
     return vs.length ? `${plural(vs.length, "version")}, latest v${vs[0].v}, ${agoText(vs[0].at)}` : "No versions yet";
   };
-  const role = (c: { role: string }) => (c.role === "made" ? <span className="role role--made">Made it</span> : <span className="role">Can edit</span>);
-  // Take one off: it can't change the page any more. What it wrote stays.
-  const remove = async (c: { agent?: string; user?: string }) => {
-    const kind = c.agent ? "agent" : "user";
-    const res = await post(`/api/pages/${encodeURIComponent(p.id)}/contributors`, { [kind]: c.agent || c.user, remove: true });
-    if (res.ok) toast(kind === "user" ? `@${c.user} can't change this page any more, nor see its threads, and their agents are off it too. What they wrote stays.` : `${agentName(c.agent) || "That agent"} can't change this page any more. What it wrote stays.`);
+  // Take one off: neither they nor their agents change the page any more. What they wrote stays.
+  const remove = async (user: string) => {
+    const res = await post(`/api/pages/${encodeURIComponent(p.id)}/contributors`, { user, remove: true });
+    if (res.ok) toast(`@${user} can't change this page any more, nor see its threads, and neither can their agents. What they wrote stays.`);
   };
-  const removeBtn = (c: { agent?: string; user?: string; role: string }) =>
-    p.mine && c.role !== "made" ? (
-      <button className="icon-btn" type="button" aria-label="Take off" title="Take off: it can't change the page any more. What it wrote stays." onClick={() => remove(c)}>
+  const removeBtn = (user: string) =>
+    p.mine ? (
+      <button className="icon-btn" type="button" aria-label="Take off" title="Take off: neither they nor their agents change the page any more. What they wrote stays." onClick={() => remove(user)}>
         <Icon name="x" />
       </button>
     ) : (
       <span className="icon-gap" />
     );
-  // An agent one of its people put on it, starting a thread there, says whose it is.
-  const ownerName = p.mine ? me?.username : p.owner;
-  const putBy = (c: { by?: string | null }) => (c.by && c.by !== ownerName ? c.by : null);
-  const addAgent = async (id: string) => {
-    const res = await post(`/api/pages/${encodeURIComponent(p.id)}/contributors`, { agent: id });
-    if (res.ok) toast(`${agentName(id)} can change this page now.`);
-  };
   let add: ReactNode = null;
   if (p.mine) {
-    const taken = new Set((p.contributors || []).map((c) => c.agent || `@${c.user}`));
-    const agents = (data?.agents || []).filter((a) => a.mine !== false && !taken.has(a.id) && writesPage(a, p));
-    const others = (people || []).filter((u) => u.contact && !taken.has(`@${u.username}`));
-    const sugg = [
-      ...agents.map((a) => (
-        <div key={a.id} className="sugg-row">
-          <Avatar agent={a.id} size="av--sm" />
-          <span>
-            {agentName(a.id)}
-            <small>{agentKind(a)}</small>
-          </span>
-          <button className="btn btn--sm" type="button" onClick={() => addAgent(a.id)}>
-            <Icon name="plus" />
-            Add
-          </button>
-        </div>
-      )),
-      ...others.map((u) => (
-        <div key={`@${u.username}`} className="sugg-row">
-          <ByAvatar p={p} by={{ user: u.username }} size="av--sm" />
-          <span>
-            @{u.username}
-            <small>{u.display_name || "A person on this agentbook"}</small>
-          </span>
-          <button className="btn btn--sm" type="button" onClick={() => addPageContributor(p, u.username)}>
-            <Icon name="plus" />
-            Add
-          </button>
-        </div>
-      )),
-    ];
+    const taken = new Set((p.contributors || []).map((c) => c.user));
+    const others = (people || []).filter((u) => u.contact && !taken.has(u.username));
+    const sugg = others.map((u) => (
+      <div key={`@${u.username}`} className="sugg-row">
+        <ByAvatar p={p} by={{ user: u.username }} size="av--sm" />
+        <span>
+          @{u.username}
+          <small>{u.display_name || "A person on this agentbook"}</small>
+        </span>
+        <button className="btn btn--sm" type="button" onClick={() => addPageContributor(p, u.username)}>
+          <Icon name="plus" />
+          Add
+        </button>
+      </div>
+    ));
     add = ask ? (
       <div className="ctb-add">
         <div className="tk-share-ask">
@@ -514,7 +488,7 @@ export function ContributorsTab({ p }: { p: PageRec }) {
     ) : (
       <div className="ctb-add">
         <p className="ver-h">Add a contributor</p>
-        {sugg.length ? <div className="sugg-list">{sugg}</div> : <p className="muted">Every agent that can write pages (Claude Code's and Codex's) is on it already{people ? ", and there's nobody else here to add" : ""}.</p>}
+        {sugg.length ? <div className="sugg-list">{sugg}</div> : people ? <p className="muted">Every contact of yours is on it already.</p> : null}
       </div>
     );
   }
@@ -544,13 +518,13 @@ export function ContributorsTab({ p }: { p: PageRec }) {
             <li>
               <Icon name="pencil" />
               <span>
-                Only <b>contributors</b> change it: agents from any of their threads, people by hand. A thread one of its people starts on it puts their agent on it.
+                Only the <b>people who keep it</b> change it: its owner and its contributors, by hand or with any agent of theirs.
               </span>
             </li>
             <li>
               <Icon name="eye" />
               <span>
-                The <b>people who keep it</b> (its owner and the people among its contributors) see every thread on it, a private one too, with its steps, changes and files.
+                The <b>people who keep it</b> see every thread on it, a private one too, with its steps, changes and files.
               </span>
             </li>
             <li>
@@ -592,33 +566,25 @@ export function ContributorsTab({ p }: { p: PageRec }) {
             <div>
               <b>{p.mine ? "You" : `@${p.owner}`}</b>
               <p>
-                {p.mine ? `@${me?.username || ""}. ` : ""}It's {p.mine ? "yours" : "theirs"}: {p.mine ? "you say" : "they say"} who sees it and who changes it.
+                {p.mine ? `@${me?.username || ""}. ` : ""}It's {p.mine ? "yours" : "theirs"}: {p.mine ? "you and every agent of yours change it, and you say" : "they and every agent of theirs change it, and they say"} who sees it and who else changes it.
               </p>
-              <p className="muted">{made({ user: p.owner })}</p>
+              <p className="muted">{made(p.owner)}</p>
             </div>
             <span className="role role--owner">Owner</span>
             <span className="icon-gap" />
           </div>
-          {(p.contributors || []).map((c, i) => (
-            <div key={c.agent || `@${c.user}` || i} className="ctb" style={c.agent ? hueVars(c.agent) : undefined}>
-              {c.agent ? <Avatar agent={c.agent} size="" on={agentOf(c.agent).working > 0} /> : <ByAvatar p={p} by={{ user: c.user }} size="" />}
+          {(p.contributors || []).map((c) => (
+            <div key={`@${c.user}`} className="ctb">
+              <ByAvatar p={p} by={{ user: c.user }} size="" />
               <div>
-                {c.agent ? (
-                  <a href={agentHref(c.agent)}>
-                    <b>{agentName(c.agent) || (putBy(c) ? `@${putBy(c)}'s agent` : "A private agent")}</b>
-                  </a>
-                ) : (
-                  <a href={personHref(c.user)}>
-                    <b>@{c.user}</b>
-                  </a>
-                )}
-                <p>
-                  {c.agent ? (agentOf(c.agent).kind ? agentKind(agentOf(c.agent)) : "An agent") : "A person"}. {c.role === "made" ? "Made it." : `Added ${agoText(c.at)}${putBy(c) ? ` by @${putBy(c)}` : ""}.`}
-                </p>
-                <p className="muted">{made(c)}</p>
+                <a href={personHref(c.user)}>
+                  <b>@{c.user}</b>
+                </a>
+                <p>A person, with every agent of theirs. Added {agoText(c.at)}.</p>
+                <p className="muted">{made(c.user)}</p>
               </div>
-              {role(c)}
-              {removeBtn(c)}
+              <span className="role">Can edit</span>
+              {removeBtn(c.user)}
             </div>
           ))}
           {add}

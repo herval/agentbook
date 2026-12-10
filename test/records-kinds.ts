@@ -5,7 +5,7 @@
 // copy of a workspace this page deleted, handed on by a hub that got it just before, doesn't bring it back. Your own
 // threads and subthreads go as records, a group with the threads in it (also when one leaves), and a copy as new as
 // the one here that isn't the same (a group's threads, from before they went) is taken. A page names the agents and
-// threads in it (its contributors, who wrote each version) by their machines, and one taken before it did is put right,
+// threads in it (who made it and wrote each version) by their machines, and one taken before it did is put right,
 // its versions too, once its machine's page sends it again. And one page of the hubs tells a group what a thread in it
 // did. A task another page changed is heard as taken, once, so its issue closes from the page with its connector.
 // Run: node test/records-kinds.ts
@@ -135,8 +135,8 @@ try {
   check(records.take([bandAgain], { machine: PEER.machine, hub: true, kinds: ALL }) === 0, "once");
   // This machine's own group, as new, from beta's page without a thread this one has in it: this page's is right.
   commit({ t: "group.post", gid: "crew", post: "post-4", agent: "claude", who: "Claude kakapo (claude)" });
-  const crewAsBeta = { kind: "groups", id: "crew", record: { ...structuredClone(state.groups.crew), machine: ME, posts: {}, members: [{ agent: "someone-else" }] }, rows: {} };
-  check(records.take([crewAsBeta], { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && state.group_posts["post-4"]?.group === "crew" && !state.groups.crew.members.some((m) => m.agent === "someone-else"), "a copy of this machine's group as new as this one changes nothing in it");
+  const crewAsBeta = { kind: "groups", id: "crew", record: { ...structuredClone(state.groups.crew), machine: ME, posts: {}, members: [{ user: "someone-else" }] }, rows: {} };
+  check(records.take([crewAsBeta], { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && state.group_posts["post-4"]?.group === "crew" && !state.groups.crew.members.some((m) => m.user === "someone-else"), "a copy of this machine's group as new as this one changes nothing in it");
   const emptied = { ...bandAgain, record: { ...bandAgain.record, posts: {}, changed: new Date(Date.now() + 120e3).toISOString() } };
   check(records.take([emptied], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && !state.group_posts["post-2"], "a later one without the thread takes it out");
 
@@ -147,19 +147,21 @@ try {
   const beta = relay.device("d-beta", { name: "beta" });
   const [ours, theirsHere] = [relay.idOf(alpha, "claude"), relay.idOf(beta, "claude")];
   check(ours === "claude" && theirsHere === "beta~claude", `this page's ids for the two Claudes (${ours}, ${theirsHere})`);
-  commit({ t: "group.create", gid: "pair", name: "Pair", owner: "u1", members: [{ agent: ours }, { agent: theirsHere }] });
+  commit({ t: "group.create", gid: "pair", name: "Pair", owner: "u1", members: [] });
   commit({ t: "group.post", gid: "pair", post: "post-3", agent: theirsHere, who: "beta's Claude" });
   const pair = (await send()).find((r) => r.kind === "groups" && r.id === "pair") as Sent & { refs?: Record<string, { machine: string; local: string }> };
-  check(pair?.refs?.claude?.machine === ME && pair.refs["beta~claude"]?.machine === PEER.machine && pair.refs["beta~claude"].local === "claude", `a group goes with the machine and its own id of each agent it names (${JSON.stringify(pair?.refs)})`);
-  // As beta's page sends it: its own Claude is "claude", alpha's "alpha~claude".
-  const asBeta = structuredClone(pair.record) as { members: { agent: string }[]; posts: Record<string, { agent: string }>; changed: string };
-  asBeta.members = [{ ...asBeta.members[0], agent: "alpha~claude" }, { ...asBeta.members[1], agent: "claude" }];
+  check(pair?.refs?.["beta~claude"]?.machine === PEER.machine && pair.refs["beta~claude"].local === "claude", `a group goes with the machine and its own id of each agent it names (${JSON.stringify(pair?.refs)})`);
+  // As beta's page sends it: its own Claude is "claude", alpha's "alpha~claude". Older code there lists agents among its
+  // members too, which aren't taken: its members are people.
+  const asBeta = structuredClone(pair.record) as { members: { agent?: string; user?: string }[]; posts: Record<string, { agent: string }>; changed: string };
+  asBeta.members = [{ agent: "alpha~claude" }, { agent: "claude" }, { user: "bob" }];
   asBeta.posts = { "post-3": { ...asBeta.posts["post-3"], agent: "claude" } };
   asBeta.changed = new Date(Date.now() + 180e3).toISOString();
   const refs = { "alpha~claude": { machine: ME, local: "claude" }, claude: { machine: PEER.machine, local: "claude" } };
   check(records.take([{ kind: "groups", id: "pair", record: asBeta, rows: {}, refs }], { machine: PEER.machine, hub: true, kinds: ALL }) === 1, "a change from beta's page is taken");
-  const named = state.groups.pair.members.map((m) => m.agent).join();
-  check(named === "claude,beta~claude" && state.group_posts["post-3"]?.agent === "beta~claude", `by this page's ids: alpha's Claude stays "claude", beta's "beta~claude" (${named}; ${state.group_posts["post-3"]?.agent})`);
+  const named = state.groups.pair.members.map((m) => m.user || `agent:${(m as { agent?: string }).agent}`).join();
+  check(state.group_posts["post-3"]?.agent === "beta~claude", `its thread's agent by this page's id: beta's "beta~claude" (${state.group_posts["post-3"]?.agent})`);
+  check(named === "bob", `and its members are its people, without the agents an older page listed (${named})`);
   commit({ t: "thread.guest", gid: "g-beta", host: "t-0123456789ab", agent: theirsHere, launch: "g-beta", by: { user: "you" } });
   const guest = (await send()).find((r) => r.kind === "thread_guests" && r.id === "g-beta") as Sent & { refs?: Record<string, { machine: string }> };
   check(guest?.refs?.["beta~claude"]?.machine === PEER.machine && !guest.refs["t-0123456789ab"], `a subthread names its agent by machine, and its host, a thread of yours, as it is (${JSON.stringify(guest?.refs)})`);
@@ -167,9 +169,9 @@ try {
   // ---------- a page names its agents and threads by machine too ----------
   // On beta's page, beta's own Claude is "claude": alpha's page that took beta's pages as they were named it as its own.
   const alphaPost = relay.idOf(alpha, "post-plan");
-  commit({ t: "page.create", pid: "plan", title: "Plan", emoji: "📄", visibility: "private", owner: "u1", by: { agent: ours, post: alphaPost }, contributors: [{ agent: ours, role: "made" }, { agent: theirsHere, role: "editor" }], widgets: [{ id: "w1", type: "text", text: "Hi", by: { agent: ours, post: alphaPost } }] } as never);
+  commit({ t: "page.create", pid: "plan", title: "Plan", emoji: "📄", visibility: "private", owner: "u1", by: { agent: ours, post: alphaPost }, contributors: [], widgets: [{ id: "w1", type: "text", text: "Hi", by: { agent: ours, post: alphaPost } }] } as never);
   const plan = (await send()).find((r) => r.kind === "pages" && r.id === "plan") as Sent & { refs?: Record<string, { machine: string; local: string }>; rows?: Record<string, { by?: { agent?: string } }[]> };
-  check(plan?.refs?.claude?.machine === ME && plan.refs["beta~claude"]?.machine === PEER.machine && plan.refs[alphaPost]?.local === "post-plan", `a page goes with the machine of each agent and thread it names, its contributors' too (${JSON.stringify(plan?.refs)})`);
+  check(plan?.refs?.claude?.machine === ME && plan.refs[alphaPost]?.local === "post-plan", `a page goes with the machine of each agent and thread it names (${JSON.stringify(plan?.refs)})`);
   check(plan?.rows?.page_versions?.[0]?.by?.agent === "claude", "and its versions, as they're named here");
   check(state.page_versions.find((v) => v.page === "plan")?.by?.agent === "claude", "sending it changes nothing here");
   // Beta's page, as beta's page sends it: its own Claude "claude", alpha's "alpha~claude".
@@ -177,17 +179,18 @@ try {
   const betaPage = (refs: boolean) => ({
     kind: "pages",
     id: "notes-b",
-    record: { id: "notes-b", title: "Beta's notes", emoji: "📄", color: null, about: "", visibility: "private", by: { agent: "claude", post: "post-b" }, owner: "u1", contributors: [{ agent: "claude", role: "made" }, { agent: "alpha~claude", role: "editor" }], widgets: [{ id: "w1", type: "text", text: "Hi", by: { agent: "claude", post: "post-b" } }], version: 1, created: at0, updated: at0, archived: null, last: { v: 1, at: at0, by: { agent: "claude", post: "post-b" }, summary: "Made it", changes: [], restored: null, hand: false }, machine: PEER.machine, changed: at0 },
+    record: { id: "notes-b", title: "Beta's notes", emoji: "📄", color: null, about: "", visibility: "private", by: { agent: "claude", post: "post-b" }, owner: "u1", contributors: [{ agent: "claude", role: "made" }, { user: "bob", role: "editor" }], widgets: [{ id: "w1", type: "text", text: "Hi", by: { agent: "claude", post: "post-b" } }], version: 1, created: at0, updated: at0, archived: null, last: { v: 1, at: at0, by: { agent: "claude", post: "post-b" }, summary: "Made it", changes: [], restored: null, hand: false }, machine: PEER.machine, changed: at0 },
     rows: { page_versions: [{ id: "pv-b1", page: "notes-b", v: 1, at: at0, by: { agent: "claude", post: "post-b" }, summary: "Made it", changes: [], restored: null, hand: false, snapshot: { title: "Beta's notes", emoji: "📄", about: "", widgets: [{ id: "w1", type: "text", text: "Hi", by: { agent: "claude", post: "post-b" } }] } }] },
     ...(refs ? { refs: { claude: { machine: PEER.machine, local: "claude" }, "alpha~claude": { machine: ME, local: "claude" }, "post-b": { machine: PEER.machine, local: "post-b" } } } : {}),
   });
   // Taken before pages went with refs: as they were.
-  check(records.take([betaPage(false)], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && state.pages["notes-b"]?.contributors[0].agent === "claude", "a page of beta's taken without refs names beta's Claude as this page's own (the bug)");
+  check(records.take([betaPage(false)], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && state.pages["notes-b"]?.by.agent === "claude", "a page of beta's taken without refs names beta's Claude as this page's own (the bug)");
+  check(state.pages["notes-b"].contributors.map((c) => c.user || "an agent").join() === "bob", "and its contributors are its people, without the agent older code there listed");
   store.checkpoint(true);
   const betaThreadHere = relay.idOf(beta, "post-b");
   check(records.take([betaPage(true)], { machine: PEER.machine, hub: true, kinds: ALL }) === 1, "beta's page sends it again, as new, with refs: it's taken");
   const nb = state.pages["notes-b"];
-  check(nb.contributors.map((c) => c.agent).join() === "beta~claude,claude" && nb.by.agent === "beta~claude" && nb.by.post === betaThreadHere && nb.last?.by.agent === "beta~claude" && nb.widgets[0].by.agent === "beta~claude", `by this page's ids: beta's Claude "beta~claude", alpha's "claude" (${JSON.stringify(nb.contributors)}, ${JSON.stringify(nb.by)})`);
+  check(nb.by.agent === "beta~claude" && nb.by.post === betaThreadHere && nb.last?.by.agent === "beta~claude" && nb.widgets[0].by.agent === "beta~claude", `by this page's ids: beta's Claude "beta~claude" (${JSON.stringify(nb.by)})`);
   const v1 = () => state.page_versions.filter((v) => v.page === "notes-b");
   check(v1().length === 1 && v1()[0].by.agent === "beta~claude" && v1()[0].snapshot.widgets[0].by?.agent === "beta~claude", `its version, made at the same time, is put right in its place (${JSON.stringify(v1().map((v) => [v.id, v.by]))})`);
   store.checkpoint(true);
@@ -198,8 +201,8 @@ try {
   check(JSON.parse(written?.data || "{}").by?.agent === "beta~claude", `and written so, though versions are written once (${written?.data?.slice(0, 80)})`);
   check(records.take([betaPage(true)], { machine: PEER.machine, hub: true, kinds: ALL }) === 0, "once");
   // Alpha's own page, as new, from beta's page with other ids: this page's is right.
-  const planAsBeta = { kind: "pages", id: "plan", record: { ...structuredClone(state.pages.plan), contributors: [{ agent: "claude", role: "made" }], machine: ME }, rows: {}, refs: { claude: { machine: PEER.machine, local: "claude" } } };
-  check(records.take([planAsBeta], { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && state.pages.plan.contributors[0].agent === "claude", "a copy of this machine's page as new as this one, naming beta's Claude, changes nothing");
+  const planAsBeta = { kind: "pages", id: "plan", record: { ...structuredClone(state.pages.plan), machine: ME }, rows: {}, refs: { claude: { machine: PEER.machine, local: "claude" } } };
+  check(records.take([planAsBeta], { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && state.pages.plan.by.agent === "claude", "a copy of this machine's page as new as this one, naming beta's Claude, changes nothing");
   // A page that took records before they all went with refs says it takes them now: it gets every record again.
   says = ALL.filter((k) => k !== "refs_all");
   commit({ t: "task.add", tid: "refs-before", owner: "u1", text: "Before refs" });

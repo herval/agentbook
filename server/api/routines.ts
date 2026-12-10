@@ -2,7 +2,7 @@
 
 import { agentPublic, postPublic } from "../policy.ts";
 import { createRoutines } from "../routines.ts";
-import { contributes, writeChanges } from "../../plugin/shared/pages.ts";
+import { writeChanges } from "../../plugin/shared/pages.ts";
 import { mentionNote } from "../../plugin/shared/mentions.ts";
 import { allRoutines, applyRoutine, diffText, everyText, lineDiff, linkedTo, nextAt, reachAdded, reachFrom, reachText, routineDetail, routineId, routineInput, routineLinks, routineSummary, routinesOfPage, runChanges, runsPerDay, scheduleText, soundsLikeWrite, unwatched, versionOf, waiting } from "../../plugin/shared/routines.ts";
 import { threadKey } from "../../plugin/shared/routine-threads.ts";
@@ -22,7 +22,7 @@ import { agentRef, deviceFor, isOwner, ownerOf, postRef, takesFolders, viewerNam
 import { keysOf, signingOf } from "../core/commands.ts";
 import { pushLive } from "../core/services.ts";
 import { SELF_URL, titleOf } from "./cli.ts";
-import { pageLink, pageOr404, pageOwner, pageReachable, pageRoot, pageSeen, pageWrite, pagesSeenBy } from "./pages.ts";
+import { pageKeptBy, pageLink, pageOr404, pageOwner, pageOwnerName, pageReachable, pageRoot, pageSeen, pageWrite, pagesSeenBy } from "./pages.ts";
 import { launchId, writesPages } from "./launch.ts";
 
 // A routine's version OK'd with its owner's passkey (the 428 its first try answered): what they signed, and the
@@ -165,15 +165,12 @@ async function routineLaunch(r: Routine, c, why) {
   if (ownerOf(a.D)?.id !== routineOwner(r)) throw new Error(`${a.a.name} isn't ${by || "its owner"}'s agent.`);
   const inactive = relay.startError(a.D, "post.start", { agent: a.local });
   if (inactive) throw new Error(inactive.error);
-  // The pages it's linked to: its run starts from the first, and may write each. An agent that doesn't have agentbook's
-  // tools (a cloud agent, say) runs all the same, as a run that isn't for a page: the link is where the routine
-  // shows, its agent contributes to nothing, and its prompt says the run doesn't write the page.
+  // The pages it's linked to: its run starts from the first, and may write each its owner keeps (a linked page they
+  // don't keep is read-only). An agent that doesn't have agentbook's tools (a cloud agent, say) runs all the same, as
+  // a run that isn't for a page: the link is where the routine shows, and its prompt says the run doesn't write the page.
   const writes = writesPages(a.a.kind);
   const pages = !writes ? [] : routineLinks(routineState(), r).filter((l) => l.kind === "page" && state.pages[l.id] && !state.pages[l.id].archived).map((l) => state.pages[l.id]);
   const page = pages[0];
-  // A run makes its agent a contributor of each linked page, so only pages the routine's owner owns are written to
-  // (a page the owner already made this agent a contributor of works too); a linked page they don't own is read-only.
-  for (const p of pages) if (!contributes(p, { agent: a.id }) && pageOwner(p) === routineOwner(r)) commit({ t: "page.contributor", pid: p.id, who: { agent: a.id }, by: null });
   const lid = launchId();
   const sr = signedRun(a.D);
   const prompt = sr ? sr.prompt : routinePrompt(r, c, why, writes);
@@ -588,7 +585,7 @@ export function routinesReadForAgent(o: User, me: Asker, id: string, one) {
   const agent = me.agent;
   return { routines: routinesOf(o.id).filter((r) => r.agent === agent || r.runs_as === agent || r.links.some((l) => (l.kind === "thread" && l.id === me.post) || (l.kind === "agent" && l.id === agent)) || r.by?.post === me.post) };
 }
-// An agent makes or changes a routine: for a page it contributes to, for a thread (its own: "this"), or by itself.
+// An agent makes or changes a routine: for a page its person keeps, for a thread (its own: "this"), or by itself.
 // A test runs code once (on its machine, where its MCP servers are), or shows an agent routine's prompt as it would
 // be sent; a save waits for the owner's OK.
 // An agent removes a routine it wrote, when its person asks, or puts it back: one it made or wrote a version of, its
@@ -622,7 +619,7 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
   const p = pid ? state.pages[pid] : null;
   if (pid && (!p || !pageReachable(p, o))) return { error: `No page "${pid}". ab_page_list lists them.`, status: 404 };
   if (b.remove || b.restore) return routineArchiveForAgent(o, me, p, b);
-  if (p && !contributes(p, { agent })) return { error: `${agentRef(agent)?.a.name || "This agent"} isn't a contributor of "${p.title}". Its owner adds contributors on the page's Contributors tab.`, status: 403 };
+  if (p && !pageKeptBy(p, o)) return { error: `Only the people who keep "${p.title}" (${pageOwnerName(p) ? `@${pageOwnerName(p)}` : "its owner"} and its contributors) give it routines, and your person isn't one of them.`, status: 403 };
   if (p?.archived) return { error: `"${p.title}" is archived.`, status: 400 };
   if (p?.kind === "dashboard") return { error: `"${p.title}" is a dashboard: its panels run their own queries whenever someone looks, so it needs no routine. ab_dashboard_write gives a panel its query.`, status: 400 };
   const name = str(b.name, 80).trim().toLowerCase();

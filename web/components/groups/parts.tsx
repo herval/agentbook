@@ -3,7 +3,6 @@
 // old page's groupListRow, newGroupForm, groupNow, groupVisText and groupHead.
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { agentName, hiddenAgent, seniority, startable } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, agoText, groupStyle, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
@@ -93,7 +92,6 @@ function GroupNow({ g }: { g: GroupRow }) {
 export function GroupListRow({ g }: { g: GroupRow }) {
   useApp((s) => s.rows);
   const brief = (String(g.brief || "").split("\n").find((l) => l.trim()) || "").replace(/^[#>\s-]+|[*`_]/g, "");
-  const agents = (g.members || []).filter((m) => m.agent);
   const people = groupPeople(g);
   const at = groupAt(g);
   const tip = at ? `Last change ${when(at)}${g.last_file ? `; ${fileBase(g.last_file.path)} ${agoText(g.last_file.at)}` : ""}` : "";
@@ -118,9 +116,6 @@ export function GroupListRow({ g }: { g: GroupRow }) {
           {people.map((u) => (
             <PersonAvatar key={`u:${u}`} who={u} size="av--xs" />
           ))}
-          {agents.map((m) => (
-            <Avatar key={`a:${m.agent}`} agent={m.agent} size="av--xs" />
-          ))}
         </span>
       </span>
       <span className="ls-when" title={tip}>
@@ -133,13 +128,11 @@ export function GroupListRow({ g }: { g: GroupRow }) {
 // Every group, and making one. It starts private, unless you pick public. A thread it starts with (`post`) goes in
 // it; its name and brief are drafts while you write them.
 export function NewGroupForm({ post: postId = null }: { post?: string | null }) {
-  const data = useApp((s) => s.data);
   const vis = useGroupUi((s) => s.groupNewVis);
   const [name, setName] = useDraft("group-name");
   const [brief, setBrief] = useDraft("group-brief");
   const [busy, setBusy] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
-  const agents = (data?.agents || []).filter((a) => a.mine !== false && startable(a) && !hiddenAgent(a)).sort((a, b) => seniority(a).localeCompare(seniority(b)));
   const s = postId ? threadRow(postId) : null;
   useEffect(() => {
     const t = setTimeout(() => nameRef.current?.focus(), 50);
@@ -150,7 +143,7 @@ export function NewGroupForm({ post: postId = null }: { post?: string | null }) 
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     setBusy(true);
-    const res = await post<{ id: string }>("/api/groups", { name: f.get("name"), emoji: f.get("emoji"), brief: f.get("brief"), visibility: levelOf(vis) || "private", agents: f.getAll("agents"), post: f.get("post") || undefined });
+    const res = await post<{ id: string }>("/api/groups", { name: f.get("name"), emoji: f.get("emoji"), brief: f.get("brief"), visibility: levelOf(vis) || "private", post: f.get("post") || undefined });
     setBusy(false);
     if (!res.ok) return;
     useGroupUi.setState({ groupNew: false, groupNewPost: null, groupNewVis: null });
@@ -168,18 +161,6 @@ export function NewGroupForm({ post: postId = null }: { post?: string | null }) 
           <input ref={nameRef} name="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="What's it for? e.g. agentbook 0.5" aria-label="Its name" required />
         </div>
         <textarea name="brief" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Its brief: the goal, the ground rules, where things go. Every thread in it is told this, and you can change it any time." aria-label="Its brief" />
-        {agents.length ? (
-          <div className="gnf-who">
-            <span className="muted">Its agents</span>
-            {agents.map((a) => (
-              <label key={a.id}>
-                <Avatar agent={a.id} size="av--xs" />
-                <input type="checkbox" name="agents" value={a.id} defaultChecked={a.id === s?.agent || (!s && a.id === agents[0]?.id)} />
-                {agentName(a.id)}
-              </label>
-            ))}
-          </div>
-        ) : null}
         {s ? <input type="hidden" name="post" value={s.id} /> : null}
         <div className="gnf-acts">
           <p className="muted">{s ? `${s.label} goes in it, and hears about it with its next message.` : "Its files start empty, in a folder of its own that its threads can write."}</p>
@@ -216,7 +197,6 @@ export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
   const ts = groupThreads(g);
   const live = ts.filter((s) => s.effective === "working").length;
   const needs = ts.filter((s) => s.effective === "needs").length;
-  const agents = (g.members || []).filter((m) => m.agent);
   const people = groupPeople(g);
   const last = g.last_file;
   const n = (t: string, label: string, count?: number) => (
@@ -251,11 +231,8 @@ export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
               {people.map((u) => (
                 <PersonAvatar key={`u:${u}`} who={u} size="av--xs" />
               ))}
-              {agents.map((m) => (
-                <Avatar key={`a:${m.agent}`} agent={m.agent} size="av--xs" />
-              ))}
             </span>
-            <a href={groupHref(g, "members")}>{plural(agents.length + people.length + 1, "member")}</a>
+            <a href={groupHref(g, "members")}>{plural(people.length + 1, "member")}</a>
           </p>
           <p className="prof-vis">{groupVisText(g)}</p>
           <div className="prof-now">
@@ -294,7 +271,7 @@ export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
       </div>
       <nav className="tabs" aria-label="Group">
         {n("group", "Group")}
-        {n("members", "Members", agents.length + people.length + 1)}
+        {n("members", "Members", people.length + 1)}
         {groupIn(g) ? n("brief", "Brief") : null}
       </nav>
     </>

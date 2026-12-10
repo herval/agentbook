@@ -10,7 +10,7 @@ import { copyShareLink } from "../../lib/links.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { PageRow, TaskRow } from "../../lib/types.ts";
-import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
+import { PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { FollowBtn } from "../post/PageFeedCard.tsx";
@@ -28,7 +28,9 @@ export function PageAvatars({ p }: { p: PageRec }) {
   return (
     <span className="avs">
       {p.mine ? <PersonAvatar who={me} size="av--xs" /> : <PersonAvatar who={p.owner || "?"} size="av--xs" letter={(p.owner || "?")[0].toUpperCase()} />}
-      {(p.contributors || []).map((c, i) => (c.user ? <ByAvatar key={i} p={p} by={{ user: c.user }} /> : <Avatar key={i} agent={c.agent} size="av--xs" />))}
+      {(p.contributors || []).map((c) => (
+        <ByAvatar key={c.user} p={p} by={{ user: c.user }} />
+      ))}
     </span>
   );
 }

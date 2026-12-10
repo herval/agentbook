@@ -642,7 +642,7 @@ try {
   check((await post("/api/launch", { prompt: "Hm", agent: "openclaw-main", on_routine: "prices" })).status === 404, "not on another agent's routine");
 
   // One of agentbook's routines that runs as it, linked to a page: OpenClaw's agents have agentbook's tools (its
-  // plugin on the gateway), so the run is for that page as any agent's is, and its agent contributes to it.
+  // plugin on the gateway), so the run is for that page as any agent's is, and it can change it, being its person's.
   const numbersPage = await post("/api/pages", { title: "Post queue" });
   const numbers = await post("/api/routines", { name: "Instagram numbers", prompt: "Read the numbers and save them.", agent: "openclaw-main", links: [{ kind: "page", id: numbersPage.id }], schedule: "manual" });
   check(numbers.status === 200 && numbers.links.some((l) => l.kind === "page" && l.id === numbersPage.id), "a routine that runs as it links to a page", JSON.stringify(numbers));
@@ -656,7 +656,7 @@ try {
     const d = await get(`/api/routines/${numbers.id}`);
     return d.runs?.length && d;
   });
-  check(ranRow?.runs[0].ok !== false && !ranRow.runs[0].error && (await get(`/api/pages/${numbersPage.id}`)).contributors?.some((c) => c.agent === "openclaw-main"), "the run doesn't fail, and its agent contributes to the page", JSON.stringify(ranRow?.runs?.[0]));
+  check(ranRow?.runs[0].ok !== false && !ranRow.runs[0].error && (await get(`/api/pages/${numbersPage.id}`)).contributors?.length === 0, "the run doesn't fail, and lists no agent on the page", JSON.stringify(ranRow?.runs?.[0]));
   const forPage = await post("/api/launch", { prompt: "Fill it in", agent: "openclaw-main", page: numbersPage.id });
   check(forPage.status === 200 && !!(await until(() => calls().find((c) => c.method === "sessions.create" && /Fill it in/.test(c.params.message || "")))), "and a thread for a page starts with it", JSON.stringify(forPage));
 

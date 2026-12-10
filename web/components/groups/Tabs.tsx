@@ -1,22 +1,20 @@
-// A group's other tabs: Members (who's in it, putting people and agents in and taking them out, Leave) and Brief (its
+// A group's other tabs: Members (who's in it, putting people in and taking them out, Leave) and Brief (its
 // name, emoji and brief, Archive, and what a thread in it is told). Ported from the old page's groupMembersTab,
 // addGroupPerson, groupBriefTab and the group's click and submit handlers.
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { agentName, hiddenAgent, kindCaps } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
-import { agoText, hueVars, plural } from "../../lib/format.ts";
+import { agoText, plural } from "../../lib/format.ts";
 import { getDraft, setDraft, useDraft } from "../../lib/hooks.ts";
 import { personHref } from "../../lib/route.ts";
 import { loadPeople } from "../../lib/session.ts";
-import { agentOf, useApp } from "../../lib/store.ts";
+import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupMember } from "../../../plugin/shared/types.ts";
 import type { GroupRow, GroupView } from "../../lib/types.ts";
-import { KINDS } from "../agents/words.ts";
-import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
+import { PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
-import { groupIn, groupMine, groupPeople, groupThreads, loadGroup, useGroupUi } from "./groups.ts";
+import { groupMine, groupPeople, groupThreads, loadGroup, useGroupUi } from "./groups.ts";
 import { AskedElsewhere, saidAsked } from "../people/AskedElsewhere.tsx";
 
 // Putting someone in it. Your private threads in it show to them from then on, so agentbook says which first.
@@ -38,57 +36,27 @@ async function addGroupPerson(g: GroupRow, user: string, sure = false) {
   if (r.ok && !saidAsked(r.data, g.name)) toast(`@${r.data.user} is in ${g.name} now: they see every thread in it, and its updates are on their feed.`);
 }
 
-// Who's in it: its owner, the people its owner put in it and the agents in it. Its owner
-// puts people in by @username (agentbook first says which of your private threads they'll see) and takes them out,
-// and says whether they see its threads' work; anyone in it adds their own agents, or Leaves.
+// Who's in it: its owner and the people its owner put in it, each with every agent of theirs. Its owner puts people in
+// by @username (agentbook first says which of your private threads they'll see) and takes them out; anyone in it
+// Leaves.
 export function GroupMembers({ g }: { g: GroupRow }) {
   const me = useApp((s) => s.me?.username);
-  const data = useApp((s) => s.data);
   const everyone = useApp((s) => s.people);
   useApp((s) => s.rows);
   const ask = useGroupUi((s) => (s.ask?.group === g.id ? s.ask : null));
   const [typed, setTyped] = useState("");
   const ts = groupThreads(g);
-  const agents = (g.members || []).filter((m) => m.agent);
   const people = groupPeople(g);
   const mine = groupMine(g);
-  const isIn = groupIn(g);
   useEffect(() => {
     if (mine && !everyone) loadPeople();
   }, [mine, everyone]);
   const base = `/api/groups/${encodeURIComponent(g.id)}`;
-  const others = isIn ? (data?.agents || []).filter((a) => a.mine !== false && !hiddenAgent(a) && !agents.some((m) => m.agent === a.id)) : [];
-  // An agent in it: its threads here, how it reaches the group, and × (its owner takes out any agent; anyone else in
-  // it, their own).
-  const row = (m: GroupMember) => {
-    const here = ts.filter((s) => s.agent === m.agent);
-    const a = agentOf(m.agent);
-    const reach = kindCaps(a.kind)?.groupFolders ? "Gets the group's folder in each thread agentbook starts for it here." : "Reads its brief and threads in its messages; its files by name.";
-    const out = async () => {
-      if ((await post(`${base}/members`, { agent: m.agent, remove: true })).ok) toast(`${agentName(m.agent)} is out of ${g.name}, and so are its threads.`);
-    };
-    return (
-      <div className="ctb" key={`a:${m.agent}`} style={hueVars(m.agent)}>
-        <Avatar agent={m.agent} on={here.some((s) => s.effective !== "done") ? "active" : false} />
-        <div>
-          <b>{agentName(m.agent)}</b>
-          {a.mine === false && a.owner ? (
-            <>
-              {" "}
-              <span className="muted">@{a.owner}'s</span>
-            </>
-          ) : null}
-          <p>{here.length ? `${plural(here.length, "thread")} here: ${here.map((s) => s.label).join(", ")}` : "No threads here yet"}.</p>
-          <p className="muted">{reach}</p>
-        </div>
-        <span className="role">Agent</span>
-        {(mine || a.mine !== false) && !g.archived ? (
-          <button className="icon-btn" type="button" aria-label="Take it out" title="Take it out: its threads here leave with it" onClick={out}>
-            <Icon name="x" />
-          </button>
-        ) : null}
-      </div>
-    );
+  // Someone's threads in it (the ones you see), by name.
+  const threadsOf = (u: string) => ts.filter((s) => (u === me ? s.mine !== false : s.owner === u));
+  const threadsLine = (u: string) => {
+    const theirs = threadsOf(u);
+    return theirs.length ? `${plural(theirs.length, "thread")} here: ${theirs.map((s) => s.label).join(", ")}.` : "No threads here yet.";
   };
   const owner = g.owner || "?";
   const ownerRow = mine ? (
@@ -97,6 +65,7 @@ export function GroupMembers({ g }: { g: GroupRow }) {
       <div>
         <b>You</b>
         <p>You made it, and say who's in it and who sees it.</p>
+        <p className="muted">{threadsLine(me)}</p>
       </div>
       <span className="role role--owner">Owner</span>
       <span className="icon-gap"></span>
@@ -109,31 +78,31 @@ export function GroupMembers({ g }: { g: GroupRow }) {
           <b>@{g.owner}</b>
         </a>
         <p>Made it, and says who's in it and who sees it.</p>
+        <p className="muted">{threadsLine(owner)}</p>
       </div>
       <span className="role role--owner">Owner</span>
       <span className="icon-gap"></span>
     </div>
   );
-  // Taking someone out: their threads and agents leave with them.
+  // Taking someone out: their threads leave with them.
   const personOff = async (u: string) => {
-    if ((await post(`${base}/members`, { user: u, remove: true })).ok) toast(`@${u} is out of ${g.name}, and so are their threads and agents.`);
+    if ((await post(`${base}/members`, { user: u, remove: true })).ok) toast(`@${u} is out of ${g.name}, and so are their threads.`);
   };
-  // Leaving it: your threads and agents here leave with you.
+  // Leaving it: your threads here leave with you.
   const leave = async () => {
     if (!(await post(`${base}/leave`, {})).ok) return;
     location.hash = "#/groups";
-    toast(`You left ${g.name}. Your threads and agents there left with you.`);
+    toast(`You left ${g.name}. Your threads there left with you.`);
   };
   const personRow = (m: GroupMember) => {
     const u = m.user;
-    const theirs = ts.filter((s) => (u === me ? s.mine !== false : s.owner === u));
     const x =
       mine && !g.archived ? (
-        <button className="icon-btn" type="button" aria-label={`Take @${u} out`} title={`Take @${u} out: their threads and agents leave with them, and the group's threads stop showing to them`} onClick={() => personOff(u)}>
+        <button className="icon-btn" type="button" aria-label={`Take @${u} out`} title={`Take @${u} out: their threads leave with them, and the group's threads stop showing to them`} onClick={() => personOff(u)}>
           <Icon name="x" />
         </button>
       ) : u === me ? (
-        <button className="btn btn--sm btn--line" type="button" title="Leave it: your threads and agents here leave with you, and you stop seeing its threads" onClick={leave}>
+        <button className="btn btn--sm btn--line" type="button" title="Leave it: your threads here leave with you, and you stop seeing its threads" onClick={leave}>
           Leave
         </button>
       ) : (
@@ -150,9 +119,8 @@ export function GroupMembers({ g }: { g: GroupRow }) {
               <b>@{u}</b>
             </a>
           )}
-          <p>
-            In it since {agoText(m.at)}. {theirs.length ? `${plural(theirs.length, "thread")} here` : "No threads here yet"}.
-          </p>
+          <p>In it since {agoText(m.at)}, with every agent of theirs.</p>
+          <p className="muted">{threadsLine(u)}</p>
         </div>
         <span className="role">Person</span>
         {x}
@@ -208,31 +176,6 @@ export function GroupMembers({ g }: { g: GroupRow }) {
         ) : null}
       </>
     );
-  // Putting an agent of yours in it.
-  const addAgentTo = async (id: string) => {
-    if ((await post(`${base}/members`, { agent: id })).ok) toast(`${agentName(id)} is in ${g.name}.`);
-  };
-  const addAgent =
-    others.length && !g.archived ? (
-      <>
-        <p className="ver-h">Add an agent of yours</p>
-        <div className="sugg-list">
-          {others.map((a) => (
-            <div className="sugg-row" key={a.id}>
-              <Avatar agent={a.id} size="av--sm" />
-              <span>
-                {agentName(a.id)}
-                <small>{KINDS[a.kind] || a.kind}</small>
-              </span>
-              <button className="btn btn--sm" type="button" onClick={() => addAgentTo(a.id)}>
-                <Icon name="plus" />
-                Add
-              </button>
-            </div>
-          ))}
-        </div>
-      </>
-    ) : null;
   return (
     <div className="prof-body pg-cols">
       <div className="prof-col">
@@ -260,7 +203,7 @@ export function GroupMembers({ g }: { g: GroupRow }) {
             <li>
               <Icon name="plus" />
               <span>
-                <b>People add their own</b> threads and agents, broadcasts and files, and edit its brief. Who's in it, who sees it, its tasks, WIP, pages and notes are {mine ? "yours" : `@${g.owner}'s`}.
+                <b>People add their own</b> threads (from any agent of theirs), broadcasts and files, and edit its brief. Who's in it, who sees it, its tasks, WIP, pages and notes are {mine ? "yours" : `@${g.owner}'s`}.
               </span>
             </li>
             <li>
@@ -275,18 +218,12 @@ export function GroupMembers({ g }: { g: GroupRow }) {
       <div className="prof-col">
         <section className="card box">
           <h3>
-            Members <span className="muted">{agents.length + people.length + 1}</span>
+            Members <span className="muted">{people.length + 1}</span>
           </h3>
           {ownerRow}
-          {(g.members || []).filter((m) => m.user).map(personRow)}
-          {agents.map(row)}
+          {(g.members || []).map(personRow)}
           {mine ? <AskedElsewhere kind="group" id={g.id} /> : null}
-          {addPerson || addAgent ? (
-            <div className="ctb-add">
-              {addPerson}
-              {addAgent}
-            </div>
-          ) : null}
+          {addPerson ? <div className="ctb-add">{addPerson}</div> : null}
         </section>
       </div>
     </div>

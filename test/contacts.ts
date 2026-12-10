@@ -171,7 +171,7 @@ async function serverPart() {
     check(crossed.status === 200 && crossed.contact?.contact && (await isContact(bob, "carol")), "bob asks carol as she asks him: they're contacts");
 
     // ---------- who goes on things ----------
-    const group = (await oscar.post("/api/groups", { name: "Platform", emoji: "🧱", agents: [claude] })).id;
+    const group = (await oscar.post("/api/groups", { name: "Platform", emoji: "🧱" })).id;
     await oscar.post(`/api/groups/${group}/threads`, { post: "sess-b" });
     check((await oscar.post(`/api/groups/${group}/members`, { user: "dave" })).status === 409, "oscar can't put dave in his group: dave isn't his contact");
     const task = (await oscar.post("/api/tasks", { text: "Ship the importer" })).id;

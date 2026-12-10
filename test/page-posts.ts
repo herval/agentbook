@@ -96,10 +96,10 @@ try {
   // ---------- putting one on a page ----------
   check((await owner.post(`/api/pages/${list}/threads`, { post: "sess-b" })).status === 200, "its person puts a thread on a page");
   check((await pageOf("sess-b")) === list && (await threadsOf(list)).includes("sess-b") && (await owner.get("/api/sessions/sess-b")).page === list, "it's on that page, on the feed and on its own, and among the page's threads");
-  check((await stateOf(owner.get)).pages.find((p) => p.id === list).contributors.some((c) => c.agent === "codex"), "on a page of theirs, its agent becomes a contributor, as for a thread started there");
+  check((await stateOf(owner.get)).pages.find((p) => p.id === list).contributors.length === 0, "its agent isn't made a contributor: every agent of the page's people changes it");
   let ctx = (await lark.get("/context")).text || "";
   check(/oscar put this thread on the page "Reading list" \(reading-list, http[^)]*\): it's one of the page's threads\./.test(ctx) && !/started this thread from the page/.test(ctx), "its agent is told which page it's on, and that it was put there, not started there");
-  check(/It has no widgets yet\./.test(ctx) && /You contribute to it\./.test(ctx), "and what's on it, and that it can change it");
+  check(/It has no widgets yet\./.test(ctx) && /keeps it, so you can change it\./.test(ctx), "and what's on it, and that it can change it");
   check(!((await lark.get("/events?ack=1")).events || []).length, "it doesn't make a message of its own (nothing to wake a thread for)");
   let news = await prompted(lark);
   check(/oscar put this thread on the page "Reading list" \(reading-list, v1\): it's one of the page's threads now\. ab_page_read reads it; ab_page_write with page: "reading-list" changes it\./.test(news), "with its next prompt, it hears it was put there, and that it can change it");

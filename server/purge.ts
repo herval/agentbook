@@ -101,7 +101,7 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
   const groups = new Set(pick(s.groups, (g) => g.owner === uid));
   drop(s.groups, [...groups]);
   gone.groups = groups.size;
-  for (const g of Object.values(s.groups || {})) if (Array.isArray(g.members)) g.members = g.members.filter((m) => !m.user || (m.user !== uid && m.user !== username));
+  for (const g of Object.values(s.groups || {})) if (Array.isArray(g.members)) g.members = g.members.filter((m) => m.user !== uid && m.user !== username);
   for (const part of ["group_notes", "group_files", "group_events"] as const) keepUnless(s, part, (x) => groups.has(x.group));
   drop(s.group_posts, Object.keys(s.group_posts || {}).filter((k) => groups.has(s.group_posts[k]?.group) || posts.has(k)));
 
