@@ -15,6 +15,7 @@ import type { GroupRow, Visibility } from "../../lib/types.ts";
 import type { By } from "../../../plugin/shared/types.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
+import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { GroupCorner, levelOf, VisCorner } from "../Visibility.tsx";
 import type { Wip } from "../worktrees/wips.ts";
 import { fileBase, groupAt, groupIn, groupMine, groupPeople, groupPublic, groupThreads, loadGroup, useGroupUi, when } from "./groups.ts";
@@ -287,6 +288,7 @@ export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
           >
             <Icon name="link" />
           </button>
+          {groupMine(g) ? <ArchiveBtn kind="group" id={g.id} archived={!!g.archived} tip="its threads keep going and stop hearing from it; its broadcasts and files stay" /> : null}
           <GroupCorner g={g} cls=" vis-corner--head" />
         </div>
       </div>

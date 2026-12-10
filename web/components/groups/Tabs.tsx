@@ -303,7 +303,7 @@ export function GroupBrief({ g, d }: { g: GroupRow; d: GroupView | null }) {
   const mine = groupMine(g);
   const [name, setName] = useState(g.name);
   const [emoji, setEmoji] = useState(g.emoji || "👥");
-  // Its name and emoji, Archive, and what its threads are told are its owner's: the people in it change its brief.
+  // Its name and emoji, and what its threads are told, are its owner's: the people in it change its brief.
   const off = mine ? {} : { disabled: true, title: `Only @${g.owner} renames it` };
   const save = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -313,10 +313,6 @@ export function GroupBrief({ g, d }: { g: GroupRow; d: GroupView | null }) {
     setHad(false);
     toast("Saved. Running threads in the group get the new brief with their next message.");
     loadGroup();
-  };
-  const archive = async () => {
-    const archived = !g.archived;
-    if ((await post(`/api/groups/${encodeURIComponent(g.id)}/archive`, { archived })).ok) toast(archived ? `${g.name} is archived. Its threads stop hearing from it.` : `${g.name} is back.`);
   };
   return (
     <div className="prof-body pg-cols">
@@ -366,16 +362,6 @@ export function GroupBrief({ g, d }: { g: GroupRow; d: GroupView | null }) {
             ) : null}
           </ul>
         </section>
-        {mine ? (
-          <section className="card box">
-            <h3>{g.archived ? "Archived" : "Archive the group"}</h3>
-            <p className="muted">{g.archived ? "Its threads don't hear from it, and nothing new goes in. Bring it back to pick up where it was." : "Its threads keep going and stop hearing from it. The group, its broadcasts and its files stay, under Groups."}</p>
-            <button className="btn btn--line" type="button" onClick={archive}>
-              <Icon name="archive" />
-              {g.archived ? "Bring it back" : "Archive"}
-            </button>
-          </section>
-        ) : null}
       </div>
       <div className="prof-col">
         {mine ? (

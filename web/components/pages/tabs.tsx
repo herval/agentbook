@@ -518,12 +518,7 @@ export function ContributorsTab({ p }: { p: PageRec }) {
       </div>
     );
   }
-  // Its color, and archiving it.
-  const archive = async () => {
-    const on = !p.archived;
-    const res = await post(`/api/pages/${encodeURIComponent(p.id)}/archive`, { archived: on });
-    if (res.ok) toast(on ? "Archived: it's off the feed and the sidebar." : `It's back ${p.followed ? "on your feed" : "in Pages"} and the sidebar.`);
-  };
+  // Its color (archiving it is in its head, as a note's).
   const colors = Object.keys(PAGE_COLORS);
   const level = levelOf(p.visibility);
   return (
@@ -583,12 +578,7 @@ export function ContributorsTab({ p }: { p: PageRec }) {
                   ))}
                 </select>
               </label>
-              <button className="btn btn--line btn--sm" type="button" onClick={archive}>
-                <Icon name="archive" />
-                {p.archived ? "Bring it back" : "Archive it"}
-              </button>
             </div>
-            <p className="muted pg-settings-note">{p.archived ? "Archived: off the feed and the sidebar, and agents can't change it." : "Archiving takes it off the feed and the sidebar. Its versions stay."}</p>
           </section>
         ) : null}
       </div>

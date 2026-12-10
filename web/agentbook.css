@@ -3789,14 +3789,17 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .pg-by a { color: var(--ink); font-weight: 600; }
 .prof-name .pg-about { margin: 0 0 6px; color: var(--ink); font-size: 0.9375rem; }
 .prof-acts .pg-act { width: 38px; height: 38px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); }
+/* Pressed: an archived page or group, as an archived note's button (.nh-tools .btn--sm.is-on). */
+.prof-acts .icon-btn.is-on { background: var(--ink); box-shadow: none; color: var(--on-ink); }
 .prof-acts .pg-follow { background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); }
 .prof-acts .pg-follow.is-on { background: var(--tint); box-shadow: none; color: var(--hue); }
 .prof-acts .pg-follow .i { width: 15px; height: 15px; }
-/* Tidy: like Follow beside it; on a phone, its icon alone, so Edit stays on the same line */
+/* Tidy: like Follow beside it; on a phone, Tidy and Edit are their icons alone, so they stay on Follow's line with
+   Archive there too */
 .prof-acts .pg-tidy { background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); }
 @media (max-width: 560px) {
-  .prof-acts .pg-tidy { width: 38px; padding: 0; justify-content: center; }
-  .prof-acts .pg-tidy .pg-tidy-t { display: none; }
+  .prof-acts .pg-tidy, .prof-acts .pg-edit { width: 38px; padding: 0; justify-content: center; }
+  .prof-acts .pg-tidy .pg-tidy-t, .prof-acts .pg-edit .pg-edit-t { display: none; }
 }
 .prof-now .chip .i { width: 13px; height: 13px; }
 /* its title, with the button that folds the head; folded, it's its emoji, title and buttons on one line */
@@ -4137,7 +4140,6 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .sugg-row > span:not(.av) { flex: 1; min-width: 0; }
 .sugg-row small { display: block; color: var(--ink-3); font-size: 0.78125rem; }
 .pg-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pg-settings-note { margin: 10px 0 0; font-size: 0.8125rem; }
 
 .pg-feed { max-width: 712px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
 

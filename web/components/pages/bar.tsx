@@ -248,7 +248,7 @@ function BarList({ p, href }: { p: PageRec; href: (id?: string) => string }) {
 }
 // Its foot: the box that starts a thread on it, for the people who keep it.
 function BarFoot({ p }: { p: PageRec }) {
-  if (p.archived) return <p className="bar-foot bar-note muted">It's archived: bring it back to start threads on it.</p>;
+  if (p.archived) return <p className="bar-foot bar-note muted">It's archived: unarchive it to start threads on it.</p>;
   if (!p.can_edit)
     return <p className="bar-foot bar-note muted">Only the people who keep it (@{p.owner} and its contributors) start threads on it, for now.</p>;
   return (

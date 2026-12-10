@@ -12,6 +12,7 @@ import { toast } from "../../lib/toast.ts";
 import { agentName } from "../../lib/agents.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
+import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { LEVEL_SHOWN, levelOf, NoteCorner } from "../Visibility.tsx";
 import { when } from "../groups/groups.ts";
 import { noteMdToggle } from "./editor.tsx";
@@ -80,15 +81,6 @@ export function NoteTools({ n }: { n: NoteFull }) {
       toast(`You're off "${getNote().note?.title || "it"}".`);
       location.hash = "#/notes";
     });
-  // Archiving it: Notes has it under Archived, and Undo brings it back.
-  const archive = () => {
-    const id = n.id;
-    post(`/api/notes/${encodeURIComponent(id)}/archive`, { archived: true }).then((r) => {
-      if (!r.ok) return;
-      toast("Archived. It's under Archived in Notes.", { label: "Undo", run: () => post(`/api/notes/${encodeURIComponent(id)}/archive`, { archived: false }).then(() => (location.hash = noteHref(id))) });
-      location.hash = "#/notes";
-    });
-  };
   return (
     <div className="nh-tools">
       <span className="avs">
@@ -128,11 +120,7 @@ export function NoteTools({ n }: { n: NoteFull }) {
         <Icon name="history" />
         <span>v{n.version}</span>
       </span>
-      {mine && (
-        <button className="btn btn--sm" type="button" title="Archive it" onClick={archive}>
-          <Icon name="archive" />
-        </button>
-      )}
+      {mine && <ArchiveBtn kind="note" id={n.id} archived={!!n.archived} tip="under Archived in Notes, and the people on it still see it" className="btn btn--sm" />}
       <NoteCorner n={n} />
     </div>
   );

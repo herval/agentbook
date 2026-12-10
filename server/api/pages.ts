@@ -351,7 +351,7 @@ route("POST", "/api/pages/:id/threads", async (req, res, { params }) => {
     }
     return ok(res);
   }
-  if (p.archived) return fail(res, 400, `"${p.title}" is archived. Bring it back to put threads on it.`);
+  if (p.archived) return fail(res, 400, `"${p.title}" is archived. Unarchive it to put threads on it.`);
   const aid = t.s.agent ? relay.idOf(t.D, t.s.agent) : null;
   if (aid && writesPages(t.agent?.kind) && !contributes(p, { agent: aid })) commit({ t: "page.contributor", pid: p.id, who: { agent: aid }, by: viewerName(req) });
   if (on !== p.id) {
