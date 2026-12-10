@@ -1,6 +1,7 @@
-// What someone else asks you, names you in or put you in, on Needs you (bell.ts's `invites`): an ask to be your
-// contact, an invitation into a group, task, page or note of theirs on another agentbook, a thread of theirs that
-// names you (@you), or a group, task, page or thread of theirs here they put you in. Each says who and what, opens
+// What someone else asks you, names you in, says on your thread or put you in, on Needs you (bell.ts's `invites`): an
+// ask to be your contact, an invitation into a group, task, page or note of theirs on another agentbook, a thread of
+// theirs that names you (@you), a comment on a thread of yours (answered, or passed on to its agent, in the thread's
+// People lane), or a group, task, page or thread of theirs here they put you in. Each says who and what, opens
 // where it is, and goes once you answer it (Accept or Decline, for an ask), open it, or dismiss it. Dismissing an ask
 // leaves it waiting where it was asked (their profile, your Contacts), off Needs you.
 import { post } from "../../lib/api.ts";
@@ -11,7 +12,7 @@ import type { BellLine } from "./bell.ts";
 
 const enc = encodeURIComponent;
 // What they did, in words, by the line's kind (an ask into something of theirs says which kind of thing).
-const DID: Record<string, string> = { "contact-ask": "asks to be your contact", mention: "named you in a thread", task: "put you on their task", group: "put you in their group", page: "made you a contributor to their page", thread: "put you on their thread" };
+const DID: Record<string, string> = { "contact-ask": "asks to be your contact", mention: "named you in a thread", comment: "commented on your thread", task: "put you on their task", group: "put you in their group", page: "made you a contributor to their page", thread: "put you on their thread" };
 const SPACE_WORDS: Record<string, string> = { group: "group", task: "task", page: "page", note: "note" };
 
 // Whether it waits for a yes or a no: an ask to be your contact, or into something of theirs.
@@ -23,8 +24,8 @@ export function inviteWhat(x: BellLine): string {
   if (x.kind === "space") return `${by} invited you to their ${SPACE_WORDS[(x.space || "").split(":")[0]] || "space"}`;
   return `${by} ${DID[x.kind] || "asks you"}`;
 }
-// What it says under that, if anything: the note an ask to be your contact came with.
-export const inviteNote = (x: BellLine) => (x.kind === "contact-ask" && x.text ? x.text : "");
+// What it says under that, if anything: the note an ask to be your contact came with, or the comment.
+export const inviteNote = (x: BellLine) => (x.kind === "comment" ? x.quote || "" : x.kind === "contact-ask" && x.text ? x.text : "");
 
 // Where it is: what they put you in, the thread that names you, or their profile (where an ask is answered too).
 export function inviteHref(x: BellLine): string {

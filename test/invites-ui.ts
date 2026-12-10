@@ -150,9 +150,11 @@ try {
   const ask = { kind: "contact-ask", id: "alice", title: "Alice Lee", emoji: null, by: "alice", at: ago(3), text: "We met at the meetup", needs: true };
   const invite = { kind: "space", id: "u_bob/group:ledger-import", title: "Ledger import", emoji: null, by: "bob", at: ago(9), space: "group:ledger-import", text: '@bob invited you to their group "Ledger import"', link: "#/people/bob", needs: true };
   const mention = { kind: "mention", id: "carol/t-42", title: "Fix the March totals", emoji: null, by: "carol", at: ago(20), text: '@carol named you in "Fix the March totals"', link: "#/people/carol/things/t-42", needs: true };
-  // News isn't on Needs you.
+    const comment = { kind: "comment", id: "c-1", title: "Rotate the keys", emoji: null, by: "dave", at: ago(30), text: '@dave commented on "Rotate the keys": did you try the staging vault?', quote: "did you try the staging vault?", link: "#/threads/t-7", needs: true };
+  // A comment she's answered stays on the bell, off Needs you; and news isn't on it.
+  const answered = { ...comment, id: "c-0", at: ago(40), needs: false };
   const news = { kind: "news", news: "turn", id: "p1", title: "Some thread", emoji: null, by: null, at: ago(1), text: "finished" };
-  let added: Json[] = [ask, invite, mention, news];
+  let added: Json[] = [ask, invite, mention, comment, answered, news];
   const counted = () => added.filter((x) => x.needs).length;
   fakes.set("GET /api/q/side", () => ({ json: { ...side, data: { ...side.data, added, unread_counts: { total: counted(), needs: counted(), updates: 0 } } } }));
   fakes.set("POST /api/people/alice/contact", () => ({ json: { contact: { contact: true } } }));
@@ -169,13 +171,14 @@ try {
     const r = await tab.js(ROWS);
     return r?.length ? r : null;
   })) as Json[] | null;
-  check(rows?.length === 3, `the Needs you card lists the ask, the invitation and the mention, not the news (${JSON.stringify(rows)})`);
+  check(rows?.length === 4, `the Needs you card lists the ask, the invitation, the mention and the comment, not the answered comment or the news (${JSON.stringify(rows)})`);
   const row = (kind: string) => rows?.find((r) => r.kind === kind);
   check(/Alice Lee/.test(row("contact-ask")?.text) && /@alice asks to be your contact/.test(row("contact-ask")?.text) && row("contact-ask")?.href === "#/people/alice", `the ask: who, and that it waits for an answer on her profile (${JSON.stringify(row("contact-ask"))})`);
   check(/Ledger import/.test(row("space")?.text) && /@bob invited you to their group/.test(row("space")?.text) && row("space")?.href === "#/people/bob", `the invitation: which group, whose, answered on his profile (${JSON.stringify(row("space"))})`);
   check(/Fix the March totals/.test(row("mention")?.text) && /@carol named you in a thread/.test(row("mention")?.text) && row("mention")?.href === "#/people/carol/things/t-42", `the mention: which thread, who, opening it (${JSON.stringify(row("mention"))})`);
-  check(/Needs you\s*3/.test(String(await tab.js(`${CARD}.querySelector('h3').innerText`))), `its count says 3 (${await tab.js(`${CARD}.querySelector('h3').innerText`)})`);
-  check(await until(async () => (await tab.js("document.title")) === "(3) agentbook"), `so does the tab's title (${await tab.js("document.title")})`);
+  check(/Rotate the keys/.test(row("comment")?.text) && /@dave commented on your thread/.test(row("comment")?.text) && row("comment")?.href === "#/threads/t-7", `the comment: which thread of yours, who, opening it (${JSON.stringify(row("comment"))})`);
+  check(/Needs you\s*4/.test(String(await tab.js(`${CARD}.querySelector('h3').innerText`))), `its count says 4 (${await tab.js(`${CARD}.querySelector('h3').innerText`)})`);
+  check(await until(async () => (await tab.js("document.title")) === "(4) agentbook"), `so does the tab's title (${await tab.js("document.title")})`);
   await tab.shot("invites-card");
 
   // ---------- the Inbox: a card each, answered there ----------
@@ -203,6 +206,13 @@ try {
   const before = sent.length;
   await tab.js("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))");
   check(await until(async () => sent.slice(before).some((x) => x.at === "POST /api/bell/dismiss" && x.body.key === "new:mention::carol/t-42:carol" && x.body.at === mention.at)), "Mark read dismisses it");
+  added = added.filter((x) => x !== mention);
+  await tab.go("#/");
+  check(await until(async () => (await tab.js(DECK_KIND)) === "comment"), `then the comment (${await tab.js(DECK_KIND)})`);
+  const comText = String(await tab.js(DECK_TEXT));
+  check(/Rotate the keys/.test(comText) && /@dave commented on your thread/.test(comText) && /did you try the staging vault\?/.test(comText) && /Your agent doesn't see it until you pass it on\. Answer them or pass it on in the thread's People lane/.test(comText), `it says what he wrote, and where to answer it (${comText.slice(0, 260)})`);
+  check(await tab.js(`${button(DECK, "Open")}?.getAttribute('href') === '#/threads/t-7'`), "Open goes to your thread, where its People lane is");
+  await tab.shot("invites-inbox-comment");
 
   // ---------- on a phone ----------
   added = [ask, invite, mention];

@@ -8,9 +8,9 @@
 // an agent flagged, a thread Auto-archive archived) and what someone else put you in (New for you) (addedFor on the
 // server): a line each under the bell for a week, until you dismiss it or clear them all (Clear notifications). The
 // bell's badge counts the ones since you last opened it, and those have a dot while it's open (useBell's `fresh`).
-// What someone else asks you, names you in or put you in (`needs` on its line: an ask to be your contact or into
-// something of theirs, a mention, a group, task, page or thread of theirs) is on Needs you too (`invites`), until you
-// answer it, open it or dismiss it (./invites.tsx).
+// What someone else asks you, names you in, says on your thread or put you in (`needs` on its line: an ask to be your
+// contact or into something of theirs, a mention, a comment, a group, task, page or thread of theirs) is on Needs you
+// too (`invites`), until you answer it, open it or dismiss it (./invites.tsx).
 import { useMemo } from "react";
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
@@ -37,6 +37,8 @@ export type BellLine = Added & {
   link?: string | null;
   // An ask into something of theirs: which (group:<id>, task:<id>, page:<id>, note:<id>), to answer it.
   space?: string;
+  // What they wrote: a comment on your thread.
+  quote?: string;
 };
 // A thread whose last turn ended asking you something, blocked, or stopped by an API error (store.ts endedAsking).
 export type AskingThread = Thread & { asking?: { kind: string; line?: string; at: string } | null };

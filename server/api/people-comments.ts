@@ -138,7 +138,8 @@ route("POST", "/api/people/:username/things/:id/comments", async (req, res, { pa
   ok(res, { id, waiting: door.waitingFor(u.id) });
 });
 
-// Comments on your threads since `since`, on your bell.
+// Comments on your threads since `since`, on your bell, with what they said (`quote`); on Needs you too until you
+// answer one or pass it on to the thread's agent (or open it, or dismiss it).
 bellSources.push((u, since) => {
   if (u.id !== me()?.id) return [];
   return people()
@@ -146,7 +147,7 @@ bellSources.push((u, since) => {
     .map((c) => {
       const t = threadSeen({ user: u } as Viewer, c.thread);
       const title = String(t?.record?.title || "a thread");
-      return { kind: "comment", id: c.id, title, emoji: null, by: nameOf(c.user_id), at: c.at, text: `@${nameOf(c.user_id)} commented on "${title}": ${c.text.slice(0, 200)}`, link: `#/threads/${encodeURIComponent(c.thread)}` };
+      return { kind: "comment", id: c.id, title, emoji: null, by: nameOf(c.user_id), at: c.at, text: `@${nameOf(c.user_id)} commented on "${title}": ${c.text.slice(0, 200)}`, quote: c.text.slice(0, 500), link: `#/threads/${encodeURIComponent(c.thread)}`, ...(c.answer || c.passed ? { needs: false } : {}) };
     });
 });
 

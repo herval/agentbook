@@ -3,8 +3,10 @@
 // source gives its lines since `since`, as addedFor's are; an ask still waiting for your answer, since `cleared`
 // (when you last cleared them all) however old it is.
 //
-// `needs`: it's on Needs you, until you answer it, open it or dismiss it: someone asks you something or names you
-// (addedFor's NEEDS_KINDS). `space`: the group, task, page or note an ask is into (group:<id>), to answer it there.
+// `needs`: it's on Needs you, until you answer it, open it or dismiss it: someone asks you something, names you or
+// comments on your thread (addedFor's NEEDS_KINDS; false from a source when it's been seen to, as a comment you
+// answered). `space`: the group, task, page or note an ask is into (group:<id>), to answer it there. `quote`: what
+// they wrote (a comment).
 import type { User } from "../accounts.ts";
 
 export interface BellExtra {
@@ -18,5 +20,6 @@ export interface BellExtra {
   link?: string;
   needs?: boolean;
   space?: string;
+  quote?: string;
 }
 export const bellSources: ((u: User, since: number, cleared: number) => BellExtra[])[] = [];

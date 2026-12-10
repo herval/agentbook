@@ -496,10 +496,15 @@ try {
   const lane = await until(async () => (await get(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people`)).comments?.find((c: Json) => c.handle === "bob" && /COMMENT-bob/.test(c.text)));
   check(lane, "it's in the thread's People lane on alice's page, as bob's");
   check(await until(async () => (await bell(alice)).find((x) => x.kind === "comment" && x.by === "bob")), "and on her bell");
+  const aliceNeeds = async () => ((await side(alice)).data?.unread_counts?.needs || 0) as number;
+  const commentLine = (await bell(alice)).find((x) => x.kind === "comment" && x.by === "bob");
+  const needsCommented = await aliceNeeds();
+  check(commentLine?.needs === true && /COMMENT-bob/.test(commentLine.quote) && needsCommented >= 1, `and on her Needs you, with what he wrote, until she answers it or passes it on (${JSON.stringify(commentLine)})`);
   check(!(await agentGot(thread?.id)).includes("COMMENT-bob"), "her agent doesn't get it");
   const passed = await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${lane?.id}/pass`, {});
   const gotIt = await until(async () => ((await agentGot(thread?.id)).includes("COMMENT-bob") ? agentGot(thread?.id) : null));
   check(passed.status === 200 && /@bob commented on this thread/.test(gotIt || "") && /Passed on by Alice/.test(gotIt || ""), `alice passes it on: her agent gets it as her message, wrapped as bob's (${passed.status} ${passed.error || ""})`);
+  check(await until(async () => (await bell(alice)).find((x) => x.kind === "comment" && x.by === "bob")?.needs === false && (await aliceNeeds()) === needsCommented - 1), "passed on, it's off her Needs you, still on her bell");
   check(await until(async () => (await get(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people`)).comments?.find((c: Json) => c.id === lane?.id)?.passed), "and its lane says she did");
   await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${lane?.id}/answer`, { text: "ANSWER-alice not yet" });
   const onCarol = await until(async () => {

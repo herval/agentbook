@@ -73,6 +73,7 @@ interface BellLine {
   seen?: boolean;
   needs?: boolean;
   space?: string;
+  quote?: string;
 }
 // One machine's part of the page as a person sees it (machineSeen's): policy.ts's viewFor, all of it for its owner
 // and the public part for others, with the page's ids. The page's view gathers its rows from each machine's.
@@ -208,10 +209,11 @@ function withoutKeptOff<V extends { sessions: { id: string }[]; questions?: { po
 // ones from before they last opened the bell say `seen`, and are off its count.
 //
 // Some are on Needs you too (`needs`), until the person answers, opens or dismisses them: someone asks them something
-// (to be their contact, into a group, task, page or note elsewhere), names them in a thread, or put them in something
-// of theirs here. An ask stays there however old, while it waits for their answer.
+// (to be their contact, into a group, task, page or note elsewhere), names them in a thread, comments on a thread of
+// theirs (until they answer it or pass it on), or put them in something of theirs here. An ask stays there however
+// old, while it waits for their answer.
 const ADDED_DAYS = 7;
-const NEEDS_KINDS = new Set(["contact-ask", "space", "mention", "task", "group", "page", "thread"]);
+const NEEDS_KINDS = new Set(["contact-ask", "space", "mention", "comment", "task", "group", "page", "thread"]);
 export function addedFor(req: Viewer): BellLine[] {
   const u = req?.user;
   if (!u) return [];
@@ -261,7 +263,7 @@ export function addedFor(req: Viewer): BellLine[] {
   for (const fn of bellSources) out.push(...fn(u, since, cleared));
   for (const x of out) {
     if (!(Date.parse(x.at) > seenAt)) x.seen = true;
-    if (NEEDS_KINDS.has(x.kind)) x.needs = true;
+    if (NEEDS_KINDS.has(x.kind) && x.needs !== false) x.needs = true;
   }
   return out.sort((a, b) => b.at.localeCompare(a.at));
 }
