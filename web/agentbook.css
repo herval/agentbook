@@ -5854,6 +5854,7 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .machine-agents .mini-tbl code { font-size: 0.71875rem; white-space: normal; overflow-wrap: anywhere; }
 .machine-agents .mini-tbl tr.is-inactive .av { filter: grayscale(1); opacity: .6; }
 .machine-agents .mini-tbl tr.is-inactive .machine-agent-name { color: var(--ink-3); }
+.machine-off-toggle { color: var(--ink-3); font-size: 0.75rem; font-weight: 550; }
 .machine-ver { margin-left: 6px; color: var(--ink-3); font-size: 0.6875rem; }
 .machine-status-chips { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .machine-agent-name { display: flex; align-items: center; gap: 8px; }

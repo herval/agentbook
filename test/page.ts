@@ -310,6 +310,17 @@ await desktop.cdp("Input.insertText", { text: "Codex for reviews" });
 await desktop.click(`${codexRow} .ag-rename button[type=submit]`);
 check(await desktop.js(`(async () => { for (let i = 0; i < 40; i++) { if (document.querySelector('${codexRow} a.machine-agent-name b')?.textContent === 'Codex for reviews') return true; await new Promise(r => setTimeout(r, 50)); } return false; })()`), "saving renames it there");
 await desktop.js(`(() => { const id = decodeURIComponent(document.querySelector('${codexRow} a.machine-agent-name').hash.split('/')[2]); return fetch('/api/agents/' + encodeURIComponent(id) + '/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: ${JSON.stringify(codexName)} }) }).then(r => r.ok); })()`);
+// A disabled agent leaves the list for a fold at its end.
+const hostRows = `${hostGroup} .machine-agents-table tbody tr`;
+const offToggle = `${hostGroup} .machine-off-toggle`;
+const until = (cond: string) => desktop.js<boolean>(`(async () => { for (let i = 0; i < 40; i++) { if (${cond}) return true; await new Promise(r => setTimeout(r, 50)); } return false; })()`);
+const listed = `[...document.querySelectorAll('${hostRows} b')].map(b => b.textContent)`;
+await desktop.click(`${codexRow} button[aria-label^="Disable "]`);
+check(await until(`document.querySelector('${offToggle}')?.textContent === '1 disabled agent' && document.querySelector('${offToggle}').getAttribute('aria-expanded') === 'false' && !${listed}.includes(${JSON.stringify(codexName)})`), "disabling an agent folds it behind a count");
+await desktop.click(offToggle);
+check(await until(`${listed}.at(-1) === ${JSON.stringify(codexName)}`), "opening the fold shows it, last in the list");
+await desktop.click(`${hostRows}:last-child button[aria-label^="Enable "]`);
+check(await until(`!document.querySelector('${offToggle}') && ${listed}.includes(${JSON.stringify(codexName)})`), "enabling it puts it back, and the fold goes");
 await desktop.open("#/people/demo/machines");
 check(await desktop.js(`document.querySelector('nav[aria-label=Profile] a.is-on')?.firstChild?.textContent?.trim() === 'Machines' && !document.querySelector('.machine-agents-table') && !document.querySelector('.machine-routines-table') && !document.querySelector('.machine-workspaces-table')`), "Machines tab shows machine cards without agent, routine or workspace tables");
 check(await desktop.js(`(() => { const t = document.querySelector('${hostGroup} .mc-facts')?.textContent || ''; return t.includes('agentbook-cli') && /macOS|Linux|Windows/.test(t); })()`), "a machine's card says its OS and agentbook-cli version on Machines");

@@ -161,7 +161,52 @@ function AcpUpdatePill({ a, machine }: { a: AgentRow; machine: string }) {
 function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: { agents: AgentRow[]; machine: string; cloudAsleep?: boolean; online?: boolean }) {
   const { updates, reread } = useRuntimeUpdates(machine, online && agents.some((a) => capsOf(a.runtime || a.kind).updates));
   const [managingAcp, setManagingAcp] = useState<AgentRow | null>(null);
+  const [showDisabled, setShowDisabled] = useState(false);
   if (!agents.length) return <p className="list-empty">No agents on this machine yet.</p>;
+  const enabled = agents.filter((a) => !inactiveAgent(a));
+  const disabled = agents.filter((a) => inactiveAgent(a));
+  const row = (a: AgentRow) => {
+    const runtime = isRuntimeId(a.runtime || a.kind) ? RUNTIMES[a.runtime || a.kind] : null;
+    const config = a.config_dir ? tildeOn(machine, a.config_dir) : "";
+    const inactive = inactiveAgent(a);
+    const kind = a.runtime || a.kind;
+    const update = a.kind === "acp" ? <AcpUpdatePill a={a} machine={machine} /> : <RuntimeUpdatePill u={updates[kind]} kind={kind} name={runtime?.name || kind} machine={machine} reread={reread} />;
+    return (
+      <tr key={a.id} className={inactive ? "is-inactive" : undefined}>
+        <td>
+          <AgentNameCell agent={a} />
+          <small className="machine-mobile">
+            {runtime?.name || a.kind}
+            {a.version ? ` · ${a.version}` : ""}
+            {config && (
+              <>
+                <br />
+                <code>{config}</code>
+              </>
+            )}
+          </small>
+          <div className="machine-mobile">{update}</div>
+        </td>
+        <td className="machine-desktop">
+          {runtime?.name || a.kind}
+          {a.version && <code className="machine-ver">{a.version}</code>}
+          {runtime?.place && <small className="muted"> · {runtime.place}</small>} {update}
+        </td>
+        <td className="machine-desktop">
+          <code>{config || (a.acp?.envKeys?.length ? `${a.acp.envKeys.length} env var${a.acp.envKeys.length === 1 ? "" : "s"}` : "—")}</code>
+        </td>
+        <td>{agentStatusChips(a, cloudAsleep)}</td>
+        <td className="machine-actions">
+          {a.kind === "acp" && online && (
+            <button type="button" className="btn btn--sm btn--line" onClick={() => setManagingAcp(a)}>
+              Configure
+            </button>
+          )}
+          <AgentActivation agent={a} concise />
+        </td>
+      </tr>
+    );
+  };
   return (
     <>
     <table className="mini-tbl machine-agents-table" aria-label={`Agents on ${machine}`}>
@@ -175,48 +220,23 @@ function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: {
         </tr>
       </thead>
       <tbody>
-        {agents.map((a) => {
-          const runtime = isRuntimeId(a.runtime || a.kind) ? RUNTIMES[a.runtime || a.kind] : null;
-          const config = a.config_dir ? tildeOn(machine, a.config_dir) : "";
-          const inactive = inactiveAgent(a);
-          const kind = a.runtime || a.kind;
-          const update = a.kind === "acp" ? <AcpUpdatePill a={a} machine={machine} /> : <RuntimeUpdatePill u={updates[kind]} kind={kind} name={runtime?.name || kind} machine={machine} reread={reread} />;
-          return (
-            <tr key={a.id} className={inactive ? "is-inactive" : undefined}>
-              <td>
-                <AgentNameCell agent={a} />
-                <small className="machine-mobile">
-                  {runtime?.name || a.kind}
-                  {a.version ? ` · ${a.version}` : ""}
-                  {config && (
-                    <>
-                      <br />
-                      <code>{config}</code>
-                    </>
-                  )}
-                </small>
-                <div className="machine-mobile">{update}</div>
-              </td>
-              <td className="machine-desktop">
-                {runtime?.name || a.kind}
-                {a.version && <code className="machine-ver">{a.version}</code>}
-                {runtime?.place && <small className="muted"> · {runtime.place}</small>} {update}
-              </td>
-              <td className="machine-desktop">
-                <code>{config || (a.acp?.envKeys?.length ? `${a.acp.envKeys.length} env var${a.acp.envKeys.length === 1 ? "" : "s"}` : "—")}</code>
-              </td>
-              <td>{agentStatusChips(a, cloudAsleep)}</td>
-              <td className="machine-actions">
-                {a.kind === "acp" && online && (
-                  <button type="button" className="btn btn--sm btn--line" onClick={() => setManagingAcp(a)}>
-                    Configure
-                  </button>
-                )}
-                <AgentActivation agent={a} concise />
-              </td>
-            </tr>
-          );
-        })}
+        {enabled.map(row)}
+        {disabled.length > 0 && (
+          <tr>
+            <td>
+              <button type="button" className="machine-sec-toggle machine-off-toggle" aria-expanded={showDisabled} onClick={() => setShowDisabled((v) => !v)}>
+                <Icon name={showDisabled ? "down" : "caret"} />
+                {plural(disabled.length, "disabled agent")}
+              </button>
+            </td>
+            {/* one cell a column, as a span would add columns where a phone hides two */}
+            <td className="machine-desktop" />
+            <td className="machine-desktop" />
+            <td />
+            <td className="machine-actions" />
+          </tr>
+        )}
+        {showDisabled && disabled.map(row)}
       </tbody>
     </table>
     <Dialog open={!!managingAcp} onClose={() => setManagingAcp(null)} label={managingAcp ? `Configure ${managingAcp.name}` : "Configure ACP agent"} className="viewer modal modal--add">
