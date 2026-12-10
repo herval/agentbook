@@ -18,7 +18,7 @@ import { commandFences } from "../lib/commands.ts";
 import { webUrl } from "../lib/format.ts";
 import { filePath, inlineTokens, localPic, mdActions, mdUrl } from "../lib/markdown.ts";
 import type { MdContext } from "../lib/markdown.ts";
-import { getApp } from "../lib/store.ts";
+import { getApp, useApp } from "../lib/store.ts";
 import { Icon } from "./Icon.tsx";
 
 // Each code block has Copy in its corner. One in a thread's message, in a shell's language or none (not a drawing), can
@@ -132,6 +132,8 @@ function PeekButton({ peek, path, line, children }: { peek: string; path: string
 
 function Md({ text, peek = null, pics = null, from = null, run = null, className = "md" }: { text: string; peek?: string | null; pics?: string | null; from?: string | null; run?: MdRun | null; className?: string }) {
   const cx: MdContext = { peek, pics, from };
+  // Whom an @handle names (a contact's is a chip, lib/mentions.tsx) is known once the people come in, maybe after this.
+  const people = useApp((s) => s.people);
   const out = useMemo(() => {
     const tokens = new Map<string, { name: string; m: RegExpExecArray }>();
     const components: Components = {
@@ -234,7 +236,7 @@ function Md({ text, peek = null, pics = null, from = null, run = null, className
         {run ? commandFences(text) : text}
       </ReactMarkdown>
     );
-  }, [text, peek, pics, from, run?.post, run?.mid, run?.first, run?.play]);
+  }, [text, peek, pics, from, run?.post, run?.mid, run?.first, run?.play, people]);
   return <div className={className}>{out}</div>;
 }
 export const Markdown = memo(Md);

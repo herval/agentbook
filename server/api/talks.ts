@@ -21,7 +21,7 @@ import { viewForReq } from "./views.ts";
 import { postLink } from "./cli.ts";
 import { uploadsOf } from "./threads.ts";
 import { workspacesNamed } from "./workspaces.ts";
-import { agentsNamed, threadsNamed } from "./mentions.ts";
+import { agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { whoOf } from "./groups.ts";
@@ -221,7 +221,7 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
   const m = t.messages.find((x) => x.id === b.mid);
   if (!m) return fail(res, 404, "No such message");
   const seen = pagesSeenBy(req.user);
-  const named = mentionNote(m.text, seen, Date.now(), workspacesNamed(req.user, m.text), { notes: notesNamed(req.user, m.text), threads: threadsNamed(req, m.text), agents: agentsNamed(req, m.text) });
+  const named = mentionNote(m.text, seen, Date.now(), workspacesNamed(req.user, m.text), { notes: notesNamed(req.user, m.text), threads: threadsNamed(req, m.text), agents: agentsNamed(req, m.text), people: peopleNamed(req.user, m.text) });
   const on = guestsOf(state, t.id).filter((g) => !g.removed);
   const known = b.agent ? agentRef(str(b.agent, 200)) : null;
   if (b.agent && (!known || !isOwner(req, known.D))) return fail(res, 403, "Only an agent's owner can give it work.");

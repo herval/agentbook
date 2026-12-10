@@ -48,6 +48,7 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
     if (!x) return "pages";
     if (isAgentPick(x)) return x.kind;
     if (x.agent) return "ctx-agent";
+    if (x.person) return "people";
     if (x.thread) return "ctx-thread";
     return "pages";
   };
@@ -57,6 +58,7 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
     if (sec === "bring") return parentName ? `Bring into ${parentName}` : "Bring into this thread";
     if (sec === "join") return parentName ? `Bring a running thread into ${parentName}` : "Bring a running thread in as a guest";
     if (sec === "ctx-agent") return "Agents (as context)";
+    if (sec === "people") return "Your contacts";
     if (sec === "ctx-thread") return "Threads (as context)";
     return q ? (links ? "Pages, notes, groups, tasks and workspaces" : "Pages, notes and workspaces") : pagesH;
   };

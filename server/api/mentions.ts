@@ -1,8 +1,9 @@
-// Resolving @thread:<id> and @agent:<id> context mentions on the server: permission checks, inline summaries for
+// Resolving @thread:<id>, @agent:<id> and @handle mentions on the server: permission checks, inline summaries for
 // mentionNote (plugin/shared/mentions.ts), and referenced-thread discovery for UI rows.
 
-import { AGENT_MENTION, THREAD_MENTION } from "../../plugin/shared/mentions.ts";
-import type { NamedAgent, NamedThread } from "../../plugin/shared/mentions.ts";
+import { AGENT_MENTION, PERSON_MENTION, THREAD_MENTION } from "../../plugin/shared/mentions.ts";
+import type { NamedAgent, NamedPerson, NamedThread } from "../../plugin/shared/mentions.ts";
+import type { User } from "../accounts.ts";
 import { PING_HEAD } from "../../plugin/shared/guests.ts";
 import { isTalkId, talkText, talkTitle } from "../../plugin/shared/talks.ts";
 import { conversationOf, sessionDetail } from "../../plugin/shared/store.ts";
@@ -11,7 +12,8 @@ import { capsOf } from "../../plugin/shared/runtimes.ts";
 import { accounts, relay } from "../core/state.ts";
 import type { Viewer } from "../core/http.ts";
 import { allPosts, isOwner, namedAgentRef, ownerName, ownerOf, postRef } from "../core/refs.ts";
-import { isContact, seesPost, seesWork } from "../core/follows.ts";
+import { contactOf, isContact, seesPost, seesWork } from "../core/follows.ts";
+import { door } from "./door.ts";
 import { postLink, titleOf } from "./cli.ts";
 import { talkConversation, talkOf, talkPerson, talkRecord, talkSeen } from "./talks.ts";
 import { keptOutFrom } from "./thread-search.ts";
@@ -141,6 +143,21 @@ export function agentsNamed(req: Viewer, text: string | null | undefined, fromPo
       threads,
       ...(ping && mine && capsOf(a.a.kind).guests ? { joins: true } : {}),
     };
+  }
+  return out;
+}
+
+// The people a message's sender names by @handle, by lowercase username: their contacts only, as what they publish
+// names nobody else (../publish.ts). Who they are, never what they've shared: their things are kept from agents.
+export function peopleNamed(user: User | null | undefined, text: string | null | undefined): Record<string, NamedPerson> {
+  if (!user || !text || !text.includes("@")) return {};
+  const out: Record<string, NamedPerson> = {};
+  for (const m of String(text).matchAll(PERSON_MENTION)) {
+    const h = m[2].toLowerCase();
+    if (h in out) continue;
+    const u = accounts.byUsername(h);
+    if (!u || u.id === user.id || !contactOf(user.id, u.id)) continue;
+    out[h] = { username: u.username, name: u.display_name || null, bio: u.bio || null, elsewhere: !!door.remote(u.id) };
   }
   return out;
 }

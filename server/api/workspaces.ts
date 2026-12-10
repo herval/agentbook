@@ -7,7 +7,7 @@ import { isLevel, levelOf, storedLevel } from "../../plugin/shared/visibility.ts
 import { repos as githubRepos } from "../integrations/connectors/github.ts";
 import { NO_TOKEN as NO_GITHUB, commentOn, githubRepo, pullDetail, pullDiff, pullNode, replyThread, resolveThread } from "../integrations/pulls.ts";
 import { AGENT_MENTION, GROUP_MENTION, groupsIn, NOTE_MENTION, TASK_MENTION, tasksIn, THREAD_MENTION, WS_MENTION } from "../../plugin/shared/mentions.ts";
-import type { NamedAgent, NamedGroup, NamedNote, NamedTask, NamedThread } from "../../plugin/shared/mentions.ts";
+import type { NamedAgent, NamedGroup, NamedNote, NamedPerson, NamedTask, NamedThread } from "../../plugin/shared/mentions.ts";
 import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { machineName } from "../../plugin/shared/ids.ts";
 import { cloneUrl, repoKey } from "../../plugin/shared/repos.ts";
@@ -36,6 +36,7 @@ interface Linked {
   notes?: Record<string, NamedNote>;
   threads?: Record<string, NamedThread>;
   agents?: Record<string, NamedAgent>;
+  people?: Record<string, NamedPerson>;
 }
 // What's written to a pull request from its workspace's page (pullWrite): which one, and a reply on one of its review
 // threads (`thread`, `body`, resolving it with `resolve`), resolving one (`resolved`), or a comment on it (`body`).

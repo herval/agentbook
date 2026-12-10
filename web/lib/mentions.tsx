@@ -10,10 +10,10 @@ import { agentName, hiddenAgent, inactiveAgent, sortAgents, threadName, whereWor
 import { esc, groupCss, groupStyle, hue, hueCss, hueVars, pageCss, pageStyle, plural, reEsc } from "./format.ts";
 import { registerInline } from "./markdown.ts";
 import type { MdContext } from "./markdown.ts";
-import { agentHref, groupHref, noteHref, threadHref, taskHref, workspaceHref } from "./route.ts";
+import { agentHref, groupHref, noteHref, personHref, threadHref, taskHref, workspaceHref } from "./route.ts";
 import { agentOf, allRows, getApp, threadRow, useApp } from "./store.ts";
-import type { AgentRow, GroupRow, NameRef, NoteRow, PageData, PageRow, TaskRow, Thread, Widget, WorkspaceRow } from "./types.ts";
-import { Avatar, faceHtml, ThingFace } from "../components/Avatar.tsx";
+import type { AgentRow, GroupRow, NameRef, NoteRow, PageData, PageRow, Person, TaskRow, Thread, Widget, WorkspaceRow } from "./types.ts";
+import { Avatar, faceHtml, PersonAvatar, ThingFace } from "../components/Avatar.tsx";
 import { Icon } from "../components/Icon.tsx";
 import type { IconName } from "../components/Icon.tsx";
 
@@ -30,6 +30,8 @@ export const NOTE_MENTION = /(^|[\s(>*_~])@note:([a-z0-9][a-z0-9-]*)(?![\w/-])/g
 // "@thread:<id>" and "@agent:<id>", another thread or an agent named for context.
 export const THREAD_MENTION = /(^|[\s(>*_~])@thread:([A-Za-z0-9_.:~-]*[A-Za-z0-9_-])(?![\w/-])/g;
 export const AGENT_MENTION = /(^|[\s(>*_~])@agent:([A-Za-z0-9_.:~-]*[A-Za-z0-9_-])(?![\w/-])/g;
+// "@handle", a person: a chip only if it's one of your contacts (personNamed). Markdown redraws when they come in.
+export const PERSON_MENTION = /(^|[\s(>*_~])@(?!(?:ws|task|group|note|thread|agent):)([a-z0-9][a-z0-9_-]{1,29})(?![\w/-])/gi;
 // Text in an HTML attribute, its line breaks too (a workspace's title has its places on lines of their own), so the box's
 // text's own breaks, made <br>s, leave them be.
 const escAttr = (s: unknown): string => esc(s).replace(/\n/g, "&#10;");
@@ -76,6 +78,25 @@ export const noteNamed = (id: string): NoteRow | null => (getApp().data?.notes |
 // A thread or an agent a context token names: one you see, or null.
 export const threadNamed = (id: string): Thread | null => threadRow(id) || null;
 export const agentNamed = (id: string): AgentRow | null => (getApp().data?.agents || []).find((a) => a.id === id) || null;
+// "@handle", one of your contacts (plugin/shared/mentions.ts's PERSON_MENTION), here or elsewhere: as the server
+// reads it, a handle that's also a page's id is the page's, and anyone else's is only text.
+const yourContacts = (people: Person[] | null, data: PageData | null): Person[] => (people || []).filter((u) => u.contact && !u.deleted && !mentioned(u.username, null, data));
+export const personNamed = (h: string): Person | null => {
+  const { people, data } = getApp();
+  const name = String(h || "").toLowerCase();
+  return yourContacts(people, data).find((u) => u.username === name) || null;
+};
+let contactsMemo: { people: Person[] | null; data: PageData | null; re: RegExp | null } | null = null;
+// The pattern that finds your contacts' @handles, or null when you have none.
+export function contactsRe(): RegExp | null {
+  const { people, data } = getApp();
+  if (contactsMemo?.people === people && contactsMemo.data === data) return contactsMemo.re;
+  const names = yourContacts(people, data)
+    .map((u) => u.username)
+    .sort((a, b) => b.length - a.length);
+  contactsMemo = { people, data, re: names.length ? new RegExp(`(^|[\\s(>*_~])@(${names.map(reEsc).join("|")})(?![\\w/-])`, "gi") : null };
+  return contactsMemo.re;
+}
 
 // How a thread or an agent reads on a context chip.
 export const threadChipText = (t: Thread): string => (t.label && t.title && t.title !== t.label ? `${t.label} · ${t.title}` : t.title || t.label || t.id);
@@ -89,6 +110,11 @@ export const agentChipText = (a: AgentRow): string => {
   return dup && a.machine ? `${a.name} @ ${a.machine}` : a.name;
 };
 export const agentChipTip = (a: AgentRow): string => `The agent ${agentName(a.id)}${a.bio ? `\n${a.bio}` : ""}`;
+// No "@" in it: a box's chips are HTML its tokens are found in again (boxHtml).
+const personChipTip = (u: Person): string => `${u.display_name || u.username}, your contact`;
+const personPic = (u: Person) => (u.avatar?.image ? `/api/people/${encodeURIComponent(u.username)}/avatar?v=${encodeURIComponent(u.avatar.image)}` : null);
+const personLetter = (u: Person) => u.avatar?.emoji || (u.display_name || u.username)[0].toUpperCase();
+const personFaceHtml = (u: Person) => `<span class="mchip-av">${personPic(u) ? `<img src="${esc(personPic(u))}" alt="" draggable="false">` : esc(personLetter(u))}</span>`;
 
 /* ---------- chips: in a message, links; in a box, pieces of the text that delete whole ---------- */
 
@@ -162,8 +188,18 @@ export function AgentChip({ a }: { a: AgentRow }) {
     </a>
   );
 }
-// The chip for a row of the @ list (mentionRows): a widget or a page, a note, a workspace, a task, a group, a thread or an agent.
+export function PersonChip({ u }: { u: Person }) {
+  return (
+    <a className="mchip mchip--person" data-ref={u.username} title={personChipTip(u)} href={personHref(u.username)}>
+      <span className="mchip-av">{personPic(u) ? <img src={personPic(u)} alt="" draggable={false} /> : personLetter(u)}</span>
+      <span className="mchip-t">{u.display_name || u.username}</span>
+    </a>
+  );
+}
+// The chip for a row of the @ list (mentionRows): a widget or a page, a note, a workspace, a task, a group, a thread, an
+// agent or a person.
 export function NamedChip({ x, thread = null }: { x: NamedPick; thread?: string | null }) {
+  if (x.person) return <PersonChip u={x.person} />;
   if (x.thread) return <ThreadChip t={x.thread} />;
   if (x.agent) return <AgentChip a={x.agent} />;
   if (x.note) return <NoteChip n={x.note} />;
@@ -175,6 +211,7 @@ export function NamedChip({ x, thread = null }: { x: NamedPick; thread?: string 
 
 // The same chips in a box, as HTML: a piece of the text that deletes whole, its token in `data-ref`.
 export function chipHtml(x: NamedPick): string {
+  if (x.person) return `<span class="mchip mchip--person" data-ref="${esc(x.person.username)}" title="${escAttr(personChipTip(x.person))}" contenteditable="false">${personFaceHtml(x.person)}<span class="mchip-t">${esc(x.person.display_name || x.person.username)}</span></span>`;
   if (x.thread) return `<span class="mchip mchip--thread" data-ref="thread:${esc(x.thread.id)}"${x.thread.agent ? ` style="${hueCss(x.thread.agent)}"` : ""} title="${escAttr(threadChipTip(x.thread))}" contenteditable="false">${iconHtml("comment")}<span class="mchip-t">${esc(threadChipText(x.thread))}</span></span>`;
   if (x.agent) return `<span class="mchip mchip--agent" data-ref="agent:${esc(x.agent.id)}" style="${hueCss(x.agent.id)}" title="${escAttr(agentChipTip(x.agent))}" contenteditable="false">${iconHtml("bot")}<span class="mchip-t">${esc(agentChipText(x.agent))}</span></span>`;
   if (x.note) return `<span class="mchip mchip--note" data-ref="note:${esc(x.note.id)}" title="${escAttr(`The note ${x.note.title}`)}" contenteditable="false">${faceHtml("note", x.note, "mchip-em")}<span class="mchip-t">${esc(x.note.title)}</span></span>`;
@@ -203,8 +240,11 @@ export const wsMentionsHtml = (html: string) =>
 // Text as a box holds it: escaped, what it names as chips, its lines as <br>s.
 export function boxHtml(text: string | null | undefined): string {
   const t = String(text ?? "");
+  // People first, while it's still only text: a page's chip may carry a handle in its title.
+  const re = contactsRe();
+  const people = re ? esc(t).replace(re, (m: string, pre: string, h: string) => (personNamed(h) ? pre + chipHtml({ person: personNamed(h) }) : m)) : esc(t);
   const html = wsMentionsHtml(
-    esc(t).replace(MENTION, (m: string, pre: string, pid: string, wid: string) => {
+    people.replace(MENTION, (m: string, pre: string, pid: string, wid: string) => {
       const n = mentioned(pid, wid);
       return n && !n.gone ? pre + chipHtml(n) : m;
     }),
@@ -215,6 +255,7 @@ export function boxHtml(text: string | null | undefined): string {
 // Text with what it names in words, for where a chip can't go (a title, a link): "why did p95 latency jump?".
 export const plainMentions = (text: string | null | undefined) =>
   String(text || "")
+    .replace(contactsRe() || /$^/, (m: string, pre: string, h: string) => (personNamed(h) ? pre + (personNamed(h).display_name || h) : m))
     .replace(MENTION, (m: string, pre: string, pid: string, wid: string) => {
       const n = mentioned(pid, wid);
       return n && !n.gone ? pre + (n.w ? n.w.title || n.w.id : n.p.title) : m;
@@ -243,6 +284,7 @@ export interface NamedPick {
   note?: NoteRow;
   thread?: Thread;
   agent?: AgentRow;
+  person?: Person;
 }
 // A row that names an agent (a thread's guests): who's in the thread ("in"), who it can
 // bring in ("bring"), or a thread of yours that's running, which joins as it is ("join"). `to` is who what you write
@@ -333,10 +375,16 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
     .sort((a, b) => Number(!!a.t.archived) - Number(!!b.t.archived) || String(b.t.updated || b.t.started || "").localeCompare(String(a.t.updated || a.t.started || "")))
     .slice(0, words.length ? 12 : 6)
     .map(({ t }) => ({ thread: t }));
+  // Your contacts, by their names and handles: their bell rings when a thread they can see names them.
+  const people: NamedPick[] = yourContacts(app.people, data)
+    .filter((u) => !words.length || hit(`${u.display_name || ""} ${u.username} person contact`))
+    .sort((a, b) => (a.display_name || a.username).localeCompare(b.display_name || b.username))
+    .slice(0, words.length ? 12 : 6)
+    .map((person) => ({ person }));
   const rest = [...rows.slice(0, 40), ...notes.slice(0, words.length ? 20 : 6).map((note) => ({ note })), ...links, ...spaces.slice(0, 20).map((ws) => ({ ws }))];
-  return agents.length ? [...agents, ...ctxAgents, ...ctxThreads, ...rest] : [...ctxAgents, ...ctxThreads, ...rest];
+  return agents.length ? [...agents, ...ctxAgents, ...people, ...ctxThreads, ...rest] : [...ctxAgents, ...people, ...ctxThreads, ...rest];
 }
-export const namedStyle = (x: MentionRow): React.CSSProperties => (isAgentPick(x) ? hueVars(x.agent) : x.agent ? hueVars(x.agent.id) : x.thread ? (x.thread.agent ? hueVars(x.thread.agent) : ({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties)) : x.ws || x.task || x.note ? ({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties) : x.group ? groupStyle(x.group) : pageStyle(x.p));
+export const namedStyle = (x: MentionRow): React.CSSProperties => (isAgentPick(x) ? hueVars(x.agent) : x.agent ? hueVars(x.agent.id) : x.thread ? (x.thread.agent ? hueVars(x.thread.agent) : ({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties)) : x.ws || x.task || x.note || x.person ?({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties) : x.group ? groupStyle(x.group) : pageStyle(x.p));
 // `s`, with the typed words of `q` bold where they start a word of it.
 export function Bold({ q, s }: { q: string; s: string }) {
   const text = String(s ?? "");
@@ -391,7 +439,25 @@ export function NamedRow({ x, here, q }: { x: MentionRow; here: string | null; q
         </span>
       </>
     );
-  const { p, w, ws, task, group, note, thread, agent } = x;
+  const { p, w, ws, task, group, note, thread, agent, person } = x;
+  if (person)
+    return (
+      <>
+        <span className="mp-k mp-k--av">
+          <PersonAvatar who={person} size="av--xs" />
+        </span>
+        <span className="mp-t">
+          <span className="mp-name">
+            <Bold q={q} s={person.display_name || person.username} />
+          </span>
+          <small>
+            <span className="mp-sub">
+              <Bold q={q} s={`@${person.username} · Contact`} />
+            </span>
+          </small>
+        </span>
+      </>
+    );
   if (agent) {
     const machine = agent.machine || getApp().data?.machine || null;
     const sub = [agent.mine === false && agent.owner ? `@${agent.owner}'s` : "", agent.kind || "Agent", agent.bio ? agent.bio.split("\n")[0] : ""].filter(Boolean).join(" · ");
@@ -627,6 +693,12 @@ function PageToken({ pid, wid, thread, text }: { pid: string; wid?: string; thre
   const n = mentioned(pid, wid, data);
   return n ? <MentionChip n={n} thread={thread} /> : <>{text}</>;
 }
+function PersonToken({ h, text }: { h: string; text: string }) {
+  useApp((s) => s.people);
+  useApp((s) => s.data);
+  const u = personNamed(h);
+  return u ? <PersonChip u={u} /> : <>{text}</>;
+}
 function IdToken({ kind, id, text }: { kind: "ws" | "task" | "group" | "note" | "thread" | "agent"; id: string; text: string }) {
   useApp((s) => s.data);
   useApp((s) => (kind === "thread" ? s.rows : null));
@@ -669,6 +741,8 @@ registerInline({ name: "group-mention", re: () => GROUP_MENTION, render: (m) => 
 registerInline({ name: "note-mention", re: () => NOTE_MENTION, render: (m) => (noteNamed(m[2]) ? <IdToken kind="note" id={m[2]} text={tokenText(m)} /> : null) });
 registerInline({ name: "thread-mention", re: () => THREAD_MENTION, render: (m) => (threadNamed(m[2]) ? <IdToken kind="thread" id={m[2]} text={tokenText(m)} /> : null) });
 registerInline({ name: "agent-ref-mention", re: () => AGENT_MENTION, render: (m) => (agentNamed(m[2]) ? <IdToken kind="agent" id={m[2]} text={tokenText(m)} /> : null) });
+// Only a contact's is a chip: anyone else's stays text, and other tokens (a guest's "@Claude") may still be it.
+registerInline({ name: "person-mention", re: () => PERSON_MENTION, render: (m) => (personNamed(m[2]) ? <PersonToken h={m[2]} text={tokenText(m)} /> : null) });
 registerInline({
   name: "thread-name",
   re: (cx) => threadNames(cx.from),

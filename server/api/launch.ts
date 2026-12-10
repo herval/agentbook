@@ -16,7 +16,7 @@ import { seesPost } from "../core/follows.ts";
 import { canStart, readOf, steer } from "../core/commands.ts";
 import { uploadsOf } from "./threads.ts";
 import { groupsNamed, tasksNamed, workspacesNamed } from "./workspaces.ts";
-import { agentsNamed, threadsNamed } from "./mentions.ts";
+import { agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
 import { taskOr404 } from "./tasks.ts";
 import { pageMine, pageOwnerName, pageRoot, pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
@@ -167,7 +167,7 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   // What the pages and widgets it names showed, for its agent with its first prompt; the tasks it's on and the group
   // it's in, of those it names.
   const here = (xs) => Object.fromEntries(xs.map((x) => [x.id, { ...x, here: true }]));
-  const named = { tasks: { ...tasksNamed(req.user, prompt), ...here(namedTasks) }, groups: { ...groupsNamed(req, prompt), ...(group ? here([group]) : {}) }, notes: notesNamed(req.user, prompt), threads: threadsNamed(req, prompt), agents: agentsNamed(req, prompt, null, { ping: true }) };
+  const named = { tasks: { ...tasksNamed(req.user, prompt), ...here(namedTasks) }, groups: { ...groupsNamed(req, prompt), ...(group ? here([group]) : {}) }, notes: notesNamed(req.user, prompt), threads: threadsNamed(req, prompt), agents: agentsNamed(req, prompt, null, { ping: true }), people: peopleNamed(req.user, prompt) };
   const note = [onRoutine?.note, mentionNote(prompt, seen, Date.now(), workspacesNamed(req.user, prompt), named)].filter(Boolean).join("\n\n");
   if (note) args.note = note;
   // Once it's gone (or waits for its machine), each task it names follows the thread it starts, and so does the

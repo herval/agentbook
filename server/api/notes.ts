@@ -21,7 +21,7 @@ import { canStart, steer } from "../core/commands.ts";
 import { rowsFor } from "./views.ts";
 import { SELF_URL } from "./cli.ts";
 import { workspacesNamed } from "./workspaces.ts";
-import { agentsNamed, threadsNamed } from "./mentions.ts";
+import { agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
 import { pageSeen, pagesSeenBy } from "./pages.ts";
 import { talkOf, talkSeen } from "./talks.ts";
 import { launchId, writesPages } from "./launch.ts";
@@ -320,7 +320,7 @@ const commentTarget = (to: CommentTo | null | undefined) => (to?.agent ? { agent
 async function commentTo(req: Req, res: Res, n: Note, c: NoteComment, text: string, to: CommentTo | null, reply: boolean) {
   const was = commentThread(c);
   const notes = notesNamed(req.user, text);
-  const named = mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, to?.thread || was) });
+  const named = mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, to?.thread || was), people: peopleNamed(req.user, text) });
   const brief = (opts?: { reply?: boolean }) => [named, noteBrief(n, c, req.user, opts)].filter(Boolean).join("\n\n");
   if (to?.thread || (!to && was)) {
     const p = postOr404(req, res, to?.thread || was, "own");

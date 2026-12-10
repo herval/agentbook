@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Context mentions for threads (@thread:<id>) and agents (@agent:<id>):
+// Context mentions for threads (@thread:<id>), agents (@agent:<id>) and people (@handle, your contacts only):
 // - Unit checks for token parsing (UUIDs, talks, multi-machine "~", OpenClaw ":", punctuation, strikethrough,
 //   email/word boundaries, MENTION exclusion, namesIn guard) and mentionNote formatting.
 // - Server checks for /api/launch (post box) and /api/sessions/:id/messages (replies + side threads):
@@ -17,7 +17,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENT_MENTION, agentsIn, MENTION, mentionNote, mentionsIn, namesIn, THREAD_MENTION, threadsIn } from "../plugin/shared/mentions.ts";
+import { AGENT_MENTION, agentsIn, MENTION, mentionNote, mentionsIn, namesIn, peopleIn, THREAD_MENTION, threadsIn } from "../plugin/shared/mentions.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
@@ -151,6 +151,18 @@ const startSaying = async (text: string) => {
     "mentionNote formats @agent:<id> with kind, machine, online, bio and active threads",
     note,
   );
+  const people = { dana: { username: "dana", name: "Dana Reyes", bio: "Runs support", elsewhere: true }, ops: { username: "ops", name: "ops" } };
+  const said = "Ask @Dana (and @ops), not @nobody, dana@example.com, @task:abc or @dana/widget.";
+  check(peopleIn(said, people).map((x) => x.ref).join(" ") === "dana ops", "PERSON_MENTION finds handles in any case, once each, but not emails, typed tokens, widgets or unknown handles");
+  check(peopleIn("@ops", people, { ops: blankPage("ops") }).length === 0, "a handle that's also a page's id names the page");
+  const pnote = mentionNote(said, {}, Date.now(), {}, { people });
+  check(
+    pnote.includes("- @dana: the person Dana Reyes (@dana), their contact on another agentbook — Runs support. A person, not an agent: no ab_* tool messages them") &&
+      pnote.includes("- @ops: the person (@ops), their contact. A person") &&
+      !pnote.includes("@nobody:"),
+    "mentionNote describes each person named: name, handle, where, bio, and that no tool messages them",
+    pnote,
+  );
 }
 
 // ---------- 2. Live server integration tests ----------
@@ -267,6 +279,15 @@ await (async () => {
       heard.slice(0, 900),
     );
     check(!heard.includes("Secret beta"), "unmentioned search_off thread is not leaked via @agent:codex");
+
+    // ---------- @handle: a contact is named for its agent; anyone else stays text ----------
+    await req("POST", "/api/auth/test-person", { body: { username: "mallory" } });
+    await alice.post("/api/me", { bio: "Runs the design reviews" });
+    const named = await owner.post("/api/sessions/sess-target/messages", { text: "Loop in @Alice, but not @mallory or @nobody." });
+    check(named.status === 200, "reply naming people succeeds");
+    const heardPeople = await prompted(osprey);
+    check(heardPeople.includes("- @alice: the person (@alice), their contact — Runs the design reviews. A person, not an agent"),"a contact named by handle, in any case, is described to the agent", heardPeople.slice(0, 900));
+    check(!heardPeople.includes("- @mallory:") && !heardPeople.includes("- @nobody:"), "someone who isn't a contact, or nobody, is not named");
 
     // Ensure osprey is NOT joined as a guest with sess-ctx (it was a context mention, not a guest join!).
     const targetDetail = await owner.get("/api/sessions/sess-target");
