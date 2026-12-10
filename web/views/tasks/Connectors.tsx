@@ -14,7 +14,7 @@ import { toast } from "../../lib/toast.ts";
 import { CATEGORY_LABELS, CATEGORY_TAG, ConnectorBrand, KIND_ABOUT, categoryOf, openForm, setConnUi, useConnUi } from "../../components/tasks/connectors.tsx";
 import type { ConnCtx, ConnSeen, ConnectorCategory } from "../../components/tasks/connectors.tsx";
 
-const CAT_ORDER: ConnectorCategory[] = ["tasks", "data", "cloud"];
+const CAT_ORDER: ConnectorCategory[] = ["tasks", "data", "apis", "cloud"];
 
 function failedOf(L: Loaded<ConnectorsView>): string | null {
   if (L.missing) return "agentbook's server is older than this page and has no connectors yet. Restart it, then reload this page.";
@@ -66,6 +66,7 @@ export function ConnectorsPanel() {
     kinds: d?.kinds || [],
     app: A.data || null,
     installs: viaApp ? I.data || (I.error || I.missing ? { error: "agentbook couldn't ask GitHub where it's installed." } : null) : null,
+    usage: d?.api_usage || [],
   };
   const conns = (d?.connectors || []) as ConnSeen[];
   const connectedKinds = new Set(conns.map((c) => c.kind));
@@ -74,6 +75,7 @@ export function ConnectorsPanel() {
     tasks: conns.filter((c) => categoryOf(x, c.kind) === "tasks").length,
     data: conns.filter((c) => categoryOf(x, c.kind) === "data").length,
     cloud: conns.filter((c) => categoryOf(x, c.kind) === "cloud").length,
+    apis: conns.filter((c) => categoryOf(x, c.kind) === "apis").length,
   };
   const activeCats = CAT_ORDER.filter((k) => counts[k] > 0);
   const pickedCat = cat !== "all" && counts[cat] > 0 ? cat : "all";
@@ -130,7 +132,7 @@ export function ConnectorsPanel() {
           ) : (
             <p className="cn-empty-lede">
               <Icon name="lock" />
-              Connect the tools you work in to sync tasks, power read-only dashboards, or wake cloud machines. Keys stay encrypted on agentbook-server and are private to you.
+              Connect the tools you work in to sync tasks, power read-only dashboards, give your agents APIs like OpenAI and Gemini, or wake cloud machines. Keys stay encrypted on agentbook-server and are private to you.
             </p>
           )}
 

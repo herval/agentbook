@@ -11,27 +11,31 @@ import { connectorsHref, go } from "../../lib/route.ts";
 import { signedOut } from "../../lib/session.ts";
 import { agentOf, getApp, setApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { AgentSeen, ConnectorKind, ConnectorRow, GhApp, GhInstalls, GhSignin, GhSigninPoll } from "../../lib/types.ts";
+import type { AgentSeen, ApiUsage, ConnectorKind, ConnectorRow, GhApp, GhInstalls, GhSignin, GhSigninPoll } from "../../lib/types.ts";
 import type { WorkspaceIssueSync } from "../../../plugin/shared/types.ts";
 import { Icon } from "../Icon.tsx";
 
 /* ---------- connectors: other tools whose work comes in as tasks ---------- */
 
-export type ConnectorCategory = "tasks" | "data" | "cloud";
-export const CATEGORY_LABELS: Record<ConnectorCategory, string> = { tasks: "Tasks & code", data: "Data", cloud: "Cloud" };
-export const CATEGORY_TAG: Record<ConnectorCategory, string> = { tasks: "Tasks", data: "Data", cloud: "Cloud" };
+export type ConnectorCategory = "tasks" | "data" | "cloud" | "apis";
+export const CATEGORY_LABELS: Record<ConnectorCategory, string> = { tasks: "Tasks & code", data: "Data", cloud: "Cloud", apis: "APIs" };
+export const CATEGORY_TAG: Record<ConnectorCategory, string> = { tasks: "Tasks", data: "Data", cloud: "Cloud", apis: "APIs" };
 
-export const KIND_NAMES: Record<string, string> = { linear: "Linear", github: "GitHub", datadog: "Datadog", boat: "boat", exe: "exe.dev" };
+export const KIND_NAMES: Record<string, string> = { linear: "Linear", github: "GitHub", datadog: "Datadog", boat: "boat", exe: "exe.dev", openai: "OpenAI", gemini: "Gemini", jev: "Jev" };
 export const KIND_ABOUT: Record<string, string> = {
   datadog: "Read-only metrics, APM spans, monitors and events for dashboards.",
   linear: "Assigned issues in your Tasks, synced bidirectionally on tick.",
   github: "Assigned issues, PR review requests, and workspace pull requests.",
   boat: "Wake cloud sandboxes on demand and manage starter images.",
   exe: "Make VMs that install agentbook and join your account; resume paused ones.",
+  openai: "Images, speech, transcription, embeddings, text and decisions for your agents, with your key.",
+  gemini: "Images, Veo video, speech, embeddings, text and decisions for your agents, with your key.",
+  jev: "TypeSafe's decision model: yes/no, choice and score answers with probabilities.",
 };
 
 export function categoryOf(x: ConnCtx, kind: string): ConnectorCategory {
   const k = kindOf(x, kind);
+  if (k?.apis?.length) return "apis";
   if (k?.machines || kind === "boat") return "cloud";
   if ((k?.data && !k?.tasks) || kind === "datadog") return "data";
   return "tasks";
@@ -59,6 +63,22 @@ const BRAND_SVG: Record<string, ReactNode> = {
   exe: (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M5 7.5 9.5 12 5 16.5M12 17h7" />
+    </svg>
+  ),
+  // Not the providers' own marks: a spark for OpenAI, a four-point star for Gemini, a balance for Jev's decisions.
+  openai: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" d="M12 3.5 19.4 7.75v8.5L12 20.5l-7.4-4.25v-8.5L12 3.5Zm0 4.5v8M8.5 10l7 4m0-4-7 4" />
+    </svg>
+  ),
+  gemini: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d="M12 2.5c.6 4.9 4.6 8.9 9.5 9.5-4.9.6-8.9 4.6-9.5 9.5-.6-4.9-4.6-8.9-9.5-9.5 4.9-.6 8.9-4.6 9.5-9.5Z" />
+    </svg>
+  ),
+  jev: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" d="M12 4v16M7 20h10M5 7h14M5 7l-2.5 6a3 3 0 0 0 5 0L5 7Zm14 0-2.5 6a3 3 0 0 0 5 0L19 7Z" />
     </svg>
   ),
   boat: (
@@ -161,6 +181,8 @@ export interface ConnCtx {
   kinds: ConnectorKind[];
   app: GhApp | null;
   installs: GhInstalls | null;
+  // An API connector's calls today and spending against its day limit (/api/connectors's api_usage).
+  usage?: ApiUsage[];
 }
 export const kindOf = (x: ConnCtx, kind: string): ConnectorKind | undefined => x.kinds.find((k) => k.kind === kind);
 // A connector with a Data side and no Tasks (Datadog): what it answers dashboards with, and as whom.

@@ -5,6 +5,7 @@
 import path from "node:path";
 import { createLive } from "../live.ts";
 import { createConnectors } from "../integrations/connectors.ts";
+import { createApis } from "../integrations/apis.ts";
 import { createDashboards } from "../dashboards.ts";
 import { createSecrets } from "../secrets.ts";
 import * as boat from "../integrations/connectors/boat.ts";
@@ -14,7 +15,7 @@ import { createImages } from "../images.ts";
 import { createNews } from "../news.ts";
 import { createSearch } from "../search.ts";
 import { PUBLIC_URL, SERVER_HOME } from "../config.ts";
-import { accounts, commit, firstAdmin, log, relay, state, storage, store } from "./state.ts";
+import { accounts, blobs, commit, firstAdmin, log, relay, state, storage, store } from "./state.ts";
 import { keptOff, ownerOf } from "./refs.ts";
 import { feedSeen, sideOnce, signedInNow, threadSeen } from "../api/views.ts";
 import { boxMates, cloudLink, cloudPayer } from "../api/machines.ts";
@@ -91,6 +92,9 @@ export const connectors = createConnectors({
   tend: (c, uid) => cloud?.tend(uid, c.id),
   changed: () => pushLive(),
 });
+// API connectors' calls (OpenAI, Gemini, Jev: design/api-connectors.md): agents' (ab_api), the page's Try, and
+// agentbook's own decide(), each through the switches, the day limit and the log.
+export const apis = createApis({ connectors, storage, blobs, log });
 // Machines that run in a cloud sandbox (cloud.ts): the server wakes one, with its owner's boat or exe.dev connector,
 // when something waits for it. Which sandbox is a machine's is its owner's to say, on the machine's page
 // (machine.cloud), or agentbook made it there.

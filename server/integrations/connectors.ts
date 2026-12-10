@@ -54,6 +54,10 @@ import { refresh as refreshLinear } from "./linear-app.ts";
 import * as datadog from "./connectors/datadog.ts";
 import * as boat from "./connectors/boat.ts";
 import * as exe from "./connectors/exe.ts";
+import * as openai from "./connectors/openai.ts";
+import * as gemini from "./connectors/gemini.ts";
+import * as jev from "./connectors/jev.ts";
+import type { ApiDef } from "./connectors/api-kit.ts";
 
 // A connector's secrets, by their field.
 type Secret = "api_key" | "refresh_token" | "app_key";
@@ -169,12 +173,17 @@ export interface ConnectorKind {
   close?(c: ConnectorConf, id: string): Promise<{ item: SourceItem | null; was: string | null }>;
   reopen?(c: ConnectorConf, id: string, was?: string | null): Promise<SourceItem>;
   data?: DataSide;
+  // The APIs it offers your agents (ab_api) and agentbook's own features, each switched in its settings
+  // (design/api-connectors.md), and the models its key can use.
+  APIS?: Record<string, ApiDef>;
+  models?(key: string): Promise<string[]>;
 }
 
-// A kind may fill Tasks (`pull`), answer a dashboard's queries (its Data side, `data`: dashboards-plan.md), or both.
+// A kind may fill Tasks (`pull`), answer a dashboard's queries (its Data side, `data`: dashboards-plan.md), or both;
+// or offer APIs (OpenAI, Gemini, Jev: `APIS`, api-connectors.md).
 // One that needs more than a key says so: SECRETS (another sealed field, like Datadog's application key) and FIELDS
 // (settings, like its site).
-export const KINDS: Record<string, ConnectorKind> = { linear, github, datadog, boat, exe };
+export const KINDS: Record<string, ConnectorKind> = { linear, github, datadog, boat, exe, openai, gemini, jev };
 // Where they were kept before the database.
 const FILE = () => path.join(SERVER_HOME, "connectors.json");
 // A connector's secrets, each sealed on its own, for that connector and field: its key, a sign-in's refresh token, and
@@ -915,7 +924,7 @@ export function createConnectors(host: ConnectorsHost) {
   const view = (c: Connector) => {
     const st = shown(c);
     const k = KINDS[c.kind];
-    return { ...c, ...HIDDEN, locked: !!c.locked, key_set: !!keyOf(c) && !expired(c), key_env: c.api_key.startsWith("$") ? c.api_key : null, ...(k?.SECRETS ? { app_key_set: !!c.app_key } : {}), known: !!k, tasks: !!k?.pull, data: !!k?.data, syncing: st.syncing, synced: st.synced, error: errorOf(c, st), count: st.count, who: st.who, runs_on: runsOn(c), ...(k?.lacks ? { lacks: st.lacks || [] } : {}), ...(k?.data ? { calls: callsIn(c.id) } : {}) };
+    return { ...c, ...HIDDEN, locked: !!c.locked, key_set: !!keyOf(c) && !expired(c), key_env: c.api_key.startsWith("$") ? c.api_key : null, ...(k?.SECRETS ? { app_key_set: !!c.app_key } : {}), known: !!k, tasks: !!k?.pull, data: !!k?.data, apis: !!k?.APIS, syncing: st.syncing, synced: st.synced, error: errorOf(c, st), count: st.count, who: st.who, runs_on: runsOn(c), ...(k?.lacks ? { lacks: st.lacks || [] } : {}), ...(k?.data ? { calls: callsIn(c.id) } : {}) };
   };
 
   // connectors.json isn't moved in yet: nothing is changed until it is (config.error says why, to the admin).
@@ -927,7 +936,7 @@ export function createConnectors(host: ConnectorsHost) {
 
   // Everything below is one person's (`uid`, an account's id): their own connectors, never anyone else's.
   return {
-    kinds: () => Object.values(KINDS).map((k) => ({ kind: k.kind, name: k.name, states: k.STATES, default_states: k.DEFAULT_STATES, optional: !!k.OPTIONAL, signin: !!k.SIGNIN, key: k.KEY || "API key", tasks: !!k.pull, data: !!k.data, machines: !!k.machines, secrets: k.SECRETS || null, fields: k.FIELDS || null, scopes: k.SCOPES || null, about: k.ABOUT || null })),
+    kinds: () => Object.values(KINDS).map((k) => ({ kind: k.kind, name: k.name, states: k.STATES, default_states: k.DEFAULT_STATES, optional: !!k.OPTIONAL, signin: !!k.SIGNIN, key: k.KEY || "API key", tasks: !!k.pull, data: !!k.data, machines: !!k.machines, secrets: k.SECRETS || null, fields: k.FIELDS || null, scopes: k.SCOPES || null, about: k.ABOUT || null, apis: k.APIS ? Object.entries(k.APIS).map(([id, a]) => ({ id, name: a.name, about: a.about, gives: a.gives, long: !!a.long, ask_first: !!a.ask_first, try: !!a.try, files: Object.keys(a.files || {}), model: a.model, price: a.price })) : null })),
     // `owner`: the machine's, who sees what's wrong with the file, and where it is.
     list: (uid: string, { owner }: { owner?: boolean } = {}) => ({ connectors: mine(uid).map(view), error: cantKeep(owner) }),
     cantKeep,
@@ -1101,6 +1110,20 @@ export function createConnectors(host: ConnectorsHost) {
     which(uid: string, ref: string) {
       const c = findData(uid, ref);
       return c ? { id: c.id, kind: c.kind, name: c.name } : null;
+    },
+    // A person's API connectors (design/api-connectors.md): each with its kind, on or off, and why it can't be used.
+    apiConnectors: (uid: string) => mine(uid).filter((c) => KINDS[c.kind]?.APIS).map((c) => ({ id: c.id, kind: c.kind, name: c.name, off: c.off, settings: c.settings, error: errorOf(c), usable: !c.off && !c.locked && !!keyOf(c) })),
+    // One of them ready to call (`ref`: its id, or its kind for the first of that kind): its keys opened. Throws with
+    // why it can't be.
+    apiConn(uid: string, ref: string) {
+      const list = mine(uid).filter((c) => KINDS[c.kind]?.APIS);
+      const c = list.find((x) => x.id === ref) || list.find((x) => x.kind === ref);
+      if (!c) throw Object.assign(new Error(`No connector "${ref}" with APIs. ab_api list says which there are; one is set up on the Connectors page.`), { status: 404 });
+      if (c.off) throw Object.assign(new Error(`${c.name} is turned off on the Connectors page.`), { status: 409 });
+      if (c.locked) throw Object.assign(new Error(lockedWhy(c)), { status: 409 });
+      const key = keyOf(c);
+      if (!key) throw Object.assign(new Error(`${c.name} has no API key.`), { status: 409 });
+      return { c, kind: KINDS[c.kind], conf: { ...c, key } as ConnectorConf };
     },
     // This page as one of your hubs (api/mesh.ts): from then on, its connectors are shared with the others, and each
     // runs on one of them.

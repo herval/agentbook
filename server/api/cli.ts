@@ -28,14 +28,14 @@ import { recordMachine, spokeAsking } from "../core/machines.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { agentRef, allPosts, markAll, ownerName, ownerOf, postRef } from "../core/refs.ts";
 import { threadPeople } from "../core/follows.ts";
-import { connectors, dashboards, live } from "../core/services.ts";
+import { apis, connectors, dashboards, live } from "../core/services.ts";
 import { viewForReq } from "./views.ts";
 import { address } from "./people.ts";
 import { cloudLink } from "./machines.ts";
 import { terminals } from "./terminals.ts";
 import { allAgents } from "./agents.ts";
 import { gitGithub, machinePrefs, sleepArchived } from "./archive.ts";
-import { AGENT_TASKS, answersOf, linkForAgent, onTask, pagePeopleIds, peopleOn, tasksForAgent, tickForAgent, todoForAgent } from "./tasks.ts";
+import { AGENT_TASKS, answersOf, inWorkspace, linkForAgent, onTask, pagePeopleIds, peopleOn, tasksForAgent, tickForAgent, todoForAgent } from "./tasks.ts";
 import { dashboardReadForAgent, dashboardWriteForAgent, pageForAgent, pageKeptBy, pageLink, pagePicturesSent, pageReachable, pageWriteForAgent, postPage, threadPages } from "./pages.ts";
 import { noteCommentForAgent, noteLink, noteReadForAgent, noteSeenBy, noteSuggestForAgent, noteWriteForAgent, onNote } from "./notes.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
@@ -87,6 +87,15 @@ interface AskBody {
   view?: unknown;
   pictures?: unknown;
   routine?: string;
+  // An API connector's call (ab_api): which API, what it takes, the files the agent named, the model, the key of
+  // the Ask first question answered yes, a job, and how long to wait for it.
+  api?: string;
+  input?: Record<string, unknown>;
+  files?: Record<string, unknown>;
+  model?: string;
+  approved?: string;
+  job?: string;
+  wait?: number;
   // What a session is told as it starts.
   kind?: string;
   groups_dir?: string;
@@ -412,6 +421,26 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     // query tried once.
     case "sources/list":
       return { sources: connectors.sources(o.id) };
+    // Its person's API connectors (design/api-connectors.md): the APIs switched on, a call, a long one's job. The
+    // thread's workspaces say whether a connector leaves it out.
+    case "apis/list":
+    case "apis/call": {
+      const workspaces = Object.values(state.workspaces)
+        .filter((w) => w.owner === o.id && inWorkspace(w, me))
+        .flatMap((w) => [w.id, w.name]);
+      const who = { post: me.post, agent: me.agent, workspaces, via: "agent" as const };
+      if (what === "apis/list") return apis.list(o.id, who);
+      try {
+        const files = b.files && typeof b.files === "object" ? (b.files as Record<string, never>) : {};
+        return { ...(await apis.call(o.id, who, { api: str(b.api, 120), input: b.input && typeof b.input === "object" ? b.input : {}, files, model: b.model ? str(b.model, 100) : null, approved: b.approved ? str(b.approved, 100) : null })) };
+      } catch (e) {
+        return { error: e.message, status: e.status || 400 };
+      }
+    }
+    case "apis/job": {
+      const j = await apis.waitJob(o.id, str(b.job, 60), Math.min(Math.max(Number(b.wait) || 0, 0), 45) * 1000);
+      return j ? { job: j } : { error: "No such job: it was another person's, or it's over a day old.", status: 404 };
+    }
     case "sources/discover":
       try {
         return { found: await connectors.discover(o.id, str(b.source, 60), b.what && typeof b.what === "object" ? b.what : {}) };

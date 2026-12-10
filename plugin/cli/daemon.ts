@@ -2251,6 +2251,180 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const post = postOf(res, params.proc);
       if (post) await askOr(res, "POST", `/sources/${what}`, { ...(await readBody(req)), post, agent: state.sessions[post].agent }, 40e3, "source data");
     });
+  // API connectors (design/api-connectors.md): the APIs its person switched on (OpenAI, Gemini, Jev), and a call to
+  // one (ab_api), which the server makes with the connector's key. Its text is redacted here as everything going up
+  // is; the files the agent named (ab_api read them) go as they are. What it makes comes back as files kept on the
+  // server: saved into the agent's folder on this machine (`dir`, `here`), under `save_to` or .agentbook/api/, and
+  // shown on the thread. One set to Ask first puts the call on Needs you; the agent calls again with that question's
+  // id once it's answered yes, which is good for that one call. A long one (video) is a job, watched from here until
+  // it ends, when its file comes to the thread with a message that starts the agent's next turn.
+  route("GET", "/api/procs/:proc/apis", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (post) await askOr(res, "POST", "/apis/list", agentMe(post), undefined, "APIs");
+  });
+  const apiYes = new Set<string>();
+  route("POST", "/api/procs/:proc/apis/call", async (req, res, { params }) => {
+    const b = await readBody(req);
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    let approved: string | null = null;
+    if (b.approved) {
+      const q = state.questions.find((x) => x.id === String(b.approved) && x.post === post);
+      if (!q || !String(q.key || "").startsWith("api:")) return fail(res, 400, "approved is the id of the question ab_api asked, once it's answered yes.");
+      if (!q.answered) return fail(res, 409, "That question isn't answered yet. End your turn: the answer starts your next one.");
+      if (q.by !== "human" || q.value !== (q.options?.[0]?.label || "Approve")) return fail(res, 403, "The person didn't say yes to that call. Don't make it.");
+      if (apiYes.has(q.id)) return fail(res, 409, "That yes was for one call, and it's been made. To make another, call without approved: it asks again.");
+      approved = String(q.key);
+    }
+    const where = { dir: typeof b.dir === "string" ? b.dir : null, save_to: typeof b.save_to === "string" && b.save_to ? b.save_to : null, here: !!b.here, api: str(b.api, 120) };
+    const bad = apiSaveRefusal(post, where);
+    if (bad) return fail(res, 400, bad);
+    const input = b.input && typeof b.input === "object" ? (gate.settings().redact === false ? b.input : redactDeep(b.input)) : {};
+    const r = await ask("POST", "/apis/call", { ...agentMe(post), api: str(b.api, 120), input, files: b.files && typeof b.files === "object" ? b.files : {}, ...(b.model ? { model: str(b.model, 100) } : {}), ...(approved ? { approved } : {}) }, 300e3);
+    if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    if (approved && !r.ask) apiYes.add(String(b.approved));
+    if (r.ask) {
+      const op = commit({ t: "question.ask", post, kind: "approve", title: str(r.ask.title, 300), detail: str(r.ask.detail, 1000), preview: str(r.ask.preview, 4000), options: options(["Run it", "Don't"]), default: null, until: null, key: str(r.ask.key, 60) });
+      return ok(res, { asked: { question: op.qid, usd: r.ask.usd, title: r.ask.title } });
+    }
+    where.api = String(r.api || b.api);
+    if (r.job?.state === "running") watchApiJob(post, r.job.id, where);
+    const files = r.files || (r.job?.state === "done" ? r.job.reply?.files : null) || [];
+    let saved = [];
+    try {
+      saved = await apiFilesOut(post, files, where);
+    } catch (e) {
+      return fail(res, 502, `It was made, but couldn't be saved here: ${e.message}`);
+    }
+    if (r.job && r.job.state !== "running") apiJobs.set(r.job.id, { post, ...where, done: saved });
+    ok(res, { ...r, saved });
+  });
+  route("POST", "/api/procs/:proc/apis/job", async (req, res, { params }) => {
+    const b = await readBody(req);
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const id = str(b.job, 60);
+    const r = await ask("POST", "/apis/job", { ...agentMe(post), job: id, wait: Math.min(Math.max(Number(b.wait) || 0, 0), 40) }, 60e3);
+    if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    if (r.job.state === "running") return ok(res, r);
+    if (!apiJobs.has(id)) apiJobs.set(id, { post, dir: typeof b.dir === "string" ? b.dir : null, save_to: null, here: !!b.here, api: r.job.api });
+    ok(res, { ...r, saved: await apiJobEnded(post, r.job, { quiet: true }) });
+  });
+  // Long calls being watched, and the files each saved once it ended.
+  type ApiWhere = { dir: string | null; save_to: string | null; here: boolean; api: string };
+  const apiJobs = new Map<string, ApiWhere & { post: string; done?: unknown[] }>();
+  function watchApiJob(post: string, id: string, where: ApiWhere) {
+    if (apiJobs.has(id)) return;
+    apiJobs.set(id, { post, ...where });
+    (async () => {
+      for (let i = 0; i < 600 && !apiJobs.get(id)?.done; i++) {
+        const r = await ask("POST", "/apis/job", { ...agentMe(post), job: id, wait: 40 }, 60e3).catch((e) => ({ error: e.message, status: 502 }));
+        if (r.error && r.status === 404) return;
+        if (r.error) {
+          await new Promise((ok) => setTimeout(ok, 15000));
+          continue;
+        }
+        if (r.job.state === "running") continue;
+        await apiJobEnded(post, r.job, { quiet: false });
+        return;
+      }
+    })().catch((e) => log(`api job ${id}: ${e.message}`));
+  }
+  // A long call ended: its files saved and on the thread (once), and, unless the agent asked itself (`quiet`), a
+  // message saying so that starts its next turn, as a routine's run would.
+  async function apiJobEnded(post: string, job, { quiet }: { quiet: boolean }) {
+    const j = apiJobs.get(job.id);
+    if (j?.done) return j.done;
+    const saved = job.state === "done" ? await apiFilesOut(post, job.reply?.files || [], j || { dir: null, save_to: null, here: false, api: job.api }) : [];
+    if (j) j.done = saved;
+    if (!quiet && state.sessions[post]) {
+      const text = job.state === "done" ? `Your ${job.api} job ${job.id} is done: ${saved.map((f) => f.path || f.url).join(", ") || "it made no file"}.` : `Your ${job.api} job ${job.id} failed: ${job.error || "no reason given"}.`;
+      commit({ t: "message.add", post, from: "human", via: "dash", text, routine: { id: `api:${job.id}`, name: job.api, why: "api" } });
+    }
+    return saved;
+  }
+  // Files an API made, from the server: on the thread, and, for an agent whose files are on this machine, in its folder.
+  // The folder an API's files go in: the thread's own (its cwd, or its checkout's root), or a folder inside it that
+  // the agent named (`dir`); none for an agent whose files aren't on this machine. Never anywhere else: agentbook-cli
+  // writes them, not the agent, so they'd skip the agent's own permission to write there.
+  const within = (p: string, d: string) => p === d || p.startsWith(d.endsWith(path.sep) ? d : d + path.sep);
+  function apiBase(post: string, where: ApiWhere): string | null {
+    const s = state.sessions[post];
+    const rt = s && rtOf(s);
+    if (!s || s.cloud || !where.here || (rt && !rt.info.caps.localFiles)) return null;
+    const roots = [s.cwd, s.root].filter(Boolean).map((d) => path.resolve(d));
+    const dir = where.dir && path.isAbsolute(where.dir) ? path.resolve(where.dir) : null;
+    return dir && roots.some((r) => within(dir, r)) ? dir : roots[0] || null;
+  }
+  // Why `save_to` can't be used, before anything is called (and paid for): outside the thread's folder, or in .git.
+  function apiSaveRefusal(post: string, where: ApiWhere): string | null {
+    if (!where.save_to) return null;
+    const base = apiBase(post, where);
+    if (!base) return null;
+    const to = path.resolve(base, where.save_to);
+    if (!within(to, base)) return `save_to is outside this thread's folder (${base}): name a path inside it.`;
+    if (to.split(path.sep).includes(".git")) return "save_to is inside .git: name another path.";
+    return null;
+  }
+  // A file to write that a link would take out of the folder: refused.
+  function apiWritable(base: string, to: string) {
+    const realBase = fs.realpathSync(base);
+    if (!within(fs.realpathSync(path.dirname(to)), realBase)) throw new Error(`${path.dirname(to)} leads outside ${base}`);
+    if (fs.existsSync(to) && fs.lstatSync(to).isSymbolicLink()) throw new Error(`${to} is a link`);
+  }
+  async function apiFilesOut(post: string, files: { id: string; name: string; size: number; sha: string; type: string }[], where: ApiWhere) {
+    const base = apiBase(post, where);
+    const slug = String(where.api || "api").replace(/[^\w-]+/g, "-");
+    const out = [];
+    for (const [k, f] of files.entries()) {
+      const buf = await fetchBlob({ id: f.id, name: f.name, sha: f.sha, size: f.size });
+      const name = safeName(f.name);
+      let to: string | null = null;
+      if (base) {
+        to = apiTarget(base, apiSaveRefusal(post, where) ? null : where.save_to, name, slug, k, files.length);
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        apiWritable(base, to);
+        fs.writeFileSync(to, buf);
+        if (!where.save_to) excludeApiFolder(base);
+      }
+      const op = commit({ t: "file.add", post, from: "agent", name: to ? path.basename(to) : name, title: str(to ? path.basename(to) : name, 140), size: buf.length, stored: storeFile(buf, name), blob: f.sha });
+      commit({ t: "message.add", post, from: "agent", via: "dash", text: "", file_id: op.fid });
+      out.push({ name: to ? path.basename(to) : name, size: buf.length, type: f.type, path: to, url: `/api/files/${op.fid}` });
+    }
+    return out;
+  }
+  // Where a file an API made goes: `save_to` (a file, or a folder ending in /; with several files, each gets a
+  // number), else .agentbook/api/ in the agent's folder, under a name that's free.
+  function apiTarget(base: string, saveTo: string | null, name: string, slug: string, k: number, n: number) {
+    const free = (p: string) => {
+      const ext = path.extname(p);
+      for (let i = 2; fs.existsSync(p) && i < 1000; i++) p = `${p.slice(0, p.length - ext.length).replace(/-\d+$/, "")}-${i}${ext}`;
+      return p;
+    };
+    if (saveTo) {
+      const to = path.resolve(base, saveTo);
+      if (saveTo.endsWith("/") || (fs.existsSync(to) && fs.statSync(to).isDirectory())) return free(path.join(to, name));
+      if (n === 1) return to;
+      const ext = path.extname(to) || path.extname(name);
+      return free(`${to.slice(0, to.length - path.extname(to).length)}-${k + 1}${ext}`);
+    }
+    return free(path.join(base, ".agentbook", "api", `${slug}-${name}`));
+  }
+  // .agentbook/api/ kept out of git, in the repo's .git/info/exclude, once per folder.
+  const excluded = new Set<string>();
+  function excludeApiFolder(base: string) {
+    if (excluded.has(base)) return;
+    excluded.add(base);
+    try {
+      const r = spawnSync("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: base, encoding: "utf8", timeout: 5000 });
+      const file = r.status === 0 ? path.resolve(base, r.stdout.trim()) : null;
+      if (!file) return;
+      const was = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+      if (was.split("\n").some((l) => l.trim() === ".agentbook/api/")) return;
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.appendFileSync(file, `${was && !was.endsWith("\n") ? "\n" : ""}.agentbook/api/\n`);
+    } catch {}
+  }
   // Notes: its person's, which the server keeps. An agent reads them, writes the ones it made,
   // comments, and suggests edits in the rest.
   route("GET", "/api/procs/:proc/notes", async (req, res, { params }) => {

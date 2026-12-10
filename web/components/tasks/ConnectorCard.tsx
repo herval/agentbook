@@ -14,6 +14,7 @@ import { ImagesList } from "../machines/ImagesList.tsx";
 import { GhInstallsSummary, GhMissingAlerts, SigninPanel, ghInstallUrl } from "./GitHubApp.tsx";
 import { CATEGORY_TAG, ConnectorBrand, IssueSyncSeg, ListOf, SyncBtn, categoryOf, dataOnly, effectiveIssueSync, kindOf, kindText, openForm, reloadConnectors, removeConnector, setConnUi, setWorkspaceIssueSync, signin, useConnUi } from "./connectors.tsx";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
+import { ApiConnectorCard } from "./ApiConnectorCard.tsx";
 
 const isDash = (p: PageRow | null | undefined) => p?.kind === "dashboard";
 const DASH_PANELS = ["metric", "chart", "table", "list"];
@@ -172,6 +173,7 @@ export function ConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
   useApp((s) => s.data);
   const signinHere = useConnUi((s) => s.signin?.form === c.id);
   const removing = useConnUi((s) => s.removing === c.id);
+  if (kindOf(x, c.kind)?.apis?.length) return <ApiConnectorCard c={c} x={x} />;
   if (dataOnly(x, c.kind)) return <DataConnectorCard c={c} x={x} />;
 
   const k = kindOf(x, c.kind);

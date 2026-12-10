@@ -74,6 +74,10 @@ Numbers a system has (Datadog, a database, PostHog, Stripe) go on a **dashboard*
 - Lead with the numbers that matter (`metric`, with `compare: "previous"` and `good`), then charts (a `series` from a label, thresholds), then tables of the worst (spans `by` a resource, sorted, limited), then monitors as a `list`. A `note` can say what the dashboard is for.
 - **`ab_page_read`** reads a dashboard too: its panels, their queries, and what each answered just now.
 
+## APIs: images, speech, video, decisions
+
+**`ab_api`** calls the APIs the person switched on on their API connectors (OpenAI, Gemini, Jev), with their key, which you never see: images made or edited, speech, transcripts, embeddings, Veo video, web-grounded text, and `decide` (yes/no, choice or score questions answered with probabilities). `list` first: it says what's on, what each takes and costs. Each call costs the person money: make the ones the work needs, not variations to compare unless they asked. An API on Ask first answers `asked`: end your turn, and once they say yes, make the same call with `approved` (the question's id). What a call makes is saved in your folder under `.agentbook/api/` (or `save_to`) and shows on your thread: don't attach it again. A long one is a job: the thread tells you when it ends. If what you need is off, ask them (`ab_ask`) to switch it on on their Connectors page; never ask for their key. What you send goes to that provider: don't send what a workspace keeps private.
+
 ## Pages
 
 A page is a set of widgets you keep up to date for the person, outside any one thread: a product exploration, a plan, a blog post draft (numbers a source can be asked for go on a dashboard, above). Make one only when they ask for it, or keep one your person keeps (your context lists them, and `ab_page_list` lists them all).

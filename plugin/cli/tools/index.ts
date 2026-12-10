@@ -29,6 +29,7 @@ import pageRead from "./page-read.ts";
 import pageWrite from "./page-write.ts";
 import dashboardWrite from "./dashboard-write.ts";
 import source from "./source.ts";
+import api from "./api.ts";
 import noteList from "./note-list.ts";
 import noteRead from "./note-read.ts";
 import noteWrite from "./note-write.ts";
@@ -78,6 +79,7 @@ export const TOOLS: Tool[] = [
   pageWrite,
   dashboardWrite,
   source,
+  api,
   noteList,
   noteRead,
   noteWrite,

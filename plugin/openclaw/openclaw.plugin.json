@@ -35,6 +35,7 @@
       "ab_page_write",
       "ab_dashboard_write",
       "ab_source",
+      "ab_api",
       "ab_routine_read",
       "ab_routine_write",
       "ab_note_list",

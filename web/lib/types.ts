@@ -10,6 +10,7 @@ import type { FileView as FileRecord } from "../../plugin/shared/api.ts";
 export type { Added, FPostRow, AgentFollowState, AgentModels, AgentRoutines, AgentRow, BoxRow, CloneRow, ConnectorRow, ContactState, ContactsList, FeedCounts, FeedMenus, FeedQ, FolderRow, FolderWip, GhPull, GithubInfo, Going, Left, GroupRow, GuestOf, Held, LaunchRow, LiveLine, PersonSaid, TheirCard, TheirSaid, MachineRow, NameRef, NoteRow, PageData, PageRow, Records, Reply, RoutineRow, RunSeen, Said, SearchHit, SearchQ, SharedPart, SideQ, SideRecord, Step, TaskRow, Thread, ThreadQ, ThreadRecords, ThreadRuntime, Worker, WorkspacePulls, WorkspaceRow } from "../../plugin/shared/api.ts";
 export type { FileView as FileRecord } from "../../plugin/shared/api.ts";
 export type { Question, Task, Page, Widget, Routine, Group, Note, Workspace, Visibility, Launch } from "../../plugin/shared/types.ts";
+import type { ApiInfo } from "../../plugin/shared/apis.ts";
 
 // What a request still on its way, or one that failed, leaves where its answer goes.
 export interface Asking {
@@ -892,6 +893,14 @@ export interface ConnectorsView {
   error?: string;
   connectors?: ConnectorRow[];
   kinds?: ConnectorKind[];
+  api_usage?: ApiUsage[];
+}
+// An API connector's day (design/api-connectors.md): what it spent against its limit, and each API's calls.
+export interface ApiUsage {
+  id: string;
+  spent: number;
+  limit: number;
+  apis: Record<string, { n: number; usd: number }>;
 }
 // A kind of connector: its name, what it's for, and what connecting one takes (a key, settings, secrets), and the
 // states a task's issue can be in, for one that has tasks.
@@ -912,6 +921,8 @@ export interface ConnectorKind {
   signin?: boolean;
   states?: Record<string, string>;
   default_states?: string[];
+  // The APIs it offers agents (OpenAI, Gemini, Jev), each switched Off, On or Ask first in its settings.
+  apis?: ApiInfo[] | null;
 }
 // agentbook's GitHub App, as Connectors shows it: its links, and whether it signs in with a code.
 export interface GhApp {

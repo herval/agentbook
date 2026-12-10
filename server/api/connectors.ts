@@ -7,7 +7,7 @@ import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { SignedBody } from "../core/types.ts";
 import { isOwner } from "../core/refs.ts";
-import { cloud, connectors, dashboards } from "../core/services.ts";
+import { apis, cloud, connectors, dashboards } from "../core/services.ts";
 import { said } from "./cli.ts";
 import { confirmed } from "./images.ts";
 import { terminals } from "./terminals.ts";
@@ -33,7 +33,7 @@ interface ConnectorInput {
 export const connectorInput = (b: Record<string, unknown>) => {
   const out: ConnectorInput = {};
   for (const k of ["kind", "name", "api_key", "app_key", "workspace", "agent"]) if (b[k] !== undefined) out[k] = b[k] === null ? null : str(b[k], k === "api_key" || k === "app_key" ? 500 : 200);
-  if (b.settings && typeof b.settings === "object" && !Array.isArray(b.settings)) out.settings = Object.fromEntries(Object.entries(b.settings).slice(0, 10).map(([k, v]) => [str(k, 40), str(v, 200)]));
+  if (b.settings && typeof b.settings === "object" && !Array.isArray(b.settings)) out.settings = Object.fromEntries(Object.entries(b.settings).slice(0, 40).map(([k, v]) => [str(k, 40), str(v, 200)]));
   for (const k of ["states", "teams"]) if (b[k] !== undefined) out[k] = (Array.isArray(b[k]) ? b[k] : str(b[k], 500).split(/[\s,]+/)).slice(0, 40).map((x) => str(x, 40));
   for (const k of ["close", "off"]) if (b[k] !== undefined) out[k] = !!b[k];
   if (b.every !== undefined) out.every = Number(b.every) || undefined;
@@ -42,7 +42,31 @@ export const connectorInput = (b: Record<string, unknown>) => {
 export const connectorsMine = (req: Viewer, res: Res) => (req.user ? true : void fail(res, 403, "Connectors are set up where the page is."));
 // Yours, and the kinds there are. What keeps them from being changed (no secret key) says how to fix it only to the
 // server's first admin.
-route("GET", "/api/connectors", (req, res) => connectorsMine(req, res) && ok(res, { kinds: connectors.kinds(), ...connectors.list(req.user.id, { owner: req.user.id === firstAdmin()?.id }) }));
+// An API connector's calls today and its spending against its day limit come too (`api_usage`).
+route("GET", "/api/connectors", (req, res) => connectorsMine(req, res) && ok(res, { kinds: connectors.kinds(), ...connectors.list(req.user.id, { owner: req.user.id === firstAdmin()?.id }), api_usage: apis.today(req.user.id) }));
+// An API connector's APIs, tried from its card by its owner (design/api-connectors.md): the call an agent would make,
+// past Ask first (it's theirs), within the day limit, logged. What it makes is theirs to open at /api/files/<id>.
+route("POST", "/api/connectors/:id/try", async (req, res, { params }) => {
+  if (!connectorsMine(req, res)) return;
+  const b = await readBody<{ api?: unknown; input?: unknown; model?: unknown }>(req);
+  try {
+    const r = await apis.call(req.user.id, { post: null, agent: null, workspaces: [], via: "page" }, { api: `${params.id}.${str(b.api, 40)}`, input: b.input && typeof b.input === "object" ? (b.input as Record<string, unknown>) : {}, model: b.model ? str(b.model, 100) : null });
+    ok(res, { ...r, files: (r.files || []).map((f) => ({ ...f, url: `/api/files/${encodeURIComponent(f.id)}` })) });
+  } catch (e) {
+    fail(res, e.status || 500, e.message);
+  }
+});
+// Its last calls, for its card: when, which API and model, from which thread, what it cost and how it ended.
+route("GET", "/api/connectors/:id/log", (req, res, { params }) => connectorsMine(req, res) && ok(res, { calls: apis.log(req.user.id, params.id) }));
+// The models its key can use for an API, as the provider lists them, for the card's picker.
+route("GET", "/api/connectors/:id/models", async (req, res, { params, query }) => {
+  if (!connectorsMine(req, res)) return;
+  try {
+    ok(res, { models: await apis.modelsFor(req.user.id, params.id, str(query.get("api"), 40), query.get("fresh") === "1") });
+  } catch (e) {
+    fail(res, e.status || 500, e.message);
+  }
+});
 route("POST", "/api/connectors", async (req, res) => {
   if (!connectorsMine(req, res)) return;
   const b = await readBody<Record<string, unknown>>(req);
@@ -111,5 +135,6 @@ route("POST", "/api/connectors/:id/delete", async (req, res, { params }) => {
   // Their cloud machines hear now, not at their next poll, that git there may have lost its GitHub sign-in (gitGithub).
   for (const D of relay.devices.values()) if (state.machine_cloud?.[D.id] && isOwner(req, D)) relay.nudge(D);
   dashboards.dropSource(params.id);
+  apis.drop(req.user.id, params.id);
   ok(res);
 });

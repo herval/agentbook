@@ -54,7 +54,10 @@ export function startedFrom(s: Thread): Thread | null {
   return threadRow(s.started_from) || (d?.id === s.id ? d.from : null) || null;
 }
 // Its name, a link to it: agentbook's routine, or its agent's cron job (`why: "cron"`), which only its owner can open.
+// A long API call that ended (`why: "api"`, ab_api's jobs) has no page: its API's name, as text.
+const apiJob = (rt: NonNullable<Message["routine"]>) => rt.why === "api";
 function RoutineName({ rt, s }: { rt: NonNullable<Message["routine"]>; s: Thread }) {
+  if (apiJob(rt)) return <>{rt.name}</>;
   if (rt.why !== "cron") return <a href={routineHref(rt.id)}>{rt.name}</a>;
   return s.mine === false ? <>{rt.name}</> : <a href={`#/agents/${encodeURIComponent(s.agent)}/routines/${encodeURIComponent(rt.id)}`}>{rt.name}</a>;
 }
@@ -293,7 +296,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
         <div className="cmt-wide">
           <div className="cmt-bub">
             <b>
-              <RoutineName rt={rt} s={t} /> <span className="via">a routine</span>
+              <RoutineName rt={rt} s={t} /> <span className="via">{apiJob(rt) ? "a job that ended" : "a routine"}</span>
             </b>
             <p className="plain">{plainParts(text)}</p>
           </div>

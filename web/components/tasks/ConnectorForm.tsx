@@ -9,6 +9,7 @@ import { signedOut } from "../../lib/session.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { Icon } from "../Icon.tsx";
+import { leftOut } from "../../../plugin/shared/apis.ts";
 import { SigninPanel, ghInstallUrl } from "./GitHubApp.tsx";
 import { ConnectorBrand, Field, categoryOf, closeForm, dataOnly, effectiveIssueSync, kindOf, kindText, reloadConnectors, secretLabel, setConnUi, signin as startSignin, taskAgents, useConnUi } from "./connectors.tsx";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
@@ -42,7 +43,7 @@ function useSubmit(c: FormFor, x: ConnCtx, signin: boolean) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     // A Data connector (Datadog): its keys and its settings, nothing about tasks.
-    const isData = dataOnly(x, kind);
+    const isData = dataOnly(x, kind) || !!kindOf(x, kind)?.apis?.length;
     const body: ConnectorFormBody = isData
       ? { settings: Object.fromEntries([...f.entries()].filter(([k]) => k.startsWith("setting:")).map(([k, v]) => [k.slice(8), String(v)])) }
       : { states: f.getAll("states"), teams: String(f.get("teams") || ""), workspace: f.get("workspace") || null, agent: f.get("agent") || null, close: f.get("close") === "on" };
@@ -104,6 +105,7 @@ export function ConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
   const initialStates = editing && k?.optional ? c.states || [] : c.states?.length ? c.states : k?.default_states || [];
   const [picked, setPicked] = useState<string[]>(initialStates);
   if (!k) return null;
+  if (k.apis?.length) return <ApiConnectorForm c={c} x={x} />;
   if (dataOnly(x, c.kind)) return <DataConnectorForm c={c} x={x} />;
   const kt = kindText(c.kind);
   const toggleState = (v: string, checked: boolean) => setPicked((prev) => (checked ? (prev.includes(v) ? prev : [...prev, v]) : prev.filter((x) => x !== v)));
@@ -333,6 +335,75 @@ export function DataConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
           ),
         )}
         <p className="muted">{k.machines ? "agentbook checks the key before it keeps it. It's kept encrypted on agentbook-server, and never reaches a page, an agent or a sandbox." : "agentbook checks the keys before it keeps them: a key that can write is turned down. They're kept encrypted on agentbook-server, and never reach a page or an agent: agents get answers."}</p>
+        {editing ? <Field name="name" label="Name" type="text" defaultValue={c.name} maxLength={60} autoComplete="off" /> : null}
+        <p className="auth-err" hidden={!err}>
+          {err}
+        </p>
+        <div className="row-acts">
+          <button className="btn btn--dark" type="submit" disabled={busy}>
+            {editing ? "Save" : "Connect"}
+          </button>
+          <button className="btn btn--line" type="button" onClick={closeForm}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+// An API connector's form (OpenAI, Gemini, Jev): its key, its name, its day limit, and the workspaces whose threads
+// can't use it. Each API's switch and model are on its card.
+const KEY_HELP: Record<string, string> = {
+  openai: "from platform.openai.com › API keys; a project key limits what it can reach",
+  gemini: "from Google AI Studio (aistudio.google.com › Get API key)",
+  jev: "from TypeSafe's console",
+};
+export function ApiConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
+  const { err, busy, onSubmit } = useSubmit(c, x, false);
+  const ref = useFocusFirst();
+  const k = kindOf(x, c.kind);
+  const editing = !!c.id;
+  const [out, setOut] = useState<string[]>(() => leftOut(c.settings));
+  if (!k) return null;
+  const ws = workspaces();
+  return (
+    <section className="card box conn-card cn-form-card">
+      <div className="cn-form-head">
+        <ConnectorBrand kind={c.kind} cat="apis" />
+        <h2 className="page-h">{editing ? `Edit ${c.name}` : `Connect ${k.name}`}</h2>
+      </div>
+      {k.about ? <p className="muted">{k.about}</p> : null}
+      <form className="stack conn-form" ref={ref} onSubmit={onSubmit}>
+        <Field
+          name="api_key"
+          label={
+            <>
+              Its {k.key || "API key"} <small>{editing ? (c.key_env ? `from ${c.key_env}; paste one to use it instead` : "leave it empty to keep the one it has") : KEY_HELP[c.kind] || ""}</small>
+            </>
+          }
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={editing ? "Keep the one it has" : ""}
+          required={!editing}
+        />
+        <Field name="setting:day_limit" label={<>Day limit, in dollars <small>past it, calls are refused until tomorrow</small></>} type="number" min="0" step="0.5" defaultValue={c.settings?.day_limit ?? "5"} />
+        {ws.length ? (
+          <fieldset className="field cn-leave-out">
+            <legend>
+              Workspaces left out <small>their threads can't use it: one with data that mustn't leave, say</small>
+            </legend>
+            {ws.map((w) => (
+              <label key={w.id} className="check">
+                <input type="checkbox" checked={out.includes(w.name) || out.includes(w.id)} onChange={(e) => setOut((o) => (e.target.checked ? [...o.filter((n) => n !== w.id), w.name] : o.filter((n) => n !== w.name && n !== w.id)))} />
+                {w.name}
+              </label>
+            ))}
+            <input type="hidden" name="setting:leave_out" value={out.join(", ")} />
+          </fieldset>
+        ) : null}
+        <p className="muted">agentbook checks the key before it keeps it. It's kept encrypted on agentbook-server and never reaches a page or an agent: agentbook makes each call. Every API starts Off; switch on the ones your agents may use on its card.</p>
         {editing ? <Field name="name" label="Name" type="text" defaultValue={c.name} maxLength={60} autoComplete="off" /> : null}
         <p className="auth-err" hidden={!err}>
           {err}
