@@ -164,10 +164,10 @@ try {
   const browser = await connectChrome();
   const tab = await browser.openTab(cookie);
 
-  // ---------- no list signed: Hub and Spoke on each card, neither picked ----------
+  // ---------- no list signed: Primary, Hub and Spoke on each card, none picked ----------
   await tab.go("#/people/oscar/machines");
   check(await until(() => tab.js(`!!${card("tower-2-oscar")}`)), "the Machines tab has a card for each machine");
-  check(await until(async () => (await tab.js(options("orchard"))) === "Hub Spoke"), `orchard's card offers Hub and Spoke, neither picked (${await tab.js(options("orchard"))})`);
+  check(await until(async () => (await tab.js(options("orchard"))) === "Primary Hub Spoke"), `orchard's card offers Primary, Hub and Spoke, none picked (${await tab.js(options("orchard"))})`);
   check((await tab.js(roleOf("tower-sandbox"))) === "unset" && (await tab.js(roleOf("tower-2-oscar"))) === "unset", "and so do the others");
   check(/No hub picked yet/.test(String(await tab.js(NOTE))), `the tab says no hub is picked yet (${await tab.js(NOTE)})`);
   check(/3 changes from tower-2-oscar aren't here yet/.test(String(await tab.js(cardText("orchard")))), "a hub's card says how many changes of another machine it lacks");
@@ -179,7 +179,7 @@ try {
   await tab.js(press("orchard", "Hub"));
   check(await until(() => Promise.resolve(signed.length === 1)), "picking Hub asks this page to sign the list");
   check(JSON.stringify(signed[0]?.hubs) === JSON.stringify(["m1"]), `with orchard alone on it (${JSON.stringify(signed[0])})`);
-  check(await until(async () => (await tab.js(options("orchard"))) === "Hub* Spoke"), `then orchard has Hub picked (${await tab.js(options("orchard"))})`);
+  check(await until(async () => (await tab.js(options("orchard"))) === "Primary Hub* Spoke"), `then orchard has Hub picked (${await tab.js(options("orchard"))})`);
   check(await until(async () => (await tab.js(roleOf("tower-sandbox"))) === "spoke" && (await tab.js(roleOf("tower-2-oscar"))) === "spoke"), "and the others Spoke");
   check(/A new machine is a spoke/.test(String(await tab.js(NOTE))), `the tab says what hubs and spokes are (${await tab.js(NOTE)})`);
   await tab.shot("hubs-signed");
@@ -205,7 +205,7 @@ try {
   hubs = { ...hubs, here: "spoke", can: false };
   await tab.go("#/people/oscar/machines");
   check(await until(async () => /This machine is a spoke/.test(String(await tab.js(NOTE)))), "a spoke's page says it's a spoke");
-  check(await until(async () => (await tab.js(options("orchard"))) === "Hub*- Spoke-"), `and shows each role, not to change (${await tab.js(options("orchard"))})`);
+  check(await until(async () => (await tab.js(options("orchard"))) === "Primary- Hub*- Spoke-"), `and shows each role, not to change (${await tab.js(options("orchard"))})`);
 
   // ---------- a machine logged out: off the tabs ----------
   // tower-2, off, with an agent and a checkout of a workspace on the page; then logged out (server/api/views.ts):
