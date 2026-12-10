@@ -27,6 +27,7 @@ import { createVerifier } from "../plugin/shared/relay-verify.ts";
 import type { Storage } from "../plugin/shared/storage.ts";
 import type { createAccounts, User } from "./accounts.ts";
 import { PeopleTables, type RemotePersonRow } from "./storage/people.ts";
+import { cardPicture, savePicture } from "./avatars.ts";
 
 type Accounts = ReturnType<typeof createAccounts>;
 export interface DoorDeps {
@@ -113,6 +114,8 @@ export function createDoor(d: DoorDeps) {
   const handlers = new Map<string, Handler[]>();
   // What runs once the door is up (feeding the people who see your things: ./api/people-things.ts).
   const ups: (() => void)[] = [];
+  // What runs when your name, bio or avatar changed (./api/people-things.ts sends your contacts your person record).
+  const profiles: (() => void)[] = [];
   let db: PageSide | null = null;
   let proc: DoorProcess | null = null;
   let sock: net.Socket | null = null;
@@ -285,16 +288,24 @@ export function createDoor(d: DoorDeps) {
     db!.setConfig("expires", r.body.expires_at);
     nudge();
   }
-  // What a hello gets, and the handle every message says: yours, your name and bio, as your profile has them now.
+  // What a hello gets, and the handle every message says: yours, your name, bio and picture, as your profile has them
+  // now.
   function writeCard() {
     const u = owner();
     if (!db || !u) return;
-    const card = { handle: u.username, name: (u.display_name || u.username).slice(0, 80), ...(u.bio ? { bio: u.bio.slice(0, 500) } : {}) };
+    const picture = cardPicture(u.avatar);
+    const card = { handle: u.username, name: (u.display_name || u.username).slice(0, 80), ...(u.bio ? { bio: u.bio.slice(0, 500) } : {}), ...(picture ? { picture } : {}) };
     if (db.config("handle") !== u.username) {
       db.setConfig("handle", u.username);
       nudge();
     }
     if (db.config("card") !== JSON.stringify(card)) db.setConfig("card", JSON.stringify(card));
+  }
+
+  // Your name, bio or avatar changed: your card says so, and so does what your contacts get.
+  function profileChanged() {
+    writeCard();
+    for (const fn of profiles) fn();
   }
 
   async function stopProcess() {
@@ -474,14 +485,24 @@ export function createDoor(d: DoorDeps) {
     if (!known) hello(who.user_id);
     people.seenNow(who.user_id, new Date(row.at).toISOString());
     if (row.kind === "card") {
-      const b = row.body as { handle: string; name?: string; bio?: string };
+      const b = row.body as { handle: string; name?: string; bio?: string; picture?: { type: string; data: string } };
       // The handle they go by now: your page keeps the username it gave them.
       if (b.handle !== who.handle) {
         people.putPerson({ user_id: who.user_id, acct: who.acct, handle: b.handle, door_key: who.door_key });
         db?.putPerson({ acct: who.acct, handle: b.handle, key: who.door_key });
       }
-      people.setCard(who.user_id, { name: b.name ?? null, bio: b.bio ?? null, picture: null }, new Date(row.at).toISOString());
+      let pic: { image: string; type: string } | null = null;
+      try {
+        pic = b.picture ? savePicture(Buffer.from(b.picture.data, "base64")) : null;
+      } catch (e) {
+        d.log(`door: @${b.handle}'s picture wasn't kept: ${e.message}`);
+      }
+      people.setCard(who.user_id, { name: b.name ?? null, bio: b.bio ?? null, picture: pic?.image ?? null }, new Date(row.at).toISOString());
       d.accounts.updateProfile(who.user_id, { display_name: b.name || b.handle, bio: b.bio || "" });
+      // Their picture is their avatar here. An emoji they picked comes in their person record instead
+      // (api/people-things.ts), and stays.
+      const had = d.accounts.byId(who.user_id)?.avatar;
+      if (pic ? had?.image !== pic.image : had?.image) d.accounts.setAvatar(who.user_id, pic);
       return;
     }
     for (const fn of handlers.get(row.kind) || []) await fn(row, who);
@@ -554,6 +575,7 @@ export function createDoor(d: DoorDeps) {
     usernameFor,
     status: () => ({ ...status }),
     onUp: (fn: () => void) => ups.push(fn),
+    onProfile: (fn: () => void) => profiles.push(fn),
     fromInvite,
     authorOf,
     hello,
@@ -566,6 +588,7 @@ export function createDoor(d: DoorDeps) {
     reachOf,
     waitingFor,
     writeCard,
+    profileChanged,
     people,
     // door.db, for what the page publishes (server/publish.ts): null without a door here.
     db: () => db,

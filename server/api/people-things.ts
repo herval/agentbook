@@ -230,10 +230,17 @@ export async function keepRecord(who: Who, it: Item): Promise<boolean> {
   const was = people().record(who.user_id, keyOf(it));
   if (passedOn && was && !was.item) return false;
   people().putRecord({ owner: who.user_id, rid: keyOf(it), type: it.type, v: it.v, body: JSON.stringify(body), space: it.space || null, author: by.acct, mentions: JSON.stringify((it.mentions || []).slice(0, 50)), seen: at, got: at, item: it.space || passedOn ? JSON.stringify(it) : null });
-  // Their own card: the emoji they picked is their avatar here too, everywhere your page shows them.
+  // Their own card: their avatar is theirs here too, everywhere your page shows them. The emoji they picked; or the
+  // picture they show, which comes in their door's card (../door.ts): a hello for it when it's new to this page.
   if (it.type === "person" && !passedOn) {
     const emoji = typeof body.emoji === "string" && body.emoji ? body.emoji : null;
-    if ((accounts.byId(who.user_id)?.avatar?.emoji || null) !== emoji) accounts.setAvatar(who.user_id, emoji ? { emoji } : null);
+    const picture = typeof body.picture === "string" && /^[0-9a-f]{20}$/.test(body.picture) ? body.picture : null;
+    const had = accounts.byId(who.user_id)?.avatar || null;
+    if (emoji) {
+      if (had?.emoji !== emoji) accounts.setAvatar(who.user_id, { emoji });
+    } else if (picture) {
+      if (had?.image !== picture) door.hello(who.user_id);
+    } else if (had) accounts.setAvatar(who.user_id, null);
   }
   return true;
 }
@@ -527,4 +534,5 @@ export function wirePeopleThings() {
     if (op.t === "contact" && op.act === "remove") for (const uid of [op.user, op.person]) if (door.isRemote(uid)) dropGone(uid);
   });
   door.onUp(() => feedSoon());
+  door.onProfile(() => feedSoon());
 }

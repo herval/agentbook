@@ -494,7 +494,7 @@ const profile = createProfile({
   pictures: { has: hasPicture, read: pictureBytes, save: savePicture },
   took: (fields) => {
     if (fields.includes("avatar")) prunePictures(allAgents());
-    if (fields.some((f) => f !== "avatar")) door.writeCard();
+    door.profileChanged();
     pushLive();
   },
   log,

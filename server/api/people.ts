@@ -69,7 +69,7 @@ route("POST", "/api/me", async (req, res) => {
   const was = accounts.byId(req.user.id);
   const user = accounts.updateProfile(req.user.id, { display_name: b.display_name, bio: b.bio });
   // What a hello to your door gets says it too, and so do your other pages (../profile.ts).
-  door.writeCard();
+  door.profileChanged();
   if (req.user.id === ACCOUNT?.person) profileEdited((["display_name", "bio"] as const).filter((f) => was?.[f] !== user?.[f]));
   ok(res, { user });
 });
@@ -81,7 +81,10 @@ route("POST", "/api/me/avatar", async (req, res) => {
   const was = accounts.byId(req.user.id)?.avatar ?? null;
   const user = accounts.setAvatar(req.user.id, avatar);
   prunePictures(allAgents());
-  if (req.user.id === ACCOUNT?.person && canonical(was) !== canonical(user?.avatar ?? null)) profileEdited(["avatar"]);
+  if (req.user.id === ACCOUNT?.person && canonical(was) !== canonical(user?.avatar ?? null)) {
+    door.profileChanged();
+    profileEdited(["avatar"]);
+  }
   ok(res, { user });
 });
 // Your machines receive changes to the settings they apply locally on their next poll.

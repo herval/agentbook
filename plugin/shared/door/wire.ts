@@ -104,8 +104,9 @@ const record = obj({
   mentions: opt(arr(ACCT, 50)),
   author: opt(AUTHOR),
 });
-// A picture, small enough to travel in a card.
-const picture = obj({ type: oneOf("image/png", "image/jpeg", "image/webp", "image/gif"), data: str(96 * 1024, 4) });
+// A picture, small enough to travel in a card: its bytes, base64, at most PICTURE_DATA_MAX characters.
+export const PICTURE_DATA_MAX = 96 * 1024;
+const picture = obj({ type: oneOf("image/png", "image/jpeg", "image/webp", "image/gif"), data: str(PICTURE_DATA_MAX, 4) });
 
 // What each kind's body is. `card` and `ack` are only ever answers.
 export const SHAPES = {

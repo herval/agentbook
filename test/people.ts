@@ -380,6 +380,19 @@ try {
   const pageRec = await get(bob, `/api/people/alice/things/${encodeURIComponent(P.public)}`);
   check(pageRec.thing?.body?.widgets?.length === 1 && pageRec.thing.body.widgets[0].title === "NOTE-widget", "her public page, without its html widget");
 
+  // Her picture: her door's card carries it, and her person record says which it is, so bob's page, which has her
+  // card already, asks for it again.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const setPic = (await (await call(alice, "/api/me/avatar", { method: "POST", headers: { "content-type": "image/png" }, body: png })).json()) as Json;
+  const picId = setPic.user?.avatar?.image;
+  const aliceCard = () => JSON.parse(String(doorDb(alice).prepare("select v from config where k = 'card'").get()?.v || "{}"));
+  check(picId && (await until(() => aliceCard().picture?.data === png.toString("base64"))) && aliceCard().picture.type === "image/png", `alice picks a picture: her door's card has it (${JSON.stringify(setPic.user?.avatar)})`);
+  check(await until(async () => (await get(bob, "/api/people/alice")).user?.avatar?.image === picId, 30e3), "and bob's page shows it as hers");
+  const picOnB = await call(bob, `/api/people/alice/avatar?v=${picId}`);
+  check(picOnB.ok && Buffer.from(await picOnB.arrayBuffer()).equals(png), `the same picture, from bob's own page (${picOnB.status})`);
+  await post(alice, "/api/me/avatar", { avatar: null });
+  check(await until(async () => !(await get(bob, "/api/people/alice")).user?.avatar, 30e3) && !aliceCard().picture, "she takes it off: she's her letter on his page again");
+
   // Kept from bob's agents: theirs is on his page only where he reads it, signed in.
   const unsigned = await fetch(bob.base + "/api/people/alice/things").then((r) => r.status);
   check(unsigned === 401 || unsigned === 403, `not without bob's sign-in (${unsigned})`);
