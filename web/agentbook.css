@@ -2514,6 +2514,11 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .post-meta .chip--set:hover { text-decoration: none; filter: brightness(0.97); }
 .put-in { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
 .put-in--set { --hue: #5b3aa6; --tint: #f2edfb; }
+/* someone you shared it with: their face and name */
+.put-in--person { --hue: var(--ink-2); --tint: var(--well); }
+.post-meta .chip--person { gap: 5px; max-width: min(200px, 100%); padding-left: 3px; }
+.post-meta .chip--person .av { flex: none; width: 15px; height: 15px; font-size: 8px; }
+.post-meta .chip--person > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .put-x { position: absolute; top: 0; right: 0; bottom: 0; display: grid; place-items: center; width: 26px; padding: 0 0 0 8px; border: 0; border-radius: 0 7px 7px 0; background: linear-gradient(to right, transparent, var(--tint) 45%); color: var(--hue); opacity: 0; }
 .put-x svg.i { width: 12px; height: 12px; stroke-width: 2.6; }
 .put-in:hover .put-x, .put-x:focus-visible { opacity: 1; }
@@ -3750,6 +3755,23 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 @media (max-width: 600px) {
   .next-what { flex-basis: 0; }
   .next-acts { flex-basis: 100%; margin-left: 23px; }
+}
+/* Over a thread's reply box, after a message of yours named contacts who can't see it: share it with them, or not now
+   (ShareAsk). */
+.share-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 30px; margin: 0 0 6px 36px; padding: 4px 10px; border-radius: 9px; background: var(--well); color: var(--ink-2); font-size: 0.8125rem; }
+.share-ask > svg.i { flex: none; width: 14px; height: 14px; color: var(--ink-3); }
+.share-ask .faces { display: inline-flex; flex: none; }
+.share-ask .faces .av { width: 18px; height: 18px; font-size: 9px; }
+.share-ask .faces .av + .av { margin-left: -5px; box-shadow: 0 0 0 1.5px var(--well); }
+.share-ask-t { flex: 1 1 160px; min-width: 0; }
+.share-ask-acts { display: flex; flex: none; gap: 12px; }
+.share-ask-acts button { padding: 0; border: 0; background: none; color: var(--ink-2); font: inherit; font-weight: 550; }
+.share-ask-acts button:first-child { color: var(--ink); }
+.share-ask-acts button:hover { text-decoration: underline; }
+.share-ask-acts button:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 600px) {
+  .share-ask { margin-left: 0; }
+  .share-ask-acts { flex-basis: 100%; margin-left: 22px; }
 }
 .loops { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .loops > li { display: flex; align-items: flex-start; gap: 10px; }

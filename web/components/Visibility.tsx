@@ -4,13 +4,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { post } from "../lib/api.ts";
+import { create } from "zustand";
+import { getJSON, post } from "../lib/api.ts";
 import { plural } from "../lib/format.ts";
 import { useDismiss } from "../lib/hooks.ts";
 import { onScreen, putFixed } from "../lib/screen.ts";
 import { agentOf, getApp, setApp, useApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
-import type { AgentRow, AgentSeen, GroupRow, Thread, Visibility, WorkspaceRow } from "../lib/types.ts";
+import type { AgentRow, AgentSeen, GroupRow, Person, Thread, Visibility, WorkspaceRow } from "../lib/types.ts";
+import { contactsRe } from "../lib/mentions.tsx";
 import { groupMine, groupPeople } from "./groups/groups.ts";
 import { Icon } from "./Icon.tsx";
 import { PersonAvatar } from "./Avatar.tsx";
@@ -375,13 +377,10 @@ export function ThreadPeople({ s }: { s: Pick<Thread, "id" | "people"> }) {
   useEffect(() => setList(s.people || []), [s.people]);
   const on = new Set(list.map((p) => p.user));
   const change = async (user: string, remove = false) => {
-    const r = await post<{ people: NonNullable<Thread["people"]> }>(`/api/threads/${encodeURIComponent(s.id)}/people`, { user, ...(remove ? { remove: true } : {}) });
-    if (!r.ok) return;
-    setList(r.data.people);
-    patchPeople(s.id, r.data.people);
-    toast(remove ? `@${user} is off it now.` : `@${user} sees it now, with its steps and changes, and hears of it on their bell.`);
+    const now = await putPerson(s.id, user, remove);
+    if (now) setList(now);
   };
-  const rows: MenuRow[] = (people || []).filter((p) => p.contact && !p.deleted && !p.disabled && !on.has(p.username)).map((p) => ({ value: p.username, text: p.display_name || p.username, note: `@${p.username}`, face: <PersonAvatar who={p.username} size="av--xs" /> }));
+  const rows: MenuRow[] = contactsOf(people).filter((p) => !on.has(p.username)).map((p) => ({ value: p.username, text: p.display_name || p.username, note: `@${p.username}`, face: <PersonAvatar who={p.username} size="av--xs" /> }));
   return (
     <div className="privacy-people">
       {list.length > 0 && (
@@ -422,4 +421,79 @@ function patchPeople(id: string, people: NonNullable<Thread["people"]>) {
     ...(s.rows[id] ? { rows: { ...s.rows, [id]: { ...s.rows[id], people } } } : {}),
     ...(s.open?.id === id && s.open.detail ? { open: { ...s.open, detail: { ...s.open.detail, people } } } : {}),
   }));
+}
+// Your contacts, as a thread can have them put on it: none deleted or turned off.
+export const contactsOf = (people: Person[] | null | undefined): Person[] => (people || []).filter((p) => p.contact && !p.deleted && !p.disabled);
+// Someone put on a thread of yours (`user`, their username), or taken off it (`remove`): the page's copies say so at
+// once, and a toast. Who's on it now, or null when it couldn't (post said why).
+export async function putPerson(id: string, user: string, remove = false): Promise<NonNullable<Thread["people"]> | null> {
+  const r = await post<{ people: NonNullable<Thread["people"]> }>(`/api/threads/${encodeURIComponent(id)}/people`, { user, ...(remove ? { remove: true } : {}) });
+  if (!r.ok) return null;
+  patchPeople(id, r.data.people);
+  if (remove) toast(`@${user} is off it now.`, { label: "Undo", run: () => void putPerson(id, user) });
+  else toast(`@${user} sees it now, with its steps and changes, and hears of it on their bell.`, { label: "Undo", run: () => void putPerson(id, user, true) });
+  return r.data.people;
+}
+
+// Contacts a message of yours named who can't see its thread, by the thread's id: a bar over its reply box offers to
+// put them on it (ShareAsk), until you do, or say not now.
+type Unseen = { user: string; display_name: string }[];
+const useShareAsk = create<Record<string, Unseen>>(() => ({}));
+// After a message of yours in thread `id`: the contacts its words name (@handle), and of those, the ones the server says
+// can't see it (on it, on a task or in a group it's in, or your contact while it's public, they can).
+export async function askToShare(id: string, text: string) {
+  const re = contactsRe();
+  if (!re || !text) return;
+  const named = [...new Set([...text.matchAll(re)].map((m) => m[2].toLowerCase()))];
+  if (!named.length) return;
+  const r = await getJSON<{ people: Unseen }>(`/api/threads/${encodeURIComponent(id)}/unseen?people=${encodeURIComponent(named.join(","))}`);
+  const had = useShareAsk.getState()[id] || [];
+  const all = [...had, ...(r?.people || []).filter((p) => !had.some((x) => x.user === p.user))];
+  if (all.length) useShareAsk.setState({ [id]: all });
+}
+const dropAsk = (id: string, users?: string[]) =>
+  useShareAsk.setState((st) => {
+    const left = users ? (st[id] || []).filter((p) => !users.includes(p.user)) : [];
+    const { [id]: _, ...rest } = st;
+    return left.length ? { ...rest, [id]: left } : rest;
+  }, true);
+
+// Over a thread's reply box, once a message of yours named contacts who can't see it: who they are, Share it with them
+// (puts each on it), or Not now.
+export function ShareAsk({ thread: s }: { thread: Pick<Thread, "id" | "mine" | "people"> }) {
+  const ask = useShareAsk((st) => st[s.id]);
+  const on = new Set((s.people || []).map((p) => p.user));
+  // Someone put on it since (from its + menu, its side) isn't asked about any more.
+  const left = (ask || []).filter((p) => !on.has(p.user));
+  const [busy, setBusy] = useState(false);
+  if (s.mine === false || !left.length) return null;
+  const names = left.map((p) => `@${p.user}`);
+  const who = names.length > 2 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(" and ");
+  const share = async () => {
+    setBusy(true);
+    for (const p of left) if (!(await putPerson(s.id, p.user))) break;
+    setBusy(false);
+    dropAsk(s.id);
+  };
+  return (
+    <div className="share-ask" role="status">
+      <Icon name="lock" />
+      <span className="faces">
+        {left.slice(0, 3).map((p) => (
+          <PersonAvatar key={p.user} who={p.user} size="av--xs" />
+        ))}
+      </span>
+      <span className="share-ask-t">
+        {who} can't see this thread.
+      </span>
+      <span className="share-ask-acts">
+        <button type="button" disabled={busy} onClick={share} title={`Put ${who} on it: they see it while it's private, with its steps and changes`}>
+          Share it with them
+        </button>
+        <button type="button" disabled={busy} onClick={() => dropAsk(s.id)}>
+          Not now
+        </button>
+      </span>
+    </div>
+  );
 }

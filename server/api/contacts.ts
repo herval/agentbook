@@ -7,14 +7,16 @@ import type { User } from "../accounts.ts";
 import { accounts, commit, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
-import { agentRef, isOwner, ownerOf, viewerName } from "../core/refs.ts";
-import { agentFollowRecord, agentOnFeed, contactOf, contactRecord, contactsOf, followsPerson, liveAccount, notContact, threadPeopleRows } from "../core/follows.ts";
+import { agentRef, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
+import { agentFollowRecord, agentOnFeed, contactOf, contactRecord, contactsOf, followsPerson, liveAccount, notContact, seesPost, threadPeopleRows } from "../core/follows.ts";
+import { isTalkId } from "../../plugin/shared/talks.ts";
 import { contributes } from "../../plugin/shared/pages.ts";
 import type { ContactAct } from "../../plugin/shared/ops.ts";
 import { groupOwner, groupPeople, personLeaves } from "./groups.ts";
 import { onNote } from "./notes.ts";
 import { pageOwner } from "./pages.ts";
 import { threadOwnerId } from "./tasks.ts";
+import { talkOf, talkSeen } from "./talks.ts";
 import { door, onRemoved, remoteInfo } from "./door.ts";
 import { ACCOUNT } from "../config.ts";
 
@@ -137,6 +139,24 @@ route("POST", "/api/threads/:id/people", async (req, res, { params }) => {
 });
 // Everyone on it, live or not, so taking off someone whose account is off still works.
 const threadPeopleIds = (id: string) => (state.thread_people?.[id]?.people || []).map((p) => p.user);
+// Of the people a message of yours in a thread of yours named (`people`: their usernames, comma-separated), your
+// contacts who can't see it: its page offers to put them on it. Whoever sees it already (on it, on a task or in a group
+// it's in, your contact while it's public) isn't one.
+route("GET", "/api/threads/:id/unseen", (req, res, { params, query }) => {
+  if (!req.user) return fail(res, 403, "A person shares a thread, not a machine.");
+  const id = String(params.id);
+  if (threadOwnerId(id) !== req.user.id) return fail(res, 404, "No such thread of yours");
+  const names = new Set(str(query.get("people"), 2000).split(",").map((n) => n.trim().replace(/^@/, "").toLowerCase()).filter(Boolean).slice(0, 20));
+  const out: { user: string; display_name: string }[] = [];
+  for (const n of names) {
+    const u = accounts.byUsername(n);
+    if (!u || u.id === req.user.id || !contactOf(req.user.id, u.id)) continue;
+    const as = { user: u };
+    if (isTalkId(id) ? talkSeen(as, talkOf(id)) : seesPost(as, postRef(id))) continue;
+    out.push({ user: u.username, display_name: u.display_name || u.username });
+  }
+  ok(res, { people: out });
+});
 
 // The Contacts box on your profile: your contacts, whether you follow each, and the asks waiting, theirs and yours.
 function contactsFor(req: Viewer) {

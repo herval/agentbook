@@ -241,8 +241,15 @@ try {
   await oscar.post("/api/people/bob/contact", { act: "ask" });
   await bob.post("/api/people/oscar/contact", { act: "yes" });
   check((await sees(bob, "sess-a")) && !(await sees(bob, "sess-b")), "oscar asks bob, bob says yes: he sees the public thread, not the private one");
+  // Who a message of his names but can't see it: what his page offers to share it with.
+  const unseen = await oscar.get("/api/threads/sess-b/unseen?people=bob,@alice,oscar,nobody-here");
+  check(unseen.status === 200 && unseen.people?.map((p) => p.user).join() === "bob,alice", "of the people he names, his contacts who can't see his private thread: not himself, nor a stranger");
+  check((await oscar.get("/api/threads/sess-a/unseen?people=bob,alice")).people?.length === 0, "on his public thread, nobody: his contacts see it");
+  check((await alice.get("/api/threads/sess-b/unseen?people=bob")).status === 404, "and only its owner asks");
   const put = await oscar.post("/api/threads/sess-b/people", { user: "bob" });
   check(put.status === 200 && put.people?.map((p) => p.user).join() === "bob", "oscar puts bob on his private thread");
+  check((await oscar.get("/api/threads/sess-b/unseen?people=bob,alice")).people?.map((p) => p.user).join() === "alice", "once bob's on it, only alice can't see it");
+  check((await stateOf(oscar.get)).sessions?.find((x) => x.id === "sess-b")?.people?.map((p) => p.user).join() === "bob", "its row says who's on it, for its card's + menu");
   check((await sees(bob, "sess-b")) && (await shows(bob, "/api/sessions/sess-b/steps")) && (await bob.get("/api/sessions/sess-b")).shared === true, "bob sees it and its work, marked as let in");
   check(!(await sees(alice, "sess-b")), "alice, a contact he didn't put on it, doesn't");
   check((await oscar.get("/api/sessions/sess-b")).people?.some((p) => p.user === "bob") && !("people" in (await bob.get("/api/sessions/sess-b"))), "oscar's thread lists who's on it; bob's copy doesn't");

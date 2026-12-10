@@ -16,12 +16,12 @@ import { useShallow } from "zustand/react/shallow";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, NoteRow, PageRow, TaskRow, Thread, WorkspaceRow } from "../../lib/types.ts";
 import { ago, groupStyle, hueVars, pageStyle, plural } from "../../lib/format.ts";
-import { Avatar, ThingFace } from "../Avatar.tsx";
+import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { MachineChip, StatusChip, WhereChip } from "../Chips.tsx";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
-import { ThreadCorner } from "../Visibility.tsx";
+import { ThreadCorner, contactsOf, putPerson } from "../Visibility.tsx";
 import { LoopChip } from "./Loops.tsx";
 import type { BranchWip } from "./parts.ts";
 import { prMeta, wipHref, wipOfPost, wipWhy } from "../worktrees/wips.ts";
@@ -303,11 +303,11 @@ export async function putIn(s: Thread, kind: string, to: string | null) {
   if (r?.ok) toast(to ? `${s.label} is on ${p?.title || "the page"}${was ? `, off ${was.title}` : ""}. It's one of the page's threads, and hears about it with its next message.` : `${s.label} is off ${was?.title}.`, undo);
 }
 
-// + on a card: one menu of your open tasks, your groups and your pages (yours, and the ones you help keep), with a tick
-// on what it's in. A thread is on any number of tasks, so a task's row adds it to that one too; a group's or a page's
-// moves it out of the one of that kind it's in. A ticked row takes it out. New task makes one with it on it, and New
-// group one with it in, each named after what you typed (a new task, after the thread's title when you typed
-// nothing).
+// + on a card: one menu of your open tasks, your groups, your pages (yours, and the ones you help keep) and your
+// contacts, with a tick on what it's in and who's on it. A thread is on any number of tasks, so a task's row adds it to
+// that one too; a group's or a page's moves it out of the one of that kind it's in; a contact's puts them on it, to see
+// it while it's private. A ticked row takes it out, or them off. New task makes one with it on it, and New group one
+// with it in, each named after what you typed (a new task, after the thread's title when you typed nothing).
 const PUT_TASKS = 5;
 function putRows(s: Thread): MenuRow[] {
   const d = getApp().data;
@@ -320,6 +320,9 @@ function putRows(s: Thread): MenuRow[] {
   const later = rest.length > PUT_TASKS + 1 ? new Set(rest.slice(PUT_TASKS)) : new Set<TaskRow>();
   const groups = (d?.groups || []).filter((y) => !y.archived && groupIn(y));
   const pages = (d?.pages || []).filter((y) => !y.archived && (y.mine || y.can_edit));
+  // Your contacts, the ones on it first.
+  const sees = new Set((s.people || []).map((x) => x.user));
+  const people = contactsOf(getApp().people).sort((a, b) => Number(sees.has(b.username)) - Number(sees.has(a.username)));
   const rows = <Y extends { id: string }>(kind: string, list: Y[], cur: Y | null | undefined, name: (y: Y) => string, face: (y: Y) => React.ReactNode): MenuRow[] =>
     list.map((y) => ({ value: `${kind}|${y.id}`, text: name(y), face: face(y), on: y === cur, title: y === cur ? `${kind === "page" ? "Take it off" : "Take it out of"} ${name(y)}` : cur ? `Moves it out of ${name(cur)}` : "" }));
   return [
@@ -340,6 +343,12 @@ function putRows(s: Thread): MenuRow[] {
           )),
         ]
       : []),
+    ...(people.length
+      ? [
+          { divider: "Person" },
+          ...people.map((u) => ({ value: `person|${u.username}`, text: u.display_name || u.username, note: `@${u.username}`, face: <PersonAvatar who={u.username} size="av--xs" />, on: sees.has(u.username), title: sees.has(u.username) ? `Take @${u.username} off it` : `Share it with @${u.username}: they see it while it's private` })),
+        ]
+      : []),
     { divider: "" },
     { value: "~new-task", text: "New task…", face: <Icon name="plus" />, make: "New task", of: "task", title: `A task named after what you type, or “${s.title || s.label}”, with this thread on it` },
     { value: "~new-group", text: "New group…", face: <Icon name="plus" />, make: "New group", of: "group" },
@@ -350,12 +359,14 @@ async function putPick(s: Thread, v: string) {
   if (v.startsWith("~new-task")) return putNewTask(s, v.slice(10));
   const [kind, to] = v.split("|");
   if (kind === "task") return putTask(s, to, !threadTasks(s).some((t) => t.id === to));
+  if (kind === "person") return void putPerson(s.id, to, !!s.people?.some((x) => x.user === to));
   const cur = kind === "group" ? s.group : s.page;
   await putIn(s, kind, to === cur ? null : to);
 }
 
-// In a card's head, the tasks a thread of yours is on, the page it's on and the group it's in, each a chip with × over
-// its end (while you point at it) that takes it out; then + (putMenu), which puts it in one.
+// In a card's head, the tasks a thread of yours is on, the page it's on, the group it's in and the people you shared it
+// with, each a chip with × over its end (while you point at it) that takes it out, or them off; then + (putMenu), which
+// puts it in one, or someone on it.
 // Someone else's: its page and group, as chips.
 export function PutChips({ thread: s }: { thread: Thread }) {
   const mine = s.mine !== false && !s.talk;
@@ -392,6 +403,16 @@ export function PutChips({ thread: s }: { thread: Thread }) {
           {out(`Take it out of ${g.name}`, () => putIn(s, "group", null))}
         </span>
       )}
+      {mine &&
+        (s.people || []).map((u) => (
+          <span className="put-in put-in--person" key={u.user}>
+            <a className="chip chip--person" href={personHref(u.user)} title={`Shared with @${u.user}: they see it while it's private`}>
+              <PersonAvatar who={u.user} size="av--xs" />
+              <span>{u.display_name}</span>
+            </a>
+            {out(`Take @${u.user} off it`, () => void putPerson(s.id, u.user, true))}
+          </span>
+        ))}
       {mine && <PutMenu thread={s} />}
     </>
   );
@@ -402,10 +423,11 @@ function PutMenu({ thread: s }: { thread: Thread }) {
   const tasks = useApp((st) => st.data?.tasks);
   const groups = useApp((st) => st.data?.groups);
   const pages = useApp((st) => st.data?.pages);
-  const rows = useMemo(() => putRows(s), [s, tasks, groups, pages]);
+  const people = useApp((st) => st.people);
+  const rows = useMemo(() => putRows(s), [s, tasks, groups, pages, people]);
   return (
     <>
-      <MenuPick id={`put:${s.id}`} label="Task, group or page" title="Add it to a task, a group or a page" face={<Icon name="plus" />} rows={rows} none find what="task, group or page" btnClass="put-add" menuClass="put-menu" unpick onPick={(v) => putPick(s, v)} />
+      <MenuPick id={`put:${s.id}`} label="Task, group, page or person" title="Add it to a task, a group or a page, or share it with someone" face={<Icon name="plus" />} rows={rows} none find what="task, group, page or person" btnClass="put-add" menuClass="put-menu" unpick onPick={(v) => putPick(s, v)} />
     </>
   );
 }
