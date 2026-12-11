@@ -504,6 +504,8 @@ route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
   if (!q || !isOwner(req, r.D)) return fail(res, 404, "No such question");
   if (q.answered) return fail(res, 409, "Already answered");
   if (q.routine) return answerRoutineQuestion(req, res, r.D, q, b);
+  // A key an agent asked for goes into your Vault from its card (vault.ts's /secret), never into an answer.
+  if (q.kind === "secret" && !b.skip) return fail(res, 400, "A key goes into your Vault from its card, never into an answer.");
   if (req.user && q.post) commit({ t: "thread.read", user: req.user.id, post: relay.idOf(r.D, q.post) });
   // Allow + Auto (`mode`): allowed, and its thread switched to that mode; not to Full access, which needs its own pick.
   const mode = !b.skip && b.value === "allow" && q.kind === "permission" && isMode(b.mode) && b.mode !== "full" ? b.mode : null;

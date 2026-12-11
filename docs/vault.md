@@ -1,6 +1,6 @@
 # Vault
 
-**Settings › Vault** keeps the keys your agents use by name: API keys, tokens, a database URL. You type a value once and it's never shown again, on the page or to an agent. An agent runs a command with the key in that command's environment, and what the command prints has the key masked. The design, with what's still to come (narrowing a key to some agents or workspaces, spokes, Ask first, keys an agent asks you for on Needs you), is [design/vault.md](../design/vault.md).
+**Settings › Vault** keeps the keys your agents use by name: API keys, tokens, a database URL. You type a value once and it's never shown again, on the page or to an agent. An agent runs a command with the key in that command's environment, and what the command prints has the key masked. The design, with what's still to come (narrowing a key to some agents or workspaces, spokes, Ask first), is [design/vault.md](../design/vault.md).
 
 ## Adding keys
 
@@ -18,6 +18,21 @@ some-command | ~/.agentbook/bin/agentbook-cli vault mask
 ```
 
 agentbook-cli writes that `bin/agentbook-cli` in its data folder as it starts, since agents' shells don't have it on their PATH. `vault run` asks agentbook-cli's daemon for the keys, with the machine's key (`cli/local.key`), so another person's process on a shared machine gets nothing. The daemon asks the server for the thread the command runs in, and holds what it got in memory for 5 minutes, never on disk; a key replaced or removed on the page reaches it within seconds. The command gets the keys in its environment, and `vault run` masks each value in what it prints, on stdout and stderr, as `[redacted: OPENAI_API_KEY]`: as it is, split across two writes, in base64 (a `Basic` header's too), URL-encoded and JSON-escaped. Values under 8 characters aren't masked. Its exit code is the command's own; 125 is `vault run`'s, when it can't run it (a key that isn't there says so).
+
+### In Claude Code
+
+Claude Code's hooks know the Vault too. A Bash command that uses a key as a variable (`curl -H "Authorization: Bearer $OPENAI_API_KEY" …`) would run without it, since keys aren't in the agent's shell:
+
+- In **Full access**, agentbook runs it with the keys: the command, as written, in a subshell of the agent's shell, with the keys exported there and what it prints masked. Its exit code and a `cd` in it carry on as they would have. The keys come from `vault env`, which answers only a one-time id the hook asked for, once, within a minute, so it isn't a way to print them.
+- In **Ask**, **Auto** and **Plan**, the command is stopped, and the agent hears the `vault run` to run instead. Claude Code checks its permission rules against the command a hook rewrote, so a rewrite would ask you about every such command, showing agentbook's wrapper rather than the command, and Auto mode may refuse it.
+
+Writing a key's name isn't a use (`grep -r OPENAI_API_KEY src` runs as it is), and nor is a command through `vault run` already. The hook starts only for a command with one of those variables in it: agentbook-cli keeps the Vault's names, never a value, in `cli/vault-names` for its shell gate to look for.
+
+**Read** of a file that holds a key handed out on this machine since agentbook-cli started (a `.env`, a config) is refused, naming the key, since reading it would put the key in the agent's context; the agent hears to use it by name.
+
+### Keys an agent asks you for
+
+An agent that needs a key you haven't added asks with `ab_ask`, kind `secret`, by the name it'll use (`RESEND_API_KEY`), saying where you get it. Its card on Needs you has a box for the value and **Save to Vault**: the value goes into your Vault under that name, with a note saying which agent asked and why, and the question is answered with only "Saved in your Vault as RESEND_API_KEY." The agent hears that and how to use it. A value never goes into the question or the thread: the plain answer refuses one, and so does the machine. Asking for a name you have already asks nothing, and the agent hears to use it; one you added since it asked is replaced only when you say so (**Replace it**).
 
 The values agentbook-cli handed out are masked in everything it sends its server too (messages, steps, diffs), whatever their shape, even on a machine whose gate turns redaction off, so nobody you share a thread with sees one.
 

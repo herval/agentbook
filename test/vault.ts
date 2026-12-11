@@ -16,7 +16,8 @@ import type { Json } from "./harness-types.ts";
 import { createSecrets, newKey } from "../server/secrets.ts";
 import { learnHanded, maskHandedDeep, redactDeep } from "../plugin/cli/redact.ts";
 import { formsOf } from "../plugin/cli/vault-mask.ts";
-import { hintOf, nameError, parseEnv } from "../plugin/shared/vault.ts";
+import { hintOf, keyRefs, nameError, parseEnv, runsVault } from "../plugin/shared/vault.ts";
+import { describe } from "../plugin/lib/common.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(TEST, "..", "plugin", "cli", "main.mjs");
@@ -46,6 +47,8 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
 // Values with no shape redact.ts would know: only Vault knows they're keys.
 const V1 = "Zq9vLx2Pw7Rt4Ny8Kd3MhB6c";
 const V2 = "Hs5Wm1Qe8Ua3Jf7Gp0Tz4Yd";
+const V3 = "Rk2Xn6Bv9Lc4Ws1Dq8Fm3Pj";
+const V4 = "Ty7Gh2Mn5Qz8Wv3Ka6Lp9Xc";
 const MARK = "[redacted: OPENAI_API_KEY]";
 
 // ---------- what needs no server ----------
@@ -58,6 +61,10 @@ check(hintOf(["sk", "live", "51HxYzAbCdEfGhIjKlMnOpa9F2"].join("_")) === "sk_liv
 const env = parseEnv('# c\nexport A_KEY=abc123xyz # note\nB="line1\\nline2"\nC=\'raw $x\'\nlower=1\n');
 check(env.keys.length === 3 && env.keys[1].value === "line1\nline2" && env.keys[2].value === "raw $x" && env.notes.length === 1, "a .env reads as keys: export, quotes, escapes and comments, a name it can't take said");
 check(formsOf("short").length === 0, "a value under 8 characters isn't masked");
+check(keyRefs('curl -H "Bearer $OPENAI_API_KEY" ${STRIPE_KEY:-x}; grep -r RESEND_KEY src', ["OPENAI_API_KEY", "STRIPE_KEY", "RESEND_KEY"]).join() === "OPENAI_API_KEY,STRIPE_KEY", "a command uses a key as $NAME or ${NAME…}, and only writing its name isn't a use");
+check(runsVault("~/.agentbook/bin/agentbook-cli vault run A -- sh") && !runsVault("echo vaulted"), "a command through vault run is told apart");
+const heard = describe({ type: "answer", key: "vault:RESEND_API_KEY", question: "Your Resend key?", value: "Saved in your Vault as RESEND_API_KEY." } as never);
+check(heard.includes("Saved in your Vault as RESEND_API_KEY.") && heard.includes("vault run RESEND_API_KEY"), `a key it asked for, answered, tells the agent how to use it (${heard.slice(0, 120)})`);
 learnHanded("OPENAI_API_KEY", V1);
 const up = redactDeep({ text: `my key is ${V1} ok`, lines: [{ lines: [` x = "${V1}"`] }] });
 check(!JSON.stringify(up).includes(V1) && JSON.stringify(up).includes("[redacted: OPENAI"), "a value handed out is redacted from what goes up, though nothing about it looks like a key");
@@ -86,6 +93,30 @@ const vault = (args: string[], { input, bin = CLI }: { input?: string; bin?: str
   return { out: r.stdout || "", err: r.stderr || "", code: r.status };
 };
 const node = (js: string) => ["--", process.execPath, "-e", js];
+// Claude Code's PreToolUse hook, as it runs from a typed-into session, and as hooks.json starts it (its shell gate).
+const PLUGIN = path.resolve(TEST, "..", "plugin");
+const hookEnv = { ...envOf, AGENTBOOK_PID: PID, CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_PLUGIN_ROOT: PLUGIN };
+const hookIn = (input: Json) => JSON.stringify({ hook_event_name: "PreToolUse", session_id: "sess-vault", cwd: shop, permission_mode: "default", ...input });
+const hook = (input: Json) => {
+  const r = spawnSync(process.execPath, [path.join(PLUGIN, "hooks", "hook.mjs"), "PreToolUse"], { env: hookEnv, input: hookIn(input), encoding: "utf8", timeout: 20000 });
+  let out: Json = null;
+  try {
+    out = JSON.parse(r.stdout);
+  } catch {}
+  return { out, raw: r.stdout || "", err: r.stderr || "" };
+};
+const gates = JSON.parse(fs.readFileSync(path.join(PLUGIN, "hooks", "hooks.json"), "utf8")).hooks.PreToolUse;
+const gated = (matcher: string, input: Json, sh = "/bin/sh") => {
+  const t = Date.now();
+  const r = spawnSync(sh, ["-c", gates.find((g: Json) => g.matcher === matcher).hooks[0].command], { env: hookEnv, input: hookIn(input), encoding: "utf8", timeout: 20000 });
+  return { raw: r.stdout || "", ms: Date.now() - t };
+};
+// A command Claude Code runs, as its Bash tool does: in the agent's shell, from its folder, then where it ended and how.
+const shellRun = (sh: string, command: string) => {
+  const r = spawnSync(sh, ["-c", `${command}\necho "rc=$? pwd=$PWD"`], { cwd: shop, env: { ...envOf, AGENTBOOK_PID: PID }, encoding: "utf8", timeout: 20000 });
+  return (r.stdout || "") + (r.stderr || "");
+};
+const readDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-vault-read-"));
 const tool = (name: string) => req("POST", `/api/mcp?proc=${PROC}`, { body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } } });
 
 try {
@@ -153,6 +184,76 @@ try {
   const after = await me.get("/api/vault");
   check(after.keys.find((k: Json) => k.name === "OPENAI_API_KEY")?.last?.agent === "Claude", "and the key's row says who used it last");
 
+  // ---------- Claude Code's Bash and Read (step 2) ----------
+  const namesFile = path.join(HOME, "cli", "vault-names");
+  const named = await until(() => fs.existsSync(namesFile) && fs.readFileSync(namesFile, "utf8").includes("OPENAI_API_KEY"), 10000);
+  check(named && !fs.readFileSync(namesFile, "utf8").includes(V1), "the machine keeps the Vault's names (never a value) where the hooks look before they start");
+  check(fs.existsSync(path.join(HOME, "cli", "vault-handed")), "and that a key's been handed out here");
+  const plain = gated("Bash", { tool_name: "Bash", tool_input: { command: "ls -la && grep -r OPENAI_API_KEY src" } });
+  check(plain.raw === "" && plain.ms < 1000, `a command without a key's variable doesn't start the hook (${plain.ms} ms)`);
+  const command = `cd ${JSON.stringify(HOME)} && echo "key=$OPENAI_API_KEY" && echo "err=\${OPENAI_API_KEY}" >&2; exit 4`;
+  const asked = gated("Bash", { tool_name: "Bash", tool_input: { command, description: "Print it" } }).raw;
+  const refusal = JSON.parse(asked || "{}").hookSpecificOutput;
+  check(refusal?.permissionDecision === "deny" && refusal.permissionDecisionReason.includes("vault run OPENAI_API_KEY -- bash -c ") && !asked.includes(V1), `outside Full access, a command using $OPENAI_API_KEY is stopped, and the agent told the vault run to use (${refusal?.permissionDecisionReason?.slice(0, 140)})`);
+  if (fs.existsSync("/bin/zsh")) {
+    const inZsh = JSON.parse(gated("Bash", { tool_name: "Bash", tool_input: { command } }, "/bin/zsh").raw || "{}").hookSpecificOutput;
+    check(inZsh?.permissionDecision === "deny" && gated("Bash", { tool_name: "Bash", tool_input: { command: "ls" } }, "/bin/zsh").raw === "", "the gate works the same when zsh runs it");
+  }
+  const via = hook({ tool_name: "Bash", tool_input: { command: `${path.join(HOME, "bin", "agentbook-cli")} vault run OPENAI_API_KEY -- sh -c 'echo $OPENAI_API_KEY'` } });
+  check(via.raw === "", "a command already through vault run goes as it is");
+  for (const sh of ["/bin/bash", "/bin/zsh"].filter((s) => fs.existsSync(s))) {
+    const full = hook({ tool_name: "Bash", permission_mode: "bypassPermissions", tool_input: { command, description: "Print it", timeout: 60000 } }).out?.hookSpecificOutput;
+    const input = full?.updatedInput;
+    check(input?.description === "Print it" && input?.timeout === 60000 && !full?.permissionDecision && input?.command?.includes(command), `in Full access it's rewritten, the tool's other fields kept (${sh})`);
+    const ran = shellRun(sh, input?.command || "false");
+    check(ran.includes(`key=${MARK}`) && ran.includes(`err=${MARK}`) && !ran.includes(V1), `and runs with the key, what it prints masked, stdout and stderr (${sh}: ${ran.trim().replace(/\n/g, " | ").slice(0, 160)})`);
+    check(ran.includes(`rc=4 pwd=${HOME}`), `its exit code kept, and its cd carried on (${sh}: ${ran.match(/rc=.*/)?.[0]})`);
+    const again = shellRun(sh, input?.command || "false");
+    check(again.includes("rc=125") && !again.includes("key="), `its one-time id works once: run again, nothing runs (${sh}: ${again.trim().replace(/\n/g, " | ").slice(0, 140)})`);
+  }
+  const bareEnv = vault(["env"]);
+  const guessed = vault(["env", "--once", "not-one-the-hook-asked-for"]);
+  check(bareEnv.code === 125 && guessed.code === 125 && !bareEnv.out && !guessed.out, `vault env prints nothing without the hook's one-time id (${guessed.err.trim().slice(0, 100)})`);
+  const dotenv = path.join(readDir, ".env.local");
+  fs.writeFileSync(dotenv, `OPENAI_API_KEY=${V1}\n`);
+  fs.writeFileSync(path.join(readDir, "notes.md"), "nothing here\n");
+  const read = JSON.parse(gated("Read", { tool_name: "Read", tool_input: { file_path: dotenv } }).raw || "{}").hookSpecificOutput;
+  check(read?.permissionDecision === "deny" && read.permissionDecisionReason.includes("OPENAI_API_KEY") && !read.permissionDecisionReason.includes(V1), `Read of a file that holds a key handed out here is refused, naming it (${read?.permissionDecisionReason?.slice(0, 120)})`);
+  check(gated("Read", { tool_name: "Read", tool_input: { file_path: path.join(readDir, "notes.md") } }).raw === "", "and a file without one is read");
+
+  // ---------- a key an agent asks for (ab_ask, kind "secret") ----------
+  const ask = async (args: Json) => (await req("POST", `/api/mcp?proc=${PROC}`, { body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ab_ask", arguments: args } } })).result?.content?.[0]?.text || "";
+  const openSecret = () =>
+    until(async () => {
+      const side = await me.get("/api/q/side");
+      return (side.order?.question || []).map((k: string) => side.records[k]).find((q: Json) => q?.kind === "secret" && !q.answered);
+    });
+  const hadIt = await ask({ question: "Your OpenAI key?", kind: "secret", name: "OPENAI_API_KEY" });
+  check(/already/.test(hadIt) && hadIt.includes("vault run OPENAI_API_KEY") && !(await me.get("/api/q/side")).raw.includes('"kind":"secret"'), `asking for a key they have already asks nothing, and says how to use it (${hadIt.slice(0, 100)})`);
+  const askedText = await ask({ question: "Your Resend key, for the welcome email?", kind: "secret", name: "RESEND_API_KEY", detail: "resend.com › API Keys, sending access" });
+  check(/Asked for RESEND_API_KEY/.test(askedText) && askedText.includes("vault run RESEND_API_KEY"), `ab_ask asks for a key by name (${askedText.slice(0, 100)})`);
+  const card = await openSecret();
+  check(card?.key === "vault:RESEND_API_KEY" && card.title.includes("Resend"), "and it's a card on Needs you, with the name");
+  check((await me.post(`/api/questions/${card.id}/answer`, { value: V3 })).status === 400, "a value through the plain answer is refused: it'd go into the question");
+  const saved = await me.post(`/api/questions/${card.id}/secret`, { value: V3 });
+  check(saved.status === 200 && !saved.raw.includes(V3), `the card saves it to the Vault (${saved.status} ${saved.raw.slice(0, 80)})`);
+  const withIt = await me.get("/api/vault");
+  const resend = withIt.keys.find((k: Json) => k.name === "RESEND_API_KEY");
+  check(!!resend && /asked for it/.test(resend.note) && resend.note.includes("Resend") && !withIt.raw.includes(V3), `under the name asked for, with a note saying who asked and why (${resend?.note})`);
+  const answered = await until(async () => {
+    const t = await me.get(`/api/sessions/${encodeURIComponent(thread)}`);
+    return t.raw.includes("Saved in your Vault as RESEND_API_KEY") ? t.raw : null;
+  });
+  check(!!answered && !answered.includes(V3), "the question is answered with where it went, never the value");
+  const useIt = vault(["run", "RESEND_API_KEY", ...node(`process.exit(process.env.RESEND_API_KEY === ${JSON.stringify(V3)} ? 0 : 3)`)]);
+  check(useIt.code === 0, "and the agent's command has it");
+  await ask({ question: "A webhook secret?", kind: "secret", name: "HOOK_SECRET" });
+  const card2 = await openSecret();
+  await me.post("/api/vault", { name: "HOOK_SECRET", value: V4 });
+  const clash = await me.post(`/api/questions/${card2.id}/secret`, { value: V3 });
+  check(clash.status === 409 && clash.code === "exists", "a name they've added since is replaced only when they say so");
+  check((await me.post(`/api/questions/${card2.id}/secret`, { value: V3, replace: true })).status === 200, "and Replace it does");
+
   // ---------- replaced, removed ----------
   check((await me.post(`/api/vault/${key.id}/replace`, { value: V2 })).status === 200, "the key is replaced");
   const fresh = await until(() => vault(["run", "OPENAI_API_KEY", ...node(`process.exit(process.env.OPENAI_API_KEY === ${JSON.stringify(V2)} ? 0 : 3)`)]).code === 0, 10000);
@@ -167,7 +268,7 @@ try {
   (function walk(d: string) {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) e.isDirectory() ? walk(path.join(d, e.name)) : files.push(path.join(d, e.name));
   })(HOME);
-  const holding = files.filter((f) => fs.readFileSync(f).includes(V1) || fs.readFileSync(f).includes(V2));
+  const holding = files.filter((f) => [V1, V2, V3, V4].some((v) => fs.readFileSync(f).includes(v)));
   check(!holding.length, `no file in the data folder holds a value, the database and its log included (${holding.map((f) => path.relative(HOME, f)).join(", ")})`);
 
   // ---------- what goes up ----------
@@ -181,6 +282,7 @@ try {
   check(!!seen && !seen.includes(V2) && seen.includes("[redacted: OPENAI_API_KEY]"), `a value handed out reaches the page as its mark (${(seen || "").match(/Use .{0,50}/)?.[0]})`);
 } finally {
   server.kill();
+  fs.rmSync(readDir, { recursive: true, force: true });
 }
 if (failures) {
   console.log(`\n${failures} failed`);

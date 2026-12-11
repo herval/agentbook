@@ -1,6 +1,6 @@
 # Vault
 
-Proposed 2026-12-10; step 1 built the same day (As built, at the end). Builds on how connectors keep their keys (server/secrets.ts, server/hub-connectors.ts), on the
+Proposed 2026-12-10; steps 1 and 2 built the same day (As built, at the end). Builds on how connectors keep their keys (server/secrets.ts, server/hub-connectors.ts), on the
 GitHub sign-in that git and gh get on a cloud machine (plugin/cli/git-credential.ts), and on design/hubs-and-spokes.md.
 
 ## The problem
@@ -261,3 +261,40 @@ key, for when it's built):
   Replace reaching the machine, Remove, no value on disk, and a shapeless value redacted on the way up).
 - **Not yet tested end to end:** a spoke and a cloud machine being refused (the code paths are there; the test has
   one machine, its page's own).
+
+Step 2, the same day, with one change from the proposal:
+
+- **Rewriting only in Full access.** Claude Code checks its permission rules against the input a PreToolUse hook
+  returns, not what Claude wrote, and Auto mode may deny a call a hook changed without deciding it. So rewriting
+  every `$OPENAI_API_KEY` command would ask about each one in Ask mode, showing agentbook's wrapper, and risk refusals
+  in Auto. The hook (`vaultGate` in `plugin/hooks/hook.ts`) rewrites only when `permission_mode` is
+  `bypassPermissions`; in every other mode it denies the command, and the reason tells the agent the exact
+  `vault run … -- bash -c '<its command>'` to run, which reads as what it is when it's asked about.
+- **What counts as using a key:** `$NAME` or `${NAME…}` for a name in the Vault (`keyRefs`), and not a command through
+  `vault run|mask|env` already. hooks.json's shell gate starts node only when the command has one of those in it
+  (`grep -F` over `cli/vault-names`, which the daemon writes as `$NAME` and `${NAME` lines, names only, at its first
+  prefs and whenever the Vault's stamp changes): about 10 ms for any other command, against ~80 ms for a hook
+  process. The gates use no glob or word splitting, so they run the same in sh, bash and zsh.
+- **The rewrite** (`vaultShell` in `plugin/shared/vault.ts`): the command as written, in a subshell of the agent's
+  shell (its aliases and functions, `exit` meaning what it meant), exports from `vault env --once ID` eval'd there,
+  stdout and stderr through `vault mask NAMES`, and an EXIT trap that keeps the exit code and `$PWD`, so the agent's
+  shell `cd`s there and exits with that code. The id is minted by the daemon (`/api/local/vault/once`) for those names
+  and that thread, single-use, for a minute: `vault env` without it prints nothing, so it isn't a `vault get`.
+  Tested in bash and zsh.
+- **Read** is refused for a file that holds a value handed out on that machine since agentbook-cli started
+  (`/api/local/vault/scan`, `handedIn` in redact.ts, files up to 1 MB), not every value in the Vault, which the machine
+  doesn't have. The gate starts node only once something's been handed out (`cli/vault-handed`, cleared at start).
+- **`ab_ask` kind `secret`** with `name`: the daemon makes the question (key `vault:NAME`) only when the server
+  answers `vault/list`, so an older server, whose page would show a plain text box, never gets one; a name already
+  there makes no question. The card (`SecretAsk` in `web/components/post/Ask.tsx`) posts to
+  `/api/questions/:id/secret`, which keeps the value in the Vault as the answer goes to the machine (so a passkey's
+  428 and resend doesn't keep it twice) and sends `post.answer` with only `saved: NAME`. The plain `/answer` refuses a
+  value for one, and so does the machine's `post.answer`. A name added since the question was asked is replaced only
+  with **Replace it**. The note says which agent asked, on which machine, and the question. "Who gets it" isn't on the
+  card: reach is still every agent on your hubs, until step 3.
+- **Docs and tests.** docs/vault.md (In Claude Code, Keys an agent asks you for); `test/vault.ts` adds the names file
+  with no value, the gate not starting for other commands, the deny and its `vault run`, the rewrite in bash and zsh
+  (masked on stdout and stderr, exit code and `cd` kept, the id working once), `vault env` refused without one, Read
+  refused on a file holding a handed-out key and not on another, and the secret ask: a name there already, the card,
+  the plain answer refused, the value saved with its note and nowhere in the thread, the agent's command getting it,
+  and Replace it. The rewrite as Claude Code itself runs it, in a live Full access session, isn't tested.

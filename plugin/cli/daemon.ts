@@ -91,8 +91,8 @@ import { accept as acceptWs, refuse as refuseWs } from "../shared/ws.ts";
 import { AUTH_HEADER, AUTH_WINDOW_MS, PROOF_HEADER, checkRequest, proofOf } from "../shared/local-auth.ts";
 import type { Bytes } from "./uplink.ts";
 import { BLOB_MAX, mbOf } from "../shared/blob-size.ts";
-import { learnHanded, maskHandedDeep, redact, redactDeep, secretFile, secretFileRefusal } from "./redact.ts";
-import { nameError } from "../shared/vault.ts";
+import { handedIn, learnHanded, maskHandedDeep, redact, redactDeep, secretFile, secretFileRefusal } from "./redact.ts";
+import { nameError, savedAnswer, secretKey, secretName } from "../shared/vault.ts";
 import { writeVaultCli } from "./vault.ts";
 import * as leftRunning from "./left-running.ts";
 import { createDetached } from "./detached.ts";
@@ -108,7 +108,7 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 // The routes this machine's sessions use, on loopback: the hooks, the MCP bridge, question long-polls, and
 // agentbook-cli's own commands. Everything else is the page's, on the server.
-const SESSION_ROUTES = [/^\/api\/health$/, /^\/api\/show$/, /^\/api\/hello$/, /^\/api\/procs\//, /^\/api\/mcp$/, /^\/api\/gate(\/approve)?$/, /^\/api\/status$/, /^\/api\/local\/openclaw(\/pair)?$/, /^\/api\/local\/remote$/, /^\/api\/local\/acp(\/(add|install|configure|test))?$/, /^\/api\/local\/recovery-site$/, /^\/api\/local\/mesh\/unlink$/, /^\/api\/local\/fold$/, /^\/api\/local\/git-github$/, /^\/api\/local\/vault(\/list)?$/];
+const SESSION_ROUTES = [/^\/api\/health$/, /^\/api\/show$/, /^\/api\/hello$/, /^\/api\/procs\//, /^\/api\/mcp$/, /^\/api\/gate(\/approve)?$/, /^\/api\/status$/, /^\/api\/local\/openclaw(\/pair)?$/, /^\/api\/local\/remote$/, /^\/api\/local\/acp(\/(add|install|configure|test))?$/, /^\/api\/local\/recovery-site$/, /^\/api\/local\/mesh\/unlink$/, /^\/api\/local\/fold$/, /^\/api\/local\/git-github$/, /^\/api\/local\/vault(\/(list|once|scan))?$/];
 export const isSessionRoute = (method, pathname) => SESSION_ROUTES.some((re) => re.test(pathname)) || (method === "GET" && /^\/api\/questions\/[^/]+$/.test(pathname));
 
 // `machine`: this machine's name, as its server knows it.
@@ -1567,6 +1567,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!localKeyOk(req)) return fail(res, 403, "That takes this machine's key (cli/local.key).");
     if (!started) return fail(res, 409, NOT_LOGGED_IN, { code: "login" });
     const b = await readBody(req);
+    // `vault env`, for a command the hook rewrote: what it asked for, once.
+    const once = typeof b.once === "string" && b.once ? vaultOnce.get(b.once) : null;
+    if (b.once) {
+      vaultOnce.delete(String(b.once));
+      if (!once || once.until < Date.now()) return fail(res, 403, "That was for one command agentbook's hook rewrote, and it's been used or has run out. Use a key through `agentbook-cli vault run NAME -- COMMAND`.");
+      Object.assign(b, { names: once.names, proc: once.proc, command: once.command, how: "run" });
+    }
     const names: string[] = [...new Set<string>((Array.isArray(b.names) ? b.names : []).map((n) => String(n)))].slice(0, 50);
     const bad = names.map(nameError).find(Boolean);
     if (!names.length || bad) return fail(res, 400, bad || "Say which keys, by name.");
@@ -1588,6 +1595,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         if (typeof v !== "string" || !names.includes(n)) continue;
         vaultHeld.set(`${post || ""}|${n}`, { value: v, until: at + VAULT_HOLD_MS });
         learnHanded(n, v);
+        vaultHanded();
         values[n] = v;
       }
       missing = (Array.isArray(r.missing) ? r.missing : []).map(String).filter((n) => names.includes(n));
@@ -1595,6 +1603,59 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     log(`vault: ${Object.keys(values).join(", ") || "no key"} for ${post ? state.sessions[post].label || post : "a command outside a thread"}${missing.length ? `; none named ${missing.join(", ")}` : ""}`);
     ok(res, { values, missing });
   });
+  // A Bash command of Claude Code's that uses keys as variables, rewritten by the hook (hooks/hook.ts, in Full access):
+  // its `vault env` gets them with this id, once, within a minute. -> { once }
+  const vaultOnce = new Map<string, { proc: string; names: string[]; command: string; until: number }>();
+  route("POST", "/api/local/vault/once", async (req, res) => {
+    if (!localKeyOk(req)) return fail(res, 403, "That takes this machine's key (cli/local.key).");
+    const b = await readBody(req);
+    const names: string[] = [...new Set<string>((Array.isArray(b.names) ? b.names : []).map((n) => String(n)))].slice(0, 50);
+    const bad = names.map(nameError).find(Boolean);
+    if (!names.length || bad) return fail(res, 400, bad || "Say which keys, by name.");
+    const at = Date.now();
+    for (const [k, o] of vaultOnce) if (o.until < at) vaultOnce.delete(k);
+    const id = crypto.randomBytes(18).toString("base64url");
+    vaultOnce.set(id, { proc: str(b.proc, 200), names, command: str(b.command, 300), until: at + 60e3 });
+    ok(res, { once: id });
+  });
+  // Which of the keys handed out here a file holds (Claude Code's Read, refused on it: hooks/hook.ts). -> { names }
+  route("POST", "/api/local/vault/scan", async (req, res) => {
+    if (!localKeyOk(req)) return fail(res, 403, "That takes this machine's key (cli/local.key).");
+    const b = await readBody(req);
+    const file = typeof b.path === "string" ? b.path : "";
+    const st = path.isAbsolute(file) ? fs.statSync(file, { throwIfNoEntry: false }) : null;
+    if (!st?.isFile() || st.size > VAULT_SCAN_MAX) return ok(res, { names: [] });
+    let text = "";
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch {}
+    ok(res, { names: handedIn(text) });
+  });
+  // What the hooks look at before they start a process (hooks.json): the names in its person's Vault, as variables, while
+  // it has any (Bash runs the hook only for a command that has one in it), and whether a key's been handed out here
+  // since agentbook-cli started (Read runs it only then). Names only, never a value.
+  const VAULT_NAMES = path.join(CLI_HOME, "vault-names");
+  const VAULT_HANDED = path.join(CLI_HOME, "vault-handed");
+  const VAULT_SCAN_MAX = 1 << 20;
+  let vaultNamesFor: string | null = null; // the stamp VAULT_NAMES was written for
+  async function writeVaultNames(stamp: string) {
+    vaultNamesFor = stamp;
+    const r = stamp ? await ask("POST", "/vault/list", {}) : { keys: [] };
+    if (r.error || vaultNamesFor !== stamp) return;
+    const names = (Array.isArray(r.keys) ? r.keys : []).map((k) => String(k?.name || "")).filter((n) => !nameError(n));
+    try {
+      // As the gate's grep -F looks for them: `$NAME` and `${NAME` (hooks.json); hooks/hook.ts reads the names back.
+      if (names.length) fs.writeFileSync(VAULT_NAMES, names.flatMap((n) => [`$${n}`, `\${${n}`]).join("\n") + "\n");
+      else fs.rmSync(VAULT_NAMES, { force: true });
+    } catch (e) {
+      log(`vault: couldn't write ${VAULT_NAMES}: ${e.message}`);
+    }
+  }
+  function vaultHanded() {
+    try {
+      if (!fs.existsSync(VAULT_HANDED)) fs.writeFileSync(VAULT_HANDED, "");
+    } catch {}
+  }
   // The names (and notes) of the keys this machine's agents may use: never a value.
   route("POST", "/api/local/vault/list", async (req, res) => {
     if (!localKeyOk(req)) return fail(res, 403, "That takes this machine's key (cli/local.key).");
@@ -2121,6 +2182,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = postOf(res, params.proc);
     if (!post) return;
     if (!b.title) return fail(res, 400, "title is required");
+    // "secret": a key it needs, by the name it'll use it as (ab_ask): its card takes the value into the person's Vault,
+    // never into the question. Only where there's a Vault to keep it (the server says, as it lists the names), and
+    // not for one they have already: the agent hears that instead.
+    if (b.kind === "secret") {
+      const name = typeof b.name === "string" ? b.name.trim() : "";
+      const bad = nameError(name);
+      if (bad) return fail(res, 400, bad);
+      const v = await ask("POST", "/vault/list", {});
+      if (v.error || v.why) return fail(res, 409, `There's no Vault to ask for a key into from here: ${v.why || v.error}`);
+      if ((v.keys || []).some((k) => k?.name === name)) return ok(res, { exists: name, cli: vaultCliShown() });
+      const op = commit({ t: "question.ask", post, kind: "secret", title: str(b.title, 300), detail: str(b.detail, 1000), preview: "", options: [], default: null, until: null, key: secretKey(name), ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}) });
+      return ok(res, { id: op.qid, name, cli: vaultCliShown() });
+    }
     // "multi": a poll where you pick several (the answer is their labels, joined with ", ").
     const kinds = ["permission", "approve", "choice", "multi", "text", "file"];
     const kind = kinds.includes(b.kind) ? b.kind : b.options?.length ? "choice" : "text";
@@ -3391,13 +3465,18 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
 
   // Your answer to one of its questions: an option, words, a file, or skipping it.
-  commands["post.answer"] = async ({ post, qid, value = null, skip = false, archived = false, user = null, file = null, mode = null }, _c = null, from = {}) => {
+  commands["post.answer"] = async ({ post, qid, value = null, skip = false, archived = false, user = null, file = null, mode = null, saved = null }, _c = null, from = {}) => {
     const q = state.questions.find((x) => x.id === qid && x.post === post);
     if (!q) return no(404, "No such question");
     if (q.answered) return no(409, "Already answered");
     // Its thread was archived: closed unanswered, and its agent hears why, as a skip.
     if (archived) commit({ t: "question.answer", qid, value: null, by: "archived" });
     else if (skip) commit({ t: "question.answer", qid, value: null, by: "skipped" });
+    // A key it asked for: answered only with where it went (the server kept it in the Vault), never with a value.
+    else if (q.kind === "secret") {
+      if (!saved || saved !== secretName(q.key)) return no(400, "A key goes into your Vault from its card, never into an answer.");
+      commit({ t: "question.answer", qid, value: savedAnswer(saved), by: "human", user });
+    }
     else if (file) {
       const [fid] = await fetchFiles([file], q.post, { silent: true }, from);
       const f = state.files.find((x) => x.id === fid);
@@ -4934,6 +5013,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     retire();
     // agentbook-cli where agents' commands can run it by its path (`vault run`), as the brief and ab_vault name it.
     vaultCli = writeVaultCli(log);
+    // What was handed out went with the last start: Read has nothing to look for until a key's handed out again.
+    fs.rmSync(VAULT_HANDED, { force: true });
     // What its person picked from before, still coming in when it stopped.
     setTimeout(() => history.resume(), 5000).unref();
     // What main has now (or its newest release tag), once it's settled in. One following main asks again from then on.
@@ -5101,6 +5182,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       // Its person's Vault changed (a key added, replaced or removed): what was held goes, so the next command asks.
       const vaulted = next.vault !== (prefs.vault || "");
       if (vaulted) vaultHeld.clear();
+      // The hooks' list of names, as it is now: at the first poll, and whenever it changes.
+      if (vaulted || vaultNamesFor == null) writeVaultNames(next.vault).catch(() => {});
       const terminals = next.private_terminals !== !!prefs.private_terminals;
       const titles = next.agent_thread_titles !== !!prefs.agent_thread_titles;
       const git = next.git_github !== !!prefs.git_github;

@@ -18,6 +18,7 @@ import { modesOf, switchesHere } from "../thread/Switch.tsx";
 import { RetryButton, TurnRetryBox } from "../thread/TurnRetryBox.tsx";
 import { SubFrom } from "../thread/SubFrom.tsx";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
+import { secretName } from "../../../plugin/shared/vault.ts";
 
 // A bare URL in plain text, without the punctuation, emphasis or quote that ends it.
 const BARE_URL = /(^|[\s(*_~…<"'])(https?:\/\/[^\s<*"']*[^\s<.,;:!?)*_~"'])/g;
@@ -179,6 +180,8 @@ export function AskBlock({ q }: { q: Question }) {
         </div>
       </>
     );
+  } else if (q.kind === "secret") {
+    body = <SecretAsk q={q} />;
   } else if (q.kind === "file") {
     body = (
       <>
@@ -203,7 +206,7 @@ export function AskBlock({ q }: { q: Question }) {
       </>
     );
   }
-  const flag = q.kind === "permission" ? `Wants to use ${q.tool_name || "a tool"}` : "Asks you";
+  const flag = q.kind === "permission" ? `Wants to use ${q.tool_name || "a tool"}` : q.kind === "secret" ? "Asks you for a key" : "Asks you";
   return (
     <div className={`ask${sending ? " is-sending" : ""}`} data-ask={q.id}>
       <p className="ask-flag">
@@ -234,6 +237,46 @@ export function AskBlock({ q }: { q: Question }) {
       {/* Claude's questions take an answer of your own too, as its terminal prompt does. */}
       {q.other && (q.kind === "choice" || q.kind === "multi") && textForm(true)}
     </div>
+  );
+}
+
+// A key an agent asked for (ab_ask, kind "secret"): what you paste goes into your Vault under the name it asked for
+// (server/api/vault.ts's /secret), never into the question or the thread, and the agent hears only that it's there.
+// The box is read as it's sent and emptied; nothing keeps the value. One you have already, it asks before replacing.
+function SecretAsk({ q }: { q: Question }) {
+  const name = secretName(q.key);
+  const [state, setState] = useState<"" | "sending" | "exists">("");
+  const send = async (e: React.FormEvent<HTMLFormElement>, replace = false) => {
+    e.preventDefault();
+    const box = e.currentTarget.querySelector<HTMLInputElement>("input[type=password]");
+    const value = box?.value || "";
+    if (!value.trim() || state === "sending") return;
+    setState("sending");
+    const r = await post<{ code?: string }>(`/api/questions/${encodeURIComponent(q.id)}/secret`, { value, replace }, { quiet: true });
+    if (r.ok) {
+      if (box) box.value = "";
+      answerWaits(r);
+      return;
+    }
+    if (r.data.code === "exists") return setState("exists");
+    setState("");
+    toast(r.data.error || "That key wasn't saved.");
+  };
+  return (
+    <>
+      <Detail q={q} />
+      <form className="ask-form ask-secret" onSubmit={(e) => send(e, state === "exists")} autoComplete="off">
+        <label className="ask-secret-name">
+          <Icon name="lock" />
+          <code>{name}</code>
+        </label>
+        <input type="password" name="value" placeholder="Paste the key" aria-label={`The value of ${name}`} autoComplete="new-password" spellCheck={false} disabled={state === "sending"} onInput={() => state === "exists" && setState("")} />
+        <button className="btn btn--dark" type="submit" disabled={state === "sending"}>
+          {state === "sending" ? "Saving…" : state === "exists" ? "Replace it" : "Save to Vault"}
+        </button>
+      </form>
+      <p className="poll-note">{state === "exists" ? `You have ${name} in your Vault already: Replace it puts this one in its place.` : "It goes into your Vault, not this thread. The agent uses it by name and never sees it."}</p>
+    </>
   );
 }
 

@@ -104,7 +104,7 @@ export function fromServer(what, text, person = "the person") {
 function keysLine(keys: string[], cli: string | null, who: { name: string; their: string }) {
   const shown = keys.slice(0, 12).join(", ") + (keys.length > 12 ? `, and ${keys.length - 12} more (ab_vault lists them)` : "");
   const run = `${cli || "agentbook-cli"} vault run NAME [NAME…] -- command`;
-  return `Keys in ${who.their} Vault you can use: ${shown}. Run a command with them in its environment, and what it prints masked: \`${run}\` (\`-- sh -c '…"$NAME"…'\` when one goes in an argument). Never print, write or paste a key, and never ask ${who.name} to paste one into the thread: they add keys in agentbook's Settings › Vault.`;
+  return `Keys in ${who.their} Vault you can use: ${shown}. Run a command with them in its environment, and what it prints masked: \`${run}\` (\`-- sh -c '…"$NAME"…'\` when one goes in an argument). Never print, write or paste a key, and never ask ${who.name} to paste one into the thread: ask for one that isn't there with ab_ask, kind secret and its name, which puts it in their Vault.`;
 }
 export function contextText(f) {
   if (f.untrusted) f = { ...f, person: f.person && oneLine(f.person, 80), link: f.link && oneLine(f.link, 300) };

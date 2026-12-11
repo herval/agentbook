@@ -117,3 +117,48 @@ function closing(s: string, q: string): number {
   }
   return -1;
 }
+
+/* ---------- Claude Code's Bash and Read, with Vault (hooks/hook.ts, design/vault.md step 2) ---------- */
+
+// A word as the shell quotes it: as it is, between single quotes.
+export const shellQuote = (s: string): string => `'${String(s).replace(/'/g, `'\\''`)}'`;
+// Of these names, the ones a shell command uses as variables: `$NAME`, `${NAME}`, `${NAME:-…}`. A name only written
+// (`grep -r OPENAI_API_KEY src`) isn't a use.
+export function keyRefs(command: string, names: string[]): string[] {
+  const used = new Set<string>();
+  for (const m of String(command).matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)) used.add(m[1]);
+  return names.filter((n) => used.has(n));
+}
+// Whether a command goes through Vault already (`agentbook-cli vault run …`), so it's left as it is.
+export const runsVault = (command: string): boolean => /\bvault\s+(?:run|mask|env)\b/.test(command);
+// A Bash command rewritten to run with keys: in a subshell of the agent's own shell (its aliases and functions, as
+// Claude Code gives them), with the keys exported there by `vault env`, which only answers the one-time `once` the hook
+// asked for, what it prints, stdout and stderr, through `vault mask`, and then, in the agent's shell, its exit code and
+// the folder it ended in, which a trap in the subshell kept, so a `cd` carries on as it would have.
+export function vaultShell(command: string, names: string[], cli: string, once: string): string {
+  const c = shellQuote(cli);
+  return [
+    `__ab_f=$(mktemp "\${TMPDIR:-/tmp}/agentbook-vault.XXXXXX") || exit 125`,
+    `(`,
+    `trap '__ab_r=$?; printf "%s\\n%s\\n" "$__ab_r" "$PWD" >"$__ab_f"' EXIT`,
+    `__ab_e=$(${c} vault env --once ${shellQuote(once)}) || exit 125`,
+    `eval "$__ab_e"; unset __ab_e`,
+    command,
+    `) 2>&1 | ${c} vault mask ${names.join(" ")}`,
+    `{ IFS= read -r __ab_r; IFS= read -r __ab_d; } <"$__ab_f" 2>/dev/null; rm -f "$__ab_f"`,
+    `[ -n "$__ab_d" ] && cd "$__ab_d"`,
+    `(exit "\${__ab_r:-0}")`,
+  ].join("\n");
+}
+// A key's export, as `vault env` prints it for that subshell's eval.
+export const exportLine = (name: string, value: string): string => `export ${name}=${shellQuote(value)}`;
+
+/* ---------- a key an agent asks for (ab_ask, kind "secret") ---------- */
+
+// Its question's key: asking again for the same name replaces the open one, and the page reads the name from it.
+export const secretKey = (name: string): string => `vault:${name}`;
+export const secretName = (key: string | null | undefined): string => (typeof key === "string" && key.startsWith("vault:") ? key.slice(6) : "");
+// What the question says once it's answered, on the page and to the agent.
+export const savedAnswer = (name: string): string => `Saved in your Vault as ${name}.`;
+// How the agent uses it, as it hears the answer.
+export const savedHowTo = (name: string, cli: string): string => `It's never shown to you: use it by name, through \`${cli} vault run ${name} -- COMMAND\` (\`-- bash -c '…"$${name}"…'\` when it goes in an argument). Never print or write it.`;

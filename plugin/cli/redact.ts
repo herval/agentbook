@@ -34,6 +34,13 @@ export function learnHanded(name: string, value: string): void {
   while (handed.size > 200) handed.delete(handed.keys().next().value);
   handedForms = formsFor([...handed].map(([v, n]) => [n, v] as [string, string]));
 }
+// The names of the keys handed out here that a text holds, in any form: a file Claude Code's Read is refused on.
+export function handedIn(s: string): string[] {
+  if (!handedForms.length || !s) return [];
+  const found = new Set<string>();
+  for (const f of handedForms) if (s.includes(f.form)) found.add(f.mark.replace(/^\[redacted: |\]$/g, ""));
+  return [...found];
+}
 // A text with the values Vault handed out here replaced.
 export const maskHanded = (s: string, opts: { lines?: boolean } = {}): string => maskText(s, handedForms, opts);
 // The same at any depth, for what goes up from a machine that redacts nothing else (gate.json's `"redact": false`).

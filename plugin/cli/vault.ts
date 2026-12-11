@@ -5,7 +5,9 @@
 //   agentbook-cli vault mask [NAME…]                         stdin to stdout, masked: the thread's keys, or these
 //   agentbook-cli vault list                                 the names this machine's agents may use, and their notes
 //
-// There's no `vault get`: whatever prints a value hands it to the agent. The values come from agentbook-cli's daemon
+// There's no `vault get`: whatever prints a value hands it to the agent. `vault env --once ID` is the hook's (hooks/
+// hook.ts): it prints the exports for a Bash command Claude Code runs with keys, into that command's own subshell, and
+// only for the one-time id the hook asked the daemon for, so it isn't a way to print them either. The values come from agentbook-cli's daemon
 // (daemon.ts's /api/local/vault, with this machine's key), which asks the server for them for the thread this runs in
 // and holds them 5 minutes, in memory. What it can't stop (a command that changes a key and prints it, or sends it
 // somewhere) is on the Vault page and in the design.
@@ -15,7 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CODE_ROOT } from "../shared/bundle.ts";
 import { HOME } from "../shared/store.ts";
-import { NAME_RE, nameError } from "../shared/vault.ts";
+import { NAME_RE, exportLine, nameError } from "../shared/vault.ts";
 import { PORT, apiCall, identity } from "../lib/common.ts";
 import { Masker, formsFor } from "./vault-mask.ts";
 
@@ -125,6 +127,20 @@ async function mask(names: string[]): Promise<never> {
   process.exit(0);
 }
 
+// `vault env --once ID`: the exports of the keys the hook asked for, for its command's subshell to eval (shared/
+// vault.ts's vaultShell). Nothing without that id, which the daemon forgets as it answers.
+async function env(args: string[]): Promise<never> {
+  const i = args.indexOf("--once");
+  const once = i < 0 ? "" : String(args[i + 1] || "");
+  if (!once) fail("vault env is for agentbook's Claude Code hook. Use a key through `agentbook-cli vault run NAME -- COMMAND`.");
+  const r = await ask("", { once });
+  if (r.error) fail(r.error);
+  if (r.missing?.length) fail(`There's no key named ${r.missing.join(", ")} in your Vault any more.`);
+  const lines = Object.entries((r.values || {}) as Record<string, string>).filter(([n, v]) => NAME_RE.test(n) && typeof v === "string").map(([n, v]) => exportLine(n, v));
+  await new Promise<void>((done) => process.stdout.write(lines.length ? lines.join("\n") + "\n" : "", () => done()));
+  process.exit(0);
+}
+
 async function list(): Promise<string> {
   const r = await ask("/list", {});
   if (r.error) throw new Error(r.error);
@@ -146,6 +162,8 @@ export async function vaultCommand([sub, ...args]: string[]): Promise<string> {
       return run(args);
     case "mask":
       return mask(args);
+    case "env":
+      return env(args);
     case "list":
     case "ls":
       return list();

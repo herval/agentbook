@@ -30,6 +30,28 @@
         ]
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"$AGENTBOOK_HOME\"; [ -n \"$d\" ] || d=\"${AGENTBOOK_ROOT:-$HOME/.agentbook}\"; f=\"$d/cli/vault-names\"; [ -s \"$f\" ] || exit 0; i=$(cat); printf '%s' \"$i\" | grep -qFf \"$f\" || exit 0; printf '%s' \"$i\" | exec \"${CLAUDE_PLUGIN_ROOT}/lib/agentbook-node\" \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.mjs\" PreToolUse",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"$AGENTBOOK_HOME\"; [ -n \"$d\" ] || d=\"${AGENTBOOK_ROOT:-$HOME/.agentbook}\"; [ -e \"$d/cli/vault-handed\" ] || exit 0; exec \"${CLAUDE_PLUGIN_ROOT}/lib/agentbook-node\" \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.mjs\" PreToolUse",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PermissionRequest": [
       {
         "hooks": [

@@ -1097,6 +1097,15 @@ body.compose-sheet-open { overflow: hidden; }
 .ask-form { display: flex; gap: 8px; margin-top: 10px; }
 .ask-form input { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--sun-edge); border-radius: 10px; font: inherit; }
 .ask-form input:focus { outline: none; border-color: var(--ink); }
+/* A key an agent asked for (Ask.tsx's SecretAsk): its name, the box it's pasted in, Save to Vault. */
+.ask-secret { flex-wrap: wrap; align-items: center; }
+.ask-secret-name { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; color: var(--ink-2); }
+.ask-secret-name .i { width: 15px; height: 15px; }
+.ask-secret-name code { font-family: var(--mono); font-size: 0.8125rem; color: var(--ink); }
+.ask-secret input[type=password] { font-family: var(--mono); letter-spacing: 0.04em; min-width: 12em; }
+.ask-secret input[type=password]::placeholder { font-family: var(--font); letter-spacing: normal; }
+@media (hover: none) { .ask-secret input[type=password] { font-size: 1rem; } }
+@media (max-width: 560px) { .ask-secret-name { flex-basis: 100%; } }
 @media (hover: none) { .ask-form[data-signin] input { font-size: 1rem; } } /* under 16px, a phone zooms in on the code box */
 .post--ask { background: var(--card); }
 .is-sending { opacity: 0.55; pointer-events: none; }

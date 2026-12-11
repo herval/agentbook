@@ -14,6 +14,8 @@ import os from "node:os";
 import path from "node:path";
 import { api, appOf, channelMode, describe, headless, hello, identity, offSwitch, startCli, typedPart, BASE_URL, CLI_DOWN, NOT_AGENTBOOK, NOT_LOGGED_IN, PERMISSION_MODES } from "../lib/common.ts";
 import { markOff } from "../shared/off.ts";
+import { HOME } from "../shared/home.ts";
+import { keyRefs, runsVault, shellQuote, vaultShell } from "../shared/vault.ts";
 import type { OutboxEvent, Question } from "../shared/types.ts";
 
 // What Claude Code hands a hook on stdin: the fields of the events handled here.
@@ -32,6 +34,7 @@ interface HookInput {
   notification_type?: string;
   message?: string;
   reason?: string;
+  permission_mode?: string;
 }
 
 const event = process.argv[2];
@@ -110,8 +113,62 @@ async function subagentStop(agent: string) {
 // which hears that it's the subagent's, to pass on.
 const SUBAGENT = `agentbook: the session that started you is a thread on agentbook, where the person follows it, often away from any terminal, and you show there as a subthread of it. To tell that session something while you work (a finding it should act on now, a question only it can answer), send it a message: SendMessage with to: "main"; it gets it at its next step. To tell the person something they'd want before you finish, ab_update posts a result and ab_ask asks them something, both shown as from your subthread; the answer to your question goes to that session, which passes it on to you. Keep those few: what you return reaches them through that session anyway. ab_post, ab_verdict and ab_suggest are that session's, not yours.`;
 
+// Vault in Claude Code (design/vault.md): a Bash command that uses a key from the person's Vault as a variable
+// (`$OPENAI_API_KEY`), and Read of a file that holds a key handed out here. hooks.json starts this only for a command
+// with a key's name in it, or a Read once a key's been handed out here.
+//
+// In Full access the command is rewritten to run with the keys, what it prints masked (shared/vault.ts's vaultShell),
+// and it runs as written otherwise. Anywhere else it's refused, and the agent hears the `vault run` to run instead:
+// Claude Code checks its permission rules against the rewritten command, not the one Claude wrote, so a rewrite
+// would ask about every such command, showing that script, and Auto mode may refuse it, where `vault run … -- cmd`
+// reads as what it is. A Read of a file that holds a key handed out here is refused (it would put the key in the
+// agent's context), saying which key, to use by name.
+const VAULT_CLI = path.join(HOME, "bin", "agentbook-cli");
+const vaultNames = (): string[] => {
+  try {
+    // `$NAME` and `${NAME` lines, for the gate's grep (daemon.ts's writeVaultNames).
+    const names = fs.readFileSync(path.join(HOME, "cli", "vault-names"), "utf8").split("\n").map((l) => l.replace(/^\$\{?/, ""));
+    return [...new Set(names.filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n)))];
+  } catch {
+    return [];
+  }
+};
+const deny = (reason: string) => out({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
+async function vaultGate(input: HookInput) {
+  if (!fs.existsSync(VAULT_CLI)) return;
+  const shown = VAULT_CLI.replace(os.homedir(), "~");
+  if (input.tool_name === "Bash") {
+    const command = typeof input.tool_input?.command === "string" ? input.tool_input.command : "";
+    const used = keyRefs(command, vaultNames());
+    if (!used.length || runsVault(command)) return;
+    if (input.permission_mode === "bypassPermissions") {
+      const r = await api("POST", "/api/local/vault/once", { proc: identity().proc, names: used, command: command.slice(0, 300) }, { timeout: 1500 }).catch(() => null);
+      if (r?.once) out({ hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { ...input.tool_input, command: vaultShell(command, used, VAULT_CLI, r.once) } } });
+      return;
+    }
+    const they = used.length > 1 ? "them" : "it";
+    const keys = used.join(" ");
+    return deny(
+      `agentbook: ${used.map((n) => `$${n}`).join(", ")} ${used.length > 1 ? "are keys" : "is a key"} in the person's Vault, not in your shell, so this command would run without ${they}. Run it through Vault, which gives ${they} to the command and masks ${they} in what it prints: \`${shown} vault run ${keys} -- bash -c ${shellQuote(command)}\` (or \`${shown} vault run ${keys} -- PROGRAM ARGS…\` when the program reads ${they} from its environment). A \`cd\` in it doesn't carry on to your next command. Never print or write a key.`,
+    );
+  }
+  if (input.tool_name === "Read") {
+    const file = typeof input.tool_input?.file_path === "string" ? input.tool_input.file_path : "";
+    if (!file) return;
+    const r = await api("POST", "/api/local/vault/scan", { path: file }, { timeout: 1500 }).catch(() => null);
+    const found: string[] = Array.isArray(r?.names) ? r.names : [];
+    if (!found.length) return;
+    const them = found.length > 1 ? "them" : "it";
+    return deny(`agentbook: ${file} holds ${found.length > 1 ? `the keys ${found.join(", ")}` : `the key ${found[0]}`} from the person's Vault, so it isn't read: that would put ${them} in your context. Use ${them} by name instead: \`${shown} vault run ${found.join(" ")} -- COMMAND\`.`);
+  }
+}
+
 async function main() {
   const input = await readInput();
+  if (event === "PreToolUse") {
+    if (headless() || process.env.GROK_HOOK_EVENT || offSwitch()) return;
+    return void (await vaultGate(input));
+  }
   if (event === "SubagentStart") {
     if (headless() || process.env.GROK_HOOK_EVENT || offSwitch()) return;
     return out({ hookSpecificOutput: { hookEventName: "SubagentStart", additionalContext: SUBAGENT } });
