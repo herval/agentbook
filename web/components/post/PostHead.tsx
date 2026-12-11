@@ -2,7 +2,7 @@
 // and its chips (the machine it runs on, its project and branch, the page, group, tasks and note it's on, the thread
 // that started it, when, its status, where it runs, its loops, its guests, its routine), and who can see it in its
 // corner.
-import { machineOf, postOwner, threadName, tildeOn, verb, workspaceIds, workspaces, wsWhere } from "../../lib/agents.ts";
+import { agentWhere, inCloud, machineInfo, machineOf, many, postOwner, repoName, threadName, tildeOn, verb, workspaceIds, workspaces, wsWhere } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
@@ -26,6 +26,7 @@ import { LoopChip } from "./Loops.tsx";
 import type { BranchWip } from "./parts.ts";
 import { prMeta, wipHref, wipOfPost, wipWhy } from "../worktrees/wips.ts";
 import { openNewGroup } from "../groups/groups.ts";
+import { addWorkspace } from "../workspaces/addws.ts";
 import { Hl, myRoutineHref, seen, useStartedFrom, useThreadGroup, useThreadNote, useThreadPage } from "./util.tsx";
 
 // A thread's guests still in it.
@@ -55,6 +56,39 @@ export function WsChip({ ws, name, where = "" }: { ws: WorkspaceRow | null | und
       <span>{name ?? ws.name}</span>
     </a>
   );
+}
+
+// A thread's folder can be added as a workspace from its chip: a thread of yours, on a machine of yours (not in a cloud,
+// nor on an OpenClaw gateway agentbook reaches through one).
+const trackable = (s: Thread) => s.mine !== false && !s.talk && !!s.root && !inCloud(s) && !agentWhere(s.agent).via && !!machineInfo(machineOf(s)).mine;
+// A thread's folder that isn't one of your workspaces: its chip opens a menu that adds it as one, as Add a workspace's
+// Pick a folder does (a clone of a repo is added as that repo, found on your other machines too), and you stay on the
+// thread, whose chip then goes to it.
+function TrackChip({ thread: s }: { thread: Thread }) {
+  const machine = machineOf(s);
+  const where = `${tildeOn(machine, s.root)}${many() ? ` on ${machine}` : ""}`;
+  // The repo it's a clone of, if any: only that, as its folder's row is new on every turn of its threads.
+  const [remote, url] = useApp(
+    useShallow((st) => {
+      const f = (st.data?.folders || []).find((x) => x.root === s.root && machineOf(x) === machine);
+      return [f?.remote || "", f?.url || ""];
+    }),
+  );
+  const rows: MenuRow[] = [
+    { divider: `${where}: not a workspace yet` },
+    remote
+      ? { value: "add", text: `Add ${repoName(remote)} as a workspace`, face: <Icon name="repo" />, title: `It's a clone of ${repoName(remote)}, so it's added as that repo, and found on your other machines too` }
+      : { value: "add", text: "Add it as a workspace", face: <Icon name="plus" />, title: `${where} in your sidebar, with its threads and worktrees` },
+  ];
+  const face = (
+    <>
+      <Icon name="folder" />
+      <span>
+        <Hl text={s.repo} />
+      </span>
+    </>
+  );
+  return <MenuPick id={`track:${s.id}`} label="Add it as a workspace" title={`${where}: not a workspace yet. Add it as one`} face={face} rows={rows} none btnClass="chip chip--ws chip--track" menuClass="track-menu" onPick={() => void addWorkspace({ folder: { machine, path: s.root }, ...(remote ? { repo: remote, url: url || undefined } : {}) }, undefined, { stay: true })} />;
 }
 
 // A thread's worktree (wipOfPost: the pull request it worked on, else its branch), as its branch chip says it.
@@ -453,7 +487,11 @@ const NO_WS: unknown[] = [];
 export function PostHead({ thread: s, page = false }: { thread: Thread; page?: boolean }) {
   // Its workspace, as its chip says it (WsChip): a workspace is made anew whenever its folders change, which they do
   // on its threads' turns, and drew every card's head again.
-  const wsOf = () => workspaces().find((w) => w.id === workspaceIds(s)[0]);
+  // A thread's page has the workspaces it's in as it last asked for them, so one of yours falls back to the one whose
+  // checkout holds its folder, as the server matches them (feed.ts's workspacesOf): a workspace added from its chip
+  // shows at once.
+  const holds = (w: ReturnType<typeof workspaces>[number]) => !!s.root && w.checkouts.some((c) => c.machine === machineOf(s) && (s.root === c.root || s.root.startsWith(`${c.root}/`)));
+  const wsOf = () => workspaces().find((w) => w.id === workspaceIds(s)[0]) || (s.mine !== false && !s.talk ? workspaces().find(holds) : undefined);
   useApp(
     useShallow(() => {
       const w = wsOf();
@@ -529,7 +567,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
             </span>
           )}
           <MachineChip thread={s} />
-          {s.repo && <WsChip ws={ws} name={<Hl text={s.repo} />} where={tildeOn(machineOf(s), s.root || "")} />}
+          {s.repo && (!ws && trackable(s) ? <TrackChip thread={s} /> : <WsChip ws={ws} name={<Hl text={s.repo} />} where={tildeOn(machineOf(s), s.root || "")} />)}
           <PutChips thread={s} />
           {note && <NoteChip note={note} />}
           {s.branch && s.branch !== "HEAD" && <BranchChip thread={s} />}
