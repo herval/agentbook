@@ -74,7 +74,7 @@ A picture open in the viewer, of a thread you can write to, takes a click on any
 
 ## Pin, Stop, Archive
 
-Pin keeps a thread on top. Stop cancels what a session is doing, as Esc does in its terminal: it stays up, waiting for your next message. Archive takes a thread out of the feed and puts its session to sleep.
+Pin keeps a thread on top. Stop cancels what a session is doing, as Esc does in its terminal: it stays up, waiting for your next message. Archive takes a thread out of the feed and puts its session to sleep. Its subthreads go with it, however far down: its side threads, the threads it started or that you said went on from it, and its guests, each as if you'd archived it. Unarchive brings them back with it, but not one you'd archived on its own before. Auto-archive waits until its subthreads are done working and asking too.
 
 ## Sessions sleep when nothing needs them
 

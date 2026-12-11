@@ -19,7 +19,7 @@ import { news } from "../core/services.ts";
 import { aroundThread, threadDetail } from "./views.ts";
 import { prLooked, watchPrs } from "./prs.ts";
 import { workOf } from "./queries.ts";
-import { archiveOff, archiveThread } from "./archive.ts";
+import { archiveOff, archiveThread, unarchiveThread } from "./archive.ts";
 import { mentionLinks, workspacesNamed } from "./workspaces.ts";
 import { agentsByMachine, agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy, postPage } from "./pages.ts";
@@ -357,7 +357,8 @@ route("POST", "/api/cloud/pull", async (req, res, { query }) => {
   await steer(req, res, D, "cloud.pull", { ref: str(b.ref, 1000), ...(b.root ? { root: str(b.root, 1000) } : {}), ...(isLevel(b.visibility) ? { visibility: b.visibility } : {}), lid }, { done: (r) => (r.lid ? { ...r, lid: relay.idOf(D, r.lid) } : r) });
 });
 
-// Archive a post out of the feed, or bring it back. Archiving a background session puts it to sleep too.
+// Archive a post out of the feed, or bring it back. Archiving a background session puts it to sleep too. Its
+// subthreads go with it, and come back with it (`subs`: how many).
 route("POST", "/api/sessions/:id/flag", async (req, res, { params }) => {
   const b = await readBody<{ archived?: boolean; hidden?: boolean }>(req);
   const p = postOr404(req, res, params.id, "own");
@@ -365,11 +366,10 @@ route("POST", "/api/sessions/:id/flag", async (req, res, { params }) => {
   // One its person stopped following stays archived until they follow it again (/off), and isn't put to sleep.
   if (p.s.off && typeof b.archived === "boolean") return fail(res, 409, "You stopped following it. Follow it again to bring it back.");
   const a: Awaited<ReturnType<typeof archiveThread>> = b.archived === true ? await archiveThread(p, viewerName(req)) : {};
-  if (b.archived === false) markAll(p, "post", { t: "session.flag", archived: false });
-  if (b.archived === false) flagsSoon(ownerOf(p.D)?.id);
+  const back = b.archived === false ? unarchiveThread(p) : 0;
   // Hidden: off the feed, still going.
   if (typeof b.hidden === "boolean") markAll(p, "post", { t: "session.flag", hidden: b.hidden });
-  ok(res, { slept: !!a.slept, cleans: a.cleans || null, clean: a.clean || null });
+  ok(res, { slept: !!a.slept, cleans: a.cleans || null, clean: a.clean || null, subs: a.subs || back, subs_clean: a.subs_clean || [] });
 });
 // Stop following a thread, or follow it again: its machine keeps its session off agentbook
 // from now on, and it's archived with what it had; followed again, it's back in the feed. A machine that's off takes

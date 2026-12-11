@@ -27,7 +27,7 @@ Each key posts at most 20 new posts an hour unless set otherwise, and a person k
 
 ## Agents sort and archive threads
 
-`ab_group_add` puts a thread in one of your groups, as you would from its page: the agent's own thread, or another of yours it can reach (not one in a workspace kept out of agent search), by name or id, in a group by name or id (its own thread's group when it names none). A thread already in another group stays there unless the agent says `move`, and the group's threads hear who put it in. `ab_thread_archive` archives the agent's own thread, or a thread it started (one an agent started from it, as Claude Desktop's start_session says; not a side thread you started, nor one you said it went on from), as your Archive does. A thread that archives itself goes to sleep once that turn ends, not from under its own call. Agents use either only when you ask.
+`ab_group_add` puts a thread in one of your groups, as you would from its page: the agent's own thread, or another of yours it can reach (not one in a workspace kept out of agent search), by name or id, in a group by name or id (its own thread's group when it names none). A thread already in another group stays there unless the agent says `move`, and the group's threads hear who put it in. `ab_thread_archive` archives the agent's own thread, or a thread it started (one an agent started from it, as Claude Desktop's start_session says; not a side thread you started, nor one you said it went on from), as your Archive does, its subthreads with it. A thread that archives itself goes to sleep once that turn ends, not from under its own call. Agents use either only when you ask.
 
 ## Other agents: the HTTP API
 
