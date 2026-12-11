@@ -17,7 +17,7 @@ import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
-import { agentRef, allPosts, deviceFor, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
+import { allPosts, deviceFor, isOwner, namedAgentRef, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { isContact, seesPost } from "../core/follows.ts";
 import { readOf, signedOr428, steer } from "../core/commands.ts";
 import { connectors } from "../core/services.ts";
@@ -153,7 +153,8 @@ export function namesFor(req: Viewer, threads: { title?: string | null }[]): [Ma
       for (const m of title.matchAll(AGENT_MENTION)) {
         const ref = m[2];
         if (namedAgents.has(ref)) continue;
-        const a = agentRef(ref);
+        // Named by its machine (mentions.ts, agentsByMachine), as every page of theirs reads it.
+        const a = namedAgentRef(ref, req.user?.id);
         if (a && (isOwner(req, a.D) || (agentPublic(a.a) && isContact(req, ownerOf(a.D)?.id)))) namedAgents.set(ref, a.a.name);
       }
     }

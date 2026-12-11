@@ -11,6 +11,8 @@ import { agentPublic } from "../policy.ts";
 import { capsOf } from "../../plugin/shared/runtimes.ts";
 import { accounts, relay } from "../core/state.ts";
 import type { Viewer } from "../core/http.ts";
+import type { AgentRef } from "../core/types.ts";
+import type { Device } from "../relay.ts";
 import { allPosts, isOwner, namedAgentRef, ownerName, ownerOf, postRef } from "../core/refs.ts";
 import { contactOf, isContact, seesPost, seesWork } from "../core/follows.ts";
 import { door } from "./door.ts";
@@ -101,14 +103,38 @@ export function threadsNamed(req: Viewer, text: string | null | undefined): Reco
   return out;
 }
 
+// Person `uid`'s agent `a` as every page of theirs reads it: "<machine>~<id>", its machine's name and its id there.
+// A page names a machine's agents its own way (the first machine to have "claude" gets "claude"; another's is
+// "<machine>~claude"), so "claude" on one page is another machine's Claude on the next. null when that doesn't name it
+// here (two machines of theirs with one name).
+export function agentByMachine(uid: string | null | undefined, a: AgentRef | null): string | null {
+  if (!uid || !a || ownerOf(a.D)?.id !== uid) return null;
+  const id = `${a.D.name}~${a.local}`;
+  const back = namedAgentRef(id, uid);
+  return back && back.D === a.D && back.local === a.local ? id : null;
+}
+// What a person wrote, with each agent of theirs it names (@agent:<id>, by this page's id) named by its machine
+// (agentByMachine): what's written on one page is read on others, such as the page of the machine its thread is on,
+// where the agent that gets it pings the one it names (guests.ts, namedAgentIn). Anything else stays as written.
+export function agentsByMachine(user: User | null | undefined, text: string): string {
+  if (!user || !text || !text.includes("@agent:")) return text;
+  return text.replace(AGENT_MENTION, (m, pre, id) => {
+    const named = agentByMachine(user.id, namedAgentRef(id, user.id));
+    return named ? `${pre}@agent:${named}` : m;
+  });
+}
+
 // The agents a message names with @agent:<id> that its sender may see, by matched token id, with their metadata and
 // active threads (excluding any workspace kept out of agent search from `fromPost`) for mentionNote. `ping`: the
 // message is to a thread's agent, whose ab_ping brings in one of the sender's own named there that can join a thread
-// (guests.ts's pingIn), which its line then says.
-export function agentsNamed(req: Viewer, text: string | null | undefined, fromPost?: string | null, { ping = false }: { ping?: boolean } = {}): Record<string, NamedAgent> {
+// (guests.ts's pingIn), which its line then says, by the id every page of theirs reads. `self`: the agent the note
+// is for (by default `fromPost`'s), which a ping can't bring in: it's told the one it names is itself.
+export function agentsNamed(req: Viewer, text: string | null | undefined, fromPost?: string | null, { ping = false, self }: { ping?: boolean; self?: { D: Device; local: string } | null } = {}): Record<string, NamedAgent> {
   if (!req.user || !text || !text.includes("@agent:")) return {};
   const out: Record<string, NamedAgent> = {};
   let kept: Set<string> | null = null;
+  const from = fromPost ? postRef(fromPost) : null;
+  const me = self !== undefined ? self : from ? { D: from.D, local: from.s.agent } : null;
   for (const m of String(text).matchAll(AGENT_MENTION)) {
     const ref = m[2];
     if (ref in out) continue;
@@ -116,6 +142,7 @@ export function agentsNamed(req: Viewer, text: string | null | undefined, fromPo
     if (!a) continue;
     const mine = isOwner(req, a.D);
     if (!mine && !(agentPublic(a.a) && isContact(req, ownerOf(a.D)?.id))) continue;
+    const itself = !!me && me.D === a.D && me.local === a.local;
     if (!kept) kept = keptOutFrom(fromPost);
     const threads = [...allPosts()]
       .filter((p) => relay.idOf(p.D, p.s.agent) === a.id && !p.s.archived && !p.s.hidden && !kept.has(p.id) && seesPost(req, p))
@@ -141,7 +168,7 @@ export function agentsNamed(req: Viewer, text: string | null | undefined, fromPo
       bio: a.a.bio || null,
       online: mine ? relay.online(a.D) : undefined,
       threads,
-      ...(ping && mine && capsOf(a.a.kind).guests ? { joins: true } : {}),
+      ...(itself ? { self: true } : ping && mine && capsOf(a.a.kind).guests ? { joins: true, to: agentByMachine(req.user.id, a) || a.id } : {}),
     };
   }
   return out;

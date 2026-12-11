@@ -177,23 +177,38 @@ try {
   const toWren = await host.post("/thread/ping", { to: "wren", text: "run tests now" });
   check(toWren.status === 200 && toWren.hop === 2, "a guest that joined later is pinged with nothing to update", JSON.stringify(toWren));
 
+  // The person names the thread's own agent: it's told that's itself, and its ping can't start another of it beside it
+  // (two Claudes on one machine telling each other they're the same).
+  await req("POST", "/api/hello", { body: { proc: "p-self", label: "puffin", agent: "Claude", session_id: "sess-self", cwd: project } });
+  const puffin = agent("p-self");
+  await owner.post("/api/sessions/sess-self/messages", { text: "Fix it here, and you too @agent:claude" });
+  const selfTold = JSON.stringify((await puffin.get("/events?ack=1")).events || []);
+  check(/it's you, this thread's own agent/.test(selfTold) && !/ab_ping\(\{ to: \\"agent:/.test(selfTold), "the note on the thread's own agent says it's itself, with no ab_ping to it", selfTold.slice(0, 800));
+  const selfPing = await puffin.post("/thread/ping", { to: "agent:claude", text: "can you do it on your machine?" });
+  check(selfPing.status === 409 && /is you/.test(selfPing.error) && !selfPing.guest, "a ping to the sender's own agent on its machine is refused", JSON.stringify(selfPing));
+  check(!((await owner.get("/api/sessions/sess-self")).guests || []).length, "and brings nothing in");
+
   // An agent the person named for context (@agent:<id>) isn't in the thread: the agent's ping brings it in as a guest.
-  await req("POST", "/api/hello", { body: { proc: "p-solo", label: "barbet", agent: "Claude", session_id: "sess-solo", cwd: project } });
+  // The thread is another agent's (Claude Two), so the one named is Claude, not itself.
+  await req("POST", "/api/hello", { body: { proc: "p-solo", label: "barbet", agent: "Claude Two", session_id: "sess-solo", cwd: project } });
   const solo = agent("p-solo");
   const unnamed = await solo.post("/thread/ping", { to: "agent:claude", text: "hi" });
   check(unnamed.status === 404 && /named in it/.test(unnamed.error), "a ping to an agent the person didn't name in the thread is refused", unnamed.error);
-  // Named as another of the person's pages may name it, "<machine>~claude": this page calls it "claude".
+  // Named by this page's id, "claude": what's kept names it by its machine, "<machine>~claude", as every page of the
+  // person's reads it (another page calls this machine's Claude "<machine>~claude", and its own "claude").
   const machine = (await owner.get("/api/sessions/sess-solo")).machine;
   const said = `Say hi to @agent:${machine}~claude`;
-  await owner.post("/api/sessions/sess-solo/messages", { text: said });
+  await owner.post("/api/sessions/sess-solo/messages", { text: "Say hi to @agent:claude" });
+  const kept = ((await owner.get("/api/sessions/sess-solo")).messages || []).find((m: Json) => m.from === "human");
+  check(!!machine && kept?.text === said, "the person's @agent:<id> is kept named by its machine", JSON.stringify(kept));
   const told = JSON.stringify((await solo.get("/events?ack=1")).events || []);
-  check(!!machine && /ab_ping\(\{ to: \\"agent:claude\\"/.test(told), "the note on an agent named by its machine and id says ab_ping reaches it, by this page's id", told.slice(0, 800));
+  check(told.includes(`ab_ping({ to: \\"agent:${machine}~claude\\"`), "the note says ab_ping reaches it by its machine and id, which any page of theirs reads the same", told.slice(0, 800));
   fs.writeFileSync(path.join(FAKE, "next.txt"), "guest-pinged-1");
   const brought = await solo.post("/thread/ping", { to: `agent:${machine}~claude`, text: "hi from barbet" });
   check(brought.status === 200 && brought.hop === 1 && brought.guest && /brought it in as a guest/.test(brought.text), "the ping brings the named agent in as a guest", JSON.stringify(brought));
   const calls = fs.readFileSync(path.join(FAKE, "calls.jsonl"), "utf8");
   const pingedStart = calls.trim().split("\n").map((l) => JSON.parse(l)).filter((c) => JSON.stringify(c).includes("hi from barbet"));
-  check(pingedStart.length === 1 && /Peer message from barbet/.test(JSON.stringify(pingedStart[0])) && JSON.stringify(pingedStart[0]).includes("barbet (Claude) brought you into"), "it's told the ping, under the peer header, and who brought it in", calls.slice(-1500));
+  check(pingedStart.length === 1 && /Peer message from barbet/.test(JSON.stringify(pingedStart[0])) && JSON.stringify(pingedStart[0]).includes("barbet (Claude Two) brought you into"), "it's told the ping, under the peer header, and who brought it in", calls.slice(-1500));
   check(String(pingedStart[0]?.args?.[0] || "").startsWith(`${said}\n\n`), "it starts with what the person wrote that named it, so the ping isn't shown as theirs", JSON.stringify(pingedStart[0]).slice(0, 300));
   const soloDetail = await owner.get("/api/sessions/sess-solo");
   check(soloDetail.guests?.length === 1, "the thread lists it as its guest", JSON.stringify(soloDetail.guests));

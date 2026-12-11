@@ -17,7 +17,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENT_MENTION, agentsIn, MENTION, mentionNote, mentionsIn, namesIn, peopleIn, THREAD_MENTION, threadsIn } from "../plugin/shared/mentions.ts";
+import { AGENT_MENTION, agentById, agentsIn, MENTION, mentionNote, mentionsIn, namesIn, peopleIn, THREAD_MENTION, threadsIn } from "../plugin/shared/mentions.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
@@ -151,6 +151,17 @@ const startSaying = async (text: string) => {
     "mentionNote formats @agent:<id> with kind, machine, online, bio and active threads",
     note,
   );
+  // A page's agents, as the page has them: the first machine's Claude is "claude" there, another's "<machine>~claude".
+  const rows = [{ id: "claude", machine: "brick" }, { id: "laptop~claude", machine: "laptop" }, { id: "laptop~codex", machine: "laptop" }];
+  check(
+    agentById(rows, "claude") === rows[0] && agentById(rows, "brick~claude") === rows[0] && agentById(rows, "laptop~claude") === rows[1] && agentById(rows, "laptop~codex") === rows[2],
+    "agentById finds an agent by this page's id, or named by its machine as another page writes it",
+  );
+  check(agentById(rows, "tower~claude") === null && agentById(rows, "codex") === null && agentById(null, "claude") === null, "agentById names nobody for an unknown machine or id");
+  const selfNote = mentionNote("You too @agent:claude", {}, Date.now(), {}, { agents: { claude: { id: "claude", name: "Claude", kind: "claude", machine: "orchard", online: true, self: true } } });
+  check(selfNote.includes("it's you, this thread's own agent") && !selfNote.includes("ab_ping"), "mentionNote says an agent named is the one it's for, with no ab_ping to it", selfNote);
+  const joinNote = mentionNote("Ask @agent:claude", {}, Date.now(), {}, { agents: { claude: { id: "claude", name: "Claude", kind: "claude", machine: "orchard", online: true, joins: true, to: "orchard~claude" } } });
+  check(joinNote.includes('ab_ping({ to: "agent:orchard~claude", text })'), "mentionNote's ab_ping line names the agent as every page reads it", joinNote);
   const people = { dana: { username: "dana", name: "Dana Reyes", bio: "Runs support", elsewhere: true }, ops: { username: "ops", name: "ops" } };
   const said = "Ask @Dana (and @ops), not @nobody, dana@example.com, @task:abc or @dana/widget.";
   check(peopleIn(said, people).map((x) => x.ref).join(" ") === "dana ops", "PERSON_MENTION finds handles in any case, once each, but not emails, typed tokens, widgets or unknown handles");
@@ -219,6 +230,8 @@ await (async () => {
     check(talk.status === 200 && !!talk.id, "created talk for context mention tests");
 
     // ---------- Post box (/api/launch) with @thread and @agent ----------
+    // What the person writes names their agents by machine ("<machine>~codex"), as every page of theirs reads it.
+    const codex = `@agent:${(await owner.get("/api/sessions/sess-codex-1")).machine}~codex`;
     fs.writeFileSync(path.join(FAKE, "next.txt"), "sess-launched");
     const launched = await owner.post("/api/launch", {
       prompt: `Follow up on @thread:sess-ctx and ping @agent:codex when done with xyz`,
@@ -236,7 +249,7 @@ await (async () => {
       startedArgs.slice(0, 600),
     );
     check(
-      startedArgs.includes('@agent:codex: the agent \\"Codex\\"') &&
+      startedArgs.includes(`${codex}: the agent \\"Codex\\"`) &&
         startedArgs.includes("Review pipeline") &&
         !startedArgs.includes("Secret alpha") &&
         !startedArgs.includes("Secret beta"),
@@ -274,7 +287,7 @@ await (async () => {
         heard.includes(`@thread:${talk.id}: the thread "Launch checklist"`) &&
         heard.includes("Verify billing and webhooks.") &&
         heard.includes('@thread:sess-sec-named: the thread "Secret alpha"') &&
-        heard.includes('@agent:codex: the agent "Codex"'),
+        heard.includes(`${codex}: the agent "Codex"`),
       "reply delivers Named: context for archived thread, talk, search_off thread, and agent",
       heard.slice(0, 900),
     );
@@ -331,7 +344,7 @@ await (async () => {
     const side = await owner.post("/api/sessions/sess-target/messages", { text: "On the side check @thread:sess-ctx and @agent:codex", side: true });
     check(side.status === 200, "side thread accepts @thread and @agent");
     const sideArgs = await startSaying("On the side check @thread:sess-ctx");
-    check(sideArgs.includes('@thread:sess-ctx: the thread \\"Envelope design\\"') && sideArgs.includes('@agent:codex: the agent \\"Codex\\"'), "side thread gets Named: context for @thread and @agent");
+    check(sideArgs.includes('@thread:sess-ctx: the thread \\"Envelope design\\"') && sideArgs.includes(`${codex}: the agent \\"Codex\\"`), "side thread gets Named: context for @thread and @agent");
 
     // Privacy isolation: Alice cannot get context for oscar's private thread or private agent.
     await req("POST", "/api/hello", { body: { proc: "box-alice", label: "jay", agent: "Claude", session_id: "sess-alice", cwd: project } });

@@ -21,7 +21,7 @@ import { prLooked, watchPrs } from "./prs.ts";
 import { workOf } from "./queries.ts";
 import { archiveOff, archiveThread } from "./archive.ts";
 import { mentionLinks, workspacesNamed } from "./workspaces.ts";
-import { agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
+import { agentsByMachine, agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy, postPage } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { answerRoutineQuestion } from "./routines.ts";
@@ -112,7 +112,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   // agent gets a note on what each page and widget it names showed (mentions.ts), of the pages its sender may see.
   const seen = pagesSeenBy(req.user);
   const onPage = postPage(p.id, null, null, req.user)?.id;
-  const text = expandMentions(str(b.text, 12000), onPage ? seen[onPage] : null);
+  const text = agentsByMachine(req.user, expandMentions(str(b.text, 12000), onPage ? seen[onPage] : null));
   if (!text && !files.length) return fail(res, 400, "Write something, or attach a file.");
   if (!threadCapsOf(p.s).replies) return fail(res, 409, `${placeOf(p.s)} takes replies on its own page.`);
   // `side`: on the side, a side thread that goes on from its conversation so far, which this

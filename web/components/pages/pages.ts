@@ -13,6 +13,7 @@ import { pageHref } from "../../lib/route.ts";
 import { agentOf, allRows, getApp, threadRow } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { By, Widget, WidgetData } from "../../../plugin/shared/types.ts";
+import { agentById } from "../../../plugin/shared/mentions.ts";
 import { levelOf } from "../../../plugin/shared/visibility.ts";
 import type { PageData, PageRow, PageView, RoutineRow, Route, Thread } from "../../lib/types.ts";
 
@@ -237,7 +238,7 @@ export function plainMentions(text: string | null | undefined) {
       return t ? pre + (t.label || t.title || t.id) : m;
     })
     .replace(AGENT_MENTION, (m, pre, id) => {
-      const a = (d?.agents || []).find((x) => x.id === id);
+      const a = agentById(d?.agents, id);
       return a ? pre + a.name : m;
     });
 }

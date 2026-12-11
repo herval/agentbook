@@ -15,7 +15,7 @@ import { seesPost } from "../core/follows.ts";
 import { canStart, readOf, steer } from "../core/commands.ts";
 import { uploadsOf } from "./threads.ts";
 import { groupsNamed, tasksNamed, workspacesNamed } from "./workspaces.ts";
-import { agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
+import { agentsByMachine, agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
 import { taskOr404 } from "./tasks.ts";
 import { pageKeptBy, pageOwnerName, pageRoot, pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
@@ -92,7 +92,7 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   const b = await readBody<LaunchBody>(req);
   // A widget named in short is one on the page it's started from (mentions.ts), of the pages they may see.
   const seen = pagesSeenBy(req.user);
-  const prompt = expandMentions(str(b.prompt, 8000).trim(), b.page && b.page !== "new" ? seen[b.page] : null);
+  const prompt = agentsByMachine(req.user, expandMentions(str(b.prompt, 8000).trim(), b.page && b.page !== "new" ? seen[b.page] : null));
   // The agent picks the machine: an agent the page knows, or one by name on the machine asked for.
   const known = b.agent ? agentRef(b.agent) : null;
   const D = known ? known.D : deviceFor(req, query.get("machine") || b.machine);
@@ -161,7 +161,7 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   // What the pages and widgets it names showed, for its agent with its first prompt; the tasks it's on and the group
   // it's in, of those it names.
   const here = (xs) => Object.fromEntries(xs.map((x) => [x.id, { ...x, here: true }]));
-  const named = { tasks: { ...tasksNamed(req.user, prompt), ...here(namedTasks) }, groups: { ...groupsNamed(req, prompt), ...(group ? here([group]) : {}) }, notes: notesNamed(req.user, prompt), threads: threadsNamed(req, prompt), agents: agentsNamed(req, prompt, null, { ping: true }), people: peopleNamed(req.user, prompt) };
+  const named = { tasks: { ...tasksNamed(req.user, prompt), ...here(namedTasks) }, groups: { ...groupsNamed(req, prompt), ...(group ? here([group]) : {}) }, notes: notesNamed(req.user, prompt), threads: threadsNamed(req, prompt), agents: agentsNamed(req, prompt, null, { ping: true, self: { D, local: agent } }), people: peopleNamed(req.user, prompt) };
   const note = [onRoutine?.note, mentionNote(prompt, seen, Date.now(), workspacesNamed(req.user, prompt), named)].filter(Boolean).join("\n\n");
   if (note) args.note = note;
   // Once it's gone (or waits for its machine), each task it names follows the thread it starts, and so does the
