@@ -4695,6 +4695,52 @@ dd > [data-machine-sign] { margin-left: 6px; vertical-align: middle; }
 .rtf-kinds .pill { display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border: 0; font: inherit; font-size: 0.84375rem; font-weight: 600; cursor: pointer; }
 .rtf-kinds .pill svg.i { width: 14px; height: 14px; }
 .rtf-kinds .pill b { font: 600 0.6875rem var(--mono); }
+/* Watchers' form (WatcherForm.tsx): the sentence, its When and Then as pills (underlined: guessed), what's yellow and
+   its fixes, the fields each pill opens, and what Test found. */
+.rl-new { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0; }
+@media (max-width: 560px) { .rl-new .btn { padding-left: 10px; padding-right: 10px; } .rl-new .btn svg.i { display: none; } }
+.wch-say { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 10px; }
+.wch-say textarea { flex: 1; min-height: 3.2rem; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; font-size: 0.9375rem; resize: vertical; }
+.wch-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -2px 0 10px; }
+.wch-presets .pill { border: 0; font: inherit; font-size: 0.8125rem; cursor: pointer; }
+.wch-note { margin: 0 0 10px; color: var(--ink-3); font-size: 0.84375rem; }
+.wch-lines { display: grid; gap: 6px; margin: 4px 0 10px; }
+.wch-line { display: grid; grid-template-columns: 3.4rem 1fr; gap: 8px; align-items: baseline; }
+.wch-line > b { color: var(--ink-3); font-size: 0.75rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; }
+.wch-line > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.wch-pill { display: inline-flex; align-items: center; padding: 3px 10px; border: 0; border-radius: 999px; background: var(--well); color: var(--ink-2); font: inherit; font-size: 0.8125rem; font-weight: 550; cursor: pointer; }
+span.wch-pill { cursor: default; }
+.wch-pill--src { background: #e3ecfb; color: #1d4f9c; }
+.wch-pill--cond { background: #e8f3e8; color: #2a6a33; }
+.wch-pill--who { background: #f1e6fa; color: #6a3796; }
+.wch-pill--meta { background: var(--well); color: var(--ink-3); }
+.wch-pill--yellow { background: #fff3c4; color: #7a5800; }
+.wch-pill.is-guess, .rtf-kinds .pill.is-guess { text-decoration: underline dotted; text-underline-offset: 3px; }
+.wch-pill.is-on { box-shadow: 0 0 0 2px var(--ink); }
+.wch-key { color: var(--ink-3); font-size: 0.75rem; }
+.wch-unsure { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.wch-unsure li { padding: 10px 12px; border-radius: 12px; background: #fff8dc; box-shadow: inset 0 0 0 1px #f0dc96; }
+.wch-unsure p { margin: 0 0 6px; font-size: 0.84375rem; }
+.wch-unsure mark { background: #fde68a; color: #5b4300; border-radius: 4px; padding: 0 3px; }
+.wch-fixes { display: flex; flex-wrap: wrap; gap: 6px; }
+.wch-fields dd .is-on, .wch-in.is-on { box-shadow: 0 0 0 2px var(--ink); }
+.wch-row { display: flex; gap: 6px; }
+.wch-in, .wch-fields select, .wch-fields textarea { height: 2rem; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--card); color: var(--ink); font: inherit; font-size: 0.84375rem; }
+.wch-fields textarea { height: auto; padding: 8px 10px; width: 100%; }
+.wch-in { width: 100%; }
+.wch-q { flex: 1; font-family: var(--mono); font-size: 0.78125rem; }
+.wch-check { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; color: var(--ink-2); font-size: 0.8125rem; }
+.wch-test { margin: 6px 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--well); font-size: 0.84375rem; }
+.wch-test p { margin: 0 0 6px; }
+.wch-test ul { margin: 0; padding-left: 18px; }
+.wch-test li small { color: var(--ink-3); }
+.wch-test--bad { background: #fde8e8; color: var(--red); }
+.wch-confirm { margin: 6px 0 10px; padding: 10px 12px; border-radius: 12px; background: #e3ecfb; font-size: 0.875rem; }
+.wch-confirm p { margin: 0; }
+.wch-said { margin: 0 0 8px; color: var(--ink-2); font-style: italic; }
+.wch-status { margin: 6px 0; color: var(--ink-3); font-size: 0.8125rem; }
+.wch-status.is-bad { color: var(--sun-ink); }
+.wch-matches { margin: 4px 0 0; padding-left: 18px; font-size: 0.8125rem; }
 .rtf-lede { margin: 2px 0 0; color: var(--ink-2); font-size: 0.875rem; line-height: 1.5; }
 
 /* ---------- mentions: a page or a widget named in a message ---------- */

@@ -242,7 +242,8 @@ route("POST", "/api/workspaces/:id/issues", async (req, res, { params }) => {
   const sync = b.sync == null ? null : str(b.sync, 20);
   if (sync !== null && !ISSUE_SYNC.has(sync)) return fail(res, 400, "Choose off, assigned, or all.");
   commit({ t: "workspace.update", wid: w.id, sync_issues: sync as Workspace["sync_issues"] | null });
-  connectors.syncKind(req.user.id, "github");
+  // A shortcut: it makes or changes the repo's watcher (design/tasks-from-watchers.md), which is checked now.
+  connectors.repoSynced(req.user.id);
   ok(res, { sync_issues: w.sync_issues || null });
 });
 // Your repos on GitHub, to pick one on Add a workspace: read as you (ghFor), and kept a minute once read, so
@@ -344,7 +345,7 @@ route("POST", "/api/workspaces/:id/delete", (req, res, { params }) => {
   if (!w) return;
   const hadSync = !!githubRepo(w.repo) && (w.sync_issues === "assigned" || w.sync_issues === "all");
   commit({ t: "workspace.remove", wid: w.id });
-  if (hadSync) connectors.syncKind(req.user.id, "github");
+  if (hadSync) connectors.repoSynced(req.user.id);
   ok(res);
 });
 

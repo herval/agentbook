@@ -284,7 +284,18 @@ const repoOf = (data: GhData, me: GhPerson, slug: string): GhRepo | undefined =>
 const issueNode = (slug: string, i: GhIssue) => ({ __typename: "Issue", id: i.id, number: i.number, title: i.title, url: `https://github.com/${slug}/issues/${i.number}`, state: i.state || "OPEN", stateReason: i.stateReason || null, updatedAt: i.updatedAt || new Date().toISOString(), repository: { nameWithOwner: slug }, assignees: { nodes: (i.assignees || []).map((login) => ({ login })) } });
 // GitHub's ids don't change with how a repo's name is written.
 const pullId = (slug: string, p: Pull) => p.id || `PR_${slug.toLowerCase().replace(/\W/g, "_")}_${p.number}`;
-const pullNode = (slug: string, p: Pull) => ({ ...p, __typename: "PullRequest", id: pullId(slug, p), merged: p.state === "MERGED", repository: { nameWithOwner: slug } });
+const pullNode = (slug: string, p: Pull) => ({ ...p, __typename: "PullRequest", id: pullId(slug, p), merged: p.state === "MERGED", repository: { nameWithOwner: slug }, files: { nodes: ((p as { fileList?: { nodes?: { path: string }[] } }).fileList?.nodes || []).map((f) => ({ path: f.path })) } });
+// What else a search says, past its repos: is:open or is:closed, label:, author:@me, mentions:@me (anything).
+const searchKeeps = (q: string, me: GhPerson, x: { state?: string; labels?: { nodes?: { name: string }[] } | string[]; author?: { login?: string } | null }) => {
+  const s = ` ${q} `;
+  const st = String(x.state || "OPEN");
+  if (/\sis:open\s/.test(s) && st !== "OPEN") return false;
+  if (/\sis:closed\s/.test(s) && st === "OPEN") return false;
+  const labels = (Array.isArray(x.labels) ? x.labels : x.labels?.nodes?.map((l) => l.name) || []).map((l) => String(l).toLowerCase());
+  for (const m of s.matchAll(/\slabel:"?([^"\s]+)"?/g)) if (!labels.includes(m[1].toLowerCase())) return false;
+  if (/\sauthor:@me\s/.test(s) && x.author?.login !== me.login) return false;
+  return true;
+};
 // The repos a search names (repo:owner/name, org:owner, -repo:owner/name), or every one it can see.
 const inScope = (q: string, slug: string) => {
   const s = String(q);
@@ -316,18 +327,29 @@ function graphql(data: GhData, me: GhPerson, q: string, vars: Vars): { answer: A
     const nodes = all.slice(from, from + first).map((r) => ({ nameWithOwner: r.slug, isPrivate: !!r.private, isFork: !!r.fork, isArchived: !!r.archived, pushedAt: r.pushedAt || null, description: r.description || null }));
     viewer.repositories = { totalCount: all.length, pageInfo: { hasNextPage: from + first < all.length, endCursor: String(from + first) }, nodes };
   }
-  // The connector's: PR review requests and issues (assigned to you or all open), including aliased repo chunks.
+  // Watchers' searches (connectors/github.ts query): PRs or issues, in the repos they name, as GitHub searches. A
+  // repo the token can't see refuses the search, and GitHub nulls the whole answer, saying which part.
   for (const m of q.matchAll(/(\w+): search\(query: \$(\w+),/g)) {
     const [, alias, v] = m;
     if (alias === "open" || alias === "done") continue;
     const sq = String(vars[v] || "");
+    const unseen = [...sq.matchAll(/(?:^|\s)repo:(\S+)/g)].map((x) => x[1]).filter((slug) => !visible().some(([k]) => k.toLowerCase() === slug.toLowerCase()));
+    if (unseen.length) {
+      (out.errors ||= []).push({ type: "INVALID", path: [alias], message: "The listed users and repositories cannot be searched either because the resources do not exist or you do not have permission to view them." } as { type: string; message: string });
+      out.data = null;
+      break;
+    }
+    let nodes: unknown[] = [];
     if (/is:pr\b/.test(sq)) {
-      out.data[alias] = { nodes: visible().flatMap(([slug, r]) => (inScope(sq, slug) ? (r.pulls || []).filter((p) => p.state === "OPEN" && (p.reviewRequests?.nodes || []).some((x) => x.requestedReviewer?.login === me.login)).map((p) => pullNode(slug, p)) : [])) };
+      const reviews = /review-requested:@me\b/.test(sq);
+      nodes = visible().flatMap(([slug, r]) => (inScope(sq, slug) && !(r.archived && /archived:false/.test(sq)) ? (r.pulls || []).filter((p) => (!reviews || (p.reviewRequests?.nodes || []).some((x) => x.requestedReviewer?.login === me.login)) && searchKeeps(sq, me, p as never)).map((p) => pullNode(slug, p)) : []));
     } else if (/is:issue\b/.test(sq)) {
       const mineOnly = /assignee:@me\b/.test(sq);
-      out.data[alias] = { nodes: visible().flatMap(([slug, r]) => (inScope(sq, slug) ? (r.issues || []).filter((i) => (i.state || "OPEN") === "OPEN" && (!mineOnly || (i.assignees || []).includes(me.login))).map((i) => issueNode(slug, i)) : [])) };
+      nodes = visible().flatMap(([slug, r]) => (inScope(sq, slug) && !(r.archived && /archived:false/.test(sq)) ? (r.issues || []).filter((i) => (!mineOnly || (i.assignees || []).includes(me.login)) && searchKeeps(sq, me, { state: i.state || "OPEN", labels: (i as { labels?: string[] }).labels || [] })).map((i) => issueNode(slug, i)) : []));
     }
+    if (out.data) out.data[alias] = { issueCount: nodes.length, nodes: nodes.slice(0, 100) };
   }
+  if (!out.data) return { answer: out, changed };
   // pulls.ts's: "repo:owner/name is:pr is:open author:@me …", or is:closed.
   if (/(open|done): search\(/.test(q)) {
     const slug = vars.q.match(/repo:(\S+)/)[1];

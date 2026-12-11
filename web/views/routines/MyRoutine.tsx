@@ -20,6 +20,7 @@ import { DiffLines, LinkChips, RoutineThreadsCard, TestLine, WrittenBy } from ".
 import type { RoutineDiff } from "../../components/routines/parts.tsx";
 import { RoutineFormView } from "../../components/routines/RoutineForm.tsx";
 import { bumpRoutines, capFirst, openRoutineForm, restoreRoutine, routineAgent, runRoutine, setRoutineUi, shortPath, switchRoutine, useRoutineUi } from "../../components/routines/routines.ts";
+import { WatcherAbout, WatcherForm } from "../../components/routines/WatcherForm.tsx";
 
 // The routine open: what its page read, with its brief from the chrome over it.
 type Full = RoutineView & RoutineRow;
@@ -117,7 +118,7 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
   ) : r.live_v ? (
     <Act className="btn btn--dark btn--sm" disabled={r.running} onAct={() => runRoutine(r)}>
       <Icon name="play" />
-      {r.running ? "Running…" : "Run now"}
+      {r.running ? "Running…" : r.every?.kind === "watch" ? "Check now" : "Run now"}
     </Act>
   ) : null;
   const sw =
@@ -128,7 +129,16 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
         <b>{r.on ? "On" : "Paused"}</b>
       </label>
     ) : null;
-  const edit =
+  const watcher = r.every?.kind === "watch";
+  const changingWatcher = useRoutineUi((s) => s.watcher === r.id);
+  const edit = watcher ? (
+    !changingWatcher && !r.archived ? (
+      <button className="btn btn--line btn--sm" type="button" onClick={() => setRoutineUi({ watcher: r.id, form: null })}>
+        <Icon name="pencil" />
+        Change
+      </button>
+    ) : null
+  ) :
     r.kind === "agent" && !editing && !r.archived ? (
       <button className="btn btn--line btn--sm" type="button" onClick={() => openRoutineForm(r)}>
         <Icon name="pencil" />
@@ -276,6 +286,8 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
           </div>
         ) : null}
         {editing ? <RoutineFormView /> : null}
+        {changingWatcher ? <WatcherForm r={r} onDone={() => setRoutineUi({ watcher: null })} /> : null}
+        {watcher && !changingWatcher ? <WatcherAbout r={r} /> : null}
         {failing ? (
           <div className="rtc-last rtc-last--bad myrt-fail">
             <span className="rt-dot rt-dot--error" />
@@ -294,7 +306,7 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
         </div>
       </div>
       <article className="card myrt rt-body">
-        {editing || (r.change && !r.live_v) ? null : (
+        {editing || (r.change && !r.live_v) || r.kind === "tasks" ? null : (
           <div className="myrt-sec">
             <p className="myrt-h">{r.kind === "agent" ? "What it asks" : "What it runs"}</p>
             {what}
@@ -304,14 +316,16 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
             </p>
           </div>
         )}
-        <div className="myrt-sec">
-          <p className="myrt-h">
-            Runs <span className="muted">{r.runs.length || ""}</span>
-          </p>
-          <Runs r={r} />
-        </div>
+        {r.kind === "tasks" ? null : (
+          <div className="myrt-sec">
+            <p className="myrt-h">
+              Runs <span className="muted">{r.runs.length || ""}</span>
+            </p>
+            <Runs r={r} />
+          </div>
+        )}
         <div className="rtc-folds">
-          {fold("code", r.kind === "agent" ? "Versions" : "Code", `v${r.code_v}`, <Versions r={r} />)}
+          {fold("code", r.kind === "code" ? "Code" : "Versions", `v${r.code_v}`, <Versions r={r} />)}
           {r.archived
             ? null
             : fold(
@@ -585,7 +599,7 @@ function About({ r }: { r: Full }) {
         ) : (
           <>
             <dt>Runs</dt>
-            <dd>Code, with no model</dd>
+            <dd>{r.kind === "tasks" ? "On the server, with no model" : "Code, with no model"}</dd>
           </>
         )}
         {r.model ? (
@@ -603,8 +617,17 @@ function About({ r }: { r: Full }) {
           v{r.live_v || r.code_v}
           {r.waiting ? `, v${r.waiting.v} waiting` : ""}
         </dd>
-        <dt>Runs on</dt>
-        <dd title="While agentbook runs there">{machine || "this machine"}</dd>
+        {r.kind === "tasks" ? (
+          <>
+            <dt>Checks</dt>
+            <dd title="With each sync of its connector">Every 2 minutes</dd>
+          </>
+        ) : (
+          <>
+            <dt>Runs on</dt>
+            <dd title="While agentbook runs there">{machine || "this machine"}</dd>
+          </>
+        )}
       </dl>
     </section>
   );

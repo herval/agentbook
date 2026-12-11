@@ -1,0 +1,191 @@
+#!/usr/bin/env node
+// New watcher, in a real browser (web/components/routines/WatcherForm.tsx; design/tasks-from-watchers.md): the
+// sentence read into When and Then pills, a yellow part with its fixes, a pill opening its field, Test's result, Turn
+// it on asking first and then making it, and the watcher's own page with its pills and how its check went. Against a
+// real server and the stand-in for GitHub. AGENTBOOK_SHOT_DIR=<folder> keeps a screenshot of each step.
+// Run: node test/watchers-ui.ts
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { pull } from "./fake-gh-pulls.ts";
+import { startGitHub } from "./fake-github.ts";
+import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
+import type { Json } from "./harness-types.ts";
+
+const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : ["google-chrome", "chromium", "chromium-browser"].map((p) => spawnSync("which", [p], { encoding: "utf8" }).stdout.trim()).find(Boolean));
+if (!CHROME || !fs.existsSync(CHROME)) {
+  console.log("SKIP  no Chrome here (set CHROME to its path)");
+  process.exit(process.env.GITHUB_ACTIONS ? 1 : 0);
+}
+
+const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-watchers-ui-")));
+const PORT = testPort(7905, 15);
+const URL = `http://127.0.0.1:${PORT}`;
+const SHOT_DIR = process.env.AGENTBOOK_SHOT_DIR || "";
+const TOKEN = "github_pat_oscar_watchui_0123456789";
+const GH_FILE = path.join(HOME, "gh.json");
+
+let failures = 0;
+const check = (cond: unknown, label: string, detail?: unknown) => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}${!cond && detail !== undefined ? `\n      ${JSON.stringify(detail)}` : ""}`);
+  if (!cond) failures++;
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async <T>(f: () => Promise<T>, ms = 20e3): Promise<T | null> => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await f().catch(() => null);
+    if (v) return v;
+    await sleep(120);
+  }
+  return null;
+};
+
+const now = new Date().toISOString();
+fs.writeFileSync(
+  GH_FILE,
+  JSON.stringify({
+    tokens: { [TOKEN]: { login: "oscar", name: "Oscar", repos: ["acme/storefront", "acme/api"] } },
+    repos: {
+      "acme/storefront": {
+        pushedAt: now,
+        pulls: [pull({ repo: "acme/storefront", number: 31, title: "Charge tax on the cart", head: "tax", author: "maria", files: [["billing/tax.ts", 9, 2]] }), pull({ repo: "acme/storefront", number: 32, title: "New footer", head: "footer", author: "maria", files: [["web/footer.tsx", 3, 1]] })],
+      },
+      "acme/api": { pushedAt: now },
+    },
+  }),
+);
+const site = await startGitHub({ ghFile: GH_FILE });
+const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_MACHINE: "orchard", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_GITHUB_API_URL: site.url, AGENTBOOK_CONNECTOR_TICK_MS: "200", AGENTBOOK_CONNECTOR_MIN_EVERY: "1" };
+for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_FILES", "GH_TOKEN", "GITHUB_TOKEN"]) delete env[k];
+const server = spawnAgentbook({ env, stdio: "ignore" });
+const chromeProfile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-watchers-chrome-")));
+const chrome = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+let ws: WebSocket | null = null;
+
+async function req(method: string, p: string, { body, cookie }: { body?: unknown; cookie?: string } = {}): Promise<Json> {
+  const r = await fetch(URL + p, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text();
+  let json: Json = {};
+  try {
+    json = JSON.parse(text);
+  } catch {}
+  return { status: r.status, cookie: (r.headers.get("set-cookie") || "").split(";")[0], ...json };
+}
+
+async function openTab(cookie: string) {
+  const endpoint = await until(async () => {
+    const [p, ep] = fs.readFileSync(path.join(chromeProfile, "DevToolsActivePort"), "utf8").split("\n");
+    return p && ep ? `ws://127.0.0.1:${p}${ep}` : null;
+  });
+  if (!endpoint) throw new Error("Headless Chrome didn't start");
+  ws = new WebSocket(endpoint);
+  await new Promise((resolve, reject) => {
+    ws!.addEventListener("open", resolve);
+    ws!.addEventListener("error", reject);
+  });
+  let seq = 0;
+  const waiting = new Map<number, (r: Json) => void>();
+  const send = (method: string, params: object = {}, sessionId?: string): Promise<Json> =>
+    new Promise((resolve) => {
+      const id = ++seq;
+      waiting.set(id, resolve);
+      ws!.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  const errors: string[] = [];
+  ws.addEventListener("message", (e) => {
+    const m: Json = JSON.parse(String(e.data));
+    if (m.id && waiting.has(m.id)) {
+      waiting.get(m.id)!(m);
+      waiting.delete(m.id);
+    } else if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text);
+  });
+  const targetId = (await send("Target.createTarget", { url: "about:blank" })).result.targetId;
+  const sid = (await send("Target.attachToTarget", { targetId, flatten: true })).result.sessionId;
+  const cdp = (method: string, params: object = {}) => send(method, params, sid);
+  await cdp("Runtime.enable");
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1180, height: 1300, deviceScaleFactor: 2, mobile: false });
+  const eq = cookie.indexOf("=");
+  await cdp("Network.setCookie", { url: URL, name: cookie.slice(0, eq), value: cookie.slice(eq + 1) });
+  const js = async (expression: string) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
+  const go = (hash: string) => cdp("Page.navigate", { url: `${URL}/${hash}` });
+  const shot = async (name: string) => {
+    if (!SHOT_DIR) return;
+    fs.mkdirSync(SHOT_DIR, { recursive: true });
+    const { result } = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
+    if (result?.data) fs.writeFileSync(path.join(SHOT_DIR, `${name}.png`), Buffer.from(result.data, "base64"));
+  };
+  return { js, go, shot, errors };
+}
+
+// Typing into a field React keeps, and pressing a button by its words.
+const type = (sel: string, text: string) => `(() => { const el = document.querySelector(${JSON.stringify(sel)}); const set = Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value').set; set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`;
+const press = (label: string, within = "document") => `(() => { const b = [...${within}.querySelectorAll('button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)} && !x.disabled); b?.click(); return !!b; })()`;
+const textOf = (sel: string) => `[...document.querySelectorAll(${JSON.stringify(sel)})].map((x) => x.textContent.trim())`;
+
+try {
+  await until(async () => (await fetch(`${URL}/api/health`)).ok);
+  const me = await req("POST", "/api/auth/test-person", { body: { username: "oscar" } });
+  const cookie = me.cookie;
+  await req("POST", "/api/workspaces", { cookie, body: { repo: "acme/storefront" } });
+  const conn = await req("POST", "/api/connectors", { cookie, body: { kind: "github", api_key: TOKEN, states: [] } });
+  check(conn.status === 200, "GitHub is connected", conn.error);
+  const tab = await openTab(cookie);
+  await tab.go("#/routines");
+  check(await until(() => tab.js(press("New watcher"))), "Routines has New watcher");
+  check(await until(() => tab.js("!!document.querySelector('.wch .wch-say textarea')")), "which opens the form, with a box to say it in");
+  check(await until(() => tab.js(`${textOf(".wch-presets .pill")}.includes("PRs waiting for my review")`)), "and the presets for what's connected");
+  await tab.shot("1-new-watcher");
+
+  await tab.js(type(".wch-say textarea", "Watch for PRs in storefront that touch billing or look risky, and put them on my Tasks"));
+  await tab.js(press("Read it"));
+  const when = await until(async () => {
+    const t = await tab.js(textOf(".wch-line:first-child .wch-pill"));
+    return t?.length > 2 ? t : null;
+  });
+  check(when && when.includes("GitHub") && when.includes("open PRs") && when.includes("acme/storefront") && when.includes("change files under billing/"), "the sentence reads into When pills", when);
+  const then = await tab.js(textOf(".wch-line:nth-child(2) .wch-pill"));
+  check(then?.[0] === "put each on Tasks" && then.includes("in its repo's workspace"), "and Then pills", then);
+  check(await tab.js("document.querySelectorAll('.wch-pill.is-guess').length > 0"), "what it guessed is marked as a guess");
+  const yellow = await tab.js(textOf(".wch-unsure li"));
+  check(yellow?.some((y) => /look risky/.test(y) && /decider/.test(y)), "a part it can't do yet is yellow, saying why", yellow);
+  await tab.shot("2-read");
+
+  await tab.js("[...document.querySelectorAll('.wch-pill')].find((p) => p.textContent === 'change files under billing/')?.click()");
+  check(await until(() => tab.js("document.querySelector('.wch-fields .is-on')?.value === 'billing/'")), "a pill opens its field");
+  await tab.js(press("Drop it", "document.querySelector('.wch-unsure')"));
+  check(await until(async () => !(await tab.js("document.querySelector('.wch-unsure')"))), "Drop it clears the yellow part");
+
+  await tab.js(press("Test"));
+  const tested = await until(() => tab.js("document.querySelector('.wch-test')?.textContent || ''"));
+  check(/1 match/.test(tested || "") && /#31/.test(tested || ""), "Test says what matches", tested);
+  await tab.shot("3-tested");
+
+  await tab.js(press("Turn it on"));
+  const asked = await until(() => tab.js("document.querySelector('.wch-confirm')?.textContent || ''"));
+  check(/Turn it on\?/.test(asked || "") && /puts this one on Tasks/.test(asked || ""), "Turn it on asks first, saying what it'll do", asked);
+  await tab.js(press("Yes, turn it on"));
+  const page = await until(async () => ((await tab.js("location.hash")) as string).startsWith("#/routines/") && tab.js("document.querySelector('.wch-about')?.textContent || ''"));
+  check(page && /storefront/.test(page) && /put each on Tasks/.test(page), "it's made, and its page shows what it watches and does", page);
+  const onTasks = await until(async () => {
+    const s = await tab.js("document.querySelector('.wch-about')?.textContent || ''");
+    return /1 on Tasks now/.test(s) ? s : null;
+  });
+  check(onTasks, "and, once it's checked, what it holds on Tasks");
+  await tab.shot("4-watcher-page");
+  check(!tab.errors.length, "with no errors on the page", tab.errors);
+} catch (e) {
+  failures++;
+  console.error(e);
+} finally {
+  ws?.close();
+  try {
+    process.kill(-chrome.pid);
+  } catch {}
+  server.kill();
+  site.close();
+}
+console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
+process.exit(failures ? 1 : 0);

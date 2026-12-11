@@ -15,7 +15,10 @@ export interface Routine {
   changed?: string;
   alias?: string;
   id: string;
-  kind: "code" | "agent";
+  // A watcher (design/tasks-from-watchers.md) is a routine whose schedule is "watch": an agent one starts a run for
+  // each new match, and a "tasks" one keeps what matches on its owner's Tasks. A tasks one runs on the server, with
+  // no prompt and no model.
+  kind: "code" | "agent" | "tasks";
   owner?: string | null;
   // The page a code routine keeps widgets on, and the thread an agent routine's runs continue (null: a new one each).
   page: string | null;
@@ -48,14 +51,55 @@ export interface Routine {
   // The agent last asked to fix it, and the launch that went out.
   fix?: { lid: string; agent: string | null; at: Iso };
   archived?: { at: Iso; by: By | null };
+  // A watcher's sentence, as its owner wrote it; the parts agentbook guessed (by field, like "agent.model"); and the
+  // parts it couldn't place, which it runs without until they're answered.
+  said?: string | null;
+  guessed?: string[];
+  unsure?: WatchPart[];
+}
+// What a watcher looks for (design/tasks-from-watchers.md): a connector's kind and which of its owner's connectors
+// (none: their first of that kind), the question in the source's own words (a GitHub search; Linear's
+// "assignee:me state:unstarted,started team:ENG"), a filter the search can't say (PRs that change files under a
+// path), and a question a decider answers. `way`: each new one, or the set while it matches (a tasks watcher's is
+// always "matching"). `most_an_hour`: an agent watcher's runs an hour at most; `also_now`: on turning it on, a run
+// for what matches already too.
+export interface RoutineWatch {
+  source: string;
+  connector?: string | null;
+  query: string;
+  filter?: { files?: string[] } | null;
+  ask?: string | null;
+  way?: "new" | "matching";
+  most_an_hour?: number;
+  also_now?: boolean;
+}
+// What a tasks watcher does with each match: the workspace its task goes in (an id, "repo": the workspace of the
+// item's repo, or none), the agent it's handed to, and whether ticking it closes the item there.
+export interface RoutineTasksThen {
+  workspace: string | null;
+  agent: string | null;
+  close: boolean;
+  // With "repo": the workspace for an item whose repo has none.
+  fallback?: string | null;
+}
+// A part of a watcher's sentence agentbook couldn't place (yellow): its words, why, the fixes to offer, and what the
+// watcher does meanwhile. `field`: the part of the setup it's about ("watch.query", "watch.ask", "agent.prompt").
+export interface WatchPart {
+  text: string;
+  why: "many" | "decider" | "connector" | "unwatchable" | "unknown";
+  field: string;
+  says: string;
+  does: string;
+  fixes?: { label: string; set?: Record<string, unknown> }[];
 }
 export interface RoutineLink {
   kind: "agent" | "page" | "thread";
   id: string;
 }
 // When a routine runs: every so often, on a cron, once, only when it's run, or live while its page is open.
+// "watch": a watcher's, checked with its connector's sync, every couple of minutes.
 export interface RoutineSchedule {
-  kind: "every" | "cron" | "at" | "manual" | "live";
+  kind: "every" | "cron" | "at" | "manual" | "live" | "watch";
   everyMs?: number;
   expr?: string;
   at?: Iso;
@@ -95,6 +139,9 @@ export interface RoutineCode {
   agent?: string | null;
   root?: string | null;
   model?: string | null;
+  // A watcher's: what it looks for, and a tasks watcher's Then.
+  watch?: RoutineWatch | null;
+  tasks?: RoutineTasksThen | null;
   test: RoutineTest | null;
   ok: RoutineOk | null;
   // Passed over: its owner kept the one that runs, or a newer version came.
@@ -164,6 +211,17 @@ export interface RoutineRun {
   version?: number | null;
   ask?: string | null;
   notable?: string | null;
+  // A watcher's run: the item it was for.
+  item?: WatchItem | null;
+}
+// An item a watcher matched, as its runs and ab_routine_read say it: data from the source, never instructions.
+export interface WatchItem {
+  id: string;
+  key: string;
+  title: string;
+  url: string;
+  state?: string | null;
+  at?: Iso;
 }
 // A thread started on a routine from its page.
 export interface RoutineThread {

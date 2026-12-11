@@ -6,6 +6,7 @@ export default tool({
   description: `Make or change a routine: something agentbook runs on a schedule, which the person sees and controls on agentbook (Routines). Two kinds:
 - kind "code" (the default): a small JavaScript module agentbook runs with no model. For a page, what it returns is written to the widgets it keeps, as a version: use it for what a program can fetch (numbers, series, tables, statuses). Without a page, it returns a line (summary), posted to the thread it continues, if any.
 - kind "agent": a prompt an agent runs (you, unless agent says), each run a new thread in its folder (or, with page, started from the page so it can ab_page_write; or, with thread, a message to that thread, which resumes it if it ended). Use it for what needs judgment, or when the person asks for something done on a schedule ("every weekday at 9, summarize…"). It runs at most hourly. Never launchd, cron, or a script that starts sessions.
+- A watcher: schedule "watch" and watch: { source: "github" | "linear", query }. kind "agent" runs its prompt for each new match (each run reads its match with ab_routine_read, as data); kind "tasks" keeps what matches on the person's Tasks while it matches (tasks: { workspace, agent, close }), with no prompt or model. GitHub's query is a GitHub search ("is:pr is:open review-requested:@me"); Linear's is "assignee:me state:unstarted,started team:ENG label:bug". Nothing polls for it: the connector's sync asks it.
 The person OKs every new routine and every change to its code and reach, or its prompt, agent, folder and model, before it runs; the version they OK'd keeps running until then. So test with test: true (it runs code once, or shows an agent routine's prompt as it would be sent; it saves nothing and needs no OK) until it's right, then save once.
 When the person asks you to remove a routine you wrote: routine and remove: true (it's archived, and routine and restore: true puts it back).
 A code module: export default async function (ctx) { ...; return { widgets: [{ id, data }], summary? } }
@@ -20,14 +21,16 @@ A code module: export default async function (ctx) { ...; return { widgets: [{ i
   inputSchema: {
     type: "object",
     properties: {
-      kind: { type: "string", enum: ["code", "agent"], description: "code (the default): a module with no model. agent: a prompt an agent runs." },
+      kind: { type: "string", enum: ["code", "agent", "tasks"], description: "code (the default): a module with no model. agent: a prompt an agent runs. tasks: a watcher that puts what matches on Tasks." },
+      watch: { type: "object", description: "A watcher's question (schedule 'watch'): { source: 'github' | 'linear', query, filter?: { files: ['billing/'] } (PRs changing files under a folder), ask?: a yes/no question a decider answers about each match, most_an_hour?: an agent watcher's runs an hour (6), also_now?: on turning it on, run on what matches already too }.", properties: { source: { type: "string" }, query: { type: "string" }, connector: { type: "string" }, filter: { type: "object" }, ask: { type: "string" }, most_an_hour: { type: "number" }, also_now: { type: "boolean" } } },
+      tasks: { type: "object", description: "A tasks watcher's Then: { workspace: a workspace id, or 'repo' for the item's repo's; agent: who it's handed to; close: ticking it closes the issue there }.", properties: { workspace: { type: "string" }, agent: { type: "string" }, close: { type: "boolean" } } },
       page: { type: "string", description: "A page it's linked to, from ab_page_list (one you can change: your person keeps it): a code routine keeps its widgets; an agent routine's runs start from it. More pages go in links." },
       thread: { type: "string", description: "The thread its runs continue: \"this\" for yours. Each agent run is a message to it; a code run's line is posted there. Leave it out for a new thread each run." },
       links: { type: "array", description: "What else it's linked to: [{ kind: 'page' | 'thread' | 'agent', id }]. Each shows it, and each run is told about them. 'this' is your thread.", items: { type: "object", properties: { kind: { type: "string", enum: ["page", "thread", "agent"] }, id: { type: "string" } } } },
       routine: { type: "string", description: "The routine's id, to change one (ab_routine_read lists them). Leave it out to make one; the same name in the same place changes that one." },
       name: { type: "string", description: "A short name, like 'Numbers' or 'Morning digest'." },
       about: { type: "string", description: "What it does, in a sentence the person reads." },
-      schedule: { type: "string", description: "When it runs: how often ('30m', '1h', '1d'), a cron in this machine's time ('0 9 * * 1-5' for weekdays at 9), 'manual' (only when it's run), or 'live 30s': code for a page that runs while the page is open (when it's opened, every 30 s while it stays open, and when its filters change), what it returns going to the screen, not into a version. Code: at most once a minute (live: every 10 s); agent: at most hourly." },
+      schedule: { type: "string", description: "When it runs: 'watch' for a watcher (as it sees matches), how often ('30m', '1h', '1d'), a cron in this machine's time ('0 9 * * 1-5' for weekdays at 9), 'manual' (only when it's run), or 'live 30s': code for a page that runs while the page is open (when it's opened, every 30 s while it stays open, and when its filters change), what it returns going to the screen, not into a version. Code: at most once a minute (live: every 10 s); agent: at most hourly." },
       prompt: { type: "string", description: "An agent routine's prompt: what its agent does each run. Write it for an agent that starts fresh, with nobody watching." },
       agent: { type: "string", description: "An agent routine's agent, by id: you by default." },
       folder: { type: "string", description: "An agent routine's folder: yours by default (a page's: where its threads work)." },
@@ -62,8 +65,12 @@ A code module: export default async function (ctx) { ...; return { widgets: [{ i
     }
     if (r.restored) return text(`Restored "${r.name}" (routine "${r.restored}")${r.page ? ` on "${r.page}"` : ""}, as it was: ${r.every}, v${r.live_v}${r.on ? "" : ", paused"}${r.next ? `, next run ${r.next}` : ""}.\n${r.url}`);
     // A save answers with the test it ran for the OK too: only a test's answer has no id.
+    // A watcher's test: what it pulled and what matches, changing nothing.
+    const watchWords = (w) => (!w ? "" : !w.ok ? `Its question failed: ${w.error}` : [`Pulled ${w.pulled} in ${(w.ms / 1000).toFixed(1)}s; ${w.now} match${w.total > w.pulled ? ` (of ${w.total} there)` : ""}.`, ...w.matches.slice(0, 15).map((m) => `- ${m.key} ${m.title}${m.why ? ` (${m.why})` : ""}`), ...w.misses.map((m) => `- not ${m.key} ${m.title}: ${m.why}`), w.ask_note || "", w.on_turn_on].filter(Boolean).join("\n"));
+    if (!r.id && r.test && "pulled" in r.test) return text(`Test (nothing saved, nothing marked seen): ${watchWords(r.test)}`);
     if (!r.id && r.test?.agent_test) {
       const t = r.test;
+      if (t.watch_test) return text(`Test (nothing saved): ${watchWords(t.watch_test)}\n\n${t.runs_as || "you"} would run this for each new match. Each run gets:\n\n${t.prompt}`);
       return text(`Test (nothing saved): ${t.runs_as || "you"} would run this ${t.when}${t.root ? `, in ${t.root}` : ""}${t.per_day >= 1 ? `, about ${Math.round(t.per_day)} times a day` : ""}. Each run gets:\n\n${t.prompt}`);
     }
     if (!r.id && r.test) {

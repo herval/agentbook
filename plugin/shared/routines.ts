@@ -25,7 +25,8 @@
 // starts, the way the composer starts one.
 
 import { nextCron } from "./cron.ts";
-import type { By, Iso, PageChange, Routine, RoutineCode, RoutineLink, RoutineReach, RoutineRun, RoutineSchedule, RoutineTest, SignedRoutineOk, State } from "./types.ts";
+import type { By, Iso, PageChange, Routine, RoutineCode, RoutineLink, RoutineReach, RoutineRun, RoutineSchedule, RoutineTasksThen, RoutineTest, RoutineWatch, SignedRoutineOk, State, WatchPart } from "./types.ts";
+import { sameWatch, tasksThenFrom, unsureFrom, watchFrom, watchText } from "./watch.ts";
 import { plural } from "./text.ts";
 
 // When it runs, as an agent or the page sends it (scheduleFrom), or as it's stored.
@@ -57,6 +58,11 @@ export interface RoutineGiven {
   root?: unknown;
   folder?: unknown;
   model?: unknown;
+  watch?: unknown;
+  tasks?: unknown;
+  said?: unknown;
+  guessed?: unknown;
+  unsure?: unknown;
   [field: string]: unknown;
 }
 // What routineInput keeps of a write, checked: what routine.write takes.
@@ -75,6 +81,11 @@ export interface RoutineInput {
   agent?: string | null;
   root?: string | null;
   model?: string | null;
+  watch?: RoutineWatch | null;
+  tasks?: RoutineTasksThen | null;
+  said?: string | null;
+  guessed?: string[];
+  unsure?: WatchPart[];
 }
 // A line of a diff (lineDiff): the same (" "), taken out ("-"), added ("+"), or `n` unchanged lines folded ("…").
 export interface DiffLine {
@@ -98,6 +109,8 @@ export type RoutineOp =
   | { t: "routine.on"; rid: string; on?: boolean }
   | { t: "routine.fix"; rid: string; lid?: string; agent?: string | null }
   | { t: "routine.run"; rid: string; seq?: number; run?: Partial<RoutineRun> & Pick<RoutineRun, "at" | "ok" | "ms" | "why" | "v">; memo?: Record<string, unknown> }
+  // What a routine keeps between runs, without a run: a watcher's matches seen.
+  | { t: "routine.memo"; rid: string; memo: Record<string, unknown> }
   | { t: "routine.archive"; rid: string; by?: By | null }
   // `by`: who brought it back, for the log only.
   | { t: "routine.restore"; rid: string; snapshot?: { routine?: Routine; code?: RoutineCode[]; runs?: RoutineRun[] } | null; archived?: Routine["archived"] | null; by?: By | null }
@@ -137,10 +150,12 @@ export function scheduleFrom(x: string | number | ScheduleGiven | null | undefin
     if (x.kind === "cron") return scheduleFrom({ cron: x.expr });
     if (x.kind === "at") return scheduleFrom({ at: x.at });
     if (x.kind === "manual") return { kind: "manual" };
+    if (x.kind === "watch") return { kind: "watch" };
     if (x.kind === "live") return scheduleFrom({ live: x.everyMs / 1000 });
   }
   const o: ScheduleGiven = x && typeof x === "object" ? x : {};
   if (x === "manual" || o.manual) return { kind: "manual" };
+  if (x === "watch") return { kind: "watch" };
   // Live, while its page is open: "live", "live 30s", { live: "30s" } or { live: 30 } (seconds).
   const live = typeof x === "string" && /^live\b/i.test(x.trim()) ? x.trim().replace(/^live\s*(every\s*)?/i, "") : o.live;
   if (live !== undefined) {
@@ -196,6 +211,7 @@ const pad2 = (n: string | number): string => String(n).padStart(2, "0");
 export function scheduleText(s: RoutineSchedule | null | undefined): string {
   if (!s || s.kind === "every") return everyText(s);
   if (s.kind === "manual") return "when you run it";
+  if (s.kind === "watch") return "as it sees matches";
   if (s.kind === "live") return `live while its page is open, every ${s.everyMs % 60e3 === 0 ? `${s.everyMs / 60e3} min` : `${Math.round(s.everyMs / 1000)} s`}`;
   if (s.kind === "at") return `once, ${new Date(s.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}`;
   const [min, hour, dom, mon, dow] = String(s.expr || "").split(" ");
@@ -213,7 +229,7 @@ export function scheduleText(s: RoutineSchedule | null | undefined): string {
 }
 // How many times a day it runs, about: for the OK of an agent routine, which costs a model run each time.
 export function runsPerDay(s: RoutineSchedule | null | undefined): number {
-  if (!s || s.kind === "manual" || s.kind === "at" || s.kind === "live") return 0;
+  if (!s || s.kind === "manual" || s.kind === "at" || s.kind === "live" || s.kind === "watch") return 0;
   if (s.kind === "every") return 864e5 / s.everyMs;
   let n = 0;
   for (let t = Date.now(), i = 0; i < 2000; i++) {
@@ -282,9 +298,27 @@ export function linksFrom(x: unknown): RoutineLink[] {
 // its owner sent it, from agentbook, rather than an agent. Throws with what's wrong.
 // `prev`: the routine it changes, or null for a new one.
 export function routineInput(b: RoutineGiven, prev: Routine | null, { page = prev?.page, user = false }: { page?: string | null; user?: boolean } = {}): RoutineInput {
-  const kind: Routine["kind"] = prev?.kind || (b.kind === "agent" || (b.kind == null && b.prompt != null && b.code == null && b.file == null) ? "agent" : "code");
-  if (b.kind != null && prev && b.kind !== prev.kind) throw new Error(`"${prev.name}" is ${prev.kind === "agent" ? "an agent" : "a code"} routine, and stays one. Make a new routine instead.`);
+  const kind: Routine["kind"] = prev?.kind || (b.kind === "tasks" ? "tasks" : b.kind === "agent" || (b.kind == null && b.prompt != null && b.code == null && b.file == null) ? "agent" : "code");
+  if (b.kind != null && prev && b.kind !== prev.kind) throw new Error(`"${prev.name}" is ${prev.kind === "agent" ? "an agent" : prev.kind === "tasks" ? "a Tasks watcher" : "a code"} routine, and stays one. Make a new routine instead.`);
   const out: RoutineInput = prev ? {} : { kind };
+  // A watcher's sentence, its guesses and what it couldn't place: what the form shows over its pills.
+  if (b.said !== undefined) out.said = str(b.said, 600).trim() || null;
+  if (Array.isArray(b.guessed)) out.guessed = b.guessed.map((g) => str(g, 40)).filter(Boolean).slice(0, 20);
+  if (b.unsure !== undefined) out.unsure = unsureFrom(b.unsure);
+  if (kind === "tasks") {
+    // A Tasks watcher: what it watches for, and where its tasks go. It always watches; it has no prompt or model.
+    if (b.name != null || !prev) {
+      out.name = str(b.name, 80).trim();
+      if (!out.name) throw new Error('A watcher needs a name, like "PRs waiting for my review".');
+    }
+    if (b.about != null) out.about = str(b.about, 600);
+    if (!prev) out.schedule = { kind: "watch" };
+    if (b.schedule != null && scheduleFrom(b.schedule).kind !== "watch") throw new Error("A Tasks watcher runs as it sees matches: its schedule is \"watch\".");
+    if (b.watch != null || !prev) out.watch = watchFrom(b.watch);
+    if (b.tasks != null || !prev) out.tasks = tasksThenFrom(b.tasks);
+    if (!prev) out.keeps = [];
+    return out;
+  }
   if (b.name != null || !prev) {
     out.name = str(b.name, 80).trim();
     if (!out.name) throw new Error(`A routine needs a name, like ${kind === "agent" ? '"Morning digest"' : '"Numbers"'}.`);
@@ -294,6 +328,11 @@ export function routineInput(b: RoutineGiven, prev: Routine | null, { page = pre
   if (b.links != null) out.links = linksFrom(b.links);
   if (b.schedule != null || !prev) out.schedule = scheduleFrom(b.schedule ?? (kind === "agent" ? "manual" : "30m"));
   if (out.schedule?.kind === "live" && (kind !== "code" || !page)) throw new Error("A live routine is code that keeps widgets on a page: it runs while the page is open, so it needs a page and keeps.");
+  if (out.schedule?.kind === "watch" && kind !== "agent") throw new Error("A watcher starts an agent (kind: \"agent\") or puts what it finds on Tasks (kind: \"tasks\").");
+  // An agent watcher: what it watches for, which each new match starts a run for.
+  const watching = (out.schedule || prev?.schedule)?.kind === "watch";
+  if (kind === "agent" && watching && (b.watch != null || !prev?.schedule || prev.schedule.kind !== "watch")) out.watch = watchFrom(b.watch);
+  if (kind === "agent" && !watching && b.watch != null) throw new Error('watch is for a watcher: give it schedule: "watch".');
   if (out.schedule?.kind === "every" && kind === "agent" && !user && out.schedule.everyMs < AGENT_MIN_EVERY_MS) throw new Error("An agent routine runs at most hourly, since each run is a model's. The person can set it to run more often.");
   if (kind === "code" && page && (b.keeps != null || !prev)) {
     if (!Array.isArray(b.keeps) || !b.keeps.length) throw new Error("keeps lists the ids of the widgets it writes: [\"m_p95\", \"c_hourly\"].");
@@ -321,8 +360,11 @@ export function routineInput(b: RoutineGiven, prev: Routine | null, { page = pre
   return out;
 }
 // What an agent routine's version runs, as text: for diffs, and to tell two versions apart.
-export const bodyOf = (c: Partial<RoutineCode> | null | undefined): string => (c?.prompt != null ? c.prompt : c?.code || "");
-const sameAgentRun = (a: Partial<RoutineCode> | null | undefined, b: Partial<RoutineCode> | null | undefined) => a && b && a.prompt === b.prompt && (a.agent || null) === (b.agent || null) && (a.root || null) === (b.root || null) && (a.model || null) === (b.model || null);
+export const bodyOf = (c: Partial<RoutineCode> | null | undefined): string => (c?.prompt != null ? c.prompt : c?.code != null ? c.code : c?.watch ? watcherBody(c) : "");
+const sameAgentRun = (a: Partial<RoutineCode> | null | undefined, b: Partial<RoutineCode> | null | undefined) => a && b && a.prompt === b.prompt && (a.agent || null) === (b.agent || null) && (a.root || null) === (b.root || null) && (a.model || null) === (b.model || null) && sameWatch(a.watch, b.watch);
+// A Tasks watcher's version, as text: for diffs.
+export const watcherBody = (c: Partial<RoutineCode> | null | undefined): string =>
+  !c?.watch ? "" : [`Watches ${watchText(c.watch)}`, c.tasks ? `Puts each on Tasks${c.tasks.workspace ? `, in ${c.tasks.workspace === "repo" ? "its repo's workspace" : c.tasks.workspace}` : ""}${c.tasks.agent ? `, for ${c.tasks.agent}` : ""}${c.tasks.close ? ", and ticking one closes it there" : ""}` : ""].filter(Boolean).join("\n");
 
 /* ---------- a line diff, for the OK ---------- */
 
@@ -369,18 +411,22 @@ export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "r
     case "routine.write": {
       let x = r;
       if (!x) {
-        const kind = op.kind === "agent" ? "agent" : "code";
-        if (kind === "code" ? !op.code : !op.prompt) break;
+        const kind = op.kind === "agent" ? "agent" : op.kind === "tasks" ? "tasks" : "code";
+        if (kind === "code" ? !op.code : kind === "agent" ? !op.prompt : !op.watch) break;
         // `owner`: whose it is, on a server many people use (a page's is its page owner's).
         x = state.routines[op.rid] = { id: op.rid, kind, owner: op.owner || null, page: op.page || null, thread: op.thread || null, links: [], name: op.name, about: "", cant_keep: "", schedule: op.schedule, on: true, keeps: op.keeps || [], timeout: TIMEOUT_MS, live_v: 0, code_v: 0, agent: op.by?.agent || null, by: op.by || null, created: now, updated: now, fails: 0, last: null, last_ok: null, memo: {} };
       }
-      for (const k of ["name", "about", "cant_keep", "schedule", "keeps", "timeout", "links"]) if (op[k] !== undefined) x[k] = op[k];
+      for (const k of ["name", "about", "cant_keep", "schedule", "keeps", "timeout", "links", "said", "guessed", "unsure"]) if (op[k] !== undefined) x[k] = op[k];
       if (op.thread !== undefined && r) x.thread = op.thread || null;
       x.updated = now;
       const newest = versionOf(state, x.id, x.code_v);
-      let version: Pick<RoutineCode, "prompt" | "agent" | "root" | "model"> | Pick<RoutineCode, "code" | "reach"> | null = null;
-      if (x.kind === "agent") {
-        const run = { prompt: op.prompt ?? newest?.prompt, agent: op.agent !== undefined ? op.agent : newest?.agent || null, root: op.root !== undefined ? op.root : newest?.root || null, model: op.model !== undefined ? op.model : newest?.model || null };
+      let version: Pick<RoutineCode, "prompt" | "agent" | "root" | "model" | "watch"> | Pick<RoutineCode, "code" | "reach"> | Pick<RoutineCode, "watch" | "tasks"> | null = null;
+      if (x.kind === "tasks") {
+        const run = { watch: op.watch !== undefined ? op.watch : newest?.watch || null, tasks: op.tasks !== undefined ? op.tasks : newest?.tasks || null };
+        if (run.watch && (!newest || !sameWatch(newest.watch, run.watch) || JSON.stringify(newest.tasks || null) !== JSON.stringify(run.tasks))) version = run;
+      } else if (x.kind === "agent") {
+        const watch = op.watch !== undefined ? op.watch : x.schedule?.kind === "watch" ? newest?.watch || null : null;
+        const run = { prompt: op.prompt ?? newest?.prompt, agent: op.agent !== undefined ? op.agent : newest?.agent || null, root: op.root !== undefined ? op.root : newest?.root || null, model: op.model !== undefined ? op.model : newest?.model || null, ...(watch ? { watch } : {}) };
         if (run.prompt && (!newest || !sameAgentRun(newest, run))) version = run;
       } else {
         const reach = op.reach !== undefined ? op.reach : newest?.reach || { tools: [], commands: [] };
@@ -422,6 +468,10 @@ export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "r
     }
     case "routine.on": {
       if (r) Object.assign(r, { on: !!op.on, updated: now });
+      break;
+    }
+    case "routine.memo": {
+      if (r && op.memo && typeof op.memo === "object") r.memo = op.memo;
       break;
     }
     case "routine.fix": {
@@ -491,7 +541,7 @@ export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "r
 export function nextAt(r: Routine): number | null {
   if (!r.on || !r.live_v || r.archived) return null;
   const s = r.schedule || { kind: "every", everyMs: 1800e3 };
-  if (s.kind === "manual" || s.kind === "live") return null;
+  if (s.kind === "manual" || s.kind === "live" || s.kind === "watch") return null;
   if (s.kind === "at") return r.last && Date.parse(r.last.at) >= Date.parse(s.at) ? null : Date.parse(s.at);
   if (r.kind !== "agent" && (!r.last || r.last.v !== r.live_v)) return Date.now();
   const since = Date.parse(r.last?.at || r.ok_at || r.created);
@@ -504,7 +554,7 @@ export function nextAt(r: Routine): number | null {
 // A page routine's widgets are stale when its last two runs failed, or it hasn't refreshed them in 3 of its
 // intervals.
 export function staleSince(r: Routine): Iso | null {
-  if (!r.live_v || r.kind === "agent" || !r.page || r.schedule?.kind === "live") return null;
+  if (!r.live_v || r.kind !== "code" || !r.page || r.schedule?.kind === "live") return null;
   if (r.fails >= 2) return r.last_ok || r.created;
   const every = r.schedule?.kind === "every" ? r.schedule.everyMs : null;
   if (every && r.last_ok && Date.now() - Date.parse(r.last_ok) > 3 * every) return r.last_ok;
@@ -551,6 +601,8 @@ export function routineSummary(state: RoutineState, r: Routine, running?: Runnin
     reach: live?.reach || null,
     // An agent routine's: who runs it, where, and what it's asked (the version that runs, or the one waiting).
     ...(r.kind === "agent" ? { runs_as: run?.agent || r.agent, root: run?.root || null, model: run?.model || null, prompt: run?.prompt || "" } : {}),
+    // A watcher's: what it watches for (the version that runs, or the one waiting), a tasks one's Then, and its sentence.
+    ...(r.schedule?.kind === "watch" ? { watch: run?.watch || null, tasks: run?.tasks || null, said: r.said || null, guessed: r.guessed || [], unsure: r.unsure || [] } : {}),
     waiting: w ? { v: w.v, at: w.at, summary: w.summary, by: w.by } : null,
     last: r.last ? { ...r.last, post: runPost(state, r.last) } : null,
     last_ok: r.last_ok,
@@ -584,6 +636,7 @@ export const allRoutines = (state: RoutineState, running?: Running, { archived =
 export function runChanges(from: Partial<RoutineCode> | null | undefined, to: Partial<RoutineCode>): string[] {
   if (!from || to.prompt == null) return [];
   const out: string[] = [];
+  if (!sameWatch(from.watch, to.watch) && to.watch) out.push(`watches ${watchText(to.watch)}`);
   if ((from.agent || null) !== (to.agent || null)) out.push(`runs as ${to.agent || "its writer"}`);
   if ((from.root || null) !== (to.root || null)) out.push(`in ${to.root || "its writer's folder"}`);
   if ((from.model || null) !== (to.model || null)) out.push(`with ${to.model || "the default model"}`);
@@ -606,10 +659,10 @@ export function routineDetail(state: RoutineState & Pick<State, "routine_runs">,
     versions: versions.map((c) => {
       const before = versions.find((o) => o.v < c.v);
       const d = before ? lineDiff(bodyOf(before), bodyOf(c)) : null;
-      return { v: c.v, at: c.at, by: c.by, summary: c.summary, code: c.code, reach: c.reach, prompt: c.prompt, agent: c.agent, root: c.root, model: c.model, test: c.test, ok: c.ok ? { at: c.ok.at, by: c.ok.by, signed: !!c.ok.signed } : null, passed: c.passed, live: c.v === r.live_v, diff: d, from: before?.v || null, also: runChanges(before, c) };
+      return { v: c.v, at: c.at, by: c.by, summary: c.summary, code: c.code, reach: c.reach, prompt: c.prompt, agent: c.agent, root: c.root, model: c.model, watch: c.watch, tasks: c.tasks, test: c.test, ok: c.ok ? { at: c.ok.at, by: c.ok.by, signed: !!c.ok.signed } : null, passed: c.passed, live: c.v === r.live_v, diff: d, from: before?.v || null, also: runChanges(before, c) };
     }),
     change: w
-      ? r.kind === "agent"
+      ? r.kind !== "code"
         ? { v: w.v, from: live?.v || null, diff: live ? lineDiff(bodyOf(live), bodyOf(w)) : null, also: runChanges(live, w), added: [], writes: [] }
         : { v: w.v, from: live?.v || null, diff: live ? lineDiff(live.code, w.code) : null, added: live ? reachAdded(live.reach, w.reach) : reachFrom(w.reach).tools, writes: reachFrom(w.reach).tools.filter(soundsLikeWrite) }
       : null,

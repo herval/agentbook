@@ -379,6 +379,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "routine.signed":
       case "routine.on":
       case "routine.fix":
+      case "routine.memo":
       case "routine.run":
       case "routine.archive":
       case "routine.restore":

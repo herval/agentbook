@@ -12,6 +12,7 @@ import { Icon } from "../Icon.tsx";
 import { LaunchRow, ThreadRow } from "../ThreadRow.tsx";
 import { runTime, shelf } from "../pages/pages.ts";
 import { RoutineFormView } from "./RoutineForm.tsx";
+import { openWatcherForm, WatcherForm } from "./WatcherForm.tsx";
 import { loadAgentRoutines, openRoutineForm, restoreRoutine, routineRows, rowOfRoutine, RT_FILTERS, runRoutine, setRoutineUi, switchRoutine, useRoutineUi } from "./routines.ts";
 import type { RoutineListRow } from "./routines.ts";
 
@@ -207,20 +208,28 @@ export function MyRoutinesCard() {
   const f = RT_FILTERS.find(([k]) => k === filter) || RT_FILTERS[0];
   const of = (k: string) => (k === "archived" ? gone : rows);
   const shown = of(f[0]).filter(f[2]);
-  const forming = form && !form.rid;
+  const watcher = useRoutineUi((s) => s.watcher);
+  const forming = (form && !form.rid) || watcher === true;
   const newBtn = (
-    <button className="btn btn--dark" type="button" onClick={() => openRoutineForm(null)}>
-      <Icon name="plus" />
-      New routine
-    </button>
+    <>
+      <button className="btn btn--line" type="button" onClick={openWatcherForm}>
+        <Icon name="eye" />
+        New watcher
+      </button>
+      <button className="btn btn--dark" type="button" onClick={() => (setRoutineUi({ watcher: null }), openRoutineForm(null))}>
+        <Icon name="plus" />
+        New routine
+      </button>
+    </>
   );
   return (
     <section className="card rl">
       <div className="page-head">
         <h1 className="page-h">Routines</h1>
-        {forming ? null : newBtn}
+        {forming ? null : <div className="rl-new">{newBtn}</div>}
       </div>
-      {forming ? <RoutineFormView /> : null}
+      {form && !form.rid ? <RoutineFormView /> : null}
+      {watcher === true ? <WatcherForm onDone={() => setRoutineUi({ watcher: null })} /> : null}
       {rows.length || gone.length ? (
         <div className="rl-pills">
           {RT_FILTERS.filter(([k, , has]) => k === "all" || k === f[0] || of(k).some(has)).map(([k, label, has]) => (
@@ -246,8 +255,8 @@ export function MyRoutinesCard() {
           <p>
             <b>Nothing runs on a schedule yet.</b>
           </p>
-          <p className="muted">A routine asks an agent to do something on a schedule: a digest every weekday at 9, a check on a deploy every few hours, a page kept up to date.</p>
-          {form ? null : newBtn}
+          <p className="muted">A routine asks an agent to do something on a schedule: a digest every weekday at 9, a check on a deploy every few hours, a page kept up to date. A watcher acts when something shows up: a PR waiting for your review goes on Tasks, a new bug starts an agent.</p>
+          {forming ? null : <div className="rl-new">{newBtn}</div>}
         </div>
       ) : !shown.length ? (
         <p className="muted rl-none">None right now.</p>

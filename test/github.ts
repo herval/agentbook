@@ -209,7 +209,8 @@ try {
   const quiet = await alice.post("/api/connectors", { id: conn.id, states: [] });
   await alice.post(`/api/connectors/${conn.id}/sync`);
   const quietState = await stateOf(alice.get);
-  check(quiet.status === 200 && !quiet.connector.states.length && quietState.tasks.some((t) => t.id === own.id && !t.done) && quietState.workspaces.find((w) => w.id === branches.id)?.pulls?.login === "alice", "with nothing to bring into Tasks, it still reads her pull requests, and leaves her tasks be");
+  const quietOwn = quietState.tasks.find((t) => t.id === own.id);
+  check(quiet.status === 200 && !quiet.connector.states.length && quietOwn?.done && quietOwn.source.gone === "Issue sync turned off" && quietState.workspaces.find((w) => w.id === branches.id)?.pulls?.login === "alice", "with nothing to bring into Tasks, it still reads her pull requests, and its watchers, turned off, tick the tasks they held, saying why");
   await alice.post("/api/connectors", { id: conn.id, states: ["reviews"] });
   await alice.post(`/api/connectors/${conn.id}/sync`);
   const noIssues = (await stateOf(alice.get)).tasks.find((t) => t.id === own.id);
@@ -223,7 +224,7 @@ try {
   const bobMeddleWs = await bob.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "all" });
   check(badSync.status === 400 && nonGhSync.status === 400 && bobMeddleWs.status === 404, "per-workspace issue sync rejects invalid modes, non-GitHub folders, and other users' workspaces");
 
-  // Connector states is still [] (default), yet enabling assigned on oscar/secret immediately pulls I_3 via aliased repository() GraphQL (not search()).
+  // Connector states is still [] (default), yet enabling assigned on oscar/secret makes its watcher, which brings I_3 in at once.
   const nRepoSync = calls().length;
   const setAssigned = await oscar.post(`/api/workspaces/${hisWs.id}/issues`, { sync: "assigned" });
   const hAssigned = await until(async () => {
@@ -237,9 +238,8 @@ try {
       setAssigned.sync_issues === "assigned" &&
       h3?.workspace === hisWs.id &&
       !hAssigned?.some((t) => t.source?.key === "oscar/secret#4") &&
-      repoCalls.some((c) => /r0: repository\(/.test(c.query || "")) &&
-      !repoCalls.some((c) => /search\(/.test(c.query || "")),
-    "enabling Assigned on a GitHub workspace pulls assigned issues via aliased repository() GraphQL even when connector states is empty",
+      repoCalls.some((c) => /search\(/.test(c.query || "") && Object.values(c.variables || {}).some((v) => /repo:oscar\/secret\b/.test(String(v)) && /assignee:@me/.test(String(v)))),
+    "enabling Assigned on a GitHub workspace makes its watcher (Issues assigned to me in oscar/secret), which brings its assigned issues in, even when connector states is empty",
   );
 
   // Switching to All pulls unassigned issues too.

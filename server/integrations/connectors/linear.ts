@@ -1,8 +1,11 @@
-// Linear, as a connector: the issues assigned to you come into your Tasks. Through Linear's GraphQL API, signed in with
+// Linear, as a connector: what its owner's watchers ask (design/tasks-from-watchers.md), each in Linear's words
+// (assignee:me state:unstarted,started team:ENG label:bug, watch.ts) as an issues filter, all of a connector's in one
+// request (`query`). Through Linear's GraphQL API, signed in with
 // agentbook's Linear app (linear-app.ts), or with a personal API key (Linear's Settings > Account > Security &
 // Access). Ticking a task can close its issue there, and unticking it puts the issue back in the state it was in.
 
-import type { ConnectorConf, SourceItem } from "../connectors.ts";
+import type { ConnectorConf, SourceItem, WatchAnswer, WatchAsk, WatchGone } from "../connectors.ts";
+import { linearFilter, WATCH_CAP } from "../../../plugin/shared/watch.ts";
 
 const API = process.env.AGENTBOOK_LINEAR_URL || "https://api.linear.app/graphql";
 
@@ -34,6 +37,7 @@ interface LinearStates {
 }
 // What the queries below answer with, each what it asked for.
 interface Answer {
+  [alias: string]: unknown;
   viewer?: { name?: string; email?: string };
   organization?: { name?: string } | null;
   issues?: { nodes: LinearIssue[]; pageInfo?: { hasNextPage?: boolean; endCursor?: string | null } };
@@ -86,23 +90,6 @@ export async function check(key: string): Promise<string> {
   return `${d.viewer.name || d.viewer.email}${d.organization?.name ? `, in ${d.organization.name}` : ""}`;
 }
 
-// The open issues assigned to you, in the states and teams the connector names: urgent first, then high,
-// medium, low and no priority; started before not started; the latest change first.
-export async function pull(c: ConnectorConf): Promise<SourceItem[]> {
-  const filter: { assignee: unknown; state: unknown; team?: unknown } = { assignee: { isMe: { eq: true } }, state: { type: { in: c.states?.length ? c.states : DEFAULT_STATES } } };
-  if (c.teams?.length) filter.team = { key: { in: c.teams } };
-  const items: SourceItem[] = [];
-  let after: string | null = null;
-  for (let page = 0; page < 5; page++) {
-    const d = await gql(c.key, `query AgentbookIssues($filter: IssueFilter, $after: String) { issues(filter: $filter, first: 100, after: $after, orderBy: updatedAt) { nodes { ${ISSUE} } pageInfo { hasNextPage endCursor } } }`, { filter, after });
-    items.push(...d.issues.nodes.map(itemOf));
-    if (!d.issues.pageInfo?.hasNextPage) break;
-    after = d.issues.pageInfo.endCursor;
-  }
-  const rank = (p: number) => (p > 0 ? p : 5);
-  return items.sort((a, b) => rank(a.priority) - rank(b.priority) || Number(b.state_type === "started") - Number(a.state_type === "started") || String(b.updated).localeCompare(String(a.updated)));
-}
-
 // Issues by id, whatever their state, to learn why they left the pull. One Linear doesn't return is gone.
 export async function lookup(c: ConnectorConf, ids: string[]): Promise<SourceItem[]> {
   const found: SourceItem[] = [];
@@ -113,13 +100,66 @@ export async function lookup(c: ConnectorConf, ids: string[]): Promise<SourceIte
   return found;
 }
 
-// Why an issue isn't among the ones pulled any more, in words.
-export function goneWhy(item: SourceItem | undefined): string {
+// Watchers' questions ("assignee:me state:unstarted,started team:ENG label:bug"), all of a connector's in one
+// request, each an aliased issues() with its own filter. One Linear turns down is that watcher's error; the others
+// are asked again without it.
+function filterOf(q: string): Record<string, unknown> {
+  const a = linearFilter(q);
+  return {
+    ...(a.assignee === "me" ? { assignee: { isMe: { eq: true } } } : {}),
+    state: { type: { in: a.states } },
+    ...(a.teams.length ? { team: { key: { in: a.teams } } } : {}),
+    ...(a.labels.length ? { labels: { some: { name: { in: a.labels } } } } : {}),
+  };
+}
+export async function query(c: ConnectorConf, asks: WatchAsk[]): Promise<Record<string, WatchAnswer>> {
+  const out: Record<string, WatchAnswer> = {};
+  const left: { a: WatchAsk; alias: string; filter: Record<string, unknown> }[] = [];
+  asks.forEach((a, i) => {
+    try {
+      left.push({ a, alias: `w${i}`, filter: filterOf(a.query) });
+    } catch (e) {
+      out[a.id] = { error: e.message };
+    }
+  });
+  if (!left.length) return out;
+  const ask = (xs: typeof left) =>
+    gql(c.key, `query AgentbookWatch(${xs.map((x) => `$${x.alias}: IssueFilter`).join(", ")}) { ${xs.map((x) => `${x.alias}: issues(filter: $${x.alias}, first: ${WATCH_CAP}, orderBy: updatedAt) { nodes { ${ISSUE} } pageInfo { hasNextPage } }`).join(" ")} }`, Object.fromEntries(xs.map((x) => [x.alias, x.filter])));
+  let d: Answer;
+  try {
+    d = await ask(left);
+  } catch (e) {
+    if (left.length === 1 || /signed agentbook out|turned the API key down|asked too often|Can't reach/.test(e.message)) throw e;
+    // One at a time, to say which one Linear turned down.
+    d = {};
+    for (const x of left) {
+      try {
+        Object.assign(d, await ask([x]));
+      } catch (e2) {
+        out[x.a.id] = { error: e2.message };
+      }
+    }
+  }
+  for (const x of left) {
+    if (out[x.a.id]) continue;
+    const conn = d[x.alias] as { nodes?: LinearIssue[]; pageInfo?: { hasNextPage?: boolean } } | undefined;
+    const nodes = conn?.nodes || [];
+    out[x.a.id] = { items: nodes.map(itemOf), total: nodes.length + (conn?.pageInfo?.hasNextPage ? 1 : 0) };
+  }
+  return out;
+}
+// Why an issue left a watcher's matches, in words.
+export function watchGone(item: SourceItem | undefined, w: WatchGone): string {
   if (!item) return "Deleted in Linear";
   if (item.state_type === "completed") return `${item.state || "Done"} in Linear`;
   if (item.state_type === "canceled") return `${item.state || "Canceled"} in Linear`;
-  if (!item.mine) return "Not assigned to you any more";
-  return `${item.state} in Linear`;
+  if (/assignee:me\b/.test(w.query) && !item.mine) return "Not assigned to you any more";
+  try {
+    const f = linearFilter(w.query);
+    if (!f.states.includes(item.state_type)) return `${item.state} in Linear`;
+    if (f.teams.length && !f.teams.includes(String(item.team).toUpperCase())) return `Team ${item.team} is left out of “${w.name}”`;
+  } catch {}
+  return `Doesn't match “${w.name}” any more`;
 }
 
 // Close an issue: its team's first done state. Says the state it was in, to put it back.

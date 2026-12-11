@@ -1,6 +1,6 @@
 // JSON contracts and query URLs shared by agentbook-server and its browser. No server or DOM imports.
 // Browser state belongs in web/lib/types.ts; stored records belong in shared/types.ts.
-import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, Workspace } from "./types.ts";
+import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, RoutineTasksThen, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace } from "./types.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
 import type { Term } from "./search.ts";
 
@@ -402,7 +402,28 @@ export type RoutineRow = Pick<Routine, "id" | "kind" | "name" | "about" | "on" |
   next: string | null;
   running: boolean;
   threads?: [string, string][];
+  // A watcher's (design/tasks-from-watchers.md): what it watches, its Then when it puts matches on Tasks, the
+  // sentence it was read from and what was guessed or left yellow, and how its last check went.
+  watch?: RoutineWatch | null;
+  tasks?: RoutineTasksThen | null;
+  said?: string | null;
+  guessed?: string[];
+  unsure?: WatchPart[];
+  watching?: WatchingRow;
 };
+// How a watcher's last check went: when, how many matched (of how many there are), why it's stuck or paused, the
+// connector it checks with, the tasks it holds (a Tasks watcher's), and what it matched last.
+export interface WatchingRow {
+  at: string | null;
+  count: number | null;
+  total: number | null;
+  error: string | null;
+  paused: string | null;
+  connector: string | null;
+  connector_name: string | null;
+  on_tasks: number | null;
+  matches: WatchItem[];
+}
 
 // S.data: the chrome (q/side, buildSide): each kind of record but threads, as a list in the server's order, and what
 // isn't a record (server/side.ts's sideOf). Each kind is there once the chrome has it.
@@ -630,6 +651,8 @@ export interface ConnectorRow {
   synced?: string | null;
   error?: string | null;
   count?: number;
+  // The watchers that check with it (design/tasks-from-watchers.md), each with whether it's on.
+  watchers?: { id: string; name: string; on: boolean }[];
   // Whose it is, the environment variable its key is read from, and whether its settings are fixed.
   who?: string | null;
   key_env?: string | null;

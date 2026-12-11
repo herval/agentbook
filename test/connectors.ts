@@ -140,7 +140,7 @@ try {
   check(JSON.stringify(open.map((t) => t.text)) === JSON.stringify(["Ship the cart", "Fix the login bug", "Book the dentist"]), "my open issues in its team come in on top of my list, urgent first; not my backlog, others', other teams' or done ones");
   const cart = open[0];
   check(cart.source.key === "ENG-2" && cart.source.url.startsWith("https://linear.app/acme/issue/ENG-2") && cart.source.state === "In Progress" && cart.workspace === ws.id && cart.agent === "claude" && cart.source.connector === "linear", "each links to its issue and says its state, in the workspace and for the agent the connector names");
-  check(linear.calls.filter((c) => c.op === "AgentbookIssues").length >= 2, "more issues than fit on a page come in a page at a time");
+  check(linear.calls.some((c) => c.op === "AgentbookWatch") && !linear.calls.some((c) => c.op === "AgentbookIssues"), "its watcher's question goes to Linear, all of the connector's watchers in one request");
   const st = (await stateOf(me.get)).connectors;
   check(st.length === 1 && st[0].count === 2 && st[0].synced && !st[0].error && !(await stateOf(alice.get)).connectors.length && !(await tasks(alice)).some((t) => t.source), "the page's state says when it synced and how many; alice gets none of it");
   await sync();
@@ -227,7 +227,7 @@ try {
   check(!!(await task("OPS-1")) && (await me.get("/api/connectors")).connectors[0].key_env === "$TEST_LINEAR_KEY" && row("linear").api_key === "$TEST_LINEAR_KEY", "it brings that team's in, and the key from the environment stays a name, nothing to encrypt");
   await teams(["ENG"]);
   await sync();
-  check((await task("OPS-1")).done && /Todo in Linear/.test((await task("OPS-1")).source.gone), "a team taken off ticks its tasks");
+  check((await task("OPS-1")).done && /Team OPS is left out/.test((await task("OPS-1")).source.gone), "a team taken off ticks its tasks, saying so");
   await teams(["ENG", "OPS"]);
   await sync();
   check(!(await task("OPS-1")).done, "and put back, opens them again, though their issues didn't change");

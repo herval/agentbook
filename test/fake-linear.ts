@@ -43,6 +43,7 @@ export interface Issue {
   assignee: string | null;
   priority: number;
   updatedAt: string;
+  labels?: string[];
 }
 export function issue(team: string, n: number, title: string, extra: Partial<Issue> = {}): Issue {
   return { id: `issue-${team}-${n}`, identifier: `${team}-${n}`, title, team, state: "todo", assignee: "me", priority: 0, updatedAt: new Date(Date.now() - 3600e3).toISOString(), ...extra };
@@ -54,8 +55,10 @@ interface Filter {
   state?: { type?: { in?: string[] } };
   team?: { key?: { in?: string[] } };
   id?: { in?: string[] };
+  labels?: { some?: { name?: { in?: string[] } } };
 }
 interface Variables {
+  [alias: string]: unknown;
   filter?: Filter;
   after?: string;
   id?: string;
@@ -106,12 +109,22 @@ export function startLinear({ key, page = 100, others = {}, clientId = "test-cli
     if (f.state?.type?.in && !f.state.type.in.includes(s.type)) return false;
     if (f.team?.key?.in && !f.team.key.in.includes(i.team)) return false;
     if (f.id?.in && !f.id.in.includes(i.id)) return false;
+    if (f.labels?.some?.name?.in && !f.labels.some.name.in.some((l) => (i.labels || []).includes(l))) return false;
     return true;
   };
-  const answer = (op: string, v: Variables, who: string) => {
+  const answer = (op: string, v: Variables, who: string, query = "") => {
     if (op === "AgentbookViewer") {
       const name = who === "me" ? "Oscar" : who[0].toUpperCase() + who.slice(1);
       return { viewer: { name, email: `${name.toLowerCase()}@example.com` }, organization: { name: "Acme" } };
+    }
+    // Watchers' questions (connectors/linear.ts query): an aliased issues() each, with its own filter.
+    if (op === "AgentbookWatch") {
+      const out: Record<string, unknown> = {};
+      for (const [, alias] of query.matchAll(/(w\d+): issues\(/g)) {
+        const all = issues.filter((i) => matches(i, v[alias] as Filter, who)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        out[alias] = { nodes: all.slice(0, 100).map((i) => node(i, who)), pageInfo: { hasNextPage: all.length > 100 } };
+      }
+      return out;
     }
     if (op === "AgentbookIssues" || op === "AgentbookLookup") {
       const all = issues.filter((i) => matches(i, v.filter, who)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -171,7 +184,7 @@ export function startLinear({ key, page = 100, others = {}, clientId = "test-cli
       }
       calls.push({ op, variables, who });
       try {
-        send(200, { data: answer(op, variables || {}, who) });
+        send(200, { data: answer(op, variables || {}, who, query) });
       } catch (e) {
         send(400, { errors: [{ message: e.message }] });
       }

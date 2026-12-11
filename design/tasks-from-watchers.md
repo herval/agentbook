@@ -87,11 +87,11 @@ Each kind of pill has its own color. The source is blue, conditions are purple, 
 
 ### Who reads the sentence
 
-Reading the sentence takes a model once, when you write it. Checking never does.
+Reading the sentence never needs a model, and checking never uses one.
 
-- If a decider is connected, agentbook asks it, since it's quick and cheap.
-- If not, agentbook does a one-shot run of your default agent, on a machine that's online, with no tools, answering in a fixed shape.
-- If neither is there, the form starts from the presets and you build the watcher with the pills by hand.
+- Rules read it first (`server/watch-reader.ts`): the sources agentbook can watch, the conditions a GitHub search or Linear's filter can say, and a Then of "put them on Tasks" or "have <agent> [on <machine>] <do something>". What they can't place stays yellow.
+- If a text API is on (OpenAI or Gemini), it rewrites the sentence into plain when and then words first, and the rules read those. Its answer goes through the same checks, and anything it gets wrong falls back to the rules.
+- As built, there's no one-shot run of your default agent: it would take a machine that's online and seconds per read, and the rules cover what a watcher can do today. It can come back once sources outgrow them.
 
 Either way, the watcher itself uses no model unless it has a question (No decider needed, above).
 

@@ -12,6 +12,7 @@ import { Icon } from "../Icon.tsx";
 import { leftOut } from "../../../plugin/shared/apis.ts";
 import { SigninPanel, ghInstallUrl } from "./GitHubApp.tsx";
 import { ConnectorBrand, Field, categoryOf, closeForm, dataOnly, effectiveIssueSync, kindOf, kindText, reloadConnectors, secretLabel, setConnUi, signin as startSignin, taskAgents, useConnUi } from "./connectors.tsx";
+import { setRoutineUi } from "../routines/routines.ts";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 
 // What a connector's form sends (POST /api/connectors): a Data connector's settings and keys, by name; a task
@@ -44,11 +45,15 @@ function useSubmit(c: FormFor, x: ConnCtx, signin: boolean) {
     const f = new FormData(e.currentTarget);
     // A Data connector (Datadog): its keys and its settings, nothing about tasks.
     const isData = dataOnly(x, kind) || !!kindOf(x, kind)?.apis?.length;
+    // One being changed sends nothing about Tasks: what goes on Tasks is its watchers' now (design/tasks-from-watchers.md).
+    // A new one's picks are the usual watchers it offers, made as it's saved.
+    const fresh = which.startsWith("new:");
     const body: ConnectorFormBody = isData
       ? { settings: Object.fromEntries([...f.entries()].filter(([k]) => k.startsWith("setting:")).map(([k, v]) => [k.slice(8), String(v)])) }
-      : { states: f.getAll("states"), teams: String(f.get("teams") || ""), workspace: f.get("workspace") || null, agent: f.get("agent") || null, close: f.get("close") === "on" };
+      : fresh
+        ? { states: f.getAll("states"), teams: String(f.get("teams") || ""), workspace: f.get("workspace") || null, agent: f.get("agent") || null, close: f.get("close") === "on" }
+        : {};
     if (isData) for (const name of Object.keys(kindOf(x, kind).secrets || {})) if (String(f.get(name) || "").trim()) body[name] = String(f.get(name)).trim();
-    if (!isData && !body.states.length && !kindOf(x, kind)?.optional) return setErr("Pick at least one kind of issue.");
     if (String(f.get("api_key") || "").trim()) body.api_key = String(f.get("api_key")).trim();
     if (f.get("name")) body.name = String(f.get("name")).trim();
     if (which.startsWith("new:")) body.kind = which.slice(4);
@@ -145,7 +150,32 @@ export function ConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
             {noApp}
           </>
         )}
-        <fieldset className="field conn-states">
+        {editing ? (
+          <div className="field conn-watchers">
+            <span>On Tasks</span>
+            <small className="muted">
+              {c.watchers?.length ? (
+                <>
+                  Its watchers say what goes on Tasks:{" "}
+                  {c.watchers.map((w, i) => (
+                    <span key={w.id}>
+                      {i ? ", " : ""}
+                      <a href={`#/routines/${encodeURIComponent(w.id)}`}>{w.name}</a>
+                      {w.on ? "" : " (off)"}
+                    </span>
+                  ))}
+                  .{" "}
+                </>
+              ) : (
+                "No watcher puts anything from it on Tasks. "
+              )}
+              <a href="#/routines" onClick={() => setRoutineUi({ watcher: true, form: null })}>
+                New watcher
+              </a>
+            </small>
+          </div>
+        ) : null}
+        <fieldset className="field conn-states" hidden={editing}>
           <legend>{kt.what}</legend>
           <div className="conn-checks">
             {Object.entries(k.states || {}).map(([v, label]) => (
@@ -157,7 +187,7 @@ export function ConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
           </div>
           {k.optional ? <small className="muted">Off by default: you can also sync assigned or all open issues per GitHub workspace on the GitHub card or in Workspace › Settings.</small> : null}
         </fieldset>
-        <div className="stack conn-task-opts" hidden={k.optional && !picked.length && !hasWsSync}>
+        <div className="stack conn-task-opts" hidden={editing || (k.optional && !picked.length && !hasWsSync)}>
           <Field name="teams" label={kt.teams} type="text" defaultValue={(c.teams || []).join(", ")} autoCapitalize={kt.upper ? "characters" : "off"} autoComplete="off" spellCheck={false} placeholder={kt.teamsEmpty} />
           {install ? (
             <small className="conn-hint">

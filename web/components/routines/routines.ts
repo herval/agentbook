@@ -30,6 +30,8 @@ export interface RoutineUi {
   version: Record<string, string>;
   // Counts what you did to one (ran it, paused it, OK'd a version), so what shows it reads it again.
   bump: number;
+  // New watcher open on Routines, or the watcher being changed (its id).
+  watcher?: true | string | null;
 }
 export const useRoutineUi = create<RoutineUi>(() => ({ form: null, err: "", filter: "all", ext: null, open: {}, allRuns: {}, version: {}, bump: 0 }));
 export const setRoutineUi = (s: Partial<RoutineUi> | ((s: RoutineUi) => Partial<RoutineUi>)) => useRoutineUi.setState(s);
@@ -108,7 +110,7 @@ export const rowOfRoutine = (r: RoutineRow, { page }: { page?: string } = {}): R
   key: `rt:${r.id}`,
   href: `#/routines/${encodeURIComponent(r.id)}`,
   name: r.name,
-  what: r.about || (r.kind === "agent" ? firstLine(r.prompt) : r.page ? `Keeps ${plural(r.keeps.length, "widget")} up to date` : ""),
+  what: r.about || (r.every?.kind === "watch" ? watchingWords(r) : r.kind === "agent" ? firstLine(r.prompt) : r.page ? `Keeps ${plural(r.keeps.length, "widget")} up to date` : ""),
   when: capFirst(r.when),
   next: r.live_v && r.on ? r.next : null,
   off: r.live_v ? !r.on : false,
@@ -118,10 +120,19 @@ export const rowOfRoutine = (r: RoutineRow, { page }: { page?: string } = {}): R
   manual: r.every?.kind === "manual",
   last: r.last ? { at: r.last.at, ok: r.last.ok && !r.last.skipped, skipped: !!r.last.skipped } : null,
   links: (r.links || []).filter((l) => !(page && l.kind === "page" && l.id === page)),
-  tag: r.kind === "code" ? "Code, no model" : "",
+  tag: r.kind === "code" ? "Code, no model" : r.every?.kind === "watch" ? "Watcher" : "",
   archived: r.archived || null,
   r,
 });
+// A watcher's row: what it watches with, and what it does with what it finds ("Watching GitHub · 7 on Tasks").
+function watchingWords(r: RoutineRow) {
+  const w = r.watching;
+  const by = `Watching ${w?.connector_name || (r.watch?.source === "linear" ? "Linear" : "GitHub")}`;
+  if (w?.paused) return `${by} · paused: ${w.paused}`;
+  if (w?.error) return `${by} · stuck: ${w.error}`;
+  if (r.kind === "tasks") return `${by} · ${w?.on_tasks ?? 0} on Tasks`;
+  return `${by} · starts an agent on each match`;
+}
 // The order rows go in: what needs your OK, what's failing, what's running, then by when it runs next.
 const rowRank = (x: RoutineListRow) => (x.waiting ? 0 : x.failing ? 1 : x.running ? 2 : x.off ? 5 : x.next ? 3 : 4);
 export const byRowRank = (a: RoutineListRow, b: RoutineListRow) => rowRank(a) - rowRank(b) || (a.next || "").localeCompare(b.next || "") || a.name.localeCompare(b.name);
