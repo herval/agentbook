@@ -14,6 +14,7 @@
 // one of them. The server has SECRET_KEY as its AGENTBOOK_SECRET_KEY, unless env says otherwise.
 
 import "./harness-tmp.ts"; // first, before the test's own code makes its folders in the temp folder
+import "./harness-tos.ts"; // and before its first fetch: Node 24.20's can end the process
 import { type ChildProcess, type StdioOptions, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
