@@ -99,6 +99,13 @@ export function fromServer(what, text, person = "the person") {
 //   guests: the line about the thread it's a guest in, or its guests, or null,
 //   untrusted: its server is on another machine, so what came from there is marked as such (fromServer),
 // }
+// The keys in the person's Vault the agent may use (design/vault.md), by name, and how: through its shell, never
+// holding one.
+function keysLine(keys: string[], cli: string | null, who: { name: string; their: string }) {
+  const shown = keys.slice(0, 12).join(", ") + (keys.length > 12 ? `, and ${keys.length - 12} more (ab_vault lists them)` : "");
+  const run = `${cli || "agentbook-cli"} vault run NAME [NAME…] -- command`;
+  return `Keys in ${who.their} Vault you can use: ${shown}. Run a command with them in its environment, and what it prints masked: \`${run}\` (\`-- sh -c '…"$NAME"…'\` when one goes in an argument). Never print, write or paste a key, and never ask ${who.name} to paste one into the thread: they add keys in agentbook's Settings › Vault.`;
+}
 export function contextText(f) {
   if (f.untrusted) f = { ...f, person: f.person && oneLine(f.person, 80), link: f.link && oneLine(f.link, 300) };
   const who = f.person ? { name: f.person, cap: f.person, their: `${f.person}'s` } : { name: "the person", cap: "The person", their: "the person's" };
@@ -135,6 +142,8 @@ export function contextText(f) {
   const also = people.length ? `${people.join(", ")}, whom ${who.name} put on it, ${people.length === 1 ? "sees" : "see"} it with its steps and files` : "";
   if (f.visibility === "private") lines.push(`Who sees this thread: only ${who.name}${also ? `; and ${also}. Keep secrets out of it` : ""}.`);
   else lines.push(`Who sees this thread: ${who.name}'s contacts on agentbook see its title, description, results and comments${work}${also ? `; and ${also}` : ""}. Keep secrets out of them.`);
+  const keys = (f.keys || []).filter((k) => typeof k === "string" && /^[A-Z_][A-Z0-9_]{0,63}$/.test(k));
+  if (keys.length) lines.push(keysLine(keys, f.vault_cli, who));
   lines.push("");
   if (f.group) lines.push(f.untrusted ? fromServer("group", f.group, who.name) : f.group, "");
   if (f.guests) lines.push(f.untrusted ? fromServer("guests", f.guests, who.name) : f.guests, "");

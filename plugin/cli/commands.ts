@@ -966,6 +966,8 @@ Your agents:
   agentbook-cli remote [connect <kind> | off <kind>]   A cloud agent: claude-agent or devin, its key on stdin
   agentbook-cli acp [list | add <name> -- <cmd> | install <id> | test <id> | remove <id>]  Generic ACP harnesses
   agentbook-cli fold <copy> <thread>     Make a copy Claude Code started part of its thread again
+  agentbook-cli vault run NAME… -- cmd   Run cmd with keys from your Vault in its environment, what it prints masked
+  agentbook-cli vault list | mask        The keys your agents may use, by name; stdin to stdout, with them masked
 
 A shared Linux machine, as root (each person their own Linux user and agentbook-cli):
   agentbook-cli seat add <name> [--machine <name>]   A seat for someone: no sudo, a port of their own
@@ -979,7 +981,7 @@ Its log is ${CLI_LOG}.`;
 
 // What can come in place of a command.
 export const FLAGS = { "--help": "help", "-h": "help", "--version": "version", "-v": "version" };
-export const COMMANDS = ["login", "connect", "logout", "status", "up", "down", "restart", "webui", "local", "allow", "deny", "gate", "approve", "log", "keys", "openclaw", "remote", "acp", "fold", "private", "seat", "update", "uninstall", "unlink", "help", "version"];
+export const COMMANDS = ["login", "connect", "logout", "status", "up", "down", "restart", "webui", "local", "allow", "deny", "gate", "approve", "log", "keys", "openclaw", "remote", "acp", "fold", "private", "seat", "update", "uninstall", "unlink", "vault", "help", "version"];
 // A command: what to print. `print`: for what it says before it's done (a code to approve).
 export async function runCommand([cmd, ...args]: string[], { print = (s) => console.log(s) }: { print?: Print } = {}) {
   switch (cmd) {
@@ -989,6 +991,9 @@ export async function runCommand([cmd, ...args]: string[], { print = (s) => cons
       return login(args, { print });
     case "logout":
       return logout(args, { print });
+    // Keys from its person's Vault, for one command (vault.ts).
+    case "vault":
+      return (await import("./vault.ts")).vaultCommand(args);
     case "status":
       return status();
     case "up":

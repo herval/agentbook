@@ -47,6 +47,7 @@ import show from "./show.ts";
 import keepOff from "./keep-off.ts";
 import feedPost from "./feed-post.ts";
 import feedRead from "./feed-read.ts";
+import vault from "./vault.ts";
 
 export const TOOLS: Tool[] = [
   profile,
@@ -78,6 +79,7 @@ export const TOOLS: Tool[] = [
   pageWrite,
   dashboardWrite,
   source,
+  vault,
   noteList,
   noteRead,
   noteWrite,

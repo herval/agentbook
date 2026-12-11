@@ -7,6 +7,7 @@ import { createLive } from "../live.ts";
 import { createConnectors } from "../integrations/connectors.ts";
 import { createDashboards } from "../dashboards.ts";
 import { createSecrets } from "../secrets.ts";
+import { createVault } from "../vault.ts";
 import * as boat from "../integrations/connectors/boat.ts";
 import { MACHINE_KINDS, providerOf } from "../integrations/connectors/machines.ts";
 import { createCloud } from "../cloud.ts";
@@ -73,6 +74,8 @@ export const live = createLive({ threadOf: threadSeen, deviceOf: (id) => relay.r
 // are kept in the database, their keys sealed with AGENTBOOK_SECRET_KEY; see connectors.ts and secrets.ts.
 export const secrets = createSecrets();
 if (secrets.problem) log(secrets.problem);
+// Each person's Vault: the keys their agents run commands with, sealed with the same key (vault.ts).
+export const vault = createVault({ storage, secrets, log });
 export const connectors = createConnectors({
   state,
   commit,

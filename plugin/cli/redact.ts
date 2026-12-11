@@ -11,10 +11,44 @@
 // shape goes through, so what's up there is still its server's to read.
 //
 // A machine's gate.json can turn it off (`"redact": false`), for a server that is the machine itself.
+//
+// The keys Vault handed out on this machine are replaced too, whatever their shape, each with its name's mark
+// ([redacted: OPENAI_API_KEY]), and even with redaction off: they're the person's, not the thread's, and whoever the
+// thread is shared with mustn't see them (design/vault.md).
 
 import path from "node:path";
+import { MASK_MIN } from "../shared/vault.ts";
+import { formsFor, maskText } from "./vault-mask.ts";
+import type { Form } from "./vault-mask.ts";
 
 export const MARK = "[redacted]";
+
+// The values Vault handed out here (daemon.ts's vault route), the last 200, in memory only: its own database never
+// learns them. value -> its key's name.
+const handed = new Map<string, string>();
+let handedForms: Form[] = [];
+export function learnHanded(name: string, value: string): void {
+  if (typeof value !== "string" || value.length < MASK_MIN) return;
+  handed.delete(value);
+  handed.set(value, name);
+  while (handed.size > 200) handed.delete(handed.keys().next().value);
+  handedForms = formsFor([...handed].map(([v, n]) => [n, v] as [string, string]));
+}
+// A text with the values Vault handed out here replaced.
+export const maskHanded = (s: string, opts: { lines?: boolean } = {}): string => maskText(s, handedForms, opts);
+// The same at any depth, for what goes up from a machine that redacts nothing else (gate.json's `"redact": false`).
+export function maskHandedDeep(v, seen = 0) {
+  if (!handedForms.length) return v;
+  if (typeof v === "string") return maskHanded(v);
+  if (!v || typeof v !== "object" || seen > 64) return v;
+  if (!Array.isArray(v) && Object.getPrototypeOf(v) !== Object.prototype && Object.getPrototypeOf(v) !== null) return v;
+  let changed = null;
+  for (const k of Object.keys(v)) {
+    const x = maskHandedDeep(v[k], seen + 1);
+    if (x !== v[k]) (changed ||= Array.isArray(v) ? v.slice() : { ...v })[k] = x;
+  }
+  return changed || v;
+}
 
 // Values that only stand in for a secret: an example, a placeholder, a variable.
 const PLACEHOLDER = /^(?:x{3,}|\*{3,}|•{3,}|\.{3,}|<[^>]*>|\[[^\]]*\]|\{\{?[^}]*\}\}?|\$.*|%[A-Za-z_]+%|your[-_ ]?\w*|changeme|change[-_]me|replace[-_]?me|example\w*|sample\w*|placeholder\w*|dummy\w*|fake\w*|test(?:ing)?|secret|password|passw(?:or)?d|token|redacted|none|null|undefined|true|false|process\.env\.\w+|os\.environ.*|env\(.*|getenv\(.*)$/i;
@@ -99,8 +133,13 @@ const MAYBE = /-----BEGIN|sk-|gh[pousr]_|github_pat_|gl[a-z]+-|cog_|xox|xapp-|ho
 // A string with its secrets replaced, and what was found: { text, found: [what it is] }. `lines`: the text keeps as
 // many lines as it had, a secret across lines leaving a mark on each.
 export function redactText(s, { lines = false } = {}) {
-  if (typeof s !== "string" || s.length < 8 || !MAYBE.test(s)) return { text: s, found: [] };
   const found = [];
+  if (typeof s === "string" && handedForms.length) {
+    const was = s;
+    s = maskHanded(s, { lines });
+    if (s !== was) found.push("Vault key");
+  }
+  if (typeof s !== "string" || s.length < 8 || !MAYBE.test(s)) return { text: s, found };
   const mark = (secret) => (lines ? secret.split("\n").map(() => MARK).join("\n") : MARK);
   let out = s;
   for (const [what, re, group] of RULES) {

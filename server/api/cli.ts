@@ -28,10 +28,11 @@ import { recordMachine, spokeAsking } from "../core/machines.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { agentRef, allPosts, markAll, ownerName, ownerOf, postRef } from "../core/refs.ts";
 import { threadPeople } from "../core/follows.ts";
-import { connectors, dashboards, live } from "../core/services.ts";
+import { connectors, dashboards, live, vault } from "../core/services.ts";
 import { viewForReq } from "./views.ts";
 import { address } from "./people.ts";
 import { cloudLink } from "./machines.ts";
+import { vaultRefusal } from "./vault.ts";
 import { terminals } from "./terminals.ts";
 import { allAgents } from "./agents.ts";
 import { gitGithub, machinePrefs, sleepArchived } from "./archive.ts";
@@ -87,6 +88,10 @@ interface AskBody {
   view?: unknown;
   pictures?: unknown;
   routine?: string;
+  // Keys from Vault, and the command they're for.
+  names?: unknown[];
+  command?: string;
+  how?: string;
   // What a session is told as it starts.
   kind?: string;
   groups_dir?: string;
@@ -394,6 +399,33 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       log(`${D.name}: git got @${o.username}'s GitHub sign-in`);
       return { token, username: "x-access-token" };
     }
+    // Vault (vault.ts): the names its agents may use, and keys handed to one command (`agentbook-cli vault run`), each
+    // handout logged with the thread it's for. Never to a spoke (not in SPOKE_ASKS) or a cloud machine (vaultRefusal).
+    case "vault/list": {
+      const why = vaultRefusal(D);
+      return why ? { keys: [], why } : { keys: vault.names(o.id) };
+    }
+    case "vault/get": {
+      const why = vaultRefusal(D);
+      if (why) return { error: why, status: 403 };
+      const names = (Array.isArray(b.names) ? b.names : []).slice(0, 50).map((n) => str(n, 64));
+      if (!names.length) return { error: "Say which keys, by name.", status: 400 };
+      const local = b.post ? D.store.state.sessions[String(b.post)] : null;
+      const agent = local ? D.store.state.agents[local.agent] : null;
+      const r = vault.take(o.id, names, {
+        agent: agent?.name || null,
+        agent_id: me.agent,
+        post: me.post,
+        title: local ? titleOf(local) : null,
+        workspace: folderName(local?.root || me.root),
+        machine: D.name,
+        command: b.command ? str(b.command, 300) : null,
+        how: b.how === "mask" ? "mask" : "run",
+      });
+      const given = Object.keys(r.values);
+      if (given.length) log(`${D.name}: vault gave ${given.join(", ")}${agent ? ` to ${said(agent.name)}` : ""}`);
+      return r;
+    }
     case "context":
       return contextFacts(D, me, b);
     // Visual mode had a switch per agent, asked for as turns started; it's always on now. An older agentbook-cli
@@ -507,8 +539,16 @@ function contextFacts(D: Device, me: Asker, b: AskBody) {
   const group = [groupFacts(me.post, l?.group || null, { kind, dir: b.groups_dir ? str(b.groups_dir, 1000) : null, o }), shipping, sharedFacts(me.post, o)].filter(Boolean).join("\n\n") || null;
   // The people its person put on it, who see it and its work while it's private too.
   const people = me.post ? threadPeople(me.post).map((id) => accounts.byId(id)?.username).filter(Boolean).map((n) => `@${n}`) : [];
-  return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility, people, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null };
+  // The names in its person's Vault it may use, when there are any (`agentbook-cli vault run`).
+  const keys = o && !vaultRefusal(D) ? vault.names(o.id).map((k) => k.name) : [];
+  return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility, people, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys };
 }
+// A thread's folder as its workspace is named: the repo's, for a worktree inside it.
+const folderName = (root: string | null | undefined): string | null => {
+  if (!root) return null;
+  const r = String(root).replace(/\/(?:\.claude|\.codex)\/worktrees\/[^/]+\/?$/, "").replace(/\/+$/, "");
+  return r.split("/").pop() || null;
+};
 // What a thread on a task shared with others is told when it starts and after compacting:
 // whose task it is and who else is on it, that they see it, and the other people's threads on it, where each stands.
 function sharedFacts(post: string, o: User) {

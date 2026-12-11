@@ -6,6 +6,7 @@ import { create } from "zustand";
 import type { ReactNode } from "react";
 import { getJSON, post } from "../../lib/api.ts";
 import { agoText } from "../../lib/format.ts";
+import { useLoad } from "../../lib/hooks.ts";
 import { go, personHref, useRoute } from "../../lib/route.ts";
 import { makePasskey, passkeysOff, sessionEnd, untilText } from "../../lib/passkeys.ts";
 import { signedOut } from "../../lib/session.ts";
@@ -439,14 +440,16 @@ function DeleteBox() {
 
 export function SettingsNav({ username, sub, keys }: { username: string; sub?: string | null; keys: Passkeys | null }) {
   const connectors = useApp((s) => s.data?.connectors);
+  // Vault's count: its keys, once more as Settings opens (Vault.tsx).
+  const vault = useLoad<{ keys?: unknown[] }>("/api/vault", sub);
   const on = useSetNav((s) => s.on);
-  const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["app", "phone", "App"], ["appearance", "status", "Appearance"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["postkeys", "spark", "Post keys"], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signin", "lock", "Signing in"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
+  const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["app", "phone", "App"], ["appearance", "status", "Appearance"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["postkeys", "spark", "Post keys"], ["vault", "lock", "Vault", vault.data?.keys?.length], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signin", "lock", "Signing in"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
   const base = `${personHref(username, "settings")}`;
   const jump = (e: React.MouseEvent, k: string) => {
     e.preventDefault();
-    if (k === "connectors") {
+    if (k === "connectors" || k === "vault") {
       useSetNav.setState({ on: k, jump: null });
-      return go(`${base}/connectors`);
+      return go(`${base}/${k}`);
     }
     if (sub) {
       useSetNav.setState({ jump: k, on: k });
@@ -458,7 +461,7 @@ export function SettingsNav({ username, sub, keys }: { username: string; sub?: s
   return (
     <nav className="card set-nav" aria-label="Settings">
       {sections.map(([k, ic, label, n]) => (
-        <a key={k} className={(sub || on) === k ? "is-on" : ""} href={k === "connectors" ? `${base}/connectors` : base} onClick={(e) => jump(e, k)}>
+        <a key={k} className={(sub || on) === k ? "is-on" : ""} href={k === "connectors" || k === "vault" ? `${base}/${k}` : base} onClick={(e) => jump(e, k)}>
           <Icon name={ic} />
           {label}
           {n ? <span className="n">{n}</span> : null}

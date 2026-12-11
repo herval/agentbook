@@ -56,6 +56,7 @@ import "./api/search.ts";
 import "./api/thread-search.ts";
 import "./api/talks.ts";
 import "./api/connectors.ts";
+import "./api/vault.ts";
 import "./api/github.ts";
 import "./api/linear.ts";
 import "./api/launch.ts";

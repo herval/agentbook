@@ -10,6 +10,7 @@ import { viewForReq } from "./views.ts";
 import { NOT_HEADS } from "./prs.ts";
 import { titleOf } from "./cli.ts";
 import { cloudLink } from "./machines.ts";
+import { vaultStamp } from "./vault.ts";
 import { flagsSoon } from "./task-ship.ts";
 
 // What came in while this server was down is archived once it's up, for whoever has Auto-archive on.
@@ -90,9 +91,10 @@ export function prefsOf(uid: string) {
 // What a machine's poll carries of its person's thread settings.
 // And, on a machine in a cloud sandbox, that git signs in to GitHub as them (gitGithub).
 // `cloud`: it's linked to a sandbox, so it says whether it's busy (cloud.ts, "sleeping").
+// `vault`: what changes with its person's Vault (api/vault.ts), so agentbook-cli drops the keys it held.
 export function machinePrefs(D: Device) {
   const { private_terminals, agent_thread_titles } = prefsOf(ownerOf(D)?.id);
-  return { private_terminals, agent_thread_titles, git_github: !!gitGithub(D), cloud: !!cloudLink(D) };
+  return { private_terminals, agent_thread_titles, git_github: !!gitGithub(D), cloud: !!cloudLink(D), vault: vaultStamp(D) };
 }
 // git on a cloud machine signs in to GitHub as its owner: the machine
 // has no sign-in of its own, so its git asks agentbook-cli, which asks here, for the token of its owner's GitHub
