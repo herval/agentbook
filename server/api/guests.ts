@@ -4,7 +4,7 @@ import { namesThread } from "../../plugin/shared/ids.ts";
 import crypto from "node:crypto";
 import { levelOf } from "../../plugin/shared/visibility.ts";
 import { workspacesOf } from "../feed.ts";
-import { AGENT_MENTION, expandMentions, mentionNote } from "../../plugin/shared/mentions.ts";
+import { AGENT_MENTION, expandMentions, mentionNote, THREAD_MENTION } from "../../plugin/shared/mentions.ts";
 import { guestsOf, NEWS_LINES, newsQuote, newsText, PING_HEAD, PING_MAX_HOPS, READ_FILES, pingHeader, saidWith } from "../../plugin/shared/guests.ts";
 import { talkTitle } from "../../plugin/shared/talks.ts";
 import { postForGroup } from "../../plugin/shared/groups.ts";
@@ -31,7 +31,8 @@ import { agentByMachine, agentsByMachine, agentsNamed, peopleNamed, threadsNamed
 import { pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { groupState, whoOf } from "./groups.ts";
-import { foundThreadRead, threadFileFor } from "./thread-search.ts";
+import { foundThreadRead, keptOutFrom, threadFileFor } from "./thread-search.ts";
+import { namesIn, namesNear } from "../names.ts";
 import { sentTexts, sentTo, talkOf, talkReadText } from "./talks.ts";
 import { launchId, modeFor } from "./launch.ts";
 
@@ -585,9 +586,102 @@ async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: 
   return { text: `${known.a.name} wasn't in this thread${why}, so your ping brought it in as a guest, in a thread of its own: it starts with ${starts}, and your message (hop ${ping.hop}/${PING_MAX_HOPS})${when}. What it says shows in this thread; ab_ping reaches it by its thread's name from now on.`, hop: ping.hop, max_hops: PING_MAX_HOPS, guest: gid };
 }
 
+// `to` as it names a thread: its name ("petrel 2") or its id, with or without "@thread:".
+function threadFits(to: string): (p: { id: string; label?: string | null; agent?: string | null }) => boolean {
+  const want = to.replace(/^@/, "").replace(/^thread:/, "").trim();
+  const id = postRef(want)?.id || null;
+  return (p) => p.id === want || p.id === id || namesThread(want, p.label, p.agent);
+}
+// A thread of its person's they named in a thread's conversation (`all`, its thread first) that isn't in it, as `to`
+// says it. Named with @thread:<id>, or by its name in their words, as the page links that name: to the thread by that
+// name around this one (../names.ts), one whose workspace is kept out of agents' search aside. -> it, with the last
+// message of theirs that named it (`said`); null for none.
+function namedThreadIn(all: string[], to: string, o: User, me: string): (PostRef & { said: string }) | null {
+  const fits = threadFits(to);
+  const mine = viewForReq({ user: o }).sessions.filter((s) => {
+    const r = relay.resolve(s.id);
+    return !!r && ownerOf(r.D)?.id === o.id;
+  });
+  const from = mine.find((s) => s.id === all[0]);
+  const names = from ? namesNear(mine, from) : new Map();
+  let kept: Set<string> | null = null;
+  let best: { p: PostRef; said: string; at: string } | null = null;
+  const take = (p: PostRef | null, said: string, at: string) => {
+    if (p && !all.includes(p.id) && ownerOf(p.D)?.id === o.id && fits({ id: p.id, label: p.s.label, agent: p.agent?.name }) && !(best && best.at > at)) best = { p, said, at };
+  };
+  for (const id of all) {
+    const p = postRef(id);
+    if (!p) continue;
+    const theirs = conversationOf(p.D.store.state, p.local).filter((m) => m.from === "human" && !m.ping && !m.routine && !m.command && m.text);
+    for (const m of [...(p.s.prompt ? [{ text: p.s.prompt, at: p.s.started || "" }] : []), ...theirs]) {
+      const text = String(m.text);
+      const at = String(m.at || "");
+      if (text.includes("@thread:")) for (const x of text.matchAll(THREAD_MENTION)) take(postRef(x[2]), text, at);
+      for (const ref of Object.values(namesIn(names, [text]))) {
+        // The names list has the thread's agent by its id: its whole name ("Claude kite") needs the agent's own.
+        const q = postRef(ref.id);
+        if (!q || !fits({ id: q.id, label: q.s.label, agent: q.agent?.name })) continue;
+        kept ||= keptOutFrom(me);
+        if (!kept.has(ref.id)) take(q, text, at);
+      }
+    }
+  }
+  return best ? { ...best.p, said: best.said } : null;
+}
+// A thread outside a conversation (`all`) whose ping reached it there (crossPing), as `to` says it: the latest one.
+function pingedFrom(all: string[], to: string): PostRef | null {
+  const fits = threadFits(to);
+  let best: { p: PostRef; at: string } | null = null;
+  for (const id of all) {
+    const p = postRef(id);
+    if (!p) continue;
+    for (const m of conversationOf(p.D.store.state, p.local)) {
+      const from = m.ping?.from_post;
+      if (!from || all.includes(from) || (best && best.at > m.at)) continue;
+      const q = postRef(from);
+      if (q && fits({ id: q.id, label: q.s.label, agent: q.agent?.name })) best = { p: q, at: m.at };
+    }
+  }
+  return best?.p || null;
+}
+// ab_ping to a thread of its person's outside this conversation: one they named in it (`said`, what they wrote), or
+// one whose ping it answers (`said` null). It goes into that thread's own conversation, as a peer's, saying where it's
+// from and what they wrote, which the thread can check there; the thread doesn't join this one. The hop count is both
+// conversations', so the two can't keep each other going.
+async function crossPing(host: string, sender: PostRef, target: PostRef, said: string | null, text: string, o: User) {
+  const person = o.display_name || o.username || "your person";
+  if (ownerOf(target.D)?.id !== o.id) return { error: `${threadNameOf(target)} is someone else's thread: a ping reaches only your person's.`, status: 403 };
+  if (signingOf(target.D) || linkedHere(target.D) || needsKeys(target.D)) return { error: `${threadNameOf(target)} is on ${target.D.name}, which runs only what ${person} signs with their passkey, so a ping can't reach it: ${person} can write to it themselves.`, status: 403 };
+  const there = together(target.id)[0] || target.id;
+  const was = { host: pingHops(host), there: pingHops(there) };
+  const prevHops = Math.max(was.host, was.there);
+  if (prevHops >= PING_MAX_HOPS) return { error: `Reached the peer-ping limit (${PING_MAX_HOPS}/${PING_MAX_HOPS}) since the person's last message. Wait for them to reply.`, status: 429 };
+  const ping: PingRef = { id: `pg-${crypto.randomBytes(8).toString("hex")}`, from_post: sender.id, from_label: sender.s.label || sender.agent?.name || "peer", from_agent: sender.agent?.name || "agent", hop: prevHops + 1, max_hops: PING_MAX_HOPS };
+  const h = postRef(host);
+  const why = said ? `where ${person} named your thread: ${newsQuote(said)}` : "answering your ping";
+  const body = `From ${person}'s thread "${h ? titleOf(h.s) : "another thread"}" (@thread:${host}), ${why}. ab_ping({ to: "${pingName(ping)}", text }) answers it; ab_thread_read({ thread: "${host}" }) reads that thread.\n\n${text}`;
+  commit({ t: "thread.ping_hops", host, hops: ping.hop });
+  if (there !== host) commit({ t: "thread.ping_hops", host: there, hops: ping.hop });
+  const r = (await relay.command(target.D, "post.deliver", { post: target.local, text: body, ping, queue: true }, { by: o.username || null, wait: 30e3 })) as Answer;
+  if (r?.error && r.status) {
+    commit({ t: "thread.ping_hops", host, hops: was.host });
+    if (there !== host) commit({ t: "thread.ping_hops", host: there, hops: was.there });
+    return { error: r.error, status: r.status };
+  }
+  live.mark({ thread: there });
+  live.mark({ thread: host });
+  return {
+    text: `Passed it to ${threadNameOf(target, target.id)} in its own thread, "${titleOf(target.s)}"${said ? `, which ${person} named here` : ""} — hop ${ping.hop}/${PING_MAX_HOPS}${r?.held ? " (queued for after its current turn)" : ""}. It isn't in this thread: it answers in its own, and can ping you back.`,
+    hop: ping.hop,
+    max_hops: PING_MAX_HOPS,
+    thread: target.id,
+  };
+}
+
 // ab_ping: an agent messages another in its thread's conversation, up to PING_MAX_HOPS between its person's messages,
-// or brings in another agent of its person's (pingIn): one they named there, or any of theirs by its id or its name.
-// Not one on a machine that runs only what its person signed with their passkey: nothing they signed covers a ping.
+// brings in another agent of its person's (pingIn): one they named there, or any of theirs by its id or its name, or
+// passes a message to another thread of theirs they named there, or that pinged it (crossPing). Not one on a machine
+// that runs only what its person signed with their passkey: nothing they signed covers a ping.
 export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unknown; text?: unknown }) {
   if (!me.post) return { error: "ab_ping works from a thread.", status: 400 };
   const all = together(me.post);
@@ -631,10 +725,16 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
     return { error: `${named.a.name} isn't in this thread, and nothing ${o?.display_name || o?.username || "your person"} wrote here can start it: they can bring it in by @-ing it in the thread's box.`, status: 409 };
   } else if (named) return pingIn(postRef(host), sender, named, text, o, !!found);
   if (!target) {
+    // Another thread of theirs, which they named here, or which pinged this conversation: it hears it in its own.
+    const thread = namedThreadIn(all, to, o, me.post);
+    if (thread) return crossPing(host, sender, thread, thread.said, text, o);
+    const back = pingedFrom(all, to);
+    if (back) return crossPing(host, sender, back, null, text, o);
     const names = peers.map((p) => `${p.s.label} (${p.agent?.name || "agent"})`).join(", ");
     const theirs = talkOf(host) ? [] : handoverAgents(o).filter((a) => !(a.D === sender.D && a.local === sender.s.agent)).map((a) => `${a.a.name} (agent:${agentByMachine(o?.id, a) || a.id}, on ${a.D.name})`);
     const bring = theirs.length ? ` Any agent of your person's joins it as a guest when you ping it by its name or id: ${theirs.join("; ")}.` : "";
-    return { error: `${peers.length ? `No peer "${to}" in this thread. Its peers: ${names}.` : `This thread has no other agents in it, and "${to}" isn't one of your person's.`}${bring}`, status: 404 };
+    const reach = " Another thread of theirs they named in it (@thread:<id>, or its name) gets your ping in its own.";
+    return { error: `${peers.length ? `No peer "${to}" in this thread. Its peers: ${names}.` : `This thread has no other agents in it, and "${to}" isn't one of your person's agents or a thread they named in it.`}${bring}${reach}`, status: 404 };
   }
   if (ownerOf(target.D)?.id !== o?.id) return { error: `${target.s.label} is someone else's agent: a ping reaches only your person's.`, status: 403 };
   if (signingOf(target.D) || linkedHere(target.D) || needsKeys(target.D)) {

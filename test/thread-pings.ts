@@ -235,6 +235,44 @@ try {
   check(unnamedStart.length === 1 && String(unnamedStart[0]?.args?.[0] || "").startsWith(`${asked}\n\n`) && /Peer message from Claude Two heron/.test(startSaid) && !/where owner named you/.test(startSaid), "it starts with what the person last wrote, told the ping, and not that they named it", startSaid.slice(0, 600));
   check(((await owner.get("/api/sessions/sess-solo2")).guests || []).length === 1, "and the thread lists it as its guest");
 
+  // Another thread of the person's they named, by its name or @thread:<id>, gets the ping in its own conversation.
+  await req("POST", "/api/hello", { body: { proc: "p-x1", label: "petrel", agent: "Claude", session_id: "sess-x1", cwd: project } });
+  await req("POST", "/api/hello", { body: { proc: "p-x2", label: "osprey", agent: "Claude", session_id: "sess-x2", cwd: project } });
+  await req("POST", "/api/hello", { body: { proc: "p-x3", label: "plover", agent: "Claude", session_id: "sess-x3", cwd: project } });
+  const x1 = agent("p-x1");
+  const x2 = agent("p-x2");
+  const x3 = agent("p-x3");
+  const unnamedThread = await x1.post("/thread/ping", { to: "osprey", text: "rebase first" });
+  check(unnamedThread.status === 404 && /named in it/.test(unnamedThread.error), "a ping to a thread the person didn't name here is refused", unnamedThread.error);
+  const askedX = "Tell osprey to rebase on main before deploying";
+  await owner.post("/api/sessions/sess-x1/messages", { text: askedX });
+  await x1.get("/events?ack=1");
+  const passed = await x1.post("/thread/ping", { to: "osprey", text: "main has the web edits now: rebase before you deploy" });
+  const x2Id = (await owner.get("/api/sessions/sess-x2")).id;
+  check(passed.status === 200 && passed.hop === 1 && passed.thread === x2Id && /own thread/.test(passed.text), "a thread the person named by its name gets the ping", JSON.stringify(passed));
+  const x2Msg = ((await x2.get("/events?ack=1")).events || []).find((e: Json) => e.event?.type === "message");
+  const x2Text = String(x2Msg?.event?.text || "");
+  check(PING_HEAD.test(x2Text) && x2Text.includes(askedX) && x2Text.includes("rebase before you deploy") && x2Msg.event.ping?.from_label === "petrel", "it hears it under the peer header, with what the person wrote that named it", x2Text.slice(0, 600));
+  check(!(await owner.get("/api/sessions/sess-x2")).guests?.length && !(await owner.get("/api/sessions/sess-x1")).guests?.length, "neither thread joins the other");
+  const answered = await x2.post("/thread/ping", { to: "petrel", text: "rebased, deploying from my branch" });
+  check(answered.status === 200 && answered.hop === 2, "the thread it reached answers with a ping of its own (hop 2)", JSON.stringify(answered));
+  const x1Text = JSON.stringify((await x1.get("/events?ack=1")).events || []);
+  check(x1Text.includes("rebased, deploying from my branch") && x1Text.includes("answering your ping"), "the answer reaches the thread that pinged", x1Text.slice(0, 600));
+  check(/ab_ping\(\{ to: "Claude petrel"/.test(x2Text), "it's told to answer by the thread's whole name", x2Text.slice(0, 600));
+  const byWhole = await x2.post("/thread/ping", { to: "Claude petrel", text: "and by its whole name" });
+  check(byWhole.status === 200 && byWhole.hop === 3, "an answer by the thread's whole name reaches it too", JSON.stringify(byWhole));
+  const x3Unnamed = await x2.post("/thread/ping", { to: "plover", text: "hi" });
+  check(x3Unnamed.status === 404, "the thread it reached can't ping a thread the person never named to it", x3Unnamed.error);
+  const x3Id = (await owner.get("/api/sessions/sess-x3")).id;
+  await owner.post("/api/sessions/sess-x1/messages", { text: `Ask @thread:${x3Id} what it's waiting on` });
+  await x1.get("/events?ack=1");
+  const byMention = await x1.post("/thread/ping", { to: x3Id, text: "what are you waiting on?" });
+  check(byMention.status === 200 && byMention.thread === x3Id, "a thread named with @thread:<id> gets the ping too", JSON.stringify(byMention));
+  check(JSON.stringify((await x3.get("/events?ack=1")).events || []).includes("what are you waiting on?"), "and hears it");
+  for (let i = byMention.hop + 1; i <= PING_MAX_HOPS; i++) await x1.post("/thread/ping", { to: "osprey", text: `nudge ${i}` });
+  const crossOver = await x2.post("/thread/ping", { to: "petrel", text: "one more" });
+  check(crossOver.status === 429, "the two threads share the hop budget", JSON.stringify(crossOver));
+
   // Talk (a thread of the person's own) with two guests.
   const talk = await owner.post("/api/talks", { text: "Compare two approaches" });
   fs.writeFileSync(path.join(FAKE, "next.txt"), "talk-a");
