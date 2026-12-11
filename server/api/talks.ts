@@ -21,7 +21,7 @@ import { viewForReq } from "./views.ts";
 import { postLink } from "./cli.ts";
 import { uploadsOf } from "./threads.ts";
 import { workspacesNamed } from "./workspaces.ts";
-import { agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
+import { agentsByMachine, agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { whoOf } from "./groups.ts";
@@ -187,7 +187,7 @@ const talkMid = () => `m-${crypto.randomBytes(6).toString("hex")}`;
 // name work), private or public (`visibility`). Who it goes to is a send each (/send).
 route("POST", "/api/talks", async (req, res) => {
   const b = await readBody<{ text?: string; workspace?: string; files?: unknown[]; visibility?: string }>(req);
-  const text = expandMentions(str(b.text, TALK_TEXT_MAX), null).trim();
+  const text = agentsByMachine(req.user, expandMentions(str(b.text, TALK_TEXT_MAX), null).trim());
   if (!text) return fail(res, 400, "Write something.");
   const w = b.workspace ? state.workspaces[str(b.workspace, 200)] : null;
   if (b.workspace && w?.owner !== req.user.id) return fail(res, 404, "No such workspace of yours.");
@@ -202,7 +202,7 @@ route("POST", "/api/talks/:id/messages", async (req, res, { params }) => {
   const t = talkOr404(req, res, params.id, "own");
   if (!t) return;
   const b = await readBody<{ text?: string; files?: unknown[] }>(req);
-  const text = expandMentions(str(b.text, TALK_TEXT_MAX), null).trim();
+  const text = agentsByMachine(req.user, expandMentions(str(b.text, TALK_TEXT_MAX), null).trim());
   if (!text) return fail(res, 400, "Write something.");
   const mid = talkMid();
   commit({ t: "talk.say", tid: t.id, mid, by: viewerName(req), text, files: uploadsOf(req, b.files) });

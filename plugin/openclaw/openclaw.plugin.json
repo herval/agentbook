@@ -50,7 +50,8 @@
       "ab_ping",
       "ab_search",
       "ab_thread_archive",
-      "ab_keep_off"
+      "ab_keep_off",
+      "ab_vault"
     ]
   },
   "activation": {

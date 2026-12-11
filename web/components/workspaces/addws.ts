@@ -156,9 +156,9 @@ export function cloneHereNote(here = getApp().data?.machine || "") {
 }
 
 // Add a workspace, then open its page, or from its box, stay where you are with it picked (the composer that opened
-// it picks it). Says whether it did.
-export async function addWorkspace(body: { repo?: string; url?: string; folder?: { machine: string; path: string } }, machine?: string): Promise<boolean> {
-  const origin = S().box;
+// it picks it). With `stay` (a thread's folder chip), stay where you are, its toast opening it. Says whether it did.
+export async function addWorkspace(body: { repo?: string; url?: string; folder?: { machine: string; path: string } }, machine?: string, { stay = false } = {}): Promise<boolean> {
+  const origin = stay ? null : S().box;
   const url = machine ? `/api/workspaces?machine=${encodeURIComponent(machine)}` : "/api/workspaces";
   const r = await post<{ existing?: boolean; cloning?: string; waiting?: string }>(url, body);
   if (!r.ok) return false;
@@ -172,8 +172,9 @@ export async function addWorkspace(body: { repo?: string; url?: string; folder?:
     origin.onAdded?.(r.data.id);
     closeAddWs();
   }
-  toast(r.data.existing ? `You have ${name} already.${cloning}` : `Added ${name}.${cloning || (origin ? "" : " Its threads show here.")}`);
-  if (!origin) {
+  const open = stay ? { label: "Open", run: () => go(workspaceHref(r.data.id)) } : undefined;
+  toast(r.data.existing ? `You have ${name} already.${cloning}` : `Added ${name}.${cloning || (origin ? "" : stay ? " Its threads show there." : " Its threads show here.")}`, open);
+  if (!origin && !stay) {
     setDraft("ws-repo", "");
     go(workspaceHref(r.data.id));
   }

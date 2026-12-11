@@ -15,6 +15,7 @@ import { CODE_ROOT } from "../shared/bundle.ts";
 import { isDrivenProc } from "../shared/runtimes.ts";
 import type { Mode } from "../shared/runtimes.ts";
 import { HOME } from "../shared/home.ts";
+import { savedHowTo, secretName } from "../shared/vault.ts";
 
 // A thread's mode as Claude Code's permission mode (`--permission-mode`, and a hook's setMode).
 export const PERMISSION_MODES: Record<Mode, string> = { ask: "manual", auto: "auto", plan: "plan", full: "bypassPermissions" };
@@ -707,6 +708,8 @@ export function describe(event: OutboxEvent | GroupNews): string {
       if (event.skipped) return `The person skipped your question "${event.question}". Decide yourself if it's safe to, or carry on without it.`;
       if (event.by === "default") return `Your question "${event.question}" timed out, so its default answer applies: ${event.value}`;
       if (event.file) return `The person answered "${event.question}" with a file: ${event.file.name}, saved at ${event.file.path} (read it from there)`;
+      // A key it asked for (kind "secret"): only where it went, and how to use it.
+      if (secretName(event.key)) return `The person answered "${event.question}": ${event.value} ${savedHowTo(secretName(event.key), path.join(HOME, "bin", "agentbook-cli").replace(os.homedir(), "~"))}`;
       return `The person answered "${event.question}": ${event.value}`;
     case "message":
       return `Message from the person: ${event.text || "(no text)"}${attached(event.files)}`;

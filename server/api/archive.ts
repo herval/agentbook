@@ -10,16 +10,27 @@ import { viewForReq } from "./views.ts";
 import { NOT_HEADS } from "./prs.ts";
 import { titleOf } from "./cli.ts";
 import { cloudLink } from "./machines.ts";
+import { vaultStamp } from "./vault.ts";
 import { flagsSoon } from "./task-ship.ts";
+import { guestPost } from "./guests.ts";
+import { isTalkId } from "../../plugin/shared/talks.ts";
 
 // What came in while this server was down is archived once it's up, for whoever has Auto-archive on.
 setTimeout(() => Object.keys(state.prefs || {}).forEach((uid) => prefsOf(uid).auto_archive && archiveSoon(null, uid)), 5e3).unref();
 // Threads that archived themselves (ab_thread_archive), by the page's id: each goes to sleep once the turn it did
 // that in ends (archiveHear), not from under its own tool call.
 const selfArchived = new Set<string>();
+type Clean = { machine: string; root: string; branch: string };
 // Archive a thread (`by`: who, by username): whether it went to sleep (`slept`), and its worktree going too
 // (archiveClean: `cleans` or `clean`). `self`: the thread archives itself, mid-turn, so it sleeps when that turn ends.
-export async function archiveThread(p: PostRef, by: string | null, { self = false } = {}): Promise<{ slept?: boolean; cleans?: string; clean?: { machine: string; root: string; branch: string } }> {
+// Its subthreads go with it (subthreadsOf), each as it does, first, so its worktree, which a side thread shares, is
+// cleaned up once they're asleep too: how many went (`subs`), and the worktrees of theirs only the page can clean up
+// (`subs_clean`). Each is archived as of the same moment (`when`), which is how Unarchive tells the ones that went with
+// it (unarchiveThread) from one archived on its own before.
+export async function archiveThread(p: PostRef, by: string | null, { self = false, when = new Date().toISOString(), subs = true } = {}): Promise<{ slept?: boolean; cleans?: string; clean?: Clean; subs?: number; subs_clean?: Clean[] }> {
+  const kids = subs ? subthreadsOf(p).filter((q) => !q.s.archived) : [];
+  const went = await Promise.all(kids.map((q) => archiveThread(q, by, { when, subs: false }).catch((e) => (log(`archive: ${q.s.label} (${q.id}) with ${p.id}: ${e.message}`), null))));
+  const more = { ...(kids.length ? { subs: kids.length } : {}), ...(went.some((a) => a?.clean) ? { subs_clean: went.map((a) => a?.clean).filter(Boolean) } : {}) };
   // Archiving a thread closes what it still asks you, first, so an archived thread doesn't need you: its machine
   // closes each, and its agent hears it went unanswered (an ab_ask, a driver's turn and Claude's questions go on).
   const open = p.D.store.state.questions.filter((q) => q.post === p.local && !q.answered);
@@ -27,15 +38,78 @@ export async function archiveThread(p: PostRef, by: string | null, { self = fals
   // And unpins it, for everyone who had: it's out of the feed, and doesn't come back on top when it's brought back.
   // Before the flag, so the live update the flag sends has it unpinned.
   accounts.unpinAll(p.id);
-  markAll(p, "post", { t: "session.flag", archived: true });
+  markAll(p, "post", { t: "session.flag", archived: true, when });
   flagsSoon(ownerOf(p.D)?.id);
   let slept = false;
   if (self) {
     if (p.s.state !== "done" && !p.s.cloud) selfArchived.add(p.id);
-    return { slept };
+    return { slept, ...more };
   }
   if (p.s.state !== "done" && !p.s.cloud) slept = !!((await relay.command(p.D, "post.sleep", { post: p.local, reason: "Archived" }, { by, wait: 15e3 })) as Answer)?.slept;
-  return { slept, ...archiveClean(p, slept, by) };
+  return { slept, ...archiveClean(p, slept, by), ...more };
+}
+// Bring a thread back into the feed, and the subthreads that were archived with it (archiveThread's `when`): not one
+// archived on its own before it. -> how many of those came back.
+export function unarchiveThread(p: PostRef): number {
+  const at = p.s.archived && p.s.archived_at;
+  const kids = at ? subthreadsOf(p).filter((q) => q.s.archived && q.s.archived_at === at) : [];
+  for (const q of [p, ...kids]) markAll(q, "post", { t: "session.flag", archived: false });
+  flagsSoon(ownerOf(p.D)?.id);
+  return kids.length;
+}
+// The thread a thread is a subthread of, by the page's id (web/lib/subs.ts's parentOf, server/feed.ts's parentId): the
+// one it went on from (a side thread) or that started it, or that its person said it went on from; else the one it's
+// a guest in, not a thread of a person's own (talks.ts), whose guests are its agents.
+function parentOf(q: PostRef, hosts: Map<string, string>): string | null {
+  const from = q.s.started_from;
+  return from ? q.D.map.get(from) || from : hosts.get(q.id) || null; // as a view names it (relay's ID_KEYS)
+}
+// The thread each guest is in, by the guest's thread.
+function guestHosts() {
+  const hosts = new Map<string, string>();
+  for (const g of Object.values(state.thread_guests || {})) {
+    const post = !g.removed && !isTalkId(g.host) && guestPost(g);
+    if (post) hosts.set(post, g.host);
+  }
+  return hosts;
+}
+// A thread's subthreads that are threads of their own, however far down: its side threads, the threads it started, its
+// guests, and theirs. Only its owner's (a guest is one of their agents), and not one they stopped following, which
+// goes on out of agentbook's hands (archiveOff).
+export function subthreadsOf(p: PostRef): PostRef[] {
+  const uid = ownerOf(p.D)?.id;
+  if (!uid) return [];
+  const hosts = guestHosts();
+  const under = new Map<string, PostRef[]>();
+  for (const q of allPosts()) {
+    const up = !q.s.off && ownerOf(q.D)?.id === uid ? parentOf(q, hosts) : null;
+    if (up) (under.get(up) || under.set(up, []).get(up)).push(q);
+  }
+  const out: PostRef[] = [];
+  const seen = new Set([p.id]);
+  for (const queue = [p.id]; queue.length; )
+    for (const q of under.get(queue.shift()) || [])
+      if (!seen.has(q.id)) {
+        seen.add(q.id);
+        out.push(q);
+        queue.push(q.id);
+      }
+  return out;
+}
+// The threads a thread is a subthread of, nearest first.
+function parentsOf(p: PostRef): PostRef[] {
+  const hosts = guestHosts();
+  const out: PostRef[] = [];
+  const seen = new Set([p.id]);
+  const next = (x: PostRef) => {
+    const id = parentOf(x, hosts);
+    return id ? postRef(id) : null;
+  };
+  for (let up = next(p); up && !seen.has(up.id); up = next(up)) {
+    seen.add(up.id);
+    out.push(up);
+  }
+  return out;
 }
 // A thread its person stopped following is archived with what it had, but its session isn't
 // put to sleep nor its worktree cleaned up: it goes on where it is, out of agentbook's hands. Whatever it still asked
@@ -90,9 +164,10 @@ export function prefsOf(uid: string) {
 // What a machine's poll carries of its person's thread settings.
 // And, on a machine in a cloud sandbox, that git signs in to GitHub as them (gitGithub).
 // `cloud`: it's linked to a sandbox, so it says whether it's busy (cloud.ts, "sleeping").
+// `vault`: what changes with its person's Vault (api/vault.ts), so agentbook-cli drops the keys it held.
 export function machinePrefs(D: Device) {
   const { private_terminals, agent_thread_titles } = prefsOf(ownerOf(D)?.id);
-  return { private_terminals, agent_thread_titles, git_github: !!gitGithub(D), cloud: !!cloudLink(D) };
+  return { private_terminals, agent_thread_titles, git_github: !!gitGithub(D), cloud: !!cloudLink(D), vault: vaultStamp(D) };
 }
 // git on a cloud machine signs in to GitHub as its owner: the machine
 // has no sign-in of its own, so its git asks agentbook-cli, which asks here, for the token of its owner's GitHub
@@ -125,8 +200,10 @@ function workIn(p: PostRef) {
   const w = (f?.wip || []).find((x) => x.branch === b);
   return w && w.worked && !w.ahead && !w.dirty ? `${b} landed on ${w.base || "main"}` : null;
 }
-// Whether a thread is between turns, asking you nothing.
-const archivable = (p: PostRef) => !p.s.archived && !p.s.busy && p.s.state !== "working" && !p.D.store.state.questions.some((q) => q.post === p.local && !q.answered);
+// Whether a thread is between turns, asking you nothing, and so are its subthreads, which go with it (as its card
+// goes as the busiest of them does, server/feed.ts's nestOf).
+const resting = (p: PostRef) => !p.s.busy && p.s.state !== "working" && !p.D.store.state.questions.some((q) => q.post === p.local && !q.answered);
+const archivable = (p: PostRef) => !p.s.archived && resting(p) && subthreadsOf(p).every((q) => q.s.archived || resting(q));
 // Turned on: the threads whose work is in already are left as they are.
 export function archiveStartsNow(uid: string) {
   const posts = [];
@@ -148,22 +225,27 @@ function archiveNow() {
   const { posts, users } = archiveDue;
   archiveDue = null;
   const due = new Map();
+  // A subthread's turn ending, or what it asked answered, may be what its parent waited for.
   for (const id of posts) {
     const p = postRef(id);
-    if (p) due.set(p.id, p);
+    if (p) for (const x of [p, ...parentsOf(p)]) due.set(x.id, x);
   }
   if (users.size) for (const p of allPosts()) if (users.has(ownerOf(p.D)?.id)) due.set(p.id, p);
   const done = new Map(); // uid -> [{ post, why, title }]
   for (const p of due.values()) {
     const o = ownerOf(p.D);
-    if (!o || !prefsOf(o.id).auto_archive || state.auto_archived?.[p.id] || archiving.has(p.id) || !archivable(p)) continue;
+    if (!o || !prefsOf(o.id).auto_archive || state.auto_archived?.[p.id] || archiving.has(p.id) || p.s.archived) continue;
+    // Whether its work is in first: archivable looks through every thread for its subthreads.
     const why = workIn(p);
-    if (!why) continue;
+    if (!why || !archivable(p)) continue;
     (done.get(o.id) || done.set(o.id, []).get(o.id)).push({ p, why });
   }
   for (const [uid, list] of done) {
     commit({ t: "auto.archived", user: uid, posts: list.map(({ p, why }) => ({ post: p.id, why, title: titleOf(p.s) })) });
+    // One whose parent is archived now too goes with it.
+    const now = new Set(list.map(({ p }) => p.id));
     for (const { p, why } of list) {
+      if (parentsOf(p).some((x) => now.has(x.id))) continue;
       archiving.add(p.id);
       log(`auto-archive: ${p.s.label} (${p.id}), ${why}`);
       archiveThread(p, ownerOf(p.D)?.username || null)

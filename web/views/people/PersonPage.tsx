@@ -28,6 +28,7 @@ import { MachineAgents, MachineRoutines, MachineWorkspaces } from "../../compone
 import { MachineDetails } from "../../components/people/MachinesTab.tsx";
 import { SettingsCards, SettingsNav } from "../../components/people/Settings.tsx";
 import { ConnectorsPanel } from "../tasks/Connectors.tsx";
+import { VaultPanel } from "../../components/people/Vault.tsx";
 import { TheirTab, TheirThing } from "../../components/people/TheirThings.tsx";
 import { Hl, searchTerms } from "../../components/post/util.tsx";
 
@@ -250,14 +251,16 @@ export function PersonPage() {
   // Each tab is one column of what it shows (agentbook.css), but Settings, its menu beside it.
   if (tab === "settings") {
     const isConnectors = route.sub === "connectors";
-    const ready = isConnectors || (!!person.data && (!me || keys.data || keys.error));
+    const isVault = route.sub === "vault";
+    const panel = isConnectors || isVault;
+    const ready = panel || (!!person.data && (!me || keys.data || keys.error));
     return (
       <>
         {top}
-        <div className={`prof-body person-top${isConnectors ? " prof-body--connectors" : ""}`}>
+        <div className={`prof-body person-top${panel ? " prof-body--connectors" : ""}`}>
           <div className="prof-col">{(ready || route.sub) && <SettingsNav username={id} sub={route.sub} keys={keys.data} />}</div>
           <div className="prof-col">
-            {isConnectors ? <ConnectorsPanel /> : ready ? <SettingsCards keys={keys.data} reload={reload} /> : <p className="muted">Loading…</p>}
+            {isConnectors ? <ConnectorsPanel /> : isVault ? <VaultPanel /> : ready ? <SettingsCards keys={keys.data} reload={reload} /> : <p className="muted">Loading…</p>}
           </div>
         </div>
       </>

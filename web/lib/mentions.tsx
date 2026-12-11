@@ -6,6 +6,7 @@
 // The box's own chips are HTML (a contenteditable box holds HTML, not React): chipHtml and guestChipHtml.
 // Ported from the old page (app.ts's mentions section, and "another thread, named in a message").
 import type React from "react";
+import { agentById } from "../../plugin/shared/mentions.ts";
 import { agentName, hiddenAgent, inactiveAgent, sortAgents, threadName, whereWords, workspaces, wsWhere } from "./agents.ts";
 import { esc, groupCss, groupStyle, hue, hueCss, hueVars, pageCss, pageStyle, plural, reEsc } from "./format.ts";
 import { registerInline } from "./markdown.ts";
@@ -77,7 +78,8 @@ export const groupNamed = (id: string): GroupRow | null => (getApp().data?.group
 export const noteNamed = (id: string): NoteRow | null => (getApp().data?.notes || []).find((n) => n.id === id) || null;
 // A thread or an agent a context token names: one you see, or null.
 export const threadNamed = (id: string): Thread | null => threadRow(id) || null;
-export const agentNamed = (id: string): AgentRow | null => (getApp().data?.agents || []).find((a) => a.id === id) || null;
+// One named as every page of its person writes it, "<machine>~<id>", is the one this page calls otherwise.
+export const agentNamed = (id: string): AgentRow | null => agentById(getApp().data?.agents, id);
 // "@handle", one of your contacts (plugin/shared/mentions.ts's PERSON_MENTION), here or elsewhere: as the server
 // reads it, a handle that's also a page's id is the page's, and anyone else's is only text.
 const yourContacts = (people: Person[] | null, data: PageData | null): Person[] => (people || []).filter((u) => u.contact && !u.deleted && !mentioned(u.username, null, data));

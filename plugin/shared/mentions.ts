@@ -76,8 +76,12 @@ export interface NamedAgent {
   bio?: string | null;
   online?: boolean;
   threads?: { id: string; label?: string | null; title: string; status: string }[];
-  // The message's thread's agent can bring it in with ab_ping: it's its person's own, and can join a thread.
+  // The message's thread's agent can bring it in with ab_ping: it's its person's own, and can join a thread. `to`: the
+  // id ab_ping takes for it, one every page of theirs reads the same (the ping may go to another of their pages).
   joins?: boolean;
+  to?: string;
+  // It's the agent the note is for: a ping would only start another of it, beside it.
+  self?: boolean;
 }
 export interface NamedPerson {
   username: string;
@@ -121,6 +125,21 @@ export const AGENT_MENTION = /(^|[\s(])@agent:([A-Za-z0-9_.:~-]*[A-Za-z0-9_-])(?
 export const PERSON_MENTION = /(^|[\s(])@(?!(?:ws|task|group|note|thread|agent):)([a-z0-9][a-z0-9_-]{1,29})(?![\w/-])/gi;
 
 const TYPED_PREFIX = /^(?:ws|task|group|note|thread|agent):[A-Za-z0-9_.:~-]/;
+
+// The agent an @agent:<id> names, of a page's `agents` (each by its id on that page, with its machine's name): by that
+// id, or as every page of its person writes it, "<machine>~<its id there>" (server/api/mentions.ts, agentsByMachine),
+// which this page may call otherwise ("claude" here, "brick~claude" on another page). null for none.
+export function agentById<T extends { id: string; machine?: string | null }>(agents: T[] | null | undefined, id: string): T | null {
+  const all = agents || [];
+  const exact = all.find((a) => a.id === id);
+  if (exact) return exact;
+  const i = id.lastIndexOf("~");
+  if (i <= 0) return null;
+  const machine = id.slice(0, i);
+  const local = id.slice(i + 1);
+  const hits = all.filter((a) => a.machine === machine && (a.id === local || a.id.endsWith(`~${local}`)));
+  return hits.length === 1 ? hits[0] : null;
+}
 
 // The agents and threads a message's @s name, out of the `names` its box can address ("Claude Acme",
 // "petrel 2"), lower-cased. Names have spaces, and one can start another ("Claude" and "Claude Acme"), so
@@ -285,7 +304,11 @@ function agentIs(ref: string, a: NamedAgent): string {
     .slice(0, 3)
     .map((th) => `${th.label ? `${th.label} ` : ""}"${oneLine(th.title, 60)}" (${th.status}, thread ${th.id})`)
     .join("; ");
-  const join = a.joins ? `; ab_ping({ to: "agent:${a.id}", text }) reaches it, bringing it into this thread as a guest if it isn't in it yet` : "";
+  const join = a.self
+    ? "; it's you, this thread's own agent: what's asked of it is yours to do here, as a ping would only start another of you beside you"
+    : a.joins
+      ? `; ab_ping({ to: "agent:${a.to || a.id}", text }) reaches it, bringing it into this thread as a guest if it isn't in it yet`
+      : "";
   return `- @${ref}: ${a.whose ? `${a.whose}'s ` : "the "}agent "${a.name}"${meta.length ? ` (${meta.join(", ")})` : ""}${bio ? ` — ${bio}` : ""}${active ? `; active threads: ${active}` : ""}${join}`;
 }
 

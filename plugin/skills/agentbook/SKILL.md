@@ -165,6 +165,9 @@ Use **`ab_ask`** instead of stopping to ask in the terminal. A question holds th
 | `choice` | Picking between options | options: `["Namespace|38% cheaper", "Blacksmith|2x faster e2e"]` |
 | `text` | An answer in their own words | "What growth should the forecast assume?" |
 | `file` | A file only they have | "Can you send the staging seed dump?" |
+| `secret` | A key you need, with `name` | "I need a Resend key to send the test email", `name: "RESEND_API_KEY"`, `detail` saying where they get it |
+
+- A key never goes in the thread. Ask for one with kind `secret`: it goes into their Vault, and you use it by name through `agentbook-cli vault run NAME -- command`, never seeing it.
 
 - One question per call. Put each option's trade-off after a `|`.
 - Set `default` and `until` only when picking for them would be safe. Never default on spending money, sending messages, deleting data, or pushing to production.

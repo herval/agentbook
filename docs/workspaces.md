@@ -4,6 +4,8 @@
 
 A workspace is a repo or a folder, listed in the sidebar. A repo's checkouts are found on every machine by their git remote, and a machine without one clones it when you start a session there.
 
+A thread of yours working in a folder that isn't a workspace says so on its folder's chip: click it, and Add it as a workspace adds it (a clone of a repo, as that repo), and you stay on the thread, whose chip then goes to it.
+
 ## Worktrees: what's open on each branch
 
 Every branch a thread worked on, and every worktree in the project's folder, has a page of its own (`#/worktrees/<id>`): in the sidebar, each workspace lists its active ones under it (work left, and a pull request open or a branch changed in the last day), and its Show all opens Worktrees (`#/worktrees`) narrowed to that workspace, as a list or as a timeline (each project's main branch down the middle, each worktree off the commit it left it at), and its workspace's Worktrees tab lists its own, with what needs you, what's live, what's idle and what's done, and each is one click from its threads' branch chips. It says which task it's in, if any (a task can hold many of them: see [Tasks](tasks.md#a-task-that-ships)). Its threads are beside it, the ones that need you first, and it says what isn't on main yet (commits, and files not committed), how far main moved under it and which files changed on both, every thread that worked on it, what happened there in order, and its changes from git, each file opening to its diff. From there, write to its thread or start one on it, ask it to open a pull request (in a repo on GitHub), rebase from main or land, and clean it up (its worktree and branch) once nothing on it is left to land.

@@ -2,6 +2,7 @@ import { tool, text, isDriven } from "./tool.ts";
 import type { Call, Who } from "./tool.ts";
 import { api } from "../../lib/common.ts";
 import { capsOf, runtimeOfProc } from "../../shared/runtimes.ts";
+import { nameError, savedHowTo } from "../../shared/vault.ts";
 
 // Questions an ab_ask call is waiting on: it returns their answer itself, so agentbook doesn't also deliver it.
 const awaiting = new Set<string>();
@@ -29,6 +30,19 @@ function holding({ driven, defaulted, until, sub = false }) {
   return `Until it's answered, don't build what it decides, not even on your default. Do only what doesn't depend on it, then end your turn: the answer ${driven ? "comes as your next message" : "starts your next turn"}.${later}`;
 }
 
+// A key it needs (kind "secret"): its card on Needs you takes the value into the person's Vault, and the agent hears
+// only the name to use it by. One they have already, it hears that, and no card is made. It never waits: the value
+// can take them a while to find, and the answer starts its next turn.
+async function askSecret(args: Record<string, any>, { who, call, driven }: { who: Who; call: Call; driven: boolean }) {
+  const name = typeof args.name === "string" ? args.name.trim() : "";
+  const bad = nameError(name);
+  if (bad) return text(`${bad} Say the key's name in \`name\`, as you'll use it from the environment (RESEND_API_KEY).`);
+  const r = await call("POST", "/questions", { kind: "secret", name, title: args.question, detail: args.detail, ...(who.sub ? { sub: who.sub } : {}) });
+  const cli = r.cli || "agentbook-cli";
+  if (r.exists) return text(`The person has ${name} in their Vault already, so nothing was asked. ${savedHowTo(name, cli)}`);
+  return text(`Asked for ${name} (question ${r.id}): it's in their Needs you${who.sub ? ", as from your subthread" : ""}, where what they paste goes into their Vault, not the thread. ${holding({ driven, defaulted: false, until: null, sub: !!who.sub })} Once it's there, ${savedHowTo(name, cli).replace(/^It's never shown to you: u/, "u")}`);
+}
+
 async function ackAnswer(qid: string, call: Call) {
   try {
     const { events } = await call("GET", "/events");
@@ -44,7 +58,8 @@ export default tool({
     type: "object",
     properties: {
       question: { type: "string", description: "One question, plainly worded." },
-      kind: { type: "string", enum: ["choice", "approve", "text", "file"], description: "choice: pick from options. approve: yes/no on an action. text: answer in words. file: ask them to send a file. Defaults to choice when options are given, else text." },
+      kind: { type: "string", enum: ["choice", "approve", "text", "file", "secret"], description: "choice: pick from options. approve: yes/no on an action. text: answer in words. file: ask them to send a file. secret: a key you need (an API key, a token, a password), by its name: they paste it into their Vault, never into the thread, and you use it by that name through `agentbook-cli vault run`, never seeing it. Never ask for a key any other way. Defaults to choice when options are given, else text." },
+      name: { type: "string", description: "For secret: the name you'll use the key by, as an environment variable (RESEND_API_KEY). Say in detail where they get it and what access it needs." },
       options: { type: "array", items: { type: "string" }, description: "For choice: 2 to 5 options, each 'Label' or 'Label|short trade-off'. For approve: optional custom labels, e.g. ['Merge it', 'Not yet']." },
       detail: { type: "string", description: "One or two sentences of context." },
       preview: { type: "string", description: "Exact text shown verbatim, e.g. the command, the message to send, the amount." },
@@ -62,6 +77,7 @@ export default tool({
   async run(args, { who, call, driven }) {
     const options = Array.isArray(args.options) ? args.options : [];
     const kind = args.kind || (options.length ? "choice" : "text");
+    if (kind === "secret") return askSecret(args, { who, call, driven });
     const { id } = await call("POST", "/questions", { title: args.question, kind, options, detail: args.detail, preview: args.preview, default: args.default, until: args.until, key: args.key, ...(who.sub ? { sub: who.sub } : {}) });
     const wait = askWaitSeconds(who.proc, args.wait_seconds);
     const open = holding({ driven, defaulted: args.default != null && args.default !== "", until: args.until, sub: !!who.sub });

@@ -14,7 +14,7 @@ import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { PinBody } from "../core/types.ts";
 import { allPosts, ownerOf } from "../core/refs.ts";
-import { connectors, dashboards, images, live, pushLive, search } from "../core/services.ts";
+import { connectors, dashboards, images, live, pushLive, search, vault } from "../core/services.ts";
 import { viewForReq } from "./views.ts";
 import { logRefused, said } from "./cli.ts";
 import { PAGE_OK, pinFor } from "./passkeys.ts";
@@ -147,7 +147,7 @@ function offboard(req: Viewer, res: Res, username: string) {
   pushLive();
   ok(res, { user: accounts.byId(u.id) });
 }
-// Their connectors (and the keys they keep), and everything they had here: their machines with their threads and
+// Their connectors (and the keys they keep), their Vault, and everything they had here: their machines with their threads and
 // files, their pages, groups, routines, notes, tasks, WIPs and the bytes they sent (server/purge.ts). Their username
 // stays taken.
 function deleteAccount(u: User) {
@@ -163,6 +163,7 @@ function deleteAccount(u: User) {
   }
   const deviceIds = accounts.deviceIdsOf(u.id);
   images.forget(u.id);
+  vault.forget(u.id);
   purgeUser({ uid: u.id, accounts, relay, store, blobs, terminals, machineOf: (id) => machineOfDevice(relay.devices.get(id)), log });
   for (const id of deviceIds) search.dropDevice(id);
   search.rebuildServerScope();

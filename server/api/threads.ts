@@ -19,9 +19,9 @@ import { news } from "../core/services.ts";
 import { aroundThread, threadDetail } from "./views.ts";
 import { prLooked, watchPrs } from "./prs.ts";
 import { workOf } from "./queries.ts";
-import { archiveOff, archiveThread } from "./archive.ts";
+import { archiveOff, archiveThread, unarchiveThread } from "./archive.ts";
 import { mentionLinks, workspacesNamed } from "./workspaces.ts";
-import { agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
+import { agentsByMachine, agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy, postPage } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { answerRoutineQuestion } from "./routines.ts";
@@ -112,7 +112,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   // agent gets a note on what each page and widget it names showed (mentions.ts), of the pages its sender may see.
   const seen = pagesSeenBy(req.user);
   const onPage = postPage(p.id, null, null, req.user)?.id;
-  const text = expandMentions(str(b.text, 12000), onPage ? seen[onPage] : null);
+  const text = agentsByMachine(req.user, expandMentions(str(b.text, 12000), onPage ? seen[onPage] : null));
   if (!text && !files.length) return fail(res, 400, "Write something, or attach a file.");
   if (!threadCapsOf(p.s).replies) return fail(res, 409, `${placeOf(p.s)} takes replies on its own page.`);
   // `side`: on the side, a side thread that goes on from its conversation so far, which this
@@ -357,7 +357,8 @@ route("POST", "/api/cloud/pull", async (req, res, { query }) => {
   await steer(req, res, D, "cloud.pull", { ref: str(b.ref, 1000), ...(b.root ? { root: str(b.root, 1000) } : {}), ...(isLevel(b.visibility) ? { visibility: b.visibility } : {}), lid }, { done: (r) => (r.lid ? { ...r, lid: relay.idOf(D, r.lid) } : r) });
 });
 
-// Archive a post out of the feed, or bring it back. Archiving a background session puts it to sleep too.
+// Archive a post out of the feed, or bring it back. Archiving a background session puts it to sleep too. Its
+// subthreads go with it, and come back with it (`subs`: how many).
 route("POST", "/api/sessions/:id/flag", async (req, res, { params }) => {
   const b = await readBody<{ archived?: boolean; hidden?: boolean }>(req);
   const p = postOr404(req, res, params.id, "own");
@@ -365,11 +366,10 @@ route("POST", "/api/sessions/:id/flag", async (req, res, { params }) => {
   // One its person stopped following stays archived until they follow it again (/off), and isn't put to sleep.
   if (p.s.off && typeof b.archived === "boolean") return fail(res, 409, "You stopped following it. Follow it again to bring it back.");
   const a: Awaited<ReturnType<typeof archiveThread>> = b.archived === true ? await archiveThread(p, viewerName(req)) : {};
-  if (b.archived === false) markAll(p, "post", { t: "session.flag", archived: false });
-  if (b.archived === false) flagsSoon(ownerOf(p.D)?.id);
+  const back = b.archived === false ? unarchiveThread(p) : 0;
   // Hidden: off the feed, still going.
   if (typeof b.hidden === "boolean") markAll(p, "post", { t: "session.flag", hidden: b.hidden });
-  ok(res, { slept: !!a.slept, cleans: a.cleans || null, clean: a.clean || null });
+  ok(res, { slept: !!a.slept, cleans: a.cleans || null, clean: a.clean || null, subs: a.subs || back, subs_clean: a.subs_clean || [] });
 });
 // Stop following a thread, or follow it again: its machine keeps its session off agentbook
 // from now on, and it's archived with what it had; followed again, it's back in the feed. A machine that's off takes
@@ -504,6 +504,8 @@ route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
   if (!q || !isOwner(req, r.D)) return fail(res, 404, "No such question");
   if (q.answered) return fail(res, 409, "Already answered");
   if (q.routine) return answerRoutineQuestion(req, res, r.D, q, b);
+  // A key an agent asked for goes into your Vault from its card (vault.ts's /secret), never into an answer.
+  if (q.kind === "secret" && !b.skip) return fail(res, 400, "A key goes into your Vault from its card, never into an answer.");
   if (req.user && q.post) commit({ t: "thread.read", user: req.user.id, post: relay.idOf(r.D, q.post) });
   // Allow + Auto (`mode`): allowed, and its thread switched to that mode; not to Full access, which needs its own pick.
   const mode = !b.skip && b.value === "allow" && q.kind === "permission" && isMode(b.mode) && b.mode !== "full" ? b.mode : null;

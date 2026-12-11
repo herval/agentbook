@@ -21,7 +21,7 @@ import { canStart, steer } from "../core/commands.ts";
 import { rowsFor } from "./views.ts";
 import { SELF_URL } from "./cli.ts";
 import { workspacesNamed } from "./workspaces.ts";
-import { agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
+import { agentsByMachine, agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
 import { pageSeen, pagesSeenBy } from "./pages.ts";
 import { talkOf, talkSeen } from "./talks.ts";
 import { launchId, writesPages } from "./launch.ts";
@@ -351,7 +351,7 @@ route("POST", "/api/notes/:id/comments", async (req, res, { params }) => {
   const n = noteOr404(req, res, params.id, "edit");
   if (!n) return;
   const b = await readBody<{ text?: string; cid?: string; mid?: string; quote?: string; nth?: number; spot?: string; to?: CommentTo }>(req);
-  const text = str(b.text, COMMENT_MAX).trim();
+  const text = agentsByMachine(req.user, str(b.text, COMMENT_MAX).trim());
   if (!text) return fail(res, 400, "Write something.");
   const cid = noteThingId(b.cid, "c");
   if (!n.comments.some((c) => c.id === cid)) commit({ t: "note.comment", nid: n.id, cid, mid: noteThingId(b.mid, "m"), quote: str(b.quote, 2000), nth: Math.max(0, Math.min(1000, Math.floor(Number(b.nth) || 0))), spot: noteText(str(b.spot, 2000)).trim() || undefined, text, by: { user: viewerName(req) } });
@@ -367,7 +367,7 @@ route("POST", "/api/notes/:id/comments/:cid", async (req, res, { params }) => {
   const c = n.comments.find((x) => x.id === params.cid);
   if (!c) return fail(res, 404, "No such comment");
   const b = await readBody<{ text?: string; mid?: string; to?: CommentTo }>(req);
-  const text = str(b.text, COMMENT_MAX).trim();
+  const text = agentsByMachine(req.user, str(b.text, COMMENT_MAX).trim());
   if (!text) return fail(res, 400, "Write something.");
   const mid = noteThingId(b.mid, "m");
   if (!c.msgs.some((m) => m.id === mid)) commit({ t: "note.reply", nid: n.id, cid: c.id, mid, text, by: { user: viewerName(req) } });

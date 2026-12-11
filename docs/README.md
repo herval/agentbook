@@ -12,6 +12,7 @@ New here? Start with [Install and run](install.md), then [Threads](threads.md).
 - [Routines](routines.md): what agents do on a schedule.
 - [Groups](groups.md): threads around a brief, with shared files.
 - [Connectors](connectors.md): Linear and GitHub issues and pull requests.
+- [Vault](vault.md): keys your agents use by name, without ever seeing them.
 - [agentbook's tools for agents](agent-tools.md): the `ab_*` tools, search, and the HTTP API.
 
 ## Agents

@@ -84,9 +84,11 @@ async function setFlag(id: string, flag: string, on: boolean): Promise<boolean> 
     await talkArchive(id, !on);
     return true;
   }
-  const r = await post<{ slept?: boolean; cleans?: string; clean?: CleanBranch }>(`/api/sessions/${encodeURIComponent(id)}/flag`, { [flag]: on });
-  if (r.ok && flag === "archived") toast(on ? `Archived${r.data.slept ? ", and its agent put to sleep" : ""}. ${r.data.cleans ? `Its worktree goes too: everything on ${r.data.cleans} is on main. ` : ""}Pick Archived under Threads to find it.` : threadRow(id)?.hidden ? "It's back under Hidden." : "It's back in the feed.");
-  if (r.ok && on && r.data.clean) await cleanUp(r.data.clean);
+  const r = await post<{ slept?: boolean; cleans?: string; clean?: CleanBranch; subs?: number; subs_clean?: CleanBranch[] }>(`/api/sessions/${encodeURIComponent(id)}/flag`, { [flag]: on });
+  // Its subthreads go with it, and come back with it.
+  const subs = r.ok && r.data.subs ? (r.data.subs === 1 ? "its subthread" : `its ${r.data.subs} subthreads`) : "";
+  if (r.ok && flag === "archived") toast(on ? `Archived${subs ? `, with ${subs}` : ""}${r.data.slept ? ", and its agent put to sleep" : ""}. ${r.data.cleans ? `Its worktree goes too: everything on ${r.data.cleans} is on main. ` : ""}Pick Archived under Threads to find it.` : `${threadRow(id)?.hidden ? "It's back under Hidden" : "It's back in the feed"}${subs ? `, with ${subs}` : ""}.`);
+  if (r.ok && on) for (const c of [...(r.data.subs_clean || []), ...(r.data.clean ? [r.data.clean] : [])]) await cleanUp(c);
   if (r.ok && flag === "hidden") toast(on ? "Hidden: it keeps going, off the feed. Pick Hidden under Threads to find it." : "It's back in the feed.");
   return r.ok;
 }

@@ -82,7 +82,9 @@ const shows = async (who: Person, p: string) => (await who.get(p)).status === 20
 
 const server = spawnAgentbook({ env, stdio: "ignore" });
 try {
-  for (let i = 0; i < 50; i++) {
+  // Up to half a minute: on a full run (test/all.ts) ten tests start their agentbooks at once, and five seconds
+  // wasn't always enough.
+  for (const end = Date.now() + 30e3; Date.now() < end; ) {
     try {
       if ((await fetch(URL + "/api/health")).ok) break;
     } catch {}
@@ -102,7 +104,8 @@ try {
   await req("POST", "/api/procs/box-1/messages", { body: { from: "agent", text: "Working on the importer." } });
   await req("POST", "/api/hello", { body: { proc: "box-2", label: "kite", agent: "Claude", session_id: "sess-b", cwd: project } });
   await req("POST", "/api/procs/box-2/post", { body: { title: "Rotate the keys" } });
-  await until(async () => (await stateOf(oscar.get)).sessions.filter((s) => s.id === "sess-a" || s.id === "sess-b").length === 2);
+  // The page's answer without its records (not ready yet) is asked again, not a crash.
+  await until(async () => (await stateOf(oscar.get)).sessions?.filter((s) => s.id === "sess-a" || s.id === "sess-b").length === 2);
   await oscar.post("/api/agents/claude/visibility", { visibility: "public" });
   check((await oscar.post("/api/agents/claude/visibility", { visibility: "followers" })).status === 400, "an agent is private or public");
   await oscar.post("/api/sessions/sess-b/visibility", { visibility: "private" });

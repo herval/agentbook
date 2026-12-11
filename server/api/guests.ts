@@ -26,7 +26,7 @@ import { viewForReq } from "./views.ts";
 import { postLink, titleOf } from "./cli.ts";
 import { uploadsOf } from "./threads.ts";
 import { workspacesNamed } from "./workspaces.ts";
-import { agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
+import { agentsByMachine, agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { groupState, whoOf } from "./groups.ts";
@@ -424,7 +424,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   if (b.thread) {
     const { gp, error, status } = joinable(req, p.id, str(b.thread, 300));
     if (!gp) return fail(res, status, error);
-    const text = expandMentions(str(b.text, 12000), null).trim();
+    const text = agentsByMachine(req.user, expandMentions(str(b.text, 12000), null).trim());
     if (!text) return fail(res, 400, `Say what ${gp.s.label} should do.`);
     const files = uploadsOf(req, b.files);
     const gid = joinAs(req, p.id, gp);
@@ -445,12 +445,12 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   if (mode === false) return fail(res, 400, `${known.a.name} can't start in that mode.`);
   const place = guestPlace(req, p, known);
   const seen = pagesSeenBy(req.user);
-  const text = expandMentions(str(b.text, 12000), null).trim();
+  const text = agentsByMachine(req.user, expandMentions(str(b.text, 12000), null).trim());
   const files = uploadsOf(req, b.files);
   if (!text) return fail(res, 400, `Say what ${known.a.name} should do.`);
   const lid = launchId();
   const notes = notesNamed(req.user, text);
-  const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id, { ping: true }), people: peopleNamed(req.user, text) }), guestBrief(p, known, req.user, place)].filter(Boolean).join("\n\n");
+  const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id, { ping: true, self: { D: known.D, local: known.local } }), people: peopleNamed(req.user, text) }), guestBrief(p, known, req.user, place)].filter(Boolean).join("\n\n");
   // A guest by the launch its machine starts: a start the page signs after a 428 is that request's, with its launch id.
   let gid = null as string | null;
   const sending = (a: Record<string, unknown>) => {
@@ -589,7 +589,12 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
   const ins = named ? peers.filter((p) => p.D === named.D && p.s.agent === named.local) : [];
   if (ins.length > 1) return { error: `More than one ${named.a.name} is in this thread: name its thread instead (${ins.map((p) => p.s.label).join(", ")}).`, status: 400 };
   if (ins.length === 1) target = ins[0];
-  else if (named) return pingIn(postRef(host), sender, named, text, o);
+  // The agent it named is the sender's own, on its machine: a ping would start another of it there, in the same
+  // place, and the two would only tell each other so. What was asked of it is the sender's to do.
+  else if (named && named.D === sender.D && named.local === sender.s.agent) {
+    const person = o?.display_name || o?.username || "your person";
+    return { error: `${named.a.name} on ${named.D.name} is you: the agent of this thread, on this machine. A ping would only start another of you beside you, so do what ${person} asked it yourself. If they meant one on another machine, ask them which.`, status: 409 };
+  } else if (named) return pingIn(postRef(host), sender, named, text, o);
   if (!target) {
     if (!peers.length) return { error: `This thread has no other agents in it to ping, and "${to}" isn't an agent of your person's they named in it (@agent:<id>), which a ping would bring in.`, status: 404 };
     const names = peers.map((p) => `${p.s.label} (${p.agent?.name || "agent"})`).join(", ");

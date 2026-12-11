@@ -15,7 +15,8 @@
 //
 // What stays: what they wrote in other people's threads (a comment on someone's thread is part of that thread, as
 // an email you sent is in the other person's mailbox), and their username, so nobody new takes it. Their
-// connectors are removed by the route (connectors.remove), and their picture and passkeys by accounts.remove.
+// connectors and their Vault are removed by the route (connectors.remove, vault.forget), and their picture and
+// passkeys by accounts.remove.
 
 import type { Store } from "../plugin/shared/store.ts";
 import type { State } from "../plugin/shared/types.ts";

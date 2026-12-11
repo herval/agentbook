@@ -114,6 +114,7 @@ export async function threadArchiveFor(D: Device, o: User, me: Asker, b: Record<
   if (p.s.off) return { error: `${personOf(o)} stopped following ${self ? "this thread" : p.s.label}: it's archived already, and stays so until they follow it again.`, status: 409 };
   if (p.s.archived) return { text: `${name} is archived already.` };
   const a = await archiveThread(p, null, { self });
-  if (self) return { text: `This thread is archived: it's out of ${personOf(o)}'s feed, and anything they write in it brings it back. Finish this turn as usual: a background session goes to sleep once it ends.` };
-  return { text: `${name} is archived${a.slept ? ", and its session is asleep" : ""}. ${personOf(o)} brings it back by writing in it.` };
+  const subs = a.subs ? ` Its ${a.subs === 1 ? "subthread went" : `${a.subs} subthreads went`} with it.` : "";
+  if (self) return { text: `This thread is archived: it's out of ${personOf(o)}'s feed, and anything they write in it brings it back.${subs} Finish this turn as usual: a background session goes to sleep once it ends.` };
+  return { text: `${name} is archived${a.slept ? ", and its session is asleep" : ""}.${subs} ${personOf(o)} brings it back by writing in it.` };
 }
