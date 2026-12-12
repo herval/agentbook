@@ -1291,6 +1291,23 @@ if (talkInfo.withGuestId) {
   await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
   await clearEditor();
 
+  // An @ further on in a message only mentions an agent: the @ list there offers agents as context, not to bring in;
+  // the hint says it's mentioned; and it goes to kite as @agent:codex, which tells kite who that is, bringing nothing in.
+  await desktop.type(editor, "ask ");
+  await press("@", { text: "@" });
+  await sleep(250);
+  const midPop = await popSections();
+  check(!midPop.headings.some((h) => h.startsWith("Bring into") || h.startsWith("In ")) && midPop.headings.includes("Agents (as context)"), `an @ mid-sentence offers agents as context, not to bring in (got: ${JSON.stringify(midPop.headings)})`);
+  await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
+  await clearEditor();
+  await desktop.js(`window.__posts.length = 0`);
+  await desktop.type(editor, "ask @Codex about kite's diff");
+  const mentionHint = await desktop.js<string>(`document.querySelector('.cmt-form .to-hint')?.textContent || ''`);
+  check(mentionHint.includes("Mentions Codex without bringing it in") && !mentionHint.includes("joins"), `a mid-sentence @Codex is a mention (${mentionHint})`);
+  await desktop.click('.cmt-form button[type="submit"]:not([data-how="side"])');
+  const mentionPost = await waitPost((p) => p.url === `/api/sessions/${KITE}/messages` && !!p.status);
+  check(mentionPost?.status === 200 && JSON.parse(mentionPost.body).text === "ask @agent:codex about kite's diff" && !(await desktop.js<Post[]>(`window.__posts`)).some((p) => p.url.endsWith("/guests")), `a mid-sentence @Codex goes to kite as @agent:codex, and brings no one in (${mentionPost?.body})`);
+
   // Inviting @Codex from kite's reply box posts to egret's /guests (not kite's):
   await desktop.js(`window.__posts.length = 0`);
   await desktop.type(editor, "@Codex check kite's diff");

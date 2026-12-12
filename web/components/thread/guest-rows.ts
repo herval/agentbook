@@ -8,7 +8,7 @@ import type { AgentSeen, Message, Thread } from "../../lib/types.ts";
 import type { SaidMsg } from "./types.ts";
 import { guestHostId, guestsOn, guestWords, together } from "../post/PostHead.tsx";
 import { reEsc } from "../../lib/format.ts";
-import { namesIn } from "../../../plugin/shared/mentions.ts";
+import { addressedIn, mentionedIn, mentionsAsTokens, namesIn } from "../../../plugin/shared/mentions.ts";
 
 // Who's in a thread, and how each is doing: the core area's (post/PostHead.tsx), as the thread's head shows them.
 export { guestsOn, guestWords, together };
@@ -153,25 +153,55 @@ export function joinRows(s: Thread | null, words: string[], menu = false): Guest
   return menu ? matched.slice(0, words.length ? 6 : 5) : matched;
 }
 export const targetName = (t: string) => (t.startsWith("join:") ? threadRow(t.slice(5))?.label || "a thread" : agentOf(t.slice(t.indexOf(":") + 1)).name);
-// The @addresses in a thread's box, with `host` when its own agent is named. With none, replyTargets uses the picker.
+// The rows of a thread's box (`id`) a name (lower-cased) is: who's in its conversation by that name, else the one agent
+// of yours by it to bring in (not each machine's Claude: the one that works in this thread's folder, else the first),
+// and the running threads by it.
+function rowsNamed(id: string, rows: GuestRow[], name: string): GuestRow[] {
+  const matches = rows.filter((r) => r.name.toLowerCase() === name);
+  const here = matches.filter((r) => r.kind === "in");
+  if (here.length) return here;
+  const bring = matches.filter((r) => r.kind === "bring");
+  const s = bring.length > 1 ? threadForReply(id) : null;
+  const placeHost = (s && guestParent(s)) || s;
+  const one = (placeHost && bring.find((r) => guestPlace(placeHost, agentOf(r.agent)) === "same")) || bring[0];
+  return matches.filter((r) => r.kind !== "bring" || r === one);
+}
+// Who a thread's box is to: the @names its message starts with (addressedIn), with `host` when its own agent is one.
+// An @ further on only mentions an agent (boxMentions), and doesn't bring it in. With none, replyTargets uses the picker.
 export function boxTargets(id: string, text: string): { to: string[]; host: boolean } {
   // No @, nobody named: every reply box asks on each render (three times), and the rows are every running thread you
   // have, filtered and sorted, which made the feed's 20 boxes most of what a live update cost.
   if (!text?.includes("@")) return { to: [], host: false };
   const rows = guestRows(id, []);
   const to: string[] = [];
-  for (const name of namesIn(text, rows.map((r) => r.name))) {
-    const matches = rows.filter((r) => r.name.toLowerCase() === name);
-    const here = matches.filter((r) => r.kind === "in");
-    // A name already in this conversation doesn't also bring in a namesake from another machine. One that isn't brings
-    // in one agent, not each machine's Claude: the one that works in this thread's folder, else the first.
-    const bring = matches.filter((r) => r.kind === "bring");
-    const s = bring.length > 1 ? threadForReply(id) : null;
-    const placeHost = (s && guestParent(s)) || s;
-    const one = (placeHost && bring.find((r) => guestPlace(placeHost, agentOf(r.agent)) === "same")) || bring[0];
-    for (const r of here.length ? here : matches.filter((r) => r.kind !== "bring" || r === one)) if (!to.includes(r.to)) to.push(r.to);
-  }
+  for (const name of addressedIn(text, rows.map((r) => r.name)).names) for (const r of rowsNamed(id, rows, name)) if (!to.includes(r.to)) to.push(r.to);
   return { to: to.filter((t) => t !== `thread:${id}`), host: to.includes(`thread:${id}`) };
+}
+// Whether an @ typed after `before` (the box's text up to it) is who the message is to, rather than a mention: it is
+// when only @names come before it. The @ list offers to bring agents in only there.
+export const addressing = (id: string, before: string) => !before.includes("@") ? !before.trim() : addressedIn(before, guestRows(id, []).map((r) => r.name)).start >= before.length;
+// The agents and running threads a thread's box mentions after the ones it's to: not in its conversation, so naming them
+// brings nothing in. Whoever gets the message is told who they are (asMentions), and can bring one in with ab_ping.
+export function boxMentions(id: string, text: string): GuestRow[] {
+  if (!text?.includes("@") || text.startsWith("/")) return [];
+  const rows = guestRows(id, []);
+  const out: GuestRow[] = [];
+  for (const name of mentionedIn(text, rows.map((r) => r.name))) {
+    const r = rowsNamed(id, rows, name)[0];
+    if (r && r.kind !== "in" && !out.includes(r)) out.push(r);
+  }
+  return out;
+}
+// What a thread's box sends: each agent it mentions (boxMentions) as @agent:<id>, and each running thread as
+// @thread:<id>, which tell the agent that gets it who and what they are, and how ab_ping reaches them. Who's in its
+// conversation stays by the name it has there, which ab_ping takes.
+export function asMentions(id: string, text: string): string {
+  if (!text?.includes("@") || text.startsWith("/")) return text;
+  const rows = guestRows(id, []);
+  return mentionsAsTokens(text, rows.map((r) => r.name), (name) => {
+    const r = rowsNamed(id, rows, name)[0];
+    return !r || r.kind === "in" ? null : r.kind === "join" ? `@thread:${r.to.slice(5)}` : r.agent ? `@agent:${r.agent}` : null;
+  });
 }
 
 // The composer keeps an explicit recipient per thread. Unlike a handover, this changes only where its messages

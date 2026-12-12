@@ -18,10 +18,10 @@ import { Since } from "../Time.tsx";
 import { getCompose } from "../bar/compose.ts";
 import { launchMode } from "../bar/compose-state.ts";
 import { StopButton, stoppable } from "./Live.tsx";
-import { guestParent, guestPlace, guestRows, guestsOn, guestWords, msgsOf, parentTitle, replyMentions, talkNamed, talkTarget, talkToNow, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
+import { boxMentions, guestParent, guestPlace, guestRows, guestsOn, guestWords, msgsOf, parentTitle, replyMentions, talkNamed, talkTarget, talkToNow, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
 import type { Guest } from "./guest-rows.ts";
 
-export { boxTargets, guestParent, guestPlace, guestPlaceWords, guestRows, guestsOn, guestWords, joinRows, parentTitle, talkRows, talkNamed, targetName, together, guestKind } from "./guest-rows.ts";
+export { addressing, asMentions, boxMentions, boxTargets, guestParent, guestPlace, guestPlaceWords, guestRows, guestsOn, guestWords, joinRows, parentTitle, talkRows, talkNamed, targetName, together, guestKind } from "./guest-rows.ts";
 export type { Guest, GuestRow } from "./guest-rows.ts";
 
 // Who asked a question in a thread's conversation, and its conversation's questions: the core area's (post/Ask.tsx).
@@ -207,7 +207,10 @@ export function toHintText(threadId: string | null, text: string, { talk = false
   const hows = [...new Set(joining.map((a) => (parent?.talk ? (a.folders === false ? "none" : "other") : placeHost ? guestPlace(placeHost, a) : "other")))];
   const where = hows.length !== 1 ? "" : hows[0] === "same" ? `, in ${parent ? `${target}'s` : "this thread's"} folder` : hows[0] === "none" ? ", with no folder" : "";
   const asIs = to.filter((t) => t.startsWith("join:")).map((t) => threadRow(t.slice(5))?.label).filter(Boolean);
-  return [sent.length ? `To ${sent.join(" and ")} only` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} ${target} as ${asIs.length > 1 ? "they are" : "it is"}` : "", joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} ${target}, ${joins.length > 1 ? "each in a thread of its own" : "in a thread of its own"}${where}` : "", linkHint(threadId, text)].filter(Boolean).join(" · ");
+  // Agents and threads it names further on: mentioned to whoever gets it, which can bring them in, not brought in.
+  const said = [...new Set(boxMentions(threadId, text).map((r) => (r.kind === "join" ? r.name : agentOf(r.agent).name)))];
+  const mentions = said.length ? `Mentions ${said.join(" and ")} without bringing ${said.length > 1 ? "them" : "it"} in` : "";
+  return [sent.length ? `To ${sent.join(" and ")} only` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} ${target} as ${asIs.length > 1 ? "they are" : "it is"}` : "", joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} ${target}, ${joins.length > 1 ? "each in a thread of its own" : "in a thread of its own"}${where}` : "", mentions, linkHint(threadId, text)].filter(Boolean).join(" · ");
 }
 export function ToHint({ threadId, text, talk = false, picked = null }: { threadId: string | null; text: string; talk?: boolean; picked?: string | null }) {
   // What it says changes with the thread, its guests, its parent conversation, and who a thread of yours's reply goes

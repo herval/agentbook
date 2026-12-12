@@ -58,8 +58,10 @@ export interface MsgBoxProps {
   // thread's reply box; not a thread of yours, nor the composer starting one.
   links?: boolean;
   // The agents @ offers first (a thread's guests, guestRows; a thread of yours, talkRows), for the words typed after
-  // the @ (rows with `hay` are narrowed to them here). A pick is a chip with `data-to`, which reads as its name.
-  agentRows?: (words: string[]) => AgentPick[];
+  // the @ (rows with `hay` are narrowed to them here), and `before`, the box's text before it: a thread's box offers
+  // them only where the message is to them, not further on, where an @ mentions one. A pick is a chip with `data-to`,
+  // which reads as its name.
+  agentRows?: (words: string[], before: string) => AgentPick[];
   // The thread this box belongs to, omitted from @'s context-thread suggestions.
   thread?: string | null;
   // Where files pasted or dropped on it (or its form) are attached (thread/staged.tsx stage): "launch" for the
@@ -211,6 +213,14 @@ function atQuery(): { node: Text; start: number; end: number; q: string } | null
   return m && !m[2].endsWith("/") ? { node, start: sel.anchorOffset - m[2].length - 1, end: sel.anchorOffset, q: m[2] } : null;
 }
 
+// The box's text before the @ being typed (atQuery's), chips as their tokens.
+function textBefore(el: HTMLElement, at: { node: Text; start: number }): string {
+  const r = document.createRange();
+  r.setStart(el, 0);
+  r.setEnd(at.node, at.start);
+  return boxText(r.cloneContents());
+}
+
 const NO_CHROME: unknown[] = [];
 // The box. Its text is the draft's as you type; when the draft changes from elsewhere (emptied once it's sent, put
 // back when it didn't go, filled in by a task), the box is drawn again from it.
@@ -226,7 +236,7 @@ export function MsgBox(p: MsgBoxProps) {
   const stageKey = p.stageKey !== undefined ? p.stageKey : p.draft === "launch" || p.draft.startsWith("c:") ? p.draft : null;
   const links = !!p.links;
   // The @ list, while it's open: what's typed after the @, its rows, the one picked.
-  const [mp, setMp] = useState<{ q: string; rows: MentionRow[]; sel: number } | null>(null);
+  const [mp, setMp] = useState<{ q: string; rows: MentionRow[]; sel: number; before: string } | null>(null);
   // The text this box last wrote to its draft, so its own typing doesn't draw it again.
   const wrote = useRef<string | null>(null);
 
@@ -338,7 +348,7 @@ export function MsgBox(p: MsgBoxProps) {
           searchedThreads.current = { q: mpQ, threads: extra };
           setMp((was) => {
             if (!was || was.q.trim() !== mpQ) return was;
-            const rows = mentionRows(was.q, here, { links, agents: p.agentRows, thread: p.thread, extraThreads: extra });
+            const rows = mentionRows(was.q, here, { links, agents: agentsAt(was.before), thread: p.thread, extraThreads: extra });
             return { ...was, rows, sel: Math.min(was.sel, Math.max(0, rows.length - 1)) };
           });
         })
@@ -350,15 +360,18 @@ export function MsgBox(p: MsgBoxProps) {
       ctl.abort();
     };
   }, [!!mp, mpQ, here, links, p.thread]);
+  // The agents the list offers for an @ typed after `before`.
+  const agentsAt = (before: string) => (p.agentRows ? (words: string[]) => p.agentRows(words, before) : null);
   // @ typed: the list, for what's typed after it. Words typed after an @ that names nothing are just words.
   const mentionOpen = () => {
     const el = ref.current;
     const at = el && el.contains(getSelection().anchorNode) ? atQuery() : null;
     if (!at) return close();
     const extra = searchedThreads.current.q && at.q.trim().startsWith(searchedThreads.current.q) ? searchedThreads.current.threads : [];
-    const rows = mentionRows(at.q, here, { links, agents: p.agentRows, thread: p.thread, extraThreads: extra });
+    const before = textBefore(el, at);
+    const rows = mentionRows(at.q, here, { links, agents: agentsAt(before), thread: p.thread, extraThreads: extra });
     if (!rows.length && /\s/.test(at.q)) return close();
-    setMp((was) => ({ q: at.q, rows, sel: was && was.q === at.q ? Math.min(was.sel, Math.max(0, rows.length - 1)) : 0 }));
+    setMp((was) => ({ q: at.q, rows, sel: was && was.q === at.q ? Math.min(was.sel, Math.max(0, rows.length - 1)) : 0, before }));
   };
   // A row picked: its chip in place of the @ and what's typed after it, and a space.
   const pick = (i: number) => {

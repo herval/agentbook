@@ -157,6 +157,58 @@ export function namesIn(text: string | null | undefined, names: string[]): strin
   return out;
 }
 
+// The @names a message starts with, which are who it's to (lower-cased, as namesIn's), and `start`, where its words
+// start after them. Names one after another, apart by spaces, commas or "and", are all addressed ("@Codex and @Claude,
+// compare notes"); an @ after any other word only mentions one ("ask @Codex what it thinks"), for whoever gets the
+// message to make of as it sees fit. A text that's only names (and what's between them) has `start` at its end: an
+// @ typed after it is one more address.
+export function addressedIn(text: string | null | undefined, names: string[]): { names: string[]; start: number } {
+  const known = [...new Set(names.map((n) => n.toLowerCase()).filter(Boolean))].sort((a, b) => b.length - a.length);
+  const said = String(text || "").toLowerCase();
+  const out: string[] = [];
+  let i = 0;
+  for (;;) {
+    const j = i + (out.length ? /^(?:[\s,;:&]+|and(?=[\s@]))*/ : /^\s*/).exec(said.slice(i))[0].length;
+    const at = j + 1;
+    const hit = said[j] === "@" && !TYPED_PREFIX.test(said.slice(at)) ? known.find((n) => said.startsWith(n, at) && !/[\w-]/.test(said[at + n.length] || "")) : null;
+    if (!hit) return { names: out, start: j };
+    if (!out.includes(hit)) out.push(hit);
+    i = at + hit.length;
+  }
+}
+
+// Each @name a message mentions after the ones it's addressed to (addressedIn): the name, and where its @ is.
+function mentionsAfter(text: string, names: string[]): { name: string; at: number; len: number }[] {
+  const known = [...new Set(names.map((n) => n.toLowerCase()).filter(Boolean))].sort((a, b) => b.length - a.length);
+  const said = text.toLowerCase();
+  const { start } = addressedIn(text, names);
+  const out: { name: string; at: number; len: number }[] = [];
+  for (const m of said.matchAll(/(?:^|[\s(])@/g)) {
+    const at = m.index + m[0].length;
+    if (at - 1 < start || TYPED_PREFIX.test(said.slice(at))) continue;
+    const hit = known.find((n) => said.startsWith(n, at) && !/[\w-]/.test(said[at + n.length] || ""));
+    if (hit) out.push({ name: hit, at: at - 1, len: hit.length + 1 });
+  }
+  return out;
+}
+// The names a message mentions without being addressed to them, once each, in order (lower-cased).
+export const mentionedIn = (text: string | null | undefined, names: string[]): string[] => [...new Set(mentionsAfter(String(text || ""), names).map((m) => m.name))];
+// The message, with each @name it mentions (not the ones it's addressed to) written as `token` gives it, such as
+// "@agent:<id>", which tells the agent that gets it who that is; one `token` gives null for stays as it is.
+export function mentionsAsTokens(text: string, names: string[], token: (name: string) => string | null): string {
+  // Lower-casing that changes a text's length (a dotted capital I) would put the names somewhere else: as it is.
+  if (!text || text.toLowerCase().length !== text.length) return text;
+  let out = "";
+  let i = 0;
+  for (const m of mentionsAfter(text, names)) {
+    const t = token(m.name);
+    if (!t) continue;
+    out += text.slice(i, m.at) + t;
+    i = m.at + m.len;
+  }
+  return out + text.slice(i);
+}
+
 // A claude.ai artifact's link: claude.ai/artifact/<id> or claude.ai/code/artifact/<uuid>. claude.ai won't be framed
 // by another site, so a thread shows one as a copy its agent hands over (ab_artifact, plugin/cli/artifact.ts).
 export const ARTIFACT_URL = /https:\/\/(?:preview\.)?claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9][A-Za-z0-9_-]{5,200}/g;
@@ -307,7 +359,7 @@ function agentIs(ref: string, a: NamedAgent): string {
   const join = a.self
     ? "; it's you, this thread's own agent: what's asked of it is yours to do here, as a ping would only start another of you beside you"
     : a.joins
-      ? `; ab_ping({ to: "agent:${a.to || a.id}", text }) reaches it, bringing it into this thread as a guest if it isn't in it yet`
+      ? `; naming it brings nothing in: if you want its help, ab_ping({ to: "agent:${a.to || a.id}", text }) reaches it, bringing it into this thread as a guest if it isn't in it yet`
       : "";
   return `- @${ref}: ${a.whose ? `${a.whose}'s ` : "the "}agent "${a.name}"${meta.length ? ` (${meta.join(", ")})` : ""}${bio ? ` — ${bio}` : ""}${active ? `; active threads: ${active}` : ""}${join}`;
 }

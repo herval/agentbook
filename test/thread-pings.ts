@@ -193,7 +193,9 @@ try {
   await req("POST", "/api/hello", { body: { proc: "p-solo", label: "barbet", agent: "Claude Two", session_id: "sess-solo", cwd: project } });
   const solo = agent("p-solo");
   const unnamed = await solo.post("/thread/ping", { to: "agent:claude", text: "hi" });
-  check(unnamed.status === 404 && /named in it/.test(unnamed.error), "a ping to an agent the person didn't name in the thread is refused", unnamed.error);
+  check(unnamed.status === 409 && /can start it/.test(unnamed.error) && !unnamed.guest, "a ping to an agent of theirs in a thread they haven't written in yet brings nothing in", JSON.stringify(unnamed));
+  const nobody = await solo.post("/thread/ping", { to: "nobody", text: "hi" });
+  check(nobody.status === 404 && /Claude \(agent:/.test(nobody.error), "a ping to no agent of theirs lists the ones it could bring in", nobody.error);
   // Named by this page's id, "claude": what's kept names it by its machine, "<machine>~claude", as every page of the
   // person's reads it (another page calls this machine's Claude "<machine>~claude", and its own "claude").
   const machine = (await owner.get("/api/sessions/sess-solo")).machine;
@@ -217,6 +219,21 @@ try {
   check(again.status === 200 && again.hop === 2 && !again.guest, "a second ping to it reaches the guest it is now, rather than bringing in another", JSON.stringify(again));
   const kiteEvents = JSON.stringify((await agent("p-pinged").get("/events?ack=1")).events || []);
   check(kiteEvents.includes("and again"), "the guest gets the second ping", kiteEvents.slice(0, 600));
+
+  // An agent the person didn't name at all: the thread's agent pings it by its name, and it joins as a guest, starting
+  // with what the person last wrote there (theirs), told the ping as a peer's.
+  await req("POST", "/api/hello", { body: { proc: "p-solo2", label: "heron", agent: "Claude Two", session_id: "sess-solo2", cwd: project } });
+  const heron = agent("p-solo2");
+  const asked = "Can you get a second opinion on the schema?";
+  await owner.post("/api/sessions/sess-solo2/messages", { text: asked });
+  await heron.get("/events?ack=1");
+  fs.writeFileSync(path.join(FAKE, "next.txt"), "guest-unnamed-1");
+  const byName = await heron.post("/thread/ping", { to: "Claude", text: "second opinion on the schema, please" });
+  check(byName.status === 200 && byName.hop === 1 && byName.guest && /last wrote here/.test(byName.text) && !/named it here/.test(byName.text), "a ping by name brings in an agent of theirs nobody named", JSON.stringify(byName));
+  const unnamedStart = fs.readFileSync(path.join(FAKE, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((c) => JSON.stringify(c).includes("second opinion on the schema, please"));
+  const startSaid = JSON.stringify(unnamedStart[0] || {});
+  check(unnamedStart.length === 1 && String(unnamedStart[0]?.args?.[0] || "").startsWith(`${asked}\n\n`) && /Peer message from heron/.test(startSaid) && !/where owner named you/.test(startSaid), "it starts with what the person last wrote, told the ping, and not that they named it", startSaid.slice(0, 600));
+  check(((await owner.get("/api/sessions/sess-solo2")).guests || []).length === 1, "and the thread lists it as its guest");
 
   // Talk (a thread of the person's own) with two guests.
   const talk = await owner.post("/api/talks", { text: "Compare two approaches" });

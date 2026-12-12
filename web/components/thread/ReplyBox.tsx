@@ -28,7 +28,7 @@ import { resumable, sideOk, typedText, untrustedIn } from "./Bubble.tsx";
 import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { FileChip } from "./FileChip.tsx";
 import { ToHint, guestParent, guestRows, sendToGuests } from "./Guests.tsx";
-import { guestWords, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setReplyTo, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
+import { addressing, asMentions, guestWords, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setReplyTo, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView } from "./Quotes.tsx";
 import { sentToast } from "./send.ts";
@@ -538,7 +538,8 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
   try {
     const parent = named.to.length ? guestParent(current) : null;
     const files = await sendStaged(staged, parent ? (parent.talk ? null : parent.id) : id);
-    const all = saidWith(text, staged);
+    // An agent it mentions further on, rather than being to it, goes as @agent:<id>: whoever gets it is told who that is.
+    const all = saidWith(command ? text : asMentions(id, text), staged);
     r = command
       ? await post(`/api/sessions/${encodeURIComponent(receiver.id)}/messages`, { text: all, files, ...(queue ? { queue: true } : {}), command })
       : named.to.length ? await sendToGuests(id, named, { text: all, files, queue, now: how === "now" }) : await post(`/api/sessions/${encodeURIComponent(id)}/messages`, { text: all, files, ...(queue ? { queue: true } : {}) });
@@ -675,7 +676,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
         <div className="cmt-in">
           <YouAvatar />
           <div className="text-box">
-            <MsgBox draft={key} placeholder={placeholder} label={showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words) => guestRows(s.id, words, true)} onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} />
+            <MsgBox draft={key} placeholder={placeholder} label={showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => (addressing(s.id, before) ? guestRows(s.id, words, true) : [])} onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} />
             <button className="icon-btn" type="button" aria-label="Attach files" disabled={gone} onClick={() => pickFile((files) => stage(key, files), true)}>
               <Icon name="clip" />
             </button>
