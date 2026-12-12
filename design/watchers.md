@@ -1,6 +1,6 @@
 # Watchers: a question that triggers a routine
 
-A watcher asks GitHub or Linear the same question every couple of minutes and, each time, works out what **started** matching and what **stopped**. That's all it does. What happens next is its routine's: an agent routine starts a run for each new match, and a code routine runs its code with both lists. A watcher has no actions of its own, so there's no "add to Tasks" watcher, no "notify" watcher, and no list of things a watcher can do that grows one function at a time. Anything a routine can do, a watcher can trigger.
+A watcher asks the same question again and again (of GitHub, Linear, or a check of its own on one of your machines) and, each time, works out what **started** matching and what **stopped**. That's all it does. What happens next is its routine's: an agent routine starts a run for each new match, and a code routine runs its code with both lists. A watcher has no actions of its own, so there's no "add to Tasks" watcher, no "notify" watcher, and no list of things a watcher can do that grows one function at a time. Anything a routine can do, a watcher can trigger.
 
 **Tasks stays with the connectors (decided December 11, 2026).** The GitHub and Linear connectors keep your Tasks in step themselves, as they did before watchers: Linear's states and teams, GitHub's "Issues assigned to you" and "Pull requests waiting for your review", each workspace's "sync issues", and the connector's agent, workspace and "close it there". Watchers don't replace those settings. A watcher that should put something on Tasks says so in its routine: an agent told "put it on my Tasks", or code that does it.
 
@@ -30,6 +30,21 @@ Either kind of routine can have one.
 
 Either way the run is an ordinary run of the routine (`why: "watch"`), with its OK, its machine and its history.
 
+## A check: watching anything
+
+GitHub and Linear can't say whether a disk is running out, a site is down, or a file showed up. For those, a watcher's source is a **check**: a few lines of code that run on one of your machines every so often, with no model, and say what matches now.
+
+```json
+{ "source": "check", "query": "disk under 20 GB",
+  "check": { "code": "export default async (ctx) => { … return { matches: gb < 20 ? [{ id: \"disk:/\", title: \"/ has 12 GB free\" }] : [] } }",
+             "reach": { "commands": ["df"] }, "every": 300, "machine": "brick" } }
+```
+
+- **What it returns** is `{ matches: [{ id, title, url?, state?, where? }] }`: one match for each thing that's true now, an empty list when nothing is. agentbook compares that with the last check's, as it does a search's, and hands what started and stopped to the routine. For the disk, "/ has 12 GB free" starts matching when it drops under 20 GB, and stops when it's back over, so its routine (an agent that starts a thread about it, say) runs once each way, and a model runs only then.
+- **It's code you OK,** with its routine, in the same OK: the question shows the check's code and what it runs ("Its check is code that runs every 5 minutes on brick, with no model, and runs df"), and a machine that keeps your passkeys runs it only as the check you signed (the OK carries its hash as `check`, beside the routine's `hash`). It reaches only the commands and tools it names, like a code routine.
+- **It runs** on the machine it names (else its agent's, else its routine's), every `every` seconds (a minute at the least), from the server's clock (`watching.ts`, `tick`). A machine that's off says so on the watcher, and nothing changes. Run now checks at once. The check keeps a memo of its own between runs.
+- **An agent writes it.** The rules can't write code, so a sentence about something only a check can watch ("watch the disk space on brick and tell me when it falls below 20 GB") turns yellow with one fix: **Have an agent write a check**. That starts one of your agents, told what you said and how a check works; it writes the watcher with `ab_routine_write`, tests it, and you OK it.
+
 ## What a watcher looks for
 
 Each source takes the question in its own words, with presets for the common ones.
@@ -38,6 +53,7 @@ Each source takes the question in its own words, with presets for the common one
 |-|-|-|
 | GitHub | A GitHub search, as typed on github.com: `is:pr is:open review-requested:@me` | PRs waiting for my review, PRs that mention me, PRs I opened, Issues assigned to me, Every open issue in a repo |
 | Linear | Assigned to (me, or anyone), states, teams, labels | Assigned to me, Todo or In progress |
+| A check | Code on one of your machines that returns what matches now | Written by an agent from your sentence |
 | An MCP connector | A read tool and its arguments: Gmail's `search_threads` with `is:starred` | Per known server (`design/mcp-connectors.md`) |
 
 Nobody has to type these. You write a sentence and agentbook turns it into them (Making one, below). A condition's pill shows the query it made, and you can edit it there. A GitHub search is the whole language: `repo:`, `org:`, `label:`, `-author:dependabot[bot]` all work, so nothing needs a field of its own.
@@ -180,8 +196,9 @@ GitHub limits search to 30 requests a minute, and GraphQL by query cost. One req
 1. **Queries.** `query(conf, asks)` on the GitHub and Linear kinds, every watcher on a connector asked in one request, beside the connector's own `pull`.
 2. **The trigger.** `server/integrations/watching.ts`: each check's started and stopped, the decider's answers kept per item, pausing with no decider, and handing on to the routine (`api/routines.ts`, `watchRun`).
 3. **The code routine's event.** `ctx.event` through `page_routine.run`, its memo kept apart from the watcher's.
-4. **New watcher.** The sentence, the reader and its catalog, pills, yellow parts and guesses, Test, and the routine row and page.
-5. **MCP sources,** once MCP connectors exist (`design/mcp-connectors.md`).
+4. **Checks.** `source: "check"`: its code run on its machine on a clock, signed with its routine's OK (`check`), the form's "Have an agent write a check".
+5. **New watcher.** The sentence, the reader and its catalog, pills, yellow parts and guesses, Test, and the routine row and page.
+6. **MCP sources,** once MCP connectors exist (`design/mcp-connectors.md`).
 
 Tests (`test/watchers.ts`, `test/watchers-ui.ts`), against the fake GitHub and Linear servers:
 
@@ -191,4 +208,6 @@ Tests (`test/watchers.ts`, `test/watchers-ui.ts`), against the fake GitHub and L
 - A code watcher an agent wrote runs with what started and stopped, and its test runs its code on what matches now.
 - Linear's watchers are asked as one `AgentbookWatch` request; the connector still keeps Linear issues on Tasks.
 - With no decider on, a watcher with a question pauses and says why.
+- A check runs when it's due on the machine it names, hands on a disk that drops under its limit and comes back, keeps its own memo, and says so when its machine is off; one OK covers the watcher and its check, and a machine runs no other code as that check.
+- A sentence about disk space offers an agent to write the check, and the agent it starts is told what you said.
 - A sentence naming a repo the sign-in can't see shows that part yellow, not as a pill; with nothing to do, Turn it on stays off.

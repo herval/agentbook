@@ -319,7 +319,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       if (!why) a.event = { type: "answer", question_id: String(a.event?.question_id ?? ""), key: a.event?.key == null ? undefined : String(a.event.key), question: `Use version ${e.version} of the routine "${e.name}"?`, value: e.use ? "Yes" : "No", by: "human" };
       return why;
     }
-    if (c.kind === "page_routine.run") return okRefusal(a.ok, { rid: a.rid, code: a.code, reach: a.reach }, pinned);
+    if (c.kind === "page_routine.run") return okRefusal(a.ok, { rid: a.rid, code: a.code, reach: a.reach, ...(a.check ? { check: true } : {}) }, pinned);
     const prompt = c.kind === "post.start" ? a.prompt : a.text;
     const why = a.routine ? okRefusal(a.ok, { rid: a.routine.id, prompt, root: a.root }, pinned) : "it carries a routine's OK but isn't a routine's run";
     if (why) return why;

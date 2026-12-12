@@ -48,6 +48,8 @@ export interface WatchHooks {
   // What started and stopped matching, for its routine to act on (api/routines.ts).
   // False: it's still busy with the last changes, so these go again at the next check.
   run?: (r: Routine, v: RoutineCode, e: WatchEvent) => Promise<boolean | void> | boolean | void;
+  // A check's run on its machine (source "check"): what its code returned, and the memo it keeps, or what went wrong.
+  probe?: (uid: string, w: RoutineWatch, r: Routine | null, memo: Record<string, unknown>) => Promise<{ out?: unknown; memo?: Record<string, unknown>; error?: string; machine?: string | null }>;
   // Whether each item is a yes to a watcher's question, from a decider of its owner's; throws when none is on.
   decide?: (uid: string, ask: string, items: SourceItem[]) => Promise<Record<string, boolean>>;
 }
@@ -61,8 +63,32 @@ interface Host {
 
 const MATCHES_KEPT = 20;
 const DECIDED_KEPT = 1000;
+// Where an item came from: a connector's kind and id, or a check (no connector).
+interface From {
+  source: string;
+  connector: string | null;
+}
 // An item as a watcher's routine gets it: data from the source, never instructions.
-const itemOf = (c: Connector, i: SourceItem, at = new Date().toISOString()): WatchItem => ({ id: i.id, source: c.kind, connector: c.id, key: i.key, title: String(i.title).slice(0, 300), url: i.url, state: i.state, state_type: i.state_type || null, where: i.team || null, updated: i.updated || null, at });
+const itemOf = (from: From, i: SourceItem, at = new Date().toISOString()): WatchItem => ({ id: i.id, source: from.source, connector: from.connector, key: i.key, title: String(i.title).slice(0, 300), url: i.url, state: i.state, state_type: i.state_type || null, where: i.team || null, updated: i.updated || null, at });
+const sv = (v: unknown, max: number) => (v == null ? "" : String(v)).slice(0, max);
+// What a check returned, as items: { matches: [{ id, title, url?, state?, where?, key? }] }, each with an id, the
+// first WATCH_CAP of them, a link only when it's http(s). Throws, saying what's wrong, when it isn't that.
+export function checkItems(out: unknown): SourceItem[] {
+  const list = (out && typeof out === "object" ? (out as { matches?: unknown }).matches : undefined) as unknown;
+  if (!Array.isArray(list)) throw new Error("Its code should return { matches: [{ id, title }] }: what matches now (none: an empty list).");
+  const seen = new Set<string>();
+  const items: SourceItem[] = [];
+  for (const m of list) {
+    const o = (m && typeof m === "object" ? m : {}) as Record<string, unknown>;
+    const id = sv(o.id, 200).trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const url = sv(o.url, 1000);
+    items.push({ id, key: sv(o.key, 120) || id, title: sv(o.title, 300) || id, url: /^https?:\/\//i.test(url) ? url : "", state: sv(o.state, 80) || null, state_type: null, team: sv(o.where, 120) || null, updated: sv(o.updated, 40) || null, mine: true } as SourceItem);
+    if (items.length >= WATCH_CAP) break;
+  }
+  return items;
+}
 
 export function createWatching({ state, commit, log, mine }: Host) {
   const statuses = new Map<string, WatchStatus>();
@@ -120,32 +146,81 @@ export function createWatching({ state, commit, log, mine }: Host) {
       for (const { r } of ws) setStatus(r.id, { at, error: e.message, paused: null, connector: c.id });
       return;
     }
-    for (const { r, v } of ws) {
-      const a = answers[r.id] || { error: "Its question wasn't asked." };
-      if (a.error) {
-        setStatus(r.id, { at, error: a.error, paused: null, connector: c.id });
-        continue;
-      }
-      let items = a.items || [];
-      if (v.watch.ask) {
-        try {
-          const { yes } = await decided(r, v, uid, items);
-          items = items.filter((i) => yes.has(i.id));
-        } catch (e) {
-          const why = e.paused || /decide/i.test(e.message) ? `Paused: its question (“${v.watch.ask}”) needs a decider, and none is on. Switch one on (Jev, OpenAI or Gemini), or drop the question.` : `Its question couldn't be asked: ${e.message}`;
-          setStatus(r.id, { at, error: null, paused: why, connector: c.id });
-          continue;
-        }
-      }
-      setStatus(r.id, { at, count: items.length, total: Math.max(a.total ?? items.length, items.length), error: null, paused: null, connector: c.id });
-      await changed(state.routines[r.id], v, c, items.map((i) => itemOf(c, i, at)));
+    for (const { r, v } of ws) await answered(r, v, uid, { source: c.kind, connector: c.id }, answers[r.id] || { error: "Its question wasn't asked." }, at);
+  }
+
+  // One watcher's answer, from its connector or its check: what went wrong, or its matches (with its question
+  // asked of a decider), compared with its last check's.
+  async function answered(r: Routine, v: RoutineCode, uid: string, from: From, a: WatchAnswer, at: string) {
+    if (a.error) {
+      setStatus(r.id, { at, error: a.error, paused: null, connector: from.connector });
+      return;
     }
+    let items = a.items || [];
+    if (v.watch.ask) {
+      try {
+        const { yes } = await decided(r, v, uid, items);
+        items = items.filter((i) => yes.has(i.id));
+      } catch (e) {
+        const why = e.paused || /decide/i.test(e.message) ? `Paused: its question (“${v.watch.ask}”) needs a decider, and none is on. Switch one on (Jev, OpenAI or Gemini), or drop the question.` : `Its question couldn't be asked: ${e.message}`;
+        setStatus(r.id, { at, error: null, paused: why, connector: from.connector });
+        return;
+      }
+    }
+    setStatus(r.id, { at, count: items.length, total: Math.max(a.total ?? items.length, items.length), error: null, paused: null, connector: from.connector });
+    await changed(state.routines[r.id], v, from, items.map((i) => itemOf(from, i, at)));
+  }
+
+  // Checks (source "check"): each active one's code run on its machine when it's due, one at a time per watcher.
+  // `tick` is called every few seconds (api/routines.ts); `checkNow` runs one as soon as it can.
+  const lastCheck = new Map<string, number>();
+  const checking = new Set<string>();
+  async function runCheck(r: Routine, v: RoutineCode): Promise<void> {
+    if (checking.has(r.id) || !hooks.probe) return;
+    checking.add(r.id);
+    lastCheck.set(r.id, Date.now());
+    const at = new Date().toISOString();
+    try {
+      const memo = memoOf(r.id);
+      const got = await hooks.probe(r.owner, v.watch, r, (memo.check as Record<string, unknown>) || {});
+      let a: WatchAnswer;
+      if (got.error) a = { error: got.error };
+      else {
+        try {
+          a = { items: checkItems(got.out) };
+        } catch (e) {
+          a = { error: e.message };
+        }
+        if (got.memo && JSON.stringify(got.memo) !== JSON.stringify(memo.check || {})) keep(r.id, { check: got.memo });
+      }
+      const x = state.routines[r.id];
+      if (x && active(x) && x.live_v === r.live_v) await answered(x, v, r.owner, { source: "check", connector: null }, a, at);
+    } catch (e) {
+      setStatus(r.id, { at, error: e.message, paused: null, connector: null });
+    } finally {
+      checking.delete(r.id);
+    }
+  }
+  function tick(now = Date.now()) {
+    for (const r of Object.values(state.routines || {})) {
+      if (!active(r)) continue;
+      const v = live(r);
+      if (v.watch.source !== "check" || !v.watch.check) continue;
+      if (now - (lastCheck.get(r.id) || 0) >= v.watch.check.every * 1000) runCheck(r, v).catch((e) => log(`watcher ${r.id}: ${e.message}`));
+    }
+  }
+  function checkNow(rid: string): boolean {
+    const r = state.routines[rid];
+    if (!active(r) || live(r).watch.source !== "check") return false;
+    lastCheck.delete(rid);
+    runCheck(r, live(r)).catch((e) => log(`watcher ${rid}: ${e.message}`));
+    return true;
   }
 
   // One watcher's matches now, against its last check's (its memo's `now`): what started matching and what stopped,
   // handed to its routine. The first check after it's turned on (or changed) only notes what matches, unless it's told
   // to hand those on too (`also_now`).
-  async function changed(r: Routine, v: RoutineCode, c: Connector, items: WatchItem[]) {
+  async function changed(r: Routine, v: RoutineCode, from: From, items: WatchItem[]) {
     if (!r) return;
     const memo = memoOf(r.id);
     const was = (memo.now || {}) as Record<string, WatchItem>;
@@ -157,7 +232,7 @@ export function createWatching({ state, commit, log, mine }: Host) {
     if (same) return;
     // Handed on first: a routine still busy with the last changes takes these at the next check, as nothing's kept.
     if ((started.length || stopped.length) && hooks.run) {
-      const e: WatchEvent = { watcher: r.id, source: c.kind, connector: c.id, started, stopped, matching: items.length };
+      const e: WatchEvent = { watcher: r.id, source: from.source, connector: from.connector, started, stopped, matching: items.length };
       const took = await Promise.resolve(hooks.run(state.routines[r.id], v, e)).catch((err) => (log(`watcher ${r.id}: ${err.message}`), true));
       if (took === false) return;
     }
@@ -170,6 +245,22 @@ export function createWatching({ state, commit, log, mine }: Host) {
     const t0 = Date.now();
     const w = draft.watch;
     const base: WatchTest = { ok: false, error: null, part: null, connector: conf?.id || null, ms: 0, pulled: 0, total: 0, matches: [], misses: [], missed: 0, asked: null, ask_note: null, on_turn_on: "", now: 0 };
+    if (w.source === "check") {
+      if (!w.check || !hooks.probe) return { ...base, error: "It has no check to run.", part: "watch.check" };
+      const r = draft.rid ? state.routines[draft.rid] : null;
+      const got = await hooks.probe(uid, w, r || null, ((r && memoOf(r.id).check) as Record<string, unknown>) || {}).catch((e) => ({ error: e.message }) as { error: string; out?: unknown });
+      if (got.error) return { ...base, error: got.error, part: "watch.check", ms: Date.now() - t0 };
+      let items: SourceItem[];
+      try {
+        items = checkItems(got.out);
+      } catch (e) {
+        return { ...base, error: e.message, part: "watch.check", ms: Date.now() - t0 };
+      }
+      const n = items.length;
+      const these = n === 1 ? "the one that matches now" : `the ${n} that match now`;
+      const onTurnOn = `Turning it on runs this check every ${w.check.every >= 60 ? `${Math.round(w.check.every / 60)} min` : `${w.check.every} s`}${(got as { machine?: string }).machine ? ` on ${(got as { machine?: string }).machine}` : ""}, and ${draft.kind === "agent" ? "starts a run for each new match" : "runs its code each time something starts or stops matching"}. ${n ? (w.also_now ? `Its first ${draft.kind === "agent" ? "runs are" : "run is"} for ${these}.` : `It counts ${these} as already there.`) : ""}`.trim();
+      return { ...base, ok: true, ms: Date.now() - t0, pulled: n, total: n, matches: items.slice(0, 50).map((i) => ({ id: i.id, key: i.key, title: i.title, url: i.url, why: i.state || null })), on_turn_on: onTurnOn, now: n };
+    }
     if (!conf || !kind?.query) return { ...base, error: `No ${w.source === "linear" ? "Linear" : w.source === "github" ? "GitHub" : w.source} connector of yours is on to ask.`, part: "watch.source" };
     let a: WatchAnswer;
     try {
@@ -218,5 +309,5 @@ export function createWatching({ state, commit, log, mine }: Host) {
     return i.team ? `open in ${i.team}` : null;
   }
 
-  return { hooks, check, test, statusOf, connectorOf, watchersOn };
+  return { hooks, check, test, tick, checkNow, statusOf, connectorOf, watchersOn };
 }

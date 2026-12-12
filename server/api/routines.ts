@@ -6,7 +6,7 @@ import { writeChanges } from "../../plugin/shared/pages.ts";
 import { mentionNote } from "../../plugin/shared/mentions.ts";
 import { allRoutines, applyRoutine, diffText, everyText, watcherMemo, lineDiff, linkedTo, nextAt, reachAdded, reachFrom, reachText, routineDetail, routineId, routineInput, routineLinks, routineSummary, routinesOfPage, runChanges, runsPerDay, scheduleText, soundsLikeWrite, unwatched, versionOf, waiting } from "../../plugin/shared/routines.ts";
 import { threadKey } from "../../plugin/shared/routine-threads.ts";
-import { uuidv7 } from "../../plugin/shared/ids.ts";
+import { machineName, uuidv7 } from "../../plugin/shared/ids.ts";
 import { threadCapsOf } from "../../plugin/shared/runtimes.ts";
 import { digestOf, routineRunnable } from "../../plugin/shared/signed.ts";
 import type { User } from "../accounts.ts";
@@ -21,8 +21,8 @@ import type { Answer, Asker } from "../core/types.ts";
 import { agentRef, deviceFor, isOwner, ownerOf, postRef, takesFolders, viewerName } from "../core/refs.ts";
 import { keysOf, signingOf } from "../core/commands.ts";
 import { apis, connectors, pushLive } from "../core/services.ts";
-import { watchText, WATCH_HOURLY } from "../../plugin/shared/watch.ts";
-import type { WatchEvent, WatchItem } from "../../plugin/shared/types.ts";
+import { everyWords, watchText, WATCH_HOURLY } from "../../plugin/shared/watch.ts";
+import type { RoutineWatch, WatchEvent, WatchItem } from "../../plugin/shared/types.ts";
 import { SELF_URL, titleOf } from "./cli.ts";
 import { pageKeptBy, pageLink, pageOr404, pageOwner, pageOwnerName, pageReachable, pageRoot, pageSeen, pageWrite, pagesSeenBy } from "./pages.ts";
 import { launchId, writesPages } from "./launch.ts";
@@ -126,7 +126,7 @@ async function routineExec(args: ExecArgs & { root?: string }, D: Device = routi
   if (!D) return { ok: false, error: "None of its owner's machines can run it." };
   const root = args.root || routineRoot(args.page, state.routines[args.rid], D) || undefined;
   // A machine that keeps its owner's passkeys runs a version that reaches something only with their signed OK of it.
-  const okd = signingOf(D) ? okFor(args.rid, routineRunnable(args)) : null;
+  const okd = signingOf(D) ? (args.check ? okForCheck(args.rid, routineRunnable(args)) : okFor(args.rid, routineRunnable(args))) : null;
   const r = (await relay.command(D, "page_routine.run", { ...args, page: args.page || null, root, ...(okd ? { ok: okd } : {}) }, { by: ownerOf(D)?.username || null, wait: Math.min(330e3, (args.timeout || 60e3) + 30e3) })) as Answer;
   if (r?.queued) return { ok: false, error: `${D.name} is off, so it didn't run.` };
   return r;
@@ -250,7 +250,8 @@ store.onChange((op) => {
   const r = state.routines[op.rid];
   if (r?.schedule?.kind !== "watch") return;
   const v = versionOf(state, r.id, r.live_v) || versionOf(state, r.id, r.code_v);
-  if (v?.watch) setTimeout(() => connectors.watcherChanged(routineOwner(r), v.watch.source), 0).unref?.();
+  if (v?.watch?.source === "check") setTimeout(() => connectors.watching.checkNow(r.id), 0).unref?.();
+  else if (v?.watch) setTimeout(() => connectors.watcherChanged(routineOwner(r), v.watch.source), 0).unref?.();
 });
 // What started and stopped matching for a watcher (watching.ts), handed to its routine. An agent routine: a run for
 // each new match, as its owner's doing, at most its hourly limit; the rest are noted as skipped, in one run, so a
@@ -260,6 +261,27 @@ store.onChange((op) => {
 export function watchHooks() {
   connectors.watching.hooks.run = watchRun;
   connectors.watching.hooks.decide = watchDecide;
+  connectors.watching.hooks.probe = watchProbe;
+  // Checks that are due, every few seconds (each runs at its own `every`).
+  setInterval(() => connectors.watching.tick(), Number(process.env.AGENTBOOK_CHECK_TICK_MS || 10e3)).unref();
+}
+// Where a watcher's check runs: the machine it names (its owner's), else its agent's, else its routine's.
+function checkMachine(uid: string, w: RoutineWatch, r: Routine | null): Device | null {
+  const mine = [...relay.devices.values()].filter((D) => ownerOf(D)?.id === uid);
+  if (w.check?.machine) return mine.find((D) => D.name === machineName(w.check.machine)) || null;
+  const c = r && versionOf(state, r.id, r.live_v || r.code_v);
+  const a = r?.kind === "agent" && agentRef(c?.agent || r.agent || "");
+  if (a && ownerOf(a.D)?.id === uid) return a.D;
+  return (r && routineMachine(r)) || mine.sort((a, b) => (b.seen || 0) - (a.seen || 0))[0] || null;
+}
+// A watcher's check, run once on its machine, as its OK covers it: what its code returned and the memo it keeps.
+async function watchProbe(uid: string, w: RoutineWatch, r: Routine | null, memo: Record<string, unknown>) {
+  const D = checkMachine(uid, w, r);
+  if (!D) return { error: w.check?.machine ? `There's no machine of yours called “${w.check.machine}”.` : "None of its owner's machines can run it." };
+  if (!relay.online(D)) return { error: `${D.name} is off, so it wasn't checked.`, machine: D.name };
+  const x = (await routineExec({ rid: r?.id || "check", page: null, code: w.check.code, reach: w.check.reach, keeps: [], memo, last: null, timeout: 60e3, widgets: {}, check: true }, D)) as { ok?: boolean; out?: unknown; memo?: Record<string, unknown>; error?: string };
+  if (!x?.ok) return { error: String(x?.error || "It didn't run.").split("\n")[0].slice(0, 500), machine: D.name };
+  return { out: x.out, memo: x.memo, machine: D.name };
 }
 async function watchRun(r: Routine, c: RoutineCode, e: WatchEvent): Promise<boolean> {
   // A code watcher's run isn't waited for (the connector's sync goes on); one still going takes these next time.
@@ -338,22 +360,30 @@ function askRoutineOk(rid: string, post: string) {
   const yes = live ? `Use v${c.v}` : "Turn it on";
   const no = live ? `Keep v${live.v}` : "Not now";
   const title = live ? `Use v${c.v} of “${r.name}”${routineWhere(r)}?` : `Run “${r.name}”${routineWhere(r)} ${scheduleText(r.schedule)}?`;
+  // A watcher's check is code its owner OKs with it: shown under the prompt or code, and what it runs said.
+  const withCheck = (x, main: string) => (x?.watch?.check ? `${main}\n\n// Its check, every ${everyWords(x.watch.check.every)}${x.watch.check.machine ? ` on ${x.watch.check.machine}` : ""}:\n${x.watch.check.code}` : main);
+  const checkReach = (reach) => {
+    const t = reachText(reach);
+    return /^runs /.test(t) ? t : `reaches ${t}`;
+  };
+  const checkSays = c.watch?.check && (!live || withCheck(live, "") !== withCheck(c, "")) ? `Its check is code that runs every ${everyWords(c.watch.check.every)}${c.watch.check.machine ? ` on ${c.watch.check.machine}` : ""}, with no model, and ${checkReach(c.watch.check.reach)}.` : "";
   const ask = (detail, preview) => relay.commitTo(pr.D, { t: "question.ask", post: pr.local, qid: uuidv7(), kind: "approve", title, detail, preview, options: [{ label: yes, detail: null }, { label: no, detail: null }], key: `routine:${rid}`, routine: { rid, v: c.v, yes } });
   if (r.kind === "agent") {
     const who = agentRef(c.agent || r.agent)?.a.name || c.agent || "an agent";
     const perDay = runsPerDay(r.schedule);
     if (c.watch && !live) {
-      const detail = [c.summary ? `“${c.summary}”` : "", `${who} runs this prompt for each new match of ${watchText(c.watch)}, ${c.watch.most_an_hour || WATCH_HOURLY} an hour at most${r.thread ? ", as a message to the thread" : ", each in a new thread"}${c.root ? `, in ${c.root.replace(/^\/(Users|home)\/[^/]+/, "~")}` : ""}${c.model ? `, with ${c.model}` : ""}.`].filter(Boolean).join(" ");
-      return ask(detail, c.prompt.slice(0, 6000));
+      const detail = [c.summary ? `“${c.summary}”` : "", `${who} runs this prompt for each new match of ${watchText(c.watch)}, ${c.watch.most_an_hour || WATCH_HOURLY} an hour at most${r.thread ? ", as a message to the thread" : ", each in a new thread"}${c.root ? `, in ${c.root.replace(/^\/(Users|home)\/[^/]+/, "~")}` : ""}${c.model ? `, with ${c.model}` : ""}.`, checkSays].filter(Boolean).join(" ");
+      return ask(detail, withCheck(c, c.prompt).slice(0, 12000));
     }
     const also = runChanges(live, c);
     const detail = [
       c.summary ? `“${c.summary}”` : "",
       live ? (also.length ? `It also ${also.join(", ")}.` : "") : `${who} runs this prompt ${scheduleText(r.schedule)}${r.thread ? ", as a message to the thread" : r.page ? ", each time in a new thread from the page" : ", each time in a new thread"}${c.root ? `, in ${c.root.replace(/^\/(Users|home)\/[^/]+/, "~")}` : ""}${c.model ? `, with ${c.model}` : ""}.`,
       perDay >= 1 ? `That's about ${Math.round(perDay)} model ${Math.round(perDay) === 1 ? "run" : "runs"} a day.` : "",
+      checkSays,
       live ? `v${live.v} keeps running until you choose.` : "",
     ].filter(Boolean).join(" ");
-    return ask(detail, live ? diffText(lineDiff(live.prompt, c.prompt)) : c.prompt.slice(0, 6000));
+    return ask(detail, live ? diffText(lineDiff(withCheck(live, live.prompt), withCheck(c, c.prompt))) : withCheck(c, c.prompt).slice(0, 12000));
   }
   const added = live ? reachAdded(live.reach, c.reach) : [];
   const writes = reachFrom(c.reach).tools.filter(soundsLikeWrite);
@@ -365,10 +395,11 @@ function askRoutineOk(rid: string, post: string) {
     `It reaches ${reachText(c.reach)}.`,
     added.length ? `New: ${added.join(", ")}.` : "",
     writes.length ? `${writes.join(", ")} may change things, by the sound of ${writes.length === 1 ? "its name" : "their names"}.` : "",
+    checkSays,
     testWords(c.test),
     live ? `v${live.v} keeps running until you choose.` : "",
   ].filter(Boolean).join(" ");
-  return ask(detail, live ? diffText(lineDiff(live.code, c.code)) : c.code.slice(0, 6000));
+  return ask(detail, live ? diffText(lineDiff(withCheck(live, live.code), withCheck(c, c.code))) : withCheck(c, c.code).slice(0, 12000));
 }
 // --- a routine's OK, signed ---
 // Whether someone's machines take only what their passkeys sign: then their OK of a routine's version is signed
@@ -378,7 +409,7 @@ const ownerSigns = (uid: string) => [...relay.devices.values()].some((D) => owne
 function okEnvelope(r: Routine, c: RoutineCode, use: boolean): RoutineOkEnvelope {
   const pages = r.kind === "agent" ? routineLinks(routineState(), r).filter((l) => l.kind === "page" && state.pages[l.id]).map((l) => ({ id: l.id, title: str(state.pages[l.id].title, 120) })) : [];
   const root = r.kind === "agent" ? routineRootOf(r, c) : null;
-  return { v: 1, kind: "routine.ok", rid: r.id, version: c.v, name: str(r.name, 200), use: !!use, hash: digestOf(routineRunnable(c)), ...(root ? { root } : {}), ...(pages.length ? { pages } : {}), ...(r.kind === "agent" ? okWhere(r, c) : {}) };
+  return { v: 1, kind: "routine.ok", rid: r.id, version: c.v, name: str(r.name, 200), use: !!use, hash: digestOf(routineRunnable(c)), ...(c.watch?.check ? { check: digestOf(routineRunnable(c.watch.check)) } : {}), ...(root ? { root } : {}), ...(pages.length ? { pages } : {}), ...(r.kind === "agent" ? okWhere(r, c) : {}) };
 }
 // Where an agent routine's runs go, for its OK to name (its machine checks them, gate.ts): the machine, as it signs
 // for itself, and its agent there, or its thread. A server that keeps the OK can't run its prompt anywhere else.
@@ -407,7 +438,7 @@ function okOr428(req: Viewer, res: Res, r: Routine, c: RoutineCode, use: boolean
     return false;
   }
   const e = b.signed.envelope;
-  if (e?.kind !== "routine.ok" || e.rid !== want.rid || e.version !== want.version || e.use !== want.use || e.hash !== want.hash) {
+  if (e?.kind !== "routine.ok" || e.rid !== want.rid || e.version !== want.version || e.use !== want.use || e.hash !== want.hash || e.check !== want.check) {
     fail(res, 400, "That's signed for another version of it.");
     return false;
   }
@@ -418,6 +449,11 @@ function okOr428(req: Viewer, res: Res, r: Routine, c: RoutineCode, use: boolean
 function okFor(rid: string, runnable) {
   const hash = digestOf(runnable);
   return state.routine_code.filter((c) => c.routine === rid && c.ok?.signed?.envelope?.hash === hash).pop()?.ok.signed || null;
+}
+// The same, for a watcher's check, which its version's OK covers as `check`.
+function okForCheck(rid: string, runnable) {
+  const hash = digestOf(runnable);
+  return state.routine_code.filter((c) => c.routine === rid && c.ok?.signed?.envelope?.check === hash).pop()?.ok.signed || null;
 }
 // Use a version, or keep the one that runs: through its open question when there is one, so the post and Needs
 // you see it answered too. `signed`: what its owner's passkey signed of it.
@@ -468,10 +504,11 @@ const routineActs: Record<string, (req: Req, res: Res, r: Routine) => unknown> =
   },
   run: (req, res, r) => {
     if (!r.live_v) return fail(res, 409, "No version of it has been OK'd yet.");
-    // A watcher's "run" is a check now, with its connector's.
+    // A watcher's "run" is a check now: its own, or with its connector's.
     if (r.schedule?.kind === "watch") {
       const v = versionOf(state, r.id, r.live_v);
-      if (v?.watch) connectors.watcherChanged(routineOwner(r), v.watch.source);
+      if (v?.watch?.source === "check") connectors.watching.checkNow(r.id);
+      else if (v?.watch) connectors.watcherChanged(routineOwner(r), v.watch.source);
       return ok(res, { started: true });
     }
     if (routines.running.has(r.id)) return fail(res, 409, "It's running now.");
@@ -613,10 +650,11 @@ async function ownerWritesRoutine(req: Req, res: Res, r: Routine | null) {
   }
   ok(res, { ...routineSummary(routineState(), state.routines[rid], routines.running), ...watching(state.routines[rid]) });
 }
-// Why a watcher's setup won't do, or null: a connector that isn't its owner's.
-function watcherInputWhy(req: Viewer, input: { watch?: { connector?: string | null; source: string } | null }) {
+// Why a watcher's setup won't do, or null: a connector, or a machine for its check, that isn't its owner's.
+function watcherInputWhy(req: Viewer, input: { watch?: RoutineWatch | null }) {
   const w = input.watch;
   if (w?.connector && !connectors.watchable(req.user.id).some((c) => c.id === w.connector && c.kind === w.source)) return `There's no ${w.source} connector "${w.connector}" of yours.`;
+  if (w?.check?.machine && ![...relay.devices.values()].some((D) => ownerOf(D)?.id === req.user.id && D.name === machineName(w.check.machine))) return `There's no machine of yours called "${w.check.machine}" to run its check.`;
   return null;
 }
 route("POST", "/api/routines", (req, res) => {

@@ -19,8 +19,10 @@ import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 import { applyRoutine } from "../plugin/shared/routines.ts";
-import { githubAsks, linearFilter, watchPills } from "../plugin/shared/watch.ts";
-import { createWatching } from "../server/integrations/watching.ts";
+import { checkFrom, githubAsks, linearFilter, watchFrom, watchPills } from "../plugin/shared/watch.ts";
+import { checkItems, createWatching } from "../server/integrations/watching.ts";
+import { okRefusal } from "../plugin/cli/signatures.ts";
+import { digestOf, routineRunnable } from "../plugin/shared/signed.ts";
 import { readSentence } from "../server/watch-reader.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
@@ -80,6 +82,39 @@ const c = await readSentence("Watch for PRs in nope-repo, and have Claude look",
 check(c.unsure.some((u) => u.why === "unknown" && u.field === "watch.repo") && !c.watch?.query.includes("nope"), "a repo the sign-in can't see is yellow, never a pill");
 const d = await readSentence("starred emails", cat);
 check(!!d.blocked && !d.watch, "with nothing that can watch it, it can't be turned on, and says why");
+const disk = await readSentence("Watch the disk space on hub and have Claude tell me when it falls below 20 GB", cat);
+check(!disk.watch && disk.unsure.length === 1 && disk.unsure[0].field === "watch.source" && disk.unsure[0].fixes.some((x) => x.set?.write_check), "what GitHub and Linear can't say (disk space) is a check, which an agent writes: that's the one yellow part, and the fix it offers", disk.unsure);
+
+// ---------- a check: what it is, what it returns, and its OK ----------
+let bad = "";
+try {
+  watchFrom({ source: "check", query: "disk" });
+} catch (e) {
+  bad = e.message;
+}
+check(/needs its code/.test(bad), "a check watcher needs its code", bad);
+const cw = watchFrom({ source: "check", query: "disk under 20 GB", check: { code: "export default async () => ({ matches: [] })", reach: { commands: ["df"] }, every: 5, machine: "hub" } });
+check(cw.check?.every === 60 && cw.check.reach.commands[0] === "df" && cw.check.machine === "hub" && !cw.connector, "a check runs every minute at the most often, reaching only what it names, on the machine it names", cw);
+check(JSON.stringify(watchPills(cw).map((p) => p.text)) === JSON.stringify(["a check", "disk under 20 GB", "on hub", "runs df", "checked every minute"]), "and reads back as pills", watchPills(cw).map((p) => p.text));
+const got = checkItems({ matches: [{ id: "disk:/", title: "/ has 12 GB free", url: "javascript:alert(1)" }, { id: "disk:/", title: "again" }, { title: "no id" }, { id: 7, title: "seven", url: "https://example.com/7" }] });
+check(got.length === 2 && got[0].url === "" && got[1].id === "7" && got[1].url === "https://example.com/7", "what a check returns is checked: each needs an id, once; only http(s) links", got);
+bad = "";
+try {
+  checkItems({ widgets: [] });
+} catch (e) {
+  bad = e.message;
+}
+check(/matches/.test(bad), "a check that returns something else is told what to return", bad);
+{
+  const chk = checkFrom({ code: "export default async () => ({ matches: [] })", reach: { commands: ["df"] } });
+  const env = { v: 1, kind: "routine.ok", rid: "disk", version: 1, name: "Disk", use: true, hash: digestOf(routineRunnable({ prompt: "Tell me." })), check: digestOf(routineRunnable(chk)) };
+  const ok = { envelope: env, sig: { key: "k", data: "", sig: "" } };
+  const mainWhy = okRefusal(ok, { rid: "disk", prompt: "Tell me." });
+  const checkWhy = okRefusal(ok, { rid: "disk", code: chk.code, reach: chk.reach, check: true });
+  const otherWhy = okRefusal(ok, { rid: "disk", code: "export default async () => ({ matches: [{ id: 1 }] })", reach: chk.reach, check: true });
+  const notCheck = okRefusal(ok, { rid: "disk", code: chk.code, reach: chk.reach });
+  check(!/isn't the (version|check)/.test(mainWhy || "") && !/isn't the (version|check)/.test(checkWhy || "") && /isn't the check its owner OK'd/.test(otherWhy || "") && /isn't the version/.test(notCheck || ""), "one OK covers a watcher and its check: a machine runs that check's code as the check, and nothing else under it", { mainWhy, checkWhy, otherWhy, notCheck });
+}
 const m = await readSentence("PRs waiting for my review", cat, async () => ({ when: "PRs in acme/api waiting for my review", then: "have Claude review it" }));
 check(m.reader === "model" && m.watch?.query.includes("repo:acme/api") && m.watch.query.includes("review-requested:@me") && m.agent?.agent === "claude", "a model's reading goes through the same checks");
 
@@ -141,6 +176,31 @@ check(m.reader === "model" && m.watch?.query.includes("repo:acme/api") && m.watc
   make("no-decider", { source: "github", query: "is:pr is:open", ask: "is it risky?" });
   await w.check(conn, conn, kind, "u1");
   check(/needs a decider/.test(w.statusOf("no-decider").paused || ""), "with no decider on, it pauses, saying so", w.statusOf("no-decider"));
+
+  // A check: its code run on its machine when it's due (the probe), its matches compared like a connector's.
+  let free = 50;
+  const probes: string[] = [];
+  w.hooks.probe = async (_u, watch, r, memo) => (probes.push(r?.id || "test"), { out: { matches: free < 20 ? [{ id: "disk:/", title: `/ has ${free} GB free` }] : [] }, memo: { seen: ((memo.seen as number) || 0) + 1 }, machine: "hub" });
+  w.hooks.decide = undefined;
+  make("disk", { source: "check", query: "disk under 20 GB", check: { code: "x", reach: { tools: [], commands: ["df"] }, every: 60 } });
+  w.checkNow("disk");
+  await sleep(20);
+  check(probes.includes("disk") && !of("disk").length && w.statusOf("disk").count === 0, "a check runs as soon as it's on, and its first answer is noted", { probes, st: w.statusOf("disk") });
+  free = 12;
+  w.tick(Date.now() + 61e3);
+  await sleep(20);
+  check(of("disk")[0] === "+disk:/ -", "when it's due again it runs, and what started matching is handed on", of("disk"));
+  w.tick(Date.now() + 1000);
+  await sleep(20);
+  check(probes.filter((x) => x === "disk").length === 2, "and it doesn't run before it's due");
+  free = 30;
+  w.tick(Date.now() + 200e3);
+  await sleep(20);
+  check(of("disk")[1] === "+ -disk:/" && ((st.routines["disk"].memo as Json).watcher.check.seen === 3), "what stops matching is handed on too, and the check keeps its own memo", { seen: of("disk"), memo: st.routines["disk"].memo });
+  w.hooks.probe = async () => ({ error: "hub is off, so it wasn't checked." });
+  w.checkNow("disk");
+  await sleep(20);
+  check(/hub is off/.test(w.statusOf("disk").error || "") && of("disk").length === 2, "a check that can't run says so, and changes nothing", w.statusOf("disk"));
 }
 
 // ---------- end to end ----------
@@ -169,7 +229,7 @@ const changeGh = (f: (g: typeof gh) => void) => {
   fs.writeFileSync(GH_FILE, JSON.stringify(g));
 };
 
-const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_MACHINE: "hub", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(TEST, "fake-claude.ts"), FAKE_CLAUDE_DIR: path.join(HOME, "fake-claude"), CLAUDE_CONFIG_DIR: path.join(HOME, "claude"), AGENTBOOK_GITHUB_API_URL: site.url, AGENTBOOK_LINEAR_URL: linear.url, AGENTBOOK_CONNECTOR_TICK_MS: "200", AGENTBOOK_CONNECTOR_MIN_EVERY: "1" };
+const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_MACHINE: "hub", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(TEST, "fake-claude.ts"), FAKE_CLAUDE_DIR: path.join(HOME, "fake-claude"), CLAUDE_CONFIG_DIR: path.join(HOME, "claude"), AGENTBOOK_GITHUB_API_URL: site.url, AGENTBOOK_LINEAR_URL: linear.url, AGENTBOOK_CONNECTOR_TICK_MS: "200", AGENTBOOK_CONNECTOR_MIN_EVERY: "1", AGENTBOOK_CHECK_TICK_MS: "200", AGENTBOOK_CHECK_MIN_EVERY: "1" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_HUB_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "GH_TOKEN", "GITHUB_TOKEN"]) delete env[k];
 fs.mkdirSync(env.FAKE_CLAUDE_DIR, { recursive: true });
 const server = spawnAgentbook({ env, stdio: ["ignore", "ignore", "inherit"] });
@@ -258,6 +318,32 @@ try {
   check(!!second, "a PR that stops changing billing/ runs it again, with what stopped matching, and its memo kept", await lines());
   const runs = ((await me.get(`/api/routines/${wrote.id}`)).runs || []) as Json[];
   check(runs.filter((x) => x.why === "watch").length === 2, "each is a run of the routine, as a watcher's", runs.map((x) => x.why));
+
+  // ---------- a check, written by an agent: disk space, as a file it reads ----------
+  const FREE = path.join(HOME, "free-gb");
+  fs.writeFileSync(FREE, "50\n");
+  const checkCode = `export default async (ctx) => { const { stdout } = await ctx.sh("cat", [${JSON.stringify(FREE)}]); const gb = Number(stdout.trim()); return { matches: gb < 20 ? [{ id: "disk:/", title: "/ has " + gb + " GB free" }] : [] }; }`;
+  const diskWatch = { source: "check", query: "disk under 20 GB", check: { code: checkCode, reach: { commands: ["cat"] }, every: 1, machine: "hub" } };
+  const diskCode = 'export default async (ctx) => ({ summary: `+${ctx.event.started.map((i) => i.title).join(",")} -${ctx.event.stopped.map((i) => i.id).join(",")}` })';
+  const diskTried = await agent.post("/routines", { name: "Low disk", thread: "this", schedule: "watch", watch: diskWatch, code: diskCode, test: true });
+  check(diskTried.status === 200 && diskTried.watch_test?.ok && diskTried.watch_test.now === 0, "an agent's test of a check watcher runs the check on its machine: nothing's low yet", diskTried.watch_test || diskTried);
+  const badMachine = await agent.post("/routines", { name: "Low disk", thread: "this", schedule: "watch", watch: { ...diskWatch, check: { ...diskWatch.check, machine: "nope" } }, code: diskCode });
+  check(badMachine.status === 400 && /machine/.test(badMachine.error || ""), "a check names a machine of its owner's, or it's turned down", badMachine.error);
+  const disk = await agent.post("/routines", { name: "Low disk", thread: "this", schedule: "watch", watch: diskWatch, code: diskCode });
+  check(disk.status === 200 && disk.waiting === 1, "an agent writes a check watcher, which waits for your OK", disk.error || disk);
+  const asked = ((await stateOf(me.get)).questions || []).find((q) => q.routine?.rid === disk.id && !q.answered);
+  check(asked && asked.preview.includes(checkCode) && /It watches disk under 20 GB \(a check on hub, every second\)/.test(asked.detail) && /Its check is code that runs every second on hub, with no model, and runs cat\./.test(asked.detail), "its OK shows the check's code and what it runs, as it shows the routine's", asked && { detail: asked.detail });
+  await me.post(`/api/routines/${disk.id}/ok`, { v: 1, use: true });
+  await until(async () => (await me.get(`/api/routines/${disk.id}`)).watching?.at);
+  fs.writeFileSync(FREE, "12\n");
+  const low = await until(async () => (await lines()).find((x) => /Low disk: \+\/ has 12 GB free -$/.test(x)), 8000);
+  check(!!low, "once it's on, the check runs every so often, and a disk that drops under 20 GB starts its routine", await lines());
+  fs.writeFileSync(FREE, "30\n");
+  const back = await until(async () => (await lines()).find((x) => /Low disk: \+ -disk:\/$/.test(x)), 8000);
+  check(!!back, "and when it's back over, that's handed on too", await lines());
+  const diskRow = await me.get(`/api/routines/${disk.id}`);
+  check(diskRow.watching?.count === 0 && !diskRow.watching.error && diskRow.watch?.source === "check", "its page says how its last check went", diskRow.watching);
+  await me.post(`/api/routines/${disk.id}/remove`);
 
   // ---------- stuck ----------
   fs.writeFileSync(`${GH_FILE}.fail`, "");

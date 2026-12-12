@@ -48,6 +48,8 @@ export interface Draft {
   reader: "rules" | "model";
 }
 
+// The fix for what only a check can watch: an agent writes it (the form starts one, saying the sentence).
+const WRITE_CHECK = { label: "Have an agent write a check", set: { write_check: true } };
 const STOP = new Set("watch watching look looking keep an eye out for on the a an that which who whose are is be in my me i of to and or with any all every new open ones one them it its they their when please let know just also only some from".split(" "));
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const clean = (s: string) => s.replace(/\s+/g, " ").replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, "").trim();
@@ -109,9 +111,11 @@ function readWhen(text: string, cat: Catalog): WhenRead {
     out.unsure.push({ text: mail[0], why: "connector", field: "watch.source", says: "Email can't be watched yet: it needs Gmail as an MCP connector.", does: "Nothing: with no source, there's nothing to check.", fixes: [{ label: "Connect Gmail" }] });
   } else if (unwatchable) {
     take(new RegExp(unwatchable[0], "i"));
-    out.unsure.push({ text: unwatchable[0], why: "unwatchable", field: "watch.source", says: `Nothing you've connected can watch ${unwatchable[0]}.`, does: "Nothing: with no source, there's nothing to check.", fixes: [{ label: "Connect one that can" }] });
+    out.unsure.push({ text: unwatchable[0], why: "unwatchable", field: "watch.source", says: `Nothing you've connected can watch ${unwatchable[0]}.`, does: "Nothing: with no source, there's nothing to check.", fixes: [WRITE_CHECK, { label: "Connect one that can" }] });
   } else {
-    out.unsure.push({ text: clean(text) || text, why: "unknown", field: "watch.source", says: "agentbook couldn't tell what to watch: GitHub PRs or issues, or Linear issues.", does: "Nothing: with no source, there's nothing to check.", fixes: [{ label: "PRs on GitHub", set: { source: "github", what: "is:pr is:open" } }, { label: "Issues on GitHub", set: { source: "github", what: "is:issue is:open" } }, { label: "Issues on Linear", set: { source: "linear" } }] });
+    // Anything else (disk space, a site that's down, a file that shows up) is a check: code on a machine of theirs,
+    // which an agent writes.
+    out.unsure.push({ text: clean(text) || text, why: "unknown", field: "watch.source", says: "That isn't on GitHub or Linear, so it takes a check: a few lines of code on one of your machines that say what matches now.", does: "Nothing yet: an agent writes the check, and you OK it.", fixes: [WRITE_CHECK, { label: "PRs on GitHub", set: { source: "github", what: "is:pr is:open" } }, { label: "Issues on Linear", set: { source: "linear" } }] });
   }
   const gh = out.source === "github";
   const cond = (text: string, q: string, field = "watch.query") => out.parts.push({ field, text, color: "cond", q });
@@ -184,7 +188,8 @@ function readWhen(text: string, cat: Catalog): WhenRead {
   }
   // Whatever's left of the words: not understood, unless it's only small words.
   const left = clean(rest.replace(/\b(?:open|new|any|all|every|or|and|that|which|are|is|the|a|an|for|on|in|of|github|ones?)\b/gi, " "));
-  if (left && left.split(/\s+/).some((w) => !STOP.has(w.toLowerCase()) && w.length > 1)) out.unsure.push({ text: left, why: "unknown", field: "watch.query", says: `agentbook didn't understand “${left}”.`, does: "It's skipped, so it matches more.", fixes: [{ label: "Rephrase" }, { label: "Drop it" }] });
+  // With no source placed, the whole sentence is already yellow (and a check would say it): its leftovers aren't.
+  if (out.source && left && left.split(/\s+/).some((w) => !STOP.has(w.toLowerCase()) && w.length > 1)) out.unsure.push({ text: left, why: "unknown", field: "watch.query", says: `agentbook didn't understand “${left}”.`, does: "It's skipped, so it matches more.", fixes: [{ label: "Rephrase" }, { label: "Drop it" }] });
   return out;
 }
 // The repos a word names: "owner/name" as it is, else the ones of that name, or named with it and a suffix

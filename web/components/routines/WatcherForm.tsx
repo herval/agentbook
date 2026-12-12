@@ -10,7 +10,7 @@ import { go } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import type { RoutineRow } from "../../../plugin/shared/api.ts";
 import type { RoutineWatch, WatchPart } from "../../../plugin/shared/types.ts";
-import { WATCH_HOURLY, watchPills } from "../../../plugin/shared/watch.ts";
+import { everyWords, WATCH_HOURLY, watchPills } from "../../../plugin/shared/watch.ts";
 import type { WatchPill } from "../../../plugin/shared/watch.ts";
 import { Icon } from "../Icon.tsx";
 import { bumpRoutines, setRoutineUi } from "./routines.ts";
@@ -158,6 +158,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
   const fix = (u: WatchPart, x: { label: string; set?: Record<string, unknown> }) => {
     const set = x.set || {};
     const drop = () => setUnsure((list) => list.filter((y) => y !== u));
+    if (set.write_check) return writeCheck();
     if (typeof set.source === "string") {
       const c = cat?.connectors.find((k) => k.kind === set.source && k.usable) || cat?.connectors.find((k) => k.kind === set.source);
       const query = set.source === "linear" ? "assignee:me state:unstarted,started" : `${String(set.what || "is:pr is:open")} archived:false`;
@@ -168,6 +169,24 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
     if (/^drop/i.test(x.label)) return drop();
     if (/^rephrase/i.test(x.label)) return box.current?.focus();
     setFocus(u.field.startsWith("watch") ? "watch.query" : u.field);
+  };
+  // What only a check can watch: an agent of theirs writes the watcher, check and all, and its OK comes to them.
+  const writeCheck = async () => {
+    const a = (setup?.agent.agent && agentOf(setup.agent.agent)) || cat?.agents.find((x) => x.online) || cat?.agents[0];
+    if (!a) return setErr("You have no agent to write it: connect a machine with one first.");
+    const then = setup?.agent.prompt.trim();
+    const prompt = [
+      `Make me a watcher with ab_routine_write, from what I asked: “${said.trim()}”.`,
+      `What it watches isn't on GitHub or Linear, so give it a check: watch: { source: "check", query: "<what it checks, in a few words>", check: { code, reach, every, machine } }. The check's code runs on my machine named in \`machine\` (where the thing it checks is), with no model, every \`every\` seconds, and returns { matches: [{ id, title }] }: one match for each thing that's true now, an empty list when nothing is. Name in reach only the commands or tools it needs.`,
+      `What happens on a new match is the routine's: kind "agent" with a prompt (a run, in a new thread, for each new match)${then ? `, here: “${then}”` : ""}, or kind "code" (ctx.event says what started and stopped matching).`,
+      "Try it with test: true before you save it. I'll OK it on agentbook.",
+    ].join("\n\n");
+    setBusy("save");
+    const { ok, data } = await post<{ error?: string }>("/api/launch", { prompt, agent: a.id }, { quiet: true });
+    setBusy("");
+    if (!ok) return setErr(data.error || "The agent didn't start.");
+    toast(`${a.name} is writing the check. You'll be asked to OK it.`);
+    onDone();
   };
   const guess = (field: string) => guessed.some((g) => g === field || field.startsWith(`${g}.`) || g.startsWith(`${field}.`));
   const pill = (p: WatchPill, i: number) => (
@@ -193,6 +212,16 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
         <input className="wch-in" value={setup.name} maxLength={80} placeholder="PRs in storefront that touch billing" onChange={(e) => change("name", (s) => ({ ...s, name: e.target.value }))} />
       </dd>
       <dt>Watches</dt>
+      {setup.watch?.source === "check" && setup.watch.check ? (
+        <dd>
+          <p className="wch-note">
+            A check every {everyWords(setup.watch.check.every)}
+            {setup.watch.check.machine ? ` on ${setup.watch.check.machine}` : ""}
+            {setup.watch.query ? `: ${setup.watch.query}` : ""}.
+          </p>
+          <small className="rtf-help">Its code is its agent's to change: ask in its thread.</small>
+        </dd>
+      ) : (
       <dd>
         <div className="wch-row">
           <select aria-label="Connector" value={setup.watch?.connector || ""} onChange={(e) => {
@@ -211,6 +240,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
         </div>
         <small className="rtf-help">{setup.watch?.source === "linear" ? "Linear's words: assignee:me, state:, team:, label:." : "A GitHub search, as on github.com/search."}</small>
       </dd>
+      )}
       {setup.watch?.source === "github" ? (
         <>
           <dt>Only if it changes</dt>

@@ -8,7 +8,8 @@
 // - Linear's is "assignee:me state:unstarted,started team:ENG label:bug": who it's assigned to (me, or anyone), its
 //   kinds of state (triage, backlog, unstarted, started), teams by key, and labels by name.
 
-import type { RoutineWatch, WatchPart } from "./types.ts";
+import type { RoutineWatch, WatchCheck, WatchPart } from "./types.ts";
+import { reachFrom } from "./routines.ts";
 
 const str = (v: unknown, max: number): string => (v == null ? "" : String(v)).slice(0, max);
 
@@ -16,7 +17,23 @@ const str = (v: unknown, max: number): string => (v == null ? "" : String(v)).sl
 export const WATCH_SOURCES: Record<string, { name: string; about: string }> = {
   github: { name: "GitHub", about: "a GitHub search, as on github.com" },
   linear: { name: "Linear", about: "assignee:me state:unstarted,started team:ENG label:bug" },
+  check: { name: "a check", about: "code that runs on one of your machines and returns { matches: [...] }" },
 };
+// A check's code, at most; how often it runs (seconds), by default and at the least.
+export const CHECK_CODE_MAX = 110 * 1024;
+export const CHECK_EVERY = 300;
+// (Lower only in tests; this module runs in the browser too, with no process.)
+export const CHECK_MIN_EVERY = Number((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AGENTBOOK_CHECK_MIN_EVERY || 60);
+// A check, checked: its code, what it may reach, how often, and where.
+export function checkFrom(x: unknown): WatchCheck {
+  const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+  const code = typeof o.code === "string" ? o.code : "";
+  if (!code.trim()) throw new Error('A check needs its code: check: { code: "export default async (ctx) => ({ matches: [...] })", reach, every }.');
+  if (code.length > CHECK_CODE_MAX) throw new Error(`A check's code is ${CHECK_CODE_MAX / 1024} KB at most.`);
+  const every = Number(o.every);
+  const machine = str(o.machine, 80).trim() || null;
+  return { code, reach: reachFrom(o.reach), every: Number.isFinite(every) && every > 0 ? Math.max(CHECK_MIN_EVERY, Math.min(86400, Math.round(every))) : CHECK_EVERY, ...(machine ? { machine } : {}) };
+}
 export const QUERY_MAX = 400;
 export const WATCH_HOURLY = 6;
 // A query's matches taken at most, the newest first.
@@ -28,17 +45,19 @@ export function watchFrom(x: unknown): RoutineWatch {
   const source = str(o.source, 40).trim().toLowerCase();
   if (!source) throw new Error('A watcher needs its source: watch: { source: "github", query: "is:pr is:open review-requested:@me" }.');
   if (!WATCH_SOURCES[source]) throw new Error(`agentbook can't watch "${source}" yet: ${Object.keys(WATCH_SOURCES).join(" or ")}.`);
+  const check = source === "check" ? checkFrom(o.check) : null;
   const query = str(o.query, QUERY_MAX).replace(/\s+/g, " ").trim();
-  if (!query) throw new Error(`A watcher needs its question: ${WATCH_SOURCES[source].about}.`);
+  if (!query && !check) throw new Error(`A watcher needs its question: ${WATCH_SOURCES[source].about}.`);
   if (source === "linear") linearFilter(query);
   const files = Array.isArray((o.filter as Record<string, unknown>)?.files) ? ((o.filter as Record<string, unknown>).files as unknown[]).map((f) => str(f, 200).trim().replace(/^\/+/, "")).filter(Boolean).slice(0, 10) : [];
   const ask = str(o.ask, 300).trim() || null;
   const most = Number(o.most_an_hour);
   return {
     source,
-    connector: str(o.connector, 80).trim() || null,
+    connector: check ? null : str(o.connector, 80).trim() || null,
     query,
-    filter: files.length ? { files } : null,
+    ...(check ? { check } : {}),
+    filter: files.length && !check ? { files } : null,
     ask,
     ...(Number.isFinite(most) && most > 0 ? { most_an_hour: Math.min(60, Math.round(most)) } : {}),
     ...(o.also_now ? { also_now: true } : {}),
@@ -124,6 +143,7 @@ export function filesMatch(paths: string[] | null | undefined, prefixes: string[
 // A watch in a line: "GitHub: is:pr is:open review-requested:@me, changing files under billing/".
 export function watchText(w: RoutineWatch | null | undefined): string {
   if (!w) return "";
+  if (w.check) return `${w.query || "what its check finds"} (a check${w.check.machine ? ` on ${w.check.machine}` : ""}, every ${everyWords(w.check.every)})${w.ask ? `, if “${w.ask}”` : ""}`;
   const src = WATCH_SOURCES[w.source]?.name || w.source;
   return `${src}: ${w.query}${w.filter?.files?.length ? `, changing files under ${w.filter.files.join(" or ")}` : ""}${w.ask ? `, if “${w.ask}”` : ""}`;
 }
@@ -175,9 +195,18 @@ const GH_WORDS: [RegExp, (m: RegExpMatchArray) => string | null, string?][] = [
   [/^author:(\S+)$/, (m) => `opened by ${m[1]}`, "watch.query"],
   [/^assignee:(\S+)$/, (m) => `assigned to ${m[1]}`, "watch.query"],
 ];
+export const everyWords = (sec: number) => (sec % 3600 === 0 ? (sec === 3600 ? "hour" : `${sec / 3600} hours`) : sec % 60 === 0 ? (sec === 60 ? "minute" : `${sec / 60} minutes`) : sec === 1 ? "second" : `${sec} seconds`);
 export function watchPills(w: RoutineWatch | null | undefined, connectorName?: string | null): WatchPill[] {
   if (!w) return [];
   const out: WatchPill[] = [];
+  if (w.source === "check" && w.check) {
+    out.push({ field: "watch.source", text: "a check", color: "src" }, { field: "watch.check", text: w.query || "what its code returns", color: "cond" });
+    if (w.check.machine) out.push({ field: "watch.check.machine", text: `on ${w.check.machine}`, color: "who" });
+    if (w.check.reach.commands.length || w.check.reach.tools.length) out.push({ field: "watch.check.reach", text: `runs ${[...w.check.reach.commands, ...w.check.reach.tools].join(", ")}`, color: "meta" });
+    if (w.ask) out.push({ field: "watch.ask", text: `that ${w.ask}`, color: "meta" });
+    out.push({ field: "schedule", text: `checked every ${everyWords(w.check.every)}`, color: "meta" });
+    return out;
+  }
   if (w.source === "linear") {
     out.push({ field: "watch.source", text: connectorName || "Linear", color: "src" }, { field: "watch.what", text: "issues", color: "cond" });
     try {

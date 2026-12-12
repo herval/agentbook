@@ -127,7 +127,7 @@ export const rowOfRoutine = (r: RoutineRow, { page }: { page?: string } = {}): R
 // A watcher's row: what it watches with, and what it does with what it finds ("Watching GitHub · starts a run for each").
 function watchingWords(r: RoutineRow) {
   const w = r.watching;
-  const by = `Watching ${w?.connector_name || (r.watch?.source === "linear" ? "Linear" : "GitHub")}`;
+  const by = r.watch?.check ? `Watching with a check${r.watch.check.machine ? ` on ${r.watch.check.machine}` : ""}` : `Watching ${w?.connector_name || (r.watch?.source === "linear" ? "Linear" : "GitHub")}`;
   if (w?.paused) return `${by} · paused: ${w.paused}`;
   if (w?.error) return `${by} · stuck: ${w.error}`;
   return r.kind === "agent" ? `${by} · starts a run for each new match` : `${by} · runs its code when matches change`;

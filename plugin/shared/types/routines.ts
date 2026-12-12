@@ -60,15 +60,28 @@ export interface Routine {
 // (none: their first of that kind), the question in the source's own words (a GitHub search; Linear's
 // "assignee:me state:unstarted,started team:ENG"), a filter the search can't say (PRs that change files under a
 // path), and a question a decider answers. `most_an_hour`: an agent watcher's runs an hour at most; `also_now`: on
-// turning it on, what matches already is handed on too.
+// turning it on, what matches already is handed on too. Or a check (source "check"): code that runs on one of its
+// owner's machines every so often and answers what matches now, for anything a source can't say (disk space, a
+// site that's down, a file that shows up).
 export interface RoutineWatch {
   source: string;
   connector?: string | null;
   query: string;
+  check?: WatchCheck | null;
   filter?: { files?: string[] } | null;
   ask?: string | null;
   most_an_hour?: number;
   also_now?: boolean;
+}
+// A watcher's check: a module run with no model, like a code routine's (ctx.sh, ctx.tool, ctx.memo), whose default
+// export returns { matches: [{ id, title, url?, state?, where? }] }: what matches now. `every`: seconds between
+// checks (60 at least); `machine`: the machine it runs on, by name (none: its routine's). Its OK is its routine's,
+// signed with it (RoutineOkEnvelope.check).
+export interface WatchCheck {
+  code: string;
+  reach: RoutineReach;
+  every: number;
+  machine?: string | null;
 }
 // A part of a watcher's sentence agentbook couldn't place (yellow): its words, why, the fixes to offer, and what the
 // watcher does meanwhile. `field`: the part of the setup it's about ("watch.query", "watch.ask", "agent.prompt").
@@ -163,6 +176,8 @@ export interface RoutineOkEnvelope {
   name: string;
   use: boolean;
   hash: string;
+  // A watcher's check, OK'd with it: the hash of its code and reach (routineRunnable), which each check's run carries.
+  check?: string;
   root?: string;
   pages?: { id: string; title: string }[];
   // An agent routine's: where its runs go (its machine, as that signs for itself, and its agent there or its thread).

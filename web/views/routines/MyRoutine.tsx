@@ -21,6 +21,7 @@ import type { RoutineDiff } from "../../components/routines/parts.tsx";
 import { RoutineFormView } from "../../components/routines/RoutineForm.tsx";
 import { bumpRoutines, capFirst, openRoutineForm, restoreRoutine, routineAgent, runRoutine, setRoutineUi, shortPath, switchRoutine, useRoutineUi } from "../../components/routines/routines.ts";
 import { WatcherAbout, WatcherForm } from "../../components/routines/WatcherForm.tsx";
+import { everyWords } from "../../../plugin/shared/watch.ts";
 
 // The routine open: what its page read, with its brief from the chrome over it.
 type Full = RoutineView & RoutineRow;
@@ -618,7 +619,7 @@ function About({ r }: { r: Full }) {
         {r.watch ? (
           <>
             <dt>Checks</dt>
-            <dd title="With each sync of its connector">Every 2 minutes</dd>
+            {r.watch.check ? <dd title={`Its check, on ${r.watch.check.machine || "its machine"}`}>Every {everyWords(r.watch.check.every)}</dd> : <dd title="With each sync of its connector">Every 2 minutes</dd>}
           </>
         ) : null}
         <dt>Runs on</dt>

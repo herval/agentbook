@@ -180,6 +180,29 @@ try {
   });
   check(checked, "and, once it's checked, how many match");
   await tab.shot("4-watcher-page");
+
+  // What GitHub and Linear can't say is a check, which an agent writes.
+  await tab.go("#/routines");
+  check(await until(() => tab.js(press("New watcher"))), "New watcher again");
+  await until(() => tab.js("!!document.querySelector('.wch .wch-say textarea')"));
+  await tab.js(type(".wch-say textarea", "Watch the disk space on orchard and have Claude tell me when it falls below 20 GB"));
+  await tab.js(press("Read it"));
+  const offer = await until(async () => {
+    const t = await tab.js(textOf(".wch-unsure li"));
+    return t?.some((y) => /check/.test(y)) ? t : null;
+  });
+  check(offer && offer.some((y) => /Have an agent write a check/.test(y)), "disk space reads as a check, and the fix is an agent writing it", offer);
+  await tab.shot("5-check-offer");
+  await tab.js(press("Have an agent write a check"));
+  const calls = () => {
+    try {
+      return fs.readFileSync(path.join(HOME, "fake-claude", "calls.jsonl"), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const started = await until(async () => (/give it a check/.test(calls()) && /disk space on orchard/.test(calls()) ? true : null));
+  check(started, "which starts an agent, told what you said and how a check works", calls().slice(-600));
   check(!tab.errors.length, "with no errors on the page", tab.errors);
 } catch (e) {
   failures++;

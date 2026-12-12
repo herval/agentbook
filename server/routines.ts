@@ -37,6 +37,8 @@ export interface ExecArgs {
   live?: true;
   // A watcher's run: what started and stopped matching (watching.ts).
   event?: WatchEvent;
+  // A watcher's check (watching.ts): its OK covers it as `check`.
+  check?: true;
 }
 // A run of a routine, as its routine keeps it (its id, routine and page are the store's).
 export type RunRecord = Omit<RoutineRun, "id" | "routine" | "page">;

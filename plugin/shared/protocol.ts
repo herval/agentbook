@@ -504,7 +504,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   "post.queue": { steer: true, expires: 3600e3, fields: { post: ID, op: { type: "string", enum: ["now", "drop", "pause", "resume", "clear"] }, "mid?": ID } },
   "cloud.pull": { steer: true, expires: 600e3, fields: { ref: S(1000), "root?": S(2000), "visibility?": S(20), "lid?": ID } },
   "routine.do": { steer: true, expires: 600e3, fields: { agent: ID, job: S(500), action: { type: "string", enum: ["run", "pause", "resume", "stop"] } } },
-  "page_routine.run": { steer: true, expires: 600e3, fields: { rid: S(100), "page?": { type: "string", max: 120, nullable: true }, code: S(110 * 1024), reach: OBJ(16 * 1024), keeps: ARR(S(60), 60), "memo?": OBJ(70 * 1024), "last?": { type: "object", bytes: 1024, nullable: true }, "timeout?": N, widgets: OBJ(4 * 1024 * 1024), "root?": S(2000), "filters?": OBJ(4096), "ranges?": OBJ(4096), "params?": OBJ(8192), "live?": B, "event?": OBJ(256 * 1024), "ok?": OK } },
+  "page_routine.run": { steer: true, expires: 600e3, fields: { rid: S(100), "page?": { type: "string", max: 120, nullable: true }, code: S(110 * 1024), reach: OBJ(16 * 1024), keeps: ARR(S(60), 60), "memo?": OBJ(70 * 1024), "last?": { type: "object", bytes: 1024, nullable: true }, "timeout?": N, widgets: OBJ(4 * 1024 * 1024), "root?": S(2000), "filters?": OBJ(4096), "ranges?": OBJ(4096), "params?": OBJ(8192), "live?": B, "event?": OBJ(256 * 1024), "check?": B, "ok?": OK } },
   "wip.clean": { steer: true, expires: 600e3, fields: { root: S(2000), branch: S(300) } },
   "wip.discard": { steer: true, expires: 600e3, fields: { root: S(2000), branch: S(300), "sha?": S(64) } },
   "workspace.clone": { steer: true, expires: 3600e3, fields: { url: S(1000) } },

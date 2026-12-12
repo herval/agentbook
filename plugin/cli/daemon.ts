@@ -2603,6 +2603,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const b = await readBody(req);
     // This machine runs code an agent here wrote without a signature, which it can't ask for from a test.
     if (typeof b.code === "string") gate.wrote(b.code);
+    // A watcher's check is code it wrote too.
+    if (typeof b.watch?.check?.code === "string") gate.wrote(b.watch.check.code);
     // A test, or a save that tests it, runs its code on a machine first: up to its timeout (5 minutes at most).
     await askOr(res, "POST", "/routines/write", { post, agent: s.agent, page: params.id || null, write: b }, 340e3);
   };

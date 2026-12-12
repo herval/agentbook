@@ -4,7 +4,7 @@
 //
 // A passkey signs three kinds of things, each as canonical JSON whose SHA-256 is its challenge:
 // - a command, for one machine: its ENVELOPE fields;
-// - routine.ok, OK'ing a routine's version: { v: 1, kind: "routine.ok", rid, version, name, use, hash, root?, pages?, machine?, agent?, post? },
+// - routine.ok, OK'ing a routine's version: { v: 1, kind: "routine.ok", rid, version, name, use, hash, check?, root?, pages?, machine?, agent?, post? },
 //   which every run of it carries (`hash`: of routineRunnable);
 // - keys.change, adding or taking off a key: { v: 1, kind: "keys.change", add, remove, at }, for every machine of theirs.
 // - keys.vouch, taking what's signed on another page of theirs, as they link another machine:
@@ -103,6 +103,7 @@ export const fingerprint = (spki: string | null | undefined): string => crypto.c
 // What a routine version's OK covers of how it runs: a code routine's code and what it may reach; an agent
 // routine's prompt. From the version (the server) or from a run's fields (the machine), alike.
 // `x`: a version, or a run's fields.
+// A watcher's check runs as a code routine's code does, and its OK carries its hash as `check` (RoutineOkEnvelope).
 export const routineRunnable = (x: { code?: unknown; reach?: RoutineReach | null; prompt?: unknown }): { code: string; reach: RoutineReach } | { prompt: string } => (x.code != null ? { code: String(x.code), reach: x.reach || { tools: [], commands: [] } } : { prompt: String(x.prompt || "") });
 // A run that reaches nothing (no tools, no commands): a routine's test run, which needs no OK.
 const reachesNothing = (reach: Partial<RoutineReach> | null | undefined): boolean => !reach || ((!Array.isArray(reach.tools) || !reach.tools.length) && (!Array.isArray(reach.commands) || !reach.commands.length));
