@@ -32,6 +32,21 @@ const bundledModels = (data: CodexModel[]) => {
   return withDefault(list.map((m) => ({ id: m.model || m.id, name: m.displayName || m.model || m.id, efforts: (m.supportedReasoningEfforts || []).map((e) => e.reasoningEffort), effort: m.defaultReasoningEffort || null })), def?.model || def?.id);
 };
 
+// What Codex runs a thread on when it's sent no model or effort: its config.toml's model and model_reasoning_effort,
+// ahead of the catalog's default. The picker sends nothing for its default, so its default has to be that: with the
+// catalog's, picking GPT-6.3-Astra sent nothing and the thread ran on the config's GPT-6-Astra. A configured model
+// the picker doesn't list (a hidden or custom one) is still the default, its efforts unknown.
+export interface Configured {
+  model?: string | null;
+  effort?: string | null;
+}
+export function configuredDefaults(m: Models, c: Configured | null | undefined): Models {
+  if (!m.list.length || (!c?.model && !c?.effort)) return m;
+  const list = c.effort ? m.list.map((x) => (x.efforts?.includes(c.effort) ? { ...x, effort: c.effort } : x)) : m.list;
+  if (c.model && !list.some((x) => x.id === c.model)) return { list, default: c.model, efforts: [], effort: c.effort || null };
+  return withDefault(list, c.model || m.default || undefined);
+}
+
 interface CatalogModel {
   slug?: string;
   display_name?: string;
@@ -42,13 +57,15 @@ interface CatalogModel {
 interface ReaderOpts {
   call(): Promise<CodexList<CodexModel>>;
   usesOpenai?: () => Promise<boolean>;
+  // Its config's model and effort (config/read), which a thread runs on when it's sent neither.
+  configured?: () => Promise<Configured | null>;
   home?: string | null;
   request?: typeof fetch;
   version: () => string | null;
   catalogTimeoutMs?: number;
 }
 
-export function createModelReader({ call, usesOpenai = async () => true, home = codexHome(), request = fetch, version, catalogTimeoutMs = 10000 }: ReaderOpts) {
+export function createModelReader({ call, usesOpenai = async () => true, configured = async () => null, home = codexHome(), request = fetch, version, catalogTimeoutMs = 10000 }: ReaderOpts) {
   let current = blank();
   let live: { token: string; account: string; version: string; models: Models } | null = null;
   let revision = 0;
@@ -80,14 +97,15 @@ export function createModelReader({ call, usesOpenai = async () => true, home = 
     const turn = ++revision;
     const auth = credentials(home);
     const v = version();
-    const [fallback, native] = await Promise.all([
+    const [fallback, native, config] = await Promise.all([
       call().then((r) => bundledModels(Array.isArray(r?.data) ? r.data : [])).catch(() => blank()),
       auth && v ? usesOpenai().catch(() => false) : false,
+      configured().catch(() => null),
     ]);
     if (turn !== revision) return current;
     if (!same(auth, credentials(home)) || v !== version()) return read();
     const target = auth && v && native ? { ...auth, version: v } : null;
-    current = target && sameRuntime(target, live) && live ? live.models : fallback;
+    current = configuredDefaults(target && sameRuntime(target, live) && live ? live.models : fallback, config);
     if (!sameRuntime(target, live)) live = null;
     const latest = target ? await catalog(auth, v).catch(() => null) : null;
     if (turn !== revision) return current;
@@ -98,8 +116,9 @@ export function createModelReader({ call, usesOpenai = async () => true, home = 
         const efforts = Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels.map((e) => e?.effort).filter((e) => typeof e === "string" && e) : old?.efforts || [];
         return { id: m.slug, name: m.display_name || m.slug, efforts, effort: m.default_reasoning_level || old?.effort || null };
       });
-      current = withDefault(list, fallback.default);
-      live = { ...target, models: current };
+      const models = withDefault(list, fallback.default);
+      live = { ...target, models };
+      current = configuredDefaults(models, config);
     }
     return current;
   }

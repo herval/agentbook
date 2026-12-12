@@ -163,6 +163,23 @@ try {
   native = false;
   check(ids(await compatible.read()) === old, "switching providers also discards the OpenAI live catalog");
 
+  // Codex runs a thread sent no model or effort on its config.toml's, so that's the picker's default.
+  let config: { model?: string | null; effort?: string | null } | null = { model: newer, effort: "high" };
+  const configuredReader = createModelReader({ call, home, request: async () => response(), version, configured: async () => config });
+  let picked = await configuredReader.read();
+  check(picked.default === newer && picked.efforts.join() === "low,high,max,ultra" && picked.effort === "high", "the config's model is the default over the daemon's, with the config's effort");
+  check(picked.list.find((m) => m.id === old)?.effort === "high" && picked.list.find((m) => m.id === newer)?.effort === "high", "the config's effort is each model's default where it takes it");
+  config = { model: old, effort: "ultra" };
+  picked = await configuredReader.read();
+  check(picked.default === old && picked.effort === "high" && picked.list.find((m) => m.id === newer)?.effort === "ultra", "a model without the config's effort keeps its own default");
+  config = { model: "gpt-unlisted" };
+  picked = await configuredReader.read();
+  check(picked.default === "gpt-unlisted" && ids(picked) === `${newer},${old}` && picked.efforts.length === 0, "a configured model the picker doesn't list is still the default");
+  config = null;
+  check((await configuredReader.read()).default === old, "without a configured model, the daemon's default stands");
+  const failing = createModelReader({ call, home, version: () => null, configured: async () => { throw new Error("config/read failed"); } });
+  check((await failing.read()).default === old, "a config it can't read leaves the daemon's default");
+
   const keys = ["AGENTBOOK_CODEX_HOME", "AGENTBOOK_CODEX_SOCK", "CODEX_HOME"];
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   try {

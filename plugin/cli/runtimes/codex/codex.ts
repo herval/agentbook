@@ -143,12 +143,17 @@ export function createCodex(): Runtime {
     },
   });
   const call = <T = unknown>(method: string, params?: unknown): Promise<T> => (conn ? rpc.call<T>(method, params, CALL_MS) : Promise.reject(new Error("Not connected to Codex")));
+  const readConfig = async () => (await call<CodexConfigRead>("config/read", { includeLayers: false }))?.config || {};
   const modelReader = createModelReader({
     call: () => call<CodexList<CodexModel>>("model/list", {}),
     version: () => version,
     usesOpenai: async () => {
-      const r = await call<CodexConfigRead>("config/read", { includeLayers: false });
-      return !r?.config?.model_provider || r.config.model_provider === "openai";
+      const c = await readConfig();
+      return !c.model_provider || c.model_provider === "openai";
+    },
+    configured: async () => {
+      const c = await readConfig();
+      return { model: c.model || null, effort: c.model_reasoning_effort || null };
     },
   });
 
