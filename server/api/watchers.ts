@@ -30,8 +30,8 @@ async function reposOf(uid: string): Promise<string[]> {
   }
   return [...new Set([...mine, ...list])];
 }
-// What's the person's, for the reader: their connectors a watcher can use, repos, workspaces (and their folders on
-// each machine), agents, notes, and whether a decider is on.
+// What's the person's, for the reader and the box's @ list: their connectors a watcher can use (and every other one),
+// repos, workspaces (and their folders on each machine), agents, notes, pages, and whether a decider is on.
 export async function catalogOf(uid: string): Promise<Catalog> {
   const devices = [...relay.devices.values()].filter((D) => ownerOf(D)?.id === uid);
   const checkouts = devices.flatMap((D) => (relay.infoOf(D).folders?.folders || []).map((f) => ({ machine: D.name, path: f.root, remote: f.remote })));
@@ -45,6 +45,8 @@ export async function catalogOf(uid: string): Promise<Catalog> {
     agents: devices.flatMap((D) => Object.values(D.store.state.agents).filter((a) => !a.hidden && !relay.shadowed(D, a.id)).map((a) => ({ id: relay.idOf(D, a.id), name: a.name, kind: a.kind, machine: D.name, machine_id: D.name, online: relay.online(D), model: (a as { model?: string | null }).model || null }))),
     notes: Object.values(state.notes || {}).filter((n) => n.owner === uid && !(n as { archived?: unknown }).archived).map((n) => ({ id: n.id, title: n.title })).slice(0, 300),
     decider: listed.some((a) => a.api.endsWith(".decide") && a.switch === "on"),
+    tools: connectors.named(uid),
+    pages: Object.values(state.pages || {}).filter((p) => p.owner === uid && !p.archived).map((p) => ({ id: p.id, title: p.title })).slice(0, 300),
   };
 }
 // A text API of theirs that's on, to read a sentence with: its words for the When and the Then.
@@ -73,10 +75,11 @@ route("GET", "/api/watchers/setup", async (req, res) => {
 // A sentence, read: the setup it reads as, with its pills, guesses and yellow parts. Nothing is saved or run.
 route("POST", "/api/watchers/read", async (req, res) => {
   if (!req.user) return fail(res, 401, "Sign in first.");
-  const b = await readBody<{ said?: string }>(req);
+  const b = await readBody<{ said?: string; refs?: unknown }>(req);
   const said = str(b.said, 600).trim();
   if (!said) return fail(res, 400, "Say what to watch for, and what to do.");
-  ok(res, await readSentence(said, await catalogOf(req.user.id), modelOf(req.user.id)));
+  // `refs`: what was picked from the box's @ list, its words and their ids, which the reader checks are theirs.
+  ok(res, await readSentence(said, await catalogOf(req.user.id), modelOf(req.user.id), b.refs));
 });
 // Test: a watcher, saved or not, run once for real, with nothing done with what it finds.
 route("POST", "/api/watchers/test", async (req, res) => {

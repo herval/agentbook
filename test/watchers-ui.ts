@@ -230,6 +230,45 @@ try {
   const made = (await req("GET", `/api/routines/${encodeURIComponent(rid)}`, { cookie })) as Json;
   check(made.status === 200 && made.kind === "agent" && made.every?.kind === "cron" && made.every.expr === "0 9 * * 1-5" && /Post a digest/.test(made.prompt || "") && /^Every weekday at 9/.test(made.said || ""), "it's made, an agent routine on that cron, with its sentence kept", { kind: made.kind, every: made.every, said: made.said, error: made.error });
 
+  // @ names what's yours: a list of it, a pick put in the sentence as its words and marked there, read as exactly that.
+  await tab.go("#/people/oscar/routines");
+  await until(() => tab.js(press("New")));
+  await until(() => tab.js("!!document.querySelector('.wch .wch-say textarea')"));
+  // What's yours is in once the presets are.
+  await until(() => tab.js("!!document.querySelector('.wch-presets')"));
+  check(/Type @ to name/.test((await tab.js("document.querySelector('.say-hint')?.textContent || ''")) as string), "the box says @ names what's yours");
+  await tab.js(type(".wch-say textarea", "Every weekday at 9, have @cla"));
+  const atAgents = await until(async () => {
+    const t = await tab.js(textOf("#say-pop .mp-row .mp-name"));
+    return t?.length ? t : null;
+  });
+  check(JSON.stringify(atAgents) === '["Claude"]' && JSON.stringify(await tab.js(textOf("#say-pop .mp-h--in"))) === '["Agents"]', "typing @ lists what of yours matches: here, your agent", atAgents);
+  await tab.shot("7-at-list");
+  const enter = "document.querySelector('.wch-say textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))";
+  await tab.js(enter);
+  const picked = await until(async () => ((await tab.js("document.querySelector('.wch-say textarea').value")) === "Every weekday at 9, have Claude " && !(await tab.js("!!document.querySelector('#say-pop')")) ? true : null), 5e3);
+  check(picked, "Enter picks it: its words go in the sentence, and the list closes", await tab.js("[document.querySelector('.wch-say textarea').value, !!document.querySelector('#say-pop')]"));
+  await tab.js(type(".wch-say textarea", "Every weekday at 9, have Claude summarize what merged in @store"));
+  const atStore = await until(async () => {
+    const t = await tab.js(textOf("#say-pop .mp-h--in"));
+    return t?.length ? t : null;
+  });
+  check(JSON.stringify(atStore) === '["Workspaces","Repos"]', "it lists workspaces and repos too, each under its own heading", atStore);
+  await tab.js(enter);
+  const marks = await until(async () => {
+    const t = await tab.js(textOf(".say-marks mark"));
+    return t?.length === 2 ? t : null;
+  });
+  check(JSON.stringify(marks) === '["Claude","storefront"]', "what's picked is marked in the box", marks);
+  await tab.js(press("Read it"));
+  const atThen = await until(async () => {
+    const t = (await tab.js("[...document.querySelectorAll('.wch-line:nth-child(2) .wch-pill')].map((x) => x.textContent.trim() + (x.classList.contains('is-guess') ? '?' : ''))")) as string[];
+    return t?.length ? t : null;
+  });
+  check(atThen?.[0] === "Claude" && atThen.includes("storefront") && atThen.some((x) => /^Summarize what merged in storefront/.test(x)), "and it reads as exactly what was picked: that agent, in that workspace, not guesses", atThen);
+  await tab.shot("8-at-read");
+  await tab.js(press("Cancel"));
+
   // One that doesn't say when asks, with the usual times as fixes; and the full form is a click away.
   await tab.go("#/people/oscar/routines");
   await until(() => tab.js(press("New")));

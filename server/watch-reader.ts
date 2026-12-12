@@ -9,7 +9,8 @@
 // connected (`model`, a text API), reads first, answering in the same parts; its answer goes through the same checks,
 // and anything it gets wrong falls back to the rules. Reading never runs anything: the watcher runs once it's on.
 
-import type { RoutineWatch, WatchPart } from "../plugin/shared/types.ts";
+import { githubRepo } from "../plugin/shared/prs.ts";
+import type { RoutineLink, RoutineWatch, WatchPart } from "../plugin/shared/types.ts";
 import { linearQuery, PRESETS, WATCH_HOURLY } from "../plugin/shared/watch.ts";
 
 // What's the person's, for the reader and its checks.
@@ -21,6 +22,44 @@ export interface Catalog {
   agents: { id: string; name: string; kind: string; machine: string; machine_id: string; online: boolean; model?: string | null }[];
   notes: { id: string; title: string }[];
   decider: boolean;
+  // Every connector of theirs (Slack, Notion…), not only those a watcher can watch with, and their pages: what the
+  // box's @ list offers besides the above.
+  tools?: { id: string; kind: string; name: string }[];
+  pages?: { id: string; title: string }[];
+}
+// What was picked from the box's @ list (web/components/routines/SayBox.tsx): words of the sentence, and what they
+// stand for, by its id, so nothing about it is a guess. An agent is who runs it, and a machine where; a connector
+// GitHub or Linear is what's watched, as is a repo or a workspace's repo; a workspace is where its runs start; a
+// note is a link in its prompt; a page is linked to it, so each run is told of it. Another connector (Slack) stays
+// words of the prompt.
+export type RefKind = "agent" | "machine" | "workspace" | "repo" | "connector" | "note" | "page";
+export interface Ref {
+  text: string;
+  kind: RefKind;
+  id: string;
+}
+const reEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// A ref's words in a pattern, as whole words.
+const refRe = (text: string) => `(?<![\\w/-])${reEsc(text)}(?![\\w/-])`;
+// The refs a request sent that are the person's and still in the sentence; the rest are dropped.
+export function refsOf(said: string, refs: unknown, cat: Catalog): Ref[] {
+  if (!Array.isArray(refs)) return [];
+  const out: Ref[] = [];
+  for (const x of refs.slice(0, 30)) {
+    const { text, kind, id } = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+    if (typeof text !== "string" || typeof id !== "string" || !text.trim() || !new RegExp(refRe(text), "i").test(said)) continue;
+    const mine =
+      kind === "agent" ? cat.agents.some((a) => a.id === id)
+      : kind === "machine" ? cat.agents.some((a) => a.machine_id === id)
+      : kind === "workspace" ? cat.workspaces.some((w) => w.id === id)
+      : kind === "repo" ? cat.repos.includes(id)
+      : kind === "connector" ? [...cat.connectors, ...(cat.tools || [])].some((c) => c.id === id)
+      : kind === "note" ? cat.notes.some((n) => n.id === id)
+      : kind === "page" ? (cat.pages || []).some((p) => p.id === id)
+      : false;
+    if (mine) out.push({ text, kind: kind as RefKind, id });
+  }
+  return out;
 }
 // A part of the When or the Then, as a pill: what it says, which part of the setup it is, the query words it makes
 // (a condition's), and whether it's a guess (with why).
@@ -41,6 +80,8 @@ export interface Draft {
   watch: RoutineWatch | null;
   schedule: string | null;
   agent: { agent: string | null; root: string | null; workspace: string | null; model: string | null; prompt: string; thread: "each" } | null;
+  // Pages picked from @, linked to it.
+  links: RoutineLink[];
   when: Pill[];
   then: Pill[];
   guessed: string[];
@@ -144,7 +185,7 @@ interface WhenRead {
   unsure: WatchPart[];
   guessed: string[];
 }
-function readWhen(text: string, cat: Catalog): WhenRead {
+function readWhen(text: string, cat: Catalog, refs: Ref[] = []): WhenRead {
   let rest = ` ${text.replace(/^\s*(?:please\s+)?(?:watch|look|keep an eye out|let me know|tell me|notify me)\s*(?:out\s+)?(?:for|about|on|when there are|when there's)?\s*/i, "")} `;
   const low = () => rest.toLowerCase();
   const take = (re: RegExp): RegExpMatchArray | null => {
@@ -155,28 +196,43 @@ function readWhen(text: string, cat: Catalog): WhenRead {
   const out: WhenRead = { source: null, connector: null, parts: [], files: [], ask: null, unsure: [], guessed: [] };
   const conn = (kind: string) => cat.connectors.find((c) => c.kind === kind && c.usable) || cat.connectors.find((c) => c.kind === kind) || null;
   const missing = (kind: string, name: string, words: string) => out.unsure.push({ text: words, why: "connector", field: "watch.source", says: `${name} isn't connected, so there's nothing to watch it with.`, does: "Nothing: with no source, there's nothing to check.", fixes: [{ label: `Connect ${name}` }] });
+  // What was picked from @: GitHub or Linear is the source, a repo (or a workspace's) is what's watched, and the
+  // rest is the Then's, so none of it is the When's words. Another connector (Slack) stays, to be read as words.
+  const picked = { connector: null as Catalog["connectors"][number] | null, repos: [] as string[] };
+  for (const r of refs) {
+    const c = r.kind === "connector" ? cat.connectors.find((x) => x.id === r.id) || null : null;
+    if (r.kind === "connector" && !c) continue;
+    if (!take(new RegExp(`(?:\\b(?:in|on|from|for|with|via|using)\\s+(?:the\\s+)?(?:repos?\\s+)?)?${refRe(r.text)}(?:\\s+(?:repo(?:sitory)?|workspace|connector))?`, "i"))) continue;
+    if (c) picked.connector = c;
+    const slug = r.kind === "repo" ? r.id : r.kind === "workspace" ? githubRepo(cat.workspaces.find((w) => w.id === r.id)?.repo)?.slug : null;
+    if (slug && !picked.repos.includes(slug)) picked.repos.push(slug);
+  }
   // The source.
-  const linear = /\blinear\b/i.test(low());
+  const linear = picked.connector ? picked.connector.kind === "linear" : /\blinear\b/i.test(low());
   const prs = /\b(prs?|pull[- ]requests?)\b/i.test(low());
-  const issues = /\b(issues?|tickets?|bugs?)\b/i.test(low());
+  // "labeled bug" is a label, not issues.
+  const issues = /\b(issues?|tickets?|bugs?)\b/i.test(low().replace(/\b(?:labell?ed|tagged|with (?:the )?label)\s+\S+/g, " "));
+  // A repo or GitHub picked, with neither PRs nor issues said: its PRs, as a guess.
+  const github = !linear && (picked.connector?.kind === "github" || picked.repos.length > 0);
   const mail = low().match(/\b(e-?mails?|mail|inbox|gmail)\b/i);
   const unwatchable = low().match(/\b(meetings?|calendar|events?|slack messages?|dms?)\b/i);
   if (linear) {
     take(/\blinear\b/i);
     take(/\b(issues?|tickets?)\b/i);
     out.source = "linear";
-    const c = conn("linear");
+    const c = picked.connector || conn("linear");
     if (!c) missing("linear", "Linear", "Linear");
     out.connector = c?.id || null;
     out.parts.push({ field: "watch.source", text: "Linear", color: "src", value: "linear" }, { field: "watch.what", text: "issues", color: "cond" });
-  } else if (prs || issues) {
-    const m = take(prs ? /\b(prs?|pull[- ]requests?)\b/i : /\b(issues?|tickets?|bugs?)\b/i);
+  } else if (prs || issues || github) {
+    const m = prs || issues ? take(prs ? /\b(prs?|pull[- ]requests?)\b/i : /(?<!\b(?:labell?ed|tagged|label)\s+)\b(issues?|tickets?|bugs?)\b/i) : null;
     take(/\bgithub\b/i);
     out.source = "github";
-    const c = conn("github");
-    if (!c) missing("github", "GitHub", m[0]);
+    const c = picked.connector || conn("github");
+    if (!c) missing("github", "GitHub", m?.[0] || "GitHub");
     out.connector = c?.id || null;
-    out.parts.push({ field: "watch.source", text: "GitHub", color: "src", value: "github" }, { field: "watch.what", text: prs ? "open PRs" : "open issues", color: "cond", q: prs ? "is:pr is:open" : "is:issue is:open" });
+    out.parts.push({ field: "watch.source", text: "GitHub", color: "src", value: "github" }, { field: "watch.what", text: issues && !prs ? "open issues" : "open PRs", color: "cond", q: issues && !prs ? "is:issue is:open" : "is:pr is:open", ...(m ? {} : { guess: "You didn't say PRs or issues, so it watches PRs." }) });
+    if (!m) out.guessed.push("watch.what");
   } else if (mail) {
     take(new RegExp(mail[0], "i"));
     out.unsure.push({ text: mail[0], why: "connector", field: "watch.source", says: "Email can't be watched yet: it needs Gmail as an MCP connector.", does: "Nothing: with no source, there's nothing to check.", fixes: [{ label: "Connect Gmail" }] });
@@ -238,7 +294,11 @@ function readWhen(text: string, cat: Catalog): WhenRead {
     const team = take(/\b(?:in\s+|team\s+|on\s+)(?:the\s+)?(?:team\s+)?([A-Z][A-Z0-9]{1,6})\b(?:\s+team)?/);
     if (team) cond(`team ${team[1]}`, `team:${team[1]}`);
   }
-  // Repos and organizations: checked against what the sign-in sees.
+  // Repos and organizations: those picked, then those said, checked against what the sign-in sees.
+  for (const slug of picked.repos) {
+    if (gh) cond(slug, `repo:${slug}`, "watch.repo");
+    else out.unsure.push({ text: slug, why: "unknown", field: "watch.repo", says: `${out.source === "linear" ? "Linear's issues" : "What it watches"} aren't in a GitHub repo.`, does: "It's skipped.", fixes: [{ label: "Drop it" }] });
+  }
   if (gh) {
     for (let i = 0; i < 4; i++) {
       const m = take(/\b(?:in|on|from|for)\s+(?:the\s+)?(?:repos?\s+)?["“']?([\w.-]+\/[\w.-]+|[\w.-]{2,})["”']?(?:\s+repo(?:sitory)?)?(?=\s|,|$)/i);
@@ -279,20 +339,32 @@ interface ThenRead {
   kind: "agent";
   pills: Pill[];
   agent: Draft["agent"];
+  links: RoutineLink[];
   unsure: WatchPart[];
   guessed: string[];
 }
-function readThen(text: string, cat: Catalog, when: WhenRead): ThenRead {
-  const t = clean(text);
-  if (!t) return { kind: "agent", pills: [], agent: null, unsure: [{ text: "", why: "unknown", field: "agent.prompt", says: "You didn't say what to do with each match.", does: "Nothing yet: say it, like “and have Claude review it”.", fixes: [{ label: "Rephrase" }] }], guessed: [] };
-  const m = t.match(/^(?:have|get|ask|let)\s+([\w.-]+)(?:\s+(?:on|at|from)\s+([\w.-]+))?\s+(.*)$/i);
-  const who = m?.[1] || null;
-  const machine = m?.[2] || null;
-  const what = m ? m[3] : t;
+function readThen(text: string, cat: Catalog, when: WhenRead, refs: Ref[] = []): ThenRead {
+  const ref = (k: RefKind) => refs.filter((r) => r.kind === k);
+  const agentRef = ref("agent")[0];
+  const machineRef = ref("machine")[0];
+  const wsRef = ref("workspace")[0];
+  let t = clean(text);
+  // A machine picked is where the agent is, not words of what it does.
+  if (machineRef) t = clean(t.replace(new RegExp(`\\s*\\b(?:on|at|from)\\s+(?:the\\s+)?${refRe(machineRef.text)}(?:\\s+machine)?`, "i"), " ") || t);
+  if (!t) return { kind: "agent", pills: [], agent: null, links: [], unsure: [{ text: "", why: "unknown", field: "agent.prompt", says: "You didn't say what to do with each match.", does: "Nothing yet: say it, like “and have Claude review it”.", fixes: [{ label: "Rephrase" }] }], guessed: [] };
+  // An agent picked is who does it: "have Claude on hub review it", or named further on ("…, by Claude on hub").
+  const m = agentRef ? null : t.match(/^(?:have|get|ask|let)\s+([\w.-]+)(?:\s+(?:on|at|from)\s+([\w.-]+))?\s+(.*)$/i);
+  const byRef = agentRef && t.match(new RegExp(`^(?:have|get|ask|let)\\s+${refRe(agentRef.text)}\\s+(.*)$`, "i"));
+  const exact = agentRef ? cat.agents.find((a) => a.id === agentRef.id) || null : null;
+  const who = exact ? exact.name : m?.[1] || null;
+  const machine = machineRef?.id || m?.[2] || null;
+  let what = byRef ? byRef[1] : agentRef ? clean(t.replace(new RegExp(`(?:\\b(?:by|with|as|using)\\s+)?${refRe(agentRef.text)}`, "i"), " ")) : m ? m[3] : t;
+  // A workspace picked right after who does it ("have Claude in shop fix it") is where it works, not what it does.
+  if (wsRef) what = what.replace(new RegExp(`^(?:in|from)\\s+(?:the\\s+)?${refRe(wsRef.text)}(?:\\s+workspace)?\\s*,?\\s*`, "i"), "") || what;
   const pills: Pill[] = [];
   const unsure: WatchPart[] = [];
   const guessed: string[] = [];
-  const named = who ? cat.agents.filter((a) => a.name.toLowerCase() === who.toLowerCase() || a.kind.toLowerCase() === who.toLowerCase()) : cat.agents;
+  const named = exact ? [exact] : who ? cat.agents.filter((a) => a.name.toLowerCase() === who.toLowerCase() || a.kind.toLowerCase() === who.toLowerCase()) : cat.agents;
   const onMachine = machine ? named.filter((a) => a.machine.toLowerCase() === machine.toLowerCase()) : named;
   let agent = onMachine.find((a) => a.online) || onMachine[0] || null;
   if (!cat.agents.length) unsure.push({ text: who || t, why: "unknown", field: "agent.agent", says: "You have no agent to run it.", does: "Nothing yet: connect a machine with an agent.", fixes: [] });
@@ -304,31 +376,44 @@ function readThen(text: string, cat: Catalog, when: WhenRead): ThenRead {
   if (agent) {
     pills.push({ field: "agent.agent", text: agent.name, color: "who", value: agent.id, ...(who ? {} : { guess: `You didn't say who, so ${agent.name} does it.` }) });
     if (!who) guessed.push("agent.agent");
-    pills.push({ field: "agent.machine", text: agent.machine, color: "who", value: agent.id, ...(machine ? {} : { guess: `You didn't say where, so it picked ${agent.machine}${agent.online ? ", which is online" : ""}.` }) });
-    if (!machine) guessed.push("agent.machine");
+    pills.push({ field: "agent.machine", text: agent.machine, color: "who", value: agent.id, ...(machine || exact ? {} : { guess: `You didn't say where, so it picked ${agent.machine}${agent.online ? ", which is online" : ""}.` }) });
+    if (!machine && !exact) guessed.push("agent.machine");
   }
-  // Its workspace: the one of the repo it watches, with a folder on its machine.
-  const repo = when.parts.find((p) => p.field === "watch.repo" && /^repo:\S+$/.test(p.q || ""))?.q?.slice(5);
-  const ws = repo ? cat.workspaces.find((w) => (w.repo || "").toLowerCase().endsWith(repo.toLowerCase())) : null;
+  // Its workspace: the one picked, else the one of the repo it watches (or names), with a folder on its machine.
+  const repo = when.parts.find((p) => p.field === "watch.repo" && /^repo:\S+$/.test(p.q || ""))?.q?.slice(5) || ref("repo")[0]?.id;
+  const ws = wsRef ? cat.workspaces.find((w) => w.id === wsRef.id) : repo ? cat.workspaces.find((w) => (w.repo || "").toLowerCase().endsWith(repo.toLowerCase())) : null;
   const folder = ws && agent ? ws.folders.find((f) => f.machine === agent.machine_id) : null;
   if (ws) {
-    pills.push({ field: "agent.workspace", text: ws.name, color: "who", value: ws.id, guess: folder ? `It works in ${ws.name}, the workspace of ${repo}.` : `${ws.name} has no folder on ${agent?.machine || "that machine"}: it runs in the machine's home.` });
-    guessed.push("agent.workspace");
+    const away = `${ws.name} has no folder on ${agent?.machine || "that machine"}: it runs in the machine's home.`;
+    pills.push({ field: "agent.workspace", text: ws.name, color: "who", value: ws.id, ...(wsRef && folder ? {} : { guess: folder ? `It works in ${ws.name}, the workspace of ${repo}.` : away }) });
+    if (!wsRef || !folder) guessed.push("agent.workspace");
   }
   pills.push({ field: "agent.model", text: agent?.model || "its usual model", color: "meta", guess: "You didn't say which model, so it uses the agent's own." });
   guessed.push("agent.model");
   // Its prompt: what to do, in their words, with "them" as "it" (each run is for one match, which it reads apart from
   // the prompt), and a note it names as a link to it.
   let prompt = cap(clean(what)).replace(/\b(them|each one|those|these)\b/i, "it");
+  for (const r of ref("note")) {
+    const n = cat.notes.find((x) => x.id === r.id);
+    if (n) prompt = prompt.replace(new RegExp(`(?:\\b(?:our|the|my)\\s+)?${refRe(r.text)}`, "i"), `[[${n.title}]]`);
+  }
   for (const n of cat.notes) {
     const re = new RegExp(`\\b(?:our|the|my)?\\s*${n.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
-    if (n.title.length > 2 && re.test(prompt)) prompt = prompt.replace(re, ` [[${n.title}]]`).replace(/\s+/g, " ");
+    if (n.title.length > 2 && !prompt.includes(`[[${n.title}]]`) && re.test(prompt)) prompt = prompt.replace(re, ` [[${n.title}]]`).replace(/\s+/g, " ");
   }
   if (!/[.!?]$/.test(prompt)) prompt += ".";
   pills.push({ field: "agent.prompt", text: prompt, color: "who", value: prompt });
   pills.push({ field: "agent.thread", text: "a new thread for each", color: "meta", guess: "Each match gets its own thread." }, { field: "watch.most_an_hour", text: `at most ${WATCH_HOURLY} an hour`, color: "meta", guess: "So a busy repo can't start a run a minute." });
   guessed.push("agent.thread", "watch.most_an_hour");
-  return { kind: "agent", pills, agent: { agent: agent?.id || null, root: folder?.path || null, workspace: ws?.id || null, model: null, prompt, thread: "each" }, unsure, guessed };
+  // A page picked is linked to it: each run is told what it is, and it shows on the page.
+  const links: RoutineLink[] = [];
+  for (const r of ref("page")) {
+    const pg = (cat.pages || []).find((x) => x.id === r.id);
+    if (!pg || links.some((l) => l.id === pg.id)) continue;
+    links.push({ kind: "page", id: pg.id });
+    pills.push({ field: "links", text: `with the page ${pg.title}`, color: "meta", value: pg.id });
+  }
+  return { kind: "agent", pills, agent: { agent: agent?.id || null, root: folder?.path || null, workspace: ws?.id || null, model: null, prompt, thread: "each" }, links, unsure, guessed };
 }
 
 // The When's pills in the order the line reads: the source, what, the conditions, where, the filter, the question.
@@ -339,8 +424,9 @@ export type ModelAsk = (system: string, prompt: string) => Promise<{ when?: stri
 const MODEL_SYSTEM = `You split a person's request to agentbook into when it runs (something to watch for, or a schedule like "every weekday at 9", "hourly", "every Monday at 10:30") and what to do each time, each as short plain words the person might say. Sources: GitHub PRs or issues, Linear issues. Conditions: waiting for my review, assigned to me, mention me, I opened, in <repo>, labeled <label>, that touch <folder>, Todo / In progress / Backlog (Linear), team <KEY> (Linear), or anything that needs judgment ("that look risky"). Then: "have <agent> [on <machine>] <what to do>", or only what to do. Keep names as the person wrote them. Answer JSON: { "when": "...", "then": "..." }.`;
 
 // The sentence, read: by a model first when there is one (its plain words), then by the rules, and checked.
-export async function readSentence(said: string, cat: Catalog, model?: ModelAsk | null): Promise<Draft> {
+export async function readSentence(said: string, cat: Catalog, model?: ModelAsk | null, picked?: unknown): Promise<Draft> {
   const s = String(said || "").trim().slice(0, 600);
+  const refs = refsOf(s, picked, cat);
   let reader: Draft["reader"] = "rules";
   let parts = split(s);
   if (model) {
@@ -352,7 +438,7 @@ export async function readSentence(said: string, cat: Catalog, model?: ModelAsk 
       }
     } catch {}
   }
-  const when = readWhen(parts.when, cat);
+  const when = readWhen(parts.when, cat, refs);
   // A routine on a schedule when it says when to run and isn't about watching for something ("every Monday at 10,
   // summarize last week's merged PRs"), or when there's nothing to watch and it says nothing of watching (then it
   // asks when). The model's words for when, if it read them, say the schedule first.
@@ -360,8 +446,8 @@ export async function readSentence(said: string, cat: Catalog, model?: ModelAsk 
   const byModel = reader === "model" ? readSchedule(parts.when) : null;
   const sched = byModel ? { ...byModel, rest: clean(`${byModel.rest} ${parts.then}`) } : readSchedule(s);
   const aboutWatching = watching || when.unsure.some((u) => u.field === "watch.source" && u.why !== "unknown");
-  if ((sched && !watching) || (!when.source && !aboutWatching)) return readRoutine(s, sched, cat, reader);
-  const then = readThen(parts.then, cat, when);
+  if ((sched && !watching) || (!when.source && !aboutWatching)) return readRoutine(s, sched, cat, reader, refs);
+  const then = readThen(parts.then, cat, when, refs);
   const query = when.source === "linear" ? linearQuery({ assignee: when.parts.some((p) => p.q === "assignee:me") ? "me" : "anyone", states: (when.parts.find((p) => p.q?.startsWith("state:"))?.q || "state:unstarted,started").slice(6).split(","), teams: when.parts.filter((p) => p.q?.startsWith("team:")).map((p) => p.q.slice(5)), labels: when.parts.filter((p) => p.q?.startsWith("label:")).map((p) => p.q.slice(6)) }) : [...when.parts.map((p) => p.q).filter(Boolean), "archived:false"].join(" ");
   const sourced = when.source && !when.unsure.some((u) => u.field === "watch.source");
   const watch: RoutineWatch | null = sourced ? { source: when.source, connector: when.connector, query, filter: when.files.length ? { files: when.files } : null, ask: when.ask, most_an_hour: WATCH_HOURLY } : null;
@@ -376,6 +462,7 @@ export async function readSentence(said: string, cat: Catalog, model?: ModelAsk 
     watch,
     schedule: null,
     agent: then.agent,
+    links: then.links,
     when: [...when.parts.sort((a, b) => ORDER.indexOf(a.field) - ORDER.indexOf(b.field)), { field: "schedule", text: "checked every 2 minutes", color: "meta", guess: "With its connector's sync, which runs every 2 minutes anyway." }],
     then: then.pills,
     guessed: ["schedule", ...when.guessed, ...then.guessed],
@@ -387,9 +474,9 @@ export async function readSentence(said: string, cat: Catalog, model?: ModelAsk 
 
 // A routine on a schedule, read: when (its schedule, or yellow with the usual times), and what its agent does each
 // run, as a watcher's Then reads (who, where, the prompt in their words). Each run is a new thread.
-function readRoutine(said: string, sched: SchedRead | null, cat: Catalog, reader: Draft["reader"]): Draft {
+function readRoutine(said: string, sched: SchedRead | null, cat: Catalog, reader: Draft["reader"], refs: Ref[] = []): Draft {
   const what = sched ? sched.rest : said;
-  const then = readThen(what, cat, { source: null, connector: null, parts: [], files: [], ask: null, unsure: [], guessed: [] });
+  const then = readThen(what, cat, { source: null, connector: null, parts: [], files: [], ask: null, unsure: [], guessed: [] }, refs);
   const unsure: WatchPart[] = [...(sched ? [] : [{ text: said, why: "unknown" as const, field: "schedule", says: "You didn't say when it runs.", does: "Nothing yet: pick when, or say it, like “every weekday at 9”.", fixes: WHEN_FIXES }]), ...then.unsure];
   const pills = then.pills.filter((p) => p.field !== "watch.most_an_hour").map((p) => (p.field === "agent.thread" ? { ...p, text: "a new thread each run", guess: "Each run gets its own thread." } : p));
   const prompt = then.agent?.prompt || "";
@@ -401,6 +488,7 @@ function readRoutine(said: string, sched: SchedRead | null, cat: Catalog, reader
     watch: null,
     schedule: sched?.schedule || null,
     agent: then.agent,
+    links: then.links,
     when: sched ? [{ field: "schedule", text: sched.words, color: "src", ...(sched.guess ? { guess: sched.guess } : {}) }] : [],
     then: pills,
     guessed: [...(sched?.guess ? ["schedule"] : []), ...then.guessed.filter((g) => g !== "watch.most_an_hour")],

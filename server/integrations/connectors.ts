@@ -1073,6 +1073,8 @@ export function createConnectors(host: ConnectorsHost) {
     },
     // The ones of theirs a watcher can watch with, and who each signs in as: for the watcher form.
     watchable: (uid: string) => mine(uid).filter((c) => KINDS[c.kind]?.query).map((c) => ({ id: c.id, kind: c.kind, name: c.name, off: c.off, who: shown(c).who || null, usable: !c.off && !c.locked && !!keyOf(c) && !expired(c) })),
+    // Every connector of theirs, by its name: what the New box's @ list names (a watcher's Slack, its Notion).
+    named: (uid: string) => mine(uid).filter((c) => !c.off).map((c) => ({ id: c.id, kind: c.kind, name: c.name })),
     // A connector of theirs, ready for a watcher's Test: its kind and its key, or null.
     confFor(uid: string, w: RoutineWatch): { conf: ConnectorConf; kind: ConnectorKind } | null {
       const c = watching.connectorOf(uid, w);

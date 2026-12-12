@@ -23,7 +23,7 @@ import { checkFrom, githubAsks, linearFilter, watchFrom, watchPills } from "../p
 import { checkItems, createWatching } from "../server/integrations/watching.ts";
 import { okRefusal } from "../plugin/cli/signatures.ts";
 import { digestOf, routineRunnable } from "../plugin/shared/signed.ts";
-import { readSchedule, readSentence } from "../server/watch-reader.ts";
+import { readSchedule, readSentence, refsOf } from "../server/watch-reader.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-watchers-")));
@@ -125,6 +125,27 @@ check(/matches/.test(bad), "a check that returns something else is told what to 
 }
 const m = await readSentence("PRs waiting for my review", cat, async () => ({ when: "PRs in acme/api waiting for my review", then: "have Claude review it" }));
 check(m.reader === "model" && m.watch?.query.includes("repo:acme/api") && m.watch.query.includes("review-requested:@me") && m.agent?.agent === "claude", "a model's reading goes through the same checks");
+
+// ---------- what's picked from the box's @ list: exactly what it is, never a guess ----------
+const cat2 = {
+  ...cat,
+  connectors: [...cat.connectors, { id: "lin", kind: "linear", name: "Linear", usable: true }],
+  tools: [{ id: "slack", kind: "slack", name: "Slack" }],
+  agents: [...cat.agents, { id: "claude-2", name: "Claude", kind: "claude", machine: "brick", machine_id: "brick", online: true }, { id: "codex", name: "Codex CLI", kind: "codex", machine: "brick", machine_id: "brick", online: false }],
+  workspaces: [...cat.workspaces, { id: "w-api", name: "api service", repo: "github.com/acme/api", folders: [{ machine: "brick", path: "/dev/api" }] }],
+  pages: [{ id: "weekly", title: "Weekly review" }],
+};
+const p1 = await readSentence("Every weekday at 9, have Codex CLI on brick summarize what merged", cat2, null, [{ text: "Codex CLI on brick", kind: "agent", id: "codex" }]);
+check(p1.schedule === "0 9 * * 1-5" && p1.agent?.agent === "codex" && p1.agent.prompt === "Summarize what merged." && !p1.guessed.includes("agent.agent") && !p1.guessed.includes("agent.machine") && !p1.unsure.length, "an agent picked is who runs it, a name of more than one word and its machine included, and none of it is a guess", p1);
+const p2 = await readSentence("Watch for PRs in api service, and have Claude on brick review them", cat2, null, [{ text: "api service", kind: "workspace", id: "w-api" }, { text: "Claude on brick", kind: "agent", id: "claude-2" }]);
+check(p2.watch?.query.includes("repo:acme/api") && p2.agent?.agent === "claude-2" && p2.agent.workspace === "w-api" && p2.agent.root === "/dev/api" && !p2.guessed.includes("agent.workspace") && !p2.unsure.length && !p2.blocked, "a workspace picked is its repo to watch and where the runs start, and the agent picked is the one on that machine", p2);
+const p3 = await readSentence("Watch acme/shop for anything labeled bug, and have Claude look", cat2, null, [{ text: "acme/shop", kind: "repo", id: "acme/shop" }]);
+check(p3.watch?.source === "github" && /is:pr is:open/.test(p3.watch.query) && p3.watch.query.includes("repo:acme/shop") && p3.watch.query.includes("label:bug") && p3.guessed.includes("watch.what"), "a repo picked is watched on GitHub, its PRs a guess when you didn't say PRs or issues", p3);
+const p4 = await readSentence("Watch Linear for issues assigned to me, and have Claude triage them", cat2, null, [{ text: "Linear", kind: "connector", id: "lin" }]);
+check(p4.watch?.source === "linear" && p4.watch.connector === "lin", "a connector picked is the one watched with", p4.watch);
+const p5 = await readSentence("Every Friday at 5pm, have Claude on hub update Weekly review following the Style guide, and post it to Slack", cat2, null, [{ text: "Claude on hub", kind: "agent", id: "claude" }, { text: "Weekly review", kind: "page", id: "weekly" }, { text: "Style guide", kind: "note", id: "n1" }, { text: "Slack", kind: "connector", id: "slack" }]);
+check(p5.agent?.agent === "claude" && JSON.stringify(p5.links) === '[{"kind":"page","id":"weekly"}]' && /\[\[Style guide\]\]/.test(p5.agent.prompt) && /Weekly review/.test(p5.agent.prompt) && /Slack/.test(p5.agent.prompt), "a page picked is linked to it, a note is a link in its prompt, and another connector stays words of it", p5);
+check(refsOf("have Claude review it", [{ text: "Claude", kind: "agent", id: "someone-elses" }, { text: "Codex", kind: "agent", id: "codex" }, { text: "Claude", kind: "page", id: "nope" }, { text: "Claude", kind: "thread", id: "weekly" }, "junk"], cat2).length === 0, "a pick that isn't the person's, whose words are gone, or that's of another kind, is dropped");
 
 // ---------- the engine, on its own ----------
 {

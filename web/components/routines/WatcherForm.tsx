@@ -17,16 +17,20 @@ import { everyWords, WATCH_HOURLY, watchPills } from "../../../plugin/shared/wat
 import type { WatchPill } from "../../../plugin/shared/watch.ts";
 import { Icon } from "../Icon.tsx";
 import { bumpRoutines, formSchedule, formScheduleWords, openRoutineForm, scheduleOfForm, setRoutineUi } from "./routines.ts";
+import { SayBox } from "./SayBox.tsx";
+import type { Ref } from "./SayBox.tsx";
 import { SchedulePicker } from "./SchedulePicker.tsx";
 import type { SchedForm } from "./SchedulePicker.tsx";
 import type { RoutineForm } from "../../lib/types.ts";
 
 interface Catalog {
   connectors: { id: string; kind: string; name: string; usable: boolean }[];
+  tools?: { id: string; kind: string; name: string }[];
   repos: string[];
   workspaces: { id: string; name: string; repo: string | null; folders: { machine: string; path: string }[] }[];
   agents: { id: string; name: string; kind: string; machine: string; online: boolean; model?: string | null }[];
   notes: { id: string; title: string }[];
+  pages?: { id: string; title: string }[];
   decider: boolean;
   presets: { id: string; source: string; name: string; said: string }[];
   reader: "rules" | "model";
@@ -38,6 +42,7 @@ interface Draft {
   watch: RoutineWatch | null;
   schedule: string | null;
   agent: { agent: string | null; root: string | null; workspace: string | null; model: string | null; prompt: string } | null;
+  links?: { kind: "page"; id: string }[];
   guessed: string[];
   unsure: WatchPart[];
   blocked: string | null;
@@ -66,6 +71,8 @@ interface Setup {
   sched: SchedForm | null;
   watch: RoutineWatch | null;
   agent: { agent: string; workspace: string; root: string; prompt: string; model: string | null };
+  // Pages picked from @, linked to it; null leaves a saved one's links as they are.
+  links: { kind: "page"; id: string }[] | null;
   most: number;
   alsoNow: boolean;
 }
@@ -76,12 +83,13 @@ const schedOf = (x: string) => {
     return null;
   }
 };
-const setupOf = (d: Pick<Draft, "name" | "watch" | "agent"> & Partial<Pick<Draft, "schedule" | "unsure">>, prev?: Setup): Setup => ({
+const setupOf = (d: Pick<Draft, "name" | "watch" | "agent"> & Partial<Pick<Draft, "schedule" | "unsure" | "links">>, prev?: Setup): Setup => ({
   mode: d.watch || !(d.schedule || (d.unsure || []).some((u) => u.field === "schedule")) ? "watch" : "schedule",
   name: d.name || prev?.name || "",
   sched: d.schedule ? schedOf(d.schedule) : null,
   watch: d.watch,
   agent: { agent: d.agent?.agent || prev?.agent.agent || "", workspace: d.agent?.workspace || prev?.agent.workspace || "", root: d.agent?.root || prev?.agent.root || "", prompt: d.agent?.prompt || prev?.agent.prompt || "", model: d.agent?.model || null },
+  links: d.links?.length ? d.links : null,
   most: d.watch?.most_an_hour || prev?.most || WATCH_HOURLY,
   alsoNow: !!d.watch?.also_now,
 });
@@ -92,6 +100,9 @@ const setupOfRow = (r: RoutineRow): Setup =>
 export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () => void }) {
   const [cat, setCat] = useState<Catalog | null>(null);
   const [said, setSaid] = useState(r?.said || "");
+  // What was picked from the box's @ list: its words, and what they stand for.
+  const [refs, setRefs] = useState<Ref[]>([]);
+  const box = useRef<HTMLDivElement>(null);
   const [read, setRead] = useState<Draft | null>(null);
   const [setup, setSetup] = useState<Setup | null>(r ? setupOfRow(r) : null);
   const [guessed, setGuessed] = useState<string[]>(r?.guessed || []);
@@ -101,15 +112,14 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
   const [err, setErr] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [focus, setFocus] = useState<string>("");
-  const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     getJSON<Catalog>("/api/watchers/setup").then((c) => setCat(c));
   }, []);
-  const readIt = async (text = said) => {
+  const readIt = async (text = said, picked = refs) => {
     if (!text.trim()) return;
     setBusy("read");
     setErr("");
-    const { ok, data } = await post<Draft>("/api/watchers/read", { said: text }, { quiet: true });
+    const { ok, data } = await post<Draft>("/api/watchers/read", { said: text, refs: picked }, { quiet: true });
     setBusy("");
     if (!ok) return setErr(data.error || "agentbook couldn't read that.");
     setRead(data);
@@ -156,9 +166,11 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
               ? "Name it."
               : null;
   const body = (s: Setup) => {
-    if (s.mode === "schedule") return { name: s.name.trim(), said: said.trim() || null, guessed, unsure, kind: "agent", schedule: scheduleOfForm(s.sched as RoutineForm), prompt: s.agent.prompt, agent: s.agent.agent, root: rootFor(s) || null, model: s.agent.model };
+    // Left out (undefined), a saved one's links stay as they are.
+    const links = s.links || undefined;
+    if (s.mode === "schedule") return { name: s.name.trim(), said: said.trim() || null, guessed, unsure, kind: "agent", schedule: scheduleOfForm(s.sched as RoutineForm), prompt: s.agent.prompt, agent: s.agent.agent, root: rootFor(s) || null, model: s.agent.model, links };
     const watch = { ...s.watch, most_an_hour: s.most, also_now: s.alsoNow };
-    return { name: s.name.trim(), said: said.trim() || null, guessed, unsure, schedule: { kind: "watch" }, watch, kind: "agent", prompt: s.agent.prompt, agent: s.agent.agent, root: rootFor(s), model: s.agent.model };
+    return { name: s.name.trim(), said: said.trim() || null, guessed, unsure, schedule: { kind: "watch" }, watch, kind: "agent", prompt: s.agent.prompt, agent: s.agent.agent, root: rootFor(s), model: s.agent.model, links };
   };
   const runTest = async () => {
     if (!setup?.watch) return;
@@ -203,7 +215,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
     }
     if (/^connect/i.test(x.label)) return go("#/connectors");
     if (/^drop/i.test(x.label)) return drop();
-    if (/^rephrase/i.test(x.label)) return box.current?.focus();
+    if (/^rephrase/i.test(x.label)) return box.current?.querySelector("textarea")?.focus();
     setFocus(u.field.startsWith("watch") ? "watch.query" : u.field);
   };
   // What only a check can watch: an agent of theirs writes the watcher, check and all, and its OK comes to them.
@@ -363,15 +375,15 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
           </button>
         )}
       </div>
-      <div className="wch-say">
-        <textarea
-          ref={box}
-          rows={2}
+      <div className="wch-say" ref={box}>
+        <SayBox
           value={said}
+          refs={refs}
+          cat={cat}
           placeholder={r ? "Watch for PRs in storefront that touch billing, and have Claude review them" : "Every weekday at 9, have Claude post a digest of what my agents did. Or: watch for PRs in storefront that touch billing, and have Claude review them."}
-          aria-label="What to run, and when"
+          label="What to run, and when"
           autoFocus={!r}
-          onChange={(e) => setSaid(e.target.value)}
+          onChange={(text, picked) => (setSaid(text), setRefs(picked))}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -383,11 +395,12 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
           {busy === "read" ? "Reading…" : setup ? "Read again" : "Read it"}
         </button>
       </div>
+      {setup ? null : <small className="say-hint">Type @ to name one of your agents, machines, workspaces, repos, connectors, notes or pages.</small>}
       {!setup && cat?.presets.length ? (
         <div className="wch-presets">
           <small className="muted">Or start from</small>
           {cat.presets.map((p) => (
-            <button key={p.id} type="button" className="pill" onClick={() => (setSaid(p.said), readIt(p.said))}>
+            <button key={p.id} type="button" className="pill" onClick={() => (setSaid(p.said), setRefs([]), readIt(p.said, []))}>
               {p.name}
             </button>
           ))}
