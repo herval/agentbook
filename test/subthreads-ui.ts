@@ -4,7 +4,8 @@
 // on its own with the tool steps between folded, and a box to egret about it; one that ended is a line with how it
 // ended, and opens on a click; a row in the side column opens its card instead of its page. quail's side thread ibis
 // and egret's guest piper are threads of their own: their cards start open, with their messages (what you sent on the
-// side, what you wrote to the guest, its replies), none of them among the thread's own, and a box that writes to them;
+// side, what you wrote to the guest, its replies), none of them among the thread's own, and a box that writes to them
+// (ibis's the reply box its own page has);
 // a new message moves the card down. Open in a page's threads column, a thread has the same cards there, closed.
 // Run: node test/subthreads-ui.ts   (needs Chrome: CHROME=<path> if it isn't where Chrome usually is)
 
@@ -176,8 +177,11 @@ check(await until(`!!document.querySelector('[data-sub-card="${IBIS}"] [data-sub
 check(await js(`[...document.querySelectorAll('#convo [data-msg]')].every((m) => !m.innerText.includes('Check whether marked is safe'))`), "what you sent on the side isn't among quail's own messages");
 check(await js(`[...document.querySelectorAll('[data-sub-card="${IBIS}"] [data-sub-msg]')].some((m) => m.innerText.includes('Check whether marked is safe'))`), "it's in ibis's card, which it started");
 check(await js(`!!document.querySelector('[data-sub-card="${IBIS}"] [data-side-back]')`), "Bring back is in it");
-const box = `[data-sub-card="${IBIS}"] [data-sub-ask="${IBIS}"] textarea`;
-check((await js<string>(`document.querySelector(${JSON.stringify(box)})?.placeholder`)) === "Write to ibis", "its box writes to ibis");
+// Its box is the one on its own page, which writes to ibis, with what it runs on under it.
+const box = `[data-sub-card="${IBIS}"] form[data-comment="${IBIS}"] ab-box`;
+check(await until(`!!document.querySelector(${JSON.stringify(box)})`), "its box is a reply box that writes to ibis");
+check(await js(`!document.querySelector('[data-sub-card="${IBIS}"] [data-sub-ask]')`), "not the bare one a subagent's has");
+if (process.env.SHOT_SIDE) fs.writeFileSync(process.env.SHOT_SIDE, Buffer.from((await cdp("Page.captureScreenshot", { format: "png", clip: await js(`(() => { const c = document.querySelector('[data-sub-card="${IBIS}"]'); c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); return { x: r.left - 10, y: r.top + scrollY - 10, width: r.width + 20, height: r.height + 20, scale: 1 }; })()`) })).result.data, "base64"));
 await click(box);
 await cdp("Input.insertText", { text: "Does DOMPurify keep the frame's links?" });
 await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });

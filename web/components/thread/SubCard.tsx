@@ -29,14 +29,18 @@ import { typedText } from "./Bubble.tsx";
 import { FileChip } from "./FileChip.tsx";
 import { GoingOut, StepLi, readGoing, useWorkerSteps, workerGoing } from "./Live.tsx";
 import { knownFiles } from "./msg-pics.ts";
-import { queues } from "./ReplyBox.tsx";
+import { ReplyBox, queues } from "./ReplyBox.tsx";
+import { SwitchChips } from "./Switch.tsx";
 import { sayToThread } from "./send.ts";
 import { BringBack, SubMeta, SubStop, dotOf } from "./Subs.tsx";
 import { threadName, threadLabelled, pingFrom } from "../../lib/agents.ts";
 
-// Which cards you opened or closed (the rest are as they start), and what was read of each thread of its own.
+// Which cards you opened or closed (the rest are as they start), and what was read of each thread of its own: its
+// latest messages, and its record in full (`rec`), which its box and its model and effort chips read (its row has only
+// what lists read: no rt, effort or picks).
 interface SideRead {
   v?: string;
+  rec?: Thread;
   messages?: Message[];
   earlier?: number;
   live?: LiveLine | null;
@@ -129,7 +133,7 @@ function SubOpen({ parent, x, skip }: { parent: Thread; x: Sub; skip?: string })
       ) : null}
       {!x.thread && !x.person && x.result && runs(x) && <p className="subx-res">{x.result}</p>}
       {toParent && <SubAsk t={parent} x={x} compact />}
-      {x.thread && x.can.say === "direct" && <SubBox to={x.thread} label={x.name} placeholder={`Write to ${x.name}`} compact />}
+      {x.thread && x.can.say === "direct" && (x.kind === "guest" ? <SubBox to={x.thread} label={x.name} placeholder={`Write to ${x.name}`} compact /> : <SideBox r={x.thread} />)}
       {x.can.back && (
         <div className="st-acts">
           <BringBack parent={parent} x={x} />
@@ -219,7 +223,7 @@ function useSideRead(r: Thread): SideRead | undefined {
     query("/api/q/thread/:id", { id: r.id, n: 3 }).then((q) => {
       const was = cards().side[r.id];
       if (was?.v !== v) return;
-      put(q ? { v, messages: q.messages.map((k) => q.records[k] as Message), earlier: q.earlier || 0, live: q.live || null } : { ...was, error: was?.messages ? null : "Couldn't read its messages." });
+      put(q ? { v, rec: q.records[q.thread] as Thread, messages: q.messages.map((k) => q.records[k] as Message), earlier: q.earlier || 0, live: q.live || null } : { ...was, error: was?.messages ? null : "Couldn't read its messages." });
     });
   }, [r.id, v]);
   return useCards((s) => s.side[r.id]);
@@ -250,6 +254,20 @@ function SideConvo({ x, skip }: { x: Sub; skip?: string }) {
       ))}
       {!shown.length && !working && !qs.length && <p className="wk-note muted">No messages yet.</p>}
       <ChatTail qs={qs} working={working} step={read.live?.step} />
+    </div>
+  );
+}
+
+// A thread of its own's box: the one on its page, with its model, effort and mode under it, once its card has read its
+// record (its row, which changes live, over it). A pick bumps its row, so the card reads it again and the chips say so.
+function SideBox({ r }: { r: Thread }) {
+  const rec = useCards((st) => st.side[r.id]?.rec);
+  if (!rec) return null;
+  const s = { ...rec, ...r } as Thread;
+  return (
+    <div className="comments subx-reply">
+      <ReplyBox s={s} />
+      <SwitchChips s={s} />
     </div>
   );
 }
