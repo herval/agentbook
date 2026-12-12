@@ -154,7 +154,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
       {p.archived ? null : <FollowBtn p={p as unknown as PageRow} cls="btn pg-follow" />}
       <PageCorner page={p} cls=" vis-corner--head" />
       <CopyLink p={p} />
-      {p.mine ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="off the feed and the sidebar, under Archived in Pages, its versions kept" className="icon-btn pg-act" /> : null}
+      {p.mine ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="off the feed and the sidebar, under Archived in Pages, its versions kept, its routines stopped until it's back" className="icon-btn pg-act" /> : null}
       {p.can_edit && !p.archived && !dash && p.widgets.length && pageWriters().length ? <TidyBtn p={p} /> : null}
       {p.can_edit && !p.archived && !dash ? (
         <button className="btn btn--dark pg-edit" type="button" aria-label="Edit" title="Edit it" onClick={edit}>

@@ -32,7 +32,7 @@ import { archiveHear, offHear } from "./api/archive.ts";
 import { hear as marksHear, startMarks } from "./api/marks.ts";
 import { onPreviewName } from "./api/files.ts";
 import { noteSharesMemo, pageSharesMemo } from "./api/tasks.ts";
-import { routines, unremoveRoutines, watchHooks } from "./api/routines.ts";
+import { archivePagesRoutines, routines, unremoveRoutines, watchHooks } from "./api/routines.ts";
 import { agentsOutOfGroups, blobOk, groupsHear } from "./api/groups.ts";
 import { shipHear } from "./api/task-ship.ts";
 import { serveStatic } from "./api/static.ts";
@@ -275,6 +275,11 @@ export function listen() {
         unremoveRoutines();
       } catch (e) {
         log(`unremoveRoutines: ${e.message}`);
+      }
+      try {
+        archivePagesRoutines();
+      } catch (e) {
+        log(`archivePagesRoutines: ${e.message}`);
       }
       try {
         agentsOffPages();

@@ -12,7 +12,7 @@ import { digestOf, routineRunnable } from "../../plugin/shared/signed.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { ExecArgs } from "../routines.ts";
-import type { Page, PasskeySignature, Routine, RoutineCode, RoutineOkEnvelope } from "../../plugin/shared/types.ts";
+import type { By, Page, PasskeySignature, Routine, RoutineCode, RoutineOkEnvelope } from "../../plugin/shared/types.ts";
 import { accounts, commit, firstAdmin, log, relay, state, store } from "../core/state.ts";
 import { firesHere } from "../core/machines.ts";
 import { fail, ok, readBody, route, slug, str } from "../core/http.ts";
@@ -560,14 +560,49 @@ const routineActs: Record<string, (req: Req, res: Res, r: Routine) => unknown> =
   },
 };
 // Removing archives a routine: it stops running and leaves the lists, and Restore puts it back. An OK it still asked
-// for is answered "removed"; its version stays, to OK on its page once it's back.
-function archiveRoutine(r: Routine, by) {
+// for is answered "removed"; its version stays, to OK on its page once it's back. `page`: archived with that page.
+function archiveRoutine(r: Routine, by, page?: string) {
   for (const D of relay.devices.values()) for (const q of D.store.state.questions) if (!q.answered && q.routine?.rid === r.id) D.store.commit({ t: "question.answer", qid: q.id, value: null, by: "removed" });
-  commit({ t: "routine.archive", rid: r.id, by });
+  commit({ t: "routine.archive", rid: r.id, by, ...(page ? { page } : {}) });
 }
-// Why it can't come back now, if it can't: it isn't archived, or another routine keeps its widgets since.
+// The archived page a routine is held by, if one is: its own page (whose widgets it keeps) once that's archived, or,
+// for one linked to pages, its pages once every one of them is. It has nothing to run for, so it's archived too.
+function archivedPageOf(r: Routine): Page | null {
+  const own = r.page ? state.pages[r.page] : null;
+  if (own?.archived) return own;
+  const pages = routineLinks(routineState(), r)
+    .filter((l) => l.kind === "page" && state.pages[l.id])
+    .map((l) => state.pages[l.id]);
+  return pages.length && pages.every((p) => p.archived) ? pages[0] : null;
+}
+// Archiving a page archives the routines it holds (archivedPageOf), so none of them runs; unarchiving it brings back
+// the ones archived with a page of theirs, as they were (on or paused), unless something keeps one out
+// (unarchivable). Ones removed by hand stay removed. `by`: who archived or unarchived it. How many it changed.
+export function pageRoutinesArchived(pid: string, archived: boolean, by: By | null): number {
+  const st = routineState();
+  let n = 0;
+  for (const r of Object.values(state.routines)) {
+    if (r.page !== pid && !linkedTo(st, r, "page", pid)) continue;
+    if (archived && !r.archived && archivedPageOf(r)) archiveRoutine(r, by, pid);
+    else if (!archived && r.archived?.page && !unarchivable(r)) commit({ t: "routine.restore", rid: r.id, by });
+    else continue;
+    n++;
+  }
+  return n;
+}
+// Pages archived before archiving one archived its routines too (2026-12-11): theirs, archived now. Once, as after
+// that each restart finds none left.
+export function archivePagesRoutines() {
+  for (const p of Object.values(state.pages)) {
+    const n = p.archived ? pageRoutinesArchived(p.id, true, null) : 0;
+    if (n) log(`page ${p.id}: archived, and now ${n} routine${n === 1 ? "" : "s"} of it too`);
+  }
+}
+// Why it can't come back now, if it can't: it isn't archived, its page is, or another routine keeps its widgets since.
 function unarchivable(r: Routine) {
   if (!r.archived) return `"${r.name}" isn't archived.`;
+  const held = archivedPageOf(r);
+  if (held) return `"${held.title}" is archived, and so are its routines: unarchive the page first.`;
   const other = r.page && Object.values(state.routines).find((x) => !x.archived && x.page === r.page && x.id !== r.id && x.keeps.some((wid) => r.keeps.includes(wid)));
   return other ? `"${other.name}" keeps ${other.keeps.filter((wid) => r.keeps.includes(wid)).join(", ")} now. Two routines can't keep the same widget: remove that one first.` : null;
 }

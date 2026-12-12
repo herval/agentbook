@@ -12,14 +12,18 @@ const KINDS = {
 
 // Archive or Unarchive a note, page or group of yours, as one button in its head, pressed while it's archived (as a
 // thread's ArchiveIcon). Archiving takes you to its list, which has it under Archived, and the toast's Undo brings
-// it back where you were; Unarchive leaves you on it. `tip` says what archiving it does.
+// it back where you were; Unarchive leaves you on it. `tip` says what archiving it does. A page's routines go and
+// come back with it, and the toast says how many did.
 export function ArchiveBtn({ kind, id, archived, tip, className = "icon-btn" }: { kind: keyof typeof KINDS; id: string; archived: boolean; tip: string; className?: string }) {
   const k = KINDS[kind];
   const url = `/api/${kind}s/${encodeURIComponent(id)}/archive`;
   const go = async () => {
-    if (!(await post(url, { archived: !archived })).ok) return;
-    if (archived) return void toast("Unarchived: it's back.");
-    toast(`Archived. It's under Archived in ${k.where}.`, { label: "Undo", run: () => void post(url, { archived: false }).then((r) => r.ok && (location.hash = k.href(id))) });
+    const r = await post<{ routines?: number }>(url, { archived: !archived });
+    if (!r.ok) return;
+    const n = r.data?.routines || 0;
+    const its = n ? `its ${n === 1 ? "routine" : `${n} routines`}` : "";
+    if (archived) return void toast(`Unarchived: it's back${its ? `, and ${its} with it` : ""}.`);
+    toast(`Archived${its ? `, and ${its} with it` : ""}. It's under Archived in ${k.where}.`, { label: "Undo", run: () => void post(url, { archived: false }).then((r) => r.ok && (location.hash = k.href(id))) });
     location.hash = k.list;
   };
   return (

@@ -247,6 +247,25 @@ try {
   r = await owner.post(`/api/routines/${inbox}`, { links: [{ kind: "page", id: made.id }] });
   check(r.status === 200 && r.links.filter((l) => l.kind !== "agent").length === 1, "you change what it's linked to");
 
+  // Archiving a page archives the routines it holds, and unarchiving one brings them back. One still linked to a
+  // page that isn't archived goes on.
+  r = await owner.post("/api/routines", { name: "Both inboxes", prompt: "Tidy both.", links: [{ kind: "page", id: made.id }, { kind: "page", id: other.id }], schedule: "manual" });
+  const both = r.id;
+  r = await owner.post(`/api/pages/${other.id}/archive`, { archived: true });
+  check(r.status === 200 && r.routines === 0 && !(await owner.get(`/api/routines/${both}`)).archived, "archiving a page leaves a routine that has another page to run for");
+  r = await owner.post(`/api/pages/${made.id}/archive`, { archived: true });
+  d = await owner.get(`/api/routines/${inbox}`);
+  check(r.routines === 2 && d.archived?.page === made.id && d.archived.by?.user === "oscar" && d.next === null && (await owner.get(`/api/routines/${both}`)).archived?.page === made.id, "archiving the last of a routine's pages archives the routine with it");
+  check((await owner.post(`/api/routines/${inbox}/run`)).status === 409, "and it doesn't run");
+  r = await owner.post(`/api/routines/${inbox}/restore`);
+  check(r.status === 409 && /"Inbox" is archived, and so are its routines: unarchive the page first/.test(r.error), "nor comes back on its own while its page is archived");
+  r = await owner.post(`/api/pages/${other.id}/archive`, { archived: false });
+  check(r.routines === 1 && !(await owner.get(`/api/routines/${both}`)).archived && (await owner.get(`/api/routines/${inbox}`)).archived, "unarchiving a page brings back a routine archived with a page that it runs for again");
+  r = await owner.post(`/api/pages/${made.id}/archive`, { archived: false });
+  d = await owner.get(`/api/routines/${inbox}`);
+  check(r.routines === 1 && !d.archived && d.on, "and unarchiving its own page brings back the rest, as they were");
+  await owner.post(`/api/routines/${both}/remove`);
+
   // A prompt as long as a routine's can be still runs, its header and all; a longer one is refused, not cut.
   const long = `Refresh the numbers. ${"Read every source again. ".repeat(400)}`.slice(0, 7991) + " THE END.";
   r = await owner.post("/api/routines", { name: "Long refresh", prompt: long + "x", links: [{ kind: "page", id: made.id }], schedule: "manual" });

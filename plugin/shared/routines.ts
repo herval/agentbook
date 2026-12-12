@@ -110,7 +110,8 @@ export type RoutineOp =
   | { t: "routine.run"; rid: string; seq?: number; run?: Partial<RoutineRun> & Pick<RoutineRun, "at" | "ok" | "ms" | "why" | "v">; memo?: Record<string, unknown> }
   // What a routine keeps between runs, without a run: a watcher's matches seen.
   | { t: "routine.memo"; rid: string; memo: Record<string, unknown> }
-  | { t: "routine.archive"; rid: string; by?: By | null }
+  // `page`: archived with that page.
+  | { t: "routine.archive"; rid: string; by?: By | null; page?: string | null }
   // `by`: who brought it back, for the log only.
   | { t: "routine.restore"; rid: string; snapshot?: { routine?: Routine; code?: RoutineCode[]; runs?: RoutineRun[] } | null; archived?: Routine["archived"] | null; by?: By | null }
   | { t: "routine.remove"; rid: string };
@@ -488,9 +489,9 @@ export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "r
       break;
     }
     // Removing one archives it, so one removed by accident can be brought back: it stops running and leaves the
-    // lists, with its versions, runs and memo kept for a restore.
+    // lists, with its versions, runs and memo kept for a restore. So does archiving its page (`page`).
     case "routine.archive": {
-      if (r) Object.assign(r, { archived: { at: now, by: op.by || null }, updated: now });
+      if (r) Object.assign(r, { archived: { at: now, by: op.by || null, ...(op.page ? { page: op.page } : {}) }, updated: now });
       break;
     }
     // Back from the archive; or, with `snapshot` ({ routine, code, runs }), one deleted before archiving existed,

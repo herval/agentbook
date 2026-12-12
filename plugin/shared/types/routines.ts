@@ -49,7 +49,8 @@ export interface Routine {
   memo: Record<string, unknown>;
   // The agent last asked to fix it, and the launch that went out.
   fix?: { lid: string; agent: string | null; at: Iso };
-  archived?: { at: Iso; by: By | null };
+  // `page`: archived with that page, and back when it is (server/api/routines.ts pageRoutinesArchived).
+  archived?: { at: Iso; by: By | null; page?: string };
   // A watcher's sentence, as its owner wrote it; the parts agentbook guessed (by field, like "agent.model"); and the
   // parts it couldn't place, which it runs without until they're answered.
   said?: string | null;

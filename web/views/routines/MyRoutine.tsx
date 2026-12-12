@@ -148,7 +148,9 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
     ) : null;
   const dot = r.archived ? "off" : r.running ? "run" : r.waiting ? "wait" : r.live_v && r.fails >= 2 ? "error" : !r.live_v || !r.on ? "off" : r.last?.ok ? "ok" : "none";
   const state = r.archived
-    ? `Removed ${agoText(r.archived.at)}${r.archived.by?.agent ? ` by ${agentName(r.archived.by.agent) || "an agent"}` : r.archived.by?.user && r.archived.by.user !== me ? ` by @${r.archived.by.user}` : ""}: archived, not running`
+    ? r.archived.page
+      ? `Archived with its page ${agoText(r.archived.at)}: not running, and back when the page is`
+      : `Removed ${agoText(r.archived.at)}${r.archived.by?.agent ? ` by ${agentName(r.archived.by.agent) || "an agent"}` : r.archived.by?.user && r.archived.by.user !== me ? ` by @${r.archived.by.user}` : ""}: archived, not running`
     : r.waiting && !r.live_v
       ? "Waits for your OK"
       : [!r.on ? "Paused" : r.running ? "Running now" : r.next ? `Next ${fromNow(r.next)} · ${dayTime(r.next)}` : r.every?.kind === "manual" ? "Runs when you run it" : "", r.waiting ? `v${r.waiting.v} waits for your OK` : ""].filter(Boolean).join(" · ");

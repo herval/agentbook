@@ -94,7 +94,7 @@ export function RoutineItem({ x, canAct = true }: { x: RoutineListRow; canAct?: 
         <div className="rl-side">
           <p className="rl-when">{x.when}</p>
           <p className="rl-next" title={dayTime(x.archived.at)}>
-            Removed {agoText(x.archived.at)}
+            {x.archived.page ? "Archived with its page" : "Removed"} {agoText(x.archived.at)}
           </p>
           {canAct ? (
             <div className="rl-acts is-on">

@@ -100,7 +100,7 @@ export interface RoutineListRow {
   last: { at: string; ok: boolean; skipped?: boolean } | null;
   links: { kind: string; id: string }[];
   tag: string;
-  archived?: { at: string; by: By | null } | null;
+  archived?: { at: string; by: By | null; page?: string } | null;
   r?: RoutineRow;
   ext?: boolean;
 }

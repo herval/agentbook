@@ -23,7 +23,7 @@ import { TASKS_DONE_MS, rowsFor } from "./views.ts";
 import { SELF_URL, titleOf } from "./cli.ts";
 import { sendWebPicture, webPictures } from "./queries.ts";
 import { alike, inWorkspace, onTaskPage, pagesOfTask, postLabel, taskId, tickForAgent } from "./tasks.ts";
-import { routines } from "./routines.ts";
+import { pageRoutinesArchived, routines } from "./routines.ts";
 import { blobOk, byYou } from "./groups.ts";
 import { writesPages } from "./launch.ts";
 
@@ -332,8 +332,10 @@ route("POST", "/api/pages/:id/contributors", async (req, res, { params }) => {
 route("POST", "/api/pages/:id/archive", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id, "manage");
   if (!p) return;
-  commit({ t: "page.archive", pid: p.id, archived: !!(await readBody<{ archived?: boolean }>(req)).archived });
-  ok(res);
+  const archived = !!(await readBody<{ archived?: boolean }>(req)).archived;
+  commit({ t: "page.archive", pid: p.id, archived });
+  // Its routines go with it, and come back with it: how many did.
+  ok(res, { routines: pageRoutinesArchived(p.id, archived, { user: viewerName(req) }) });
 });
 // Put one of your threads on the page, moving it off the one it's on, or take it off (`remove`): by hand, ahead of
 // the page it worked out (postPages), and its agent hears so with its next message (pageNewsFor).

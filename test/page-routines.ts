@@ -320,6 +320,15 @@ try {
   d = await owner.get(`/api/pages/${pid}/routines/${rid}`);
   check(d.status === 200 && d.versions.length === 3 && d.runs.length >= 4 && d.on === false && d.live_v === 3 && d.fix?.lid === fixing.lid, "routines, their versions, runs and fix survive a restart");
 
+  // Archiving the page archives its routines; unarchiving it brings back the ones that went with it, paused or not,
+  // and leaves the one removed by hand removed.
+  let a = await owner.post(`/api/pages/${pid}/archive`, { archived: true });
+  d = await owner.get(`/api/pages/${pid}/routines/${rid}`);
+  check(a.status === 200 && a.routines === 1 && d.archived?.page === pid && (await owner.get(`/api/pages/${pid}/routines/${lv.id}`)).archived?.page == null, "archiving a page archives its routines with it");
+  a = await owner.post(`/api/pages/${pid}/archive`, { archived: false });
+  d = await owner.get(`/api/pages/${pid}/routines/${rid}`);
+  check(a.routines === 1 && !d.archived && d.on === false && d.live_v === 3 && (await owner.get(`/api/pages/${pid}/routines/${lv.id}`)).archived, "unarchiving it brings them back as they were, and not one removed by hand");
+
   await owner.post(`/api/pages/${pid}/routines/${rid}/remove`);
   check(!(await owner.get(`/api/pages/${pid}/routines`)).routines.length, "its owner removes a routine");
 } finally {
