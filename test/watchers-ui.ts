@@ -268,6 +268,17 @@ try {
   check(atThen?.[0] === "Claude" && atThen.includes("storefront") && atThen.some((x) => /^Summarize what merged in storefront/.test(x)), "and it reads as exactly what was picked: that agent, in that workspace, not guesses", atThen);
   await tab.shot("8-at-read");
   await tab.js(press("Cancel"));
+  // "Make x every 2 hours" is a routine on that schedule, said any usual way.
+  await until(() => tab.js(press("New")));
+  await until(() => tab.js("!!document.querySelector('.wch .wch-say textarea')"));
+  await tab.js(type(".wch-say textarea", "Make a summary of what my agents did every two hours"));
+  await tab.js(press("Read it"));
+  const every2 = await until(async () => {
+    const t = await tab.js(textOf(".wch-line:first-child .wch-pill"));
+    return t?.length ? t : null;
+  });
+  check(JSON.stringify(every2) === '["every 2 hours"]' && !(await tab.js("[...document.querySelectorAll('.rtf-foot button')].some((b) => b.textContent.trim() === 'Test')")), "“every two hours” reads as a routine every 2 hours, not a watcher", every2);
+  await tab.js(press("Cancel"));
 
   // One that doesn't say when asks, with the usual times as fixes; and the full form is a click away.
   await tab.go("#/people/oscar/routines");

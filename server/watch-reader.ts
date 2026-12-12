@@ -102,6 +102,15 @@ export interface SchedRead {
 }
 const DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const pad2 = (n: number) => String(n).padStart(2, "0");
+// Numbers as people say them in "every two hours", "every other day", "every couple of hours".
+const NUM_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, "forty-five": 45, ninety: 90, other: 2, couple: 2, few: 3 };
+const NUM_RE = "\\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty-five|ninety|other|(?:a\\s+)?couple(?:\\s+of)?|(?:a\\s+)?few";
+const numOf = (w: string) => (/^\d/.test(w) ? Number(w) : NUM_WORDS[w.toLowerCase().replace(/^a\s+/, "").replace(/\s+of$/, "")] || 0);
+// A day's name, said any of the usual ways ("Mon", "Tuesdays", "thurs").
+const DAY_RE = "(?:sun|mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat)(?:day|nesday|sday|rsday|urday)?s?";
+// A time of day: "9", "9am", "10:30", "6 pm", noon, midnight.
+const TIME_RE = "(?:\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?|noon|midnight)";
+const hm = (h: number, m: number) => `${pad2(h)}:${pad2(m)}`;
 export function readSchedule(text: string): SchedRead | null {
   let rest = ` ${text} `;
   const take = (re: RegExp): RegExpMatchArray | null => {
@@ -109,49 +118,107 @@ export function readSchedule(text: string): SchedRead | null {
     if (m) rest = rest.replace(m[0], " ");
     return m;
   };
-  const done = (schedule: string, words: string, guess: string | null = null): SchedRead => ({ schedule, words, guess, rest: clean(rest.replace(/^\s*(?:,|and|then)\s+/i, "")) });
-  const often = take(/\b(?:every|each)\s+(\d{1,3})\s*(minutes?|mins?|m|hours?|hrs?|h)\b/i);
-  if (often) {
-    const n = Number(often[1]);
-    if (/^m/i.test(often[2])) return n >= 1 ? done(`${n}m`, `every ${n} minute${n === 1 ? "" : "s"}`) : null;
-    return n >= 1 && n <= 23 ? done(n === 1 ? "1h" : `0 */${n} * * *`, n === 1 ? "every hour" : `every ${n} hours`) : null;
+  const guesses: string[] = [];
+  const done = (schedule: string, words: string): SchedRead => ({ schedule, words, guess: guesses.join(" ") || null, rest: clean(rest.replace(/^\s*(?:,|and|then)\s+/i, "")) });
+  // How often: every so many minutes, hours or days ("every 2 hours", "every two hours", "every other day"), every
+  // half hour, hourly, or so many times a day.
+  const often = take(new RegExp(`\\b(?:every|each)\\s+(${NUM_RE})\\s*(minutes?|mins?|m|hours?|hrs?|h|days?)\\b`, "i"));
+  const n = often ? numOf(often[1]) : 0;
+  if (often && !n) return null;
+  if (often && /few/i.test(often[1])) guesses.push(`You said a few, so it's ${n}.`);
+  const unit = often ? (/^m/i.test(often[2]) ? "m" : /^d/i.test(often[2]) ? "d" : "h") : null;
+  let mins = unit === "m" ? n : unit === "h" ? n * 60 : 0;
+  if (!often) {
+    if (take(/\b(?:every|each)\s+half(?:\s+an)?\s+hour\b|\btwice an hour\b|\bhalf[- ]hourly\b/i)) mins = 30;
+    else if (take(/\b(?:every|each)\s+quarter(?:\s+of\s+an)?\s+hour\b/i)) mins = 15;
+    else if (take(/\b(?:(?:every|each)\s+hour|hourly|once an hour)\b/i)) mins = 60;
   }
-  if (take(/\b(?:(?:every|each)\s+hour|hourly|once an hour)\b/i)) return done("1h", "every hour");
+  const per = !mins && unit !== "d" ? take(/\b(?:(twice)|(\d|two|three|four|six|eight|twelve)\s+times)\s+(?:a|per|each)\s+day\b|\btwice\s+daily\b/i) : null;
+  const perDay = per ? (per[2] ? numOf(per[2]) : 2) : 0;
+  // Which days: every so many, weekdays, weekends, named ones ("Mondays and Thursdays"), daily, weekly, monthly.
   let dow: string | null = null;
   let dayWords = "";
-  let at: [number, number] | null = null;
+  let dom = "*";
   let guessAt: [number, number] = [9, 0];
-  const day = take(/\b(?:(?:every|each|on)\s+)?(?:week\s?days?|monday\s+(?:to|through|-)\s+friday)\b/i);
-  if (day) [dow, dayWords] = ["1-5", "every weekday"];
+  if (unit === "d") [dow, dom, dayWords] = ["*", n === 1 ? "*" : `*/${n}`, n === 1 ? "every day" : `every ${n} days`];
+  else if (take(/\b(?:(?:every|each|on)\s+)?(?:week\s?days?|monday\s+(?:to|through|-)\s+friday)\b/i)) [dow, dayWords] = ["1-5", "every weekday"];
+  else if (take(/\b(?:(?:every|each|on)\s+(?:the\s+)?)?week\s?ends?\b/i)) [dow, dayWords] = ["0,6", "on weekends"];
   else {
-    const d = take(/\b(?:(?:every|each|on)\s+)?(sun|mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat)(?:day|nesday|sday|rsday|urday)?s?\b/i);
-    const i = d ? DAY_NAMES.findIndex((x) => x.startsWith(d[1].toLowerCase().slice(0, 3))) : -1;
-    if (i >= 0) [dow, dayWords] = [String(i), `every ${cap(DAY_NAMES[i])}`];
-    else {
-      const daily = take(/\b(?:(?:every|each)\s+(day|morning|evening|night)|daily|nightly)\b/i);
-      if (daily) {
-        [dow, dayWords] = ["*", "every day"];
-        const part = (daily[1] || (/night/i.test(daily[0]) ? "night" : "")).toLowerCase();
-        if (part === "evening") guessAt = [18, 0];
-        if (part === "night") guessAt = [22, 0];
-      } else if (take(/\b(?:(?:every|each)\s+week|weekly|once a week)\b/i)) [dow, dayWords] = ["1", "every Monday"];
+    const daily = take(/\b(?:(?:every|each)\s+(day|morning|afternoon|evening|night)|daily|nightly)\b/i);
+    // A day said as a day to run on: "every Monday", "on Mondays and Thursdays", "Fridays", "Friday at 5", not a
+    // day the prompt is about ("what merged since Monday").
+    const d = daily ? null : take(new RegExp(`\\b(?:every|each|on)\\s+${DAY_RE}(?:\\s*(?:,|and|&|or)\\s*${DAY_RE})*\\b|\\b(?:sun|mon|tue|wed|thu|fri|sat)[a-z]*days\\b(?:\\s*(?:,|and|&|or)\\s*${DAY_RE}\\b)*|\\b${DAY_RE}(?=\\s+at\\b)`, "i"));
+    const idx = d ? [...new Set([...d[0].matchAll(new RegExp(`\\b(${DAY_RE})\\b`, "gi"))].map((x) => DAY_NAMES.findIndex((y) => y.startsWith(x[1].toLowerCase().slice(0, 3)))))].filter((i) => i >= 0).sort() : [];
+    if (daily) {
+      [dow, dayWords] = ["*", "every day"];
+      const part = (daily[1] || (/night/i.test(daily[0]) ? "night" : "")).toLowerCase();
+      if (part === "afternoon") guessAt = [14, 0];
+      if (part === "evening") guessAt = [18, 0];
+      if (part === "night") guessAt = [22, 0];
+    } else if (idx.length) [dow, dayWords] = [idx.join(","), `every ${idx.map((i) => cap(DAY_NAMES[i])).join(" and ").replace(/ and (?=.* and )/g, ", ")}`];
+    else if (take(/\btwice\s+(?:a|per|each)\s+week\b/i)) {
+      [dow, dayWords] = ["1,4", "every Monday and Thursday"];
+      guesses.push("You didn't say which days, so it's Mondays and Thursdays.");
+    } else if (take(/\b(?:(?:every|each)\s+week|weekly|once a week)\b/i)) [dow, dayWords] = ["1", "every Monday"];
+    else if (take(/\b(?:(?:every|each|once a)\s+month|monthly)\b/i)) {
+      [dow, dom, dayWords] = ["*", "1", "on the 1st of every month"];
+      guesses.push("You didn't say which day, so it's the 1st.");
     }
   }
-  const t = take(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\bat\s+(\d{1,2})(?::(\d{2}))?\b|\b(?:at\s+)?(noon|midnight)\b/i);
-  if (t) {
-    if (t[6]) at = t[6].toLowerCase() === "noon" ? [12, 0] : [0, 0];
-    else {
-      let h = Number(t[1] ?? t[4]);
-      const m = Number(t[2] ?? t[5] ?? 0);
-      if (t[3]?.toLowerCase() === "pm" && h < 12) h += 12;
-      if (t[3]?.toLowerCase() === "am" && h === 12) h = 0;
-      if (h < 24 && m < 60) at = [h, m];
+  // When in the day: "at 9", "9am", "10:30", "at 9 and 5" (5 after 9 is 17:00), noon, midnight.
+  const t = take(new RegExp(`\\bat\\s+(${TIME_RE}(?:\\s*(?:,|and|&)\\s*${TIME_RE})*)(?![\\w:])|\\b(\\d{1,2}(?::\\d{2})?\\s*(?:am|pm))\\b|\\b(\\d{1,2}:\\d{2})\\b|\\b(noon|midnight)\\b`, "i"));
+  const at: [number, number][] = [];
+  for (const one of t ? (t[1] || t[2] || t[3] || t[4]).split(/\s*(?:,|and|&)\s*/i) : []) {
+    const x = one.trim().toLowerCase();
+    if (x === "noon" || x === "midnight") {
+      at.push(x === "noon" ? [12, 0] : [0, 0]);
+      continue;
     }
+    const m = x.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/);
+    if (!m) continue;
+    let h = Number(m[1]);
+    const min = Number(m[2] || 0);
+    if (m[3] === "pm" && h < 12) h += 12;
+    if (m[3] === "am" && h === 12) h = 0;
+    // "at 9 and 5": a bare hour before the one said before it is in the afternoon.
+    if (!m[3] && at.length && h < at[at.length - 1][0] && h < 12) h += 12;
+    if (h < 24 && min < 60) at.push([h, min]);
   }
-  if (!dow && !at) return null;
-  const [h, m] = at || guessAt;
-  const words = `${dayWords || "every day"} at ${pad2(h)}:${pad2(m)}`;
-  return done(`${m} ${h} * * ${dow || "*"}`, words, at ? null : `You didn't say what time, so it runs at ${pad2(h)}:${pad2(m)}.`);
+  // The days, after how often: "every 2 hours on weekdays", "every hour on Mondays and Thursdays".
+  const on = !dow || dow === "*" ? "" : dow === "1-5" ? " on weekdays" : dow === "0,6" ? " on weekends" : ` on ${dayWords.replace(/^every /, "").replace(/day\b/g, "days")}`;
+  const timesWords = (xs: [number, number][]) => xs.map((x) => hm(x[0], xs[0][1])).join(", ").replace(/, (?=[^,]*$)/, " and ");
+  // Every so many minutes or hours, on those days if it said them.
+  if (mins) {
+    if (mins < 60) return 60 % mins === 0 && on ? done(`*/${mins} * * * ${dow}`, `every ${mins} minutes${on}`) : done(`${mins}m`, `every ${mins} minute${mins === 1 ? "" : "s"}`);
+    if (mins === 60) return on ? done(`0 * * * ${dow}`, `every hour${on}`) : done("1h", "every hour");
+    if (mins % 60) return done(`${mins}m`, `every ${mins} minutes`);
+    const h = mins / 60;
+    if (h % 24 === 0 && !at.length) guesses.push("You didn't say what time, so it runs at 09:00.");
+    if (h % 24 === 0) return done(`${at[0]?.[1] ?? 0} ${at[0]?.[0] ?? 9} ${h === 24 ? "*" : `*/${h / 24}`} * *`, `every ${h === 24 ? "day" : `${h / 24} days`} at ${hm(...(at[0] || [9, 0]))}`);
+    if (h > 23) return done(`${h}h`, `every ${h} hours`);
+    return done(`0 */${h} * * ${dow || "*"}`, `every ${h} hours${on}`);
+  }
+  // So many times a day: at the times it said, else spread over the day.
+  if (perDay) {
+    if (!at.length) {
+      const spread = { 2: [9, 17], 3: [9, 13, 17] }[perDay];
+      if (spread) {
+        at.push(...spread.map((h): [number, number] => [h, 0]));
+        guesses.push(`You didn't say when, so it runs at ${timesWords(spread.map((h): [number, number] => [h, 0]))}.`);
+      } else if (24 % perDay === 0) return done(`0 */${24 / perDay} * * ${dow || "*"}`, `every ${24 / perDay} hours${on}`);
+      else return null;
+    }
+    dow = dow || "*";
+  }
+  if (!dow && !at.length && dom === "*") return null;
+  if (!at.length) {
+    at.push(guessAt);
+    guesses.push(`You didn't say what time, so it runs at ${hm(...guessAt)}.`);
+  }
+  // One cron says one minute for all its hours: the first time's.
+  const hours = [...new Set(at.map((x) => x[0]))].sort((a, b) => a - b);
+  const words = `${dayWords || "every day"} at ${timesWords(at)}`;
+  return done(`${at[0][1]} ${hours.join(",")} ${dom} * ${dow || "*"}`, words);
 }
 // The fixes for a sentence that says no when: the usual times, or a watch.
 const WHEN_FIXES = [

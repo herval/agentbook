@@ -223,16 +223,24 @@ export function scheduleText(s: RoutineSchedule | null | undefined): string {
   if (s.kind === "live") return `live while its page is open, every ${s.everyMs % 60e3 === 0 ? `${s.everyMs / 60e3} min` : `${Math.round(s.everyMs / 1000)} s`}`;
   if (s.kind === "at") return `once, ${new Date(s.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}`;
   const [min, hour, dom, mon, dow] = String(s.expr || "").split(" ");
-  if (/^\d+$/.test(min) && /^\d+$/.test(hour) && dom === "*" && mon === "*") {
-    const at = `at ${pad2(hour)}:${pad2(min)}`;
-    if (dow === "*") return `daily ${at}`;
-    if (dow === "1-5") return `weekdays ${at}`;
-    if (dow === "0,6" || dow === "6,0") return `weekends ${at}`;
-    if (/^[0-7]$/.test(dow)) return `${DAYS[Number(dow) % 7]} ${at}`;
+  // Its days, in words: "daily", "weekdays", "weekends", "Mondays and Thursdays"; null when a cron's are odder.
+  const days = dow === "*" ? "daily" : dow === "1-5" ? "weekdays" : dow === "0,6" || dow === "6,0" ? "weekends" : /^[0-7](,[0-7])*$/.test(dow || "") ? dow.split(",").map((d) => DAYS[Number(d) % 7]).join(", ").replace(/, (?=[^,]*$)/, " and ") : null;
+  const on = days && days !== "daily" ? ` on ${days}` : "";
+  // At its hours: "at 09:00", "at 09:00 and 17:00".
+  const at = /^\d+$/.test(min) && /^\d+(,\d+)*$/.test(hour || "") ? `at ${hour.split(",").map((h) => `${pad2(h)}:${pad2(min)}`).join(", ").replace(/, (?=[^,]*$)/, " and ")}` : null;
+  if (at && mon === "*") {
+    if (dom === "*" && days) return `${days} ${at}`;
+    const every = dom?.match(/^\*\/(\d+)$/)?.[1];
+    if (every && dow === "*") return `every ${every} days ${at}`;
+    if (/^\d+$/.test(dom) && dow === "*") return `monthly on the ${dom}${({ 1: "st", 2: "nd", 3: "rd", 21: "st", 22: "nd", 23: "rd", 31: "st" } as Record<string, string>)[dom] || "th"} ${at}`;
   }
-  if (/^\d+$/.test(min) && hour === "*" && dom === "*" && mon === "*" && dow === "*") return min === "0" ? "hourly" : `hourly, at :${pad2(min)}`;
-  const step = hour?.match(/^\*\/(\d+)$/)?.[1];
-  if (/^\d+$/.test(min) && step && dom === "*" && mon === "*" && dow === "*") return `every ${step} hours${min === "0" ? "" : `, at :${pad2(min)}`}`;
+  if (dom === "*" && mon === "*" && days) {
+    if (/^\d+$/.test(min) && hour === "*") return `${min === "0" ? "hourly" : `hourly, at :${pad2(min)}`}${on}`;
+    const step = hour?.match(/^\*\/(\d+)$/)?.[1];
+    if (/^\d+$/.test(min) && step) return `every ${step} hours${min === "0" ? "" : `, at :${pad2(min)}`}${on}`;
+    const mins = min?.match(/^\*\/(\d+)$/)?.[1];
+    if (mins && hour === "*") return `every ${mins} min${on}`;
+  }
   return `on the cron ${s.expr}`;
 }
 // How many times a day it runs, about: for the OK of an agent routine, which costs a model run each time.

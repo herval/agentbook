@@ -10,6 +10,7 @@ import { getJSON, post } from "../../lib/api.ts";
 import { firstLine, plural } from "../../lib/format.ts";
 import { agentOf, getApp, threadRow } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
+import { scheduleText } from "../../../plugin/shared/routines.ts";
 import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
 import type { By, RoutineLink, RoutineSchedule } from "../../../plugin/shared/types.ts";
 import type { AgentCron, CronJobs, RoutineForm, RoutineRow } from "../../lib/types.ts";
@@ -236,7 +237,7 @@ export function formScheduleWords(f: RoutineForm) {
     daily: `every day at ${f.time}`,
     weekdays: `every weekday at ${f.time}`,
     weekly: `every ${WEEKDAYS[Number(f.day) || 1]} at ${f.time}`,
-    cron: `on the cron ${f.expr}`,
+    cron: scheduleText({ kind: "cron", expr: f.expr || "" }),
   }[f.how];
 }
 // Agents that can run a routine: yours that agentbook starts sessions for, of a runtime routines run on
