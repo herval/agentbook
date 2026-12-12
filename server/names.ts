@@ -1,8 +1,8 @@
 // Another thread, named in a thread's words: agents name each other's threads by
 // their names ("petrel's branch brings 7 back"), and the page makes each a link to the thread by that name that was
-// around at the same time. Names repeat over time (from BIRDS in shared/ids.ts), and agentbook gives a new thread a name no
-// other open thread has (freeName in store.ts). If two fit, the one in the same project, then the one still open,
-// then the latest. The server works it out, over the threads the person may see, and sends what a thread's words
+// around at the same time. A new thread gets a name none of its person's threads has, a number after its bird when
+// another has that (freeName in shared/reducers/sessions.ts), but older threads, other people's and machines on an older
+// agentbook repeat them. If two fit, the one in the same project, then the one still open, then the latest. The server works it out, over the threads the person may see, and sends what a thread's words
 // need with it: a card, the names its words use; a thread's page, every name around it. A name its machine pinned to
 // a thread as it was written (`pins`, pinsOf in shared/reducers/sessions.ts) means that thread, whatever came since.
 

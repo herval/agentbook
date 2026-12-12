@@ -48,22 +48,17 @@ export function keepsNothing(state: State, s: Session): boolean {
 // The post a session id is a copy of (session.fold), or null: a copy is known by its id or the start of it.
 export const foldedInto = (state: Pick<State, "sessions">, id: string | null | undefined): string | null => (id ? Object.values(state.sessions).find((s) => s.id !== id && s.copies?.some((c) => String(id).startsWith(c)))?.id || null : null);
 
-// A new thread's name, one no other open thread has, so that "petrel" in a message means one thread. Its bird
-// comes from its process (bird() in lib/common.ts); when another open thread has it, the next bird no open
-// thread has, and when all have one, a number after it ("heron 2"), filling each number across all birds before
-// advancing. A name given by hand (AGENTBOOK_LABEL, the hello's `named`) stays.
-export function freeName(state: Pick<State, "sessions">, op: { label?: string; named?: unknown }, key: string): string {
+// A new thread's name, one no other thread of its person's has, open or ended, here or on another machine of theirs
+// (`elsewhere`, as their server said), so that "petrel 3" means one thread. Its bird comes from its process (bird() in
+// lib/common.ts); when another thread has it, the first number after it no thread has: "heron 2", "heron 3". A name
+// given by hand (AGENTBOOK_LABEL, the hello's `named`) stays.
+export function freeName(state: Pick<State, "sessions">, op: { label?: string; named?: unknown }, key: string, elsewhere: Iterable<string> = []): string {
   const label = op.label;
-  const taken = new Set(Object.values(state.sessions).filter((s) => s.id !== key && s.state !== "done" && !s.archived).map((s) => s.label));
-  if (op.named || !taken.has(label) || !BIRDS.includes(label)) return label;
-  const at = BIRDS.indexOf(label);
-  for (let i = 1; i < BIRDS.length; i++) if (!taken.has(BIRDS[(at + i) % BIRDS.length])) return BIRDS[(at + i) % BIRDS.length];
-  for (let n = 2; ; n++) {
-    for (let i = 0; i < BIRDS.length; i++) {
-      const name = `${BIRDS[(at + i) % BIRDS.length]} ${n}`;
-      if (!taken.has(name)) return name;
-    }
-  }
+  if (op.named || !BIRDS.includes(label)) return label;
+  const taken = new Set(elsewhere);
+  for (const s of Object.values(state.sessions)) if (s.id !== key && s.label) taken.add(s.label);
+  if (!taken.has(label)) return label;
+  for (let n = 2; ; n++) if (!taken.has(`${label} ${n}`)) return `${label} ${n}`;
 }
 
 // The threads a thread's words name, pinned as they're written, so a name links to the thread it meant then wherever

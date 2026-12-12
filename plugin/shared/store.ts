@@ -82,6 +82,9 @@ export interface StoreOptions {
   legacy?: boolean;
   acks?: boolean;
   moveCorrupt?: boolean;
+  // The names of its person's threads on their other machines, as their server last said: a new thread here takes
+  // none of them (freeName).
+  namesElsewhere?: () => Iterable<string>;
 }
 
 // A store: the state, its rows in a Storage (under `scope`), and the ops that change it. `filesDir` is where the
@@ -154,7 +157,7 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso)
 // The op that makes each record that belongs to a machine, and its field for the record's id: it says `machine` as
 // it's made (server/core/machines.ts stamps it).
 export const MADE: Record<string, [RecordKind, string]> = { "page.create": ["pages", "pid"], "task.add": ["tasks", "tid"], "note.create": ["notes", "nid"], "routine.write": ["routines", "rid"], "group.create": ["groups", "gid"], "workspace.add": ["workspaces", "wid"], "talk.create": ["talks", "tid"], "thread.guest": ["thread_guests", "gid"], "fpost.put": ["feed_posts", "fid"], "fsource.put": ["feed_sources", "sid"] };
-export function createStore({ storage = null, scope = "cli", file = null, was, filesDir = FILES_DIR, outbox = true, legacy = true, acks = false, moveCorrupt = false }: StoreOptions = {}) {
+export function createStore({ storage = null, scope = "cli", file = null, was, filesDir = FILES_DIR, outbox = true, legacy = true, acks = false, moveCorrupt = false, namesElsewhere = () => [] }: StoreOptions = {}) {
   const own = !storage && !file;
   storage = (storage || (file ? Storage.at(file, { moveCorrupt }) : Storage.open(HOME, { moveCorrupt }))).hold();
   if (was === undefined) was = own ? CLI_DB_BEFORE : null;
@@ -621,9 +624,9 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
     if (op.t === "message.add" && !op.mid) return { ...op, mid: uuidv7() };
     if (op.t === "question.ask" && !op.qid) return { ...op, qid: uuidv7() };
     if (op.t === "file.add" && !op.fid) return { ...op, fid: uuidv7() };
-    // A thread's name too: picked here (freeName), so agentbook-server's copy of this machine's threads, where
-    // which ones are open can differ for a moment, names it the same.
-    if (op.t === "session.hello" && op.label && !op.named) return { ...op, label: freeName(state, op, op.session_id || op.proc), named: true };
+    // A thread's name too: picked here (freeName), so agentbook-server's copy of this machine's threads, which
+    // doesn't know what this machine knew of its person's other machines, names it the same.
+    if (op.t === "session.hello" && op.label && !op.named) return { ...op, label: freeName(state, op, op.session_id || op.proc, namesElsewhere()), named: true };
     return op;
   };
   // The threads its words name, pinned to them as it's written (pinsOf), so each name stays a link to the thread it

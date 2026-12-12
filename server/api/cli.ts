@@ -410,6 +410,13 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     }
     // Vault (vault.ts): the names its agents may use, and keys handed to one command (`agentbook-cli vault run`), each
     // handout logged with the thread it's for. Never to a spoke (not in SPOKE_ASKS) or a cloud machine (vaultRefusal).
+    // The names of its person's threads on their other machines, open or ended: a new thread on this one takes none
+    // of them (freeName in shared/reducers/sessions.ts), so a name means one thread wherever it shows.
+    case "names/taken": {
+      const names = new Set<string>();
+      for (const other of relay.devices.values()) if (other !== D && ownerOf(other)?.id === o.id) for (const s of Object.values(other.store.state.sessions)) if (s.label) names.add(s.label);
+      return { names: [...names] };
+    }
     case "vault/list": {
       const why = vaultRefusal(D);
       return why ? { keys: [], why } : { keys: vault.names(o.id) };

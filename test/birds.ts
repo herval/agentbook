@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Thread bird names: pool integrity (BIRDS), uniform hashing (bird), and collision-free allocation (freeName).
+// Thread bird names: pool integrity (BIRDS), uniform hashing (bird), and names no other thread has (freeName).
 // Run: node test/birds.ts
 
 import { BIRDS } from "../plugin/shared/ids.ts";
@@ -45,27 +45,13 @@ const mk = (entries: Array<[string, string, Partial<Session>?]>): Pick<State, "s
 });
 
 check(freeName(mk([]), { label: "kestrel" }, "s1") === "kestrel", "free preferred bird is kept");
-check(freeName(mk([["s0", "kestrel"]]), { label: "kestrel" }, "s1") === BIRDS[(BIRDS.indexOf("kestrel") + 1) % BIRDS.length], "taken bird advances to the next free bird");
-check(freeName(mk([["s0", "kestrel", { state: "done" }], ["s2", "kestrel", { archived: true }]]), { label: "kestrel" }, "s1") === "kestrel", "done and archived threads do not block a bird name");
+check(freeName(mk([["s0", "kestrel"]]), { label: "kestrel" }, "s1") === "kestrel 2", "a bird another thread has gets a number, not another bird");
+check(freeName(mk([["s0", "kestrel", { state: "done" }], ["s2", "kestrel 2", { archived: true }]]), { label: "kestrel" }, "s1") === "kestrel 3", "ended and archived threads keep their names: a new thread doesn't take one");
+check(freeName(mk([["s0", "kestrel"], ["s3", "kestrel 3"]]), { label: "kestrel" }, "s1") === "kestrel 2", "the first number no thread has");
+check(freeName(mk([]), { label: "kestrel" }, "s1", ["kestrel", "kestrel 2"]) === "kestrel 3", "names its person's other machines have are taken too");
+check(freeName(mk([["s1", "kestrel"]]), { label: "kestrel" }, "s1") === "kestrel", "its own thread saying hello again doesn't take its name from itself");
 check(freeName(mk([["s0", "kestrel"]]), { label: "kestrel", named: true }, "s1") === "kestrel", "a hand-picked label stays even when taken");
-
-// All base birds taken, plus heron 2..5 taken: a thread preferring heron takes the next bird's `2`, not `heron 6`.
-const full = mk([
-  ...BIRDS.map((b, i): [string, string] => [`base-${i}`, b]),
-  ["h2", "heron 2"],
-  ["h3", "heron 3"],
-  ["h4", "heron 4"],
-  ["h5", "heron 5"],
-]);
-const nextAfterHeron = BIRDS[(BIRDS.indexOf("heron") + 1) % BIRDS.length];
-check(freeName(full, { label: "heron" }, "new-1") === `${nextAfterHeron} 2`, "numbered fallback fills `2` across other birds before bumping to higher numbers");
-
-// Once every bird has both base and `2`, it advances to `3` on the preferred bird.
-const fullTwo = mk([
-  ...BIRDS.map((b, i): [string, string] => [`base-${i}`, b]),
-  ...BIRDS.map((b, i): [string, string] => [`two-${i}`, `${b} 2`]),
-]);
-check(freeName(fullTwo, { label: "heron" }, "new-2") === "heron 3", "advances to `3` on the preferred bird once every bird has `2`");
+check(freeName(mk([["s0", "my thread"]]), { label: "my thread" }, "s1") === "my thread", "a label that isn't a bird stays as it is");
 
 // A thread's words name other threads by their birds, or by their whole names ("Claude firecrest"); each name is
 // pinned to the thread it meant as it's written, so a bird that comes back later, or another agent's, can't take it.

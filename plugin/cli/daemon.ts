@@ -119,8 +119,11 @@ export const isSessionRoute = (method, pathname) => SESSION_ROUTES.some((re) => 
 // `pages()`: with no page of its own, the pages it's linked to and the machines it isn't, for `status`.
 export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]), faults = null, page = () => null, unlink = null, takeKeys = null, pages = () => null }: { machine?: string; faults?: ReturnType<typeof stayUp> | null; page?: () => string | null; unlink?: ((name: string, sure?: boolean) => Promise<unknown>) | null; takeKeys?: ((name: string) => Promise<unknown>) | null; pages?: () => unknown } = {}) {
   const MACHINE = machine;
+  // The names of its person's threads on their other machines, as its server last said (learnNames): a new thread
+  // here takes none of them, nor any of this machine's (freeName).
+  const namesElsewhere = new Set<string>();
   // Its log keeps every op its server hasn't acknowledged, however old (uplink.ts).
-  const store = createStore({ acks: true, moveCorrupt: true });
+  const store = createStore({ acks: true, moveCorrupt: true, namesElsewhere: () => namesElsewhere });
   const { state } = store;
 
   // Private terminals (its person's setting, on their profile): only threads started in agentbook are on it. A
@@ -1665,6 +1668,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   });
 
   /* ---------- asking the server ---------- */
+
+  // The names its person's threads have on their other machines (namesElsewhere): asked once it's connected, then every
+  // two minutes. Not reached, it keeps what it knew.
+  async function learnNames() {
+    const r = await ask("POST", "/names/taken", {});
+    if (!Array.isArray(r?.names)) return;
+    namesElsewhere.clear();
+    for (const n of r.names) if (typeof n === "string") namesElsewhere.add(n);
+  }
+  setInterval(() => uplink && learnNames().catch(() => {}), 120e3).unref();
 
   // The server's answer to something only it knows (tasks, pages, the feed), or { error } when it can't be
   // reached: what agents write still goes up later, but what they read needs the server now.
@@ -5337,6 +5350,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       sweepFiles(Number(process.env.AGENTBOOK_FILE_SWEEP_MS || 60e3));
       // Groups' folders, as they stand on the server (a machine that was off missed what changed).
       syncGroups().catch((e) => log(`agentbook: groups: ${e.message}`));
+      learnNames().catch(() => {});
       terminals.wake();
       for (const r of runtimes) r.online?.();
     },

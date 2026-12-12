@@ -365,6 +365,10 @@ try {
   await local(B, "POST", "/api/procs/bob-box-1/post", { title: "SECRETB-title" });
   await local(B, "POST", "/api/procs/bob-box-1/questions", { title: "SECRETB-question" });
   await until(async () => (await stateOf(bob.get)).sessions?.some((s) => s.id === "b1"));
+  // A new thread on another machine of bob's takes no name his threads have: his spare is told laptop-bob's, and
+  // nobody else's (alice's kite, oscar's wren).
+  const taken = JSON.parse((await asSpare("/api/cli/ask/names/taken", {})).text);
+  check(taken.names?.includes("tern") && !taken.names.includes("kite") && !taken.names.includes("wren"), `bob's other machine learns his thread names, and only his (${JSON.stringify(taken)})`);
 
   // The machine applies its owner's title preference to an existing thread. Its feedback and the title on the hub agree.
   const bobTitlePref = async (enabled: boolean) => {

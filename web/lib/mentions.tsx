@@ -604,9 +604,9 @@ export function NamedRow({ x, here, q }: { x: MentionRow; here: string | null; q
 
 /* ---------- another thread, named in a message ---------- */
 // Agents name each other's threads by their names ("petrel's branch brings 7 back"). In a thread's messages, a
-// name is a link to the thread by that name that was around at the same time: names repeat over time (from
-// BIRDS in shared/ids.ts), and agentbook gives a new thread a name no other open thread has (freeName in store.ts). If two
-// fit, the one in the same project, then the one still open, then the latest.
+// name is a link to the thread by that name that was around at the same time: a new thread gets a name none of its
+// person's threads has ("heron 2", freeName in shared/reducers/sessions.ts), but older threads and other people's repeat
+// them. If two fit, the one in the same project, then the one still open, then the latest.
 // The server works out which (server/names.ts) and sends them with the thread: a card, the names its words use; a
 // thread's page, every name around it.
 
