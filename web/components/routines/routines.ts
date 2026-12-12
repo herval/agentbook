@@ -1,7 +1,7 @@
 // Routines: everything that runs on a schedule. One list: agentbook's routines
 // (data.routines), each linked to the agents, pages and threads it's for, and what the agents run on their own
-// schedules (claude.ai routines and loops, Codex automations, OpenClaw cron jobs), read from their drivers. Sorted,
-// not grouped: what waits for your OK, what's failing, then by its next run. Archived ones (removed, which archives
+// schedules (claude.ai routines and loops, Codex automations, OpenClaw cron jobs), read from their drivers, each once
+// however many machines list it. Sorted, not grouped: what waits for your OK, what's failing, then by its next run. Archived ones (removed, which archives
 // them) are only under Archived, to restore. What Routines, a routine's page, a page's Routines tab and the form
 // share: the rows' shape, the form's schedule, and the store that holds what's open.
 import { create } from "zustand";
@@ -135,18 +135,26 @@ function watchingWords(r: RoutineRow) {
 // The order rows go in: what needs your OK, what's failing, what's running, then by when it runs next.
 const rowRank = (x: RoutineListRow) => (x.waiting ? 0 : x.failing ? 1 : x.running ? 2 : x.off ? 5 : x.next ? 3 : 4);
 export const byRowRank = (a: RoutineListRow, b: RoutineListRow) => rowRank(a) - rowRank(b) || (a.next || "").localeCompare(b.next || "") || a.name.localeCompare(b.name);
-// Every row of the list, agentbook's and the agents' own, in one shape.
+// Every row of the list, agentbook's and the agents' own, in one shape. A claude.ai routine is its account's, not a
+// machine's: each machine's Claude lists it, with the same id, so it's one row (the first agent that lists it).
 export function routineRows(routines: RoutineRow[], ext: Record<string, AgentCron[]> | null): RoutineListRow[] {
   const mine = routines.filter((r) => !r.archived).map((r) => rowOfRoutine(r));
+  const accounts = new Set<string>();
   // Not OpenClaw's upkeep, nor one-offs that ran (its profile keeps those, folded).
   const theirs = Object.entries(ext || {}).flatMap(([agentId, list]) =>
     list
       .filter((x) => !x.builtin && !ranOnce(x))
+      .filter((x) => {
+        if (x.group !== "cloud") return true;
+        if (accounts.has(x.id)) return false;
+        accounts.add(x.id);
+        return true;
+      })
       .map((x): RoutineListRow => {
         // Where it lives: Claude Code's /loop, the Claude app (its Cowork tasks), or its runtime's own scheduler
         // (shared/runtimes.ts: "claude.ai", "Codex app").
         const kind = agentOf(agentId).kind;
-        const tag = x.group === "loop" ? "/loop" : x.place?.cowork ? "Claude app" : (isRuntimeId(kind) && RUNTIMES[kind].scheduler) || "";
+        const tag = x.group === "loop" ? "/loop" : x.place?.cowork ? `Claude app${x.place.device ? ` on ${x.place.device}` : ""}` : (isRuntimeId(kind) && RUNTIMES[kind].scheduler) || "";
         return {
           key: `ext:${agentId}:${x.id}`,
           href: routineLink(agentId, x),
