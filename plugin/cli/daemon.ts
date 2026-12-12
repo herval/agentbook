@@ -80,7 +80,7 @@ import { createTranscripts, describeTool } from "./transcript.ts";
 import { cleanUp, discard, listWip, wipDetail, wipDiff } from "./wip.ts";
 import { conversationOf, createStore, fileOf, foldedInto, helloLaunch, keepsNothing, PASSING_ERRORS, publicState, queued, CLI_HOME, HOME } from "../shared/store.ts";
 import { githubRepo, prOfUrl, prUrl } from "../shared/prs.ts";
-import { machineName } from "../shared/ids.ts";
+import { machineName, namesThread } from "../shared/ids.ts";
 import { going as workerGoing, goingOf as workersGoing, shown as shownWorkers } from "./workers.ts";
 import { localPicture, names, picture, postWords, readPicture, PICTURE_MAX, pictureOf } from "../shared/pictures.ts";
 import { profileError } from "../shared/agent-profile.ts";
@@ -2734,7 +2734,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const localThread = (want: unknown) => {
     const w = typeof want === "string" ? want.trim().slice(0, 300) : "";
     if (!w || state.sessions[w]) return w || null;
-    const named = Object.values(state.sessions).filter((s) => s.label === w);
+    const named = Object.values(state.sessions).filter((s) => namesThread(w, s.label, state.agents[s.agent]?.name));
     const open = named.filter((s) => s.state !== "done");
     return (open.length === 1 ? open[0] : named.length === 1 ? named[0] : null)?.id || w;
   };

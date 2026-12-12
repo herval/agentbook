@@ -1,5 +1,6 @@
 // A thread's guests: agents brought into it by @-ing them in its box.
 
+import { namesThread } from "../../plugin/shared/ids.ts";
 import crypto from "node:crypto";
 import { levelOf } from "../../plugin/shared/visibility.ts";
 import { workspacesOf } from "../feed.ts";
@@ -17,7 +18,7 @@ import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
 import type { AgentRef, Answer, Asker, PostRef, ReadAnswer, StepsAnswer } from "../core/types.ts";
-import { agentRef, isOwner, namedAgentRef, ownerOf, postRef, takesFolders, viewerName } from "../core/refs.ts";
+import { agentRef, isOwner, namedAgentRef, ownerOf, pingName, postRef, takesFolders, threadNameOf, viewerName } from "../core/refs.ts";
 import { fileForOthers } from "../policy.ts";
 import { postOr404, seesPost, sharedOf, threadPeople } from "../core/follows.ts";
 import { canStart, linkedHere, needsKeys, signingOf, steer } from "../core/commands.ts";
@@ -130,7 +131,7 @@ export function threadNewsFor(post: string) {
   for (const id of all) {
     const p = id !== post && postRef(id);
     if (!p) continue;
-    const who = `${p.s.label} (${p.agent?.name || "an agent"})`;
+    const who = threadNameOf(p);
     const guest = id !== all[0] && !talk;
     const got = talk ? sentTexts(talk, null) : null;
     for (const m of sinceJoined(joined[id], conversationOf(p.D.store.state, p.local))) {
@@ -145,7 +146,7 @@ export function threadNewsFor(post: string) {
       lines.push({
         at: m.at,
         text: m.ping
-          ? `${m.ping.from_label} pinged ${who}: ${quoted}`
+          ? `${pingName(m.ping)} pinged ${who}: ${quoted}`
           : m.from === "human"
             ? `${person} to ${who}: ${quoted}`
             : raw
@@ -171,22 +172,22 @@ export function threadNewsFor(post: string) {
 // `pinged`: the agent in the thread that brought it in with ab_ping; `named`, whether the person named it there.
 function guestBrief(p: PostRef, known, user, place, pinged: PostRef | null = null, named = true) {
   const person = user?.display_name || user?.username || "The person";
-  const brought = pinged ? `${pinged.s.label} (${pinged.agent?.name || "an agent"}) brought you into ${person}'s thread "${titleOf(p.s)}" on agentbook (${`${p.s.label}, ${p.agent?.name || "an agent"}`}), ${postLink(p.id)}${named ? `, where ${person} named you,` : ""} with a message for you` : null;
-  const name = `${p.s.label}, ${p.agent?.name || "an agent"}`;
+  const brought = pinged ? `${threadNameOf(pinged)} brought you into ${person}'s thread "${titleOf(p.s)}" on agentbook (${threadNameOf(p)}), ${postLink(p.id)}${named ? `, where ${person} named you,` : ""} with a message for you` : null;
+  const name = threadNameOf(p);
   const where = takesFolders(p.D, p.s.agent) && !p.s.cloud ? p.s.cwd || p.s.root : null;
-  const its = where ? `${p.s.label} works in ${where}${p.s.branch ? `, on branch ${p.s.branch}` : ""}${place.how === "same" ? "" : `, on ${p.D.name}`}` : null;
+  const its = where ? `${threadNameOf(p)} works in ${where}${p.s.branch ? `, on branch ${p.s.branch}` : ""}${place.how === "same" ? "" : `, on ${p.D.name}`}` : null;
   const works =
     place.how === "same"
-      ? `${its}, and so do you: read anything, change files only when ${person} asks you to, and don't commit, stash or reset there without asking ${person} first: it's ${p.s.label}'s work in progress, and ${person}'s yes is what makes it yours to change.`
+      ? `${its}, and so do you: read anything, change files only when ${person} asks you to, and don't commit, stash or reset there without asking ${person} first: it's ${threadNameOf(p)}'s work in progress, and ${person}'s yes is what makes it yours to change.`
       : place.how === "checkout"
-        ? `${its}. You work on ${known.D.name}, in ${place.root}: that machine's checkout of the same workspace, as it stands there. It can be on another branch, and has nothing ${p.s.label} hasn't pushed. Read anything, change files only when ${person} asks you to, and don't commit, stash or reset there without asking ${person} first: it's ${p.s.label}'s work in progress, and ${person}'s yes is what makes it yours to change.`
+        ? `${its}. You work on ${known.D.name}, in ${place.root}: that machine's checkout of the same workspace, as it stands there. It can be on another branch, and has nothing ${threadNameOf(p)} hasn't pushed. Read anything, change files only when ${person} asks you to, and don't commit, stash or reset there without asking ${person} first: it's ${threadNameOf(p)}'s work in progress, and ${person}'s yes is what makes it yours to change.`
         : place.how === "own"
           ? `${its ? `${its}. ` : ""}You work in a folder of this thread's own on ${known.D.name}, with nothing of ${person}'s in it: what's said in the thread is what you have to go on.`
           : `${its ? `${its}. ` : ""}You have no folder there, and can't read its files: what's said in the thread is what you have to go on.`;
   // Agents with agentbook's tools read the rest themselves; the others may have them (its plugin for OpenClaw, Hermes's).
   const rest = capsOf(known.a.kind).tools === "sure" ? "ab_thread_read has the rest of the thread, and the files handed over in it." : "If you have agentbook's tools, ab_thread_read has the rest of the thread, and the files handed over in it.";
   return [
-    `[${brought || `${person} brought you into their thread "${titleOf(p.s)}" on agentbook (${name}), ${postLink(p.id)}`}. You're a guest there: what you say shows in that thread. ${person}'s messages that @ you come to you; the rest go to ${p.s.label}, and you'll hear them with your next message.`,
+    `[${brought || `${person} brought you into their thread "${titleOf(p.s)}" on agentbook (${name}), ${postLink(p.id)}`}. You're a guest there: what you say shows in that thread. ${person}'s messages that @ you come to you; the rest go to ${threadNameOf(p)}, and you'll hear them with your next message.`,
     postForGroup(groupState({ messagesOf: p.id }), { ...p.s, id: p.id }, { person, filesOf: (m) => filesIn(p.D, m) }),
     `${works} ${rest}]`,
   ].join("\n");
@@ -198,10 +199,10 @@ export function joinable(req: Viewer, host, id: string) {
   if (!gp || !isOwner(req, gp.D)) return { status: 404, error: "No such thread of yours." };
   if (gp.id === host) return { status: 400, error: "A thread can't be its own guest." };
   const there = guestRecord(gp.id);
-  const hostName = (h) => (talkOf(h) ? `"${talkTitle(talkOf(h))}"` : postRef(h)?.s.label || "another thread");
-  if (there) return { status: 409, error: `${gp.s.label} is a guest in ${there.host === host ? "this thread" : hostName(there.host)} already${there.host === host ? "." : ": take it out of that one first."}` };
-  if (guestsOf(state, gp.id).some((x) => !x.removed)) return { status: 409, error: `${gp.s.label} has guests of its own: bring this thread into it instead, or take them out first.` };
-  if (!guestKind(gp.agent || {}) || gp.s.cloud) return { status: 400, error: `${gp.s.label} can't join a thread: only threads of ${GUEST_NAMES} agents can.` };
+  const hostName = (h) => (talkOf(h) ? `"${talkTitle(talkOf(h))}"` : threadNameOf(postRef(h), "another thread"));
+  if (there) return { status: 409, error: `${threadNameOf(gp)} is a guest in ${there.host === host ? "this thread" : hostName(there.host)} already${there.host === host ? "." : ": take it out of that one first."}` };
+  if (guestsOf(state, gp.id).some((x) => !x.removed)) return { status: 409, error: `${threadNameOf(gp)} has guests of its own: bring this thread into it instead, or take them out first.` };
+  if (!guestKind(gp.agent || {}) || gp.s.cloud) return { status: 400, error: `${threadNameOf(gp)} can't join a thread: only threads of ${GUEST_NAMES} agents can.` };
   return { gp };
 }
 // Its record as a guest of `host` from now on (the guest it was, if it was in it before), with the last message it has,
@@ -220,9 +221,9 @@ function joinBrief(p: PostRef, gp, user) {
   const where = takesFolders(p.D, p.s.agent) && !p.s.cloud ? p.s.cwd || p.s.root : null;
   const rest = capsOf(gp.agent?.kind).tools === "sure" ? "ab_thread_read has the rest of that thread, and the files handed over in it." : "If you have agentbook's tools, ab_thread_read has the rest of that thread, and the files handed over in it.";
   return [
-    `[${person} brought this thread into their thread "${titleOf(p.s)}" on agentbook (${p.s.label}, ${p.agent?.name || "an agent"}), ${postLink(p.id)}, as a guest: from now on, what you say shows in that thread too. ${person}'s messages there that @ you come to you; the rest go to ${p.s.label}, and you'll hear them with your next message.`,
+    `[${person} brought this thread into their thread "${titleOf(p.s)}" on agentbook (${threadNameOf(p)}), ${postLink(p.id)}, as a guest: from now on, what you say shows in that thread too. ${person}'s messages there that @ you come to you; the rest go to ${threadNameOf(p)}, and you'll hear them with your next message.`,
     postForGroup(groupState({ messagesOf: p.id }), { ...p.s, id: p.id }, { person, filesOf: (m) => filesIn(p.D, m) }),
-    `${where ? `${p.s.label} works in ${where}${p.s.branch ? `, on branch ${p.s.branch}` : ""}${gp.D === p.D ? "" : `, on ${p.D.name}`}. ` : ""}You go on as you were, where you were, with what you know: change nothing of ${p.s.label}'s unless ${person} asks you to. ${rest}]`,
+    `${where ? `${threadNameOf(p)} works in ${where}${p.s.branch ? `, on branch ${p.s.branch}` : ""}${gp.D === p.D ? "" : `, on ${p.D.name}`}. ` : ""}You go on as you were, where you were, with what you know: change nothing of ${threadNameOf(p)}'s unless ${person} asks you to. ${rest}]`,
   ].join("\n");
 }
 // A thread's guests as its page shows them: each one's thread, agent, label, how it's doing and what it's doing this
@@ -366,7 +367,7 @@ export async function threadReadFor(D: Device, o: User, me: Asker, b) {
   if (b.file) return threadFileFor(D, o, me, b.post, str(b.file, 300));
   const all = me.post ? together(me.post) : [];
   const want = b.thread ? str(b.thread, 300) : null;
-  const here = want ? all.find((x) => x === want || postRef(x)?.s.label === want) : all[0];
+  const here = want ? all.find((x) => x === want || namesThread(want, postRef(x)?.s.label, postRef(x)?.agent?.name)) : all[0];
   // A thread outside this conversation: one ab_search found.
   if (want && (!here || all.length < 2)) return foundThreadRead(D, o, me, b.post, want, b.at ? str(b.at, 300) : null);
   if (all.length < 2) return { error: "This thread isn't a guest in another and has no guests: ab_thread_read reads the conversation of a thread with guests, or a thread ab_search found.", status: 404 };
@@ -392,7 +393,7 @@ export async function threadReadFor(D: Device, o: User, me: Asker, b) {
         const files = filesIn(q.D, m);
         if (m.queued || (!m.text && !files.length)) continue;
         const raw = m.ping ? String(m.text || "").replace(PING_HEAD, "") : m.text;
-        const said = m.ping ? `${m.ping.from_label} -> ${q.s.label}` : m.from === "human" ? `${person || "the person"}${guest ? ` to ${q.s.label}` : ""}` : `${q.s.label}${guest ? ` (${q.agent?.name || "an agent"}, a guest)` : ""}`;
+        const said = m.ping ? `${pingName(m.ping)} -> ${threadNameOf(q)}` : m.from === "human" ? `${person || "the person"}${guest ? ` to ${threadNameOf(q)}` : ""}` : `${threadNameOf(q)}${guest ? " (a guest)" : ""}`;
         lines.push({ at: m.at, text: `  ${said}: ${saidWith(raw ? newsQuote(raw) : "", files)}`, files: files.length });
       }
     }
@@ -602,12 +603,12 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
     .map((id) => postRef(id))
     .filter((p): p is PostRef => !!p);
   const lower = to.toLowerCase();
-  const exact = peers.filter((p) => p.id === to || p.s.label === to || (p.s.label || "").toLowerCase() === lower);
+  const exact = peers.filter((p) => p.id === to || namesThread(to, p.s.label, p.agent?.name));
   let target: PostRef | null = exact.length === 1 ? exact[0] : null;
   if (!target && !exact.length) {
     const byAgent = peers.filter((p) => (p.agent?.name || "").toLowerCase() === lower);
     if (byAgent.length === 1) target = byAgent[0];
-    else if (byAgent.length > 1) return { error: `More than one ${to} is in this thread: name its thread instead (${byAgent.map((p) => p.s.label).join(", ")}).`, status: 400 };
+    else if (byAgent.length > 1) return { error: `More than one ${to} is in this thread: name its thread instead (${byAgent.map((p) => threadNameOf(p)).join(", ")}).`, status: 400 };
   }
   // One its person named here for context (`agent:<id>`), or any other agent of theirs by its id or name: its thread
   // here, or, not in it yet, the ping brings it in. Not into a thread of theirs with no agent of its own (a talk), where

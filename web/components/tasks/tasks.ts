@@ -2,7 +2,7 @@
 // done, what a task is on and who it's for, the filter bar's lens, and what ticking, sending, editing, moving,
 // sharing and deleting one does. The components beside this file draw them.
 import { create } from "zustand";
-import { agentName, hiddenAgent, seniority, startable, workspaces } from "../../lib/agents.ts";
+import { agentName, hiddenAgent, seniority, startable, threadName, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { listText } from "../../lib/format.ts";
 import { getDraft, setDraft } from "../../lib/hooks.ts";
@@ -258,7 +258,7 @@ export async function addTaskPerson(t: TaskRow | undefined, who: string, sure = 
   if (!sure && yours.length) {
     const names = yours
       .slice(0, 4)
-      .map((s) => s.label || s.title)
+      .map((s) => threadName(s))
       .join(", ");
     return setUi({ shareAsk: { task: t.id, user, text: `@${user} will see ${yours.length === 1 ? "your thread" : `${yours.length} of your threads`} on it from now on: ${names}${yours.length > 4 ? "…" : ""}, with their steps and changes.` } });
   }

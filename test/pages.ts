@@ -93,10 +93,10 @@ async function stop() {
   const ch = changesBetween({ title: "A", widgets: [a, t] }, { title: "A", widgets: [b] });
   check(ch.some((c) => c.id === "p95" && c.from === "412 ms" && c.to === "388 ms") && ch.some((c) => c.id === "slo" && c.kind === "removed"), "changes say how a number moved and which widgets went");
   const now = Date.parse("2026-10-10T12:00:00Z");
-  const page = { id: "reliability", title: "Reliability", about: "Prod health for the API", version: 3, url: "http://x/#/pages/reliability", canEdit: true, last: { at: "2026-10-09T15:00:00Z", by: "heron (Claude), in \"Build it\"", summary: "Refreshed latency" }, widgets: [{ id: "p95", title: "p95 latency", what: "a number, 412 ms" }, { id: "slo", title: "SLOs", what: "a table, 5 rows" }], others: [{ label: "kite", agent: "Claude", title: "Keep it fresh", working: true }] };
+  const page = { id: "reliability", title: "Reliability", about: "Prod health for the API", version: 3, url: "http://x/#/pages/reliability", canEdit: true, last: { at: "2026-10-09T15:00:00Z", by: "Claude heron, in \"Build it\"", summary: "Refreshed latency" }, widgets: [{ id: "p95", title: "p95 latency", what: "a number, 412 ms" }, { id: "slo", title: "SLOs", what: "a table, 5 rows" }], others: [{ label: "kite", agent: "Claude", title: "Keep it fresh", working: true }] };
   const told = contextText({ kind: "claude-code", agent: "Claude", label: "wren", person: "oscar", now, page, pages: [{ id: "reliability", title: "Reliability", version: 3 }, { id: "costs", title: "Costs", version: 1 }] });
   check(/oscar started this thread from the page "Reliability" \(reliability, http:\/\/x\/#\/pages\/reliability\), so "this" or "it" means the page/.test(told), "an agent is told the page its post was written from, and that it's what \"this\" means");
-  check(/v3, last changed 21 hours ago by heron \(Claude\), in "Build it": "Refreshed latency"/.test(told) && /keeps track of: "Prod health for the API"/.test(told) && /p95 \("p95 latency", a number, 412 ms\); slo \("SLOs", a table, 5 rows\)/.test(told), "and what's on it: its widgets, its last change, what it keeps track of");
+  check(/v3, last changed 21 hours ago by Claude heron, in "Build it": "Refreshed latency"/.test(told) && /keeps track of: "Prod health for the API"/.test(told) && /p95 \("p95 latency", a number, 412 ms\); slo \("SLOs", a table, 5 rows\)/.test(told), "and what's on it: its widgets, its last change, what it keeps track of");
   check(/Also open on it: Claude kite, "Keep it fresh", working now/.test(told), "and the other posts on it");
   check(/ab_page_write with page: "reliability" adds, changes, removes and reorders widgets/.test(told) && /oscar can see and restore/.test(told), "and what it can do with it");
   check(/Keep it one page: put what you have in the widgets that are there before you add one/.test(told) && !/more than reads well/.test(told), "and to keep it one page");
@@ -354,7 +354,7 @@ try {
   check(onFeed.find((x) => x.id === "sess-b")?.page === id && (await owner.get("/api/sessions/sess-b")).page === id, "a thread not started from a page that changed it says that page too, as the page counts it among its threads");
   await agent("box-9").post("/gone", { reason: "Ended" });
   const kiteRead = await kite.get(`/pages/${id}`);
-  check(kiteRead.versions?.[0]?.v === kiteRead.version && kiteRead.versions.length === kiteRead.version && kiteRead.versions[0].by === "@alice, by hand" && kiteRead.versions.some((v) => v.by === 'osprey (Claude), in "New thread"' && v.summary === "Refreshed latency"), "ab_page_read says who made its latest versions, and what they changed");
+  check(kiteRead.versions?.[0]?.v === kiteRead.version && kiteRead.versions.length === kiteRead.version && kiteRead.versions[0].by === "@alice, by hand" && kiteRead.versions.some((v) => v.by === 'Claude osprey, in "New thread"' && v.summary === "Refreshed latency"), "ab_page_read says who made its latest versions, and what they changed");
   await kite.post("/gone", { reason: "Ended" });
   const written = await owner.post("/api/sessions/sess-page/messages", { text: "And add an error budget" });
   await req("POST", "/api/hello", { body: { proc: "box-4", label: "kite", agent: "Claude", session_id: "sess-page", cwd: project } });

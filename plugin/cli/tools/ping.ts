@@ -7,7 +7,7 @@ export default tool({
   inputSchema: {
     type: "object",
     properties: {
-      to: { type: "string", description: "Which peer in this thread to ping: its thread name (e.g. 'ibis 3'), thread id, or agent name if unique in the thread; or another agent of your person's, as 'agent:<id>' or by its name when only one of theirs has it, which brings it in." },
+      to: { type: "string", description: "Which peer in this thread to ping: its thread name (e.g. 'Claude ibis 3', or 'ibis 3'), thread id, or agent name if unique in the thread; or another agent of your person's, as 'agent:<id>' or by its name when only one of theirs has it, which brings it in." },
       text: { type: "string", description: "What to ask or tell that peer." },
     },
     required: ["to", "text"],

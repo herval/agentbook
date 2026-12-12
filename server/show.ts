@@ -4,6 +4,7 @@
 import { effective } from "../plugin/shared/store.ts";
 import type { Agent, Iso, Question, Session, Task } from "../plugin/shared/types.ts";
 import type { GoingItem } from "./relay.ts";
+import { wholeName } from "../plugin/shared/ids.ts";
 
 // A thread as ab_show reads it: a store's, or a row of the page's view, which says how it stands (`effective`), why
 // its turn ended needing its person (`asking`), what it has going between its turns (`going`), and `mine: false` for
@@ -48,7 +49,8 @@ export function renderText(state: ShowState, me: string | null = null, going: (s
   for (const q of state.questions) if (!q.answered) open[q.post] = (open[q.post] || 0) + 1;
   const lines = [`agentbook  ${new Date().toLocaleString()}`];
   const mine = me && state.sessions[me];
-  if (mine) lines.push(`You are ${mine.label}, a session of ${state.agents[mine.agent]?.name || mine.agent}: "${title(mine)}"`);
+  const named = (s: ShownThread & { agent?: string }) => wholeName(s.label, state.agents[s.agent]?.name);
+  if (mine) lines.push(`You are ${named(mine) || "a session"}, a session of ${state.agents[mine.agent]?.name || mine.agent}: "${title(mine)}"`);
   lines.push("");
 
   const asks = state.questions.filter((q) => !q.answered);
@@ -59,9 +61,9 @@ export function renderText(state: ShowState, me: string | null = null, going: (s
   for (const q of asks) {
     const s = state.sessions[q.post];
     const opts = q.options?.length ? `  [${q.options.map((o) => o.label).join(" | ")}]` : "";
-    lines.push(`  ${q.id}  ${q.kind.padEnd(10)} ${(s?.label || "").padEnd(10)} ${q.title}${opts}`);
+    lines.push(`  ${q.id}  ${q.kind.padEnd(10)} ${(s ? named(s) : "").padEnd(16)} ${q.title}${opts}`);
   }
-  for (const s of asking) lines.push(`  ${"thread".padEnd(7)}  ${s.asking.kind.padEnd(10)} ${s.label.padEnd(10)} ${s.asking.line}`);
+  for (const s of asking) lines.push(`  ${"thread".padEnd(7)}  ${s.asking.kind.padEnd(10)} ${named(s).padEnd(16)} ${s.asking.line}`);
   lines.push("");
 
   // The page's word for it when it came from the feed (publicState: a turn that ended needs you or blocked too).
@@ -82,8 +84,8 @@ export function renderText(state: ShowState, me: string | null = null, going: (s
     const work = s.asleep ? null : going(s);
     const eff = effOf(s);
     const stage = s.finished && (eff === "idle" || eff === "done") ? "done" : eff === "done" ? "idle" : eff;
-    lines.push(`  ${s.label.padEnd(10)} ${stage.padEnd(8)} ${title(s).slice(0, 60).padEnd(60)} ${where}  (${ago(s.updated)})`);
-    if (work?.length) lines.push(`  ${"".padEnd(19)} now, in the background: ${work.map((w) => w.title).join("; ").slice(0, 90)}`);
+    lines.push(`  ${named(s).padEnd(16)} ${stage.padEnd(8)} ${title(s).slice(0, 60).padEnd(60)} ${where}  (${ago(s.updated)})`);
+    if (work?.length) lines.push(`  ${"".padEnd(25)} now, in the background: ${work.map((w) => w.title).join("; ").slice(0, 90)}`);
     else if (s.asking) lines.push(`  ${"".padEnd(19)} ended its turn ${s.asking.kind === "blocked" ? "blocked" : "needing you"}: ${s.asking.line.slice(0, 90)}`);
     else if (s.doing) lines.push(`  ${"".padEnd(19)} now: ${s.doing.slice(0, 90)}`);
   }

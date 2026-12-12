@@ -4,7 +4,7 @@
 // row opens its card when the conversation shows it, else the subthread's page: a thread of its own opens its page, a
 // subagent, a command or a process its page under its parent (SubPage).
 import { useMemo, useState } from "react";
-import { waits } from "../../lib/agents.ts";
+import { threadLabelled, threadName, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, clock, hueVars, plural } from "../../lib/format.ts";
 import { agentOf, threadRow, useApp, type AppState } from "../../lib/store.ts";
@@ -91,13 +91,13 @@ export function SubStop({ parent, x, big = false }: { parent: Thread; x: Sub; bi
 // turn that's running to end.
 export async function bringBack(side: Thread, to: string, b?: HTMLButtonElement) {
   if (!side?.reply) return;
-  const text = `From my side thread ${side.label}${side.title && side.title !== side.label ? ` ("${side.title}")` : ""}, which went on from this conversation:\n\n${side.reply.text}`.slice(0, 12000);
+  const text = `From my side thread ${threadName(side)}${side.title && side.title !== side.label ? ` ("${side.title}")` : ""}, which went on from this conversation:\n\n${side.reply.text}`.slice(0, 12000);
   if (b) b.disabled = true;
   const t = threadRow(to) as ThreadX;
   const r = await sayToThread(to, text, { queue: !!t && !!(t.busy || t.going?.length) && t.state !== "done" && !t.asleep && t.rt?.kind !== "cloud" && !t.rt?.remote, toastIt: false });
   if (b) b.disabled = false;
   if (!r.ok) return;
-  toast(r.data.queued ? waits(r.data, "it gets the reply") : `Sent ${side.label}'s reply to ${threadRow(to)?.label || "this thread"}.`);
+  toast(r.data.queued ? waits(r.data, "it gets the reply") : `Sent ${threadName(side)}'s reply to ${threadLabelled(threadRow(to)) || "this thread"}.`);
 }
 export function BringBack({ parent, x }: { parent: Thread; x: Sub }) {
   if (!x.can.back || !x.thread || !sideOk(parent)) return null;

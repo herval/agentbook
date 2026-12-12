@@ -210,7 +210,7 @@ try {
   check(brought.status === 200 && brought.hop === 1 && brought.guest && /brought it in as a guest/.test(brought.text), "the ping brings the named agent in as a guest", JSON.stringify(brought));
   const calls = fs.readFileSync(path.join(FAKE, "calls.jsonl"), "utf8");
   const pingedStart = calls.trim().split("\n").map((l) => JSON.parse(l)).filter((c) => JSON.stringify(c).includes("hi from barbet"));
-  check(pingedStart.length === 1 && /Peer message from barbet/.test(JSON.stringify(pingedStart[0])) && JSON.stringify(pingedStart[0]).includes("barbet (Claude Two) brought you into"), "it's told the ping, under the peer header, and who brought it in", calls.slice(-1500));
+  check(pingedStart.length === 1 && /Peer message from Claude Two barbet/.test(JSON.stringify(pingedStart[0])) && JSON.stringify(pingedStart[0]).includes("Claude Two barbet brought you into"), "it's told the ping, under the peer header, and who brought it in", calls.slice(-1500));
   check(String(pingedStart[0]?.args?.[0] || "").startsWith(`${said}\n\n`), "it starts with what the person wrote that named it, so the ping isn't shown as theirs", JSON.stringify(pingedStart[0]).slice(0, 300));
   const soloDetail = await owner.get("/api/sessions/sess-solo");
   check(soloDetail.guests?.length === 1, "the thread lists it as its guest", JSON.stringify(soloDetail.guests));
@@ -232,7 +232,7 @@ try {
   check(byName.status === 200 && byName.hop === 1 && byName.guest && /last wrote here/.test(byName.text) && !/named it here/.test(byName.text), "a ping by name brings in an agent of theirs nobody named", JSON.stringify(byName));
   const unnamedStart = fs.readFileSync(path.join(FAKE, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((c) => JSON.stringify(c).includes("second opinion on the schema, please"));
   const startSaid = JSON.stringify(unnamedStart[0] || {});
-  check(unnamedStart.length === 1 && String(unnamedStart[0]?.args?.[0] || "").startsWith(`${asked}\n\n`) && /Peer message from heron/.test(startSaid) && !/where owner named you/.test(startSaid), "it starts with what the person last wrote, told the ping, and not that they named it", startSaid.slice(0, 600));
+  check(unnamedStart.length === 1 && String(unnamedStart[0]?.args?.[0] || "").startsWith(`${asked}\n\n`) && /Peer message from Claude Two heron/.test(startSaid) && !/where owner named you/.test(startSaid), "it starts with what the person last wrote, told the ping, and not that they named it", startSaid.slice(0, 600));
   check(((await owner.get("/api/sessions/sess-solo2")).guests || []).length === 1, "and the thread lists it as its guest");
 
   // Talk (a thread of the person's own) with two guests.

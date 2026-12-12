@@ -3,7 +3,7 @@
 // GitHub, again when the sidebar's summary of it says something changed.
 import { Fragment, useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { machineInfo, many, waits } from "../../lib/agents.ts";
+import { machineInfo, many, threadName, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, agoText, plural, webUrl } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
@@ -102,7 +102,7 @@ export function PullPage({ x }: { x: Wip }) {
   // Fix the checks, Address the review, Rebase from main, Merge it: to the thread going on it, or a new thread.
   const ask = (k: string, icon: IconName, text: string, why: string, on = true, off = "") =>
     !open || !mine ? null : (
-      <AskButton title={!on ? off : going ? `Asks ${going.label} to ${why}` : `Starts a thread that ${why.replace(/^(\w+)/, "$1s")}`} icon={icon} on={on && !!(going || where)} run={() => askWip(x, PR_ASK[k](prAt(x)))}>
+      <AskButton title={!on ? off : going ? `Asks ${threadName(going)} to ${why}` : `Starts a thread that ${why.replace(/^(\w+)/, "$1s")}`} icon={icon} on={on && !!(going || where)} run={() => askWip(x, PR_ASK[k](prAt(x)))}>
         {text}
       </AskButton>
     );
@@ -124,7 +124,7 @@ export function PullPage({ x }: { x: Wip }) {
     : !cleaning
       ? {
           act: (
-            <button className="btn btn--line" type="button" disabled={!!busyOn.length} title={busyOn.length ? `Not while ${busyOn[0].label} is working on it` : `It's ${p.state}: removes ${l.worktree ? "its worktree and " : ""}its branch${lost ? `, throwing away ${lost}` : ""}. git keeps its last commit a while.`} onClick={() => setCleaning(x.id)}>
+            <button className="btn btn--line" type="button" disabled={!!busyOn.length} title={busyOn.length ? `Not while ${threadName(busyOn[0])} is working on it` : `It's ${p.state}: removes ${l.worktree ? "its worktree and " : ""}its branch${lost ? `, throwing away ${lost}` : ""}. git keeps its last commit a while.`} onClick={() => setCleaning(x.id)}>
               <Icon name={lost ? "x" : "archive"} />
               {lost ? "Discard its branch" : "Clean up its branch"}
             </button>

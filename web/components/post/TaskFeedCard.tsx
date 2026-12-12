@@ -3,7 +3,7 @@
 // the latest change and who made it; under the title, its body, what it ships, its threads (each keeps its own card
 // too) and what happened to it, newest at the bottom. Compact, it's one row (TaskRowLine).
 import { useState, type ReactNode } from "react";
-import { agentName, workspaces } from "../../lib/agents.ts";
+import { agentName, threadLabelled, threadName, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, agoText, hueVars } from "../../lib/format.ts";
 import { agentHref, taskHref, threadHref } from "../../lib/route.ts";
@@ -37,7 +37,7 @@ const prRef = (url?: string, text?: string) => (url?.match(/\/pull\/(\d+)/) ? `#
 const personWho = (u: string | null | undefined): Who => ({ name: !u || u === me() ? "You" : `@${u}`, user: u || null });
 const threadWho = (id: string | null | undefined): Who => {
   const s = id ? sessionById(id) : null;
-  return { name: s?.label || agentName(s?.agent) || "An agent", thread: s || null };
+  return { name: threadLabelled(s) || "An agent", thread: s || null };
 };
 
 export function saysOf(t: TaskRow, c: TaskChange): Said {
@@ -267,7 +267,7 @@ export function TaskFeedCard({ task: t }: { task: TaskRow }) {
             {ws ? <WsChip w={ws} /> : null}
             {thread ? (
               <a className="chip" href={threadHref(thread.id)}>
-                {thread.label}
+                {threadName(thread)}
               </a>
             ) : null}
             {taskMine(t) ? null : <span>@{t.owner_name}'s</span>}

@@ -4,7 +4,7 @@
 import type React from "react";
 import { create } from "zustand";
 import type { By } from "../../../plugin/shared/types.ts";
-import { agentName } from "../../lib/agents.ts";
+import { agentName, threadLabelled } from "../../lib/agents.ts";
 import { getJSON, loader, post } from "../../lib/api.ts";
 import { ago } from "../../lib/format.ts";
 import { allRows, getApp, takeRows, threadRow } from "../../lib/store.ts";
@@ -29,7 +29,7 @@ export const groupThreads = (g: { id: string }, rows: Thread[] = allRows()) => r
 // Who did something in a group, in words: a thread (by its name), a person, or this machine.
 export function groupBy(by: By | null | undefined): string {
   if (!by) return "someone";
-  if (by.post) return threadRow(by.post)?.label || agentName(by.agent) || "a thread";
+  if (by.post) return threadLabelled(threadRow(by.post)) || agentName(by.agent) || "a thread";
   if (by.user) return by.user === getApp().me?.username ? "you" : `@${by.user}`;
   if (by.machine) return `something on ${by.machine}`;
   return agentName(by.agent) || "someone";

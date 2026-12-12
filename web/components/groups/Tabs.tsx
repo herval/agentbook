@@ -16,6 +16,7 @@ import { PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { groupMine, groupPeople, groupThreads, loadGroup, useGroupUi } from "./groups.ts";
 import { AskedElsewhere, saidAsked } from "../people/AskedElsewhere.tsx";
+import { threadName } from "../../lib/agents.ts";
 
 // Putting someone in it. Your private threads in it show to them from then on, so agentbook says which first.
 async function addGroupPerson(g: GroupRow, user: string, sure = false) {
@@ -27,7 +28,7 @@ async function addGroupPerson(g: GroupRow, user: string, sure = false) {
   if (!sure && yours.length) {
     const names = yours
       .slice(0, 4)
-      .map((s) => s.label || s.title)
+      .map((s) => threadName(s))
       .join(", ");
     return void useGroupUi.setState({ ask: { group: g.id, user, text: `@${user} will see ${yours.length === 1 ? "your thread" : `${yours.length} of your threads`} in it from now on: ${names}${yours.length > 4 ? "…" : ""}, with their steps and changes.` } });
   }
@@ -56,7 +57,7 @@ export function GroupMembers({ g }: { g: GroupRow }) {
   const threadsOf = (u: string) => ts.filter((s) => (u === me ? s.mine !== false : s.owner === u));
   const threadsLine = (u: string) => {
     const theirs = threadsOf(u);
-    return theirs.length ? `${plural(theirs.length, "thread")} here: ${theirs.map((s) => s.label).join(", ")}.` : "No threads here yet.";
+    return theirs.length ? `${plural(theirs.length, "thread")} here: ${theirs.map((s) => threadName(s)).join(", ")}.` : "No threads here yet.";
   };
   const owner = g.owner || "?";
   const ownerRow = mine ? (

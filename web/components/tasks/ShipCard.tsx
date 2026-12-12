@@ -3,7 +3,7 @@
 // (what each of them changes); and what happened to them, for its History (setStory).
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { create } from "zustand";
-import { ordinal, onGitHub, workspaces } from "../../lib/agents.ts";
+import { onGitHub, ordinal, threadName, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, plural, webUrl } from "../../lib/format.ts";
 import { go } from "../../lib/route.ts";
@@ -115,8 +115,8 @@ function SetPartRow({ x, p, n = 0, wait = "" }: { x: TaskShip; p: ShipPart; n?: 
         {wait ? <span className="wp-wait">{wait}</span> : null}
         {st.why ? <span className={`wl-why${st.tone ? ` is-${st.tone}` : ""}`}>{st.why}</span> : null}
         {p.via ? (
-          <span className="wp-via" title={`On it because ${p.via.label} works on it`}>
-            with {p.via.label}
+          <span className="wp-via" title={`On it because ${threadName(p.via)} works on it`}>
+            with {threadName(p.via)}
           </span>
         ) : null}
       </span>
@@ -367,7 +367,7 @@ function SetStep({ x, w, st }: { x: TaskShip; w: Wip; st: WipSt }) {
     setBusy(true);
     if (going) {
       const r = await post(`/api/sessions/${encodeURIComponent(going.id)}/messages`, { text: prompt, files: [] });
-      if (r.ok) toast(`Sent to ${going.label}.`);
+      if (r.ok) toast(`Sent to ${threadName(going)}.`);
     } else {
       const r = await (w.kind === "pr" ? prLaunch(w, prompt, { task: task.text }) : wipLaunch(w, prompt, { task: task.text }));
       const lid = (r.data as { lid?: string } | undefined)?.lid;
@@ -376,7 +376,7 @@ function SetStep({ x, w, st }: { x: TaskShip; w: Wip; st: WipSt }) {
     setBusy(false);
   };
   return (
-    <button className="btn btn--line btn--sm" type="button" disabled={busy} title={going ? `Asks ${going.label} to ${what}` : `Starts a thread on the task that does: ${what}`} onClick={() => void ask()}>
+    <button className="btn btn--line btn--sm" type="button" disabled={busy} title={going ? `Asks ${threadName(going)} to ${what}` : `Starts a thread on the task that does: ${what}`} onClick={() => void ask()}>
       <Icon name={ico} />
       {text}
     </button>

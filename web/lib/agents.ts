@@ -40,12 +40,18 @@ export const whereWords = (id) => {
   const w = agentWhere(id);
   return w.via ? `${w.machine} via ${w.via}` : w.machine;
 };
-// A thread by its agent's name and its own, "Claude firecrest" (the machine goes apart, as a pill); its agent's
-// alone when it has no name of its own.
-export const threadName = (s: { agent?: string | null; label?: string | null }) => {
+// A thread by its agent's name and its own, "Claude firecrest" (the machine goes apart, as a pill), wherever the page
+// names a thread: never its bird alone. Its agent's alone when it has no name of its own; a thread of yours (`talk`),
+// with no agent, by its own.
+export const threadName = (s: { agent?: string | null; label?: string | null; talk?: unknown }) => {
+  if (s.talk) return s.label || "";
   const name = agentOf(s.agent).name;
   return s.label && s.label !== name ? `${name} ${s.label}` : name;
 };
+// Who pinged, by its thread's whole name: "Claude rook" (a ping says its sender's agent, `from_agent`, and bird).
+export const pingFrom = (p: { from_label?: string | null; from_agent?: string | null }) => (p.from_agent && p.from_label && p.from_label !== p.from_agent ? `${p.from_agent} ${p.from_label}` : p.from_label || p.from_agent || "An agent");
+// The same for a thread the page may not have: "" then, for the caller's own word ("it", "another thread").
+export const threadLabelled = (s: { agent?: string | null; label?: string | null; talk?: unknown } | null | undefined) => (s && (s.label || s.agent) ? threadName(s) : "");
 // A thread that runs in a cloud, not on a machine of yours: its Cloud pill says where.
 export const inCloud = (s: { cloud?: string | null; rt?: { kind?: string; remote?: unknown } | null }) => !!s.cloud || s.rt?.kind === "cloud" || !!s.rt?.remote;
 // Agents by name, so each agent's machines sit together, this machine's first.

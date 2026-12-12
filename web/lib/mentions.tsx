@@ -101,10 +101,13 @@ export function contactsRe(): RegExp | null {
 }
 
 // How a thread or an agent reads on a context chip.
-export const threadChipText = (t: Thread): string => (t.label && t.title && t.title !== t.label ? `${t.label} · ${t.title}` : t.title || t.label || t.id);
+export const threadChipText = (t: Thread): string => {
+  const name = t.label ? threadName(t) : "";
+  return name && t.title && t.title !== t.label ? `${name} · ${t.title}` : t.title || name || t.id;
+};
 export const threadChipTip = (t: Thread): string => {
   if (t.talk) return `The thread ${t.title || t.id}`;
-  const who = [t.label, t.agent ? agentName(t.agent) || t.agent : ""].filter(Boolean).join(" · ");
+  const who = t.agent ? agentName(t.agent, t.label) || t.agent : t.label || "";
   return `The thread ${who ? `${who}: ` : ""}${t.title || t.id}`;
 };
 export const agentChipText = (a: AgentRow): string => {
@@ -268,7 +271,7 @@ export const plainMentions = (text: string | null | undefined) =>
     .replace(NOTE_MENTION, (m: string, pre: string, id: string) => (noteNamed(id) ? pre + noteNamed(id).title : m))
     .replace(THREAD_MENTION, (m: string, pre: string, id: string) => {
       const t = threadNamed(id);
-      return t ? pre + (t.label || t.title || t.id) : m;
+      return t ? pre + ((t.label && threadName(t)) || t.title || t.id) : m;
     })
     .replace(AGENT_MENTION, (m: string, pre: string, id: string) => (agentNamed(id) ? pre + agentNamed(id).name : m));
 
@@ -483,8 +486,9 @@ export function NamedRow({ x, here, q }: { x: MentionRow; here: string | null; q
     );
   }
   if (thread) {
-    const title = thread.title || thread.label || thread.id;
-    const sub = [thread.label && thread.label !== title ? thread.label : "", thread.talk ? "Your thread" : agentOf(thread.agent).name, threadStanding(thread), thread.branch || ""].filter(Boolean).join(" · ");
+    const name = thread.talk ? "Your thread" : threadName(thread);
+    const title = thread.title || (thread.talk ? thread.label : name) || thread.id;
+    const sub = [title === name ? "" : name, threadStanding(thread), thread.branch || ""].filter(Boolean).join(" · ");
     return (
       <>
         {thread.agent ? (

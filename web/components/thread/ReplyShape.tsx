@@ -27,6 +27,7 @@ import { AheadLine, CardsBlock, ChoicesBar, CompareBlock, DraftCard, GoBtn, Hand
 import type { ReplyCx } from "./reply-made.tsx";
 import { markQuickSent, pickTodo, quickSentNow, toggleMsgOpen, toggleOpenKey, useMsgOpen, useQuickSent, useReply, useReplyPicks } from "./reply-state.ts";
 import { sayToThread } from "./send.ts";
+import { threadLabelled } from "../../lib/agents.ts";
 
 export const VERDICT_WORD: Record<string, string> = { done: "Done", found: "Found it", needs_you: "Needs you", partly: "Partly", blocked: "Blocked", nothing: "Nothing found" };
 export const hasShape = (m: Message) => m.from !== "human" && !!m.shape && Object.keys(m.shape).length > 0;
@@ -162,7 +163,7 @@ function YoursBlock({ cx, yours, footer }: { cx: ReplyCx; yours: TaskRow[]; foot
   const key = (x: TaskRow) => `todo:${x.id}`;
   const answers = (x: TaskRow) =>
     cx.gone(key(x)) ? (
-      <AheadLine what={`Told ${s.label || "it"}`} />
+      <AheadLine what={`Told ${threadLabelled(s) || "it"}`} />
     ) : cx.batch ? (
       x.answers.map((a, k) => (
         <button className={`btn ${chosen[x.id] === k ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={chosen[x.id] === k} key={k} onClick={() => pickTodo(m.id, x.id, k)}>

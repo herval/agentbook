@@ -171,7 +171,7 @@ try {
 
   // ---------- what the agent reads and is told ----------
   const read = await guest.get("/thread");
-  check(/^oscar's thread "Why did signups drop Tuesday\?"/.test(read.text || "") && /oscar: "note to self/.test(read.text) && /wren \(Claude\): "The 14:02 deploy/.test(read.text), "ab_thread_read reads your thread, who said what");
+  check(/^oscar's thread "Why did signups drop Tuesday\?"/.test(read.text || "") && /oscar: "note to self/.test(read.text) && /Claude wren: "The 14:02 deploy/.test(read.text), "ab_thread_read reads your thread, who said what");
   check(/You're in oscar's own thread "Why did signups drop Tuesday\?"/.test((await guest.get("/context")).text || ""), "its context says whose thread it's in");
 
   // ---------- a thread that's running joins as it is ----------
@@ -196,7 +196,7 @@ try {
   check(there && said2.length === 1 && there.records[`thread:${two.id}`].guests?.[0]?.id === "sess-api", "what it says from then on shows there, not what it said before");
   check(keys(await owner.get("/api/q/feed?filter=all&n=100")).includes("thread:sess-api"), "and it keeps its own card in the feed");
   const heronRead = (await heron.get("/thread")).text || "";
-  check(/heron \(Claude\): "GET \/signups, a count per day\."/.test(heronRead) && !/Built it: GET/.test(heronRead), "ab_thread_read has the thread from when it joined");
+  check(/Claude heron: "GET \/signups, a count per day\."/.test(heronRead) && !/Built it: GET/.test(heronRead), "ab_thread_read has the thread from when it joined");
   check((await owner.post(`/api/talks/${tid}/send`, { mid: made.mid, join: "sess-api" })).status === 409, "it doesn't join a second thread while it's in one");
   const more = await owner.post(`/api/talks/${two.id}/messages`, { text: "and per week?" });
   check((await owner.post(`/api/talks/${two.id}/send`, { mid: more.mid, thread: "sess-api" })).status === 200 && /^and per week\?/.test(await taken(heron)), "your next message there reaches it as any guest's does");

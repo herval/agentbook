@@ -6,7 +6,7 @@
 // it, are in its head, as on its card.
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { agentName, appName, drivenBy, fromNow, kindCaps, postOwner, routineWhen, runtimeOfRow, tildeOn } from "../../lib/agents.ts";
+import { agentName, appName, drivenBy, fromNow, kindCaps, postOwner, routineWhen, runtimeOfRow, threadName, tildeOn } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agoText, dayTime, model, plural, tokens } from "../../lib/format.ts";
 import { agentHref, routineHref } from "../../lib/route.ts";
@@ -178,7 +178,7 @@ export function FromRow({ s, brief = false }: { s: Thread; brief?: boolean }) {
         <dt>Started from</dt>
         <dd>
           <a href={`#/threads/${encodeURIComponent(f.id)}`} title={f.title || ""}>
-            {f.label}
+            {threadName(f)}
           </a>
         </dd>
       </>
@@ -187,8 +187,8 @@ export function FromRow({ s, brief = false }: { s: Thread; brief?: boolean }) {
   const rows: MenuRow[] = allRows()
     .filter((r) => r.id !== s.id && !mine.has(r.id) && !r.talk && (!r.archived || r.id === f?.id))
     .sort((a, b) => (b.updated || b.started || "").localeCompare(a.updated || a.started || ""))
-    .map((r) => ({ value: r.id, text: r.title || r.label, find: `${r.label} ${r.title || ""}`, face: <Avatar agent={r.agent} size="av--xs" />, note: r.label, on: r.id === f?.id }));
-  if (f && !rows.some((r) => r.on)) rows.unshift({ value: f.id, text: f.title || f.label, face: <Avatar agent={f.agent} size="av--xs" />, note: f.label, on: true });
+    .map((r) => ({ value: r.id, text: r.title || threadName(r), find: `${threadName(r)} ${r.title || ""}`, face: <Avatar agent={r.agent} size="av--xs" />, note: threadName(r), on: r.id === f?.id }));
+  if (f && !rows.some((r) => r.on)) rows.unshift({ value: f.id, text: f.title || threadName(f), face: <Avatar agent={f.agent} size="av--xs" />, note: threadName(f), on: true });
   if (!rows.length) return null;
   const face = f ? <span className="opt-v">{f.label}</span> : <span className="opt-v muted">Pick a thread</span>;
   return (

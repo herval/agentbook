@@ -7,7 +7,7 @@ export default tool({
     type: "object",
     properties: {
       group: { type: "string", description: "The group, by its name or id. Leave it out for the group this thread is in. A name that isn't one gets you the list." },
-      thread: { type: "string", description: "The thread to put in it, by its name (e.g. heron) or id. Leave it out for this thread." },
+      thread: { type: "string", description: "The thread to put in it, by its name (e.g. Codex heron, or heron) or id. Leave it out for this thread." },
       move: { type: "boolean", description: "true: move it out of the group it's in now. Only when the person asked for that." },
     },
   },

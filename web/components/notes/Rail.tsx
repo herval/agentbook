@@ -19,6 +19,7 @@ import { plainMentions, withMentions } from "./html.ts";
 import { boxes, NE, noteAgents, noteDecorate, noteDeselect, noteLayout, noteResolve, noteSend, noteSetActive, noteSettle, noteTyped } from "./editor.tsx";
 import { noteCommentAgent, noteOpen, noteQuestion, noteRo, setNote, useNote } from "./store.ts";
 import type { NoteComment, NoteFull } from "./store.ts";
+import { threadLabelled, threadName } from "../../lib/agents.ts";
 
 // The Threads box, over its comments: every thread acting on the note or naming it, those going first, then the latest.
 const NOTE_TIE: Record<string, string> = { comment: "In a comment", wrote: "Wrote in it", named: "Names it", read: "Read it" };
@@ -46,8 +47,8 @@ function ThreadsBox({ n }: { n: NoteFull }) {
                 <a className="ct-row" href={`#/threads/${encodeURIComponent(id)}`} title="Open its thread">
                   {s.talk ? s.mine === false ? <PersonAvatar who={s.owner} size="av--xs" /> : <YouAvatar size="av--xs" /> : <Avatar agent={s.agent} size="av--xs" on={going(s) === 1 ? "active" : false} />}
                   <span className="ct-t">
-                    <b>{plainMentions(s.title || s.label || "A thread")}</b>
-                    <small>{[s.label, NOTE_TIE[how]].filter(Boolean).join(" · ")}</small>
+                    <b>{plainMentions(s.title || threadName(s) || "A thread")}</b>
+                    <small>{[s.label ? threadName(s) : "", NOTE_TIE[how]].filter(Boolean).join(" · ")}</small>
                   </span>
                   {going(s) < 2 ? <StatusChip thread={s} /> : <time title={when(s.updated || s.started)}>{ago(s.updated || s.started)}</time>}
                 </a>
@@ -232,7 +233,7 @@ function NoteMsg({ n, m, listed }: { n: NoteFull; m: NoteComment["msgs"][number]
               <b>{agentOf(by.agent).name}</b>
               {by.post ? (
                 <a className="th" href={`#/threads/${encodeURIComponent(by.post)}`} title="Open its thread">
-                  {s?.label || "its thread"}
+                  {threadLabelled(s) || "its thread"}
                 </a>
               ) : null}
             </>
@@ -301,7 +302,7 @@ function NoteLive({ c }: { c: NoteComment }) {
     return (
       <div className="cc-live cc-live--ask">
         <span>
-          <b>{s?.label || "Its thread"}</b> asks you something
+          <b>{threadLabelled(s) || "Its thread"}</b> asks you something
         </span>
         <a className="btn btn--sm btn--dark" href={`#/threads/${encodeURIComponent(id)}?ask=${encodeURIComponent(q.id)}`}>
           Answer
@@ -313,7 +314,7 @@ function NoteLive({ c }: { c: NoteComment }) {
       <div className="cc-live" style={hueVars(s.agent)}>
         <i className="pulse"></i>
         <span>
-          <b>{s.label}</b> is on it
+          <b>{threadName(s)}</b> is on it
         </span>
         <a className="icon-btn" href={`#/threads/${encodeURIComponent(id)}`} title="Open its thread">
           <Icon name="external" />

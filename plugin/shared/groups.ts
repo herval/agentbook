@@ -33,6 +33,7 @@ import type { Thread } from "./api.ts";
 import type { By, Group, GroupFile, GroupItem, GroupNote, GroupPost, GroupWip, Iso, Message, Session, State, Task } from "./types.ts";
 import { saidWith } from "./guests.ts";
 import { plural } from "./text.ts";
+import { wholeName } from "./ids.ts";
 
 // What of a store reading a group takes: a machine's store, or what agentbook-server makes of what it knows.
 export type GroupRead = Pick<State, "sessions" | "agents" | "groups" | "group_events" | "group_notes" | "group_files" | "questions" | "messages" | "tasks"> & Partial<Pick<State, "pages" | "notes">>;
@@ -121,7 +122,7 @@ export function byName(state: Pick<State, "sessions" | "agents">, by: By | null 
   if (by.post) {
     const s = state.sessions[by.post];
     const agent = state.agents[by.agent || s?.agent]?.name || by.agent;
-    return s?.label ? `${s.label} (${agent})` : agent || "an agent";
+    return wholeName(s?.label, agent) || "an agent";
   }
   if (by.agent) return state.agents[by.agent]?.name || by.agent;
   if (by.user) return by.as ? `@${by.user}'s ${by.as}` : by.user;
@@ -580,7 +581,7 @@ export function postForGroup(state: GroupRead, s: Thread, { person, steps = [], 
   if (prs.length) out.push(`Pull requests: ${prs.map((p) => p.url).join(", ")}`);
   for (const a of Object.values(s.attachments || {})) if (a.type === "note" && a.data?.text) out.push(`Note "${a.title || a.key}": ${line(a.data.text, 600)}`);
   const msgs = state.messages.filter((m) => m.post === s.id).slice(-6);
-  if (msgs.length) out.push(`Last messages:\n${msgs.map((m) => `  ${m.from === "human" ? person || "the person" : s.label}: ${saidWith(m.text ? line(m.text, 300) : "", filesOf?.(m) || [])}`).join("\n")}`);
+  if (msgs.length) out.push(`Last messages:\n${msgs.map((m) => `  ${m.from === "human" ? person || "the person" : wholeName(s.label, state.agents[s.agent]?.name)}: ${saidWith(m.text ? line(m.text, 300) : "", filesOf?.(m) || [])}`).join("\n")}`);
   if (steps.length) out.push(`Steps lately:\n${steps.slice(-20).map((t) => `  ${line(t, 140)}`).join("\n")}`);
   return out.join("\n");
 }

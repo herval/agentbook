@@ -7,6 +7,7 @@ import { getApp, setApp, threadRow, useApp } from "./store.ts";
 import { toast } from "./toast.ts";
 import type { ThreadCard } from "../../plugin/shared/api.ts";
 import type { Thread } from "./types.ts";
+import { threadName } from "./agents.ts";
 
 const REASON_LABELS: Record<string, string> = {
   permission: "Permission",
@@ -116,7 +117,7 @@ export async function markRead(id: string, { silent = false, label }: { silent?:
   clearManualKeep(id);
   const t = threadRow(id);
   const needs = t?.effective === "needs";
-  const name = label || t?.label || t?.title || "thread";
+  const name = label || (t?.label ? threadName(t) : t?.title) || "thread";
   patchUnread([id], false);
   const r = await post(`/api/threads/${encodeURIComponent(id)}/read`, {});
   if (!r.ok) {
@@ -135,7 +136,7 @@ export async function markRead(id: string, { silent = false, label }: { silent?:
 export async function markUnread(id: string, { silent = false, label }: { silent?: boolean; label?: string } = {}) {
   manuallyKept.add(id);
   const t = threadRow(id);
-  const name = label || t?.label || t?.title || "thread";
+  const name = label || (t?.label ? threadName(t) : t?.title) || "thread";
   patchUnread([id], true);
   const r = await post(`/api/threads/${encodeURIComponent(id)}/unread`, {});
   if (!r.ok) {

@@ -25,6 +25,7 @@ import { agentsByMachine, agentsNamed, peopleNamed, threadsNamed } from "./menti
 import { pageSeen, pagesSeenBy } from "./pages.ts";
 import { talkOf, talkSeen } from "./talks.ts";
 import { launchId, writesPages } from "./launch.ts";
+import { wholeName } from "../../plugin/shared/ids.ts";
 
 // A note as someone sees it (noteFor): its summary, its owner's username, whether it's theirs and they may edit it,
 // and who's on it; with `full`, its text, its conversations and versions, and the threads tied to it.
@@ -418,7 +419,7 @@ function saidBy(by, me: Asker, o: User) {
   if (by?.post && by.post === me.post) return "you";
   const name = agentRef(by?.agent)?.a.name || "an agent";
   const p = by?.post && postRef(by.post);
-  return p ? `${p.s.label} (${name})` : name;
+  return p ? wholeName(p.s.label, name) : name;
 }
 export function noteReadForAgent(o: User, me: Asker, id: string) {
   const n = agentNote(o, id, "see");

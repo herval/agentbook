@@ -1,6 +1,6 @@
 // A pull request or a branch in a list (the Worktrees page, a workspace's, a group's, an agent's): where it stands in
 // a word, its title, who's on it, and what's in its way; and the bits other lists draw of it.
-import { listVerb, many } from "../../lib/agents.ts";
+import { listVerb, many, threadName } from "../../lib/agents.ts";
 import { ago, plural } from "../../lib/format.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon, type IconName } from "../Icon.tsx";
@@ -34,7 +34,7 @@ export function WipWho({ x }: { x: Wip }) {
   if (!on.length) return null;
   const cls = (s) => (s.effective === "working" ? " is-working" : s.effective === "needs" ? " is-needs" : "");
   return (
-    <span className="wl-who" title={on.map((s) => `${s.label} ${listVerb(s)}`.trim()).join("\n")}>
+    <span className="wl-who" title={on.map((s) => `${threadName(s)} ${listVerb(s)}`.trim()).join("\n")}>
       {on.map((s) => (
         <Avatar key={s.id} agent={s.agent} size={`av--xs${cls(s)}`} />
       ))}

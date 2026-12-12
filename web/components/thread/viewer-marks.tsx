@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { Icon } from "../Icon.tsx";
 import { post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
-import { waits } from "../../lib/agents.ts";
+import { threadLabelled, waits } from "../../lib/agents.ts";
 import { plural } from "../../lib/format.ts";
 import { isImage } from "../../lib/markdown.ts";
 import { marksText } from "../../lib/said.ts";
@@ -142,7 +142,7 @@ export async function marksSend(now = false) {
   const n = plural(pins.length, "comment");
   if (r.data.queued) toast(waits(r.data, `it gets your ${n}`));
   else if (r.data.resumed) toast(`Resuming it, with your ${n}.`);
-  else toast(queue ? `${s.label || "It"} gets your ${n} when this turn ends.` : `Sent your ${n} to ${s.label || "it"}.`);
+  else toast(queue ? `${threadLabelled(s) || "It"} gets your ${n} when this turn ends.` : `Sent your ${n} to ${threadLabelled(s) || "it"}.`);
   const route = getApp().route;
   if (route.name === "session" && route.id === s.id) reloadThread();
 }
@@ -255,7 +255,7 @@ export function MarksBody({ f, url }: { f: ViewerFile; url: string }) {
               <button
                 className="btn btn--dark"
                 type="button"
-                title={later ? `It gets them when this turn ends (${NOW_KEY.replace("+", "")}-click sends them now)` : `Send them to ${s?.label || "it"}`}
+                title={later ? `It gets them when this turn ends (${NOW_KEY.replace("+", "")}-click sends them now)` : `Send them to ${threadLabelled(s) || "it"}`}
                 disabled={!said.length || sending}
                 onClick={(e) => {
                   e.stopPropagation();

@@ -7,6 +7,7 @@ import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import { landWord, partRef, partStatus, setParts, setTally, shipOfTask, tasksOfPart, wipItemOf, wsSeenOf, type TaskShip } from "../worktrees/ship.ts";
 import { useWorld, wipWs, type Wip } from "../worktrees/wips.ts";
+import { threadName } from "../../lib/agents.ts";
 
 // Its strip: a segment for each thing in it, in that thing's color (`titles`: each says which and where it stands).
 const BAR_CLS = { landed: "landed", merged: "landed", closed: "closed", gone: "closed", needs: "needs", stuck: "stuck", ready: "ready", review: "review", draft: "draft" };
@@ -127,7 +128,7 @@ export function TaskCardOf({ x: w }: { x: Wip }) {
     const x = shipOfTask(t);
     const part = x.parts.find((p) => p.id === w.id);
     const c = x.ss.counts;
-    const why = [part?.via ? `with ${part.via.label}` : "", c.total >= 2 ? `${c.landed} of ${c.total} ${landWord(x)}` : "", t.done ? "done" : ""].filter(Boolean).join(", ");
+    const why = [part?.via ? `with ${threadName(part.via)}` : "", c.total >= 2 ? `${c.landed} of ${c.total} ${landWord(x)}` : "", t.done ? "done" : ""].filter(Boolean).join(", ");
     return (
       <li key={t.id}>
         <a className="gw-in" href={`#/tasks/${encodeURIComponent(t.id)}`}>

@@ -111,7 +111,7 @@ try {
   const told = (await osprey.get("/context")).text || "";
   check(/This thread is in the group "agentbook 0\.4" \(http[^)]+#\/groups\/agentbook-0-4\), with oscar\./.test(told), "a thread in a group is told which group, with its link and who's in it");
   check(/The group's brief, from oscar:\n  Ship 0\.4 by Tuesday\.\n  - Land on main; never force-push\./.test(told), "and the brief, word for word");
-  check(/The other threads in it:\n  heron \(Codex\) "Tasks in a sheet on phones": idle\./.test(told) && !/osprey \(Claude\) "Groups/.test(told), "and the other threads in it and where each stands, not itself");
+  check(/The other threads in it:\n  Codex heron "Tasks in a sheet on phones": idle\./.test(told) && !/Claude osprey "Groups/.test(told), "and the other threads in it and where each stands, not itself");
   check(told.includes(`are in ~`) || told.includes(`are in ${path.join(HOME, "cli", "groups", id)}`), "and where its files are");
   check(/ab_group_read/.test(told) && !/ab_group_note/.test(told), "and how to read the rest; agents leave no notes");
   check(!/in the group/.test((await gull.get("/context")).text || ""), "a thread in no group is told nothing about groups");
@@ -120,7 +120,7 @@ try {
   await heron.post("/updates", { text: "Opened PR #52: Tasks in a sheet from the bell" });
   check(!((await osprey.get("/events?ack=1")).events || []).length, "what happens in the group doesn't make a message of its own (nothing to wake a thread for)");
   let news = await prompted(osprey);
-  check(/From the group "agentbook 0\.4" since your last turn:\n  heron \(Codex\) joined the group: "Tasks in a sheet on phones"\.\n  heron \(Codex\): Opened PR #52/.test(news), "with the next prompt, a thread hears who joined and the others' results");
+  check(/From the group "agentbook 0\.4" since your last turn:\n  Codex heron joined the group: "Tasks in a sheet on phones"\.\n  Codex heron: Opened PR #52/.test(news), "with the next prompt, a thread hears who joined and the others' results");
   check(!/From the group/.test(await prompted(osprey)), "and hears each thing once");
   check(!/Opened PR #52/.test(await prompted(heron)), "a thread doesn't hear its own news");
   await owner.post("/api/sessions/sess-a/messages", { text: "Keep going on the routes" });
@@ -147,8 +147,8 @@ try {
   check(w1.status === 200 && w1.v === 1 && fs.readFileSync(path.join(HOME, "cli", "groups", id, "notes", "plan.md"), "utf8") === "# Plan\nv1", "an agent writes a file with ab_group_write, into the folder, as v1");
   check((await heron.post("/group/files", { path: "../escape.md", text: "x" })).status === 400 && !fs.existsSync(path.join(HOME, "cli", "groups", "escape.md")), "and nothing outside the folder");
   const read = await osprey.get("/group?file=notes/plan.md");
-  check(/notes\/plan\.md, v1, \d+ bytes, by heron \(Codex\):\n\n# Plan\nv1/.test(read.text || ""), "another thread reads it with ab_group_read, and who wrote it");
-  check(/heron \(Codex\) added notes\/plan\.md \(v1\)/.test(await prompted(osprey)), "and hears it was added");
+  check(/notes\/plan\.md, v1, \d+ bytes, by Codex heron:\n\n# Plan\nv1/.test(read.text || ""), "another thread reads it with ab_group_read, and who wrote it");
+  check(/Codex heron added notes\/plan\.md \(v1\)/.test(await prompted(osprey)), "and hears it was added");
   fs.writeFileSync(path.join(HOME, "cli", "groups", id, "direct.md"), "written straight into the folder");
   const seen = await until(async () => (await owner.get(`/api/groups/${id}`)).file_list?.some((f) => f.path === "direct.md"));
   check(seen, "a file an agent writes straight into the folder becomes a version on its own");
@@ -190,9 +190,9 @@ try {
 
   // ---------- ab_group_read ----------
   const overview = (await osprey.get("/group")).text || "";
-  check(/Other threads \(1\):\n  heron \(Codex\) "Tasks in a sheet on phones": idle\. Latest: Opened PR #52/.test(overview) && /Files \(1\)/.test(overview) && /notes\/plan\.md  v3/.test(overview) && /Release is Tuesday/.test(overview), "ab_group_read gives the group: its threads, notes and files");
+  check(/Other threads \(1\):\n  Codex heron "Tasks in a sheet on phones": idle\. Latest: Opened PR #52/.test(overview) && /Files \(1\)/.test(overview) && /notes\/plan\.md  v3/.test(overview) && /Release is Tuesday/.test(overview), "ab_group_read gives the group: its threads, notes and files");
   const one = (await osprey.get("/group?thread=heron")).text || "";
-  check(/^heron \(Codex\) "Tasks in a sheet on phones": idle\./.test(one) && /Results:\n  .*Opened PR #52/.test(one), "and one thread in it, as the others read it");
+  check(/^Codex heron "Tasks in a sheet on phones": idle\./.test(one) && /Results:\n  .*Opened PR #52/.test(one), "and one thread in it, as the others read it");
   check((await gull.get("/group")).status === 404, "a thread in no group is told it isn't in one");
 
   // ---------- its tasks ----------
@@ -202,7 +202,7 @@ try {
   check(/oscar added a task: Write the 0\.4 release notes/.test(await prompted(osprey)), "and hears when one is added");
   check(((await osprey.get("/tasks")).open || []).find((t) => t.id === tk.id)?.for === "group" && /Tasks \(1 open\):\n  \[k/.test((await osprey.get("/group")).text || ""), "ab_tasks puts the group's tasks first after its own, and ab_group_read lists them");
   await osprey.post("/tasks/done", { ids: [tk.id] });
-  check(/osprey \(Claude\) ticked off a task: Write the 0\.4/.test(await prompted(heron)) && !/ticked off/.test(await prompted(osprey)), "a thread ticks one off, and the others hear it");
+  check(/Claude osprey ticked off a task: Write the 0\.4/.test(await prompted(heron)) && !/ticked off/.test(await prompted(osprey)), "a thread ticks one off, and the others hear it");
   const todo = await heron.post("/todos", { text: "Approve the phone build", later: true });
   check(((await stateOf(owner.get)).tasks || []).find((t) => t.id === todo.id)?.group === id, "a to-do for later a thread in the group leaves goes in the group");
   const own = await heron.post("/todos", { text: "Restart the simulator on the build Mac" });
@@ -279,7 +279,7 @@ try {
 
   // ---------- leaving ----------
   await owner.post(`/api/groups/${id}/threads`, { post: "sess-b", remove: true });
-  check(!(await stateOf(owner.get)).sessions.find((s) => s.id === "sess-b")?.group && !/in the group/.test((await heron.get("/context")).text || "") && /heron \(Codex\) left the group/.test(await prompted(osprey)), "a thread taken out of it stops hearing from it, and the others hear it left");
+  check(!(await stateOf(owner.get)).sessions.find((s) => s.id === "sess-b")?.group && !/in the group/.test((await heron.get("/context")).text || "") && /Codex heron left the group/.test(await prompted(osprey)), "a thread taken out of it stops hearing from it, and the others hear it left");
   await owner.post("/api/groups", { name: "Reliability" });
   await owner.post("/api/groups/reliability/threads", { post: "sess-c" });
   await owner.post("/api/groups/reliability/threads", { post: "sess-a" });
@@ -304,8 +304,8 @@ try {
   await prompted(gull);
   const moved = await osprey.post("/group/threads", { thread: "heron", move: true });
   check(moved.status === 200 && /heron is in the group "Reliability" now, out of "agentbook 0\.4"/.test(moved.text) && (await stateOf(owner.get)).sessions.find((s) => s.id === "sess-b")?.group === "reliability", "with move, it puts another thread of the person's in its own group, by that thread's name");
-  check(/heron \(Codex\) joined the group: "Tasks in a sheet on phones"\. osprey \(Claude\) put it in\./.test(await prompted(gull)), "and the group's threads hear who put it in");
-  check((await osprey.post("/group/threads", { thread: "heron" })).text === 'heron "Tasks in a sheet on phones" is in "Reliability" already.', "putting in one that's there already changes nothing");
+  check(/Codex heron joined the group: "Tasks in a sheet on phones"\. Claude osprey put it in\./.test(await prompted(gull)), "and the group's threads hear who put it in");
+  check((await osprey.post("/group/threads", { thread: "heron" })).text === 'Codex heron "Tasks in a sheet on phones" is in "Reliability" already.', "putting in one that's there already changes nothing");
   check((await osprey.post("/group/threads", { thread: "no-such-thread" })).status === 404, "a thread that isn't there, or isn't the person's, is refused");
 
   // ---------- it all survives a restart ----------

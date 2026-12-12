@@ -4,7 +4,7 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
-import { nudgedLine, stuckLine } from "../../lib/agents.ts";
+import { nudgedLine, stuckLine, threadName } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, agoText, plural, webUrl } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
@@ -207,7 +207,7 @@ async function prFix(e: React.MouseEvent<HTMLButtonElement>, s: Thread, p: PostP
   const b = e.currentTarget;
   b.disabled = true;
   const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: PR_ASK[need]({ number: g.number, url: p.url, branch: g.head, base: g.base }), files: [] });
-  if (r.ok) toast(r.data.stuck === "terminal" ? stuckLine(s) : r.data.nudged ? nudgedLine(s) : r.data.resumed ? `Resuming ${s.label} with it.` : `Sent to ${s.label}.`);
+  if (r.ok) toast(r.data.stuck === "terminal" ? stuckLine(s) : r.data.nudged ? nudgedLine(s) : r.data.resumed ? `Resuming ${threadName(s)} with it.` : `Sent to ${threadName(s)}.`);
   b.disabled = false;
 }
 // Not this thread's pull request: unlinked, it stays off until you link it again.
@@ -289,9 +289,9 @@ function PrCardOf({ s, p, feed }: { s: Thread; p: PostPr; feed: boolean }) {
   const shown = feed ? [rows.find((r) => r.cls === "bad") || rows[0]].filter(Boolean) : rows;
   const need = prNeeds(s, p, g);
   const fix = need ? (
-    <button className="btn btn--dark" type="button" title={`Writes to ${s.label} on this thread${s.effective === "done" ? ", which picks it back up" : ""}`} onClick={(e) => prFix(e, s, p, g, need[0])}>
+    <button className="btn btn--dark" type="button" title={`Writes to ${threadName(s)} on this thread${s.effective === "done" ? ", which picks it back up" : ""}`} onClick={(e) => prFix(e, s, p, g, need[0])}>
       <Icon name={need[0] === "merge" ? "up" : "send"} />
-      Ask {s.label} to {need[1]}
+      Ask {threadName(s)} to {need[1]}
     </button>
   ) : null;
   const open = feed ? null : (

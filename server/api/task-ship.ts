@@ -7,7 +7,7 @@ import type { ShipOrderItem, Task } from "../../plugin/shared/types.ts";
 import { accounts, commit, log, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Answer, PostRef, ReadAnswer, WipBody } from "../core/types.ts";
-import { allPosts, ownerOf, postRef } from "../core/refs.ts";
+import { allPosts, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { NOT_HEADS, PR_MS, PR_OLD_MS, ghFor, linkedUrls, prKey, prReads } from "./prs.ts";
 import { SELF_URL, titleOf } from "./cli.ts";
 import { flagsTask, onTask, peopleOn, taskOr404 } from "./tasks.ts";
@@ -142,7 +142,7 @@ export function shipFacts(post: string, lid, { o = null } = {}) {
   const latest = t.ship?.events.at(-1)?.seq || 0;
   if (p && (t.ship?.seen?.[p.id] == null || latest > t.ship.seen[p.id])) commit({ t: "task.seen", tid: t.id, post: p.id, upto: latest });
   const others = taskPostsOf(t).filter((x) => x.id !== p?.id);
-  return shipBlock(t, shipPartsOf(t, p), { link: taskLink(t.id), person: o?.display_name || o?.username || null, threads: others.map((x) => `${x.s.label} "${aLine(titleOf(x.s), 60)}"`) });
+  return shipBlock(t, shipPartsOf(t, p), { link: taskLink(t.id), person: o?.display_name || o?.username || null, threads: others.map((x) => `${threadNameOf(x)} "${aLine(titleOf(x.s), 60)}"`) });
 }
 // What happened to a thread's task since it last heard, as text to hand it with what it gets anyway: never its own
 // doings, nor what its own pull requests did (it's told those itself). One that never heard of it (linked since it
@@ -282,12 +282,12 @@ async function landNext(t: Task) {
   // asked; another person's is theirs to ask, from its row.
   const by = t.ship.landing.by?.user || accounts.byId(t.owner)?.username || null;
   const theirs = ownerOf(p.D)?.username || null;
-  if (theirs !== by) return void commit({ t: "task.asked", tid: t.id, id: key, post: p.id, waits: theirs, text: `${name} is next to land, on @${theirs}'s thread ${p.s.label}: it's @${theirs}'s to ask.` });
+  if (theirs !== by) return void commit({ t: "task.asked", tid: t.id, id: key, post: p.id, waits: theirs, text: `${name} is next to land, on @${theirs}'s thread ${threadNameOf(p)}: it's @${theirs}'s to ask.` });
   const asking = `${t.id}|${key}`;
   if (landingAsking.has(asking)) return;
   landingAsking.add(asking);
   const x = (await relay.command(p.D, "post.deliver", { post: p.local, text: PR_LAND(t, next, before && (before.kind === "pr" ? before.ref : `the branch ${before.ref}`)) }, { by, wait: 60e3 }).catch((e) => ({ error: e.message })).finally(() => landingAsking.delete(asking))) as Answer;
-  commit({ t: "task.asked", tid: t.id, id: key, post: x?.error ? null : p.id, text: x?.error ? `Couldn't ask ${p.s.label} to land ${name}, next in order: ${x.error}` : `Asked ${p.s.label} to land ${name}, next in order.` });
+  commit({ t: "task.asked", tid: t.id, id: key, post: x?.error ? null : p.id, text: x?.error ? `Couldn't ask ${threadNameOf(p)} to land ${name}, next in order: ${x.error}` : `Asked ${threadNameOf(p)} to land ${name}, next in order.` });
 }
 
 // Put a pull request or a branch in a task, or take it out (`remove`): the page says what it is.

@@ -18,7 +18,7 @@ import { firesHere } from "../core/machines.ts";
 import { fail, ok, readBody, route, slug, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { Answer, Asker } from "../core/types.ts";
-import { agentRef, deviceFor, isOwner, ownerOf, postRef, takesFolders, viewerName } from "../core/refs.ts";
+import { agentRef, deviceFor, isOwner, ownerOf, postRef, takesFolders, threadNameOf, viewerName } from "../core/refs.ts";
 import { keysOf, signingOf } from "../core/commands.ts";
 import { apis, connectors, pushLive } from "../core/services.ts";
 import { everyWords, watchText, WATCH_HOURLY } from "../../plugin/shared/watch.ts";
@@ -144,7 +144,7 @@ function routinePrompt(r: PromptRoutine, c, why, writes = true) {
   const head = [
     `This is a run of the routine "${r.name}" on agentbook (${routineLink(r.id)}). ${reason}`,
     !pages.length ? "" : !writes ? `It's linked to ${pages.length === 1 ? "the page" : "the pages"} ${pages.map((p) => `"${p.title}" (${p.id})`).join(", ")}, which this run doesn't write.` : `It's linked to ${pages.length === 1 ? "the page" : "the pages"} ${pages.map((p) => `"${p.title}" (${p.id})`).join(", ")}: read ${pages.length === 1 ? "it" : "them"} with ab_page_read and update ${pages.length === 1 ? "it" : "them"} with ab_page_write: change the widgets that are there, and add none unless the prompt asks for ${pages.length === 1 ? "it" : "them"}.`,
-    threads.length ? `It's linked to ${threads.length === 1 ? "the thread" : "the threads"} ${threads.map((t) => `"${titleOf(t.s).slice(0, 80)}" (${t.s.label})`).join(", ")}.` : "",
+    threads.length ? `It's linked to ${threads.length === 1 ? "the thread" : "the threads"} ${threads.map((t) => `"${titleOf(t.s).slice(0, 80)}" (${threadNameOf(t)})`).join(", ")}.` : "",
     unwatched(owner),
   ].filter(Boolean);
   return `${head.join(" ")}\n\n${c.prompt}`;

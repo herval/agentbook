@@ -4,7 +4,7 @@
 // store's `tb` and `pop`); these draw them. Ported from the old page's noteTb, noteFmt (its link box) and nbDraw.
 import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { wsWhere } from "../../lib/agents.ts";
+import { threadName, wsWhere } from "../../lib/agents.ts";
 import { esc, plural, reEsc } from "../../lib/format.ts";
 import { MachineChip } from "../../lib/mentions.tsx";
 import { getApp } from "../../lib/store.ts";
@@ -195,7 +195,7 @@ export function NotePop() {
             <Avatar agent={x.s.agent} />
           </span>
           <span className="mp-t">
-            <span className="mp-name">@{x.s.label}</span>
+            <span className="mp-name">@{threadName(x.s)}</span>
             <small>{x.s.title || ""}</small>
           </span>
         </button>

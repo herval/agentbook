@@ -108,7 +108,7 @@ try {
   const call = calls.findLast((c) => c.args.some((a) => /migration look safe/.test(a)));
   const prompt = call?.args.find((a) => /migration look safe/.test(a)) || "";
   check(call && fs.realpathSync(call.cwd) === fs.realpathSync(project), `it works in the thread's folder (${call?.cwd})`);
-  check(prompt.startsWith("@Claude does the migration look safe") && /brought you into their thread .* \(swallow, Claude\)/.test(prompt) && /You're a guest there/.test(prompt) && /Done: each message on a card/.test(prompt) && /don't commit, stash or reset there without asking .* first/.test(prompt), "it's told what you wrote, then the thread it's in, what was said there, and how to work beside its agent");
+  check(prompt.startsWith("@Claude does the migration look safe") && /brought you into their thread .* \(Claude swallow\)/.test(prompt) && /You're a guest there/.test(prompt) && /Done: each message on a card/.test(prompt) && /don't commit, stash or reset there without asking .* first/.test(prompt), "it's told what you wrote, then the thread it's in, what was said there, and how to work beside its agent");
   let detail = await owner.get("/api/sessions/sess-host");
   check(detail.guests?.length === 1 && detail.guests[0].effective === "starting", "the thread lists it while it starts");
   const startingFeed = await owner.get("/api/q/feed?filter=all&n=100");
@@ -144,29 +144,29 @@ try {
   await owner.post("/api/sessions/sess-host/messages", { text: "ok, fix what it found" });
   const hostGot = await taken(host);
   check(/^ok, fix what it found\n\nFrom your thread since your last turn:/.test(hostGot), "a plain message goes to the thread's agent, with what happened in its conversation since it last heard");
-  check(/oscar to ibis \(Claude\): "@Claude does the migration look safe/.test(hostGot) && /ibis \(Claude\), a guest, said: "Mostly\. Build the index CONCURRENTLY/.test(hostGot) && /ibis \(Claude\) joined, as a guest/.test(hostGot), "what you asked the guest, and what it said");
+  check(/oscar to Claude ibis: "@Claude does the migration look safe/.test(hostGot) && /Claude ibis, a guest, said: "Mostly\. Build the index CONCURRENTLY/.test(hostGot) && /Claude ibis joined, as a guest/.test(hostGot), "what you asked the guest, and what it said");
   check((await owner.get("/api/sessions/sess-host")).messages.findLast((m) => !m.guest && m.from === "human")?.text === "ok, fix what it found", "and the thread shows only what you wrote");
   await host.post("/messages", { text: "Did what ibis found: the index is built CONCURRENTLY now." });
   await owner.post("/api/sessions/guest-ibis-1/messages", { text: "anything else?" });
   const guestGot = await taken(guest);
-  check(/^anything else\?\n\nFrom your thread since your last turn:/.test(guestGot) && /oscar to swallow \(Claude\): "ok, fix what it found"/.test(guestGot) && /swallow \(Claude\) said: "Did what ibis found/.test(guestGot), "the guest hears what the thread's agent said, and what you said to it");
+  check(/^anything else\?\n\nFrom your thread since your last turn:/.test(guestGot) && /oscar to Claude swallow: "ok, fix what it found"/.test(guestGot) && /Claude swallow said: "Did what ibis found/.test(guestGot), "the guest hears what the thread's agent said, and what you said to it");
   check(!/Mostly\. Build the index/.test(guestGot) && !/does the migration look safe/.test(guestGot), "but not what it said or was asked itself");
   await owner.post("/api/sessions/sess-host/messages", { text: "thanks" });
   const since = await taken(host);
-  check(/oscar to ibis \(Claude\): "anything else\?"/.test(since) && !/Mostly/.test(since) && !/joined/.test(since), "the next time, only what's new since it last heard");
+  check(/oscar to Claude ibis: "anything else\?"/.test(since) && !/Mostly/.test(since) && !/joined/.test(since), "the next time, only what's new since it last heard");
   await owner.post("/api/sessions/sess-host/messages", { text: "thanks again" });
   check(!/From your thread/.test(await taken(host)), "nothing new, no news");
 
   // ---------- what the agents read and are told ----------
   const read = await guest.get("/thread");
   check(/swallow "Reaction counts|swallow ".*": /.test(read.text || "") || /^swallow /.test(read.text || ""), "ab_thread_read reads the thread it's a guest in");
-  check(/The conversation, with its guests:/.test(read.text || "") && /ibis \(Claude, a guest\): "Mostly/.test(read.text) && /oscar to ibis: "anything else\?"/.test(read.text), "with the whole conversation, what each guest said among the thread's own");
-  check(/^ibis /.test((await host.get("/thread?thread=ibis")).text || ""), "and the thread's agent reads a guest's thread by its name");
+  check(/The conversation, with its guests:/.test(read.text || "") && /Claude ibis \(a guest\): "Mostly/.test(read.text) && /oscar to Claude ibis: "anything else\?"/.test(read.text), "with the whole conversation, what each guest said among the thread's own");
+  check(/^Claude ibis /.test((await host.get("/thread?thread=ibis")).text || "") && /^Claude ibis /.test((await host.get("/thread?thread=Claude%20ibis")).text || ""), "and the thread's agent reads a guest's thread by its name, its bird or its whole name");
   check((await agent("box-9").get("/thread")).status >= 400, "a thread with no guests has nothing to read there");
   const toldGuest = (await guest.get("/context")).text || "";
   const toldHost = (await host.get("/context")).text || "";
-  check(/You're a guest in oscar's thread ".*" \(swallow \(Claude\)\)/.test(toldGuest) && /ab_thread_read/.test(toldGuest), "a guest's context says whose thread it's a guest in");
-  check(/oscar brought ibis \(Claude\) into this thread as a guest/.test(toldHost), "and the thread's says who's in it");
+  check(/You're a guest in oscar's thread ".*" \(Claude swallow\)/.test(toldGuest) && /ab_thread_read/.test(toldGuest), "a guest's context says whose thread it's a guest in");
+  check(/oscar brought Claude ibis into this thread as a guest/.test(toldHost), "and the thread's says who's in it");
   check((await owner.post("/api/sessions/guest-ibis-1/guests", { agent: "claude", text: "and you?" })).status === 409, "a guest's thread doesn't bring in guests of its own");
 
   // ---------- files handed over in it: a guest may be on another machine, with no way to their paths ----------
@@ -178,14 +178,14 @@ try {
   const fileId = (name: string) => new RegExp(`${name.replace(".", "\\.")} \\(file ([^)]+)\\)`).exec(listed)?.[1];
   check(/swallow: sent draft\.md \(file [^)]+\)/.test(listed) && fileId("shot.png") && /ab_thread_read\(\{ file \}\) reads a file by its id/.test(listed), "ab_thread_read lists the files handed over in the conversation, each with its id", listed.slice(-400));
   const mdRead = await guest.get(`/thread?file=${encodeURIComponent(fileId("draft.md"))}`);
-  check(mdRead.status === 200 && mdRead.text?.includes(md) && /a file from swallow's thread/.test(mdRead.text), "a guest reads a text file the thread's agent handed over", JSON.stringify(mdRead).slice(0, 300));
+  check(mdRead.status === 200 && mdRead.text?.includes(md) && /a file from Claude swallow's thread/.test(mdRead.text), "a guest reads a text file the thread's agent handed over", JSON.stringify(mdRead).slice(0, 300));
   const pngRead = await guest.get(`/thread?file=${encodeURIComponent(fileId("shot.png"))}`);
   const saved = /saved on this machine at (.+)$/.exec(pngRead.text || "")?.[1];
   check(saved && fs.existsSync(saved) && fs.readFileSync(saved).equals(png), "and gets any other saved on its machine, at a path it's told", JSON.stringify(pngRead).slice(0, 300));
   check((await guest.get("/thread?file=nothing-here")).status === 404, "a file that isn't there isn't read");
   await owner.post("/api/sessions/guest-ibis-1/messages", { text: "use the draft" });
   const toldFiles = await taken(guest);
-  check(/swallow \(Claude\) sent draft\.md \(file [^)]+\)/.test(toldFiles) && /ab_thread_read\(\{ file \}\)/.test(toldFiles), "and hears of a file handed over with its next message", toldFiles);
+  check(/Claude swallow sent draft\.md \(file [^)]+\)/.test(toldFiles) && /ab_thread_read\(\{ file \}\)/.test(toldFiles), "and hears of a file handed over with its next message", toldFiles);
   await guest.post("/files", { name: "plan.md", title: "The plan", content_base64: Buffer.from("# Plan\n").toString("base64") });
   await sleep(50);
   detail = await owner.get("/api/sessions/sess-host");
@@ -220,7 +220,7 @@ try {
   const joined = await owner.post("/api/sessions/sess-host/guests", { thread: "sess-api", text: "@heron what does the counts endpoint answer?" });
   check(joined.status === 200 && joined.guest === "sess-api" && !joined.lid, "@-ing a running thread brings it in as it is: nothing new starts", JSON.stringify(joined));
   const heronGot = await taken(heron);
-  check(/^@heron what does the counts endpoint answer\?\n\n/.test(heronGot) && /brought this thread into their thread .* \(swallow, Claude\)/.test(heronGot) && /as a guest: from now on, what you say shows in that thread too/.test(heronGot) && /You go on as you were, where you were/.test(heronGot), "it gets what you wrote as its next message, then the thread it's in now", heronGot.slice(0, 300));
+  check(/^@heron what does the counts endpoint answer\?\n\n/.test(heronGot) && /brought this thread into their thread .* \(Claude swallow\)/.test(heronGot) && /as a guest: from now on, what you say shows in that thread too/.test(heronGot) && /You go on as you were, where you were/.test(heronGot), "it gets what you wrote as its next message, then the thread it's in now", heronGot.slice(0, 300));
   await heron.post("/messages", { text: "An object, emoji to count: { \"👍\": 3 }." });
   detail = await until(async () => {
     const d = await owner.get("/api/sessions/sess-host");
@@ -233,9 +233,9 @@ try {
   check(!((await owner.get("/api/q/feed?filter=all&n=100")).list || []).some((it) => (it.key || it) === "thread:sess-api"), "and its card on the feed goes under the thread's");
   await owner.post("/api/sessions/sess-host/messages", { text: "use that shape" });
   const heard = await taken(host);
-  check(/heron \(Claude\), a guest, said: "An object, emoji to count/.test(heard) && /heron \(Claude\) joined, as a guest/.test(heard) && !/Built it: GET \/reactions/.test(heard) && !/build the reactions endpoint/.test(heard), "the thread's agent hears what it said since it joined, nothing from before", heard);
+  check(/Claude heron, a guest, said: "An object, emoji to count/.test(heard) && /Claude heron joined, as a guest/.test(heard) && !/Built it: GET \/reactions/.test(heard) && !/build the reactions endpoint/.test(heard), "the thread's agent hears what it said since it joined, nothing from before", heard);
   const heronRead = (await heron.get("/thread")).text || "";
-  check(/heron \(Claude, a guest\): "An object, emoji to count/.test(heronRead) && !/Built it: GET/.test(heronRead), "ab_thread_read has the conversation from when it joined");
+  check(/Claude heron \(a guest\): "An object, emoji to count/.test(heronRead) && !/Built it: GET/.test(heronRead), "ab_thread_read has the conversation from when it joined");
   check((await owner.post("/api/sessions/sess-host/guests", { thread: "sess-api", text: "again" })).status === 409, "one that's in it already isn't brought in twice");
   await req("POST", "/api/hello", { body: { proc: "box-4", label: "wren", agent: "Claude", session_id: "sess-ui", cwd: project } });
   check((await owner.post("/api/sessions/sess-ui/guests", { thread: "sess-api", text: "and here?" })).status === 409, "nor into a second thread while it's a guest in one");

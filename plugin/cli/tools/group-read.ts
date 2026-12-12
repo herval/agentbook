@@ -8,7 +8,7 @@ export default tool({
   inputSchema: {
     type: "object",
     properties: {
-      thread: { type: "string", description: "Another thread in the group, by its name (e.g. heron)." },
+      thread: { type: "string", description: "Another thread in the group, by its name (e.g. Codex heron, or heron)." },
       file: { type: "string", description: "A file's path in the group's folder, e.g. notes/plan.md." },
       v: { type: "number", description: "With file: an older version of it." },
     },

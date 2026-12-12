@@ -27,6 +27,7 @@ import type { GroupPr } from "./groups.ts";
 import { ByFace, WipDot } from "./parts.tsx";
 import { ThreadsElsewhere } from "../people/AskedElsewhere.tsx";
 import { FeedStream } from "../FeedStream.tsx";
+import { threadLabelled, threadName } from "../../lib/agents.ts";
 
 // Adding files to it (`dir`: the folder they go in), each as it's read: its threads hear about each.
 export function groupUpload(g: GroupRow, dir = "") {
@@ -84,7 +85,7 @@ function GroupAddThread({ g }: { g: GroupRow }) {
   const pick = async (id: string) => {
     const s = threadRow(id);
     const was = s?.group && groupById(s.group);
-    if ((await post(`/api/groups/${encodeURIComponent(g.id)}/threads`, { post: id })).ok) toast(`${s?.label || "It"} is in ${g.name}${was ? `, out of ${was.name}` : ""}. It hears the brief and who else is here with its next message.`);
+    if ((await post(`/api/groups/${encodeURIComponent(g.id)}/threads`, { post: id })).ok) toast(`${threadLabelled(s) || "It"} is in ${g.name}${was ? `, out of ${was.name}` : ""}. It hears the brief and who else is here with its next message.`);
     loadGroup();
   };
   return (
@@ -99,7 +100,7 @@ function GroupAddThread({ g }: { g: GroupRow }) {
         </>
       }
       none
-      rows={rows.map((s) => ({ value: s.id, text: s.title || s.label, face: <Avatar agent={s.agent} size="av--xs" />, note: note(s) }))}
+      rows={rows.map((s) => ({ value: s.id, text: s.title || threadName(s), face: <Avatar agent={s.agent} size="av--xs" />, note: note(s) }))}
       onPick={pick}
     />
   );
@@ -144,8 +145,8 @@ function WhoCard({ g }: { g: GroupRow }) {
   const doing = (theirs: typeof ts, none: string) => {
     const ask = theirs.find((s) => s.effective === "needs");
     const live = theirs.find((s) => s.effective === "working");
-    if (ask) return <small className="sun">{ask.label} needs you</small>;
-    if (live) return <small>{`${live.label}: ${live.doing || "working"}`}</small>;
+    if (ask) return <small className="sun">{threadName(ask)} needs you</small>;
+    if (live) return <small>{`${threadName(live)}: ${live.doing || "working"}`}</small>;
     return <small>{theirs.length ? `${plural(theirs.length, "thread")} here` : none}</small>;
   };
   const owner = g.owner || "?";
@@ -293,7 +294,7 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
   const drop = async (id: string) => {
     if ((await post(`/api/groups/${encodeURIComponent(g.id)}/notes/${encodeURIComponent(id)}/delete`)).ok) loadGroup();
   };
-  const names = (list: Thread[]) => (list.length > 4 ? `${list.slice(0, 3).map((s) => s.label).join(", ")} and ${list.length - 3} more` : list.map((s) => s.label).join(", "));
+  const names = (list: Thread[]) => (list.length > 4 ? `${list.slice(0, 3).map((s) => threadName(s)).join(", ")} and ${list.length - 3} more` : list.map((s) => threadName(s)).join(", "));
   return (
     <section className="card rail-card gnotes">
       <h3 className="rail-h">Broadcast</h3>
@@ -342,7 +343,7 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
             <b>{groupBy(n.by).replace(/^you$/, "You")}</b>
             <span>{agoText(n.at)}</span>
             {n.told?.length ? <span>to {plural(n.told.length, "thread")}</span> : null}
-            {n.for && threadRow(n.for) ? <span className="to">for {threadRow(n.for).label}</span> : null}
+            {n.for && threadRow(n.for) ? <span className="to">for {threadName(threadRow(n.for))}</span> : null}
             {mine || n.by?.user === me ? (
               <button className="icon-btn" type="button" aria-label="Delete it" title="Delete it: threads that got it keep it" onClick={() => drop(n.id)}>
                 <Icon name="x" />
@@ -460,7 +461,7 @@ function GroupWipCard({ g }: { g: GroupRow }) {
     const on = x.posts.find((s) => s.group === g.id);
     return (
       <li key={x.id} style={hueVars(x.posts[0]?.agent || "claude")}>
-        <a href={wipHref(x)} title={`${wipWhy(x)}. ${put ? "You put it in the group" : `${on?.label} works on it`}`}>
+        <a href={wipHref(x)} title={`${wipWhy(x)}. ${put ? "You put it in the group" : `${threadLabelled(on)} works on it`}`}>
           <WipDot w={x} />
           <span className="t">{x.title}</span>
           <span className="m">{wipMeta(x)}</span>
@@ -484,7 +485,7 @@ function GroupWipCard({ g }: { g: GroupRow }) {
   // One its threads linked that isn't WIP here: to GitHub, with the thread that linked it.
   const prRow = (p: GroupPr) => (
     <li key={p.url} className={groupPrOpen(p) ? undefined : "is-gone"} style={hueVars(p.post.agent || "claude")}>
-      <a href={p.url} target="_blank" rel="noopener" title={`${p.repo ? `${p.repo} ` : ""}#${p.number}${p.state ? `, ${p.state}` : ", not read from GitHub yet"}. ${p.post.label} linked it`}>
+      <a href={p.url} target="_blank" rel="noopener" title={`${p.repo ? `${p.repo} ` : ""}#${p.number}${p.state ? `, ${p.state}` : ", not read from GitHub yet"}. ${threadName(p.post)} linked it`}>
         <span className="wip-dot">
           <Icon name={p.state === "merged" ? "merge" : p.state === "closed" ? "x" : "branch"} />
         </span>
@@ -604,10 +605,10 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
         <ul className="gwips">
           {list.map((x) => (
             <li key={x.id} style={x.by ? hueVars(x.by.agent || "claude") : undefined}>
-              <a href={href(x.id)} title={`${x.title}. ${x.put ? "You put it in the group" : `${x.by?.label} ${kind === "page" ? "keeps" : "made"} it`}`}>
+              <a href={href(x.id)} title={`${x.title}. ${x.put ? "You put it in the group" : `${threadLabelled(x.by)} ${kind === "page" ? "keeps" : "made"} it`}`}>
                 <ThingFace kind={kind} of={x} className="gi-ico" />
                 <span className="t">{x.title}</span>
-                <span className="m">{x.put ? agoText(x.at) : x.by?.label}</span>
+                <span className="m">{x.put ? agoText(x.at) : threadLabelled(x.by)}</span>
               </a>
               {x.put ? out(x.id, x.title) : null}
             </li>

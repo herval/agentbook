@@ -21,6 +21,7 @@ import { Spark } from "../pages/widgets.tsx";
 import { VersionTicks } from "../visual/PageThumb.tsx";
 import { Hl } from "./util.tsx";
 import { ago } from "../../lib/format.ts";
+import { threadName } from "../../lib/agents.ts";
 
 type Change = NonNullable<NonNullable<PageRow["last"]>["changes"]>[number];
 const cellWords = (v: unknown): string => (v && typeof v === "object" ? String((v as { text?: string; meter?: number }).text ?? ((v as { meter?: number }).meter != null ? `${(v as { meter?: number }).meter}%` : "")) : String(v ?? ""));
@@ -274,7 +275,7 @@ export function PageFeedCard({ page }: { page: PageRow }) {
             )}
             {thread ? (
               <a className="chip" href={threadHref(thread.id)}>
-                {thread.label}
+                {threadName(thread)}
               </a>
             ) : by?.user ? (
               <span>by hand</span>

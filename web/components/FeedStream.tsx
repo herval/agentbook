@@ -5,7 +5,7 @@
 // is each page's to say. `always`: the bar shows with nothing listed too; else once something is (or it narrows).
 import { useRef } from "react";
 import type { ReactNode } from "react";
-import { agentName } from "../lib/agents.ts";
+import { agentName, threadName } from "../lib/agents.ts";
 import { useChrome } from "../lib/chrome.ts";
 import { FEED_N, showFresh, useFeedList } from "../lib/feed.ts";
 import { ago, hueVars, pageStyle } from "../lib/format.ts";
@@ -34,8 +34,8 @@ function By({ r }: { r: Thread }) {
     <a className="gal-c" href={threadHref(r.id)}>
       <Avatar agent={r.agent} size="av--xs" />
       <span>
-        <b>{r.title || r.label}</b>
-        <small>{agentName(r.agent)}</small>
+        <b>{r.title || threadName(r)}</b>
+        <small>{agentName(r.agent, r.title ? r.label : null)}</small>
       </span>
     </a>
   );

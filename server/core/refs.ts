@@ -1,5 +1,5 @@
 import { foldedInto } from "../../plugin/shared/store.ts";
-import { machineName } from "../../plugin/shared/ids.ts";
+import { machineName, wholeName } from "../../plugin/shared/ids.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { Agent } from "../../plugin/shared/types.ts";
@@ -68,6 +68,10 @@ export const markAll = (ref, field, op) => {
   markHere(ref, field, op);
   marked?.(ref, field, op);
 };
+// A thread by its whole name, "Claude kite" (wholeName in shared/ids.ts); `or` when there's no thread.
+export const threadNameOf = (p: { s?: { label?: string | null } | null; agent?: { name?: string | null } | null } | null | undefined, or = "a thread"): string => wholeName(p?.s?.label, p?.agent?.name) || or;
+// Who sent a ping, the same way: its thread's whole name (a ping keeps its sender's bird and agent).
+export const pingName = (p: { from_label?: string | null; from_agent?: string | null }): string => wholeName(p.from_label, p.from_agent) || "an agent";
 export const agentOfPost = (p: PostRef) => (p?.agent ? { D: p.D, local: p.s.agent, a: p.agent, id: relay.idOf(p.D, p.s.agent) } : null);
 // The machine a request means (`?machine=`, or a body's `machine`): one of the person's, by name. Without one: their
 // first machine that's on (the one they logged in first), else the one seen last, so it doesn't change as they poll.

@@ -8,6 +8,7 @@ import { Icon } from "../Icon.tsx";
 import { InlineMd, peekOf } from "./PageText.tsx";
 import { wipHref } from "./wips.ts";
 import { PrCards } from "../thread/Results.tsx";
+import { threadName } from "../../lib/agents.ts";
 
 // A path, its folder light and its name bold (the old pathHtml).
 export function PathName({ p }: { p: string }) {
@@ -115,7 +116,7 @@ export function wipResults(posts: Thread[], except = "") {
               <li key={i}>
                 <Icon name="check" />
                 <span>
-                  <span className="muted">{u.s.label}:</span>{" "}
+                  <span className="muted">{threadName(u.s)}:</span>{" "}
                   <InlineMd text={u.text} peek={peekOf(u.s)} pics={postPics(u.s)} from={u.s.id} />
                   {webUrl(u.link) ? (
                     <>

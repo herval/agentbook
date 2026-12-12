@@ -192,16 +192,16 @@ try {
   // ---------- what each thread is told ----------
   const hisTold = (await wren.get("/context")).text || "";
   check(/People in it: oscar \(its owner\), alice\. Each of them sees every thread in it, this one too, its steps and changes too: keep secrets out of it\./.test(hisTold), "oscar's thread is told who sees it: the people in it");
-  check(/@alice's finch \(Claude\) "Ledger import: the UI"/.test(hisTold), "and alice's thread in it, as hers");
+  check(/@alice's Claude finch "Ledger import: the UI"/.test(hisTold), "and alice's thread in it, as hers");
   const herTold = (await finch.get("/context")).text || "";
-  check(/This thread is in the group "Ledger import"/.test(herTold) && /oscar \(its owner\)/.test(herTold) && /@oscar's wren \(Claude\) "Import the ledger"/.test(herTold), "her thread is told the group, its owner and his thread in it, as his");
+  check(/This thread is in the group "Ledger import"/.test(herTold) && /oscar \(its owner\)/.test(herTold) && /@oscar's Claude wren "Import the ledger"/.test(herTold), "her thread is told the group, its owner and his thread in it, as his");
   check(/The group's brief, from alice:/.test(herTold) && /UI by alice\./.test(herTold), "and its brief");
   const task = await oscar.post("/api/tasks", { text: "Write the import's release notes", group: G });
   check(task.status === 200 && /The group's tasks/.test((await wren.get("/context")).text || "") && !/The group's tasks|release notes/.test((await finch.get("/context")).text || ""), "its tasks are oscar's: his thread is told them, hers isn't");
   await prompted(finch);
   await wren.post("/updates", { text: "Parsed both date formats." });
   // What changed in it is one line for every thread in it: the owner's threads by name, anyone else's with whose.
-  check(/\n  wren \(Claude\): Parsed both date formats\./.test(await prompted(finch)), "her thread hears his thread's results with its next prompt");
+  check(/\n  Claude wren: Parsed both date formats\./.test(await prompted(finch)), "her thread hears his thread's results with its next prompt");
   await prompted(wren);
   await finch.post("/updates", { text: "Drew the import table." });
   // Hers comes over from her laptop: it may take a moment.
@@ -209,9 +209,9 @@ try {
     const t = await prompted(wren);
     return /Drew the import table/.test(t) ? t : null;
   })) || "";
-  check(/@alice's finch \(Claude\): Drew the import table\./.test(heardHers), "and his hears hers, as hers");
+  check(/@alice's Claude finch: Drew the import table\./.test(heardHers), "and his hears hers, as hers");
   const overview = (await finch.get("/group")).text || "";
-  check(/People in it: oscar \(its owner\), alice/.test(overview) && /@oscar's wren/.test(overview) && !/Tasks \(/.test(overview), "ab_group_read gives her thread the group, without his tasks");
+  check(/People in it: oscar \(its owner\), alice/.test(overview) && /@oscar's Claude wren/.test(overview) && !/Tasks \(/.test(overview), "ab_group_read gives her thread the group, without his tasks");
 
   // ---------- its folder on her laptop ----------
   check(!!(await until(() => fs.existsSync(path.join(BASE, "alice", "cli", "groups", G, "ui", "plan.md")))), "its files are in the group's folder on her laptop too");

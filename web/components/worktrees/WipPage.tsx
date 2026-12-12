@@ -22,6 +22,7 @@ import { wipItemOf } from "./ship.ts";
 import { WipWord } from "./WipRow.tsx";
 import { useWorld, wipHref, wipOrder, wipPutIn, wipsIn, wipStatus, wipWhy, type Wip, type Ws } from "./wips.ts";
 import { ThingFace } from "../Avatar.tsx";
+import { threadName } from "../../lib/agents.ts";
 
 // A worktree's page: its crumbs over its card, and beside it the tasks it's in, its group, and the rest of its
 // workspace's worktrees with work left (`ws`, none for one shared with you).
@@ -275,7 +276,7 @@ export function threadEvents(posts: Thread[]): StoryEvent[] {
       body: (
         <span>
           <a className="who" href={threadHref(s.id)}>
-            {s.label}
+            {threadName(s)}
           </a>{" "}
           started “{s.title}”
         </span>
@@ -286,7 +287,7 @@ export function threadEvents(posts: Thread[]): StoryEvent[] {
         at: u.at,
         body: (
           <span>
-            <span className="who">{s.label}</span> <InlineMd text={u.text} peek={peekOf(s)} pics={postPics(s)} from={s.id} />
+            <span className="who">{threadName(s)}</span> <InlineMd text={u.text} peek={peekOf(s)} pics={postPics(s)} from={s.id} />
           </span>
         ),
       });
@@ -295,7 +296,7 @@ export function threadEvents(posts: Thread[]): StoryEvent[] {
         at: s.ended,
         body: (
           <span>
-            <span className="who">{s.label}</span> finished
+            <span className="who">{threadName(s)}</span> finished
           </span>
         ),
       });

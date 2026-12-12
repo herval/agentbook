@@ -20,6 +20,7 @@ import { Markdown } from "../Markdown.tsx";
 import { WidgetBody } from "../pages/widgets.tsx";
 import { ChgSize, DiffView, PathParts } from "../thread/diff-view.tsx";
 import { ThingFace } from "../Avatar.tsx";
+import { threadName } from "../../lib/agents.ts";
 
 const enc = encodeURIComponent;
 // A picture in their text, as a link to it (`![a](u)` and `![a][r]` both).
@@ -335,7 +336,7 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
             <option value="">Put a thread of yours in it…</option>
             {yours.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.title || r.label}
+                {r.title || threadName(r)}
               </option>
             ))}
           </select>

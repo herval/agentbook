@@ -4,7 +4,7 @@ import { isLevel, levelOf } from "../../plugin/shared/visibility.ts";
 import { byName, cleanPath, FILE_MAX, fileVersions, filesOf as groupFilesOf, groupBlock, groupId, groupOverview, groupSummary, STEERS, newsFor, notesOf, postForGroup, postNews, postsIn } from "../../plugin/shared/groups.ts";
 import { conversationOf } from "../../plugin/shared/store.ts";
 import { capsOf } from "../../plugin/shared/runtimes.ts";
-import { uuidv7 } from "../../plugin/shared/ids.ts";
+import { namesThread, uuidv7, wholeName } from "../../plugin/shared/ids.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { Group } from "../../plugin/shared/types.ts";
@@ -55,7 +55,7 @@ const REPLACED_MS = 30 * 60e3;
 // A thread's name in a group's lines: "heron (Codex)".
 export function whoOf(id: string) {
   const p = postRef(id);
-  return p ? `${p.s.label} (${p.agent?.name || p.s.agent})` : null;
+  return p ? wholeName(p.s.label, p.agent?.name || p.s.agent) : null;
 }
 // The same in a group's lines, with whose it is when it isn't the group's owner's: "@bob's heron (Codex)".
 function whoIn(id: string, gid: string) {
@@ -490,7 +490,7 @@ export async function groupAsk(D: Device, o: User, me: Asker, what, b) {
   const person = o.display_name || o.username || null;
   if (b.thread) {
     const gs = groupState();
-    const s = postsIn(gs, g.id).find((x) => x.id === b.thread || x.label === b.thread);
+    const s = postsIn(gs, g.id).find((x) => x.id === b.thread || namesThread(String(b.thread), x.label, gs.agents[x.agent]?.name));
     if (!s) return { error: `No thread "${b.thread}" in ${g.name}. ab_group_read() lists them.`, status: 404 };
     const p = postRef(s.id);
     // Everyone in it sees every thread in it with its steps.

@@ -2,7 +2,7 @@
 // and its buttons (edit, send, delete); editing it in place; dragging it by its handle to a new place.
 import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { create } from "zustand";
-import { agentName, verb, VERB, workspaces, wsWhere } from "../../lib/agents.ts";
+import { agentName, threadLabelled, threadName, verb, VERB, workspaces, wsWhere } from "../../lib/agents.ts";
 import { ago, agoText, hueVars, webUrl } from "../../lib/format.ts";
 import { useDraft } from "../../lib/hooks.ts";
 import { groupHref, pageHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
@@ -85,7 +85,7 @@ export function TickedBy({ t }: { t: TaskRow }) {
     <>
       <Avatar agent={s?.agent ?? "claude"} size="av--xs" />
       <span>
-        <b>{s?.label || agentName(s?.agent) || "An agent"}</b> ticked it off
+        <b>{threadLabelled(s) || "An agent"}</b> ticked it off
       </span>
     </>
   );
@@ -110,7 +110,7 @@ export function TaskOn({ t, from: says = true }: { t: TaskRow; from?: boolean })
         <a href={threadHref(t.from)}>
           <Avatar agent={from?.agent ?? "claude"} size="av--xs" />
           <span>
-            from <b>{from?.label || agentName(from?.agent) || "an agent"}</b>
+            from <b>{threadLabelled(from) || "an agent"}</b>
             {more}
           </span>
         </a>
@@ -579,7 +579,7 @@ export function TaskMark({ t }: { t: TaskRow }) {
   const from = t.from && sessionById(t.from);
   if (from)
     return (
-      <a className="task-mark" href={threadHref(from.id)} title={`Left for you by ${from.label || agentName(from.agent)}`}>
+      <a className="task-mark" href={threadHref(from.id)} title={`Left for you by ${threadName(from)}`}>
         <Avatar agent={from.agent ?? "claude"} size="av--xs" />
       </a>
     );
@@ -628,7 +628,7 @@ export function TaskState({ t }: { t: TaskRow }) {
   if (!g) return null;
   const { s, l, agent } = g;
   const more = g.n > 1 ? `, ${g.n} threads` : "";
-  const who = s?.label || agentName(agent) || "An agent";
+  const who = (s ? threadName(s) : agentName(agent)) || "An agent";
   const av = <Avatar agent={agent ?? "claude"} size="av--xs" />;
   let pill: ReactNode;
   if (s?.effective === "needs")
@@ -661,7 +661,7 @@ export function TaskState({ t }: { t: TaskRow }) {
         <i className="pulse" />
       </span>
     );
-  const title = s ? `${s.label} ${verb(s) || ""}`.trim() : l?.error ? `It couldn't start: ${l.error}` : `${agentName(agent) || "An agent"} is starting`;
+  const title = s ? `${threadName(s)} ${verb(s) || ""}`.trim() : l?.error ? `It couldn't start: ${l.error}` : `${agentName(agent) || "An agent"} is starting`;
   return s ? (
     <a className="st-link" href={threadHref(s.id)} title={title + more}>
       {pill}
@@ -686,7 +686,7 @@ function TaskSub({ t, open, scope }: { t: TaskRow; open: boolean; scope?: Scope 
       <a className="task-who" href={s ? threadHref(s.id) : "#/tasks"} style={hueVars(s?.agent)}>
         <Avatar agent={s?.agent ?? "claude"} size="av--xs" />
         <span>
-          <b>{s?.label || agentName(s?.agent) || "An agent"}</b> ticked it off
+          <b>{threadLabelled(s) || "An agent"}</b> ticked it off
         </span>
       </a>,
     );
@@ -695,12 +695,12 @@ function TaskSub({ t, open, scope }: { t: TaskRow; open: boolean; scope?: Scope 
     const who = (
       <>
         <Avatar agent={s?.agent ?? "claude"} size="av--xs" />
-        <b>{s?.label || agentName(s?.agent) || "an agent"}</b>
+        <b>{threadLabelled(s) || "an agent"}</b>
       </>
     );
     bits.push(
       s ? (
-        <a className="task-who" href={threadHref(s.id)} style={hueVars(s.agent)} title={`Left for you by ${s.label || agentName(s.agent)}`}>
+        <a className="task-who" href={threadHref(s.id)} style={hueVars(s.agent)} title={`Left for you by ${threadName(s)}`}>
           {who}
         </a>
       ) : (

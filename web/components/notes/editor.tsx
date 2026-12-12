@@ -11,7 +11,7 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { agentName, DEFAULT_KIND, hiddenAgent, kindCaps, sortAgents, waits } from "../../lib/agents.ts";
+import { agentName, DEFAULT_KIND, hiddenAgent, kindCaps, sortAgents, threadName, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { clipText } from "../../lib/clip.ts";
 import { cutBlocks, inlineHtml, inlineMd, joinBlocks, overlay, parseBlocks, sliceBlocks, unlay } from "../../lib/notes-md.ts";
@@ -163,7 +163,7 @@ function noteChip(tok: string): string | null {
   const a = noteAgents().find((x) => slug(x.name) === low);
   if (a) return noteSayChip(tok, a.name, a.id);
   const s = allRows().find((x) => x.mine !== false && x.label && slug(x.label) === low);
-  return s ? noteSayChip(tok, s.label, s.agent) : null;
+  return s ? noteSayChip(tok, threadName(s), s.agent) : null;
 }
 // A suggestion's words, in the color of the agent that suggested them; you accept or reject them in its comment.
 function noteSuggAttr(sid: string) {
@@ -702,7 +702,7 @@ export function noteDeselect() {
   noteDecorate();
 }
 const noteAgentChip = (a: { id: string; name: string }) => `<span class="mchip" contenteditable="false" data-to-agent="${esc(a.id)}" style="${hueCss(a.id)}">@${esc(a.name)}</span>`;
-const noteThreadChip = (s: { id: string; label?: string; agent?: string }) => `<span class="mchip" contenteditable="false" data-to-thread="${esc(s.id)}" style="${hueCss(s.agent)}">@${esc(s.label)}</span>`;
+const noteThreadChip = (s: { id: string; label?: string; agent?: string }) => `<span class="mchip" contenteditable="false" data-to-thread="${esc(s.id)}" style="${hueCss(s.agent)}">@${esc(threadName(s))}</span>`;
 // A box's words, and who they're for: the first agent or thread it names. A page, a widget or a workspace in it is
 // its token, as in a message's box.
 function noteBoxValue(box: HTMLElement) {
@@ -773,8 +773,8 @@ export async function noteSettle(sid: string, keep: boolean) {
 function noteAskArm(i: number, x: PopItem) {
   const b = NE.blocks[i];
   if (!b || b.ask) return;
-  const name = x.a ? x.a.name : x.s.label;
-  b.ask = { tok: slug(name), name, agent: x.a ? x.a.id : x.s.agent, to: x.a ? { agent: x.a.id } : { thread: x.s.id } };
+  const name = x.a ? x.a.name : threadName(x.s);
+  b.ask = { tok: slug(x.a ? name : x.s.label), name, agent: x.a ? x.a.id : x.s.agent, to: x.a ? { agent: x.a.id } : { thread: x.s.id } };
   docOf()?.querySelector(`.blk[data-i="${i}"]`)?.insertAdjacentHTML("beforeend", noteAskBar(b));
 }
 function noteAskOff(i: number) {
@@ -1200,7 +1200,7 @@ export function nbPick(i: number) {
     const r = rangeAt(box, ctx.start, caretOff(box));
     r.deleteContents();
     // In a block an agent is a name in the words, kept as its token; in a comment's box, who the comment goes to.
-    const chip = x.a ? (block ? noteSayChip(slug(x.a.name), x.a.name, x.a.id) : noteAgentChip(x.a)) : x.s ? (block ? noteSayChip(slug(x.s.label), x.s.label, x.s.agent) : noteThreadChip(x.s)) : namedChip(x, { box: true });
+    const chip = x.a ? (block ? noteSayChip(slug(x.a.name), x.a.name, x.a.id) : noteAgentChip(x.a)) : x.s ? (block ? noteSayChip(slug(x.s.label), threadName(x.s), x.s.agent) : noteThreadChip(x.s)) : namedChip(x, { box: true });
     const frag = r.createContextualFragment(`${chip}${block ? " " : "&nbsp;"}`);
     const last = frag.lastChild;
     r.insertNode(frag);

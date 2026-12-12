@@ -60,7 +60,7 @@ function AskedBy({ s }: { s: Thread }) {
     return (
       <>
         <a href={threadHref(from.id)} title={from.title || ""}>
-          {from.label || "The thread that started it"}
+          {from.label ? threadName(from) : "The thread that started it"}
         </a>{" "}
         asked
       </>

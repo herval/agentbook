@@ -5,6 +5,7 @@ import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { Avatar } from "../Avatar.tsx";
 import { sessionById } from "../worktrees/wips.ts";
+import { threadLabelled } from "../../lib/agents.ts";
 
 export function ComingUp() {
   const questions = useApp((s) => s.data?.questions);
@@ -21,7 +22,7 @@ export function ComingUp() {
             <Avatar agent={s?.agent || "claude"} size="av--sm" />
             <p>
               <a href={threadHref(q.post)}>
-                <b>{s?.label || ""}</b>
+                <b>{threadLabelled(s)}</b>
               </a>{" "}
               goes with “{q.default}” unless you answer
             </p>

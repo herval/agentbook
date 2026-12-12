@@ -6,7 +6,7 @@
 // with any agent of theirs (ab_page_write). Every change is a version, and an older one can be restored as a new one.
 // The views: every page (#/pages), and a page (#/pages/:id) with its Versions, Contributors and Posts, or as it
 // was at a version (#/pages/:id/at/:v). See plugin/shared/pages.ts.
-import { agentName, kindCaps, workspaces } from "../../lib/agents.ts";
+import { agentName, kindCaps, threadName, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, plural } from "../../lib/format.ts";
 import { pageHref } from "../../lib/route.ts";
@@ -80,8 +80,8 @@ export function pageLive(p: PageRec, detail: PageView | null = null): Thread[] {
 }
 // Its live threads in a few words: the one's agent and title, or how many and whose.
 export function pageLiveText(live: Thread[]): [string, string] {
-  if (live.length === 1) return [live[0].label, live[0].title];
-  return [`${live.length} live threads`, [...new Set(live.map((s) => s.label))].join(", ")];
+  if (live.length === 1) return [threadName(live[0]), live[0].title];
+  return [`${live.length} live threads`, [...new Set(live.map((s) => threadName(s)))].join(", ")];
 }
 // When a version was made: "Today, 15:21", "Oct 2, 16:04".
 export const when = (iso: string) => {
@@ -235,7 +235,7 @@ export function plainMentions(text: string | null | undefined) {
     })
     .replace(THREAD_MENTION, (m, pre, id) => {
       const t = s.rows[id] || s.more[id];
-      return t ? pre + (t.label || t.title || t.id) : m;
+      return t ? pre + ((t.label && threadName(t)) || t.title || t.id) : m;
     })
     .replace(AGENT_MENTION, (m, pre, id) => {
       const a = agentById(d?.agents, id);

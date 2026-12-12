@@ -3,7 +3,7 @@
 // you comes first in With an agent, yellow, with its question. Done has the last week's.
 import type { DragEvent, ReactNode } from "react";
 import { create } from "zustand";
-import { agentName } from "../../lib/agents.ts";
+import { threadLabelled, threadName } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, plural } from "../../lib/format.ts";
 import { go, scopeHref, taskHref, threadHref } from "../../lib/route.ts";
@@ -136,7 +136,7 @@ function TaskCard({ t }: { t: TaskRow }) {
   const q = g?.s ? (questions || []).find((x) => !x.answered && x.post === g.s.id) : null;
   let ask: ReactNode = null;
   if (q) {
-    const who = <b>{g.s.label || agentName(g.s.agent)}</b>;
+    const who = <b>{threadName(g.s)}</b>;
     ask =
       q.kind === "permission" ? (
         <div className="bcard-ask">
@@ -171,7 +171,7 @@ function TaskCard({ t }: { t: TaskRow }) {
       );
   }
   const when = t.done ? t.done_at : t.at;
-  const by = t.done && t.done_by === "agent" ? <span className="bcard-by">{sessionById(t.done_post)?.label || "an agent"} ticked it off</span> : t.done && t.done_user && t.done_user !== me() ? <span className="bcard-by">@{t.done_user} ticked it off</span> : null;
+  const by = t.done && t.done_by === "agent" ? <span className="bcard-by">{threadLabelled(sessionById(t.done_post)) || "an agent"} ticked it off</span> : t.done && t.done_user && t.done_user !== me() ? <span className="bcard-by">@{t.done_user} ticked it off</span> : null;
   const what = g && !q ? <TaskState t={t} /> : by || <TaskWhere t={t} />;
   return (
     <article

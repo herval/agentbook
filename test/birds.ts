@@ -2,7 +2,7 @@
 // Thread bird names: pool integrity (BIRDS), uniform hashing (bird), and names no other thread has (freeName).
 // Run: node test/birds.ts
 
-import { BIRDS } from "../plugin/shared/ids.ts";
+import { BIRDS, namesThread, wholeName } from "../plugin/shared/ids.ts";
 import { bird } from "../plugin/lib/common.ts";
 import { freeName, pinsOf, pinTexts } from "../plugin/shared/reducers/sessions.ts";
 import { namesNear } from "../server/names.ts";
@@ -52,6 +52,8 @@ check(freeName(mk([]), { label: "kestrel" }, "s1", ["kestrel", "kestrel 2"]) ===
 check(freeName(mk([["s1", "kestrel"]]), { label: "kestrel" }, "s1") === "kestrel", "its own thread saying hello again doesn't take its name from itself");
 check(freeName(mk([["s0", "kestrel"]]), { label: "kestrel", named: true }, "s1") === "kestrel", "a hand-picked label stays even when taken");
 check(freeName(mk([["s0", "my thread"]]), { label: "my thread" }, "s1") === "my thread", "a label that isn't a bird stays as it is");
+check(wholeName("kite 2", "Claude") === "Claude kite 2" && wholeName(null, "Codex") === "Codex" && wholeName("Juno", "Juno") === "Juno", "a thread's whole name is its agent's, then its bird");
+check(namesThread("kite 2", "kite 2", "Claude") && namesThread("claude KITE 2", "kite 2", "Claude") && !namesThread("kite", "kite 2", "Claude") && !namesThread("Codex kite 2", "kite 2", "Claude"), "an agent names a thread by its bird or its whole name, nothing else");
 
 // A thread's words name other threads by their birds, or by their whole names ("Claude firecrest"); each name is
 // pinned to the thread it meant as it's written, so a bird that comes back later, or another agent's, can't take it.

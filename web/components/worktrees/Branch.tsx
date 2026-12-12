@@ -1,7 +1,7 @@
 // A branch's page (the old renderWorktree): where it is, what isn't on main and what's between it and landing, its
 // threads, and its changes, what happened on it and its threads' results. The tasks it's on are beside it.
 import { useLayoutEffect, useState } from "react";
-import { many, onGitHub, waits, workspaces } from "../../lib/agents.ts";
+import { many, onGitHub, threadName, waits, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
@@ -84,7 +84,7 @@ export function BranchPage({ w }: { w: Wip }) {
   // request (in a repo on GitHub), and landing it. Each asks the thread going on it, or starts one.
   const ask = (k: string, ico: "down" | "pr" | "up", text: string, [asks, starts]: [string, string], on: boolean) =>
     !mine ? null : (
-      <AskButton title={going ? `Asks ${going.label} to ${asks}` : `Starts a thread that ${starts}`} icon={ico} on={on} run={() => askWip(w, WIP_ASK[k](w))}>
+      <AskButton title={going ? `Asks ${threadName(going)} to ${asks}` : `Starts a thread that ${starts}`} icon={ico} on={on} run={() => askWip(w, WIP_ASK[k](w))}>
         {text}
       </AskButton>
     );
@@ -93,7 +93,7 @@ export function BranchPage({ w }: { w: Wip }) {
   const rows: GateRow[] = [];
   // Nothing's left: its next step is cleaning it up, once nobody's working on it.
   const canClean = !w.here && !busyOn.length;
-  const cleanWhy = w.here ? `${ws?.name || w.repo}'s own folder is on it` : busyOn.length ? `${busyOn[0].label} is working on it` : "";
+  const cleanWhy = w.here ? `${ws?.name || w.repo}'s own folder is on it` : busyOn.length ? `${threadName(busyOn[0])} is working on it` : "";
   // Clean up (or Discard, throwing away what's left): asked once, then done; it goes to the feed once it's gone.
   // Discard throws away only the commit it showed: one that moved since isn't discarded unseen.
   const clean = async (step: "yes" | "discard") => {
@@ -171,7 +171,7 @@ export function BranchPage({ w }: { w: Wip }) {
         ),
         act: ask("pr", "pr", "Open a pull request", [`push it and open a pull request into ${w.base}`, `pushes it and opens a pull request into ${w.base}`], left),
       });
-    rows.push({ ic: "todo", b: `Land on ${base}`, small: `${going ? going.label : "A new thread"} commits what isn't, rebases, runs the tests and lands it.`, act: ask("land", "up", `Land on ${base}`, [`commit, rebase and land it on ${w.base}`, `lands it on ${w.base}`], left) });
+    rows.push({ ic: "todo", b: `Land on ${base}`, small: `${going ? threadName(going) : "A new thread"} commits what isn't, rebases, runs the tests and lands it.`, act: ask("land", "up", `Land on ${base}`, [`commit, rebase and land it on ${w.base}`, `lands it on ${w.base}`], left) });
   }
   const gate = !left && w.commits ? <Gate title="Landed" rows={rows} over /> : <Gate title={`Before it lands on ${base}`} rows={rows} />;
 

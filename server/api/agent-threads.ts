@@ -7,13 +7,14 @@ import type { Group, State } from "../../plugin/shared/types.ts";
 import { relay, state } from "../core/state.ts";
 import { str } from "../core/http.ts";
 import type { Asker, PostRef, Reply } from "../core/types.ts";
-import { allPosts, ownerOf, postRef } from "../core/refs.ts";
+import { allPosts, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { noFullAccess } from "../core/guards.ts";
 import { titleOf } from "./cli.ts";
 import { groupPost, uidInGroup, whoOf } from "./groups.ts";
 import { together } from "./guests.ts";
 import { keptOutFrom } from "./thread-search.ts";
 import { archiveThread } from "./archive.ts";
+import { namesThread } from "../../plugin/shared/ids.ts";
 
 const personOf = (o: User) => o.display_name || o.username || "The person";
 const quoted = (s: string, n = 80) => `"${s.length > n ? s.slice(0, n - 1) + "…" : s}"`;
@@ -48,7 +49,7 @@ function namedThread(D: Device, o: User, me: Asker, want: string): { p?: PostRef
   const reach = (p: PostRef) => p.id === me.post || near.has(p.id) || !kept.has(p.id);
   const byId = postRef(want) || postRef(relay.idOf(D, want));
   if (byId) return theirs(byId) && reach(byId) ? { p: byId } : gone;
-  let named = [...allPosts()].filter((p) => p.s.label === want && theirs(p) && reach(p));
+  let named = [...allPosts()].filter((p) => namesThread(want, p.s.label, p.agent?.name) && theirs(p) && reach(p));
   for (const better of [(p: PostRef) => p.D === D, (p: PostRef) => p.s.state !== "done" && !p.s.archived]) if (named.filter(better).length) named = named.filter(better);
   if (named.length > 1) return { error: `${named.length} threads are called ${want}: name the one you mean by its id, from ab_search.`, status: 400 };
   return named.length ? { p: named[0] } : gone;
@@ -69,15 +70,15 @@ export async function groupAddFor(D: Device, o: User, me: Asker, b: Record<strin
   if (!t.p) return { error: t.error, status: t.status };
   const p = t.p;
   const self = p.id === me.post;
-  const name = self ? "This thread" : `${p.s.label} ${quoted(titleOf(p.s), 60)}`;
+  const name = self ? "This thread" : `${threadNameOf(p)} ${quoted(titleOf(p.s), 60)}`;
   const was = state.group_posts[p.id]?.group;
   if (was === g.id) return { text: `${name} is in ${quoted(g.name)} already.` };
   if (was && state.groups[was] && b.move !== true) return { error: `${name} is in the group ${quoted(state.groups[was].name)}. Say move: true to move it to ${quoted(g.name)}.`, status: 409 };
   const shared = p.s.mode === "full" ? noFullAccess({ group: g.id }) : null;
-  if (shared) return { error: `${shared} ${self ? "This thread runs" : `${p.s.label} runs`} in Full access: ${personOf(o)} takes it out of that first.`, status: 403 };
+  if (shared) return { error: `${shared} ${self ? "This thread runs" : `${threadNameOf(p)} runs`} in Full access: ${personOf(o)} takes it out of that first.`, status: 403 };
   await groupPost(g.id, p, null, { putBy: self ? null : whoOf(me.post) });
   const moved = was && state.groups[was] ? `, out of ${quoted(state.groups[was].name)}` : "";
-  return { text: `${self ? "This thread is" : `${p.s.label} is`} in the group ${quoted(g.name)} now${moved}: ${self ? "you'll hear" : "it hears"} what the others in it do, and its brief.` };
+  return { text: `${self ? "This thread is" : `${threadNameOf(p)} is`} in the group ${quoted(g.name)} now${moved}: ${self ? "you'll hear" : "it hears"} what the others in it do, and its brief.` };
 }
 
 // Whether thread `local` is thread `by`, or one it started, on their machine: one an agent started from it (Claude
@@ -102,16 +103,16 @@ export async function threadArchiveFor(D: Device, o: User, me: Asker, b: Record<
   const want = str(b.thread, 300).trim();
   let local = !want || want === "this" ? here.local : st.sessions[want] ? want : postRef(want)?.D === D ? postRef(want).local : null;
   if (!local) {
-    const named = Object.values(st.sessions).filter((s) => s.label === want && startedBy(st, s.id, here.local));
+    const named = Object.values(st.sessions).filter((s) => namesThread(want, s.label, st.agents[s.agent]?.name) && startedBy(st, s.id, here.local));
     const open = named.filter((s) => !s.archived);
     local = (open.length === 1 ? open[0] : named.length === 1 ? named[0] : null)?.id || null;
     if (!local && named.length > 1) return { error: `${named.length} threads you started are called ${want}: name the one you mean by its id.`, status: 400 };
   }
   const p = local ? postRef(relay.idOf(D, local)) : null;
   const self = !!p && p.local === here.local;
-  if (!p || !startedBy(st, p.local, here.local)) return { error: `${p ? `${p.s.label} isn't` : `${quoted(want, 60)} isn't`} this thread or one it started: an agent archives only those. ${personOf(o)} archives the others on agentbook.`, status: 403 };
-  const name = self ? "This thread" : `${p.s.label} ${quoted(titleOf(p.s), 60)}`;
-  if (p.s.off) return { error: `${personOf(o)} stopped following ${self ? "this thread" : p.s.label}: it's archived already, and stays so until they follow it again.`, status: 409 };
+  if (!p || !startedBy(st, p.local, here.local)) return { error: `${p ? `${threadNameOf(p)} isn't` : `${quoted(want, 60)} isn't`} this thread or one it started: an agent archives only those. ${personOf(o)} archives the others on agentbook.`, status: 403 };
+  const name = self ? "This thread" : `${threadNameOf(p)} ${quoted(titleOf(p.s), 60)}`;
+  if (p.s.off) return { error: `${personOf(o)} stopped following ${self ? "this thread" : threadNameOf(p)}: it's archived already, and stays so until they follow it again.`, status: 409 };
   if (p.s.archived) return { text: `${name} is archived already.` };
   const a = await archiveThread(p, null, { self });
   const subs = a.subs ? ` Its ${a.subs === 1 ? "subthread went" : `${a.subs} subthreads went`} with it.` : "";

@@ -10,7 +10,7 @@
 // Back closes it.
 import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
-import { agentName, postOwner, verb } from "../../lib/agents.ts";
+import { agentName, postOwner, threadName, verb } from "../../lib/agents.ts";
 import { BAR_SHEET, useMedia } from "../../lib/chrome.ts";
 import { ago, agoText, clock, hueVars, plural } from "../../lib/format.ts";
 import { usePref } from "../../lib/hooks.ts";
@@ -104,7 +104,7 @@ function BarChips({ p, s }: { p: PageRec; s: Thread }) {
     ) : null;
   return (
     <>
-      <span className="chip">{s.label}</span>
+      <span className="chip">{threadName(s)}</span>
       {now}
       {did}
       {s.mine === false ? <span className="chip">@{postOwner(s)}'s</span> : null}
@@ -326,7 +326,7 @@ function AskedBy({ s }: { s: Thread }) {
     return (
       <>
         <a href={threadHref(from.id)} title={from.title || ""}>
-          {from.label || "The thread that started it"}
+          {from.label ? threadName(from) : "The thread that started it"}
         </a>{" "}
         asked
       </>
@@ -506,7 +506,7 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
           {back}
           <Avatar agent={s.agent} size="av--sm" on={s.effective !== "done"} />
           <span className="bar-who">
-            <b>{s.label}</b> <span className="verb">{verb(s)}</span>
+            <b>{threadName(s)}</b> <span className="verb">{verb(s)}</span>
             <small>
               {s.mine === false ? `@${postOwner(s)}'s ` : ""}
               {agentName(s.agent)} · {when === "now" ? "just now" : `${when} ago`}

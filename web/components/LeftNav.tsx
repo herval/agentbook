@@ -7,7 +7,7 @@ import { AddAgentButton } from "./agents/AddAgentDialog.tsx";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
-import { agentName, connecting, hiddenAgent, offlineWhy, presence, sortAgents } from "../lib/agents.ts";
+import { agentName, connecting, hiddenAgent, offlineWhy, presence, sortAgents, threadName } from "../lib/agents.ts";
 import { hideAgent } from "./Visibility.tsx";
 import { ago, hueVars, plural } from "../lib/format.ts";
 import { usePref } from "../lib/hooks.ts";
@@ -372,11 +372,11 @@ function NavThreads({ label, open, shut, here, keep, all: more }: { label: strin
       <ul className="wip-nav" aria-label={label}>
         {rows.map((s) => (
           <li key={s.id}>
-            <a className={[here?.id === s.id ? "is-on" : "", s.unread ? "is-unread" : ""].filter(Boolean).join(" ") || undefined} href={threadHref(s.id)} title={s.title || s.label} style={hueVars(s.agent)}>
+            <a className={[here?.id === s.id ? "is-on" : "", s.unread ? "is-unread" : ""].filter(Boolean).join(" ") || undefined} href={threadHref(s.id)} title={s.title ? `${threadName(s)}: ${s.title}` : threadName(s)} style={hueVars(s.agent)}>
               <span className="wip-dot">
                 <i className={`dot dot--${dot(s)}`} />
               </span>
-              <span className="t">{s.title || s.label}</span>
+              <span className="t">{s.title || threadName(s)}</span>
               <span className="m">{note(s)}</span>
             </a>
           </li>

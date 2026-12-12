@@ -2,7 +2,7 @@
 // each worktree off the commit it left it at. Also an agent's Worktrees tab's (TlGroup), and List or Timeline
 // (WorktreesSeg) for both.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { listVerb, many, wsWhere } from "../../lib/agents.ts";
+import { listVerb, many, threadName, wsWhere } from "../../lib/agents.ts";
 import { ago, clock, hueVars, plural } from "../../lib/format.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { workspaceHref } from "../../lib/route.ts";
@@ -259,7 +259,7 @@ function TlCard({ x, side, row }: { x: Wip; side: string; row: number }) {
           <>
             <Avatar agent={s.agent} size="av--xs" />
             <span className="tl-who">
-              <b>{s.label}</b> {listVerb(s)}
+              <b>{threadName(s)}</b> {listVerb(s)}
             </span>
           </>
         ) : pr && x.pr.author !== x.me ? (

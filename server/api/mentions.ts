@@ -13,7 +13,7 @@ import { accounts, relay } from "../core/state.ts";
 import type { Viewer } from "../core/http.ts";
 import type { AgentRef } from "../core/types.ts";
 import type { Device } from "../relay.ts";
-import { allPosts, isOwner, namedAgentRef, ownerName, ownerOf, postRef } from "../core/refs.ts";
+import { allPosts, isOwner, namedAgentRef, ownerName, ownerOf, pingName, postRef, threadNameOf } from "../core/refs.ts";
 import { contactOf, isContact, seesPost, seesWork } from "../core/follows.ts";
 import { door } from "./door.ts";
 import { postLink, titleOf } from "./cli.ts";
@@ -50,7 +50,7 @@ export function threadsNamed(req: Viewer, text: string | null | undefined): Reco
         .map((msg) => {
           const gp = msg.guest ? postRef(msg.guest) : null;
           return {
-            from: msg.from === "human" ? person : gp?.s.label || "agent",
+            from: msg.from === "human" ? person : threadNameOf(gp, "agent"),
             text: stripAgentNote(msg.text),
           };
         })
@@ -80,7 +80,7 @@ export function threadsNamed(req: Viewer, text: string | null | undefined): Reco
     const last = msgs
       .slice(-3)
       .map((msg) => ({
-        from: msg.ping ? `${msg.ping.from_label} -> ${p.s.label || "agent"}` : msg.from === "human" ? person : p.s.label || (showAgent ? p.agent?.name : null) || "agent",
+        from: msg.ping ? `${pingName(msg.ping)} -> ${threadNameOf(p, "agent")}` : msg.from === "human" ? person : (p.s.label ? threadNameOf(p) : showAgent ? p.agent?.name : null) || "agent",
         text: stripAgentNote(msg.text),
       }))
       .filter((msg) => msg.text);

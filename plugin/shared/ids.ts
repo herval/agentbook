@@ -34,6 +34,14 @@ export const BIRDS = [
 
 // A person's seat on a shared machine is a Linux user named as they are on agentbook, when that can be one: lowercase
 // letters, digits, - and _, starting with a letter, and not a name Linux machines have for themselves.
+// A thread by its agent's name and its bird, "Claude kite", as everyone names it: the page (threadName in
+// web/lib/agents.ts), what agents are told, what they're shown. Never its bird alone; its agent's alone with no bird.
+export const wholeName = (label?: string | null, agent?: string | null): string => (agent && label && label !== agent ? `${agent} ${label}` : label || agent || "");
+// Whether what an agent wrote (`want`) names that thread: its bird ("kite") or its whole name ("Claude kite"), in any case.
+export function namesThread(want: string, label?: string | null, agent?: string | null): boolean {
+  const w = want.trim().toLowerCase();
+  return !!w && !!label && (w === label.toLowerCase() || (!!agent && w === wholeName(label, agent).toLowerCase()));
+}
 export const SEAT_RESERVED = ["root", "nobody", "user", "ubuntu", "debian", "admin", "agents", "daemon", "bin", "sys", "www-data", "sshd", "git"];
 export const seatNameOk = (name: string | null | undefined): boolean => /^[a-z][a-z0-9_-]{0,31}$/.test(String(name || "")) && !SEAT_RESERVED.includes(name);
 export const machineName = (name: string | null | undefined): string => String(name || "machine").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "") || "machine";

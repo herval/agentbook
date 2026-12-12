@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { MsgBox, enterSends } from "../MsgBox.tsx";
 import { post } from "../../lib/api.ts";
-import { drivenBy, kindCaps, runtimeOfRow, waits } from "../../lib/agents.ts";
+import { drivenBy, kindCaps, runtimeOfRow, threadLabelled, waits } from "../../lib/agents.ts";
 import { plural } from "../../lib/format.ts";
 import { getDraft, setDraft } from "../../lib/hooks.ts";
 import { dvcText, dvcWhere } from "../../lib/said.ts";
@@ -253,7 +253,7 @@ async function dvcSend(sel: Dvc, text: string, now: boolean) {
   if (D().dvc === sel) useDiffs.setState({ dvc: null });
   if (r.data.queued) toast(waits(r.data, "it gets your comment"));
   else if (r.data.resumed) toast("Resuming it, with your comment.");
-  else toast(queue ? `${s.label || "It"} gets your comment when this turn ends.` : `Sent to ${s.label || "it"}.`);
+  else toast(queue ? `${threadLabelled(s) || "It"} gets your comment when this turn ends.` : `Sent to ${threadLabelled(s) || "it"}.`);
   if (queue || r.data.queued) reloadThread();
 }
 function DvcRow({ sel }: { sel: Dvc }) {
@@ -262,7 +262,7 @@ function DvcRow({ sel }: { sel: Dvc }) {
   const draft = dvcDraft(sel.thread);
   const where = dvcWhere(sel.lines);
   const later = queues(s);
-  const name = s?.label || "it";
+  const name = threadLabelled(s) || "it";
   // ⌘Enter or ⌥Enter sends it now, while its turn runs: heard before the box hears Enter.
   const now = useRef(false);
   return (

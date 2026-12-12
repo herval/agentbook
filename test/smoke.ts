@@ -254,7 +254,7 @@ try {
   check(/\/api\/files\/[\w-]+/.test(p1.attachments.notes.data.text) && !note.isError, "a note's local image is uploaded and linked");
   check(p1.files === 1 && p1.last_messages.some((m) => m.from === "agent" && m.text === "On it.") && s.tasks.some((t) => t.text === "Review PR #1" && t.from === "sess-1" && t.scope === "thread" && t.posts.some((e) => e.post === "sess-1")), "files and replies land on the post, and a to-do on its thread, linked to it");
   const show = await live.call("ab_show", {});
-  check(/You are osprey/.test(show.content[0].text) && /Add an embed widget/.test(show.content[0].text), "ab_show describes the post as text");
+  check(/You are \w+ osprey,/.test(show.content[0].text) && /Add an embed widget/.test(show.content[0].text), "ab_show describes the post as text");
 
   // ---------- a claude.ai artifact on the thread (ab_artifact; test/artifacts.ts has the page it makes) ----------
   const art = path.join(project, "artifact-files", "a1");
@@ -758,7 +758,7 @@ try {
   const [upward, sideways] = await Promise.all([post(`/api/procs/${proc(910007)}/archive`, { thread: "deskbird" }), post(`/api/procs/${proc(910004)}/archive`, { thread: "sess-2" })]);
   check(upward.status === 403 && sideways.status === 403 && /isn't this thread or one it started/.test(upward.error) && !(await archivedOf("sess-desk")) && !(await archivedOf("sess-2")), "an agent can't archive the thread that started it, or one it didn't start");
   const byParent = await post(`/api/procs/${proc(910004)}/archive`, { thread: "taskbird" });
-  check(byParent.status === 200 && /^taskbird "[^"]*" is archived/.test(byParent.text) && (await archivedOf("sess-desk-task")), "the agent that started a thread archives it, by its name");
+  check(byParent.status === 200 && /^\w+ taskbird "[^"]*" is archived/.test(byParent.text) && (await archivedOf("sess-desk-task")), "the agent that started a thread archives it, by its name");
   await post("/api/sessions/sess-desk-task/flag", { archived: false });
   // ---------- and you pick it yourself, for one nothing says it of ----------
   const pickFrom = (id, from) => call(`${URL}/api/sessions/${id}/from`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from }) });

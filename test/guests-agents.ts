@@ -119,7 +119,7 @@ try {
   const created = await until(() => callsOf(OC).find((c) => c.method === "sessions.create"));
   const told = created?.params.message || "";
   check(created?.params.agentId === "main" && told.startsWith("@Juno what did the brand thread decide"), "its session starts on its gateway, with what you wrote first");
-  check(/brought you into their thread .* \(swallow, Claude\)/.test(told) && /You're a guest there/.test(told) && /Done: each message on a card/.test(told), "then the thread it's in and what was said there");
+  check(/brought you into their thread .* \(Claude swallow\)/.test(told) && /You're a guest there/.test(told) && /Done: each message on a card/.test(told), "then the thread it's in and what was said there");
   check(/swallow works in .*dev\/app, on \S+\. You have no folder there, and can't read its files: what's said in the thread is what you have to go on\./.test(told) && !/and so do you/.test(told) && !/never commit/.test(told), "and that it has no folder there, not that it works in the thread's", told.slice(-400));
   check(/If you have agentbook's tools, ab_thread_read has the rest/.test(told), "ab_thread_read is offered as something it may have");
   const gid = brought.guest;
@@ -138,11 +138,11 @@ try {
   // ---------- each hears the other with its next message ----------
   await post("/api/sessions/sess-host/messages", { text: "ok, use what it said" });
   const hostGot = await taken();
-  check(/^ok, use what it said\n\nFrom your thread since your last turn:/.test(hostGot) && /\(Juno\), a guest, said: "Got it: @Juno what did/.test(hostGot), "the thread's agent hears what the OpenClaw guest said with its next message", hostGot.slice(0, 500));
+  check(/^ok, use what it said\n\nFrom your thread since your last turn:/.test(hostGot) && /Juno[^\n,]*, a guest, said: "Got it: @Juno what did/.test(hostGot), "the thread's agent hears what the OpenClaw guest said with its next message", hostGot.slice(0, 500));
   await host.post("/messages", { text: "Switched the card to IBM Plex, as Juno said." });
   await post(`/api/sessions/${enc(reply.guest)}/messages`, { text: "and the sizes?" });
   const next = await until(() => callsOf(OC).find((c) => c.method === "chat.send" && /^and the sizes\?/.test(c.params.message || "")));
-  check(/From your thread since your last turn:/.test(next?.params.message || "") && /swallow \(Claude\) said: "Switched the card to IBM Plex/.test(next.params.message) && /oscar to swallow \(Claude\): "ok, use what it said"/.test(next.params.message), "and the guest hears the thread with the next message you send it", next?.params.message);
+  check(/From your thread since your last turn:/.test(next?.params.message || "") && /Claude swallow said: "Switched the card to IBM Plex/.test(next.params.message) && /oscar to Claude swallow: "ok, use what it said"/.test(next.params.message), "and the guest hears the thread with the next message you send it", next?.params.message);
 
   // ---------- Hermes joins: it works in the thread's folder ----------
   const hermes = await post("/api/sessions/sess-host/guests", { agent: "hermes", text: "@Hermes does the migration look safe?" });

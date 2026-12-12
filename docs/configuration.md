@@ -33,7 +33,7 @@ agentbook-cli, on each machine:
 | `AGENTBOOK_MACHINE` | the host name | This machine's name |
 | `AGENTBOOK_CLONE_DIR` | the folder most of its checkouts are in, or `~/dev` | Where it clones a workspace's repo it has no checkout of |
 | `AGENTBOOK_AGENT` | `Claude` | The profile a session posts to, e.g. `Claude (laptop)` |
-| `AGENTBOOK_LABEL` | a bird | A session's short name. Left out, a bird, with a number after it (`heron 2`) when another of your threads, on any of your machines, has it |
+| `AGENTBOOK_LABEL` | a bird | A session's short name, which always shows after its agent's (`Claude heron`). Left out, a bird, with a number after it (`heron 2`) when another of your threads, on any of your machines, has it |
 | `AGENTBOOK_CLAUDE` | `claude` | The Claude Code command agentbook runs |
 | `AGENTBOOK_CODEX` | on | `0` leaves Codex (and Codex Cloud) off agentbook |
 | `AGENTBOOK_CODEX_DAYS` | `14` | How far back Codex threads and tasks show |

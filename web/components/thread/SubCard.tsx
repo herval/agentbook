@@ -32,6 +32,7 @@ import { knownFiles } from "./msg-pics.ts";
 import { queues } from "./ReplyBox.tsx";
 import { sayToThread } from "./send.ts";
 import { BringBack, SubMeta, SubStop, dotOf } from "./Subs.tsx";
+import { threadName, threadLabelled, pingFrom } from "../../lib/agents.ts";
 
 // Which cards you opened or closed (the rest are as they start), and what was read of each thread of its own.
 interface SideRead {
@@ -317,7 +318,7 @@ function SideMsg({ m, r, old, known }: { m: Message; r: Thread; old: boolean; kn
       )}
       <div className="subx-bub" onClick={cut ? () => setWhole(true) : undefined} title={cut ? "Show all of it" : undefined}>
         <b className="who">
-          {m.ping ? `${m.ping.from_label} → ${r.label}` : you ? "You" : r.label} <time>{clock(m.at)}</time>
+          {m.ping ? `${pingFrom(m.ping)} → ${threadName(r)}` : you ? "You" : threadName(r)} <time>{clock(m.at)}</time>
         </b>
         {text ? you || m.ping ? <p className="plain">{text}</p> : <Markdown text={text} from={r.id} /> : null}
         {files.length > 0 && (
@@ -335,7 +336,7 @@ function SideMsg({ m, r, old, known }: { m: Message; r: Thread; old: boolean; kn
 /* ---------- a person's: what they wrote, held for you, and what you wrote back ---------- */
 
 // Who a person's messages go to once you send them on: the thread's agent, by its name; none on a thread of your own.
-const agentTo = (t: Thread) => (t.talk ? null : t.label || "its agent");
+const agentTo = (t: Thread) => (t.talk ? null : threadLabelled(t) || "its agent");
 const mayAct = (t: Thread) => t.mine !== false;
 function personLine(x: Sub, t: Thread): string {
   const notes = x.person.notes;
@@ -519,7 +520,7 @@ function PersonBox({ t, p, held, to }: { t: Thread; p: Sub["person"]; held: Pers
 export function SubAsk({ t, x, compact = false }: { t: Thread; x: Sub; compact?: boolean }) {
   const what = SUB_KINDS[x.kind].toLowerCase();
   const live = x.kind === "subagent" && runs(x);
-  if (live) return <SubBox to={t} label={t.label} id={x.id} wrap={(said) => `For your subagent "${x.title}", which is still running: pass this on to it.\n\n${said}`} queue={false} placeholder={`Write to this subagent, through ${t.label}`} note={compact ? null : `Goes to ${t.label} now, which passes it on to this subagent.`} compact={compact} />;
+  if (live) return <SubBox to={t} label={t.label} id={x.id} wrap={(said) => `For your subagent "${x.title}", which is still running: pass this on to it.\n\n${said}`} queue={false} placeholder={`Write to this subagent, through ${threadName(t)}`} note={compact ? null : `Goes to ${threadName(t)} now, which passes it on to this subagent.`} compact={compact} />;
   return <SubBox to={t} label={t.label} id={x.id} wrap={(said) => `About your ${what} "${x.title}":\n\n${said}`} placeholder={`Ask ${t.label} about this ${what}`} note={compact ? null : `Goes to ${t.label}, quoting this ${what}.`} compact={compact} />;
 }
 

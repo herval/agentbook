@@ -22,6 +22,7 @@ import { byName, contributorCount, isDash, onPageMachine, pagePost, pageThreadId
 import type { PageRec } from "./pages.ts";
 import { changeEdit, getPageUi, setPageUi, useEdit, usePageDetail, usePageUi } from "./state.ts";
 import { AskedElsewhere, saidAsked } from "../people/AskedElsewhere.tsx";
+import { threadName } from "../../lib/agents.ts";
 
 // Restoring a version saves the page as it was then, as a new version. Undo in a thread beside the page (`stay`)
 // stays there; anywhere else, Versions opens.
@@ -160,7 +161,7 @@ export function VersionsTab({ p }: { p: PageRec }) {
         </span>
         <span className="ver-m">
           <span>{byName(p, v.by)}</span>
-          {post ? <span className="chip">{post.label}</span> : v.hand ? <span>by hand</span> : null}
+          {post ? <span className="chip">{threadName(post)}</span> : v.hand ? <span>by hand</span> : null}
           <span>{agoText(v.at)}</span>
           {v.v === p.version ? <span className="ver-tag ver-tag--latest">Latest</span> : null}
           {v.restored ? <span className="ver-tag ver-tag--restore">Restored v{v.restored}</span> : null}
@@ -315,7 +316,7 @@ function VersionDetail({ p, cur, history, undone }: { p: PageRec; cur: PageVersi
           <>
             <span>in</span>
             <a href={threadHref(post.id)}>{post.title}</a>
-            <span className="chip">{post.label}</span>
+            <span className="chip">{threadName(post)}</span>
           </>
         ) : cur.hand ? (
           <span>by hand</span>
@@ -415,7 +416,7 @@ async function addPageContributor(p: PageRec, who: string, sure = false) {
   if (!p || !user) return;
   const yours = [...pageThreadIds(p, getPageUi().detail)].map((id) => threadRow(id)).filter((s) => s && s.mine !== false && !s.public && !s.archived);
   if (!sure && yours.length) {
-    const names = yours.slice(0, 4).map((s) => s.label || s.title).join(", ");
+    const names = yours.slice(0, 4).map((s) => threadName(s)).join(", ");
     return setPageUi({ ask: { page: p.id, user, text: `@${user} will see ${yours.length === 1 ? "your thread" : `${yours.length} of your threads`} on it from now on: ${names}${yours.length > 4 ? "…" : ""}, with their steps and changes.` } });
   }
   setPageUi({ ask: null });

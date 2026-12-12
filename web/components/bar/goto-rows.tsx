@@ -1,7 +1,7 @@
 // ⌘K's places: everything there is to go to, as goto.ts ranks it and as a row of Go to shows it, and where you went
 // last (this browser keeps that). Goto.tsx is the box they show in.
 import type { CSSProperties, ReactNode } from "react";
-import { agentName, hiddenAgent, postOwner, repoName, tildeOn, workspaceIds, workspaces } from "../../lib/agents.ts";
+import { agentName, hiddenAgent, postOwner, repoName, threadName, tildeOn, workspaceIds, workspaces } from "../../lib/agents.ts";
 import { firstLine, groupStyle, hueVars, pageStyle } from "../../lib/format.ts";
 import { RANK, rankPlaces } from "../../lib/goto.ts";
 import type { Place, Ranked } from "../../lib/goto.ts";
@@ -130,7 +130,7 @@ export function goPlaces(old: Thread[] = [], s: AppState = getApp()): GoPlace[] 
     const live = showsAsLive(t, s);
     const needs = showsAsNeeds(t, s);
     const note = t.archived ? ARCHIVED : needs ? NEEDS : live ? PULSE : t.finished ? DONE : "";
-    add({ key: `thread:${t.id}`, kind: "Thread", name: t.title || t.label || "A thread", href: threadHref(t.id), face: <Avatar agent={t.agent} size="av--sm" />, sub: [t.title ? t.label : "", agentName(t.agent), ...(ws.length ? ws : [t.repo]), t.mine === false ? `@${postOwner(t)}` : ""].filter(Boolean).join(" · "), more: [t.branch, t.repo].filter(Boolean).join(" "), note, style: hueVars(t.agent), rank: t.archived || t.hidden ? RANK.away : needs || live ? RANK.going : t.finished ? RANK.landed : RANK.open, at: t.updated || t.started });
+    add({ key: `thread:${t.id}`, kind: "Thread", name: t.title || threadName(t) || "A thread", href: threadHref(t.id), face: <Avatar agent={t.agent} size="av--sm" />, sub: [agentName(t.agent, t.title ? t.label : null), ...(ws.length ? ws : [t.repo]), t.mine === false ? `@${postOwner(t)}` : ""].filter(Boolean).join(" · "), more: [t.branch, t.repo].filter(Boolean).join(" "), note, style: hueVars(t.agent), rank: t.archived || t.hidden ? RANK.away : needs || live ? RANK.going : t.finished ? RANK.landed : RANK.open, at: t.updated || t.started });
   }
   for (const p of data.pages || []) add({ key: `page:${p.id}`, kind: "Page", name: p.title, href: pageHref(p), face: <ThingFace kind="page" of={p} className="pg-ico" style={pageStyle(p)} />, sub: [p.mine === false && p.owner ? `@${p.owner}` : "", firstLine(p.about)].filter(Boolean).join(" · "), note: p.archived ? ARCHIVED : "", rank: p.archived ? RANK.away : RANK.open, at: p.updated });
   for (const n of data.notes || []) {

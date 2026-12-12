@@ -29,7 +29,7 @@ import type { Asker } from "../core/types.ts";
 import { bellSources } from "../core/bell.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import { fullAccessGuards } from "../core/guards.ts";
-import { agentRef, ownerOf, postRef } from "../core/refs.ts";
+import { agentRef, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { keyOf, rec, recordSources, setWhoOf, threadRecord, type Rec, type Someone } from "../publish.ts";
 import type { Op } from "../../plugin/shared/ops.ts";
 import { addRel, door, syncRel, syncRelNow, type Who } from "./door.ts";
@@ -304,7 +304,7 @@ function byText(by: Row | null | undefined): string {
   if (!by) return "someone";
   if (by.user) return `@${whoOfName(by.user)!.handle}${by.as ? `'s ${by.as}` : ""}`;
   const p = by.post ? postRef(by.post) : null;
-  if (p) return `${p.s.label || "a thread"} (${p.agent?.name || p.s.agent})`;
+  if (p) return threadNameOf(p);
   return agentRef(by.agent)?.a?.name || "an agent";
 }
 // The threads someone elsewhere put in it and is still in it with, as they came.

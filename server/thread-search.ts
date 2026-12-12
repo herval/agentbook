@@ -5,6 +5,7 @@
 //
 // Who may find what is main.ts's (searchReach). This only sees the threads it's handed.
 
+import { wholeName } from "../plugin/shared/ids.ts";
 import { excerpt, foldCase, hits, searchWords } from "../plugin/shared/search.ts";
 import type { Iso, Message } from "../plugin/shared/types.ts";
 
@@ -165,7 +166,7 @@ export function searchAnswer(ask: SearchAsk, found: (Partial<Match> & { t: Searc
     "",
   ];
   shown.forEach(({ t, result, hit }, i) => {
-    const at = [t.label, t.agent, day(t.updated), t.status, t.level && t.level !== "public" ? t.level : null, t.repo, t.person && !t.mine ? `${t.person}'s` : null].filter(Boolean);
+    const at = [wholeName(t.label, t.agent), day(t.updated), t.status, t.level && t.level !== "public" ? t.level : null, t.repo, t.person && !t.mine ? `${t.person}'s` : null].filter(Boolean);
     out.push(`${i + 1}. ${at.join(" · ")} · thread ${t.id}`);
     out.push(`   ${clip(t.title, TITLE_CHARS)}`);
     if (result) out.push(`   Result: ${clip(result, RESULT_CHARS)}`);

@@ -15,6 +15,7 @@ import { Icon } from "../Icon.tsx";
 import { Attachment } from "../thread/Results.tsx";
 import { linked } from "../thread/Plain.tsx";
 import { Hl } from "./util.tsx";
+import { threadName } from "../../lib/agents.ts";
 
 export const postHref = (id: string) => `#/feed/posts/${encodeURIComponent(id)}`;
 // Blocks are drawn as a thread's attachments are, without a thread: no peeking at its machine for pictures.
@@ -281,7 +282,7 @@ function Chips({ p }: { p: FPostRow }) {
       {p.poster.source ? <span className="chip">via key</span> : null}
       {p.poster.thread ? (
         <a className="chip" href={threadHref(p.poster.thread)}>
-          {p.poster.label || "its thread"}
+          {p.poster.label ? threadName({ agent: p.poster.agent, label: p.poster.label }) : "its thread"}
         </a>
       ) : null}
       {p.group ? (

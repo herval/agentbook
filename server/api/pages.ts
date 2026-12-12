@@ -26,6 +26,7 @@ import { alike, inWorkspace, onTaskPage, pagesOfTask, postLabel, taskId, tickFor
 import { pageRoutinesArchived, routines } from "./routines.ts";
 import { blobOk, byYou } from "./groups.ts";
 import { writesPages } from "./launch.ts";
+import { wholeName } from "../../plugin/shared/ids.ts";
 
 // A page's widgets as they're written, by hand or by an agent (pageWrite): the ones to add or change, the ones to take
 // off (`remove`, by id), their order, and the page's own title, emoji, about and summary.
@@ -495,7 +496,7 @@ function versionBy(by, post: string, o = null) {
   const p = by?.post && postRef(by.post);
   const a = by?.agent && agentRef(by.agent);
   const agent = a ? (theirs(a.D) || agentPublic(a.a) ? a.a.name : "an agent") : by?.agent || "an agent";
-  return p && (theirs(p.D) || postPublic(p.s, p.agent)) ? `${p.s.label} (${agent}), in "${titleOf(p.s).slice(0, 80)}"` : agent;
+  return p && (theirs(p.D) || postPublic(p.s, p.agent)) ? `${wholeName(p.s.label, agent)}, in "${titleOf(p.s).slice(0, 80)}"` : agent;
 }
 // The page a post is for: the one its person put it on by hand, or it was written from (by any of its launches, so
 // writing on it again keeps it), or the one it made when it was asked for one. With what its agent needs to know it without reading it first:

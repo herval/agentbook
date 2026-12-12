@@ -4,7 +4,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { post } from "../../lib/api.ts";
-import { agentName, DEFAULT_KIND, fromNow, machineOf, workspaces } from "../../lib/agents.ts";
+import { agentName, DEFAULT_KIND, fromNow, machineOf, threadName, workspaces } from "../../lib/agents.ts";
 import { go, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -232,7 +232,7 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
           <optgroup label="Threads">
             {threads.map((s) => (
               <option key={s.id} value={`thread:${s.id}`}>
-                {`${s.title || "New thread"} (${s.label})`}
+                {`${s.title || "New thread"} (${threadName(s)})`}
               </option>
             ))}
           </optgroup>

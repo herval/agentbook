@@ -296,16 +296,16 @@ const taskById = (id: string | null | undefined) => (getApp().data?.tasks || [])
 export async function putTask(s: Thread, tid: string, on: boolean) {
   const t = taskById(tid);
   const r = await post(`/api/tasks/${encodeURIComponent(tid)}/link`, { post: s.id, linked: on });
-  if (r?.ok) toast(on ? `${s.label} is on ${t?.text || "the task"}.` : `${s.label} is off ${t?.text || "the task"}.`, { label: "Undo", run: () => putTask(threadRow(s.id) || s, tid, !on) });
+  if (r?.ok) toast(on ? `${threadName(s)} is on ${t?.text || "the task"}.` : `${threadName(s)} is off ${t?.text || "the task"}.`, { label: "Undo", run: () => putTask(threadRow(s.id) || s, tid, !on) });
 }
 // A new task with the thread on it, named after what you typed in the menu's find box, or after the thread; in its
 // workspace, and in its group when that's one of yours.
 async function putNewTask(s: Thread, typed: string) {
-  const text = typed.trim() || s.title || s.label;
+  const text = typed.trim() || s.title || threadName(s);
   const g = s.group && groupById(s.group);
   // Linked as Link a thread links one (its agent hears of it), not with the task's `posts`.
   const r = await post("/api/tasks", { text, workspace: s.workspace || undefined, group: g && groupMine(g) ? g.id : undefined });
-  if (r?.ok && (await post(`/api/tasks/${encodeURIComponent(r.data.id)}/link`, { post: s.id })).ok) toast(`${s.label} is on a new task, “${text}”.`, { label: "Open", run: () => go(taskHref(r.data.id)) });
+  if (r?.ok && (await post(`/api/tasks/${encodeURIComponent(r.data.id)}/link`, { post: s.id })).ok) toast(`${threadName(s)} is on a new task, “${text}”.`, { label: "Open", run: () => go(taskHref(r.data.id)) });
 }
 // A thread into one of your groups (`v`: its id), out of the one it's in ("~none"), or into a new one ("~new", or
 // "~new:" and its name): from its page's Group card, or its card's + menu.
@@ -320,11 +320,11 @@ export async function threadGroupTo(s: Thread, v: string, { undo = false } = {})
   const was = s.group && groupById(s.group);
   const back = undo ? { label: "Undo", run: () => threadGroupTo(threadRow(s.id) || s, was?.id || "~none") } : undefined;
   if (v === "~none") {
-    if ((await post(`/api/groups/${encodeURIComponent(s.group)}/threads`, { post: s.id, remove: true })).ok) toast(`${s.label} is out of ${was?.name || "its group"}. It stops hearing from it.`, back);
+    if ((await post(`/api/groups/${encodeURIComponent(s.group)}/threads`, { post: s.id, remove: true })).ok) toast(`${threadName(s)} is out of ${was?.name || "its group"}. It stops hearing from it.`, back);
     return;
   }
   const g = groupById(v);
-  if ((await post(`/api/groups/${encodeURIComponent(v)}/threads`, { post: s.id })).ok) toast(`${s.label} is in ${g?.name}${was ? `, out of ${was.name}` : ""}. It hears the brief and who else is there with its next message.`, back);
+  if ((await post(`/api/groups/${encodeURIComponent(v)}/threads`, { post: s.id })).ok) toast(`${threadName(s)} is in ${g?.name}${was ? `, out of ${was.name}` : ""}. It hears the brief and who else is there with its next message.`, back);
 }
 // A thread into a group or onto a page (`to`: its id), moving it out of the one of that kind it's in, or out of it
 // (`to` null), from its card; with Undo, which puts it back where it was.
@@ -334,7 +334,7 @@ export async function putIn(s: Thread, kind: string, to: string | null) {
   const undo = { label: "Undo", run: () => putIn(threadRow(s.id) || s, kind, was?.id || null) };
   const p = to && pageById(to);
   const r = to ? await post(`/api/pages/${encodeURIComponent(to)}/threads`, { post: s.id }) : was && (await post(`/api/pages/${encodeURIComponent(was.id)}/threads`, { post: s.id, remove: true }));
-  if (r?.ok) toast(to ? `${s.label} is on ${p?.title || "the page"}${was ? `, off ${was.title}` : ""}. It's one of the page's threads, and hears about it with its next message.` : `${s.label} is off ${was?.title}.`, undo);
+  if (r?.ok) toast(to ? `${threadName(s)} is on ${p?.title || "the page"}${was ? `, off ${was.title}` : ""}. It's one of the page's threads, and hears about it with its next message.` : `${threadName(s)} is off ${was?.title}.`, undo);
 }
 
 // + on a card: one menu of your open tasks, your groups, your pages (yours, and the ones you help keep) and your
@@ -384,7 +384,7 @@ function putRows(s: Thread): MenuRow[] {
         ]
       : []),
     { divider: "" },
-    { value: "~new-task", text: "New task…", face: <Icon name="plus" />, make: "New task", of: "task", title: `A task named after what you type, or “${s.title || s.label}”, with this thread on it` },
+    { value: "~new-task", text: "New task…", face: <Icon name="plus" />, make: "New task", of: "task", title: `A task named after what you type, or “${s.title || threadName(s)}”, with this thread on it` },
     { value: "~new-group", text: "New group…", face: <Icon name="plus" />, make: "New group", of: "group" },
   ];
 }
@@ -470,7 +470,7 @@ export function GuestFaces({ thread: s }: { thread: Thread }) {
   const gs = guestsOn(s);
   if (!gs.length) return null;
   return (
-    <span className="with-mini" title={`With ${gs.map((g) => `${g.label || agentOf(g.agent).name} (${agentOf(g.agent).name})`).join(", ")}`}>
+    <span className="with-mini" title={`With ${gs.map((g) => threadName(g)).join(", ")}`}>
       with{" "}
       <span className="faces">
         {gs.map((g) => (
@@ -516,7 +516,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
               type="button"
               className="read-toggle"
               title={s.unread ? "Mark read" : "Mark unread"}
-              onClick={() => void (s.unread ? markRead(s.id, { label: s.label || s.title }) : markUnread(s.id, { label: s.label || s.title }))}
+              onClick={() => void (s.unread ? markRead(s.id) : markUnread(s.id))}
             >
               {s.unread ? (
                 <>

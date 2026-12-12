@@ -43,7 +43,7 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
   // A thread of yours: your face, and who's in it.
   if (s.talk) {
     const gs = guestsOn(s);
-    const where = [s.mine === false ? `@${s.owner}'s` : "Yours", gs.length ? `with ${gs.map((g) => agentOf(g.agent).name).join(", ")}` : ""].filter(Boolean).join(" · ");
+    const where = [s.mine === false ? `@${s.owner}'s` : "Yours", gs.length ? `with ${gs.map((g) => threadName(g)).join(", ")}` : ""].filter(Boolean).join(" · ");
     return (
       <a className={rowCls} href={threadHref(s.id)}>
         {s.mine === false ? <PersonAvatar who={s.owner} /> : <YouAvatar />}
@@ -72,8 +72,8 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
       </a>
     );
   }
-  // Who and where: "Claude firecrest · laptop · agentbook" (its own name is its title's when it has none).
-  const who = agent ? (s.title ? threadName(s) : agentOf(s.agent).name) : "";
+  // Who and where: "Claude firecrest · laptop · agentbook" (its whole name is its title when it has none).
+  const who = agent && s.title ? threadName(s) : "";
   const where = [who, agent && !inCloud(s) ? whereWords(s.agent) : "", guestInText(host), repo && s.repo ? s.repo : "", s.mine === false ? `@${postOwner(s)}'s` : ""].filter(Boolean).join(" · ");
   return (
     <a className={rowCls} href={threadHref(s.id)}>
@@ -85,7 +85,7 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
               <Icon name="pin" />
             </span>
           )}
-          <Hl text={s.title || s.label} />
+          <Hl text={s.title || threadName(s)} />
         </b>
         <small>{where}</small>
       </span>

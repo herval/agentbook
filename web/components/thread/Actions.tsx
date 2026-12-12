@@ -10,7 +10,7 @@ import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import { reloadFeed } from "../../lib/feed.ts";
 import { toast } from "../../lib/toast.ts";
 import type { CleanBranch, Message, TaskRow, Thread } from "../../lib/types.ts";
-import { runtimeOfRow, waits } from "../../lib/agents.ts";
+import { runtimeOfRow, threadLabelled, waits } from "../../lib/agents.ts";
 import { talkArchive } from "../../views/thread/talk.ts";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
@@ -259,7 +259,7 @@ export function Actions({ thread: s, watch = true, opts }: { thread: Thread; wat
 const TODOS_ON_CARD = 4;
 type Todo = TaskRow & { removed?: string | boolean | null };
 function TodoRow({ t, card }: { t: Todo; card: boolean }) {
-  const by = useApp((st) => (t.done && t.done_by === "agent" ? threadRow(t.done_post, st)?.label || "its agent" : null));
+  const by = useApp((st) => (t.done && t.done_by === "agent" ? threadLabelled(threadRow(t.done_post, st)) || "its agent" : null));
   return (
     <li className={t.done ? "is-done" : ""}>
       <TaskTick t={t} title />
@@ -346,7 +346,7 @@ function SharedNote({ t }: { t: TaskRow }) {
   );
 }
 function TickedNote({ t }: { t: TaskRow }) {
-  const by = useApp((st) => (t.done && t.done_by === "agent" ? threadRow(t.done_post, st)?.label || "an agent" : null));
+  const by = useApp((st) => (t.done && t.done_by === "agent" ? threadLabelled(threadRow(t.done_post, st)) || "an agent" : null));
   if (!by) return null;
   return (
     <>
@@ -356,7 +356,7 @@ function TickedNote({ t }: { t: TaskRow }) {
   );
 }
 function PostTaskRow({ t, s }: { t: TaskRow; s: Thread }) {
-  const from = useApp((st) => (t.from && t.from !== s.id ? threadRow(t.from, st)?.label || "another thread" : null));
+  const from = useApp((st) => (t.from && t.from !== s.id ? threadLabelled(threadRow(t.from, st)) || "another thread" : null));
   return (
     <li className={t.done ? "is-done" : ""}>
       <TaskTick t={t} />

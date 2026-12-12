@@ -13,6 +13,7 @@ import { MsgBox } from "../MsgBox.tsx";
 import { markDone, keepTold, sendingNow, setBox, usePage } from "./PageState.ts";
 import { ghBody, prLaunch, prPlace, sessionById, useWorld, wipAgent, wipLaunch, type BranchRead, type Wip } from "./wips.ts";
 import { agoText } from "../../lib/format.ts";
+import { threadName } from "../../lib/agents.ts";
 
 // A comment on GitHub, as the page reads it: a review thread's (its number, `n`, what a reply on GitHub answers), a
 // review, or one on the pull request itself.
@@ -64,7 +65,7 @@ interface Tellee {
 }
 export function tellee(x: Wip): Tellee | null {
   const going = x.posts.find((s) => s.state !== "done" && s.mine !== false);
-  if (going) return { going, name: going.label };
+  if (going) return { going, name: threadName(going) };
   const at = x.kind === "pr" ? prPlace(x) : x;
   const a = at && wipAgent({ machine: at.machine, posts: x.posts });
   return a ? { name: agentOf(a.id).name } : null;

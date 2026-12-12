@@ -2,7 +2,7 @@
 // routine of yours as a card (Routines', and your profile's Routines tab's), the threads started on one, what its
 // test run did, a change as a diff, and who wrote a version.
 import { useEffect, useState } from "react";
-import { agentName, fromNow } from "../../lib/agents.ts";
+import { agentName, fromNow, threadName } from "../../lib/agents.ts";
 import { ago, agoText, dayTime, hueVars } from "../../lib/format.ts";
 import { useApp } from "../../lib/store.ts";
 import type { By, PageChange } from "../../../plugin/shared/types.ts";
@@ -50,7 +50,7 @@ export function LinkChip({ link: l, onUnlink }: { link: { kind: string; id: stri
     <span className="rl-link">
       <a href={`#/threads/${encodeURIComponent(l.id)}`} title={`Thread: ${s?.title || ""}`}>
         <Icon name="comment" />
-        <span>{s ? s.title || s.label : "a thread"}</span>
+        <span>{s ? s.title || threadName(s) : "a thread"}</span>
       </a>
       {unlink}
     </span>
@@ -365,7 +365,7 @@ export function WrittenBy({ by }: { by: By | null | undefined }) {
         <>
           {" in "}
           <a href={`#/threads/${encodeURIComponent(s.id)}`}>
-            <b>{s.label}</b>
+            <b>{threadName(s)}</b>
           </a>
         </>
       ) : null}

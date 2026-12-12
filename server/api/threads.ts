@@ -12,7 +12,7 @@ import { fail, modelName, ok, readBody, route, str } from "../core/http.ts";
 import { noFullAccess } from "../core/guards.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
-import { agentOfPost, deviceFor, isOwner, markAll, ownerOf, postRef, viewerName } from "../core/refs.ts";
+import { agentOfPost, deviceFor, isOwner, markAll, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
 import { postOr404, seesPost } from "../core/follows.ts";
 import { canStart, readOf, signedOr428, steer } from "../core/commands.ts";
 import { news } from "../core/services.ts";
@@ -425,7 +425,7 @@ route("POST", "/api/sessions/:id/from", async (req, res, { params }) => {
     for (let up = from; up?.s.started_from && !seen.has(up.id); ) {
       seen.add(up.id);
       up = postRef(up.D.map.get(up.s.started_from) || up.s.started_from); // as a view names it (relay's ID_KEYS)
-      if (up && same(up, p)) return fail(res, 400, `${from.s.label} was started from this thread, so this one can't be started from it.`);
+      if (up && same(up, p)) return fail(res, 400, `${threadNameOf(from)} was started from this thread, so this one can't be started from it.`);
     }
   }
   for (const t of relay.twins(p.D, p.local)) {

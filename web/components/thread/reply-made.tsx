@@ -22,6 +22,7 @@ import { DRAFT_GO, cardSays, compareSays, draftName, draftSays, listOf, slotSays
 import type { ReplyChoicePlan } from "./reply-choices.ts";
 import { actedNow, clearReplyPicks, markActed, pickCard, pickCompare, pickSlot, setBaAt, toggleDraftPick, toggleOpenKey, useBaAt, useReplyPicks } from "./reply-state.ts";
 import { sayToThread } from "./send.ts";
+import { threadLabelled } from "../../lib/agents.ts";
 
 // A picture a reply's shape names (a card's, a compare's): on the web or a path on its agent's machine, it comes
 // through its thread either way, from the copy the server keeps (a local one is sent up as it's named). Only a web
@@ -152,7 +153,7 @@ export function DraftCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
   const says = draftSays(d);
   const picked = cx.batch && !cx.gone(key) && !!picks.drafts[i];
   const acts = !act ? null : cx.gone(key) ? (
-    <AheadLine what={`Told ${s.label || "it"} to go ahead`} />
+    <AheadLine what={`Told ${threadLabelled(s) || "it"} to go ahead`} />
   ) : cx.batch ? (
     <>
       <button className={`btn ${picked ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={picked} onClick={() => toggleDraftPick(m.id, i)}>
@@ -308,7 +309,7 @@ export function HandoverCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number })
   const acts = joined ? (
     <span className="rs-done">
       <Icon name="check" />
-      {name} took it in <a href={threadHref(joined.id)}>{joined.label || "a thread of its own"}</a>
+      {name} took it in <a href={threadHref(joined.id)}>{threadLabelled(joined) || "a thread of its own"}</a>
     </span>
   ) : !act ? null : cx.gone(key) ? (
     <AheadLine what={`Starting ${name}`} />
@@ -407,7 +408,7 @@ export function CardsBlock({ cx, cards, pick }: { cx: ReplyCx; cards: Card[]; pi
     const p = c.price;
     const diff = p && p.limit != null ? p.value - p.limit : null;
     const acts: ReactNode = !act || !c.actions?.length ? null : cx.gone(key) ? (
-      <AheadLine what={`Told ${s.label || "it"}`} />
+      <AheadLine what={`Told ${threadLabelled(s) || "it"}`} />
     ) : cardsGone ? null : batch ? (
       c.actions.map((a, k) => (
         <button className={`btn ${picks[i] === k ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={picks[i] === k} key={k} onClick={() => pickCard(m.id, i, k, isOne)}>
@@ -481,7 +482,7 @@ export function SlotsBlock({ cx, sl }: { cx: ReplyCx; sl: Slots }) {
   const go = sl.action || "Send the invite";
   const on = cx.batch && !!picked && !cx.gone("slots");
   const acts = !act ? null : cx.gone("slots") ? (
-    <AheadLine what={`Told ${s.label || "it"}: ${go} for ${whenText(picked || times[0].at)}`} />
+    <AheadLine what={`Told ${threadLabelled(s) || "it"}: ${go} for ${whenText(picked || times[0].at)}`} />
   ) : cx.batch ? (
     picked ? (
       <span className="rs-picked">
@@ -673,7 +674,7 @@ export function CompareBlock({ cx, c }: { cx: ReplyCx; c: Compare }) {
   const cmpGone = cx.gone("cmp") || P.some((_, i) => cx.gone(`o${i}`));
   const pick = (p: (typeof P)[number], i: number) => {
     const key = `o${i}`;
-    if (cx.gone(key)) return <AheadLine what={`Told ${s.label || "it"}`} />;
+    if (cx.gone(key)) return <AheadLine what={`Told ${threadLabelled(s) || "it"}`} />;
     if (!act || cmpGone) return null;
     if (cx.batch) {
       const on = chosen === i;

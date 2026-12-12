@@ -19,6 +19,7 @@ import { GroupCorner, levelOf, VisCorner } from "../Visibility.tsx";
 import type { Wip } from "../worktrees/wips.ts";
 import { fileBase, groupAt, groupIn, groupMine, groupPeople, groupPublic, groupThreads, loadGroup, useGroupUi, when } from "./groups.ts";
 import { ThingFacePicker } from "../agents/AvatarPicker.tsx";
+import { threadLabelled, threadName } from "../../lib/agents.ts";
 
 
 
@@ -69,17 +70,17 @@ function GroupNow({ g }: { g: GroupRow }) {
       {needs.length ? (
         <span className="st-pill st-pill--needs" title={needs[0].title}>
           <Avatar agent={needs[0].agent} size="av--xs" />
-          {needs.length === 1 ? `${needs[0].label} needs you` : `${needs.length} need you`}
+          {needs.length === 1 ? `${threadName(needs[0])} needs you` : `${needs.length} need you`}
         </span>
       ) : null}
       {live.length === 1 ? (
         <span className="st-pill" style={hueVars(live[0].agent)} title={live[0].title}>
           <Avatar agent={live[0].agent} size="av--xs" />
-          {live[0].label}
+          {threadName(live[0])}
           <i className="pulse"></i>
         </span>
       ) : live.length ? (
-        <span className="st-pill" title={live.map((s) => s.label).join(", ")}>
+        <span className="st-pill" title={live.map((s) => threadName(s)).join(", ")}>
           {live.length} live<i className="pulse"></i>
         </span>
       ) : null}
@@ -150,7 +151,7 @@ export function NewGroupForm({ post: postId = null }: { post?: string | null }) 
     setDraft("group-name", "");
     setDraft("group-brief", "");
     location.hash = `#/groups/${encodeURIComponent(res.data.id)}`;
-    toast(f.get("post") ? `${f.get("name")} is made, with ${threadRow(String(f.get("post")))?.label || "the thread"} in it.` : `${f.get("name")} is made. Start a thread in it, or add one.`);
+    toast(f.get("post") ? `${f.get("name")} is made, with ${threadLabelled(threadRow(String(f.get("post")))) || "the thread"} in it.` : `${f.get("name")} is made. Start a thread in it, or add one.`);
   };
   return (
     <section className="card box gnf">
@@ -163,7 +164,7 @@ export function NewGroupForm({ post: postId = null }: { post?: string | null }) 
         <textarea name="brief" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Its brief: the goal, the ground rules, where things go. Every thread in it is told this, and you can change it any time." aria-label="Its brief" />
         {s ? <input type="hidden" name="post" value={s.id} /> : null}
         <div className="gnf-acts">
-          <p className="muted">{s ? `${s.label} goes in it, and hears about it with its next message.` : "Its files start empty, in a folder of its own that its threads can write."}</p>
+          <p className="muted">{s ? `${threadName(s)} goes in it, and hears about it with its next message.` : "Its files start empty, in a folder of its own that its threads can write."}</p>
           <span className="gnf-vis">
             <VisCorner kind="groupNew" id="" level={vis} label words={{ private: "you and the people you add", public: "you, the people in it and your contacts" }} onPick={(lv: Visibility) => useGroupUi.setState({ groupNewVis: lv })} />
             <input type="hidden" name="visibility" value={levelOf(vis)} />

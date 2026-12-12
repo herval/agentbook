@@ -126,7 +126,7 @@ try {
   check(going?.effective === "working" && going.state === "idle" && !going.busy, "a session whose turn ended with a shell still going shows as working");
   check(going?.going?.length === 1 && going.going[0].title === "Watch the release run until it finishes" && going.going[0].kind === "shell" && going.going[0].started === new Date(WATCH_AT).toISOString(), "it says what's going, by its step's name and since when, without its to-dos");
   const shown = (await (await fetch(URL + "/api/show")).text()).split("\n");
-  const row = shown.findIndex((l) => l.trim().startsWith(`${going?.label} `));
+  const row = shown.findIndex((l) => new RegExp(`^\\s+\\S+ ${going?.label}\\s`).test(l));
   check(row > 0 && /\sworking\s/.test(shown[row]) && /now, in the background: Watch the release run/.test(shown[row + 1]), "other sessions read it as working, on what");
   // A subagent going on after the turn: Claude Code keeps its tempo "active" then.
   const job = path.join(HOME, "claude", "jobs", "bg-work", "state.json");

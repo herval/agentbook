@@ -2,7 +2,7 @@
 // "a branch's pull request"): each project's branches from git (the folders' `wip`, from q/side), each workspace on
 // GitHub's pull requests, a branch with a pull request as that pull request, where each stands in a word, and what
 // starts work on one. Worked out once per state of the chrome (its data, and the thread rows it names).
-import { agentName, DEFAULT_KIND, machineInfo, machineOf, many, onGitHub, startable, tildeOn, waits, workspaces } from "../../lib/agents.ts";
+import { agentName, DEFAULT_KIND, machineInfo, machineOf, many, onGitHub, startable, threadName, tildeOn, waits, workspaces } from "../../lib/agents.ts";
 import { post, type Reply } from "../../lib/api.ts";
 import { ago, plural } from "../../lib/format.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
@@ -205,7 +205,7 @@ export const askOf = (s: Thread) => {
 };
 function wipAsk(x: Wip) {
   const s = x.posts.find((p) => p.effective === "needs");
-  return s ? `${s.label} ${askOf(s)}` : "";
+  return s ? `${threadName(s)} ${askOf(s)}` : "";
 }
 export const st = (k: keyof typeof WIP_WORDS, why: string, tone = ""): WipSt => ({ k, why, tone, word: WIP_WORDS[k][0], icon: WIP_WORDS[k][1] });
 const statusMemo = memoBy((id) => {
@@ -466,7 +466,7 @@ export async function askWip(w: Wip, prompt: string, extra: { task?: string } = 
   const going = w.posts.find((s) => s.state !== "done" && s.mine !== false);
   if (going) {
     const r = await post(`/api/sessions/${encodeURIComponent(going.id)}/messages`, { text: prompt, files: [] });
-    if (r.ok) toast(`Sent to ${going.label}.`);
+    if (r.ok) toast(`Sent to ${threadName(going)}.`);
     return null;
   }
   return w.kind === "pr" ? prLaunch(w, prompt, extra) : wipLaunch(w, prompt, extra);

@@ -229,7 +229,7 @@ try {
   check(/Merged #41 into `main`\. It changed a file your branch changes too \(money\.js\): rebase on main before you go on\./.test(took + (await prompted(finch))), "and hears #41 merged with it, with the file it changed that its branch changes too");
   const events = async () => ((await side())[`task:${id}`]?.ship?.events || []).map((e) => e.text).join("\n");
   // Written once the ask has gone (landNext), so finch can have it first.
-  check(await until(async () => /Asked wren to land #41, next in order\.[\s\S]*Asked finch to land #44, next in order\./.test(await events())), "its history says whom it asked, in turn");
+  check(await until(async () => /Asked \w+ wren to land #41, next in order\.[\s\S]*Asked \w+ finch to land #44, next in order\./.test(await events())), "its history says whom it asked, in turn");
   const rec = (await side())[`task:${id}`];
   check(rec?.ship?.order?.length === 2 && !rec.ship.events.some((e) => e.files) && !("seen" in rec.ship), "the page gets its order and history, not who heard what nor the files each merge changed");
 

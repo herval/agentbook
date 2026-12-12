@@ -19,6 +19,7 @@ import type { PageRec } from "./pages.ts";
 import { changeEdit, editOf, getPageUi, reloadPage, setPageUi, usePageDetail, usePageUi } from "./state.ts";
 import { chartSeriesHas, SERIES, WFilter, WidgetBody } from "./widgets.tsx";
 import type { ChartData, WidgetAct } from "./widgets.tsx";
+import { threadName } from "../../lib/agents.ts";
 
 type EditW = PageEdit["widgets"][number];
 
@@ -338,7 +339,7 @@ const pageAct =
     const res = await post<{ tell?: { post: string; text: string } | null }>(`/api/pages/${encodeURIComponent(p.id)}/act`, { widget: wid, act, item: { i, text } });
     if (!res.ok) return false;
     const tell = res.data.tell;
-    if (tell && (await post(`/api/sessions/${encodeURIComponent(tell.post)}/messages`, { text: tell.text })).ok) toast(`Told ${threadRow(tell.post)?.label || "the thread that asked"}.`);
+    if (tell && (await post(`/api/sessions/${encodeURIComponent(tell.post)}/messages`, { text: tell.text })).ok) toast(`Told ${threadRow(tell.post) ? threadName(threadRow(tell.post)) : "the thread that asked"}.`);
     reloadPage();
     return true;
   };
@@ -377,9 +378,9 @@ export function WidgetCard({ p, w: given, latest = true, edit = null, stacked = 
   const news = latest && !edit && p.version > 1 && w.v === p.version && !w.by?.routine;
   const fresh =
     by && (lit || news) ? (
-      <a className="wg-new wg-thr" href={barHref(p, by.id)} style={hueVars(by.agent)} title={`${lit && !news ? `Changed by ${by.label}` : `Changed in v${w.v} by ${by.label}`}: open its thread beside the page`}>
+      <a className="wg-new wg-thr" href={barHref(p, by.id)} style={hueVars(by.agent)} title={`${lit && !news ? `Changed by ${threadName(by)}` : `Changed in v${w.v} by ${threadName(by)}`}: open its thread beside the page`}>
         <Avatar agent={by.agent} size="av--xs" />
-        {by.label}
+        {threadName(by)}
         {lit && !news ? "" : ` · v${w.v}`}
       </a>
     ) : news ? (

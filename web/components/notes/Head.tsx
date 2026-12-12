@@ -9,7 +9,7 @@ import { agentHref, noteHref, personHref } from "../../lib/route.ts";
 import { loadPeople } from "../../lib/session.ts";
 import { agentOf, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import { agentName } from "../../lib/agents.ts";
+import { agentName, threadLabelled } from "../../lib/agents.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
@@ -69,7 +69,7 @@ export function NoteTools({ n }: { n: NoteFull }) {
   );
   const people = [n.mine === false ? n.owner_name : null, ...noteNames(n)].filter((u) => u && u !== me);
   const by = n.last?.by;
-  const who = !by || by.user === me ? "" : by.user ? ` by @${by.user}` : ` by ${(by.post && threadRow(by.post)?.label) || agentOf(by.agent).name}`;
+  const who = !by || by.user === me ? "" : by.user ? ` by @${by.user}` : ` by ${(by.post && threadLabelled(threadRow(by.post))) || agentOf(by.agent).name}`;
   const kept = n.versions?.length || n.version;
   const sharing = share === n.id;
   const mine = n.mine !== false;

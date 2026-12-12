@@ -2,7 +2,7 @@
 // slash command's output, a file it sent; with what agentbook draws for a reply (its turn's shape, link cards, the
 // replies it suggests), a message that couldn't be delivered, and what you sent on the side.
 import type { ReactNode } from "react";
-import { agentName, drivenBy, inactiveAgent, kindCaps, postOwner, runtimeOfRow, typedIn } from "../../lib/agents.ts";
+import { agentName, drivenBy, inactiveAgent, kindCaps, pingFrom, postOwner, runtimeOfRow, threadName, typedIn } from "../../lib/agents.ts";
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
 import { post } from "../../lib/api.ts";
@@ -316,7 +316,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
   if (m.ping) {
     const text = String(m.text || "").replace(PING_HEAD, "");
     const targetG = m.guest ? (s.guests || []).find((x) => x.id === m.guest) : null;
-    const targetLabel = targetG?.label || (targetG ? agentName(targetG.agent) : s.label || agentName(s.agent));
+    const targetLabel = targetG ? (targetG.label ? threadName(targetG) : agentName(targetG.agent)) : threadName(s);
     const fromPeer = together(t).find((x) => x.id === m.ping.from_post);
     const long = !card && linesOf(text) > 16;
     const isOpen = long && open;
@@ -332,7 +332,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
         <div className="cmt-wide">
           <div className="cmt-bub">
             <b>
-              {m.ping.from_label} → {targetLabel}{" "}
+              {pingFrom(m.ping)} → {targetLabel}{" "}
               <span className="via">
                 ping{m.ping.max_hops ? ` · ${m.ping.hop}/${m.ping.max_hops}` : ""}
               </span>
@@ -360,7 +360,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
   const aid = g ? m.agent || g.agent : by ? by.agent : s.agent;
   const toG = g ? (
     <a href={`#/threads/${encodeURIComponent(g.id)}`} title="Open its thread">
-      {g.label || "its thread"} ↗
+      its thread ↗
     </a>
   ) : null;
   // Someone else wrote it (`m.user`, from when an agent's owner could let others operate it): them, not its owner.
@@ -373,11 +373,11 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
     )
   ) : by ? (
     <a href={`#/threads/${encodeURIComponent(by.id)}`} title={by.title || ""}>
-      {by.label}
+      {threadName(by)}
     </a>
   ) : (
     // Its own agent's by the thread's whole name, its bird too; a guest's by its agent's, its thread's in `via`.
-    agentName(aid, g ? null : s.label)
+    agentName(aid, g ? g.label : s.label)
   );
   // In a thread of yours every agent is one: its thread is enough.
   const via = by ? (
