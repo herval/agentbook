@@ -195,7 +195,7 @@ export async function loadAgentRoutines() {
 
 export const RT_HOWS = [["manual", "Manually"], ["hourly", "Hourly"], ["daily", "Daily"], ["weekdays", "Weekdays"], ["weekly", "Weekly"], ["every", "Every…"]];
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-function formSchedule(s: RoutineSchedule | null | undefined): Pick<RoutineForm, "how" | "time" | "day" | "every" | "expr"> {
+export function formSchedule(s: RoutineSchedule | null | undefined): Pick<RoutineForm, "how" | "time" | "day" | "every" | "expr"> {
   const out = { how: "daily", time: "09:00", day: "1", every: "30" };
   if (!s) return out;
   if (s.kind === "manual") return { ...out, how: "manual" };

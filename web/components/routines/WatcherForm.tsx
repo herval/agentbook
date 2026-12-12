@@ -1,8 +1,9 @@
-// New watcher, and changing one (design/tasks-from-watchers.md, "Making one"): a sentence, "watch for this, and do
-// that", read into a setup shown as pills: When (what it watches) and Then (what each match does). What was guessed
-// is underlined; what agentbook couldn't place stays yellow, in their words, with what it does meanwhile and the
-// fixes. Every pill opens its field below. Test runs it once for real and does nothing with what it finds; Turn it on
-// says what it'll do first.
+// New, on Routines (design/watchers.md, "Making one"), and changing a watcher: one sentence, "every weekday at 9,
+// have Claude post a digest" or "watch for this, and do that", read into a setup shown as pills: When (its schedule,
+// or what it watches) and Then (who runs it, where, and what it does). What was guessed is underlined; what
+// agentbook couldn't place stays yellow, in their words, with what it does meanwhile and the fixes. Every pill opens
+// its field below. A watcher's Test runs it once for real and does nothing with what it finds; Turn it on says what
+// it'll do first. The full form (RoutineForm.tsx) is a click away, for links and continuing a thread.
 import { useEffect, useRef, useState } from "react";
 import { getJSON, post } from "../../lib/api.ts";
 import { agoText } from "../../lib/format.ts";
@@ -10,10 +11,15 @@ import { go } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import type { RoutineRow } from "../../../plugin/shared/api.ts";
 import type { RoutineWatch, WatchPart } from "../../../plugin/shared/types.ts";
+import { nextCron } from "../../../plugin/shared/cron.ts";
+import { runsPerDay, scheduleFrom } from "../../../plugin/shared/routines.ts";
 import { everyWords, WATCH_HOURLY, watchPills } from "../../../plugin/shared/watch.ts";
 import type { WatchPill } from "../../../plugin/shared/watch.ts";
 import { Icon } from "../Icon.tsx";
-import { bumpRoutines, setRoutineUi } from "./routines.ts";
+import { bumpRoutines, formSchedule, formScheduleWords, openRoutineForm, scheduleOfForm, setRoutineUi } from "./routines.ts";
+import { SchedulePicker } from "./SchedulePicker.tsx";
+import type { SchedForm } from "./SchedulePicker.tsx";
+import type { RoutineForm } from "../../lib/types.ts";
 
 interface Catalog {
   connectors: { id: string; kind: string; name: string; usable: boolean }[];
@@ -30,6 +36,7 @@ interface Draft {
   kind: "agent";
   name: string;
   watch: RoutineWatch | null;
+  schedule: string | null;
   agent: { agent: string | null; root: string | null; workspace: string | null; model: string | null; prompt: string } | null;
   guessed: string[];
   unsure: WatchPart[];
@@ -50,17 +57,29 @@ interface TestOut {
   on_turn_on: string;
   now: number;
 }
-// What's being set up: the reader's draft, as changed here. The form makes agent watchers: a run for each new match.
-// (A code watcher is its agent's to write, with ab_routine_write.)
+// What's being set up: the reader's draft, as changed here. Either a routine on a schedule (`mode` "schedule",
+// `sched` its schedule, null until said), a run each time; or a watcher, a run for each new match. Both runs are an
+// agent's. (A code routine or watcher is its agent's to write, with ab_routine_write.)
 interface Setup {
+  mode: "schedule" | "watch";
   name: string;
+  sched: SchedForm | null;
   watch: RoutineWatch | null;
   agent: { agent: string; workspace: string; root: string; prompt: string; model: string | null };
   most: number;
   alsoNow: boolean;
 }
-const setupOf = (d: Pick<Draft, "name" | "watch" | "agent">, prev?: Setup): Setup => ({
+const schedOf = (x: string) => {
+  try {
+    return formSchedule(scheduleFrom(x));
+  } catch {
+    return null;
+  }
+};
+const setupOf = (d: Pick<Draft, "name" | "watch" | "agent"> & Partial<Pick<Draft, "schedule" | "unsure">>, prev?: Setup): Setup => ({
+  mode: d.watch || !(d.schedule || (d.unsure || []).some((u) => u.field === "schedule")) ? "watch" : "schedule",
   name: d.name || prev?.name || "",
+  sched: d.schedule ? schedOf(d.schedule) : null,
   watch: d.watch,
   agent: { agent: d.agent?.agent || prev?.agent.agent || "", workspace: d.agent?.workspace || prev?.agent.workspace || "", root: d.agent?.root || prev?.agent.root || "", prompt: d.agent?.prompt || prev?.agent.prompt || "", model: d.agent?.model || null },
   most: d.watch?.most_an_hour || prev?.most || WATCH_HOURLY,
@@ -112,9 +131,20 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
   const wsOf = (id: string) => cat?.workspaces.find((w) => w.id === id);
   // Where an agent watcher's runs start: the workspace's folder on the agent's machine.
   const rootFor = (s: Setup) => s.agent.root || (wsOf(s.agent.workspace)?.folders.find((f) => f.machine === agentOf(s.agent.agent)?.machine)?.path ?? "");
+  const routine = setup?.mode === "schedule";
   const blocked = !setup
-    ? "Say what to watch for first."
-    : !setup.watch
+    ? "Say what to run, and when."
+    : routine
+      ? !setup.sched
+        ? "Say when it runs."
+        : !setup.agent.agent
+          ? "Pick the agent that runs it."
+          : !setup.agent.prompt.trim()
+            ? "Say what the agent does each time."
+            : !setup.name.trim()
+              ? "Name it."
+              : null
+      : !setup.watch
       ? read?.blocked || "What it watches isn't placed yet, so there's nothing to check."
       : !setup.agent.agent
         ? "Pick the agent that runs on each match."
@@ -126,6 +156,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
               ? "Name it."
               : null;
   const body = (s: Setup) => {
+    if (s.mode === "schedule") return { name: s.name.trim(), said: said.trim() || null, guessed, unsure, kind: "agent", schedule: scheduleOfForm(s.sched as RoutineForm), prompt: s.agent.prompt, agent: s.agent.agent, root: rootFor(s) || null, model: s.agent.model };
     const watch = { ...s.watch, most_an_hour: s.most, also_now: s.alsoNow };
     return { name: s.name.trim(), said: said.trim() || null, guessed, unsure, schedule: { kind: "watch" }, watch, kind: "agent", prompt: s.agent.prompt, agent: s.agent.agent, root: rootFor(s), model: s.agent.model };
   };
@@ -142,7 +173,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
   const turnOn = async () => {
     if (!setup || blocked) return;
     if (!confirm) {
-      const t = test || (await runTest());
+      const t = routine || test || (await runTest());
       if (t) setConfirm(true);
       return;
     }
@@ -150,7 +181,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
     const { ok, data } = await post<{ id?: string; name?: string }>(r ? `/api/routines/${encodeURIComponent(r.id)}` : "/api/routines", body(setup), { quiet: true });
     setBusy("");
     if (!ok) return setErr(data.passkey ? "" : data.error || "Something went wrong.");
-    toast(r ? "Saved. Its next check uses it." : `${data.name || "It"} is on. It checks every 2 minutes.`);
+    toast(r ? "Saved. Its next check uses it." : routine ? `${data.name || "It"} is on. ${firstRun(setup)}` : `${data.name || "It"} is on. It checks every 2 minutes.`);
     onDone();
     bumpRoutines();
     if (!r && data.id) go(`#/routines/${encodeURIComponent(data.id)}`);
@@ -159,6 +190,11 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
     const set = x.set || {};
     const drop = () => setUnsure((list) => list.filter((y) => y !== u));
     if (set.write_check) return writeCheck();
+    if (typeof set.schedule === "string") {
+      const sched = schedOf(set.schedule);
+      change("schedule", (s) => ({ ...s, mode: "schedule", sched }));
+      return drop();
+    }
     if (typeof set.source === "string") {
       const c = cat?.connectors.find((k) => k.kind === set.source && k.usable) || cat?.connectors.find((k) => k.kind === set.source);
       const query = set.source === "linear" ? "assignee:me state:unstarted,started" : `${String(set.what || "is:pr is:open")} archived:false`;
@@ -199,10 +235,14 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
     return [
       { field: "agent.agent", text: a ? a.name : "an agent", color: "who" },
       ...(a ? [{ field: "agent.agent", text: a.machine, color: "who" as const }] : []),
-      { field: "agent.workspace", text: wsOf(s.agent.workspace)?.name || (rootFor(s) ? rootFor(s).split("/").pop() : "a workspace"), color: "cond" },
+      { field: "agent.workspace", text: wsOf(s.agent.workspace)?.name || (rootFor(s) ? rootFor(s).split("/").pop() : s.mode === "schedule" ? "its home folder" : "a workspace"), color: "cond" },
       { field: "agent.prompt", text: s.agent.prompt ? (s.agent.prompt.length > 70 ? `${s.agent.prompt.slice(0, 69)}…` : s.agent.prompt) : "says what to do", color: "cond" },
-      { field: "agent.thread", text: "a new thread for each", color: "meta" },
-      { field: "watch.most_an_hour", text: `at most ${s.most} an hour`, color: "meta" },
+      ...(s.mode === "schedule"
+        ? [{ field: "agent.thread", text: "a new thread each run", color: "meta" as const }]
+        : [
+            { field: "agent.thread", text: "a new thread for each", color: "meta" as const },
+            { field: "watch.most_an_hour", text: `at most ${s.most} an hour`, color: "meta" as const },
+          ]),
     ];
   };
   const fields = setup ? (
@@ -211,6 +251,15 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
       <dd>
         <input className="wch-in" value={setup.name} maxLength={80} placeholder="PRs in storefront that touch billing" onChange={(e) => change("name", (s) => ({ ...s, name: e.target.value }))} />
       </dd>
+      {routine ? (
+        <>
+          <dt>When</dt>
+          <dd>
+            <SchedulePicker f={setup.sched || formSchedule(null)} on={focus === "schedule"} set={(p) => change("schedule", (x) => ({ ...x, sched: { ...(x.sched || formSchedule(null)), ...p } }))} />
+          </dd>
+        </>
+      ) : (
+        <>
       <dt>Watches</dt>
       {setup.watch?.source === "check" && setup.watch.check ? (
         <dd>
@@ -253,6 +302,8 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
       <dd>
         <input className={`wch-in${focus === "watch.ask" ? " is-on" : ""}`} disabled={!setup.watch} placeholder={cat?.decider ? "does it look risky? (blank: no question)" : "Needs a decider (Jev, OpenAI or Gemini with Decide on)"} value={setup.watch?.ask || ""} onChange={(e) => change("watch.ask", (s) => ({ ...s, watch: s.watch && { ...s.watch, ask: e.target.value || null } }))} />
       </dd>
+        </>
+      )}
       <dt>Who</dt>
       <dd>
         <select className={focus === "agent.agent" ? "is-on" : ""} value={setup.agent.agent} onChange={(e) => change("agent.agent", (s) => ({ ...s, agent: { ...s.agent, agent: e.target.value, root: "" } }))}>
@@ -268,20 +319,22 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
       <dt>Where</dt>
       <dd>
         <select className={focus === "agent.workspace" ? "is-on" : ""} value={setup.agent.workspace} onChange={(e) => change("agent.workspace", (s) => ({ ...s, agent: { ...s.agent, workspace: e.target.value, root: "" } }))}>
-          <option value="">Pick a workspace…</option>
+          <option value="">{routine ? "Its home folder" : "Pick a workspace…"}</option>
           {(cat?.workspaces || []).map((w) => (
             <option key={w.id} value={w.id} disabled={!!setup.agent.agent && !w.folders.some((f) => f.machine === agentOf(setup.agent.agent)?.machine)}>
               {w.name}
             </option>
           ))}
         </select>
-        {rootFor(setup) ? <small className="rtf-help">Each run starts in {rootFor(setup)}.</small> : null}
+        {rootFor(setup) ? <small className="rtf-help">Each run starts in {rootFor(setup)}.</small> : routine ? <small className="rtf-help">None: each run starts in its machine's home folder.</small> : null}
       </dd>
       <dt>Does</dt>
       <dd>
         <textarea className={`rtf-prompt${focus === "agent.prompt" ? " is-on" : ""}`} rows={3} placeholder="Review it against our style guide, and post what you'd change." value={setup.agent.prompt} onChange={(e) => change("agent.prompt", (s) => ({ ...s, agent: { ...s.agent, prompt: e.target.value } }))} />
-        <small className="rtf-help">Each run gets the match it's for (its title and link), apart from these words.</small>
+        <small className="rtf-help">{routine ? "Each run starts a new thread with these words." : "Each run gets the match it's for (its title and link), apart from these words."}</small>
       </dd>
+      {routine ? null : (
+        <>
       <dt>At most</dt>
       <dd>
         <select className={focus === "watch.most_an_hour" ? "is-on" : ""} value={String(setup.most)} onChange={(e) => change("watch.most_an_hour", (s) => ({ ...s, most: Number(e.target.value) }))}>
@@ -296,20 +349,27 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
           Also run on what matches now
         </label>
       </dd>
+        </>
+      )}
     </dl>
   ) : null;
   return (
     <section className="rtf wch">
       <div className="rtf-top">
-        <h2>{r ? "Change this watcher" : "New watcher"}</h2>
+        <h2>{r ? "Change this watcher" : "New"}</h2>
+        {r ? null : (
+          <button className="btn btn--line btn--sm" type="button" onClick={() => (onDone(), openRoutineForm(null))}>
+            Fill in a form instead
+          </button>
+        )}
       </div>
       <div className="wch-say">
         <textarea
           ref={box}
           rows={2}
           value={said}
-          placeholder="Watch for PRs in storefront that touch billing, and have Claude review them against our style guide"
-          aria-label="What to watch for, and what to do"
+          placeholder={r ? "Watch for PRs in storefront that touch billing, and have Claude review them" : "Every weekday at 9, have Claude post a digest of what my agents did. Or: watch for PRs in storefront that touch billing, and have Claude review them."}
+          aria-label="What to run, and when"
           autoFocus={!r}
           onChange={(e) => setSaid(e.target.value)}
           onKeyDown={(e) => {
@@ -333,7 +393,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
           ))}
         </div>
       ) : null}
-      {cat && !cat.connectors.length ? (
+      {cat && !cat.connectors.length && setup?.mode === "watch" ? (
         <p className="wch-note">
           Nothing can be watched yet: connect GitHub or Linear on <a href="#/connectors">Connectors</a> first.
         </p>
@@ -342,7 +402,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
         <div className="wch-lines">
           <div className="wch-line">
             <b>When</b>
-            <div>{setup.watch ? watchPills(setup.watch, conn?.name).map(pill) : <span className="wch-pill wch-pill--yellow">nothing it can watch yet</span>}</div>
+            <div>{routine ? (setup.sched ? pill({ field: "schedule", text: formScheduleWords(setup.sched as RoutineForm), color: "src" }, 0) : <span className="wch-pill wch-pill--yellow">when it runs isn't said yet</span>) : setup.watch ? watchPills(setup.watch, conn?.name).map(pill) : <span className="wch-pill wch-pill--yellow">nothing it can watch yet</span>}</div>
           </div>
           <div className="wch-line">
             <b>Then</b>
@@ -371,29 +431,48 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
       ) : null}
       {fields}
       {test ? <TestResult t={test} /> : null}
-      {confirm && test && !blocked ? (
+      {confirm && (test || routine) && !blocked ? (
         <div className="wch-confirm">
           <p>
-            <b>Turn it on?</b> {test.on_turn_on}
+            <b>Turn it on?</b> {routine ? `${agentOf(setup.agent.agent)?.name || "Its agent"} on ${agentOf(setup.agent.agent)?.machine || "its machine"} runs it ${formScheduleWords(setup.sched as RoutineForm)}, each time in a new thread${rootFor(setup) ? `, in ${rootFor(setup)}` : ""}. ${firstRun(setup)}` : test?.on_turn_on}
           </p>
         </div>
       ) : null}
       {err ? <p className="rtf-err">{err}</p> : null}
       <div className="rtf-foot">
-        <small>{blocked || "Each new match starts a run, as the agent you picked."}</small>
+        <small>{blocked || (routine ? "Each run starts a new thread, as the agent you picked." : "Each new match starts a run, as the agent you picked.")}</small>
         <button className="btn btn--line" type="button" onClick={onDone}>
           Cancel
         </button>
-        <button className="btn btn--line" type="button" disabled={!setup?.watch || busy === "test"} onClick={runTest}>
-          <Icon name="play" />
-          {busy === "test" ? "Testing…" : "Test"}
-        </button>
+        {routine ? null : (
+          <button className="btn btn--line" type="button" disabled={!setup?.watch || busy === "test"} onClick={runTest}>
+            <Icon name="play" />
+            {busy === "test" ? "Testing…" : "Test"}
+          </button>
+        )}
         <button className="btn btn--dark" type="button" disabled={!!blocked || !!busy} onClick={turnOn}>
           {busy === "save" ? "Turning on…" : confirm ? "Yes, turn it on" : r ? "Save" : "Turn it on"}
         </button>
       </div>
     </section>
   );
+}
+
+// When a routine on a schedule first runs, and what that costs: "Its first run is Mon 09:00, about 5 model runs a
+// week." A manual one runs when you press Run.
+function firstRun(s: Setup | null): string {
+  if (!s?.sched) return "";
+  try {
+    const sc = scheduleFrom(scheduleOfForm(s.sched as RoutineForm));
+    if (sc.kind === "manual") return "It runs only when you press Run.";
+    const at = sc.kind === "cron" ? nextCron(sc.expr) : sc.kind === "every" ? new Date(Date.now() + sc.everyMs).toISOString() : null;
+    const per = runsPerDay(sc);
+    const when = at ? new Date(at).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
+    const n = per >= 1 ? Math.round(per) : 0;
+    return `${when ? `Its first run is ${when}` : "It runs on its schedule"}${per ? `, about ${n ? `${n} model run${n === 1 ? "" : "s"} a day` : `${Math.round(per * 7)} model run${Math.round(per * 7) === 1 ? "" : "s"} a week`}` : ""}.`;
+  } catch {
+    return "";
+  }
 }
 
 // What a test found: how many matched of how many it pulled, each match and why, the first few that didn't and the

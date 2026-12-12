@@ -139,7 +139,7 @@ try {
   check(conn.status === 200, "GitHub is connected", conn.error);
   const tab = await openTab(cookie);
   await tab.go("#/routines");
-  check(await until(() => tab.js(press("New watcher"))), "Routines has New watcher");
+  check(await until(() => tab.js(press("New"))), "Routines has one New, for routines and watchers alike");
   check(await until(() => tab.js("!!document.querySelector('.wch .wch-say textarea')")), "which opens the form, with a box to say it in");
   check(await until(() => tab.js(`${textOf(".wch-presets .pill")}.includes("PRs waiting for my review")`)), "and the presets for what's connected");
   await tab.shot("1-new-watcher");
@@ -183,7 +183,7 @@ try {
 
   // What GitHub and Linear can't say is a check, which an agent writes.
   await tab.go("#/routines");
-  check(await until(() => tab.js(press("New watcher"))), "New watcher again");
+  check(await until(() => tab.js(press("New"))), "New again");
   await until(() => tab.js("!!document.querySelector('.wch .wch-say textarea')"));
   await tab.js(type(".wch-say textarea", "Watch the disk space on orchard and have Claude tell me when it falls below 20 GB"));
   await tab.js(press("Read it"));
@@ -203,6 +203,45 @@ try {
   };
   const started = await until(async () => (/give it a check/.test(calls()) && /disk space on orchard/.test(calls()) ? true : null));
   check(started, "which starts an agent, told what you said and how a check works", calls().slice(-600));
+  // A routine on a schedule, from the same box.
+  await tab.go("#/routines");
+  check(await until(() => tab.js(press("New"))), "New once more");
+  await until(() => tab.js("!!document.querySelector('.wch .wch-say textarea')"));
+  await tab.js(type(".wch-say textarea", "Every weekday at 9, have Claude post a digest of what my agents did yesterday"));
+  await tab.js(press("Read it"));
+  const rtWhen = await until(async () => {
+    const t = await tab.js(textOf(".wch-line:first-child .wch-pill"));
+    return t?.length ? t : null;
+  });
+  check(JSON.stringify(rtWhen) === JSON.stringify(["every weekday at 09:00"]), "a sentence that says when reads as a routine on that schedule", rtWhen);
+  const rtThen = await tab.js(textOf(".wch-line:nth-child(2) .wch-pill"));
+  check(rtThen?.[0] === "Claude" && rtThen.some((x) => /^Post a digest/.test(x)) && rtThen.includes("a new thread each run") && !rtThen.some((x) => /an hour/.test(x)), "and its Then is who runs it and what it does, each run a new thread", rtThen);
+  check(await tab.js("![...document.querySelectorAll('.rtf-foot button')].some((b) => b.textContent.trim() === 'Test')") && (await tab.js("!!document.querySelector('.wch-fields .rtf-pills')")), "a routine shows its schedule picker, and no watcher's Test");
+  await tab.shot("6-routine-read");
+  await tab.js(press("Turn it on"));
+  const rtAsk = await until(() => tab.js("document.querySelector('.wch-confirm')?.textContent || ''"));
+  check(/runs it every weekday at 09:00, each time in a new thread/.test(rtAsk || "") && /Its first run is/.test(rtAsk || "") && /about 5 model runs a week/.test(rtAsk || ""), "Turn it on says when it runs, its first run, and what that costs", rtAsk);
+  await tab.js(press("Yes, turn it on"));
+  const rtPage = await until(async () => ((await tab.js("location.hash")) as string).startsWith("#/routines/") && tab.js("location.hash"));
+  const rid = decodeURIComponent(String(rtPage).replace("#/routines/", ""));
+  const made = (await req("GET", `/api/routines/${encodeURIComponent(rid)}`, { cookie })) as Json;
+  check(made.status === 200 && made.kind === "agent" && made.every?.kind === "cron" && made.every.expr === "0 9 * * 1-5" && /Post a digest/.test(made.prompt || "") && /^Every weekday at 9/.test(made.said || ""), "it's made, an agent routine on that cron, with its sentence kept", { kind: made.kind, every: made.every, said: made.said, error: made.error });
+
+  // One that doesn't say when asks, with the usual times as fixes; and the full form is a click away.
+  await tab.go("#/routines");
+  await until(() => tab.js(press("New")));
+  await until(() => tab.js("!!document.querySelector('.wch .wch-say textarea')"));
+  await tab.js(type(".wch-say textarea", "post a digest of what my agents did"));
+  await tab.js(press("Read it"));
+  const asksWhen = await until(async () => {
+    const t = await tab.js(textOf(".wch-unsure li"));
+    return t?.some((y) => /when it runs/.test(y)) ? t : null;
+  });
+  check(asksWhen && asksWhen.some((y) => /Every weekday at 9/.test(y)), "a sentence with no when asks when, offering the usual times", asksWhen);
+  await tab.js(press("Every hour", "document.querySelector('.wch-unsure')"));
+  check(await until(async () => JSON.stringify(await tab.js(textOf(".wch-line:first-child .wch-pill"))) === JSON.stringify(["every hour"])), "picking one sets it");
+  await tab.js(press("Fill in a form instead"));
+  check(await until(() => tab.js("!!document.querySelector('.rtf-name') && !document.querySelector('.wch-say')")), "and Fill in a form instead opens the full form");
   check(!tab.errors.length, "with no errors on the page", tab.errors);
 } catch (e) {
   failures++;

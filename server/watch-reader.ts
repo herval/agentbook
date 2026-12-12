@@ -32,12 +32,14 @@ export interface Pill {
   value?: unknown;
   guess?: string;
 }
-// The setup a sentence reads as.
+// The setup a sentence reads as: a watcher (`watch`), or a routine on a schedule (`schedule`, as ab_routine_write
+// takes it: "1h", "30m", "0 9 * * 1-5"), each run an agent's.
 export interface Draft {
   said: string;
   kind: "agent";
   name: string;
   watch: RoutineWatch | null;
+  schedule: string | null;
   agent: { agent: string | null; root: string | null; workspace: string | null; model: string | null; prompt: string; thread: "each" } | null;
   when: Pill[];
   then: Pill[];
@@ -47,6 +49,75 @@ export interface Draft {
   blocked: string | null;
   reader: "rules" | "model";
 }
+
+// When a sentence says to run something, read: how often ("every 30 minutes", "hourly") or when ("every weekday at
+// 9", "Mondays at 10:30", "daily at 6pm", "every morning"), as a schedule, its words, a guess when part was left
+// out (the time), and what's left of the sentence. Null when it says no when.
+export interface SchedRead {
+  schedule: string;
+  words: string;
+  guess: string | null;
+  rest: string;
+}
+const DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const pad2 = (n: number) => String(n).padStart(2, "0");
+export function readSchedule(text: string): SchedRead | null {
+  let rest = ` ${text} `;
+  const take = (re: RegExp): RegExpMatchArray | null => {
+    const m = rest.match(re);
+    if (m) rest = rest.replace(m[0], " ");
+    return m;
+  };
+  const done = (schedule: string, words: string, guess: string | null = null): SchedRead => ({ schedule, words, guess, rest: clean(rest.replace(/^\s*(?:,|and|then)\s+/i, "")) });
+  const often = take(/\b(?:every|each)\s+(\d{1,3})\s*(minutes?|mins?|m|hours?|hrs?|h)\b/i);
+  if (often) {
+    const n = Number(often[1]);
+    if (/^m/i.test(often[2])) return n >= 1 ? done(`${n}m`, `every ${n} minute${n === 1 ? "" : "s"}`) : null;
+    return n >= 1 && n <= 23 ? done(n === 1 ? "1h" : `0 */${n} * * *`, n === 1 ? "every hour" : `every ${n} hours`) : null;
+  }
+  if (take(/\b(?:(?:every|each)\s+hour|hourly|once an hour)\b/i)) return done("1h", "every hour");
+  let dow: string | null = null;
+  let dayWords = "";
+  let at: [number, number] | null = null;
+  let guessAt: [number, number] = [9, 0];
+  const day = take(/\b(?:(?:every|each|on)\s+)?(?:week\s?days?|monday\s+(?:to|through|-)\s+friday)\b/i);
+  if (day) [dow, dayWords] = ["1-5", "every weekday"];
+  else {
+    const d = take(/\b(?:(?:every|each|on)\s+)?(sun|mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat)(?:day|nesday|sday|rsday|urday)?s?\b/i);
+    const i = d ? DAY_NAMES.findIndex((x) => x.startsWith(d[1].toLowerCase().slice(0, 3))) : -1;
+    if (i >= 0) [dow, dayWords] = [String(i), `every ${cap(DAY_NAMES[i])}`];
+    else {
+      const daily = take(/\b(?:(?:every|each)\s+(day|morning|evening|night)|daily|nightly)\b/i);
+      if (daily) {
+        [dow, dayWords] = ["*", "every day"];
+        const part = (daily[1] || (/night/i.test(daily[0]) ? "night" : "")).toLowerCase();
+        if (part === "evening") guessAt = [18, 0];
+        if (part === "night") guessAt = [22, 0];
+      } else if (take(/\b(?:(?:every|each)\s+week|weekly|once a week)\b/i)) [dow, dayWords] = ["1", "every Monday"];
+    }
+  }
+  const t = take(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\bat\s+(\d{1,2})(?::(\d{2}))?\b|\b(?:at\s+)?(noon|midnight)\b/i);
+  if (t) {
+    if (t[6]) at = t[6].toLowerCase() === "noon" ? [12, 0] : [0, 0];
+    else {
+      let h = Number(t[1] ?? t[4]);
+      const m = Number(t[2] ?? t[5] ?? 0);
+      if (t[3]?.toLowerCase() === "pm" && h < 12) h += 12;
+      if (t[3]?.toLowerCase() === "am" && h === 12) h = 0;
+      if (h < 24 && m < 60) at = [h, m];
+    }
+  }
+  if (!dow && !at) return null;
+  const [h, m] = at || guessAt;
+  const words = `${dayWords || "every day"} at ${pad2(h)}:${pad2(m)}`;
+  return done(`${m} ${h} * * ${dow || "*"}`, words, at ? null : `You didn't say what time, so it runs at ${pad2(h)}:${pad2(m)}.`);
+}
+// The fixes for a sentence that says no when: the usual times, or a watch.
+const WHEN_FIXES = [
+  { label: "Every weekday at 9", set: { schedule: "0 9 * * 1-5" } },
+  { label: "Every hour", set: { schedule: "1h" } },
+  { label: "Only when I run it", set: { schedule: "manual" } },
+];
 
 // The fix for what only a check can watch: an agent writes it (the form starts one, saying the sentence).
 const WRITE_CHECK = { label: "Have an agent write a check", set: { write_check: true } };
@@ -265,7 +336,7 @@ const ORDER = ["watch.source", "watch.what", "watch.query", "watch.repo", "watch
 // A model's reading, as the rules read: its words for the When and the Then, which the rules then place. Null
 // when it can't help.
 export type ModelAsk = (system: string, prompt: string) => Promise<{ when?: string; then?: string } | null>;
-const MODEL_SYSTEM = `You split a person's request to agentbook into what to watch for and what to do with each match, each as short plain words the person might say. Sources: GitHub PRs or issues, Linear issues. Conditions: waiting for my review, assigned to me, mention me, I opened, in <repo>, labeled <label>, that touch <folder>, Todo / In progress / Backlog (Linear), team <KEY> (Linear), or anything that needs judgment ("that look risky"). Then: "have <agent> [on <machine>] <what to do>", or only what to do. Keep names as the person wrote them. Answer JSON: { "when": "...", "then": "..." }.`;
+const MODEL_SYSTEM = `You split a person's request to agentbook into when it runs (something to watch for, or a schedule like "every weekday at 9", "hourly", "every Monday at 10:30") and what to do each time, each as short plain words the person might say. Sources: GitHub PRs or issues, Linear issues. Conditions: waiting for my review, assigned to me, mention me, I opened, in <repo>, labeled <label>, that touch <folder>, Todo / In progress / Backlog (Linear), team <KEY> (Linear), or anything that needs judgment ("that look risky"). Then: "have <agent> [on <machine>] <what to do>", or only what to do. Keep names as the person wrote them. Answer JSON: { "when": "...", "then": "..." }.`;
 
 // The sentence, read: by a model first when there is one (its plain words), then by the rules, and checked.
 export async function readSentence(said: string, cat: Catalog, model?: ModelAsk | null): Promise<Draft> {
@@ -282,6 +353,14 @@ export async function readSentence(said: string, cat: Catalog, model?: ModelAsk 
     } catch {}
   }
   const when = readWhen(parts.when, cat);
+  // A routine on a schedule when it says when to run and isn't about watching for something ("every Monday at 10,
+  // summarize last week's merged PRs"), or when there's nothing to watch and it says nothing of watching (then it
+  // asks when). The model's words for when, if it read them, say the schedule first.
+  const watching = /^\s*(?:please\s+)?(?:watch|look out|keep an eye|let me know when|tell me when|notify me when|when\b|if\b|whenever\b)/i.test(s);
+  const byModel = reader === "model" ? readSchedule(parts.when) : null;
+  const sched = byModel ? { ...byModel, rest: clean(`${byModel.rest} ${parts.then}`) } : readSchedule(s);
+  const aboutWatching = watching || when.unsure.some((u) => u.field === "watch.source" && u.why !== "unknown");
+  if ((sched && !watching) || (!when.source && !aboutWatching)) return readRoutine(s, sched, cat, reader);
   const then = readThen(parts.then, cat, when);
   const query = when.source === "linear" ? linearQuery({ assignee: when.parts.some((p) => p.q === "assignee:me") ? "me" : "anyone", states: (when.parts.find((p) => p.q?.startsWith("state:"))?.q || "state:unstarted,started").slice(6).split(","), teams: when.parts.filter((p) => p.q?.startsWith("team:")).map((p) => p.q.slice(5)), labels: when.parts.filter((p) => p.q?.startsWith("label:")).map((p) => p.q.slice(6)) }) : [...when.parts.map((p) => p.q).filter(Boolean), "archived:false"].join(" ");
   const sourced = when.source && !when.unsure.some((u) => u.field === "watch.source");
@@ -295,12 +374,38 @@ export async function readSentence(said: string, cat: Catalog, model?: ModelAsk 
     kind: then.kind,
     name,
     watch,
+    schedule: null,
     agent: then.agent,
     when: [...when.parts.sort((a, b) => ORDER.indexOf(a.field) - ORDER.indexOf(b.field)), { field: "schedule", text: "checked every 2 minutes", color: "meta", guess: "With its connector's sync, which runs every 2 minutes anyway." }],
     then: then.pills,
     guessed: ["schedule", ...when.guessed, ...then.guessed],
     unsure,
     blocked,
+    reader,
+  };
+}
+
+// A routine on a schedule, read: when (its schedule, or yellow with the usual times), and what its agent does each
+// run, as a watcher's Then reads (who, where, the prompt in their words). Each run is a new thread.
+function readRoutine(said: string, sched: SchedRead | null, cat: Catalog, reader: Draft["reader"]): Draft {
+  const what = sched ? sched.rest : said;
+  const then = readThen(what, cat, { source: null, connector: null, parts: [], files: [], ask: null, unsure: [], guessed: [] });
+  const unsure: WatchPart[] = [...(sched ? [] : [{ text: said, why: "unknown" as const, field: "schedule", says: "You didn't say when it runs.", does: "Nothing yet: pick when, or say it, like “every weekday at 9”.", fixes: WHEN_FIXES }]), ...then.unsure];
+  const pills = then.pills.filter((p) => p.field !== "watch.most_an_hour").map((p) => (p.field === "agent.thread" ? { ...p, text: "a new thread each run", guess: "Each run gets its own thread." } : p));
+  const prompt = then.agent?.prompt || "";
+  const name = cap(clean(prompt.replace(/[.!?]+$/, ""))).slice(0, 60) || "A routine";
+  return {
+    said,
+    kind: "agent",
+    name,
+    watch: null,
+    schedule: sched?.schedule || null,
+    agent: then.agent,
+    when: sched ? [{ field: "schedule", text: sched.words, color: "src", ...(sched.guess ? { guess: sched.guess } : {}) }] : [],
+    then: pills,
+    guessed: [...(sched?.guess ? ["schedule"] : []), ...then.guessed.filter((g) => g !== "watch.most_an_hour")],
+    unsure,
+    blocked: !sched ? "Say when it runs." : unsure.some((u) => u.field === "agent.agent" || u.field === "agent.prompt") ? "Who runs it, or what it does, isn't placed yet." : null,
     reader,
   };
 }

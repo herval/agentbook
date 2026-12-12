@@ -592,7 +592,8 @@ export function routineSummary(state: RoutineState, r: Routine, running?: Runnin
     // An agent routine's: who runs it, where, and what it's asked (the version that runs, or the one waiting).
     ...(r.kind === "agent" ? { runs_as: run?.agent || r.agent, root: run?.root || null, model: run?.model || null, prompt: run?.prompt || "" } : {}),
     // A watcher's: what it watches for (the version that runs, or the one waiting), a tasks one's Then, and its sentence.
-    ...(r.schedule?.kind === "watch" ? { watch: run?.watch || null, said: r.said || null, guessed: r.guessed || [], unsure: r.unsure || [] } : {}),
+    ...(r.schedule?.kind === "watch" ? { watch: run?.watch || null } : {}),
+    ...(r.said ? { said: r.said, guessed: r.guessed || [], unsure: r.unsure || [] } : r.schedule?.kind === "watch" ? { said: null, guessed: [], unsure: [] } : {}),
     waiting: w ? { v: w.v, at: w.at, summary: w.summary, by: w.by } : null,
     last: r.last ? { ...r.last, post: runPost(state, r.last) } : null,
     last_ok: r.last_ok,

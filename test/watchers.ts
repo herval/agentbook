@@ -23,7 +23,7 @@ import { checkFrom, githubAsks, linearFilter, watchFrom, watchPills } from "../p
 import { checkItems, createWatching } from "../server/integrations/watching.ts";
 import { okRefusal } from "../plugin/cli/signatures.ts";
 import { digestOf, routineRunnable } from "../plugin/shared/signed.ts";
-import { readSentence } from "../server/watch-reader.ts";
+import { readSchedule, readSentence } from "../server/watch-reader.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-watchers-")));
@@ -82,6 +82,14 @@ const c = await readSentence("Watch for PRs in nope-repo, and have Claude look",
 check(c.unsure.some((u) => u.why === "unknown" && u.field === "watch.repo") && !c.watch?.query.includes("nope"), "a repo the sign-in can't see is yellow, never a pill");
 const d = await readSentence("starred emails", cat);
 check(!!d.blocked && !d.watch, "with nothing that can watch it, it can't be turned on, and says why");
+// ---------- a routine on a schedule, from the same box ----------
+const sched = (t: string) => readSchedule(t)?.schedule ?? null;
+check(sched("every weekday at 9") === "0 9 * * 1-5" && sched("hourly") === "1h" && sched("every 30 minutes") === "30m" && sched("every 2 hours") === "0 */2 * * *" && sched("Mondays at 10:30") === "30 10 * * 1" && sched("daily at 6pm") === "0 18 * * *" && sched("at noon") === "0 12 * * *" && sched("every one of them") === null, "the usual ways to say when read as schedules");
+check(/didn't say what time/.test(readSchedule("every Friday")?.guess || "") && sched("every Friday") === "0 9 * * 5", "a day with no time runs at 09:00, as a guess");
+const rt = await readSentence("Every Monday at 10, have Claude summarize last week's merged PRs", cat);
+check(rt.schedule === "0 10 * * 1" && !rt.watch && rt.agent?.agent === "claude" && /^Summarize last week's merged PRs/.test(rt.agent.prompt) && !rt.blocked && JSON.stringify(rt.when.map((p) => p.text)) === '["every Monday at 10:00"]', "a sentence that says when is a routine on that schedule, even when it mentions PRs", rt);
+const noWhen = await readSentence("post a digest of my agents' work", cat);
+check(!noWhen.schedule && !noWhen.watch && noWhen.unsure.some((u) => u.field === "schedule" && u.fixes.some((x) => x.set?.schedule === "0 9 * * 1-5")) && noWhen.blocked === "Say when it runs.", "one that says no when asks when, offering the usual times", noWhen.unsure);
 const disk = await readSentence("Watch the disk space on hub and have Claude tell me when it falls below 20 GB", cat);
 check(!disk.watch && disk.unsure.length === 1 && disk.unsure[0].field === "watch.source" && disk.unsure[0].fixes.some((x) => x.set?.write_check), "what GitHub and Linear can't say (disk space) is a check, which an agent writes: that's the one yellow part, and the fix it offers", disk.unsure);
 

@@ -13,7 +13,7 @@ import { LaunchRow, ThreadRow } from "../ThreadRow.tsx";
 import { runTime, shelf } from "../pages/pages.ts";
 import { RoutineFormView } from "./RoutineForm.tsx";
 import { openWatcherForm, WatcherForm } from "./WatcherForm.tsx";
-import { loadAgentRoutines, openRoutineForm, restoreRoutine, routineRows, rowOfRoutine, RT_FILTERS, runRoutine, setRoutineUi, switchRoutine, useRoutineUi } from "./routines.ts";
+import { loadAgentRoutines, restoreRoutine, routineRows, rowOfRoutine, RT_FILTERS, runRoutine, setRoutineUi, switchRoutine, useRoutineUi } from "./routines.ts";
 import type { RoutineListRow } from "./routines.ts";
 
 // A link, as a chip: an agent (its avatar), a page (its emoji), a thread (its title). `onUnlink`: an x that unlinks it.
@@ -210,17 +210,13 @@ export function MyRoutinesCard() {
   const shown = of(f[0]).filter(f[2]);
   const watcher = useRoutineUi((s) => s.watcher);
   const forming = (form && !form.rid) || watcher === true;
+  // One New: a sentence that reads as a routine on a schedule or a watcher (WatcherForm.tsx), with the full form a
+  // click away there.
   const newBtn = (
-    <>
-      <button className="btn btn--line" type="button" onClick={openWatcherForm}>
-        <Icon name="eye" />
-        New watcher
-      </button>
-      <button className="btn btn--dark" type="button" onClick={() => (setRoutineUi({ watcher: null }), openRoutineForm(null))}>
-        <Icon name="plus" />
-        New routine
-      </button>
-    </>
+    <button className="btn btn--dark" type="button" onClick={openWatcherForm}>
+      <Icon name="plus" />
+      New
+    </button>
   );
   return (
     <section className="card rl">

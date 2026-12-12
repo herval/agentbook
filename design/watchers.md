@@ -25,7 +25,7 @@ A watcher is a routine with `schedule: { kind: "watch" }` and a `watch` on its v
 
 Either kind of routine can have one.
 
-- **An agent routine** starts a run for each item that started matching, in a new thread, with its prompt. The match isn't in the prompt: the run reads it with `ab_routine_read`, as data. At most `most_an_hour` runs an hour (6 unless you say); the rest go in one skipped run that names them, so a query that suddenly matches more can't start more. What stopped matching starts nothing. This is what New watcher makes.
+- **An agent routine** starts a run for each item that started matching, in a new thread, with its prompt. The match isn't in the prompt: the run reads it with `ab_routine_read`, as data. At most `most_an_hour` runs an hour (6 unless you say); the rest go in one skipped run that names them, so a query that suddenly matches more can't start more. What stopped matching starts nothing. This is what New makes from a watching sentence.
 - **A code routine** runs once per check that changed anything, with `ctx.event = { watcher, source, connector, started, stopped, matching }`, and does what its code says with `ctx.tool` and `ctx.sh`: put it on Tasks, post it to a channel, close something, keep a count. Agents write these with `ab_routine_write`, and you OK them as any code routine. If the last run is still going, these changes wait for the next check rather than being lost.
 
 Either way the run is an ordinary run of the routine (`why: "watch"`), with its OK, its machine and its history.
@@ -197,7 +197,7 @@ GitHub limits search to 30 requests a minute, and GraphQL by query cost. One req
 2. **The trigger.** `server/integrations/watching.ts`: each check's started and stopped, the decider's answers kept per item, pausing with no decider, and handing on to the routine (`api/routines.ts`, `watchRun`).
 3. **The code routine's event.** `ctx.event` through `page_routine.run`, its memo kept apart from the watcher's.
 4. **Checks.** `source: "check"`: its code run on its machine on a clock, signed with its routine's OK (`check`), the form's "Have an agent write a check".
-5. **New watcher.** The sentence, the reader and its catalog, pills, yellow parts and guesses, Test, and the routine row and page.
+5. **New.** One box for routines and watchers: the sentence (a schedule, or a watch), the reader and its catalog, pills, yellow parts and guesses, Test, and the routine row and page.
 6. **MCP sources,** once MCP connectors exist (`design/mcp-connectors.md`).
 
 Tests (`test/watchers.ts`, `test/watchers-ui.ts`), against the fake GitHub and Linear servers:

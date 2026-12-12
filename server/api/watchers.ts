@@ -58,12 +58,17 @@ function modelOf(uid: string): ModelAsk | null {
   };
 }
 
+// The usual routines on a schedule, as sentences New reads like any other.
+const ROUTINE_PRESETS = [
+  { id: "rt-digest", source: "schedule", name: "Daily digest", said: "Every weekday at 9, have Claude post a digest of what my agents did yesterday: what shipped, what's stuck, what needs me" },
+  { id: "rt-prs", source: "schedule", name: "Weekly PR recap", said: "Every Monday at 10, have Claude summarize last week's merged PRs" },
+];
 // The form's start: what can be watched with, the presets, who can run a watcher, where, and whether a decider and a
 // model to read with are on.
 route("GET", "/api/watchers/setup", async (req, res) => {
   if (!req.user) return fail(res, 401, "Sign in first.");
   const cat = await catalogOf(req.user.id);
-  ok(res, { ...cat, presets: PRESETS.filter((p) => cat.connectors.some((c) => c.kind === p.source)), reader: modelOf(req.user.id) ? "model" : "rules" });
+  ok(res, { ...cat, presets: [...ROUTINE_PRESETS, ...PRESETS.filter((p) => cat.connectors.some((c) => c.kind === p.source))], reader: modelOf(req.user.id) ? "model" : "rules" });
 });
 // A sentence, read: the setup it reads as, with its pills, guesses and yellow parts. Nothing is saved or run.
 route("POST", "/api/watchers/read", async (req, res) => {
