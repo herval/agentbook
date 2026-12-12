@@ -2,8 +2,8 @@
 // (data.routines), each linked to the agents, pages and threads it's for, and what the agents run on their own
 // schedules (claude.ai routines and loops, Codex automations, OpenClaw cron jobs), read from their drivers, each once
 // however many machines list it. Sorted, not grouped: what waits for your OK, what's failing, then by its next run. Archived ones (removed, which archives
-// them) are only under Archived, to restore. What Routines, a routine's page, a page's Routines tab and the form
-// share: the rows' shape, the form's schedule, and the store that holds what's open.
+// them) are only under Archived, to restore. What Routines (your profile's tab), a routine's page, a page's Routines tab and the
+// form share: the rows' shape, the form's schedule, and the store that holds what's open.
 import { create } from "zustand";
 import { fromNow, inactiveAgent, pad2, scheduleWords } from "../../lib/agents.ts";
 import { getJSON, post } from "../../lib/api.ts";
@@ -44,6 +44,9 @@ export const routineAgent = (r: Pick<RoutineRow, "kind" | "agent" | "thread" | "
 export const shortPath = (p: string | null | undefined) => (p || "").replace(getApp().data?.home || /^$/, "~");
 export const capFirst = (t: string | null | undefined) => String(t || "").replace(/^./, (c) => c.toUpperCase());
 export const routineWhereUrl = (id: string, job = "") => `/api/agents/${encodeURIComponent(id)}/routines${job ? `/${encodeURIComponent(job)}` : ""}`;
+// Routines is your profile's Routines tab (#/people/<you>/routines). #/routines, its old address, forwards there.
+export const routinesHref = () => `#/people/${encodeURIComponent(getApp().me?.username || "")}/routines`;
+
 // An agent's routine opens its page; a loop opens the post it runs in; one of agentbook's that it runs, its page on
 // Routines.
 export const agentRoutineHref = (agentId: string, job: string) => `#/agents/${encodeURIComponent(agentId)}/routines/${encodeURIComponent(job)}`;

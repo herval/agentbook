@@ -10,7 +10,7 @@ import { Worktrees } from "./worktrees/Worktrees.tsx";
 import { WorktreePage } from "./worktrees/WorktreePage.tsx";
 import { Pages } from "./pages/Pages.tsx";
 import { PageView } from "./pages/PageView.tsx";
-import { Routines } from "./routines/Routines.tsx";
+import { RoutinesMoved } from "./routines/RoutinesMoved.tsx";
 import { MyRoutine } from "./routines/MyRoutine.tsx";
 import { Notes } from "./notes/Notes.tsx";
 import { NotePage } from "./notes/NotePage.tsx";
@@ -43,7 +43,7 @@ export const VIEWS: Record<string, ComponentType> = {
   pages: Pages,
   dashboards: Pages,
   page: PageView,
-  routines: Routines,
+  routines: RoutinesMoved,
   myroutine: MyRoutine,
   notes: Notes,
   note: NotePage,

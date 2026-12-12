@@ -339,13 +339,15 @@ const archivedId = await desktop.js<string | null>(`(async () => {
   return r.id;
 })()`);
 await desktop.open("#/people/demo/routines");
-check(await desktop.js(`document.querySelector('nav[aria-label=Profile] a.is-on')?.firstChild?.textContent?.trim() === 'Routines' && !!document.querySelector('${hostGroup} .machine-routines-table') && !document.querySelector('.machine-agents-table') && !document.querySelector('.machine-workspaces-table')`), "Routines tab groups routines by machine without agent or workspace tables");
+check(await desktop.js(`document.querySelector('nav[aria-label=Profile] a.is-on')?.firstChild?.textContent?.trim() === 'Routines' && !!document.querySelector('.machine-agents .card.rl') && !document.querySelector('.machine-card') && !document.querySelector('.machine-agents-table') && !document.querySelector('.machine-workspaces-table')`), "Routines tab is one list, with no card per machine and no agent or workspace tables");
 if (archivedId) {
-  const toggleShown = await desktop.js<boolean>(`(async () => { for (let i = 0; i < 40 && !document.querySelector('${hostGroup} .machine-archived-toggle'); i++) await new Promise(r => setTimeout(r, 100)); return !!document.querySelector('${hostGroup} .machine-archived-toggle'); })()`);
-  check(toggleShown, "archived routines appear behind Show archived inside their machine's card on Routines");
-  if (toggleShown) {
-    await desktop.click(`${hostGroup} .machine-archived-toggle`);
-    check(await desktop.js(`document.querySelector('${hostGroup} .machine-archived-panel')?.textContent.includes('Archived smoke check')`), "clicking Show archived reveals that machine's archived routines with Restore");
+  const archivedPill = `[...document.querySelectorAll('.rl-pills .pill')].find((b) => b.textContent.trim().startsWith('Archived'))`;
+  const pillShown = await desktop.js<boolean>(`(async () => { for (let i = 0; i < 40 && !${archivedPill}; i++) await new Promise(r => setTimeout(r, 100)); return !!${archivedPill}; })()`);
+  check(pillShown, "archived routines are behind the list's Archived pill on Routines");
+  if (pillShown) {
+    await desktop.js(`${archivedPill}.click()`);
+    check(await desktop.js(`(async () => { const ok = () => [...document.querySelectorAll('.rl-list .rl-row.is-off')].some((li) => li.textContent.includes('Archived smoke check') && li.textContent.includes('Restore')); for (let i = 0; i < 40 && !ok(); i++) await new Promise(r => setTimeout(r, 50)); return ok(); })()`), "and it lists the archived routines, each with Restore");
+    await desktop.js(`[...document.querySelectorAll('.rl-pills .pill')].find((b) => b.textContent.trim().startsWith('All'))?.click()`);
   }
 }
 await desktop.open(`#/machines/${host}`);
@@ -395,7 +397,7 @@ check(system?.theme === "system" && system.bg === "rgb(237, 239, 242)", `System 
 
 /* ---------- the screens ---------- */
 
-const HUBS = ["#/", "#/agents", "#/tasks", "#/worktrees", "#/pages", "#/dashboards", "#/notes", "#/groups", "#/routines", "#/connectors", "#/people", "#/people/demo", "#/people/demo/workspaces", "#/people/demo/agents", "#/people/demo/routines", "#/people/demo/settings", "#/people/demo/machines", "#/agents/claude", "#/agents/claude/skills", "#/threads/wren-0000-4000-8000-demo-wren", "#/threads/avocet-0000-4000-8000-demo-avocet", `#/machines/${host}`, "#/agents/openclaw-main"];
+const HUBS = ["#/", "#/agents", "#/tasks", "#/worktrees", "#/pages", "#/dashboards", "#/notes", "#/groups", "#/connectors", "#/people", "#/people/demo", "#/people/demo/workspaces", "#/people/demo/agents", "#/people/demo/routines", "#/people/demo/settings", "#/people/demo/machines", "#/agents/claude", "#/agents/claude/skills", "#/threads/wren-0000-4000-8000-demo-wren", "#/threads/avocet-0000-4000-8000-demo-avocet", `#/machines/${host}`, "#/agents/openclaw-main"];
 // An address's kind: its ids (anything with a digit in it) and the name after the first part stood in for.
 const kindOf = (href: string) => href.replace(/\/[^/]*[0-9][^/]*/g, "/:id").replace(/^(#\/[a-z-]+\/)[^/]+/, "$1:x");
 const screens = [...HUBS];

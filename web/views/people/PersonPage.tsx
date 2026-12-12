@@ -1,4 +1,5 @@
-// Your Workspaces, Agents, Routines and Machines tabs group each by machine; other profiles show their shared agents.
+// Your Workspaces, Agents and Machines tabs group each by machine, and Routines is one list; other profiles show their
+// shared agents.
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { agentName, postOwner, presence, repoName, sortAgents, workspaces } from "../../lib/agents.ts";
@@ -24,7 +25,8 @@ import { byName, inFilter, shelf } from "../../components/pages/pages.ts";
 import type { PageRec } from "../../components/pages/pages.ts";
 import { ContactsBox, PersonContactActs } from "../../components/people/Contacts.tsx";
 import { AccountBox } from "../../components/people/Machines.tsx";
-import { MachineAgents, MachineRoutines, MachineWorkspaces } from "../../components/people/MachineAgents.tsx";
+import { MachineAgents, MachineWorkspaces } from "../../components/people/MachineAgents.tsx";
+import { RoutinesTab } from "../../components/routines/parts.tsx";
 import { MachineDetails } from "../../components/people/MachinesTab.tsx";
 import { SettingsCards, SettingsNav } from "../../components/people/Settings.tsx";
 import { ConnectorsPanel } from "../tasks/Connectors.tsx";
@@ -395,8 +397,7 @@ export function PersonPage() {
     const sorted = [...agents].sort(busyFirst);
     main = <MachineWorkspaces agents={sorted} person={p && !p.missing ? p : null} />;
   } else if (tab === "routines" && me) {
-    const sorted = [...agents].sort(busyFirst);
-    main = <MachineRoutines agents={sorted} person={p && !p.missing ? p : null} />;
+    main = <RoutinesTab />;
   } else if (tab === "machines" && me) {
     const sorted = [...agents].sort(busyFirst);
     main = <MachineDetails agents={sorted} person={p && !p.missing ? p : null} reload={reload} />;

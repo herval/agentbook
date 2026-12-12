@@ -14,7 +14,7 @@ import { RowChanges } from "../post/PageFeedCard.tsx";
 import { Icon } from "../Icon.tsx";
 import { RoutineItem } from "../routines/parts.tsx";
 import { RoutineFormView } from "../routines/RoutineForm.tsx";
-import { byRowRank, openRoutineForm, rowOfRoutine, useRoutineUi } from "../routines/routines.ts";
+import { byRowRank, openRoutineForm, routinesHref, rowOfRoutine, useRoutineUi } from "../routines/routines.ts";
 import { LEVEL_SHOWN, levelOf } from "../Visibility.tsx";
 import { DashTab, OldPanelCard } from "./dash.tsx";
 import { ByAvatar, NarrowBar, useLivePoll, WidgetGrid } from "./grid.tsx";
@@ -400,7 +400,7 @@ export function RoutinesTab({ p }: { p: PageRec }) {
               <dd>A routine's are quiet: they don't move the page up the feed</dd>
             </dl>
             <p className="rail-note">
-              <a href="#/routines">Every routine</a>, this page's and the rest.
+              <a href={routinesHref()}>Every routine</a>, this page's and the rest.
             </p>
           </section>
         </aside>

@@ -138,7 +138,10 @@ try {
   const conn = await req("POST", "/api/connectors", { cookie, body: { kind: "github", api_key: TOKEN, states: [] } });
   check(conn.status === 200, "GitHub is connected", conn.error);
   const tab = await openTab(cookie);
-  await tab.go("#/routines");
+  // Routines is your profile's tab: its old address forwards there, and it's one list, not a section per machine.
+  await tab.go("#/people/oscar/routines");
+  check(await until(async () => (await tab.js("location.hash")) === "#/people/oscar/routines"), "#/routines, the old page, forwards to your profile's Routines tab", await tab.js("location.hash"));
+  check(await until(() => tab.js("!!document.querySelector('.machine-agents .card.rl') && !document.querySelector('.machine-card')")), "which is one list, with no section per machine");
   check(await until(() => tab.js(press("New"))), "Routines has one New, for routines and watchers alike");
   check(await until(() => tab.js("!!document.querySelector('.wch .wch-say textarea')")), "which opens the form, with a box to say it in");
   check(await until(() => tab.js(`${textOf(".wch-presets .pill")}.includes("PRs waiting for my review")`)), "and the presets for what's connected");
@@ -182,7 +185,7 @@ try {
   await tab.shot("4-watcher-page");
 
   // What GitHub and Linear can't say is a check, which an agent writes.
-  await tab.go("#/routines");
+  await tab.go("#/people/oscar/routines");
   check(await until(() => tab.js(press("New"))), "New again");
   await until(() => tab.js("!!document.querySelector('.wch .wch-say textarea')"));
   await tab.js(type(".wch-say textarea", "Watch the disk space on orchard and have Claude tell me when it falls below 20 GB"));
@@ -204,7 +207,7 @@ try {
   const started = await until(async () => (/give it a check/.test(calls()) && /disk space on orchard/.test(calls()) ? true : null));
   check(started, "which starts an agent, told what you said and how a check works", calls().slice(-600));
   // A routine on a schedule, from the same box.
-  await tab.go("#/routines");
+  await tab.go("#/people/oscar/routines");
   check(await until(() => tab.js(press("New"))), "New once more");
   await until(() => tab.js("!!document.querySelector('.wch .wch-say textarea')"));
   await tab.js(type(".wch-say textarea", "Every weekday at 9, have Claude post a digest of what my agents did yesterday"));
@@ -228,7 +231,7 @@ try {
   check(made.status === 200 && made.kind === "agent" && made.every?.kind === "cron" && made.every.expr === "0 9 * * 1-5" && /Post a digest/.test(made.prompt || "") && /^Every weekday at 9/.test(made.said || ""), "it's made, an agent routine on that cron, with its sentence kept", { kind: made.kind, every: made.every, said: made.said, error: made.error });
 
   // One that doesn't say when asks, with the usual times as fixes; and the full form is a click away.
-  await tab.go("#/routines");
+  await tab.go("#/people/oscar/routines");
   await until(() => tab.js(press("New")));
   await until(() => tab.js("!!document.querySelector('.wch .wch-say textarea')"));
   await tab.js(type(".wch-say textarea", "post a digest of what my agents did"));
@@ -242,6 +245,10 @@ try {
   check(await until(async () => JSON.stringify(await tab.js(textOf(".wch-line:first-child .wch-pill"))) === JSON.stringify(["every hour"])), "picking one sets it");
   await tab.js(press("Fill in a form instead"));
   check(await until(() => tab.js("!!document.querySelector('.rtf-name') && !document.querySelector('.wch-say')")), "and Fill in a form instead opens the full form");
+  // A thread's Repeat… (#/routines/new?thread=…) opens the full form on the tab, as the old page did.
+  await tab.go("#/feed");
+  await tab.go("#/routines/new");
+  check(await until(async () => (await tab.js("location.hash")) === "#/people/oscar/routines" && (await tab.js("!!document.querySelector('.machine-agents .rtf-name')"))), "#/routines/new opens the full form on the tab");
   check(!tab.errors.length, "with no errors on the page", tab.errors);
 } catch (e) {
   failures++;

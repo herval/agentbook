@@ -93,7 +93,6 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
   }[f.how];
   const cancel = () => {
     setRoutineUi({ form: null, err: "" });
-    if (route.name === "routines" && route.form) go("#/routines");
   };
   // Linked to a page, a new routine can be code an agent writes for it instead: it keeps the page's numbers fresh
   // with no model, and the agent's code waits for your OK before it runs.

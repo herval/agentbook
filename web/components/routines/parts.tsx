@@ -3,7 +3,7 @@
 // test run did, a change as a diff, and who wrote a version.
 import { useEffect, useState } from "react";
 import { agentName, fromNow, threadName } from "../../lib/agents.ts";
-import { ago, agoText, dayTime, hueVars } from "../../lib/format.ts";
+import { ago, agoText, dayTime, hueVars, plural } from "../../lib/format.ts";
 import { useApp } from "../../lib/store.ts";
 import type { By, PageChange } from "../../../plugin/shared/types.ts";
 import type { RoutineRow } from "../../lib/types.ts";
@@ -200,7 +200,10 @@ export function useRoutineRows() {
   }, [theirs]);
   return { rows: routineRows(routines, ext), gone: routines.filter((r) => r.archived).map((r) => rowOfRoutine(r)), reading: !!theirs && !ext };
 }
-export function MyRoutinesCard() {
+// Your profile's Routines tab: everything that runs on a schedule or watches for something, yours and your agents'
+// own, in one list whichever machine runs it (its agent's chip says where). New reads a sentence into a routine or a
+// watcher (WatcherForm.tsx), with the full form a click away there; a thread's Repeat… opens that form here, linked.
+export function RoutinesTab() {
   const { rows, gone, reading } = useRoutineRows();
   const form = useRoutineUi((s) => s.form);
   const filter = useRoutineUi((s) => s.filter);
@@ -210,8 +213,7 @@ export function MyRoutinesCard() {
   const shown = of(f[0]).filter(f[2]);
   const watcher = useRoutineUi((s) => s.watcher);
   const forming = (form && !form.rid) || watcher === true;
-  // One New: a sentence that reads as a routine on a schedule or a watcher (WatcherForm.tsx), with the full form a
-  // click away there.
+  const waiting = rows.filter((x) => x.waiting).length;
   const newBtn = (
     <button className="btn btn--dark" type="button" onClick={openWatcherForm}>
       <Icon name="plus" />
@@ -219,45 +221,54 @@ export function MyRoutinesCard() {
     </button>
   );
   return (
-    <section className="card rl">
-      <div className="page-head">
-        <h1 className="page-h">Routines</h1>
-        {forming ? null : <div className="rl-new">{newBtn}</div>}
-      </div>
-      {form && !form.rid ? <RoutineFormView /> : null}
-      {watcher === true ? <WatcherForm onDone={() => setRoutineUi({ watcher: null })} /> : null}
-      {rows.length || gone.length ? (
-        <div className="rl-pills">
-          {RT_FILTERS.filter(([k, , has]) => k === "all" || k === f[0] || of(k).some(has)).map(([k, label, has]) => (
-            <button key={k} className={`pill ${f[0] === k ? "is-on" : ""}`} type="button" onClick={() => setRoutineUi({ filter: k })}>
-              {label} <span>{of(k).filter(has).length}</span>
-            </button>
-          ))}
-          {reading ? <span className="muted rl-reading">Reading your agents' own…</span> : null}
-        </div>
-      ) : null}
-      {shown.length ? (
-        <ul className="rl-list">
-          {shown.map((x) => (
-            <RoutineItem key={x.key} x={x} />
-          ))}
-        </ul>
-      ) : null}
-      {!rows.length ? (
-        <div className="rl-empty">
-          <span className="rl-empty-ico">
-            <Icon name="repeat" />
-          </span>
-          <p>
-            <b>Nothing runs on a schedule yet.</b>
+    <div className="machine-agents">
+      <div className="machine-page-head">
+        <div>
+          <h2>Routines</h2>
+          <p className="muted">
+            {plural(rows.length, "routine")}
+            {waiting ? ` · ${waiting} needs OK` : ""}
+            {gone.length ? ` · ${gone.length} archived` : ""}
           </p>
-          <p className="muted">A routine asks an agent to do something on a schedule: a digest every weekday at 9, a check on a deploy every few hours, a page kept up to date. A watcher runs one when something starts or stops matching: a PR waiting for your review, a new bug.</p>
-          {forming ? null : <div className="rl-new">{newBtn}</div>}
         </div>
-      ) : !shown.length ? (
-        <p className="muted rl-none">None right now.</p>
-      ) : null}
-    </section>
+        {forming ? null : <div className="row-acts">{newBtn}</div>}
+      </div>
+      <section className="card rl">
+        {form && !form.rid ? <RoutineFormView /> : null}
+        {watcher === true ? <WatcherForm onDone={() => setRoutineUi({ watcher: null })} /> : null}
+        {rows.length || gone.length ? (
+          <div className="rl-pills">
+            {RT_FILTERS.filter(([k, , has]) => k === "all" || k === f[0] || of(k).some(has)).map(([k, label, has]) => (
+              <button key={k} className={`pill ${f[0] === k ? "is-on" : ""}`} type="button" onClick={() => setRoutineUi({ filter: k })}>
+                {label} <span>{of(k).filter(has).length}</span>
+              </button>
+            ))}
+            {reading ? <span className="muted rl-reading">Reading your agents' own…</span> : null}
+          </div>
+        ) : null}
+        {shown.length ? (
+          <ul className="rl-list">
+            {shown.map((x) => (
+              <RoutineItem key={x.key} x={x} />
+            ))}
+          </ul>
+        ) : null}
+        {!rows.length ? (
+          <div className="rl-empty">
+            <span className="rl-empty-ico">
+              <Icon name="repeat" />
+            </span>
+            <p>
+              <b>Nothing runs on a schedule yet.</b>
+            </p>
+            <p className="muted">A routine asks an agent to do something on a schedule: a digest every weekday at 9, a check on a deploy every few hours, a page kept up to date. A watcher runs one when something starts or stops matching: a PR waiting for your review, a new bug.</p>
+            {forming ? null : <div className="rl-new">{newBtn}</div>}
+          </div>
+        ) : !shown.length ? (
+          <p className="muted rl-none">None right now.</p>
+        ) : null}
+      </section>
+    </div>
   );
 }
 

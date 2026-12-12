@@ -19,7 +19,7 @@ import { launchForPage, onPageMachine, pageWriters, reachWords, runTime, shelf }
 import { DiffLines, LinkChips, RoutineThreadsCard, TestLine, WrittenBy } from "../../components/routines/parts.tsx";
 import type { RoutineDiff } from "../../components/routines/parts.tsx";
 import { RoutineFormView } from "../../components/routines/RoutineForm.tsx";
-import { bumpRoutines, capFirst, openRoutineForm, restoreRoutine, routineAgent, runRoutine, setRoutineUi, shortPath, switchRoutine, useRoutineUi } from "../../components/routines/routines.ts";
+import { bumpRoutines, capFirst, openRoutineForm, restoreRoutine, routineAgent, routinesHref, runRoutine, setRoutineUi, shortPath, switchRoutine, useRoutineUi } from "../../components/routines/routines.ts";
 import { WatcherAbout, WatcherForm } from "../../components/routines/WatcherForm.tsx";
 import { everyWords } from "../../../plugin/shared/watch.ts";
 
@@ -36,7 +36,7 @@ export function MyRoutine() {
     return (
       <div className="shell-msg">
         <p>There's no such routine here.</p>
-        <a className="btn" href="#/routines">
+        <a className="btn" href={routinesHref()}>
           Every routine
         </a>
       </div>
@@ -47,7 +47,7 @@ export function MyRoutine() {
     <div className="sess-shell">
       <main>
         <p className="crumbs">
-          <a href="#/routines">Routines</a>
+          <a href={routinesHref()}>Routines</a>
           <span className="sep">/</span>
           <span>{r?.name || brief?.name || ""}</span>
         </p>
@@ -341,7 +341,7 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
                       const res = await post(`/api/routines/${encodeURIComponent(r.id)}/remove`);
                       if (!res.ok) return false;
                       toast("Removed. It's under Archived on Routines, to restore.");
-                      go("#/routines");
+                      go(routinesHref());
                       return true;
                     }}
                   >
