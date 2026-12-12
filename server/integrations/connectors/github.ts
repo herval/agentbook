@@ -1,14 +1,12 @@
-// GitHub, as a connector: its token is how agentbook reads GitHub as you (your workspaces' pull requests and your
-// posts', pulls.ts; your repos, to add as workspaces), and what its owner's watchers ask (design/tasks-from-
-// watchers.md): each a GitHub search, all of a connector's in one GraphQL request (`query`), the PRs that change the
-// files a watcher names kept. Through GitHub's API, with the token signing in with GitHub gets you (github-app.ts), or
-// a personal access token (github.com › Settings › Developer settings › Personal access tokens). Ticking an issue's
-// task can close it there, and unticking reopens it; a review's task just ticks, and goes once you've reviewed it.
+// GitHub, as a connector: the issues assigned to you and the pull requests waiting for your review come into
+// your Tasks, watchers' searches are asked of it (`query`, design/watchers.md), and its token is how agentbook reads GitHub as you: your workspaces' pull requests and your posts'
+// (pulls.ts), and your repos, to add as workspaces. Through GitHub's API, with the token signing in with GitHub gets you (github-app.ts), or a personal
+// access token (github.com › Settings › Developer settings › Personal access tokens). Ticking an issue's task can
+// close it there, and unticking reopens it; a review's task just ticks, and goes once you've reviewed it.
 
 import { asWho, graphql, graphqlReply } from "../pulls.ts";
 import { filesMatch, githubAsks, WATCH_CAP } from "../../../plugin/shared/watch.ts";
-import type { WatchAsk, WatchAnswer, WatchGone } from "../connectors.ts";
-import type { ConnectorConf, SourceItem } from "../connectors.ts";
+import type { ConnectorConf, SourceItem, WatchAnswer, WatchAsk } from "../connectors.ts";
 import type { TaskSource } from "../../../plugin/shared/types.ts";
 
 export const kind = "github";
@@ -25,6 +23,7 @@ export const scopes = (list: string[]): string[] =>
   list
     .map((s) => String(s).trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/\/+$/, ""))
     .filter((s) => /^[\w.-]+(\/[\w.-]+)?$/.test(s));
+const where = (c: ConnectorConf) => (c.teams || []).map((s) => (s.includes("/") ? `repo:${s}` : `org:${s}`)).join(" ");
 
 const ISSUE = "number title url state stateReason updatedAt repository { nameWithOwner } assignees(first: 20) { nodes { login } }";
 const PULL = "number title url state merged updatedAt repository { nameWithOwner } reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } } } }";
@@ -61,6 +60,10 @@ interface SearchConn {
   issueCount?: number;
   nodes?: (GhNode | null)[];
 }
+interface RepoIssuesNode {
+  isArchived?: boolean;
+  issues?: SearchConn;
+}
 interface Answer {
   viewer?: {
     login?: string;
@@ -85,7 +88,7 @@ function rememberLogin(key: string, login: string | null | undefined) {
 
 // An issue, or a pull request waiting for your review, in agentbook's words. `me`: the token's login, to say
 // whether it's still yours (assigned to you, or waiting for you or a team of yours).
-// `review`: a pull request as one waiting for your review ("Review: …"), as a review watcher brings it; otherwise as it is.
+// `review`: a pull request as one waiting for your review ("Review: …"); a watcher that doesn't ask for reviews gets it as it is.
 function itemOf(n: GhNode, me: string | null, review = true): SourceItem {
   const pr = n.__typename === "PullRequest";
   const repo = n.repository?.nameWithOwner || "";
@@ -96,7 +99,7 @@ function itemOf(n: GhNode, me: string | null, review = true): SourceItem {
     key: `${repo}#${n.number}`,
     title: pr && review ? `Review: ${n.title}` : n.title,
     url: n.url,
-    state: open ? (pr ? (review ? "Waiting for your review" : "Open") : "Open") : pr ? (n.merged ? "Merged" : "Closed") : n.stateReason === "NOT_PLANNED" ? "Closed as not planned" : "Closed",
+    state: open ? (pr && review ? "Waiting for your review" : "Open") : pr ? (n.merged ? "Merged" : "Closed") : n.stateReason === "NOT_PLANNED" ? "Closed as not planned" : "Closed",
     state_type: open ? (pr ? "review" : "unstarted") : done ? "completed" : "canceled",
     state_id: pr ? "pull" : "issue",
     team: repo,
@@ -139,6 +142,132 @@ export async function repos(key: string): Promise<{ login: string | null; repos:
   }
 }
 
+function teamMatches(teams: string[] | undefined, slug: string): boolean {
+  if (!teams?.length) return true;
+  const low = slug.toLowerCase();
+  const org = low.split("/")[0];
+  return teams.some((t) => {
+    const s = t.toLowerCase();
+    return s.includes("/") ? s === low : s === org;
+  });
+}
+
+function repoMode(c: ConnectorConf | undefined, repo: string | null | undefined): "off" | "assigned" | "all" {
+  if (!c) return "off";
+  const low = String(repo || "").toLowerCase();
+  const rs = c.repoSync;
+  if (low && rs) {
+    if (rs.all.some((r) => r.toLowerCase() === low)) return "all";
+    if (rs.assigned.some((r) => r.toLowerCase() === low)) return "assigned";
+    if (rs.off.some((r) => r.toLowerCase() === low)) return "off";
+  }
+  if (c.states.includes("issues") && (!low || teamMatches(c.teams, low))) return "assigned";
+  return "off";
+}
+
+// Per-workspace opted-in repos are fetched via aliased GraphQL repository() fields so each repo gets
+// its own 100-issue budget and avoids GitHub's 256-char search limit and Search API rate limit.
+const REPO_BATCH = 15;
+type RepoTarget = { owner: string; name: string; mode: "assigned" | "all" };
+function parseRepoTarget(slug: string, mode: "assigned" | "all"): RepoTarget | null {
+  const i = slug.indexOf("/");
+  if (i <= 0 || i === slug.length - 1) return null;
+  return { owner: slug.slice(0, i), name: slug.slice(i + 1), mode };
+}
+
+// What's yours to do on GitHub: PR reviews waiting on you, legacy connector-scoped issues, and per-workspace
+// opted-in repos ("assigned" or "all"). Null when nothing is enabled to bring into Tasks.
+export async function pull(c: ConnectorConf): Promise<SourceItem[] | null> {
+  const want = (c.states || []).filter((s) => STATES[s]);
+  const rs = c.repoSync;
+  const offRepos = rs?.off || [];
+  const offSet = new Set(offRepos.map((s) => s.toLowerCase()));
+  const repoTargets: RepoTarget[] = [
+    ...(rs?.assigned || []).map((s) => parseRepoTarget(s, "assigned")),
+    ...(rs?.all || []).map((s) => parseRepoTarget(s, "all")),
+  ].filter((x): x is RepoTarget => !!x);
+
+  const searchSpecs: { alias: string; query: string; kind: "review" | "issue"; filterOff?: boolean }[] = [];
+  if (want.includes("reviews")) {
+    searchSpecs.push({ alias: "reviews", query: `is:pr is:open review-requested:@me archived:false sort:updated-desc ${where(c)}`.trim(), kind: "review" });
+  }
+  if (want.includes("issues")) {
+    let q = `is:issue is:open assignee:@me archived:false sort:updated-desc ${where(c)}`.trim();
+    for (const slug of offRepos) {
+      const excl = ` -repo:${slug}`;
+      if (q.length + excl.length <= 240) q += excl;
+    }
+    searchSpecs.push({ alias: "issues", query: q, kind: "issue", filterOff: true });
+  }
+
+  if (!searchSpecs.length && !repoTargets.length) return rs?.hasOpenOff ? [] : null;
+
+  let me: string | null = logins.get(asWho(c.key)) || null;
+  const reviewNodes: GhNode[] = [];
+  const issueNodes = new Map<string, GhNode>();
+
+  if (searchSpecs.length) {
+    const vars = Object.fromEntries(searchSpecs.map((s) => [s.alias, s.query]));
+    const parts = searchSpecs.map((s) => `${s.alias}: search(query: $${s.alias}, type: ISSUE, first: 100) { nodes { ${NODE} } }`);
+    const d = await ask(c.key, `query(${searchSpecs.map((s) => `$${s.alias}: String!`).join(", ")}) { viewer { login } ${parts.join(" ")} }`, vars);
+    if (d.viewer?.login) {
+      me = d.viewer.login;
+      rememberLogin(c.key, me);
+    }
+    for (const s of searchSpecs) {
+      const nodes = ((d[s.alias] as SearchConn | undefined)?.nodes || []).filter((n): n is GhNode => !!n?.id);
+      if (s.kind === "review") {
+        reviewNodes.push(...nodes);
+      } else {
+        for (const n of nodes) {
+          if (s.filterOff && offSet.has(String(n.repository?.nameWithOwner || "").toLowerCase())) continue;
+          if (!issueNodes.has(n.id)) issueNodes.set(n.id, n);
+        }
+      }
+    }
+  }
+
+  if (repoTargets.length) {
+    if (!me && repoTargets.some((t) => t.mode === "assigned")) {
+      const v = await ask(c.key, "query { viewer { login } }");
+      me = v.viewer?.login || null;
+      rememberLogin(c.key, me);
+    }
+    for (let i = 0; i < repoTargets.length; i += REPO_BATCH) {
+      const batch = repoTargets.slice(i, i + REPO_BATCH);
+      const needsMe = !!me && batch.some((t) => t.mode === "assigned");
+      const varDecls: string[] = [];
+      const vars: Record<string, unknown> = {};
+      if (needsMe) {
+        varDecls.push("$me: String");
+        vars.me = me;
+      }
+      const parts = batch.map((t, j) => {
+        varDecls.push(`$o${j}: String!`, `$n${j}: String!`);
+        vars[`o${j}`] = t.owner;
+        vars[`n${j}`] = t.name;
+        const filter = t.mode === "assigned" && needsMe ? ", filterBy: { assignee: $me }" : "";
+        return `r${j}: repository(owner: $o${j}, name: $n${j}) { isArchived issues(states: [OPEN], first: 100, orderBy: { field: UPDATED_AT, direction: DESC }${filter}) { nodes { __typename id ${ISSUE} } } }`;
+      });
+      const d = await ask(c.key, `query(${varDecls.join(", ")}) { viewer { login } ${parts.join(" ")} }`, vars);
+      if (d?.viewer?.login) {
+        me = d.viewer.login;
+        rememberLogin(c.key, me);
+      }
+      for (let j = 0; j < batch.length; j++) {
+        const r = d?.[`r${j}`] as RepoIssuesNode | null | undefined;
+        if (!r || r.isArchived) continue;
+        for (const n of r.issues?.nodes || []) {
+          if (n?.id && !issueNodes.has(n.id)) issueNodes.set(n.id, n);
+        }
+      }
+    }
+  }
+
+  const issues = [...issueNodes.values()].sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+  return [...reviewNodes, ...issues].map((n) => itemOf(n, me));
+}
+
 // Issues and pull requests by id, whatever their state, to learn why they left the pull. One GitHub doesn't
 // return is gone, or the token can't see it any more.
 export async function lookup(c: ConnectorConf, ids: string[]): Promise<SourceItem[]> {
@@ -151,7 +280,27 @@ export async function lookup(c: ConnectorConf, ids: string[]): Promise<SourceIte
   return found;
 }
 
-// Watchers' questions (design/tasks-from-watchers.md): each a GitHub search, all of a connector's asked as aliased
+// Why an issue or a review isn't among the ones pulled any more, in words.
+export function goneWhy(item: SourceItem | undefined, c?: ConnectorConf): string {
+  if (!item) return "Gone from GitHub, or the token can't see it any more";
+  if (item.state_id === "pull") {
+    if (item.state_type === "completed" || item.state_type === "canceled") return `${item.state} on GitHub`;
+    if (c && !c.states.includes("reviews")) return "PR review sync turned off";
+    return item.mine ? "Not in the repos the connector looks at" : "Not waiting for your review any more";
+  }
+  if (item.state_type === "completed" || item.state_type === "canceled") return `${item.state} on GitHub`;
+  const mode = repoMode(c, item.team);
+  if (mode === "off") {
+    const low = String(item.team || "").toLowerCase();
+    if (low && c?.repoSync?.off.some((r) => r.toLowerCase() === low)) return `Issue sync turned off for ${item.team}`;
+    if (c && !c.states.includes("issues")) return c.repoSync?.assigned.length || c.repoSync?.all.length ? `Issue sync turned off for ${item.team || "this repo"}` : "Issue sync turned off";
+    return "Not in the repos the connector looks at";
+  }
+  if (mode === "assigned" && !item.mine) return "Not assigned to you any more";
+  return "Not in the repos the connector looks at";
+}
+
+// Watchers' questions (design/watchers.md): each a GitHub search, all of a connector's asked as aliased
 // fields of one GraphQL query. GitHub nulls the whole answer when one search is refused (a repo it can't see), and
 // says which: that one gets GitHub's words, and the rest are asked again without it. A watcher with a files filter
 // gets each PR's changed files with it, and keeps the PRs that change one under its folders.
@@ -212,19 +361,6 @@ async function queryBatch(c: ConnectorConf, asks: WatchAsk[]): Promise<Record<st
   }
   for (const x of left) out[x.a.id] ||= { error: "GitHub refused the search." };
   return out;
-}
-
-// Why an item left a watcher's matches, in words, from what the watcher asked: null when it's that the watcher
-// doesn't match it any more for a reason agentbook can't name.
-export function watchGone(item: SourceItem | undefined, w: WatchGone): string {
-  if (!item) return "Gone from GitHub, or the token can't see it any more";
-  if (item.state_type === "completed" || item.state_type === "canceled") return `${item.state} on GitHub`;
-  const asks = githubAsks(w.query);
-  const repo = String(item.team || "").toLowerCase();
-  if (repo && asks.left.includes(repo)) return `“${w.name}” leaves ${item.team} out`;
-  if (item.state_id === "pull" && asks.reviews && !item.mine) return "Not waiting for your review any more";
-  if (item.state_id === "issue" && asks.assigned && !item.mine) return "Not assigned to you any more";
-  return `Doesn't match “${w.name}” any more`;
 }
 
 // Only an issue closes from here: a review is done on GitHub, and its task goes once it is.

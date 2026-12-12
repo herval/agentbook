@@ -306,7 +306,7 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
         </div>
       </div>
       <article className="card myrt rt-body">
-        {editing || (r.change && !r.live_v) || r.kind === "tasks" ? null : (
+        {editing || (r.change && !r.live_v) ? null : (
           <div className="myrt-sec">
             <p className="myrt-h">{r.kind === "agent" ? "What it asks" : "What it runs"}</p>
             {what}
@@ -316,14 +316,12 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
             </p>
           </div>
         )}
-        {r.kind === "tasks" ? null : (
-          <div className="myrt-sec">
-            <p className="myrt-h">
-              Runs <span className="muted">{r.runs.length || ""}</span>
-            </p>
-            <Runs r={r} />
-          </div>
-        )}
+        <div className="myrt-sec">
+          <p className="myrt-h">
+            Runs <span className="muted">{r.runs.length || ""}</span>
+          </p>
+          <Runs r={r} />
+        </div>
         <div className="rtc-folds">
           {fold("code", r.kind === "code" ? "Code" : "Versions", `v${r.code_v}`, <Versions r={r} />)}
           {r.archived
@@ -599,7 +597,7 @@ function About({ r }: { r: Full }) {
         ) : (
           <>
             <dt>Runs</dt>
-            <dd>{r.kind === "tasks" ? "On the server, with no model" : "Code, with no model"}</dd>
+            <dd>Code, with no model</dd>
           </>
         )}
         {r.model ? (
@@ -617,17 +615,14 @@ function About({ r }: { r: Full }) {
           v{r.live_v || r.code_v}
           {r.waiting ? `, v${r.waiting.v} waiting` : ""}
         </dd>
-        {r.kind === "tasks" ? (
+        {r.watch ? (
           <>
             <dt>Checks</dt>
             <dd title="With each sync of its connector">Every 2 minutes</dd>
           </>
-        ) : (
-          <>
-            <dt>Runs on</dt>
-            <dd title="While agentbook runs there">{machine || "this machine"}</dd>
-          </>
-        )}
+        ) : null}
+        <dt>Runs on</dt>
+        <dd title="While agentbook runs there">{machine || "this machine"}</dd>
       </dl>
     </section>
   );

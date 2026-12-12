@@ -9,7 +9,7 @@ import { agoText } from "../../lib/format.ts";
 import { go } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import type { RoutineRow } from "../../../plugin/shared/api.ts";
-import type { RoutineTasksThen, RoutineWatch, WatchPart } from "../../../plugin/shared/types.ts";
+import type { RoutineWatch, WatchPart } from "../../../plugin/shared/types.ts";
 import { WATCH_HOURLY, watchPills } from "../../../plugin/shared/watch.ts";
 import type { WatchPill } from "../../../plugin/shared/watch.ts";
 import { Icon } from "../Icon.tsx";
@@ -27,10 +27,9 @@ interface Catalog {
 }
 interface Draft {
   said: string;
-  kind: "tasks" | "agent";
+  kind: "agent";
   name: string;
   watch: RoutineWatch | null;
-  tasks: RoutineTasksThen | null;
   agent: { agent: string | null; root: string | null; workspace: string | null; model: string | null; prompt: string } | null;
   guessed: string[];
   unsure: WatchPart[];
@@ -44,36 +43,32 @@ interface TestOut {
   ms: number;
   pulled: number;
   total: number;
-  matches: { id: string; key: string; title: string; url: string; why: string | null; on_tasks?: boolean }[];
+  matches: { id: string; key: string; title: string; url: string; why: string | null }[];
   misses: { key: string; title: string; url: string; why: string }[];
   missed: number;
   ask_note: string | null;
   on_turn_on: string;
   now: number;
 }
-// What's being set up: the reader's draft, as changed here.
+// What's being set up: the reader's draft, as changed here. The form makes agent watchers: a run for each new match.
+// (A code watcher is its agent's to write, with ab_routine_write.)
 interface Setup {
   name: string;
-  kind: "tasks" | "agent";
   watch: RoutineWatch | null;
-  tasks: RoutineTasksThen;
   agent: { agent: string; workspace: string; root: string; prompt: string; model: string | null };
   most: number;
   alsoNow: boolean;
 }
-const NO_TASKS: RoutineTasksThen = { workspace: "repo", agent: null, close: false };
-const setupOf = (d: Pick<Draft, "name" | "kind" | "watch" | "tasks" | "agent">, prev?: Setup): Setup => ({
+const setupOf = (d: Pick<Draft, "name" | "watch" | "agent">, prev?: Setup): Setup => ({
   name: d.name || prev?.name || "",
-  kind: d.kind,
   watch: d.watch,
-  tasks: d.tasks || prev?.tasks || NO_TASKS,
   agent: { agent: d.agent?.agent || prev?.agent.agent || "", workspace: d.agent?.workspace || prev?.agent.workspace || "", root: d.agent?.root || prev?.agent.root || "", prompt: d.agent?.prompt || prev?.agent.prompt || "", model: d.agent?.model || null },
   most: d.watch?.most_an_hour || prev?.most || WATCH_HOURLY,
   alsoNow: !!d.watch?.also_now,
 });
 // A saved watcher as the form's setup.
 const setupOfRow = (r: RoutineRow): Setup =>
-  setupOf({ name: r.name, kind: r.kind === "agent" ? "agent" : "tasks", watch: r.watch || null, tasks: r.tasks || null, agent: r.kind === "agent" ? { agent: r.runs_as || r.agent || null, root: r.root || null, workspace: null, model: r.model || null, prompt: r.prompt || "" } : null });
+  setupOf({ name: r.name, watch: r.watch || null, agent: { agent: r.runs_as || r.agent || null, root: r.root || null, workspace: null, model: r.model || null, prompt: r.prompt || "" } });
 
 export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () => void }) {
   const [cat, setCat] = useState<Catalog | null>(null);
@@ -121,25 +116,24 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
     ? "Say what to watch for first."
     : !setup.watch
       ? read?.blocked || "What it watches isn't placed yet, so there's nothing to check."
-      : setup.kind === "agent" && !setup.agent.agent
+      : !setup.agent.agent
         ? "Pick the agent that runs on each match."
-        : setup.kind === "agent" && !setup.agent.prompt.trim()
+        : !setup.agent.prompt.trim()
           ? "Say what the agent does with each match."
-          : setup.kind === "agent" && !rootFor(setup)
+          : !rootFor(setup)
             ? "Pick a workspace with a folder on that agent's machine, for its runs to start in."
             : !setup.name.trim()
               ? "Name it."
               : null;
   const body = (s: Setup) => {
-    const watch = { ...s.watch, ...(s.kind === "agent" ? { most_an_hour: s.most, also_now: s.alsoNow } : {}) };
-    const common = { name: s.name.trim(), said: said.trim() || null, guessed, unsure, schedule: { kind: "watch" }, watch };
-    return s.kind === "tasks" ? { ...common, kind: "tasks", tasks: s.tasks } : { ...common, kind: "agent", prompt: s.agent.prompt, agent: s.agent.agent, root: rootFor(s), model: s.agent.model };
+    const watch = { ...s.watch, most_an_hour: s.most, also_now: s.alsoNow };
+    return { name: s.name.trim(), said: said.trim() || null, guessed, unsure, schedule: { kind: "watch" }, watch, kind: "agent", prompt: s.agent.prompt, agent: s.agent.agent, root: rootFor(s), model: s.agent.model };
   };
   const runTest = async () => {
     if (!setup?.watch) return;
     setBusy("test");
     setErr("");
-    const { ok, data } = await post<TestOut>("/api/watchers/test", { kind: setup.kind, watch: body(setup).watch, rid: r?.id }, { quiet: true });
+    const { ok, data } = await post<TestOut>("/api/watchers/test", { kind: "agent", watch: body(setup).watch, rid: r?.id }, { quiet: true });
     setBusy("");
     if (!ok) return setErr(data.error || "The test didn't run.");
     setTest(data);
@@ -164,10 +158,6 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
   const fix = (u: WatchPart, x: { label: string; set?: Record<string, unknown> }) => {
     const set = x.set || {};
     const drop = () => setUnsure((list) => list.filter((y) => y !== u));
-    if (set.kind === "tasks" || set.kind === "agent") {
-      change("kind", (s) => ({ ...s, kind: set.kind as "tasks" | "agent" }));
-      return drop();
-    }
     if (typeof set.source === "string") {
       const c = cat?.connectors.find((k) => k.kind === set.source && k.usable) || cat?.connectors.find((k) => k.kind === set.source);
       const query = set.source === "linear" ? "assignee:me state:unstarted,started" : `${String(set.what || "is:pr is:open")} archived:false`;
@@ -186,15 +176,6 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
     </button>
   );
   const thenPills = (s: Setup): WatchPill[] => {
-    if (s.kind === "tasks") {
-      const w = s.tasks.workspace;
-      return [
-        { field: "kind", text: "put each on Tasks", color: "src" },
-        { field: "tasks.workspace", text: w === "repo" ? "in its repo's workspace" : w ? `in ${wsOf(w)?.name || "a workspace"}` : "in no workspace", color: "cond" },
-        ...(s.tasks.agent ? [{ field: "tasks.agent", text: `for ${agentOf(s.tasks.agent)?.name || "an agent"}`, color: "who" as const }] : []),
-        ...(s.tasks.close ? [{ field: "tasks.close", text: "closing it there when you tick it", color: "meta" as const }] : []),
-      ];
-    }
     const a = agentOf(s.agent.agent);
     return [
       { field: "agent.agent", text: a ? a.name : "an agent", color: "who" },
@@ -242,93 +223,49 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
       <dd>
         <input className={`wch-in${focus === "watch.ask" ? " is-on" : ""}`} disabled={!setup.watch} placeholder={cat?.decider ? "does it look risky? (blank: no question)" : "Needs a decider (Jev, OpenAI or Gemini with Decide on)"} value={setup.watch?.ask || ""} onChange={(e) => change("watch.ask", (s) => ({ ...s, watch: s.watch && { ...s.watch, ask: e.target.value || null } }))} />
       </dd>
-      <dt>Then</dt>
+      <dt>Who</dt>
       <dd>
-        <div className="rtf-kinds">
-          {(["tasks", "agent"] as const).map((k) => (
-            <button key={k} type="button" className={`pill${setup.kind === k ? " is-on" : ""}${guess("kind") && setup.kind === k ? " is-guess" : ""}`} onClick={() => change("kind", (s) => ({ ...s, kind: k }))}>
-              {k === "tasks" ? "Put each on Tasks" : "Start an agent on each"}
-            </button>
+        <select className={focus === "agent.agent" ? "is-on" : ""} value={setup.agent.agent} onChange={(e) => change("agent.agent", (s) => ({ ...s, agent: { ...s.agent, agent: e.target.value, root: "" } }))}>
+          <option value="">Pick an agent…</option>
+          {(cat?.agents || []).map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name} on {a.machine}
+              {a.online ? "" : " (offline)"}
+            </option>
           ))}
-        </div>
+        </select>
       </dd>
-      {setup.kind === "tasks" ? (
-        <>
-          <dt>In</dt>
-          <dd>
-            <select className={focus === "tasks.workspace" ? "is-on" : ""} value={setup.tasks.workspace === null ? "" : setup.tasks.workspace} onChange={(e) => change("tasks.workspace", (s) => ({ ...s, tasks: { ...s.tasks, workspace: e.target.value || null } }))}>
-              {setup.watch?.source === "github" ? <option value="repo">Its repo's workspace</option> : null}
-              <option value="">No workspace</option>
-              {(cat?.workspaces || []).map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-            <label className="wch-check">
-              <input type="checkbox" checked={setup.tasks.close} onChange={(e) => change("tasks.close", (s) => ({ ...s, tasks: { ...s.tasks, close: e.target.checked } }))} />
-              Ticking a task closes it there
-            </label>
-          </dd>
-          <dt>For</dt>
-          <dd>
-            <select value={setup.tasks.agent || ""} onChange={(e) => change("tasks.agent", (s) => ({ ...s, tasks: { ...s.tasks, agent: e.target.value || null } }))}>
-              <option value="">Nobody in particular</option>
-              {(cat?.agents || []).map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} on {a.machine}
-                </option>
-              ))}
-            </select>
-          </dd>
-        </>
-      ) : (
-        <>
-          <dt>Who</dt>
-          <dd>
-            <select className={focus === "agent.agent" ? "is-on" : ""} value={setup.agent.agent} onChange={(e) => change("agent.agent", (s) => ({ ...s, agent: { ...s.agent, agent: e.target.value, root: "" } }))}>
-              <option value="">Pick an agent…</option>
-              {(cat?.agents || []).map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} on {a.machine}
-                  {a.online ? "" : " (offline)"}
-                </option>
-              ))}
-            </select>
-          </dd>
-          <dt>Where</dt>
-          <dd>
-            <select className={focus === "agent.workspace" ? "is-on" : ""} value={setup.agent.workspace} onChange={(e) => change("agent.workspace", (s) => ({ ...s, agent: { ...s.agent, workspace: e.target.value, root: "" } }))}>
-              <option value="">Pick a workspace…</option>
-              {(cat?.workspaces || []).map((w) => (
-                <option key={w.id} value={w.id} disabled={!!setup.agent.agent && !w.folders.some((f) => f.machine === agentOf(setup.agent.agent)?.machine)}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-            {rootFor(setup) ? <small className="rtf-help">Each run starts in {rootFor(setup)}.</small> : null}
-          </dd>
-          <dt>Does</dt>
-          <dd>
-            <textarea className={`rtf-prompt${focus === "agent.prompt" ? " is-on" : ""}`} rows={3} placeholder="Review it against our style guide, and post what you'd change." value={setup.agent.prompt} onChange={(e) => change("agent.prompt", (s) => ({ ...s, agent: { ...s.agent, prompt: e.target.value } }))} />
-            <small className="rtf-help">Each run gets the match it's for (its title and link), apart from these words.</small>
-          </dd>
-          <dt>At most</dt>
-          <dd>
-            <select className={focus === "watch.most_an_hour" ? "is-on" : ""} value={String(setup.most)} onChange={(e) => change("watch.most_an_hour", (s) => ({ ...s, most: Number(e.target.value) }))}>
-              {[1, 2, 3, 6, 10, 20].map((n) => (
-                <option key={n} value={n}>
-                  {n} run{n === 1 ? "" : "s"} an hour
-                </option>
-              ))}
-            </select>
-            <label className="wch-check">
-              <input type="checkbox" checked={setup.alsoNow} onChange={(e) => change("watch.also_now", (s) => ({ ...s, alsoNow: e.target.checked }))} />
-              Also run on what matches now
-            </label>
-          </dd>
-        </>
-      )}
+      <dt>Where</dt>
+      <dd>
+        <select className={focus === "agent.workspace" ? "is-on" : ""} value={setup.agent.workspace} onChange={(e) => change("agent.workspace", (s) => ({ ...s, agent: { ...s.agent, workspace: e.target.value, root: "" } }))}>
+          <option value="">Pick a workspace…</option>
+          {(cat?.workspaces || []).map((w) => (
+            <option key={w.id} value={w.id} disabled={!!setup.agent.agent && !w.folders.some((f) => f.machine === agentOf(setup.agent.agent)?.machine)}>
+              {w.name}
+            </option>
+          ))}
+        </select>
+        {rootFor(setup) ? <small className="rtf-help">Each run starts in {rootFor(setup)}.</small> : null}
+      </dd>
+      <dt>Does</dt>
+      <dd>
+        <textarea className={`rtf-prompt${focus === "agent.prompt" ? " is-on" : ""}`} rows={3} placeholder="Review it against our style guide, and post what you'd change." value={setup.agent.prompt} onChange={(e) => change("agent.prompt", (s) => ({ ...s, agent: { ...s.agent, prompt: e.target.value } }))} />
+        <small className="rtf-help">Each run gets the match it's for (its title and link), apart from these words.</small>
+      </dd>
+      <dt>At most</dt>
+      <dd>
+        <select className={focus === "watch.most_an_hour" ? "is-on" : ""} value={String(setup.most)} onChange={(e) => change("watch.most_an_hour", (s) => ({ ...s, most: Number(e.target.value) }))}>
+          {[1, 2, 3, 6, 10, 20].map((n) => (
+            <option key={n} value={n}>
+              {n} run{n === 1 ? "" : "s"} an hour
+            </option>
+          ))}
+        </select>
+        <label className="wch-check">
+          <input type="checkbox" checked={setup.alsoNow} onChange={(e) => change("watch.also_now", (s) => ({ ...s, alsoNow: e.target.checked }))} />
+          Also run on what matches now
+        </label>
+      </dd>
     </dl>
   ) : null;
   return (
@@ -403,7 +340,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
         </ul>
       ) : null}
       {fields}
-      {test ? <TestResult t={test} kind={setup?.kind || "tasks"} /> : null}
+      {test ? <TestResult t={test} /> : null}
       {confirm && test && !blocked ? (
         <div className="wch-confirm">
           <p>
@@ -413,7 +350,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
       ) : null}
       {err ? <p className="rtf-err">{err}</p> : null}
       <div className="rtf-foot">
-        <small>{blocked || (setup?.kind === "agent" ? "Each match starts a run, as the agent you picked." : "Each match goes on your Tasks, and leaves when it stops matching.")}</small>
+        <small>{blocked || "Each new match starts a run, as the agent you picked."}</small>
         <button className="btn btn--line" type="button" onClick={onDone}>
           Cancel
         </button>
@@ -431,7 +368,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
 
 // What a test found: how many matched of how many it pulled, each match and why, the first few that didn't and the
 // condition each failed.
-function TestResult({ t, kind }: { t: TestOut; kind: "tasks" | "agent" }) {
+function TestResult({ t }: { t: TestOut }) {
   if (!t.ok) return <p className="wch-test wch-test--bad">{t.error || "It couldn't check."}</p>;
   return (
     <div className="wch-test">
@@ -451,7 +388,6 @@ function TestResult({ t, kind }: { t: TestOut; kind: "tasks" | "agent" }) {
                 {m.key} {m.title}
               </a>
               {m.why ? <small> {m.why}</small> : null}
-              {kind === "tasks" && m.on_tasks ? <small className="muted"> · on Tasks already</small> : null}
             </li>
           ))}
         </ul>
@@ -499,8 +435,7 @@ export function WatcherAbout({ r }: { r: RoutineRow }) {
         <div className="wch-line">
           <b>Then</b>
           <div>
-            <span className="wch-pill wch-pill--src">{r.kind === "tasks" ? "put each on Tasks" : "start an agent on each"}</span>
-            {r.kind === "tasks" && w?.on_tasks != null ? <span className="wch-pill wch-pill--meta">{w.on_tasks} on Tasks now</span> : null}
+            <span className="wch-pill wch-pill--src">{r.kind === "agent" ? "start a run for each new match" : "run its code on what starts or stops matching"}</span>
           </div>
         </div>
       </div>

@@ -4,9 +4,9 @@
 // starts, or a message to its thread. See plugin/shared/routines.ts.
 
 import { createHash } from "node:crypto";
-import { checkRun, nextAt, reachFrom, TIMEOUT_MS, versionOf } from "../plugin/shared/routines.ts";
+import { checkRun, codeMemo, nextAt, reachFrom, TIMEOUT_MS, versionOf } from "../plugin/shared/routines.ts";
 import type { CheckedRun, RoutineOp } from "../plugin/shared/routines.ts";
-import type { Iso, PageChange, Routine, RoutineCode, RoutineReach, RoutineRun, State, Widget } from "../plugin/shared/types.ts";
+import type { Iso, PageChange, Routine, RoutineCode, RoutineReach, RoutineRun, State, WatchEvent, Widget } from "../plugin/shared/types.ts";
 
 const AT_ONCE = 3; // routines running at the same time
 const LIVE_AT_ONCE = 4; // live runs at the same time, across pages
@@ -35,6 +35,8 @@ export interface ExecArgs {
   ranges?: Record<string, unknown>;
   params?: Record<string, unknown>;
   live?: true;
+  // A watcher's run: what started and stopped matching (watching.ts).
+  event?: WatchEvent;
 }
 // A run of a routine, as its routine keeps it (its id, routine and page are the store's).
 export type RunRecord = Omit<RoutineRun, "id" | "routine" | "page">;
@@ -90,10 +92,10 @@ export function createRoutines({ state, threadOf = () => null, commit, exec, che
   // Run code once, as a routine with this reach and these widgets, on the machine that runs it (`run`, exec unless
   // said): what it returned, checked, and its log. The page isn't touched. A live run gets the page's filters too
   // (`filters`: { filters, ranges, params }).
-  async function execute({ rid, page, code, reach, keeps, memo, last, timeout, run = exec, filters = null }: { rid: string; page: string | null; code: string; reach: RoutineReach; keeps: string[]; memo?: Record<string, unknown>; last?: { at: Iso; ok: boolean } | null; timeout?: number; run?: (args: ExecArgs) => Promise<unknown>; filters?: LiveInputs | null }): Promise<CheckedRun> {
+  async function execute({ rid, page, code, reach, keeps, memo, last, timeout, run = exec, filters = null, event = null }: { rid: string; page: string | null; code: string; reach: RoutineReach; keeps: string[]; memo?: Record<string, unknown>; last?: { at: Iso; ok: boolean } | null; timeout?: number; run?: (args: ExecArgs) => Promise<unknown>; filters?: LiveInputs | null; event?: WatchEvent | null }): Promise<CheckedRun> {
     const p = page ? state.pages[page] : null;
     const widgets = Object.fromEntries((p?.widgets || []).map((w) => [w.id, { id: w.id, type: w.type, title: w.title, data: w.data }]));
-    const raw = await run({ rid: rid || "new", page: page || null, code, reach, keeps: keeps || [], memo: memo || {}, last: last || null, timeout: timeout || TIMEOUT_MS, widgets, ...(filters ? { filters: filters.filters || {}, ranges: filters.ranges || {}, params: filters.params || {}, live: true } : {}) });
+    const raw = await run({ rid: rid || "new", page: page || null, code, reach, keeps: keeps || [], memo: memo || {}, last: last || null, timeout: timeout || TIMEOUT_MS, widgets, ...(filters ? { filters: filters.filters || {}, ranges: filters.ranges || {}, params: filters.params || {}, live: true } : {}), ...(event ? { event } : {}) });
     return checkRun(raw, { page, keeps, checkWrite });
   }
 
@@ -127,7 +129,8 @@ export function createRoutines({ state, threadOf = () => null, commit, exec, che
 
   // A run on the schedule, or Run now: its live version. A code run's widgets are written to its page, its line to
   // its thread.
-  async function run(rid: string, why = "schedule"): Promise<RunRecord | null> {
+  // `event`: a watcher's, what started and stopped matching, which a code run gets as ctx.event.
+  async function run(rid: string, why = "schedule", event?: WatchEvent): Promise<RunRecord | null> {
     const r = state.routines[rid];
     if (!r || running.has(rid)) return null;
     const c = versionOf(state, rid, r.live_v);
@@ -136,7 +139,7 @@ export function createRoutines({ state, threadOf = () => null, commit, exec, che
     running.set(rid, { at: new Date().toISOString(), why });
     const at = new Date().toISOString();
     try {
-      const x = await execute({ rid, page: r.page, code: c.code, reach: c.reach, keeps: r.keeps, memo: r.memo, last: r.last ? { at: r.last.at, ok: r.last.ok } : null, timeout: r.timeout });
+      const x = await execute({ rid, page: r.page, code: c.code, reach: c.reach, keeps: r.keeps, memo: codeMemo(r.memo), last: r.last ? { at: r.last.at, ok: r.last.ok } : null, timeout: r.timeout, ...(event ? { event } : {}) });
       let version: number | null = null;
       if (x.ok && state.routines[rid] && r.page && state.pages[r.page]) {
         try {
@@ -180,7 +183,7 @@ export function createRoutines({ state, threadOf = () => null, commit, exec, che
     if (!c) return null;
     const p = (async () => {
       const at = new Date().toISOString();
-      const x = await execute({ rid, page: r.page, code: c.code, reach: c.reach, keeps: r.keeps, memo: r.memo, last: r.last ? { at: r.last.at, ok: r.last.ok } : null, timeout: Math.min(r.timeout || TIMEOUT_MS, 30e3), filters: inputs });
+      const x = await execute({ rid, page: r.page, code: c.code, reach: c.reach, keeps: r.keeps, memo: codeMemo(r.memo), last: r.last ? { at: r.last.at, ok: r.last.ok } : null, timeout: Math.min(r.timeout || TIMEOUT_MS, 30e3), filters: inputs });
       const out: LiveAnswer = { at, ok: x.ok, ms: x.ms, error: x.error ? x.error.split("\n")[0] : null, widgets: x.ok ? (x.widgets as { id: unknown; data: unknown }[]).map((w) => ({ id: w.id, data: w.data })) : null };
       if (!x.ok) log(`routine ${rid} (live): ${out.error}`);
       // A failed run keeps showing the last answer that worked, saying it failed.
@@ -196,7 +199,7 @@ export function createRoutines({ state, threadOf = () => null, commit, exec, che
   // anything.
   async function test({ rid, page, code, reach, keeps, timeout, run: on }: { rid?: string | null; page: string | null; code: string; reach: RoutineReach; keeps: string[]; timeout?: number; run?: (args: ExecArgs) => Promise<unknown> }): Promise<TestRun> {
     const r = rid ? state.routines[rid] : null;
-    const x = await execute({ rid: rid || "new", page, code, reach, keeps, memo: r?.memo || {}, last: r?.last ? { at: r.last.at, ok: r.last.ok } : null, timeout: timeout || r?.timeout, run: on || exec });
+    const x = await execute({ rid: rid || "new", page, code, reach, keeps, memo: codeMemo(r?.memo), last: r?.last ? { at: r.last.at, ok: r.last.ok } : null, timeout: timeout || r?.timeout, run: on || exec });
     const t: TestRun = { at: new Date().toISOString(), ok: x.ok, ms: x.ms, error: x.error || null, log: str(x.log, 8 * 1024), changes: x.ok ? x.changes : [], summary: x.summary || null, ask: x.ask || null, widgets: x.ok ? x.widgets : null };
     tested.set(hash(JSON.stringify([code, reachFrom(reach), keeps])), t);
     setTimeout(() => tested.delete(hash(JSON.stringify([code, reachFrom(reach), keeps]))), 600e3).unref();

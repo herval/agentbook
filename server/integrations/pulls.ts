@@ -58,14 +58,14 @@ async function api(pathname: string, { token, method = "GET", body, accept = "ap
 // "unseen", for main.ts to say which of the two (seeWhy).
 const unseen = (text: string) => Object.assign(new Error(text), { status: 404, code: "unseen" });
 
-// A GraphQL query, as someone (their `token`): its data. An answer with some errors (a pull request that's gone)
-// still has the rest of its data.
-// The whole answer, errors and all, each with the path it's for: for a query of many parts (watchers' searches),
-// where one part's error is that part's.
+// A GraphQL query's whole answer, errors and all, each with the path it's for: for a query of many parts (watchers'
+// searches), where one part's error is that part's.
 export async function graphqlReply<T>(query: string, vars: Record<string, unknown>, { host, token }: GithubAs = {}): Promise<{ data: T | null; errors: { message?: string; type?: string; path?: (string | number)[] }[] }> {
   const out = (await (await api("/graphql", { token, method: "POST", body: { query, variables: vars }, host })).json()) as GraphqlReply<T> & { errors?: { path?: (string | number)[] }[] };
   return { data: out.data || null, errors: out.errors || [] };
 }
+// A GraphQL query, as someone (their `token`): its data. An answer with some errors (a pull request that's gone)
+// still has the rest of its data.
 export async function graphql<T>(query: string, vars: Record<string, unknown>, { host, token }: GithubAs = {}): Promise<T | null | undefined> {
   const out = (await (await api("/graphql", { token, method: "POST", body: { query, variables: vars }, host })).json()) as GraphqlReply<T>;
   if (out.errors?.length && !out.data) {

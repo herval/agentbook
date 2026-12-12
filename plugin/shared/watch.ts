@@ -1,13 +1,14 @@
-// Watchers (design/tasks-from-watchers.md): what one looks for, in each source's own words, and the presets the
-// form starts from. A watcher is a routine whose schedule is "watch": routines.ts keeps it, the server checks it
-// with its connector's sync (server/integrations/connectors.ts), and nothing here runs anything.
+// Watchers (design/watchers.md): what one looks for, in each source's own words, and the presets the
+// form starts from. A watcher is a routine, code or agent, whose schedule is "watch": routines.ts keeps it, the
+// server checks it with its connector's sync (server/integrations/watching.ts), and its routine acts on what started
+// and stopped matching. Nothing here runs anything.
 //
 // - GitHub's question is a GitHub search, as typed on github.com: "is:pr is:open review-requested:@me". A filter
 //   says what the search can't (PRs that change files under "billing/").
 // - Linear's is "assignee:me state:unstarted,started team:ENG label:bug": who it's assigned to (me, or anyone), its
 //   kinds of state (triage, backlog, unstarted, started), teams by key, and labels by name.
 
-import type { RoutineTasksThen, RoutineWatch, WatchPart } from "./types.ts";
+import type { RoutineWatch, WatchPart } from "./types.ts";
 
 const str = (v: unknown, max: number): string => (v == null ? "" : String(v)).slice(0, max);
 
@@ -39,17 +40,9 @@ export function watchFrom(x: unknown): RoutineWatch {
     query,
     filter: files.length ? { files } : null,
     ask,
-    way: o.way === "new" ? "new" : o.way === "matching" ? "matching" : undefined,
     ...(Number.isFinite(most) && most > 0 ? { most_an_hour: Math.min(60, Math.round(most)) } : {}),
     ...(o.also_now ? { also_now: true } : {}),
   };
-}
-// A tasks watcher's Then, checked.
-export function tasksThenFrom(x: unknown): RoutineTasksThen {
-  const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
-  const workspace = str(o.workspace, 80).trim() || null;
-  const fallback = workspace === "repo" ? str(o.fallback, 80).trim() || null : null;
-  return { workspace, agent: str(o.agent, 120).trim() || null, close: !!o.close, ...(fallback ? { fallback } : {}) };
 }
 // The parts of a sentence agentbook couldn't place, checked.
 export function unsureFrom(x: unknown): WatchPart[] {
@@ -146,20 +139,11 @@ export interface WatchPreset {
   watch: RoutineWatch;
 }
 export const PRESETS: WatchPreset[] = [
-  { id: "gh-reviews", source: "github", name: "PRs waiting for my review", said: "Watch for PRs waiting for my review, and put them on my Tasks", watch: { source: "github", query: "is:pr is:open review-requested:@me archived:false" } },
-  { id: "gh-assigned", source: "github", name: "Issues assigned to me", said: "Watch for GitHub issues assigned to me, and put them on my Tasks", watch: { source: "github", query: "is:issue is:open assignee:@me archived:false" } },
-  { id: "gh-mentions", source: "github", name: "PRs that mention me", said: "Watch for PRs that mention me, and put them on my Tasks", watch: { source: "github", query: "is:pr is:open mentions:@me archived:false" } },
-  { id: "gh-mine", source: "github", name: "PRs I opened", said: "Watch for PRs I opened, and put them on my Tasks", watch: { source: "github", query: "is:pr is:open author:@me archived:false" } },
-  { id: "linear-mine", source: "linear", name: "Linear issues assigned to me", said: "Watch for Linear issues assigned to me in Todo or In progress, and put them on my Tasks", watch: { source: "linear", query: "assignee:me state:unstarted,started" } },
+  { id: "gh-reviews", source: "github", name: "PRs waiting for my review", said: "Watch for PRs waiting for my review, and have Claude give each one a first review", watch: { source: "github", query: "is:pr is:open review-requested:@me archived:false" } },
+  { id: "gh-assigned", source: "github", name: "Issues assigned to me", said: "Watch for GitHub issues assigned to me, and have Claude look into each one", watch: { source: "github", query: "is:issue is:open assignee:@me archived:false" } },
+  { id: "gh-mentions", source: "github", name: "PRs that mention me", said: "Watch for PRs that mention me, and have Claude tell me what they need from me", watch: { source: "github", query: "is:pr is:open mentions:@me archived:false" } },
+  { id: "linear-mine", source: "linear", name: "Linear issues assigned to me", said: "Watch for Linear issues assigned to me in Todo or In progress, and have Claude look into each one", watch: { source: "linear", query: "assignee:me state:unstarted,started" } },
 ];
-// Every open issue in a repo, or the ones assigned to you there: a workspace's sync shortcut.
-export const repoPreset = (slug: string, mode: "all" | "assigned"): WatchPreset => ({
-  id: `gh-repo-${mode}`,
-  source: "github",
-  name: mode === "all" ? `Every open issue in ${slug}` : `Issues assigned to me in ${slug}`,
-  said: mode === "all" ? `Watch for every open issue in ${slug}, and put them on my Tasks` : `Watch for issues assigned to me in ${slug}, and put them on my Tasks`,
-  watch: { source: "github", query: `is:issue is:open repo:${slug}${mode === "assigned" ? " assignee:@me" : ""} archived:false` },
-});
 
 // A watch as the form's When pills: the source, then each condition in plain words, the files filter and the
 // question. `field`: which part of the setup a pill is (the form focuses that field when it's clicked).

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Watchers (design/tasks-from-watchers.md): a routine that watches GitHub or Linear and puts what matches on Tasks, or
-// starts an agent on each new match. First the engine on its own (watching.ts), with a stand-in for a connector's
-// query: an agent watcher primes on its first check, then runs on what's new; a question goes to a decider, and with
-// none the watcher pauses. Then end to end, a real server against the stand-ins for GitHub and Linear: the sentence
-// read into a setup, checked against what's yours; Test; a watcher turned on, the tasks it holds, two watchers
-// holding one task, and each way a task leaves.
+// Watchers (design/watchers.md): a routine, code or agent, that a GitHub or Linear question triggers. Each
+// check works out what started and stopped matching and hands that to the routine: an agent routine starts a run for
+// each new match; a code routine runs once with both lists as ctx.event, and does what its code says. A watcher
+// does nothing of its own, Tasks included (the connectors' sync keeps Tasks). First the engine on its own
+// (watching.ts), with a stand-in for a connector's query; then end to end, a real server against the stand-ins for
+// GitHub and Linear: the sentence read into a setup, Test, an agent watcher's runs, and a code watcher an agent wrote.
 // Run: node test/watchers.ts
 
 import fs from "node:fs";
@@ -24,11 +24,15 @@ import { createWatching } from "../server/integrations/watching.ts";
 import { readSentence } from "../server/watch-reader.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-watchers-"));
+const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-watchers-")));
 const PORT = testPort(5595, 40);
 const TOKEN = "github_pat_oscar_watch_0123456789";
 const LINEAR_KEY = "lin_api_watchers_0123456789";
 const GH_FILE = path.join(HOME, "gh.json");
+const PROJECT = path.join(HOME, "dev", "shop");
+fs.mkdirSync(PROJECT, { recursive: true });
+fs.mkdirSync(path.join(HOME, "claude"), { recursive: true });
+fs.writeFileSync(path.join(HOME, "claude", ".claude.json"), JSON.stringify({ projects: { [PROJECT]: { hasTrustDialogAccepted: true } } }));
 
 let failures = 0;
 const check = (cond: unknown, label: string, detail?: unknown) => {
@@ -68,14 +72,16 @@ const cat = {
 const a = await readSentence("Watch for PRs in shop that touch billing, and have Claude review them against our style guide", cat);
 check(a.kind === "agent" && a.watch?.query.includes("repo:acme/shop") && a.watch.filter?.files?.[0] === "billing/" && a.agent?.agent === "claude" && /\[\[Style guide\]\]/.test(a.agent.prompt) && !a.blocked, "a sentence reads as a setup: its repo, its files, the agent that's yours and the note it names", a);
 check(a.guessed.includes("agent.thread") && a.guessed.includes("watch.most_an_hour"), "what it didn't say is a guess, to show as one");
-const b = await readSentence("Watch for PRs in acme/api that look risky, and ping me on Slack", cat);
-check(b.unsure.some((u) => u.why === "decider" && /look risky/.test(u.text)) && b.unsure.some((u) => u.why === "connector" && /Slack/.test(u.text)) && b.kind === "tasks" && !b.watch?.ask, "what needs a decider or a connector that isn't there stays yellow, and meanwhile it's skipped and matches go on Tasks", b.unsure);
-const c = await readSentence("Watch for PRs in nope-repo", cat);
+const b = await readSentence("Watch for PRs in acme/api that look risky, and add them to my Tasks", cat);
+check(b.unsure.some((u) => u.why === "decider" && /look risky/.test(u.text)) && !b.watch?.ask && b.kind === "agent" && b.agent?.agent === "claude" && /Tasks/.test(b.agent.prompt) && b.guessed.includes("agent.agent"), "what to do is an agent's run in your words, even putting it on Tasks; who does it is a guess when you don't say; what needs a decider stays yellow", b);
+const none = await readSentence("Watch for PRs in acme/api", cat);
+check(none.unsure.some((u) => u.field === "agent.prompt") && !!none.blocked, "with nothing to do, it says so, and can't be turned on");
+const c = await readSentence("Watch for PRs in nope-repo, and have Claude look", cat);
 check(c.unsure.some((u) => u.why === "unknown" && u.field === "watch.repo") && !c.watch?.query.includes("nope"), "a repo the sign-in can't see is yellow, never a pill");
 const d = await readSentence("starred emails", cat);
 check(!!d.blocked && !d.watch, "with nothing that can watch it, it can't be turned on, and says why");
-const m = await readSentence("PRs waiting for my review", cat, async () => ({ when: "PRs in acme/api waiting for my review", then: "put them on Tasks" }));
-check(m.reader === "model" && m.watch?.query.includes("repo:acme/api") && m.watch.query.includes("review-requested:@me"), "a model's reading goes through the same checks");
+const m = await readSentence("PRs waiting for my review", cat, async () => ({ when: "PRs in acme/api waiting for my review", then: "have Claude review it" }));
+check(m.reader === "model" && m.watch?.query.includes("repo:acme/api") && m.watch.query.includes("review-requested:@me") && m.agent?.agent === "claude", "a model's reading goes through the same checks");
 
 // ---------- the engine, on its own ----------
 {
@@ -85,35 +91,48 @@ check(m.reader === "model" && m.watch?.query.includes("repo:acme/api") && m.watc
     return op;
   };
   const conn = { id: "github", kind: "github", owner: "u1", name: "GitHub", api_key: "x", states: [], off: false } as never;
-  const w = createWatching({ state: st, commit, log: () => {}, workspaceOf: () => null, issueTaskId: (o, k, i) => `${o}-${k}-${i}`, mine: () => [conn] });
-  let items = [1, 2].map((n) => ({ id: `I${n}`, key: `acme/shop#${n}`, title: `Item ${n}`, url: `https://github.com/acme/shop/pull/${n}`, state: "Open", state_type: "started", state_id: null, team: "acme/shop", updated: null, mine: true }));
+  const w = createWatching({ state: st, commit, log: () => {}, mine: () => [conn] });
+  const item = (n: number) => ({ id: `I${n}`, key: `acme/shop#${n}`, title: `Item ${n}`, url: `https://github.com/acme/shop/pull/${n}`, state: "Open", state_type: "started", state_id: null, team: "acme/shop", updated: null, mine: true });
+  let items = [item(1), item(2)];
   const kind = { query: async (_c, asks) => Object.fromEntries(asks.map((x) => [x.id, { items, total: items.length }])) } as never;
-  const ran: string[][] = [];
-  w.hooks.run = (_r, _v, found) => void ran.push(found.map((i) => i.key));
-  const make = (rid: string, watch: Json) => {
-    commit({ t: "routine.write", rid, kind: "agent", owner: "u1", page: null, by: null, name: rid, schedule: { kind: "watch" }, keeps: [], prompt: "Look at it.", agent: "claude", root: "/dev/shop", watch });
+  const seen: { rid: string; started: string[]; stopped: string[] }[] = [];
+  let busy = false;
+  w.hooks.run = (r, _v, e) => (busy ? false : void seen.push({ rid: r.id, started: e.started.map((i) => i.key), stopped: e.stopped.map((i) => i.key) }));
+  const make = (rid: string, watch: Json, kind = "agent") => {
+    commit({ t: "routine.write", rid, kind, owner: "u1", page: null, by: null, name: rid, schedule: { kind: "watch" }, keeps: [], ...(kind === "agent" ? { prompt: "Look at it.", agent: "claude", root: "/dev/shop" } : { code: "export default async () => ({})", reach: { tools: [], commands: [] } }), watch });
     commit({ t: "routine.ok", rid, v: 1, use: true, by: null });
     commit({ t: "routine.on", rid, on: true });
   };
-  make("agent-w", { source: "github", query: "is:pr is:open" });
+  const of = (rid: string) => seen.filter((x) => x.rid === rid).map((x) => `+${x.started.join(",")} -${x.stopped.join(",")}`);
+  make("w", { source: "github", query: "is:pr is:open" });
   await w.check(conn, conn, kind, "u1");
-  check(!ran.length, "an agent watcher's first check starts nothing: what matches already is what was there");
-  items = [...items, { ...items[0], id: "I3", key: "acme/shop#3", title: "Item 3" }];
+  check(!seen.length, "a watcher's first check hands on nothing: what matches already was there");
+  items = [...items, item(3)];
   await w.check(conn, conn, kind, "u1");
-  check(JSON.stringify(ran) === '[["acme/shop#3"]]', "then each new match starts a run, once", ran);
+  check(JSON.stringify(of("w")) === '["+acme/shop#3 -"]', "then what starts matching is handed on, once", of("w"));
   await w.check(conn, conn, kind, "u1");
-  check(ran.length === 1, "and the same match doesn't start another");
-  make("also-now", { source: "github", query: "is:pr is:open", also_now: true });
-  ran.length = 0;
+  check(of("w").length === 1, "and the same match isn't handed on again");
+  items = items.filter((i) => i.id !== "I1");
   await w.check(conn, conn, kind, "u1");
-  check(ran.length === 1 && ran[0].length === 3, "one told to run on what matches now starts on all of it at once", ran);
+  check(of("w")[1] === "+ -acme/shop#1", "what stops matching is handed on too", of("w"));
+  busy = true;
+  items = [...items, item(4)];
+  await w.check(conn, conn, kind, "u1");
+  busy = false;
+  await w.check(conn, conn, kind, "u1");
+  check(of("w")[2] === "+acme/shop#4 -" && of("w").length === 3, "a routine still busy with the last changes gets these at the next check", of("w"));
+  make("code-w", { source: "github", query: "is:pr is:open", also_now: true }, "code");
+  await w.check(conn, conn, kind, "u1");
+  check(of("code-w")[0] === "+acme/shop#2,acme/shop#3,acme/shop#4 -", "one told to run on what matches now gets all of it at once", of("code-w"));
+  commit({ t: "routine.run", rid: "code-w", run: { at: new Date().toISOString(), ms: 1, ok: true, why: "watch", v: 1 }, memo: { mine: 1 } });
+  const kept = st.routines["code-w"].memo as Json;
+  check(kept.mine === 1 && Object.keys(kept.watcher?.now || {}).length === 3, "a code watcher's run keeps its own memo, and the watcher's state stays beside it", kept);
   // A question: each item asked once, its answer kept until it changes.
   make("asks", { source: "github", query: "is:pr is:open", ask: "does it touch billing?", also_now: true });
   let asked = 0;
   w.hooks.decide = async (_u, _q, its) => (asked += its.length, Object.fromEntries(its.map((i) => [i.id, i.id === "I2"])));
-  ran.length = 0;
   await w.check(conn, conn, kind, "u1");
-  check(JSON.stringify(ran) === '[["acme/shop#2"]]' && asked === 3, "a watcher with a question asks a decider about each, and runs on the yes", { ran, asked });
+  check(of("asks")[0] === "+acme/shop#2 -" && asked === 3, "a watcher with a question asks a decider about each, and hands on the yes", { seen: of("asks"), asked });
   await w.check(conn, conn, kind, "u1");
   check(asked === 3, "and doesn't ask again about what didn't change");
   w.hooks.decide = async () => {
@@ -155,9 +174,10 @@ for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "
 fs.mkdirSync(env.FAKE_CLAUDE_DIR, { recursive: true });
 const server = spawnAgentbook({ env, stdio: ["ignore", "ignore", "inherit"] });
 
-function req(method: string, p: string, { cookie, body }: { cookie?: string; body?: unknown } = {}) {
+// `local`: as this machine's own sessions ask (no hub host).
+function req(method: string, p: string, { cookie, body, local }: { cookie?: string; body?: unknown; local?: boolean } = {}) {
   return new Promise<Json>((resolve) => {
-    const r = http.request({ host: "127.0.0.1", port: PORT, path: p, method, headers: { host: `hub.example:${PORT}`, ...(body ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}) } }, (res) => {
+    const r = http.request({ host: "127.0.0.1", port: PORT, path: p, method, headers: { host: local ? `127.0.0.1:${PORT}` : `hub.example:${PORT}`, ...(body ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}) } }, (res) => {
       let text = "";
       res.on("data", (x) => (text += x));
       res.on("end", () => {
@@ -177,9 +197,14 @@ try {
   const setup = await fetch(`http://127.0.0.1:${PORT}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   const cookie = (setup.headers.get("set-cookie") || "").split(";")[0];
   const me = { get: (p: string) => req("GET", p, { cookie }), post: (p: string, body: unknown = {}) => req("POST", p, { cookie, body }) };
+  // An agent of theirs, in a session on this machine: it writes code watchers, as agents write code routines.
+  const hello = await req("POST", "/api/hello", { local: true, body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: PROJECT } });
+  check(hello.status === 200, "an agent of theirs is in a session here", hello.text);
+  const agent = { post: (p: string, body: unknown = {}) => req("POST", `/api/procs/box-1${p}`, { body, local: true }) };
   const tasks = async () => ((await stateOf(me.get)).tasks || []) as Json[];
   const task = async (key: string) => (await tasks()).find((t) => t.source?.key === key);
-  const ws = await me.post("/api/workspaces", { repo: "acme/shop" });
+  const lines = async () => (((await me.get("/api/sessions/sess-a")).updates || []) as Json[]).map((u) => String(u.text));
+  await me.post("/api/workspaces", { repo: "acme/shop" });
   const conn = await me.post("/api/connectors", { kind: "github", api_key: TOKEN, states: [] });
   check(conn.status === 200, "GitHub is connected, with nothing on Tasks", conn.error);
   const gid = conn.connector?.id;
@@ -188,101 +213,75 @@ try {
   // ---------- the form's start, and reading ----------
   const start = await me.get("/api/watchers/setup");
   check(start.status === 200 && start.connectors.some((x) => x.kind === "github") && start.repos.includes("acme/shop") && start.repos.includes("acme/api") && start.presets.some((p) => p.id === "gh-reviews") && start.reader === "rules", "the form starts with your connectors, the repos your sign-in sees, presets, and which reader it uses", start);
-  const draft = await me.post("/api/watchers/read", { said: "Watch for PRs in shop that touch billing, and put them on my Tasks" });
-  check(draft.status === 200 && draft.kind === "tasks" && draft.watch?.query.includes("repo:acme/shop") && draft.watch.filter?.files?.[0] === "billing/", "a sentence is read into a Tasks watcher", draft);
+  const draft = await me.post("/api/watchers/read", { said: "Watch for PRs in shop that touch billing, and have Claude review them" });
+  check(draft.status === 200 && draft.kind === "agent" && draft.watch?.query.includes("repo:acme/shop") && draft.watch.filter?.files?.[0] === "billing/" && /Review/.test(draft.agent?.prompt || ""), "a sentence is read into a watcher that starts an agent", draft);
   check((await me.post("/api/watchers/read", { said: "" })).status === 400, "and an empty one is turned down");
 
   // ---------- Test ----------
-  const t = await me.post("/api/watchers/test", { kind: "tasks", watch: draft.watch });
+  const t = await me.post("/api/watchers/test", { kind: "agent", watch: draft.watch });
   check(t.ok && t.matches.length === 1 && t.matches[0].key === "acme/shop#11" && /billing\/cart\.ts/.test(t.matches[0].why || ""), "Test runs it once: the PR that changes billing/ matches, saying which file", t);
-  check(t.misses.some((x) => x.key === "acme/shop#12" && /billing/.test(x.why)) && /Turning it on puts this one on Tasks/.test(t.on_turn_on), "the one that doesn't, says why; and it says what turning it on does", t);
-  check(!(await tasks()).some((x) => x.source), "Test puts nothing on Tasks");
-  const bad = await me.post("/api/watchers/test", { kind: "tasks", watch: { source: "github", query: "is:pr is:open repo:acme/secret" } });
+  check(t.misses.some((x) => x.key === "acme/shop#12" && /billing/.test(x.why)) && /starts a run for each new match/.test(t.on_turn_on), "the one that doesn't, says why; and it says what turning it on does", t);
+  const bad = await me.post("/api/watchers/test", { kind: "agent", watch: { source: "github", query: "is:pr is:open repo:acme/secret" } });
   check(bad.ok === false && /can't|cannot|permission|exist/i.test(bad.error || ""), "a repo the sign-in can't see fails the test, saying so", bad);
 
-  // ---------- on ----------
-  const made = await me.post("/api/routines", { kind: "tasks", name: "Billing PRs", said: draft.said, guessed: draft.guessed, unsure: draft.unsure, schedule: { kind: "watch" }, watch: draft.watch, tasks: { workspace: "repo", agent: null, close: false } });
-  check(made.status === 200 && made.id, "a Tasks watcher is made and on at once: no model, nothing to OK", made.error);
+  // ---------- an agent watcher ----------
+  const made = await me.post("/api/routines", { kind: "agent", name: "Billing PRs", said: draft.said, guessed: draft.guessed, unsure: draft.unsure, schedule: { kind: "watch" }, watch: { ...draft.watch, also_now: true }, prompt: draft.agent.prompt, agent: "claude", root: PROJECT });
+  check(made.status === 200 && made.id && made.live_v === 1, "an agent watcher you make is on at once", made.error || made);
   const rid = made.id;
   await sync();
-  const billed = await until(() => task("acme/shop#11"));
-  check(billed && !billed.done && JSON.stringify(billed.source.watchers) === JSON.stringify([rid]) && billed.workspace === ws.id, "what it matches goes on Tasks, in its repo's workspace, held by the watcher", billed);
+  const ran = await until(async () => ((await me.get(`/api/routines/${rid}`)).runs || []).find((x) => x.why === "watch"));
+  check(ran?.ok && ran.item?.key === "acme/shop#11", "what matches starts a run, which knows the match it's for", ran);
   const row = (await me.get(`/api/routines/${rid}`)) as Json;
-  check(row.watching?.on_tasks === 1 && row.watching.count === 1 && row.watching.connector === gid && row.said === draft.said, "its page says how its last check went and what it holds", row.watching);
-
-  // ---------- two watchers, one task ----------
-  const bugs = await me.post("/api/routines", { kind: "tasks", name: "Bugs in shop", schedule: { kind: "watch" }, watch: { source: "github", query: "is:pr is:open repo:acme/shop label:bug archived:false" }, tasks: { workspace: "repo", agent: null, close: false } });
+  check(row.watching?.count === 1 && row.watching.connector === gid && row.watching.matches?.[0]?.key === "acme/shop#11" && row.said === draft.said && row.watching.on_tasks === undefined, "its page says how its last check went and what started matching", row.watching);
+  check(!(await task("acme/shop#11")), "and nothing goes on Tasks: a watcher does only what its routine does");
   await sync();
-  const both = await until(async () => ((await task("acme/shop#11"))?.source.watchers?.length === 2 ? task("acme/shop#11") : null));
-  check(both && both.source.watchers.includes(bugs.id) && (await tasks()).filter((x) => x.source?.key === "acme/shop#11").length === 1, "a second watcher that matches it holds the same task: it isn't added twice");
+  check(((await me.get(`/api/routines/${rid}`)).runs || []).filter((x) => x.why === "watch").length === 1, "the same match doesn't start another run");
   await me.post(`/api/routines/${rid}/on`, { on: false });
-  await sync();
-  const still = await task("acme/shop#11");
-  check(still && !still.done && JSON.stringify(still.source.watchers) === JSON.stringify([bugs.id]), "one turned off lets go, and the task stays for the other", still?.source);
-  await me.post(`/api/routines/${bugs.id}/on`, { on: false });
-  await sync();
-  const gone = await until(async () => ((await task("acme/shop#11"))?.done ? task("acme/shop#11") : null));
-  check(gone?.done && gone.done_by === "sync" && /watcher was turned off/.test(gone.source.gone || ""), "with none holding it, it's ticked, saying its watcher was turned off", gone?.source);
-  await me.post(`/api/routines/${rid}/on`, { on: true });
-  await sync();
-  const back = await until(async () => ((await task("acme/shop#11")) && !(await task("acme/shop#11")).done ? task("acme/shop#11") : null));
-  check(!!back, "turned back on, it opens it again");
 
-  // ---------- leaving ----------
+  // ---------- a code watcher, written by an agent ----------
+  const code = 'export default async (ctx) => { ctx.memo.runs = (ctx.memo.runs || 0) + 1; const e = ctx.event; return { summary: e ? `+${e.started.map((i) => i.key).join(",")} -${e.stopped.map((i) => i.key).join(",")} run ${ctx.memo.runs}${"watcher" in ctx.memo ? " sees the watcher" : ""}` : "no event" }; }';
+  const watch = { source: "github", query: draft.watch.query, filter: draft.watch.filter, also_now: true };
+  const tried = await agent.post("/routines", { name: "Billing log", thread: "this", schedule: "watch", watch, code, test: true });
+  check(tried.status === 200 && tried.watch_test?.ok && /\+acme\/shop#11 -/.test(JSON.stringify(tried.test)), "an agent's test of a code watcher runs its code on what matches now, as ctx.event", tried);
+  const wrote = await agent.post("/routines", { name: "Billing log", thread: "this", schedule: "watch", watch, code });
+  check(wrote.status === 200 && wrote.waiting === 1, "an agent writes a code watcher, which waits for your OK", wrote.error || wrote);
+  await me.post(`/api/routines/${wrote.id}/ok`, { v: 1, use: true });
+  await sync();
+  const first = await until(async () => (await lines()).find((x) => /Billing log: \+acme\/shop#11 - run 1/.test(x)));
+  check(!!first && !/sees the watcher/.test(first), "it runs once with what started matching, and its line goes to its thread", await lines());
   changeGh((g) => {
     const p = g.repos["acme/shop"].pulls.find((x) => x.number === 11);
     p.fileList = { totalCount: 1, nodes: [{ path: "docs/cart.md", additions: 1, deletions: 0, changeType: "MODIFIED" }] };
   });
   await sync();
-  const moved = await until(async () => ((await task("acme/shop#11"))?.done ? task("acme/shop#11") : null));
-  check(moved?.done && /Doesn't match “Billing PRs” any more/.test(moved.source.gone || ""), "a PR that stops changing billing/ leaves, saying it doesn't match the watcher any more", moved?.source);
-  changeGh((g) => {
-    const p = g.repos["acme/shop"].pulls.find((x) => x.number === 11);
-    p.fileList = { totalCount: 1, nodes: [{ path: "billing/cart.ts", additions: 1, deletions: 0, changeType: "MODIFIED" }] };
-  });
-  await sync();
-  await until(async () => !(await task("acme/shop#11"))?.done);
-  changeGh((g) => {
-    g.repos["acme/shop"].pulls.find((x) => x.number === 11).state = "MERGED";
-  });
-  await sync();
-  const merged = await until(async () => ((await task("acme/shop#11"))?.done ? task("acme/shop#11") : null));
-  check(merged?.done && /Merged on GitHub|on GitHub/.test(merged.source.gone || ""), "merged there, it's ticked here, saying so", merged?.source);
-  await me.post(`/api/routines/${rid}/remove`);
-  check((await me.get(`/api/routines/${rid}`)).archived, "a watcher is archived as any routine is");
+  const second = await until(async () => (await lines()).find((x) => /Billing log: \+ -acme\/shop#11 run 2/.test(x)));
+  check(!!second, "a PR that stops changing billing/ runs it again, with what stopped matching, and its memo kept", await lines());
+  const runs = ((await me.get(`/api/routines/${wrote.id}`)).runs || []) as Json[];
+  check(runs.filter((x) => x.why === "watch").length === 2, "each is a run of the routine, as a watcher's", runs.map((x) => x.why));
 
   // ---------- stuck ----------
-  const issues = await me.post("/api/routines", { kind: "tasks", name: "My issues", schedule: { kind: "watch" }, watch: { source: "github", query: "is:issue is:open assignee:@me archived:false" }, tasks: { workspace: "repo", agent: null, close: true } });
-  await sync();
-  check(!!(await until(() => task("acme/shop#9"))), "an issues watcher brings its issues in");
   fs.writeFileSync(`${GH_FILE}.fail`, "");
   await sync();
-  const stuck = await me.get(`/api/routines/${issues.id}`);
-  check(stuck.watching?.error && !(await task("acme/shop#9")).done, "when GitHub fails, the watcher says so, and what it held stays", stuck.watching);
+  const stuck = await me.get(`/api/routines/${wrote.id}`);
+  check(stuck.watching?.error, "when GitHub fails, the watcher says so", stuck.watching);
   fs.rmSync(`${GH_FILE}.fail`);
+  await me.post(`/api/routines/${wrote.id}/remove`);
+  check((await me.get(`/api/routines/${wrote.id}`)).archived, "a watcher is archived as any routine is");
 
   // ---------- Linear ----------
   const lin = await me.post("/api/connectors", { kind: "linear", api_key: LINEAR_KEY, teams: "ENG" });
-  check(lin.status === 200 && lin.connector.watchers?.some((x) => x.id === "watch-linear-assigned"), "a new Linear connector comes with its usual watcher, issues assigned to you", lin.connector?.watchers);
-  const linBugs = await me.post("/api/routines", { kind: "tasks", name: "Linear bugs", schedule: { kind: "watch" }, watch: { source: "linear", query: "assignee:me state:unstarted,started label:bug" }, tasks: { workspace: null, agent: null, close: false } });
-  check(linBugs.status === 200, "a Linear watcher with a label", linBugs.error);
+  check(lin.status === 200, "Linear is connected", lin.error);
   await me.post(`/api/connectors/${lin.connector.id}/sync`);
-  const eng1 = await until(async () => ((await task("ENG-1"))?.source.watchers?.length === 2 ? task("ENG-1") : null));
-  check(eng1 && eng1.source.watchers.includes(linBugs.id) && !(await task("ENG-2"))?.source.watchers?.includes(linBugs.id) && !(await task("OPS-1")), "Linear's watchers are asked in one request: ENG-1 is held by both, ENG-2 only by the usual one, and OPS isn't in its team", eng1?.source);
-  check(linear.calls.some((x) => x.op === "AgentbookWatch"), "as one AgentbookWatch question");
-  const badLin = await me.post("/api/routines", { kind: "tasks", name: "Nope", schedule: { kind: "watch" }, watch: { source: "linear", query: "assignee:me priority:urgent" }, tasks: { workspace: null, agent: null, close: false } });
+  const eng1 = await until(() => task("ENG-1"));
+  check(eng1 && !eng1.source.watchers && !(await task("OPS-1")), "the connector keeps your Linear issues on Tasks itself, as before, with no watcher", eng1?.source);
+  const linCode = 'export default async (ctx) => ({ summary: `+${ctx.event.started.map((i) => `${i.key} (${i.where})`).join(",")}` })';
+  const lw = await agent.post("/routines", { name: "Linear bugs", thread: "this", schedule: "watch", watch: { source: "linear", query: "assignee:me state:unstarted,started label:bug", also_now: true }, code: linCode });
+  await me.post(`/api/routines/${lw.id}/ok`, { v: 1, use: true });
+  await me.post(`/api/connectors/${lin.connector.id}/sync`);
+  check(!!(await until(async () => (await lines()).find((x) => /Linear bugs: \+ENG-1 \(ENG\)$/.test(x)))), "a Linear code watcher gets its matches, each with its team", await lines());
+  check(linear.calls.some((x) => x.op === "AgentbookWatch"), "asked as one AgentbookWatch question");
+  const badLin = await me.post("/api/routines", { kind: "agent", name: "Nope", schedule: { kind: "watch" }, watch: { source: "linear", query: "assignee:me priority:urgent" }, prompt: "Look.", agent: "claude", root: PROJECT });
   check(badLin.status === 400 && /priority/.test(badLin.error || ""), "a Linear watcher with a word its filter doesn't take is turned down", badLin.error);
-
-  // ---------- the connector's switches, as shortcuts ----------
-  changeGh((g) => {
-    g.repos["acme/shop"].pulls.find((x) => x.number === 12).reviewRequests = { nodes: [{ requestedReviewer: { __typename: "User", login: "oscar" } }] };
-  });
-  await me.post("/api/connectors", { id: gid, states: ["reviews"] });
-  const reviews = await me.get("/api/routines/watch-github-reviews");
-  check(reviews.status === 200 && reviews.on && reviews.kind === "tasks", "switching a connector's PR reviews on makes its watcher", reviews.error);
-  await sync();
-  const review = await until(async () => ((await task("acme/shop#12"))?.source.watchers || []).includes("watch-github-reviews") && task("acme/shop#12"));
-  check(review && /Review/.test(review.text), "which holds the PRs waiting for your review", review);
 } catch (e) {
   failures++;
   console.error(e);

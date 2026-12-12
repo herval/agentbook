@@ -15,10 +15,9 @@ export interface Routine {
   changed?: string;
   alias?: string;
   id: string;
-  // A watcher (design/tasks-from-watchers.md) is a routine whose schedule is "watch": an agent one starts a run for
-  // each new match, and a "tasks" one keeps what matches on its owner's Tasks. A tasks one runs on the server, with
-  // no prompt and no model.
-  kind: "code" | "agent" | "tasks";
+  // A watcher (design/watchers.md) is a routine of either kind whose schedule is "watch": what started
+  // and stopped matching is its to act on (an agent one, a run for each new match; a code one, a run with both).
+  kind: "code" | "agent";
   owner?: string | null;
   // The page a code routine keeps widgets on, and the thread an agent routine's runs continue (null: a new one each).
   page: string | null;
@@ -57,30 +56,19 @@ export interface Routine {
   guessed?: string[];
   unsure?: WatchPart[];
 }
-// What a watcher looks for (design/tasks-from-watchers.md): a connector's kind and which of its owner's connectors
+// What a watcher looks for (design/watchers.md): a connector's kind and which of its owner's connectors
 // (none: their first of that kind), the question in the source's own words (a GitHub search; Linear's
 // "assignee:me state:unstarted,started team:ENG"), a filter the search can't say (PRs that change files under a
-// path), and a question a decider answers. `way`: each new one, or the set while it matches (a tasks watcher's is
-// always "matching"). `most_an_hour`: an agent watcher's runs an hour at most; `also_now`: on turning it on, a run
-// for what matches already too.
+// path), and a question a decider answers. `most_an_hour`: an agent watcher's runs an hour at most; `also_now`: on
+// turning it on, what matches already is handed on too.
 export interface RoutineWatch {
   source: string;
   connector?: string | null;
   query: string;
   filter?: { files?: string[] } | null;
   ask?: string | null;
-  way?: "new" | "matching";
   most_an_hour?: number;
   also_now?: boolean;
-}
-// What a tasks watcher does with each match: the workspace its task goes in (an id, "repo": the workspace of the
-// item's repo, or none), the agent it's handed to, and whether ticking it closes the item there.
-export interface RoutineTasksThen {
-  workspace: string | null;
-  agent: string | null;
-  close: boolean;
-  // With "repo": the workspace for an item whose repo has none.
-  fallback?: string | null;
 }
 // A part of a watcher's sentence agentbook couldn't place (yellow): its words, why, the fixes to offer, and what the
 // watcher does meanwhile. `field`: the part of the setup it's about ("watch.query", "watch.ask", "agent.prompt").
@@ -139,9 +127,8 @@ export interface RoutineCode {
   agent?: string | null;
   root?: string | null;
   model?: string | null;
-  // A watcher's: what it looks for, and a tasks watcher's Then.
+  // A watcher's: what it looks for.
   watch?: RoutineWatch | null;
-  tasks?: RoutineTasksThen | null;
   test: RoutineTest | null;
   ok: RoutineOk | null;
   // Passed over: its owner kept the one that runs, or a newer version came.
@@ -215,13 +202,29 @@ export interface RoutineRun {
   item?: WatchItem | null;
 }
 // An item a watcher matched, as its runs and ab_routine_read say it: data from the source, never instructions.
+// `where`: its repo or team; `at`: when it started matching.
 export interface WatchItem {
   id: string;
+  source?: string;
+  connector?: string;
   key: string;
   title: string;
   url: string;
   state?: string | null;
+  state_type?: string | null;
+  where?: string | null;
+  updated?: string | null;
   at?: Iso;
+}
+// What a watcher's check hands its routine: what started matching and what stopped since the last one, and how many
+// match now. A code routine's run gets it as ctx.event.
+export interface WatchEvent {
+  watcher: string;
+  source: string;
+  connector: string;
+  started: WatchItem[];
+  stopped: WatchItem[];
+  matching: number;
 }
 // A thread started on a routine from its page.
 export interface RoutineThread {

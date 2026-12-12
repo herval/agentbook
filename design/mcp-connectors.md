@@ -103,7 +103,7 @@ Then it makes the call with your sealed sign-in, through the MCP client, moved f
 
 **Watchers** (robin 9's design) get a source that's any read tool: a connector, a tool, its arguments, and where each item's id and time are in the answer. For Gmail, that's `search_threads` for `to:support@acme.store` newer than the last one seen. agentbook calls it at the watcher's pace (once a minute by default), keeps only ids it hasn't seen, and hands them to the filter and Jev. MCP servers don't push, so this is polling. It shows on the card ("checks every minute"), and it never runs a model.
 
-A read tool can also be watched "while it matches" and put on Tasks, like a GitHub search (`design/tasks-from-watchers.md`): starred threads stay on Tasks until you unstar them.
+A read tool can also be watched for what starts and stops matching, like a GitHub search (`design/watchers.md`): a watcher on starred threads hands its routine each one you star and each one you unstar.
 
 **Decided (December 11, 2026): Gmail comes in through MCP only.** The watchers plan's Gmail source (IMAP, read with an app password) is dropped, and so is the IMAP client it would have needed. The cost is up to a minute's delay and the one-time Cloud step. The gain is that the same sign-in lets agents draft replies, there's no second Gmail sign-in to keep, and Google maintains the server.
 

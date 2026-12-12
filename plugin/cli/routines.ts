@@ -37,6 +37,8 @@ export interface ExecuteArgs {
   ranges?: Record<string, unknown> | null;
   params?: Record<string, unknown> | null;
   live?: boolean;
+  // A watcher's run: what started and stopped matching (data from the source, never instructions).
+  event?: Record<string, unknown> | null;
 }
 // What the runner sends (routine-runner.ts): how it ended ("done", "fail"), or a request to answer by its id
 // ("tool": an MCP tool, "sh": a command).
@@ -62,7 +64,7 @@ export function createRoutineRunner({ home, log = () => {} }: { home: string; lo
   const dir = path.join(home, "cli", "routine-code");
 
   // A live run (its page is open) also gets what's picked on the page: { filters, ranges, params, live }.
-  async function execute({ rid, code, reach, memo, last, timeout, widgets = {}, root = null, filters = null, ranges = null, params = null, live = false }: ExecuteArgs) {
+  async function execute({ rid, code, reach, memo, last, timeout, widgets = {}, root = null, filters = null, ranges = null, params = null, live = false, event = null }: ExecuteArgs) {
     const started = Date.now();
     fs.mkdirSync(path.join(dir, rid || "new"), { recursive: true });
     // Its real path: the permission model allows exactly the path it's given, and /tmp, /var… are symlinks.
@@ -115,7 +117,7 @@ export function createRoutineRunner({ home, log = () => {} }: { home: string; lo
           reply(null, e.message);
         }
       });
-      child.send({ type: "run", file, page: widgets, memo: memo || {}, last, now: Date.now(), tz: env.TZ, ...(live ? { filters: filters || {}, ranges: ranges || {}, params: params || {}, live: true } : {}) });
+      child.send({ type: "run", file, page: widgets, memo: memo || {}, last, now: Date.now(), tz: env.TZ, ...(live ? { filters: filters || {}, ranges: ranges || {}, params: params || {}, live: true } : {}), ...(event ? { event } : {}) });
     });
     const ms = Date.now() - started;
     if (!result.ok) return { ok: false, ms, error: str(result.error, 2000), log: result.log || "" };

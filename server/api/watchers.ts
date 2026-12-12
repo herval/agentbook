@@ -1,4 +1,4 @@
-// Watchers' form (design/tasks-from-watchers.md, "Making one"): the sentence read into a setup, checked against
+// Watchers' form (design/watchers.md, "Making one"): the sentence read into a setup, checked against
 // what's the person's, and Test, which runs one once and changes nothing. Saving one is a routine's write
 // (api/routines.ts), as anything else that runs.
 
@@ -85,5 +85,5 @@ route("POST", "/api/watchers/test", async (req, res) => {
   }
   const rid = b.rid && state.routines[str(b.rid, 80)]?.owner === req.user.id ? str(b.rid, 80) : null;
   const c = connectors.confFor(req.user.id, watch);
-  ok(res, await connectors.watching.test(req.user.id, { kind: b.kind === "agent" ? "agent" : "tasks", watch, rid }, c?.conf || null, c?.kind || null));
+  ok(res, await connectors.watching.test(req.user.id, { kind: b.kind === "code" ? "code" : "agent", watch, rid }, c?.conf || null, c?.kind || null));
 });

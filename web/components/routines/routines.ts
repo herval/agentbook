@@ -124,14 +124,13 @@ export const rowOfRoutine = (r: RoutineRow, { page }: { page?: string } = {}): R
   archived: r.archived || null,
   r,
 });
-// A watcher's row: what it watches with, and what it does with what it finds ("Watching GitHub · 7 on Tasks").
+// A watcher's row: what it watches with, and what it does with what it finds ("Watching GitHub · starts a run for each").
 function watchingWords(r: RoutineRow) {
   const w = r.watching;
   const by = `Watching ${w?.connector_name || (r.watch?.source === "linear" ? "Linear" : "GitHub")}`;
   if (w?.paused) return `${by} · paused: ${w.paused}`;
   if (w?.error) return `${by} · stuck: ${w.error}`;
-  if (r.kind === "tasks") return `${by} · ${w?.on_tasks ?? 0} on Tasks`;
-  return `${by} · starts an agent on each match`;
+  return r.kind === "agent" ? `${by} · starts a run for each new match` : `${by} · runs its code when matches change`;
 }
 // The order rows go in: what needs your OK, what's failing, what's running, then by when it runs next.
 const rowRank = (x: RoutineListRow) => (x.waiting ? 0 : x.failing ? 1 : x.running ? 2 : x.off ? 5 : x.next ? 3 : 4);

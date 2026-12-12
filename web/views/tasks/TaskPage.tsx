@@ -472,7 +472,6 @@ function taskHistory(t: TaskRow, x: TaskShip): HistEvent[] {
         <span>
           It came in from {connectorName(t.source)}
           {t.source.key ? ` (${t.source.key})` : ""}
-          <HeldBy t={t} />
         </span>
       ) : (
         <span>{person(t.owner_name)} added it</span>
@@ -655,23 +654,5 @@ export function TaskPage() {
         ) : null}
       </div>
     </Shell>
-  );
-}
-
-// The watchers that hold a task from a connector (design/tasks-from-watchers.md): it stays while one still matches it.
-function HeldBy({ t }: { t: TaskRow }) {
-  const routines = useApp((s) => s.data?.routines);
-  const held = (t.source?.watchers || []).map((id) => (routines || []).find((r) => r.id === id)).filter(Boolean);
-  if (!held.length) return null;
-  return (
-    <>
-      , by {held.length > 1 ? "its watchers " : "its watcher "}
-      {held.map((r, i) => (
-        <span key={r.id}>
-          {i ? " and " : ""}
-          <a href={`#/routines/${encodeURIComponent(r.id)}`}>{r.name}</a>
-        </span>
-      ))}
-    </>
   );
 }

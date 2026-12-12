@@ -46,9 +46,7 @@ import type { Storage } from "../../plugin/shared/storage.ts";
 import type { PanelQuery, State, TaskSource } from "../../plugin/shared/types.ts";
 import type { TaskOp } from "../../plugin/shared/ops.ts";
 import type { RoutineOp } from "../../plugin/shared/routines.ts";
-import { versionOf } from "../../plugin/shared/routines.ts";
-import { linearQuery, repoPreset, PRESETS } from "../../plugin/shared/watch.ts";
-import type { RoutineTasksThen, RoutineWatch } from "../../plugin/shared/types.ts";
+import type { RoutineWatch } from "../../plugin/shared/types.ts";
 import { createWatching } from "./watching.ts";
 import { ConnectorTables } from "../storage/connectors.ts";
 import type { ConnectorRow } from "../storage/connectors.ts";
@@ -95,9 +93,17 @@ export interface Connector {
   sealed?: Partial<Record<Secret, string>>;
   locked?: string;
 }
+// Per-workspace GitHub issue sync overrides for the connector's owner.
+export interface RepoIssueSync {
+  assigned: string[];
+  all: string[];
+  off: string[];
+  hasOpenOff?: boolean;
+}
 // A connector as its kind gets it, ready to use: with its key.
 export interface ConnectorConf extends Connector {
   key: string;
+  repoSync?: RepoIssueSync;
 }
 // An issue (or a pull request) a kind brings into Tasks, in agentbook's words: a task's source is made of it.
 export interface SourceItem {
@@ -114,7 +120,7 @@ export interface SourceItem {
   mine: boolean;
   priority?: number;
 }
-// A watcher's question as a kind gets it (design/tasks-from-watchers.md): its id (the routine's), the question in the
+// A watcher's question as a kind gets it (design/watchers.md): its id (the routine's), the question in the
 // source's words, and a files filter. Its answer: what matches (the newest WATCH_CAP), how many there are, why each
 // matched when a filter decided, the items a filter turned away (with why, for Test), or what went wrong.
 export interface WatchAsk {
@@ -129,11 +135,6 @@ export interface WatchAnswer {
   misses?: SourceItem[];
   missed?: Record<string, string>;
   error?: string;
-}
-// What a kind gets to say why an item left a watcher.
-export interface WatchGone {
-  name: string;
-  query: string;
 }
 // A setting a kind takes (FIELDS): one of `of`, or a text; `default` when it's left out.
 export interface KindField {
@@ -184,10 +185,11 @@ export interface ConnectorKind {
   // Who the key signs in as, in words; what it can't be seen to do.
   check(key: string, conf?: ConnectorConf): Promise<string>;
   lacks?(key: string, conf?: ConnectorConf): Promise<string[]>;
+  pull?(c: ConnectorConf): Promise<SourceItem[] | null>;
   lookup?(c: ConnectorConf, ids: string[]): Promise<SourceItem[]>;
-  // Watchers' questions, all of a connector's at once, and why an item left one.
+  goneWhy?(item: SourceItem | undefined, c?: ConnectorConf): string;
+  // Watchers' questions, all of a connector's at once (watching.ts).
   query?(c: ConnectorConf, asks: WatchAsk[]): Promise<Record<string, WatchAnswer>>;
-  watchGone?(item: SourceItem | undefined, w: WatchGone): string;
   closes?(source: TaskSource): boolean;
   close?(c: ConnectorConf, id: string): Promise<{ item: SourceItem | null; was: string | null }>;
   reopen?(c: ConnectorConf, id: string, was?: string | null): Promise<SourceItem>;
@@ -622,8 +624,6 @@ export function createConnectors(host: ConnectorsHost) {
   // What another hub sent (`from`: its name): each connector whose settings or keys changed there later than here,
   // kept here with its keys sealed with this page's secret key; each removed there after it last changed here,
   // removed; and who runs each. -> how many changed here, or why none could be.
-// Connectors whose settings came in from another page this time (takeShared's).
-  const setFrom = new Map<string, boolean>();
   function takeShared(body: unknown, from: string): { took: number } | { error: string; status: number } {
     const self = me();
     if (!self) return { error: "This page's machine isn't one of your hubs: connectors go to hubs only.", status: 409 };
@@ -653,13 +653,6 @@ export function createConnectors(host: ConnectorsHost) {
     }
     took += changed.length;
     if (took) load();
-    // A connector's settings, taken from another page, are what its moved watchers follow (as on save): made to match
-    // on the page that runs it, which changes nothing where the watchers came over already matching.
-    for (const id of changed) {
-      const c = config.list.find((x) => x.id === id);
-      if (c && setFrom.get(id) && runsHere(c)) shortcuts(c);
-      setFrom.delete(id);
-    }
     // Who runs each: what this page holds and the other says it does too (they'd lost touch) is told again, for the
     // one that lost to stop.
     let leaseMoved = false;
@@ -697,7 +690,6 @@ export function createConnectors(host: ConnectorsHost) {
       return null;
     }
     const settings = !here || (got.changed || LONG_AGO) > (here.changed || LONG_AGO);
-    if (settings) setFrom.set(got.id, true);
     const keysToo = !here || !!here.locked || (got.keys_at || LONG_AGO) > (here.keys_at || LONG_AGO);
     if (!settings && !keysToo) return null;
     const signIn = (c: Connector) => ({ api_key: c.api_key, refresh_token: c.refresh_token, app_key: c.app_key, via: c.via, expires_at: c.expires_at, keys_at: c.keys_at });
@@ -729,125 +721,41 @@ export function createConnectors(host: ConnectorsHost) {
 
   const ownerOf = (c: Connector) => host.ownerOf(c.owner);
   const mine = (uid: string | null | undefined) => config.list.filter((c) => uid && ownerOf(c)?.id === uid);
-
-  /* ---------- watchers (design/tasks-from-watchers.md) ---------- */
-
-  const watching = createWatching({ state, commit, log, workspaceOf: host.workspaceOf, issueTaskId, mine: (uid) => mine(uid) });
-  const thenOf = (rid: string): RoutineTasksThen | null => {
-    const r = state.routines?.[rid];
-    return (r && versionOf(state, rid, r.live_v)?.tasks) || null;
-  };
-  // A connector's Tasks settings, as watchers (its "moved" ones): a switch, a workspace's sync and the connector's
-  // agent, workspace and "close it there" each make, change or turn off one of its owner's watchers. What a
-  // connector had becomes watchers once (moveWatchers, below); after that, these are shortcuts: they run when
-  // someone changes those settings, never on their own, so a watcher you changed or removed stays as you left it.
-  const MOVED = "watchers_moved";
-  const movedId = (c: Connector, what: string) => `watch-${c.id}-${what}`.toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 60);
-  interface Want {
-    id: string;
-    name: string;
-    said: string;
-    watch: RoutineWatch;
-    tasks: RoutineTasksThen;
-    off: string;
-  }
-  function wanted(c: Connector, uid: string): { want: Want[]; maybe: { id: string; off: string; repo?: string }[] } {
-    const want: Want[] = [];
-    const maybe: { id: string; off: string }[] = [];
-    const then = { agent: c.agent, close: c.close };
-    if (c.kind === "linear") {
-      const states = c.states.length ? c.states : KINDS.linear.DEFAULT_STATES;
-      const p = PRESETS.find((x) => x.id === "linear-mine");
-      want.push({ id: movedId(c, "assigned"), name: p.name, said: p.said, watch: { source: "linear", connector: c.id, query: linearQuery({ assignee: "me", states, teams: c.teams }) }, tasks: { workspace: c.workspace, ...then }, off: "Linear sync turned off" });
-      return { want, maybe };
-    }
-    if (c.kind !== "github") return { want, maybe };
-    const where = c.teams.map((t) => (t.includes("/") ? `repo:${t}` : `org:${t}`)).join(" ");
-    const reviews = PRESETS.find((x) => x.id === "gh-reviews");
-    const issues = PRESETS.find((x) => x.id === "gh-assigned");
-    const ws = Object.values(state.workspaces || {}).filter((w) => w.owner === uid && githubRepo(w.repo));
-    const first = mine(uid).find((x) => x.kind === "github" && !x.off) || c;
-    const repoWs = first.id === c.id ? ws : [];
-    const offRepos = repoWs.filter((w) => w.sync_issues === "off").map((w) => githubRepo(w.repo).slug);
-    const repoThen = { workspace: "repo", fallback: c.workspace, ...then };
-    if (c.states.includes("reviews")) want.push({ id: movedId(c, "reviews"), name: reviews.name, said: reviews.said, watch: { source: "github", connector: c.id, query: `${reviews.watch.query} ${where}`.trim() }, tasks: repoThen, off: "PR review sync turned off" });
-    else maybe.push({ id: movedId(c, "reviews"), off: "PR review sync turned off" });
-    if (c.states.includes("issues")) {
-      let q = `${issues.watch.query} ${where}`.trim();
-      for (const slug of offRepos) if (q.length + slug.length + 7 <= 240) q += ` -repo:${slug}`;
-      want.push({ id: movedId(c, "issues"), name: issues.name, said: issues.said, watch: { source: "github", connector: c.id, query: q }, tasks: repoThen, off: "Issue sync turned off" });
-    } else maybe.push({ id: movedId(c, "issues"), off: "Issue sync turned off" });
-    for (const w of ws) {
-      const slug = githubRepo(w.repo).slug;
-      const id = movedId(c, `repo-${slug}`);
-      if (repoWs.includes(w) && (w.sync_issues === "all" || w.sync_issues === "assigned")) {
-        const p = repoPreset(slug, w.sync_issues);
-        want.push({ id, name: p.name, said: p.said, watch: { ...p.watch, connector: c.id }, tasks: { workspace: w.id, ...then }, off: `Issue sync turned off for ${slug}` });
-      } else maybe.push({ id, off: `Issue sync turned off for ${slug}` });
-    }
-    return { want, maybe };
-  }
-  // A connector's moved watchers made to match its settings: written (and OK'd, as its owner's own), turned back on,
-  // or turned off, each letting go of its tasks with the switch's words.
-  function shortcuts(c: Connector) {
-    const owner = ownerOf(c);
-    if (!owner || !KINDS[c.kind]?.query) return;
-    const by = { user: (owner as { username?: string }).username || c.owner || null };
-    const { want, maybe } = wanted(c, owner.id);
-    for (const w of want) {
-      const r = state.routines[w.id];
-      const v = r && versionOf(state, w.id, r.live_v);
-      // A repo newly left out of "Issues assigned to me": its issues leave with the workspace's words.
-      if (v?.watch) for (const slug of [...w.watch.query.matchAll(/-repo:(\S+)/g)].map((m) => m[1])) if (!v.watch.query.includes(`-repo:${slug}`)) watching.letGo(w.id, `Issue sync turned off for ${slug}`, slug);
-      if (!r || JSON.stringify(v?.watch || null) !== JSON.stringify(w.watch) || JSON.stringify(v?.tasks || null) !== JSON.stringify(w.tasks)) {
-        commit({ t: "routine.write", rid: w.id, kind: "tasks", owner: owner.id, page: null, by, name: w.name, said: w.said, schedule: { kind: "watch" }, keeps: [], watch: w.watch, tasks: w.tasks });
-        const x = state.routines[w.id];
-        if (x && x.code_v > (x.live_v || 0)) commit({ t: "routine.ok", rid: w.id, v: x.code_v, use: true, by });
-      }
-      if (state.routines[w.id]?.archived) commit({ t: "routine.restore", rid: w.id });
-      if (state.routines[w.id] && !state.routines[w.id].on) commit({ t: "routine.on", rid: w.id, on: true });
-    }
-    // A workspace that's gone: its repo's watcher goes off too.
-    const prefix = movedId(c, "repo-");
-    for (const r of Object.values(state.routines)) {
-      if (r.id.startsWith(prefix) && r.owner === owner.id && !want.some((w) => w.id === r.id) && !maybe.some((m) => m.id === r.id)) {
-        const slug = /repo:(\S+)/.exec(versionOf(state, r.id, r.live_v)?.watch?.query || "")?.[1] || "its repo";
-        maybe.push({ id: r.id, off: `Issue sync turned off for ${slug}` });
-      }
-    }
-    for (const m of maybe) {
-      const r = state.routines[m.id];
-      if (!r || !r.on || r.archived) continue;
-      watching.letGo(m.id, m.off);
-      commit({ t: "routine.on", rid: m.id, on: false });
-    }
-  }
-  // Once, for each connector: its Tasks settings become watchers. Its old settings stay for a release, unread but
-  // by the shortcuts, so the version before this one finds them.
-  function moveWatchers() {
-    const moved = new Set(tables.hub<string[]>(MOVED, []));
-    let n = 0;
-    for (const c of config.list) {
-      if (moved.has(c.id) || !KINDS[c.kind]?.query || c.locked) continue;
-      try {
-        shortcuts(c);
-        moved.add(c.id);
-        n++;
-      } catch (e) {
-        log(`connector ${c.id}: its Tasks settings didn't become watchers: ${e.message}`);
-      }
-    }
-    if (n) tables.setHub(MOVED, [...moved]);
-  }
-  const markMoved = (id: string) => {
-    const moved = new Set(tables.hub<string[]>(MOVED, []));
-    if (!moved.has(id)) tables.setHub(MOVED, [...moved, id]);
-  };
+  // Its owner's watchers on a connector (watching.ts), asked with each of its syncs.
+  const watching = createWatching({ state, commit, log, mine: (uid) => mine(uid) });
 
   /* ---------- syncing ---------- */
 
   const src = (c: Connector, i: SourceItem) => ({ connector: c.id, kind: c.kind, id: i.id, key: i.key, url: i.url, title: i.title, state: i.state, state_type: i.state_type, state_id: i.state_id, team: i.team, updated: i.updated });
   const FIELDS = ["connector", "key", "url", "title", "state", "state_type", "state_id", "team"] as const;
+
+  function repoSyncOf(owner: string, cid: string): RepoIssueSync {
+    const assigned: string[] = [];
+    const all: string[] = [];
+    const off: string[] = [];
+    for (const w of Object.values(state.workspaces || {})) {
+      if (w.owner !== owner) continue;
+      const r = githubRepo(w.repo);
+      if (!r) continue;
+      if (w.sync_issues === "assigned") assigned.push(r.slug);
+      else if (w.sync_issues === "all") all.push(r.slug);
+      else if (w.sync_issues === "off") off.push(r.slug);
+    }
+    const offSet = new Set(off.map((s) => s.toLowerCase()));
+    const hasOpenOff =
+      offSet.size > 0 &&
+      Object.values(state.tasks || {}).some(
+        (t) =>
+          t.owner === owner &&
+          !t.done &&
+          !t.removed &&
+          t.source?.connector === cid &&
+          t.source.kind === "github" &&
+          t.source.state_id === "issue" &&
+          offSet.has(String(t.source.team || "").toLowerCase()),
+      );
+    return { assigned, all, off, hasOpenOff };
+  }
 
   // One sync at a time per connector: asking for one while it runs gets that one.
   const running = new Map<string, Promise<Status>>(); // id -> its sync
@@ -868,17 +776,22 @@ export function createConnectors(host: ConnectorsHost) {
       if (!owner) throw new Error(c.owner ? `No account here is called ${c.owner}.` : "This agentbook has no account yet.");
       const key = keyOf(c);
       if (!key) throw new Error(c.api_key.startsWith("$") ? `${c.api_key.slice(1)} isn't set where agentbook runs.` : "It has no API key.");
-      const conf: ConnectorConf = { ...c, key };
+      const repoSync = c.kind === "github" ? repoSyncOf(owner.id, c.id) : undefined;
+      const conf: ConnectorConf = { ...c, key, ...(repoSync ? { repoSync } : {}) };
       // A kind that manages machines (boat) has nothing to pull: a sync is its key checked again, when its person asks
       // (`fresh`) or nothing's known of it yet (after a restart). `lacks`: what the key can't be seen to do.
       if (!st.who || (fresh && kind.machines)) st.who = await kind.check(key, conf);
       if (kind.lacks && (fresh || !st.lacks)) st.lacks = await kind.lacks(key, conf);
+      // Null: it brings nothing into Tasks (a GitHub connector only there to read GitHub as you, or one that only
+      // answers dashboards).
       // One that manages machines looks after them on its schedule (cloud.ts's tend, which paces itself).
       if (kind.machines && host.tend) await Promise.resolve(host.tend(c, owner.id)).catch((e) => log(`connector ${c.id}: ${e.message}`));
-      // Its owner's watchers on it, asked all at once (watching.ts): null when none puts anything on Tasks (a GitHub
-      // connector only there to read GitHub as you, or one that only answers dashboards).
-      const count = kind.query ? await watching.check(c, conf, kind, owner.id) : null;
-      Object.assign(st, { synced: new Date().toISOString(), error: null, count });
+      const items = kind.pull ? await kind.pull(conf) : null;
+      if (items) await syncTasks(c, conf, kind, owner.id, items);
+      // Its owner's watchers on it, all asked at once; what goes wrong with one is that watcher's to say.
+      if (kind.query) await watching.check(c, conf, kind, owner.id);
+      const activeTaskSync = !repoSync || c.states.length > 0 || repoSync.assigned.length > 0 || repoSync.all.length > 0;
+      Object.assign(st, { synced: new Date().toISOString(), error: null, count: items && activeTaskSync ? items.length : null });
     } catch (e) {
       st.error = e.message;
       log(`connector ${c.id}: ${e.message}`);
@@ -888,6 +801,49 @@ export function createConnectors(host: ConnectorsHost) {
       synced(c);
     }
     return st;
+  }
+
+  async function syncTasks(c: Connector, conf: ConnectorConf, kind: ConnectorKind, owner: string, items: SourceItem[]) {
+    const sourced = Object.values(state.tasks).filter((t) => t.owner === owner && t.source?.kind === c.kind);
+    const byIssue = new Map(sourced.map((t) => [t.source.id, t]));
+    // New issues go on top of your list, in the connector's order.
+    const fresh = items.filter((i) => !byIssue.has(i.id));
+    if (fresh.length) {
+      const open = Object.values(state.tasks).filter((t) => t.owner === owner && !t.done && !t.removed);
+      const top = open.length ? Math.min(...open.map((t) => t.rank)) : 0;
+      const fallbackWs = host.workspaceOf(owner, c.workspace);
+      fresh.forEach((i, n) => {
+        const { text, note } = titled(i.title);
+        const workspace = (c.kind === "github" && i.team && host.workspaceOf(owner, `github.com/${i.team}`)) || fallbackWs;
+        commit({ t: "task.add", tid: issueTaskId(owner, c.kind, i.id), owner, text, note: note || undefined, workspace, agent: c.agent, rank: top - fresh.length + n, source: src(c, i) });
+      });
+    }
+    for (const i of items) {
+      const t = byIssue.get(i.id);
+      if (!t || t.removed) continue;
+      const s = src(c, i);
+      // Its issue is open again after a sync ticked it, or after it was closed from here: open it again. Not
+      // when that answer is older than closing it (a sync that started before).
+      const reopen = t.done && (t.done_by === "sync" || (t.source.closed && String(i.updated) > t.done_at));
+      // Renamed there: the task follows, unless you've edited its title here. What a long title put in its body
+      // follows too, unless you've edited that.
+      const was = titled(t.source.title);
+      const now = i.title !== t.source.title && t.text === was.text ? titled(i.title) : null;
+      const note = now && (t.note || "") === was.note && now.note !== was.note ? now.note : undefined;
+      if (!reopen && !now && !t.source.gone && FIELDS.every((k) => t.source[k] === s[k])) continue;
+      commit({ t: "task.sync", tid: t.id, text: now?.text, ...(note !== undefined ? { note } : {}), source: { ...s, gone: null, ...(reopen ? { closed: null, was: null } : {}) }, ...(reopen ? { done: false } : {}) });
+    }
+    const seen = new Set(items.map((i) => i.id));
+    const gone = sourced.filter((t) => t.source.connector === c.id && !seen.has(t.source.id));
+    // Deleted here, and not among its issues any more: forgotten, so the issue comes back if it returns.
+    for (const t of gone.filter((t) => t.removed)) commit({ t: "task.remove", tid: t.id, forget: true });
+    const open = gone.filter((t) => !t.removed && !t.done);
+    if (!open.length) return;
+    const found = new Map((await kind.lookup(conf, open.map((t) => t.source.id))).map((i) => [i.id, i]));
+    for (const t of open) {
+      const i = found.get(t.source.id);
+      commit({ t: "task.sync", tid: t.id, done: true, source: { ...(i ? src(c, i) : {}), gone: kind.goneWhy(i, conf) } });
+    }
   }
 
   // Ticking or unticking a task closes or reopens its issue, for a connector that does that: unticking opens
@@ -900,10 +856,8 @@ export function createConnectors(host: ConnectorsHost) {
       // Its owner's own connector: one of someone else's that got the same id never touches it.
       const c = t?.source && mine(t.owner).find((x) => x.id === t.source.connector);
       const kind = c && KINDS[c.kind];
-      // Not every task closes something: a GitHub review is done there, not here. One closes when a watcher that holds
-      // it says ticking closes it there (one from before watchers: when its connector did).
-      const closes = t.source.watchers ? t.source.watchers.some((rid) => thenOf(rid)?.close) : c?.close;
-      if (!kind || !closes || c.off || !keyOf(c) || (kind.closes && !kind.closes(t.source))) return;
+      // Not every task closes something: a GitHub review is done there, not here.
+      if (!kind || !c.close || c.off || !keyOf(c) || (kind.closes && !kind.closes(t.source))) return;
       const conf = { ...c, key: keyOf(c) };
       const closedThere = ["completed", "canceled"].includes(t.source.state_type);
       try {
@@ -955,7 +909,6 @@ export function createConnectors(host: ConnectorsHost) {
   // hubs only on the one that holds its lease, which takes it first, or renews it.
   moveIn();
   load();
-  if (state.routines) moveWatchers();
   const timer = setInterval(() => {
     for (const c of config.list) {
       claim(c);
@@ -996,7 +949,7 @@ export function createConnectors(host: ConnectorsHost) {
   const view = (c: Connector) => {
     const st = shown(c);
     const k = KINDS[c.kind];
-    return { ...c, ...HIDDEN, locked: !!c.locked, key_set: !!keyOf(c) && !expired(c), key_env: c.api_key.startsWith("$") ? c.api_key : null, ...(k?.SECRETS ? { app_key_set: !!c.app_key } : {}), known: !!k, tasks: !!k?.query, watchers: k?.query ? Object.values(state.routines || {}).filter((r) => r.schedule?.kind === "watch" && !r.archived && r.owner === ownerOf(c)?.id && watching.connectorOf(ownerOf(c).id, versionOf(state, r.id, r.live_v || r.code_v)?.watch || { source: "", query: "" })?.id === c.id).map((r) => ({ id: r.id, name: r.name, on: r.on })) : undefined, data: !!k?.data, apis: !!k?.APIS, syncing: st.syncing, synced: st.synced, error: errorOf(c, st), count: st.count, who: st.who, runs_on: runsOn(c), ...(k?.lacks ? { lacks: st.lacks || [] } : {}), ...(k?.data ? { calls: callsIn(c.id) } : {}) };
+    return { ...c, ...HIDDEN, locked: !!c.locked, key_set: !!keyOf(c) && !expired(c), key_env: c.api_key.startsWith("$") ? c.api_key : null, ...(k?.SECRETS ? { app_key_set: !!c.app_key } : {}), known: !!k, tasks: !!k?.pull, data: !!k?.data, apis: !!k?.APIS, syncing: st.syncing, synced: st.synced, error: errorOf(c, st), count: st.count, who: st.who, runs_on: runsOn(c), ...(k?.lacks ? { lacks: st.lacks || [] } : {}), ...(k?.data ? { calls: callsIn(c.id) } : {}) };
   };
 
   // connectors.json isn't moved in yet: nothing is changed until it is (config.error says why, to the admin).
@@ -1008,7 +961,7 @@ export function createConnectors(host: ConnectorsHost) {
 
   // Everything below is one person's (`uid`, an account's id): their own connectors, never anyone else's.
   return {
-    kinds: () => Object.values(KINDS).map((k) => ({ kind: k.kind, name: k.name, states: k.STATES, default_states: k.DEFAULT_STATES, optional: !!k.OPTIONAL, signin: !!k.SIGNIN, key: k.KEY || "API key", tasks: !!k.query, data: !!k.data, machines: !!k.machines, secrets: k.SECRETS || null, fields: k.FIELDS || null, scopes: k.SCOPES || null, about: k.ABOUT || null, apis: k.APIS ? Object.entries(k.APIS).map(([id, a]) => ({ id, name: a.name, about: a.about, gives: a.gives, long: !!a.long, ask_first: !!a.ask_first, try: !!a.try, files: Object.keys(a.files || {}), model: a.model, price: a.price })) : null })),
+    kinds: () => Object.values(KINDS).map((k) => ({ kind: k.kind, name: k.name, states: k.STATES, default_states: k.DEFAULT_STATES, optional: !!k.OPTIONAL, signin: !!k.SIGNIN, key: k.KEY || "API key", tasks: !!k.pull, data: !!k.data, machines: !!k.machines, secrets: k.SECRETS || null, fields: k.FIELDS || null, scopes: k.SCOPES || null, about: k.ABOUT || null, apis: k.APIS ? Object.entries(k.APIS).map(([id, a]) => ({ id, name: a.name, about: a.about, gives: a.gives, long: !!a.long, ask_first: !!a.ask_first, try: !!a.try, files: Object.keys(a.files || {}), model: a.model, price: a.price })) : null })),
     // `owner`: the machine's, who sees what's wrong with the file, and where it is.
     list: (uid: string, { owner }: { owner?: boolean } = {}) => ({ connectors: mine(uid).map(view), error: cantKeep(owner) }),
     cantKeep,
@@ -1069,11 +1022,6 @@ export function createConnectors(host: ConnectorsHost) {
       // (a new one, it does), else on the hub that does, as it hears of the change.
       const saved = config.list.find((c) => c.id === id);
       if (!was) hold(saved);
-      // Its Tasks settings, sent: the watchers they stand for, made or changed (a new one's, once).
-      if (KINDS[saved.kind]?.query && (!was || ["states", "teams", "agent", "workspace", "close"].some((k) => input[k] !== undefined))) {
-        shortcuts(saved);
-        markMoved(saved.id);
-      }
       if (!saved.off && runsHere(saved)) Promise.resolve(running.get(id)).then(() => sync(saved));
       return view(saved);
     },
@@ -1117,13 +1065,8 @@ export function createConnectors(host: ConnectorsHost) {
       }
     },
     ticked,
-    // Watchers (watching.ts): Test, each one's last check, the hooks api/routines.ts gives it, and the tasks each holds.
+    // Watchers (watching.ts): each one's last check, Test, and the hooks api/routines.ts gives it.
     watching,
-    // A workspace's issue sync changed (or it's gone): the watchers it stands for, made or changed, then checked.
-    repoSynced(uid: string) {
-      for (const c of mine(uid)) if (c.kind === "github" && !c.locked) shortcuts(c);
-      this.syncKind(uid, "github");
-    },
     // A watcher of theirs changed, or was turned on or off: its connector checks it soon.
     watcherChanged(uid: string, source: string) {
       this.syncKind(uid, source);
@@ -1179,11 +1122,6 @@ export function createConnectors(host: ConnectorsHost) {
       Object.assign(statusOf(id), { who, error: null, renew_error: null, renewed: 0 });
       const saved = config.list.find((c) => c.id === id);
       if (!was) hold(saved);
-      // A new one's Tasks settings, picked as it signed in: the watchers they stand for, made once.
-      if (!was && KINDS[saved.kind]?.query) {
-        shortcuts(saved);
-        markMoved(saved.id);
-      }
       if (!saved.off && runsHere(saved)) Promise.resolve(running.get(id)).then(() => sync(saved));
       return view(saved);
     },

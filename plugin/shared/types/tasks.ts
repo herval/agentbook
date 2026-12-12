@@ -129,8 +129,6 @@ export interface TaskSource {
   was?: string | null;
   // Why closing or reopening it there failed.
   error?: string | null;
-  // The watchers (routine ids) whose matches it is: it leaves once none of them matches it.
-  watchers?: string[];
 }
 // What a task ships (task-ship.ts): what was put in it, how its pull requests stand, what happened to them, what
 // each thread heard, and the order they land in.

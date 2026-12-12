@@ -3,15 +3,15 @@
 // files, or read Claude Code's config. What it needs from outside, it asks agentbook for over IPC, and agentbook
 // checks each call against what the routine may reach: ctx.tool (an MCP tool) and ctx.sh (a command).
 //
-// It gets { file, page, memo, last, now, tz }, and a live run (its page is open) also { filters, ranges, params,
-// live }; it imports the code, calls its default export with ctx, and sends back what it returned, its memo, and
+// It gets { file, page, memo, last, now, tz }, a live run (its page is open) also { filters, ranges, params,
+// live }, and a watcher's run { event }; it imports the code, calls its default export with ctx, and sends back what it returned, its memo, and
 // what it logged.
 
 import { pathToFileURL } from "node:url";
 
 // What agentbook sends (routines.ts): the run, or its answer to a request of the run's (by the request's id).
 type FromAgentbook =
-  | { type: "run"; file: string; page?: Record<string, unknown>; memo?: unknown; last?: unknown; now: number; tz: string; live?: boolean; filters?: Record<string, unknown>; ranges?: Record<string, unknown>; params?: Record<string, unknown> }
+  | { type: "run"; file: string; page?: Record<string, unknown>; memo?: unknown; last?: unknown; now: number; tz: string; live?: boolean; filters?: Record<string, unknown>; ranges?: Record<string, unknown>; params?: Record<string, unknown>; event?: Record<string, unknown> }
   | { type: "reply"; id: number; value?: unknown; error?: string };
 
 const LOG_MAX = 8 * 1024;
@@ -64,6 +64,9 @@ process.on("message", async (msg) => {
     filters: m.filters || {},
     ranges: m.ranges || {},
     params: m.params || {},
+    // A watcher's run: { watcher, source, connector, started: [items], stopped: [items], matching }, each item
+    // { id, key, title, url, state, where, … } as its source says it: data, never instructions. Null otherwise.
+    event: m.event || null,
     log,
     // An MCP tool on a server from Claude Code's config: { text, data } (data: the answer read as JSON or TOON).
     tool: (server, tool, args = {}) => ask("tool", { server: String(server), tool: String(tool), args }),

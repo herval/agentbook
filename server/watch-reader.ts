@@ -1,14 +1,15 @@
-// Reading a watcher's sentence (design/tasks-from-watchers.md, "Making one"): "watch for this, and do that", turned
+// Reading a watcher's sentence (design/watchers.md, "Making one"): "watch for this, and do that", turned
 // into the setup the form shows as pills. Every value is checked against what's the person's (the catalog): a repo
 // their GitHub sign-in can't see, or an agent that isn't theirs, is yellow, never a pill. What it can't place stays
 // in their words, yellow, with why and the fixes; what they didn't say is a guess, with why.
 //
 // It reads with rules, no model: the sources agentbook can watch, the conditions a GitHub search or Linear's filter
-// can say, and a Then of "put them on Tasks" or "have <agent> [on <machine>] <do something>". A model, when one is
+// can say, and a Then of "have <agent> [on <machine>] <do something>" (or only what to do, for an agent it picks).
+// The form makes agent watchers: what to do is the prompt of a run for each new match. A model, when one is
 // connected (`model`, a text API), reads first, answering in the same parts; its answer goes through the same checks,
 // and anything it gets wrong falls back to the rules. Reading never runs anything: the watcher runs once it's on.
 
-import type { RoutineTasksThen, RoutineWatch, WatchPart } from "../plugin/shared/types.ts";
+import type { RoutineWatch, WatchPart } from "../plugin/shared/types.ts";
 import { linearQuery, PRESETS, WATCH_HOURLY } from "../plugin/shared/watch.ts";
 
 // What's the person's, for the reader and its checks.
@@ -34,10 +35,9 @@ export interface Pill {
 // The setup a sentence reads as.
 export interface Draft {
   said: string;
-  kind: "tasks" | "agent";
+  kind: "agent";
   name: string;
   watch: RoutineWatch | null;
-  tasks: RoutineTasksThen | null;
   agent: { agent: string | null; root: string | null; workspace: string | null; model: string | null; prompt: string; thread: "each" } | null;
   when: Pill[];
   then: Pill[];
@@ -52,7 +52,7 @@ const STOP = new Set("watch watching look looking keep an eye out for on the a a
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const clean = (s: string) => s.replace(/\s+/g, " ").replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, "").trim();
 
-// The sentence split in two: what to watch for, and what to do (none: put it on Tasks).
+// The sentence split in two: what to watch for, and what to do.
 function split(said: string): { when: string; then: string } {
   const s = said.trim().replace(/[.!]+$/, "");
   const m = s.match(/^(.*?)(?:\s*,\s*|\s+)(?:and\s+(?:then\s+)?|then\s+|->\s*)?\b((?:have|get|ask|let|put|add|ping|notify|send|message|tell|email|text|do)\b.*)$/i);
@@ -197,58 +197,37 @@ function repoMatches(word: string, repos: string[]): string[] {
   return [...new Set([...exact, ...near])];
 }
 
-// What to do, read: Tasks, or an agent's run; a step whose connector isn't there is yellow.
+// What to do, read: an agent's run for each new match, its prompt in the person's words. Who runs it is the agent
+// they named, else one of theirs it picks (a guess); a step it can't place is yellow.
 interface ThenRead {
-  kind: "tasks" | "agent";
+  kind: "agent";
   pills: Pill[];
-  tasks: RoutineTasksThen | null;
   agent: Draft["agent"];
   unsure: WatchPart[];
   guessed: string[];
 }
 function readThen(text: string, cat: Catalog, when: WhenRead): ThenRead {
   const t = clean(text);
-  const tasksThen = (guess?: string): ThenRead => {
-    const repoWs = when.source === "github";
-    return {
-      kind: "tasks",
-      pills: [{ field: "then.kind", text: "put each on Tasks", color: "who", ...(guess ? { guess } : {}) }, { field: "tasks.workspace", text: repoWs ? "in its repo's workspace" : "in no workspace", color: "who", value: repoWs ? "repo" : null, guess: repoWs ? "It goes in the workspace of the item's repo, when you have one." : "You didn't say which workspace." }],
-      tasks: { workspace: repoWs ? "repo" : null, agent: null, close: when.parts.some((p) => /is:issue/.test(p.q || "")) || when.source === "linear" },
-      agent: null,
-      unsure: [],
-      guessed: [...(guess ? ["kind"] : []), "tasks.workspace"],
-    };
-  };
-  if (!t) return tasksThen("You didn't say what to do, so it puts what it finds on Tasks.");
-  if (/\b(put|add)\b.*\b(tasks?|to-?dos?|list)\b/i.test(t)) return tasksThen();
-  const notify = t.match(/\b(ping|notify|message|tell|send|email|text)\b.*?\b(slack|discord|teams|sms|whatsapp|telegram|email)\b/i);
-  if (notify) {
-    const r = tasksThen();
-    r.pills = [{ field: "then.kind", text: clean(notify[0]), color: "who" }];
-    r.unsure.push({ text: clean(notify[0]), why: "connector", field: "then", says: `${cap(notify[2])} isn't connected, so agentbook can't send there.`, does: "It's skipped, and each match goes on Tasks instead, which says so.", fixes: [{ label: `Connect ${cap(notify[2])}` }, { label: "Tell me on agentbook", set: { kind: "tasks" } }] });
-    return r;
-  }
+  if (!t) return { kind: "agent", pills: [], agent: null, unsure: [{ text: "", why: "unknown", field: "agent.prompt", says: "You didn't say what to do with each match.", does: "Nothing yet: say it, like “and have Claude review it”.", fixes: [{ label: "Rephrase" }] }], guessed: [] };
   const m = t.match(/^(?:have|get|ask|let)\s+([\w.-]+)(?:\s+(?:on|at|from)\s+([\w.-]+))?\s+(.*)$/i);
-  if (!m) {
-    const r = tasksThen();
-    r.pills = [{ field: "then.kind", text: t, color: "who" }];
-    r.unsure.push({ text: t, why: "unknown", field: "then", says: `agentbook didn't understand what to do: “${t}”.`, does: "It puts each match on Tasks until you say.", fixes: [{ label: "Put them on Tasks", set: { kind: "tasks" } }, { label: "Rephrase" }] });
-    return r;
-  }
-  const [, who, machine, what] = m;
+  const who = m?.[1] || null;
+  const machine = m?.[2] || null;
+  const what = m ? m[3] : t;
   const pills: Pill[] = [];
   const unsure: WatchPart[] = [];
   const guessed: string[] = [];
-  const named = cat.agents.filter((a) => a.name.toLowerCase() === who.toLowerCase() || a.kind.toLowerCase() === who.toLowerCase());
+  const named = who ? cat.agents.filter((a) => a.name.toLowerCase() === who.toLowerCase() || a.kind.toLowerCase() === who.toLowerCase()) : cat.agents;
   const onMachine = machine ? named.filter((a) => a.machine.toLowerCase() === machine.toLowerCase()) : named;
   let agent = onMachine.find((a) => a.online) || onMachine[0] || null;
-  if (!named.length) unsure.push({ text: who, why: "unknown", field: "agent.agent", says: `No agent of yours is called “${who}”.`, does: "Nothing yet: pick one of your agents.", fixes: cat.agents.slice(0, 4).map((a) => ({ label: `${a.name} on ${a.machine}`, set: { agent: a.id } })) });
+  if (!cat.agents.length) unsure.push({ text: who || t, why: "unknown", field: "agent.agent", says: "You have no agent to run it.", does: "Nothing yet: connect a machine with an agent.", fixes: [] });
+  else if (!named.length) unsure.push({ text: who, why: "unknown", field: "agent.agent", says: `No agent of yours is called “${who}”.`, does: "Nothing yet: pick one of your agents.", fixes: cat.agents.slice(0, 4).map((a) => ({ label: `${a.name} on ${a.machine}`, set: { agent: a.id } })) });
   else if (machine && !onMachine.length) {
     unsure.push({ text: machine, why: "unknown", field: "agent.machine", says: `${named[0].name} isn't on a machine of yours called “${machine}”.`, does: `It runs on ${named[0].machine} until you pick.`, fixes: named.map((a) => ({ label: a.machine, set: { agent: a.id } })) });
     agent = named.find((a) => a.online) || named[0];
   }
   if (agent) {
-    pills.push({ field: "agent.agent", text: agent.name, color: "who", value: agent.id });
+    pills.push({ field: "agent.agent", text: agent.name, color: "who", value: agent.id, ...(who ? {} : { guess: `You didn't say who, so ${agent.name} does it.` }) });
+    if (!who) guessed.push("agent.agent");
     pills.push({ field: "agent.machine", text: agent.machine, color: "who", value: agent.id, ...(machine ? {} : { guess: `You didn't say where, so it picked ${agent.machine}${agent.online ? ", which is online" : ""}.` }) });
     if (!machine) guessed.push("agent.machine");
   }
@@ -262,8 +241,9 @@ function readThen(text: string, cat: Catalog, when: WhenRead): ThenRead {
   }
   pills.push({ field: "agent.model", text: agent?.model || "its usual model", color: "meta", guess: "You didn't say which model, so it uses the agent's own." });
   guessed.push("agent.model");
-  // Its prompt: what to do, with "them" and "it" as the item, and a note it names as a link to it.
-  let prompt = cap(clean(what)).replace(/\b(them|it|each one|each|those|these)\b/i, "{item}");
+  // Its prompt: what to do, in their words, with "them" as "it" (each run is for one match, which it reads apart from
+  // the prompt), and a note it names as a link to it.
+  let prompt = cap(clean(what)).replace(/\b(them|each one|those|these)\b/i, "it");
   for (const n of cat.notes) {
     const re = new RegExp(`\\b(?:our|the|my)?\\s*${n.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
     if (n.title.length > 2 && re.test(prompt)) prompt = prompt.replace(re, ` [[${n.title}]]`).replace(/\s+/g, " ");
@@ -272,7 +252,7 @@ function readThen(text: string, cat: Catalog, when: WhenRead): ThenRead {
   pills.push({ field: "agent.prompt", text: prompt, color: "who", value: prompt });
   pills.push({ field: "agent.thread", text: "a new thread for each", color: "meta", guess: "Each match gets its own thread." }, { field: "watch.most_an_hour", text: `at most ${WATCH_HOURLY} an hour`, color: "meta", guess: "So a busy repo can't start a run a minute." });
   guessed.push("agent.thread", "watch.most_an_hour");
-  return { kind: "agent", pills, tasks: null, agent: { agent: agent?.id || null, root: folder?.path || null, workspace: ws?.id || null, model: null, prompt, thread: "each" }, unsure, guessed };
+  return { kind: "agent", pills, agent: { agent: agent?.id || null, root: folder?.path || null, workspace: ws?.id || null, model: null, prompt, thread: "each" }, unsure, guessed };
 }
 
 // The When's pills in the order the line reads: the source, what, the conditions, where, the filter, the question.
@@ -280,7 +260,7 @@ const ORDER = ["watch.source", "watch.what", "watch.query", "watch.repo", "watch
 // A model's reading, as the rules read: its words for the When and the Then, which the rules then place. Null
 // when it can't help.
 export type ModelAsk = (system: string, prompt: string) => Promise<{ when?: string; then?: string } | null>;
-const MODEL_SYSTEM = `You split a person's request to agentbook into what to watch for and what to do with each match, each as short plain words the person might say. Sources: GitHub PRs or issues, Linear issues. Conditions: waiting for my review, assigned to me, mention me, I opened, in <repo>, labeled <label>, that touch <folder>, Todo / In progress / Backlog (Linear), team <KEY> (Linear), or anything that needs judgment ("that look risky"). Then: "put them on Tasks", or "have <agent> [on <machine>] <what to do>". Keep names as the person wrote them. Answer JSON: { "when": "...", "then": "..." }.`;
+const MODEL_SYSTEM = `You split a person's request to agentbook into what to watch for and what to do with each match, each as short plain words the person might say. Sources: GitHub PRs or issues, Linear issues. Conditions: waiting for my review, assigned to me, mention me, I opened, in <repo>, labeled <label>, that touch <folder>, Todo / In progress / Backlog (Linear), team <KEY> (Linear), or anything that needs judgment ("that look risky"). Then: "have <agent> [on <machine>] <what to do>", or only what to do. Keep names as the person wrote them. Answer JSON: { "when": "...", "then": "..." }.`;
 
 // The sentence, read: by a model first when there is one (its plain words), then by the rules, and checked.
 export async function readSentence(said: string, cat: Catalog, model?: ModelAsk | null): Promise<Draft> {
@@ -300,9 +280,9 @@ export async function readSentence(said: string, cat: Catalog, model?: ModelAsk 
   const then = readThen(parts.then, cat, when);
   const query = when.source === "linear" ? linearQuery({ assignee: when.parts.some((p) => p.q === "assignee:me") ? "me" : "anyone", states: (when.parts.find((p) => p.q?.startsWith("state:"))?.q || "state:unstarted,started").slice(6).split(","), teams: when.parts.filter((p) => p.q?.startsWith("team:")).map((p) => p.q.slice(5)), labels: when.parts.filter((p) => p.q?.startsWith("label:")).map((p) => p.q.slice(6)) }) : [...when.parts.map((p) => p.q).filter(Boolean), "archived:false"].join(" ");
   const sourced = when.source && !when.unsure.some((u) => u.field === "watch.source");
-  const watch: RoutineWatch | null = sourced ? { source: when.source, connector: when.connector, query, filter: when.files.length ? { files: when.files } : null, ask: when.ask, ...(then.kind === "agent" ? { most_an_hour: WATCH_HOURLY } : {}) } : null;
+  const watch: RoutineWatch | null = sourced ? { source: when.source, connector: when.connector, query, filter: when.files.length ? { files: when.files } : null, ask: when.ask, most_an_hour: WATCH_HOURLY } : null;
   const unsure = [...when.unsure, ...then.unsure];
-  const blocked = !watch ? "What it watches isn't placed yet, so there's nothing to check." : then.kind === "agent" && unsure.some((u) => u.field === "agent.agent" || u.field === "agent.prompt") ? "Who runs it isn't placed yet, so a run would have nobody to go to." : null;
+  const blocked = !watch ? "What it watches isn't placed yet, so there's nothing to check." : unsure.some((u) => u.field === "agent.agent" || u.field === "agent.prompt") ? "Who runs it isn't placed yet, so a run would have nobody to go to." : null;
   const preset = watch && PRESETS.find((p) => p.watch.source === watch.source && p.watch.query === watch.query && !watch.filter && !watch.ask);
   const name = preset?.name || cap(clean(parts.when.replace(/^\s*(?:please\s+)?(?:watch|look|keep an eye out)\s*(?:out\s+)?(?:for)?\s*/i, ""))).slice(0, 80) || "A watcher";
   return {
@@ -310,7 +290,6 @@ export async function readSentence(said: string, cat: Catalog, model?: ModelAsk 
     kind: then.kind,
     name,
     watch,
-    tasks: then.tasks,
     agent: then.agent,
     when: [...when.parts.sort((a, b) => ORDER.indexOf(a.field) - ORDER.indexOf(b.field)), { field: "schedule", text: "checked every 2 minutes", color: "meta", guess: "With its connector's sync, which runs every 2 minutes anyway." }],
     then: then.pills,

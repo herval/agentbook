@@ -55,7 +55,6 @@ const { createHubConnectors, CONNECTORS_PATH } = await import("../server/hub-con
 const { createSecrets, newKey } = await import("../server/secrets.ts");
 const { Storage } = await import("../plugin/shared/storage.ts");
 const { ConnectorTables } = await import("../server/storage/connectors.ts");
-const { applyRoutine } = await import("../plugin/shared/routines.ts");
 type Connectors = ReturnType<typeof createConnectors>;
 type Task = { id: string; owner: string; text: string; done: boolean; removed: boolean; rank: number; source: Record<string, unknown> };
 
@@ -70,11 +69,9 @@ const accounts: Record<string, { id: string }> = { oscar: { id: ME }, alice: { i
 // One hub: its connectors, over its own database and secret key, with a state of its own that its tasks go in.
 function makeHub(machine: string, file: string, key = newKey()) {
   const tasks: Record<string, Task> = {};
-  // Its watchers (routines, design/tasks-from-watchers.md) are kept in it too, as the server's state keeps them.
-  const state = { tasks, workspaces: {}, routines: {}, routine_code: [], routine_runs: [] } as unknown as Parameters<typeof createConnectors>[0]["state"];
+  const state = { tasks, workspaces: {} } as unknown as Parameters<typeof createConnectors>[0]["state"];
   const commit = (op: Json) => {
-    if (String(op.t).startsWith("routine.")) applyRoutine(state as never, op as never, new Date().toISOString());
-    else if (op.t === "task.add") tasks[op.tid] = { id: op.tid, owner: op.owner, text: op.text, done: false, removed: false, rank: op.rank, source: op.source };
+    if (op.t === "task.add") tasks[op.tid] = { id: op.tid, owner: op.owner, text: op.text, done: false, removed: false, rank: op.rank, source: op.source };
     else if (op.t === "task.sync" && tasks[op.tid]) {
       const t = tasks[op.tid];
       if (op.text) t.text = op.text;

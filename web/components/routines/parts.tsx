@@ -255,7 +255,7 @@ export function MyRoutinesCard() {
           <p>
             <b>Nothing runs on a schedule yet.</b>
           </p>
-          <p className="muted">A routine asks an agent to do something on a schedule: a digest every weekday at 9, a check on a deploy every few hours, a page kept up to date. A watcher acts when something shows up: a PR waiting for your review goes on Tasks, a new bug starts an agent.</p>
+          <p className="muted">A routine asks an agent to do something on a schedule: a digest every weekday at 9, a check on a deploy every few hours, a page kept up to date. A watcher runs one when something starts or stops matching: a PR waiting for your review, a new bug.</p>
           {forming ? null : <div className="rl-new">{newBtn}</div>}
         </div>
       ) : !shown.length ? (
