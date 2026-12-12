@@ -39,7 +39,7 @@ const PERSON_TABS: [string, string][] = [
   ["agents", "Agents"],
   ["pages", "Pages"],
 ];
-// Only on your own profile: workspaces, agents, routines, machines, and contacts.
+// Only on your own profile: workspaces, agents, routines, machines, and contacts. Your pages are on Pages, not here.
 const MY_TABS: [string, string][] = [
   ["about", "About"],
   ["threads", "Threads"],
@@ -47,7 +47,6 @@ const MY_TABS: [string, string][] = [
   ["agents", "Agents"],
   ["routines", "Routines"],
   ["machines", "Machines"],
-  ["pages", "Pages"],
   ["contacts", "Contacts"],
 ];
 const PERSON_FILTERS: [string, string][] = [
@@ -132,7 +131,7 @@ export function PersonPage() {
       </div>
     );
 
-  const tab = me ? route.tab : ["settings", "contacts", "workspaces", "routines", "machines"].includes(route.tab) ? "threads" : route.tab;
+  const tab = me ? (route.tab === "pages" ? "threads" : route.tab) : ["settings", "contacts", "workspaces", "routines", "machines"].includes(route.tab) ? "threads" : route.tab;
   const agents = sortAgents(agentsOf(id, s)) as AgentRow[];
   // A person's threads: yours, or the ones someone else made public.
   const threads = allRows(s).filter((x) => (me ? x.mine !== false : x.mine === false && postOwner(x) === id) && !shelf(x));

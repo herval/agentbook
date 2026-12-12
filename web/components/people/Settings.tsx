@@ -1,6 +1,6 @@
 // Your settings, on your profile (#/people/<you>/settings): a menu on the left that jumps to each, and each in its own
 // card: Threads, App, Appearance (the theme), Passkeys, Connectors, Updates (agentbook on your machines),
-// Signing in (with Google), Signing out and Delete account. Agents are managed on the profile’s Agents tab.
+// Signing out and Delete account. Agents are managed on the profile’s Agents tab.
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import type { ReactNode } from "react";
@@ -358,30 +358,6 @@ function UpdatesBox() {
   );
 }
 
-// How you sign in: with Google, as the account this machine logged in with (agentbook login), through the relay,
-// whose page has the account's machines.
-function SigningInBox() {
-  const relay = useApp((s) => s.auth.relay?.url || null);
-  return (
-    <section className="card box set" id="set-signin">
-      <h3>Signing in</h3>
-      <p>
-        You sign in with Google, as the account this machine logged in with.
-        {relay ? (
-          <>
-            {" "}
-            Your account and its machines are on{" "}
-            <a href={relay} target="_blank" rel="noopener noreferrer">
-              {new URL(relay).host}
-            </a>
-            .
-          </>
-        ) : null}
-      </p>
-    </section>
-  );
-}
-
 // Signing out of this browser (and forgetting its passkey key), or of every other one.
 function SignOutBox() {
   return (
@@ -443,7 +419,7 @@ export function SettingsNav({ username, sub, keys }: { username: string; sub?: s
   // Vault's count: its keys, once more as Settings opens (Vault.tsx).
   const vault = useLoad<{ keys?: unknown[] }>("/api/vault", sub);
   const on = useSetNav((s) => s.on);
-  const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["app", "phone", "App"], ["appearance", "status", "Appearance"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["postkeys", "spark", "Post keys"], ["vault", "lock", "Vault", vault.data?.keys?.length], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signin", "lock", "Signing in"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
+  const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["app", "phone", "App"], ["appearance", "status", "Appearance"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["postkeys", "spark", "Post keys"], ["vault", "lock", "Vault", vault.data?.keys?.length], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
   const base = `${personHref(username, "settings")}`;
   const jump = (e: React.MouseEvent, k: string) => {
     e.preventDefault();
@@ -499,9 +475,6 @@ export function SettingsCards({ keys, reload }: { keys: Passkeys | null; reload:
       </div>
       <div>
         <UpdatesBox />
-      </div>
-      <div>
-        <SigningInBox />
       </div>
       <div>
         <SignOutBox />
