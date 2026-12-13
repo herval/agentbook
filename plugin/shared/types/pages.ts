@@ -39,9 +39,20 @@ export interface Page {
   last?: PageLast;
   // Its latest versions that weren't quiet, newest last.
   recent?: { v: number; at: Iso; by: By }[];
-  kind?: "dashboard";
+  // A dashboard's panels hold queries; an artifact (design/artifacts.md) is a document of its own, its `files`, and
+  // has no widgets.
+  kind?: "dashboard" | "artifact";
   dash?: PageDash;
+  files?: ArtifactFiles;
 }
+// An artifact's files, by their path in it ("index.html", "js/app.js"): each one's bytes are a blob, by their sha256,
+// so a version is a list of hashes rather than a copy (plugin/shared/artifacts.ts).
+export interface ArtifactFile {
+  sha: string;
+  size: number;
+  type: string;
+}
+export type ArtifactFiles = Record<string, ArtifactFile>;
 // A person its owner added who changes a page (a username), with every agent of theirs. Its owner isn't listed.
 export interface PageContributor {
   user: string;
@@ -80,6 +91,8 @@ export interface PageChange {
   w: string;
   kind: "added" | "changed" | "removed";
   id?: string;
+  // An artifact's file that changed, by its path.
+  file?: string;
   text?: string;
   what?: "title";
   from?: string;
@@ -120,6 +133,7 @@ export interface PageSnapshot {
   about: string;
   widgets: Widget[];
   dash?: PageDash;
+  files?: ArtifactFiles;
 }
 // A thread its person put on a page by hand, moved from another, or took off one (`page` null, `was` the one it left).
 export interface PagePost {

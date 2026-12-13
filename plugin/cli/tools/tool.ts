@@ -12,6 +12,8 @@ export interface Disk {
   // A file's size, or null when there's none there.
   stat(p: string): Promise<{ size: number } | null>;
   read(p: string): Promise<Buffer>;
+  // What's in a folder, or null when there's none there: its files and folders (a link is neither, and isn't followed).
+  list?(p: string): Promise<{ name: string; dir: boolean }[] | null>;
 }
 // Who a call is from: see mcp.ts's handle.
 export interface Who {

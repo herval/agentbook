@@ -38,6 +38,7 @@ import { allAgents } from "./agents.ts";
 import { gitGithub, machinePrefs, sleepArchived } from "./archive.ts";
 import { AGENT_TASKS, answersOf, inWorkspace, linkForAgent, onTask, pagePeopleIds, peopleOn, tasksForAgent, tickForAgent, todoForAgent } from "./tasks.ts";
 import { dashboardReadForAgent, dashboardWriteForAgent, pageForAgent, pageKeptBy, pageLink, pagePicturesSent, pageReachable, pageWriteForAgent, postPage, threadPages } from "./pages.ts";
+import { artifactReadForAgent, artifactWriteForAgent, isArtifact } from "./artifacts.ts";
 import { noteCommentForAgent, noteLink, noteReadForAgent, noteSeenBy, noteSuggestForAgent, noteWriteForAgent, onNote } from "./notes.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
 import { blobOk, groupAsk, groupBlobOf, groupFacts } from "./groups.ts";
@@ -303,10 +304,10 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // belongs to it (design/hubs-and-spokes.md, core/machines.ts). What it may ask is listed: a kind added later is
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
 // (sources, git, and dashboards/write, which runs the panels it writes), nor a ping to another machine's thread.
-const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "notes/list", "notes/read", "notes/write", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read"]);
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "notes/list", "notes/read", "notes/write", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
-const ASK_IDS = ["page", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
+const ASK_IDS = ["page", "artifact", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
 const namesOnlyText = (o: unknown) => !o || typeof o !== "object" || ASK_IDS.every((k) => (o as Record<string, unknown>)[k] == null || typeof (o as Record<string, unknown>)[k] === "string");
 async function spokeAsk(D: Device, m: string, what: string, b: AskBody): Promise<Reply> {
   const refuse = { error: `${D.name} is a spoke: its agents see only what's its own, and ${what} isn't.`, status: 403 };
@@ -314,10 +315,10 @@ async function spokeAsk(D: Device, m: string, what: string, b: AskBody): Promise
   if (!namesOnlyText(b) || !namesOnlyText(b.write)) return { error: "What an ask names, it names by its id, as text.", status: 400 };
   const theirs = (r: { machine?: string | null } | undefined) => !!r && recordMachine(r) !== m;
   const named = (kind: "pages" | "notes" | "routines" | "groups", id: unknown) => (typeof id === "string" && id ? theirs(state[kind]?.[id]) : false);
-  const w = (b.write || {}) as { page?: unknown; dashboard?: unknown; thread?: unknown; routine?: unknown };
+  const w = (b.write || {}) as { page?: unknown; dashboard?: unknown; artifact?: unknown; thread?: unknown; routine?: unknown };
   // What it names, another machine's: as if it weren't here. One elsewhere (@alice/…) isn't its own either.
-  if ([b.page, w.page].some((x) => isElsewhere(x))) return refuse;
-  if (named("pages", b.page) || named("pages", w.page) || named("pages", w.dashboard) || named("notes", b.note) || named("notes", b.parent) || named("routines", b.routine) || named("routines", w.routine) || named("groups", b.gid)) return { error: "No such thing here: it's another machine's.", status: 404 };
+  if ([b.page, w.page, w.artifact].some((x) => isElsewhere(x))) return refuse;
+  if (named("pages", b.page) || named("pages", w.page) || named("pages", w.dashboard) || named("pages", w.artifact) || named("notes", b.note) || named("notes", b.parent) || named("routines", b.routine) || named("routines", w.routine) || named("groups", b.gid)) return { error: "No such thing here: it's another machine's.", status: 404 };
   const ownThread = (id: unknown) => typeof id !== "string" || !id || id === "this" || postRef(relay.idOf(D, id))?.D === D || postRef(id)?.D === D;
   if (!ownThread(b.thread) || !ownThread(w.thread)) return { error: "No such thread here: it's another machine's.", status: 404 };
   // A post to a group: one of its own.
@@ -453,9 +454,14 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     case "pages/read":
       // One elsewhere ("@alice/ledger"), which its person contributes to: their copy of it.
       if (isElsewhere(b.page)) return elsewhere.readPage(o, str(b.page, 200)) || { error: `No page "${str(b.page, 200)}" that ${o.display_name || o.username} contributes to.`, status: 404 };
+      if (isArtifact(state.pages[str(b.page, 120)])) return artifactReadForAgent(o, me, str(b.page, 120), { file: str(b.file, 200), offset: Number(b.offset) || 0 });
       return dashboardReadForAgent(D, o, me, str(b.page, 120));
     case "dashboards/write":
       return dashboardWriteForAgent(D, o, me, b.write || {});
+    // An artifact (design/artifacts.md): its files, sent first as blobs and named by their hash, or edits to them.
+    case "artifacts/write":
+      if (isElsewhere(b.write?.artifact)) return { error: "An artifact on someone else's agentbook can't be changed from here yet.", status: 400 };
+      return artifactWriteForAgent(D, o, me, b.write || {});
     // What a dashboard's panels can ask (ab_source): its person's connectors with a Data side, what one has, and a
     // query tried once.
     case "sources/list":

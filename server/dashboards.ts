@@ -24,7 +24,7 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { intervalFor, intervalText, isPanel, keepFor, picked, previous, rangeOf, roundRange, shapeAnswer, varsIn } from "../plugin/shared/dashboards.ts";
 import type { Answer, Frame, Range } from "../plugin/shared/dashboards.ts";
 import type { Storage } from "../plugin/shared/storage.ts";
-import type { ChartSeries, DashVar, Iso, PageDash, PanelQuery, TableCell, Widget, WidgetData, WidgetItem } from "../plugin/shared/types.ts";
+import type { ChartSeries, DashVar, Iso, Page, PageDash, PanelQuery, TableCell, Widget, WidgetData, WidgetItem } from "../plugin/shared/types.ts";
 import { DashboardTables } from "./storage/dashboards.ts";
 
 const TIMEOUT_MS = Number(process.env.AGENTBOOK_PANEL_TIMEOUT_MS || 30000);
@@ -47,7 +47,7 @@ export interface Dash {
   dash?: PageDash;
   owner?: string | null;
   version?: number;
-  kind?: "dashboard";
+  kind?: Page["kind"];
 }
 // What a request asks a dashboard for: a range by name, or from and to; the variables picked, by id; Compare.
 export interface Asked {

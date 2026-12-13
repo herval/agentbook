@@ -64,7 +64,7 @@ function thing(space: string): Row | null {
   if (!sp) return null;
   if (sp.kind === "group") return state.groups[sp.id] && !state.groups[sp.id].archived ? state.groups[sp.id] : null;
   if (sp.kind === "task") return state.tasks[sp.id] && !state.tasks[sp.id].removed && !state.tasks[sp.id].scope ? state.tasks[sp.id] : null;
-  if (sp.kind === "page") return state.pages[sp.id] && !state.pages[sp.id].archived && state.pages[sp.id].kind !== "dashboard" ? state.pages[sp.id] : null;
+  if (sp.kind === "page") return state.pages[sp.id] && !state.pages[sp.id].archived && !state.pages[sp.id].kind ? state.pages[sp.id] : null;
   return state.notes[sp.id] && !state.notes[sp.id].archived ? state.notes[sp.id] : null;
 }
 const nameOf = (space: string): string => {
@@ -222,7 +222,7 @@ async function proposed(row: InboxRow, who: Who) {
 }
 // Why a page write from someone elsewhere can't go in: a widget they may not write, or one of yours they'd change.
 function theirWrite(p: Row, x: Row): string | null {
-  if (!p || p.kind === "dashboard") return "not a page";
+  if (!p || p.kind) return "not a page";
   const mine = new Map<string, Row>((p.widgets || []).map((w: Row) => [w.id, w]));
   for (const w of Array.isArray(x.widgets) ? x.widgets : []) {
     if (!THEIR_WIDGETS.has(String(w?.type || mine.get(w?.id)?.type || ""))) return `a ${w?.type || "kind of"} widget, which only the page's owner writes`;

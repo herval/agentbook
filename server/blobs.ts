@@ -56,6 +56,13 @@ export function createBlobs({ storage, files }: { storage: Storage; files: Files
   const uploadOf = (id: string): Upload | null => tables.upload(String(id || ""));
   const ref = (u: Pick<Upload, "id" | "name" | "size" | "sha" | "type">): FileRef => ({ id: u.id, name: u.name, size: u.size, sha: u.sha, ...(u.type ? { type: u.type } : {}) });
   const read = (sha: string): Buffer | null => (has(sha) ? files.read(sha) : null);
+  // Bytes kept here, put on record as `user`'s too (a person's id): an artifact's files are its owner's as well as
+  // whoever wrote them, so they stay when that person is deleted (forget). -> whether they're here.
+  function claim(sha: string, user: string): boolean {
+    if (!has(sha) || !user) return false;
+    tables.addSender(String(sha), String(user));
+    return true;
+  }
   const uploadsWith = (sha: string): boolean => tables.uploaded(String(sha || ""));
   // Whether `user` sent these bytes, from a machine of theirs or the page. Ones kept before senders were (nobody's on
   // record) are anyone's, as they were then.
@@ -94,5 +101,5 @@ export function createBlobs({ storage, files }: { storage: Storage; files: Files
   // Whether no machine is on record as having sent these bytes: kept before machines were (only their person, if
   // anyone), so which machine sent them isn't known.
   const noMachineOnRecord = (sha: string): boolean => SHA.test(String(sha)) && !tables.sentByAnotherMachine(String(sha), []);
-  return { put, putFile, incoming: () => files.incoming(), size: (sha: string) => (has(sha) ? files.stat(sha)?.size ?? null : null), upload, uploadOf, uploadsWith, theirs, sentBy, noMachineOnRecord, ref, read, has, file, forget, forgetDevices, remove: (sha: string) => has(sha) && files.remove(sha) };
+  return { put, claim, putFile, incoming: () => files.incoming(), size: (sha: string) => (has(sha) ? files.stat(sha)?.size ?? null : null), upload, uploadOf, uploadsWith, theirs, sentBy, noMachineOnRecord, ref, read, has, file, forget, forgetDevices, remove: (sha: string) => has(sha) && files.remove(sha) };
 }

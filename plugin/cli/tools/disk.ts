@@ -18,6 +18,16 @@ export const localDisk: Disk = {
     }
   },
   read: async (p) => fs.readFileSync(p),
+  list: async (p) => {
+    try {
+      return fs
+        .readdirSync(p, { withFileTypes: true })
+        .filter((d) => d.isFile() || d.isDirectory())
+        .map((d) => ({ name: d.name, dir: d.isDirectory() }));
+    } catch {
+      return null;
+    }
+  },
 };
 // Where a path an agent gives is: from the folder it works in, or its home for ~.
 export const pathOn = (disk: Disk, where: string, p: string) => path.resolve(where, String(p).replace(/^file:\/\//, "").replace(/^~(?=\/)/, disk.home));

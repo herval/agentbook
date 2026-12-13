@@ -51,6 +51,7 @@ import "./api/workspaces.ts";
 import "./api/watchers.ts";
 import { agentsOffPages } from "./api/pages.ts";
 import "./api/notes.ts";
+import "./api/artifacts.ts";
 import { startFaces } from "./api/faces.ts";
 import "./api/guests.ts";
 import "./api/search.ts";
@@ -155,7 +156,7 @@ function upgraded(req: Req, socket, head, url) {
 // And whatever posts must come from agentbook's own page: another site can't post as you. Nothing is trusted for
 // coming from loopback.
 // A peek link carries its own key (and a sandboxed frame couldn't send the cookie anyway).
-const openRoute = (req: Req, url: URL) => url.pathname.startsWith("/api/auth/") || (req.method === "POST" && url.pathname === "/api/devices/start") || (req.method === "GET" && (url.pathname === "/api/devices/poll" || url.pathname === "/api/cli/bundle" || url.pathname === "/api/cli/git" || url.pathname === "/api/health" || url.pathname.startsWith("/api/peek/") || (onPreviewName(req) && url.pathname.startsWith("/api/files/"))));
+const openRoute = (req: Req, url: URL) => url.pathname.startsWith("/api/auth/") || (req.method === "POST" && url.pathname === "/api/devices/start") || (req.method === "GET" && (url.pathname === "/api/devices/poll" || url.pathname === "/api/cli/bundle" || url.pathname === "/api/cli/git" || url.pathname === "/api/health" || url.pathname.startsWith("/api/peek/") || url.pathname.startsWith("/api/artifact/") || (onPreviewName(req) && url.pathname.startsWith("/api/files/"))));
 // Its own page's origin: the address people reach it at (AGENTBOOK_SERVER_URL), scheme and all; or its name as the
 // request has it, for a proxy in front that sends its own name as Host, when that's a name no other site can take
 // (hostOk): a site that points its own name here (DNS rebinding) is its own origin too. Never that address over the
@@ -208,7 +209,7 @@ if (!EMBEDDED) {
   process.on("uncaughtException", (err) => log(`uncaught: ${err?.stack || err}`));
   process.on("unhandledRejection", (err) => log(`unhandled rejection: ${(typeof err === "object" && err && "stack" in err && err.stack) || err}`));
 }
-const previewServes = (req: Req, url: URL) => req.method === "GET" && (url.pathname.startsWith("/api/peek/") || url.pathname === "/api/health" || (/^\/api\/files\/[^/]+$/.test(url.pathname) && url.searchParams.has("t")));
+const previewServes = (req: Req, url: URL) => req.method === "GET" && (url.pathname.startsWith("/api/peek/") || url.pathname.startsWith("/api/artifact/") || url.pathname === "/api/health" || (/^\/api\/files\/[^/]+$/.test(url.pathname) && url.searchParams.has("t")));
 const GITHUB_BACK = /^\/api\/github\/app\/(installed|created)$/;
 // A call from another machine of yours over iroh (../plugin/shared/iroh.ts): what one page asks of another, and
 // nothing else (the page and its sign-in are for browsers).
@@ -222,7 +223,7 @@ const server = http.createServer(async (req: Req, res) => {
     res.writeHead(302, { location: `${PUBLIC_ORIGIN}${url.pathname}${url.search}`, "cache-control": "no-store" });
     return res.end();
   }
-  if (PREVIEW_HOST && (req.headers.host === PREVIEW_HOST ? !previewServes(req, url) : url.pathname.startsWith("/api/peek/"))) return fail(res, 404, "No such endpoint");
+  if (PREVIEW_HOST && (req.headers.host === PREVIEW_HOST ? !previewServes(req, url) : url.pathname.startsWith("/api/peek/") || url.pathname.startsWith("/api/artifact/"))) return fail(res, 404, "No such endpoint");
   const refused = admit(req, url);
   if (refused) return fail(res, refused[0], refused[1], refused[0] === 401 ? { code: "signin" } : {});
   try {

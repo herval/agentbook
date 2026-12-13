@@ -1,0 +1,294 @@
+#!/usr/bin/env node
+// Artifacts, phase 1 (design/artifacts.md): a page whose body is an HTML document of its own, with the files it
+// loads. An agent writes one from a folder where it works (ab_artifact_write), changes it with edits, and reads it a
+// file at a time (ab_page_read); every write that changes something is a version, which restores. Page tools, panels,
+// routines and hand edits can't put widgets on one. It's seen as any page is (plugin/shared/visibility.ts): its
+// owner and contributors, and its owner's contacts once it's public. Its files are served under a token, in a frame
+// that belongs to no site and has no network but its own files, and only while the token's person still sees it.
+// Run: node test/artifact-pages.ts
+
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { ARTIFACT_BYTES, ARTIFACT_FILES, applyEdits, artifactPath, fileType, filesFrom, linesChanged } from "../plugin/shared/artifacts.ts";
+import artifactWrite, { filesAt } from "../plugin/cli/tools/artifact-write.ts";
+import { localDisk } from "../plugin/cli/tools/disk.ts";
+import { spawnAgentbook, testPort } from "./harness.ts";
+import { stateOf } from "./harness-state.ts";
+import type { Json } from "./harness-types.ts";
+
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-artifacts-"));
+fs.mkdirSync(path.join(HOME, "cli"), { recursive: true });
+fs.writeFileSync(path.join(HOME, "cli", "gate.json"), JSON.stringify({ folders: [HOME], starts_per_hour: 1000 }));
+const PORT = testPort(4870);
+const URL = `http://127.0.0.1:${PORT}`;
+const project = path.join(HOME, "dev", "app");
+fs.mkdirSync(project, { recursive: true });
+
+let failures = 0;
+const check = (cond: unknown, label: string, more = "") => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}${!cond && more ? `\n      ${more}` : ""}`);
+  if (!cond) failures++;
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function req(method: string, p: string, { body, cookie, headers = {} }: { body?: unknown; cookie?: string; headers?: Record<string, string> } = {}): Promise<Json> {
+  const r = await fetch(URL + p, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text();
+  let data: Json = {};
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = { text };
+  }
+  return { status: r.status, cookie: (r.headers.get("set-cookie") || "").split(";")[0], headers: Object.fromEntries(r.headers), body: text, ...data };
+}
+const as = (cookie: string) => ({ cookie, get: (p: string) => req("GET", p, { cookie }), post: (p: string, body?: unknown) => req("POST", p, { cookie, body: body || {} }) });
+const agent = (proc: string) => ({ get: (p: string) => req("GET", `/api/procs/${proc}${p}`), post: (p: string, body?: unknown) => req("POST", `/api/procs/${proc}${p}`, { body }) });
+// A request with its path as written: fetch resolves "..", so the server never sees one.
+const raw = (p: string, host = "") =>
+  new Promise<number>((resolve, reject) => {
+    const r = http.get({ host: "127.0.0.1", port: PORT, path: p, headers: host ? { host } : {} }, (res) => {
+      res.resume();
+      resolve(res.statusCode || 0);
+    });
+    r.on("error", reject);
+  });
+// A GET at the previews' name, as a browser sends it there: its headers, and what it answered.
+const atPreview = (p: string, host: string) =>
+  new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }>((resolve, reject) => {
+    const r = http.get({ host: "127.0.0.1", port: PORT, path: p, headers: { host, "sec-fetch-dest": "iframe" } }, (res) => {
+      let body = "";
+      res.on("data", (c) => (body += c));
+      res.on("end", () => resolve({ status: res.statusCode || 0, headers: res.headers, body }));
+    });
+    r.on("error", reject);
+  });
+const b64 = (s: string | Buffer) => Buffer.from(s).toString("base64");
+const say = (r: { content?: { text?: string }[] }) => r.content?.[0]?.text || "";
+
+// ---------- the parts that need no server ----------
+{
+  check(artifactPath("css/site.css") === "css/site.css" && artifactPath("./index.html") === "index.html" && artifactPath("a\\b.js") === "a/b.js", "a file's path is kept relative, with forward slashes");
+  check(["../x.js", "/etc/passwd", "a/../b.js", ".env", "js/.secret", "a//b.js", "", "x/", "a/b\u0000.js", "C:/x.js", "a<b>.html"].every((p) => artifactPath(p) === null), "a path can't climb out, start at the root, be hidden or have odd characters");
+  check(fileType("app.JS").startsWith("text/javascript") && fileType("logo.png") === "image/png" && fileType("data.json") === "application/json" && fileType("model.bin") === "application/octet-stream", "each file is served as what its extension says, and bytes when it says nothing");
+  const sha = "a".repeat(64);
+  const size = (n: number) => () => n;
+  check("error" in filesFrom({ "app.js": { sha } }, size(10)) && /index\.html/.test((filesFrom({ "app.js": { sha } }, size(10)) as { error: string }).error), "an artifact needs an index.html");
+  const many = Object.fromEntries(Array.from({ length: ARTIFACT_FILES + 1 }, (_, i) => [i ? `f${i}.js` : "index.html", { sha }]));
+  check(/up to 64 files/.test((filesFrom(many, size(1)) as { error: string }).error || ""), `an artifact holds up to ${ARTIFACT_FILES} files`);
+  check(/over the 8 MB/.test((filesFrom({ "index.html": { sha }, "big.bin": { sha: "b".repeat(64) } }, size(ARTIFACT_BYTES / 2 + 1)) as { error: string }).error || ""), "and up to 8 MB in all, counted from the bytes the server has, not what a write says");
+  check(/doesn't have its bytes/.test((filesFrom({ "index.html": { sha } }, () => null) as { error: string }).error || "") && /isn't a sha256/.test((filesFrom({ "index.html": { sha: "nope" } }, size(1)) as { error: string }).error || ""), "a file whose bytes the server lacks, or with no sha256, is refused");
+  const files = { "index.html": { sha: "1", size: 1, type: fileType("index.html") }, "app.js": { sha: "2", size: 1, type: fileType("app.js") }, "logo.png": { sha: "3", size: 1, type: "image/png" } };
+  const texts: Record<string, string> = { "1": "<h1>Hello</h1><h2>Hello</h2>", "2": "let n = 1;\nlet m = 2;" };
+  const read = (f: { sha: string }) => texts[f.sha] ?? null;
+  const r = applyEdits([{ find: "<h1>Hello", replace: "<h1>Hi" }, { file: "app.js", find: "n = 1", replace: "n = 3" }, { file: "app.js", find: "n = 3", replace: "n = 4" }], files, read);
+  check("texts" in r && r.texts["index.html"] === "<h1>Hi</h1><h2>Hello</h2>" && r.texts["app.js"] === "let n = 4;\nlet m = 2;", "edits apply in order, each to what the ones before it left (index.html unless one names a file)");
+  check(/more than once/.test((applyEdits([{ find: "Hello", replace: "Hi" }], files, read) as { error: string }).error || ""), "an edit whose text is there twice is refused: it says to give more of it");
+  check(/isn't in app\.js/.test((applyEdits([{ file: "app.js", find: "nope", replace: "x" }], files, read) as { error: string }).error || "") && /isn't text/.test((applyEdits([{ file: "logo.png", find: "x", replace: "y" }], files, read) as { error: string }).error || "") && /no file/.test((applyEdits([{ file: "x.js", find: "a", replace: "b" }], files, read) as { error: string }).error || ""), "one whose text isn't there, on a picture, or on a file it hasn't, is refused");
+  const lc = linesChanged("a\nb\nc", "a\nB\nc\nd");
+  check(lc.add === 2 && lc.del === 1, "a write says how many lines each text file gained and lost");
+}
+
+// The folder an agent writes it from.
+const demo = path.join(project, "demo");
+fs.mkdirSync(path.join(demo, "css"), { recursive: true });
+fs.mkdirSync(path.join(demo, "node_modules", "lib"), { recursive: true });
+fs.writeFileSync(path.join(demo, "index.html"), `<!doctype html><link rel="stylesheet" href="css/site.css"><h1 id="t">Hello</h1><script src="app.js"></script>`);
+fs.writeFileSync(path.join(demo, "app.js"), `document.getElementById("t").textContent = "Hello from app.js";\nfetch("data.json");\n`);
+fs.writeFileSync(path.join(demo, "css", "site.css"), "h1 { color: teal }\n");
+fs.writeFileSync(path.join(demo, "data.json"), JSON.stringify({ rows: Array.from({ length: 12000 }, (_, i) => ({ i, name: `row ${i}` })) }));
+fs.writeFileSync(path.join(demo, ".env"), "SECRET=1\n");
+fs.writeFileSync(path.join(demo, "node_modules", "lib", "x.js"), "x");
+{
+  const r = await filesAt(localDisk, demo);
+  check("files" in r && Object.keys(r.files).sort().join() === "app.js,css/site.css,data.json,index.html", "a folder's files go, its hidden files and node_modules don't", JSON.stringify("files" in r ? Object.keys(r.files) : r));
+  const one = await filesAt(localDisk, path.join(demo, "index.html"));
+  check("files" in one && Object.keys(one.files).join() === "index.html", "an HTML file alone is its index.html");
+  check(/isn't an HTML file/.test((await filesAt(localDisk, path.join(demo, "app.js")) as { error: string }).error || "") && /Nothing at/.test((await filesAt(localDisk, path.join(demo, "nope")) as { error: string }).error || ""), "a file that isn't HTML, or nothing, is refused");
+}
+
+// ---------- the server ----------
+const env: Record<string, string | undefined> = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.ts"), AGENTBOOK_CLAUDE_ROUTINES: "0" };
+for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL", "AGENTBOOK_PREVIEW_URL", "CLAUDE_JOB_DIR"]) delete env[k];
+let server;
+async function start() {
+  server = spawnAgentbook({ env, stdio: ["ignore", "ignore", "pipe"] });
+  server.stderr.on("data", (d) => process.env.DEBUG && process.stderr.write(d));
+  for (let i = 0; i < 80; i++) {
+    try {
+      if ((await fetch(URL + "/api/health")).ok) return;
+    } catch {}
+    await sleep(100);
+  }
+}
+async function stop() {
+  const gone = new Promise((r) => server.once("exit", r));
+  server.kill("SIGTERM");
+  await gone;
+}
+
+await start();
+try {
+  const oscar = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
+  await req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project } });
+  const claude = agent("box-1");
+  // The tool itself, as an agent calls it: its files read here, sent to agentbook-cli, then to the server.
+  const call = async (method: string, p: string, body?: unknown) => {
+    const r = await req(method, `/api/procs/box-1${p}`, { body });
+    if (r.status >= 400) throw new Error(String(r.error));
+    return r;
+  };
+  const tool = (args: Record<string, unknown>) => artifactWrite.run(args, { call, disk: localDisk, where: project } as never).catch((e) => ({ content: [{ type: "text", text: e.message }], isError: true }));
+  const page = async (id = "demo") => {
+    const r = await oscar.get(`/api/pages/${id}`);
+    return r.status === 200 ? r : null;
+  };
+  // Its versions, oldest first.
+  const versions = async (id = "demo") => [...((await oscar.get(`/api/pages/${id}`)).history || [])].reverse();
+
+  // ---------- writes and edits ----------
+  const made = await tool({ title: "Demo", path: "demo", about: "A page of its own." });
+  check(!made.isError && /Made the artifact "demo" \(v1, 4 files/.test(say(made)) && /private until/.test(say(made)), "an agent makes an artifact from a folder where it works", say(made));
+  let p = await page();
+  check(p?.kind === "artifact" && Object.keys(p.files || {}).sort().join() === "app.js,css/site.css,data.json,index.html" && !p.widgets?.length && p.visibility === "private" && p.emoji === "🧩", "it's a page of kind artifact: its files by path, no widgets, private", JSON.stringify(p && { kind: p.kind, files: Object.keys(p.files || {}), vis: p.visibility }));
+  const v1 = p.files;
+  check(v1["index.html"].type.startsWith("text/html") && v1["css/site.css"].size === 19 && /^[0-9a-f]{64}$/.test(v1["app.js"].sha), "each file is kept by its hash, with its size and what it's served as");
+
+  const edited = await tool({ artifact: "demo", edits: [{ file: "app.js", find: "Hello from app.js", replace: "Hi from app.js" }], summary: "Said hi" });
+  p = await page();
+  check(!edited.isError && /Saved v2/.test(say(edited)) && /app\.js \+1 −1/.test(say(edited)) && p.version === 2 && p.files["app.js"].sha !== v1["app.js"].sha && p.files["index.html"].sha === v1["index.html"].sha, "an edit changes one file, makes v2, and says the lines it changed", say(edited));
+  const vs = await versions();
+  const v2 = vs.find((v) => v.v === 2);
+  check(v2?.summary === "Said hi" && v2.changes?.length === 1 && v2.changes[0].file === "app.js" && v2.changes[0].kind === "changed", "its version says which file changed", JSON.stringify(v2?.changes));
+  check(vs.find((v) => v.v === 1)?.changes?.length === 4 && vs.find((v) => v.v === 1)?.changes.every((c) => c.kind === "added" && c.file), "its first version lists its files as added");
+
+  const missing = await tool({ artifact: "demo", edits: [{ file: "app.js", find: "Nope", replace: "x" }] });
+  const twice = await tool({ artifact: "demo", edits: [{ find: "<", replace: "[" }] });
+  check(missing.isError && /isn't in app\.js/.test(say(missing)) && twice.isError && /more than once/.test(say(twice)) && (await page()).version === 2, "an edit that can't apply saves nothing", `${say(missing)} | ${say(twice)}`);
+
+  const same = await tool({ artifact: "demo", path: "demo" });
+  check(!same.isError && /Saved v3/.test(say(same)) && (await page()).files["app.js"].sha === v1["app.js"].sha, "its files whole again replace them (app.js back as it is on disk)", say(same));
+  const again = await tool({ artifact: "demo", path: "demo" });
+  check(!again.isError && /Nothing changed/.test(say(again)) && (await page()).version === 3, "a write that changes nothing makes no version", say(again));
+
+  const retitled = await tool({ artifact: "demo", title: "Demo, renamed" });
+  check(!retitled.isError && (await page()).title === "Demo, renamed" && (await page()).version === 4 && Object.keys((await page()).files).length === 4, "a title alone changes, and its files stay");
+
+  const html = await tool({ title: "One file", html: "<!doctype html><p>Just me</p>" });
+  check(!html.isError && /Made the artifact "one-file"/.test(say(html)) && Object.keys((await page("one-file")).files).join() === "index.html", "one document as html is an artifact of one file", say(html));
+  check((await tool({ artifact: "one-file", path: "demo", html: "<p>x</p>" })).isError && (await tool({ title: "No files" })).isError, "a write gives its files one way, and a new one needs them");
+
+  // ---------- the limits, as the server holds them ----------
+  const noIndex = await claude.post("/artifacts", { title: "Bare", files: { "app.js": b64("1") } });
+  check(noIndex.status === 400 && /index\.html/.test(noIndex.error), "the server refuses one without an index.html", JSON.stringify(noIndex.error));
+  const climbs = await claude.post("/artifacts", { title: "Climb", files: { "index.html": b64("<p>"), "../../etc/x.js": b64("1"), ".env": b64("S=1") } });
+  check(climbs.status === 400 && /can't be a file's path/.test(climbs.error) && !(await page("climb")), "or with a path that climbs out or a hidden file", JSON.stringify(climbs.error));
+  const tooMany = await claude.post("/artifacts", { title: "Many", files: Object.fromEntries(Array.from({ length: 65 }, (_, i) => [i ? `f${i}.txt` : "index.html", b64(`file ${i}`)])) });
+  check(tooMany.status === 400 && /up to 64 files/.test(tooMany.error), "or with more than 64 files", JSON.stringify(tooMany.error));
+  const big = await claude.post("/artifacts", { title: "Big", files: { "index.html": b64("<p>"), "a.bin": b64(Buffer.alloc(4.5 * 1024 * 1024, 1)), "b.bin": b64(Buffer.alloc(4 * 1024 * 1024, 2)) } });
+  check(big.status === 400 && /over the 8 MB/.test(big.error) && !(await page("big")), "or past 8 MB in all", JSON.stringify(big.error));
+  const growsPast = await claude.post("/artifacts", { artifact: "demo", edits: [{ file: "css/site.css", find: "teal", replace: "x".repeat(8.5 * 1024 * 1024) }] });
+  check(growsPast.status === 400 && /over the 8 MB/.test(growsPast.error) && (await page()).version === 4, "an edit can't take it past 8 MB either");
+
+  // ---------- page tools, hand edits and routines don't put widgets on one ----------
+  const pageWrite = await claude.post("/pages", { page: "demo", widgets: [{ id: "n", type: "note", data: { text: "hi" } }] });
+  check(pageWrite.status === 400 && /is an artifact/.test(pageWrite.error) && /ab_artifact_write/.test(pageWrite.error), "ab_page_write refuses an artifact and says which tool changes it", JSON.stringify(pageWrite.error));
+  const dashWrite = await claude.post("/dashboards", { dashboard: "demo", panels: [] });
+  check(dashWrite.status === 400 && /is an artifact/.test(dashWrite.error), "so does ab_dashboard_write", JSON.stringify(dashWrite.error));
+  const byHand = await oscar.post("/api/pages/demo/write", { widgets: [{ id: "n", type: "note", data: { text: "hi" } }] });
+  const titleByHand = await oscar.post("/api/pages/demo/write", { title: "Demo" });
+  check(byHand.status === 400 && titleByHand.status === 200 && (await page()).title === "Demo" && !(await page()).widgets.length, "by hand, its title changes but no widget goes on it", JSON.stringify(byHand.error));
+  const routine = await claude.post("/pages/demo/routines", { name: "refresh", kind: "agent", schedule: "every day at 9", prompt: "x" });
+  check(routine.status === 400 && /is an artifact/.test(routine.error || ""), "a routine can't be put on one", JSON.stringify(routine));
+  const toArtifact = await claude.post("/artifacts", { artifact: "one-file", files: { "index.html": b64("<p>again</p>") } });
+  const onPage = await claude.post("/pages", { title: "Plain", widgets: [{ id: "n", type: "note", data: { text: "hi" } }] });
+  const notAnArtifact = await claude.post("/artifacts", { artifact: onPage.id, files: { "index.html": b64("<p>") } });
+  check(toArtifact.status === 200 && notAnArtifact.status === 400 && /ab_page_write/.test(notAnArtifact.error), "ab_artifact_write refuses a page of widgets", JSON.stringify(notAnArtifact));
+
+  // ---------- read and list ----------
+  const read = await claude.get("/pages/demo");
+  check(read.kind === "artifact" && read.files?.length === 4 && read.file === "index.html" && /<h1 id="t">Hello<\/h1>/.test(read.text) && read.versions?.length >= 4, "ab_page_read reads an artifact: its files, its versions, and its index.html", JSON.stringify({ ...read, text: read.text?.slice(0, 80) }));
+  const part1 = await claude.get("/pages/demo?file=data.json");
+  const part2 = await claude.get(`/pages/demo?file=data.json&offset=${part1.next_offset}`);
+  check(part1.text?.length === 100000 && part1.next_offset === 100000 && part1.total > 100000 && part2.offset === 100000 && part2.text === fs.readFileSync(path.join(demo, "data.json"), "utf8").slice(100000, 200000), "a big file reads a part at a time, from where the last part ended");
+  check((await claude.get("/pages/demo?file=nope.js")).error_file && (await claude.get("/pages/demo?file=app.js")).text?.startsWith("document.getElementById"), "any file by its path, and one it hasn't says so");
+  const listed = (await claude.get("/pages")).pages?.find((x) => x.id === "demo");
+  check(listed?.kind === "artifact" && listed.can_edit, "ab_page_list marks it as an artifact");
+
+  // ---------- versions and restore ----------
+  const restored = await oscar.post("/api/pages/demo/restore", { v: 2 });
+  p = await page();
+  check(restored.status === 200 && p.files["app.js"].sha !== v1["app.js"].sha && Object.keys(p.files).length === 4 && p.title === "Demo", "restoring v2 brings back its files as they were then (its title too)");
+  const restored1 = await oscar.post("/api/pages/demo/restore", { v: 1 });
+  check(restored1.status === 200 && (await page()).files["app.js"].sha === v1["app.js"].sha && (await page()).title === "Demo", "and v1, as it was made");
+  const latest = (await versions()).at(-1);
+  check(latest?.restored === 1 && latest.changes?.some((c) => c.file === "app.js"), "a restore is a version of its own, saying what it changed back");
+
+  // ---------- its frame ----------
+  const link = await oscar.get("/api/pages/demo/artifact");
+  const token = link.url?.match(/^\/api\/artifact\/([0-9a-f]{32})\/index\.html$/)?.[1];
+  check(link.status === 200 && token && link.version === (await page()).version, "its owner gets a link to its files, for the version it's at", JSON.stringify(link));
+  const framed = await req("GET", link.url, { headers: { "sec-fetch-dest": "iframe" } });
+  const csp = framed.headers["content-security-policy"] || "";
+  check(framed.status === 200 && framed.body.includes('<h1 id="t">Hello</h1>') && framed.headers["content-type"]?.startsWith("text/html"), "the link serves its index.html, with no sign-in (the token is it)");
+  const base = `127.0.0.1:${PORT}/api/artifact/${token}/`;
+  check(/(^|; )sandbox allow-scripts(;|$)/.test(csp) && !/allow-same-origin|allow-popups|allow-forms|allow-top-navigation/.test(csp), "it runs sandboxed: scripts, but no origin of its own (no cookies, no storage of agentbook's), forms, popups or navigation", csp);
+  check(/default-src 'none'/.test(csp) && csp.includes(`connect-src ${base}`) && !/connect-src[^;]*(\*|https?:|'self')/.test(csp) && csp.includes(`script-src 'unsafe-inline' 'unsafe-eval' blob: ${base}`) && /form-action 'none'/.test(csp) && /base-uri 'none'/.test(csp), "it loads and fetches only its own files: nothing from elsewhere, nowhere to send anything", csp);
+  check(framed.headers["x-content-type-options"] === "nosniff" && framed.headers["referrer-policy"] === "no-referrer", "nothing is sniffed, and no address goes on as a referrer");
+  const js = await req("GET", `/api/artifact/${token}/app.js`);
+  const css = await req("GET", `/api/artifact/${token}/css/site.css`);
+  check(js.status === 200 && js.headers["content-type"]?.startsWith("text/javascript") && js.body.includes("Hello from app.js") && css.status === 200 && css.headers["content-type"]?.startsWith("text/css"), "its files load by their relative path, each as its type");
+  check((await req("GET", `/api/artifact/${token}/.env`)).status === 404 && (await req("GET", `/api/artifact/${token}/nope.js`)).status === 404 && (await raw(`/api/artifact/${token}/../index.html`)) === 404 && (await raw(`/api/artifact/${token}/%2e%2e/index.html`)) === 404 && (await raw(`/api/artifact/${token}/css/..%2findex.html`)) === 404 && (await raw(`/api/artifact/${token}/index.html`)) === 200, "a file it hasn't, a hidden one or a path that climbs out isn't there");
+  check((await req("GET", `/api/artifact/${"0".repeat(32)}/index.html`)).status === 404 && (await req("GET", "/api/artifact/x/index.html")).status === 404, "a token that isn't one serves nothing");
+  const alone = await req("GET", link.url, { headers: { "sec-fetch-dest": "document" } });
+  const aloneCsp = alone.headers["content-security-policy"] || "";
+  check(alone.status === 200 && /<iframe src="\/api\/artifact\/[0-9a-f]{32}\/index\.html" sandbox="allow-scripts"/.test(alone.body) && aloneCsp.includes(`frame-src ${base}`) && /default-src 'none'/.test(aloneCsp) && !/script-src/.test(aloneCsp), "opened alone in a tab, it's put in a frame of its own first, so its code can't take the tab elsewhere", alone.body.slice(0, 200));
+  const old = await oscar.get("/api/pages/demo/artifact?v=2");
+  const oldJs = await req("GET", old.url.replace("index.html", "app.js"));
+  check(old.status === 200 && old.url !== link.url && oldJs.body.includes("Hi from app.js") && (await oscar.get("/api/pages/demo/artifact?v=99")).status === 404, "an older version has a link of its own, to its files as they were then");
+  check((await oscar.get("/api/pages/demo/artifact")).url === link.url, "the same person asking again within the hour gets the same link");
+  check((await oscar.get(`/api/pages/${onPage.id}/artifact`)).status === 404, "a page of widgets has no such link");
+
+  // ---------- who sees it (plugin/shared/visibility.ts) ----------
+  const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
+  check((await alice.get("/api/pages/demo/artifact")).status === 404 && !(await stateOf(alice.get)).pages?.some((x) => x.id === "demo"), "a private artifact isn't someone else's to see");
+  await oscar.post("/api/pages/demo/visibility", { visibility: "public" });
+  check((await alice.get("/api/pages/demo/artifact")).status === 404, "public, it's for its owner's contacts, and she isn't one yet");
+  await alice.post("/api/people/oscar/contact", { act: "ask" });
+  await oscar.post("/api/people/alice/contact", { act: "yes" });
+  const hers = await alice.get("/api/pages/demo/artifact");
+  check(hers.status === 200 && hers.url !== link.url && (await req("GET", hers.url)).status === 200 && (await stateOf(alice.get)).pages?.some((x) => x.id === "demo"), "once they're contacts, she sees it, under a link of her own");
+  check((await alice.post("/api/pages/demo/write", { title: "Mine now" })).status === 403 && (await alice.post("/api/pages/demo/restore", { v: 1 })).status === 403, "seeing it isn't changing it");
+  await oscar.post("/api/pages/demo/visibility", { visibility: "private" });
+  check((await req("GET", hers.url)).status === 404 && (await req("GET", link.url)).status === 200, "made private again, her link stops at once, and his still works");
+  await oscar.post("/api/pages/demo/contributors", { user: "alice" });
+  const asContributor = await alice.get("/api/pages/demo/artifact");
+  check(asContributor.status === 200 && (await req("GET", asContributor.url)).status === 200 && (await alice.post("/api/pages/demo/write", { title: "Demo, by Alice" })).status === 200, "a contributor sees it private, and changes it");
+  await oscar.post("/api/pages/demo/archive", { archived: true });
+  check((await req("GET", link.url)).status === 200 && (await claude.post("/artifacts", { artifact: "demo", html: "<p>" })).status === 400, "archived, its owner still opens it, and agents can't write it");
+
+  // ---------- after a restart ----------
+  await stop();
+  await start();
+  const back = await oscar.get("/api/pages/one-file/artifact");
+  const served = await req("GET", back.url || "/");
+  check(served.status === 200 && served.body.includes("again") && (await page()).kind === "artifact", "after a restart it's kept, its files and all (a link is made again)");
+
+  // ---------- with a previews' name (AGENTBOOK_PREVIEW_URL) ----------
+  await stop();
+  const PREVIEW_HOST = `preview.localhost:${PORT}`;
+  env.AGENTBOOK_PREVIEW_URL = `http://${PREVIEW_HOST}`;
+  await start();
+  const there = await oscar.get("/api/pages/one-file/artifact");
+  const at = there.url?.replace(`http://${PREVIEW_HOST}`, "") || "/";
+  const shown = await atPreview(at, PREVIEW_HOST);
+  check(there.url?.startsWith(`http://${PREVIEW_HOST}/api/artifact/`) && shown.status === 200 && shown.body.includes("again") && String(shown.headers["content-security-policy"]).includes(`connect-src ${PREVIEW_HOST}/api/artifact/`), "with a previews' name, its link is there, and its files only fetch from there", JSON.stringify({ url: there.url, status: shown.status }));
+  check((await raw(at)) === 404, "the page's own name serves no artifact, so one never runs next to agentbook's page");
+  check((await atPreview("/api/pages/one-file/artifact", PREVIEW_HOST)).status === 404, "and the previews' name serves nothing else of agentbook's");
+} finally {
+  await stop().catch(() => {});
+}
+console.log(failures ? `\n${failures} failed` : "\nall passed");
+process.exit(failures ? 1 : 0);

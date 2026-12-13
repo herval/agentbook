@@ -12,7 +12,7 @@
 //
 // Never: anything of a machine but its name; a thread's folder, branch and terminal; files; questions and permission
 // prompts; routines, settings, connectors; a dashboard (its panels run your connectors' queries); a page's html
-// widgets.
+// widgets; an artifact (design/artifacts.md: not until its files go in pieces).
 
 import type { User } from "./accounts.ts";
 import type { RECORD_TYPES } from "../plugin/shared/door/wire.ts";
@@ -313,7 +313,7 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named)
     out.push(threadRecord({ ...s, ...t.record, id: s.id, agent: s.agent ?? null }, t.messages as Row[], named));
     out.push(...workRecords(s.id));
   }
-  for (const p of v.pages as Row[]) if (!p.archived && p.kind !== "dashboard" && (p.owner == null || p.owner === me.username)) out.push(pageRecord(p, named));
+  for (const p of v.pages as Row[]) if (!p.archived && !p.kind && (p.owner == null || p.owner === me.username)) out.push(pageRecord(p, named));
   // Your tasks: a public one to a contact, as your threads go; one they're on (people-spaces.ts put them on it) whatever
   // its level, with every thread on it.
   const contact = contactOf(viewer.id, me.id);

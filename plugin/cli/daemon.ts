@@ -2355,9 +2355,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = postOf(res, params.proc);
     if (post) await askOr(res, "POST", "/pages/list", { post, agent: state.sessions[post].agent }, undefined, "pages");
   });
-  route("GET", "/api/procs/:proc/pages/:id", async (req, res, { params }) => {
+  route("GET", "/api/procs/:proc/pages/:id", async (req, res, { params, query }) => {
     const post = postOf(res, params.proc);
-    if (post) await askOr(res, "POST", "/pages/read", { post, agent: state.sessions[post].agent, page: params.id }, undefined, "page");
+    // An artifact's file, a part at a time (ab_page_read's file and offset).
+    const part = query.get("file") || query.get("offset") ? { file: query.get("file") || "", offset: Number(query.get("offset")) || 0 } : {};
+    if (post) await askOr(res, "POST", "/pages/read", { post, agent: state.sessions[post].agent, page: params.id, ...part }, undefined, "page");
   });
   // The pictures on this machine an agent names in a page it writes, by their whole path (a page has no folder of
   // its own to start from): sent up with the write, for the server to keep with the page.
@@ -2394,6 +2396,24 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   route("POST", "/api/procs/:proc/dashboards", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (post) await askOr(res, "POST", "/dashboards/write", { post, agent: state.sessions[post].agent, write: await readBody(req) }, 90e3);
+  });
+  // Artifacts (design/artifacts.md): a page that's an HTML document of its own (ab_artifact_write). Its files, which the
+  // tool read where the agent works, go up first as blobs, and the write names them by their hash.
+  route("POST", "/api/procs/:proc/artifacts", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const { files, ...write } = await readBody(req);
+    if (files && typeof files === "object") {
+      const named = {};
+      for (const [p, b64] of Object.entries(files)) {
+        if (typeof b64 !== "string") return fail(res, 400, `${p}: its bytes go as base64.`);
+        const sha = await blobPut(Buffer.from(b64, "base64"));
+        if (!sha) return fail(res, 502, `Couldn't send ${p} to agentbook's server: try again in a moment.`);
+        named[p] = { sha };
+      }
+      write.files = named;
+    }
+    await askOr(res, "POST", "/artifacts/write", { post, agent: state.sessions[post].agent, write }, 60e3);
   });
   route("GET", "/api/procs/:proc/sources", async (req, res, { params }) => {
     const post = postOf(res, params.proc);

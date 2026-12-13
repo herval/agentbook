@@ -792,6 +792,7 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
   if (p && !pageKeptBy(p, o)) return { error: `Only the people who keep "${p.title}" (${pageOwnerName(p) ? `@${pageOwnerName(p)}` : "its owner"} and its contributors) give it routines, and your person isn't one of them.`, status: 403 };
   if (p?.archived) return { error: `"${p.title}" is archived.`, status: 400 };
   if (p?.kind === "dashboard") return { error: `"${p.title}" is a dashboard: its panels run their own queries whenever someone looks, so it needs no routine. ab_dashboard_write gives a panel its query.`, status: 400 };
+  if (p?.kind === "artifact") return { error: `"${p.title}" is an artifact: it has no widgets for a routine to keep. An agent routine can still change it with ab_artifact_write.`, status: 400 };
   const name = str(b.name, 80).trim().toLowerCase();
   const threadAsked = b.thread === "this" ? post : b.thread ? str(b.thread, 300) : null;
   if (threadAsked && (!postRef(threadAsked) || ownerOf(postRef(threadAsked).D)?.id !== o.id)) return { error: `No thread "${b.thread}". Use thread: "this" for your own.`, status: 404 };

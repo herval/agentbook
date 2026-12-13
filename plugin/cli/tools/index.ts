@@ -28,6 +28,7 @@ import pageList from "./page-list.ts";
 import pageRead from "./page-read.ts";
 import pageWrite from "./page-write.ts";
 import dashboardWrite from "./dashboard-write.ts";
+import artifactWrite from "./artifact-write.ts";
 import source from "./source.ts";
 import api from "./api.ts";
 import noteList from "./note-list.ts";
@@ -79,6 +80,7 @@ export const TOOLS: Tool[] = [
   pageRead,
   pageWrite,
   dashboardWrite,
+  artifactWrite,
   source,
   api,
   vault,

@@ -17,7 +17,8 @@ import { routinesOfPage } from "./routines.ts";
 import { BODY_MAX, plural, titled } from "./text.ts";
 import { WIDGET_MAX, WIDGETS, WIDTHS, cleanData, noteLines } from "./widgets.ts";
 import { isPanel, rangeLabel } from "./dashboards.ts";
-import type { By, Iso, Launch, Page, PagePost, PageChange, PageRowChange, PageColor, PageContributor, PageDash, PageSnapshot, PageVersion, PanelQuery, State, Widget, WidgetData, WidgetType, WidgetWidth } from "./types.ts";
+import { mb } from "./artifacts.ts";
+import type { ArtifactFiles, By, Iso, Launch, Page, PagePost, PageChange, PageRowChange, PageColor, PageContributor, PageDash, PageSnapshot, PageVersion, PanelQuery, State, Widget, WidgetData, WidgetType, WidgetWidth } from "./types.ts";
 
 // A widget as an agent or a person gives it (JSON), before widgetFrom checks it.
 export interface WidgetGiven {
@@ -45,10 +46,12 @@ export interface PageWrite {
   emoji?: string;
   about?: string;
   dash?: PageDash;
+  // An artifact's files, all of them: the ones a write leaves out are gone.
+  files?: ArtifactFiles;
 }
 // The ops applyPage applies (above).
 export type PageOp =
-  | { t: "page.create"; pid: string; machine?: string | null; title: string; emoji?: string; color?: PageColor | null; about?: string; visibility?: unknown; by: By; owner?: string | null; contributors?: PageContributor[]; kind?: string; dash?: PageDash; widgets?: WidgetWritten[]; summary?: string; hand?: boolean }
+  | { t: "page.create"; pid: string; machine?: string | null; title: string; emoji?: string; color?: PageColor | null; about?: string; visibility?: unknown; by: By; owner?: string | null; contributors?: PageContributor[]; kind?: string; dash?: PageDash; files?: ArtifactFiles; widgets?: WidgetWritten[]; summary?: string; hand?: boolean }
   | (PageWrite & { t: "page.write"; pid: string; by: By; summary?: string; hand?: boolean; quiet?: boolean })
   | { t: "page.restore"; pid: string; v: number; by: By }
   | { t: "page.visibility"; pid: string; visibility?: unknown; show_work?: unknown }
@@ -323,6 +326,16 @@ export function changesBetween(before: PageShape, after: PageShape): PageChange[
   const vars = (d: PageDash | null | undefined) => JSON.stringify(d?.vars || []);
   if (vars(before.dash) !== vars(after.dash)) out.push({ w: "Variables", kind: "changed", text: (after.dash?.vars || []).length ? (after.dash.vars.map((v) => v.label).join(", ")) : "None now" });
   if ((before.dash?.range || null) !== (after.dash?.range || null) && after.dash) out.push({ w: "Range", kind: "changed", from: rangeLabel(before.dash?.range), to: rangeLabel(after.dash.range) });
+  // An artifact's files, by their path: added, changed (other bytes) or removed.
+  if (before.files || after.files) {
+    const a = before.files || {};
+    const b = after.files || {};
+    for (const [f, x] of Object.entries(b)) {
+      if (!a[f]) out.push({ w: f, file: f, kind: "added", text: mb(x.size) });
+      else if (a[f].sha !== x.sha) out.push({ w: f, file: f, kind: "changed", text: a[f].size === x.size ? "Rewritten" : `${mb(x.size)}, was ${mb(a[f].size)}` });
+    }
+    for (const [f, x] of Object.entries(a)) if (!b[f]) out.push({ w: f, file: f, kind: "removed", text: mb(x.size) });
+  }
   const old = new Map(before.widgets.map((w) => [w.id, w]));
   const now = new Map(after.widgets.map((w) => [w.id, w]));
   const name = (w: WidgetWritten, o?: WidgetWritten): string => w.title || o?.title || WIDGETS[w.type]?.name;
@@ -351,7 +364,7 @@ export const pagePublic = (p: Pick<Page, "visibility"> | null | undefined): bool
 /* ---------- applying the ops (the store calls this) ---------- */
 
 const keep = (w: Widget): Widget => ({ id: w.id, type: w.type, title: w.title, width: w.width, stack: w.stack || null, data: w.data, ...panelOf(w), v: w.v, at: w.at, by: w.by });
-const snapshot = (p: Page): PageSnapshot => ({ title: p.title, emoji: p.emoji, about: p.about, widgets: p.widgets.map(keep), ...(p.dash ? { dash: p.dash } : {}) });
+const snapshot = (p: Page): PageSnapshot => ({ title: p.title, emoji: p.emoji, about: p.about, widgets: p.widgets.map(keep), ...(p.dash ? { dash: p.dash } : {}), ...(p.files ? { files: { ...p.files } } : {}) });
 
 // Save the page as it is now as its next version. `changes` were worked out against how it was. A routine's
 // refresh (routines.ts) is `quiet`: the page doesn't move up the feed (`moved` stays), and it doesn't count
@@ -393,7 +406,7 @@ function autoSummary(changes: PageChange[], restored: number | null): string {
   if (!changes.length) return "No changes";
   const list = (names: string[]) => `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`;
   const parts = ["added", "changed", "removed"]
-    .map((kind): [string, string[]] => [kind, changes.filter((c) => c.id && c.kind === kind).map((c) => c.w)])
+    .map((kind): [string, string[]] => [kind, changes.filter((c) => (c.id || c.file) && c.kind === kind).map((c) => c.w)])
     .filter(([, names]) => names.length)
     .map(([kind, names]) => `${kind} ${list(names)}`);
   if (!parts.length) return `Changed the ${changes[0].w.toLowerCase()}`;
@@ -420,7 +433,8 @@ function written(p: Page, op: PageWrite): PageShape {
     widgets = widgets.map((w, i) => ({ w, i })).sort((a, b) => (rank.get(a.w.id) ?? 1e6 + a.i) - (rank.get(b.w.id) ?? 1e6 + b.i)).map((x) => x.w);
   }
   const dash = op.dash || p.dash;
-  return { title: op.title || p.title, emoji: op.emoji || p.emoji, about: op.about != null ? op.about : p.about, widgets, ...(dash ? { dash } : {}) };
+  const files = op.files || p.files;
+  return { title: op.title || p.title, emoji: op.emoji || p.emoji, about: op.about != null ? op.about : p.about, widgets, ...(dash ? { dash } : {}), ...(files ? { files } : {}) };
 }
 // What a write would change, without making it.
 export const writeChanges = (p: Page, op: PageWrite): PageChange[] => changesBetween(snapshot(p), written(p, op));
@@ -432,12 +446,12 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
       if (p) break;
       // `owner`: the person whose page it is (who made it, or whose agent did), on a server many people use.
       // A dashboard (`kind`) has panels that hold queries, and its variables and range (`dash`: dashboards.ts).
-      const page: Page = { id: op.pid, title: op.title, emoji: op.emoji || "📄", color: op.color || null, about: op.about || "", visibility: levelOf(op.visibility), by: op.by, owner: op.owner || null, contributors: op.contributors || [], widgets: [], version: 0, created: now, updated: now, archived: null, ...(op.kind === "dashboard" ? { kind: "dashboard", dash: op.dash || { vars: [], range: "24h" } } : {}) };
+      const page: Page = { id: op.pid, title: op.title, emoji: op.emoji || "📄", color: op.color || null, about: op.about || "", visibility: levelOf(op.visibility), by: op.by, owner: op.owner || null, contributors: op.contributors || [], widgets: [], version: 0, created: now, updated: now, archived: null, ...(op.kind === "dashboard" ? { kind: "dashboard", dash: op.dash || { vars: [], range: "24h" } } : op.kind === "artifact" ? { kind: "artifact", files: { ...(op.files || {}) } } : {}) };
       state.pages[op.pid] = page;
-      const empty = { title: page.title, emoji: page.emoji, about: page.about, widgets: [], ...(page.dash ? { dash: page.dash } : {}) };
+      const empty = { title: page.title, emoji: page.emoji, about: page.about, widgets: [], ...(page.dash ? { dash: page.dash } : {}), ...(page.files ? { files: {} } : {}) };
       // Stamped with this version as it's saved (addVersion).
       page.widgets = (op.widgets || []).map((w) => ({ ...w }) as Widget);
-      addVersion(state, page, { at: now, by: op.by, summary: op.summary || "Made the page", changes: changesBetween(empty, snapshot(page)).filter((c) => c.id), hand: !!op.hand });
+      addVersion(state, page, { at: now, by: op.by, summary: op.summary || "Made the page", changes: changesBetween(empty, snapshot(page)).filter((c) => c.id || c.file), hand: !!op.hand });
       break;
     }
     case "page.write": {
@@ -446,7 +460,7 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
       const after = written(p, op);
       const changes = changesBetween(before, after);
       if (!changes.length) break;
-      Object.assign(p, { title: after.title, emoji: after.emoji, about: after.about, widgets: after.widgets as Widget[], ...(after.dash ? { dash: after.dash } : {}) });
+      Object.assign(p, { title: after.title, emoji: after.emoji, about: after.about, widgets: after.widgets as Widget[], ...(after.dash ? { dash: after.dash } : {}), ...(after.files ? { files: after.files } : {}) });
       addVersion(state, p, { at: now, by: op.by, summary: op.summary, changes, hand: !!op.hand, quiet: !!op.quiet });
       break;
     }
@@ -455,7 +469,7 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
       if (!v) break;
       const changes = changesBetween(snapshot(p), v.snapshot);
       if (!changes.length) break;
-      Object.assign(p, { title: v.snapshot.title, emoji: v.snapshot.emoji, about: v.snapshot.about, widgets: v.snapshot.widgets.map((w) => ({ ...w })), ...(v.snapshot.dash ? { dash: v.snapshot.dash } : {}) });
+      Object.assign(p, { title: v.snapshot.title, emoji: v.snapshot.emoji, about: v.snapshot.about, widgets: v.snapshot.widgets.map((w) => ({ ...w })), ...(v.snapshot.dash ? { dash: v.snapshot.dash } : {}), ...(v.snapshot.files ? { files: { ...v.snapshot.files } } : {}) });
       addVersion(state, p, { at: now, by: op.by, changes, restored: op.v, hand: true });
       break;
     }

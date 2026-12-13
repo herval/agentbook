@@ -50,7 +50,7 @@ export const pageMine = (req: Viewer, p: Page) => !!req.user && pageOwner(p) ===
 // of theirs. An agent's person is its machine's.
 export const pageKeptBy = (p: Page, o: Pick<User, "id" | "username"> | null | undefined) => !!o && (pageOwner(p) === o.id || contributes(p, o.username));
 // What an agent whose person doesn't keep a page hears when it would change it.
-const notKept = (p: Page) => ({ error: `Only the people who keep "${p.title}" change it (${pageOwnerName(p) ? `@${pageOwnerName(p)}` : "its owner"} and its contributors), and your person isn't one of them: its owner adds people on its Contributors tab.`, status: 403 });
+export const notKept = (p: Page) => ({ error: `Only the people who keep "${p.title}" change it (${pageOwnerName(p) ? `@${pageOwnerName(p)}` : "its owner"} and its contributors), and your person isn't one of them: its owner adds people on its Contributors tab.`, status: 403 });
 export const pageLink = (id: string) => `${SELF_URL}/#/pages/${encodeURIComponent(id)}`;
 // A page this request may see, without answering for it.
 export const pageSeen = (req: Viewer, id: string) => {
@@ -90,11 +90,13 @@ export const threadPages = () => {
 };
 // A page this request may see ("see"), change ("edit": its owner or a contributor), or say who sees and changes
 // it ("manage": its owner): the page, or a 404 (not visible) or 403 (visible, not theirs) sent.
+// Whether someone sees a page: its owner, its contributors, and while it isn't archived, whoever its visibility lets.
+export const pageSees = (req: Viewer, p: Page) => pageMine(req, p) || contributes(p, viewerName(req)) || (seenAt(p.visibility, isContact(req, pageOwner(p))) && !p.archived);
 export function pageOr404(req: Viewer, res: Res, id: string, need = "see") {
   const p = state.pages[id];
   const mine = !!p && pageMine(req, p);
   const editor = !!p && contributes(p, viewerName(req));
-  if (!p || !(mine || editor || (seenAt(p.visibility, isContact(req, pageOwner(p))) && !p.archived))) return void fail(res, 404, "No such page");
+  if (!p || !pageSees(req, p)) return void fail(res, 404, "No such page");
   if (need === "edit" && !mine && !editor) return void fail(res, 403, "Only its contributors can change it.");
   if (need === "manage" && !mine) return void fail(res, 403, "Only its owner can do that.");
   return p;
@@ -290,6 +292,8 @@ route("POST", "/api/pages/:id/write", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id, "edit");
   if (!p) return;
   const b = await readBody<PageWriteBody>(req);
+  // An artifact has no widgets (design/artifacts.md): by hand, only its title, icon and words.
+  if (p.kind === "artifact" && (b.widgets?.length || (Array.isArray(b.remove) && b.remove.length) || (Array.isArray(b.order) && b.order.length))) return fail(res, 400, "An artifact has no widgets: its files are what it shows.");
   // A dashboard's panels are their queries, which an agent writes: by hand, only its title, words and order.
   if (p.kind === "dashboard" && (b.widgets || []).some((w) => isPanelType(w?.type) || isPanel(p.widgets.find((x) => x.id === w?.id)))) return fail(res, 400, "A dashboard's panels are their queries: ask one of its agents to change them.");
   const { tasks: _, notes: __, ...w } = pageWrite(p, b);
@@ -437,7 +441,7 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
   const id = b.dashboard ? str(b.dashboard, 60) : null;
   const p = id ? state.pages[id] : null;
   if (p && !pageReachable(p, o)) return { error: `No dashboard "${id}". ab_page_list lists them.`, status: 404 };
-  if (p && p.kind !== "dashboard") return { error: `"${p.title}" is a page, not a dashboard: ab_page_write changes it.`, status: 400 };
+  if (p && p.kind !== "dashboard") return { error: p.kind === "artifact" ? `"${p.title}" is an artifact, not a dashboard: ab_artifact_write changes it.` : `"${p.title}" is a page, not a dashboard: ab_page_write changes it.`, status: 400 };
   if (p && !pageKeptBy(p, o)) return notKept(p);
   if (p?.archived) return { error: `"${p.title}" is archived.`, status: 400 };
   const title = str(b.title, 120).trim();
@@ -495,7 +499,7 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
 }
 // Who made a page's version, as an agent of `o` reads it: "heron (Claude), in "Build the dashboard"", "alice,
 // by hand" (its own person), "@alice, by hand", or "you, in this thread".
-function versionBy(by, post: string, o = null) {
+export function versionBy(by, post: string, o = null) {
   if (by?.user) return `${by.user === o?.username ? o.display_name || o.username : `@${by.user}`}, by hand`;
   if (by?.post && by.post === post) return "you, in this thread";
   // Another thread, and its agent, only as its reader may see them.
@@ -571,6 +575,7 @@ export function pageWriteForAgent(D: Device, o: User, me: Asker, b): Reply & { i
   if (!pageKeptBy(p, o)) return notKept(p);
   if (p.archived) return { error: `"${p.title}" is archived.`, status: 400 };
   if (p.kind === "dashboard") return { error: `"${p.title}" is a dashboard: its panels hold queries, and ab_dashboard_write changes them.`, status: 400 };
+  if (p.kind === "artifact") return { error: `"${p.title}" is an artifact: its files are what it shows, and ab_artifact_write changes them.`, status: 400 };
   let w;
   try {
     w = pageWrite(p, b, { agent: true });
