@@ -22,6 +22,7 @@ import { peekOf } from "./Bubble.tsx";
 import { fileData, isPicFile, openOnClick } from "./FileChip.tsx";
 import { linked } from "./Plain.tsx";
 import { Attachment } from "./Results.tsx";
+import { foldLabel, splitReply } from "./reply-split.ts";
 import { planReplyChoices } from "./reply-choices.ts";
 import { AheadLine, CardsBlock, ChoicesBar, CompareBlock, DraftCard, GoBtn, HandoverCard, SlotsBlock, whenText } from "./reply-made.tsx";
 import type { ReplyCx } from "./reply-made.tsx";
@@ -406,12 +407,12 @@ export function verdictPin(msgs: Message[]): { pin: ReactNode; pinOf: string } |
   };
 }
 
-// A reply with its turn's shape: text first. Its verdict, a chip and a line; then the reply as written (a long one: its
-// first paragraph, the rest under "The rest, 120 words"); then only what text can't do: what it made for you (pictures,
-// cards, times, drafts, a chart, a diagram, with their buttons when `act`: it's the thread's latest and it takes a
-// message), what the turn made as chips from the thread's own data, the to-dos it left you with their answers, the path
-// it took and what it read for you, and the checks, last and small. A gist from an older plugin isn't drawn: the text
-// is there.
+// A reply with its turn's shape: text first. Its verdict, a chip and a line; then the reply as written (a long one: up
+// to its agent's `---` or about 150 words, the rest under "More on Quota, Tests · 90 words"); then only what text can't
+// do: what it made for you (pictures, cards, times, drafts, a chart, a diagram, with their buttons when `act`: it's the
+// thread's latest and it takes a message), what the turn made as chips from the thread's own data, the to-dos it left
+// you with their answers, the path it took and what it read for you, and the checks, last and small. A gist from an
+// older plugin isn't drawn: the text is there.
 // On a card (`card`) its text isn't folded in it: the card's conversation folds as a whole, to its newest (Fold).
 // `pics`: the pictures its agent sent in its turn (msg-pics.ts), under its words, first of what its turn made.
 export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }: { m: Message; s: Thread; text: string; runs: MdRun | null; act: boolean; card?: boolean; pics?: ReactNode }) {
@@ -435,12 +436,11 @@ export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }:
     if (!marks) return;
     for (const el of document.querySelectorAll<HTMLElement>(`.${mc}`)) lightMarks(el, marks);
   });
+  // Where it folds, if it does (reply-split.ts): at its agent's `---`, or past 220 words, never what the rest leans on.
+  const sp = card ? null : splitReply(text);
+  const lead = sp?.lead || "";
+  const more = sp?.more || "";
   // Where its code blocks run: the first part's from its first block, the rest's from the blocks before it.
-  const words = (text.match(/[\p{L}\p{N}]+/gu) || []).length;
-  const long = !card && !!text && (v ? words > 120 : linesOf(text) > 16);
-  const cut = long && v ? text.search(/\n\s*\n/) : -1;
-  const lead = long && cut > 0 ? text.slice(0, cut) : "";
-  const more = long ? (cut > 0 ? text.slice(cut).trim() : text) : "";
   const leadRun = useMemo(() => runs && { ...runs, first: 0 }, [runs?.post, runs?.mid, runs?.play]);
   const moreRun = useMemo(() => runs && { ...runs, first: codeBlockCount(lead) }, [runs?.post, runs?.mid, runs?.play, lead]);
   const head = v ? (
@@ -495,7 +495,7 @@ export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }:
   const first = head ? "" : " is-first";
   // The reply as written, drawn: keyed by its text and its marks, so marks lit in it are never left on other words.
   const drawn = (part: string, run: MdRun | null, cls: string) => <Markdown key={`${part}\n${marksKey}`} text={part} peek={peekOf(s)} pics={postPics(s)} from={s.id} run={run} className={`md md-rest${cls}${mc ? ` ${mc}` : ""}`} />;
-  if (!long)
+  if (!sp)
     return (
       <>
         {head}
@@ -503,15 +503,14 @@ export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }:
         {after}
       </>
     );
-  // Long: its first paragraph open, the rest folded; what it made stays in view under it.
-  const moreWords = (more.match(/[\p{L}\p{N}]+/gu) || []).length;
+  // Long: what it leans on open, its details folded under what they're about; what it made stays in view under it.
   return (
     <>
       {head}
-      {lead && drawn(lead, leadRun, first)}
-      {open && drawn(more, moreRun, lead ? "" : first)}
+      {drawn(lead, leadRun, first)}
+      {open && drawn(more, moreRun, "")}
       <button className={`md-fold${open ? " is-open" : ""}`} type="button" aria-expanded={open} onClick={() => toggleMsgOpen(m.id)}>
-        {open ? "See less" : `${lead ? "The rest" : "Show all"}, ${plural(moreWords, "word")}`}
+        {open ? "See less" : foldLabel(sp)}
         <Icon name="down" />
       </button>
       {after}

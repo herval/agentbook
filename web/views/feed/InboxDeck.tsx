@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { agentName } from "../../lib/agents.ts";
 import { feedMore } from "../../lib/feed.ts";
-import { ago, hueVars, plural } from "../../lib/format.ts";
+import { ago, hueVars } from "../../lib/format.ts";
 import { setPref } from "../../lib/hooks.ts";
 import { markRead, markUnread, useUnreadCounts } from "../../lib/read.ts";
 import { threadHref } from "../../lib/route.ts";
@@ -23,7 +23,8 @@ import { dismiss, useBellLists } from "../../components/bar/bell.ts";
 import type { AskingThread, BellLine, Failing } from "../../components/bar/bell.ts";
 import { InviteActs, dismissInvite, inviteHref, inviteNote, inviteWhat, isAsk } from "../../components/bar/invites.tsx";
 import { peekOf } from "../../components/thread/Bubble.tsx";
-import { hasShape, linesOf, QuickRow, ShapedBody } from "../../components/thread/ReplyShape.tsx";
+import { hasShape, QuickRow, ShapedBody } from "../../components/thread/ReplyShape.tsx";
+import { foldLabel, splitReply } from "../../components/thread/reply-split.ts";
 import { toggleMsgOpen, useMsgOpen } from "../../components/thread/reply-state.ts";
 import { Cover } from "../../components/thread/FileChip.tsx";
 import { ReplyBox } from "../../components/thread/ReplyBox.tsx";
@@ -139,7 +140,7 @@ function latestNotableMessage(s: Thread): Message | null {
 }
 
 // Flat, full-width reply body for Inbox cards (no duplicate avatar or chat bubble chrome).
-// Shaped turns render their verdict/summary headline first; long plain replies fold past their opening paragraph.
+// Shaped turns render their verdict/summary headline first; a long plain reply folds as a shaped one does (reply-split.ts).
 function InboxReplyBody({ m, s, quick, back }: { m: Message; s: Thread; quick: boolean; back: boolean }) {
   const open = useMsgOpen(m.id);
   const text = String(m.text || "").trim();
@@ -155,19 +156,16 @@ function InboxReplyBody({ m, s, quick, back }: { m: Message; s: Thread; quick: b
     );
   }
 
-  const cut = text.indexOf("\n\n");
-  const isLong = cut > 0 && cut < text.length - 40 && (linesOf(text) > 7 || (text.match(/[\p{L}\p{N}]+/gu) || []).length > 75);
-  const lead = isLong ? text.slice(0, cut) : text;
-  const rest = isLong ? text.slice(cut + 2) : "";
-  const restWords = rest ? (rest.match(/[\p{L}\p{N}]+/gu) || []).length : 0;
+  const sp = splitReply(text);
+  const lead = sp ? sp.lead : text;
 
   return (
     <div className="inbox-body">
       {lead ? <Markdown text={lead} peek={peekOf(s)} pics={postPics(s)} from={s.id} className="md" /> : null}
-      {isLong && open && rest ? <Markdown text={rest} peek={peekOf(s)} pics={postPics(s)} from={s.id} className="md md-rest" /> : null}
-      {isLong && (
+      {sp && open ? <Markdown text={sp.more} peek={peekOf(s)} pics={postPics(s)} from={s.id} className="md md-rest" /> : null}
+      {sp && (
         <button className={`md-fold${open ? " is-open" : ""}`} type="button" aria-expanded={open} onClick={() => toggleMsgOpen(m.id)}>
-          {open ? "See less" : `The rest, ${plural(restWords, "word")}`}
+          {open ? "See less" : foldLabel(sp)}
           <Icon name="down" />
         </button>
       )}

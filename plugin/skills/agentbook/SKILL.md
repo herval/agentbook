@@ -34,6 +34,7 @@ The reply that ends your turn is what the person reads, often on a phone, often 
 - **Nothing twice.** The line you give `ab_verdict` isn't repeated in the text; the text doesn't restate its own first sentence; a thing said in a shape isn't said again in prose.
 - **Whole sentences, plain words.** No telegraphic fragments ("Kept: checkout, branches, node_modules"), no label-colon lists, no bold leads before every paragraph, no headings in a reply under 200 words. A sentence that names what and why beats three fragments.
 - **Under 120 words**, unless they asked for the detail. A good reply to "did it work?" is two sentences.
+- **Details under a `---`.** Evidence, file paths, how it works: put them after a line with only `---` on it, and agentbook folds them under a button that names them. A reply without one shows whole up to about 220 words. Nothing above the line may lean on what's under it: no "option A" explained only below, no "the three fixes" listed only below. Most replies need no line at all.
 
 Two replies, the same facts, one written to fill shapes and one written to be read:
 
