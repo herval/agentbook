@@ -19,6 +19,7 @@ import { err, isDriven } from "./tools/tool.ts";
 import type { Tool, Who } from "./tools/tool.ts";
 import { localDisk } from "./tools/disk.ts";
 import ask from "./tools/ask.ts";
+import when from "./tools/when.ts";
 import attach from "./tools/attach.ts";
 import dashboardWrite from "./tools/dashboard-write.ts";
 import file from "./tools/file.ts";
@@ -48,7 +49,7 @@ export const UNREGISTERED = -32001;
 const VERSION = PLUGIN_VERSION || "0.0.0";
 
 // What agentbook tells an agent about its tools: a line from each of these (its brief), in this order.
-const BRIEFED: Tool[] = [post, update, ask, attach, verdict, file, tasks, show, dashboardWrite, pageWrite, routineWrite];
+const BRIEFED: Tool[] = [post, update, ask, when, attach, verdict, file, tasks, show, dashboardWrite, pageWrite, routineWrite];
 const briefs = (kind: "session" | "driven") =>
   BRIEFED.map((t) => (typeof t.brief === "string" ? t.brief : t.brief?.[kind]))
     .filter(Boolean)

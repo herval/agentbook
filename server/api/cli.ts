@@ -42,6 +42,7 @@ import { noteCommentForAgent, noteLink, noteReadForAgent, noteSeenBy, noteSugges
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
 import { blobOk, groupAsk, groupBlobOf, groupFacts } from "./groups.ts";
 import { guestFacts, handoverAgentFor, handoverAgents, threadPingFor, threadReadFor } from "./guests.ts";
+import { whenFor } from "./hooks.ts";
 import { searchThreadsFor } from "./thread-search.ts";
 import { groupAddFor, groupNamed, threadArchiveFor } from "./agent-threads.ts";
 import { aLine, putIn, shipFacts, taskLink, taskOpen, taskPostsOf } from "./task-ship.ts";
@@ -529,6 +530,9 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return threadReadFor(D, o, me, b);
     case "thread/ping":
       return threadPingFor(D, o, me, b);
+    // ab_when: what a thread waits for, found (hooks.ts).
+    case "thread/when":
+      return whenFor(D, o, me, b);
     // A handover it drafts (ab_draft kind "handover"): the agent of its person's it names, by its id, for the page's
     // button to start.
     case "handover/agent": {

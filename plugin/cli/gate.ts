@@ -33,6 +33,8 @@ import path from "node:path";
 import { checkCommand, COMMANDS, READS } from "../shared/protocol.ts";
 import { needsSignature, SIGNED_KINDS } from "../shared/signed.ts";
 import { PING_MAX_HOPS, PING_MAX_HOPS_LIMIT, pingHeader } from "../shared/guests.ts";
+import { hookHeader } from "../shared/hooks.ts";
+import type { Hook } from "../shared/types.ts";
 import { unwatched } from "../shared/routines.ts";
 import { changeRefusal, fingerprint, hubsRefusal, isKey, okRefusal, pinOf, SESSION_HOURS, signatureRefusal, vouchRefusal } from "./signatures.ts";
 import type { HubList } from "../shared/signed.ts";
@@ -130,6 +132,7 @@ export interface PostFolders {
 // What a routine's OK lets its run say, beyond what's signed (a prompt, a folder). `note` and `files` come off it.
 const OK_COVERS = { "post.start": ["lid", "agent", "prompt", "routine", "ok", "root", "page", "page_root", "model", "note", "files"], "post.deliver": ["post", "text", "routine", "ok", "note", "files"] };
 const PING_COVERS = ["post", "text", "ping", "queue"];
+const HOOK_COVERS = ["post", "text", "hook", "queue"];
 
 const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, "cli.update": true, "agent.create": true, "runtime.install": true, "runtime.update": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
 // How long after it's logged in a machine whose server is elsewhere takes its first keys from that server (keys.pin).
@@ -189,8 +192,11 @@ interface GateOpts {
   notify?: (c) => void;
   log?: (line: string) => void;
   hosted?: () => boolean;
+  // A hook a thread here made with ab_when, by its id (Session.when), and its taking: it fired, or its deadline passed.
+  hookOf?: (post: string, id: string) => Hook | null;
+  hookTaken?: (post: string, id: string, expired: boolean) => void;
 }
-export function createGate({ home, roots = () => [], readRoots = roots, postOf = async () => null, report = () => {}, notify = () => {}, log = () => {}, hosted = () => false }: GateOpts) {
+export function createGate({ home, roots = () => [], readRoots = roots, postOf = async () => null, report = () => {}, notify = () => {}, log = () => {}, hosted = () => false, hookOf = () => null, hookTaken = () => {} }: GateOpts) {
   const dir = path.join(home, "cli");
   const file = path.join(dir, "gate.json");
   const auditFile = path.join(dir, "audit.jsonl");
@@ -303,6 +309,35 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     a.queue = true;
     a.ping = { ...a.ping, hop: counter.count, max_hops: maxHops };
     a.text = `${pingHeader(a.ping, post, maxHops)}\n\n${body}`;
+    return null;
+  }
+
+  // Why a hook's wake (post.deliver with `hook`, from the server's hooks.ts) doesn't go in, or null. It wakes a thread
+  // only with a hook that thread made here (ab_when), and only once: taking it ends the hook. It counts with the peer
+  // pings since the thread's person last wrote, so two threads waiting on each other stop there. It carries words and
+  // nothing else, and goes in under a header of this machine's, made of the hook as the thread made it.
+  function hookRefusal(c) {
+    const a = c.args || {};
+    const beyond = Object.keys(a).filter((k) => !HOOK_COVERS.includes(k));
+    if (beyond.length) return `a hook's wake doesn't carry ${beyond.join(", ")}`;
+    const post = String(a.post || "");
+    const id = String(a.hook?.id || "");
+    const hook = id ? hookOf(post, id) : null;
+    if (!hook) return "that thread has no such hook here: it fired already, was stopped, or was never made";
+    const body = String(a.text || "").trim();
+    if (!body) return "a hook's wake needs text";
+    let counter = pingHops.get(post);
+    if (!counter) {
+      counter = { count: 0, seen: new Set() };
+      pingHops.set(post, counter);
+    }
+    if (counter.count >= PING_MAX_HOPS) return `reached this machine's limit of ${PING_MAX_HOPS} wakes from other agents (peer pings and hooks) until the owner writes in the thread`;
+    counter.count += 1;
+    const expired = a.hook.expired === true;
+    hookTaken(post, id, expired);
+    a.queue = true;
+    a.hook = { id, ...(expired ? { expired: true } : {}) };
+    a.text = `${hookHeader(hook, { expired, hop: counter.count, max: PING_MAX_HOPS })}\n\n${body.slice(0, 8000)}`;
     return null;
   }
 
@@ -563,6 +598,10 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       const why = pingRefusal(c);
       if (why) return refuse(why);
     }
+    if (c.kind === "post.deliver" && c.args?.hook) {
+      const why = c.args?.ping ? "a wake is a peer ping or a hook's, not both" : hookRefusal(c);
+      if (why) return refuse(why);
+    }
     // Its keys are its own page's to say.
     // Another page of yours says only what's become of its own keys here: some taken off there (`forget`, which only
     // takes away), or a change of them signed by one this machine takes for that page.
@@ -658,7 +697,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       audit(c, "approved");
     }
     // A verified human post.deliver resets this post's local peer-ping hop budget.
-    if (c.kind === "post.deliver" && !c.args?.ping && !c.args?.routine && typeof c.args?.post === "string") pingHops.delete(c.args.post);
+    if (c.kind === "post.deliver" && !c.args?.ping && !c.args?.hook && !c.args?.routine && typeof c.args?.post === "string") pingHops.delete(c.args.post);
     if (COMMANDS[c.kind]) audit(c, "ran");
     return null;
   }

@@ -646,15 +646,18 @@ export function carry<T extends Carried>(before: Carried | null | undefined, aft
 export interface PrLine {
   kind: PrLineKind;
   text: string;
+  // What happened, as a hook waiting on it names it (plugin/shared/hooks.ts): null for what no hook waits for.
+  what?: PrWhat | null;
 }
+export type PrWhat = "merged" | "closed" | "checks_failed" | "checks_pass" | "approved" | "changes_requested" | "conflicts" | "commented";
 export function prChanges(a: Partial<PrCard> | null | undefined, b: Partial<PrCard> | null | undefined): PrLine[] {
   if (!a || !b) return [];
   const n = `#${b.number}`;
   const lines: PrLine[] = [];
-  const line = (kind: PrLineKind, text: string) => lines.push({ kind, text });
+  const line = (kind: PrLineKind, text: string, what: PrWhat | null = null) => lines.push({ kind, text, what });
   if (a.state !== b.state) {
-    if (b.state === "merged") return [{ kind: "merged", text: `${b.merged_by && b.merged_by !== b.author ? `@${b.merged_by} merged` : "Merged"} ${n} into \`${b.base}\`` }];
-    if (b.state === "closed") return [{ kind: "closed", text: `${n} was closed without merging` }];
+    if (b.state === "merged") return [{ kind: "merged", text: `${b.merged_by && b.merged_by !== b.author ? `@${b.merged_by} merged` : "Merged"} ${n} into \`${b.base}\``, what: "merged" }];
+    if (b.state === "closed") return [{ kind: "closed", text: `${n} was closed without merging`, what: "closed" }];
     if (a.state === "merged" || a.state === "closed") line("note", `${n} was reopened`);
     else if (b.state === "open") line("note", `${n} is ready for review`);
     else if (b.state === "draft") line("note", `${n} is a draft again`);
@@ -662,19 +665,19 @@ export function prChanges(a: Partial<PrCard> | null | undefined, b: Partial<PrCa
   if (b.state !== "open" && b.state !== "draft") return lines;
   if (!a.red && b.red) {
     const names = b.failing?.length ? `: ${b.failing.slice(0, 3).map((x) => `\`${x}\``).join(", ")}${b.failing.length > 3 ? ` and ${b.failing.length - 3} more` : ""}` : "";
-    line("fail", `${b.checks?.fail === 1 ? "A check" : `${b.checks?.fail || "Some"} checks`} failed on ${n}${names}`);
-  } else if (a.red && !b.red && b.checks?.pass) line("good", `Checks pass on ${n} again`);
+    line("fail", `${b.checks?.fail === 1 ? "A check" : `${b.checks?.fail || "Some"} checks`} failed on ${n}${names}`, "checks_failed");
+  } else if (a.red && !b.red && b.checks?.pass) line("good", `Checks pass on ${n} again`, "checks_pass");
   if (a.review !== b.review) {
-    if (b.review === "changes") line("fail", `${b.reviewer ? `@${b.reviewer}` : "A reviewer"} asked for changes on ${n}${b.threads ? `: ${b.threads === 1 ? "1 thread" : `${b.threads} threads`}` : ""}`);
-    else if (b.review === "approved") line("good", b.reviewer ? `@${b.reviewer} approved ${n}` : `${n} was approved`);
+    if (b.review === "changes") line("fail", `${b.reviewer ? `@${b.reviewer}` : "A reviewer"} asked for changes on ${n}${b.threads ? `: ${b.threads === 1 ? "1 thread" : `${b.threads} threads`}` : ""}`, "changes_requested");
+    else if (b.review === "approved") line("good", b.reviewer ? `@${b.reviewer} approved ${n}` : `${n} was approved`, "approved");
   }
-  if (a.mergeable !== "conflicts" && b.mergeable === "conflicts") line("fail", `${n} conflicts with \`${b.base}\` now`);
+  if (a.mergeable !== "conflicts" && b.mergeable === "conflicts") line("fail", `${n} conflicts with \`${b.base}\` now`, "conflicts");
   else if (a.mergeable === "conflicts" && b.mergeable === "yes") line("good", `${n} doesn't conflict with \`${b.base}\` anymore`);
   // Who said something new: comments and reviews since the last read, by anyone but the reading account. A review that
   // decided something already has its line.
   const last = (a.said || []).at(-1)?.at || "";
   const decided = lines.some((l) => /asked for changes|approved/.test(l.text)) ? b.reviewer : null;
   const fresh = [...new Set((b.said || []).filter((x) => x.at > last).map((x) => x.who))].filter((x) => x !== decided);
-  if (fresh.length) line("note", `${fresh.slice(0, 2).map((x) => `@${x}`).join(" and ")}${fresh.length > 2 ? ` and ${fresh.length - 2} more` : ""} commented on ${n}`);
+  if (fresh.length) line("note", `${fresh.slice(0, 2).map((x) => `@${x}`).join(" and ")}${fresh.length > 2 ? ` and ${fresh.length - 2} more` : ""} commented on ${n}`, "commented");
   return lines;
 }

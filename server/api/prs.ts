@@ -2,6 +2,7 @@
 // they stand.
 
 import { NO_TOKEN as NO_GITHUB, asWho, carry, githubRepo, listPulls, prChanges, prOfUrl, prUrl, pullNumbers, readLinked } from "../integrations/pulls.ts";
+import type { PrCardRead } from "../integrations/pulls.ts";
 import { appConfig, installations, linksOf } from "../integrations/github-app.ts";
 import type { Device } from "../relay.ts";
 import type { Session, Workspace } from "../../plugin/shared/types.ts";
@@ -11,6 +12,7 @@ import { primaryHere } from "../core/machines.ts";
 import { isSpokePage } from "../core/commands.ts";
 import { connectors, live, pushLive } from "../core/services.ts";
 import { shipPrChanged, shipPrDue, ships } from "./task-ship.ts";
+import { hookCard, hookPrRead, hookPrs } from "./hooks.ts";
 
 
 // How agentbook reads GitHub for a person: as them, with the token of their GitHub connector (Connectors), and
@@ -191,6 +193,18 @@ export function watchPrs() {
     const heads = of(repo).heads;
     (heads.get(b) || heads.set(b, []).get(b)).push(p);
   }
+  // A pull request a thread waits for with ab_when is read for it too, whether or not a thread of theirs links it
+  // (hooks.ts): until it's merged or closed, as often as an open one of a thread's.
+  for (const { uid, url } of hookPrs()) {
+    const pr = prOfUrl(url);
+    if (!pr || !ghFor(uid)) continue;
+    const card = hookCard(uid, url);
+    const last = prReads.get(prKey(uid, pr.repo, pr.number)) || 0;
+    if (card?.state === "merged" || card?.state === "closed" || now - last <= (card ? PR_MS : Math.min(PR_MS, 30e3))) continue;
+    const due = byOwner.get(uid) || byOwner.set(uid, new Map()).get(uid);
+    const repo = `github.com/${pr.repo}`;
+    (due.get(repo) || due.set(repo, { numbers: new Set(), heads: new Map() }).get(repo)).numbers.add(pr.number);
+  }
   // A pull request put in a task is read for it too, whether or not a thread of theirs links it (task-ship.ts).
   for (const t of Object.values(state.tasks)) {
     if (!t.ship?.items?.length || !ships(t) || !ghFor(t.owner)) continue;
@@ -255,9 +269,30 @@ function prChanged(uid: string, url, card) {
     if (pr.gh && JSON.stringify(next) === JSON.stringify(pr.gh)) continue;
     // Where it stands goes to your other pages, read now, with the lines it makes there too (api/marks.ts).
     markAll(p, "post", { t: "session.pr", url: key, gh: next, read: new Date().toISOString() });
-    for (const l of prChanges(pr.gh, next)) p.D.store.commit({ t: "session.update", post: p.local, text: l.text, pr: { url: key, number: next.number, kind: l.kind } });
+    for (const l of prChanges(pr.gh, next)) p.D.store.commit({ t: "session.update", post: p.local, text: l.text, pr: { url: key, number: next.number, kind: l.kind, ...(l.what ? { what: l.what } : {}) } });
   }
   shipPrChanged(uid, url, card);
+  hookPrRead(uid, url, card);
 }
 setTimeout(watchPrs, 3000).unref();
 setInterval(watchPrs, Number(process.env.AGENTBOOK_PR_TICK_MS || 10e3)).unref();
+
+// A pull request read from GitHub now, as its person (ghFor), for ab_when naming one no thread of theirs has
+// (hooks.ts): where it stands, or why it can't be read.
+export async function readPrNow(uid: string, url: string): Promise<{ card: PrCardRead } | { error: string; status: number }> {
+  const pr = prOfUrl(url);
+  if (!pr) return { error: `${url} isn't a pull request on GitHub.`, status: 400 };
+  const gh = ghFor(uid);
+  if (!gh) return { error: "agentbook reads GitHub only with your person's GitHub connector, and they haven't connected one: they can on Connectors.", status: 409 };
+  try {
+    const r = await readLinked(`github.com/${pr.repo}`, { numbers: [pr.number] }, { host: "agentbook", token: gh.token });
+    prReads.set(prKey(uid, pr.repo, pr.number), Date.now());
+    const card = r.pulls[pr.number];
+    return card ? { card } : { error: `GitHub has no pull request ${pr.repo}#${pr.number} that your person can see.`, status: 404 };
+  } catch (e) {
+    return { error: `GitHub couldn't be read for ${pr.repo}#${pr.number}: ${e.message}`, status: 502 };
+  }
+}
+// The repo on GitHub a thread's folder is a checkout of ("owner/name"), or null: what a pull request named by its
+// number alone is in.
+export const repoOfThread = (D: Device, s: Session): string | null => githubRepo(repoOfPost(D, s))?.slug || null;

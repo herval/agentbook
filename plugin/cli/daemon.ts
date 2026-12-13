@@ -99,7 +99,8 @@ import { createDetached } from "./detached.ts";
 import { createFileKeep } from "./file-keep.ts";
 import type { stayUp } from "./crash.ts";
 import type { Worker } from "./workers.ts";
-import type { FileRecord, Launch, Loop, Message, OutboxEntry, OutboxEvent, PostPr, Question, Session, SubRef } from "../shared/types.ts";
+import type { FileRecord, Hook, Launch, Loop, Message, OutboxEntry, OutboxEvent, PostPr, Question, Session, SubRef } from "../shared/types.ts";
+import { HOOKS_MAX, waitingFor } from "../shared/hooks.ts";
 import type { Logged, Op, OpKind, OpOf } from "../shared/ops.ts";
 import { CODE_ROOT } from "../shared/bundle.ts";
 
@@ -1029,9 +1030,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // A question its agent asked you, not an OK a routine asks on its thread (server/api/routines.ts), which it doesn't wait on.
   const asking = (q: Question) => !q.answered && q.kind !== "permission" && !q.hook && !q.routine;
   // What holds a queued message: a question asked after you wrote it, which you may want to answer first. One asked
-  // before it, your reply sets aside as it goes in. A routine's run, a ping or a slash command isn't a reply: any
-  // question holds it.
-  const reply = (m: Message) => m.from === "human" && !m.routine && !m.ping && !m.command;
+  // before it, your reply sets aside as it goes in. A routine's run, a ping, a hook's wake or a slash command isn't a
+  // reply: any question holds it.
+  const reply = (m: Message) => m.from === "human" && !m.routine && !m.ping && !m.hook && !m.command;
   const holds = (post: string, m: Message) => state.questions.some((q) => q.post === post && asking(q) && (!reply(m) || Date.parse(q.asked) > Date.parse(m.at)));
   // Work it has going between its turns (a shell pushing or watching CI, a monitor, a subagent), which the page shows
   // as working: it hears back when that's done, in a turn of its own, and what you queue waits for that turn too. As
@@ -2707,6 +2708,35 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
     ok(res, r);
   });
+  // ab_when: what this thread waits for (plugin/shared/hooks.ts). The server finds what it names and says whether it's so
+  // already; the hook is then this thread's, here, where the gate takes a wake only with it (gate.ts). With `stop`, one
+  // of its hooks (or "all") ends; with nothing named, it lists them.
+  route("POST", "/api/procs/:proc/thread/when", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const b = await readBody(req);
+    const have = Object.values(state.sessions[post].when || {});
+    if (b.stop != null && b.stop !== "") {
+      const stop = String(b.stop).trim();
+      const gone = stop === "all" ? have : have.filter((h) => h.id === stop);
+      if (!gone.length) return fail(res, 404, have.length ? `No hook ${stop} on this thread. Its hooks: ${have.map((h) => h.id).join(", ")}.` : "This thread waits for nothing.");
+      for (const h of gone) commit({ t: "session.when", post, id: h.id, off: "stopped" });
+      return ok(res, { text: `Stopped ${gone.length === 1 ? `${gone[0].id}: ${waitingFor(gone[0])}` : `${gone.length} hooks`}.` });
+    }
+    const named = ["pr", "prs", "thread", "threads", "task", "tasks"].some((k) => b[k] != null && b[k] !== "" && !(Array.isArray(b[k]) && !b[k].length));
+    if (!named) return ok(res, { text: have.length ? `This thread waits for:\n${have.map((h) => `- ${h.id}: until ${waitingFor(h)} (by ${h.by.slice(0, 16).replace("T", " ")} UTC)`).join("\n")}` : "This thread waits for nothing.", hooks: have });
+    if (have.length >= HOOKS_MAX) return fail(res, 429, `This thread waits for ${HOOKS_MAX} things already, the most it may: stop one first (stop: its id).`);
+    const r = await ask("POST", "/thread/when", { post, agent: state.sessions[post].agent, ...b });
+    if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    if (r.now) return ok(res, { text: r.now });
+    const hook = r.hook as Hook;
+    if (!hook?.id) return fail(res, 502, "The server didn't say what it found.");
+    // The same thing waited for twice is one hook.
+    const same = have.find((h) => h.on === hook.on && h.until === hook.until && h.all === hook.all && h.subjects.map((x) => x.key).sort().join() === hook.subjects.map((x) => x.key).sort().join());
+    if (same) return ok(res, { text: `This thread waits for that already (${same.id}): until ${waitingFor(same)}.`, hook: same });
+    commit({ t: "session.when", post, hook });
+    ok(res, { text: `Waiting until ${waitingFor(hook)} (${hook.id}, by ${hook.by.slice(0, 16).replace("T", " ")} UTC). End your turn: this thread wakes when it happens, or when the deadline passes. ab_when({ stop: "${hook.id}" }) stops it.`, hook });
+  });
   // ab_search: threads its person may see. The server has them, with this machine off or not.
   route("GET", "/api/procs/:proc/search", async (req, res, { params, query }) => {
     const post = postOf(res, params.proc);
@@ -2845,6 +2875,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   };
   // Stop one of them: its processes end, its thread stays as it is. Its agent hears who stopped it before Claude Code
   // tells it the command ended, so it doesn't take it for a crash and start it again.
+  // One of what it waits for with ab_when, stopped by its person from the page (Side.tsx's Waits for).
+  commands["post.when_stop"] = async ({ post, id }) => {
+    if (!state.sessions[post]) return no(404, "No such thread");
+    if (!state.sessions[post].when?.[id]) return no(409, "It isn't waiting for that anymore.");
+    commit({ t: "session.when", post, id, off: "stopped" });
+    return {};
+  };
   commands["post.going_stop"] = async ({ post, id }, c) => {
     const s = state.sessions[post];
     if (!s) return no(404, "No such thread");
@@ -3398,7 +3435,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // aside; once it's done, it goes now ({ went: true }).
   // `command`: a slash command's name, when that's what you wrote (`text` is the command as typed), for a thread that
   // runs them from here; elsewhere it goes as words.
-  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, queue = false, command = null }, c = null, from = {}) => {
+  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, queue = false, command = null }, c = null, from = {}) => {
     let s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     // One whose process is gone without saying so has ended: your message resumes it, as it would an ended one.
@@ -3425,17 +3462,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const files = await fetchFiles(refs, post, undefined, from);
     if (!text && !files.length) return no(400, "Write something, or attach a file.");
     // An ended thread its runtime resumes (Claude Code's) resumes with your message. Another picks it up by itself.
-    if (s.state === "done" && rtOf(s)?.resume && !resuming(s)) return resume(s, text, files, command ? null : note, routine, command, ping);
+    if (s.state === "done" && rtOf(s)?.resume && !resuming(s)) return resume(s, text, files, command ? null : note, routine, command, ping, hook);
     // A command waits for the turn to end whichever way it was sent, where its runtime's never go into a turn that's
     // running (Claude Code's and Codex's; OpenClaw queues one itself).
     const between = command && rtOf(s)?.info.caps.commands === "wait";
     const waits = ((queue || between) && s.busy && !s.cloud) || (queue && goingNow(s));
-    if (!routine && !ping && !waits) setAside(post, { asks: !command });
+    if (!routine && !ping && !hook && !waits) setAside(post, { asks: !command });
     // Queued while its agent waits in ab_ask for your answer: the wait ends now, with word that you replied instead, so
     // its turn can end and your reply go in, rather than after the wait runs out.
-    if (waits && !routine && !ping && !command) for (const q of state.questions) if (q.post === post && asking(q) && mcp.awaited(q.id)) commit({ t: "question.answer", qid: q.id, value: null, by: "comment" });
+    if (waits && !routine && !ping && !hook && !command) for (const q of state.questions) if (q.post === post && asking(q) && mcp.awaited(q.id)) commit({ t: "question.answer", qid: q.id, value: null, by: "comment" });
     // `note`: what the pages and widgets it names showed, which its agent gets with it (the thread keeps what you wrote).
-    commit({ t: "message.add", post, from: "human", via: ping ? "ping" : "dash", text, files, ...(note && !command && !ping ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}) });
+    commit({ t: "message.add", post, from: "human", via: ping ? "ping" : hook ? "hook" : "dash", text, files, ...(note && !command && !ping && !hook ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(hook ? { hook } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}) });
     if (waits) return { held: true };
     if (queue) return { went: true };
     // One idle with nothing to take it gets it as its runtime reaches it (Claude Code's in a terminal: a nudge).
@@ -4811,10 +4848,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
 
   // An ended thread taken up again with what you wrote, as its next prompt, by its runtime (Claude Code's: `claude
   // --resume … --bg`).
-  async function resume(s: Session, text, files, note = null, routine = null, command = null, ping = null) {
+  async function resume(s: Session, text, files, note = null, routine = null, command = null, ping = null, hook = null) {
     const rt = rtOf(s);
     if (!rt?.resume) return no(409, "This thread has ended, and agentbook can't resume it.");
-    return rt.resume(s, { text, files, note, routine, ping, command });
+    return rt.resume(s, { text, files, note, routine, ping, hook, command });
   }
 
   // An agent's routines and their runs: they're how it's set up, like its folders. Claude's are on claude.ai and
@@ -5050,6 +5087,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     notify: notifyHere,
     log,
     hosted,
+    // What its threads wait for with ab_when (hooks.ts): a wake goes in only with one of them, which it ends.
+    hookOf: (post, id) => state.sessions[post]?.when?.[id] || null,
+    hookTaken: (post, id, expired) => commit({ t: "session.when", post, id, off: expired ? "expired" : "fired" }),
   });
   // What its agents did before agentbook followed them, and bringing in as much as its person picks (history.ts):
   // the welcome card's.

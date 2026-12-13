@@ -6,7 +6,7 @@
 // can, absent when it can't. What every runtime's threads can do, for the server and the page too, is its entry in
 // plugin/shared/runtimes.ts. Types only, which Node strips: nothing here runs.
 
-import type { AnswerEvent, AnswerFile, FileEvent, FileRemote, Launch, McpServerSeen, OutboxEntry, PingRef, RoutineRef, OutboxEvent, PermissionEvent, Session, State } from "../../shared/types.ts";
+import type { AnswerEvent, AnswerFile, FileEvent, FileRemote, HookWake, Launch, McpServerSeen, OutboxEntry, PingRef, RoutineRef, OutboxEvent, PermissionEvent, Session, State } from "../../shared/types.ts";
 import type { Op, OpOf } from "../../shared/ops.ts";
 import type { Mode, RuntimeId, RuntimeInfo } from "../../shared/runtimes.ts";
 import type { Digest, Live, Summary } from "./kit/steps.ts";
@@ -455,6 +455,8 @@ export interface ResumeRequest {
   note?: string | null;
   routine?: RoutineRef | null;
   ping?: PingRef | null;
+  // A hook of the thread's own that woke it (ab_when, plugin/shared/hooks.ts).
+  hook?: HookWake | null;
   command?: string | null;
 }
 

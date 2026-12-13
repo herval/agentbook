@@ -288,6 +288,8 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       if (typeof op.pinned === "boolean") Object.assign(post, { pinned: op.pinned, pinned_at: op.pinned ? now : null });
       // `when`: when it was set, as another page did (server/api/marks.ts), so a message written after that brings it back.
       if (typeof op.archived === "boolean") Object.assign(post, { archived: op.archived, archived_at: op.archived ? op.when || now : null });
+      // Archived, it waits for nothing anymore (ab_when, hooks.ts): what it waited for ends with it.
+      if (op.archived === true) delete post.when;
       if (typeof op.hidden === "boolean") Object.assign(post, { hidden: op.hidden, hidden_at: op.hidden ? op.when || now : null });
       touch(post, now);
       break;
@@ -317,6 +319,18 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
     case "session.paged": {
       // The page its person put a post on by hand (or none: they took it off one), as its server says: it hears so.
       if (post) post.paged = { page: op.pid || null };
+      break;
+    }
+    case "session.when": {
+      // What it waits for with ab_when (hooks.ts): a hook made, kept until it fires, its deadline passes or it's
+      // stopped; then gone.
+      if (!post) break;
+      if (op.hook?.id) (post.when ||= {})[op.hook.id] = op.hook;
+      else if (op.id && post.when?.[op.id]) {
+        delete post.when[op.id];
+        if (!Object.keys(post.when).length) delete post.when;
+      }
+      touch(post, now);
       break;
     }
     case "session.visibility": {

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { agentName, drivenBy, inactiveAgent, kindCaps, pingFrom, postOwner, runtimeOfRow, threadName, typedIn } from "../../lib/agents.ts";
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
+import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
 import { post } from "../../lib/api.ts";
 import { waits } from "../../lib/agents.ts";
 import { ago, clock, hueVars } from "../../lib/format.ts";
@@ -307,6 +308,29 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
                 {isOpen ? "Show less" : "Show all"}
               </button>
             )}
+            <Undelivered m={m} s={t} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+  // A hook of its own that woke it (ab_when): what happened, as agentbook saw it, not anyone's words to it.
+  if (m.hook) {
+    const text = String(m.text || "").replace(HOOK_HEADER, "").trim();
+    return (
+      <div className={`cmt cmt-rt cmt-ping ${m.failed ? "is-failed" : ""}`} data-hook={m.hook.id}>
+        <span className="av av--sm av--rt">
+          <Icon name={m.hook.expired ? "clock" : "bell"} />
+        </span>
+        <div className="cmt-wide">
+          <div className="cmt-bub">
+            <b>
+              {m.hook.expired ? "What it waited for didn't happen in time" : "What it waited for happened"} <span className="via">ab_when</span>
+            </b>
+            <p className="plain">{plainParts(text, { from: s.id })}</p>
+          </div>
+          <div className="cmt-meta">
+            <span>{clock(m.at)}</span>
             <Undelivered m={m} s={t} />
           </div>
         </div>
