@@ -27,6 +27,40 @@ check(/stage must be one of idle, done/.test(shapeOf({ verdict: "done", line: "x
 const coerced = shapeOf({ verdict: "partly", line: "Half built", stage: "done" });
 check(coerced.shape.verdict.stage === "idle" && coerced.notes?.some((n) => /stage "done"/.test(n)), "stage done on a partly/needs_you/blocked verdict is coerced to idle with a note");
 check(/verdict must be one of/.test(shapeOf({ verdict: "great", line: "x" }).error) && /line is required/.test(shapeOf({ verdict: "done", line: " " }).error), "a verdict it doesn't know, or without a line, is turned away");
+
+// ---------- what agents wrote as prose: on the verdict (stands, calls, open), ab_move, ab_shape's kinds ----------
+{
+  const v = shapeOf({ verdict: "done", line: "Merged", stands: [{ stop: "Running", ok: false, note: "needs a restart", do: { label: "Restart", says: "Restart it" } }, { stop: "Live", ok: "true", ref: "v50", do: "Open it" }], calls: [{ what: "A title no playlist has", chose: "makes a new playlist", other: { label: "Refuse it instead" } }], open: [{ text: "Old posts still live", whose: "you", do: { label: "x" } }, { text: "A second channel on reconnect", whose: "me", do: { label: "Do it", says: "Fix the reconnect" } }] }).shape.verdict;
+  check(v.stands.length === 2 && v.stands[0].do.says === "Restart it" && v.stands[1].ok === true && v.stands[1].do.says === "Open it", "stands: each stop reached or not, with its button (says: its label when it doesn't say)");
+  check(v.calls[0].other.says === "Refuse it instead" && v.calls[0].chose === "makes a new playlist", "calls: what it chose, and the other way as a button");
+  check(!v.open[0].do && v.open[1].do.label === "Do it", "open: yours has no button (it's out of agentbook); its agent's has one");
+  check(Array.isArray(shapeOf({ verdict: "done", line: "x", stands: [] }).shape.verdict.stands), "stands: [] asks for git's stops alone");
+  check(/stands must be/.test(shapeOf({ verdict: "done", line: "x", stands: [{ ok: true }] }).error) && /calls must be/.test(shapeOf({ verdict: "done", line: "x", calls: [{ what: "x" }] }).error) && /open must be/.test(shapeOf({ verdict: "done", line: "x", open: [{ text: "x", whose: "them" }] }).error), "a stop without its name, a call without what it chose, or an open end without whose, is turned away");
+  check(!shapeOf({ stands: [{ stop: "x", ok: true }] }).shape?.verdict, "stands without a verdict aren't kept: they ride on it");
+
+  const mv = shapeOf({ move: { where: "In the Chrome tab", steps: ["Type the tax ID", { text: "Click Next", copy: " 12.345 ", link: "http://x.test" }], then: "I fill in the rest" } }).shape.move;
+  check(mv.steps.length === 2 && mv.steps[1].copy === "12.345" && !mv.steps[1].link && mv.done.label === "Done, go on", "move: its steps (a plain https link only), what it does after, and Done, go on unless it says");
+  check(/steps must be/.test(shapeOf({ move: { steps: [] } }).error), "a move without steps is turned away");
+
+  const fl = shapeOf({ flow: { title: "How a key gets out", steps: [{ who: "CLI", text: "asks" }, { text: "hub checks", state: "on" }, { text: "you approve", state: "if", note: "if marked" }, { text: "x", state: "great" }] } }).shape.flow;
+  check(fl.steps.length === 4 && fl.steps[1].state === "on" && fl.steps[2].note === "if marked" && !fl.steps[3].state, "flow: its steps, who does each, the one that matters lit; a state it doesn't know is dropped");
+  check(/2 steps or more/.test(shapeOf({ flow: { steps: [{ text: "one" }] } }).error), "a flow of one step is turned away");
+
+  const cs = shapeOf({ cases: { cases: [{ when: "Only on tower", then: "Stays", tone: "ok" }, { when: "On both", then: "Overwritten", tone: "bad" }], fixes: [{ label: "Keep newer", copy: "-u" }, { label: "no copy" }] } }).shape.cases;
+  check(cs.cases[1].tone === "bad" && cs.fixes.length === 1, "cases: good and bad, and what to type to change it");
+
+  const pt = shapeOf({ parts: { title: "The folder", unit: "GB", parts: [{ label: "Frames", value: "3.2" }, { label: "Source", value: 0.35, note: "in git" }] } }).shape.parts;
+  check(pt.parts[0].value === 3.2 && pt.unit === "GB", "parts: each a number in one unit");
+  check(/needs a title/.test(shapeOf({ parts: { parts: [{ label: "a", value: 1 }, { label: "b", value: 2 }] } }).error) && /value a number/.test(shapeOf({ parts: { title: "x", parts: [{ label: "a", value: -1 }, { label: "b", value: 2 }] } }).error) && /2 parts or more/.test(shapeOf({ parts: { title: "x", parts: [{ label: "a", value: 1 }] } }).error), "parts without a title, with a negative part, or of one part, is turned away");
+
+  const wd = shapeOf({ wording: { items: [{ label: "Cover", from: "OLD", to: "NEW" }, { to: "A new line" }], why: "It repeated the title", back: { label: "Switch it back", says: "Put the old cover back" } } }).shape.wording;
+  check(wd.items[0].from === "OLD" && !wd.items[1].from && wd.back.says === "Put the old cover back", "wording: old over new (or only new), why, and the way back");
+
+  const cl = shapeOf({ clip: { file: "/api/files/f_12", name: "narration.wav", cues: [{ at: 49.84, text: "Listen here" }, { at: "38.5", text: "The silence" }] } }).shape.clip;
+  check(cl.kind === "audio" && cl.cues[0].at === 38.5 && cl.cues[1].at === 49.8, "clip: on the thread by now, its kind by its name, its cues in order to a tenth of a second");
+  check(shapeOf({ clip: { file: "https://x.test/cut.mp4", cues: [{ at: 1, text: "x" }] } }).shape.clip.kind === "video", "clip: a video at an https address");
+  check(/a recording/.test(shapeOf({ clip: { file: "/api/files/f_1", name: "notes.pdf", cues: [{ at: 1, text: "x" }] } }).error) && /needs its file/.test(shapeOf({ clip: { file: "/tmp/a.wav", cues: [{ at: 1, text: "x" }] } }).error) && /needs cues/.test(shapeOf({ clip: { file: "/api/files/f_1", name: "a.wav", cues: [] } }).error), "a clip that isn't a recording, isn't on the thread yet, or has no cues, is turned away");
+}
 const c = shapeOf({ checks: [{ status: "failed", label: "Lint", detail: "2 errors, both on main too" }, { status: "not_checked", label: "Production data", detail: "" }, { status: "passed", label: "43 tests" }] }).shape;
 check(c.checks.length === 3 && c.checks[0].detail === "2 errors, both on main too" && !("detail" in c.checks[1]) && c.checks[2].status === "passed", "checks: each its status, label and detail, an empty detail left out, and one that passed kept from an older plugin");
 check(/status must be one of failed, not_checked/.test(shapeOf({ checks: [{ status: "ok", label: "x" }] }).error) && /needs a label/.test(shapeOf({ checks: [{ status: "not_checked" }] }).error) && /list/.test(shapeOf({ checks: [] }).error), "a check without a status it knows, or a label, or none at all, is turned away");

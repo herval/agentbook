@@ -23,7 +23,7 @@ const names: string[] = TOOLS.map((t) => t.name);
 check(new Set(names).size === names.length && names.every((n) => /^ab_[a-z_]+$/.test(n)), `${names.length} tools, each named ab_<something>, none twice`);
 check(TOOLS.every((t) => t.description.trim() && t.inputSchema?.type === "object"), "each says what it does and takes an object");
 const dir = path.join(root, "plugin/cli/tools");
-const files = fs.readdirSync(dir).filter((f) => f.endsWith(".ts") && !["tool.ts", "disk.ts", "shape.ts", "index.ts"].includes(f));
+const files = fs.readdirSync(dir).filter((f) => f.endsWith(".ts") && !["tool.ts", "disk.ts", "shaped.ts", "index.ts"].includes(f));
 const fileOf = (n: string) => `${n.slice(3).replace(/_/g, "-")}.ts`;
 check(files.length === TOOLS.length && names.every((n) => files.includes(fileOf(n))), "every tool is a file of its name in plugin/cli/tools, and every file there is on the list");
 check(TOOLS.filter((t) => t.brief).every((t) => [t.brief].flatMap((b) => (typeof b === "string" ? [b] : [b.session, b.driven])).every((line) => line === null || line.startsWith(t.name))), "a tool's line in the instructions starts with its name");

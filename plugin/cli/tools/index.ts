@@ -22,6 +22,8 @@ import highlight from "./highlight.ts";
 import compare from "./compare.ts";
 import diagram from "./diagram.ts";
 import chart from "./chart.ts";
+import move from "./move.ts";
+import shapeKinds from "./shape.ts";
 import reply from "./reply.ts";
 import inbox from "./inbox.ts";
 import pageList from "./page-list.ts";
@@ -75,6 +77,8 @@ export const TOOLS: Tool[] = [
   compare,
   diagram,
   chart,
+  move,
+  shapeKinds,
   reply,
   feedPost,
   feedRead,

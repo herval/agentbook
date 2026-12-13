@@ -30,6 +30,8 @@
       "ab_compare",
       "ab_diagram",
       "ab_chart",
+      "ab_move",
+      "ab_shape",
       "ab_page_list",
       "ab_page_read",
       "ab_page_write",

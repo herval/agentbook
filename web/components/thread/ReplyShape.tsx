@@ -24,6 +24,7 @@ import { linked } from "./Plain.tsx";
 import { Attachment } from "./Results.tsx";
 import { foldLabel, splitReply } from "./reply-split.ts";
 import { planReplyChoices } from "./reply-choices.ts";
+import { CallsBlock, CasesBlock, ClipBlock, FlowBlock, MoveBlock, OpenBlock, PartsBlock, StandsRail, WordingBlock } from "./reply-shapes.tsx";
 import { AheadLine, CardsBlock, ChoicesBar, CompareBlock, DraftCard, GoBtn, HandoverCard, SlotsBlock, whenText } from "./reply-made.tsx";
 import type { ReplyCx } from "./reply-made.tsx";
 import { markQuickSent, pickTodo, quickSentNow, toggleMsgOpen, toggleOpenKey, useMsgOpen, useQuickSent, useReply, useReplyPicks } from "./reply-state.ts";
@@ -409,9 +410,11 @@ export function verdictPin(msgs: Message[]): { pin: ReactNode; pinOf: string } |
 
 // A reply with its turn's shape: text first. Its verdict, a chip and a line; then the reply as written (a long one: up
 // to its agent's `---` or about 150 words, the rest under "More on Quota, Tests · 90 words"); then only what text can't
-// do: what it made for you (pictures, cards, times, drafts, a chart, a diagram, with their buttons when `act`: it's the
-// thread's latest and it takes a message), what the turn made as chips from the thread's own data, the to-dos it left
-// you with their answers, the path it took and what it read for you, and the checks, last and small. A gist from an
+// do: the steps only you can do (ab_move), what it made for you (pictures, cards, times, drafts; how something flows,
+// its cases, a whole in parts, wording that changed, a clip with cues; a chart, a diagram; with their buttons when
+// `act`: it's the thread's latest and it takes a message), how far the work got, what the turn made as chips from the
+// thread's own data, the calls it made and what's still open, the to-dos it left you with their answers, the path it
+// took and what it read for you, and the checks, last and small. A gist from an
 // older plugin isn't drawn: the text is there.
 // On a card (`card`) its text isn't folded in it: the card's conversation folds as a whole, to its newest (Fold).
 // `pics`: the pictures its agent sent in its turn (msg-pics.ts), under its words, first of what its turn made.
@@ -453,6 +456,7 @@ export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }:
   const after = (
     <>
       {pics}
+      {sh.move && <MoveBlock cx={cx} mv={sh.move} />}
       {(sh.drafts || []).map((d, i) => (d.kind === "handover" ? <HandoverCard cx={cx} d={d} i={i} key={`h${i}`} /> : <DraftCard cx={cx} d={d} i={i} key={`d${i}`} />))}
       {plan.anchor === "drafts" && bar}
       {sh.cards?.length > 0 && <CardsBlock cx={cx} cards={sh.cards} pick={sh.cardsPick} />}
@@ -461,6 +465,11 @@ export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }:
       {plan.anchor === "slots" && bar}
       {sh.compare && <CompareBlock cx={cx} c={sh.compare} />}
       {plan.anchor === "compare" && bar}
+      {sh.flow && <FlowBlock cx={cx} f={sh.flow} />}
+      {sh.cases && <CasesBlock cx={cx} c={sh.cases} />}
+      {sh.parts && <PartsBlock cx={cx} p={sh.parts} />}
+      {sh.wording && <WordingBlock cx={cx} w={sh.wording} />}
+      {sh.clip && <ClipBlock cx={cx} c={sh.clip} />}
       {sh.diagram && (
         <>
           {sh.diagram.title && <p className="rs-cmp-h">{sh.diagram.title}</p>}
@@ -473,7 +482,10 @@ export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }:
           <WChart d={sh.chart} title={sh.chart.title} />
         </div>
       )}
+      {v?.stands?.length > 0 && <StandsRail cx={cx} stands={v.stands} />}
       <ThingsRow s={s} t={t} mid={m.id} />
+      {v?.calls?.length > 0 && <CallsBlock cx={cx} calls={v.calls} />}
+      {v?.open?.length > 0 && <OpenBlock cx={cx} open={v.open} />}
       <YoursBlock cx={cx} yours={yours} footer={insideYours ? bar : null} />
       {plan.anchor === "todos" && !insideYours && bar}
       {(sh.path || sh.excerpts) && (

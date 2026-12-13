@@ -15,8 +15,8 @@ export default tool({
     required: ["path"],
   },
   brief: {
-    session: "ab_file to hand over deliverables. ab_todo only for things the person must do outside agentbook (review a PR, sign something); it stays on your thread for you to tick off, unless it outlives the thread (later: true puts it on their Tasks); with answers, its row has buttons. A go-ahead or a decision you can't go on without is ab_ask.",
-    driven: "ab_file to hand over deliverables. ab_todo only for things the person must do outside agentbook; it stays on your thread for you to tick off, unless it outlives the thread (later: true puts it on their Tasks); with answers, its row has buttons. A go-ahead or a decision you can't go on without is ab_ask.",
+    session: "ab_file to hand over deliverables. ab_move for steps only the person can do now (type a code, click what only they can), on your reply with a Done button. ab_todo only for things they must do outside agentbook later (review a PR, sign something); it stays on your thread for you to tick off, unless it outlives the thread (later: true puts it on their Tasks). A call you made yourself goes on ab_verdict's calls, with the other way as a button. A go-ahead or a decision you can't go on without is ab_ask.",
+    driven: "ab_file to hand over deliverables. ab_move for steps only the person can do now, on your reply with a Done button. ab_todo only for things they must do outside agentbook later; it stays on your thread for you to tick off, unless it outlives the thread (later: true puts it on their Tasks). A call you made yourself goes on ab_verdict's calls. A go-ahead or a decision you can't go on without is ab_ask.",
   },
   async run(args, { call, disk, where }) {
     const p = pathOn(disk, where, args.path);

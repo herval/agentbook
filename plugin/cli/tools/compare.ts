@@ -1,4 +1,4 @@
-import { shape } from "./shape.ts";
+import { shape } from "./shaped.ts";
 import { COMPARES, FRAMES, LIMITS } from "../../shared/shapes.ts";
 
 export default shape({

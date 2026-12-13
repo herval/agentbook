@@ -445,6 +445,8 @@ const COMPOSER_TREE = path.join(DEV, "dashy", ".claude", "worktrees", "composer-
   git(["commit", "-q", "-m", "dashy"], at(3000));
   git(["branch", "embed-widget"]);
   git(["remote", "add", "origin", "git@github.com:oscar/dashy.git"]);
+  // origin has main as it was then: what lands on main after is ahead of it, not pushed (barbet's Where it stands).
+  git(["update-ref", "refs/remotes/origin/main", "HEAD"]);
   // The composer options, in a worktree: one commit, more not committed, and main moving under it.
   git(["worktree", "add", "-q", "-b", "worktree-composer-options", COMPOSER_TREE]);
   write(COMPOSER_TREE, "plugin/ui/app.js", SRC.app.replace("// ui line 5\n", "// ui line 5: model and effort, in one menu\n"));
@@ -757,6 +759,160 @@ await post(`${sandpiper}/messages`, {
   text: "`cart/totals.ts` now collects the cart's tax codes and asks the ledger for all of them in one `ledger.taxRates()` call, in batches of 200; the loop over lines only reads the answer. The load test at 200 rps has p95 at 310 ms, from 820, with errors unchanged at 0.02%. If the batch call fails, totals falls back to one call per line, so a ledger outage makes checkout slow, not broken. Mobile checkout (`/v2/cart/summary`) has the same loop and I left it alone.",
 });
 await post(`${sandpiper}/status`, { state: "idle", turn: "end" });
+
+// barbet, pipit, tui: what agents would otherwise write as prose, drawn on their replies (reply-shapes.tsx). barbet:
+// how a ping goes (ab_shape flow), then where its work stands (git's stops from its folder, then Running), the calls it
+// made and what's still open (ab_verdict). pipit: a recording with its cues (ab_shape clip), the words it changed
+// (wording), and your move (ab_move), its latest reply, so its Done button is live. tui: what a sync does in each case
+// (cases), and a folder in its parts (parts).
+const barbet = await session({
+  proc: "demo-barbet", label: "barbet", repo: "dashy", branch: "fix-flaky-smoke", cwd: path.join(DEV, "dashy", ".claude", "worktrees", "fix-flaky-smoke"),
+  entries: [T.title("Let a thread ping another you named"), T.prompt("how would a thread ask another one for help?", 5400), T.took(1_800_000)],
+});
+await post(`${barbet}/post`, { title: "Let a thread ping another you named", text: "ab_ping passes a message to a thread you named in this one; the hub checks you did." });
+await post(`${barbet}/messages`, { from: "human", via: "terminal", text: "how would a thread ask another one for help?", at: at(5400) });
+await post(`${barbet}/shape`, { verdict: "found", line: "A thread can ping another only when you named it there" });
+await post(`${barbet}/shape`, {
+  flow: {
+    title: "How a ping reaches another thread",
+    steps: [
+      { who: "barbet", text: "calls `ab_ping` with the other thread's name and what to tell it" },
+      { who: "agentbook-cli", text: "finds the thread by that name, on this machine or another of yours" },
+      { who: "Your hub", text: "checks you named it in barbet's thread, and keeps the ping in both threads", state: "on" },
+      { who: "You", text: "approve it, for a thread you didn't name", state: "if", note: "only then" },
+      { who: "The other thread", text: "gets it as its next message, marked as from barbet", state: "done" },
+    ],
+  },
+});
+await post(`${barbet}/shape`, { replies: ["Build it", "What about threads on other machines?"] });
+await post(`${barbet}/messages`, { from: "agent", at: at(5100), text: "The hub is the only new piece: it already knows every thread and who named what, so the rule lives there and the CLI only asks it. Nothing reaches a thread you didn't name without your OK." });
+await post(`${barbet}/messages`, { from: "human", text: "Build it", at: at(4800) });
+await post(`${barbet}/shape`, {
+  verdict: "done",
+  line: "Merged into main; all 222 tests pass",
+  stands: [{ stop: "Running", ok: false, note: "needs a restart", do: { label: "Restart", says: "Restart agentbook" } }],
+  calls: [
+    { what: "Two threads with the name you said", chose: "pings the newest, and says which in its reply.", other: { label: "Ask me instead", says: "When two threads share the name, ask me which one" } },
+    { what: "A ping while the other thread works", chose: "waits for its turn to end, as a message of yours would.", other: { label: "Interrupt it instead", says: "Let a ping interrupt the thread it goes to" } },
+  ],
+  open: [
+    { text: "Your teammates' machines need agentbook-cli 0.4.2 to take pings; theirs to update.", whose: "you" },
+    { text: "The threads doc still says threads can't talk to each other.", whose: "me", do: { label: "Fix the doc", says: "Fix the threads doc" } },
+  ],
+});
+await post(`${barbet}/shape`, { replies: ["Push and restart", "Not now"] });
+await post(`${barbet}/messages`, { from: "agent", at: at(1900), text: "barbet can ping a thread you named once your running agentbook restarts. Four tests failed once and passed on their retry, the same process-gone ones that flaked before." });
+await post(`${barbet}/status`, { state: "idle", turn: "end" });
+
+const pipit = await session({
+  proc: "demo-pipit", label: "pipit", repo: "shorts",
+  entries: [T.title("The bomber short: voice, title and cover"), T.prompt("record the narration for the bomber short", 9000), T.took(900_000)],
+});
+await post(`${pipit}/post`, { title: "The bomber short: voice, title and cover", text: "Narration recorded and timed; title and cover reworded so they don't repeat each other." });
+await post(`${pipit}/messages`, { from: "human", via: "terminal", text: "record the narration for the bomber short", at: at(9000) });
+// The narration: a made-up recording, a hum with a second and a half of silence where the cable snaps.
+{
+  const rate = 8000;
+  const len = 28.4;
+  const n = Math.round(len * rate);
+  const wav = Buffer.alloc(44 + n * 2);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + n * 2, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    const quiet = t >= 18.5 && t < 20;
+    const v = quiet ? 0 : (Math.sin(2 * Math.PI * 196 * t) * 0.25 + Math.sin(2 * Math.PI * 294 * t) * 0.1) * (0.6 + 0.4 * Math.sin(t * 2.3));
+    wav.writeInt16LE(Math.round(v * 32767), 44 + i * 2);
+  }
+  const file = path.join(HOME, "narration-v4.wav");
+  fs.writeFileSync(file, wav);
+  const up = await post(`${pipit}/files`, { name: "narration-v4.wav", path: file, embedded: true });
+  await post(`${pipit}/shape`, { verdict: "done", line: "Narration recorded and timed: 28.4 s, the beat lands on the cable snap" });
+  await post(`${pipit}/shape`, {
+    clip: {
+      file: up.url,
+      name: "narration-v4.wav",
+      cues: [
+        { at: 18.5, text: "The 1.5 s silence, where the cable snaps" },
+        { at: 24.8, text: "Listen: “the daily orders” may run into the next line" },
+      ],
+    },
+  });
+  await post(`${pipit}/shape`, { replies: ["Sounds right, cut it", "Re-record line 2"] });
+}
+await post(`${pipit}/messages`, { from: "agent", at: at(8500), text: "The voice reads a little slower than the 26 s estimate, and the recording cost 212 credits." });
+await post(`${pipit}/messages`, { from: "human", text: "the cover and title say the same thing, fix it", at: at(6000) });
+await post(`${pipit}/shape`, { verdict: "done", line: "New title set, and the cover now says “No one could reach the fire”" });
+await post(`${pipit}/shape`, {
+  wording: {
+    items: [
+      { label: "Cover", from: "HE SAID / HE'D GO / OUT THERE", to: "NO ONE / COULD REACH / THE FIRE" },
+      { label: "Title", from: "He Climbed Out of a Bomber Mid-Flight", to: "A 22-Year-Old Teacher Climbed Out of a Bomber Mid-Flight" },
+    ],
+    why: "The old cover repeated the title's “climbed out”. Now the title says what he did and the cover says why he had to.",
+    back: { label: "Switch the cover back", says: "Put the old cover words back" },
+  },
+});
+await post(`${pipit}/messages`, { from: "agent", at: at(5700), text: "The video itself is unchanged, since the title never shows on screen. Nothing is uploaded yet." });
+await post(`${pipit}/messages`, { from: "human", text: "good, put it up as unlisted", at: at(1500) });
+await post(`${pipit}/shape`, { verdict: "needs_you", line: "YouTube Studio wants a sign-in code only your phone gets" });
+await post(`${pipit}/shape`, {
+  move: {
+    where: "in the Chrome tab, on YouTube Studio's sign-in",
+    steps: [{ text: "Open the code YouTube texted you, and type it in the empty field" }, { text: "Then this one, for the backup prompt", copy: "TNY-4821-OK" }, { text: "Click **Next**" }],
+    then: "Then I upload it as unlisted and stop before Publish.",
+  },
+});
+await post(`${pipit}/messages`, { from: "agent", at: at(1200), text: "The upload page is open on the tinyshop channel, with the new title and cover; only the sign-in is left." });
+await post(`${pipit}/status`, { state: "idle", turn: "end" });
+
+const tui = await session({
+  proc: "demo-tui", label: "tui", repo: "ops",
+  entries: [T.title("What the tower sync script does to files"), T.prompt("what does sync-tower.sh do when a file is on both?", 7000), T.took(600_000)],
+});
+await post(`${tui}/post`, { title: "What the tower sync script does to files", text: "Your copy wins whenever a file differs, even when tower's is newer." });
+await post(`${tui}/messages`, { from: "human", via: "terminal", text: "what does sync-tower.sh do when a file is on both?", at: at(7000) });
+await post(`${tui}/shape`, { verdict: "found", line: "A file on both gets your copy, even when tower's is newer" });
+await post(`${tui}/shape`, {
+  cases: {
+    title: "What happens to each file",
+    cases: [
+      { when: "Only on tower", then: "Stays as it is", tone: "ok" },
+      { when: "On both, size or time differ", then: "Overwritten by your copy, even when tower's is newer. No backup.", tone: "bad" },
+      { when: "On both, size and time match", then: "Skipped" },
+      { when: "A folder on both", then: "Merged: tower keeps its own files, plus yours" },
+    ],
+    fixes: [{ label: "Keep newer files on tower", copy: "-u" }, { label: "See it first", copy: "-n -i" }],
+  },
+});
+await post(`${tui}/shape`, { replies: ["Add -u to the script", "Do a dry run"] });
+await post(`${tui}/messages`, { from: "agent", at: at(6700), text: "So an edit made on tower to a file you also have here is lost the next time the script runs." });
+await post(`${tui}/messages`, { from: "human", text: "and why is the project folder so big?", at: at(4000) });
+await post(`${tui}/shape`, { verdict: "found", line: "The folder is 4 GB, and 3.2 GB of it is audition frames" });
+await post(`${tui}/shape`, {
+  parts: {
+    title: "The project folder",
+    unit: "GB",
+    parts: [
+      { label: "Audition frames", value: 3.2, note: "`styles/ligne-claire/audition/work`, can be rendered again" },
+      { label: "Other stills", value: 0.5, note: "look-check, build, test, out" },
+      { label: "Source, committed", value: 0.35, note: "in git" },
+    ],
+  },
+});
+await post(`${tui}/shape`, { replies: ["Delete the frames", "Keep them"] });
+await post(`${tui}/messages`, { from: "agent", at: at(3700), text: "The frames can be rendered again from the project's code, so they're the safe part to delete; everything else is source or what the last build used." });
+await post(`${tui}/status`, { state: "idle", turn: "end" });
 
 // tern: an email it drafted, and times for a call, each with its button (ab_draft, ab_slots).
 const tern = await session({ proc: "demo-tern", label: "tern", repo: "platform", branch: "main", entries: [T.title("Ask Ledgerly to raise our batch limit"), T.prompt("ask ledgerly to raise our taxRates batch limit, and find a time for a call with them next week", 900), T.took(240_000)] });

@@ -1,4 +1,4 @@
-import { shape } from "./shape.ts";
+import { shape } from "./shaped.ts";
 import { LIMITS, PICKS } from "../../shared/shapes.ts";
 
 export default shape({

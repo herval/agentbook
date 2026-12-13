@@ -18,16 +18,15 @@ Agents reach for two shapes beyond the verdict: a to-do on your Tasks (109 in th
 | How it flows | how something works, as numbered steps with who does each | instead of the 43 diagrams |
 | Cases | what happens in each case, the bad ones red | not counted |
 
-## How they'd reach agents
+## How they reach agents (built)
 
-Nine new tools would crowd every agent's context, so they'd go three ways:
+All nine are built, on the reply page (`web/components/thread/reply-shapes.tsx`), checked in `plugin/shared/shapes.ts`, and in the demo's barbet, pipit and tui threads. Nine new tools would crowd every agent's context, so they go three ways:
 
-- **On `ab_verdict`, since they're about the turn:** `stands` (the stops past what git shows: `[{ stop: "Live", ref: "v50", ok: true }, { stop: "Tried for real", ok: false, note: "no real sign-in yet" }]`), `calls` (`[{ what, chose, other: { label, says } }]`) and `open` (`[{ text, whose: "you" | "me", do?: { label, says } }]`). Branch, Main and Pushed come from the thread's own git, so a coding reply gets its rail with no call at all.
-- **`ab_move` instead of `ab_todo` with answers:** `{ where, steps: [{ text, copy?, link?, expires? }], then }`, one Done button that tells the agent. `ab_todo` stays only for what outlives the thread (`later: true`, "Renew the domain by the 30th").
-- **One `ab_shape` with a `kind`:** `flow` (`steps: [{ who, text, state?: "on" | "done" | "if" }]`), `cases` (`[{ when, then, tone? }]`, `fix: [{ label, copy }]`), `parts` (`[{ label, value, unit, note? }]`), `wording` (`[{ label, from?, to }]`, `why`, `back`), `clip` (`file`, `cues: [{ at, text }]`). `ab_diagram` stays for what really branches; Visual mode tells agents a sequence is a `flow`.
+- **On `ab_verdict`, since they're about the turn:** `stands` (stops past what git shows: `[{ stop: "Live", ref: "v50", ok: true }, { stop: "Tried for real", ok: false, note: "no real sign-in yet" }]`), `calls` (`[{ what, chose, other: { label, says } }]`) and `open` (`[{ text, whose: "you" | "me", do?: { label, says } }]`). Branch, Main and Pushed come from the thread's folder's git (`plugin/cli/stands.ts`), with Commit it, Land it or Push it on the first one not reached.
+- **`ab_move`:** `{ where, steps: [{ text, copy?, link? }], then, done? }`, one Done button that tells the agent. Agents are told `ab_todo` is only for what outlives the turn.
+- **One `ab_shape` with a `kind`:** `flow` (`steps: [{ who, text, state?: "on" | "done" | "if", note? }]`), `cases` (`[{ when, then, tone? }]`, `fixes: [{ label, copy }]`), `parts` (`[{ label, value, note? }]`, `unit`), `wording` (`items: [{ label, from?, to }]`, `why`, `back`), `clip` (`file`, uploaded to the thread first; `cues: [{ at, text }]`). `ab_diagram` stays for what really branches; Visual mode tells agents a sequence is a `flow`.
 
-## For herval to decide
+## Taken as defaults, open to change
 
-1. Which to build, and in what order. My order: Where it stands (most prose, and mostly free from git), Your move with Calls I made (together they retire most to-dos), How it flows (retires most diagrams), Clip with cues (the content threads), then Still open, Wording, Cases, Breakdown.
-2. Whether Your move's steps also show in Needs you while they wait, or only on the reply.
-3. Whether Where it stands draws on every coding reply (from git alone), or only when the agent adds a stop.
+1. Your move shows on the reply only, not also in Needs you; its verdict `needs_you` already puts the thread there.
+2. Where it stands draws only when the agent sends `stands` (`[]` for git's stops alone), not on every coding reply.

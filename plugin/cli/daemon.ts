@@ -70,6 +70,7 @@ import { docExports } from "./artifact.ts";
 import { cleanPath } from "../shared/groups.ts";
 import { ATTACHABLE, cleanData, noteLines } from "../shared/widgets.ts";
 import { localPictures, shapeOf, withDraft } from "../shared/shapes.ts";
+import { gitStands, mergeStands } from "./stands.ts";
 import { reachOf } from "./reach.ts";
 import { createWork } from "./work.ts";
 import { createHistory, outOf } from "./history.ts";
@@ -2185,6 +2186,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (!a.error && a.id) h.to = a.id;
     }
     if (r.shape.drafts) r.shape.drafts = withDraft(state.sessions[post]?.shape?.drafts, r.shape.drafts[0]);
+    // How far its work got: its folder's git stops (Branch, Main, Pushed) as of now, then the ones its agent named. Only
+    // for an agent whose folder is on this machine.
+    const v = r.shape.verdict;
+    if (v?.stands) {
+      const rt = rtOf(state.sessions[post]);
+      const fromGit = rt && !rt.info.caps.localFiles ? [] : await gitStands(state.sessions[post]?.cwd);
+      v.stands = mergeStands(fromGit, v.stands);
+      if (!v.stands.length) delete v.stands;
+    }
     commit({ t: "session.shape", post, shape: r.shape });
     // Its pictures on this machine (a compare's screenshots, a card's mockup) go up for the server to keep, as a
     // reply's `![](/tmp/shot.png)` does.

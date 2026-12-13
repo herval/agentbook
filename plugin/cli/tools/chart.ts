@@ -1,4 +1,4 @@
-import { shape } from "./shape.ts";
+import { shape } from "./shaped.ts";
 import { CHART_KINDS } from "../../shared/widgets.ts";
 
 export default shape({

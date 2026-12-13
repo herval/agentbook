@@ -1,4 +1,4 @@
-import { shape } from "./shape.ts";
+import { shape } from "./shaped.ts";
 import { NODE_STATES } from "../../shared/widgets.ts";
 
 export default shape({

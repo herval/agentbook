@@ -4,12 +4,16 @@
 // message), ab_cards (places, products, prices against a limit), ab_slots (times to pick from), ab_path (the stages
 // it went through, dead ends too) and ab_highlight (what matters in its reply, or in what it read); and what the work
 // looks like: ab_compare (pictures with a job: before and after, options to pick, a desktop and
-// a phone; or numbers that moved), ab_diagram (boxes and arrows) and ab_chart (numbers plotted, lines or bars). The
-// machine checks what the agent sent here (shapeOf) before it goes in its store (session.shape).
+// a phone; or numbers that moved), ab_diagram (boxes and arrows) and ab_chart (numbers plotted, lines or bars). And
+// what it would otherwise write as prose: on ab_verdict, how far the work got (stands), the calls it made on its own
+// (calls) and what's still open (open); ab_move, steps only the person can do; ab_shape, how something works step by
+// step (flow), what happens in each case (cases), a whole in its parts (parts), words that changed (wording) and a
+// recording with the moments to check (clip). The machine checks what the agent sent here (shapeOf) before it goes in
+// its store (session.shape).
 
 import { localPicture } from "./pictures.ts";
 import { cleanData, noteLines } from "./widgets.ts";
-import type { Card, ChartSeries, Compare, CompareKind, Draft, DraftKind, Excerpts, PathStage, ShapeCheck, Slots, TurnShape, VerdictKind, VerdictStage } from "./types.ts";
+import type { Card, Cases, ChartSeries, Clip, Compare, CompareKind, Draft, DraftKind, Excerpts, Flow, Move, OpenItem, Parts, PathStage, ShapeAct, ShapeCheck, Slots, Stand, TurnCall, TurnShape, VerdictKind, VerdictStage, Wording } from "./types.ts";
 
 // What an agent sent with its ab_* tools (JSON), before shapeOf checks it: what each field holds is whatever it sent.
 export interface ShapeGiven {
@@ -30,6 +34,15 @@ export interface ShapeGiven {
   compare?: CompareGiven | null;
   diagram?: { nodes?: unknown; edges?: unknown; title?: unknown } | null;
   chart?: { kind?: unknown; x?: unknown; series?: unknown; title?: unknown; [field: string]: unknown } | null;
+  stands?: unknown;
+  calls?: unknown;
+  open?: unknown;
+  move?: { where?: unknown; steps?: unknown; then?: unknown; done?: unknown } | null;
+  flow?: { title?: unknown; steps?: unknown } | null;
+  cases?: { title?: unknown; cases?: unknown; fixes?: unknown } | null;
+  parts?: { title?: unknown; unit?: unknown; parts?: unknown } | null;
+  wording?: { title?: unknown; items?: unknown; why?: unknown; back?: unknown } | null;
+  clip?: { file?: unknown; name?: unknown; kind?: unknown; title?: unknown; cues?: unknown } | null;
 }
 interface DraftGiven {
   kind?: unknown;
@@ -93,7 +106,17 @@ export const DRAFTS: DraftKind[] = ["email", "pull_request", "invite", "message"
 // How its cards are picked: several (they can go together, the default): their buttons pick, and Continue sends what
 // you picked as one message; one (they're alternatives): a button sends at once.
 export const PICKS: TurnShape["cardsPick"][] = ["several", "one"];
-export const LIMITS = { line: 200, bell: 80, gist: 3, checks: 12, label: 80, detail: 600, do: 100, replies: 6, reply: 100, drafts: 3, body: 6000, cards: 6, series: 90, slots: 60, stages: 12, items: 8, passage: 1200, numbers: 6 };
+export const LIMITS = { line: 200, bell: 80, gist: 3, checks: 12, label: 80, detail: 600, do: 100, replies: 6, reply: 100, drafts: 3, body: 6000, cards: 6, series: 90, slots: 60, stages: 12, items: 8, passage: 1200, numbers: 6, stands: 7, calls: 5, open: 6, moves: 8, flow: 10, cases: 8, fixes: 3, parts: 8, words: 6, cues: 10, row: 300 };
+// What a flow's step can be: the one that matters (on), done, or only in some cases (if).
+export const FLOW_STATES: Flow["steps"][number]["state"][] = ["on", "done", "if"];
+// A case that goes well, or badly.
+export const TONES: Cases["cases"][number]["tone"][] = ["ok", "bad"];
+// Whose an open end is: the person's, or its agent's once they say.
+export const WHOSE: OpenItem["whose"][] = ["you", "me"];
+// What ab_shape draws.
+export const SHAPE_KINDS = ["flow", "cases", "parts", "wording", "clip"] as const;
+// A recording's kind, by its name.
+export const clipKind = (name: string): Clip["kind"] | null => (/\.(mp3|wav|m4a|aac|ogg|oga|opus|flac)$/i.test(name) ? "audio" : /\.(mp4|m4v|mov|webm)$/i.test(name) ? "video" : null);
 // What a compare shows: one frame with a handle to drag between before and after; options side by side to pick from;
 // the same screen at a desktop's size and a phone's; numbers that moved, from what they were to what they are.
 export const COMPARES: CompareKind[] = ["before_after", "options", "sizes", "numbers"];
@@ -269,6 +292,118 @@ function chartOf(c: ShapeGiven["chart"]): { error?: string; chart?: TurnShape["c
   return { chart: { ...(text(title, 120) ? { title: text(title, 120) } : {}), ...kept, series: kept.series as ChartSeries[] }, notes: noteLines(out.notes) };
 }
 
+// A button: { label, says } (says: what a click sends; the label when it doesn't say), or only its label.
+function actOf(v: unknown): ShapeAct | null {
+  const a = typeof v === "string" ? { label: v } : v && typeof v === "object" ? (v as { label?: unknown; says?: unknown }) : null;
+  const label = text(a?.label, 40);
+  return label ? { label, says: text(a.says, LIMITS.do * 3) || label } : null;
+}
+// Rows an agent sent: a list, each checked by `one` (null: it's turned away, saying `need`).
+function rowsOf<T>(v: unknown, most: number, need: string, one: (x: any) => T | null): { error?: string; rows?: T[] } {
+  if (!Array.isArray(v) || !v.length) return fail(need);
+  const rows: T[] = [];
+  for (const x of v.slice(0, most)) {
+    const r = one(x && typeof x === "object" ? x : typeof x === "string" ? { text: x } : {});
+    if (!r) return fail(need);
+    rows.push(r);
+  }
+  return { rows };
+}
+// Its stops, the git ones (Branch, Main, Pushed) filled in by its machine (stands.ts) unless it names them.
+function standsOf(v: unknown) {
+  return rowsOf<Stand>(v, LIMITS.stands, "stands must be a list of { stop, ok, ref?, note?, do? }: \"Running\", ok: false, note: \"needs a restart\"", (x) => {
+    const stop = text(x.stop, 30);
+    if (!stop) return null;
+    const act = actOf(x.do);
+    return { stop, ok: x.ok === true || x.ok === "true", ...(text(x.ref, 60) ? { ref: text(x.ref, 60) } : {}), ...(text(x.note, 80) ? { note: text(x.note, 80) } : {}), ...(act ? { do: act } : {}) };
+  });
+}
+const callsOf = (v: unknown) =>
+  rowsOf<TurnCall>(v, LIMITS.calls, "calls must be a list of { what, chose, other? }: in what case, what you chose, and the other way as { label, says }", (x) => {
+    const what = text(x.what, 120);
+    const chose = text(x.chose, LIMITS.row);
+    if (!what || !chose) return null;
+    const other = actOf(x.other);
+    return { what, chose, ...(other ? { other } : {}) };
+  });
+const openOf = (v: unknown) =>
+  rowsOf<OpenItem>(v, LIMITS.open, 'open must be a list of { text, whose: "you" or "me", do? }', (x) => {
+    const t = text(x.text, LIMITS.row);
+    if (!t || !oneOf(WHOSE, x.whose)) return null;
+    const act = x.whose === "me" ? actOf(x.do) : null;
+    return { text: t, whose: x.whose, ...(act ? { do: act } : {}) };
+  });
+function moveOf(m: ShapeGiven["move"]): { error?: string; move?: Move } {
+  if (!m || typeof m !== "object") return fail("move must be { where?, steps, then? }");
+  const r = rowsOf(m.steps, LIMITS.moves, "steps must be a list of { text, copy?, link? }: what they do, in order", (x) => {
+    const t = text(x.text, 200);
+    if (!t) return null;
+    const link = webUrl(x.link);
+    return { text: t, ...(text(x.copy, 200) ? { copy: text(x.copy, 200) } : {}), ...(link ? { link } : {}) };
+  });
+  if (r.error) return r;
+  return { move: { ...(text(m.where, 120) ? { where: text(m.where, 120) } : {}), steps: r.rows, ...(text(m.then, LIMITS.row) ? { then: text(m.then, LIMITS.row) } : {}), done: actOf(m.done) || { label: "Done, go on", says: "Done, go on" } } };
+}
+function flowOf(f: ShapeGiven["flow"]): { error?: string; flow?: Flow } {
+  const r = rowsOf(f?.steps, LIMITS.flow, 'a flow needs steps: [{ who?, text, state?: "on", "done" or "if", note? }], in order', (x) => {
+    const t = text(x.text, LIMITS.row);
+    if (!t) return null;
+    return { ...(text(x.who, 30) ? { who: text(x.who, 30) } : {}), text: t, ...(oneOf(FLOW_STATES, x.state) ? { state: x.state } : {}), ...(text(x.note, 60) ? { note: text(x.note, 60) } : {}) };
+  });
+  if (r.error) return r;
+  if (r.rows.length < 2) return fail("a flow takes 2 steps or more");
+  return { flow: { ...(text(f.title, 120) ? { title: text(f.title, 120) } : {}), steps: r.rows } };
+}
+function casesOf(c: ShapeGiven["cases"]): { error?: string; cases?: Cases } {
+  const r = rowsOf(c?.cases, LIMITS.cases, 'cases needs cases: [{ when, then, tone?: "ok" or "bad" }]', (x) => {
+    const w = text(x.when, 120);
+    const t = text(x.then, LIMITS.row);
+    if (!w || !t) return null;
+    return { when: w, then: t, ...(oneOf(TONES, x.tone) ? { tone: x.tone } : {}) };
+  });
+  if (r.error) return r;
+  const fixes = (Array.isArray(c.fixes) ? c.fixes : []).slice(0, LIMITS.fixes).map((x) => ({ label: text(x?.label, 60), copy: text(x?.copy, 200) })).filter((x) => x.label && x.copy);
+  return { cases: { ...(text(c.title, 120) ? { title: text(c.title, 120) } : {}), cases: r.rows, ...(fixes.length ? { fixes } : {}) } };
+}
+function partsOf(p: ShapeGiven["parts"]): { error?: string; parts?: Parts } {
+  if (!text(p?.title, 120)) return fail("parts needs a title: the whole they make up, \"The project folder\"");
+  const r = rowsOf(p.parts, LIMITS.parts, "parts needs parts: [{ label, value, note? }], value a number 0 or more", (x) => {
+    const label = text(x.label, 60);
+    const value = num(x.value);
+    if (!label || value == null || value < 0) return null;
+    return { label, value, ...(text(x.note, 120) ? { note: text(x.note, 120) } : {}) };
+  });
+  if (r.error) return r;
+  if (r.rows.length < 2) return fail("parts takes 2 parts or more");
+  return { parts: { title: text(p.title, 120), ...(text(p.unit, 12) ? { unit: text(p.unit, 12) } : {}), parts: r.rows } };
+}
+function wordingOf(w: ShapeGiven["wording"]): { error?: string; wording?: Wording } {
+  const r = rowsOf(w?.items, LIMITS.words, "wording needs items: [{ label?, from?, to }]: the words before (none when they're new) and after", (x) => {
+    const to = text(x.to, LIMITS.row);
+    if (!to) return null;
+    return { ...(text(x.label, 30) ? { label: text(x.label, 30) } : {}), ...(text(x.from, LIMITS.row) ? { from: text(x.from, LIMITS.row) } : {}), to };
+  });
+  if (r.error) return r;
+  const back = actOf(w.back);
+  return { wording: { ...(text(w.title, 120) ? { title: text(w.title, 120) } : {}), items: r.rows, ...(text(w.why, LIMITS.row) ? { why: text(w.why, LIMITS.row) } : {}), ...(back ? { back } : {}) } };
+}
+// A recording: by now on the thread (ab_shape sent it up first), or at an https address.
+function clipOf(c: ShapeGiven["clip"]): { error?: string; clip?: Clip } {
+  const file = typeof c?.file === "string" && (/^\/api\/files\/[\w-]+$/.test(c.file) || webUrl(c.file)) ? c.file : null;
+  if (!file) return fail("a clip needs its file: a path on this machine, or an https address, of a recording");
+  const name = text(c.name, 200) || file.split(/[/?#]/).filter(Boolean).pop() || "";
+  const kind = oneOf(["audio", "video"], c.kind) ? (c.kind as Clip["kind"]) : clipKind(name);
+  if (!kind) return fail("a clip's file must be a recording: MP3, WAV, M4A, AAC, OGG, Opus or FLAC; MP4, MOV or WebM");
+  const r = rowsOf(c.cues, LIMITS.cues, "a clip needs cues: [{ at, text }], at in seconds from its start", (x) => {
+    const at = num(x.at);
+    const t = text(x.text, 200);
+    if (at == null || at < 0 || !t) return null;
+    return { at: Math.round(at * 10) / 10, text: t };
+  });
+  if (r.error) return r;
+  return { clip: { file, name, kind, ...(text(c.title, 120) ? { title: text(c.title, 120) } : {}), cues: r.rows.sort((a, b) => a.at - b.at) } };
+}
+
 // What it sent ({ verdict, line, gist }, { checks }, { replies }, { draft }, { cards }, { slots }, { stages },
 // { items, source? }, { compare }, { diagram }, { chart }), checked and trimmed, as { shape } with the parts it sent
 // (and `notes`, what was left out of it); or { error } saying what's wrong, so it can send it again right.
@@ -292,6 +427,23 @@ export function shapeOf(b: ShapeGiven): ShapeResult {
     // `gist`: from older plugins, kept and not drawn: the reply itself shows under the line.
     const gist = list(b.gist, LIMITS.gist, 240);
     shape.verdict = { kind: b.verdict, line, ...(stage ? { stage } : {}), ...(gist.length ? { gist } : {}) };
+    // How far the work got, the calls it made, what's still open: rows on its reply, sent with its verdict. Stands may
+    // be empty: its machine adds the git stops.
+    if (b.stands != null) {
+      const r = Array.isArray(b.stands) && !b.stands.length ? { rows: [] as Stand[] } : standsOf(b.stands);
+      if (r.error) return r;
+      shape.verdict.stands = r.rows;
+    }
+    if (b.calls != null) {
+      const r = callsOf(b.calls);
+      if (r.error) return r;
+      shape.verdict.calls = r.rows;
+    }
+    if (b.open != null) {
+      const r = openOf(b.open);
+      if (r.error) return r;
+      shape.verdict.open = r.rows;
+    }
     // Its line is what their bell says when a long turn ends (server/news.ts), which keeps only what fits there.
     if (line.length > LIMITS.bell) notes.push(`Its line is ${line.length} characters: their bell keeps only the first sentence or clause of a line over ${LIMITS.bell}. Send it again shorter if that would lose the point.`);
   }
@@ -363,7 +515,14 @@ export function shapeOf(b: ShapeGiven): ShapeResult {
     shape.chart = r.chart;
     notes.push(...r.notes);
   }
-  if (!Object.keys(shape).length) return fail("Nothing to show: send a verdict and its line, checks, replies, a draft, cards, slots, stages, items, a compare, a diagram or a chart.");
+  const kinds = { move: moveOf, flow: flowOf, cases: casesOf, parts: partsOf, wording: wordingOf, clip: clipOf } as const;
+  for (const k of Object.keys(kinds) as (keyof typeof kinds)[]) {
+    if (b[k] == null) continue;
+    const r = (kinds[k] as (v: unknown) => { error?: string } & Partial<TurnShape>)(b[k]);
+    if (r.error) return fail(r.error);
+    (shape as Record<string, unknown>)[k] = r[k];
+  }
+  if (!Object.keys(shape).length) return fail("Nothing to show: send a verdict and its line, checks, replies, a draft, cards, slots, stages, items, a compare, a diagram, a chart, a move, or a flow, cases, parts, wording or a clip.");
   return { shape, ...(notes.length ? { notes } : {}) };
 }
 
