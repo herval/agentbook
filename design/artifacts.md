@@ -93,6 +93,7 @@ This is the first code agentbook runs that came from another agentbook, and docs
 4. **Other agentbooks**, in two steps:
    - **Html widgets first.** They need nothing from phases 1 to 3, so they can go before artifacts are built, and they build the transport (`want_file`, `file_piece`, their limits, the files kept as blobs) on code of a few hundred KB. Tests in test/widget-door.ts: a public page's html widget reaches a contact and runs in their frame with no network, a private page's doesn't, its code fetched once for two versions that didn't change it, and code that doesn't match its sha refused.
    - **Then artifacts**, on that transport: the record, the files, the frame on their previews' name. Tests in test/artifact-door.ts: who gets the record, a sha refused to someone it didn't go to, an 8 MB artifact arriving in pieces, a withdrawn artifact's files gone, and the frame's CSP on their side.
+5. **As good as Claude's**: a design brief agents read first, a look at what they made before they're done (screenshots, script errors, overflow), and the viewer's theme and links in the frame. Researched in design/artifacts-quality.md, which also weighs state that lasts, asking for an answer, JSX and types.
 
 Later, and not in these:
 
