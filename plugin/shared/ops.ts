@@ -7,7 +7,7 @@
 // An op names what it changes by id (`post`, `lid`, `tid`…) and says only what changes. A field the store fills in
 // when it's left out (an id, a default) is optional here. `seq` and `at` are the store's own (Logged).
 
-import type { AnswerFile, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, Hook, HookWake, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PostPr, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, Workspace } from "./types.ts";
+import type { AnswerFile, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, Hook, HookWake, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PostPr, Preset, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, Workspace } from "./types.ts";
 import type { GroupOp } from "./groups.ts";
 import type { Mode } from "./runtimes.ts";
 import type { GuestOp } from "./guests.ts";
@@ -105,7 +105,7 @@ export type AgentOp =
 
 export type LaunchOp =
   // A thread started from agentbook, until its session says hello (store.ts's apply says what each field is for).
-  | ({ t: "launch.add"; lid: string; agent: string; prompt: string; files?: string[]; post?: string | null; resume?: boolean; named?: boolean; teleport?: string | null; visibility?: Visibility | null; cloning?: string | null; step?: string | null; task?: string | null; page?: string | null; group?: string | null; model?: string | null; effort?: string | null; mode?: Mode | null; routine?: RoutineRef | null; noted?: boolean; user?: string | null; side_of?: string } & Omit<Where, "repo">)
+  | ({ t: "launch.add"; lid: string; agent: string; prompt: string; files?: string[]; post?: string | null; resume?: boolean; named?: boolean; teleport?: string | null; visibility?: Visibility | null; cloning?: string | null; step?: string | null; task?: string | null; page?: string | null; group?: string | null; model?: string | null; effort?: string | null; mode?: Mode | null; routine?: RoutineRef | null; noted?: boolean; user?: string | null; side_of?: string; bird?: string | null } & Omit<Where, "repo">)
   | { t: "launch.cloned"; lid: string }
   // What it's doing before its session is up, and how far it got (`done` of `total` files).
   | { t: "launch.step"; lid: string; step: string | null; done?: number; total?: number }
@@ -237,6 +237,11 @@ export type ServerOp =
   // A thread started on a routine from its page (`key`, which routine; `lid`, the start it went out as).
   | { t: "routine.thread"; key: string; lid: string; agent?: string | null; user?: string | null }
   | ({ t: "prefs.set"; user: string } & { [K in "auto_archive" | "private_terminals" | "agent_thread_titles"]?: boolean })
+  // The composer's presets: one saved (one the same as it, kept instead), one removed (by its bird), and a thread
+  // started from one (`key`: its bird, `agent:<id>`, or "~you").
+  | { t: "preset.save"; user: string; preset: Preset }
+  | { t: "preset.remove"; user: string; bird: string }
+  | { t: "preset.used"; user: string; key: string }
   // Threads Auto-archive archived; `skipped`, done already when it was turned on.
   | { t: "auto.archived"; user: string; posts: { post: string; why?: string | null; title?: string | null }[]; skipped?: boolean }
   // Private terminals: threads off every list while it's on (`posts`), or back (`clear`).

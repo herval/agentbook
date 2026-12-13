@@ -1,6 +1,6 @@
 // Browser state and view types. JSON payloads come from the shared API contracts.
 import type { DiffLine } from "./said.ts";
-import type { Avatar, By, GroupEvent, GroupFile, GroupNote, McpServerSeen, Note, NoteComment, Page, PageSnapshot, PageVersion, PlanItem, PrChecks, Prefs, Question, RoutineCode, RoutineLink, RoutineRun, RoutineSchedule, Visibility, Widget, WidgetData } from "../../plugin/shared/types.ts";
+import type { Avatar, By, GroupEvent, GroupFile, GroupNote, McpServerSeen, Note, NoteComment, Page, PageSnapshot, PageVersion, PlanItem, PrChecks, Prefs, Preset, Question, RoutineCode, RoutineLink, RoutineRun, RoutineSchedule, Visibility, Widget, WidgetData } from "../../plugin/shared/types.ts";
 import type { BoatChoice, ImageView } from "./images.ts";
 import type { Term } from "./search.ts";
 import type { AgentFollowState, AgentRow, ContactState, ConnectorRow, FeedCounts, FeedMenus, GroupRow, Held, LiveLine, MachineRow, NameRef, Records, RoutineRow, RunSeen, SharedPart, Step, TaskRow, Thread, WorkspaceRow } from "../../plugin/shared/api.ts";
@@ -398,6 +398,9 @@ export type Me = Person;
 // settings once you're in.
 export interface AuthInfo {
   prefs?: Prefs;
+  // The composer's presets, kept with your account (plugin/shared/presets.ts): in the order they were saved, and when
+  // a thread last started from each.
+  presets?: { list: Preset[]; used: Record<string, string> };
   // The page is its machine's account's (agentbook login): only that account signs in, with Google, through the
   // relay (its providers, and its page, where the account's machines are).
   account?: boolean;

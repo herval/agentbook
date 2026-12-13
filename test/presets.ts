@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+// The composer's presets (plugin/shared/presets.ts): kept with your account (/api/me/presets, and /api/auth/me says
+// them), one the same as another kept once, each under a bird; and a thread started from one named its bird and the
+// next number ("gannet 1", "gannet 2"), while one started without keeps a bird of its own. Claude is a stand-in.
+// Run: node test/presets.ts
+
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { BIRDS } from "../plugin/shared/ids.ts";
+import { presetBird, presetName, samePreset } from "../plugin/shared/presets.ts";
+import { spawnAgentbook, testPort } from "./harness.ts";
+import { stateOf } from "./harness-state.ts";
+import type { Json } from "./harness-types.ts";
+
+let failures = 0;
+const check = (cond: unknown, label: string): void => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
+  if (!cond) failures++;
+};
+
+// ---------- names ----------
+check(presetName("gannet", []) === "gannet 1", "a preset's first thread is its bird and 1");
+check(presetName("gannet", ["gannet 1", "gannet 4", "falcon 9", "gannet", "heron 2"]) === "gannet 5", "the next is past the highest number its bird has had, whatever other birds have");
+const bird = presetBird([{ bird: "gannet" }], ["falcon 2", "heron"], BIRDS.indexOf("gannet"));
+check(!["gannet", "falcon", "heron"].includes(bird) && BIRDS.includes(bird), "a new preset's bird is one no preset and no open thread has");
+check(samePreset({ agent: "claude", model: "", ws: "w1" }, { agent: "claude", ws: "w1" }) && !samePreset({ agent: "claude", mode: "full" }, { agent: "claude" }), "two presets with the same settings are the same, whatever their birds");
+
+const TEST = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(TEST, "..", "plugin");
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-presets-"));
+const PORT = testPort(5590, 45);
+const URL = `http://127.0.0.1:${PORT}`;
+const FAKE = path.join(HOME, "fake-claude");
+fs.mkdirSync(FAKE);
+const env: NodeJS.ProcessEnv = {
+  ...process.env,
+  AGENTBOOK_HOME: HOME,
+  AGENTBOOK_PORT: String(PORT),
+  AGENTBOOK_URL: URL,
+  AGENTBOOK_CODEX: "0",
+  AGENTBOOK_HERMES: "0",
+  AGENTBOOK_OPENCLAW: "0",
+  AGENTBOOK_TERMINAL: "0",
+  AGENTBOOK_CLAUDE: path.join(TEST, "fake-claude.ts"),
+  FAKE_CLAUDE_DIR: FAKE,
+  CLAUDE_CONFIG_DIR: path.join(HOME, "claude"),
+  CLAUDE_PLUGIN_ROOT: ROOT,
+  CLAUDE_CODE_ENTRYPOINT: "cli",
+  AGENTBOOK_RUNTIME_MS: "300",
+};
+for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_OWNER", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL", "AGENTBOOK_PROC", "CLAUDE_JOB_DIR", "CLAUDE_PID", "ZDOTDIR"]) delete env[k];
+const project = path.join(HOME, "dev", "app");
+fs.mkdirSync(project, { recursive: true });
+fs.mkdirSync(path.join(HOME, "cli"));
+fs.writeFileSync(path.join(HOME, "cli", "gate.json"), JSON.stringify({ folders: [HOME], starts_per_hour: 1000 }));
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v || Date.now() > end) return v;
+    await sleep(100);
+  }
+};
+let COOKIE = "";
+const call = (p: string, opts: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {}) => fetch(URL + p, { ...opts, headers: { ...(opts.headers || {}), cookie: COOKIE } });
+const get = async (p: string): Promise<Json> => (await call(p)).json();
+const post = async (p: string, body?: unknown): Promise<Json> => {
+  const r = await call(p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+  const data: Json = await r.json().catch(() => ({}));
+  return { status: r.status, ...data };
+};
+const state = () => stateOf(get);
+// A session Claude Code started for a launch says hello, with no name given (AGENTBOOK_LABEL unset), as one agentbook
+// starts does.
+const hook = (event: string, input: Record<string, unknown>, pid: number, more: Record<string, string> = {}) => spawnSync(process.execPath, [path.join(ROOT, "hooks", "hook.ts"), event], { input: JSON.stringify({ cwd: project, ...input }), env: { ...env, AGENTBOOK_PID: String(pid), ...more }, encoding: "utf8", timeout: 15000 });
+const start = async (sid: string, pid: number, body: Record<string, unknown>) => {
+  fs.writeFileSync(path.join(FAKE, "next.txt"), sid);
+  const r = await post("/api/launch", { root: project, agent: "claude", ...body });
+  await until(async () => (await state()).launches?.find((l) => l.id === r.lid && l.session));
+  hook("SessionStart", { session_id: sid, source: "startup" }, pid, { AGENTBOOK_LAUNCH_ID: r.lid });
+  return (await until(async () => (await state()).sessions.find((s) => s.id === sid)))?.label as string | undefined;
+};
+
+const server = spawnAgentbook({ env, stdio: process.env.DEBUG ? "inherit" : "ignore" });
+try {
+  await until(() => fetch(URL + "/api/health").then((r) => r.ok, () => false));
+  const setup = await fetch(URL + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
+  COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
+
+  // ---------- kept with the account ----------
+  check(JSON.stringify((await get("/api/auth/me")).presets) === JSON.stringify({ list: [], used: {} }), "you start with no presets");
+  const gannet = { bird: "gannet", agent: "claude", model: "opus", effort: "high", mode: "auto", ws: "w-platform", branch: "tree", where: "", vis: "private" };
+  const saved = await post("/api/me/presets", { save: gannet });
+  check(saved.status === 200 && saved.saved === "gannet" && saved.presets.list.length === 1 && saved.presets.list[0].mode === "auto" && !!saved.presets.used.gannet, "a preset saved is kept, under its bird, used now");
+  const again = await post("/api/me/presets", { save: { ...gannet, bird: "skua" } });
+  check(again.saved === "gannet" && again.presets.list.length === 1, "one the same as it is kept once, under the bird it had");
+  await post("/api/me/presets", { save: { ...gannet, bird: "falcon", effort: "max" } });
+  check((await get("/api/auth/me")).presets.list.map((p: Json) => p.bird).join() === "gannet,falcon", "and one that differs is another, which /api/auth/me says");
+  check((await post("/api/me/presets", { save: { ...gannet, bird: "not-a-bird", effort: "low" } })).status === 400, "a name that isn't one of the birds is refused");
+  check((await post("/api/me/presets", { save: { bird: "kite" } })).status === 400, "and one with no agent");
+  const used = await post("/api/me/presets", { used: "agent:pato" });
+  check(!!used.presets.used["agent:pato"], "a thread started from an agent that starts the same way every time is noted, by the agent");
+  const removed = await post("/api/me/presets", { remove: "falcon" });
+  check(removed.presets.list.map((p: Json) => p.bird).join() === "gannet" && !removed.presets.used.falcon, "a preset removed goes, and when it was used with it");
+
+  // ---------- its threads' names ----------
+  const first = await start("sess-g1", 930001, { prompt: "Tidy the logs", bird: "gannet" });
+  check(first === "gannet 1", `a thread started from gannet is named gannet 1 (${first})`);
+  const second = await start("sess-g2", 930002, { prompt: "Bump the deps", bird: "gannet" });
+  check(second === "gannet 2", `the next one gannet 2 (${second})`);
+  const plain = await start("sess-p", 930003, { prompt: "Read the README" });
+  check(!!plain && !/^gannet/.test(plain) && BIRDS.includes(plain.split(" ")[0]), `one started without a preset gets a bird of its own (${plain})`);
+  const odd = await start("sess-o", 930004, { prompt: "Odd one", bird: "dragon" });
+  check(!!odd && !/^dragon/.test(odd), "a bird that isn't one isn't passed on");
+} finally {
+  server.kill("SIGTERM");
+  await sleep(300);
+}
+fs.rmSync(HOME, { recursive: true, force: true });
+console.log(failures ? `\n${failures} failed` : "\nall passed");
+process.exit(failures ? 1 : 0);

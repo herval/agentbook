@@ -27,6 +27,7 @@ import { applyTalk, mergeTalk } from "./talks.ts";
 import { applyMark, mergeMarks } from "./marks.ts";
 import { applyTaskShip } from "./task-ship.ts";
 import { uuidv7 } from "./ids.ts";
+import { presetName } from "./presets.ts";
 import { applyAgent } from "./reducers/agents.ts";
 import { applyFollow } from "./reducers/follows.ts";
 import { applyLaunch, helloLaunch } from "./reducers/launches.ts";
@@ -453,6 +454,9 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "feed.archive":
       case "routine.thread":
       case "prefs.set":
+      case "preset.save":
+      case "preset.remove":
+      case "preset.used":
       case "machine.cloud":
       case "box.member":
       case "box.remove":
@@ -627,8 +631,18 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
     if (op.t === "file.add" && !op.fid) return { ...op, fid: uuidv7() };
     // A thread's name too: picked here (freeName), so agentbook-server's copy of this machine's threads, which
     // doesn't know what this machine knew of its person's other machines, names it the same.
-    if (op.t === "session.hello" && op.label && !op.named) return { ...op, label: freeName(state, op, op.session_id || op.proc, namesElsewhere()), named: true };
+    if (op.t === "session.hello" && op.label && !op.named) return { ...op, label: helloName(op), named: true };
     return op;
+  };
+  // A new thread's name (freeName); one started from a preset (its launch's `bird`), the bird and the next number no
+  // thread of its person's has had with it, here or on another machine of theirs ("gannet 9"). One that's here already
+  // keeps its own.
+  const helloName = (op: OpOf<"session.hello">): string => {
+    const key = op.session_id || op.proc;
+    const l = helloLaunch(state, key, op) || (op.launch ? state.launches[op.launch] : null);
+    const known = state.sessions[key] || state.sessions[state.procs[op.proc] || ""];
+    if (!l?.bird || l.resume || known) return freeName(state, op, key, namesElsewhere());
+    return presetName(l.bird, [...Object.values(state.sessions).map((s) => s.label), ...namesElsewhere()]);
   };
   // The threads its words name, pinned to them as it's written (pinsOf), so each name stays a link to the thread it
   // meant then; written on the op, as its ids are, so another store applying it pins the same.

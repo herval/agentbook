@@ -5,12 +5,14 @@ import { clientAddress } from "../accounts.ts";
 import { prunePictures } from "../avatars.ts";
 import { ACCOUNT, PUBLIC_URL, RELAY_PROVIDERS, SIGNIN_RELAY, TRUST_PROXY } from "../config.ts";
 import { purgeUser } from "../purge.ts";
-import { machineName } from "../../plugin/shared/ids.ts";
 import type { IncomingMessage } from "node:http";
 import type { User } from "../accounts.ts";
-import type { Prefs } from "../../plugin/shared/types.ts";
+import type { Prefs, Preset } from "../../plugin/shared/types.ts";
+import { BIRDS, machineName } from "../../plugin/shared/ids.ts";
+import { samePreset } from "../../plugin/shared/presets.ts";
+import { isLevel } from "../../plugin/shared/visibility.ts";
 import { accounts, blobs, commit, log, relay, state, store } from "../core/state.ts";
-import { fail, ok, readBody, route } from "../core/http.ts";
+import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { PinBody } from "../core/types.ts";
 import { allPosts, ownerOf } from "../core/refs.ts";
@@ -53,7 +55,7 @@ const pagePersonOnly = (req: Viewer, res: Res) => (isPagePerson(req) ? true : vo
 // who does. A page whose machine isn't logged in has nobody to sign in.
 route("GET", "/api/auth/me", (req, res) => {
   const user = accounts.sessionUser(cookieToken(req));
-  ok(res, { user, ...(user ? { prefs: prefsOf(user.id), acct: ACCOUNT?.account ?? null } : {}), account: !!ACCOUNT, relay: ACCOUNT && SIGNIN_RELAY ? { providers: RELAY_PROVIDERS, url: SIGNIN_RELAY } : null, ...(!user && ACCOUNT && !accounts.byId(ACCOUNT.person) ? { first: true } : {}) });
+  ok(res, { user, ...(user ? { prefs: prefsOf(user.id), presets: presetsOf(user.id), acct: ACCOUNT?.account ?? null } : {}), account: !!ACCOUNT, relay: ACCOUNT && SIGNIN_RELAY ? { providers: RELAY_PROVIDERS, url: SIGNIN_RELAY } : null, ...(!user && ACCOUNT && !accounts.byId(ACCOUNT.person) ? { first: true } : {}) });
 });
 
 route("POST", "/api/auth/logout", (req, res) => {
@@ -105,6 +107,42 @@ route("POST", "/api/me/prefs", async (req, res) => {
   }
   if (set.auto_archive) archiveSoon(null, req.user.id);
   ok(res, { prefs: prefsOf(req.user.id) });
+});
+// The composer's presets (plugin/shared/presets.ts), the order they were saved in, and when a thread last started from
+// each: a saved one by its bird, an agent that starts the same way every time by `agent:<id>`, a thread of yours "~you".
+export function presetsOf(uid: string): { list: Preset[]; used: Record<string, string> } {
+  const p = (uid && state.prefs?.[uid]) || {};
+  return { list: p.presets || [], used: p.preset_used || {} };
+}
+// A preset as it's saved: its bird one of those threads are named after, each pick a short string as the composer
+// keeps it, who sees it a level. Null when it isn't one.
+function presetFrom(b: unknown): Preset | null {
+  if (!b || typeof b !== "object") return null;
+  const x = b as Record<string, unknown>;
+  const bird = str(x.bird, 40);
+  const agent = str(x.agent, 200).trim();
+  if (!BIRDS.includes(bird) || !agent) return null;
+  const out: Preset = { bird, agent, made: new Date().toISOString() };
+  for (const k of ["model", "effort", "mode", "ws", "where"] as const) if (x[k]) out[k] = str(x[k], 200);
+  if (x.branch) out.branch = str(x.branch, 300);
+  if (isLevel(x.vis)) out.vis = x.vis;
+  return out;
+}
+// Save one (`save`; one the same as it is kept instead, and moves to the top), remove one (`remove`, its bird), or say
+// a thread started from one (`used`: its bird, `agent:<id>` or "~you"). -> the presets, and the bird of the one saved.
+route("POST", "/api/me/presets", async (req, res) => {
+  if (!req.user) return fail(res, 403, "A person keeps their presets, not a machine.");
+  const b = await readBody<{ save?: unknown; remove?: unknown; used?: unknown }>(req);
+  let saved: string | null = null;
+  if (b.save !== undefined) {
+    const preset = presetFrom(b.save);
+    if (!preset) return fail(res, 400, "A preset needs an agent and a bird threads are named after.");
+    commit({ t: "preset.save", user: req.user.id, preset });
+    saved = presetsOf(req.user.id).list.find((x) => samePreset(x, preset))?.bird || null;
+  } else if (typeof b.remove === "string" && b.remove) commit({ t: "preset.remove", user: req.user.id, bird: str(b.remove, 40) });
+  else if (typeof b.used === "string" && b.used) commit({ t: "preset.used", user: req.user.id, key: str(b.used, 240) });
+  else return fail(res, 400, "Say which preset to save, remove, or mark used.");
+  ok(res, { presets: presetsOf(req.user.id), ...(saved ? { saved } : {}) });
 });
 route("POST", "/api/me/signout-everywhere", (req, res) => {
   accounts.endAllSessions(req.user.id, cookieToken(req));

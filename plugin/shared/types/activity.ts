@@ -63,6 +63,8 @@ export interface Launch {
   user?: string;
   // A side thread's: the thread it goes on from.
   side_of?: string;
+  // Started from a preset: its bird, which its thread's name takes with a number ("gannet 9": presetName).
+  bird?: string | null;
   error: string | null;
   // Its session said hello.
   arrived?: boolean;

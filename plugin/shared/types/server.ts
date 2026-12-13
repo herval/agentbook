@@ -56,6 +56,27 @@ export interface Prefs {
   private_terminals_at?: Iso;
   agent_thread_titles?: boolean;
   agent_thread_titles_at?: Iso;
+  // The composer's presets, in the order they were saved, and when a thread last started from each (`preset_used`):
+  // a saved one by its bird, an agent that starts the same way every time by `agent:<id>`, a thread of yours by "~you".
+  presets?: Preset[];
+  preset_used?: Record<string, Iso>;
+}
+// A preset (the feed's composer): the picks a thread starts with, under a bird's name, which the threads it starts
+// take with a number ("gannet 9"). As the composer keeps them: `agent` the agent's id on the page; `model`, `effort`
+// and `mode` "" for its default; `ws` a workspace's id or "" for none; `branch` the branch menu's value ("" the
+// folder's branch, "tree" a new worktree, or a branch's name); `where` "" your feed, a page's id or "group:<id>";
+// `vis` who sees it ("" its agent's own setting).
+export interface Preset {
+  bird: string;
+  agent: string;
+  model?: string;
+  effort?: string;
+  mode?: string;
+  ws?: string;
+  branch?: string;
+  where?: string;
+  vis?: string;
+  made: Iso;
 }
 // A thread Auto-archive archived. `skipped`: one done already when it was turned on, left as it was.
 export interface AutoArchived {

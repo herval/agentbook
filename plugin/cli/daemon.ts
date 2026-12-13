@@ -81,7 +81,7 @@ import { createTranscripts, describeTool } from "./transcript.ts";
 import { cleanUp, discard, listWip, wipDetail, wipDiff } from "./wip.ts";
 import { conversationOf, createStore, fileOf, foldedInto, helloLaunch, keepsNothing, PASSING_ERRORS, publicState, queued, CLI_HOME, HOME } from "../shared/store.ts";
 import { githubRepo, prOfUrl, prUrl } from "../shared/prs.ts";
-import { machineName, namesThread } from "../shared/ids.ts";
+import { BIRDS, machineName, namesThread } from "../shared/ids.ts";
 import { going as workerGoing, goingOf as workersGoing, shown as shownWorkers } from "./workers.ts";
 import { localPicture, names, picture, postWords, readPicture, PICTURE_MAX, pictureOf } from "../shared/pictures.ts";
 import { profileError } from "../shared/agent-profile.ts";
@@ -4762,6 +4762,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const task = str(b.task, 500).trim() || undefined;
     const page = b.page || undefined;
     const routine = b.routine || undefined;
+    // Started from a preset: its bird, which the thread's name takes with a number (store.ts's stamp).
+    const bird = typeof b.bird === "string" && BIRDS.includes(b.bird) ? b.bird : undefined;
     // The repo a thread that doesn't run here clones where it runs (Claude Agent, Devin): nothing's cloned here.
     const repo = rtOfAgent(agent)?.info.caps.where === "repo" ? str(b.repo, 1000).trim() || undefined : undefined;
     const start = (cwd) => startSession({ agent, cwd, prompt, note: b.note || null, files, lid, model, effort, mode, dirs, repo, routine });
@@ -4772,7 +4774,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const url = cloneUrl(str(b.clone, 1000));
       if (!url) return no(400, "That isn't a repo agentbook can clone.");
       const job = cloneHere(url);
-      commit({ t: "launch.add", lid, agent, root: job.dir, prompt, files, named: claudeAgent(agent), cloning: job.exists ? null : job.repo, task, page, model, effort, mode, routine, group, noted: b.note ? true : undefined });
+      commit({ t: "launch.add", lid, agent, root: job.dir, prompt, files, named: claudeAgent(agent), cloning: job.exists ? null : job.repo, task, page, model, effort, mode, routine, group, bird, noted: b.note ? true : undefined });
       (async () => {
         const dir = await job.promise;
         if (!job.exists) commit({ t: "launch.cloned", lid });
@@ -4814,7 +4816,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // Who can see it, when it differs from its agent: kept on the post once its session registers.
     const visibility = isLevel(b.visibility) ? b.visibility : undefined;
     if (make) m = makeWorktree(root, cwd, onBranch, make);
-    commit({ t: "launch.add", lid, agent, root, cwd: cwd !== root ? cwd : undefined, branch: onBranch, prompt, files, named: claudeAgent(agent), visibility, task, page, model, effort, mode, routine, group, noted: b.note ? true : undefined, ...(m ? { step: WORKTREE_STEP } : {}) });
+    commit({ t: "launch.add", lid, agent, root, cwd: cwd !== root ? cwd : undefined, branch: onBranch, prompt, files, named: claudeAgent(agent), visibility, task, page, model, effort, mode, routine, group, bird, noted: b.note ? true : undefined, ...(m ? { step: WORKTREE_STEP } : {}) });
     // A new worktree is checked out first, which can take minutes (in a 62k-file monorepo), so this answers right
     // away and the post shows how far the checkout got (every second or so), then starting, or why it couldn't.
     if (m) {

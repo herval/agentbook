@@ -1,6 +1,7 @@
 // Server-only store state reducer: bell, feed archive, prefs, cloud sandboxes, shared boxes, images, news (store.ts).
 
 import type { ServerOp } from "../ops.ts";
+import { MAX_PRESETS, samePreset } from "../presets.ts";
 import type { ImageDef, Iso, State } from "../types.ts";
 
 export function applyServer(state: State, op: ServerOp, now: Iso): void {
@@ -99,6 +100,42 @@ export function applyServer(state: State, op: ServerOp, now: Iso): void {
         p[k] = op[k];
         p[`${k}_at`] = now;
       }
+      break;
+    }
+    case "preset.save": {
+      // A preset saved from the composer: one the same as it already there is kept instead, and moves to the top.
+      if (!op.user || !op.preset?.bird || !op.preset.agent) break;
+      const p = ((state.prefs ||= {})[op.user] ||= {});
+      const list = (p.presets ||= []);
+      const used = (p.preset_used ||= {});
+      const same = list.find((x) => samePreset(x, op.preset));
+      if (same) {
+        used[same.bird] = now;
+        break;
+      }
+      const at = list.findIndex((x) => x.bird === op.preset.bird);
+      if (at >= 0) list.splice(at, 1);
+      list.push({ ...op.preset, made: op.preset.made || now });
+      used[op.preset.bird] = now;
+      // Past the most kept: the one used longest ago goes.
+      while (list.length > MAX_PRESETS) {
+        const old = list.reduce((a, b) => ((used[a.bird] || a.made) <= (used[b.bird] || b.made) ? a : b));
+        list.splice(list.indexOf(old), 1);
+        delete used[old.bird];
+      }
+      break;
+    }
+    case "preset.remove": {
+      const p = op.user && state.prefs?.[op.user];
+      if (!p?.presets) break;
+      p.presets = p.presets.filter((x) => x.bird !== op.bird);
+      if (p.preset_used) delete p.preset_used[op.bird];
+      break;
+    }
+    case "preset.used": {
+      if (!op.user || !op.key) break;
+      const p = ((state.prefs ||= {})[op.user] ||= {});
+      (p.preset_used ||= {})[op.key] = now;
       break;
     }
     case "machine.cloud": {
