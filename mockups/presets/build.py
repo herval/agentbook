@@ -280,6 +280,16 @@ CSS = """
 """
 
 BOARD_CSS = """
+.reply-mock { display: flex; flex-direction: column; gap: 8px; }
+.mention-pop--mock { position: static !important; width: auto !important; }
+.mention-pop--mock .mp-rows { max-height: none !important; }
+.mp-h-note { margin-left: 4px; color: var(--ink-3); font-weight: 450; text-transform: none; letter-spacing: 0; }
+.mp-line .mp-at { margin-left: auto; color: var(--ink-3); font-size: 0.75rem; font-weight: 450; }
+.mp-line .ps-full svg { width: 13px; height: 13px; }
+.mp-row.is-off { opacity: 0.62; }
+.mp-row small:has(.mp-off) { display: flex; flex-direction: column; }
+.mp-off { color: var(--ink-3); font-style: italic; }
+.reply-card { margin: 0; padding: 12px 14px; }
 body.mk { margin: 0; padding: 32px 40px 60px; background: var(--bg); color: var(--ink); }
 .mk h1 { margin: 0 0 4px; font-size: 1.5rem; }
 .mk > p.lede { max-width: 780px; margin: 0 0 22px; color: var(--ink-2); font-size: 0.9375rem; line-height: 1.5; }
@@ -325,6 +335,54 @@ def sheet(p, start, label=None, overlay="", custom_on=False, note=""):
     return s
 
 
+# A thread's reply box with @ typed, and its @ list, as the demo drew them (src/thread.html, from mention-shoot.mjs).
+THREAD = open(os.path.join(T, "src", "thread.html")).read()
+_f = THREAD.index('<form class="cmt-form')
+_o = THREAD.index('<div class="cmt-opts', _f)
+REPLY = THREAD[_f: THREAD.index("</div>", THREAD.index('class="opts-note"', _o)) + 6]
+_p = THREAD.index('<div class="mention-pop"')
+_k = THREAD.index('<div class="mp-keys">', _p)
+POP_KEYS = THREAD[_k: THREAD.index("</div>", _k) + 6]
+POP_ROWS = THREAD[THREAD.index('<div class="mp-rows">', _p) + len('<div class="mp-rows">'): _k]
+_sec = lambda name: re.search(r'<p class="mp-h mp-h--in">' + re.escape(name) + r'</p>(.*?)(?=<p class="mp-h|$)', POP_ROWS, re.S).group(1)
+IN_ROWS = _sec("In this thread")
+BRING_ROWS = _sec("Bring into this thread")
+JOIN_ROWS = "".join(re.findall(r'<button class="mp-row".*?</button>', _sec("Bring a running thread in as a guest"), re.S)[:2])
+# The agents a thread can bring in today that no preset uses: reel, an OpenClaw agent the composer doesn't start.
+NO_PRESET = [b for b in re.findall(r'<button class="mp-row".*?</button>', BRING_ROWS, re.S) if '<span class="mp-name">reel</span>' in b]
+
+
+def mp_h(t, note=""):
+    return f'<p class="mp-h mp-h--in">{t}{f" <span class=\"mp-h-note\">{note}</span>" if note else ""}</p>'
+
+
+def guest_sub(p):
+    """A preset brought into a thread: the thread fixes where it goes and who sees it, and on its own machine its folder."""
+    if p.get("fixed"):
+        return E(p["fixed"])
+    bits = [f'{E(p["agent"])} @ {E(p["at"])}', f'{p["model"]} {p["effort"].lower()}']
+    bits.append('<b class="ps-amber">Full access</b>' if p["mode"] == "Full" else p["mode"])
+    bits.append("in this thread's folder" if p["at"] == "orchard" else f'{p["ws"]} / {p["branch"]} there')
+    return " · ".join(bits)
+
+
+def preset_mp_row(p):
+    off = f'<span class="mp-off">{E(p["off"])}</span>' if p.get("off") else ""
+    return (f'<button class="mp-row{" is-off" if p.get("off") else ""}" type="button" role="option" style="{p["style"]}">'
+            f'<span class="mp-k mp-k--av">{av(p)}</span><span class="mp-t"><span class="mp-line"><span class="mp-name">{title(p)}</span>{full_mark(p)}'
+            f'<span class="mp-at">{p["used"]}</span></span><small><span class="mp-sub">{guest_sub(p)}</span>{off}</small></span></button>')
+
+
+def reply_at(rows):
+    pop = f'<div class="mention-pop mention-pop--mock" role="listbox"><div class="mp-rows">{rows}</div>{POP_KEYS}</div>'
+    return f'<div class="reply-mock">{pop}<div class="card reply-card">{REPLY}</div></div>'
+
+
+REPLY_TODAY = reply_at(mp_h("In this thread") + IN_ROWS + mp_h("Bring into this thread") + BRING_ROWS + mp_h("Bring a running thread in as a guest") + JOIN_ROWS)
+REPLY_NEW = reply_at(mp_h("In this thread") + IN_ROWS + mp_h("Bring into this thread", "your presets, last used first") + "".join(preset_mp_row(p) for p in P if p["bird"] != "you")
+                     + mp_h("Agents without a preset") + "".join(NO_PRESET) + mp_h("Bring a running thread in as a guest") + JOIN_ROWS)
+
+
 # feed.html: the demo's feed, its composer on the last used preset.
 g = BY["gannet"]
 feed = FEED.replace(COMPOSE, compose_with(row(g)))
@@ -347,6 +405,13 @@ board = f"""
 <div class="frame frame--desk tall"><p class="cap">4 · Click Custom: each setting on its own row; effort changed to Max</p>{compose_with(row(gmax, note="new", custom_open=True, custom_on=True, panel=custom_panel(gmax, changed=("effort",), save=True)))}</div>
 <div class="frame frame--desk"><p class="cap">5 · After Custom, with Save as preset ticked</p>{compose_with(row(gmax, custom_on=True, note="new"))}</div>
 <div class="frame frame--desk tall"><p class="cap">6 · Custom's Agent menu: only the agents you set up</p>{compose_with(row(g, custom_open=True, custom_on=True, panel=custom_panel(g, agent_open=True)))}</div>
+</div>
+
+<h2>In a thread's reply box: @</h2>
+<p>Typing @ in a reply box lists, under Bring into this thread, your presets by their birds, last used first, then the agents no preset uses. A preset brought in keeps its model, effort and mode; the thread sets where it goes and who sees it, and on the thread's machine it works in the thread's folder. The rest of the list (running threads, contacts, threads and pages as context) stays as it is.</p>
+<div class="frames">
+<div class="frame frame--desk"><p class="cap">Today</p>{REPLY_TODAY}</div>
+<div class="frame frame--desk"><p class="cap">With presets</p>{REPLY_NEW}</div>
 </div>
 
 <h2>Phone</h2>
