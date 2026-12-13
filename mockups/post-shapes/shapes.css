@@ -1,0 +1,139 @@
+/* Mock: new reply shapes. Only what's new; the rest is agentbook.css. */
+
+/* The page around them */
+.mk { max-width: 1120px; margin: 0 auto; padding: 32px 28px 64px; }
+.mk-head { max-width: 760px; margin-bottom: 28px; }
+.mk-head h1 { margin: 0 0 6px; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; }
+.mk-head p { margin: 0; color: var(--ink-2); }
+.mk-sec { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 32px; padding: 22px 0; border-top: 1px solid var(--line); }
+.mk-side h2 { margin: 0; font-size: 1.0625rem; font-weight: 700; }
+.mk-side p { margin: 6px 0 0; color: var(--ink-2); font-size: 0.875rem; line-height: 1.5; }
+.mk-side .mk-n { margin: 0 0 2px; color: var(--ink-3); font-size: 0.75rem; font-weight: 700; }
+.mk-side .mk-tool { margin-top: 2px; }
+.mk-side .mk-tool code { font: 500 0.78rem var(--mono); color: var(--ink-3); }
+.mk-side .mk-count { color: var(--ink); font-weight: 600; }
+.mk-today { margin: 10px 0 0; padding: 8px 10px; border-left: 3px solid var(--line-2); background: var(--well); border-radius: 0 8px 8px 0; color: var(--ink-2); font-size: 0.8125rem; line-height: 1.45; }
+.mk-today b { display: block; margin-bottom: 2px; color: var(--ink-3); font-size: 0.71875rem; font-weight: 700; }
+.mk-main { max-width: 640px; }
+.mk-main .comments { margin: 0; }
+@media (max-width: 760px) {
+  .mk { padding: 18px 14px 40px; }
+  .mk-sec { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .mk-today { display: none; }
+}
+
+/* What every shape is: a white block in the reply's tint, as ab_todo's and ab_checks' are */
+.sh { padding: 9px 11px 10px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue, var(--ink-3)) 10%, var(--line)); font-size: 0.84375rem; line-height: 1.42; }
+.sh h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--ink-3); font-size: 0.75rem; font-weight: 700; }
+.sh h4 small { font-weight: 500; }
+.sh h4 { flex-wrap: wrap; }
+.sh h4 > span { white-space: nowrap; }
+.sh h4 svg.i { width: 15px; height: 15px; }
+.sh ul, .sh ol { margin: 0; padding: 0; list-style: none; }
+.sh code { font: 500 0.78rem var(--mono); padding: 0 4px; border-radius: 4px; background: var(--well); }
+.sh .btn--sm { padding: 3px 10px; font-size: 0.78125rem; border-radius: 8px; }
+.sh-copy { display: inline-flex; align-items: center; gap: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line-2); background: var(--card); }
+.sh-copy code { padding: 2px 6px; background: none; font-size: 0.8125rem; font-weight: 600; color: var(--ink); }
+.sh-copy button { display: grid; place-items: center; width: 26px; height: 24px; padding: 0; border: 0; border-left: 1px solid var(--line-2); background: none; color: var(--ink-2); }
+.sh-copy button svg.i { width: 14px; height: 14px; }
+
+/* 1. Where it stands: stops on a line */
+.sh-stand ol { display: flex; align-items: flex-start; }
+.sh-stand li { position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; padding-top: 18px; }
+.sh-stand li::before { content: ""; position: absolute; top: 6px; left: 0; right: 0; height: 2px; background: var(--line-2); }
+.sh-stand li:first-child::before { left: 6px; }
+.sh-stand li:last-child::before { right: auto; width: 6px; }
+.sh-stand li.is-done::before, .sh-stand li.is-done + li::before { background: var(--green); }
+.sh-stand li.is-done + li:not(.is-done)::before { background: linear-gradient(90deg, var(--green) 0 8px, var(--line-2) 8px); }
+.sh-stand li > i { position: absolute; top: 1px; left: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--card); box-shadow: inset 0 0 0 2px var(--line-2); }
+.sh-stand li.is-done > i { background: var(--green); box-shadow: none; }
+.sh-stand li.is-done > i::after { content: ""; position: absolute; left: 4px; top: 2px; width: 3px; height: 6px; border: solid #fff; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }
+.sh-stand li b { font-size: 0.8125rem; font-weight: 650; }
+.sh-stand li:not(.is-done) b { color: var(--ink-2); }
+.sh-stand li small { color: var(--ink-3); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.sh-stand li.is-done small { font-family: var(--mono); font-size: 0.71875rem; }
+.sh-stand li .btn { margin-top: 5px; }
+
+/* 2. Your move: yellow, as what needs you is */
+.sh-move { background: var(--sun-card); box-shadow: 0 0 0 1px var(--sun-edge); }
+.sh-move h4 { color: var(--sun-ink); }
+.sh-move h4 small { color: var(--ink-2); }
+.sh-move ol { counter-reset: st; }
+.sh-move li { counter-increment: st; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 5px 0 5px 28px; position: relative; font-size: 0.875rem; }
+.sh-move li::before { content: counter(st); position: absolute; left: 0; top: 5px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--card); box-shadow: inset 0 0 0 1.5px var(--sun-edge); color: var(--sun-ink); font-size: 0.71875rem; font-weight: 750; }
+.sh-move-f { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--sun-edge); font-size: 0.8125rem; }
+.sh-move-f .muted { color: var(--ink-2); flex: 1 1 220px; }
+
+/* 3. Calls I made, 9. Still open: rows with their other way on the right */
+.sh-calls li, .sh-open li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 10px; padding: 6px 0; }
+.sh-calls li + li, .sh-open li + li { border-top: 1px solid var(--line); }
+.sh-calls li > span, .sh-open li > span:not(.sh-own) { flex: 1 1 260px; min-width: 0; }
+.sh-calls li b { font-weight: 650; }
+.sh-own { flex: none; margin-top: 1px; padding: 0 7px; border-radius: 6px; background: var(--well); color: var(--ink-2); font-size: 0.71875rem; font-weight: 700; line-height: 1.5rem; }
+.sh-own.is-you { background: var(--sun); color: var(--on-sun); }
+
+/* 4. Wording */
+.sh-words-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 2px 8px; padding: 4px 0; }
+.sh-words-row small { grid-row: span 2; color: var(--ink-3); font-size: 0.75rem; font-weight: 650; padding-top: 2px; }
+.sh-words-row s { color: var(--ink-3); text-decoration-color: color-mix(in srgb, var(--red) 70%, transparent); text-decoration-thickness: 1.5px; }
+.sh-words-row ins { text-decoration: none; font-weight: 650; color: var(--ink); background: color-mix(in srgb, var(--green) 14%, transparent); border-radius: 4px; padding: 0 3px; justify-self: start; }
+.sh-words-row s, .sh-words-row ins { font-size: 0.875rem; }
+.sh-why { margin: 6px 0 0; color: var(--ink-2); font-size: 0.8125rem; }
+.sh-acts { margin-top: 8px; }
+
+/* 5. Breakdown */
+.sh-bar { display: flex; gap: 2px; height: 14px; border-radius: 5px; overflow: hidden; }
+.sh-bar span { min-width: 4px; }
+.is-in { background: var(--green); }
+.is-out { background: color-mix(in srgb, var(--hue, var(--ink-3)) 55%, var(--card)); }
+.is-out2 { background: color-mix(in srgb, var(--hue, var(--ink-3)) 25%, var(--card)); }
+.sh-parts ul { margin-top: 8px; display: grid; gap: 3px; }
+.sh-parts li { display: grid; grid-template-columns: 10px auto 1fr; gap: 0 8px; align-items: baseline; }
+.sh-parts li > i { width: 10px; height: 10px; border-radius: 3px; align-self: center; }
+.sh-parts li b { font-weight: 600; }
+.sh-parts li > span { color: var(--ink); font-weight: 650; text-align: right; font-feature-settings: "tnum" 1; }
+.sh-parts li small { grid-column: 2 / -1; color: var(--ink-3); font-size: 0.75rem; }
+
+/* 6. Clip with cues */
+.sh-clip-top { display: flex; align-items: center; gap: 10px; }
+.sh-play { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--ink); color: var(--on-ink); }
+.sh-play svg.i { width: 14px; height: 14px; fill: currentColor; margin-left: 2px; }
+.sh-wave { position: relative; flex: 1; display: flex; align-items: center; gap: 2px; height: 36px; }
+.sh-wave > i { flex: 1; border-radius: 2px; background: color-mix(in srgb, var(--hue) 40%, var(--card)); }
+.sh-cue-m { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
+.sh-cue-m span { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); color: var(--on-ink); font-size: 0.625rem; font-weight: 750; }
+.sh-clip-top > small { color: var(--ink-3); font-size: 0.75rem; font-feature-settings: "tnum" 1; }
+.sh-clip ol { margin-top: 10px; display: grid; gap: 4px; }
+.sh-clip li { display: flex; align-items: baseline; gap: 8px; }
+.sh-clip li button { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 1px 8px 1px 3px; border: 0; border-radius: 12px; background: var(--well); color: var(--ink); font: inherit; font-size: 0.78125rem; font-weight: 650; font-feature-settings: "tnum" 1; }
+.sh-clip li button .n { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); color: var(--on-ink); font-size: 0.625rem; }
+.sh-clip li button svg.i { width: 11px; height: 11px; fill: currentColor; }
+
+/* 7. How it flows */
+.sh-flow ol { counter-reset: fl; position: relative; }
+.sh-flow li { counter-increment: fl; position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 4px 0 4px 30px; }
+.sh-flow li::before { content: counter(fl); position: absolute; left: 0; top: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--well); color: var(--ink-2); font-size: 0.71875rem; font-weight: 750; z-index: 1; }
+.sh-flow li::after { content: ""; position: absolute; left: 9.5px; top: 24px; bottom: -4px; width: 1px; background: var(--line-2); }
+.sh-flow li:last-child::after { display: none; }
+.sh-flow li > span:not(.sh-who) { flex: 1 1 280px; min-width: 0; }
+.sh-who { flex: none; padding: 0 7px; border-radius: 6px; background: var(--well); color: var(--ink); font-size: 0.75rem; font-weight: 700; line-height: 1.375rem; }
+.sh-flow li.is-on::before { background: var(--hue); color: #fff; }
+.sh-flow li.is-on { background: color-mix(in srgb, var(--hue) 7%, transparent); border-radius: 8px; }
+.sh-flow li.is-on .sh-who { background: var(--tint); color: var(--hue); }
+.sh-flow li.is-done::before { background: var(--green); color: #fff; }
+.sh-flow li.is-if::before { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.sh-flow li em { color: var(--ink-3); font-size: 0.75rem; font-style: normal; font-weight: 600; }
+
+/* 8. Cases */
+.sh-cases li { display: grid; grid-template-columns: minmax(120px, 38%) minmax(0, 1fr); gap: 2px 10px; padding: 5px 8px; border-radius: 8px; }
+.sh-cases li + li { margin-top: 2px; }
+.sh-cases li b { font-weight: 650; }
+.sh-cases li.is-ok { background: color-mix(in srgb, var(--green) 9%, transparent); }
+.sh-cases li.is-ok span { color: var(--green-ink); font-weight: 600; }
+.sh-cases li.is-bad { background: light-dark(#fbe9e6, #3a201e); }
+.sh-cases li.is-bad span { color: var(--red-ink); font-weight: 600; }
+.sh-cases-f { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--ink-2); font-size: 0.8125rem; }
+@media (max-width: 520px) {
+  .sh-cases li { grid-template-columns: minmax(0, 1fr); }
+  .sh-stand li small { white-space: normal; }
+}
