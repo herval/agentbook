@@ -9,6 +9,7 @@ import type { SaidMsg } from "./types.ts";
 import { guestHostId, guestsOn, guestWords, together } from "../post/PostHead.tsx";
 import { reEsc } from "../../lib/format.ts";
 import { addressedIn, mentionedIn, mentionsAsTokens, namesIn } from "../../../plugin/shared/mentions.ts";
+import { getPresets, presetAsPicked, presetItems, settingsWords } from "../bar/presets.tsx";
 
 // Who's in a thread, and how each is doing: the core area's (post/PostHead.tsx), as the thread's head shows them.
 export { guestsOn, guestWords, together };
@@ -16,9 +17,15 @@ export { guestsOn, guestWords, together };
 // A guest of a thread: a thread of its own, and when it was taken out (`removed`).
 export type Guest = Thread & { removed?: string | null };
 // A row of the @ list in a thread's box: who's in it ("in"), an agent it can bring in ("bring"), or a thread of yours
-// that can join it as it is ("join"). `to`: "thread:<id>", "agent:<id>" or "join:<id>".
+// that can join it as it is ("join"). `to`: "thread:<id>", "agent:<id>", "preset:<bird>" (an agent with a preset's
+// settings) or "join:<id>". `preset`: one of your presets (its `used` time, `full` for one with Full access), first
+// among those it can bring in; `bare`: an agent none of them uses, under them.
 export interface GuestRow {
   kind: "in" | "bring" | "join";
+  preset?: boolean;
+  used?: string;
+  full?: boolean;
+  bare?: boolean;
   to: string;
   agent: string | null;
   name: string;
@@ -123,11 +130,31 @@ export function guestRows(id: string, words: string[], menu = false): GuestRow[]
     const sub = x.id === s.id ? `${x.label} · ${parent ? "this thread" : "this thread's agent"}` : isHost ? `${x.label} · parent thread` : `${x.label} · guest, ${guestWords(x as Thread)}`;
     return { kind: "in", to: `thread:${x.id}`, agent: x.agent, name: x.name, sub, hay: `${x.name} ${x.label} ${agentOf(x.agent).name} ${machine || ""}`, machine, ...(where ? { parent: where } : {}) };
   });
-  const bring: GuestRow[] = sortAgents((dataOf()?.agents || []).filter((a) => a.mine !== false && !hiddenAgent(a) && guestKind(a.kind)))
-    .filter((a) => a.id === host.agent || !guestsOn(host).some((g) => g.agent === a.id))
-    .map((a) => ({ kind: "bring", to: `agent:${a.id}`, agent: a.id, name: a.id === host.agent || guestsOn(host).some((g) => g.agent === a.id) ? `${a.name} (new)` : a.name, sub: guestPlaceWords(host, a, where), hay: `${a.name} ${machineOf(a) || ""}`, machine: machineOf(a), ...(where ? { parent: where } : {}) }));
+  const yours = sortAgents((dataOf()?.agents || []).filter((a) => a.mine !== false && !hiddenAgent(a) && guestKind(a.kind)));
+  const agentRow = (a: AgentSeen): GuestRow => ({ kind: "bring", to: `agent:${a.id}`, agent: a.id, name: a.id === host.agent || guestsOn(host).some((g) => g.agent === a.id) ? `${a.name} (new)` : a.name, sub: guestPlaceWords(host, a, where), hay: `${a.name} ${machineOf(a) || ""}`, machine: machineOf(a), ...(where ? { parent: where } : {}) });
+  const bring = yours.filter((a) => a.id === host.agent || !guestsOn(host).some((g) => g.agent === a.id)).map(agentRow);
   const joins = joinRows(host, words, menu).map((r) => (where ? { ...r, parent: where } : r));
-  return [...inIt, ...bring, ...joins].filter((r) => hit(r.hay));
+  return [...inIt, ...(menu ? presetRows(host, yours, bring, where) : [...presetRows(host, yours, [], where), ...bring]), ...joins].filter((r) => hit(r.hay));
+}
+// What the @ list can bring in, with presets (bar/presets.tsx): your presets, last used first, each a thread of its own
+// with its settings (an agent that starts the same way every time by its own name), then the agents (`bring`) none of
+// them uses. Typed by hand, an agent's name still brings it in as it is (`bring`, which boxTargets reads).
+function presetRows(host: Thread, yours: AgentSeen[], bring: GuestRow[], where: string | null): GuestRow[] {
+  const presets = getPresets();
+  const items = presetItems(presets, yours, false);
+  if (!items.length) return bring;
+  const placeWords = (a: AgentSeen) => {
+    const how = guestPlace(host, a);
+    return how === "none" ? "" : how === "same" ? `in ${where ? `${where}'s` : "this thread's"} folder` : "in a checkout there";
+  };
+  const rows: GuestRow[] = items.map((x) => {
+    const a = agentOf(x.agent);
+    if (x.kind === "agent") return { ...(bring.find((r) => r.agent === a.id) || { kind: "bring", to: `agent:${a.id}`, agent: a.id, name: a.name, hay: `${a.name} ${machineOf(a) || ""}`, ...(where ? { parent: where } : {}) }), sub: settingsWords({ agent: a.id }).join(" · "), machine: null, preset: true, used: x.used };
+    const p = presetAsPicked(x.preset);
+    return { kind: "bring", to: `preset:${x.key}`, agent: a.id, name: x.name, sub: [...settingsWords(p), placeWords(a)].filter(Boolean).join(" · "), hay: `${x.name} ${a.name} ${machineOf(a) || ""} preset`, machine: null, preset: true, used: x.used, full: p.mode === "full", ...(where ? { parent: where } : {}) };
+  });
+  const taken = new Set([...presets.list.map((p) => p.agent), ...items.map((x) => x.agent)]);
+  return [...rows, ...bring.filter((r) => !taken.has(r.agent)).map((r) => ({ ...r, bare: true }))];
 }
 // The agent of yours a handover (ab_draft kind "handover") goes to, as its `to` names it: by its id (as its machine
 // found it when the agent drafted it), agent:<id>, or its name when only one of yours has it. Null for none: it can't
@@ -152,7 +179,9 @@ export function joinRows(s: Thread | null, words: string[], menu = false): Guest
   const matched = words.length ? running.filter((r) => hit(r.hay)) : running;
   return menu ? matched.slice(0, words.length ? 6 : 5) : matched;
 }
-export const targetName = (t: string) => (t.startsWith("join:") ? threadRow(t.slice(5))?.label || "a thread" : agentOf(t.slice(t.indexOf(":") + 1)).name);
+export const targetName = (t: string) => (t.startsWith("join:") ? threadRow(t.slice(5))?.label || "a thread" : t.startsWith("preset:") ? t.slice(7) : agentOf(t.slice(t.indexOf(":") + 1)).name);
+// The agent an @ brings in: "agent:<id>" its own, "preset:<bird>" the preset's. Null for one that brings none in.
+export const targetAgent = (t: string): string | null => (t.startsWith("agent:") ? t.slice(6) : t.startsWith("preset:") ? getPresets().list.find((p) => p.bird === t.slice(7))?.agent || null : null);
 // The rows of a thread's box (`id`) a name (lower-cased) is: who's in its conversation by that name, else the one agent
 // of yours by it to bring in (not each machine's Claude: the one that works in this thread's folder, else the first),
 // and the running threads by it.

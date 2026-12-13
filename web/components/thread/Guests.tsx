@@ -17,8 +17,10 @@ import { Icon } from "../Icon.tsx";
 import { Since } from "../Time.tsx";
 import { getCompose } from "../bar/compose.ts";
 import { launchMode } from "../bar/compose-state.ts";
+import { fixedAgent, getPresets, presetUsed } from "../bar/presets.tsx";
+import { agentPresetKey } from "../../../plugin/shared/presets.ts";
 import { StopButton, stoppable } from "./Live.tsx";
-import { boxMentions, guestParent, guestPlace, guestRows, guestsOn, guestWords, msgsOf, parentTitle, replyMentions, talkNamed, talkTarget, talkToNow, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
+import { boxMentions, guestParent, guestPlace, guestRows, guestsOn, guestWords, msgsOf, parentTitle, replyMentions, talkNamed, talkTarget, talkToNow, targetAgent, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
 import type { Guest } from "./guest-rows.ts";
 
 export { addressing, asMentions, boxMentions, boxTargets, guestParent, guestPlace, guestPlaceWords, guestRows, guestsOn, guestWords, joinRows, parentTitle, talkRows, talkNamed, targetName, together, guestKind } from "./guest-rows.ts";
@@ -197,11 +199,12 @@ export function toHintText(threadId: string | null, text: string, { talk = false
   const roster = parent ? together(parent) : guestsOn(s);
   const name = (t: string) => {
     const id = t.slice(t.indexOf(":") + 1);
-    return t.startsWith("agent:") || t.startsWith("join:") ? null : roster.find((g) => g.id === id)?.label || threadForReply(id)?.label || id;
+    return t.startsWith("agent:") || t.startsWith("preset:") || t.startsWith("join:") ? null : roster.find((g) => g.id === id)?.label || threadForReply(id)?.label || id;
   };
   const sent = [...(host ? [s?.label || "this thread"] : []), ...to.map(name).filter(Boolean)];
-  const joining = to.filter((t) => t.startsWith("agent:")).map((t) => agentOf(t.slice(6)));
-  const joins = joining.map((a) => a.name);
+  const bringing = to.filter((t) => targetAgent(t));
+  const joining = bringing.map((t) => agentOf(targetAgent(t)));
+  const joins = bringing.map(targetName);
   // Where they work, when it's the same for all of them.
   const placeHost = parent || s;
   const hows = [...new Set(joining.map((a) => (parent?.talk ? (a.folders === false ? "none" : "other") : placeHost ? guestPlace(placeHost, a) : "other")))];
@@ -263,7 +266,17 @@ export async function sendToGuests(id: string, { to, host }: { to: string[]; hos
     const [kind, tid] = [t.slice(0, t.indexOf(":")), t.slice(t.indexOf(":") + 1)];
     if (kind === "agent") {
       if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { agent: tid, text, mode: launchMode(tid, getCompose().modePick)?.pick }))) return r;
+      if (fixedAgent(agentOf(tid))) void presetUsed(agentPresetKey(tid));
       toast(`${agentOf(tid).name} joins ${where}, in a thread of its own.`, openParent);
+    } else if (kind === "preset") {
+      const p = getPresets().list.find((x) => x.bird === tid);
+      if (!p) {
+        toast(`${tid} isn't one of your presets any more.`);
+        return { ok: false, data: { error: `${tid} isn't one of your presets any more.` } };
+      }
+      if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { agent: p.agent, text, bird: p.bird, ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), ...(p.mode ? { mode: p.mode } : {}) }))) return r;
+      void presetUsed(p.bird);
+      toast(`${p.bird} (${agentOf(p.agent).name}) joins ${where}, in a thread of its own.`, openParent);
     } else if (kind === "join") {
       if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { thread: tid, text }))) return r;
       toast(`${threadRow(tid)?.label || "It"} joins ${where}, as it is.`, openParent);

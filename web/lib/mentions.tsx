@@ -8,13 +8,13 @@
 import type React from "react";
 import { agentById } from "../../plugin/shared/mentions.ts";
 import { agentName, hiddenAgent, inactiveAgent, sortAgents, threadName, whereWords, workspaces, wsWhere } from "./agents.ts";
-import { esc, groupCss, groupStyle, hue, hueCss, hueVars, pageCss, pageStyle, plural, reEsc } from "./format.ts";
+import { ago, esc, groupCss, groupStyle, hue, hueCss, hueVars, pageCss, pageStyle, plural, reEsc } from "./format.ts";
 import { registerInline } from "./markdown.ts";
 import type { MdContext } from "./markdown.ts";
 import { agentHref, groupHref, noteHref, personHref, threadHref, taskHref, workspaceHref } from "./route.ts";
 import { agentOf, allRows, getApp, threadRow, useApp } from "./store.ts";
 import type { AgentRow, GroupRow, NameRef, NoteRow, PageData, PageRow, Person, TaskRow, Thread, Widget, WorkspaceRow } from "./types.ts";
-import { Avatar, faceHtml, PersonAvatar, ThingFace } from "../components/Avatar.tsx";
+import { AgentFace, Avatar, faceHtml, PersonAvatar, ThingFace } from "../components/Avatar.tsx";
 import { Icon } from "../components/Icon.tsx";
 import type { IconName } from "../components/Icon.tsx";
 
@@ -296,6 +296,10 @@ export interface NamedPick {
 // goes to; `sub` what it is there; `hay` the words typing finds it by.
 export interface AgentPick {
   kind: "in" | "bring" | "join";
+  preset?: boolean;
+  used?: string;
+  full?: boolean;
+  bare?: boolean;
   to: string;
   agent: string | null;
   name: string;
@@ -428,15 +432,19 @@ export function NamedRow({ x, here, q }: { x: MentionRow; here: string | null; q
   if (isAgentPick(x))
     return (
       <>
-        <span className="mp-k mp-k--av">
-          <Avatar agent={x.agent} size="av--xs" />
-        </span>
+        <span className="mp-k mp-k--av">{x.agent ? <AgentFace agent={x.agent} /> : <Avatar agent={x.agent} size="av--xs" />}</span>
         <span className="mp-t">
           <span className="mp-line">
             <span className="mp-name">
               <Bold q={q} s={x.name} />
             </span>
+            {x.full ? (
+              <span className="ps-full" title="Full access: never asks">
+                <Icon name="hand" />
+              </span>
+            ) : null}
             {x.machine ? <MachineChip name={x.machine} q={q} /> : null}
+            {x.preset && x.used ? <span className="mp-at">{ago(x.used)}</span> : null}
           </span>
           <small>
             <span className="mp-sub">{x.sub}</span>

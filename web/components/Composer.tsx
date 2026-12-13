@@ -28,6 +28,9 @@ import { Icon } from "./Icon.tsx";
 import { MenuPick } from "./MenuPick.tsx";
 import type { MenuRow } from "./MenuPick.tsx";
 import { MsgBox } from "./MsgBox.tsx";
+import { applyPreset, presetAsPicked, CustomPicker, CustomRow, fixedAgent, nextBird, picksWords, PresetFace, presetItems, PresetPicker, presetUsed, savePreset, usePresets } from "./bar/presets.tsx";
+import type { PresetPicks } from "./bar/presets.tsx";
+import { agentPresetKey, samePreset, YOU_PRESET } from "../../plugin/shared/presets.ts";
 import type { AbBox } from "./MsgBox.tsx";
 import { barHref, pageById, plainMentions, writesPages } from "./pages/pages.ts";
 import { bumpRoutines, routineAgent } from "./routines/routines.ts";
@@ -36,12 +39,12 @@ import { oneOf, taskById, taskPrompt, useSendTask } from "./tasks/tasks.ts";
 import { talkRows } from "./thread/guest-rows.ts";
 import { toHintText } from "./thread/Guests.tsx";
 import { putBackStaged, saidWith, stage, StagedChips, takeStaged, useStaged } from "./thread/staged.tsx";
-import { VisCorner } from "./Visibility.tsx";
+import { LEVEL_SHOWN, LEVEL_WORDS, LEVELS, VisCorner } from "./Visibility.tsx";
 import { openAddWs } from "./workspaces/addws.ts";
 import { prLaunch, prPlace, useWorld, wipAgent, wipById, wipLaunch } from "./worktrees/wips.ts";
 import type { Wip } from "./worktrees/wips.ts";
 import { startTalk } from "../views/thread/talk.ts";
-import { groupStyle, pageStyle } from "../lib/format.ts";
+import { groupStyle, listText, pageStyle } from "../lib/format.ts";
 
 // Machine and agent have separate menus. Their picks name one agent on that machine, which decides the projects
 // it can work in. Switching machines keeps the agent's kind when one is available there.
@@ -352,6 +355,9 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
     pageValue,
     root: (folders && checkout?.root) || "",
     clone: folders && ws && !checkout ? ws.url || ws.repo : undefined,
+    agents,
+    // The branch as it's picked, for a preset: its menu's value, or while its folder's branches are asked for, the pick.
+    branchValue: branch ? branch.pick.value : folders && checkout?.root ? picks.branchPick[checkout.root] || "" : "",
   };
 }
 type Model = Exclude<ReturnType<typeof composeModel>, { kind: "empty" }>;
@@ -370,6 +376,9 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
   const stagedFiles = useStaged("launch");
   const hasDraft = !!text.trim() || stagedFiles.length > 0;
   const visPick = useCompose((s) => s.visPick);
+  const presets = usePresets();
+  const presetSave = useComposeUi((s) => s.presetSave);
+  const presetFrom = useComposeUi((s) => s.presetFrom);
   const boxRef = useRef<HTMLElement>(null);
   const fabRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
@@ -460,6 +469,16 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
   const groupPicked = group?.id || pickedGroup(pageValue)?.id || null;
   const pullFrom: PullFrom = { clone: !!m.clone, root: m.root, agentId: pick, visibility: visToSend(pick, vis) };
 
+  // The feed's composer has presets (bar/presets.tsx): what's picked now, as a preset would keep it; the preset that is
+  // (one you saved the same, an agent that starts the same way every time as it starts, or You), or none (Custom); and
+  // with none, whether it's saved as one when the thread starts, under the next bird.
+  const presetsOn = canYou;
+  const current: PresetPicks = you ? { agent: YOU_PRESET } : { agent: pick, model: model?.pick || "", effort: effort?.pick || "", mode: mode && mode.pick !== mode.def ? mode.pick : "", ws: m.wsValue || "", branch: m.branchValue, where: pageValue || "", vis: visToSend(pick, vis) || "" };
+  const savedNow = presetsOn && !you ? presets.list.find((x) => samePreset(presetAsPicked(x), current)) || null : null;
+  const inUse = !presetsOn ? null : you ? YOU_PRESET : savedNow ? savedNow.bird : fixedAgent(agentOf(pick)) && !current.mode && !current.where && !current.vis ? agentPresetKey(pick) : null;
+  const newBird = nextBird(presets.list);
+  const saving = presetsOn && !inUse && (presetSave ?? presets.list.length === 0);
+
   // The agent picks its machine too: the Agent menu lists every machine's agents, under each machine's name. A
   // task's, a worktree's or a routine's own composer keeps its picks for it alone.
   const picked = (kind: "page" | "agent" | "ws" | "branch" | "model" | "effort" | "mode", value: string) => {
@@ -516,6 +535,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
     try {
       ok = await startTalk(typed, staged, { workspace, visibility: vis });
       if (ok) {
+        if (presetsOn) void presetUsed(YOU_PRESET);
         blurIfEmpty();
         setCompose(workspace != null ? { wsPick: workspace } : {});
       }
@@ -595,6 +615,9 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
     // A post for a task (not from a page's own composer, or a routine's): its agent is told which task it's for.
     const forTask = onTask ? onTask.id : own || onRoutine ? null : useSendTask.getState().forTask;
     const taskText = (forTask && taskById(forTask)?.text) || undefined;
+    // From a preset (or saved as one now): its bird, which the thread's name takes with a number ("gannet 9").
+    const bird = savedNow ? savedNow.bird : saving ? newBird : undefined;
+    const picksNow = current;
     // It's on its way: the box is empty for the next one.
     const staged = takeStaged("launch");
     sending(draft, true);
@@ -612,10 +635,15 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
         : artNew
           ? `Make an artifact (ab_artifact_write): read ab_artifact_guide first, write it in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should be: ${prompt}`
           : prompt;
-      const r = await post<{ cloning?: boolean; making?: boolean; branch?: string }>("/api/launch", { prompt: saidWith(asked, staged), root, clone, repo: m.onRepo || undefined, agent: agentIdNow, files, machine, model: modelV, effort: effortV, mode: modeV, visibility, task: taskText, page: pageId, group: groupId, ...onRoutine, ...(clone || groupDir ? {} : branchRequest(pickedBranch)) });
+      const r = await post<{ cloning?: boolean; making?: boolean; branch?: string }>("/api/launch", { prompt: saidWith(asked, staged), root, clone, repo: m.onRepo || undefined, agent: agentIdNow, files, machine, model: modelV, effort: effortV, mode: modeV, visibility, task: taskText, page: pageId, group: groupId, bird, ...onRoutine, ...(clone || groupDir ? {} : branchRequest(pickedBranch)) });
       ok = r.ok;
       if (r.ok) {
         if (r.data.queued) toast(waits(r.data, "it starts"));
+        if (presetsOn) {
+          if (savedNow || !saving) {
+            if (inUse) void presetUsed(inUse);
+          } else void savePreset(newBird, picksNow).then(() => setComposeUi({ presetSave: null }));
+        }
         // A post for a task: the task follows the session it starts.
         if (forTask && r.data.lid) void post(`/api/tasks/${encodeURIComponent(forTask)}/send`, { launch: r.data.lid, agent: agentIdNow });
         blurIfEmpty();
@@ -794,43 +822,138 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
       />
     ),
   );
+  const whereTitle = onto ? `On ${onto.title}: its agent is told it's about the page, and keeps it` : into ? `In ${into.name}: it's told the group's brief and the others in it, and shares its files` : "On your feed. Pick a page you follow, or a group, to start it there";
+  const whereFace = (cls: string) =>
+    onto ? (
+      <>
+        <PgIco p={onto} />
+        <span className={cls}>{onto.title}</span>
+      </>
+    ) : into ? (
+      <>
+        <GrIco g={into} />
+        <span className={cls}>{into.name}</span>
+      </>
+    ) : (
+      <>
+        <Icon name="home" />
+        <span className={cls}>Feed</span>
+      </>
+    );
+  const whereRows: MenuRow[] = [
+    { value: "", text: "Your feed", face: <Icon name="home" />, on: !onto && !into },
+    ...(places.length ? [{ divider: "Pages you follow" }, ...places.map(({ page: p, why }) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === onto, off: !!why, note: why && "offline", title: why }))] : []),
+    ...(circles.length ? [{ divider: "Groups" }, ...circles.map((g) => ({ value: `group:${g.id}`, text: g.name, face: <GrIco g={g} />, on: g === into }))] : []),
+  ];
   const whereChip = places.length > 0 || circles.length > 0 ? (
-    <MenuPick
-      key="page"
-      id={`${draft}:page`}
-      label="Where it goes"
-      what="page or group"
-      title={onto ? `On ${onto.title}: its agent is told it's about the page, and keeps it` : into ? `In ${into.name}: it's told the group's brief and the others in it, and shares its files` : "On your feed. Pick a page you follow, or a group, to start it there"}
-      face={
-        onto ? (
-          <>
-            <PgIco p={onto} />
-            <span className="opt-v">{onto.title}</span>
-          </>
-        ) : into ? (
-          <>
-            <GrIco g={into} />
-            <span className="opt-v">{into.name}</span>
-          </>
-        ) : (
-          <>
-            <Icon name="home" />
-            <span className="opt-v">Feed</span>
-          </>
-        )
-      }
-      rows={[
-        { value: "", text: "Your feed", face: <Icon name="home" />, on: !onto && !into },
-        ...(places.length ? [{ divider: "Pages you follow" }, ...places.map(({ page: p, why }) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === onto, off: !!why, note: why && "offline", title: why }))] : []),
-        ...(circles.length ? [{ divider: "Groups" }, ...circles.map((g) => ({ value: `group:${g.id}`, text: g.name, face: <GrIco g={g} />, on: g === into }))] : []),
-      ]}
-      set={!!onto || !!into}
-      keepFocus={asSheet}
-      onPick={(v) => picked("page", v)}
-    />
+    <MenuPick key="page" id={`${draft}:page`} label="Where it goes" what="page or group" title={whereTitle} face={whereFace("opt-v")} rows={whereRows} set={!!onto || !!into} keepFocus={asSheet} onPick={(v) => picked("page", v)} />
   ) : null;
-  const line: ReactNode[] = [agentChip, modelPair, modeChip, wsPair, onWip, whereChip].filter(Boolean);
-  const sheetLine: ReactNode[] = [modelPair, modeChip, wsPair, onWip].filter(Boolean);
+
+  // Custom: each setting on a row of its own, today's menus, starting from what's picked. Its Agent menu has the agents
+  // you set up per thread; those that start the same way every time, and You, are presets.
+  const csFace = (...xs: ReactNode[]) => (
+    <>
+      <span className="cs-face">{xs}</span>
+      <Icon name="down" className="caret" />
+    </>
+  );
+  const fixedNames = m.agents.filter(fixedAgent).map((x) => x.name);
+  const customAgentRows: MenuRow[] = [
+    ...agentGroups.flatMap((g) => {
+      const list = g.agents.filter((x) => !fixedAgent(x));
+      return list.length ? [...(agentGroups.length > 1 ? [{ divider: g.machine || "Cloud" }] : []), ...list.map((x) => ({ value: x.id, text: x.name, face: <PresetFace agent={x.id} />, title: agentName(x.id), on: x.id === pick }))] : [];
+    }),
+    { divider: "" },
+    { hint: `${listText([...fixedNames, "threads of your own"])} start the same way every time: they're in the presets.` },
+  ];
+  const visLevel = LEVELS.includes(vis) ? vis : "private";
+  // A row Custom rings: what it sets isn't what the preset last picked has.
+  const changed = (k: keyof PresetPicks) => !inUse && !!presetFrom && (presetFrom[k] || "") !== (current[k] || "");
+  const customRows = presetsOn ? (
+    <>
+      <CustomRow label="Agent" changed={changed("agent")}>
+        <MenuPick
+          id={`${draft}:cs-agent`}
+          label="Agent"
+          btnClass="cs-v"
+          face={csFace(
+            you ? <YouAvatar size="av--xs" key="f" /> : <PresetFace agent={pick} key="f" />,
+            <span key="t">
+              {you ? "You" : named || name} {!you && machineGroup?.machine ? <span className="muted">@ {machineGroup.machine}</span> : null}
+            </span>,
+          )}
+          rows={customAgentRows}
+          keepFocus={asSheet}
+          onPick={(v) => picked("agent", v)}
+        />
+      </CustomRow>
+      {model ? (
+        <CustomRow label="Model" changed={changed("model")}>
+          <MenuPick id={`${draft}:cs-model`} label="Model" btnClass="cs-v" face={csFace(<span key="t">{model.shown}</span>)} rows={model.rows} keepFocus={asSheet} onPick={(v) => picked("model", v)} />
+        </CustomRow>
+      ) : null}
+      {effort ? (
+        <CustomRow label="Effort" changed={changed("effort")}>
+          <MenuPick id={`${draft}:cs-effort`} label="Effort" btnClass="cs-v" face={csFace(effort.at >= 0 ? <EffortMeter key="m" levels={effort.levels} at={effort.at} /> : <Icon key="m" name="gauge" />, <span key="t">{effort.shown[0].toUpperCase() + effort.shown.slice(1)}</span>)} rows={effort.rows} keepFocus={asSheet} onPick={(v) => picked("effort", v)} />
+        </CustomRow>
+      ) : null}
+      {mode ? (
+        <CustomRow label="Mode" changed={changed("mode")}>
+          <MenuPick id={`${draft}:cs-mode`} label="Mode" btnClass="cs-v" face={csFace(<Icon key="i" name="hand" />, <span key="t" className={mode.full ? "ps-amber" : undefined}>{mode.full ? "Full access" : mode.shown}</span>)} rows={mode.rows} keepFocus={asSheet} onPick={(v) => picked("mode", v)} />
+        </CustomRow>
+      ) : null}
+      {m.wsRows ? (
+        <CustomRow label="Workspace" changed={changed("ws")}>
+          <MenuPick id={`${draft}:cs-ws`} label="Workspace" btnClass="cs-v" face={csFace(<Icon key="i" name={ws?.repo ? "repo" : m.inGroupDir ? "group" : "folder"} />, <span key="t">{ws ? `${ws.name}${checkout || !m.folders ? "" : " (clone)"}` : m.inGroupDir ? "The group's folder" : "No workspace"}</span>)} rows={m.wsRows} keepFocus={asSheet} onPick={(v) => picked("ws", v)} />
+        </CustomRow>
+      ) : null}
+      {branch ? (
+        <CustomRow label="Branch" changed={changed("branch")}>
+          <MenuPick id={`${draft}:cs-branch`} label="Branch" btnClass="cs-v" face={csFace(<Icon key="i" name={branch.pick.tree ? "worktree" : "branch"} />, <span key="t">{branch.pick.value === "tree" ? "New worktree" : branch.pick.face}</span>)} rows={[...branchRows(branch.items), ...branchGroup("In progress", branch.wip), ...branchGroup(branch.wip.length ? "Other existing branches" : "Existing branches", branch.rest)]} keepFocus={asSheet} onPick={(v) => picked("branch", v)} />
+        </CustomRow>
+      ) : null}
+      {places.length || circles.length ? (
+        <CustomRow label="Goes to" changed={changed("where")}>
+          <MenuPick id={`${draft}:cs-page`} label="Where it goes" what="page or group" btnClass="cs-v" title={whereTitle} face={csFace(<span key="w" className="cs-where">{whereFace("")}</span>)} rows={whereRows} keepFocus={asSheet} onPick={(v) => picked("page", v)} />
+        </CustomRow>
+      ) : null}
+      <CustomRow label="Who sees it" changed={changed("vis")}>
+        <MenuPick
+          id={`${draft}:cs-vis`}
+          label="Who sees it"
+          btnClass="cs-v"
+          face={csFace(<Icon key="i" name={LEVEL_SHOWN[visLevel][0]} />, <span key="t">{LEVEL_SHOWN[visLevel][1]}</span>)}
+          rows={LEVELS.map((l) => ({ value: l, text: LEVEL_SHOWN[l][1], face: <Icon name={LEVEL_SHOWN[l][0]} />, note: LEVEL_WORDS[l], on: l === visLevel }))}
+          keepFocus={asSheet}
+          onPick={(lv) => setCompose((s) => ({ visPick: { ...s.visPick, [pick]: lv } }))}
+        />
+      </CustomRow>
+    </>
+  ) : null;
+  // The preset button: the preset in use, or Custom (the next bird, new, when it's to be saved), and what it sets.
+  const psWords = picksWords(current);
+  const presetTitle = picksWords(current, false).join(" · ");
+  const presetShown = inUse
+    ? { name: you ? "You" : savedNow ? savedNow.bird : agentOf(pick).name, agent: you ? null : pick, words: psWords, title: presetTitle }
+    : { name: saving ? newBird : "Custom", tag: saving ? "new" : undefined, agent: pick, words: psWords, title: presetTitle };
+  const presetRow = presetsOn ? (
+    <div className="ps-row">
+      <PresetPicker
+        shown={presetShown}
+        items={presetItems(presets, m.agents, canYou)}
+        inUse={inUse}
+        sheet={asSheet}
+        onPick={(x) => {
+          setComposeUi({ presetSave: null, presetFrom: x.preset ? presetAsPicked(x.preset) : { agent: x.agent || YOU_PRESET } });
+          applyPreset(x);
+        }}
+      />
+      <CustomPicker on={!inUse} rows={customRows} save={saving} bird={newBird} saved={inUse ? presetShown.name : null} sheet={asSheet} onSave={(v) => setComposeUi({ presetSave: v })} />
+    </div>
+  ) : null;
+  // With presets, the preset button and Custom take the row of words' place.
+  const line: ReactNode[] = presetsOn ? [presetRow] : [agentChip, modelPair, modeChip, wsPair, onWip, whereChip].filter(Boolean);
+  const sheetLine: ReactNode[] = presetsOn ? [] : [modelPair, modeChip, wsPair, onWip].filter(Boolean);
 
   // Who can see the new post, as the corner of its box (visButton): kept per agent like its other picks. A thread of
   // yours is no agent's: there's no private agent to keep out of it.
@@ -968,8 +1091,14 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
               <div className="compose-sheet-grab" aria-hidden="true" />
               <div className="compose-sheet-head">
                 <div className="compose-sheet-picks">
-                  {agentChip}
-                  {whereChip}
+                  {presetsOn ? (
+                    presetRow
+                  ) : (
+                    <>
+                      {agentChip}
+                      {whereChip}
+                    </>
+                  )}
                 </div>
                 <button className="compose-sheet-close" type="button" aria-label="Close" title="Close" onClick={() => closeSheet(true)}>
                   <Icon name="x" />
@@ -1066,7 +1195,9 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
           </div>
         </div>
         {extras}
-        {line.length ? (
+        {presetsOn ? (
+          <div className="compose-bar compose-bar--ps">{presetRow}</div>
+        ) : line.length ? (
           <div className="compose-bar">
             <div className="compose-opts">
               <div className="launch-opts" role="group" aria-label="Where it goes, and where and how it runs">

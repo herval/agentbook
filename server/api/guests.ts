@@ -15,7 +15,8 @@ import type { FileView, Message, Thread, ThreadPayload } from "../../plugin/shar
 import type { Device } from "../relay.ts";
 import type { Agent, Iso, Message as StoredMessage, PingRef, Question, ThreadGuest } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
-import { fail, ok, readBody, route, str } from "../core/http.ts";
+import { fail, modelName, ok, readBody, route, str } from "../core/http.ts";
+import { BIRDS } from "../../plugin/shared/ids.ts";
 import type { Viewer } from "../core/http.ts";
 import type { AgentRef, Answer, Asker, PostRef, ReadAnswer, StepsAnswer } from "../core/types.ts";
 import { agentRef, isOwner, namedAgentRef, ownerOf, pingName, postRef, takesFolders, threadNameOf, viewerName } from "../core/refs.ts";
@@ -408,10 +409,11 @@ export async function threadReadFor(D: Device, o: User, me: Asker, b) {
 
 // Bring an agent into thread `:id` (`agent`, with what you wrote, `text`, and `files`): a thread of its own, started
 // where the thread works, as its guest, with a note on the thread it's in. Or take one out (`remove`, its thread).
+// From one of your presets: its `model`, `effort` and `mode`, and its `bird`, which the guest's name takes ("gannet 3").
 route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;
-  const b = await readBody<{ remove?: string; thread?: string; text?: string; files?: unknown[]; agent?: string; mode?: string }>(req);
+  const b = await readBody<{ remove?: string; thread?: string; text?: string; files?: unknown[]; agent?: string; mode?: string; model?: string; effort?: string; bird?: string }>(req);
   if (b.remove) {
     const gid = str(b.remove, 300);
     const g = guestsOf(state, p.id).find((x) => !x.removed && (guestPost(x) === gid || x.launch === gid));
@@ -445,6 +447,11 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   if (!guestKind(known.a)) return fail(res, 400, NOT_A_GUEST(known.a));
   const mode = modeFor(b, known.a);
   if (mode === false) return fail(res, 400, `${known.a.name} can't start in that mode.`);
+  const model = modelName(b.model) || undefined;
+  if (b.model && !model) return fail(res, 400, "That isn't a model name.");
+  const effort = b.effort ? str(b.effort, 20).trim() : undefined;
+  if (effort && !/^[a-z]+$/.test(effort)) return fail(res, 400, "That isn't an effort level.");
+  const bird = typeof b.bird === "string" && BIRDS.includes(b.bird) ? b.bird : undefined;
   const place = guestPlace(req, p, known);
   const seen = pagesSeenBy(req.user);
   const text = agentsByMachine(req.user, expandMentions(str(b.text, 12000), null).trim());
@@ -460,7 +467,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
     commit({ t: "thread.guest", gid, host: p.id, agent: known.id, launch: gid, by: { user: viewerName(req) } });
     noteRefs(notes, { launch: gid });
   };
-  await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: text, files, ...place.args, note, ...(mode ? { mode } : {}) }, { wait: 60e3, sending, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
+  await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: text, files, ...place.args, note, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(bird ? { bird } : {}) }, { wait: 60e3, sending, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
   // Its machine wouldn't start it: it isn't one.
   if (gid && res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
 });

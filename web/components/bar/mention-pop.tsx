@@ -46,7 +46,7 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
 
   const sectionOf = (x: MentionRow | undefined): string => {
     if (!x) return "pages";
-    if (isAgentPick(x)) return x.kind;
+    if (isAgentPick(x)) return x.bare ? "bare" : x.kind;
     if (x.agent) return "ctx-agent";
     if (x.person) return "people";
     if (x.thread) return "ctx-thread";
@@ -56,6 +56,7 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
   const headingOf = (sec: string): string => {
     if (sec === "in") return parentName ? `In ${parentName}` : "In this thread";
     if (sec === "bring") return parentName ? `Bring into ${parentName}` : "Bring into this thread";
+    if (sec === "bare") return "Agents without a preset";
     if (sec === "join") return parentName ? `Bring a running thread into ${parentName}` : "Bring a running thread in as a guest";
     if (sec === "ctx-agent") return "Agents (as context)";
     if (sec === "people") return "Your contacts";
@@ -68,7 +69,13 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
   const row = (x: MentionRow, i: number) => {
     const was = group;
     group = sectionOf(x);
-    const head = group === was ? null : <p className="mp-h mp-h--in">{headingOf(group)}</p>;
+    const note = group === "bring" && isAgentPick(x) && x.preset ? <span className="mp-h-note">your presets, last used first</span> : null;
+    const head = group === was ? null : (
+      <p className="mp-h mp-h--in">
+        {headingOf(group)}
+        {note}
+      </p>
+    );
     return (
       <Fragment key={i}>
         {head}

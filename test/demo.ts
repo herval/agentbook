@@ -1762,5 +1762,23 @@ if (kestrelAgent) await post("/api/launch", { prompt: "Make a map of the places,
   if (codex) await post(`/api/agents/${encodeURIComponent(codex.id)}/visibility`, { visibility: "public" });
 }
 
+// Your presets (bar/presets.tsx), saved oldest first so the last saved leads, as the mock has them.
+{
+  const dashy = dashyWs.id;
+  const platform = monoWs.id;
+  for (const preset of [
+    { bird: "fulmar", agent: "laptop~claude", model: "opus", effort: "xhigh", ws: platform, where: `group:${release.id}` },
+    { bird: "godwit", agent: "claude", model: "fable", effort: "max", mode: "plan", ws: dashy },
+    { bird: "crane", agent: "claude", model: "opus", effort: "high", ws: platform, where: "reliability-platform" },
+    { bird: "raven", agent: "codex", model: "gpt-6-luna", effort: "medium", ws: platform },
+    { bird: "puffin", agent: "claude", model: "sonnet", effort: "high", mode: "full", ws: platform },
+    { bird: "falcon", agent: "claude", model: "opus", effort: "xhigh", ws: dashy, branch: "tree" },
+    { bird: "gannet", agent: "claude", model: "opus", effort: "high", ws: platform, branch: "tree", where: `group:${cleanup.id}` },
+  ])
+    await post("/api/me/presets", { save: preset });
+  await post("/api/me/presets", { used: "agent:openclaw-main" });
+  await post("/api/me/presets", { used: "gannet" });
+}
+
 console.log(`\nDemo agentbook ready at ${URL}: sign in as ${DEMO_USER} at ${URL}/test-sign-in?as=${DEMO_USER}  (Ctrl+C to stop; data in ${HOME})`);
 console.log(`Two machines: this one, and "laptop", which is off now (${URL}/#/machines/laptop).`);

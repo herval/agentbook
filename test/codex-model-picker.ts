@@ -83,15 +83,16 @@ try {
   await js('localStorage.setItem("agentbook.compose", JSON.stringify({ agentPick: "codex" }))');
   const composerTarget = (await send("Target.createTarget", { url: `${url}/#/` })).result.targetId;
   const composerSid = (await send("Target.attachToTarget", { targetId: composerTarget, flatten: true })).result.sessionId;
-  const composerJs = async (expression: string) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, composerSid)).result?.result?.value;
-  check(await until(() => composerJs(`!!${element('button[aria-label="Agent: Codex"]')}`)), "the new-thread composer has Codex selected before models arrive");
-  const composerModel = element('.compose button[aria-label^="Model:"]');
-  const composerEffort = element('.compose button[aria-label^="Effort:"]');
+  // The feed's composer picks the agent, model, effort and mode under Custom (bar/presets.tsx), open while it asks.
+  const composerJs = async (expression: string) => (await send("Runtime.evaluate", { expression: `(() => { if (!document.querySelector(".cs-menu")) document.querySelector(".compose [data-custom]")?.click(); return ${expression}; })()`, awaitPromise: true, returnByValue: true }, composerSid)).result?.result?.value;
+  check(await until(() => composerJs(`!!${element('.cs-menu button[aria-label="Agent: Codex"]')}`)), "the new-thread composer has Codex selected before models arrive");
+  const composerModel = element('.cs-menu button[aria-label^="Model:"]');
+  const composerEffort = element('.cs-menu button[aria-label^="Effort:"]');
   check(!(await composerJs(`!!${composerModel} || !!${composerEffort}`)), "the unavailable catalog reproduces both missing composer controls");
   fs.writeFileSync(ready, "ready");
   check(await until(() => composerJs(`!!${composerModel} && !!${composerEffort}`)), "the composer recovers model and effort controls without reloading");
-  const modeAfterEffort = '.compose .opt-pair:has(> [data-pk$=":model"] + [data-pk$=":effort"]) + [data-pk$=":mode"]';
-  check(await composerJs(`!!${element(modeAfterEffort)}`), "Mode sits immediately after the joined model and effort controls on the feed");
+  const modeAfterEffort = '.cs-menu .cs-row:has([data-pk$=":cs-model"]) + .cs-row:has([data-pk$=":cs-effort"]) + .cs-row:has([data-pk$=":cs-mode"])';
+  check(await composerJs(`!!${element(modeAfterEffort)}`), "Mode sits right after model and effort in the feed composer's Custom");
   await composerJs(`${composerModel}.click()`);
   check(await until(() => composerJs('document.querySelectorAll("[role=menu][aria-label=Model] [data-pk-value]").length === 2')), "the composer lists the available models");
   await composerJs(`${element('[data-pk-value="gpt-6-luna"]')}.click()`);

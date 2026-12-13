@@ -696,15 +696,21 @@ check(listsTyping.every((n) => n === 1) && listsAfter === 0, `typing /mod a key 
 /* ---------- the composer keeps Full access ---------- */
 // Full access picked in the composer is kept for its agent, as the other modes are. It used to be for one thread
 // only, so it went back to Auto on the next post and on a reload ("it doesnt stick, when creating posts").
+// The feed's composer picks it under Custom (bar/presets.tsx); an agent's own composer (its wall's) on its chip.
 const modeChip = `[data-launch] [data-pk$=":mode"] > button`;
 const modeShown = (t = desktop) => t.js<string>(`document.querySelector(${JSON.stringify(modeChip)})?.textContent || ''`);
+const feedMode = `[data-launch] [data-pk$=":cs-mode"] > button`;
+const feedModeShown = () => desktop.js<string>(`document.querySelector(${JSON.stringify(feedMode)})?.textContent || ''`);
+const openCustom = async () => (await desktop.js<boolean>(`!!document.querySelector('[data-launch] .cs-menu')`)) || (await desktop.click(`[data-launch] [data-custom]`));
 await desktop.load(`${BASE}/`);
-const modeBefore = await modeShown();
-const pickedFull = (await desktop.click(modeChip)) && (await desktop.click(`.pk-menu [data-pk-value="full"]`));
-const fullNow = await modeShown();
+await openCustom();
+const modeBefore = await feedModeShown();
+const pickedFull = (await desktop.click(feedMode)) && (await desktop.click(`.cs-row .pk-menu [data-pk-value="full"]`));
+const fullNow = await feedModeShown();
 await desktop.load(`${BASE}/`);
-const fullAfter = await modeShown();
-check(pickedFull && fullNow === "Full" && fullAfter === "Full", `Full picked in the composer is still picked after a reload (before: ${modeBefore || "no chip"}; picked: ${fullNow || "nothing"}; after: ${fullAfter || "nothing"})`);
+await openCustom();
+const fullAfter = await feedModeShown();
+check(pickedFull && fullNow === "Full access" && fullAfter === "Full access", `Full picked in the composer is still picked after a reload (before: ${modeBefore || "no chip"}; picked: ${fullNow || "nothing"}; after: ${fullAfter || "nothing"})`);
 
 // The same browser, with a Codex draft open in a second tab. Seed the format used before modes had their own keys.
 await desktop.js(`localStorage.removeItem('agentbook.compose.mode.codex'); localStorage.setItem('agentbook.compose', JSON.stringify({ modePick: { codex: 'plan' } }))`);
@@ -805,12 +811,12 @@ const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth:
     open: !!sheet,
     focused: document.activeElement === document.querySelector('.compose--sheet ab-box'),
     boxWidth: Math.round(document.querySelector('.compose--sheet ab-box')?.getBoundingClientRect().width ?? 0),
-    whereTop: !!document.querySelector('.compose--sheet .compose-sheet-head [data-pk$=":page"]'),
-    modeBottom: !!document.querySelector('.compose--sheet .launch-opts [data-pk$=":mode"]'),
+    whereTop: !!document.querySelector('.compose--sheet .compose-sheet-head .psb') && !!document.querySelector('.compose--sheet .compose-sheet-head [data-custom]'),
+    modeBottom: !document.querySelector('.compose--sheet .launch-opts [data-pk]'),
     apronCovers: !!sr && !!ar && getComputedStyle(apron).position === 'absolute' && ar.top > sr.top && ar.top < sr.bottom && ar.bottom >= sr.bottom + 100,
   };
 })()`);
-check(sheetOpened.open && sheetOpened.focused && sheetOpened.boxWidth > 300 && sheetOpened.whereTop && sheetOpened.modeBottom && sheetOpened.apronCovers, `tapping the FAB opens and focuses a full-width bottom sheet with destination on top, mode in the bottom rail, and a document-layer apron below it (open: ${sheetOpened.open}, focused: ${sheetOpened.focused}, width: ${sheetOpened.boxWidth}px, whereTop: ${sheetOpened.whereTop}, modeBottom: ${sheetOpened.modeBottom}, apronCovers: ${sheetOpened.apronCovers})`);
+check(sheetOpened.open && sheetOpened.focused && sheetOpened.boxWidth > 300 && sheetOpened.whereTop && sheetOpened.modeBottom && sheetOpened.apronCovers, `tapping the FAB opens and focuses a full-width bottom sheet with the preset and Custom on top, no settings in the bottom rail, and a document-layer apron below it (open: ${sheetOpened.open}, focused: ${sheetOpened.focused}, width: ${sheetOpened.boxWidth}px, presetsTop: ${sheetOpened.whereTop}, railBare: ${sheetOpened.modeBottom}, apronCovers: ${sheetOpened.apronCovers})`);
 await iphone.type(".compose--sheet [contenteditable]", "Draft saved across close");
 await iphone.js(`scrollTo(0, ${feedAt} + 400)`);
 await iphone.click(".compose-sheet-close");
@@ -825,30 +831,32 @@ await iphone.js(`Promise.all(["Atlas", "Beacon", "Cobalt", "Delta", "Ember"].map
 await sleep(600);
 await iphone.click("[data-compose-fab]");
 await sleep(120);
-await iphone.click('.compose--sheet [data-pk$=":page"] > button');
+await iphone.click(".compose--sheet [data-custom]");
+await iphone.click('.compose--sheet [data-pk$=":cs-page"] > button');
 const whereFind = await iphone.js<{ focused: boolean; placeholder: string }>(`(() => {
-  const q = document.querySelector('.compose--sheet .pk-menu [data-pk-q]');
+  const q = document.querySelector('.compose--sheet .cs-row .pk-menu [data-pk-q]');
   return { focused: !!q && document.activeElement === q, placeholder: q?.getAttribute('placeholder') || '' };
 })()`);
 check(whereFind.focused && whereFind.placeholder === "Find a page or group", `a sheet menu with a find box puts the cursor in it as it opens (${JSON.stringify(whereFind)})`);
 await iphone.cdp("Input.insertText", { text: "cobalt" });
-await iphone.click('.compose--sheet .pk-menu [data-pk-value^="group:"]:not([hidden])');
-const wherePicked = await iphone.js<{ editor: boolean; chip: string }>(`({ editor: document.activeElement === document.querySelector('.compose--sheet ab-box'), chip: document.querySelector('.compose--sheet [data-pk$=":page"] > button')?.getAttribute('aria-label') || '' })`);
+await iphone.click('.compose--sheet .cs-row .pk-menu [data-pk-value^="group:"]:not([hidden])');
+const wherePicked = await iphone.js<{ editor: boolean; chip: string }>(`({ editor: document.activeElement === document.querySelector('.compose--sheet ab-box'), chip: document.querySelector('.compose--sheet [data-pk$=":cs-page"] > button')?.getAttribute('aria-label') || '' })`);
 check(wherePicked.editor && wherePicked.chip === "Where it goes: Cobalt", `picking from it puts the cursor back in the message box (${JSON.stringify(wherePicked)})`);
-await iphone.click('.compose--sheet [data-pk$=":page"] > button');
-await iphone.click('.compose--sheet .pk-menu [data-pk-value=""]');
-const modeMenuFits = (await iphone.click('.compose--sheet [data-pk$=":mode"] > button')) && await iphone.js<boolean>(`(() => {
-  const m = document.querySelector('.pk-menu');
+await iphone.click('.compose--sheet [data-pk$=":cs-page"] > button');
+await iphone.click('.compose--sheet .cs-row .pk-menu [data-pk-value=""]');
+const modeMenuFits = (await iphone.click('.compose--sheet [data-pk$=":cs-mode"] > button')) && await iphone.js<boolean>(`(() => {
+  const m = document.querySelector('.cs-row .pk-menu');
   if (!m) return false;
   const r = m.getBoundingClientRect();
   const keptFocus = document.activeElement === document.querySelector('.compose--sheet ab-box');
   return keptFocus && r.top >= 0 && r.bottom <= innerHeight && r.width > 120;
 })()`);
 check(modeMenuFits, "picker menus opened inside the bottom sheet stay inside the viewport and keep focus in the editor");
-await iphone.click('.pk-menu [data-pk-value="auto"]');
+await iphone.click('.cs-row .pk-menu [data-pk-value="auto"]');
 await sleep(80);
 const focusAfterPick = await iphone.js<boolean>(`document.activeElement === document.querySelector('.compose--sheet ab-box')`);
 check(focusAfterPick, "picking an option in the bottom sheet keeps focus in the editor so the virtual keyboard stays up");
+await iphone.click(".compose--sheet .cs-done");
 // Its machine can take up to a minute to answer: the sheet closes as soon as the message is on its way.
 await iphone.js(`(() => {
   const was = window.fetch;
@@ -1165,9 +1173,9 @@ await iphone.js(`localStorage.removeItem('agentbook.feedView'); localStorage.rem
 await iphone.load(`${BASE}/#/`);
 await iphone.click("[data-compose-fab]");
 await sleep(120);
-await iphone.click('.compose--sheet [data-pk$=":agent"] > button');
+await iphone.click(".compose--sheet .psb");
 await sleep(100);
-await iphone.click('.pk-menu [data-pk-value="~you"]');
+await iphone.click('.compose--sheet [data-preset-key="~you"]');
 await sleep(120);
 const youSheetHeader = await iphone.js<{ text: string; hasZero: boolean }>(`(() => {
   const el = document.querySelector('.compose--sheet .compose-sheet-picks');
@@ -1232,7 +1240,7 @@ if (talkInfo.withGuestId) {
       const bySection = {};
       let cur = '';
       for (const el of pop.querySelectorAll('.mp-rows > *')) {
-        if (el.classList.contains('mp-h')) { cur = el.textContent.trim(); headings.push(cur); bySection[cur] = []; }
+        if (el.classList.contains('mp-h')) { cur = [...el.childNodes].filter((n) => !n.classList?.contains('mp-h-note')).map((n) => n.textContent).join('').trim(); headings.push(cur); bySection[cur] = []; }
         else if (el.classList.contains('mp-row')) (bySection[cur] ||= []).push(el.querySelector('.mp-name')?.textContent?.trim() || el.textContent.trim());
       }
       return { headings, bySection };
@@ -1303,8 +1311,8 @@ if (talkInfo.withGuestId) {
       hostPop.headings.includes("Bring into egret") &&
       (hostPop.bySection["In egret"] || []).includes("egret") &&
       (hostPop.bySection["In egret"] || []).includes("kite") &&
-      (hostPop.bySection["Bring into egret"] || []).includes("Codex"),
-    `guest of a regular thread shows In egret (egret + kite) and Bring into egret (Codex) on @ (got: ${JSON.stringify(hostPop.bySection)})`,
+      (hostPop.bySection["Bring into egret"] || []).includes("raven"),
+    `guest of a regular thread shows In egret (egret + kite) and Bring into egret (Codex, by its preset raven) on @ (got: ${JSON.stringify(hostPop.bySection)})`,
   );
 
   // Typing @c caps running threads to <= 6 and keeps Agents (as context) ahead of Threads (as context):

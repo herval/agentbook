@@ -88,7 +88,8 @@ const start = async (sid: string, pid: number, body: Record<string, unknown>) =>
 
 const server = spawnAgentbook({ env, stdio: process.env.DEBUG ? "inherit" : "ignore" });
 try {
-  await until(() => fetch(URL + "/api/health").then((r) => r.ok, () => false));
+  // Under a loaded machine (the suite runs four at a time) the server can take a while to come up.
+  if (!(await until(() => fetch(URL + "/api/health").then((r) => r.ok, () => false), 45000))) throw new Error("the server didn't come up");
   const setup = await fetch(URL + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar" }) });
   COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
 
@@ -117,6 +118,18 @@ try {
   check(!!plain && !/^gannet/.test(plain) && BIRDS.includes(plain.split(" ")[0]), `one started without a preset gets a bird of its own (${plain})`);
   const odd = await start("sess-o", 930004, { prompt: "Odd one", bird: "dragon" });
   check(!!odd && !/^dragon/.test(odd), "a bird that isn't one isn't passed on");
+
+  // ---------- brought into a thread from a reply's @ ----------
+  // A preset named in a thread's box: a guest with its model, effort and mode, its name its bird and a number.
+  fs.writeFileSync(path.join(FAKE, "next.txt"), "sess-gu");
+  const brought = await post("/api/sessions/sess-p/guests", { agent: "claude", text: "Check the logs too", model: "sonnet", effort: "high", mode: "plan", bird: "puffin" });
+  check(brought.status === 200 && !!brought.lid, `a preset brought into a thread starts (${brought.status} ${brought.error || ""})`);
+  const gl = (await until(async () => (await state()).launches?.find((l) => l.id === brought.lid && l.session))) as Json | undefined;
+  check(gl?.model === "sonnet" && gl?.effort === "high" && gl?.mode === "plan", `with the preset's model, effort and mode (${gl?.model} ${gl?.effort} ${gl?.mode})`);
+  hook("SessionStart", { session_id: "sess-gu", source: "startup" }, 930005, { AGENTBOOK_LAUNCH_ID: String(brought.lid) });
+  const guest = (await until(async () => (await state()).sessions.find((s) => s.id === "sess-gu")))?.label;
+  check(guest === "puffin 1", `and named after its bird (${guest})`);
+  check((await post("/api/sessions/sess-p/guests", { agent: "claude", text: "Again", model: "not a model!" })).status === 400, "a model that isn't one is refused");
 } finally {
   server.kill("SIGTERM");
   await sleep(300);
