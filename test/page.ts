@@ -696,21 +696,102 @@ check(listsTyping.every((n) => n === 1) && listsAfter === 0, `typing /mod a key 
 /* ---------- the composer keeps Full access ---------- */
 // Full access picked in the composer is kept for its agent, as the other modes are. It used to be for one thread
 // only, so it went back to Auto on the next post and on a reload ("it doesnt stick, when creating posts").
-// The feed's composer picks it under Custom (bar/presets.tsx); an agent's own composer (its wall's) on its chip.
 const modeChip = `[data-launch] [data-pk$=":mode"] > button`;
 const modeShown = (t = desktop) => t.js<string>(`document.querySelector(${JSON.stringify(modeChip)})?.textContent || ''`);
-const feedMode = `[data-launch] [data-pk$=":cs-mode"] > button`;
-const feedModeShown = () => desktop.js<string>(`document.querySelector(${JSON.stringify(feedMode)})?.textContent || ''`);
-const openCustom = async () => (await desktop.js<boolean>(`!!document.querySelector('[data-launch] .cs-menu')`)) || (await desktop.click(`[data-launch] [data-custom]`));
 await desktop.load(`${BASE}/`);
-await openCustom();
-const modeBefore = await feedModeShown();
-const pickedFull = (await desktop.click(feedMode)) && (await desktop.click(`.cs-row .pk-menu [data-pk-value="full"]`));
-const fullNow = await feedModeShown();
+const modeBefore = await modeShown();
+const pickedFull = (await desktop.click(modeChip)) && (await desktop.click(`.pk-menu [data-pk-value="full"]`));
+const fullNow = await modeShown();
 await desktop.load(`${BASE}/`);
-await openCustom();
-const fullAfter = await feedModeShown();
-check(pickedFull && fullNow === "Full access" && fullAfter === "Full access", `Full picked in the composer is still picked after a reload (before: ${modeBefore || "no chip"}; picked: ${fullNow || "nothing"}; after: ${fullAfter || "nothing"})`);
+const fullAfter = await modeShown();
+check(pickedFull && fullNow === "Full" && fullAfter === "Full", `Full picked in the composer is still picked after a reload (before: ${modeBefore || "no chip"}; picked: ${fullNow || "nothing"}; after: ${fullAfter || "nothing"})`);
+
+/* ---------- presets in the feed composer's Agent menu (bar/presets.tsx) ---------- */
+// The demo's presets come first in the Agent menu, then the agents. One picked sets every field to what it keeps and
+// turns the bookmark after the row on, with its bird. Change a field and the bookmark follows: off when no preset
+// matches, on with the other bird when one does. Off, it keeps what's picked as a new preset; on, it takes that one
+// out, the fields left as they are. × in the menu takes one out too.
+const presetChip = `[data-launch] [data-pk$=":agent"] > button`;
+const bookmark = "[data-launch] [data-save-preset]";
+const barNow = () => desktop.js<string[]>(`[...document.querySelectorAll('[data-launch] .launch-opts > *')].map((e) => e.matches('[data-save-preset]') ? 'save' : e.querySelector('[data-pk]')?.getAttribute('data-pk')?.split(':').pop() || e.getAttribute('data-pk')?.split(':').pop() || '')`);
+const bookmarkNow = () => desktop.js<{ on: boolean; bird: string }>(`(() => { const b = document.querySelector(${JSON.stringify(bookmark)}); return { on: b?.getAttribute('aria-pressed') === 'true', bird: b?.getAttribute('data-save-preset') || '' }; })()`);
+const birdsNow = () => desktop.js<string[]>(`fetch('/api/auth/me').then((r) => r.json()).then((r) => (r.presets?.list || []).map((p) => p.bird))`);
+const pickMode = async (v: string) => {
+  await desktop.click(modeChip);
+  await desktop.click(`.pk-menu [data-pk-value="${v}"]`);
+  await sleep(120);
+};
+await desktop.load(`${BASE}/`);
+const rowBefore = await barNow();
+const markBefore = await bookmarkNow();
+await desktop.click(presetChip);
+const menuRows = await desktop.js<string[]>(`[...document.querySelectorAll('.pk-menu [data-pk-value]')].map((e) => e.getAttribute('data-pk-value'))`);
+const gannetSub = await desktop.js<string>(`document.querySelector('.pk-menu [data-pk-value="preset:gannet"] .fb-sub')?.textContent || ''`);
+check(/^Claude @ \S+ · platform\b.* · Auto · Opus high\b/.test(gannetSub), `a preset's line names its agent and machine, then its repo, then its mode, then the rest, so the repo shows on a phone (${gannetSub})`);
+check(rowBefore.at(-1) === "save" && !markBefore.on && rowBefore.includes("model") && rowBefore.includes("page") && menuRows[0] === "preset:gannet" && menuRows.includes("~save") && menuRows.indexOf("~save") < menuRows.indexOf("~you") && menuRows.includes("claude"), `the Agent menu lists the presets, last used first, then Save these as a preset, then the agents; the row ends with the bookmark, off (row: ${rowBefore.join(", ")}; menu: ${menuRows.join(", ")})`);
+await desktop.click('.pk-menu [data-pk-value="preset:gannet"]');
+await sleep(150);
+const gannetRow = await barNow();
+const gannetMark = await bookmarkNow();
+const gannetMode = await modeShown();
+const gannetAgent = await desktop.js<string>(`document.querySelector(${JSON.stringify(presetChip)}).getAttribute('aria-label')`);
+const markInView = await desktop.js<boolean>(`(() => { const b = document.querySelector(${JSON.stringify(bookmark)}).getBoundingClientRect(); const r = document.querySelector('[data-launch] .launch-opts').getBoundingClientRect(); return b.left >= r.left && b.right <= r.right + 1; })()`);
+check(["agent", "model", "mode", "page", "save"].every((k) => gannetRow.includes(k)) && gannetMark.on && gannetMark.bird === "gannet" && gannetMode === "Auto" && gannetAgent === "Agent: Claude" && markInView, `picking gannet sets every field to it, the row all still there and the agent's chip the agent's, and turns the bookmark on with its bird, in view at the row's end however wide the row (inView: ${markInView}; row: ${gannetRow.join(", ")}; bookmark: ${JSON.stringify(gannetMark)}; mode: ${gannetMode}; ${gannetAgent})`);
+await pickMode("plan");
+const planMark = await bookmarkNow();
+check(!planMark.on && !planMark.bird, `Plan in place of gannet's Auto matches no preset: the bookmark goes off (${JSON.stringify(planMark)})`);
+const birdsBefore = await birdsNow();
+await desktop.click(bookmark);
+let savedBird = "";
+for (let i = 0; i < 30 && !savedBird; i++) {
+  savedBird = (await birdsNow()).find((b) => !birdsBefore.includes(b)) || "";
+  if (!savedBird) await sleep(100);
+}
+await sleep(150);
+const savedMark = await bookmarkNow();
+check(!!savedBird && savedMark.on && savedMark.bird === savedBird, `the bookmark off keeps gannet's settings with Plan as a new preset, and turns on with its bird (${savedBird || "none saved"}; ${JSON.stringify(savedMark)})`);
+await pickMode("auto");
+const backMark = await bookmarkNow();
+await desktop.click(presetChip);
+const ticked = await desktop.js<string[]>(`[...document.querySelectorAll('.pk-menu [data-pk-value][aria-checked="true"]')].map((e) => e.getAttribute('data-pk-value'))`);
+await desktop.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+await sleep(100);
+check(backMark.on && backMark.bird === "gannet" && ticked.includes("preset:gannet") && ticked.includes("claude"), `Auto again matches gannet: the bookmark is gannet's, and the Agent menu ticks gannet as well as Claude (${JSON.stringify(backMark)}; ticked: ${ticked.join(", ")})`);
+await pickMode("plan");
+const againMark = await bookmarkNow();
+await desktop.click(bookmark);
+let presetGone = false;
+for (let i = 0; i < 30 && !presetGone; i++) {
+  presetGone = !(await birdsNow()).includes(savedBird);
+  if (!presetGone) await sleep(100);
+}
+await sleep(150);
+const offMark = await bookmarkNow();
+const stillPlan = await modeShown();
+check(againMark.on && againMark.bird === savedBird && presetGone && !offMark.on && stillPlan === "Plan", `Plan again is ${savedBird}; the bookmark on takes ${savedBird} out of the presets, then it's off with Plan still picked (before: ${JSON.stringify(againMark)}; gone: ${presetGone}; after: ${JSON.stringify(offMark)}; mode: ${stillPlan})`);
+// × in the Agent menu: on the row under the mouse.
+const birdsThen = await birdsNow();
+await desktop.click(bookmark);
+let xBird = "";
+for (let i = 0; i < 30 && !xBird; i++) {
+  xBird = (await birdsNow()).find((b) => !birdsThen.includes(b)) || "";
+  if (!xBird) await sleep(100);
+}
+await desktop.click(presetChip);
+const xRow = await desktop.js<{ x: number; y: number }>(`(() => { const r = document.querySelector('.pk-menu [data-pk-value="preset:${xBird}"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+await desktop.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...xRow });
+await desktop.click(`.pk-menu [data-pk-value="preset:${xBird}"] [data-pk-remove]`);
+let xGone = false;
+for (let i = 0; i < 30 && !xGone; i++) {
+  xGone = !(await birdsNow()).includes(xBird);
+  if (!xGone) await sleep(100);
+}
+await desktop.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+await sleep(150);
+check(!!xBird && xGone && !(await bookmarkNow()).on, `× in the Agent menu takes ${xBird || "a new preset"} out of the presets, and the bookmark goes off`);
+// Full again, as the tests after these had it.
+await desktop.click(modeChip);
+await desktop.click(`.pk-menu [data-pk-value="full"]`);
 
 // The same browser, with a Codex draft open in a second tab. Seed the format used before modes had their own keys.
 await desktop.js(`localStorage.removeItem('agentbook.compose.mode.codex'); localStorage.setItem('agentbook.compose', JSON.stringify({ modePick: { codex: 'plan' } }))`);
@@ -802,7 +883,7 @@ check(mobileFabState.fab && !mobileFabState.inline && mobileFabState.gapBelowHea
 const feedAt = await iphone.js<number>(`(scrollTo(0, 240), scrollY)`);
 await iphone.click("[data-compose-fab]");
 await sleep(150);
-const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth: number; whereTop: boolean; modeBottom: boolean; apronCovers: boolean }>(`(() => {
+const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth: number; whereTop: boolean; modeBottom: boolean; oneLine: boolean; apronCovers: boolean }>(`(() => {
   const sheet = document.querySelector('.compose--sheet[role="dialog"]');
   const apron = document.querySelector('.compose-sheet-apron');
   const sr = sheet?.getBoundingClientRect();
@@ -811,12 +892,20 @@ const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth:
     open: !!sheet,
     focused: document.activeElement === document.querySelector('.compose--sheet ab-box'),
     boxWidth: Math.round(document.querySelector('.compose--sheet ab-box')?.getBoundingClientRect().width ?? 0),
-    whereTop: !!document.querySelector('.compose--sheet .compose-sheet-head .psb') && !!document.querySelector('.compose--sheet .compose-sheet-head [data-custom]'),
-    modeBottom: !document.querySelector('.compose--sheet .launch-opts [data-pk]'),
+    whereTop: !!document.querySelector('.compose--sheet .compose-sheet-head [data-pk$=":agent"]') && !!document.querySelector('.compose--sheet .compose-sheet-head [data-pk$=":page"]'),
+    modeBottom: !!document.querySelector('.compose--sheet .launch-opts [data-pk$=":mode"]') && document.querySelector('.compose--sheet [data-pk$=":model"]').getBoundingClientRect().top > document.querySelector('.compose--sheet ab-box').getBoundingClientRect().bottom,
+    oneLine: (() => { const row = document.querySelector('.compose--sheet .launch-opts'); const tops = new Set([...row.children].map((c) => Math.round(c.getBoundingClientRect().top))); return tops.size === 1 && getComputedStyle(row).overflowX === 'auto'; })(),
     apronCovers: !!sr && !!ar && getComputedStyle(apron).position === 'absolute' && ar.top > sr.top && ar.top < sr.bottom && ar.bottom >= sr.bottom + 100,
   };
 })()`);
-check(sheetOpened.open && sheetOpened.focused && sheetOpened.boxWidth > 300 && sheetOpened.whereTop && sheetOpened.modeBottom && sheetOpened.apronCovers, `tapping the FAB opens and focuses a full-width bottom sheet with the preset and Custom on top, no settings in the bottom rail, and a document-layer apron below it (open: ${sheetOpened.open}, focused: ${sheetOpened.focused}, width: ${sheetOpened.boxWidth}px, presetsTop: ${sheetOpened.whereTop}, railBare: ${sheetOpened.modeBottom}, apronCovers: ${sheetOpened.apronCovers})`);
+check(sheetOpened.open && sheetOpened.focused && sheetOpened.boxWidth > 300 && sheetOpened.whereTop && sheetOpened.modeBottom && sheetOpened.oneLine && sheetOpened.apronCovers, `tapping the FAB opens and focuses a full-width bottom sheet with the agent (and its presets) and where it goes on top, the model, mode and the rest under the box on one line that scrolls sideways, and a document-layer apron below it (open: ${sheetOpened.open}, focused: ${sheetOpened.focused}, width: ${sheetOpened.boxWidth}px, agentAndWhereTop: ${sheetOpened.whereTop}, modelBelowBox: ${sheetOpened.modeBottom}, oneLine: ${sheetOpened.oneLine}, apronCovers: ${sheetOpened.apronCovers})`);
+// The Agent menu has Back at its head in the sheet: it closes the menu and leaves the box as it was.
+await iphone.click('.compose--sheet [data-pk$=":agent"] > button');
+const backThere = await iphone.js<boolean>(`!!document.querySelector('.compose--sheet .pk-menu [data-pk-back]') && !!document.querySelector('.compose--sheet .pk-menu [data-pk-value="preset:gannet"]')`);
+await iphone.click('.compose--sheet .pk-menu [data-pk-back]');
+await sleep(80);
+const backed = await iphone.js<{ menu: boolean; sheet: boolean; editor: boolean }>(`({ menu: !!document.querySelector('.compose--sheet .pk-menu'), sheet: !!document.querySelector('.compose--sheet'), editor: document.activeElement === document.querySelector('.compose--sheet ab-box') })`);
+check(backThere && !backed.menu && backed.sheet && backed.editor, `the sheet's Agent menu lists the presets with Back at its head, which goes back to the box (${JSON.stringify({ backThere, ...backed })})`);
 await iphone.type(".compose--sheet [contenteditable]", "Draft saved across close");
 await iphone.js(`scrollTo(0, ${feedAt} + 400)`);
 await iphone.click(".compose-sheet-close");
@@ -831,32 +920,30 @@ await iphone.js(`Promise.all(["Atlas", "Beacon", "Cobalt", "Delta", "Ember"].map
 await sleep(600);
 await iphone.click("[data-compose-fab]");
 await sleep(120);
-await iphone.click(".compose--sheet [data-custom]");
-await iphone.click('.compose--sheet [data-pk$=":cs-page"] > button');
+await iphone.click('.compose--sheet [data-pk$=":page"] > button');
 const whereFind = await iphone.js<{ focused: boolean; placeholder: string }>(`(() => {
-  const q = document.querySelector('.compose--sheet .cs-row .pk-menu [data-pk-q]');
+  const q = document.querySelector('.compose--sheet .pk-menu [data-pk-q]');
   return { focused: !!q && document.activeElement === q, placeholder: q?.getAttribute('placeholder') || '' };
 })()`);
 check(whereFind.focused && whereFind.placeholder === "Find a page or group", `a sheet menu with a find box puts the cursor in it as it opens (${JSON.stringify(whereFind)})`);
 await iphone.cdp("Input.insertText", { text: "cobalt" });
-await iphone.click('.compose--sheet .cs-row .pk-menu [data-pk-value^="group:"]:not([hidden])');
-const wherePicked = await iphone.js<{ editor: boolean; chip: string }>(`({ editor: document.activeElement === document.querySelector('.compose--sheet ab-box'), chip: document.querySelector('.compose--sheet [data-pk$=":cs-page"] > button')?.getAttribute('aria-label') || '' })`);
+await iphone.click('.compose--sheet .pk-menu [data-pk-value^="group:"]:not([hidden])');
+const wherePicked = await iphone.js<{ editor: boolean; chip: string }>(`({ editor: document.activeElement === document.querySelector('.compose--sheet ab-box'), chip: document.querySelector('.compose--sheet [data-pk$=":page"] > button')?.getAttribute('aria-label') || '' })`);
 check(wherePicked.editor && wherePicked.chip === "Where it goes: Cobalt", `picking from it puts the cursor back in the message box (${JSON.stringify(wherePicked)})`);
-await iphone.click('.compose--sheet [data-pk$=":cs-page"] > button');
-await iphone.click('.compose--sheet .cs-row .pk-menu [data-pk-value=""]');
-const modeMenuFits = (await iphone.click('.compose--sheet [data-pk$=":cs-mode"] > button')) && await iphone.js<boolean>(`(() => {
-  const m = document.querySelector('.cs-row .pk-menu');
+await iphone.click('.compose--sheet [data-pk$=":page"] > button');
+await iphone.click('.compose--sheet .pk-menu [data-pk-value=""]');
+const modeMenuFits = (await iphone.click('.compose--sheet [data-pk$=":mode"] > button')) && await iphone.js<boolean>(`(() => {
+  const m = document.querySelector('.pk-menu');
   if (!m) return false;
   const r = m.getBoundingClientRect();
   const keptFocus = document.activeElement === document.querySelector('.compose--sheet ab-box');
   return keptFocus && r.top >= 0 && r.bottom <= innerHeight && r.width > 120;
 })()`);
 check(modeMenuFits, "picker menus opened inside the bottom sheet stay inside the viewport and keep focus in the editor");
-await iphone.click('.cs-row .pk-menu [data-pk-value="auto"]');
+await iphone.click('.pk-menu [data-pk-value="auto"]');
 await sleep(80);
 const focusAfterPick = await iphone.js<boolean>(`document.activeElement === document.querySelector('.compose--sheet ab-box')`);
 check(focusAfterPick, "picking an option in the bottom sheet keeps focus in the editor so the virtual keyboard stays up");
-await iphone.click(".compose--sheet .cs-done");
 // Its machine can take up to a minute to answer: the sheet closes as soon as the message is on its way.
 await iphone.js(`(() => {
   const was = window.fetch;
@@ -1173,9 +1260,9 @@ await iphone.js(`localStorage.removeItem('agentbook.feedView'); localStorage.rem
 await iphone.load(`${BASE}/#/`);
 await iphone.click("[data-compose-fab]");
 await sleep(120);
-await iphone.click(".compose--sheet .psb");
+await iphone.click('.compose--sheet [data-pk$=":agent"] > button');
 await sleep(100);
-await iphone.click('.compose--sheet [data-preset-key="~you"]');
+await iphone.click('.pk-menu [data-pk-value="~you"]');
 await sleep(120);
 const youSheetHeader = await iphone.js<{ text: string; hasZero: boolean }>(`(() => {
   const el = document.querySelector('.compose--sheet .compose-sheet-picks');

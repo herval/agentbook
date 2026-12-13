@@ -22,6 +22,12 @@ export interface MenuRow {
   of?: string;
   divider?: string;
   hint?: string;
+  // A second line under its name (what a preset sets), and × to take it out of the menu (`remove`, its title), which
+  // the menu's onRemove hears.
+  sub?: string;
+  remove?: string;
+  // Ticked, as what's picked matches it (a preset the picks add up to), but not the chip's own pick.
+  match?: boolean;
 }
 export interface MenuPickProps {
   id: string;
@@ -43,6 +49,10 @@ export interface MenuPickProps {
   keepFocus?: boolean;
   // The span's extra class ("put-pk").
   cls?: string;
+  // A row's × (one with `remove`) heard.
+  onRemove?: (value: string) => void;
+  // In the phone's sheet, a head over its rows with Back and its label, which closes it and goes back to the box.
+  back?: boolean;
 }
 
 // One option of a new post, all of which have defaults: a word beside its icon that shows what it's set to, quiet
@@ -54,7 +64,7 @@ export interface MenuPickProps {
 // value is then its own plus ":" and what you typed. With `of` ("group"), only a row of that kind (its value
 // "group|…") with that very name hides it, where the menu has several kinds. A row with `later` shows only when what
 // you type finds it, and { hint } is a line that shows until you type ("12 more: type to find one").
-export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, cls = "" }: MenuPickProps) {
+export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, cls = "", onRemove, back = false }: MenuPickProps) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const close = useCallback((refocus?: boolean) => {
@@ -110,13 +120,13 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
       >
         {face}
       </button>
-      {open && <PkMenu label={label} rows={rows} findAlways={find} what={what} menuClass={menuClass} unpick={unpick} keepFocus={keepFocus} onChoose={choose} onClose={() => { close(true); if (keepFocus) restoreEditor(); }} />}
+      {open && <PkMenu label={label} rows={rows} findAlways={find} what={what} menuClass={menuClass} unpick={unpick} keepFocus={keepFocus} back={back && keepFocus} onRemove={onRemove} onChoose={choose} onClose={() => { close(true); if (keepFocus) restoreEditor(); }} />}
     </span>
   );
 }
 
 // The menu itself: its find box when it's long (or always, with `find`), its rows, and "No … called that".
-export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", unpick = false, keepFocus = false, onChoose, onClose }: { label: string; rows: MenuRow[]; findAlways?: boolean; what?: string; menuClass?: string; unpick?: boolean; keepFocus?: boolean; onChoose: (r: MenuRow, byKey: boolean) => void; onClose: () => void }) {
+export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", unpick = false, keepFocus = false, back = false, onRemove, onChoose, onClose }: { label: string; rows: MenuRow[]; findAlways?: boolean; what?: string; menuClass?: string; unpick?: boolean; keepFocus?: boolean; back?: boolean; onRemove?: (value: string) => void; onChoose: (r: MenuRow, byKey: boolean) => void; onClose: () => void }) {
   what ||= label.toLowerCase();
   const [typed, setTyped] = useState("");
   const menu = useRef<HTMLDivElement>(null);
@@ -164,7 +174,7 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
   return (
     <div
       ref={menu}
-      className={`fb-menu pk-menu${menuClass ? ` ${menuClass}` : ""}`}
+      className={`fb-menu pk-menu${menuClass ? ` ${menuClass}` : ""}${back ? " pk-menu--back" : ""}`}
       role="menu"
       aria-label={label}
       onMouseDown={(e) => {
@@ -190,6 +200,14 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
         list[i < 0 ? (down ? 0 : list.length - 1) : (i + (down ? 1 : -1) + list.length) % list.length].focus();
       }}
     >
+      {back && (
+        <div className="pk-head">
+          <button className="icon-btn pk-back" type="button" aria-label="Back to your post" title="Back to your post" data-pk-back="" onClick={onClose}>
+            <Icon name="back" />
+          </button>
+          <b>{label}</b>
+        </div>
+      )}
       {hasFind && (
         <div className="fb-find">
           <Icon name="search" />
@@ -209,10 +227,10 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
           ) : (
             <button
               key={i}
-              className={`fb-row fb-row--one${r.on ? " is-on" : ""}${r.off ? " is-off" : ""}`}
+              className={`fb-row fb-row--one${r.on || r.match ? " is-on" : ""}${r.off ? " is-off" : ""}`}
               type="button"
               role="menuitemradio"
-              aria-checked={!!r.on}
+              aria-checked={!!(r.on || r.match)}
               aria-disabled={r.off ? true : undefined}
               hidden={hidden}
               data-pk-value={valueOf(r)}
@@ -220,10 +238,33 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
               onClick={(e) => onChoose({ ...r, value: valueOf(r) }, !e.detail)}
             >
               {r.face}
-              <span className="fb-nm">{r.make && typed.trim() ? `${r.make} “${typed.trim()}”` : r.text}</span>
+              {r.sub ? (
+                <span className="fb-nm fb-nm--two">
+                  <span className="fb-nm-t">{r.text}</span>
+                  <span className="fb-sub">{r.sub}</span>
+                </span>
+              ) : (
+                <span className="fb-nm">{r.make && typed.trim() ? `${r.make} “${typed.trim()}”` : r.text}</span>
+              )}
               {r.note && <span className="fb-n">{r.note}</span>}
+              {r.remove && onRemove ? (
+                <span
+                  className="icon-btn fb-x"
+                  role="button"
+                  tabIndex={-1}
+                  title={r.remove}
+                  aria-label={r.remove}
+                  data-pk-remove=""
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRemove(String(r.value));
+                  }}
+                >
+                  <Icon name="x" />
+                </span>
+              ) : null}
               <span className="fb-on">
-                {r.on && <Icon name="check" />}
+                {(r.on || r.match) && <Icon name="check" />}
                 {r.on && unpick && <Icon name="x" />}
               </span>
             </button>
