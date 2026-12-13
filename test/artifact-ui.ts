@@ -2,8 +2,8 @@
 // An artifact on its page, in a real browser (web/components/pages/artifact.tsx, design/artifacts.md): its frame runs
 // its scripts and loads its own files, and nothing else (no network, no storage, no cookies); a new version an agent
 // writes shows in the frame open on it. Its Source tab lists its files and shows each as text; Versions opens what a
-// version did to each file as a diff; Pages has an Artifacts filter and draws it as a window; the feed's card says
-// which files changed. Its bridge: agentbook.data and agentbook.query from its live routine, a click that asks filling
+// version did to each file as a diff; Artifacts, a row of its own in the sidebar, lists it as a window, and Pages
+// doesn't; the feed's card says which files changed. Its bridge: agentbook.data and agentbook.query from its live routine, a click that asks filling
 // the Ask box, a link opening a tab. Source edited by hand and saved. On a phone it isn't wider than the screen.
 // Run: node test/artifact-ui.ts   (needs Chrome: CHROME=<path> if it isn't where Chrome usually is)
 
@@ -208,12 +208,23 @@ try {
   check(diff?.add.some((l) => l.includes("Hi there")) && diff.del.some((l) => l.includes(">Hello<")), "and opens its diff: the line it took out, and the one it put in", JSON.stringify(diff));
   await tab.shot("artifact-versions");
 
-  // ---------- Pages, and the feed ----------
-  await tab.go("#/pages");
-  const list = await until(() => tab.js("(() => { const pill = [...document.querySelectorAll('.ls-pills button')].find((b) => b.textContent.startsWith('Artifacts')); const tile = document.querySelector('.pg-tile .vz-pt-art'); return pill && tile ? { pill: pill.textContent, tile: tile.textContent, upload: !!document.querySelector('.row-acts button[title^=\"Upload an HTML file\"]') || !!document.querySelector('.ls-empty button[title^=\"Upload an HTML file\"]') } : null })()"));
-  check(list?.pill === "Artifacts1" && /4 files/.test(list.tile), "Pages has an Artifacts filter, and draws it as a window with its files", JSON.stringify(list));
+  // ---------- Artifacts, Pages, and the feed ----------
+  const lit = "(() => { const on = (k) => !!document.querySelector(`[data-nav=${k}] > a.is-on`); return document.querySelector('[data-nav=artifacts] > a') ? { artifacts: on('artifacts'), pages: on('pages'), dashboards: on('dashboards') } : null })()";
+  await tab.go("#/pages/demo");
+  const onIt = await until(() => tab.js(lit));
+  check(onIt?.artifacts && !onIt.pages && !onIt.dashboards, "Artifacts is a row in the sidebar of its own, lit on an artifact, and Pages isn't", JSON.stringify(onIt));
+  await tab.go("#/artifacts");
+  const list = await until(() => tab.js("(() => { const tiles = [...document.querySelectorAll('.pg-tile')]; const art = tiles.find((t) => t.querySelector('.vz-pt-art')); return art ? { tiles: tiles.length, tile: art.textContent, head: document.querySelector('.page-h')?.textContent, upload: !!document.querySelector('.row-acts button[title^=\"Upload an HTML file\"]') } : null })()"));
+  check(list?.head === "Artifacts" && list.tiles === 1 && /4 files/.test(list.tile) && (await tab.js(lit))?.artifacts, "its list has the artifact, drawn as a window with its files, and only it", JSON.stringify(list));
   check(list?.upload, "and an Upload button for one of your own");
-  await tab.shot("artifact-pages");
+  await tab.shot("artifact-list");
+  await tab.js("[...document.querySelectorAll('.row-acts button')].find((b) => b.textContent.includes('New artifact')).click()");
+  const box = await until(() => tab.js("(() => { const b = document.querySelector('.ls-page .compose ab-box'); return b ? { ph: b.getAttribute('data-ph'), focused: document.activeElement === b } : null })()"));
+  if (box) box.focused = !!(await until(() => tab.js("document.activeElement?.matches('.ls-page .compose ab-box') || null")));
+  check(/What should an artifact be/.test(box?.ph || "") && box.focused, "New artifact opens a box that asks an agent for one, with the cursor in it", JSON.stringify(box));
+  await tab.go("#/pages");
+  const pages = await until(() => tab.js("(() => document.querySelector('.ls-list') ? { arts: document.querySelectorAll('.pg-tile .vz-pt-art').length, empty: document.querySelector('.ls-empty b')?.textContent || '', pill: [...document.querySelectorAll('.ls-pills button')].some((b) => b.textContent.startsWith('Artifacts')), upload: !!document.querySelector('button[title^=\"Upload an HTML file\"]') } : null)()"));
+  check(pages && !pages.arts && pages.empty === "No pages yet" && !pages.pill && !pages.upload && (await tab.js(lit))?.pages, "Pages lists the rest: not artifacts, and no filter or Upload for them", JSON.stringify(pages));
   await tab.go("#/");
   const card = await until(() => tab.js("(() => { const c = [...document.querySelectorAll('.pg-post')].find((x) => x.textContent.includes('Demo')); return c && c.querySelector('.art-peek') ? { text: c.textContent, undo: !!c.querySelector('.art-peek button') } : null })()"));
   check(/updated an artifact/.test(card?.text || "") && /index\.html/.test(card?.text || "") && card?.undo, "its feed card says which file changed, with Undo", JSON.stringify(card));

@@ -1,8 +1,9 @@
 /* ---------- every page ---------- */
 
-// #/pages and #/dashboards (app.ts renderPages): Pages and Groups are one list each, as People and Notes are, beside
-// the sidebar as Notes is: a head with what they are and the button that makes one, then a card with its filters and
-// a tile each, the latest first. Dashboards are their own list, under their own row; Pages lists the rest.
+// #/pages, #/dashboards and #/artifacts (app.ts renderPages): Pages and Groups are one list each, as People and Notes
+// are, beside the sidebar as Notes is: a head with what they are and the button that makes one, then a card with its
+// filters and a tile each, the latest first. Dashboards and artifacts are lists of their own, under their own rows;
+// Pages lists the rest.
 import { useEffect } from "react";
 import { ago, pageStyle } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
@@ -13,7 +14,7 @@ import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { dashFace, loadDash } from "../../components/pages/dash.tsx";
 import { PageAvatars } from "../../components/pages/head.tsx";
-import { byName, inPageFilter, isDash, PAGE_FILTERS, pageLive, pageLiveText, pageWaits, routineFailing, when } from "../../components/pages/pages.ts";
+import { byName, inPageFilter, PAGE_FILTERS, pageLive, pageLiveText, pageWaits, routineFailing, when } from "../../components/pages/pages.ts";
 import type { PageRec } from "../../components/pages/pages.ts";
 import { getPageUi, setPageUi, usePageUi } from "../../components/pages/state.ts";
 import { Shell } from "../../components/Shell.tsx";
@@ -103,22 +104,31 @@ function PageTile({ p }: { p: PageRec }) {
   );
 }
 
+// Which list it is, by its route: the kind of page it lists ("" for pages of widgets), and its head.
+const LISTS = {
+  pages: { kind: "", what: ["Pages", "Explorations, plans and drafts your agents keep up to date", "New page"] },
+  dashboards: { kind: "dashboard", what: ["Dashboards", "Panels that ask Datadog and your other sources, for the range you pick", "New dashboard"] },
+  artifacts: { kind: "artifact", what: ["Artifacts", "HTML of their own, from your agents or uploaded by you, each in a frame with no network", "New artifact"] },
+} as const;
+
 export function Pages() {
   const r = useRoute();
-  const dash = r.name === "dashboards";
+  const which = r.name === "dashboards" || r.name === "artifacts" ? r.name : "pages";
+  const { kind, what } = LISTS[which];
+  const dash = kind === "dashboard";
+  const art = kind === "artifact";
   const data = useApp((s) => s.data);
   const answers = usePageUi((s) => s.dash);
   const picked = usePageUi((s) => s.pagesFilter);
-  const making = usePageUi((s) => (dash ? s.dashNew : s.pageNew));
-  const key = dash ? "dash:new" : "page:new";
+  const making = usePageUi((s) => (dash ? s.dashNew : art ? s.artNew : s.pageNew));
+  const key = dash ? "dash:new" : art ? "art:new" : "page:new";
   const [draft] = useDraft(key);
-  const all = ((data?.pages || []) as unknown as PageRec[]).filter((p) => isDash(p) === dash);
+  const all = ((data?.pages || []) as unknown as PageRec[]).filter((p) => (p.kind || "") === kind);
   const at = (p: PageRec) => String(p.updated || "");
   // Making one: the composer, opened by New page, or always when there are none yet or it has a draft.
   const open = making || !all.length || !!draft;
-  const what = dash ? ["Dashboards", "Panels that ask Datadog and your other sources, for the range you pick", "New dashboard"] : ["Pages", "Explorations, plans and drafts your agents keep up to date, and artifacts: HTML of their own", "New page"];
   // An artifact by hand: an HTML file, or a folder with its index.html (components/pages/artifact.tsx).
-  const upload = dash ? null : (
+  const upload = !art ? null : (
     <>
       <button className="btn btn--line" type="button" title="Upload an HTML file as an artifact: a page of its own, private until you share it" onClick={() => uploadArtifact(false)}>
         <Icon name="share" />
@@ -139,9 +149,9 @@ export function Pages() {
   });
   // New page opens the composer, focused; Cancel folds it and drops what was typed.
   const toggle = (on: boolean) => {
-    setPageUi(dash ? { dashNew: on } : { pageNew: on });
+    setPageUi(dash ? { dashNew: on } : art ? { artNew: on } : { pageNew: on });
     if (!on) setDraft(key, "");
-    else setTimeout(() => document.querySelector<HTMLElement>(".ls-page form.compose textarea")?.focus(), 30);
+    else setTimeout(() => document.querySelector<HTMLElement>(".ls-page .compose ab-box")?.focus(), 30);
   };
   const shownFilters = PAGE_FILTERS.filter(([k]) => k === "all" || all.some((p) => inPageFilter(p, k)));
   const none = dash ? (
@@ -160,11 +170,16 @@ export function Pages() {
         , writes a query for each panel, runs each one, and saves it once they all draw. Its numbers are asked for whenever someone looks, never kept as versions.
       </p>
     </>
+  ) : art ? (
+    <>
+      <b>No artifacts yet</b>
+      <p>Ask an agent above for one: an explainer, a tool, a game, a report to share. It writes the HTML, looks at it in a browser, and every change it makes is a version you can go back to.</p>
+      <p>Or keep HTML of your own: {upload}</p>
+    </>
   ) : (
     <>
       <b>No pages yet</b>
       <p>Ask an agent above for one: an exploration it keeps up to date, a plan, a draft. It makes the page, and every change it makes is a version you can go back to.</p>
-      <p>Or keep HTML of your own as an artifact, shown in a frame with no network: {upload}</p>
     </>
   );
   return (
@@ -188,7 +203,7 @@ export function Pages() {
           </div>
         ) : null}
       </div>
-      {open ? <Composer page="new" dash={dash} /> : null}
+      {open ? <Composer page="new" dash={dash} art={art} /> : null}
       <section className="card ls">
         {shownFilters.length > 1 ? (
           <div className="nl-pills ls-pills">

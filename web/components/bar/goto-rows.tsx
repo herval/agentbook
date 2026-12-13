@@ -67,6 +67,7 @@ export const GO_SCREENS: [string, string, IconName, () => string, string, string
   ["feed", "Feed", "home", () => scopeHref("feed"), "home threads"],
   ["routines", "Routines", "repeat", () => myTab("routines"), "schedules cron loops", "Your profile"],
   ["pages", "Pages", "page", () => "#/pages", "dashboards"],
+  ["artifacts", "Artifacts", "code", () => "#/artifacts", "html pages apps explainers uploads"],
   ["groups", "Groups", "group", () => "#/groups", ""],
   ["notes", "Notes", "note", () => "#/notes", "documents docs"],
   ["people", "People", "agents", () => "#/people", "everyone following contacts friends feed"],

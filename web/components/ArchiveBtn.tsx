@@ -1,5 +1,6 @@
 import { post } from "../lib/api.ts";
 import { groupHref, noteHref, pageHref } from "../lib/route.ts";
+import { getApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -9,13 +10,16 @@ const KINDS = {
   page: { list: "#/pages", where: "Pages", href: pageHref },
   group: { list: "#/groups", where: "Groups", href: groupHref },
 } as const;
+// A dashboard's list and an artifact's are their own.
+const PAGE_LISTS: Record<string, { list: string; where: string }> = { dashboard: { list: "#/dashboards", where: "Dashboards" }, artifact: { list: "#/artifacts", where: "Artifacts" } };
 
 // Archive or Unarchive a note, page or group of yours, as one button in its head, pressed while it's archived (as a
 // thread's ArchiveIcon). Archiving takes you to its list, which has it under Archived, and the toast's Undo brings
 // it back where you were; Unarchive leaves you on it. `tip` says what archiving it does. A page's routines go and
 // come back with it, and the toast says how many did.
 export function ArchiveBtn({ kind, id, archived, tip, className = "icon-btn" }: { kind: keyof typeof KINDS; id: string; archived: boolean; tip: string; className?: string }) {
-  const k = KINDS[kind];
+  const pageKind = kind === "page" ? getApp().data?.pages?.find((p) => p.id === id)?.kind || "" : "";
+  const k = { ...KINDS[kind], ...PAGE_LISTS[pageKind] };
   const url = `/api/${kind}s/${encodeURIComponent(id)}/archive`;
   const go = async () => {
     const r = await post<{ routines?: number }>(url, { archived: !archived });

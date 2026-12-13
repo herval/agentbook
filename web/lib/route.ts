@@ -92,6 +92,7 @@ export function parseRoute(hash: string = location.hash): Route {
   if ((m = h.match(/^\/notes\/([^/?]+)\/?$/))) return { name: "note", id: m[1] };
   if (/^\/pages\/?$/.test(h)) return { name: "pages" };
   if (/^\/dashboards\/?$/.test(h)) return { name: "dashboards" };
+  if (/^\/artifacts\/?$/.test(h)) return { name: "artifacts" };
   // A page with one of its threads open in its threads bar (#/pages/:id/threads/:thread), or one just started there,
   // by its launch, until it has a thread (launch:<id>). #/pages/:id/threads is the page with the bar's list.
   // ?w=<widget>: at one of its widgets, which it scrolls to and flashes (a chip naming it links there). Any other

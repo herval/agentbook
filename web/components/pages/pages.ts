@@ -185,8 +185,8 @@ export function dateLabel(v: unknown) {
 
 /* ---------- every page ---------- */
 
-export const PAGE_FILTERS = [["all", "All"], ["artifacts", "Artifacts"], ["following", "Following"], ["mine", "Yours"], ["shared", "Shared with you"], ["public", "Public"], ["archived", "Archived"]];
-export const inPageFilter = (p: PageRec, f: string) => (f === "archived") === !!p.archived && (f === "all" || f === "archived" || (f === "artifacts" ? p.kind === "artifact" : f === "following" ? p.followed : f === "mine" ? p.mine : f === "shared" ? !p.mine : levelOf(p.visibility) === f));
+export const PAGE_FILTERS = [["all", "All"], ["following", "Following"], ["mine", "Yours"], ["shared", "Shared with you"], ["public", "Public"], ["archived", "Archived"]];
+export const inPageFilter = (p: PageRec, f: string) => (f === "archived") === !!p.archived && (f === "all" || f === "archived" || (f === "following" ? p.followed : f === "mine" ? p.mine : f === "shared" ? !p.mine : levelOf(p.visibility) === f));
 // What on a page waits for you: an item on it asking for your OK (on one you can change), and a new version of one
 // of its routines (on yours).
 export function pageWaits(p: PageRec) {

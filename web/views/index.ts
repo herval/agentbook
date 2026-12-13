@@ -42,6 +42,7 @@ export const VIEWS: Record<string, ComponentType> = {
   worktree: WorktreePage,
   pages: Pages,
   dashboards: Pages,
+  artifacts: Pages,
   page: PageView,
   routines: RoutinesMoved,
   myroutine: MyRoutine,

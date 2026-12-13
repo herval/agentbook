@@ -25,8 +25,8 @@ import { InstallSidebarLink } from "./InstallApp.tsx";
 import { GrIco, PgIco } from "./tasks/Chips.tsx";
 
 // Which sections you've folded stays in this browser ("agentbook.sideFolded": `agents`, and `agent:<id>` for an
-// agent's threads; `groups`, `pages`, `dashboards` and `notes` for the ones being worked on, and `place-open:<id>` for a
-// place's threads, which start folded, so theirs says which you've opened).
+// agent's threads; `groups`, `pages`, `dashboards`, `artifacts` and `notes` for the ones being worked on, and
+// `place-open:<id>` for a place's threads, which start folded, so theirs says which you've opened).
 type Folded = Record<string, boolean>;
 const useFolded = (): [Folded, (key: string) => void] => {
   const [folded, setFolded] = usePref<Folded>("sideFolded", {});
@@ -94,23 +94,26 @@ function NavFoot({ children }: { children: ReactNode[] }) {
 export function agentsByUse(list: AgentRow[]): AgentRow[] {
   return sortAgents(list).sort((a, b) => (b.used || "").localeCompare(a.used || ""));
 }
-const isDash = (data: PageData | null, id: string | undefined) => (data?.pages || []).find((p) => p.id === id)?.kind === "dashboard";
-// People, Groups, Pages, Dashboards and Notes, rows in the sidebar under Feed, each lit on its page and the pages it lists.
+// A page's kind, which says whose row is lit on it: Dashboards' and Artifacts' have their own; the rest, Pages'.
+const kindOf = (data: PageData | null, id: string | undefined) => (data?.pages || []).find((p) => p.id === id)?.kind || "";
+// People, Groups, Pages, Dashboards, Artifacts and Notes, rows in the sidebar under Feed, each lit on its page and the
+// pages it lists.
 // People is lit on its feed and on someone else's profile; your own is yours, Agents your Agents tab.
 // `place`: the kind of place it folds out, the ones of it your agents are working on (usePlacesNav).
 const NAV_TABS: { key: string; href: string; ico: IconName; label: string; place?: PlaceKind; on: (r: Route, me: string, data: PageData | null) => boolean }[] = [
   { key: "people", href: "#/people", ico: "agents", label: "People", on: (r, me) => r.name === "people" || (r.name === "person" && r.id !== me) },
   { key: "groups", href: "#/groups", ico: "group", label: "Groups", place: "group", on: (r) => ["groups", "group"].includes(r.name) },
-  { key: "pages", href: "#/pages", ico: "page", label: "Pages", place: "page", on: (r, me, data) => r.name === "pages" || (r.name === "page" && !isDash(data, r.id)) },
-  // Dashboards, a row of their own after Pages.
-  { key: "dashboards", href: "#/dashboards", ico: "gauge", label: "Dashboards", place: "dashboard", on: (r, me, data) => r.name === "dashboards" || (r.name === "page" && isDash(data, r.id)) },
+  { key: "pages", href: "#/pages", ico: "page", label: "Pages", place: "page", on: (r, me, data) => r.name === "pages" || (r.name === "page" && !kindOf(data, r.id)) },
+  // Dashboards and Artifacts, rows of their own after Pages.
+  { key: "dashboards", href: "#/dashboards", ico: "gauge", label: "Dashboards", place: "dashboard", on: (r, me, data) => r.name === "dashboards" || (r.name === "page" && kindOf(data, r.id) === "dashboard") },
+  { key: "artifacts", href: "#/artifacts", ico: "code", label: "Artifacts", place: "artifact", on: (r, me, data) => r.name === "artifacts" || (r.name === "page" && kindOf(data, r.id) === "artifact") },
   { key: "notes", href: "#/notes", ico: "note", label: "Notes", place: "note", on: (r) => ["notes", "note"].includes(r.name) },
 ];
 
 // The sidebar: Feed, and Agents, which folds your agents, each folding its open threads (up to 5, with a link to the
 // rest). Routines and Workspaces are tabs on your profile; Tasks and WIP, cards on top of the feed's right column;
-// People, Groups, Pages, Dashboards and Notes, rows between Feed and Agents (NAV_TABS), the last four folding the ones
-// your agents are working on (usePlacesNav). Machines is on it only while this page's
+// People, Groups, Pages, Dashboards, Artifacts and Notes, rows between Feed and Agents (NAV_TABS), the last five folding
+// the ones your agents are working on (usePlacesNav). Machines is on it only while this page's
 // machine isn't syncing your others (the relay doesn't answer it, or a link stopped trying): an agent's dot says its
 // machine is off, and your profile's Machines tab lists them.
 export function LeftNav() {
@@ -269,12 +272,12 @@ function useAgentsNav(folded: Folded, fold: (key: string) => void): NavSub & { h
   };
 }
 
-// Under Groups, Pages, Dashboards and Notes, the ones your agents are working on (sidebarPlaces), for the row of their
+// Under Groups, Pages, Dashboards, Artifacts and Notes, the ones your agents are working on (sidebarPlaces), for the row of their
 // kind to fold (its key in NAV_TABS): each opens its page, ends with how many of its threads run (or, with none
 // running, how many wait on you, in yellow), and has a chevron that folds its threads open under it (`place-open:<id>`,
 // they start folded). Folded, a row keeps just the place you're on, and counts its places with threads running. A
 // kind with none has no list, and its row no chevron.
-const PLACE_ROW: Record<PlaceKind, string> = { group: "groups", page: "pages", dashboard: "dashboards", note: "notes" };
+const PLACE_ROW: Record<PlaceKind, string> = { group: "groups", page: "pages", dashboard: "dashboards", artifact: "artifacts", note: "notes" };
 function usePlacesNav(folded: Folded, fold: (key: string) => void): Partial<Record<PlaceKind, NavSub & { holds: boolean }>> {
   const route = useRoute();
   const rows = useApp((s) => s.rows);

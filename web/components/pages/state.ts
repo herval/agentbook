@@ -27,10 +27,11 @@ export interface PageUi {
   barFilter: string;
   barState: Record<string, string>;
   barSteps: boolean;
-  // Pages: which ones it shows; New page's and New dashboard's composers open.
+  // Pages: which ones it shows; New page's, New dashboard's and New artifact's composers open.
   pagesFilter: string;
   pageNew: boolean;
   dashNew: boolean;
+  artNew: boolean;
   // A dashboard's panels' answers, for the view asked for (loadDash), by page; its range's menu open, and a panel's
   // menu and query open ("<page>/<panel>").
   dash: Record<string, DashAnswers>;
@@ -40,7 +41,7 @@ export interface PageUi {
   // A page's live routines' answers, while it's open (loadLive), by page.
   live: Record<string, PageLive>;
 }
-export const usePageUi = create<PageUi>(() => ({ detail: null, at: null, edit: null, allVersions: false, verOpen: {}, ask: null, tblSort: {}, barFilter: "all", barState: {}, barSteps: false, pagesFilter: "all", pageNew: false, dashNew: false, dash: {}, dashPick: false, pnMenu: null, pnQuery: null, live: {} }));
+export const usePageUi = create<PageUi>(() => ({ detail: null, at: null, edit: null, allVersions: false, verOpen: {}, ask: null, tblSort: {}, barFilter: "all", barState: {}, barSteps: false, pagesFilter: "all", pageNew: false, dashNew: false, artNew: false, dash: {}, dashPick: false, pnMenu: null, pnQuery: null, live: {} }));
 export const setPageUi = (s: Partial<PageUi> | ((s: PageUi) => Partial<PageUi>)) => usePageUi.setState(s);
 export const getPageUi = usePageUi.getState;
 

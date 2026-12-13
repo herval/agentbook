@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The sidebar's places: the groups, pages, dashboards and notes with a thread on them that runs or waits on you, under
-// Groups, Pages, Dashboards and Notes. Running ones first, a subthread under its parent, archived ones left out.
+// The sidebar's places: the groups, pages, dashboards, artifacts and notes with a thread on them that runs or waits on
+// you, under Groups, Pages, Dashboards, Artifacts and Notes. Running ones first, a subthread under its parent, archived ones left out.
 // Run: node test/sidebar-places.ts
 
 import assert from "node:assert/strict";
@@ -22,10 +22,11 @@ const rows: Record<string, Thread> = Object.fromEntries(
     t("note-j", "working", { updated: "2026-12-07T09:30:00Z" }),
     t("sub-k", "working", { page: "reliability", started_from: "run-a" }),
     t("old-page", "working", { page: "gone" }),
+    t("art-l", "needs", { page: "explainer" }),
   ].map((s) => [s.id, s]),
 );
 const data = {
-  pages: [{ id: "reliability" }, { id: "phones" }, { id: "latency", kind: "dashboard" as const }, { id: "gone", archived: "2026-12-01T00:00:00Z" }],
+  pages: [{ id: "reliability" }, { id: "phones" }, { id: "latency", kind: "dashboard" as const }, { id: "explainer", kind: "artifact" as const }, { id: "gone", archived: "2026-12-01T00:00:00Z" }],
   groups: [{ id: "cleanup" }, { id: "dashy" }, { id: "quiet" }],
   notes: [{ id: "keeps", linked: ["note-j", "idle-d"] }, { id: "read-only", linked: [] }],
 };
@@ -39,6 +40,8 @@ const brief = (kind: keyof typeof got) => got[kind].map((p) => `${p.id}: ${p.thr
 assert.deepEqual(brief("page"), ["reliability: wait-b run-a (2 running, 1 waiting)"], "a page with threads running or waiting on you, and none idle, done, archived, hidden or finished");
 // A dashboard is a page of its own kind, under Dashboards.
 assert.deepEqual(brief("dashboard"), ["latency: dash-i (1 running, 0 waiting)"], "a dashboard goes under Dashboards, not Pages");
+// So is an artifact, under Artifacts.
+assert.deepEqual(brief("artifact"), ["explainer: art-l (0 running, 1 waiting)"], "an artifact goes under Artifacts, not Pages");
 // Groups: the one with a thread running first, though the other's moved later.
 assert.deepEqual(brief("group"), ["cleanup: run-a (1 running, 0 waiting)", "dashy: wait-c (0 running, 1 waiting)"], "groups with threads running come first");
 // A note lists the threads tied to it (its `linked`), not ones that only read it.
@@ -48,6 +51,6 @@ assert.ok(!got.page.some((p) => p.id === "gone"), "an archived page doesn't show
 
 // Nothing going on: no places at all.
 const none = sidebarPlaces({ x: t("x", "idle", { page: "reliability", group: "cleanup" }) }, data, { live, needs });
-assert.deepEqual([none.group, none.page, none.dashboard, none.note], [[], [], [], []], "with nothing running or waiting, no places");
+assert.deepEqual([none.group, none.page, none.dashboard, none.artifact, none.note], [[], [], [], [], []], "with nothing running or waiting, no places");
 
 console.log("sidebar places: ok");

@@ -40,13 +40,13 @@ export function sidebarAgents(
   });
 }
 
-// The groups, pages, dashboards and notes your agents are working on, for the sidebar to list under Groups, Pages,
-// Dashboards and Notes: each with a thread on it that runs or waits on you (`live`, `needs`), not archived or hidden.
+// The groups, pages, dashboards, artifacts and notes your agents are working on, for the sidebar to list under Groups,
+// Pages, Dashboards, Artifacts and Notes: each with a thread on it that runs or waits on you (`live`, `needs`), not archived or hidden.
 // A thread is on the page it started from or last changed (`page`), in its group (`group`), and on the notes it's tied
 // to (a note's `linked`: it made it, named it, edited it last, or commented or suggested in it; reading one isn't
 // working on it). A subthread goes under its parent when that's on the place too. Places with threads running come
 // first, then the one whose threads moved last; their threads, the ones that need you first. Archived places don't show.
-export type PlaceKind = "group" | "page" | "dashboard" | "note";
+export type PlaceKind = "group" | "page" | "dashboard" | "artifact" | "note";
 export interface Place<T> {
   kind: PlaceKind;
   id: string;
@@ -84,8 +84,9 @@ export function sidebarPlaces<T extends PlaceThread>(
   const open = <X extends { archived?: unknown }>(list: X[]) => list.filter((x) => !x.archived);
   return {
     group: order(open(groups).map((g) => place("group", g.id, byGroup.get(g.id)))),
-    page: order(open(pages).filter((p) => p.kind !== "dashboard").map((p) => place("page", p.id, byPage.get(p.id)))),
+    page: order(open(pages).filter((p) => p.kind !== "dashboard" && p.kind !== "artifact").map((p) => place("page", p.id, byPage.get(p.id)))),
     dashboard: order(open(pages).filter((p) => p.kind === "dashboard").map((p) => place("dashboard", p.id, byPage.get(p.id)))),
+    artifact: order(open(pages).filter((p) => p.kind === "artifact").map((p) => place("artifact", p.id, byPage.get(p.id)))),
     note: order(open(notes).map((n) => place("note", n.id, (n.linked || []).map((id) => byId.get(id)).filter((s): s is T => !!s)))),
   };
 }
