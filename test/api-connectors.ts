@@ -113,10 +113,15 @@ try {
   check(wrong.status === 400 && /turned the key down/.test(wrong.error || "") && !wrong.error.includes("sk-wrong-key-0123456789"), "a wrong key is turned down, with the key masked in what OpenAI said", wrong.error);
   const saved = seen(await oscar.post("/api/connectors", { kind: "openai", api_key: fake.openaiKey }));
   check(saved.status === 200 && saved.connector?.id === "openai" && /can use 7 models/.test(saved.connector.who || "") && saved.connector.apis && saved.connector.settings?.api_text === "off" && saved.connector.settings?.day_limit === "5", "a good key is kept: who it is, every API Off, a $5 day limit", JSON.stringify(saved.connector));
+  const modelCalls = () => fake.calls.filter((c) => c.path === "/openai/v1/models").length;
+  const listing = modelCalls();
   check(!(seen(await claude.get("/apis")).apis || []).length, "connected but switched off, it offers agents nothing");
-  const before = fake.calls.filter((c) => c.path === "/openai/v1/models").length;
+  // That list asked OpenAI for the key's models in the background (the model picker's, apis.ts list): counted once
+  // it's in, or it lands after `before` and looks like the key checked again.
+  for (let i = 0; i < 100 && modelCalls() === listing; i++) await sleep(20);
+  const before = modelCalls();
   await oscar.post("/api/connectors", { id: "openai", settings: { api_text: "on", api_image: "on", api_speech: "on", api_transcribe: "on", api_embed: "on", api_decide: "on", api_moderate: "ask" } });
-  check(fake.calls.filter((c) => c.path === "/openai/v1/models").length === before, "switching APIs doesn't ask OpenAI about the key again");
+  check(modelCalls() === before, "switching APIs doesn't ask OpenAI about the key again");
   const listed = seen(await claude.get("/apis"));
   const names = (listed.apis || []).map((a) => a.api);
   check(names.join() === "openai.text,openai.image,openai.speech,openai.transcribe,openai.embed,openai.moderate,openai.decide" && listed.apis.find((a) => a.api === "openai.moderate").switch === "ask" && listed.apis.find((a) => a.api === "openai.image").input?.properties?.prompt, "an agent lists the APIs switched on, with what each takes and which ask first", names.join());
