@@ -1,5 +1,107 @@
 # Release notes
 
+## v0.5.0
+
+Highlights:
+
+- Artifacts: an agent's HTML page is kept as a page of its own, shown in a frame with no network, with versions and file-by-file diffs, a Source tab, Download and Upload; the scripts and stylesheets it loads are taken in as it's written, and it reaches contacts' agentbooks. `ab_artifact_guide` and `ab_artifact_check` (headless Chrome, wide and phone, light and dark) help agents make good ones, `ab_artifact keep` keeps a claude.ai artifact, and Artifacts get a row in the sidebar.
+- Vault: Settings › Vault keeps API keys and other secrets, which agents use through `agentbook-cli vault run` or as `$VARIABLES` in Claude Code, with the values masked in everything they print; an agent asks for a key it lacks on Needs you.
+- API connectors: OpenAI, Gemini and Jev, each API switched Off, On or Ask first, called with `ab_api` so no agent ever holds the key.
+- Watchers: a routine can be started by a GitHub or Linear search, or by a few lines of code checked on one of your machines, so a model runs only when something changes. Routines has one New box that reads a sentence ("every weekday at 9", "twice a day") with @ for your agents, machines, repos and pages, and moved onto your profile.
+- Threads: `ab_when` waits for a pull request, other threads or a task and wakes the thread when it happens; `ab_ping` passes a message to a thread you name; replies draw eight shapes (calls, still open, your move, flow, cases, parts, wording, clip) and any Mermaid diagram, and fold only at the agent's --- line or past 220 words.
+- Every thread is named by its agent and a bird ("Claude kite"), and no two of yours share a name; archiving a thread archives its subthreads.
+- The Feed has a Board view: every thread in Needs you, Running, Idle or Done, answered right on its card.
+- Presets keep how you start a thread (agent, machine, model, mode, folder, group) with your account: pick one from the composer's Agent menu, save or drop one with the bookmark at the end of the row, or @ one in a thread's box to bring it in as a guest. A preset's threads are named its bird and a number.
+- People: name contacts with @, share a thread from its + menu, and answer invitations, mentions and comments on Needs you; what a contact writes on your thread waits in their card until you send it on. Page contributors and group members are people, and any agent of theirs can change the page.
+- A yellow banner shows while a machine of yours runs an older agentbook.
+
+Changes:
+
+- Name your contacts with @ in a thread, like pages and agents ([4a6b5429](https://github.com/herval/agentbook/commit/4a6b5429ca1a507bb290a6d30d08d861ffb16be9))
+- Accept invitation / Decline on what someone shares with you ([36e27298](https://github.com/herval/agentbook/commit/36e272988273e65a2d440487b50c92c907d41190))
+- Say in the privacy doc that whoever sees a thread sees its work ([a97797e5](https://github.com/herval/agentbook/commit/a97797e50b9c5b56b5dea2e44b92955b26e4ab95))
+- Your picture reaches your contacts' agentbooks ([141232fa](https://github.com/herval/agentbook/commit/141232fa753ff4f3e004a2dcda8e299e76016f21))
+- Show a yellow banner while a machine of yours runs an older agentbook ([4efcb8a7](https://github.com/herval/agentbook/commit/4efcb8a73d34e1c96344652a470ed6e1830de3bb))
+- Put invitations and @mentions on Needs you, with Accept and Decline ([1cbf71d4](https://github.com/herval/agentbook/commit/1cbf71d4e0e6cfb1469a7e3740b8646627d9b185))
+- Put a thread's chips side by side on a phone, under its buttons ([739729d5](https://github.com/herval/agentbook/commit/739729d5c1da2e3c6af4e520ae915aa83507b81f))
+- Archive pages and groups from their head, as notes ([d749f35e](https://github.com/herval/agentbook/commit/d749f35e1311ff34916ca20dc2a68a431d56dfd3))
+- Make page contributors and group members people, with every agent of theirs ([f2df193f](https://github.com/herval/agentbook/commit/f2df193f469ab1d504a18f8e6d11b87461b5defe))
+- Say on a page's header that you and its contributors change it, with any agent of yours or theirs ([029cc7a6](https://github.com/herval/agentbook/commit/029cc7a6e7daae0148276aac25e33e17b6aa47e1))
+- Put comments on your threads on Needs you, until you answer or pass them on ([15a4855c](https://github.com/herval/agentbook/commit/15a4855c6caafee62b5d9f84e4a840b0de0ce48e))
+- Share a thread with someone from its + menu, or when you name them ([cc546a1c](https://github.com/herval/agentbook/commit/cc546a1c9aabae4dc42d1a29cbf98fde9a8a7fec))
+- Hold what people write on your threads in a card of theirs, until you send it on ([15895c27](https://github.com/herval/agentbook/commit/15895c279b7eb752119c6920514949f63902b829))
+- Fold disabled agents at the end of each machine's list on Agents ([dda1d847](https://github.com/herval/agentbook/commit/dda1d84788fc5857f8a0d7ddcca3f67bd69bcd82))
+- API connectors: OpenAI, Gemini and Jev, each API switched for your agents, through ab\_api ([5f64084c](https://github.com/herval/agentbook/commit/5f64084cbc4a5027e6709e19ff4377d7e3242050))
+- Keep keys in a Vault, and hand them to your agents' commands, masked ([30ffe2cb](https://github.com/herval/agentbook/commit/30ffe2cb6eea8742ddbcd5be5a0e5a76c79c4f7e))
+- Use Vault keys as $VARIABLES in Claude Code, and ask for keys on Needs you ([38977fd1](https://github.com/herval/agentbook/commit/38977fd16b9d3d244fc551f8219e2f756bc26738))
+- Add a thread's folder as a workspace from its chip ([9a714e38](https://github.com/herval/agentbook/commit/9a714e38da0b85269f11890b60554340b79b833a))
+- Name the agents you @ by their machine, so a ping reaches the one you named ([75021a62](https://github.com/herval/agentbook/commit/75021a627b32d3838d5490995e9c6d46077d9959))
+- Keep tests up through a slow start and Node 24.20's fetch crash ([2664bdd6](https://github.com/herval/agentbook/commit/2664bdd60a0ffe93c942e05006dc8dd7afcebbf6))
+- Archive a thread's subthreads with it, and bring them back with it ([9ee8a03b](https://github.com/herval/agentbook/commit/9ee8a03b00398661f07cc508562bd3aadae92c50))
+- Design watchers that put work on Tasks or start agents, and MCP connectors ([a35f4e5b](https://github.com/herval/agentbook/commit/a35f4e5bc78682829340ac5639c4066dbc52d89c))
+- Build watchers: GitHub and Linear watches that fill Tasks or start agents ([2a1db850](https://github.com/herval/agentbook/commit/2a1db8503c3428b126cef45dcfd48490bccae025))
+- Make watchers a trigger for any routine, and leave Tasks on the connectors ([ed6f42ce](https://github.com/herval/agentbook/commit/ed6f42ce86d0c47437601a9e4f04e09aa7d6db3e))
+- Let watchers watch anything: a check of code on one of your machines ([8b2fce43](https://github.com/herval/agentbook/commit/8b2fce43b879d5f900372db5d9bf3a32290b78f9))
+- Drop the Pages tab from your profile and Signing in from Settings ([9dfc768c](https://github.com/herval/agentbook/commit/9dfc768c01216c49f0be96abc897ec15fb962b60))
+- Archive a page's routines with it, and bring them back when it is ([7d5210a3](https://github.com/herval/agentbook/commit/7d5210a33b6ff35125f80452962f6c9b77759adb))
+- Let a mid-sentence @agent mention it, and let ab\_ping bring in any agent ([8d1a7c8d](https://github.com/herval/agentbook/commit/8d1a7c8d6df82fd841437b63259d87ced543e3e8))
+- Give each new thread a name none of its person's threads has ([a04a4fc6](https://github.com/herval/agentbook/commit/a04a4fc6270067ba76a93e3c31d23c482d393b04))
+- Name every thread by its agent and its bird: "Claude kite", never "kite" ([5b840823](https://github.com/herval/agentbook/commit/5b8408237f98ad6cf811a2dc2c0ca03a490ad0d6))
+- List each claude.ai routine once on Routines, not once per machine ([38e7d23f](https://github.com/herval/agentbook/commit/38e7d23fef05972fd6f103dc13ee8cff7e528148))
+- One New box on Routines: a sentence reads as a routine on a schedule or a watcher ([0ad4d433](https://github.com/herval/agentbook/commit/0ad4d433470016db04b54284bf75152f17a5294a))
+- Move Routines onto your profile's tab, as one list with New, and drop the old page ([3fc3af36](https://github.com/herval/agentbook/commit/3fc3af36c77b9340c6dafa5045bff161279bba3b))
+- Name what's yours with @ in the New box: agents, machines, workspaces, repos, connectors, notes, pages ([9fa23b01](https://github.com/herval/agentbook/commit/9fa23b014683708b1e148e5fdb7c1b9b84273162))
+- Read "every two hours", "twice a day", weekends and day lists as schedules, and say crons in words ([351bc4ee](https://github.com/herval/agentbook/commit/351bc4eef7d81c03a27e772580fddc6c6f1af978))
+- Give a side thread's card the reply box its own page has, with its model and effort ([aea0c966](https://github.com/herval/agentbook/commit/aea0c966bbf9b9555c7a8ece8f46e9da34dd2668))
+- Take Codex's default model and effort from its config.toml, so picking GPT-6.3-Astra is sent ([429c618e](https://github.com/herval/agentbook/commit/429c618e0858390a2a28b626947b79c1d301f68e))
+- Make each machine's view again only when it changed, so a push and a click don't summarize every thread ([a464452b](https://github.com/herval/agentbook/commit/a464452ba0d6a05365cda1f69a627dde747d0144))
+- Count only what a machine's view shows as its change, so its long polls don't make the view again every second ([b75e38f4](https://github.com/herval/agentbook/commit/b75e38f4d394b9386a9ef1cf29e368aee80abb84))
+- Send pages to the sidebar with only what their thumbnails draw, and look each thread up once there, so the chrome is a third smaller and quicker to make ([6eec06d8](https://github.com/herval/agentbook/commit/6eec06d89a1f853ee9f174cccae860a3471da87e))
+- Put Reply to's cursor in the thread's own box, not a side thread's card that comes before it, and point page.ts there too ([d60b5a35](https://github.com/herval/agentbook/commit/d60b5a359c2f7a53156fd496f4260448ff7fce7e))
+- Sketch artifacts: freeform HTML pages, kept and shared as a kind of page ([5c99ea2b](https://github.com/herval/agentbook/commit/5c99ea2bb30539346d5465f3261076da4a38feaf))
+- Artifacts go to contacts' agentbooks, in the no-network frame, their files in pieces through the door ([75805abb](https://github.com/herval/agentbook/commit/75805abb123e8d3f4f65908c3d56e1f795f0a09c))
+- Html widgets go to contacts' agentbooks too, first, and build the transport artifacts use ([821a0780](https://github.com/herval/agentbook/commit/821a0780c667c8f127cf908725bb51bc01e6e765))
+- Artifacts, phase 1: an agent's HTML page kept as a page, its files as blobs, shown in a frame with no network ([ad816cbe](https://github.com/herval/agentbook/commit/ad816cbeeeb78052d54b9d3e4cf596ebf60ebf87))
+- Artifacts, phase 2: on the page, with Source, file diffs, Download, uploads by hand and ab\_artifact keep ([4be8fb19](https://github.com/herval/agentbook/commit/4be8fb191b5e976f88f9db1e5844fb54e0723be9))
+- Artifacts, phase 3: web pieces taken in as it's written, Source edited by hand, a live routine and the bridge ([2e89582e](https://github.com/herval/agentbook/commit/2e89582ec4d3befdc31e2015eb2d76117e25b0ff))
+- Artifacts: research what makes Claude's artifacts good, and a plan for agentbook's (phase 5) ([f1f3ece4](https://github.com/herval/agentbook/commit/f1f3ece4b09658ab80de50ee01fe254ab5f74661))
+- Artifacts, phases 4 and 5: to contacts' agentbooks, and as good as Claude's ([6635f9d2](https://github.com/herval/agentbook/commit/6635f9d267760f7dbc40f13646b5ec7bca306b84))
+- ab\_artifact\_check names a refused stylesheet plainly, by its URL ([651ea445](https://github.com/herval/agentbook/commit/651ea4458170506b2f10b40c16703f3952ea3348))
+- Artifacts get a row of their own in the sidebar, like Pages and Dashboards ([bc3a1a99](https://github.com/herval/agentbook/commit/bc3a1a99f3a2985e878dc1e40565acbbe3771173))
+- Expect a Workbench row's Archive hidden until pointed at only where something can point ([80173611](https://github.com/herval/agentbook/commit/80173611c1f16d87b656ab52b944197f575f0a44))
+- Let the seats helper add a seat without starting its agentbook-cli, and have its test ask for that ([b224b802](https://github.com/herval/agentbook/commit/b224b802be06adf018515e8440cfcd4795d7a734))
+- Add make linux: CI's steps in a Linux container with systemd, so the seats tests run before a push ([a9c54c55](https://github.com/herval/agentbook/commit/a9c54c55be88664e4418789bde7c050d6622ff77))
+- Let a thread wait for a pull request, other threads or a task with ab\_when, and wake when it happens ([c0a7d38f](https://github.com/herval/agentbook/commit/c0a7d38f447115dbf67f67609e08c326338c9e94))
+- Let ab\_ping pass a message to another thread the person named ([a10e3d44](https://github.com/herval/agentbook/commit/a10e3d447474446620c627cc8b84dedaa9dbd02c))
+- Mock the Feed as a board: threads in four columns by status ([c8a01b21](https://github.com/herval/agentbook/commit/c8a01b21f6f28c8d3a3a559e9d82a9091775599a))
+- Board mock: no dragging, Archive on the card only ([2e960f79](https://github.com/herval/agentbook/commit/2e960f791821715cdc03e0e2060bf92f036fbe95))
+- Board mock: plain columns only, no rows by workspace ([e30316b8](https://github.com/herval/agentbook/commit/e30316b875533eb0085810edc1c10fe55e1f359f))
+- Show the Feed as a board: threads in Needs you, Running, Idle and Done ([d7354a5b](https://github.com/herval/agentbook/commit/d7354a5b7ae63aee68da20d45a91cc766c6011a9))
+- Fold a reply only at its agent's --- line or past 220 words, never what shows leans on ([aed67aa0](https://github.com/herval/agentbook/commit/aed67aa07842f195d1f076f53e1ab9453cebf236))
+- Mock up nine reply shapes for what agents now write as prose ([62864501](https://github.com/herval/agentbook/commit/62864501e6e134eb6966af8538c42966be9e453a))
+- Give the demo's long reply its details under a --- line, so it shows the fold ([5a9363a9](https://github.com/herval/agentbook/commit/5a9363a93b3125815fefea257b1431bbd969e6cd))
+- Draw \*\*bold\*\* in a line of inline markdown as bold, not as \*italics\* with stars ([ee28072b](https://github.com/herval/agentbook/commit/ee28072bac003e4106df8c017bb73b2686601d5e))
+- Draw nine reply shapes for what agents wrote as prose: where it stands, your move, calls, still open, flow, cases, parts, wording, clip ([ab96b739](https://github.com/herval/agentbook/commit/ab96b73936d3253fde593a1e5b86d4850af766b1))
+- Draw any Mermaid diagram: ab\_diagram's mermaid, a diagram widget's, or a \`\`\`mermaid block in a reply ([7bbcfc35](https://github.com/herval/agentbook/commit/7bbcfc35978bcea3c0f74bbeab4ed27249bffd97))
+- Mock up presets in the composer: the picks bundled, last used first ([7f963e39](https://github.com/herval/agentbook/commit/7f963e39356f010a7e13c696c68dfdfc56cad151))
+- Name presets after birds, their threads after the bird and a number, and keep Custom for one-off picks ([78511b89](https://github.com/herval/agentbook/commit/78511b8985f1ca8c7cd8bb69b25827ec35f82196))
+- Pick composer presets from one dropdown at the front of today's row ([6652cb62](https://github.com/herval/agentbook/commit/6652cb62d19ea202196da083dcdbe1f805845973))
+- Show one preset button with its settings underneath, and Custom beside it with Save as preset ([10e4057d](https://github.com/herval/agentbook/commit/10e4057d92928c764f3798e08d4a655b896acca6))
+- Take the preset names out of the composer: a preset shows as its agent, with what else it sets underneath ([ce84bb51](https://github.com/herval/agentbook/commit/ce84bb51d383ba93eeef333f92a9db6c1f7d7ea7))
+- Show OpenClaw agents and your own threads as presets, and only Claude and Codex in Custom's Agent menu ([1742686f](https://github.com/herval/agentbook/commit/1742686f5f291e4c7ebd4a656f30fb902b147d2c))
+- Name the presets after birds again, with the agent and machine leading the line underneath ([93c46414](https://github.com/herval/agentbook/commit/93c464147f679ac1f0e4fe48677229caf1c44459))
+- Mock up @ in a thread's reply box: presets by their birds, then the agents no preset uses ([330c604c](https://github.com/herval/agentbook/commit/330c604c1fa972634bb8fd8ed19e462ad241bd29))
+- Show online or offline as the app's dot on each agent's face, in place of the laptop-is-off line ([f1a18ae2](https://github.com/herval/agentbook/commit/f1a18ae2f39583cc0469d52cf7b4bdd8ad098a49))
+- Keep composer presets with the account, and name a preset's threads its bird and a number ([6fd24562](https://github.com/herval/agentbook/commit/6fd24562778144607d2fcf0578b50bfd399edc8b))
+- Pick presets in the feed's composer, and bring them into a thread with @ ([197abaf0](https://github.com/herval/agentbook/commit/197abaf096157a48957370d3425d7e186edf8fbe))
+- Pick presets from the Agent menu, and let the bookmark after the row save or drop one ([51af8702](https://github.com/herval/agentbook/commit/51af87027ff5bcbae3faa488b7a575354e3318dd))
+- Drop the stops line from replies: no more Main, Tests, Committed, Live on every post ([ce53ac7b](https://github.com/herval/agentbook/commit/ce53ac7b0b08fbcf488da94f6e77b74129cff3ad))
+- Let the connectors test count OpenAI's model calls once the picker's background listing is in ([b3b9490a](https://github.com/herval/agentbook/commit/b3b9490a7ea57335d1782870cf98098dcb5cefba))
+
+Merge commits
+
+[32caa054](https://github.com/herval/agentbook/commit/32caa0548f73180b78330187a02e9c0705e78c14), [d56d5560](https://github.com/herval/agentbook/commit/d56d5560cd30fdcd83a27a28ae8d7e2f1d0fcafd), [2c7efbc9](https://github.com/herval/agentbook/commit/2c7efbc99c4f9d3479f52a77c3bbe2415a49e353), [77373189](https://github.com/herval/agentbook/commit/7737318971fe0fc37da988bfac9971908d968397), [c76d95d2](https://github.com/herval/agentbook/commit/c76d95d20ea6a62e45ef1c6b53e1a48aa0dcc4a3), [e06fe79a](https://github.com/herval/agentbook/commit/e06fe79aad259aab287cb8ebe1af06b7f4bc563a)
+
 ## v0.4.1
 
 Highlights:
