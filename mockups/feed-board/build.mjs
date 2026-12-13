@@ -63,10 +63,10 @@ function prLine(pr) {
 }
 const archiveBtn = `<button class="fcard-x" type="button" title="Archive" aria-label="Archive">${I("archive")}</button>`;
 
-function card(x, lane, inRow = false) {
+function card(x, lane) {
   if (x.kind === "launch") {
     const [hue, tint] = HUES.claude;
-    return `<article class="bcard fcard is-starting" data-lane="running" data-ws="${esc(x.ws)}"><div class="fcard-top"><span class="av av--xs" style="--hue: ${hue}; --tint: ${tint};">C</span><b>Claude</b><span class="where">laptop${inRow ? "" : ` · ${esc(x.ws)}`}</span><time>${ago(x.at)}</time></div><div class="bcard-t">${esc(x.title)}</div><p class="fcard-live"><span class="chip chip--off">Waits for laptop</span><span>starts when it's back</span></p></article>`;
+    return `<article class="bcard fcard is-starting" data-lane="running" data-ws="${esc(x.ws)}"><div class="fcard-top"><span class="av av--xs" style="--hue: ${hue}; --tint: ${tint};">C</span><b>Claude</b><span class="where">laptop · ${esc(x.ws)}</span><time>${ago(x.at)}</time></div><div class="bcard-t">${esc(x.title)}</div><p class="fcard-live"><span class="chip chip--off">Waits for laptop</span><span>starts when it's back</span></p></article>`;
   }
   const w = who(x);
   const unread = x.unread && lane !== "needs";
@@ -78,7 +78,7 @@ function card(x, lane, inRow = false) {
     body = `<p class="fcard-live"><i class="pulse"></i><span>${esc(said)}</span></p>${x.worked && (x.updates.length || x.text) ? `<p class="fcard-sub">Working for ${worked(x.worked)}${x.loops ? ` · ${x.loops} loops` : ""}</p>` : ""}`;
   } else if (lane === "done") body = x.updates.length || x.text ? `<p class="fcard-say is-done">${I("check")}<span>${esc(x.updates.at(-1) || x.text)}</span></p>` : "";
   else body = x.text ? `<p class="fcard-say">${esc(x.updates.at(-1) || x.text)}</p>` : "";
-  const ws = where(x).filter((w) => !inRow || w !== x.ws?.[0]);
+  const ws = where(x);
   return `<article class="bcard fcard${lane === "needs" ? " is-needs" : ""}${unread ? " is-unread" : ""}${lane === "done" ? " is-finished" : ""}" data-lane="${lane}" data-ws="${esc(x.ws?.[0] || "")}">
 <div class="fcard-top">${w.av}<b>${esc(w.name)}</b>${ws.length ? `<span class="where">${esc(ws.join(" · "))}</span>` : ""}${at}</div>
 <a class="bcard-t" href="#">${esc(x.title)}</a>
@@ -105,23 +105,8 @@ ${more ? `<button class="fcol-more" type="button">Show ${more} more</button>` : 
 }
 const byLane = (list) => Object.fromEntries(LANES.map(([k]) => [k, list.filter((x) => laneOf(x) === k)]));
 const all = byLane(threads);
-const board = `<div class="board fboard" data-rows="none">${LANES.map((l) => column(l, all[l[0]])).join("\n")}</div>`;
+const board = `<div class="board fboard">${LANES.map((l) => column(l, all[l[0]])).join("\n")}</div>`;
 
-// Rows by workspace: one row per workspace, its threads in the same four columns; a row folds under its name.
-const WS_ORDER = ["platform", "dashy", ""];
-const wsOf = (x) => (x.kind === "launch" ? "field-notes" : x.ws?.[0] || "");
-const wsNames = [...new Set([...WS_ORDER, ...threads.map(wsOf)])].filter((w) => threads.some((x) => wsOf(x) === w));
-const lanesHead = `<div class="flanes-head">${LANES.map(([k, name, mark]) => `<h2 class="board-h"><span class="fb-mark">${mark}</span><span>${name}</span><span class="n">${all[k].length}</span></h2>`).join("")}</div>`;
-const rows = wsNames
-  .map((w) => {
-    const list = threads.filter((x) => wsOf(x) === w);
-    const by = byLane(list);
-    const needs = by.needs.length;
-    return `<section class="frow${w === "" ? " is-folded" : ""}"><button class="frow-h" type="button">${I("down")}${I("folder")}<b>${w || "No workspace"}</b><span class="n">${list.length}</span>${needs ? `<span class="fb-n fb-n--sun">${needs} need you</span>` : ""}</button>
-<div class="board fboard fboard--row">${LANES.map(([k]) => `<div class="board-col fcol" data-board-lane="${k}">${by[k].map((x) => card(x, k, true)).join("\n")}${by[k].length ? "" : '<p class="board-empty fcol-none">—</p>'}</div>`).join("")}</div></section>`;
-  })
-  .join("\n");
-const swim = `<div class="fswim" data-rows="ws" hidden>${lanesHead}${rows}</div>`;
 
 const counts = { all: threads.length, needs: all.needs.length };
 const bar = (h) => {
@@ -140,7 +125,7 @@ const VIEWS = [
   ["image", "Pictures"],
   ["split", "Workbench"],
 ];
-const viewMenu = `<div class="fb-f fb-show"><button class="fb-opt" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Show as Board" title="Board: show the feed as cards, compact rows, a board, inbox, pictures or a workbench" data-mock-menu>${I("board")}</button><div class="fb-menu" role="menu" aria-label="Show as" hidden><div class="fb-list">${VIEWS.map(([i, l]) => `<button class="fb-row fb-row--one${l === "Board" ? " is-on" : ""}" type="button" role="menuitemradio"><span class="fb-mark">${I(i)}</span><span class="fb-nm">${l}</span>${l === "Inbox" ? '<span class="fb-n">19</span>' : ""}<span class="fb-on">${l === "Board" ? I("check") : ""}</span></button>`).join("")}</div><div class="fb-foot fb-foot--rows"><span>Rows</span><button type="button" class="is-on" data-rows-pick="none">None</button><button type="button" data-rows-pick="ws">Workspace</button><button type="button" data-rows-pick="agent" disabled title="Not in the mock">Agent</button></div></div></div>`;
+const viewMenu = `<div class="fb-f fb-show"><button class="fb-opt" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Show as Board" title="Board: show the feed as cards, compact rows, a board, inbox, pictures or a workbench" data-mock-menu>${I("board")}</button><div class="fb-menu" role="menu" aria-label="Show as" hidden><div class="fb-list">${VIEWS.map(([i, l]) => `<button class="fb-row fb-row--one${l === "Board" ? " is-on" : ""}" type="button" role="menuitemradio"><span class="fb-mark">${I(i)}</span><span class="fb-nm">${l}</span>${l === "Inbox" ? '<span class="fb-n">19</span>' : ""}<span class="fb-on">${l === "Board" ? I("check") : ""}</span></button>`).join("")}</div></div></div>`;
 
 const STYLE = fs.readFileSync(path.join(HERE, "src/board.css"), "utf8");
 const SCRIPT = fs.readFileSync(path.join(HERE, "src/board.js"), "utf8");
@@ -163,11 +148,10 @@ const main = h.slice(mi, mj);
 const composer = main.slice(main.indexOf("<div>"), main.indexOf('<div class="posts">'));
 const newMain = `<main class="feed">${composer}<div class="posts">${bar(main)}${viewMenu}</div>
 ${board}
-${swim}
 </div></main>`;
 h = h.slice(0, mi) + newMain + h.slice(mj + "</main>".length);
 // The right column leaves: Needs you is the first column, as on the Tasks board.
 h = h.replace(/<aside class="col-side rail">[\s\S]*?<\/aside>(?=\s*<\/div>)/, "");
-h = h.replace("</body>", () => `<div class="mock-bar"><b>Mock</b><button type="button" class="is-on" data-rows-pick="none">Board</button><button type="button" data-rows-pick="ws">Rows by workspace</button><button type="button" data-mock-open>View menu</button></div><script>${SCRIPT}</script></body>`);
+h = h.replace("</body>", () => `<div class="mock-bar"><b>Mock</b><button type="button" data-mock-open>View menu</button></div><script>${SCRIPT}</script></body>`);
 fs.writeFileSync(path.join(HERE, "board.html"), h);
 console.log(`board.html: ${threads.length} threads (${LANES.map(([k]) => `${k} ${all[k].length}`).join(", ")}), ${notOnBoard} left out`);

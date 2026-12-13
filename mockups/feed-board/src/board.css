@@ -59,28 +59,6 @@
 .fcol-more:hover { background: var(--card); color: var(--ink); }
 
 
-/* Rows by workspace */
-.fswim { display: grid; gap: 10px; margin-top: 4px; }
-.flanes-head { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding: 0 10px; }
-.frow { display: grid; gap: 6px; }
-.frow-h { display: flex; align-items: center; gap: 7px; padding: 4px 6px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 0.875rem; text-align: left; }
-.frow-h svg.i { width: 15px; height: 15px; color: var(--ink-3); }
-.frow-h svg.i:first-child { transition: transform 0.15s; }
-.frow-h .n { color: var(--ink-3); }
-.frow.is-folded .frow-h svg.i:first-child { transform: rotate(-90deg); }
-.frow.is-folded .fboard--row { display: none; }
-.fb-n--sun { padding: 1px 7px; border-radius: 999px; background: var(--sun); color: var(--on-sun); font-size: 0.71875rem; font-weight: 650; }
-.fboard--row { margin: 0; }
-.fboard--row .board-col { min-height: 0; padding: 8px; }
-.fcol-none { text-align: center; }
-
-/* the view menu's Rows line */
-.fb-foot--rows { display: flex; align-items: center; gap: 4px; }
-.fb-foot--rows span { margin-right: auto; color: var(--ink-3); font-size: 0.78125rem; }
-.fb-foot--rows button { padding: 3px 8px; border-radius: 7px; }
-.fb-foot--rows button.is-on { background: var(--well); color: var(--ink); font-weight: 650; }
-.fb-foot--rows button:disabled { opacity: 0.45; }
-
 /* the mock's own switches, not part of the design */
 .mock-bar { position: fixed; right: 14px; bottom: 14px; z-index: 60; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 12px; border-radius: 12px; background: #121821; color: #fff; font-size: 0.78125rem; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); }
 .mock-bar b { margin-right: 6px; color: #ffd23f; }
@@ -93,8 +71,5 @@
 @media (max-width: 860px) {
   .fboard { grid-template-columns: repeat(4, minmax(260px, 84%)); }
   .fboard-note, .mock-bar { display: none; }
-  .flanes-head { display: none; }
-  .fboard--row { grid-template-columns: repeat(4, minmax(240px, 80%)); }
 }
-.fboard[hidden], .fswim[hidden] { display: none; }
 .fcard .bcard-acts { flex-wrap: wrap; }

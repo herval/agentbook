@@ -1,8 +1,8 @@
 # The Feed as a board (mock)
 
-`board.html` is the demo's feed (a DOM dump of `#/`, scripts stripped, the repo's own `web/agentbook.css`) with its threads in four columns. Open it from this folder. The black bar at the bottom right is the mock's own: **Board** or **Rows by workspace**, and **View menu**. A card's corner archives it, with Undo.
+`board.html` is the demo's feed (a DOM dump of `#/`, scripts stripped, the repo's own `web/agentbook.css`) with its threads in four columns. Open it from this folder. The black bar at the bottom right is the mock's own: **View menu** opens the Show as menu. A card's corner archives it, with Undo.
 
-Screenshots: `before.png` (Cards today), `desktop.png`, `rows.png` (Rows by workspace), `menu.png` (the view menu), `phone.png`.
+Screenshots: `before.png` (Cards today), `desktop.png`, `menu.png` (the view menu), `phone.png`.
 
 Rebuild: `node mockups/feed-board/build.mjs` (from `src/`: the dump, the demo's feed as `feed.json`, and `board.css`, `board.js`).
 
@@ -36,7 +36,4 @@ The demo marks none of its threads as done, so three that ended with their work 
 ## Decided (2026-12-13)
 
 1. **No dragging at all.** The mock had Idle → Done, Done → Idle and drop-to-archive; herval picked none of it. Archive on the card is the only action besides answering.
-
-## Open question
-
-1. **Rows by workspace.** The view menu has a Rows line (None, Workspace, Agent): each workspace a row of the same four columns, folding under its name, with how many need you. Ship it, or only the plain columns?
+2. **Plain columns only.** The mock had a Rows line in the view menu (None, Workspace, Agent), each workspace a row of the four columns; herval picked plain columns. The Workspace and Agent filters narrow the board instead.
