@@ -14,6 +14,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, applyEdits, artifactPath, fileType, filesFrom, linesChanged } from "../plugin/shared/artifacts.ts";
 import artifactWrite, { filesAt } from "../plugin/cli/tools/artifact-write.ts";
+import artifactTool from "../plugin/cli/tools/artifact.ts";
+import zlib from "node:zlib";
+import { spawnSync } from "node:child_process";
 import { localDisk } from "../plugin/cli/tools/disk.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
@@ -65,6 +68,29 @@ const atPreview = (p: string, host: string) =>
     });
     r.on("error", reject);
   });
+// A zip's files ({ path: bytes }), read from its central directory, each checked against its CRC; null when it isn't
+// one this can read.
+function unzipped(zip: Buffer): Record<string, Buffer> | null {
+  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (end < 0) return null;
+  const n = zip.readUInt16LE(end + 10);
+  let at = zip.readUInt32LE(end + 16);
+  const out: Record<string, Buffer> = {};
+  for (let i = 0; i < n; i++) {
+    if (zip.readUInt32LE(at) !== 0x02014b50) return null;
+    const crc = zip.readUInt32LE(at + 16);
+    const size = zip.readUInt32LE(at + 20);
+    const nameLen = zip.readUInt16LE(at + 28);
+    const local = zip.readUInt32LE(at + 42);
+    const name = zip.subarray(at + 46, at + 46 + nameLen).toString("utf8");
+    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+    const body = zip.subarray(start, start + size);
+    if (zlib.crc32(body) !== crc) return null;
+    out[name] = body;
+    at += 46 + nameLen + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+  }
+  return out;
+}
 const b64 = (s: string | Buffer) => Buffer.from(s).toString("base64");
 const say = (r: { content?: { text?: string }[] }) => r.content?.[0]?.text || "";
 
@@ -233,9 +259,9 @@ try {
   const framed = await req("GET", link.url, { headers: { "sec-fetch-dest": "iframe" } });
   const csp = framed.headers["content-security-policy"] || "";
   check(framed.status === 200 && framed.body.includes('<h1 id="t">Hello</h1>') && framed.headers["content-type"]?.startsWith("text/html"), "the link serves its index.html, with no sign-in (the token is it)");
-  const base = `127.0.0.1:${PORT}/api/artifact/${token}/`;
+  const base = `http://127.0.0.1:${PORT}/api/artifact/${token}/ https://127.0.0.1:${PORT}/api/artifact/${token}/`;
   check(/(^|; )sandbox allow-scripts(;|$)/.test(csp) && !/allow-same-origin|allow-popups|allow-forms|allow-top-navigation/.test(csp), "it runs sandboxed: scripts, but no origin of its own (no cookies, no storage of agentbook's), forms, popups or navigation", csp);
-  check(/default-src 'none'/.test(csp) && csp.includes(`connect-src ${base}`) && !/connect-src[^;]*(\*|https?:|'self')/.test(csp) && csp.includes(`script-src 'unsafe-inline' 'unsafe-eval' blob: ${base}`) && /form-action 'none'/.test(csp) && /base-uri 'none'/.test(csp), "it loads and fetches only its own files: nothing from elsewhere, nowhere to send anything", csp);
+  check(/default-src 'none'/.test(csp) && csp.includes(`connect-src ${base}`) && (csp.match(/connect-src ([^;]*)/)?.[1] || "").split(" ").every((x) => x === `http://127.0.0.1:${PORT}/api/artifact/${token}/` || x === `https://127.0.0.1:${PORT}/api/artifact/${token}/`) && csp.includes(`script-src 'unsafe-inline' 'unsafe-eval' blob: ${base}`) && /form-action 'none'/.test(csp) && /base-uri 'none'/.test(csp), "it loads and fetches only its own files: nothing from elsewhere, nowhere to send anything", csp);
   check(framed.headers["x-content-type-options"] === "nosniff" && framed.headers["referrer-policy"] === "no-referrer", "nothing is sniffed, and no address goes on as a referrer");
   const js = await req("GET", `/api/artifact/${token}/app.js`);
   const css = await req("GET", `/api/artifact/${token}/css/site.css`);
@@ -250,6 +276,49 @@ try {
   check(old.status === 200 && old.url !== link.url && oldJs.body.includes("Hi from app.js") && (await oscar.get("/api/pages/demo/artifact?v=99")).status === 404, "an older version has a link of its own, to its files as they were then");
   check((await oscar.get("/api/pages/demo/artifact")).url === link.url, "the same person asking again within the hour gets the same link");
   check((await oscar.get(`/api/pages/${onPage.id}/artifact`)).status === 404, "a page of widgets has no such link");
+
+  // ---------- on the page: Source, its diffs, Download, and one made by hand ----------
+  const src = await oscar.get("/api/pages/demo/files");
+  check(src.status === 200 && src.files?.length === 4 && src.file?.path === "index.html" && src.file.text?.includes('<h1 id="t">Hello</h1>'), "Source lists its files and shows its index.html as text");
+  const srcJs = await oscar.get("/api/pages/demo/files?path=app.js&v=2");
+  check(srcJs.version === 2 && srcJs.file?.text?.includes("Hi from app.js"), "any of its files, at any version it keeps");
+  const d2 = await oscar.get("/api/pages/demo/diff?v=2&path=app.js");
+  const d2lines = (d2.hunks || []).flatMap((h) => h.lines);
+  check(d2.status === 200 && d2.from === 1 && d2lines.includes('-document.getElementById("t").textContent = "Hello from app.js";') && d2lines.includes('+document.getElementById("t").textContent = "Hi from app.js";') && d2lines.includes(' fetch("data.json");'), "Versions shows what a version did to a file, line by line, against the version before it", JSON.stringify(d2));
+  const d1 = await oscar.get("/api/pages/demo/diff?v=1&path=css/site.css");
+  check(d1.added === true && d1.from === null && d1.hunks?.[0]?.lines?.[0] === "+h1 { color: teal }", "a file a version added is all new lines", JSON.stringify(d1));
+  check((await oscar.get("/api/pages/demo/diff?v=2&path=nope.js")).status === 404 && (await oscar.get(`/api/pages/${onPage.id}/diff?v=1&path=index.html`)).status === 404, "a file it never had, or a page of widgets, has no diff");
+
+  const dl = await fetch(`${URL}/api/pages/demo/download`, { headers: { cookie: oscar.cookie } });
+  const zip = Buffer.from(await dl.arrayBuffer());
+  const inZip = unzipped(zip);
+  check(dl.status === 200 && /attachment; filename="Demo\.zip"/.test(dl.headers.get("content-disposition") || "") && inZip && Object.keys(inZip).sort().join() === "app.js,css/site.css,data.json,index.html" && inZip["app.js"].toString() === fs.readFileSync(path.join(demo, "app.js"), "utf8"), "Download gives its files as a zip, each as it is", JSON.stringify(inZip && Object.keys(inZip)));
+  const zipFile = path.join(HOME, "demo.zip");
+  fs.writeFileSync(zipFile, zip);
+  const unzipT = spawnSync("unzip", ["-t", zipFile], { encoding: "utf8" });
+  check(unzipT.error ? true : unzipT.status === 0, "a zip that unzip reads", unzipT.stdout || String(unzipT.error));
+  const one = await fetch(`${URL}/api/pages/one-file/download`, { headers: { cookie: oscar.cookie } });
+  check(/filename="One file\.html"/.test(one.headers.get("content-disposition") || "") && (await one.text()) === "<p>again</p>" && one.headers.get("content-type") === "application/octet-stream" && /sandbox/.test(one.headers.get("content-security-policy") || ""), "one of a single file downloads as that .html, never shown here");
+
+  const dot = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const up = await oscar.post("/api/pages/artifact", { files: { "index.html": b64("<title>Hand made</title><img src=img/dot.png>"), "img/dot.png": b64(dot), ".DS_Store": b64("x") } });
+  const hand = await page("hand-made");
+  check(up.status === 200 && up.id === "hand-made" && hand?.kind === "artifact" && Object.keys(hand.files).sort().join() === "img/dot.png,index.html" && hand.by?.user === "oscar" && hand.visibility === "private", "one uploaded by hand: titled from its <title>, its hidden files left out, its person's, private", JSON.stringify(up));
+  check((await versions("hand-made"))[0]?.hand === true && (await versions("hand-made"))[0]?.summary === "Uploaded it", "its first version says it was uploaded, by hand");
+  check((await oscar.post("/api/pages/artifact", { files: { "app.js": b64("1") } })).status === 400 && (await oscar.post("/api/pages/artifact", { files: { "index.html": b64("<p>"), "big.bin": b64(Buffer.alloc(8.5 * 1024 * 1024)) } })).status === 400 && (await oscar.post("/api/pages/artifact", { files: Object.fromEntries(Array.from({ length: 65 }, (_, i) => [i ? `${i}.txt` : "index.html", b64("x")])) })).status === 400, "by hand too: an index.html, up to 64 files and 8 MB");
+  const replaced = await oscar.post("/api/pages/hand-made/files", { files: { "index.html": b64("<p>v2</p>") } });
+  const handV2 = (await versions("hand-made")).at(-1);
+  check(replaced.status === 200 && replaced.version === 2 && Object.keys((await page("hand-made")).files).join() === "index.html" && handV2.changes.some((c) => c.file === "img/dot.png" && c.kind === "removed") && handV2.changes.some((c) => c.file === "index.html" && c.kind === "changed"), "new files uploaded are all of its files, as a version saying what went", JSON.stringify(handV2?.changes));
+  check((await oscar.post(`/api/pages/${onPage.id}/files`, { files: { "index.html": b64("<p>") } })).status === 400, "a page of widgets takes no files");
+  const bob = as((await req("POST", "/api/auth/test-person", { body: { username: "bob" } })).cookie);
+  check((await bob.post("/api/pages/hand-made/files", { files: { "index.html": b64("<p>mine</p>") } })).status === 404 && (await bob.get("/api/pages/hand-made/files")).status === 404 && (await bob.get("/api/pages/hand-made/diff?v=2&path=index.html")).status === 404 && (await fetch(`${URL}/api/pages/hand-made/download`, { headers: { cookie: bob.cookie } })).status === 404, "someone who can't see it gets none of its files, its diffs or its download, and can't upload to it");
+
+  // ab_artifact keep: a claude.ai artifact kept as one of the person's, with its link back.
+  const kept = await artifactTool.run({ url: "https://claude.ai/artifact/abc123-def", path: path.join(demo, "index.html"), keep: true, title: "From Claude" }, { call, disk: localDisk, where: project } as never);
+  const fromClaude = await page("from-claude");
+  check(!kept.isError && /Kept it as the artifact "from-claude"/.test(say(kept)) && fromClaude?.kind === "artifact" && fromClaude.from === "https://claude.ai/artifact/abc123-def" && (await versions("from-claude"))[0]?.summary === "Kept a copy of a claude.ai artifact", "ab_artifact keep makes a claude.ai artifact one of theirs, with its link back", say(kept));
+  const notClaude = await claude.post("/artifacts", { title: "Elsewhere", from: "https://example.com/artifact/abc123", files: { "index.html": b64("<p>") } });
+  check(notClaude.status === 200 && !(await page("elsewhere")).from, "a link that isn't a claude.ai artifact's isn't kept as where it came from");
 
   // ---------- who sees it (plugin/shared/visibility.ts) ----------
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
@@ -284,7 +353,7 @@ try {
   const there = await oscar.get("/api/pages/one-file/artifact");
   const at = there.url?.replace(`http://${PREVIEW_HOST}`, "") || "/";
   const shown = await atPreview(at, PREVIEW_HOST);
-  check(there.url?.startsWith(`http://${PREVIEW_HOST}/api/artifact/`) && shown.status === 200 && shown.body.includes("again") && String(shown.headers["content-security-policy"]).includes(`connect-src ${PREVIEW_HOST}/api/artifact/`), "with a previews' name, its link is there, and its files only fetch from there", JSON.stringify({ url: there.url, status: shown.status }));
+  check(there.url?.startsWith(`http://${PREVIEW_HOST}/api/artifact/`) && shown.status === 200 && shown.body.includes("again") && String(shown.headers["content-security-policy"]).includes(`connect-src http://${PREVIEW_HOST}/api/artifact/`), "with a previews' name, its link is there, and its files only fetch from there", JSON.stringify({ url: there.url, status: shown.status }));
   check((await raw(at)) === 404, "the page's own name serves no artifact, so one never runs next to agentbook's page");
   check((await atPreview("/api/pages/one-file/artifact", PREVIEW_HOST)).status === 404, "and the previews' name serves nothing else of agentbook's");
 } finally {

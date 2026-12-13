@@ -44,6 +44,8 @@ export interface Page {
   kind?: "dashboard" | "artifact";
   dash?: PageDash;
   files?: ArtifactFiles;
+  // An artifact copied from claude.ai (ab_artifact keep): the link it came from.
+  from?: string;
 }
 // An artifact's files, by their path in it ("index.html", "js/app.js"): each one's bytes are a blob, by their sha256,
 // so a version is a list of hashes rather than a copy (plugin/shared/artifacts.ts).

@@ -19,6 +19,8 @@ import { getPageUi, setPageUi, usePageUi } from "../../components/pages/state.ts
 import { Shell } from "../../components/Shell.tsx";
 import { PageThumb } from "../../components/visual/PageThumb.tsx";
 import { PageCorner } from "../../components/Visibility.tsx";
+import { fileSize, artifactSize, uploadArtifact } from "../../components/pages/artifact.tsx";
+import { plural } from "../../lib/format.ts";
 import { hueVars } from "../../lib/format.ts";
 
 function PageNow({ p }: { p: PageRec }) {
@@ -50,6 +52,24 @@ function PageNow({ p }: { p: PageRec }) {
   );
 }
 
+// An artifact's thumbnail: not a picture of it (that needs a browser), but a window with its emoji, and its files.
+function ArtifactThumb({ p }: { p: PageRec }) {
+  const n = Object.keys(p.files || {}).length;
+  return (
+    <span className="vz-pt-thumb vz-pt-art">
+      <span className="win">
+        <i />
+        <i />
+        <i />
+      </span>
+      <ThingFace kind="page" of={p} className="vz-pt-empty" />
+      <small>
+        {plural(n, "file")}, {fileSize(artifactSize(p))}
+      </small>
+    </span>
+  );
+}
+
 // A page in Pages, as a thumbnail drawn from its first widgets, what changed lately
 // lit, then its title and what it is, who keeps it, and when it last changed.
 function PageTile({ p }: { p: PageRec }) {
@@ -59,7 +79,7 @@ function PageTile({ p }: { p: PageRec }) {
   const tip = `v${p.version}, ${when(p.updated)}, by ${byName(p, p.last?.by)}${p.last?.summary ? `: ${p.last.summary}` : ""}`;
   return (
     <a className={`pg-tile${p.archived ? " is-off" : ""}`} href={pageHref(p)} style={pageStyle(p)} title={tip}>
-      <PageThumb p={p} changed={changed} />
+      {p.kind === "artifact" ? <ArtifactThumb p={p} /> : <PageThumb p={p} changed={changed} />}
       <PageCorner page={p} cls=" vis-corner--float" />
       <span className="pg-tile-b">
         <span className="ls-t">
@@ -96,7 +116,19 @@ export function Pages() {
   const at = (p: PageRec) => String(p.updated || "");
   // Making one: the composer, opened by New page, or always when there are none yet or it has a draft.
   const open = making || !all.length || !!draft;
-  const what = dash ? ["Dashboards", "Panels that ask Datadog and your other sources, for the range you pick", "New dashboard"] : ["Pages", "Explorations, plans and drafts your agents keep up to date", "New page"];
+  const what = dash ? ["Dashboards", "Panels that ask Datadog and your other sources, for the range you pick", "New dashboard"] : ["Pages", "Explorations, plans and drafts your agents keep up to date, and artifacts: HTML of their own", "New page"];
+  // An artifact by hand: an HTML file, or a folder with its index.html (components/pages/artifact.tsx).
+  const upload = dash ? null : (
+    <>
+      <button className="btn btn--line" type="button" title="Upload an HTML file as an artifact: a page of its own, private until you share it" onClick={() => uploadArtifact(false)}>
+        <Icon name="share" />
+        Upload
+      </button>
+      <button className="icon-btn" type="button" aria-label="Upload a folder" title="Upload a folder with its index.html, and the files it loads, as an artifact" onClick={() => uploadArtifact(true)}>
+        <Icon name="folder" />
+      </button>
+    </>
+  );
   // A filter with none left (its pill is gone) shows them all.
   const f = PAGE_FILTERS.some(([k]) => k === picked) && all.some((p) => inPageFilter(p, picked)) ? picked : "all";
   const list = all.filter((p) => inPageFilter(p, f)).sort((a, b) => at(b).localeCompare(at(a)));
@@ -132,6 +164,7 @@ export function Pages() {
     <>
       <b>No pages yet</b>
       <p>Ask an agent above for one: an exploration it keeps up to date, a plan, a draft. It makes the page, and every change it makes is a version you can go back to.</p>
+      <p>Or keep HTML of your own as an artifact, shown in a frame with no network: {upload}</p>
     </>
   );
   return (
@@ -141,6 +174,7 @@ export function Pages() {
         <span className="page-sub">{what[1]}</span>
         {all.length ? (
           <div className="row-acts">
+            {upload}
             {open ? (
               <button className="btn btn--line" type="button" onClick={() => toggle(false)}>
                 Cancel

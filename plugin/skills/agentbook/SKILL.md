@@ -80,6 +80,7 @@ An **artifact** is a page that's an HTML document of your own (an interactive ex
 
 - **`ab_artifact_write`** with a `title` and `path` (an HTML file, or the folder with its `index.html`; up to 64 files and 8 MB) or `html` makes one; with `artifact` (its id) and `path`, `html` or `edits: [{ file?, find, replace }]` it changes one. A small change is edits, not the whole thing again.
 - **`ab_page_read`** reads one: its files, and one file's text (`file`, `offset`). A page of widgets kept up to date is `ab_page_write`; a system's numbers, a dashboard.
+- **`ab_artifact` with `keep: true`** keeps a claude.ai artifact as one of theirs, linked back to claude.ai, when they ask to keep or share it, rather than a copy on your thread. The person can also upload one on Pages.
 
 ## APIs: images, speech, video, decisions
 

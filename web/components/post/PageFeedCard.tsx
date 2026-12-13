@@ -201,7 +201,7 @@ export const FollowBtn = ({ p, cls = "" }: { p: PageRow; cls?: string }) => (
 // Archived until the page changes again. A page that's archived itself has no such button: it's brought back on its own page.
 export function FeedArchiveBtn({ p }: { p: PageRec }) {
   if (p.archived) return null;
-  const kind = isDash(p) ? "dashboard" : "page";
+  const kind = isDash(p) ? "dashboard" : p.kind === "artifact" ? "artifact" : "page";
   return (
     <PageBtn className={p.feed_archived ? "is-on" : ""} title={p.feed_archived ? "Put it back on your feed" : `Off your feed until the ${kind} changes again. The ${kind} itself stays as it is.`} url="/api/feed/archive" body={{ page: p.id, archived: !p.feed_archived }} said={!p.feed_archived ? "Archived: it's back on your feed when it changes. Until then, pick Archived under Threads to find it." : "It's back on your feed."}>
       <Icon name="archive" />
@@ -226,14 +226,51 @@ function PageLiveLine({ p }: { p: PageRec }) {
   );
 }
 
+// An artifact's files that its latest version changed (design/artifacts.md), and Undo for its keepers.
+function ArtifactChanges({ p }: { p: PageRec }) {
+  const [busy, setBusy] = useState(false);
+  const files = (p.last?.changes || []).filter((c) => c.file);
+  const undo = async () => {
+    setBusy(true);
+    const res = await post<{ version: number; changed?: boolean }>(`/api/pages/${encodeURIComponent(p.id)}/restore`, { v: p.version - 1 });
+    setBusy(false);
+    if (res.ok) toast(res.data.changed ? `Undone: it's as it was at v${p.version - 1}, as v${res.data.version}.` : `It's already as it was at v${p.version - 1}.`);
+  };
+  if (!files.length && !(p.can_edit && p.version > 1)) return null;
+  return (
+    <div className="art-peek">
+      {files.length ? (
+        <ul>
+          {files.slice(0, 5).map((c) => (
+            <li key={c.file} className={`is-${c.kind}`}>
+              <i>{c.kind === "added" ? "+" : c.kind === "removed" ? "−" : "●"}</i>
+              <b>{c.file}</b>
+              <span>{c.text || ""}</span>
+            </li>
+          ))}
+          {files.length > 5 ? <li className="more">and {plural(files.length - 5, "more file")}</li> : null}
+        </ul>
+      ) : null}
+      {p.can_edit && p.version > 1 && !p.archived ? (
+        <button className="btn btn--sm" type="button" disabled={busy} title={`Put it back as it was at v${p.version - 1}, as a new version: v${p.version} stays in its versions`} onClick={undo}>
+          <Icon name="undo" />
+          Undo v{p.version}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 export function PageFeedCard({ page }: { page: PageRow }) {
   const p = page as Omit<PageRow, "face"> as PageRec;
   const me = useApp((s) => s.me);
   useApp((s) => s.rows);
   const by = p.last?.by || p.by;
   const thread = pagePost(p, by);
-  const kind = isDash(p) ? "dashboard" : "page";
-  const verb = p.version === 1 ? `made a ${kind}` : p.last?.restored ? `restored v${p.last.restored} of a ${kind}` : `updated a ${kind}`;
+  const art = p.kind === "artifact";
+  const kind = isDash(p) ? "dashboard" : art ? "artifact" : "page";
+  const a = art ? "an" : "a";
+  const verb = p.version === 1 ? `made ${a} ${kind}` : p.last?.restored ? `restored v${p.last.restored} of ${a} ${kind}` : `updated ${a} ${kind}`;
   const agent = by?.agent ? onPageMachine(p, by.agent) : null;
   const name = by?.user ? (by.user === me?.username ? "You" : `@${by.user}`) : by?.routine ? routineName(p, by.routine) : byName(p, by);
   const changed = (p.last?.changes || []).filter((c) => c.id);
@@ -265,8 +302,8 @@ export function PageFeedCard({ page }: { page: PageRow }) {
           <b>{name}</b> <span className="verb">{verb}</span>
           <div className="post-meta">
             <span className="chip chip--page" style={pageStyle(p)}>
-              <Icon name="page" />
-              Page
+              <Icon name={art ? "code" : "page"} />
+              {art ? "Artifact" : "Page"}
             </span>
             {p.mine === false && (
               <a className="on" href={personHref(p.owner)}>
@@ -293,7 +330,9 @@ export function PageFeedCard({ page }: { page: PageRow }) {
       <p className="post-text">
         v{p.version}: {p.last?.summary || ""}
       </p>
-      {doc ? (
+      {art ? (
+        <ArtifactChanges p={p} />
+      ) : doc ? (
         <div className="peek-doc">
           {doc.title && <b>{doc.title}</b>}
           <div className="md">
@@ -314,8 +353,8 @@ export function PageFeedCard({ page }: { page: PageRow }) {
       <PageLiveLine p={p} />
       <div className="post-acts">
         <a href={pageHref(p)}>
-          <Icon name="page" />
-          Open page
+          <Icon name={art ? "code" : "page"} />
+          Open {art ? "artifact" : "page"}
         </a>
         <FollowBtn p={page} />
         <FeedArchiveBtn p={p} />

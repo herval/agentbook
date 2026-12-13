@@ -17,6 +17,7 @@ import { FollowBtn } from "../post/PageFeedCard.tsx";
 import { taskPageIds } from "../tasks/tasks.ts";
 import { levelOf, PageCorner } from "../Visibility.tsx";
 import { DashChips } from "./dash.tsx";
+import { ArtifactActs, artifactSize, fileSize, isArtifact } from "./artifact.tsx";
 import { ByAvatar, saveEdit, startEdit } from "./grid.tsx";
 import { ThingFacePicker } from "../agents/AvatarPicker.tsx";
 import { byName, contributorCount, isDash, launchForPage, pageWriters, routineEvery, routineFailing, tidyPrompt, todayCount } from "./pages.ts";
@@ -134,6 +135,8 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
   const [folded, setFolded] = usePref("headFolded", "0");
   const fold = folded === "1";
   const dash = isDash(p);
+  const art = isArtifact(p);
+  const nFiles = Object.keys(p.files || {}).length;
   // Edit opens the copy on the Page tab.
   const edit = () => {
     startEdit(p);
@@ -154,9 +157,10 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
       {p.archived ? null : <FollowBtn p={p as unknown as PageRow} cls="btn pg-follow" />}
       <PageCorner page={p} cls=" vis-corner--head" />
       <CopyLink p={p} />
+      {art ? <ArtifactActs p={p} /> : null}
       {p.mine ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="off the feed and the sidebar, under Archived in Pages, its versions kept, its routines stopped until it's back" className="icon-btn pg-act" /> : null}
-      {p.can_edit && !p.archived && !dash && p.widgets.length && pageWriters().length ? <TidyBtn p={p} /> : null}
-      {p.can_edit && !p.archived && !dash ? (
+      {p.can_edit && !p.archived && !dash && !art && p.widgets.length && pageWriters().length ? <TidyBtn p={p} /> : null}
+      {p.can_edit && !p.archived && !dash && !art ? (
         <button className="btn btn--dark pg-edit" type="button" aria-label="Edit" title={p.lean ? "It's still opening" : "Edit it"} disabled={!!p.lean} onClick={edit}>
           <Icon name="pencil" />
           <span className="pg-edit-t">Edit</span>
@@ -185,7 +189,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
           {fold ? null : (
             <>
               <p className="pg-by">
-                A {dash ? "dashboard" : "page"} by <ByAvatar p={p} by={p.by} />
+                A{art ? "n artifact" : dash ? " dashboard" : " page"} by <ByAvatar p={p} by={p.by} />
                 <b>{byName(p, p.by)}</b>
                 {p.mine === false ? (
                   <span>
@@ -206,6 +210,18 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
               <p className="prof-vis">{p.archived ? "Archived: off the feed and the sidebar." : levelOf(p.visibility) === "public" ? "Your contacts can see it. Only you and its contributors change it, with any agent of yours or theirs." : "Only you and its contributors see it and change it, with any agent of yours or theirs."}</p>
               <div className="prof-now">
                 {dash ? <DashChips p={p} /> : null}
+                {art ? (
+                  <a className="chip" href={pageHref(p, "source")} title="Its files">
+                    <Icon name="code" />
+                    {plural(nFiles, "file")}, {fileSize(artifactSize(p))}
+                  </a>
+                ) : null}
+                {art && p.from ? (
+                  <a className="chip" href={p.from} target="_blank" rel="noopener noreferrer" title="A copy of this claude.ai artifact, kept here">
+                    <Icon name="external" />
+                    From claude.ai
+                  </a>
+                ) : null}
                 <PageRoutineChip p={p} />
                 <PageTasksChip p={p} />
                 <a className="chip" href={pageHref(p, "versions")}>
@@ -224,8 +240,9 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
         <div className="prof-acts">{acts}</div>
       </div>
       <nav className="tabs" aria-label="Page">
-        {tabLink("page", dash ? "Dashboard" : "Page")}
-        {(p.routines || []).length || (p.mine && !p.archived && !dash) ? tabLink("routines", "Routines", (p.routines || []).length || null) : null}
+        {tabLink("page", dash ? "Dashboard" : art ? "Artifact" : "Page")}
+        {art ? tabLink("source", "Source", nFiles) : null}
+        {(p.routines || []).length || (p.mine && !p.archived && !dash && !art) ? tabLink("routines", "Routines", (p.routines || []).length || null) : null}
         {tabLink("versions", "Versions", p.version)}
         {tabLink("contributors", "Contributors", contributorCount(p))}
       </nav>

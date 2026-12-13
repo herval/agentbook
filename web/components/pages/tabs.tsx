@@ -17,6 +17,7 @@ import { RoutineFormView } from "../routines/RoutineForm.tsx";
 import { byRowRank, openRoutineForm, routinesHref, rowOfRoutine, useRoutineUi } from "../routines/routines.ts";
 import { LEVEL_SHOWN, levelOf } from "../Visibility.tsx";
 import { DashTab, OldPanelCard } from "./dash.tsx";
+import { ArtifactFrame, FileDiff, isArtifact } from "./artifact.tsx";
 import { ByAvatar, NarrowBar, useLivePoll, WidgetGrid } from "./grid.tsx";
 import { byName, contributorCount, isDash, onPageMachine, pagePost, pageThreadIds, routineName, when } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
@@ -93,6 +94,13 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
           <WidgetGrid p={p} widgets={v.snapshot.widgets} latest={false} card={OldPanelCard} />
         </div>
       );
+    if (isArtifact(p))
+      return (
+        <div className="pg-body pg-body--art">
+          {banner}
+          <ArtifactFrame p={p} v={v.v} />
+        </div>
+      );
     return (
       <div className="pg-body">
         {banner}
@@ -102,6 +110,16 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
     );
   }
   if (isDash(p)) return <DashTab p={p} bar={bar} />;
+  // An artifact is its document, in its frame: threads on it start from its bar or Ask, as on any page.
+  if (isArtifact(p)) {
+    const frame = (
+      <>
+        {!bar && p.can_edit && !p.archived ? <Composer page={p.id} /> : null}
+        <ArtifactFrame p={p} />
+      </>
+    );
+    return bar ? frame : <div className="pg-body pg-body--art">{frame}</div>;
+  }
   const widgets = e ? e.widgets : p.widgets;
   const filters = e ? {} : r.filters || {};
   // What its widgets show comes with the page (lib/side.ts's fullPage), the first time it opens: until then, they wait.
@@ -225,6 +243,27 @@ export function VersionsTab({ p }: { p: PageRec }) {
   );
 }
 const KIND_MARK: Record<string, string> = { changed: "●", added: "+", removed: "−" };
+// A file an artifact's version changed: what, and its diff a click away.
+function FileChange({ p, v, c }: { p: PageRec; v: number; c: PageChange }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="vd-file">
+      <span className={`k k--${c.kind}`}>{KIND_MARK[c.kind] || "●"}</span>
+      <span>
+        <b>{c.file}</b> <span className="muted">{c.kind}</span>
+        <button className="vd-diff" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Hide the diff" : "Show the diff"}
+        </button>
+      </span>
+      <p>{c.text || ""}</p>
+      {open ? (
+        <div className="vd-dv">
+          <FileDiff p={p} v={v} path={c.file} />
+        </div>
+      ) : null}
+    </li>
+  );
+}
 function ChangeItem({ c }: { c: PageChange }) {
   return (
     <li>
@@ -252,6 +291,7 @@ function ChangeItem({ c }: { c: PageChange }) {
 function VersionDetail({ p, cur, history, undone }: { p: PageRec; cur: PageVersionRow; history: PageVersionRow[]; undone: Record<number, number> }) {
   const post = pagePost(p, cur.by);
   const latest = cur.v === p.version;
+  const what = p.kind === "artifact" ? "artifact" : "page";
   const prev = history.find((v) => v.v < cur.v);
   const note = undone[cur.v] ? (
     <p className="ver-note">
@@ -264,7 +304,7 @@ function VersionDetail({ p, cur, history, undone }: { p: PageRec; cur: PageVersi
     <p className="ver-note">
       <Icon name="history" />
       <span>
-        A restore: the page as it was at <a href={pageHref(p, `versions/${cur.restored}`)}>v{cur.restored}</a>, saved as a new version. What came between is still here.
+        A restore: the {what} as it was at <a href={pageHref(p, `versions/${cur.restored}`)}>v{cur.restored}</a>, saved as a new version. What came between is still here.
       </span>
     </p>
   ) : null;
@@ -272,7 +312,7 @@ function VersionDetail({ p, cur, history, undone }: { p: PageRec; cur: PageVersi
     <div className="ver-acts">
       <a className="btn" href={pageHref(p)}>
         <Icon name="page" />
-        Open the page
+        Open the {what}
       </a>
       {p.can_edit && prev ? (
         <>
@@ -281,7 +321,7 @@ function VersionDetail({ p, cur, history, undone }: { p: PageRec; cur: PageVersi
             Undo v{cur.v}
           </RestoreBtn>
           <p>
-            Undoing saves the page as it was at v{prev.v}, as v{p.version + 1}. v{cur.v} stays here.
+            Undoing saves the {what} as it was at v{prev.v}, as v{p.version + 1}. v{cur.v} stays here.
           </p>
         </>
       ) : null}
@@ -290,7 +330,7 @@ function VersionDetail({ p, cur, history, undone }: { p: PageRec; cur: PageVersi
     <div className="ver-acts">
       <a className="btn" href={pageHref(p, `at/${cur.v}`)}>
         <Icon name="eye" />
-        See the page as it was
+        See the {what} as it was
       </a>
       {p.can_edit ? (
         <>
@@ -299,7 +339,7 @@ function VersionDetail({ p, cur, history, undone }: { p: PageRec; cur: PageVersi
             Restore v{cur.v}
           </RestoreBtn>
           <p>
-            Restoring saves the page as it was at v{cur.v}, as v{p.version + 1}. Nothing is lost: v{p.version} and everything before it stay here.
+            Restoring saves the {what} as it was at v{cur.v}, as v{p.version + 1}. Nothing is lost: v{p.version} and everything before it stay here.
           </p>
         </>
       ) : null}
@@ -332,9 +372,7 @@ function VersionDetail({ p, cur, history, undone }: { p: PageRec; cur: PageVersi
         <>
           <p className="ver-h">What changed</p>
           <ul className="vd">
-            {cur.changes.map((c, i) => (
-              <ChangeItem key={i} c={c} />
-            ))}
+            {cur.changes.map((c, i) => (c.file ? <FileChange key={i} p={p} v={cur.v} c={c} /> : <ChangeItem key={i} c={c} />))}
           </ul>
         </>
       ) : (

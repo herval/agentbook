@@ -12,14 +12,18 @@
 //   somewhere else.
 
 import crypto from "node:crypto";
-import { ARTIFACT_BYTES, ARTIFACT_INDEX, applyEdits, artifactBytes, artifactPath, fileType, filesFrom, isText, linesChanged, mb } from "../../plugin/shared/artifacts.ts";
+import zlib from "node:zlib";
+import { ARTIFACT_URL } from "../../plugin/shared/mentions.ts";
+import { diffTexts } from "../../plugin/shared/diff.ts";
+import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, applyEdits, artifactBytes, artifactPath, fileType, filesFrom, isText, linesChanged, mb } from "../../plugin/shared/artifacts.ts";
 import { pageId } from "../../plugin/shared/pages.ts";
 import type { ArtifactFiles, Page } from "../../plugin/shared/types.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import { PREVIEW_URL } from "../config.ts";
 import { blobs, commit, state } from "../core/state.ts";
-import { PREVIEW_HOST, fail, ok, route, str } from "../core/http.ts";
+import { PREVIEW_HOST, fail, ok, readBody, route, str } from "../core/http.ts";
+import { viewerName } from "../core/refs.ts";
 import type { Viewer } from "../core/http.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { blobOk } from "./groups.ts";
@@ -36,6 +40,11 @@ export function filesAt(p: Page, v: number | null = null): ArtifactFiles | null 
   return state.page_versions.find((x) => x.page === p.id && x.v === v)?.snapshot.files || null;
 }
 const textOf = (sha: string): string | null => blobs.read(sha)?.toString("utf8") ?? null;
+// A claude.ai artifact's link, as one an artifact was copied from, or null.
+const claudeLink = (v: unknown): string | null => {
+  const s = String(v || "").trim().split(/[?#]/)[0];
+  return (s.match(new RegExp(ARTIFACT_URL.source)) || [])[0] === s ? s : null;
+};
 
 /* ---------- agents (ab_artifact_write, ab_page_read) ---------- */
 
@@ -89,7 +98,8 @@ export function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Record<s
   };
   if (!p) {
     const pid = pageId(id || title, (x) => !!state.pages[x]);
-    commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: meta.emoji || "🧩", about: meta.about || "", by, owner: o.id, contributors: [], widgets: [], summary: meta.summary || "Made the artifact" });
+    const from = claudeLink(b.from);
+    commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: meta.emoji || "🧩", about: meta.about || "", by, owner: o.id, contributors: [], widgets: [], summary: meta.summary || (from ? "Kept a copy of a claude.ai artifact" : "Made the artifact"), ...(from ? { from } : {}) });
     return answer(pid, { created: true });
   }
   const was = p.version;
@@ -133,8 +143,7 @@ function linkFor(page: string, v: number, viewer: Viewer): string {
 }
 export const artifactBase = (token: string) => `/api/artifact/${token}/`;
 
-// What its files may do, as each is served (`base`: where they are, as host and path, with no scheme, so it's the
-// scheme the page has). Scripts run, but in a frame that belongs to no site: no cookies, no storage of agentbook's.
+// What its files may do, as each is served (`base`: where they are, each as a URL's start, scheme and all). Scripts run, but in a frame that belongs to no site: no cookies, no storage of agentbook's.
 // They load and fetch only its own files and data: and blob: URLs, and nothing from elsewhere; no forms, popups or
 // frames. So it can't send anything anywhere, or tell anyone who's looking.
 export function artifactCsp(base: string): string {
@@ -183,8 +192,13 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", (req, res, { params }) => {
   const path = artifactPath(params.rest || ARTIFACT_INDEX);
   const f = path ? files[path] : null;
   if (!f) return fail(res, 404, `It has no file "${String(params.rest).slice(0, 200)}".`);
-  const base = `${req.headers.host || ""}${artifactBase(params.token)}`;
-  const common = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "same-origin" };
+  // Named with their scheme: a sandboxed document has no origin, so a source without one matches nothing there. Both,
+  // as it's reached over http or https behind a proxy (the browser loads nothing over http into an https page).
+  const at = `${req.headers.host || ""}${artifactBase(params.token)}`;
+  const base = `http://${at} https://${at}`;
+  // The frame has no origin (sandboxed), so its own loads and fetches are cross-origin ones: its files are anyone's
+  // who has the link (the token is all that guards them), as a fetch from it sees them.
+  const common = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" };
   if (/^text\/html/.test(f.type) && req.headers["sec-fetch-dest"] === "document") {
     const w = wrapper(p!.title, `${artifactBase(params.token)}${path}`, base);
     res.writeHead(200, { ...common, "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": w.csp });
@@ -194,4 +208,174 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", (req, res, { params }) => {
   if (!buf) return fail(res, 404, `agentbook doesn't have ${path}'s bytes here.`);
   res.writeHead(200, { ...common, "content-type": f.type, "content-length": buf.length, "cache-control": "private, max-age=600", "content-security-policy": artifactCsp(base) });
   res.end(buf);
+});
+
+/* ---------- on the page: its files, what changed, Download, and one made by hand ---------- */
+
+const SHOW_MAX = 2 * 1024 * 1024; // a text file this big or smaller shows as text in Source and its diffs
+const DIFF_LINES = 4000; // the lines of one file's diff the page gets
+
+// Its files at a version, and one of them (`path`) as text, for its Source tab.
+route("GET", "/api/pages/:id/files", (req, res, { params, query }) => {
+  const p = pageOr404(req, res, params.id);
+  if (!p) return;
+  if (!isArtifact(p)) return fail(res, 404, "It isn't an artifact.");
+  const v = Number(query.get("v")) || p.version;
+  const files = filesAt(p, v);
+  if (!files) return fail(res, 404, `Version ${v} of it isn't kept.`);
+  const list = Object.entries(files).map(([path, f]) => ({ path, size: f.size, type: f.type, text: isText(f.type) }));
+  const path = artifactPath(query.get("path") || ARTIFACT_INDEX);
+  const f = path ? files[path] : null;
+  if (!f) return ok(res, { version: v, files: list, file: null });
+  const file = { path, size: f.size, type: f.type };
+  if (!isText(f.type)) return ok(res, { version: v, files: list, file: { ...file, binary: true } });
+  if (f.size > SHOW_MAX) return ok(res, { version: v, files: list, file: { ...file, big: true } });
+  ok(res, { version: v, files: list, file: { ...file, text: textOf(f.sha) } });
+});
+
+// What a version changed in one of its files (`path`), against the version kept before it: its lines as hunks.
+route("GET", "/api/pages/:id/diff", (req, res, { params, query }) => {
+  const p = pageOr404(req, res, params.id);
+  if (!p) return;
+  if (!isArtifact(p)) return fail(res, 404, "It isn't an artifact.");
+  const v = Number(query.get("v")) || p.version;
+  const after = filesAt(p, v);
+  if (!after) return fail(res, 404, `Version ${v} of it isn't kept.`);
+  const prev = state.page_versions.filter((x) => x.page === p.id && x.v < v).reduce((a, x) => (!a || x.v > a.v ? x : a), null as null | { v: number; snapshot: { files?: ArtifactFiles } });
+  const before = prev?.snapshot.files || {};
+  const path = artifactPath(query.get("path"));
+  if (!path || (!after[path] && !before[path])) return fail(res, 404, "It has no such file at that version.");
+  const a = before[path] || null;
+  const b = after[path] || null;
+  const base = { path, v, from: prev?.v ?? null, added: !a, removed: !b };
+  if ([a, b].some((f) => f && !isText(f.type))) return ok(res, { ...base, binary: true });
+  if ([a, b].some((f) => f && f.size > SHOW_MAX)) return ok(res, { ...base, nodiff: true });
+  const hunks = a?.sha === b?.sha ? [] : diffTexts(a ? textOf(a.sha) : null, b ? textOf(b.sha) : null);
+  let n = 0;
+  const kept = [];
+  for (const h of hunks) {
+    if (n >= DIFF_LINES) break;
+    kept.push(h);
+    n += h.lines.length;
+  }
+  const more = hunks.slice(kept.length).reduce((x, h) => x + h.lines.length, 0);
+  ok(res, { ...base, hunks: kept, ...(more ? { more } : {}) });
+});
+
+// Its files to keep: one .html when it's only that, else a .zip of them all (stored, not compressed: most of what's
+// in one is small, and pictures are compressed already). As an attachment, never shown here.
+route("GET", "/api/pages/:id/download", (req, res, { params, query }) => {
+  const p = pageOr404(req, res, params.id);
+  if (!p) return;
+  if (!isArtifact(p)) return fail(res, 404, "It isn't an artifact.");
+  const v = Number(query.get("v")) || p.version;
+  const files = filesAt(p, v);
+  if (!files) return fail(res, 404, `Version ${v} of it isn't kept.`);
+  const name = (p.title.replace(/[^\w.\- ]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || p.id) + (v !== p.version ? ` v${v}` : "");
+  const entries: [string, Buffer][] = [];
+  for (const [path, f] of Object.entries(files)) {
+    const buf = blobs.read(f.sha);
+    if (!buf) return fail(res, 404, `agentbook doesn't have ${path}'s bytes here.`);
+    entries.push([path, buf]);
+  }
+  const one = entries.length === 1;
+  const body = one ? entries[0][1] : zipOf(entries);
+  res.writeHead(200, {
+    "content-type": "application/octet-stream",
+    "content-disposition": `attachment; filename="${name}.${one ? "html" : "zip"}"`,
+    "content-length": body.length,
+    "content-security-policy": "sandbox; default-src 'none'",
+    "x-content-type-options": "nosniff",
+    "cache-control": "no-store",
+  });
+  res.end(body);
+});
+
+// A zip of `entries` ([path, bytes]), stored (method 0).
+export function zipOf(entries: [string, Buffer][]): Buffer {
+  const parts: Buffer[] = [];
+  const central: Buffer[] = [];
+  let at = 0;
+  for (const [path, buf] of entries) {
+    const name = Buffer.from(path, "utf8");
+    const crc = zlib.crc32(buf);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4); // version needed
+    local.writeUInt16LE(0x0800, 6); // its name is UTF-8
+    local.writeUInt16LE(0, 8); // stored
+    local.writeUInt32LE(0, 10); // time and date
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(buf.length, 18);
+    local.writeUInt32LE(buf.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    local.writeUInt16LE(0, 28);
+    const head = Buffer.alloc(46);
+    head.writeUInt32LE(0x02014b50, 0);
+    head.writeUInt16LE(20, 4);
+    head.writeUInt16LE(20, 6);
+    head.writeUInt16LE(0x0800, 8);
+    head.writeUInt16LE(0, 10);
+    head.writeUInt32LE(0, 12);
+    head.writeUInt32LE(crc, 16);
+    head.writeUInt32LE(buf.length, 20);
+    head.writeUInt32LE(buf.length, 24);
+    head.writeUInt16LE(name.length, 28);
+    head.writeUInt32LE(at, 42);
+    parts.push(local, name, buf);
+    central.push(head, name);
+    at += 30 + name.length + buf.length;
+  }
+  const dir = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(dir.length, 12);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, dir, end]);
+}
+
+// One made by hand: a file or a folder uploaded from the page ({ title, emoji?, about?, files: { path: base64 } }),
+// or (with :id) new files for one its person keeps, as a version. Its files go as blobs, its person's.
+async function filesUploaded(req, res): Promise<ArtifactFiles | null> {
+  const b = await readBody<{ files?: Record<string, unknown> }>(req);
+  (req as { body?: unknown }).body = b;
+  if (!b.files || typeof b.files !== "object") return void fail(res, 400, "Send its files: { files: { \"index.html\": <base64> } }.");
+  // Too many, or too big, before any of it is kept.
+  const given = Object.entries(b.files);
+  if (given.length > ARTIFACT_FILES) return void fail(res, 400, `An artifact holds up to ${ARTIFACT_FILES} files; that's ${given.length}.`);
+  const bytes = given.reduce((n, [, x]) => n + (typeof x === "string" ? Math.floor((x.length * 3) / 4) : 0), 0);
+  if (bytes > ARTIFACT_BYTES + 2 * given.length) return void fail(res, 400, `That's ${mb(bytes)} in all, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.`);
+  const named: Record<string, { sha: string }> = {};
+  for (const [path, b64] of given) {
+    if (typeof b64 !== "string") return void fail(res, 400, `${path}: its bytes go as base64.`);
+    if (!artifactPath(path)) continue;
+    named[path] = { sha: blobs.put(Buffer.from(b64, "base64"), req.user.id) };
+  }
+  const r = filesFrom(named, (sha) => blobs.size(sha));
+  if ("error" in r) return void fail(res, 400, r.error);
+  return r.files;
+}
+route("POST", "/api/pages/artifact", async (req, res) => {
+  const files = await filesUploaded(req, res);
+  if (!files) return;
+  const b = (req as { body?: { title?: unknown; emoji?: unknown; about?: unknown } }).body || {};
+  const index = textOf(files[ARTIFACT_INDEX].sha) || "";
+  const title = str(b.title, 120).trim() || (index.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] || "").trim() || "Untitled artifact";
+  const pid = pageId(title, (x) => !!state.pages[x]);
+  commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: b.emoji ? str(b.emoji, 16).trim() : "🧩", about: str(b.about, 600), by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], summary: "Uploaded it", hand: true });
+  ok(res, { id: pid, version: state.pages[pid].version });
+});
+route("POST", "/api/pages/:id/files", async (req, res, { params }) => {
+  const p = pageOr404(req, res, params.id, "edit");
+  if (!p) return;
+  if (!isArtifact(p)) return fail(res, 400, "It isn't an artifact.");
+  if (p.archived) return fail(res, 400, "It's archived.");
+  const files = await filesUploaded(req, res);
+  if (!files) return;
+  for (const f of Object.values(files)) blobs.claim(f.sha, pageOwner(p));
+  const before = p.version;
+  commit({ t: "page.write", pid: p.id, by: { user: viewerName(req) }, hand: true, files, summary: "Uploaded new files" });
+  ok(res, { version: state.pages[p.id].version, changed: state.pages[p.id].version !== before });
 });

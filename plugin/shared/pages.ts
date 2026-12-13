@@ -51,7 +51,7 @@ export interface PageWrite {
 }
 // The ops applyPage applies (above).
 export type PageOp =
-  | { t: "page.create"; pid: string; machine?: string | null; title: string; emoji?: string; color?: PageColor | null; about?: string; visibility?: unknown; by: By; owner?: string | null; contributors?: PageContributor[]; kind?: string; dash?: PageDash; files?: ArtifactFiles; widgets?: WidgetWritten[]; summary?: string; hand?: boolean }
+  | { t: "page.create"; pid: string; machine?: string | null; title: string; emoji?: string; color?: PageColor | null; about?: string; visibility?: unknown; by: By; owner?: string | null; contributors?: PageContributor[]; kind?: string; dash?: PageDash; files?: ArtifactFiles; from?: string; widgets?: WidgetWritten[]; summary?: string; hand?: boolean }
   | (PageWrite & { t: "page.write"; pid: string; by: By; summary?: string; hand?: boolean; quiet?: boolean })
   | { t: "page.restore"; pid: string; v: number; by: By }
   | { t: "page.visibility"; pid: string; visibility?: unknown; show_work?: unknown }
@@ -446,7 +446,7 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
       if (p) break;
       // `owner`: the person whose page it is (who made it, or whose agent did), on a server many people use.
       // A dashboard (`kind`) has panels that hold queries, and its variables and range (`dash`: dashboards.ts).
-      const page: Page = { id: op.pid, title: op.title, emoji: op.emoji || "📄", color: op.color || null, about: op.about || "", visibility: levelOf(op.visibility), by: op.by, owner: op.owner || null, contributors: op.contributors || [], widgets: [], version: 0, created: now, updated: now, archived: null, ...(op.kind === "dashboard" ? { kind: "dashboard", dash: op.dash || { vars: [], range: "24h" } } : op.kind === "artifact" ? { kind: "artifact", files: { ...(op.files || {}) } } : {}) };
+      const page: Page = { id: op.pid, title: op.title, emoji: op.emoji || "📄", color: op.color || null, about: op.about || "", visibility: levelOf(op.visibility), by: op.by, owner: op.owner || null, contributors: op.contributors || [], widgets: [], version: 0, created: now, updated: now, archived: null, ...(op.kind === "dashboard" ? { kind: "dashboard", dash: op.dash || { vars: [], range: "24h" } } : op.kind === "artifact" ? { kind: "artifact", files: { ...(op.files || {}) }, ...(op.from ? { from: op.from } : {}) } : {}) };
       state.pages[op.pid] = page;
       const empty = { title: page.title, emoji: page.emoji, about: page.about, widgets: [], ...(page.dash ? { dash: page.dash } : {}), ...(page.files ? { files: {} } : {}) };
       // Stamped with this version as it's saved (addVersion).

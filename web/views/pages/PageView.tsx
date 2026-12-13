@@ -11,6 +11,7 @@ import { PageHead } from "../../components/pages/head.tsx";
 import { pageById } from "../../components/pages/pages.ts";
 import { leavePage, loadPage } from "../../components/pages/state.ts";
 import { ContributorsTab, PageTab, RoutinesTab, VersionsTab } from "../../components/pages/tabs.tsx";
+import { SourceTab } from "../../components/pages/artifact.tsx";
 import { pageStyle } from "../../lib/format.ts";
 
 // The page opened at one of its widgets (?w=): to it, once per address, as soon as it's drawn.
@@ -99,7 +100,7 @@ export function PageView() {
         <PageBar p={p} />
       </div>
     );
-  else body = r.tab === "versions" ? <VersionsTab p={p} /> : r.tab === "routines" ? <RoutinesTab p={p} /> : r.tab === "contributors" ? <ContributorsTab p={p} /> : <PageTab p={p} />;
+  else body = r.tab === "versions" ? <VersionsTab p={p} /> : r.tab === "source" && p.kind === "artifact" ? <SourceTab p={p} /> : r.tab === "routines" ? <RoutinesTab p={p} /> : r.tab === "contributors" ? <ContributorsTab p={p} /> : <PageTab p={p} />;
   return (
     <>
       <section className="profile-top" style={style}>

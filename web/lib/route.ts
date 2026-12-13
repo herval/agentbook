@@ -99,7 +99,7 @@ export function parseRoute(hash: string = location.hash): Route {
   const w = new URLSearchParams(qs).get("w") || null;
   const filters = Object.fromEntries([...new URLSearchParams(qs)].filter(([k, v]) => k !== "w" && /^[\w-]{1,40}$/.test(k) && v));
   if ((m = h.match(/^\/pages\/([^/?]+)\/(?:threads|posts)(?:\/([^/?]+))?\/?(?:\?.*)?$/))) return { name: "page", id: m[1], tab: "page", thread: m[2] || null, bar: true, w, filters };
-  if ((m = h.match(/^\/pages\/([^/?]+)(?:\/(versions|contributors|routines|at)(?:\/(\d+))?)?\/?(?:\?.*)?$/))) return { name: "page", id: m[1], tab: m[2] || "page", v: m[3] || null, w, filters };
+  if ((m = h.match(/^\/pages\/([^/?]+)(?:\/(versions|contributors|routines|source|at)(?:\/(\d+))?)?\/?(?:\?.*)?$/))) return { name: "page", id: m[1], tab: m[2] || "page", v: m[3] || null, w, filters };
   // A post on the feed (ab_feed_post, or a source's key): #/posts/<id> is a thread's old address, so it's under the feed.
   if ((m = h.match(/^\/feed\/posts\/([^/?]+)\/?$/))) return { name: "fpost", id: decodeURIComponent(m[1]) };
   if (/^\/tasks\/?(?:\?.*)?$/.test(h)) return scoped("tasks");

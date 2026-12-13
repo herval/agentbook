@@ -4254,6 +4254,44 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .vd b { font-weight: 600; }
 .vd .was { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line-2); }
 .vd p { margin: 0; color: var(--ink-2); font-size: 0.84375rem; overflow-wrap: anywhere; }
+/* An artifact (components/pages/artifact.tsx): its frame fills the view under its head; Source lists its files beside
+   the one open, as text with its lines numbered; Versions opens a diff under each file a version changed. */
+.pg-body--art { max-width: none; padding: 12px 16px 16px; }
+.art-frame { display: block; width: 100%; height: max(480px, calc(100dvh - 210px)); border: 0; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.pg-main .art-frame { height: max(480px, calc(100dvh - 190px)); }
+.art-wait { padding: 40px 0; text-align: center; }
+.art-src { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; max-width: 1300px; }
+.art-files, .art-text { padding: 8px; }
+.art-files > h3, .art-text > h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 6px 8px 8px; font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
+.art-files > h3 small, .art-text > h3 small { flex: none; color: var(--ink-3); font-size: 0.78125rem; font-weight: 500; }
+.art-file { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: 10px; background: none; color: var(--ink); font-size: 0.84375rem; text-align: left; }
+.art-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 0.78125rem; }
+.art-file small { color: var(--ink-3); font-size: 0.75rem; }
+.art-file svg.i { color: var(--ink-3); }
+.art-file:hover { background: var(--well); }
+.art-file.is-on { background: color-mix(in srgb, var(--hue) 8%, var(--card)); }
+.art-text > p { margin: 8px; }
+.art-code { max-height: calc(100dvh - 240px); overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.art-code table { min-width: 100%; border-collapse: collapse; font: 0.75rem/1.6 var(--mono); tab-size: 2; }
+.art-code td { padding: 0 12px 0 6px; white-space: pre; vertical-align: top; }
+.art-code td.ln { position: sticky; left: 0; width: 1%; min-width: 4ch; padding: 0 8px; border-right: 1px solid var(--line); background: var(--card); color: var(--ink-3); text-align: right; user-select: none; }
+.vz-pt-art { display: grid; place-items: center; align-content: center; gap: 6px; }
+.vz-pt-art .win { position: absolute; top: 10px; right: 10px; left: 10px; display: flex; gap: 4px; height: 14px; padding: 4px 6px; border-radius: 8px 8px 0 0; background: var(--card); box-shadow: 0 0 0 1px var(--line); }
+.vz-pt-art .win i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
+.vz-pt-art > small { color: var(--ink-3); font-size: 0.71875rem; }
+.vz-pt-art .vz-pt-empty { height: auto; margin-top: 12px; }
+.art-peek { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 12px; margin-top: 12px; }
+.art-peek ul { flex: 1 1 260px; margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--well); list-style: none; font-size: 0.8125rem; }
+.art-peek li { display: grid; grid-template-columns: 14px minmax(0, auto) 1fr; align-items: baseline; gap: 8px; padding: 2px 0; }
+.art-peek li i { color: var(--hue); font-style: normal; font-weight: 800; text-align: center; }
+.art-peek li.is-added i { color: var(--green-ink); }
+.art-peek li.is-removed i { color: var(--red-ink); }
+.art-peek li b { overflow: hidden; font: 600 0.78125rem var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.art-peek li span, .art-peek li.more { color: var(--ink-3); }
+.art-peek li.more { display: block; padding-left: 22px; }
+.vd-diff { margin-left: 8px; padding: 0; border: 0; background: none; color: var(--hue); font-size: 0.78125rem; font-weight: 600; }
+.vd-diff:hover { text-decoration: underline; }
+.vd .vd-dv { grid-column: 1 / -1; margin-top: 6px; min-width: 0; }
 .ver-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .ver-acts p { flex-basis: 100%; margin: 4px 0 0; color: var(--ink-3); font-size: 0.8125rem; }
 .ver-note { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; padding: 10px 12px; border-radius: 12px; background: var(--well); color: var(--ink-2); font-size: 0.875rem; }
@@ -4346,6 +4384,7 @@ a.pg-live:hover { text-decoration: none; box-shadow: inset 0 0 0 1px color-mix(i
   .wg[data-span="3"], .wg-col[data-span="3"] { grid-column: span 6; }
   .wg[data-span="4"], .wg[data-span="8"], .wg-col[data-span="4"], .wg-col[data-span="8"] { grid-column: span 12; }
   .ver-shell { grid-template-columns: minmax(0, 1fr); }
+  .art-src { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
   .wg[data-span]:not([data-span="3"]), .wg-col[data-span] { grid-column: span 12; }
