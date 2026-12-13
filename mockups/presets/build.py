@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Builds mockups/presets/{feed,states}.html: the composer's picks (agent, model, effort, mode, workspace, branch, where
-# it goes, who sees it) bundled into presets, picked from one dropdown at the front of today's row. Each preset is
-# named after a bird, and the threads it starts take its bird and the next number ("gannet 10"). Custom is today's
-# one-by-one picking.
+# it goes, who sees it) bundled into presets. One button under the box shows the preset in use with what it sets
+# underneath, and opens the saved presets; Custom beside it picks each setting, with a Save as preset box. Each preset is
+# named after a bird, and the threads it starts take its bird and the next number ("gannet 10").
 # Sources: src/feed.html (the demo's feed, its DOM as the page drew it, scripts left out), src/sheet.html (the phone's
 # compose sheet). Usage: python3 build.py
 import html, os, re
@@ -103,37 +103,39 @@ def full_mark(p):
     return f'<span class="ps-full" title="Full access: never asks">{I("hand")}</span>' if p["mode"] == "Full" else ""
 
 
-def chip(p=None, changed=False, open_=False, menu=""):
-    """The dropdown: the preset picked (its agent's tint), or Custom; its menu lists them all."""
-    if p is None:
-        face, style, cls = I("gear") + '<span class="ps-nm">Custom</span>', "", "ps ps--custom"
-        title = "Custom: each setting picked on its own. Pick a preset"
-    else:
-        dot = '<i class="ps-dot" title="Changed"></i>' if changed else ""
-        face, style, cls = I("cards") + f'<span class="ps-nm">{p["bird"]}</span>{dot}', f' style="{p["style"]}"', "ps"
-        title = f'Preset {p["bird"]}: your next thread is {NEXT(p)}. Pick another'
-    cls += " is-open" if open_ else ""
-    return f'<span class="pk ps-pk"><button class="{cls}" type="button" aria-haspopup="menu" aria-expanded="{str(open_).lower()}"{style} title="{E(title)}">{face}{I("down", "i caret")}</button>{menu}</span>'
+def sub(p):
+    """The settings under the preset's name, short, in one line; full access in amber."""
+    bits = [f'{p["agent"]} @ {p["at"]}']
+    if p["model"]:
+        bits.append(f'{p["model"]} {p["effort"].lower()}')
+    if p["mode"]:
+        bits.append('<b class="ps-amber">Full access</b>' if p["mode"] == "Full" else p["mode"])
+    bits.append(f'{p["ws"]} / {p["branch"]}' if p["ws"] else "no workspace")
+    w = p["where"]
+    bits.append("Feed" if w[0] == "home" else f'{w[2]} {E(w[1])}')
+    return " · ".join(bits)
 
 
-def bar(p=None, changed=(), open_=False, menu="", base=None):
-    """The row under the box: the dropdown, then today's words for what it sets."""
-    shown = p or base or TODAY
-    return (f'<div class="ps-row">{chip(base or p, bool(changed), open_, menu)}<span class="ps-sep" aria-hidden="true"></span>'
-            f'<div class="compose-opts"><div class="launch-opts">{words(shown, changed)}</div></div></div>')
+def preset_btn(p, label=None, open_=False, menu_html="", note=""):
+    """The one preset button: its name, and what it sets underneath. It opens the saved presets."""
+    name = label or p["bird"]
+    note = f'<span class="psb-tag">{note}</span>' if note else ""
+    return (f'<span class="pk psb-pk"><button class="psb{" is-open" if open_ else ""}" type="button" aria-haspopup="menu" aria-expanded="{str(open_).lower()}" style="{p["style"]}" title="{E(name)}: {E(spec(p))}">'
+            f'{av(p, "av av--sm")}<span class="psb-t"><span class="psb-nm">{E(name)}{note}</span><span class="psb-sub">{sub(p)}</span></span>{I("down", "i caret")}</button>{menu_html}</span>')
 
 
-def menu(sel="gannet", hover=None, changed_from=None, changed_what="", custom=False, phone=False):
-    """The dropdown's menu: every preset, last used first; Custom; a new preset. When the picked one was changed, its
-    choices first."""
-    top = ""
-    if changed_from:
-        top = (f'<div class="psm-changed"><span class="psm-note">You changed {changed_what} on <b>{changed_from}</b></span>'
-               f'<button class="fb-row fb-row--one" type="button">{I("check")}<span class="fb-nm">Update {changed_from}</span><span class="fb-n">its next threads use it</span></button>'
-               f'<button class="fb-row fb-row--one" type="button">{I("plus")}<span class="fb-nm">Save as a new preset</span><span class="fb-n">with a bird of its own</span></button>'
-               f'<button class="fb-row fb-row--one" type="button">{I("undo")}<span class="fb-nm">Undo the change</span></button></div><div class="pk-div"></div>')
-    if custom:
-        top = (f'<div class="psm-changed"><button class="fb-row fb-row--one" type="button">{I("plus")}<span class="fb-nm">Save these as a preset</span><span class="fb-n">with a bird of its own</span></button></div><div class="pk-div"></div>')
+def custom_btn(on=False, open_=False, panel=""):
+    return (f'<span class="pk psc-pk"><button class="psc{" is-on" if on else ""}{" is-open" if open_ else ""}" type="button" aria-haspopup="dialog" aria-expanded="{str(open_).lower()}" title="Pick each setting yourself">'
+            f'{I("gear")}<span>Custom</span>{I("down", "i caret")}</button>{panel}</span>')
+
+
+def row(p, label=None, list_open=False, custom_on=False, custom_open=False, panel="", note="", hover=None):
+    m = menu(p["bird"] if not label else None, hover=hover) if list_open else ""
+    return f'<div class="ps-row">{preset_btn(p, label, list_open, m, note)}{custom_btn(custom_on, custom_open, panel)}</div>'
+
+
+def menu(sel="gannet", hover=None, phone=False):
+    """The saved presets, last used first: each one's bird, its next thread's name, what it sets, when last used."""
     rows = []
     for i, p in enumerate(P):
         on = p["bird"] == sel
@@ -145,11 +147,34 @@ def menu(sel="gannet", hover=None, changed_from=None, changed_what="", custom=Fa
             f'<span class="psl-r">{acts or f"<span class=\"psl-at\">{p["used"]}</span>"}</span>'
             f'<span class="fb-on">{I("check") if on else ""}</span></button>'
         )
-    foot = (f'<div class="pk-div"></div><button class="fb-row fb-row--one psl-new{" is-on" if custom else ""}" type="button">{I("gear")}<span class="fb-nm">Custom</span><span class="fb-n">pick each setting, as today</span><span class="fb-on">{I("check") if custom else ""}</span></button>'
-            f'<button class="fb-row fb-row--one psl-new" type="button">{I("plus")}<span class="fb-nm">New preset</span><span class="fb-n">{"from these settings" if custom else "a copy of " + sel}</span></button>')
     head = '<div class="psl-head"><b>Presets</b><span class="muted">last used first</span></div>'
     cls = "fb-menu pk-menu psl-menu" + (" psl-menu--sheet" if phone else "")
-    return f'<div class="{cls}" role="menu" aria-label="Presets">{top}{head}<div class="fb-list">{"".join(rows)}{foot}</div></div>'
+    return f'<div class="{cls}" role="menu" aria-label="Presets">{head}<div class="fb-list">{"".join(rows)}</div></div>'
+
+
+def custom_panel(p, changed=(), save=False, from_=None, phone=False, new_bird="kestrel"):
+    """Custom: each setting on its own row, as today's menus pick them; at the foot, Save as preset."""
+    tree = p["branch"] == "new worktree"
+    w = p["where"]
+    rows = [
+        ("agent", "Agent", av(p) + f'<span>{p["agent"]} <span class="muted">@ {p["at"]}</span></span>'),
+        ("model", "Model", f'<span>{p["model"]}</span>'),
+        ("effort", "Effort", meter(*p["lv"]) + f'<span>{p["effort"]}</span>'),
+        ("mode", "Mode", I("hand") + (f'<span class="ps-amber">Full access</span>' if p["mode"] == "Full" else f'<span>{p["mode"]}</span>')),
+        ("ws", "Workspace", I("folder") + f'<span>{p["ws"]}</span>'),
+        ("branch", "Branch", I("worktree" if tree else "branch") + f'<span>{"New worktree" if tree else p["branch"]}</span>'),
+        ("where", "Goes to", where_face(w, "")),
+        ("vis", "Who sees it", I("lock") + f'<span>{E(p["vis"])}</span>'),
+    ]
+    body = "".join(
+        f'<div class="cs-row{" is-changed" if k in changed else ""}"><span class="cs-k">{label}</span><button class="cs-v" type="button" aria-haspopup="menu">'
+        f'<span class="cs-face">{face}</span>{I("down", "i caret")}</button></div>' for k, label, face in rows)
+    head = f'<div class="cs-head"><b>Custom</b><span class="muted">{"from " + from_ if from_ else "pick each setting"}</span></div>'
+    box = f'<span class="cs-box{" is-on" if save else ""}">{I("check") if save else ""}</span>'
+    hint = f"It'll be called {new_bird}, and this thread {new_bird} 1" if save else "Keep these settings in your presets"
+    foot = f'<label class="cs-save">{box}<span class="cs-save-t"><b>Save as preset</b><span class="muted">{hint}</span></span></label>'
+    cls = "fb-menu pk-menu cs-menu" + (" cs-menu--sheet" if phone else "")
+    return f'<div class="{cls}" role="dialog" aria-label="Custom settings">{head}{body}{foot}</div>'
 
 
 # The composer card as the demo drew it: its box (Y, what to write, cloud, attach, who sees it, start) and its bar.
@@ -157,40 +182,40 @@ COMPOSE = re.search(r'<section class="card compose compose--rail">.*?</section>'
 BAR = re.search(r'<div class="compose-bar">.*?</div></div></div>', COMPOSE, re.S).group(0)
 
 
-def compose_with(row, start="Start thread"):
-    c = COMPOSE.replace(BAR, f'<div class="compose-bar">{row}</div>')
+def compose_with(row_html, start="Start thread"):
+    c = COMPOSE.replace(BAR, f'<div class="compose-bar">{row_html}</div>')
     return c.replace('aria-label="Start thread" title="Start thread"', f'aria-label="{start}" title="{start}"')
 
 
 CSS = """
 /* Mock: presets in the composer. Only what's new; the rest is agentbook.css and app.css. */
 .install-banner { display: none !important; }
-.ps-row { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
-.ps-row .compose-opts { flex: 1; min-width: 0; margin-left: 0; }
-.ps-sep { display: none; }
-.ps-row .launch-opts { gap: 4px; }
-/* the dropdown: the preset picked, in its agent's tint */
-.ps-pk { position: relative; flex: none; }
-.ps { display: inline-flex; align-items: center; gap: 4px; height: 2rem; padding: 0 5px 0 8px; border: 0; border-radius: 10px; background: var(--tint); color: var(--ink); font: inherit; font-size: 0.8125rem; font-weight: 650; white-space: nowrap; cursor: pointer; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--hue) 45%, transparent); }
-.ps:hover, .ps.is-open { background: color-mix(in srgb, var(--hue) 16%, var(--card)); }
-.ps svg.i { width: 15px; height: 15px; color: var(--hue); }
-.ps svg.caret { width: 14px; height: 14px; color: var(--ink-3); }
-.ps--custom { --hue: var(--ink-2); --tint: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
-.ps--custom svg.i { color: var(--ink-2); }
-.ps--custom:hover, .ps--custom.is-open { background: var(--hover); }
-.ps-dot { width: 7px; height: 7px; margin-left: 1px; border-radius: 50%; background: var(--sun, #e0a100); }
+.ps-row { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
+/* the preset button: its name, and what it sets underneath */
+.psb-pk { position: relative; display: flex; flex: 0 1 auto; min-width: 0; }
+.psb { display: flex; flex: 0 1 auto; align-items: center; gap: 7px; min-width: 0; max-width: 100%; height: 44px; padding: 0 6px 0 7px; border: 0; border-radius: 12px; background: var(--well); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.psb:hover, .psb.is-open { background: var(--hover); }
+.psb .av { flex: none; }
+.psb-t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.psb-nm { display: flex; align-items: baseline; gap: 6px; font-size: 0.875rem; font-weight: 650; line-height: 1.2; }
+.psb-tag { padding: 0 6px; border-radius: 6px; background: var(--ink); color: var(--card); font-size: 0.6875rem; font-weight: 650; line-height: 1.45; }
+.psb-sub { overflow: hidden; color: var(--ink-3); font-size: 0.71875rem; font-weight: 450; line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; }
+.psb svg.caret { flex: none; width: 15px; height: 15px; color: var(--ink-3); }
+.ps-amber { color: var(--sun-ink, #8a6100); font-weight: 600; }
+/* Custom, beside it */
+.psc-pk { position: relative; flex: none; }
+.psc { display: inline-flex; align-items: center; gap: 5px; height: 44px; padding: 0 8px 0 10px; border: 0; border-radius: 12px; background: none; color: var(--ink-2); font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer; box-shadow: inset 0 0 0 1px var(--line); }
+.psc:hover, .psc.is-open { background: var(--well); color: var(--ink); }
+.psc.is-on { color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+.psc svg.i { width: 15px; height: 15px; }
+.psc svg.caret { width: 14px; height: 14px; color: var(--ink-3); }
 .ps-full { display: inline-flex; color: var(--sun-ink, #8a6100); }
 .ps-full svg.i { width: 14px; height: 14px; }
-.ps-row .meter { flex: none; width: 15px; height: 11px; color: var(--ink-2); }
-.ps-row .meter rect { fill: var(--line-2); }
-.ps-row .meter rect.on { fill: currentColor; }
-.ps-row .pk--full { color: var(--sun-ink, #8a6100); }
-.ps-row .opt.is-changed { box-shadow: inset 0 0 0 1.5px var(--sun, #e0a100); }
-/* its menu */
+/* the saved presets */
 .psl-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: 440px !important; max-width: min(440px, calc(100vw - 32px)) !important; }
 .psl-menu .fb-list { max-height: none; }
-.psl-head { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px 6px; font-size: 0.875rem; }
-.psl-head .muted { font-size: 0.75rem; }
+.psl-head, .cs-head { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; font-size: 0.875rem; }
+.psl-head .muted, .cs-head .muted { font-size: 0.75rem; }
 .psl { align-items: flex-start; padding: 7px 8px; }
 .psl .av { margin-top: 1px; }
 .psl-t { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
@@ -205,11 +230,26 @@ CSS = """
 .psl-acts .icon-btn svg.i { width: 15px; height: 15px; }
 .psl.is-hover { background: var(--well); }
 .psl.is-on { background: none; }
-.psl .fb-on, .psl-new .fb-on { align-self: center; width: 16px; margin-left: auto; }
-.psl-new .fb-n { margin-left: 6px; color: var(--ink-3); font-size: 0.75rem; font-weight: 450; }
-.psm-changed { display: flex; flex-direction: column; padding: 2px 0; }
-.psm-changed .fb-n { margin-left: 6px; color: var(--ink-3); font-size: 0.75rem; font-weight: 450; }
-.psm-note { padding: 6px 8px 4px; color: var(--ink-2); font-size: 0.8125rem; }
+.psl .fb-on { align-self: center; width: 16px; }
+/* Custom's settings */
+.cs-menu { position: absolute; top: calc(100% + 6px); right: 0; left: auto; z-index: 40; width: 360px !important; max-width: min(360px, calc(100vw - 32px)) !important; padding: 6px 8px 8px; }
+.cs-row { display: flex; align-items: center; gap: 10px; padding: 2px 0; }
+.cs-k { flex: none; width: 86px; padding-left: 8px; color: var(--ink-3); font-size: 0.8125rem; }
+.cs-v { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; height: 32px; padding: 0 6px 0 10px; border: 0; border-radius: 9px; background: var(--well); color: var(--ink); font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
+.cs-v:hover { background: var(--hover); }
+.cs-face { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.cs-face svg.i { width: 15px; height: 15px; color: var(--ink-3); }
+.cs-face .meter { width: 15px; height: 11px; color: var(--ink-2); }
+.cs-face .meter rect { fill: var(--line-2); }
+.cs-face .meter rect.on { fill: currentColor; }
+.cs-v svg.caret { flex: none; width: 14px; height: 14px; color: var(--ink-3); }
+.cs-row.is-changed .cs-v { box-shadow: inset 0 0 0 1.5px var(--sun, #e0a100); }
+.cs-save { display: flex; align-items: flex-start; gap: 10px; margin-top: 8px; padding: 10px 8px 2px; border-top: 1px solid var(--line); cursor: pointer; }
+.cs-box { display: grid; flex: none; place-items: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.cs-box.is-on { background: var(--ink); box-shadow: none; color: var(--card); }
+.cs-box svg.i { width: 13px; height: 13px; }
+.cs-save-t { display: flex; flex-direction: column; gap: 1px; font-size: 0.8125rem; }
+.cs-save-t .muted { font-size: 0.75rem; }
 .muted { color: var(--ink-3); font-weight: 450; }
 """
 
@@ -224,16 +264,19 @@ body.mk { margin: 0; padding: 32px 40px 60px; background: var(--bg); color: var(
 .frame > .cap { margin: 0 0 8px; color: var(--ink-3); font-size: 0.75rem; font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase; }
 .frame--desk { width: 680px; }
 .frame--desk .compose { margin: 0; }
-.frame--desk.tall { min-height: 760px; }
-.frame--desk.taller { min-height: 940px; }
-.frame--phone { position: relative; width: 390px; height: 680px; overflow: hidden; border-radius: 28px; background: rgba(18, 24, 33, 0.42); box-shadow: 0 0 0 1px var(--line); }
+.frame--desk.tall { min-height: 720px; }
+.frame--phone { position: relative; width: 390px; height: 720px; overflow: hidden; border-radius: 28px; background: rgba(18, 24, 33, 0.42); box-shadow: 0 0 0 1px var(--line); }
 .frame--phone > .cap { position: absolute; top: 14px; left: 18px; z-index: 50; color: #fff; }
 .frame--phone .compose--sheet { position: absolute !important; animation: none !important; }
-.frame--phone .psl-menu--sheet { position: absolute; top: auto; right: 0; bottom: 0; left: 0; z-index: 38; width: auto !important; max-width: none !important; padding: 8px 10px 16px; border-radius: 22px 22px 0 0; }
+.frame--phone :is(.psl-menu--sheet, .cs-menu--sheet) { position: absolute; top: auto; right: 0; bottom: 0; left: 0; z-index: 38; width: auto !important; max-width: none !important; padding: 8px 12px 18px; border-radius: 22px 22px 0 0; }
 .frame--phone .psl-menu--sheet .psl { padding: 6px 8px; }
-.sheet-ps .compose-sheet-picks { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-.sheet-ps .compose-sheet-picks > * { flex: none; }
-.sheet-ps .compose-bar .launch-opts { flex-wrap: wrap; row-gap: 6px; overflow: visible; }
+.sheet-ps .compose-sheet-picks { display: flex; flex: 1; min-width: 0; }
+.sheet-ps .compose-sheet-picks .ps-row { gap: 6px; }
+.sheet-ps .psb-sub { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sheet-ps .psb { height: auto; min-height: 44px; padding-top: 5px; padding-bottom: 5px; }
+.sheet-ps .psc span, .sheet-ps .psc svg.caret { display: none; }
+.sheet-ps .compose-sheet-picks .psc-pk { flex: none; }
+.sheet-ps .psc { padding: 0 8px; }
 """
 
 
@@ -243,51 +286,48 @@ def page(body, title, extra_css="", body_cls=""):
     return f'{head}<style>{CSS}{extra_css}</style></head><body class="{body_cls}">{SPRITE}{body}</body></html>'
 
 
-def sheet(p, start, list_open=False):
-    """The phone's sheet: its head holds the dropdown and where it goes; its bar the agent and the rest."""
+def sheet(p, start, label=None, overlay="", custom_on=False, note=""):
+    """The phone's sheet: its head holds the preset button and Custom; the row of words under the box is gone."""
     s = SHEET.replace('class="card compose compose--rail compose--sheet"', 'class="card compose compose--rail compose--sheet sheet-ps"')
     picks = re.search(r'<div class="compose-sheet-picks">.*?</div><button class="compose-sheet-close"', s, re.S).group(0)
-    shown = p or TODAY
-    head = chip(p) + words(shown, only=("where",))
-    s = s.replace(picks, f'<div class="compose-sheet-picks ps-row">{head}</div><button class="compose-sheet-close"')
+    s = s.replace(picks, f'<div class="compose-sheet-picks">{row(p, label, custom_on=custom_on, note=note)}</div><button class="compose-sheet-close"')
     old_bar = re.search(r'<div class="compose-bar">.*?</div></div></div>', s, re.S).group(0)
-    s = s.replace(old_bar, f'<div class="compose-bar ps-row"><div class="compose-opts"><div class="launch-opts">{words(shown, only=("agent", "model", "mode", "ws"))}</div></div></div>')
+    s = s.replace(old_bar, "")
     s = s.replace("<span>Start</span>", f"<span>{start}</span>")
-    if list_open:
-        s += '<div style="position:absolute;inset:0;z-index:37;background:rgba(18,24,33,.42)"></div>' + menu(p["bird"] if p else None, phone=True)
+    if overlay:
+        s += '<div style="position:absolute;inset:0;z-index:37;background:rgba(18,24,33,.42)"></div>' + overlay
     return s
 
 
 # feed.html: the demo's feed, its composer on gannet, and its working thread named for it.
 g = BY["gannet"]
-feed = FEED.replace(COMPOSE, compose_with(bar(g), f"Start {NEXT(g)}"))
+feed = FEED.replace(COMPOSE, compose_with(row(g), f"Start {NEXT(g)}"))
 feed = feed.replace("<b>Claude finch</b>", "<b>Claude gannet 9</b>")
 feed = feed.replace("</head>", f"<style>{CSS}</style></head>", 1)
 open(os.path.join(T, "feed.html"), "w").write(feed)
 
-f = BY["falcon"]
-falcon_max = dict(f, effort="Max", lv=(5, 4))
+gmax = dict(g, effort="Max", lv=(5, 4), vis="platform cleanup")
 board = f"""
 <h1>Presets in the composer</h1>
-<p class="lede">One dropdown at the front of today's row picks a preset: the agent, model, effort, mode, workspace, branch, where it goes and who sees it, all at once. After it, the row is today's words, showing what the preset sets; each still opens its own menu. Each preset is a bird, and its threads take the bird and the next number: gannet's next is gannet 10. <b>Custom</b>, in the same dropdown, is today's composer. The demo's own content throughout.</p>
+<p class="lede">Under the box, one button: the preset in use, with what it sets underneath. Clicking it opens the saved presets, last used first. Beside it, <b>Custom</b> opens each setting on its own row, as today's menus pick them, with a <b>Save as preset</b> box at the foot. Each preset is a bird, and its threads take the bird and the next number: gannet's next is gannet 10. The demo's own content throughout.</p>
 
 <h2>Today</h2>
 <div class="frames"><div class="frame frame--desk"><p class="cap">Desktop, the feed</p>{COMPOSE}</div></div>
 
 <h2>Desktop</h2>
 <div class="frames">
-<div class="frame frame--desk"><p class="cap">1 · gannet picked: the row shows what it sets</p>{compose_with(bar(g), "Start gannet 10")}</div>
-<div class="frame frame--desk"><p class="cap">2 · Custom: today's composer, each word picked on its own</p>{compose_with(bar(None), "Start thread")}</div>
-<div class="frame frame--desk tall"><p class="cap">3 · The dropdown: presets last used first, then Custom and New</p>{compose_with(bar(g, open_=True, menu=menu("gannet", hover=3)))}</div>
-<div class="frame frame--desk taller"><p class="cap">4 · On falcon, effort changed to Max: the dot, and what to do with it</p>{compose_with(bar(falcon_max, changed=("effort",), open_=True, base=f, menu=menu("falcon", changed_from="falcon", changed_what="effort to Max")))}</div>
+<div class="frame frame--desk"><p class="cap">1 · gannet in use</p>{compose_with(row(g), "Start gannet 10")}</div>
+<div class="frame frame--desk"><p class="cap">2 · After Custom with Save as preset ticked: a new preset, kestrel</p>{compose_with(row(gmax, label="kestrel", custom_on=True, note="new"), "Start kestrel 1")}</div>
+<div class="frame frame--desk tall"><p class="cap">3 · Click the preset: the saved ones, last used first</p>{compose_with(row(g, list_open=True, hover=3))}</div>
+<div class="frame frame--desk tall"><p class="cap">4 · Click Custom: each setting, from gannet; effort changed to Max</p>{compose_with(row(gmax, label="kestrel", note="new", custom_open=True, custom_on=True, panel=custom_panel(gmax, changed=("effort",), save=True, from_="gannet")))}</div>
 </div>
 
 <h2>Phone</h2>
-<p>The sheet's head holds the dropdown and where it goes; the agent moves down to the bar, with the rest. Its button says what the thread will be called.</p>
+<p>The sheet's head holds the preset button and Custom; the row of words under the box is gone. Each opens as a sheet from the bottom.</p>
 <div class="frames">
-<div class="frame frame--phone"><p class="cap">gannet picked</p>{sheet(g, "Start gannet 10")}</div>
-<div class="frame frame--phone"><p class="cap">The dropdown</p>{sheet(g, "Start gannet 10", list_open=True)}</div>
-<div class="frame frame--phone"><p class="cap">Custom</p>{sheet(None, "Start")}</div>
+<div class="frame frame--phone"><p class="cap">gannet in use</p>{sheet(g, "Start gannet 10")}</div>
+<div class="frame frame--phone"><p class="cap">The presets</p>{sheet(g, "Start gannet 10", overlay=menu("gannet", phone=True))}</div>
+<div class="frame frame--phone"><p class="cap">Custom</p>{sheet(gmax, "Start kestrel 1", label="kestrel", note="new", custom_on=True, overlay=custom_panel(gmax, changed=("effort",), save=True, from_="gannet", phone=True))}</div>
 </div>
 """
 open(os.path.join(T, "states.html"), "w").write(page(board, "Presets in the composer", BOARD_CSS, "mk"))
