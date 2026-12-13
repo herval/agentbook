@@ -44,6 +44,12 @@ try {
   send(B, [["post.hello", { proc: "claude-3", session_id: "s3", agent: "claude", label: "heron", prompt: "Another" }]]);
   check(relay.view(A) === first, "another machine's thread doesn't make it again");
   check(heard > 0, "what changed is still heard as ever (onChange)");
+  // Between its polls, as a machine is: on (it polled a moment ago), none open.
+  Object.assign(A, { polls: 0, polled: Date.now() });
+  const polled = heard;
+  await relay.takeCommands(A, 0, { closed: false });
+  await relay.takeCommands(A, 0, { closed: false });
+  check(heard > polled && relay.view(A) === first, "its long polls coming and going are heard, and don't make it again (a machine polls every second or two)");
 
   A.store.commit({ t: "session.flag", post: "s1", archived: true });
   const archived = relay.view(A);

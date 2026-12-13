@@ -348,18 +348,15 @@ export interface RelayOptions<U extends { id: string; username: string }> {
 }
 export type Relay<U extends { id: string; username: string } = { id: string; username: string }> = ReturnType<typeof createRelay<U>>;
 
-export function createRelay<U extends { id: string; username: string }>({ home, storage = Storage.open(home), accounts, work = null, blobOk = () => true, minProtocol = MIN_PROTOCOL, log = () => {}, onChange: heard = () => {}, onHeld = () => {} }: RelayOptions<U>) {
+export function createRelay<U extends { id: string; username: string }>({ home, storage = Storage.open(home), accounts, work = null, blobOk = () => true, minProtocol = MIN_PROTOCOL, log = () => {}, onChange = () => {}, onHeld = () => {} }: RelayOptions<U>) {
   fs.mkdirSync(path.join(home, "devices"), { recursive: true });
-  // Each machine's view is made again only once something it shows changed (view, below). A change of a machine's (its
-  // store, its info, its commands, its long polls) counts for it, as does an id of its made known; one of the ids
-  // machines share, for every machine.
+  // Each machine's view is made again only once something it shows changed (view, below): what its store has, what it
+  // said of itself (info), or an id of its made known count for it; one of the ids machines share, for every machine.
+  // Not what else it hears of (its long polls coming and going, its commands, its threads' steps): a machine polls
+  // every second or two, and its view shows none of that.
   const changes = new WeakMap<Device, number>();
   const changed = (D: Device) => void changes.set(D, (changes.get(D) || 0) + 1);
   let idsChanged = 0;
-  const onChange: typeof heard = (D, ...rest) => {
-    if (D) changed(D);
-    return heard(D, ...rest);
-  };
   // relay.db had the bytes' bookkeeping too (server/blobs.ts).
   storage.adopt(path.join(home, "relay.db"), { globals: [RelayTables, BlobTables], log });
   // Each named by its machine's id (ids are letters, digits, - and _, so safe() left them as they were).
@@ -416,6 +413,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
       D.queue.push(queued(c));
     }
     store.onChange((op: ChangeOp) => {
+      changed(D);
       if (op.t === "agent.hidden" && op.hidden) rejectInactiveStarts(D);
       onChange(D, op);
     });
@@ -762,7 +760,10 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
       tables.saveInfo(D.id, key, value);
       changed.push(key);
     }
-    if (changed.length) onChange(D, null, { steps: true, info: changed });
+    if (changed.length) {
+      changes.set(D, (changes.get(D) || 0) + 1);
+      onChange(D, null, { steps: true, info: changed });
+    }
   }
 
   // Everything a machine has, the first time it connects (an agentbook from before the split): taken as it is,
@@ -805,6 +806,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     registerAll(D);
     learnHomes(D);
     log(`${D.name}: took its state: ${Object.keys(s.sessions).length} threads, ${s.messages.length} messages`);
+    changed(D);
     onChange(D);
     return null;
   }
