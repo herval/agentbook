@@ -683,8 +683,8 @@ const swift = await session({
 });
 await post(`${swift}/post`, { title: "The smoke test waits for the server", text: "It failed now and then when the server took over a second to start." });
 await post(`${swift}/gone`, { reason: "Ended" });
-// sandpiper: how its turns went, on their replies: each reply's verdict and what it didn't check,
-// as it said them with ab_verdict and ab_checks, its text folded under them, and the latest's suggested replies.
+// sandpiper: how its turns went, on their replies: each reply's verdict and what it didn't check, as it said them
+// with ab_verdict and ab_checks, the details it put under a `---` folded, and the latest's suggested replies.
 const sandpiper = await session({
   proc: "demo-sandpiper", label: "sandpiper", repo: "platform", branch: "fix-cart-tax-batch",
   // Its second turn edits the totals code, so that turn ends with a Changes line: a chip on its reply (A).
@@ -719,7 +719,7 @@ await post(`${sandpiper}/shape`, {
 await post(`${sandpiper}/messages`, {
   from: "agent",
   at: at(3900),
-  text: "The deploy at 14:02 Tuesday (a41c9e, “Show tax per line in the cart”) moved the tax lookup into the loop over cart lines: `core-api/cart/totals.ts:88` now calls `ledger.taxRate()` once per line, one after another. Small carts barely changed, which is why the median looks fine; wholesale customers are most of the carts over 20 lines, so they're the ones who noticed.\n\nThree ways to fix it: batch the lookup (one `ledger.taxRates()` call per cart, which invoicing already uses), cache rates for 5 minutes (rates go stale at month end), or revert a41c9e (takes away tax per line, which wholesale asked for). I'd batch it.",
+  text: "The deploy at 14:02 Tuesday (a41c9e, “Show tax per line in the cart”) moved the tax lookup into the loop over cart lines: `core-api/cart/totals.ts:88` now calls `ledger.taxRate()` once per line, one after another. Small carts barely changed, which is why the median looks fine; wholesale customers are most of the carts over 20 lines, so they're the ones who noticed.\n\nThree ways to fix it: batch the lookup (one `ledger.taxRates()` call per cart, which invoicing already uses), cache rates for 5 minutes (rates go stale at month end), or revert a41c9e (takes away tax per line, which wholesale asked for). I'd batch it.\n\n---\n\n**How I found it:** p95 by cart size jumps at 14:02 Tuesday only for carts over 20 lines, and a 30-line cart takes 2.4 s here, about 80 ms of it per `ledger.taxRate()` call.\n\n**What else has the loop:** mobile checkout (`/v2/cart/summary`) does the same; invoicing already asks for a cart's rates in one `ledger.taxRates()` call.",
 });
 await post(`${sandpiper}/messages`, { from: "human", text: "Batch it", at: at(3500) });
 // A question it asked that turn, answered in the conversation (not repeated as a chip on the reply).
