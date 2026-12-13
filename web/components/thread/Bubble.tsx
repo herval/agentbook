@@ -507,7 +507,9 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
               if (named.to.length || named.host) toast("This draft chooses its recipients with @mentions. Change those to address someone else.");
               else setReplyTo(s.id, g?.id || s.id);
               const post = e.currentTarget.closest(".post");
-              requestAnimationFrame(() => post?.querySelector<HTMLElement>(`.cmt-form .text-box [contenteditable], .cmt-form .text-box textarea`)?.focus());
+              // The thread's own box: a side thread's card in its conversation has one too, and comes before it.
+              const own = `form[data-comment="${CSS.escape(s.id)}"] .text-box`;
+              requestAnimationFrame(() => post?.querySelector<HTMLElement>(`${own} [contenteditable], ${own} textarea`)?.focus());
             }}>Reply to {agentOf(aid).name}</button>
           )}
           {long && (

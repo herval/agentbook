@@ -511,12 +511,15 @@ await iphone.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844
 // quail is working, so its box's send button queues, and its caret's menu has Send now and Send on the side. Each
 // one picked posts the message: now (no queue), and on the side (side: true).
 const QUAIL = "quail-0000-4000-8000-demo-quail";
+// quail's own box: its side thread ibis's card in the conversation has a reply box too, and comes first.
+const RF = `form[data-comment="${QUAIL}"]`;
+const QBOX = `${RF} .text-box [contenteditable]`;
 await desktop.load(`${BASE}/#/threads/${QUAIL}`);
 type Post = { url: string; body: string; status: number };
 async function sendBy(how: "now" | "side", text: string): Promise<Post | undefined> {
   await desktop.js(`window.__posts.length = 0`);
-  await desktop.type(".cmt-form .text-box [contenteditable]", text);
-  const opened = (await desktop.click(".cmt-form [data-send-menu]")) && (await desktop.click(`.q-menu [data-how="${how}"]`));
+  await desktop.type(QBOX, text);
+  const opened = (await desktop.click(`${RF} [data-send-menu]`)) && (await desktop.click(`.q-menu [data-how="${how}"]`));
   if (!opened) return undefined;
   for (let i = 0; i < 30; i++) {
     const posts = await desktop.js<Post[]>(`window.__posts`);
@@ -567,10 +570,9 @@ for (let i = 0; i < 40; i++) {
   await sleep(150);
 }
 await desktop.load(`${BASE}/#/threads/${QUAIL}?messages=all`);
-// Its own reply box: a guest's card in the conversation has a box of its own.
-const RF = `form[data-comment="${QUAIL}"]`;
+// Its own reply box (RF): a guest's card in the conversation has a box of its own.
 const split = `${RF} .q-split`;
-const editor = ".cmt-form .text-box [contenteditable]"; // the only box of its kind: a card's is a textarea
+const editor = ".cmt-form .text-box [contenteditable]"; // a thread's box where it's the only one (not quail's: QBOX)
 const chosen = () => desktop.js<string>(`document.querySelector(${JSON.stringify(split)})?.dataset.recipient ?? null`);
 const choose = async (id: string) => {
   await desktop.click(`${RF} [data-send-menu]`);
@@ -588,7 +590,7 @@ const submitReply = async (text: string) => {
   }
 };
 const sentReply = async (text: string) => {
-  await desktop.type(editor, text);
+  await desktop.type(QBOX, text);
   return submitReply(text);
 };
 check(await chosen() === QUAIL && await desktop.js<boolean>(`!document.querySelector('${RF} .reply-recipient') && !document.querySelector('${RF} select') && !!document.querySelector('${RF} button.btn--dark.send-to-agent[aria-label="Enqueue for Claude"]')`), "the dark send button names its current recipient without a separate Reply to dropdown");
@@ -605,9 +607,9 @@ await desktop.open(`#/threads/${QUAIL}?messages=all`);
 check(await chosen() === "th-live", "the recipient selection survives leaving and returning to the thread");
 // Codex's words are in its card, not among the thread's own, and its card has a box that writes to it.
 check(await desktop.js<boolean>(`!document.querySelector('[data-reply-to="th-live"]') && (document.querySelector('[data-sub-card="th-live"] [data-sub-ask="th-live"] textarea')?.placeholder || '').startsWith('Write to ')`), "Codex's card has its own box, and its words no Reply to of their own");
-check(await desktop.click(`[data-reply-to="${QUAIL}"]`) && await chosen() === QUAIL, "Reply to Claude selects the message's agent");
+check(await desktop.click(`[data-reply-to="${QUAIL}"]`) && await chosen() === QUAIL && await desktop.js<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(QBOX)})`), "Reply to Claude selects the message's agent, and puts the cursor in the thread's own box, not its side thread's");
 await choose("th-live");
-await desktop.type(editor, "@Claude explicit mention");
+await desktop.type(QBOX, "@Claude explicit mention");
 check(await desktop.js<boolean>(`!!document.querySelector('${RF} button.btn--dark[aria-label="Enqueue for Claude"]') && !!document.querySelector('${RF} .to-hint')?.textContent.includes('only')`), "an explicit @mention shows its actual recipient and queue state");
 const toHost = await submitReply("@Claude explicit mention");
 check(toHost?.url === `/api/sessions/${QUAIL}/messages` && toHost.status === 200 && await desktop.js<boolean>(`!window.__posts.some((p) => p.url.endsWith('/guests'))`), "@Claude addresses the host without also bringing in another machine's Claude");
@@ -626,11 +628,11 @@ for (const width of [320, 390]) {
 check(!replyOverflow.length && await iphone.js<boolean>(`!!document.querySelector('${RF} .q-split [data-send-menu]') && !document.querySelector('${RF} .reply-recipient')`), `the dark send button with recipient menu fits 320px and 390px phone screens${replyOverflow.length ? `: ${replyOverflow.join('; ')}` : ""}`);
 await iphone.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
 await sleep(500);
-await desktop.type(editor, "Keep this draft for Codex");
+await desktop.type(QBOX, "Keep this draft for Codex");
 const removed = await desktop.js<number>(`fetch('/api/sessions/${QUAIL}/guests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remove: 'th-live' }) }).then((r) => r.status)`);
 await desktop.open("#/agents");
 await desktop.open(`#/threads/${QUAIL}`);
-check(removed === 200 && await chosen() === "" && await desktop.js<boolean>(`document.querySelector('${RF} button.send-to-agent')?.disabled && !document.querySelector('${RF} [data-send-menu]')?.disabled && document.querySelector(${JSON.stringify(editor)})?.textContent.includes('Keep this draft for Codex')`), "if the selected guest leaves, the draft stays and sending waits for another recipient");
+check(removed === 200 && await chosen() === "" && await desktop.js<boolean>(`document.querySelector('${RF} button.send-to-agent')?.disabled && !document.querySelector('${RF} [data-send-menu]')?.disabled && document.querySelector(${JSON.stringify(QBOX)})?.textContent.includes('Keep this draft for Codex')`), "if the selected guest leaves, the draft stays and sending waits for another recipient");
 await choose(QUAIL);
 check(await chosen() === QUAIL && await desktop.js<boolean>(`!document.querySelector('${RF} button[type="submit"]:not([data-how="side"])')?.disabled`), "choosing another recipient makes the preserved draft sendable again");
 
@@ -739,8 +741,8 @@ await desktop.load(codexWall);
 await desktop.click(modeChip);
 await desktop.click('.pk-menu [data-pk-value="full"]');
 await desktop.load(`${BASE}/#/threads/${QUAIL}`);
-await desktop.type(editor, "@Codex review this checkout too");
-await desktop.click('.cmt-form button[type="submit"]:not([data-how="side"])');
+await desktop.type(QBOX, "@Codex review this checkout too");
+await desktop.click(`${RF} button[type="submit"]:not([data-how="side"])`);
 let guestLaunch: Post | undefined;
 for (let i = 0; i < 40 && !guestLaunch; i++) {
   guestLaunch = (await desktop.js<Post[]>(`window.__posts`)).find((p) => p.url === `/api/sessions/${QUAIL}/guests` && p.status);
