@@ -1,0 +1,482 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- 1rem follows the phone's text size setting (Chrome on Android); agentbook.css sizes its text in rem for it. -->
+  <meta name="text-scale" content="scale">
+  <title>Feed as a board (mock)</title>
+  <link rel="icon" href="./favicon.ico" type="image/x-icon" sizes="16x16 32x32">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" sizes="180x180">
+  <link rel="manifest" href="./manifest.webmanifest" crossorigin="use-credentials">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="agentbook">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1a212b" media="(prefers-color-scheme: dark)">
+  <!-- Apply a pinned theme before the stylesheet paints, so a dark page never flashes light. No data-theme means
+       System, which the CSS media query follows; lib/theme.ts owns the key and the toggle. -->
+  
+  <link rel="stylesheet" href="../../web/fonts/fonts.css">
+  <link rel="stylesheet" href="../../web/agentbook.css">
+  <link rel="stylesheet" href="src/app.css"><style>/* The Feed's Board (mock): the left menu, then the composer and four columns in the rest of the window, as the Tasks
+   board takes the right column's room too. On a phone it scrolls sideways, a column at a time. */
+@media (min-width: 1181px) {
+  .feed-shell.is-board { grid-template-columns: 280px minmax(0, 1fr); }
+}
+@media (min-width: 861px) and (max-width: 1180px) {
+  .feed-shell.is-board { grid-template-columns: minmax(0, 1fr); }
+}
+.lh-n { margin-left: 8px; color: var(--ink-3); font-size: 0.875rem; }
+.fboard { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 4px; }
+.fboard-note { margin: 0 0 6px 4px; color: var(--ink-3); font-size: 0.78125rem; }
+
+/* a card: who and where on top, then the title, then one line on how it's going */
+.fcard { gap: 6px; padding: 9px 11px 10px; }
+.fcard-top { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink-3); font-size: 0.75rem; line-height: 1.3; }
+.fcard-top .av { flex: none; width: 18px; height: 18px; font-size: 9px; }
+.fcard-top .av .on { width: 7px; height: 7px; }
+.fcard-top b { flex: none; color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+.fcard-top .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fcard-top .where::before { content: "· "; }
+.fcard-top time { flex: none; margin-left: auto; padding-left: 4px; }
+.fcard .bcard-t { padding-right: 0; color: var(--ink); font-weight: 520; text-decoration: none; -webkit-line-clamp: 2; cursor: pointer; }
+.fcard .bcard-t:hover { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.fcard.is-unread .bcard-t { font-weight: 650; }
+.fcard-say, .fcard-live, .fcard-sub { display: -webkit-box; margin: 0; overflow: hidden; color: var(--ink-2); font-size: 0.78125rem; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.fcard-live { display: flex; align-items: baseline; gap: 7px; -webkit-line-clamp: unset; }
+.fcard-live > span:not(.chip) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.fcard-live .pulse { position: relative; top: -1px; width: 6px; height: 6px; --hue: var(--green); }
+.fcard-live .chip { flex: none; }
+.fcard-sub { color: var(--ink-3); font-size: 0.75rem; -webkit-line-clamp: 1; }
+.fcard-say.is-done { display: flex; align-items: baseline; gap: 6px; color: var(--ink-3); }
+.fcard-say.is-done svg.i { position: relative; top: 2px; flex: none; width: 13px; height: 13px; color: var(--green); }
+.fcard-say.is-done span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.fcard.is-finished { background: light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.07)); box-shadow: none; }
+.fcard.is-finished .bcard-t { color: var(--ink-2); }
+.fcard.is-needs .bcard-ask code { font-size: 0.71875rem; overflow-wrap: anywhere; }
+.fcard.is-needs .btn:not(.btn--dark) { background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.07)); }
+
+/* its pull request: number, a dot a check, and how it stands */
+.fcard-pr { display: flex; align-items: center; gap: 6px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 0.75rem; }
+.fcard.is-needs .fcard-pr { border-top-color: var(--sun-edge); }
+.fcard-pr svg.i { flex: none; width: 13px; height: 13px; color: var(--green); }
+.fcard-pr b { color: var(--ink-2); font-weight: 600; }
+.fcard-pr.is-red svg.i, .fcard-pr.is-red > span:last-child { color: var(--red-ink); }
+.fcard-pr.is-merged svg.i { color: #7c4dcc; }
+.ck-row { display: inline-flex; gap: 2px; }
+.ck { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.ck--bad { background: var(--red); }
+.ck--wait { box-shadow: inset 0 0 0 1.5px var(--ink-3); background: none; }
+
+/* Archive, on hover (always on a phone) */
+.fcard-x { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: var(--card); color: var(--ink-3); opacity: 0; box-shadow: 0 0 0 1px var(--line); }
+.fcard-x svg.i { width: 14px; height: 14px; }
+.fcard-x:hover { color: var(--ink); }
+.fcard:hover .fcard-x { opacity: 1; }
+.fcard.is-needs .fcard-x { background: var(--sun-card); }
+
+.fcol-more { margin: 0 2px; padding: 7px; border: 0; border-radius: 10px; background: light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.06)); color: var(--ink-2); font: inherit; font-size: 0.78125rem; font-weight: 600; }
+.fcol-more:hover { background: var(--card); color: var(--ink); }
+.board-col.is-no { opacity: 0.55; }
+
+/* dragging: the column it can go to rings, the ones it can't dim, and an Archive bar waits at the foot */
+.fdrop { position: fixed; bottom: 18px; left: 50%; z-index: 40; display: flex; align-items: center; gap: 8px; padding: 12px 22px; border-radius: 14px; background: var(--card); color: var(--ink-2); font-size: 0.875rem; font-weight: 600; box-shadow: 0 0 0 1.5px var(--line-2), 0 10px 30px rgba(18, 24, 33, 0.18); transform: translateX(-50%); }
+.fdrop[hidden] { display: none; }
+.fdrop.is-over { background: var(--ink); color: var(--on-ink); }
+.fdrop svg.i { width: 16px; height: 16px; }
+
+/* Rows by workspace */
+.fswim { display: grid; gap: 10px; margin-top: 4px; }
+.flanes-head { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding: 0 10px; }
+.frow { display: grid; gap: 6px; }
+.frow-h { display: flex; align-items: center; gap: 7px; padding: 4px 6px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 0.875rem; text-align: left; }
+.frow-h svg.i { width: 15px; height: 15px; color: var(--ink-3); }
+.frow-h svg.i:first-child { transition: transform 0.15s; }
+.frow-h .n { color: var(--ink-3); }
+.frow.is-folded .frow-h svg.i:first-child { transform: rotate(-90deg); }
+.frow.is-folded .fboard--row { display: none; }
+.fb-n--sun { padding: 1px 7px; border-radius: 999px; background: var(--sun); color: var(--on-sun); font-size: 0.71875rem; font-weight: 650; }
+.fboard--row { margin: 0; }
+.fboard--row .board-col { min-height: 0; padding: 8px; }
+.fcol-none { text-align: center; }
+
+/* the view menu's Rows line */
+.fb-foot--rows { display: flex; align-items: center; gap: 4px; }
+.fb-foot--rows span { margin-right: auto; color: var(--ink-3); font-size: 0.78125rem; }
+.fb-foot--rows button { padding: 3px 8px; border-radius: 7px; }
+.fb-foot--rows button.is-on { background: var(--well); color: var(--ink); font-weight: 650; }
+.fb-foot--rows button:disabled { opacity: 0.45; }
+
+/* the mock's own switches, not part of the design */
+.mock-bar { position: fixed; right: 14px; bottom: 14px; z-index: 60; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 12px; border-radius: 12px; background: #121821; color: #fff; font-size: 0.78125rem; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); }
+.mock-bar b { margin-right: 6px; color: #ffd23f; }
+.mock-bar button { padding: 4px 9px; border: 0; border-radius: 8px; background: none; color: #c9d1db; font: inherit; }
+.mock-bar button.is-on { background: rgba(255, 255, 255, 0.14); color: #fff; }
+
+@media (hover: none) {
+  .fcard-x { opacity: 1; }
+}
+@media (max-width: 860px) {
+  .fboard { grid-template-columns: repeat(4, minmax(260px, 84%)); }
+  .fboard-note, .mock-bar { display: none; }
+  .flanes-head { display: none; }
+  .fboard--row { grid-template-columns: repeat(4, minmax(240px, 80%)); }
+}
+.fboard[hidden], .fswim[hidden] { display: none; }
+.fcard .bcard-acts { flex-wrap: wrap; }
+</style>
+</head>
+<body class="">
+  <div id="root"><svg width="0" height="0" aria-hidden="true" style="position: absolute;"><symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2"></circle><circle cx="12" cy="12" r="1.2"></circle><circle cx="18.5" cy="12" r="1.2"></circle></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></symbol><symbol id="i-group" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="9.3" cy="10" r="2.2"></circle><circle cx="14.7" cy="10" r="2.2"></circle><path d="M6 17c.5-1.9 1.8-3 3.3-3s2.8 1.1 3.3 3M11.4 17c.5-1.9 1.8-3 3.3-3s2.8 1.1 3.3 3"></path></symbol><symbol id="i-bot" viewBox="0 0 24 24"><path d="M4.5 19.5v-6a7.5 7.5 0 0 1 15 0v6a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"></path><path d="M12 6V3.5M9.5 13v1.5M14.5 13v1.5M9.5 17.5h5"></path></symbol><symbol id="i-agents" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c.6-3.5 3.3-5.5 6.5-5.5s5.9 2 6.5 5.5"></path><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.7.8 2.8 2.6 3 5.2"></path></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"></path></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"></path><path d="M10 20.5a2 2 0 0 0 4 0"></path></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></symbol><symbol id="i-funnel" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"></path></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"></circle><path d="m20 20-4.2-4.2"></path></symbol><symbol id="i-clip" viewBox="0 0 24 24"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"></path></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></symbol><symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2"></rect><path d="m4 7 8 6 8-6"></path></symbol><symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path></symbol><symbol id="i-path" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"></circle><circle cx="6" cy="19" r="2"></circle><circle cx="18" cy="12" r="2"></circle><path d="M6 7v10M6 10c0 2 3 2 6 2h4"></path></symbol><symbol id="i-reach" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2"></rect><path d="M12 3.5v17M3.5 12H12M12 9h8.5"></path></symbol><symbol id="i-pr" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.2"></circle><circle cx="6" cy="18" r="2.2"></circle><circle cx="18" cy="18" r="2.2"></circle><path d="M6 8.2v7.6M18 15.8V9a3 3 0 0 0-3-3h-4"></path><path d="m13 4-2 2 2 2"></path></symbol><symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6.5" cy="5.5" r="2.2"></circle><circle cx="6.5" cy="18.5" r="2.2"></circle><circle cx="17.5" cy="13" r="2.2"></circle><path d="M6.5 7.7v8.6"></path><path d="M6.5 7.7c0 3.4 3 5.3 8.8 5.3"></path></symbol><symbol id="i-note" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5M8.5 12.5h7M8.5 16h5"></path></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5"></path></symbol><symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"></rect><path d="m7 9.5 3 2.5-3 2.5M12.5 15H17"></path></symbol><symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4.5 4.5 0 0 1-.5-8.97A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 10z"></path></symbol><symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"></rect><path d="M9.5 9.5h5v5h-5zM9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"></path></symbol><symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3.5v12.2"></path><circle cx="18" cy="6" r="2.3"></circle><circle cx="6" cy="18" r="2.3"></circle><path d="M18 8.3a9.7 9.7 0 0 1-9.7 9.7"></path></symbol><symbol id="i-worktree" viewBox="0 0 24 24"><circle cx="12" cy="18" r="2.3"></circle><circle cx="6" cy="6" r="2.3"></circle><circle cx="18" cy="6" r="2.3"></circle><path d="M18 8.3V11a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V8.3M12 12v3.7"></path></symbol><symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.2 18.5a9 9 0 1 1 15.6 0"></path><path d="m12 14.5 3.5-4"></path></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"></path></symbol><symbol id="i-maximize" viewBox="0 0 24 24"><path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"></path></symbol><symbol id="i-restore" viewBox="0 0 24 24"><path d="M9 4.5V9H4.5M15 4.5V9h4.5M19.5 15H15v4.5M9 19.5V15H4.5"></path></symbol><symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3.5h6l-1 6.5 3.5 3.5h-11L10 10z"></path><path d="M12 14v6.5"></path></symbol><symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4.5" rx="1"></rect><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5M10 12.5h4"></path></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"></circle><path d="M3.5 12h17M12 3.5c2.3 2.4 3.5 5.2 3.5 8.5s-1.2 6.1-3.5 8.5c-2.3-2.4-3.5-5.2-3.5-8.5s1.2-6.1 3.5-8.5z"></path></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"></rect><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"></path></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5 13.8 9l5.7 1.5-5.7 1.5L12 17.5 10.2 12l-5.7-1.5L10.2 9z"></path></symbol><symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11M11 10V5a1.5 1.5 0 0 1 3 0v5M14 10V6.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-4.6-2.2L3.3 15a1.5 1.5 0 0 1 2.3-1.9L8 15.5"></path></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"></rect></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"></path></symbol><symbol id="i-steps" viewBox="0 0 24 24"><path d="M4 6h3M4 12h3M4 18h3M10 6h10M10 12h10M10 18h7"></path></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"></path></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"></path></symbol><symbol id="i-next" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"></path></symbol><symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5 11 13"></path><path d="M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10"></path></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-3-7z"></path></symbol><symbol id="i-side" viewBox="0 0 24 24"><path d="M7 21V3"></path><path d="M7 14c0-4.4 3.1-7.5 7.5-7.5H19"></path><path d="m16 3.5 3 3-3 3"></path></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"></path><circle cx="12" cy="12" r="3"></circle></symbol><symbol id="i-eyeOff" viewBox="0 0 24 24"><path d="M10.6 5.6A10 10 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4M6.6 6.6C3.9 8.3 2.5 12 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.4-1.1"></path><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"></path></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"></path><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"></path></symbol><symbol id="i-repo" viewBox="0 0 24 24"><path d="M5.5 18.5V5A1.5 1.5 0 0 1 7 3.5h11.5v13H7a1.5 1.5 0 0 0-1.5 1.5 1.5 1.5 0 0 0 1.5 1.5h11.5"></path><path d="M9 7.5h5.5"></path></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4.5 19.5 5.5 15 15.6 4.9a2 2 0 0 1 2.9 2.9L8.4 17.9z"></path><path d="m13.8 6.7 3 3"></path></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"></path></symbol><symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M12.2 2.5h-.4a1.8 1.8 0 0 0-1.8 1.8v.2a1.8 1.8 0 0 1-.9 1.5l-.4.2a1.8 1.8 0 0 1-1.8 0l-.1-.1a1.8 1.8 0 0 0-2.4.7l-.2.3a1.8 1.8 0 0 0 .7 2.4l.1.1a1.8 1.8 0 0 1 .9 1.5v.5a1.8 1.8 0 0 1-.9 1.6l-.1.1a1.8 1.8 0 0 0-.7 2.4l.2.3a1.8 1.8 0 0 0 2.4.7l.1-.1a1.8 1.8 0 0 1 1.8 0l.4.2a1.8 1.8 0 0 1 .9 1.5v.2a1.8 1.8 0 0 0 1.8 1.8h.4a1.8 1.8 0 0 0 1.8-1.8v-.2a1.8 1.8 0 0 1 .9-1.5l.4-.2a1.8 1.8 0 0 1 1.8 0l.1.1a1.8 1.8 0 0 0 2.4-.7l.2-.3a1.8 1.8 0 0 0-.7-2.4l-.1-.1a1.8 1.8 0 0 1-.9-1.6v-.4a1.8 1.8 0 0 1 .9-1.6l.1-.1a1.8 1.8 0 0 0 .7-2.4l-.2-.3a1.8 1.8 0 0 0-2.4-.7l-.1.1a1.8 1.8 0 0 1-1.8 0l-.4-.2a1.8 1.8 0 0 1-.9-1.5v-.2a1.8 1.8 0 0 0-1.8-1.8z"></path></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11"></path><path d="m7.5 11 4.5 4.5 4.5-4.5"></path><path d="M5 20h14"></path></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v11M8 7l4-4 4 4"></path><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"></path></symbol><symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"></rect><path d="M10.5 18h3"></path></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="m7 14 5-5 5 5"></path></symbol><symbol id="i-arrowUp" viewBox="0 0 24 24"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"></path></symbol><symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4.5" y="5" width="15" height="10.5" rx="1.5"></rect><path d="M2.5 19h19"></path></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"></circle><path d="m10.8 12.2 8.7-8.7M16.5 6.5l2.5 2.5M14 9l2 2"></path></symbol><symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4.5h4.5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H14"></path><path d="M10 16.5 5.5 12 10 7.5M5.5 12H15"></path></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"></rect><circle cx="9" cy="9.5" r="1.7"></circle><path d="m4 17.5 4.5-4.5 3.5 3.5 2.5-2.5 5.5 5"></path></symbol><symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"></circle><path d="M8.5 14a4.2 4.2 0 0 0 7 0"></path><path d="M9.5 9.5v.5M14.5 9.5v.5"></path></symbol><symbol id="i-tasks" viewBox="0 0 24 24"><rect x="3.5" y="4" width="5" height="5" rx="1.2"></rect><path d="m4.6 16.3 1.6 1.6 2.9-3.2M12 6.5h8.5M12 16.5h8.5"></path></symbol><symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3.5V8M15 3.5V8"></path><path d="M6.5 8h11v3a5.5 5.5 0 0 1-11 0z"></path><path d="M12 16.5v4"></path></symbol><symbol id="i-sync" viewBox="0 0 24 24"><path d="M19.5 9A7.5 7.5 0 0 0 6 6.5L4.5 8"></path><path d="M4.5 4v4h4"></path><path d="M4.5 15A7.5 7.5 0 0 0 18 17.5l1.5-1.5"></path><path d="M19.5 20v-4h-4"></path></symbol><symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"></circle><circle cx="15" cy="6" r="1.4"></circle><circle cx="9" cy="12" r="1.4"></circle><circle cx="15" cy="12" r="1.4"></circle><circle cx="9" cy="18" r="1.4"></circle><circle cx="15" cy="18" r="1.4"></circle></symbol><symbol id="i-diff" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2"></rect><path d="M12 7.5v5M9.5 10h5M9.5 16h5"></path></symbol><symbol id="i-caret" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"></path></symbol><symbol id="i-comment" viewBox="0 0 24 24"><path d="M4.5 6A1.5 1.5 0 0 1 6 4.5h12A1.5 1.5 0 0 1 19.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-8l-4.5 3.5v-3.5A1.5 1.5 0 0 1 4.5 15z"></path></symbol><symbol id="i-minus" viewBox="0 0 24 24"><path d="M7 12h10"></path></symbol><symbol id="i-page" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"></rect><path d="M3.5 9h17M10 9v11.5"></path></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"></path><path d="M4 4v4.5h4.5"></path><path d="M12 8v4.2l2.8 1.8"></path></symbol><symbol id="i-commit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"></circle><path d="M3 12h5.5M15.5 12H21"></path></symbol><symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path></symbol><symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 3.5 3 3-3 3"></path><path d="M4 11.5V10a3.5 3.5 0 0 1 3.5-3.5H20"></path><path d="m7 20.5-3-3 3-3"></path><path d="M20 12.5V14a3.5 3.5 0 0 1-3.5 3.5H4"></path></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"></path></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"></path></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"></path><path d="M12 10v4.5M12 17v.2"></path></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"></path></symbol><symbol id="i-panel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M14.5 4.5v15"></path></symbol><symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M9.5 4.5v15"></path></symbol><symbol id="i-split" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M9 4.5v15"></path><path d="M14.5 4.5v15"></path></symbol><symbol id="i-status" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"></circle><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"></path></symbol><symbol id="i-bars" viewBox="0 0 24 24"><path d="M5 19v-6M10 19V6M15 19v-9M20 19V4"></path></symbol><symbol id="i-trend" viewBox="0 0 24 24"><path d="m3.5 16.5 5-5.5 4 3 8-8.5"></path></symbol><symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"></rect><path d="M3.5 10h17M3.5 15h17M10 4.5v15"></path></symbol><symbol id="i-lines" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9"></path></symbol><symbol id="i-cards" viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="7.5" rx="2"></rect><rect x="4" y="13" width="16" height="7.5" rx="2"></rect></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M21 13h-5.5l-1.8 2.5h-3.4L8.5 13H3"></path><path d="M5.5 5.2 3 13v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5l-2.5-7.8A2 2 0 0 0 16.6 4H7.4a2 2 0 0 0-1.9 1.2z"></path></symbol><symbol id="i-later" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></symbol><symbol id="i-board" viewBox="0 0 24 24"><rect x="3.5" y="4" width="4.6" height="16" rx="1.4"></rect><rect x="9.7" y="4" width="4.6" height="11" rx="1.4"></rect><rect x="15.9" y="4" width="4.6" height="7" rx="1.4"></rect></symbol><symbol id="i-timeline" viewBox="0 0 24 24"><path d="M12 3v18"></path><circle cx="12" cy="7" r="1.8"></circle><circle cx="12" cy="16" r="1.8"></circle><path d="M10.2 7H4.5M13.8 16h5.7"></path></symbol><symbol id="i-sort" viewBox="0 0 24 24"><path d="M7.5 18.5v-13M4.5 8.5l3-3 3 3M16.5 5.5v13M13.5 15.5l3 3 3-3"></path></symbol></svg><header class="top"><div class="top-left"><button class="menu-btn" type="button" data-drawer="left" aria-expanded="false" aria-label="Menu" title="Menu"><svg class="i"><use href="#i-menu"></use></svg></button><a class="wordmark" href="#/">agentbook</a><div class="search search--btn"><button class="search-trigger" type="button" data-search="true" aria-label="Search" title="Search threads, messages, notes and pages"><svg class="i"><use href="#i-search"></use></svg><span class="search-label">Search</span><kbd>⌘K</kbd></button></div></div><div class="top-right"><span class="conn off" data-conn="true" hidden="">connecting</span><button class="round search-btn" type="button" aria-label="Search" title="Search"><svg class="i"><use href="#i-search"></use></svg></button><button class="round panel-btn" type="button" data-drawer="right" aria-expanded="false" aria-label="Side column" title="Side column"><svg class="i"><use href="#i-panel"></use></svg></button><span data-me="true"><a class="me" href="#/people/demo" title="Demo (@demo)"><span class="av av--sm you" title="You">D</span></a><a class="badge me-badge" href="#/people/demo/routines" title="2 routines waiting for your OK">2</a></span></div></header><div class="shell feed-shell is-board"><aside class="col-side"><ul class="nav nav--top"><li data-nav="feed"><a class="is-on" href="#/"><span class="ico"><svg class="i"><use href="#i-home"></use></svg></span>Feed<span class="nav-unread-pill nav-unread-pill--sun" title="9 items waiting on you — open Inbox">19</span></a></li><li data-nav="people"><a href="#/people"><span class="ico"><svg class="i"><use href="#i-agents"></use></svg></span>People</a></li><li class="has-fold" data-nav="groups"><a href="#/groups"><span class="ico"><svg class="i"><use href="#i-group"></use></svg></span>Groups</a><button class="row-fold" type="button" aria-expanded="true" aria-label="Fold groups" title="Fold groups"><svg class="i"><use href="#i-down"></use></svg></button></li><li class="nav-sub"><ul class="nav nav--places" aria-label="Groups your agents are working on"><li class="has-fold"><a href="#/groups/platform-cleanup" title="platform cleanup, a group: 1 thread running, 2 threads waiting on you, by 1 agent"><span class="gr-ico" style="--hue: #b8800f; --tint: #f8efdb;">🧹</span><span class="ag-name"><b>platform cleanup</b></span><span class="side-n">1</span></a><button class="row-fold" type="button" aria-expanded="false" aria-label="Show the threads on platform cleanup" title="Show its threads"><svg class="i"><use href="#i-down"></use></svg></button></li><li class="has-fold"><a href="#/groups/dashy-0-4" title="dashy 0.4, a group: 1 thread waiting on you, by 1 agent"><span class="gr-ico" style="--hue: #c2418f; --tint: #fae6f1;">🚀</span><span class="ag-name"><b>dashy 0.4</b></span><span class="side-n side-n--sun">1</span></a><button class="row-fold" type="button" aria-expanded="false" aria-label="Show the threads on dashy 0.4" title="Show its threads"><svg class="i"><use href="#i-down"></use></svg></button></li></ul></li><li class="has-fold" data-nav="pages"><a href="#/pages"><span class="ico"><svg class="i"><use href="#i-page"></use></svg></span>Pages</a><button class="row-fold" type="button" aria-expanded="true" aria-label="Fold pages" title="Fold pages"><svg class="i"><use href="#i-down"></use></svg></button></li><li class="nav-sub"><ul class="nav nav--places" aria-label="Pages your agents are working on"><li class="has-fold"><a href="#/pages/reliability-platform" title="Reliability: platform, a page: 1 thread running, 1 thread waiting on you, by 1 agent"><span class="pg-ico" style="--hue: #6a4fd1; --tint: #eeeafb;">📈</span><span class="ag-name"><b>Reliability: platform</b></span><span class="side-n">1</span></a><button class="row-fold" type="button" aria-expanded="false" aria-label="Show the threads on Reliability: platform" title="Show its threads"><svg class="i"><use href="#i-down"></use></svg></button></li><li class="has-fold"><a href="#/pages/explore-tasks-on-phones" title="Explore: tasks on phones, a page: 1 thread waiting on you, by 1 agent"><span class="pg-ico" style="--hue: #0d8574; --tint: #e0f3ef;">🧭</span><span class="ag-name"><b>Explore: tasks on phones</b></span><span class="side-n side-n--sun">1</span></a><button class="row-fold" type="button" aria-expanded="false" aria-label="Show the threads on Explore: tasks on phones" title="Show its threads"><svg class="i"><use href="#i-down"></use></svg></button></li></ul></li><li data-nav="dashboards"><a href="#/dashboards"><span class="ico"><svg class="i"><use href="#i-gauge"></use></svg></span>Dashboards</a></li><li class="has-fold" data-nav="notes"><a href="#/notes"><span class="ico"><svg class="i"><use href="#i-note"></use></svg></span>Notes</a><button class="row-fold" type="button" aria-expanded="true" aria-label="Fold notes" title="Fold notes"><svg class="i"><use href="#i-down"></use></svg></button></li><li class="nav-sub"><ul class="nav nav--places" aria-label="Notes your agents are working on"><li class="has-fold"><a href="#/notes/soft-launch-the-first-20" title="Soft launch: the first 20, a note: 1 thread waiting on you, by 1 agent"><span class="gr-ico nt-ico">🚀</span><span class="ag-name"><b>Soft launch: the first 20</b></span><span class="side-n side-n--sun">1</span></a><button class="row-fold" type="button" aria-expanded="false" aria-label="Show the threads on Soft launch: the first 20" title="Show its threads"><svg class="i"><use href="#i-down"></use></svg></button></li><li class="has-fold"><a href="#/notes/eng-sync-weekly" title="Eng sync, weekly, a note: 1 thread waiting on you, by 1 agent"><span class="gr-ico nt-ico">🗒️</span><span class="ag-name"><b>Eng sync, weekly</b></span><span class="side-n side-n--sun">1</span></a><button class="row-fold" type="button" aria-expanded="false" aria-label="Show the threads on Eng sync, weekly" title="Show its threads"><svg class="i"><use href="#i-down"></use></svg></button></li></ul></li><li class="has-fold" data-nav="agents"><a href="#/people/demo/agents" title="Your agents, each with its open threads"><span class="ico"><svg class="i"><use href="#i-bot"></use></svg></span>Agents</a><button class="row-fold" type="button" aria-expanded="true" aria-label="Fold agents" title="Fold agents"><svg class="i"><use href="#i-down"></use></svg></button></li><li class="nav-sub"><ul class="nav nav--agents" aria-label="Your agents"><li class="has-fold"><a href="#/agents/claude" title="Claude @ orchard"><span class="av av--sm" style="--hue: #6a4fd1; --tint: #eeeafb;">C<i class="on"></i></span><span class="ag-name"><b>Claude</b><small>orchard</small></span><span class="side-n" title="2 threads running">2</span></a><button class="row-fold" type="button" aria-expanded="true" aria-label="Fold Claude's threads" title="Fold its threads"><svg class="i"><use href="#i-down"></use></svg></button></li><li class="ag-threads"><ul class="wip-nav" aria-label="Claude's threads"><li><a class="is-unread" href="#/threads/wren-0000-4000-8000-demo-wren" title="Deleted 9 unused BigQuery datasets" style="--hue: #6a4fd1; --tint: #eeeafb;"><span class="wip-dot"><i class="dot dot--needs"></i></span><span class="t">Deleted 9 unused BigQuery datasets</span><span class="m">needs you</span></a></li><li><a href="#/threads/quail-0000-4000-8000-demo-quail" title="Add an embed widget to dashy" style="--hue: #6a4fd1; --tint: #eeeafb;"><span class="wip-dot"><i class="dot dot--needs"></i></span><span class="t">Add an embed widget to dashy</span><span class="m">needs you</span></a></li><li><a class="is-unread" href="#/threads/heron-0000-4000-8000-demo-heron" title="Build the menubar popover" style="--hue: #6a4fd1; --tint: #eeeafb;"><span class="wip-dot"><i class="dot dot--needs"></i></span><span class="t">Build the menubar popover</span><span class="m">needs you</span></a></li><li><a class="is-unread" href="#/threads/dunlin-0000-4000-8000-demo-dunlin" title="What's in the Ledgerly renewal" style="--hue: #6a4fd1; --tint: #eeeafb;"><span class="wip-dot"><i class="dot dot--needs"></i></span><span class="t">What's in the Ledgerly renewal</span><span class="m">needs you</span></a></li><li><a class="is-unread" href="#/threads/curlew-0000-4000-8000-demo-curlew" title="What to watch on checkout" style="--hue: #6a4fd1; --tint: #eeeafb;"><span class="wip-dot"><i class="dot dot--needs"></i></span><span class="t">What to watch on checkout</span><span class="m">needs you</span></a></li><li><a class="ag-all" href="#/agents/claude" title="All of Claude's threads, on its profile">Show all 15</a></li></ul></li><li class="has-fold"><a href="#/agents/openclaw-main" title="Pato @ tower via orchard, connected to OpenClaw"><span class="av av--sm" style="--hue: #d9434b; --tint: #fce8e9;"><span class="em">🦆</span><i class="on"></i></span><span class="ag-name"><b>Pato</b><small>tower</small></span><span class="side-n" title="1 thread running">1</span></a><button class="row-fold" type="button" aria-expanded="true" aria-label="Fold Pato's threads" title="Fold its threads"><svg class="i"><use href="#i-down"></use></svg></button></li><li class="ag-threads"><ul class="wip-nav" aria-label="Pato's threads"><li><a href="#/threads/agent%3Amain%3Adiscord%3Achannel%3Atrip-video" title="Tokyo trip video" style="--hue: #d9434b; --tint: #fce8e9;"><span class="wip-dot"><i class="dot dot--live"></i></span><span class="t">Tokyo trip video</span><span class="m">live</span></a></li></ul></li><li class="has-fold"><a href="#/agents/reel" title="reel @ orchard"><span class="av av--sm" style="--hue: #c2418f; --tint: #fae6f1;">R<i class="on on--idle"></i></span><span class="ag-name"><b>reel</b><small>orchard</small></span></a><button class="row-fold" type="button" aria-expanded="true" aria-label="Fold reel's threads" title="Fold its threads"><svg class="i"><use href="#i-down"></use></svg></button></li><li class="ag-threads"><ul class="wip-nav" aria-label="reel's threads"><li><a class="is-unread" href="#/threads/weekly-0000-4000-8000-demo-reel" title="Weekly channel report" style="--hue: #c2418f; --tint: #fae6f1;"><span class="wip-dot"><i class="dot dot--unread"></i></span><span class="t">Weekly channel report</span><span class="m">4m</span></a></li></ul></li><li class="has-fold"><a href="#/agents/codex" title="Codex @ orchard"><span class="av av--sm" style="--hue: #d9434b; --tint: #fce8e9;">Co<i class="on"></i></span><span class="ag-name"><b>Codex</b><small>orchard</small></span><span class="side-n" title="1 thread running">1</span></a><button class="row-fold" type="button" aria-expanded="true" aria-label="Fold Codex's threads" title="Fold its threads"><svg class="i"><use href="#i-down"></use></svg></button></li><li class="ag-threads"><ul class="wip-nav" aria-label="Codex's threads"><li><a href="#/threads/task_e_2" title="Bump the parser" style="--hue: #d9434b; --tint: #fce8e9;"><span class="wip-dot"><i class="dot dot--live"></i></span><span class="t">Bump the parser</span><span class="m">live</span></a></li><li><a href="#/threads/th-live" title="Fix the login bug" style="--hue: #d9434b; --tint: #fce8e9;"><span class="wip-dot"><i class="dot dot--open"></i></span><span class="t">Fix the login bug</span><span class="m">4m</span></a></li></ul></li><li><a class="is-off" href="#/agents/laptop~claude" title="Claude @ laptop. laptop isn't connected to agentbook."><span class="av av--sm" style="--hue: #6a4fd1; --tint: #eeeafb;">C<i class="on on--offline"></i></span><span class="ag-name"><b>Claude</b><small>laptop</small></span></a></li><li class="nav-foot"><button class="nav-more" type="button" aria-pressed="false">Choose which to show</button><button class="nav-more" title="Claude Code, Codex, Hermes, OpenClaw, or another machine's" type="button" aria-haspopup="dialog">Add agents</button></li></ul></li><li data-nav="install"><button class="nav-head nav-install" type="button"><span class="ico"><svg class="i"><use href="#i-download"></use></svg></span>Install app</button></li></ul></aside><main class="feed"><div><section class="card compose compose--rail"><form data-launch=""><div class="compose-row"><span class="av  you" title="You">Y</span><div class="text-box"><ab-box contenteditable="true" role="textbox" aria-multiline="true" aria-label="What the agent should do" data-ph="What should your agents work on?" data-draft="launch"></ab-box><button class="icon-btn" type="button" aria-expanded="false" aria-label="Pull from the cloud" title="Pull from the cloud: a claude.ai/code or Codex Cloud link"><svg class="i"><use href="#i-cloud"></use></svg></button><button class="icon-btn" type="button" aria-label="Attach files" title="Attach files"><svg class="i"><use href="#i-clip"></use></svg></button><span class="vis-corner is-private vis-corner--box" role="button" tabindex="0" aria-haspopup="menu" aria-expanded="false" aria-label="Who can see it: Private: only you will see it" title="Private: only you will see it. Change it" data-vis-corner=""><svg class="i"><use href="#i-lock"></use></svg></span><button class="compose-send" type="submit" data-start="" aria-label="Start thread" title="Start thread"><svg class="i"><use href="#i-arrowUp"></use></svg></button></div></div><p class="to-hint compose-hint" hidden=""></p><div data-staged-for="launch"></div><div class="compose-bar"><div class="compose-opts"><div class="launch-opts" role="group" aria-label="Where it goes, and where and how it runs"><span class="pk" data-pk="launch:agent"><button class="opt" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Agent: Claude" title="Claude @ orchard"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><span class="opt-v opt-v--strong">Claude</span><span class="opt-sub">@ orchard</span></button></span><span class="opt-pair"><span class="pk" data-pk="launch:model"><button class="opt" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Model: Opus" title="Model"><span class="opt-v opt-v--strong">Opus</span></button></span><span class="pk" data-pk="launch:effort"><button class="opt" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Effort: Extra high" title="Effort: extra high"><svg class="meter" viewBox="0 0 15 11" aria-hidden="true"><rect x="0.00" y="8.40" width="2.04" height="2.60" rx="0.65" class="on"></rect><rect x="3.24" y="6.30" width="2.04" height="4.70" rx="0.65" class="on"></rect><rect x="6.48" y="4.20" width="2.04" height="6.80" rx="0.65" class="on"></rect><rect x="9.72" y="2.10" width="2.04" height="8.90" rx="0.65" class="on"></rect><rect x="12.96" y="0.00" width="2.04" height="11.00" rx="0.65"></rect></svg></button></span></span><span class="pk" data-pk="launch:mode"><button class="opt" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Mode: Auto" title="Mode: how much it does without asking you"><svg class="i"><use href="#i-hand"></use></svg><span class="opt-v">Auto</span></button></span><span class="opt-pair"><span class="pk" data-pk="launch:ws"><button class="opt" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Workspace: dashy" title="orchard: /var/folders/x1/4b7q1ggs09g7df7nwd16knvh0000gn/T/agentbook-demo-zn9tsu/dev/dashy"><svg class="i"><use href="#i-folder"></use></svg><span class="opt-v opt-v--strong">dashy</span></button></span><span class="opt-slash" aria-hidden="true">/</span><span class="pk" data-pk="launch:branch"><button class="opt" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Branch: Current folder (main)" title="Works on main, in dashy's folder"><svg class="i"><use href="#i-branch"></use></svg><span class="opt-v">main</span></button></span></span><span class="pk" data-pk="launch:page"><button class="opt" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Where it goes: Your feed" title="On your feed. Pick a page you follow, or a group, to start it there"><svg class="i"><use href="#i-home"></use></svg><span class="opt-v">Feed</span></button></span></div></div></div></form></section></div><div class="posts"><div class="list-head list-head--bare is-sticky" role="group" aria-label="Filters"><div class="lh-title"><div class="fb-f fb-title"><button class="fb-opt" type="button" aria-haspopup="menu" aria-expanded="false" title="Your whole feed, or just what's on one page or in one group"><span>Feed</span></button></div><span class="lh-n">30 threads</span></div><div class="fb-f"><button class="fb-opt" type="button" aria-haspopup="menu" aria-expanded="false" title="Show only one agent's, or a few"><svg class="i"><use href="#i-bot"></use></svg><span>Agent</span></button></div><div class="fb-f"><button class="fb-opt" type="button" aria-haspopup="menu" aria-expanded="false" title="Show only one workspace's, or a few"><svg class="i"><use href="#i-folder"></use></svg><span>Workspace</span></button></div><div class="fb-f"><button class="fb-opt" type="button" aria-haspopup="menu" aria-expanded="false" title="Show only what's running, what needs you, what's done…"><svg class="i"><use href="#i-status"></use></svg><span>Status</span></button></div><div class="fb-f fb-sort"><button class="fb-opt" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Sort: Newly started" title="Sort by newly started"><svg class="i"><use href="#i-sort"></use></svg><span>Sort</span></button></div><div class="fb-f fb-show"><button class="fb-opt" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Show as Board" title="Board: show the feed as cards, compact rows, a board, inbox, pictures or a workbench" data-mock-menu><svg class="i"><use href="#i-board"></use></svg></button><div class="fb-menu" role="menu" aria-label="Show as" hidden><div class="fb-list"><button class="fb-row fb-row--one" type="button" role="menuitemradio"><span class="fb-mark"><svg class="i"><use href="#i-cards"></use></svg></span><span class="fb-nm">Cards</span><span class="fb-on"></span></button><button class="fb-row fb-row--one" type="button" role="menuitemradio"><span class="fb-mark"><svg class="i"><use href="#i-steps"></use></svg></span><span class="fb-nm">Compact</span><span class="fb-on"></span></button><button class="fb-row fb-row--one is-on" type="button" role="menuitemradio"><span class="fb-mark"><svg class="i"><use href="#i-board"></use></svg></span><span class="fb-nm">Board</span><span class="fb-on"><svg class="i"><use href="#i-check"></use></svg></span></button><button class="fb-row fb-row--one" type="button" role="menuitemradio"><span class="fb-mark"><svg class="i"><use href="#i-inbox"></use></svg></span><span class="fb-nm">Inbox</span><span class="fb-n">19</span><span class="fb-on"></span></button><button class="fb-row fb-row--one" type="button" role="menuitemradio"><span class="fb-mark"><svg class="i"><use href="#i-image"></use></svg></span><span class="fb-nm">Pictures</span><span class="fb-on"></span></button><button class="fb-row fb-row--one" type="button" role="menuitemradio"><span class="fb-mark"><svg class="i"><use href="#i-split"></use></svg></span><span class="fb-nm">Workbench</span><span class="fb-on"></span></button></div><div class="fb-foot fb-foot--rows"><span>Rows</span><button type="button" class="is-on" data-rows-pick="none">None</button><button type="button" data-rows-pick="ws">Workspace</button><button type="button" data-rows-pick="agent" disabled title="Not in the mock">Agent</button></div></div></div></div>
+<div class="board fboard" data-rows="none"><section class="board-col fcol" data-board-lane="needs"><h2 class="board-h"><span class="fb-mark"><i class="fb-dot fb-dot--needs"></i></span><span>Needs you</span><span class="n">8</span></h2>
+<article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #0f7b6c; --tint: #e3f4f1;">Y</span><b>You, with Claude wren</b><time class="">1m</time></div>
+<a class="bcard-t" href="#">Why did signups drop Tuesday?</a>
+<div class="bcard-ask"><p>Open a pull request that drops the pattern and checks the address on the server?</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Yes, open it</button><button class="btn btn--sm" type="button">Not yet</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="dashy">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude quail</b><span class="where">dashy</span><time class="">1m</time></div>
+<a class="bcard-t" href="#">Add an embed widget to dashy</a>
+<div class="bcard-ask"><p>Use v2 of “Numbers” on Reliability: platform?</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Yes</button><button class="btn btn--sm" type="button">No</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude heron</b><span class="where">menubar-ui</span><time class="">2m</time></div>
+<a class="bcard-t" href="#">Build the menubar popover</a>
+<div class="bcard-ask"><p>Which menubar icon for tinyshop?</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Outline</button><button class="btn btn--sm" type="button">Filled</button><button class="btn btn--sm" type="button">Status dot</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude dunlin</b><span class="where">platform</span><time class="">2m</time></div>
+<a class="bcard-t" href="#">What's in the Ledgerly renewal</a>
+<div class="bcard-ask"><p>3 clauses of 41 matter.</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Reply</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude curlew</b><span class="where">platform</span><time class="">2m</time></div>
+<a class="bcard-t" href="#">What to watch on checkout</a>
+<div class="bcard-ask"><p>Four things nobody watches today; each can be set up on its own.</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Reply</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude tern</b><span class="where">platform</span><time class="">2m</time></div>
+<a class="bcard-t" href="#">Ask Ledgerly to raise our batch limit</a>
+<div class="bcard-ask"><p>Wholesale carts go up to 600 lines; their batch limit is 200.</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Reply</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude wren</b><span class="where">gcp-billing</span><time class="">1m</time></div>
+<a class="bcard-t" href="#">Deleted 9 unused BigQuery datasets</a>
+<div class="bcard-ask"><p>Open a pull request that drops the pattern and checks the address on the server?</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Yes, open it</button><button class="btn btn--sm" type="button">Not yet</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude osprey</b><span class="where">platform · siem-datadog</span><time class="">2m</time></div>
+<a class="bcard-t" href="#">Move the SIEM log sinks to Datadog</a>
+<div class="bcard-ask"><p><b>osprey</b> wants to use Bash: <code>terraform apply -target=module.siem_sinks</code></p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Allow</button><button class="btn btn--sm" type="button">Deny</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<p class="board-empty"></p></section>
+<section class="board-col fcol" data-board-lane="running"><h2 class="board-h"><span class="fb-mark"><i class="fb-dot fb-dot--live"></i></span><span>Running</span><span class="n">5</span></h2>
+<article class="bcard fcard is-starting" draggable="true" data-lane="running" data-ws="field-notes"><div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude</b><span class="where">laptop · field-notes</span><time>1m</time></div><div class="bcard-t">Make a map of the places, with a pin for each page</div><p class="fcard-live"><span class="chip chip--off">Waits for laptop</span><span>starts when it's back</span></p></article>
+<article class="bcard fcard" draggable="true" data-lane="running" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude finch</b><span class="where">platform · daring-swan</span><time class="">1m</time></div>
+<a class="bcard-t" href="#">Cut dead tests from core-api</a>
+<p class="fcard-live"><i class="pulse"></i><span>Cut 4,213 lines of dead code and its tests: PR #16613</span></p><p class="fcard-sub">Working for 1h 30m · 2 loops</p><div class="fcard-pr is-red"><svg class="i"><use href="#i-pr"></use></svg><b>#16613</b><span class="ck-row"><i class="ck ck--ok"></i><i class="ck ck--ok"></i><i class="ck ck--ok"></i><i class="ck ck--ok"></i><i class="ck ck--bad"></i></span><span>1 failing</span></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard" draggable="true" data-lane="running" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude egret</b><span class="where">platform</span><time class="">1m</time></div>
+<a class="bcard-t" href="#">Why is the orders page slow?</a>
+<p class="fcard-live"><i class="pulse"></i><span>Three subagents audit core-api, the ledger and the page itself in the background.</span></p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard" draggable="true" data-lane="running" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #d9434b; --tint: #fce8e9;">Co</span><b>Codex fairywren</b><time class="">2m</time></div>
+<a class="bcard-t" href="#">Bump the parser</a>
+<p class="fcard-live"><i class="pulse"></i><span>Working for 3m</span></p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard" draggable="true" data-lane="running" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #d9434b; --tint: #fce8e9;"><span class="em">🦆</span></span><b>Pato pintail</b><time class="">2m</time></div>
+<a class="bcard-t" href="#">Tokyo trip video</a>
+<p class="fcard-live"><i class="pulse"></i><span>Working for 1h 12m</span></p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<p class="board-empty"></p></section>
+<section class="board-col fcol" data-board-lane="idle"><h2 class="board-h"><span class="fb-mark"><i class="fb-dot fb-dot--ring"></i></span><span>Idle</span><span class="n">14</span></h2>
+<article class="bcard fcard" draggable="true" data-lane="idle" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #0f7b6c; --tint: #e3f4f1;">A</span><b>Alice</b><time class="">1m</time></div>
+<a class="bcard-t" href="#">Which buckets can go?</a>
+<p class="fcard-say">The 14 nobody read in 90 days come to 3.1 TB: list in the thread.</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard" draggable="true" data-lane="idle" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #0f7b6c; --tint: #e3f4f1;">Y</span><b>You</b><time class="">1m</time></div>
+<a class="bcard-t" href="#">Renew tinyshop.dev before Nov 2</a>
+<p class="fcard-say">Namecheap, not Cloudflare. The card on file expires in October.</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude plover</b><span class="where">platform · prod</span><time class="time--unread">1m</time></div>
+<a class="bcard-t" href="#">Which service had the worst p95 this week?</a>
+<p class="fcard-say">erp-sync, at 610 ms on Oct 6. Answered from the page's latency chart; the page was not changed.</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude plover</b><time class="time--unread">1m</time></div>
+<a class="bcard-t" href="#">Morning digest: Saturday</a>
+<button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #c2418f; --tint: #fae6f1;">R</span><b>reel weekly</b><time class="time--unread">2m</time></div>
+<a class="bcard-t" href="#">Weekly channel report</a>
+<p class="fcard-say">182k views this week, up 12%. Kyoto keeps carrying the channel; the Lisbon Short underperformed.</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="dashy">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude avocet</b><span class="where">dashy · embed-phones</span><time class="time--unread">2m</time></div>
+<a class="bcard-t" href="#">Embeds that look right on phones</a>
+<p class="fcard-say">Changed 23 files, +41 −20</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="dashy">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude petrel</b><span class="where">dashy</span><time class="time--unread">2m</time></div>
+<a class="bcard-t" href="#">List widgets as bullet lists</a>
+<p class="fcard-say">Changed plugin/ui/app.js, +1</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude lark</b><span class="where">platform</span><time class="time--unread">2m</time></div>
+<a class="bcard-t" href="#">Dinner on Friday, and the Tokyo fare</a>
+<p class="fcard-say">Two places that take 4 at 20:30; the fare is close to your limit.</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<button class="fcol-more" type="button">Show 6 more</button><p class="board-empty"></p></section>
+<section class="board-col fcol" data-board-lane="done"><h2 class="board-h"><span class="fb-mark"><svg class="i"><use href="#i-check"></use></svg></span><span>Done</span><span class="n">3</span></h2>
+<article class="bcard fcard is-finished" draggable="true" data-lane="done" data-ws="dashy">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude swift</b><span class="where">dashy · fix-flaky-smoke</span><time class="">2m</time></div>
+<a class="bcard-t" href="#">The smoke test waits for the server</a>
+<p class="fcard-say is-done"><svg class="i"><use href="#i-check"></use></svg><span>It failed now and then when the server took over a second to start.</span></p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-finished" draggable="true" data-lane="done" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #d9434b; --tint: #fce8e9;">Co</span><b>Codex waxwing</b><time class="">2m</time></div>
+<a class="bcard-t" href="#">Add a health check</a>
+<button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-finished" draggable="true" data-lane="done" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #d9434b; --tint: #fce8e9;">Co</span><b>Codex whimbrel</b><span class="where">platform</span><time class="">2m</time></div>
+<a class="bcard-t" href="#">Speed up the importer</a>
+<button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<p class="board-empty">Done this week. <button class="link-btn" type="button">2 older</button></p></section></div>
+<div class="fswim" data-rows="ws" hidden><div class="flanes-head"><h2 class="board-h"><span class="fb-mark"><i class="fb-dot fb-dot--needs"></i></span><span>Needs you</span><span class="n">8</span></h2><h2 class="board-h"><span class="fb-mark"><i class="fb-dot fb-dot--live"></i></span><span>Running</span><span class="n">5</span></h2><h2 class="board-h"><span class="fb-mark"><i class="fb-dot fb-dot--ring"></i></span><span>Idle</span><span class="n">14</span></h2><h2 class="board-h"><span class="fb-mark"><svg class="i"><use href="#i-check"></use></svg></span><span>Done</span><span class="n">3</span></h2></div><section class="frow"><button class="frow-h" type="button"><svg class="i"><use href="#i-down"></use></svg><svg class="i"><use href="#i-folder"></use></svg><b>platform</b><span class="n">12</span><span class="fb-n fb-n--sun">4 need you</span></button>
+<div class="board fboard fboard--row"><div class="board-col fcol" data-board-lane="needs"><article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude dunlin</b><time class="">2m</time></div>
+<a class="bcard-t" href="#">What's in the Ledgerly renewal</a>
+<div class="bcard-ask"><p>3 clauses of 41 matter.</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Reply</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude curlew</b><time class="">2m</time></div>
+<a class="bcard-t" href="#">What to watch on checkout</a>
+<div class="bcard-ask"><p>Four things nobody watches today; each can be set up on its own.</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Reply</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude tern</b><time class="">2m</time></div>
+<a class="bcard-t" href="#">Ask Ledgerly to raise our batch limit</a>
+<div class="bcard-ask"><p>Wholesale carts go up to 600 lines; their batch limit is 200.</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Reply</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude osprey</b><span class="where">siem-datadog</span><time class="">2m</time></div>
+<a class="bcard-t" href="#">Move the SIEM log sinks to Datadog</a>
+<div class="bcard-ask"><p><b>osprey</b> wants to use Bash: <code>terraform apply -target=module.siem_sinks</code></p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Allow</button><button class="btn btn--sm" type="button">Deny</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article></div><div class="board-col fcol" data-board-lane="running"><article class="bcard fcard" draggable="true" data-lane="running" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude finch</b><span class="where">daring-swan</span><time class="">1m</time></div>
+<a class="bcard-t" href="#">Cut dead tests from core-api</a>
+<p class="fcard-live"><i class="pulse"></i><span>Cut 4,213 lines of dead code and its tests: PR #16613</span></p><p class="fcard-sub">Working for 1h 30m · 2 loops</p><div class="fcard-pr is-red"><svg class="i"><use href="#i-pr"></use></svg><b>#16613</b><span class="ck-row"><i class="ck ck--ok"></i><i class="ck ck--ok"></i><i class="ck ck--ok"></i><i class="ck ck--ok"></i><i class="ck ck--bad"></i></span><span>1 failing</span></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard" draggable="true" data-lane="running" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude egret</b><time class="">1m</time></div>
+<a class="bcard-t" href="#">Why is the orders page slow?</a>
+<p class="fcard-live"><i class="pulse"></i><span>Three subagents audit core-api, the ledger and the page itself in the background.</span></p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article></div><div class="board-col fcol" data-board-lane="idle"><article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude plover</b><span class="where">prod</span><time class="time--unread">1m</time></div>
+<a class="bcard-t" href="#">Which service had the worst p95 this week?</a>
+<p class="fcard-say">erp-sync, at 610 ms on Oct 6. Answered from the page's latency chart; the page was not changed.</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude lark</b><time class="time--unread">2m</time></div>
+<a class="bcard-t" href="#">Dinner on Friday, and the Tokyo fare</a>
+<p class="fcard-say">Two places that take 4 at 20:30; the fare is close to your limit.</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude sandpiper</b><span class="where">fix-cart-tax-batch</span><time class="time--unread">2m</time></div>
+<a class="bcard-t" href="#">Checkout p95 back to 310 ms</a>
+<p class="fcard-say">Changed core-api/cart/totals.ts, +2 −2</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard" draggable="true" data-lane="idle" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #d9434b; --tint: #fce8e9;">Co</span><b>Codex trogon</b><time class="">2m</time></div>
+<a class="bcard-t" href="#">Say hi</a>
+<button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard" draggable="true" data-lane="idle" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #d9434b; --tint: #fce8e9;">Co</span><b>Codex shelduck</b><time class="">2m</time></div>
+<a class="bcard-t" href="#">Fix the login bug</a>
+<button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article></div><div class="board-col fcol" data-board-lane="done"><article class="bcard fcard is-finished" draggable="true" data-lane="done" data-ws="platform">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #d9434b; --tint: #fce8e9;">Co</span><b>Codex whimbrel</b><time class="">2m</time></div>
+<a class="bcard-t" href="#">Speed up the importer</a>
+<button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article></div></div></section>
+<section class="frow"><button class="frow-h" type="button"><svg class="i"><use href="#i-down"></use></svg><svg class="i"><use href="#i-folder"></use></svg><b>dashy</b><span class="n">5</span><span class="fb-n fb-n--sun">1 need you</span></button>
+<div class="board fboard fboard--row"><div class="board-col fcol" data-board-lane="needs"><article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="dashy">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude quail</b><time class="">1m</time></div>
+<a class="bcard-t" href="#">Add an embed widget to dashy</a>
+<div class="bcard-ask"><p>Use v2 of “Numbers” on Reliability: platform?</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Yes</button><button class="btn btn--sm" type="button">No</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article></div><div class="board-col fcol" data-board-lane="running"><p class="board-empty fcol-none">—</p></div><div class="board-col fcol" data-board-lane="idle"><article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="dashy">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude avocet</b><span class="where">embed-phones</span><time class="time--unread">2m</time></div>
+<a class="bcard-t" href="#">Embeds that look right on phones</a>
+<p class="fcard-say">Changed 23 files, +41 −20</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="dashy">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude petrel</b><time class="time--unread">2m</time></div>
+<a class="bcard-t" href="#">List widgets as bullet lists</a>
+<p class="fcard-say">Changed plugin/ui/app.js, +1</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="dashy">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude kite</b><span class="where">worktree-composer-options</span><time class="time--unread">2m</time></div>
+<a class="bcard-t" href="#">Quieter composer options</a>
+<p class="fcard-say">Committed model and effort in one menu. The option styles aren't committed yet.</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article></div><div class="board-col fcol" data-board-lane="done"><article class="bcard fcard is-finished" draggable="true" data-lane="done" data-ws="dashy">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude swift</b><span class="where">fix-flaky-smoke</span><time class="">2m</time></div>
+<a class="bcard-t" href="#">The smoke test waits for the server</a>
+<p class="fcard-say is-done"><svg class="i"><use href="#i-check"></use></svg><span>It failed now and then when the server took over a second to start.</span></p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article></div></div></section>
+<section class="frow is-folded"><button class="frow-h" type="button"><svg class="i"><use href="#i-down"></use></svg><svg class="i"><use href="#i-folder"></use></svg><b>No workspace</b><span class="n">12</span><span class="fb-n fb-n--sun">3 need you</span></button>
+<div class="board fboard fboard--row"><div class="board-col fcol" data-board-lane="needs"><article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #0f7b6c; --tint: #e3f4f1;">Y</span><b>You, with Claude wren</b><time class="">1m</time></div>
+<a class="bcard-t" href="#">Why did signups drop Tuesday?</a>
+<div class="bcard-ask"><p>Open a pull request that drops the pattern and checks the address on the server?</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Yes, open it</button><button class="btn btn--sm" type="button">Not yet</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude heron</b><span class="where">menubar-ui</span><time class="">2m</time></div>
+<a class="bcard-t" href="#">Build the menubar popover</a>
+<div class="bcard-ask"><p>Which menubar icon for tinyshop?</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Outline</button><button class="btn btn--sm" type="button">Filled</button><button class="btn btn--sm" type="button">Status dot</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-needs" draggable="true" data-lane="needs" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude wren</b><span class="where">gcp-billing</span><time class="">1m</time></div>
+<a class="bcard-t" href="#">Deleted 9 unused BigQuery datasets</a>
+<div class="bcard-ask"><p>Open a pull request that drops the pattern and checks the address on the server?</p><div class="bcard-acts"><button class="btn btn--sm btn--dark" type="button">Yes, open it</button><button class="btn btn--sm" type="button">Not yet</button></div></div><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article></div><div class="board-col fcol" data-board-lane="running"><article class="bcard fcard" draggable="true" data-lane="running" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #d9434b; --tint: #fce8e9;">Co</span><b>Codex fairywren</b><time class="">2m</time></div>
+<a class="bcard-t" href="#">Bump the parser</a>
+<p class="fcard-live"><i class="pulse"></i><span>Working for 3m</span></p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard" draggable="true" data-lane="running" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #d9434b; --tint: #fce8e9;"><span class="em">🦆</span></span><b>Pato pintail</b><time class="">2m</time></div>
+<a class="bcard-t" href="#">Tokyo trip video</a>
+<p class="fcard-live"><i class="pulse"></i><span>Working for 1h 12m</span></p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article></div><div class="board-col fcol" data-board-lane="idle"><article class="bcard fcard" draggable="true" data-lane="idle" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #0f7b6c; --tint: #e3f4f1;">A</span><b>Alice</b><time class="">1m</time></div>
+<a class="bcard-t" href="#">Which buckets can go?</a>
+<p class="fcard-say">The 14 nobody read in 90 days come to 3.1 TB: list in the thread.</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard" draggable="true" data-lane="idle" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #0f7b6c; --tint: #e3f4f1;">Y</span><b>You</b><time class="">1m</time></div>
+<a class="bcard-t" href="#">Renew tinyshop.dev before Nov 2</a>
+<p class="fcard-say">Namecheap, not Cloudflare. The card on file expires in October.</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude plover</b><time class="time--unread">1m</time></div>
+<a class="bcard-t" href="#">Morning digest: Saturday</a>
+<button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard is-unread" draggable="true" data-lane="idle" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #c2418f; --tint: #fae6f1;">R</span><b>reel weekly</b><time class="time--unread">2m</time></div>
+<a class="bcard-t" href="#">Weekly channel report</a>
+<p class="fcard-say">182k views this week, up 12%. Kyoto keeps carrying the channel; the Lisbon Short underperformed.</p><button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard" draggable="true" data-lane="idle" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #d9434b; --tint: #fce8e9;"><span class="em">🦆</span></span><b>Pato goshawk</b><time class="">1m</time></div>
+<a class="bcard-t" href="#">Dinner on Friday</a>
+<button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article>
+<article class="bcard fcard" draggable="true" data-lane="idle" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #d9434b; --tint: #fce8e9;"><span class="em">🦆</span></span><b>Pato turaco</b><time class="">2m</time></div>
+<a class="bcard-t" href="#">Morning briefing</a>
+<button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article></div><div class="board-col fcol" data-board-lane="done"><article class="bcard fcard is-finished" draggable="true" data-lane="done" data-ws="">
+<div class="fcard-top"><span class="av av--xs" style="--hue: #d9434b; --tint: #fce8e9;">Co</span><b>Codex waxwing</b><time class="">2m</time></div>
+<a class="bcard-t" href="#">Add a health check</a>
+<button class="fcard-x" type="button" title="Archive" aria-label="Archive"><svg class="i"><use href="#i-archive"></use></svg></button></article></div></div></section>
+<section class="frow"><button class="frow-h" type="button"><svg class="i"><use href="#i-down"></use></svg><svg class="i"><use href="#i-folder"></use></svg><b>field-notes</b><span class="n">1</span></button>
+<div class="board fboard fboard--row"><div class="board-col fcol" data-board-lane="needs"><p class="board-empty fcol-none">—</p></div><div class="board-col fcol" data-board-lane="running"><article class="bcard fcard is-starting" draggable="true" data-lane="running" data-ws="field-notes"><div class="fcard-top"><span class="av av--xs" style="--hue: #6a4fd1; --tint: #eeeafb;">C</span><b>Claude</b><span class="where">laptop</span><time>1m</time></div><div class="bcard-t">Make a map of the places, with a pin for each page</div><p class="fcard-live"><span class="chip chip--off">Waits for laptop</span><span>starts when it's back</span></p></article></div><div class="board-col fcol" data-board-lane="idle"><p class="board-empty fcol-none">—</p></div><div class="board-col fcol" data-board-lane="done"><p class="board-empty fcol-none">—</p></div></div></section></div>
+</div></main></div></div><aside class="drawer--left" data-menu="true" aria-label="Menu"><div class="drawer-head"><button class="drawer-x" type="button" aria-label="Close the menu" title="Close"><svg class="i"><use href="#i-x"></use></svg></button><a class="wordmark" href="#/">agentbook</a></div></aside><div class="drawer-bar"><button class="drawer-x" type="button" aria-label="Close" title="Close"><svg class="i"><use href="#i-x"></use></svg></button></div><div class="scrim"></div><dialog class="viewer" data-viewer="" aria-label="File"></dialog><dialog class="viewer modal modal--add" aria-label="Add a workspace"></dialog><dialog class="viewer modal modal--add" aria-label="Add agent"></dialog><dialog class="viewer modal modal--install" aria-label="Keep agentbook handy"></dialog><dialog class="viewer modal modal--passkey" aria-label="Make a passkey for this page"></dialog></div>
+  
+
+
+<div class="fdrop" hidden><svg class="i"><use href="#i-archive"></use></svg><span>Drop here to archive</span></div><div class="mock-bar"><b>Mock</b><button type="button" class="is-on" data-rows-pick="none">Board</button><button type="button" data-rows-pick="ws">Rows by workspace</button><button type="button" data-mock-open>View menu</button></div><script>// The mock's moves: drag Idle → Done (mark it done), Done → Idle (reopen), any card → the Archive bar. Needs you and
+// Running take no drops: an agent puts threads there. Rows: none or by workspace. The view menu opens on its icon.
+(() => {
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const MOVES = { idle: ["done"], done: ["idle"], needs: [], running: [] };
+  const drop = $(".fdrop");
+  let dragged = null;
+  let toastT = 0;
+  function toast(text, undo) {
+    $(".toast")?.remove();
+    const t = document.createElement("div");
+    t.className = "toast";
+    t.innerHTML = `${text}${undo ? ' <button class="toast-act" type="button">Undo</button>' : ""}`;
+    document.body.append(t);
+    if (undo) t.querySelector("button").onclick = () => (undo(), t.remove());
+    clearTimeout(toastT);
+    toastT = setTimeout(() => t.remove(), 4000);
+  }
+  const recount = () => {
+    for (const col of $$(".fboard:not(.fboard--row) .board-col")) {
+      const n = $$(".fcard", col).length + (Number(col.dataset.hidden) || 0);
+      $(".n", col).textContent = n;
+    }
+  };
+  function done(card, to) {
+    card.dataset.lane = to;
+    card.classList.toggle("is-finished", to === "done");
+    const say = $(".fcard-say", card);
+    if (say) {
+      say.classList.toggle("is-done", to === "done");
+      if (to === "done" && !$("svg", say)) say.insertAdjacentHTML("afterbegin", '<svg class="i"><use href="#i-check"></use></svg>');
+      if (to === "idle") $("svg", say)?.remove();
+    }
+  }
+  document.addEventListener("dragstart", (e) => {
+    const card = e.target.closest?.(".fcard");
+    if (!card) return;
+    dragged = card;
+    card.classList.add("is-dragging");
+    e.dataTransfer.effectAllowed = "move";
+    const from = card.dataset.lane;
+    for (const col of $$(".board-col")) col.classList.toggle("is-no", col.dataset.boardLane !== from && !MOVES[from].includes(col.dataset.boardLane));
+    drop.hidden = false;
+  });
+  document.addEventListener("dragend", () => {
+    dragged?.classList.remove("is-dragging");
+    dragged = null;
+    drop.hidden = true;
+    drop.classList.remove("is-over");
+    for (const col of $$(".board-col")) col.classList.remove("is-no", "is-over");
+  });
+  document.addEventListener("dragover", (e) => {
+    if (!dragged) return;
+    const over = e.target.closest?.(".board-col, .fdrop");
+    for (const col of $$(".board-col.is-over")) if (col !== over) col.classList.remove("is-over");
+    drop.classList.toggle("is-over", over === drop);
+    if (over === drop) return e.preventDefault();
+    if (!over || !MOVES[dragged.dataset.lane].includes(over.dataset.boardLane)) return;
+    e.preventDefault();
+    over.classList.add("is-over");
+  });
+  document.addEventListener("drop", (e) => {
+    if (!dragged) return;
+    e.preventDefault();
+    const card = dragged;
+    const over = e.target.closest?.(".board-col, .fdrop");
+    const title = $(".bcard-t", card).textContent;
+    if (over === drop) {
+      const parent = card.parentElement;
+      const next = card.nextElementSibling;
+      card.remove();
+      recount();
+      return toast(`Archived “${title}”.`, () => (parent.insertBefore(card, next), recount()));
+    }
+    if (!over || !MOVES[card.dataset.lane].includes(over.dataset.boardLane)) return;
+    const from = card.dataset.lane;
+    const to = over.dataset.boardLane;
+    const back = card.nextElementSibling;
+    const fromCol = card.parentElement;
+    over.insertBefore(card, $(".fcard", over) || $(".fcol-more, .board-empty", over));
+    done(card, to);
+    recount();
+    toast(to === "done" ? "Marked done. A new message from you or its agent opens it again." : "Opened again: it's Idle.", () => (fromCol.insertBefore(card, back), done(card, from), recount()));
+  });
+  // Archive on hover
+  document.addEventListener("click", (e) => {
+    const x = e.target.closest(".fcard-x");
+    if (x) {
+      const card = x.closest(".fcard");
+      const parent = card.parentElement;
+      const next = card.nextElementSibling;
+      card.remove();
+      recount();
+      return toast(`Archived “${$(".bcard-t", card).textContent}”.`, () => (parent.insertBefore(card, next), recount()));
+    }
+    if (e.target.closest(".bcard-t, .bcard-acts .btn")) e.preventDefault();
+    const more = e.target.closest(".fcol-more");
+    if (more) more.textContent = "The rest show here (not in the mock)";
+    const row = e.target.closest(".frow-h");
+    if (row) row.parentElement.classList.toggle("is-folded");
+    const menuBtn = e.target.closest("[data-mock-menu], [data-mock-open]");
+    const menu = $(".fb-show .fb-menu");
+    if (menuBtn) {
+      menu.hidden = !menu.hidden;
+      return e.stopPropagation();
+    }
+    const pick = e.target.closest("[data-rows-pick]");
+    if (pick) {
+      const v = pick.dataset.rowsPick;
+      $(".fboard[data-rows]").hidden = v !== "none";
+      $(".fswim").hidden = v !== "ws";
+      for (const b of $$("[data-rows-pick]")) b.classList.toggle("is-on", b.dataset.rowsPick === v);
+      return;
+    }
+    if (menu && !e.target.closest(".fb-menu")) menu.hidden = true;
+  });
+  // The open view menu, for a screenshot: board.html#menu. Rows by workspace: board.html#rows.
+  if (location.hash === "#menu") $(".fb-show .fb-menu").hidden = false;
+  if (location.hash === "#rows") $('[data-rows-pick="ws"]').click();
+  // Mid-drag, frozen: an Idle card on its way to Done.
+  if (location.hash === "#drag") {
+    const card = $('.fboard .board-col[data-board-lane="idle"] .fcard:nth-of-type(3)');
+    card.classList.add("is-dragging");
+    for (const col of $$(".fboard .board-col")) col.classList.toggle("is-no", ["needs", "running"].includes(col.dataset.boardLane));
+    $('.fboard .board-col[data-board-lane="done"]').classList.add("is-over");
+    drop.hidden = false;
+  }
+  for (const col of $$(".fboard:not(.fboard--row) .board-col")) {
+    const shown = $$(".fcard", col).length;
+    col.dataset.hidden = Number($(".n", col).textContent) - shown;
+  }
+})();
+</script></body></html>

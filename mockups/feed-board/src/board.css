@@ -1,0 +1,106 @@
+/* The Feed's Board (mock): the left menu, then the composer and four columns in the rest of the window, as the Tasks
+   board takes the right column's room too. On a phone it scrolls sideways, a column at a time. */
+@media (min-width: 1181px) {
+  .feed-shell.is-board { grid-template-columns: 280px minmax(0, 1fr); }
+}
+@media (min-width: 861px) and (max-width: 1180px) {
+  .feed-shell.is-board { grid-template-columns: minmax(0, 1fr); }
+}
+.lh-n { margin-left: 8px; color: var(--ink-3); font-size: 0.875rem; }
+.fboard { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 4px; }
+.fboard-note { margin: 0 0 6px 4px; color: var(--ink-3); font-size: 0.78125rem; }
+
+/* a card: who and where on top, then the title, then one line on how it's going */
+.fcard { gap: 6px; padding: 9px 11px 10px; }
+.fcard-top { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink-3); font-size: 0.75rem; line-height: 1.3; }
+.fcard-top .av { flex: none; width: 18px; height: 18px; font-size: 9px; }
+.fcard-top .av .on { width: 7px; height: 7px; }
+.fcard-top b { flex: none; color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+.fcard-top .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fcard-top .where::before { content: "· "; }
+.fcard-top time { flex: none; margin-left: auto; padding-left: 4px; }
+.fcard .bcard-t { padding-right: 0; color: var(--ink); font-weight: 520; text-decoration: none; -webkit-line-clamp: 2; cursor: pointer; }
+.fcard .bcard-t:hover { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.fcard.is-unread .bcard-t { font-weight: 650; }
+.fcard-say, .fcard-live, .fcard-sub { display: -webkit-box; margin: 0; overflow: hidden; color: var(--ink-2); font-size: 0.78125rem; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.fcard-live { display: flex; align-items: baseline; gap: 7px; -webkit-line-clamp: unset; }
+.fcard-live > span:not(.chip) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.fcard-live .pulse { position: relative; top: -1px; width: 6px; height: 6px; --hue: var(--green); }
+.fcard-live .chip { flex: none; }
+.fcard-sub { color: var(--ink-3); font-size: 0.75rem; -webkit-line-clamp: 1; }
+.fcard-say.is-done { display: flex; align-items: baseline; gap: 6px; color: var(--ink-3); }
+.fcard-say.is-done svg.i { position: relative; top: 2px; flex: none; width: 13px; height: 13px; color: var(--green); }
+.fcard-say.is-done span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.fcard.is-finished { background: light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.07)); box-shadow: none; }
+.fcard.is-finished .bcard-t { color: var(--ink-2); }
+.fcard.is-needs .bcard-ask code { font-size: 0.71875rem; overflow-wrap: anywhere; }
+.fcard.is-needs .btn:not(.btn--dark) { background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.07)); }
+
+/* its pull request: number, a dot a check, and how it stands */
+.fcard-pr { display: flex; align-items: center; gap: 6px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 0.75rem; }
+.fcard.is-needs .fcard-pr { border-top-color: var(--sun-edge); }
+.fcard-pr svg.i { flex: none; width: 13px; height: 13px; color: var(--green); }
+.fcard-pr b { color: var(--ink-2); font-weight: 600; }
+.fcard-pr.is-red svg.i, .fcard-pr.is-red > span:last-child { color: var(--red-ink); }
+.fcard-pr.is-merged svg.i { color: #7c4dcc; }
+.ck-row { display: inline-flex; gap: 2px; }
+.ck { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.ck--bad { background: var(--red); }
+.ck--wait { box-shadow: inset 0 0 0 1.5px var(--ink-3); background: none; }
+
+/* Archive, on hover (always on a phone) */
+.fcard-x { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: var(--card); color: var(--ink-3); opacity: 0; box-shadow: 0 0 0 1px var(--line); }
+.fcard-x svg.i { width: 14px; height: 14px; }
+.fcard-x:hover { color: var(--ink); }
+.fcard:hover .fcard-x { opacity: 1; }
+.fcard.is-needs .fcard-x { background: var(--sun-card); }
+
+.fcol-more { margin: 0 2px; padding: 7px; border: 0; border-radius: 10px; background: light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.06)); color: var(--ink-2); font: inherit; font-size: 0.78125rem; font-weight: 600; }
+.fcol-more:hover { background: var(--card); color: var(--ink); }
+.board-col.is-no { opacity: 0.55; }
+
+/* dragging: the column it can go to rings, the ones it can't dim, and an Archive bar waits at the foot */
+.fdrop { position: fixed; bottom: 18px; left: 50%; z-index: 40; display: flex; align-items: center; gap: 8px; padding: 12px 22px; border-radius: 14px; background: var(--card); color: var(--ink-2); font-size: 0.875rem; font-weight: 600; box-shadow: 0 0 0 1.5px var(--line-2), 0 10px 30px rgba(18, 24, 33, 0.18); transform: translateX(-50%); }
+.fdrop[hidden] { display: none; }
+.fdrop.is-over { background: var(--ink); color: var(--on-ink); }
+.fdrop svg.i { width: 16px; height: 16px; }
+
+/* Rows by workspace */
+.fswim { display: grid; gap: 10px; margin-top: 4px; }
+.flanes-head { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding: 0 10px; }
+.frow { display: grid; gap: 6px; }
+.frow-h { display: flex; align-items: center; gap: 7px; padding: 4px 6px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 0.875rem; text-align: left; }
+.frow-h svg.i { width: 15px; height: 15px; color: var(--ink-3); }
+.frow-h svg.i:first-child { transition: transform 0.15s; }
+.frow-h .n { color: var(--ink-3); }
+.frow.is-folded .frow-h svg.i:first-child { transform: rotate(-90deg); }
+.frow.is-folded .fboard--row { display: none; }
+.fb-n--sun { padding: 1px 7px; border-radius: 999px; background: var(--sun); color: var(--on-sun); font-size: 0.71875rem; font-weight: 650; }
+.fboard--row { margin: 0; }
+.fboard--row .board-col { min-height: 0; padding: 8px; }
+.fcol-none { text-align: center; }
+
+/* the view menu's Rows line */
+.fb-foot--rows { display: flex; align-items: center; gap: 4px; }
+.fb-foot--rows span { margin-right: auto; color: var(--ink-3); font-size: 0.78125rem; }
+.fb-foot--rows button { padding: 3px 8px; border-radius: 7px; }
+.fb-foot--rows button.is-on { background: var(--well); color: var(--ink); font-weight: 650; }
+.fb-foot--rows button:disabled { opacity: 0.45; }
+
+/* the mock's own switches, not part of the design */
+.mock-bar { position: fixed; right: 14px; bottom: 14px; z-index: 60; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 12px; border-radius: 12px; background: #121821; color: #fff; font-size: 0.78125rem; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); }
+.mock-bar b { margin-right: 6px; color: #ffd23f; }
+.mock-bar button { padding: 4px 9px; border: 0; border-radius: 8px; background: none; color: #c9d1db; font: inherit; }
+.mock-bar button.is-on { background: rgba(255, 255, 255, 0.14); color: #fff; }
+
+@media (hover: none) {
+  .fcard-x { opacity: 1; }
+}
+@media (max-width: 860px) {
+  .fboard { grid-template-columns: repeat(4, minmax(260px, 84%)); }
+  .fboard-note, .mock-bar { display: none; }
+  .flanes-head { display: none; }
+  .fboard--row { grid-template-columns: repeat(4, minmax(240px, 80%)); }
+}
+.fboard[hidden], .fswim[hidden] { display: none; }
+.fcard .bcard-acts { flex-wrap: wrap; }
