@@ -1,0 +1,10 @@
+# What make linux's image (test/linux/Dockerfile) leaves out of the checkout: what npm ci makes in it, the build,
+# agents' worktrees, and settings with secrets in them.
+node_modules
+dist
+plugin/agentbook.mjs
+.claude
+.env
+.env.*
+error.log
+**/.DS_Store
