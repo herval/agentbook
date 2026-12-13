@@ -104,19 +104,27 @@ export class AccountTables {
   ];
 
   #db: DatabaseSync;
+  // Each query prepared once: a page's view looks people up by id hundreds of times, and preparing one each time was
+  // most of what that took.
+  #prepared = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
   constructor(db: DatabaseSync) {
     this.#db = db;
+  }
+  #prepare(sql: string): ReturnType<DatabaseSync["prepare"]> {
+    let st = this.#prepared.get(sql);
+    if (!st) this.#prepared.set(sql, (st = this.#db.prepare(sql)));
+    return st;
   }
 
   // A row as `T`, the columns its query selects, or null.
   #one<T = Record<string, never>>(sql: string, ...args: SQLInputValue[]): T | null {
-    return (this.#db.prepare(sql).get(...args) as T | undefined) || null;
+    return (this.#prepare(sql).get(...args) as T | undefined) || null;
   }
   #all<T>(sql: string, ...args: SQLInputValue[]): T[] {
-    return this.#db.prepare(sql).all(...args) as T[];
+    return this.#prepare(sql).all(...args) as T[];
   }
   #run(sql: string, ...args: SQLInputValue[]) {
-    return this.#db.prepare(sql).run(...args);
+    return this.#prepare(sql).run(...args);
   }
 
   /* ---------- people ---------- */
@@ -438,7 +446,8 @@ export class AccountTables {
           const cols = columns("main", t).filter((c) => there.has(c));
           if (!cols.length) continue;
           const q = cols.map((c) => `"${c}"`).join(", ");
-          copied.push([t, Number(this.#run(`insert or ignore into main."${t}" (${q}) select ${q} from other."${t}"`).changes)]);
+          // Prepared here, not kept (#prepare): it names the database attached only for this.
+          copied.push([t, Number(db.prepare(`insert or ignore into main."${t}" (${q}) select ${q} from other."${t}"`).run().changes)]);
         }
         return copied;
       });

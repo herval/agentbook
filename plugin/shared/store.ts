@@ -912,9 +912,12 @@ export function sessionDetail(state: State, key: string, { going = () => null }:
   const s = state.sessions[key];
   if (!s) return null;
   warm(state, key);
-  const open = state.questions.filter((q) => q.post === key && !q.answered).length;
-  const work = s.state !== "done" && !s.asleep ? going(s) : null;
+  // Each part of the machine's history gone through once (a server has thousands of messages of every thread).
   const messages = state.messages.filter((m) => m.post === key);
+  const questions = state.questions.filter((q) => q.post === key);
+  const files = state.files.filter((f) => f.post === key && !f.embedded && !f.pending);
+  const open = questions.filter((q) => !q.answered).length;
+  const work = s.state !== "done" && !s.asleep ? going(s) : null;
   return {
     ...s,
     title: titleOf(s, state.pages),
@@ -923,9 +926,9 @@ export function sessionDetail(state: State, key: string, { going = () => null }:
     ...stateOf(s, open, work?.length, messages.filter((m) => !m.queued && m.via !== "side").slice(-1)),
     ...(work?.length ? { going: work } : {}),
     messages,
-    files: state.files.filter((f) => f.post === key && !f.embedded && !f.pending),
-    questions: state.questions.filter((q) => q.post === key),
+    files,
+    questions,
     page: postPages(state)[key] || null,
-    life: lifeOf(s, { messages: state.messages.filter((m) => m.post === key), questions: state.questions.filter((q) => q.post === key), files: state.files.filter((f) => f.post === key && !f.embedded && !f.pending) }),
+    life: lifeOf(s, { messages: [...messages], questions: [...questions], files: [...files] }),
   };
 }

@@ -348,8 +348,18 @@ export interface RelayOptions<U extends { id: string; username: string }> {
 }
 export type Relay<U extends { id: string; username: string } = { id: string; username: string }> = ReturnType<typeof createRelay<U>>;
 
-export function createRelay<U extends { id: string; username: string }>({ home, storage = Storage.open(home), accounts, work = null, blobOk = () => true, minProtocol = MIN_PROTOCOL, log = () => {}, onChange = () => {}, onHeld = () => {} }: RelayOptions<U>) {
+export function createRelay<U extends { id: string; username: string }>({ home, storage = Storage.open(home), accounts, work = null, blobOk = () => true, minProtocol = MIN_PROTOCOL, log = () => {}, onChange: heard = () => {}, onHeld = () => {} }: RelayOptions<U>) {
   fs.mkdirSync(path.join(home, "devices"), { recursive: true });
+  // Each machine's view is made again only once something it shows changed (view, below). A change of a machine's (its
+  // store, its info, its commands, its long polls) counts for it, as does an id of its made known; one of the ids
+  // machines share, for every machine.
+  const changes = new WeakMap<Device, number>();
+  const changed = (D: Device) => void changes.set(D, (changes.get(D) || 0) + 1);
+  let idsChanged = 0;
+  const onChange: typeof heard = (D, ...rest) => {
+    if (D) changed(D);
+    return heard(D, ...rest);
+  };
   // relay.db had the bytes' bookkeeping too (server/blobs.ts).
   storage.adopt(path.join(home, "relay.db"), { globals: [RelayTables, BlobTables], log });
   // Each named by its machine's id (ids are letters, digits, - and _, so safe() left them as they were).
@@ -441,6 +451,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
       if (globals.has(g)) continue;
       D.map.set(local, g);
       globals.set(g, { device: D.id, local });
+      changed(D);
       tables.addId(D.id, local, g);
       if (home) remember(D, home, local, g);
       return g;
@@ -479,6 +490,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
   // there (archived, hidden, who sees it, its name and avatar) is set on this one's too, so it stays when this one
   // has it.
   function share(D: Device, local: string, g: string): string {
+    idsChanged++;
     D.map.set(local, g);
     twinOf(g).set(D.id, local);
     tables.saveTwin(D.id, local, g);
@@ -515,6 +527,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
       if (!named) remember(D, home, local, g);
       else if (named !== g && globals.get(named) && globals.get(named).device !== D.id && sameOwner(D, named) && globals.get(g)?.device === D.id && !twinsOf.has(g)) {
         globals.delete(g);
+        idsChanged++;
         tables.dropId(D.id, local);
         share(D, local, named);
       }
@@ -849,7 +862,22 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
   // A machine's view, as it would have shown it itself: its store in summary, with what it knows right now.
   // What a machine knows right now, as it last said.
   const infoOf = (D: Device): DeviceInfo => D.info;
+  // A machine's view, made again only when something it shows changed: what it has or said (`changes`), the ids
+  // machines share, its name, which machines are on (a thread machines share shows from one that's on), and at least
+  // every VIEW_MS, for what shows for a while (a start, a question answered in the last hour). A machine with
+  // thousands of threads takes tens of milliseconds to make, and every page's push and every request asks for it,
+  // while most machines change nothing for minutes. Nothing changes what it gives: its callers copy what they change.
+  const VIEW_MS = 10_000;
+  const views = new WeakMap<Device, { key: string; v: ReturnType<typeof makeView> }>();
   function view(D: Device) {
+    const key = `${changes.get(D) || 0} ${idsChanged} ${D.store.state.seq} ${Math.floor(Date.now() / VIEW_MS)} ${[...devices.values()].map((X) => (online(X) ? 1 : 0)).join("")} ${D.name}`;
+    const had = views.get(D);
+    if (had?.key === key) return had.v;
+    const v = makeView(D);
+    views.set(D, { key, v });
+    return v;
+  }
+  function makeView(D: Device) {
     const info = infoOf(D);
     const m = info.machine || {};
     const posts = (id: string): PostInfo | null => info[`post:${id}`] || null;
@@ -1128,6 +1156,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     }
     for (const [g, r] of globals) if (r.device === id) globals.delete(g);
     for (const [g, t] of twinsOf) if (t.delete(id) && !t.size) twinsOf.delete(g);
+    idsChanged++;
     tables.forgetDevice(id);
     for (const old of [path.join(home, "devices", `${safe(id)}.db`), ...storage.adopted().filter((a) => a.scope === scopeOf(id)).map((a) => a.file)]) for (const ext of ["", "-wal", "-shm"]) fs.rmSync(old + ext, { force: true });
     storage.dropScope(scopeOf(id));
@@ -1153,6 +1182,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     tables.renameDevice(oldId, newId);
     for (const [g, r] of globals) if (r.device === oldId) globals.set(g, { ...r, device: newId });
     for (const t of twinsOf.values()) if (t.has(oldId)) (t.set(newId, t.get(oldId)), t.delete(oldId));
+    idsChanged++;
     device(newId, { name, user_id });
     log(`${name}: logged in again, as the same machine`);
     return true;
@@ -1165,5 +1195,5 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
   const failedStarts = (D: Device, ms = FAILED_START_KEPT_MS): DoneStart[] => tables.doneStarts(D.id, new Date(Date.now() - ms).toISOString()).filter((c) => c.result?.error && !D.store.state.launches[String(c.args.lid)]);
   const archiveStart = (D: Device, lid: string): boolean => tables.archiveFailedStart(D.id, lid);
   const lastStart = (D: Device, lid: string) => tables.lastStart(D.id, lid);
-  return { devices, device, load, fit, ownerOf, online, idOf, resolve, shadowed, twins, qualify, commitTo, ingest, hello, view, infoOf, command, startError, lifetimeOf, takeCommands, result, waiting, cancel, failedStarts, archiveStart, lastStart, read, nudge, forget, destroy, forgetHomes, adopt, audits, newId: () => crypto.randomBytes(6).toString("hex") };
+  return { devices, device, load, fit, ownerOf, online, idOf, idsVersion: () => idsChanged, resolve, shadowed, twins, qualify, commitTo, ingest, hello, view, infoOf, command, startError, lifetimeOf, takeCommands, result, waiting, cancel, failedStarts, archiveStart, lastStart, read, nudge, forget, destroy, forgetHomes, adopt, audits, newId: () => crypto.randomBytes(6).toString("hex") };
 }

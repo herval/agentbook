@@ -80,7 +80,14 @@ function pageLaunches(page: string | null = null) {
 }
 // The page each thread is on, by the page's ids: the one its person put it on, or it was started from, or made, or
 // changed last (pages.ts), over every machine's launches.
-export const threadPages = () => postPages({ launches: pageLaunches(), page_versions: state.page_versions, pages: state.pages, page_posts: state.page_posts });
+// Made again only once a launch or a page changed (a new op, here or on a machine): a contact's records ask it for
+// every thread they get. Its callers only read it.
+let threadPagesMade: { key: string; out: Record<string, string> } | null = null;
+export const threadPages = () => {
+  const key = `${state.seq} ${relay.idsVersion()} ${[...relay.devices.values()].map((D) => `${D.id}:${D.store.state.seq}`).join(" ")}`;
+  if (threadPagesMade?.key !== key) threadPagesMade = { key, out: postPages({ launches: pageLaunches(), page_versions: state.page_versions, pages: state.pages, page_posts: state.page_posts }) };
+  return threadPagesMade.out;
+};
 // A page this request may see ("see"), change ("edit": its owner or a contributor), or say who sees and changes
 // it ("manage": its owner): the page, or a 404 (not visible) or 403 (visible, not theirs) sent.
 export function pageOr404(req: Viewer, res: Res, id: string, need = "see") {

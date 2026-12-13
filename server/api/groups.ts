@@ -7,7 +7,7 @@ import { capsOf } from "../../plugin/shared/runtimes.ts";
 import { namesThread, uuidv7, wholeName } from "../../plugin/shared/ids.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
-import type { Group } from "../../plugin/shared/types.ts";
+import type { Group, Question } from "../../plugin/shared/types.ts";
 import { accounts, blobs, commit, firstAdmin, log, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { noFullAccess } from "../core/guards.ts";
@@ -71,11 +71,20 @@ const groupWho = (g: Group, o: User) => ({ username: o?.username || null, owner:
 export function groupState({ messagesOf = null } = {}) {
   const posts = {};
   const questions = [];
+  // Each machine's open questions by thread, and its owner, looked up once for all its threads in groups.
+  const open = new Map<Device, Map<string, Question[]>>();
+  const owners = new Map<Device, string | null>();
   for (const [post, m] of Object.entries(state.group_posts || {})) {
     const p = postRef(post);
     if (!p) continue;
-    posts[post] = { ...p.s, id: post, agent: relay.idOf(p.D, p.s.agent), group: m.group, group_seen: m.seen, owner: ownerOf(p.D)?.username || null };
-    for (const q of p.D.store.state.questions) if (q.post === p.local && !q.answered) questions.push({ ...q, post });
+    if (!owners.has(p.D)) owners.set(p.D, ownerOf(p.D)?.username || null);
+    posts[post] = { ...p.s, id: post, agent: relay.idOf(p.D, p.s.agent), group: m.group, group_seen: m.seen, owner: owners.get(p.D) };
+    if (!open.has(p.D)) {
+      const by = new Map<string, Question[]>();
+      for (const q of p.D.store.state.questions) if (!q.answered) (by.get(q.post) || by.set(q.post, []).get(q.post)).push(q);
+      open.set(p.D, by);
+    }
+    for (const q of open.get(p.D).get(p.local) || []) questions.push({ ...q, post });
   }
   const sessions = new Proxy(posts, { get: (t, id) => (typeof id === "string" ? t[id] || threadOf(id) : undefined) });
   const agents = new Proxy({}, { get: (_, id) => (typeof id === "string" ? agentRef(id)?.a : undefined) });

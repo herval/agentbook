@@ -190,11 +190,20 @@ export function cloudView(D: Device) {
   return { kind: v.kind, sandbox: v.sandbox, connector: null, waking: v.waking, error: v.error, ...(v.sleep ? { sleep: v.sleep } : {}), shared: { machine: b?.host.name || null, owner: accounts.byId(b?.box.owner)?.username || null } };
 }
 // A machine's view as one person sees it, with the page's ids: all of it for its owner, the public part for others.
+// Its owner's, the one every push and request of theirs asks for, is made again only when the machine's view is
+// (relay.view) or what they keep off it may have changed: it's all of the view, with nothing of who asks but them.
+const ownSeen = new WeakMap<Device, { view: object; key: string; seen: ReturnType<typeof viewFor>; q: ReturnType<typeof viewFor> }>();
 export function machineSeen(D: Device, req: Viewer) {
   const o = ownerOf(D);
   const mine = !!req.user && !!o && o.id === req.user.id;
-  const seen = viewFor(withoutKeptOff(D, relay.view(D), o), mine, o?.username || D.name, viewerName(req), (local) => sharedOf(req, relay.idOf(D, local)), isContact(req, o?.id));
-  return { mine, seen, q: relay.qualify(D, seen) };
+  const view = relay.view(D);
+  const key = mine ? `${o.id} ${o.username} ${state.private_off && state.prefs?.[o.id]?.private_terminals ? state.seq : ""}` : null;
+  const had = mine && ownSeen.get(D);
+  if (had && had.view === view && had.key === key) return { mine, seen: had.seen, q: had.q };
+  const seen = viewFor(withoutKeptOff(D, view, o), mine, o?.username || D.name, viewerName(req), (local) => sharedOf(req, relay.idOf(D, local)), isContact(req, o?.id));
+  const q = relay.qualify(D, seen);
+  if (mine) ownSeen.set(D, { view, key, seen, q });
+  return { mine, seen, q };
 }
 
 // Private terminals: a thread of theirs that was on agentbook when they turned it on, and
