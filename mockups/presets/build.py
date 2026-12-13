@@ -31,9 +31,12 @@ def meter(levels, at, cls="meter"):
 
 
 def av(p, cls="av av--xs"):
+    """An agent's face with the app's status dot in its corner: green while its machine is online, grey while it's off
+    (its tooltip says what happens then). A thread of your own has no agent, so no dot."""
     face = f'<span class="em">{p["em"]}</span>' if p.get("em") else p["letter"]
     cls += f' {p["av_cls"]}' if p.get("av_cls") else ""
-    return f'<span class="{cls}" style="{p["style"]}">{face}</span>'
+    dot = "" if p.get("av_cls") == "you" else f'<i class="on on--offline" title="{E(p["off"])}"></i>' if p.get("off") else '<i class="on" title="Online"></i>'
+    return f'<span class="{cls}" style="{p["style"]}">{face}{dot}</span>'
 
 
 # The presets, last used first, each named after a bird no open thread has. An agent that starts the same way every
@@ -46,13 +49,13 @@ P = [
     dict(bird="crane", agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Opus", effort="High", lv=(5, 2), mode="Auto", ws="platform", branch="main", where=RELIABILITY, vis="Private", used="yesterday", n=3),
     dict(bird="merlin", name="Pato", agent="Pato", at="tower", letter="P", em="🦆", style=CODEX, fixed="OpenClaw @ tower · its own setup", model=None, effort=None, lv=None, mode=None, ws=None, branch=None, where=FEEDW, vis="Private", used="2d", n=4),
     dict(bird="godwit", agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Fable", effort="Max", lv=(5, 4), mode="Plan", ws="dashy", branch="main", where=FEEDW, vis="Private", used="4d", n=2),
-    dict(bird="fulmar", agent="Claude", at="laptop", letter="C", style=CLAUDE, model="Opus", effort="Extra high", lv=(5, 3), mode="Auto", ws="dashy", branch="new worktree", where=DASHY04, vis="dashy 0.4", used="1w", n=5, off="laptop is off: it starts when it's back"),
+    dict(bird="fulmar", agent="Claude", at="laptop", letter="C", style=CLAUDE, model="Opus", effort="Extra high", lv=(5, 3), mode="Auto", ws="dashy", branch="new worktree", where=DASHY04, vis="dashy 0.4", used="1w", n=5, off="laptop is offline: a thread starts when it's back"),
     dict(bird="you", name="You", agent="You", at=None, letter="Y", av_cls="you", style="", fixed="No agent: the ones you @ join it", model=None, effort=None, lv=None, mode=None, ws=None, branch=None, where=FEEDW, vis="Private", used="", n=0),
 ]
 # Agents that start the same way every time (OpenClaw's, and a thread of your own) are presets as they are; Custom's
 # Agent menu has only the agents you set up per thread.
 CUSTOM_AGENTS = [("orchard", [dict(agent="Claude", letter="C", style=CLAUDE, on=True), dict(agent="Codex", letter="Co", style=CODEX)]),
-                 ("laptop", [dict(agent="Claude", letter="C", style=CLAUDE, n="offline")])]
+                 ("laptop", [dict(agent="Claude", letter="C", style=CLAUDE, off="laptop is offline: a thread starts when it's back")])]
 BY = {p["bird"]: p for p in P}
 # What Custom holds until you change it: the composer's picks today (src/feed.html's bar).
 TODAY = dict(bird=None, agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Opus", effort="Extra high", lv=(5, 3), mode="Auto", ws="dashy", branch="main", where=FEEDW, vis="Private")
@@ -150,10 +153,9 @@ def menu(sel="gannet", hover=None, phone=False):
     for i, p in enumerate(P):
         on = p["bird"] == sel
         acts = "" if p.get("fixed") else f'<span class="psl-acts"><span class="icon-btn" title="Remove">{I("x")}</span></span>' if hover == i else ""
-        note = f'<span class="psl-off">{E(p["off"])}</span>' if p.get("off") else ""
         rows.append(
-            f'<button class="fb-row psl{" is-on" if on else ""}{" is-off" if p.get("off") else ""}{" is-hover" if hover == i else ""}" type="button" role="menuitemradio">'
-            f'{av(p)}<span class="psl-t"><span class="psl-nm">{title(p)} {full_mark(p)}</span><span class="psl-spec">{E(sub(p, amber=False))}</span>{note}</span>'
+            f'<button class="fb-row psl{" is-on" if on else ""}{" is-hover" if hover == i else ""}" type="button" role="menuitemradio">'
+            f'{av(p)}<span class="psl-t"><span class="psl-nm">{title(p)} {full_mark(p)}</span><span class="psl-spec">{E(sub(p, amber=False))}</span></span>'
             f'<span class="psl-r">{acts if hover == i and acts else f"<span class=\"psl-at\">{p["used"]}</span>"}</span>'
             f'<span class="fb-on">{I("check") if on else ""}</span></button>'
         )
@@ -245,7 +247,6 @@ CSS = """
 .psl-nm { display: flex; align-items: baseline; gap: 6px; font-weight: 650; }
 .psl-n { color: var(--ink-3); font-size: 0.75rem; font-weight: 450; }
 .psl-spec { overflow: hidden; color: var(--ink-3); font-size: 0.75rem; font-weight: 450; white-space: nowrap; text-overflow: ellipsis; }
-.psl-off { color: var(--ink-3); font-size: 0.75rem; font-style: italic; font-weight: 450; }
 .psl-r { flex: none; align-self: center; }
 .psl-at { color: var(--ink-3); font-size: 0.75rem; font-weight: 450; }
 .psl-acts { display: inline-flex; gap: 2px; }
@@ -286,9 +287,6 @@ BOARD_CSS = """
 .mp-h-note { margin-left: 4px; color: var(--ink-3); font-weight: 450; text-transform: none; letter-spacing: 0; }
 .mp-line .mp-at { margin-left: auto; color: var(--ink-3); font-size: 0.75rem; font-weight: 450; }
 .mp-line .ps-full svg { width: 13px; height: 13px; }
-.mp-row.is-off { opacity: 0.62; }
-.mp-row small:has(.mp-off) { display: flex; flex-direction: column; }
-.mp-off { color: var(--ink-3); font-style: italic; }
 .reply-card { margin: 0; padding: 12px 14px; }
 body.mk { margin: 0; padding: 32px 40px 60px; background: var(--bg); color: var(--ink); }
 .mk h1 { margin: 0 0 4px; font-size: 1.5rem; }
@@ -349,7 +347,8 @@ IN_ROWS = _sec("In this thread")
 BRING_ROWS = _sec("Bring into this thread")
 JOIN_ROWS = "".join(re.findall(r'<button class="mp-row".*?</button>', _sec("Bring a running thread in as a guest"), re.S)[:2])
 # The agents a thread can bring in today that no preset uses: reel, an OpenClaw agent the composer doesn't start.
-NO_PRESET = [b for b in re.findall(r'<button class="mp-row".*?</button>', BRING_ROWS, re.S) if '<span class="mp-name">reel</span>' in b]
+NO_PRESET = [re.sub(r'(<span class="av av--xs"[^>]*>R)</span>', r'\1<i class="on" title="Online"></i></span>', b, count=1)
+             for b in re.findall(r'<button class="mp-row".*?</button>', BRING_ROWS, re.S) if '<span class="mp-name">reel</span>' in b]
 
 
 def mp_h(t, note=""):
@@ -367,10 +366,9 @@ def guest_sub(p):
 
 
 def preset_mp_row(p):
-    off = f'<span class="mp-off">{E(p["off"])}</span>' if p.get("off") else ""
-    return (f'<button class="mp-row{" is-off" if p.get("off") else ""}" type="button" role="option" style="{p["style"]}">'
+    return (f'<button class="mp-row" type="button" role="option" style="{p["style"]}">'
             f'<span class="mp-k mp-k--av">{av(p)}</span><span class="mp-t"><span class="mp-line"><span class="mp-name">{title(p)}</span>{full_mark(p)}'
-            f'<span class="mp-at">{p["used"]}</span></span><small><span class="mp-sub">{guest_sub(p)}</span>{off}</small></span></button>')
+            f'<span class="mp-at">{p["used"]}</span></span><small><span class="mp-sub">{guest_sub(p)}</span></small></span></button>')
 
 
 def reply_at(rows):

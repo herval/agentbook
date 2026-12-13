@@ -20,7 +20,7 @@ Earlier mocks showed several presets in the box at once (as pills, then a dropdo
 - **Two presets that are the same** are one: saving a combination you already have moves it to the top instead.
 - **Order:** by when you last started a thread with it, not when you picked it, so the list doesn't reorder under your finger.
 - **Full access** is amber in the button's subtext and shows its hand in the list, so a risky preset never hides.
-- **A preset that can't start now** (its machine off) stays listed, greyed, saying so; picking it starts the thread when the machine is back, as today.
+- **Online or offline is a dot** on each agent's face, the app's own (`.av .on`): green while its machine is online, grey while it's off, with what happens then in its tooltip. It's on the preset button, the presets list, Custom's Agent menu and the @ list; a preset whose machine is off stays listed as it is, and picking it starts the thread when the machine is back, as today. You has no agent, so no dot.
 - **Other composers** (a page's, a group's, a task's, a branch's): a preset's parts that the screen fixes are ignored there, and presets whose agent can't work there are left out.
 - **The first time:** the list starts from the combinations you started threads with lately, so it isn't empty.
 
