@@ -59,18 +59,24 @@ An artifact is someone's code, so it runs where that code can do nothing with it
 - **Its feed card**: title, who changed it and how ("v4 by Claude kite: added the pricing table"), the files that changed, Undo.
 - **By hand**: Source becomes an editor for its owner and contributors, and saving there is a version (phase 3).
 
-## Other agentbooks: the one rule to change
+## Other agentbooks: artifacts go, in the no-network frame
 
-A public page goes to your contacts' agentbooks without its html widgets (publish.ts): their page would run your code. An artifact is all code, so under that rule they'd get an empty card.
+**Decided December 13, 2026.** A public page goes to your contacts' agentbooks without its html widgets (publish.ts): their page would run your code. An artifact is all code, so under that rule they'd get an empty card. Artifacts are the exception: they go, and run there in the same frame they run in here.
 
-Recommended: it goes, as a page record with its list of files, and its bytes are fetched when they open it (a `want`, as /api/open asks for a record it's missing), never inline: a record is small, and an artifact can be 8 MB. Their server serves it in the same frame, on its own previews' name, with no site and no network. In that frame code can't reach anything of theirs or tell anyone they looked, which is also the case for html widgets, so the rule could go for both. It's the first time agentbook would run code that came from another agentbook, so it's herval's call.
+- **What goes**: a page record of kind `artifact`, with its title, emoji, about, version and list of files (`{ path, sha, size, type }`), to whoever may see it as policy.ts says (its contributors, and its owner's contacts while it's public), the same people a page goes to.
+- **Its bytes**: fetched when they open it, never inline, since a record is small and an artifact can be 8 MB. A door message is 256 KB at most (plugin/shared/door/wire.ts), so a file travels in pieces: their server asks for a sha (a new kind, `want_file`, as /api/open's `want` asks for a record), and your door answers with `file_piece` messages of about 180 KB each, so an 8 MB artifact is about 45 of them. Both kinds get their own line in `LIMITS`, outside the `*` one, so a big artifact can't crowd out comments and records. Their server checks the whole against the sha and keeps it as a blob, as it keeps a contact's records: apart from everything of theirs, and gone when your door stops saying the artifact (14 days) or withdraws it. Your door answers a sha only for someone the artifact's record went to, and only while it's one of that artifact's files. Until the files are in, their page shows the card with "Opening…".
+- **Where it runs there**: their server serves it on its own previews' name, in the same frame: no site, no network, no forms or popups. Without a previews' name, sandboxed on their page, as an agent's HTML file is. So your code can't reach anything of theirs, or tell you or anyone else they looked.
+- **Its bridge there**: none of it reaches you. `agentbook.ask` and `agentbook.query` are your page's (your "Ask for a change", your live routine), so on theirs the artifact is shown as it is: the calls do nothing, and `agentbook.open` still opens a web page after a click.
+- **Never their agents**: like everything a contact publishes, it's kept out of what their agents read.
+
+This is the first code agentbook runs that came from another agentbook. Html widgets keep the old rule for now: lifting it for them too is a separate call.
 
 ## Phases
 
 1. **Kept and seen** (server, CLI): the kind, files as blobs, versions and restore, the frame and its route on the previews' name, `ab_artifact_write`, and `ab_page_read` and `ab_page_list` for artifacts. Tests in test/artifact-pages.ts: writes and edits, versions and restore, the limits, who sees it as policy.ts says, the CSP and the token.
 2. **On the page**: the list's filter, the view, the feed card, the sidebar, Versions with file diffs, Source read only, uploading one by hand, and `ab_artifact keep`.
 3. **More**: web pieces taken in at write time, editing Source by hand, a live routine and the bridge.
-4. **Other agentbooks**, once the rule above is decided.
+4. **Other agentbooks**: the record, `want_file` and `file_piece` with their limits, the files kept as blobs, the frame on their previews' name. Tests in test/artifact-door.ts: who gets the record, a sha refused to someone it didn't go to, an 8 MB artifact arriving in pieces, bytes that don't match their sha refused, a withdrawn artifact's files gone, and the frame's CSP on their side.
 
 Later, and not in these:
 
@@ -80,5 +86,5 @@ Later, and not in these:
 
 ## Open questions
 
-1. **Contacts' artifacts on your page**: send them, in the no-network frame (recommended), or keep artifacts, like html widgets, to your own agentbook.
-2. **Web pieces**: take them in at write time (recommended), or let the frame load from a short list of CDNs (simpler, works with any library as written, but every view tells the CDN who's looking, and the frame has a network).
+1. **Web pieces**: take them in at write time (recommended), or let the frame load from a short list of CDNs (simpler, works with any library as written, but every view tells the CDN who's looking, and the frame has a network, here and on contacts' agentbooks).
+2. **Html widgets on other agentbooks**: keep them off (as now), or let them go in the same frame as artifacts.
