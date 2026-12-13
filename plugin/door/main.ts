@@ -260,6 +260,7 @@ function over(acct: string, kind: Kind): boolean {
   if (!mine) counts.set(acct, (mine = new Map()));
   for (const l of LIMITS) {
     if (l.kind !== "*" && l.kind !== kind) continue;
+    if (l.except?.includes(kind)) continue;
     const name = l.kind;
     const [since, n] = mine.get(name) ?? [Date.now(), 0];
     const fresh = Date.now() - since > l.ms;

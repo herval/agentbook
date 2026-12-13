@@ -7,6 +7,8 @@ import type { FormEvent, KeyboardEvent } from "react";
 import { getJSON, post } from "../../lib/api.ts";
 import { plural, webUrl } from "../../lib/format.ts";
 import { pageHref } from "../../lib/route.ts";
+import { useApp } from "../../lib/store.ts";
+import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
 import { toast } from "../../lib/toast.ts";
 import { Icon } from "../Icon.tsx";
 import { DiffView } from "../thread/diff-view.tsx";
@@ -38,15 +40,35 @@ function useArtifactLink(p: PageRec, v: number | null): { url: string | null; er
 }
 
 // The artifact itself, in a frame that fills the view under its head: its scripts run, but in no site's origin and
-// with no network but its own files.
+// with no network but its own files. It opens in agentbook's theme, at the #name the address has (?in=), and is
+// told of each change of theme; a #name it goes to goes in the address, so a link to the page opens it there.
 export function ArtifactFrame({ p, v = null }: { p: PageRec; v?: number | null }) {
   const { url, error } = useArtifactLink(p, v);
   const ref = useRef<HTMLIFrameElement>(null);
   const data = useArtifactData(p, v);
+  const part = useApp((s) => (s.route.name === "page" && s.route.id === p.id ? s.route.in || null : null));
   useBridge(ref, p, v, data);
+  useEffect(() => onThemeChange(() => ref.current?.contentWindow?.postMessage({ agentbook: 1, type: "theme", theme: effectiveTheme() }, "*")), []);
+  // Where it opens is fixed when its link comes: a later #name of its own is its frame's, not a new load.
+  const src = useRef<{ url: string; src: string } | null>(null);
+  if (url && src.current?.url !== url) src.current = { url, src: `${url}?theme=${effectiveTheme()}${part ? `#${enc(part)}` : ""}` };
   if (error) return <p className="muted art-wait">{error}</p>;
-  if (!url) return <p className="muted art-wait">Opening it…</p>;
-  return <iframe ref={ref} className="art-frame" src={url} sandbox="allow-scripts" title={p.title} referrerPolicy="no-referrer" />;
+  if (!url || !src.current) return <p className="muted art-wait">Opening it…</p>;
+  return <iframe ref={ref} className="art-frame" src={src.current.src} sandbox="allow-scripts" title={p.title} referrerPolicy="no-referrer" />;
+}
+// Its #name, in agentbook's address as ?in=<name> (replacing the address, not adding to its history: Back leaves the
+// page, as it does from any other).
+function keepPart(p: PageRec, v: number | null, hash: string) {
+  if (v) return;
+  const name = decodeURIComponent(String(hash || "")).slice(0, 200);
+  const [path, qs = ""] = location.hash.split("?");
+  if (!path.startsWith(`#/pages/${enc(p.id)}`)) return;
+  const q = new URLSearchParams(qs);
+  if ((q.get("in") || "") === name) return;
+  if (name) q.set("in", name);
+  else q.delete("in");
+  const next = `${path}${q.size ? `?${q}` : ""}`;
+  history.replaceState(history.state, "", `${location.pathname}${location.search}${next}`);
 }
 
 // What its live routine last returned (the page's live loop, grid.tsx useLivePoll, asks it while it's open): its
@@ -78,6 +100,8 @@ function useBridge(ref: { current: HTMLIFrameElement | null }, p: PageRec, v: nu
       const m = e.data;
       if (!f || e.source !== f.contentWindow || !m || m.agentbook !== 1 || typeof m.type !== "string") return;
       const { p, v } = now.current;
+      if (m.type === "ready" || m.type === "hash") keepPart(p, v, String(m.hash ?? ""));
+      if (m.type === "hash") return;
       if (m.type === "ready") return tell();
       if (m.type === "query") return void query(f, p, v, m);
       if (navigator.userActivation && !navigator.userActivation.isActive) return;

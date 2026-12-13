@@ -18,6 +18,7 @@ import { Icon } from "../Icon.tsx";
 import { FollowMenu } from "../agents/FollowMenu.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { WidgetBody } from "../pages/widgets.tsx";
+import { TheirArtifactFrame, TheirWidgetFrame } from "./their-frames.tsx";
 import { ChgSize, DiffView, PathParts } from "../thread/diff-view.tsx";
 import { ThingFace } from "../Avatar.tsx";
 import { threadName } from "../../lib/agents.ts";
@@ -453,9 +454,25 @@ function TheirSpaces({ who, things, reload }: { who: Person; things: Things; rel
   );
 }
 
-// A page of theirs, its current version, the widgets drawn from their data.
+// A page of theirs, its current version, the widgets drawn from their data, and their html widgets in frames; or an
+// artifact of theirs, in its frame.
 function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person }) {
   const b = t.body;
+  if (b.kind === "artifact")
+    return (
+      <section className="their-page their-artifact">
+        <p className="their-crumb">
+          <a href={personHref(who.username)}>@{who.username}</a> · their artifact{b.version ? `, v${b.version}` : ""} <CopyTheirLink t={t} />
+        </p>
+        <h2>
+          {b.emoji ? `${b.emoji} ` : ""}
+          {b.title || "An artifact"}
+        </h2>
+        {b.about ? <Text text={b.about} /> : null}
+        <Names t={t} />
+        <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "An artifact"} />
+      </section>
+    );
   return (
     <section className="their-page">
       <p className="their-crumb">
@@ -470,7 +487,7 @@ function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person
       {(b.widgets || []).map((w: { id: string; type: string; title?: string; data?: unknown }) => (
         <section key={w.id} className="card box">
           {w.title ? <h3>{w.title}</h3> : null}
-          {DRAWN.has(w.type) ? <WidgetBody w={{ type: w.type as WidgetType, title: w.title || "", data: unpictured(w.data || {}) as never }} /> : <p className="muted">A {w.type} widget, which shows on their own page only.</p>}
+          {w.type === "html" ? <TheirWidgetFrame username={who.username} page={t.id} w={w} /> : DRAWN.has(w.type) ? <WidgetBody w={{ type: w.type as WidgetType, title: w.title || "", data: unpictured(w.data || {}) as never }} /> : <p className="muted">A {w.type} widget, which shows on their own page only.</p>}
         </section>
       ))}
     </section>

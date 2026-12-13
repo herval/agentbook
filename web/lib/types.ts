@@ -140,6 +140,8 @@ export interface Route {
   thread?: string | null;
   bar?: boolean;
   w?: string | null;
+  // An artifact's own place in it (its #name), as ?in=<name> after the page's address.
+  in?: string | null;
   filters?: Record<string, string>;
   v?: string | null;
   arg?: string;

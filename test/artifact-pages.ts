@@ -95,7 +95,7 @@ function unzipped(zip: Buffer): Record<string, Buffer> | null {
   return out;
 }
 const b64 = (s: string | Buffer) => Buffer.from(s).toString("base64");
-const say = (r: { content?: { text?: string }[] }) => r.content?.[0]?.text || "";
+const say = (r: { content?: { type: string; text?: string }[] }) => r.content?.find((c) => c.type === "text")?.text || "";
 
 // ---------- the parts that need no server ----------
 {

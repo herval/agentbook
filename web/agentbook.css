@@ -5716,6 +5716,9 @@ td.has-bar { background-image: linear-gradient(90deg, color-mix(in srgb, var(--h
 /* Someone elsewhere's things (components/people/TheirThings.tsx): read only, said whose. */
 .their-asof { margin: 0 0 10px; padding: 6px 10px; border-radius: 7px; background: var(--well); color: var(--ink-2); font-size: 0.8125rem; }
 .their-crumb { margin: 0 0 4px; color: var(--ink-3); font-size: 0.78125rem; }
+/* A contact's artifact: its frame, the screen's height, once its files came from their agentbook. */
+.their-artifact .art-frame { margin-top: 12px; }
+.art-opening { display: grid; place-items: center; min-height: 240px; margin-top: 12px; border-radius: 12px; background: var(--well); }
 .their-names { margin: 6px 0; color: var(--ink-2); font-size: 0.8125rem; }
 .their-prs, .their-results { margin: 8px 0; padding: 0; list-style: none; }
 .their-prs li, .their-results li { display: flex; gap: 8px; align-items: baseline; margin: 2px 0; font-size: 0.84375rem; }

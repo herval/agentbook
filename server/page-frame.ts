@@ -141,6 +141,23 @@ const jsonIn = (v: unknown): string => JSON.stringify(v ?? null).replace(/[<\u20
 const FONT_CSS = `@font-face { font-family: "Geist"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/Geist-Variable.woff2") format("woff2"); }
 @font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/GeistMono-Variable.woff2") format("woff2"); }`;
 
+// An html widget's code (its html, css and js) as one JSON document, the way it travels to a contact's agentbook
+// (design/artifacts.md, "Other agentbooks"): by its sha256, fetched apart from the page's record, so code that didn't
+// change isn't sent twice. Its data goes in the record.
+export function widgetCode(w: { data?: { html?: unknown; css?: unknown; js?: unknown } | null }): Buffer {
+  const d = w.data || {};
+  return Buffer.from(JSON.stringify({ html: String(d.html || ""), css: String(d.css || ""), js: String(d.js || "") }), "utf8");
+}
+// That document, as it came: its html, css and js, or null when it isn't one.
+export function codeFrom(buf: Buffer): { html: string; css: string; js: string } | null {
+  try {
+    const c = JSON.parse(buf.toString("utf8"));
+    return c && typeof c.html === "string" && typeof c.css === "string" && typeof c.js === "string" ? { html: c.html, css: c.css, js: c.js } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function widgetDocument(w: { title?: string | null; data?: { html?: unknown; css?: unknown; js?: unknown; data?: unknown } | null }): string {
   const d = w.data || {};
   const html = String(d.html || "") || '<p class="muted">Nothing in it yet.</p>';
@@ -165,11 +182,16 @@ ${d.js ? `<script>${d.js}</script>` : ""}
 // - `agentbook.ask(text)`: fill its page's "Ask for a change" box, for you to send.
 // - `agentbook.open(url)`: a web page, in a new tab. A link clicked in it to anywhere but its own files opens the
 //   same way, and so does window.open.
+// - Its theme: data-theme="light" or "dark" on its <html>, as agentbook's is (?theme= as it opens, then a message
+//   whenever agentbook's changes), so its CSS can follow it.
+// - Its #name, told to its page as it changes, which keeps it in agentbook's address (?in=), so a link opens it there.
 // The page takes a question or a link only right after a click, and answers only the artifact on its page as it is
 // (not an older version, or one opened alone in a tab).
 const ARTIFACT_BRIDGE_JS = `(() => {
   const top = parent;
   const post = (m) => top.postMessage({ agentbook: 1, ...m }, "*");
+  const theme = (t) => { if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; };
+  try { theme(new URLSearchParams(location.search).get("theme")); } catch {}
   const own = location.pathname.split("/").slice(0, 4).join("/") + "/";
   let data = null;
   const fns = [];
@@ -198,6 +220,7 @@ const ARTIFACT_BRIDGE_JS = `(() => {
       if (a) { clearTimeout(a.t); m.error ? a.reject(new Error(m.error)) : a.resolve(m.data); }
       return;
     }
+    if (m.type === "theme") return theme(m.theme);
     if (m.type !== "data") return;
     data = m.data ?? null;
     for (const fn of fns) try { fn(data); } catch (err) { console.error(err); }
@@ -211,11 +234,15 @@ const ARTIFACT_BRIDGE_JS = `(() => {
     e.preventDefault();
     open(u.href);
   });
-  post({ type: "ready" });
+  addEventListener("hashchange", () => post({ type: "hash", hash: location.hash.slice(1) }));
+  post({ type: "ready", hash: location.hash.slice(1) });
 })();`;
 // An artifact's HTML file with its part first: after <head> when it has one, else after <html> or its doctype.
+// On one line (it has no comments, and each statement ends itself), so a line an error names in the artifact's HTML is
+// that line as it was written.
+const ARTIFACT_BRIDGE_LINE = ARTIFACT_BRIDGE_JS.replace(/\n\s*/g, " ");
 export function withArtifactBridge(html: string): string {
-  const tag = `<script>${ARTIFACT_BRIDGE_JS}</script>`;
+  const tag = `<script>${ARTIFACT_BRIDGE_LINE}</script>`;
   const at = html.match(/<head(\s[^>]*)?>/i) || html.match(/<html(\s[^>]*)?>/i) || html.match(/<!doctype[^>]*>/i);
   return at ? `${html.slice(0, at.index + at[0].length)}${tag}${html.slice(at.index + at[0].length)}` : `${tag}${html}`;
 }

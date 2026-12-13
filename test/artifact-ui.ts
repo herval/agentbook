@@ -64,7 +64,8 @@ fetch("data.json").then((r) => r.json()).then((d) => (out.rows = d.rows.length),
 fetch("https://example.com/").then(() => (out.net = "reached"), () => (out.net = "blocked"));
 try { localStorage.setItem("x", "1"); out.storage = "allowed"; } catch { out.storage = "blocked"; }
 try { out.cookie = "read: " + document.cookie; } catch { out.cookie = "blocked"; }
-setInterval(() => parent.postMessage({ artifactTest: out }, "*"), 150);
+addEventListener("message", (e) => { if (e.data && e.data.artifactGo) location.hash = e.data.artifactGo; });
+setInterval(() => parent.postMessage({ artifactTest: { ...out, theme: document.documentElement.dataset.theme || null, hash: location.hash } }, "*"), 150);
 `;
 
 const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.ts"), AGENTBOOK_CLAUDE_ROUTINES: "0" };
@@ -136,7 +137,9 @@ async function connectChrome() {
         await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
       };
       const type = (text: string) => cdp("Input.insertText", { text });
-      return { js, go, shot, click, type };
+      // The OS's light or dark, as the page sees it (agentbook's theme follows it on System).
+      const media = (scheme: "light" | "dark") => cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      return { js, go, shot, click, type, media };
     },
     targets: async () => ((await send("Target.getTargets")).result?.targetInfos || []).map((t: { url: string }) => t.url),
   };
@@ -157,7 +160,7 @@ try {
   // ---------- its page: the frame ----------
   await tab.go("#/pages/demo");
   const frame = await until(() => tab.js("(() => { const f = document.querySelector('iframe.art-frame'); return f && f.getAttribute('src') ? { src: f.getAttribute('src'), sandbox: f.getAttribute('sandbox') } : null })()"));
-  check(frame && /^\/api\/artifact\/[0-9a-f]{32}\/index\.html$/.test(frame.src) && frame.sandbox === "allow-scripts", "its page frames it, sandboxed, under its link", JSON.stringify(frame));
+  check(frame && /^\/api\/artifact\/[0-9a-f]{32}\/index\.html\?theme=light$/.test(frame.src) && frame.sandbox === "allow-scripts", "its page frames it, sandboxed, under its link, in agentbook's theme", JSON.stringify(frame));
   const said = await until(() => tab.js("window.__art && window.__art.rows !== undefined && window.__art.net ? window.__art : null"));
   check(said?.title === "Hello" && said.color === "rgb(0, 128, 128)" && said.rows === 3, "its scripts run, and its stylesheet and data load by their relative paths", JSON.stringify(said));
   check(said?.net === "blocked", "a fetch anywhere else is blocked", JSON.stringify(said));
@@ -165,6 +168,21 @@ try {
   const head = await tab.js("({ by: document.querySelector('.pg-by')?.textContent || '', tabs: [...document.querySelectorAll('nav.tabs a')].map((a) => a.textContent.replace(/\\d+$/, '')), edit: !!document.querySelector('.pg-edit'), download: document.querySelector('a[aria-label=\"Download it\"]')?.getAttribute('href'), chip: [...document.querySelectorAll('.prof-now .chip')].map((c) => c.textContent).join(' | ') })");
   check(/^An artifact by/.test(head?.by) && head.tabs.join() === "Artifact,Source,Versions,Contributors" && !head.edit && head.download === "/api/pages/demo/download" && /4 files, /.test(head.chip), "its head says it's an artifact: its files, Source beside Versions, Download, and no Edit", JSON.stringify(head));
   await tab.shot("artifact-page");
+
+  // ---------- its theme and its #name (phase 5) ----------
+  check(said?.theme === "light", "it opens with agentbook's theme as its data-theme", JSON.stringify(said));
+  await tab.media("dark");
+  const dark = await until(() => tab.js("window.__art && window.__art.theme === 'dark' ? window.__art : null"));
+  check(dark?.theme === "dark", "agentbook's theme turns dark (the OS's, on System): its data-theme follows, without a reload", JSON.stringify(dark));
+  await tab.media("light");
+  await tab.js("document.querySelector('iframe.art-frame').contentWindow.postMessage({ artifactGo: '#results' }, '*')");
+  const inAddress = await until(() => tab.js("location.hash.includes('?in=results') ? location.hash : null"));
+  check(inAddress === "#/pages/demo?in=results", "it goes to its #results: agentbook's address says so (?in=results), in place", String(inAddress));
+  await tab.go("#/pages/demo?in=intro");
+  const atIntro = await until(() => tab.js("window.__art && window.__art.hash === '#intro' ? window.__art : null"));
+  const src = await tab.js("document.querySelector('iframe.art-frame')?.getAttribute('src') || ''");
+  check(atIntro?.hash === "#intro" && /\?theme=light#intro$/.test(src), "a link to the page with ?in=intro opens it at its #intro", `${src} ${JSON.stringify(atIntro)}`);
+  await tab.go("#/pages/demo");
 
   // An agent changes it: the frame open on it shows the new version.
   const edited = await req("POST", "/api/procs/box-1/artifacts", { body: { artifact: "demo", edits: [{ find: ">Hello<", replace: ">Hi there<" }], summary: "Said hi" } });

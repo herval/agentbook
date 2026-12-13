@@ -38,7 +38,7 @@ import { allAgents } from "./agents.ts";
 import { gitGithub, machinePrefs, sleepArchived } from "./archive.ts";
 import { AGENT_TASKS, answersOf, inWorkspace, linkForAgent, onTask, pagePeopleIds, peopleOn, tasksForAgent, tickForAgent, todoForAgent } from "./tasks.ts";
 import { dashboardReadForAgent, dashboardWriteForAgent, pageForAgent, pageKeptBy, pageLink, pagePicturesSent, pageReachable, pageWriteForAgent, postPage, threadPages } from "./pages.ts";
-import { artifactReadForAgent, artifactWriteForAgent, isArtifact } from "./artifacts.ts";
+import { artifactCheckForAgent, artifactReadForAgent, artifactWriteForAgent, isArtifact } from "./artifacts.ts";
 import { noteCommentForAgent, noteLink, noteReadForAgent, noteSeenBy, noteSuggestForAgent, noteWriteForAgent, onNote } from "./notes.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
 import { blobOk, groupAsk, groupBlobOf, groupFacts } from "./groups.ts";
@@ -304,7 +304,7 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // belongs to it (design/hubs-and-spokes.md, core/machines.ts). What it may ask is listed: a kind added later is
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
 // (sources, git, and dashboards/write, which runs the panels it writes), nor a ping to another machine's thread.
-const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "notes/list", "notes/read", "notes/write", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read"]);
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
 const ASK_IDS = ["page", "artifact", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
@@ -462,6 +462,10 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     case "artifacts/write":
       if (isElsewhere(b.write?.artifact)) return { error: "An artifact on someone else's agentbook can't be changed from here yet.", status: 400 };
       return artifactWriteForAgent(D, o, me, b.write || {});
+    // A look at one, in headless Chrome on this machine (ab_artifact_check).
+    case "artifacts/check":
+      if (isElsewhere(b.page)) return { error: "An artifact on someone else's agentbook can't be looked at from here.", status: 400 };
+      return artifactCheckForAgent(o, b as { page?: unknown; version?: unknown });
     // What a dashboard's panels can ask (ab_source): its person's connectors with a Data side, what one has, and a
     // query tried once.
     case "sources/list":

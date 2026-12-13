@@ -11,8 +11,12 @@
 // a path in the thread's folder reads from there.
 //
 // Never: anything of a machine but its name; a thread's folder, branch and terminal; files; questions and permission
-// prompts; routines, settings, connectors; a dashboard (its panels run your connectors' queries); a page's html
-// widgets; an artifact (design/artifacts.md: not until its files go in pieces).
+// prompts; routines, settings, connectors; a dashboard (its panels run your connectors' queries).
+//
+// Code goes, to run there in a frame with no site and no network, as here (design/artifacts.md, "Other agentbooks"):
+// a page's html widgets, their code by its sha256 (widgetCode), and an artifact, its files by theirs. Neither is in
+// the record: their page asks for each file when it's opened (want_file), and your door sends it in pieces
+// (./api/people-things.ts).
 
 import type { User } from "./accounts.ts";
 import type { RECORD_TYPES } from "../plugin/shared/door/wire.ts";
@@ -24,6 +28,8 @@ import { isTalkId } from "../plugin/shared/talks.ts";
 import { seenAt } from "./policy.ts";
 import { pictureTravels } from "./avatars.ts";
 import { threadSeen, viewForReq } from "./api/views.ts";
+import { widgetCode } from "./page-frame.ts";
+import { sha256 } from "../plugin/shared/hash.ts";
 
 export type RecordType = (typeof RECORD_TYPES)[number];
 export interface Rec {
@@ -89,7 +95,11 @@ const json =
 // ---------- the lists ----------
 const MESSAGE = shape({ id: text(100), from: oneOf("human", "agent"), text: text(MESSAGE_CHARS), at: when, user: text(30) });
 const PR = shape({ url: text(500), title: text(300), state: text(20), number: count, repo: text(200) });
-const WIDGET = shape({ id: text(100), type: text(30), title: text(200), width: text(20), data: json(40e3) });
+const SHA = (v: unknown) => (typeof v === "string" && /^[0-9a-f]{64}$/.test(v) ? v : undefined);
+// An html widget's data is what it shows (agentbook.data) and its height; its code is `code`, by its sha256 and size.
+const WIDGET = shape({ id: text(100), type: text(30), title: text(200), width: text(20), data: json(40e3), code: shape({ sha: SHA, size: count }) });
+// An artifact's file: its path in it, its sha256, size and type.
+const ART_FILE = shape({ path: text(300), sha: SHA, size: count, type: text(100) });
 const PLAN_ITEM = shape({ text: text(500), status: oneOf("pending", "in_progress", "completed") });
 // A thread's work, as its page shows it: a step (something its agent said, or a tool it used: what it ran, how it
 // ended, the files it changed), and a file a turn changed with its diff.
@@ -115,8 +125,8 @@ export const FIELDS: Record<RecordType, Record<string, Field>> = {
   // A turn of a thread's (`thread`: its record's id): its steps, the files it changed with their diffs, their totals
   // and its commits. `cut`: what was left out to fit (steps, files, diff lines).
   work: { thread: text(200), turn: count, steps: list(STEP, WORK_STEPS), files: list(FILE, WORK_FILES), totals: shape({ files: count, add: count, del: count }), commits: list(COMMIT, 20), cut: shape({ steps: count, files: count, lines: count }), updated: when },
-  // A page: its current version, without html widgets.
-  page: { title: text(200), emoji: text(16), about: text(2000), version: count, updated: when, widgets: list(WIDGET, PAGE_WIDGETS) },
+  // A page: its current version. An artifact (`kind`) has files in place of widgets.
+  page: { title: text(200), emoji: text(16), about: text(2000), version: count, updated: when, widgets: list(WIDGET, PAGE_WIDGETS), kind: oneOf("artifact"), files: list(ART_FILE, 64) },
   // A task: its title, whether it's done, and the threads on it (their records' ids); for the people on it (`people`)
   // its note and pull requests too.
   task: { title: text(500), done: yes, done_at: when, updated: when, threads: list(text(200), 50), note: text(4000), people: list(WHO, 50), prs: list(PR, 20) },
@@ -274,9 +284,28 @@ function workRecord(thread: string, turn: number, steps: Row[], changes: Row | n
   return rec("work", `${thread}/w${turn}`, body);
 }
 export function pageRecord(p: Row, named: Named): Rec {
-  const widgets = (p.widgets || []).filter((w: Row) => w.type !== "html" && !w.query).slice(0, PAGE_WIDGETS);
-  const body = { title: p.title, emoji: p.emoji, about: p.about, version: p.version, updated: p.updated, widgets: widgets.map((w: Row) => ({ id: w.id, type: w.type, title: w.title, width: w.width, data: w.data })) };
+  if (p.kind === "artifact") {
+    const files = Object.entries((p.files || {}) as Record<string, Row>).map(([path, f]) => ({ path, sha: f.sha, size: f.size, type: f.type }));
+    return rec("page", p.id, { kind: "artifact", title: p.title, emoji: p.emoji, about: p.about, version: p.version, updated: p.updated, widgets: [], files }, mentioned(named, p.title, p.about));
+  }
+  const widgets = (p.widgets || []).filter((w: Row) => !w.query).slice(0, PAGE_WIDGETS);
+  const shown = (w: Row) => {
+    if (w.type !== "html") return { id: w.id, type: w.type, title: w.title, width: w.width, data: w.data };
+    const code = widgetCode(w);
+    return { id: w.id, type: w.type, title: w.title, width: w.width, data: { data: w.data?.data ?? null, height: w.data?.height }, code: { sha: sha256(code), size: code.length } };
+  };
+  const body = { title: p.title, emoji: p.emoji, about: p.about, version: p.version, updated: p.updated, widgets: widgets.map(shown) };
   return rec("page", p.id, body, mentioned(named, p.title, p.about, ...widgets.map((w: Row) => w.title)));
+}
+// The bytes of a file of a page someone may see, by its sha256: one of an artifact's, or an html widget's code.
+export function fileOfPage(p: Row, sha: string): Buffer | null | "blob" {
+  if (p.kind === "artifact") return Object.values((p.files || {}) as Record<string, Row>).some((f) => f.sha === sha) ? "blob" : null;
+  for (const w of (p.widgets || []) as Row[]) {
+    if (w.type !== "html" || w.query) continue;
+    const code = widgetCode(w);
+    if (sha256(code) === sha) return code;
+  }
+  return null;
 }
 // `on`: for someone on it, its note, who's on it and its pull requests.
 export function taskRecord(t: Row, threads: string[], on: { people: Someone[]; prs: Row[] } | null = null): Rec {
@@ -313,7 +342,7 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named)
     out.push(threadRecord({ ...s, ...t.record, id: s.id, agent: s.agent ?? null }, t.messages as Row[], named));
     out.push(...workRecords(s.id));
   }
-  for (const p of v.pages as Row[]) if (!p.archived && !p.kind && (p.owner == null || p.owner === me.username)) out.push(pageRecord(p, named));
+  for (const p of v.pages as Row[]) if (!p.archived && (!p.kind || p.kind === "artifact") && (p.owner == null || p.owner === me.username)) out.push(pageRecord(state.pages[p.id] || p, named));
   // Your tasks: a public one to a contact, as your threads go; one they're on (people-spaces.ts put them on it) whatever
   // its level, with every thread on it.
   const contact = contactOf(viewer.id, me.id);

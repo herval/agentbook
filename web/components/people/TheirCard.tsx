@@ -13,6 +13,7 @@ import { CONVO_PX, Fold } from "../Fold.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { WidgetBody } from "../pages/widgets.tsx";
+import { TheirWidgetFrame } from "./their-frames.tsx";
 import { Hl } from "../post/util.tsx";
 import { PlanBar } from "../visual/PlanBar.tsx";
 
@@ -235,9 +236,22 @@ function ThreadOf({ c }: { c: TheirCard }) {
   );
 }
 
-const DRAWN = new Set(["metric", "chart", "table", "list", "note", "doc", "link", "diagram"]);
+const DRAWN = new Set(["metric", "chart", "table", "list", "note", "doc", "link", "diagram", "html"]);
 function PageOf({ c }: { c: TheirCard }) {
   const widgets = (c.widgets || []).filter((w) => DRAWN.has(w.type));
+  if (c.kind === "artifact")
+    return (
+      <>
+        <TheirTitle c={c}>{c.emoji || "🧩"} </TheirTitle>
+        <Fold id={`their:${c.id}`}>
+          <Text text={c.text} />
+        </Fold>
+        <a className="their-card-open" href={theirThingHref(c.username, c.rid)}>
+          <Icon name="page" />
+          {`Open the artifact${c.version ? `, v${c.version}` : ""}`}
+        </a>
+      </>
+    );
   return (
     <>
       <TheirTitle c={c}>{c.emoji || "📄"} </TheirTitle>
@@ -248,7 +262,7 @@ function PageOf({ c }: { c: TheirCard }) {
             {widgets.map((w) => (
               <section key={w.id} className={`their-widget${w.width === "full" || w.width === "two-thirds" || w.type === "table" || w.type === "chart" ? " is-wide" : ""}`}>
                 {w.title ? <h3>{w.title}</h3> : null}
-                <WidgetBody w={{ type: w.type as Widget["type"], title: w.title || "", data: unpictured(w.data || {}) as never }} />
+                {w.type === "html" ? <TheirWidgetFrame username={c.username} page={c.rid} w={w} /> : <WidgetBody w={{ type: w.type as Widget["type"], title: w.title || "", data: unpictured(w.data || {}) as never }} />}
               </section>
             ))}
           </div>

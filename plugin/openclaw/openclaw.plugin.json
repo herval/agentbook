@@ -35,6 +35,8 @@
       "ab_page_write",
       "ab_dashboard_write",
       "ab_artifact_write",
+      "ab_artifact_guide",
+      "ab_artifact_check",
       "ab_source",
       "ab_api",
       "ab_routine_read",

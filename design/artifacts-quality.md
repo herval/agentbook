@@ -1,6 +1,6 @@
 # Artifacts as good as Claude's
 
-Status: research, December 13, 2026. A plan for phase 5 of design/artifacts.md, not built.
+Status: research, December 13, 2026. Items 1 to 3 below are built as phase 5 of design/artifacts.md (`ab_artifact_guide`, `ab_artifact_check`, the theme, links and search); the rest is not.
 
 herval wants agents to make artifacts on agentbook as good as the ones Claude makes on claude.ai. This looks at how Claude's artifacts work today, where agentbook's differ, and what to build, in order of quality gained per day of work.
 

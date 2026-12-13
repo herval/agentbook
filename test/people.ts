@@ -375,7 +375,7 @@ try {
   const herFile = workOf().flatMap((r) => r.body.files || []).find((f: Json) => f.path === "notes.md");
   check(/npm test --secret-step/.test(herWork) && JSON.stringify(herFile?.hunks || []).includes("+NOTES-by-the-agent"), `its work came too, a record for its turn: the command it ran, and the file it wrote, with its diff (${herWork.slice(0, 300)})`);
   check(herWork.includes("cat: ~/.netrc-secret: No such file") && herWork.includes('"Run cat ~…"'), `with ~ for the machine's home folder, in a title cut short partway through it too (${herWork.match(/"title":"Run cat[^"]*"/)?.[0]} ${herWork.match(/"error":"[^"]*"/)?.[0]})`);
-  check(!all.includes(BASE) && !all.includes("secret-branch") && !all.includes("SECRET-HTML"), "and nothing of its folder, the machine's folders or its branch, nor the page's html widget");
+  check(!all.includes(BASE) && !all.includes("secret-branch") && !all.includes("SECRET-HTML"), "and nothing of its folder, the machine's folders or its branch, nor the page's html widget's code (it's fetched when it's opened: test/artifact-door.ts)");
   const agentRec = sent.filter((r) => r.type === "agent").at(-1);
   check(agentRec?.body?.machine === "alice-mbp" && agentRec.author?.sig, "her agent, with its machine's name and nothing else of it, signed by her door");
   const opened = await get(bob, `/api/people/alice/things/${encodeURIComponent(T.public)}`);
@@ -383,7 +383,8 @@ try {
   const agentOpened = await get(bob, `/api/people/alice/things/${encodeURIComponent(thread?.id)}`);
   check((agentOpened.work || []).some((w: Json) => w.body.turn >= 1 && (w.body.files || []).some((f: Json) => f.path === "notes.md")), `bob opens her agent's thread with its work, turn by turn (${JSON.stringify(agentOpened.work)?.slice(0, 200)})`);
   const pageRec = await get(bob, `/api/people/alice/things/${encodeURIComponent(P.public)}`);
-  check(pageRec.thing?.body?.widgets?.length === 1 && pageRec.thing.body.widgets[0].title === "NOTE-widget", "her public page, without its html widget");
+  const htmlW = pageRec.thing?.body?.widgets?.find((w: Json) => w.type === "html");
+  check(pageRec.thing?.body?.widgets?.length === 2 && pageRec.thing.body.widgets[0].title === "NOTE-widget" && /^[0-9a-f]{64}$/.test(htmlW?.code?.sha || "") && !htmlW?.data?.html, `her public page, its html widget by its code's sha256 only (${JSON.stringify(pageRec.thing?.body?.widgets)?.slice(0, 300)})`);
 
   // Her picture: her door's card carries it, and her person record says which it is, so bob's page, which has her
   // card already, asks for it again.

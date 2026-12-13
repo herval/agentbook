@@ -53,7 +53,7 @@ export interface Ctx {
 
 // What a tool answers: MCP's tools/call result.
 export interface Result {
-  content: { type: "text"; text: string }[];
+  content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
   isError?: boolean;
 }
 

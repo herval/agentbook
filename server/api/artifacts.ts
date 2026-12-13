@@ -20,12 +20,14 @@ import { pageId } from "../../plugin/shared/pages.ts";
 import type { ArtifactFiles, Page } from "../../plugin/shared/types.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
-import { PREVIEW_URL } from "../config.ts";
+import { PREVIEW_URL, PUBLIC_URL } from "../config.ts";
+import { searchArtifactsBy } from "../search.ts";
 import { blobs, commit, state } from "../core/state.ts";
 import { PREVIEW_HOST, fail, ok, readBody, route, str } from "../core/http.ts";
 import { viewerName } from "../core/refs.ts";
 import { takeInWeb } from "../artifact-web.ts";
 import { withArtifactBridge } from "../page-frame.ts";
+import { theirFiles } from "../their-files.ts";
 import type { WebPieces } from "../artifact-web.ts";
 import type { Viewer } from "../core/http.ts";
 import type { Asker, Reply } from "../core/types.ts";
@@ -158,7 +160,10 @@ export function artifactReadForAgent(o: User, me: Asker, id: string, { file = ""
 
 // Links to an artifact's files: a token for one person, one version of one page, good for an hour. Each file it
 // serves asks again whether they still see the page, so one that's unshared stops at once.
-const links = new Map<string, { page: string; v: number; viewer: Viewer; until: number }>();
+// A contact's artifact (`theirs`, ./people-things.ts) has its files as their record said them, kept apart
+// (../their-files.ts), while that record is still the same (`still`).
+type Theirs = { title: string; files: ArtifactFiles; still: () => boolean };
+const links = new Map<string, { page: string; v: number; viewer: Viewer; until: number; theirs?: Theirs }>();
 function linkFor(page: string, v: number, viewer: Viewer): string {
   const now = Date.now();
   for (const [t, l] of links) if (l.until < now) links.delete(t);
@@ -168,6 +173,19 @@ function linkFor(page: string, v: number, viewer: Viewer): string {
   return t;
 }
 export const artifactBase = (token: string) => `/api/artifact/${token}/`;
+// A link to a contact's artifact, for the page's person: where its index.html is.
+export function theirArtifactLink(viewer: Viewer, a: { title: string; files: { path: string; sha: string; size: number; type: string }[]; still: () => boolean }): string {
+  const now = Date.now();
+  for (const [t, l] of links) if (l.until < now) links.delete(t);
+  const files: ArtifactFiles = {};
+  for (const f of a.files) {
+    const p = artifactPath(f.path);
+    if (p && /^[0-9a-f]{64}$/.test(f.sha)) files[p] = { sha: f.sha, size: f.size, type: fileType(p) };
+  }
+  const t = crypto.randomBytes(16).toString("hex");
+  links.set(t, { page: "", v: 0, viewer: { user: viewer.user }, until: now + 60 * 60e3, theirs: { title: a.title, files, still: a.still } });
+  return `${artifactBase(t)}${ARTIFACT_INDEX}`;
+}
 
 // What its files may do, as each is served (`base`: where they are, each as a URL's start, scheme and all). Scripts run, but in a frame that belongs to no site: no cookies, no storage of agentbook's.
 // They load and fetch only its own files and data: and blob: URLs, and nothing from elsewhere; no forms, popups or
@@ -209,12 +227,13 @@ route("GET", "/api/pages/:id/artifact", (req, res, { params, query }) => {
 });
 
 // Its files, under a link's token (no sign-in: the token is it). With a previews' name, only there (main.ts).
-route("GET", "/api/artifact/:token/(?<rest>.*)", (req, res, { params }) => {
+route("GET", "/api/artifact/:token/(?<rest>.*)", (req, res, { params, query }) => {
   const l = links.get(params.token);
   if (!l || l.until < Date.now()) return fail(res, 404, "This link has run out. Open the artifact again.");
-  const p = state.pages[l.page];
-  const files = p && isArtifact(p) && pageSees(l.viewer, p) ? filesAt(p, l.v) : null;
+  const p = l.theirs ? null : state.pages[l.page];
+  const files = l.theirs ? (l.theirs.still() ? l.theirs.files : null) : p && isArtifact(p) && pageSees(l.viewer, p) ? filesAt(p, l.v) : null;
   if (!files) return fail(res, 404, "No such artifact.");
+  const title = l.theirs ? l.theirs.title : p!.title;
   const path = artifactPath(params.rest || ARTIFACT_INDEX);
   const f = path ? files[path] : null;
   if (!f) return fail(res, 404, `It has no file "${String(params.rest).slice(0, 200)}".`);
@@ -226,16 +245,54 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", (req, res, { params }) => {
   // who has the link (the token is all that guards them), as a fetch from it sees them.
   const common = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" };
   if (/^text\/html/.test(f.type) && req.headers["sec-fetch-dest"] === "document") {
-    const w = wrapper(p!.title, `${artifactBase(params.token)}${path}`, base);
+    const theme = query.get("theme");
+    const w = wrapper(title, `${artifactBase(params.token)}${path}${theme === "light" || theme === "dark" ? `?theme=${theme}` : ""}`, base);
     res.writeHead(200, { ...common, "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": w.csp });
     return res.end(w.html);
   }
-  const kept = blobs.read(f.sha);
+  const kept = l.theirs ? theirFiles.read(f.sha) : blobs.read(f.sha);
   if (!kept) return fail(res, 404, `agentbook doesn't have ${path}'s bytes here.`);
   // An HTML file of its talks to its page (agentbook.data, query, ask, open), as an html widget does.
   const buf = /^text\/html/.test(f.type) ? Buffer.from(withArtifactBridge(kept.toString("utf8")), "utf8") : kept;
   res.writeHead(200, { ...common, "content-type": f.type, "content-length": buf.length, "cache-control": "private, max-age=600", "content-security-policy": artifactCsp(base) });
   res.end(buf);
+});
+
+/* ---------- a look at it (ab_artifact_check) ---------- */
+
+// A link for a look at one (ab_artifact_check): agentbook-cli opens it in headless Chrome on its machine
+// (plugin/cli/artifact-look.ts), as this page runs where it can't start a program. Its path, and where it is whole:
+// on the previews' name when there is one (only it serves artifacts' files then), else this page's own address.
+export function artifactCheckForAgent(o: User, b: { page?: unknown; version?: unknown }): Reply {
+  const id = str(b.page, 60).trim();
+  const p = id ? state.pages[id] : null;
+  if (!p || !pageReachable(p, o)) return { error: `No artifact "${id}". ab_page_list lists them.`, status: 404 };
+  if (!isArtifact(p)) return { error: `"${p.title}" isn't an artifact: ab_artifact_check looks at one.`, status: 400 };
+  const v = Number(b.version) || p.version;
+  if (!filesAt(p, v)) return { error: `Version ${v} of it isn't kept.`, status: 404 };
+  const at = `${artifactBase(linkFor(p.id, v, { user: o }))}${ARTIFACT_INDEX}`;
+  return { title: p.title, version: v, path: at, url: `${PREVIEW_HOST ? PREVIEW_URL : PUBLIC_URL}${at}`, preview: !!PREVIEW_HOST };
+}
+
+// What search finds an artifact by, besides its title and about: its <title>, and the words its index.html gives
+// search (<meta name="agentbook:search" content="…">, or a description). By its index.html's sha, read once.
+const searchWords = new Map<string, string>();
+const unescape = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|apos);/g, (_, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'" })[e as "amp"]);
+export function artifactSearchText(html: string): string {
+  const meta = (name: string) => html.match(new RegExp(`<meta\\s+[^>]*name=["']${name}["'][^>]*>`, "i"))?.[0].match(/content=["']([^"']*)["']/i)?.[1] || "";
+  const title = html.match(/<title[^>]*>([^<]{1,200})<\/title>/i)?.[1] || "";
+  return unescape([title, meta("agentbook:search") || meta("claude:search") || meta("description")].filter(Boolean).join("\n")).slice(0, 1200);
+}
+searchArtifactsBy((p) => {
+  const f = p.files?.[ARTIFACT_INDEX];
+  if (!f) return "";
+  let w = searchWords.get(f.sha);
+  if (w == null) {
+    w = artifactSearchText(textOf(f.sha)?.slice(0, 64 * 1024) || "");
+    if (searchWords.size > 2000) searchWords.delete(searchWords.keys().next().value!);
+    searchWords.set(f.sha, w);
+  }
+  return w;
 });
 
 /* ---------- on the page: its files, what changed, Download, and one made by hand ---------- */

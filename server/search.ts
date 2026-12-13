@@ -103,8 +103,11 @@ export function noteCommentText(c: Note["comments"][number]): string {
   return [c.quote, ...(c.msgs || []).map((m) => m.text)].filter(Boolean).join("\n");
 }
 
+// An artifact's words, from its index.html (api/artifacts.ts, which has its files, says them): none until then.
+let artifactWords: (p: Page) => string = () => "";
+export const searchArtifactsBy = (fn: (p: Page) => string) => void (artifactWords = fn);
 export function pageIndexText(p: Page): string {
-  return [p.title, p.about, p.last?.summary, extractWidgetText(p.widgets)].filter(Boolean).join("\n");
+  return [p.title, p.about, p.last?.summary, p.kind === "artifact" ? artifactWords(p) : extractWidgetText(p.widgets)].filter(Boolean).join("\n");
 }
 
 export function taskIndexText(t: Task): string {

@@ -17,7 +17,7 @@ import { ACCOUNT } from "../config.ts";
 import { recordHolds } from "../../plugin/shared/door/sign.ts";
 import type { InboxRow } from "../../plugin/shared/door/db.ts";
 import type { User } from "../accounts.ts";
-import { accounts, log, store } from "../core/state.ts";
+import { accounts, blobs, log, state, store } from "../core/state.ts";
 import { pushLive } from "../core/services.ts";
 import { agentOnFeed, contactOf, followsPerson } from "../core/follows.ts";
 import { theirFeeds } from "./views.ts";
@@ -25,7 +25,13 @@ import type { TheirCard } from "../../plugin/shared/api.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import { bellSources } from "../core/bell.ts";
-import { clean, keyOf, recordsFor, type Rec } from "../publish.ts";
+import { clean, fileOfPage, keyOf, recordsFor, type Rec } from "../publish.ts";
+import { PIECE_BYTES } from "../../plugin/shared/door/wire.ts";
+import { askFor, sweep, takePiece, theirFiles, waitFor } from "../their-files.ts";
+import { WIDGET_HEADERS, codeFrom, widgetDocument } from "../page-frame.ts";
+import { theirArtifactLink } from "./artifacts.ts";
+import { PREVIEW_URL } from "../config.ts";
+import { PREVIEW_HOST } from "../core/http.ts";
 import { door, relOf, remoteInfo, type Who } from "./door.ts";
 import { agentFollowFor } from "./contacts.ts";
 import type { RemoteRecordRow } from "../storage/people.ts";
@@ -36,7 +42,11 @@ const people = () => door.people;
 const now = () => new Date().toISOString();
 // A copy their door hasn't said is still yours to see for this long goes (`all` says it on each connection).
 const LEASE_MS = 14 * 86400e3;
-export const dropStaleRecords = () => people().dropStale(new Date(Date.now() - LEASE_MS).toISOString());
+export const dropStaleRecords = () => {
+  const n = people().dropStale(new Date(Date.now() - LEASE_MS).toISOString());
+  if (n) sweepFiles();
+  return n;
+};
 
 // In-flight waiters for targeted `want` pull-on-miss (/api/open): notified as soon as keepRecord stores a match.
 type RecordWaiter = { uid: string; match: (r: RemoteRecordRow) => boolean; resolve: (r: RemoteRecordRow | null) => void; timer: NodeJS.Timeout };
@@ -258,7 +268,38 @@ export function personOfAcct(acct: string | null | undefined): User | null {
 const isContact = (uid: string) => relOf(uid).includes("contact");
 // Theirs, once they're not your contact and you aren't in anything of theirs.
 function dropGone(uid: string) {
-  if (!isContact(uid) && !homeOfAny(uid)) people().dropRecordsOf(uid);
+  if (!isContact(uid) && !homeOfAny(uid)) {
+    people().dropRecordsOf(uid);
+    sweepFiles();
+  }
+}
+
+// ---------- files: an artifact's, an html widget's code ----------
+// The files of the pages of theirs you have: an artifact's, and each html widget's code, by sha256, with their size.
+type FileOf = { sha: string; size: number };
+function filesOfRecord(body: Record<string, any>): FileOf[] {
+  const out: FileOf[] = [];
+  for (const f of body.files || []) if (f?.sha && f.size > 0) out.push({ sha: f.sha, size: f.size });
+  for (const w of body.widgets || []) if (w?.type === "html" && w.code?.sha && w.code.size > 0) out.push({ sha: w.code.sha, size: w.code.size });
+  return out;
+}
+// What's kept of theirs that no record of theirs names any more goes (./their-files.ts).
+export function sweepFiles() {
+  const named = new Set<string>();
+  for (const r of people().records({ type: "page" })) for (const f of filesOfRecord(JSON.parse(r.body))) named.add(f.sha);
+  const n = sweep(named);
+  if (n) log(`door: ${n} file${n === 1 ? "" : "s"} of contacts' that nothing names any more went`);
+}
+// Ask their door for a file of a page of theirs, once in a while: true once it's here.
+const askedAt = new Map<string, number>();
+function fetchFile(uid: string, page: string, f: FileOf): boolean {
+  return askFor(uid, f.sha, f.size, () => {
+    const k = `${uid}/${f.sha}`;
+    if (Date.now() - (askedAt.get(k) || 0) < 5e3) return true;
+    askedAt.set(k, Date.now());
+    if (askedAt.size > 5000) askedAt.clear();
+    return !!door.send(uid, "want_file", { sha: f.sha, page }, `file:${f.sha}`);
+  });
 }
 
 // ---------- your follows of their agents ----------
@@ -338,6 +379,46 @@ route("GET", "/api/people/:username/things/:id", (req, res, { params }) => {
   ok(res, { thing: parsed(r), comments, work, as_of: t.r.seen });
 });
 
+// An html widget of theirs, as the document its frame shows: their code (fetched when it's first opened), made into
+// a document here, by this agentbook, with its look and bridge, and the data their record has. Sandboxed, with no
+// network, as a widget of your own is. Until its code is here, a line saying so, which looks again.
+route("GET", "/api/people/:username/pages/:id/frame/:wid", async (req, res, { params }) => {
+  const t = theirs(req, res, params.username);
+  if (!t) return;
+  const r = people().record(t.u.id, params.id);
+  const b = r?.type === "page" && !r.space && !r.item ? JSON.parse(r.body) : null;
+  const w = (b?.widgets || []).find((x: Record<string, any>) => x.id === params.wid && x.type === "html" && x.code?.sha);
+  if (!w) return fail(res, 404, "They haven't sent that widget, or not any more.");
+  const code = { sha: String(w.code.sha), size: Number(w.code.size) };
+  if (!fetchFile(t.u.id, r!.rid, code)) await waitFor(t.u.id, code.sha, 8e3);
+  const got = theirFiles.read(code.sha);
+  const c = got ? codeFrom(got) : null;
+  res.writeHead(200, WIDGET_HEADERS);
+  if (!c) return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="2"><style>body{margin:0;padding:12px;font:14px system-ui,sans-serif;color:#8a93a0}</style></head><body>Opening…</body></html>`);
+  res.end(widgetDocument({ title: w.title, data: { ...c, data: w.data?.data ?? null } }));
+});
+// An artifact of theirs: its files, fetched when it's first opened (`have` of `of` while they come), then a link to
+// them for its frame, on the previews' name as one of yours is, which serves them from what came.
+route("GET", "/api/people/:username/things/:id/artifact", async (req, res, { params }) => {
+  const t = theirs(req, res, params.username);
+  if (!t) return;
+  const r = people().record(t.u.id, params.id);
+  const b = r?.type === "page" && !r.space && !r.item ? JSON.parse(r.body) : null;
+  if (!b || b.kind !== "artifact") return fail(res, 404, "They haven't sent that artifact, or not any more.");
+  const list = filesOfRecord(b);
+  const missing = list.filter((f) => !fetchFile(t.u.id, r!.rid, f));
+  if (missing.length) await Promise.all(missing.map((f) => waitFor(t.u.id, f.sha, 4e3)));
+  const have = list.filter((f) => theirFiles.has(f.sha)).length;
+  if (have < list.length) return ok(res, { opening: true, have, of: list.length });
+  const rid = r!.rid;
+  const still = () => {
+    const now = people().record(t.u.id, rid);
+    return !!now && now.v === r!.v;
+  };
+  const at = theirArtifactLink(req, { title: String(b.title || "An artifact"), files: b.files, still });
+  ok(res, { url: PREVIEW_HOST ? `${PREVIEW_URL}${at}` : at, version: b.version ?? null });
+});
+
 // ---------- theirs on your feed ----------
 // Each contact's own things as cards (not what they pass on in a group or task), made again only once something came
 // or went (stamp): their threads and pages for your Feed, and on People their tasks, groups and notes too. Whose each
@@ -345,7 +426,7 @@ route("GET", "/api/people/:username/things/:id", (req, res, { params }) => {
 type Card = TheirCard & { owner: string; agent_id: string | null };
 const CARD_TYPES = new Set(["thread", "page", "task", "group", "note"]);
 // The widgets a card can draw from their data alone (none that loads a picture, runs a query or is theirs to act on).
-const DRAWN = new Set(["metric", "chart", "table", "list", "note", "doc", "link", "diagram"]);
+const DRAWN = new Set(["metric", "chart", "table", "list", "note", "doc", "link", "diagram", "html"]);
 const clip = (t: unknown, n: number): string | null => (typeof t === "string" && t.trim() ? (t.length > n ? `${t.slice(0, n - 1)}…` : t) : null);
 const nameOf = (x: { you?: boolean; username?: string | null; handle?: string | null }) => (x.you ? "you" : `@${x.username || x.handle || "someone"}`);
 let cards: { stamp: string; list: Card[] } | null = null;
@@ -382,7 +463,8 @@ function theirCards(): Card[] {
       const base = { id: `${u.id}:${r.rid}`, rid: r.rid, username: u.username, name, avatar: person.emoji || null, owner: u.id, agent_id: null };
       if (r.type === "page") {
         const widgets = (b.widgets || []).filter((w: Record<string, any>) => DRAWN.has(w.type)).slice(0, 3).map((w: Record<string, any>) => ({ id: w.id, type: w.type, title: w.title ?? null, width: w.width ?? null, data: w.data ?? null }));
-        list.push({ ...base, type: "page", title: b.title ?? null, text: b.about ?? null, emoji: b.emoji ?? null, version: b.version ?? null, widgets, updated: b.updated || r.got });
+        const files = b.kind === "artifact" ? { n: (b.files || []).length, bytes: (b.files || []).reduce((n: number, f: Record<string, any>) => n + (Number(f.size) || 0), 0) } : null;
+        list.push({ ...base, type: "page", title: b.title ?? null, text: b.about ?? null, emoji: b.emoji ?? null, version: b.version ?? null, widgets, kind: b.kind === "artifact" ? "artifact" : null, files, updated: b.updated || r.got });
         continue;
       }
       if (r.type === "task") {
@@ -502,23 +584,54 @@ export function wirePeopleThings() {
     }
     flush();
   });
+  // A file of a page of yours they got, asked for as they open it: sent a piece at a time, only when that page's
+  // record went to them (what they may see now) and the file is one of its own (an artifact's, a widget's code).
+  const sentAt = new Map<string, number>();
+  door.on("want_file", (row: InboxRow, who) => {
+    const b = row.body as { sha: string; page: string };
+    if (!fedTo(who.user_id)) return;
+    const m = me();
+    const u = accounts.byId(who.user_id);
+    const handle = door.status().handle;
+    if (!m || !u || !handle) return;
+    const went = recordsFor(u, m, handle, named).some((r) => r.type === "page" && r.id === b.page);
+    const p = went ? state.pages[b.page] : null;
+    const found = p ? fileOfPage(p, b.sha) : null;
+    const bytes = found === "blob" ? blobs.read(b.sha) : found;
+    if (!bytes) return log(`door: @${who.handle} asked for a file that isn't one of a page of yours they have: not sent`);
+    const k = `${who.user_id}/${b.sha}`;
+    if (Date.now() - (sentAt.get(k) || 0) < 3e3) return;
+    sentAt.set(k, Date.now());
+    if (sentAt.size > 5000) sentAt.clear();
+    for (let at = 0; at < bytes.length; at += PIECE_BYTES) door.send(who.user_id, "file_piece", { sha: b.sha, at, size: bytes.length, data: bytes.subarray(at, at + PIECE_BYTES).toString("base64") }, `piece:${b.sha}:${at}`);
+  });
+  door.on("file_piece", (row: InboxRow, who) => {
+    if (!(isContact(who.user_id) || homeOfAny(who.user_id))) return;
+    const got = takePiece(who.user_id, row.body as { sha: string; at: number; size: number; data: string });
+    if (got === "unasked") log(`door: a piece of a file nobody asked @${who.handle} for: dropped`);
+  });
   // Theirs, as their contact or in something of theirs; what's in one of those, only from its home.
   door.on("records", async (row, who) => {
     const items = (row.body as { items: Item[] }).items || [];
     let n = 0;
+    let pages = false;
     for (const it of items) {
       if (it.space ? !homeOf(who.user_id, it.space) : !(isContact(who.user_id) || homeOfAny(who.user_id))) continue;
       if (await keepRecord(who, it)) {
         n++;
+        pages ||= it.type === "page";
         notifyWaiters(who.user_id, keyOf(it));
       }
     }
     if (n) people().dropStale(new Date(Date.now() - LEASE_MS).toISOString());
+    // A page's new version may name other files than the one before: what nothing names any more goes.
+    if (pages) sweepFiles();
     // Your feed may show it.
     if (n) pushLive();
   });
   door.on("withdraw", (row, who) => {
     for (const id of (row.body as { ids: string[] }).ids || []) people().dropRecord(who.user_id, id);
+    sweepFiles();
     pushLive();
   });
   // What you may see of theirs now: the rest goes, and what's on it is yours to keep 14 days more.
@@ -526,6 +639,7 @@ export function wirePeopleThings() {
     const ids = new Map((row.body as { ids: [string, string][] }).ids || []);
     for (const r of people().records({ owner: who.user_id })) if (!ids.has(r.rid)) people().dropRecord(who.user_id, r.rid);
     people().stillSeen(who.user_id, [...ids.keys()], now());
+    sweepFiles();
     pushLive();
   });
   // Anything you change may change what someone sees; so may an agent's work (server/main.ts's whenRelay). And someone
@@ -539,5 +653,6 @@ export function wirePeopleThings() {
     if (op.t === "contact" && op.act === "remove") for (const uid of [op.user, op.person]) if (door.isRemote(uid)) dropGone(uid);
   });
   door.onUp(() => feedSoon());
+  sweepFiles();
   door.onProfile(() => feedSoon());
 }

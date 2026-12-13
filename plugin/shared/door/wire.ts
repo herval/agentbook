@@ -108,6 +108,13 @@ const record = obj({
 export const PICTURE_DATA_MAX = 96 * 1024;
 const picture = obj({ type: oneOf("image/png", "image/jpeg", "image/webp", "image/gif"), data: str(PICTURE_DATA_MAX, 4) });
 
+// A file of something someone may see (an artifact's, an html widget's code), named by its sha256: asked for when it's
+// opened, and sent a piece at a time, as a file is bigger than a message may be. 176 KB a piece is 240 KB of base64,
+// with room in a message for the rest.
+const SHA: Check = (v, at) => (typeof v === "string" && /^[0-9a-f]{64}$/.test(v) ? null : `${at}: a sha256`);
+export const FILE_MAX = 8 * 1024 * 1024;
+export const PIECE_BYTES = 176 * 1024;
+
 // What each kind's body is. `card` and `ack` are only ever answers.
 export const SHAPES = {
   hello: obj({}),
@@ -123,6 +130,10 @@ export const SHAPES = {
   want: obj({ id: ID, before: opt(str(64)) }),
   records: obj({ items: arr(record, 500) }),
   withdraw: obj({ ids: arr(ID, 2000) }),
+  // A file of a page of theirs you got (`page`, its id there), by its sha256; and a piece of one you asked for: `at`
+  // its first byte, `size` the whole file's, `data` the bytes there, base64.
+  want_file: obj({ sha: SHA, page: ID }),
+  file_piece: obj({ sha: SHA, at: int(0, FILE_MAX - 1), size: int(1, FILE_MAX), data: str(Math.ceil(PIECE_BYTES / 3) * 4, 4) }),
   all: obj({ ids: arr(tuple(ID, str(64, 1)), 20000) }),
   // Signed by its author's door (sign.ts's commentRecord), so the thread's owner passes it on unchanged.
   comment: obj({ thread: ID, id: MID, text: str(4000, 1), at: str(40, 10), author: opt(AUTHOR) }),
@@ -150,9 +161,11 @@ export const WHO: Record<Kind, string[] | "anyone"> = {
   // What it says changes only what's there between them: nothing, from someone it isn't.
   remove: "anyone",
   want: ["contact", "member"],
+  want_file: ["contact", "member"],
   answer: ["asked"],
   records: ["contact", "home"],
   withdraw: ["contact", "home"],
+  file_piece: ["contact", "home"],
   all: ["contact", "home"],
   comment: ["contact", "member"],
   propose: ["member"],
@@ -164,9 +177,13 @@ export const WHO: Record<Kind, string[] | "anyone"> = {
   ack: [],
 };
 
-// How many of each a person may send, per window: past it, an ack says slow_down and nothing is kept.
-export const LIMITS: { kind: Kind | "*"; n: number; ms: number }[] = [
-  { kind: "*", n: 1200, ms: 3600e3 },
+// How many of each a person may send, per window: past it, an ack says slow_down and nothing is kept. Files have
+// lines of their own, outside the `*` one (`except`), so a big artifact can't crowd out comments and records: an 8 MB
+// one is 47 pieces.
+export const LIMITS: { kind: Kind | "*"; n: number; ms: number; except?: Kind[] }[] = [
+  { kind: "*", n: 1200, ms: 3600e3, except: ["want_file", "file_piece"] },
+  { kind: "want_file", n: 600, ms: 3600e3 },
+  { kind: "file_piece", n: 2000, ms: 3600e3 },
   { kind: "hello", n: 30, ms: 3600e3 },
   { kind: "ask", n: 5, ms: 86400e3 },
   { kind: "comment", n: 120, ms: 3600e3 },

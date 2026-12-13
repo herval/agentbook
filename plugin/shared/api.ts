@@ -257,10 +257,13 @@ export interface TheirCard {
   prs?: { url: string; title: string | null; state: string | null; number: number | null; repo: string | null }[];
   step?: string | null;
   comments?: number;
-  // A page: its emoji, version and a few of its widgets.
+  // A page: its emoji, version and a few of its widgets (an html widget's in a frame, by its id); an artifact
+  // (`kind`), how many files it has and their size.
   emoji?: string | null;
   version?: number | null;
   widgets?: { id: string; type: string; title: string | null; width: string | null; data: unknown }[];
+  kind?: "artifact" | null;
+  files?: { n: number; bytes: number } | null;
   // A task: done or not, who's on it, its threads; a group: its threads, how many people and notes; a note: who's
   // on it, how many comments.
   done?: boolean;

@@ -102,6 +102,8 @@ import type { Worker } from "./workers.ts";
 import type { FileRecord, Launch, Loop, Message, OutboxEntry, OutboxEvent, PostPr, Question, Session, SubRef } from "../shared/types.ts";
 import type { Logged, Op, OpKind, OpOf } from "../shared/ops.ts";
 import { CODE_ROOT } from "../shared/bundle.ts";
+import { lookAt, lookReport } from "./artifact-look.ts";
+import type { Seen } from "./artifact-look.ts";
 
 const MAX_BODY = 80 * 1024 * 1024;
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -2414,6 +2416,25 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       write.files = named;
     }
     await askOr(res, "POST", "/artifacts/write", { post, agent: state.sessions[post].agent, write }, 60e3);
+  });
+  // A look at one (ab_artifact_check): headless Chrome here opens it as its person will see it (artifact-look.ts), at
+  // a link the server gives: at its address as this machine reaches it, or the previews' name, which is the one
+  // that serves artifacts' files when there is one.
+  route("POST", "/api/procs/:proc/artifacts/check", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const b = await readBody(req);
+    const r = await ask("POST", "/artifacts/check", { post, agent: state.sessions[post].agent, page: b.artifact, version: b.version });
+    if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    const url = !r.preview && serverUrl && !serverElsewhere ? `${String(serverUrl).replace(/\/$/, "")}${r.path}` : String(r.url);
+    let seen: Seen[];
+    try {
+      seen = await lookAt(url);
+    } catch (e) {
+      return fail(res, 503, `Couldn't look at it: ${e.message}`);
+    }
+    const shown = b.all ? seen : seen.filter((s) => (s.view.name === "wide" && s.view.theme === "light") || (s.view.name === "phone" && s.view.theme === "dark"));
+    ok(res, { text: lookReport(String(r.title), Number(r.version), seen, shown), pictures: shown.filter((s) => s.picture).map((s) => ({ view: `${s.view.name} (${s.view.width} px), ${s.view.theme}`, jpeg: s.picture })) });
   });
   route("GET", "/api/procs/:proc/sources", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
