@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Builds mockups/presets/{feed,states}.html: the composer's picks (agent, model, effort, mode, workspace, branch, where
 # it goes, who sees it) bundled into presets. One button under the box shows the preset in use with what it sets
-# underneath, and opens the saved presets; Custom beside it picks each setting, with a Save as preset box. No names in
-# the box: a preset shows as its agent and what it sets.
+# underneath, and opens the saved presets; Custom beside it picks each setting, with a Save as preset box. A saved
+# preset is named after a bird; its agent and machine are in the line underneath, with the rest of what it sets.
 # Sources: src/feed.html (the demo's feed, its DOM as the page drew it, scripts left out), src/sheet.html (the phone's
 # compose sheet). Usage: python3 build.py
 import html, os, re
@@ -36,17 +36,18 @@ def av(p, cls="av av--xs"):
     return f'<span class="{cls}" style="{p["style"]}">{face}</span>'
 
 
-# The presets, last used first. `bird` is only the mock's key for each one; the page never shows it.
+# The presets, last used first, each named after a bird no open thread has. An agent that starts the same way every
+# time is a preset under its own name.
 P = [
     dict(bird="gannet", agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Opus", effort="High", lv=(5, 2), mode="Auto", ws="platform", branch="new worktree", where=CLEANUP, vis="platform cleanup", used="now", n=9),
     dict(bird="falcon", agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Opus", effort="Extra high", lv=(5, 3), mode="Auto", ws="dashy", branch="new worktree", where=FEEDW, vis="Private", used="12m", n=14),
     dict(bird="puffin", agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Sonnet", effort="High", lv=(5, 2), mode="Full", ws="platform", branch="main", where=FEEDW, vis="Private", used="2h", n=6),
     dict(bird="raven", agent="Codex", at="orchard", letter="Co", style=CODEX, model="gpt-6-astra", effort="Medium", lv=(4, 1), mode="Auto", ws="platform", branch="main", where=FEEDW, vis="Private", used="yesterday", n=11),
     dict(bird="crane", agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Opus", effort="High", lv=(5, 2), mode="Auto", ws="platform", branch="main", where=RELIABILITY, vis="Private", used="yesterday", n=3),
-    dict(bird="merlin", agent="Pato", at="tower", letter="P", em="🦆", style=CODEX, fixed="OpenClaw · its own setup", model=None, effort=None, lv=None, mode=None, ws=None, branch=None, where=FEEDW, vis="Private", used="2d", n=4),
+    dict(bird="merlin", name="Pato", agent="Pato", at="tower", letter="P", em="🦆", style=CODEX, fixed="OpenClaw @ tower · its own setup", model=None, effort=None, lv=None, mode=None, ws=None, branch=None, where=FEEDW, vis="Private", used="2d", n=4),
     dict(bird="godwit", agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Fable", effort="Max", lv=(5, 4), mode="Plan", ws="dashy", branch="main", where=FEEDW, vis="Private", used="4d", n=2),
     dict(bird="fulmar", agent="Claude", at="laptop", letter="C", style=CLAUDE, model="Opus", effort="Extra high", lv=(5, 3), mode="Auto", ws="dashy", branch="new worktree", where=DASHY04, vis="dashy 0.4", used="1w", n=5, off="laptop is off: it starts when it's back"),
-    dict(bird="you", agent="You", at=None, letter="Y", av_cls="you", style="", fixed="No agent: the ones you @ join it", model=None, effort=None, lv=None, mode=None, ws=None, branch=None, where=FEEDW, vis="Private", used="", n=0),
+    dict(bird="you", name="You", agent="You", at=None, letter="Y", av_cls="you", style="", fixed="No agent: the ones you @ join it", model=None, effort=None, lv=None, mode=None, ws=None, branch=None, where=FEEDW, vis="Private", used="", n=0),
 ]
 # Agents that start the same way every time (OpenClaw's, and a thread of your own) are presets as they are; Custom's
 # Agent menu has only the agents you set up per thread.
@@ -108,8 +109,8 @@ def full_mark(p):
 
 
 def sub(p, amber=True):
-    """What the preset sets besides its agent, short, in one line; full access in amber."""
-    bits = [p["fixed"]] if p.get("fixed") else []
+    """What the preset sets, its agent and machine first, short, in one line; full access in amber."""
+    bits = [p["fixed"]] if p.get("fixed") else [f'{E(p["agent"])} @ {E(p["at"])}']
     if p["model"]:
         bits.append(f'{p["model"]} {p["effort"].lower()}')
     if p["mode"]:
@@ -121,13 +122,13 @@ def sub(p, amber=True):
     return " · ".join(bits)
 
 
-def who(p):
-    return f'{E(p["agent"])} <span class="psb-at">@ {E(p["at"])}</span>' if p["at"] else E(p["agent"])
+def title(p):
+    return E(p.get("name") or p["bird"])
 
 
 def preset_btn(p, label=None, open_=False, menu_html="", note=""):
-    """The one preset button: its agent, and what else it sets underneath. It opens the saved presets."""
-    name = label or who(p)
+    """The one preset button: its name, and what it sets underneath. It opens the saved presets."""
+    name = label or title(p)
     note = f'<span class="psb-tag">{note}</span>' if note else ""
     return (f'<span class="pk psb-pk"><button class="psb{" is-open" if open_ else ""}" type="button" aria-haspopup="menu" aria-expanded="{str(open_).lower()}" style="{p["style"]}" title="{E(spec(p))}">'
             f'{av(p, "av av--sm")}<span class="psb-t"><span class="psb-nm">{name}{note}</span><span class="psb-sub">{sub(p)}</span></span>{I("down", "i caret")}</button>{menu_html}</span>')
@@ -152,7 +153,7 @@ def menu(sel="gannet", hover=None, phone=False):
         note = f'<span class="psl-off">{E(p["off"])}</span>' if p.get("off") else ""
         rows.append(
             f'<button class="fb-row psl{" is-on" if on else ""}{" is-off" if p.get("off") else ""}{" is-hover" if hover == i else ""}" type="button" role="menuitemradio">'
-            f'{av(p)}<span class="psl-t"><span class="psl-nm">{who(p)} {full_mark(p)}</span><span class="psl-spec">{E(sub(p, amber=False))}</span>{note}</span>'
+            f'{av(p)}<span class="psl-t"><span class="psl-nm">{title(p)} {full_mark(p)}</span><span class="psl-spec">{E(sub(p, amber=False))}</span>{note}</span>'
             f'<span class="psl-r">{acts if hover == i and acts else f"<span class=\"psl-at\">{p["used"]}</span>"}</span>'
             f'<span class="fb-on">{I("check") if on else ""}</span></button>'
         )
@@ -192,7 +193,7 @@ def custom_panel(p, changed=(), save=False, phone=False, agent_open=False):
         f'<span class="cs-face">{face}</span>{I("down", "i caret")}</button>{agent_menu() if agent_open and k == "agent" else ""}</div>' for k, label, face in rows)
     head = f'<div class="cs-head"><b>Custom</b><span class="muted">pick each setting</span></div>'
     box = f'<span class="cs-box{" is-on" if save else ""}">{I("check") if save else ""}</span>'
-    hint = "It goes in your presets when the thread starts" if save else "Keep these settings in your presets"
+    hint = f"It goes in your presets as {p['bird']} when the thread starts" if save else "Keep these settings in your presets"
     foot = f'<label class="cs-save">{box}<span class="cs-save-t"><b>Save as preset</b><span class="muted">{hint}</span></span></label>'
     cls = "fb-menu pk-menu cs-menu" + (" cs-menu--sheet" if phone else "")
     return f'<div class="{cls}" role="dialog" aria-label="Custom settings">{head}{body}{foot}</div>'
@@ -330,10 +331,10 @@ feed = FEED.replace(COMPOSE, compose_with(row(g)))
 feed = feed.replace("</head>", f"<style>{CSS}</style></head>", 1)
 open(os.path.join(T, "feed.html"), "w").write(feed)
 
-gmax = dict(g, effort="Max", lv=(5, 4), vis="platform cleanup")
+gmax = dict(g, bird="skua", effort="Max", lv=(5, 4), vis="platform cleanup")
 board = f"""
 <h1>Presets in the composer</h1>
-<p class="lede">Under the box, one button: the preset in use, with what it sets underneath. Clicking it opens the saved presets, last used first. Beside it, <b>Custom</b> opens each setting on its own row, as today's menus pick them, with a <b>Save as preset</b> box at the foot. A preset has no name of its own: it shows as its agent and what it sets. Agents that start the same way every time, like OpenClaw's Pato, are presets as they are; Custom's Agent menu has only Claude and Codex. The demo's own content throughout.</p>
+<p class="lede">Under the box, one button: the preset in use, with what it sets underneath. Clicking it opens the saved presets, last used first. Beside it, <b>Custom</b> opens each setting on its own row, as today's menus pick them, with a <b>Save as preset</b> box at the foot. Each saved preset is named after a bird; its agent and machine lead the line underneath. Agents that start the same way every time, like OpenClaw's Pato, are presets under their own names; Custom's Agent menu has only Claude and Codex. The demo's own content throughout.</p>
 
 <h2>Today</h2>
 <div class="frames"><div class="frame frame--desk"><p class="cap">Desktop, the feed</p>{COMPOSE}</div></div>
