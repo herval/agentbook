@@ -156,3 +156,66 @@ ${html}
 ${d.js ? `<script>${d.js}</script>` : ""}
 </body></html>`;
 }
+
+// An artifact's part (design/artifacts.md), put first in each HTML file of its as it's served, as the html widget's
+// is: it's the artifact's whole document, so only what an artifact can use.
+// - `agentbook.data`: what its live routine last returned, while it's open on its page (null until then), and
+//   `agentbook.on(fn)`, called with it once it's known and whenever it changes.
+// - `await agentbook.query(params)`: ask its live routine again, with params (ctx.params); the answer is its data.
+// - `agentbook.ask(text)`: fill its page's "Ask for a change" box, for you to send.
+// - `agentbook.open(url)`: a web page, in a new tab. A link clicked in it to anywhere but its own files opens the
+//   same way, and so does window.open.
+// The page takes a question or a link only right after a click, and answers only the artifact on its page as it is
+// (not an older version, or one opened alone in a tab).
+const ARTIFACT_BRIDGE_JS = `(() => {
+  const top = parent;
+  const post = (m) => top.postMessage({ agentbook: 1, ...m }, "*");
+  const own = location.pathname.split("/").slice(0, 4).join("/") + "/";
+  let data = null;
+  const fns = [];
+  const asked = new Map();
+  let q = 0;
+  const open = (url) => post({ type: "open", url: String(url ?? "") });
+  window.agentbook = Object.freeze({
+    get data() { return data; },
+    on(fn) { if (typeof fn !== "function") return; fns.push(fn); if (data !== null) fn(data); },
+    query: (params) => new Promise((resolve, reject) => {
+      const id = ++q;
+      const t = setTimeout(() => { asked.delete(id); reject(new Error("Nothing answered.")); }, 60000);
+      asked.set(id, { resolve, reject, t });
+      post({ type: "query", id, params: params && typeof params === "object" ? params : {} });
+    }),
+    ask: (text) => post({ type: "ask", text: String(text ?? "").slice(0, 4000) }),
+    open,
+  });
+  try { window.open = (url) => { open(url); return null; }; } catch {}
+  addEventListener("message", (e) => {
+    const m = e.data;
+    if (e.source !== top || !m || m.agentbook !== 1) return;
+    if (m.type === "answer") {
+      const a = asked.get(m.id);
+      asked.delete(m.id);
+      if (a) { clearTimeout(a.t); m.error ? a.reject(new Error(m.error)) : a.resolve(m.data); }
+      return;
+    }
+    if (m.type !== "data") return;
+    data = m.data ?? null;
+    for (const fn of fns) try { fn(data); } catch (err) { console.error(err); }
+  });
+  document.addEventListener("click", (e) => {
+    const a = e.target instanceof Element && e.target.closest("a[href]");
+    if (!a || e.defaultPrevented) return;
+    let u;
+    try { u = new URL(a.getAttribute("href"), location.href); } catch { return; }
+    if (!/^https?:$/.test(u.protocol) || (u.origin === location.origin && u.pathname.startsWith(own))) return;
+    e.preventDefault();
+    open(u.href);
+  });
+  post({ type: "ready" });
+})();`;
+// An artifact's HTML file with its part first: after <head> when it has one, else after <html> or its doctype.
+export function withArtifactBridge(html: string): string {
+  const tag = `<script>${ARTIFACT_BRIDGE_JS}</script>`;
+  const at = html.match(/<head(\s[^>]*)?>/i) || html.match(/<html(\s[^>]*)?>/i) || html.match(/<!doctype[^>]*>/i);
+  return at ? `${html.slice(0, at.index + at[0].length)}${tag}${html.slice(at.index + at[0].length)}` : `${tag}${html}`;
+}

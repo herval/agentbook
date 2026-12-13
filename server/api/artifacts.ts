@@ -24,6 +24,9 @@ import { PREVIEW_URL } from "../config.ts";
 import { blobs, commit, state } from "../core/state.ts";
 import { PREVIEW_HOST, fail, ok, readBody, route, str } from "../core/http.ts";
 import { viewerName } from "../core/refs.ts";
+import { takeInWeb } from "../artifact-web.ts";
+import { withArtifactBridge } from "../page-frame.ts";
+import type { WebPieces } from "../artifact-web.ts";
 import type { Viewer } from "../core/http.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { blobOk } from "./groups.ts";
@@ -40,6 +43,17 @@ export function filesAt(p: Page, v: number | null = null): ArtifactFiles | null 
   return state.page_versions.find((x) => x.page === p.id && x.v === v)?.snapshot.files || null;
 }
 const textOf = (sha: string): string | null => blobs.read(sha)?.toString("utf8") ?? null;
+// Web addresses whose pieces may come from this network anyway (as pictures may: AGENTBOOK_PICTURE_HOSTS).
+const WEB_HOSTS = new Set((process.env.AGENTBOOK_PICTURE_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
+// Its files with their web pieces taken in (../artifact-web.ts), kept as `owner`'s: those of the files that changed
+// since `before`. -> the files and what was and wasn't taken in, or an error when that leaves it too big.
+async function withWeb(files: ArtifactFiles, before: ArtifactFiles | null, owner: string, device?: string): Promise<WebPieces | { error: string }> {
+  const r = await takeInWeb(files, before, { put: (buf) => blobs.put(buf, owner, device), read: (sha) => blobs.read(sha) }, WEB_HOSTS);
+  if (artifactBytes(r.files) > ARTIFACT_BYTES) return { error: `That leaves it ${mb(artifactBytes(r.files))}, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.` };
+  return r;
+}
+// What a write says of its web pieces: how many it took in, and each it couldn't, with why.
+const webSaid = (w: WebPieces | null) => (w && (w.taken.length || w.missed.length) ? { web: { taken: w.taken.length, missed: w.missed } } : {});
 // A claude.ai artifact's link, as one an artifact was copied from, or null.
 const claudeLink = (v: unknown): string | null => {
   const s = String(v || "").trim().split(/[?#]/)[0];
@@ -51,7 +65,7 @@ const claudeLink = (v: unknown): string | null => {
 // Make an artifact, or change one its person (`o`) keeps. `b`: { artifact?, title?, emoji?, about?, summary?, files?,
 // edits? }. `files`: all of them, { [path]: { sha } }, each sha bytes this machine's person sent; `edits`: [{ file?,
 // find, replace }] to the files it has. Neither: only its title, emoji or description change.
-export function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Record<string, unknown>): Reply {
+export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Record<string, unknown>): Promise<Reply> {
   const by = { agent: me.agent, post: me.post };
   const id = b.artifact ? str(b.artifact, 60).trim() : null;
   const p = id ? state.pages[id] : null;
@@ -84,6 +98,17 @@ export function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Record<s
     }
     if (artifactBytes(files) > ARTIFACT_BYTES) return { error: `Nothing was saved: that leaves it ${mb(artifactBytes(files))}, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.`, status: 400 };
   }
+  // Its web pieces, taken in now: the frame has no network.
+  let web: WebPieces | null = null;
+  const v0 = p?.version;
+  if (files && files !== p?.files) {
+    const r = await withWeb(files, p?.files || null, o.id, D.id);
+    if ("error" in r) return { error: `Nothing was saved: ${r.error}`, status: 400 };
+    web = r;
+    files = r.files;
+    // Its page may have changed while the pieces came: a write to what it is now, not to what it was.
+    if (p && (state.pages[p.id]?.version !== v0 || state.pages[p.id]?.archived)) return { error: `Nothing was saved: "${p.title}" changed while its web pieces were fetched. Write it again.`, status: 409 };
+  }
   // Its files are its owner's too, so they stay if whoever wrote them goes (blobs.forget).
   for (const f of Object.values(files || {})) blobs.claim(f.sha, owner);
 
@@ -94,9 +119,10 @@ export function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Record<s
   const meta = { emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, about: b.about != null ? str(b.about, 600) : undefined, summary: b.summary ? str(b.summary, 200) : undefined };
   const answer = (pid: string, extra: Record<string, unknown>) => {
     const q = state.pages[pid];
-    return { id: pid, version: q.version, url: pageLink(pid), files: Object.keys(q.files || {}).length, bytes: artifactBytes(q.files), lines, ...extra };
+    return { id: pid, version: q.version, url: pageLink(pid), files: Object.keys(q.files || {}).length, bytes: artifactBytes(q.files), lines, ...webSaid(web), ...extra };
   };
   if (!p) {
+    if (id && state.pages[id]) return { error: `Nothing was saved: "${id}" was made while its web pieces were fetched. Write it again.`, status: 409 };
     const pid = pageId(id || title, (x) => !!state.pages[x]);
     const from = claudeLink(b.from);
     commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: meta.emoji || "🧩", about: meta.about || "", by, owner: o.id, contributors: [], widgets: [], summary: meta.summary || (from ? "Kept a copy of a claude.ai artifact" : "Made the artifact"), ...(from ? { from } : {}) });
@@ -204,8 +230,10 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", (req, res, { params }) => {
     res.writeHead(200, { ...common, "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": w.csp });
     return res.end(w.html);
   }
-  const buf = blobs.read(f.sha);
-  if (!buf) return fail(res, 404, `agentbook doesn't have ${path}'s bytes here.`);
+  const kept = blobs.read(f.sha);
+  if (!kept) return fail(res, 404, `agentbook doesn't have ${path}'s bytes here.`);
+  // An HTML file of its talks to its page (agentbook.data, query, ask, open), as an html widget does.
+  const buf = /^text\/html/.test(f.type) ? Buffer.from(withArtifactBridge(kept.toString("utf8")), "utf8") : kept;
   res.writeHead(200, { ...common, "content-type": f.type, "content-length": buf.length, "cache-control": "private, max-age=600", "content-security-policy": artifactCsp(base) });
   res.end(buf);
 });
@@ -338,7 +366,7 @@ export function zipOf(entries: [string, Buffer][]): Buffer {
 
 // One made by hand: a file or a folder uploaded from the page ({ title, emoji?, about?, files: { path: base64 } }),
 // or (with :id) new files for one its person keeps, as a version. Its files go as blobs, its person's.
-async function filesUploaded(req, res): Promise<ArtifactFiles | null> {
+async function filesUploaded(req, res, before: ArtifactFiles | null = null): Promise<WebPieces | null> {
   const b = await readBody<{ files?: Record<string, unknown> }>(req);
   (req as { body?: unknown }).body = b;
   if (!b.files || typeof b.files !== "object") return void fail(res, 400, "Send its files: { files: { \"index.html\": <base64> } }.");
@@ -355,27 +383,72 @@ async function filesUploaded(req, res): Promise<ArtifactFiles | null> {
   }
   const r = filesFrom(named, (sha) => blobs.size(sha));
   if ("error" in r) return void fail(res, 400, r.error);
-  return r.files;
+  const w = await withWeb(r.files, before, req.user.id);
+  if ("error" in w) return void fail(res, 400, w.error);
+  return w;
 }
 route("POST", "/api/pages/artifact", async (req, res) => {
-  const files = await filesUploaded(req, res);
-  if (!files) return;
+  const w = await filesUploaded(req, res);
+  if (!w) return;
+  const files = w.files;
   const b = (req as { body?: { title?: unknown; emoji?: unknown; about?: unknown } }).body || {};
   const index = textOf(files[ARTIFACT_INDEX].sha) || "";
   const title = str(b.title, 120).trim() || (index.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] || "").trim() || "Untitled artifact";
   const pid = pageId(title, (x) => !!state.pages[x]);
   commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: b.emoji ? str(b.emoji, 16).trim() : "🧩", about: str(b.about, 600), by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], summary: "Uploaded it", hand: true });
-  ok(res, { id: pid, version: state.pages[pid].version });
+  ok(res, { id: pid, version: state.pages[pid].version, ...webSaid(w) });
 });
 route("POST", "/api/pages/:id/files", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id, "edit");
   if (!p) return;
   if (!isArtifact(p)) return fail(res, 400, "It isn't an artifact.");
   if (p.archived) return fail(res, 400, "It's archived.");
-  const files = await filesUploaded(req, res);
-  if (!files) return;
+  const w = await filesUploaded(req, res, p.files || null);
+  if (!w) return;
+  const files = w.files;
   for (const f of Object.values(files)) blobs.claim(f.sha, pageOwner(p));
   const before = p.version;
   commit({ t: "page.write", pid: p.id, by: { user: viewerName(req) }, hand: true, files, summary: "Uploaded new files" });
-  ok(res, { version: state.pages[p.id].version, changed: state.pages[p.id].version !== before });
+  ok(res, { version: state.pages[p.id].version, changed: state.pages[p.id].version !== before, ...webSaid(w) });
+});
+
+// Source, by hand: a text file of its changed, added or removed by its owner or a contributor ({ base, path, text }
+// or { base, path, remove: true }), as a version. `base`: the version they opened, so a change made since (an agent's,
+// say) isn't written over: it's refused, saying which version it's at now.
+route("POST", "/api/pages/:id/source", async (req, res, { params }) => {
+  const p = pageOr404(req, res, params.id, "edit");
+  if (!p) return;
+  if (!isArtifact(p)) return fail(res, 400, "It isn't an artifact.");
+  if (p.archived) return fail(res, 400, "It's archived.");
+  const b = await readBody<{ base?: unknown; path?: unknown; text?: unknown; remove?: unknown }>(req);
+  const v0 = p.version;
+  if (Number(b.base) !== v0) return fail(res, 409, `It's at v${v0} now, changed since you opened it. Open it again to change it.`);
+  const path = artifactPath(b.path);
+  if (!path) return fail(res, 400, "That can't be a file's path in an artifact: relative, with no \"..\", hidden files or odd characters.");
+  const files = { ...(p.files || {}) };
+  const was = files[path];
+  let summary: string;
+  if (b.remove) {
+    if (!was) return fail(res, 404, `It has no file "${path}".`);
+    if (path === ARTIFACT_INDEX) return fail(res, 400, `An artifact needs its ${ARTIFACT_INDEX}.`);
+    delete files[path];
+    summary = `Removed ${path} by hand`;
+  } else {
+    if (typeof b.text !== "string") return fail(res, 400, "Send the file's text.");
+    const type = fileType(path);
+    if (!isText(type)) return fail(res, 400, `${path} isn't a text file: only text is changed here. Upload has the rest.`);
+    if (was && !isText(was.type)) return fail(res, 400, `${path} isn't text.`);
+    if (!was && Object.keys(files).length >= ARTIFACT_FILES) return fail(res, 400, `An artifact holds up to ${ARTIFACT_FILES} files.`);
+    const buf = Buffer.from(b.text, "utf8");
+    files[path] = { sha: blobs.put(buf, req.user.id), size: buf.length, type };
+    if (artifactBytes(files) > ARTIFACT_BYTES) return fail(res, 400, `That leaves it ${mb(artifactBytes(files))}, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.`);
+    summary = was ? `Changed ${path} by hand` : `Added ${path} by hand`;
+  }
+  const w = await withWeb(files, p.files || null, req.user.id);
+  if ("error" in w) return fail(res, 400, w.error);
+  if (state.pages[p.id]?.version !== v0 || state.pages[p.id]?.archived) return fail(res, 409, `It's at v${state.pages[p.id]?.version} now, changed while it was saved. Open it again to change it.`);
+  for (const f of Object.values(w.files)) blobs.claim(f.sha, pageOwner(p));
+  const before = p.version;
+  commit({ t: "page.write", pid: p.id, by: { user: viewerName(req) }, hand: true, files: w.files, summary });
+  ok(res, { version: state.pages[p.id].version, changed: state.pages[p.id].version !== before, ...webSaid(w) });
 });

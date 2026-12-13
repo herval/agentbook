@@ -12,6 +12,10 @@ import type { ArtifactFile, ArtifactFiles } from "./types.ts";
 export const ARTIFACT_BYTES = 8 * 1024 * 1024; // all of its files together
 export const ARTIFACT_FILES = 64;
 export const ARTIFACT_INDEX = "index.html";
+// What its live routine keeps (design/artifacts.md): the data its frame gets as agentbook.data, in a routine's
+// `keeps` and its run's `widgets` as if it were a widget of this id. Up to ARTIFACT_DATA_MAX of JSON.
+export const ARTIFACT_DATA = "artifact";
+export const ARTIFACT_DATA_MAX = 1024 * 1024;
 const PATH_MAX = 200;
 const EDITS_MAX = 50;
 

@@ -63,7 +63,8 @@ export async function filesAt(disk: Disk, where: string): Promise<{ files: Recor
 
 export default tool({
   name: "ab_artifact_write",
-  description: `Make or change an artifact: a page that's an HTML document of your own (an interactive explainer, a small app, a visualization, a game), with the files it loads by a relative path (app.js, style.css, data.json, pictures). agentbook shows it in a frame of its own, sandboxed and with no network: its scripts run, but it loads and fetches only its own files, so put libraries and data in its files rather than linking a CDN. Like any page, it's private until the person shares it, and every write is a version they can see and restore.
+  description: `Make or change an artifact: a page that's an HTML document of your own (an interactive explainer, a small app, a visualization, a game), with the files it loads by a relative path (app.js, style.css, data.json, pictures). agentbook shows it in a frame of its own, sandboxed and with no network: its scripts run, but it loads and fetches only its own files. A <script src>, stylesheet, font or picture it links on the web (a CDN, Google Fonts) is taken in when it's written: fetched once and kept as one of its files, which the answer names if it couldn't. A module's import from a URL isn't, so put those in its files. Like any page, it's private until the person shares it, and every write is a version they can see and restore.
+- In it, window.agentbook: agentbook.open(url) opens a web page in a new tab (a link to the web already does), agentbook.ask(text) fills the person's "Ask for a change" box, and agentbook.data, agentbook.on(fn) and await agentbook.query(params) are what its live routine returns: ab_routine_write with page (its id) and schedule "live 30s", code that returns { data }. That's how it shows live numbers without a network of its own.
 - To make one: a title, and path (an HTML file, or the folder with its index.html and the files it loads; up to ${ARTIFACT_FILES} files and ${mb(ARTIFACT_BYTES)}) or html (one self-contained document).
 - To change one: artifact (its id), and path or html (all of its files: the ones you leave out are gone), or edits: [{ file?, find, replace }] (index.html unless file says; each find there exactly once), for a small change. title, emoji and about change on their own too.
 - ab_page_read reads one: its files, and one file's text. A page of widgets is ab_page_write; numbers from a system, ab_dashboard_write.`,
@@ -109,8 +110,10 @@ export default tool({
     const r = await call("POST", "/artifacts", body, { timeout: 120000 });
     const lines = (r.lines || []).filter((l) => l.add || l.del).map((l) => `${l.path} +${l.add} −${l.del}`);
     const what = `${r.files} file${r.files === 1 ? "" : "s"}, ${mb(r.bytes || 0)}${lines.length ? `; ${lines.join(", ")}` : ""}`;
+    const missed: { url: string; why: string }[] = r.web?.missed || [];
+    const web = `${r.web?.taken ? `\nTook in ${r.web.taken} piece${r.web.taken === 1 ? "" : "s"} from the web, as its own files.` : ""}${missed.length ? `\nCouldn't take in ${missed.length === 1 ? "a piece" : `${missed.length} pieces`} from the web, so ${missed.length === 1 ? "it doesn't" : "they don't"} load in its frame: ${missed.slice(0, 6).map((m) => `${m.url} (${m.why})`).join("; ")}${missed.length > 6 ? `, and ${missed.length - 6} more` : ""}. Put ${missed.length === 1 ? "it" : "them"} in its files instead.` : ""}`;
     const left = skipped.length ? `\nLeft out (hidden, or a name an artifact can't have): ${skipped.slice(0, 10).join(", ")}${skipped.length > 10 ? `, and ${skipped.length - 10} more` : ""}.` : "";
-    if (r.created) return text(`Made the artifact "${r.id}" (v1, ${what}): ${r.url}\nIt's private until the person shares it. Change it with artifact: "${r.id}" (edits for a small change).${left}`);
-    return text(`${r.changed ? `Saved v${r.version} of "${r.id}" (${what})` : `Nothing changed on "${r.id}", so no new version (it's still v${r.version})`}: ${r.url}${left}`);
+    if (r.created) return text(`Made the artifact "${r.id}" (v1, ${what}): ${r.url}\nIt's private until the person shares it. Change it with artifact: "${r.id}" (edits for a small change).${left}${web}`);
+    return text(`${r.changed ? `Saved v${r.version} of "${r.id}" (${what})` : `Nothing changed on "${r.id}", so no new version (it's still v${r.version})`}: ${r.url}${left}${web}`);
   },
 });

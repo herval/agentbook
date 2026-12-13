@@ -3,7 +3,8 @@
 // its scripts and loads its own files, and nothing else (no network, no storage, no cookies); a new version an agent
 // writes shows in the frame open on it. Its Source tab lists its files and shows each as text; Versions opens what a
 // version did to each file as a diff; Pages has an Artifacts filter and draws it as a window; the feed's card says
-// which files changed. On a phone it isn't wider than the screen.
+// which files changed. Its bridge: agentbook.data and agentbook.query from its live routine, a click that asks filling
+// the Ask box, a link opening a tab. Source edited by hand and saved. On a phone it isn't wider than the screen.
 // Run: node test/artifact-ui.ts   (needs Chrome: CHROME=<path> if it isn't where Chrome usually is)
 
 import fs from "node:fs";
@@ -12,6 +13,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
+import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
 const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : ["google-chrome", "chromium", "chromium-browser"].map((p) => spawnSync("which", [p], { encoding: "utf8" }).stdout.trim()).find(Boolean));
@@ -128,8 +130,15 @@ async function connectChrome() {
         const { result } = await cdp("Page.captureScreenshot", { format: "png" });
         if (result?.data) fs.writeFileSync(path.join(SHOT_DIR, `${name}.png`), Buffer.from(result.data, "base64"));
       };
-      return { js, go, shot };
+      // A click where a person would click, which counts as theirs (a frame's ask or link needs one).
+      const click = async (x: number, y: number) => {
+        await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+        await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+      };
+      const type = (text: string) => cdp("Input.insertText", { text });
+      return { js, go, shot, click, type };
     },
+    targets: async () => ((await send("Target.getTargets")).result?.targetInfos || []).map((t: { url: string }) => t.url),
   };
 }
 
@@ -190,6 +199,47 @@ try {
   await tab.go("#/");
   const card = await until(() => tab.js("(() => { const c = [...document.querySelectorAll('.pg-post')].find((x) => x.textContent.includes('Demo')); return c && c.querySelector('.art-peek') ? { text: c.textContent, undo: !!c.querySelector('.art-peek button') } : null })()"));
   check(/updated an artifact/.test(card?.text || "") && /index\.html/.test(card?.text || "") && card?.undo, "its feed card says which file changed, with Undo", JSON.stringify(card));
+
+  // ---------- its bridge: a live routine's data, a query, a question for its agents, a link ----------
+  const LIVE = `<!doctype html><html><head><title>Live one</title></head><body style="margin:0">
+<button id="ask" style="position:fixed;left:0;top:0;width:220px;height:80px">Ask</button>
+<a href="https://example.com/from-artifact" style="position:fixed;left:0;top:100px;width:220px;height:40px;display:block">out</a>
+<script>
+const out = { data: null, answer: null, error: null };
+agentbook.on((d) => (out.data = d));
+agentbook.query({ q: "hi" }).then((a) => (out.answer = a), (e) => (out.error = e.message));
+document.getElementById("ask").onclick = () => agentbook.ask("Make it blue");
+setInterval(() => parent.postMessage({ artifactTest: out }, "*"), 150);
+</script></body></html>`;
+  const live = await req("POST", "/api/procs/box-1/artifacts", { body: { title: "Live one", files: { "index.html": b64(LIVE) } } });
+  const lr = await req("POST", "/api/procs/box-1/pages/live-one/routines", { body: { name: "Its data", schedule: "live 10s", code: "export default async (ctx) => ({ data: { n: 7, q: ctx.params.q || null } })" } });
+  const okq = (await stateOf((p: string) => req("GET", p, { cookie }))).questions.find((x) => x.routine?.rid === lr.id && !x.answered);
+  await req("POST", `/api/questions/${okq?.id}/answer`, { cookie, body: { value: "Turn it on" } });
+  check(live.status === 200 && lr.status === 200 && !!okq, "an artifact with a live routine, OK'd", JSON.stringify([live, lr]));
+  await tab.go("#/pages/live-one");
+  const bridged = await until(() => tab.js("window.__art && window.__art.data && window.__art.answer ? window.__art : null"));
+  check(bridged?.data?.n === 7 && bridged.answer?.q === "hi" && !bridged.error, "in its frame, agentbook.data is what its live routine returned, and agentbook.query asks it with params", JSON.stringify(bridged));
+  const rect = await tab.js("(() => { const r = document.querySelector('iframe.art-frame').getBoundingClientRect(); return { x: r.left, y: r.top }; })()");
+  await tab.click(rect.x + 60, rect.y + 30);
+  const asked = await until(() => tab.js(`(() => { const b = document.querySelector('[data-draft="page:live-one"]'); const t = b ? (b.value ?? b.textContent) : ""; return t.includes("Make it blue") ? t : null })()`));
+  check(!!asked, "a click in it that asks fills its page's Ask for a change box, for the person to send", String(asked));
+  const before = await chromeApi.targets();
+  await tab.click(rect.x + 60, rect.y + 120);
+  const opened = await until(async () => (await chromeApi.targets()).find((u: string) => u.startsWith("https://example.com/from-artifact") && !before.includes(u)) || null, 8000);
+  check(!!opened, "a link in it to the web opens in a tab of its own", JSON.stringify(await chromeApi.targets()));
+
+  // ---------- Source, by hand ----------
+  await tab.go("#/pages/live-one/source");
+  await until(() => tab.js("document.querySelector('.art-edit-btn') ? true : null"));
+  await tab.js("document.querySelector('.art-edit-btn').click()");
+  await until(() => tab.js("document.querySelector('textarea.art-edit') ? true : null"));
+  await tab.js("(() => { const t = document.querySelector('textarea.art-edit'); t.focus(); t.select(); })()");
+  await tab.type("<!doctype html><h1>Changed by hand</h1>");
+  await tab.shot("artifact-edit");
+  await tab.js("[...document.querySelectorAll('.art-edit-acts button')].find((b) => b.textContent === 'Save').click()");
+  const savedText = await until(() => tab.js("(() => { const c = document.querySelector('.art-code')?.textContent || ''; return c.includes('Changed by hand') && !document.querySelector('textarea.art-edit') ? c : null })()"));
+  const hist = (await req("GET", "/api/pages/live-one", { cookie })).history || [];
+  check(!!savedText && hist[0]?.summary === "Changed index.html by hand" && hist[0]?.hand === true, "Source edits a file for its keepers, and Save makes it a version", JSON.stringify(hist[0]));
 
   // ---------- a phone ----------
   const phone = await chromeApi.openTab(cookie, 390, 844);

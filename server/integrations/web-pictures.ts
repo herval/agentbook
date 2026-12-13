@@ -64,20 +64,32 @@ export interface Picture {
   type: string;
   buf: Buffer;
 }
+// What a GET takes: a picture (`PICTURE`), or a file an artifact loads (fetchWebFile).
+interface Want {
+  accept: string;
+  max: number;
+  what: string; // "picture", "file": for what it says
+  why: (type: string) => string | null; // a type it won't take, and why
+}
+const PICTURE: Want = { accept: "image/*", max: MAX, what: "picture", why: (t) => (/^image\/[\w.+-]+$/.test(t) ? null : `That's not a picture`) };
+
 // GET a picture: { type, buf }. Throws, saying why, for anything else.
-function download(url: string, hosts: Set<string>, hops = 0): Promise<Picture> {
+function download(url: string, hosts: Set<string>, hops = 0, want: Want = PICTURE): Promise<Picture & { url: string }> {
   let u: URL;
   try {
     u = new URL(url);
   } catch {
     return Promise.reject(failure(400, "That isn't a web address."));
   }
-  if (!/^https?:$/.test(u.protocol) || u.username || u.password) return Promise.reject(failure(400, "Only a picture on the web, at an http or https address."));
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password) return Promise.reject(failure(400, `Only a ${want.what} on the web, at an http or https address.`));
   const host = u.hostname.replace(/^\[|\]$/g, "");
   const trusted = hosts.has(u.host) || hosts.has(u.hostname);
   if (net.isIP(host) && !isPublic(host) && !trusted) return Promise.reject(failure(403, `${host} isn't on the public internet.`));
+  const size = mbOf(want.max);
   return new Promise((resolve, reject) => {
-    const req = (u.protocol === "https:" ? https : http).get(u, { ...(trusted ? {} : { lookup }), agent: false, headers: { "user-agent": "agentbook", accept: "image/*" } }, (res) => {
+    // A browser's name for itself: a font service answers a browser it knows with the fonts it reads (woff2).
+    const ua = want === PICTURE ? "agentbook" : "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 agentbook";
+    const req = (u.protocol === "https:" ? https : http).get(u, { ...(trusted ? {} : { lookup }), agent: false, headers: { "user-agent": ua, accept: want.accept } }, (res) => {
       const done = (e: Error) => {
         res.destroy();
         reject(e);
@@ -91,22 +103,23 @@ function download(url: string, hosts: Set<string>, hops = 0): Promise<Picture> {
         } catch {
           return reject(failure(502, `${u.host} sent it on to something that isn't an address.`));
         }
-        return download(next, hosts, hops + 1).then(resolve, reject);
+        return download(next, hosts, hops + 1, want).then(resolve, reject);
       }
       if (res.statusCode !== 200) return done(failure(res.statusCode === 404 || res.statusCode === 410 ? 404 : 502, `${u.host} answered ${res.statusCode}.`));
       const said = String(res.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
-      if (!/^image\/[\w.+-]+$/.test(said)) return done(failure(415, `That's not a picture: ${u.host} says it's ${said || "something unnamed"}.`));
-      if (Number(res.headers["content-length"]) > MAX) return done(failure(413, "That picture is over 10 MB."));
+      const no = want.why(said);
+      if (no) return done(failure(415, `${no}: ${u.host} says it's ${said || "something unnamed"}.`));
+      if (Number(res.headers["content-length"]) > want.max) return done(failure(413, `That ${want.what} is over ${size}.`));
       const chunks: Buffer[] = [];
-      let size = 0;
+      let got = 0;
       res.on("data", (c: Buffer) => {
-        size += c.length;
-        if (size > MAX) done(failure(413, "That picture is over 10 MB."));
+        got += c.length;
+        if (got > want.max) done(failure(413, `That ${want.what} is over ${size}.`));
         else chunks.push(c);
       });
       res.on("end", () => {
         const buf = Buffer.concat(chunks);
-        resolve({ type: imageType(buf) || said, buf });
+        resolve({ type: (want === PICTURE && imageType(buf)) || said, buf, url: u.href });
       });
       res.on("error", reject);
     });
@@ -114,6 +127,15 @@ function download(url: string, hosts: Set<string>, hops = 0): Promise<Picture> {
     req.on("close", () => clearTimeout(timer));
     req.on("error", (e: RequestError) => reject(e.status ? e : e.code === "ENOTPUBLIC" ? failure(403, e.message) : failure(502, `Couldn't reach ${u.host}: ${e.message}`)));
   });
+}
+
+const mbOf = (n: number) => (n >= 1048576 ? `${Math.round(n / 1048576)} MB` : `${Math.round(n / 1024)} KB`);
+
+// GET a file an artifact loads from the web (server/artifact-web.ts): a script, a stylesheet, a font, a picture, of
+// up to `max` bytes. From the public internet only, as a picture is; never a web page (a site's "not found" page,
+// say). -> { type, buf, url (where it ended up) }.
+export function fetchWebFile(url: string, hosts: Set<string>, max: number): Promise<Picture & { url: string }> {
+  return download(url, hosts, 0, { accept: "*/*", max, what: "file", why: (t) => (/^(text\/html|application\/xhtml\+xml)$/.test(t) ? "That's a web page, not a file it loads" : null) });
 }
 
 // GET a web page's head, for its link card (unfurl.ts): { url (where it ended up), html (its first 512 KB) }. From

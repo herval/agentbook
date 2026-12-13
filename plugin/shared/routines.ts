@@ -24,6 +24,7 @@
 // CLI's (plugin/cli/routines.ts): a routine's code never runs on the server. An agent run is a session a machine
 // starts, the way the composer starts one.
 
+import { ARTIFACT_DATA } from "./artifacts.ts";
 import { nextCron } from "./cron.ts";
 import type { By, Iso, PageChange, Routine, RoutineCode, RoutineLink, RoutineReach, RoutineRun, RoutineSchedule, RoutineTest, RoutineWatch, SignedRoutineOk, State, WatchPart } from "./types.ts";
 import { sameWatch, unsureFrom, watchFrom, watchText } from "./watch.ts";
@@ -707,14 +708,16 @@ export function checkRun(raw: unknown, { page, keeps, checkWrite }: { page?: str
   const ms = Number(result.ms) || 0;
   if (!result.ok) return { ok: false, ms, error: str(result.error || "It didn't run.", 2000), log: result.log || "" };
   const out: RunResult["out"] = result.out && typeof result.out === "object" ? result.out : {};
-  const list: unknown[] | null = Array.isArray(out.widgets) ? out.widgets : null;
+  // An artifact's live routine returns { data }: its frame's agentbook.data (ARTIFACT_DATA in shared/artifacts.ts).
+  const forArtifact = keeps?.length === 1 && keeps[0] === ARTIFACT_DATA;
+  const list: unknown[] | null = Array.isArray(out.widgets) ? out.widgets : forArtifact && "data" in out ? [{ id: ARTIFACT_DATA, data: (out as { data?: unknown }).data ?? null }] : null;
   const fail = (error: string): CheckedRun => ({ ok: false, ms, error, log: result.log || "" });
   if (!page) {
     if (list?.length) return fail("It returned widgets, but it isn't for a page. It should return { summary, notable?, ask? }.");
     if (JSON.stringify(result.memo || {}).length > MEMO_MAX) return fail("Its memo is over 64 KB.");
     return { ok: true, ms, log: result.log || "", widgets: [], changes: [], summary: str(out.summary, 200), notable: str(out.notable, 200), ask: str(out.ask, 500), memo: result.memo };
   }
-  if (!list) return fail('It returned no widgets. It should return { widgets: [{ id, data }], summary? }.');
+  if (!list) return fail(forArtifact ? "It returned no data. An artifact's routine returns { data }, what its frame gets as agentbook.data." : 'It returned no widgets. It should return { widgets: [{ id, data }], summary? }.');
   const kept = new Set(keeps || []);
   const strays = list.map((w) => String((w as { id?: unknown } | null)?.id ?? "")).filter((id) => !kept.has(id));
   if (strays.length) return fail(`It wrote ${strays.map((s) => `"${s}"`).join(", ")}, which it doesn't keep. It keeps ${[...kept].join(", ")}.`);

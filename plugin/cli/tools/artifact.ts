@@ -37,7 +37,7 @@ export default tool({
     // Kept as an artifact of theirs (design/artifacts.md): a page, with its link back to claude.ai.
     if (args.keep) {
       const r = await call("POST", "/artifacts", { title, from: url, files: { "index.html": Buffer.from(page.html).toString("base64") } }, { timeout: 60000 });
-      return text(`Kept it as the artifact "${r.id}": ${r.url}\nIt's private until the person shares it, and a copy made just now (a later change on claude.ai won't reach it): ab_artifact_write changes it.${page.notes.length ? `\n${page.notes.join("\n")}` : ""}`);
+      return text(`Kept it as the artifact "${r.id}": ${r.url}\nIt's private until the person shares it, and a copy made just now (a later change on claude.ai won't reach it): ab_artifact_write changes it.${r.web?.missed?.length ? `\nCouldn't take in ${r.web.missed.length} piece${r.web.missed.length === 1 ? "" : "s"} it loads from the web, so ${r.web.missed.length === 1 ? "it doesn't" : "they don't"} load in its frame: ${r.web.missed.slice(0, 4).map((m: { url: string; why: string }) => `${m.url} (${m.why})`).join("; ")}.` : ""}${page.notes.length ? `\n${page.notes.join("\n")}` : ""}`);
     }
     await call("POST", "/files", { name: `${title.replace(/[^\w.\- ]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "artifact"}.html`, title, artifact: url, content_base64: Buffer.from(page.html).toString("base64") }, { timeout: 60000 });
     return text(`It shows on your thread now, as a copy made just now (a later change on claude.ai won't reach it).${page.notes.length ? `\n${page.notes.join("\n")}` : ""}`);

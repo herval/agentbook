@@ -4,6 +4,7 @@ import { agentPublic, postPublic } from "../policy.ts";
 import { createRoutines } from "../routines.ts";
 import { writeChanges } from "../../plugin/shared/pages.ts";
 import { mentionNote } from "../../plugin/shared/mentions.ts";
+import { ARTIFACT_DATA, ARTIFACT_DATA_MAX } from "../../plugin/shared/artifacts.ts";
 import { allRoutines, applyRoutine, diffText, everyText, watcherMemo, lineDiff, linkedTo, nextAt, reachAdded, reachFrom, reachText, routineDetail, routineId, routineInput, routineLinks, routineSummary, routinesOfPage, runChanges, runsPerDay, scheduleText, soundsLikeWrite, unwatched, versionOf, waiting } from "../../plugin/shared/routines.ts";
 import { threadKey } from "../../plugin/shared/routine-threads.ts";
 import { machineName, uuidv7 } from "../../plugin/shared/ids.ts";
@@ -87,12 +88,20 @@ export function watching(r: Routine) {
 function routineCheck(pid: string, out) {
   const p = state.pages[pid];
   if (!p) throw new Error("Its page is gone.");
+  // An artifact's live routine: its frame's data, which goes to the screen and is never a version.
+  if (p.kind === "artifact") {
+    const w = (out.widgets || [])[0] as { id?: unknown; data?: unknown } | undefined;
+    if (out.widgets?.length !== 1 || w?.id !== ARTIFACT_DATA) throw new Error("An artifact's routine returns { data }: what its frame gets as agentbook.data.");
+    if (JSON.stringify(w.data ?? null).length > ARTIFACT_DATA_MAX) throw new Error("Its data is over 1 MB.");
+    return { widgets: [{ id: ARTIFACT_DATA, data: w.data ?? null }], changes: [] };
+  }
   const w = pageWrite(p, { widgets: out.widgets });
   return { widgets: w.widgets, changes: writeChanges(p, { widgets: w.widgets }) };
 }
 // A run's widgets, written: a quiet version unless it said something was notable. The new version, or null.
 function routineWrite(r: Routine, x) {
   const p = state.pages[r.page];
+  if (p?.kind === "artifact") return null;
   const before = p.version;
   commit({ t: "page.write", pid: p.id, by: { routine: r.id, agent: r.agent }, widgets: x.widgets, summary: x.summary || undefined, quiet: !x.notable, ...(x.notable ? { notable: x.notable } : {}) });
   return p.version !== before ? p.version : null;
@@ -792,7 +801,14 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
   if (p && !pageKeptBy(p, o)) return { error: `Only the people who keep "${p.title}" (${pageOwnerName(p) ? `@${pageOwnerName(p)}` : "its owner"} and its contributors) give it routines, and your person isn't one of them.`, status: 403 };
   if (p?.archived) return { error: `"${p.title}" is archived.`, status: 400 };
   if (p?.kind === "dashboard") return { error: `"${p.title}" is a dashboard: its panels run their own queries whenever someone looks, so it needs no routine. ab_dashboard_write gives a panel its query.`, status: 400 };
-  if (p?.kind === "artifact") return { error: `"${p.title}" is an artifact: it has no widgets for a routine to keep. An agent routine can still change it with ab_artifact_write.`, status: 400 };
+  // An artifact's routine is a live one (design/artifacts.md): code that runs while it's open and gives its frame data.
+  if (p?.kind === "artifact") {
+    const was = b.routine ? state.routines[str(b.routine, 60)] : null;
+    const live = b.schedule != null ? /^\s*live\b/i.test(String(b.schedule)) || (b.schedule as { kind?: string })?.kind === "live" : was?.schedule?.kind === "live";
+    if ((b.kind && b.kind !== "code") || (was && was.kind !== "code") || (!b.remove && !b.restore && !live)) return { error: `"${p.title}" is an artifact: a routine for it is a live one, code with schedule "live 30s" that runs while it's open and returns { data }, which its frame gets as agentbook.data (and agentbook.query(params) asks it again, with ctx.params). To change the artifact on a schedule, an agent routine on your thread can call ab_artifact_write.`, status: 400 };
+    if (b.keeps != null && !(Array.isArray(b.keeps) && b.keeps.length === 1 && b.keeps[0] === ARTIFACT_DATA)) return { error: `An artifact's routine keeps its data, not widgets: leave keeps out.`, status: 400 };
+    b = { ...b, keeps: [ARTIFACT_DATA] };
+  }
   const name = str(b.name, 80).trim().toLowerCase();
   const threadAsked = b.thread === "this" ? post : b.thread ? str(b.thread, 300) : null;
   if (threadAsked && (!postRef(threadAsked) || ownerOf(postRef(threadAsked).D)?.id !== o.id)) return { error: `No thread "${b.thread}". Use thread: "this" for your own.`, status: 404 };

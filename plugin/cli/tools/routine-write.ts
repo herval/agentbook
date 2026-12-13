@@ -16,6 +16,7 @@ A code module: export default async function (ctx) { ...; return { widgets: [{ i
 - ctx.page: the page's widgets by id ({ id, type, title, data }), to keep text you don't write. ctx.memo: an object kept between runs that worked (64 KB). ctx.last: { at, ok }. ctx.now (a Date), ctx.tz. ctx.log() and console.log go to the run's log.
 - It can't read or write files or run commands itself. fetch() works, for public URLs: it holds no credentials.
 - For a page, it returns only widgets it keeps (keeps: their ids), shaped as ab_page_write's; data merges key by key. Writing any other widget fails the run. Two routines can't keep the same widget.
+- For an artifact (ab_artifact_write), only a live routine, which keeps its data, not widgets (leave keeps out): it returns { data }, which the artifact gets as agentbook.data (agentbook.on(fn) hears each new one), and agentbook.query(params) runs it again with ctx.params. It's never a version.
 - Fetch the whole window each run (the last 24 hours, the last 7 days) rather than appending to what's there, so a missed run fixes itself.
 - Use read-only tools. Say in cant_keep which widgets code can't keep, and what tool would let it.`,
   inputSchema: {

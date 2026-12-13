@@ -1,12 +1,15 @@
 #!/usr/bin/env node
-// Artifacts, phase 1 (design/artifacts.md): a page whose body is an HTML document of its own, with the files it
+// Artifacts, phases 1 to 3 (design/artifacts.md): a page whose body is an HTML document of its own, with the files it
 // loads. An agent writes one from a folder where it works (ab_artifact_write), changes it with edits, and reads it a
 // file at a time (ab_page_read); every write that changes something is a version, which restores. Page tools, panels,
 // routines and hand edits can't put widgets on one. It's seen as any page is (plugin/shared/visibility.ts): its
 // owner and contributors, and its owner's contacts once it's public. Its files are served under a token, in a frame
 // that belongs to no site and has no network but its own files, and only while the token's person still sees it.
+// On the page, its Source, diffs, Download and uploads by hand; and its web pieces taken in as it's written (from a CDN
+// here, allowed as a picture server is), its bridge in what's served, Source edited by hand, and a live routine.
 // Run: node test/artifact-pages.ts
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -135,8 +138,22 @@ fs.writeFileSync(path.join(demo, "node_modules", "lib", "x.js"), "x");
   check(/isn't an HTML file/.test((await filesAt(localDisk, path.join(demo, "app.js")) as { error: string }).error || "") && /Nothing at/.test((await filesAt(localDisk, path.join(demo, "nope")) as { error: string }).error || ""), "a file that isn't HTML, or nothing, is refused");
 }
 
+// ---------- a CDN, on this machine: pieces an artifact links on the web ----------
+const LIB = "window.LIB = 42;";
+const cdn = http.createServer((q, res) => {
+  const u = new globalThis.URL(q.url || "/", "http://x");
+  const send = (type: string, body: string | Buffer) => res.writeHead(200, { "content-type": type }).end(body);
+  if (u.pathname === "/css2") return send("text/css; charset=utf-8", `@font-face { font-family: Inter; src: url(http://${q.headers.host}/font.woff2) format("woff2"); }`);
+  if (u.pathname === "/font.woff2") return send("font/woff2", Buffer.alloc(300, 7));
+  if (u.pathname === "/lib.js") return send("application/javascript", LIB);
+  if (u.pathname === "/dot.png") return send("image/png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+  res.writeHead(404).end("no");
+});
+await new Promise<void>((r) => cdn.listen(0, "127.0.0.1", r));
+const CDN = `127.0.0.1:${(cdn.address() as { port: number }).port}`;
+
 // ---------- the server ----------
-const env: Record<string, string | undefined> = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.ts"), AGENTBOOK_CLAUDE_ROUTINES: "0" };
+const env: Record<string, string | undefined> = { AGENTBOOK_PICTURE_HOSTS: CDN, ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.ts"), AGENTBOOK_CLAUDE_ROUTINES: "0" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL", "AGENTBOOK_PREVIEW_URL", "CLAUDE_JOB_DIR"]) delete env[k];
 let server;
 async function start() {
@@ -320,6 +337,57 @@ try {
   const notClaude = await claude.post("/artifacts", { title: "Elsewhere", from: "https://example.com/artifact/abc123", files: { "index.html": b64("<p>") } });
   check(notClaude.status === 200 && !(await page("elsewhere")).from, "a link that isn't a claude.ai artifact's isn't kept as where it came from");
 
+  // ---------- phase 3: its web pieces taken in, its bridge, Source by hand, a live routine ----------
+  const sri = `sha384-${crypto.createHash("sha384").update(LIB).digest("base64")}`;
+  const gadgetHtml = `<!doctype html><html><head><title>Gadget</title><link rel="stylesheet" href="http://${CDN}/css2?family=Inter&amp;display=swap"><link rel="preconnect" href="http://${CDN}"><script src="http://${CDN}/lib.js" integrity="${sri}" crossorigin="anonymous"></script><script src="http://${CDN}/gone.js"></script><script src="http://10.1.2.3/private.js"></script><script src="http://${CDN}/lib.js?bad" integrity="sha384-AAAA"></script></head><body><img src="http://${CDN}/dot.png"><a href="https://example.com/">out</a></body></html>`;
+  const gw = await claude.post("/artifacts", { title: "Gadget", files: { "index.html": b64(gadgetHtml) } });
+  const gadget = await page("gadget");
+  const webFiles = Object.keys(gadget?.files || {}).filter((x) => x.startsWith("_web/"));
+  check(gw.status === 200 && gw.web?.taken === 4 && webFiles.length === 4 && webFiles.every((x) => x.startsWith(`_web/${CDN.replace(":", "_")}/`)), "the pieces it links on the web are taken in as it's written, each one of its files: a script, a stylesheet and the font it names, a picture", JSON.stringify(gw.web) + " " + webFiles);
+  const why = Object.fromEntries((gw.web?.missed || []).map((m) => [m.url.replace(/^https?:\/\/[^/]+/, ""), m.why]));
+  check(/404/.test(why["/gone.js"]) && /public internet/.test(why["/private.js"]) && /integrity/.test(why["/lib.js?bad"]) && gw.web.missed.length === 3, "what it couldn't take in is named, with why: not there, not on the public internet, not the bytes its integrity says", JSON.stringify(gw.web?.missed));
+  const gsrc = (await oscar.get("/api/pages/gadget/files")).file?.text || "";
+  check(new RegExp(`<script src="_web/${CDN.replace(/[.:]/g, (c) => (c === ":" ? "_" : "\\."))}/[0-9a-f]{8}-lib\\.js"></script>`).test(gsrc) && gsrc.includes(`<link rel="stylesheet" href="_web/`) && gsrc.includes(`<img src="_web/`) && gsrc.includes(`http://${CDN}/gone.js`) && gsrc.includes('integrity="sha384-AAAA"') && gsrc.includes(`<link rel="preconnect" href="http://${CDN}">`), "its document points at the copies (their integrity checked, so dropped), and still at the web where it couldn't", gsrc);
+  const css2 = webFiles.find((x) => x.endsWith("-css2.css"));
+  const cssText = (await oscar.get(`/api/pages/gadget/files?path=${encodeURIComponent(css2 || "")}`)).file?.text || "";
+  check(/src: url\("[0-9a-f]{8}-font\.woff2"\) format\("woff2"\)/.test(cssText) && gadget.files[css2]?.type.startsWith("text/css"), "a stylesheet taken in points at its own pieces, by a path from where it is", cssText);
+  check((await claude.post("/artifacts", { artifact: "gadget", files: { "index.html": b64(gadgetHtml) } })).changed === false, "the same document written again is the same artifact: no new version");
+  const glink = await oscar.get("/api/pages/gadget/artifact");
+  const gserved = await atPreview(glink.url, `127.0.0.1:${PORT}`);
+  const libAt = gsrc.match(/src="(_web\/[^"]+-lib\.js)"/)?.[1];
+  const libServed = await atPreview(glink.url.replace("index.html", libAt || "x"), `127.0.0.1:${PORT}`);
+  check(gserved.body.startsWith("<!doctype html><html><head><script>(() => {") && gserved.body.includes("window.agentbook = Object.freeze(") && !gsrc.includes("window.agentbook") && libServed.body === LIB, "served, its HTML has agentbook's bridge first (Source and Download have it as it is), and its pieces come from its own files", gserved.body.slice(0, 120));
+
+  // Source, by hand: a text file changed, added or removed, as a version; refused when it changed since it was opened.
+  const gv = (await page("gadget")).version;
+  const stale = await oscar.post("/api/pages/gadget/source", { base: gv - 1, path: "index.html", text: "<p>mine" });
+  check(stale.status === 409 && new RegExp(`v${gv}`).test(stale.error), "a change by hand to a version that isn't its newest is refused, saying where it is", stale.error);
+  const added = await oscar.post("/api/pages/gadget/source", { base: gv, path: "app.js", text: "agentbook.on((d) => (document.title = String(d.n)));\n" });
+  const vAdded = (await versions("gadget")).at(-1);
+  check(added.status === 200 && added.version === gv + 1 && (await page("gadget")).files["app.js"]?.type.startsWith("text/javascript") && vAdded.summary === "Added app.js by hand" && vAdded.hand === true && vAdded.by?.user === "oscar", "a file added by hand is a version, said to be by hand", JSON.stringify(vAdded));
+  const changedJs = await oscar.post("/api/pages/gadget/source", { base: gv + 1, path: "app.js", text: "// changed\n" });
+  check(changedJs.version === gv + 2 && (await versions("gadget")).at(-1).summary === "Changed app.js by hand" && (await versions("gadget")).at(-1).changes.some((c) => c.file === "app.js" && c.kind === "changed"), "and so is a change to one");
+  const extra = await oscar.post("/api/pages/gadget/source", { base: gv + 2, path: "extra.css", text: `@import url("http://${CDN}/css2?family=Inter&display=swap");\nbody { margin: 0 }\n` });
+  const extraText = (await oscar.get("/api/pages/gadget/files?path=extra.css")).file?.text || "";
+  check(extra.status === 200 && /^@import url\("_web\/[^"]+-css2\.css"\);/.test(extraText), "what's written by hand has its web pieces taken in too", extraText);
+  const gone = await oscar.post("/api/pages/gadget/source", { base: gv + 3, path: "app.js", remove: true });
+  check(gone.status === 200 && !(await page("gadget")).files["app.js"] && (await versions("gadget")).at(-1).summary === "Removed app.js by hand", "a file removed by hand is a version too");
+  const gv2 = (await page("gadget")).version;
+  check((await oscar.post("/api/pages/gadget/source", { base: gv2, path: "index.html", remove: true })).status === 400 && (await oscar.post("/api/pages/gadget/source", { base: gv2, path: "pic.png", text: "x" })).status === 400 && (await oscar.post("/api/pages/gadget/source", { base: gv2, path: "../x.js", text: "x" })).status === 400 && (await oscar.post(`/api/pages/${onPage.id}/source`, { base: 1, path: "index.html", text: "x" })).status === 400, "not its index.html taken out, a picture written as text, a path outside it, or a page of widgets");
+
+  // A live routine: code that runs while it's open, and gives its frame data (agentbook.data, agentbook.query).
+  check((await claude.post("/pages/gadget/routines", { name: "Hourly", schedule: "1h", code: "export default async () => ({ data: 1 })" })).status === 400 && (await claude.post("/pages/gadget/routines", { kind: "agent", name: "Agent", schedule: "1h", prompt: "x" })).status === 400 && (await claude.post("/pages/gadget/routines", { name: "Wide", schedule: "live 10s", keeps: ["w1"], code: "export default async () => ({ data: 1 })" })).status === 400, "an artifact's routine is a live one, and keeps its data, not widgets");
+  const lr = await claude.post("/pages/gadget/routines", { name: "Gadget data", schedule: "live 10s", code: "export default async (ctx) => ({ data: { n: 7, q: ctx.params.q || null, live: ctx.live } })" });
+  check(lr.status === 200 && lr.waiting === 1 && /worked/.test(lr.test_words || ""), "a live routine on it is tested as it's written, and waits for its OK", JSON.stringify(lr));
+  const okq = (await stateOf(oscar.get)).questions.find((x) => x.routine?.rid === lr.id && !x.answered);
+  await oscar.post(`/api/questions/${okq?.id}/answer`, { value: "Turn it on" });
+  const gvLive = (await page("gadget")).version;
+  const opened = await oscar.post("/api/pages/gadget/live", {});
+  const said = opened.routines?.[0]?.widgets?.[0];
+  check(said?.id === "artifact" && said.data?.n === 7 && said.data.live === true, "open, it runs, and what it returns is the artifact's data", JSON.stringify(opened));
+  const queried = await oscar.post("/api/pages/gadget/live", { widget: "artifact", params: { q: "hi" } });
+  check(queried.routines?.[0]?.widgets?.[0]?.data?.q === "hi" && (await page("gadget")).version === gvLive, "agentbook.query(params) reaches it as ctx.params, and what it returns is never a version");
+
   // ---------- who sees it (plugin/shared/visibility.ts) ----------
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   check((await alice.get("/api/pages/demo/artifact")).status === 404 && !(await stateOf(alice.get)).pages?.some((x) => x.id === "demo"), "a private artifact isn't someone else's to see");
@@ -357,6 +425,7 @@ try {
   check((await raw(at)) === 404, "the page's own name serves no artifact, so one never runs next to agentbook's page");
   check((await atPreview("/api/pages/one-file/artifact", PREVIEW_HOST)).status === 404, "and the previews' name serves nothing else of agentbook's");
 } finally {
+  cdn.close();
   await stop().catch(() => {});
 }
 console.log(failures ? `\n${failures} failed` : "\nall passed");

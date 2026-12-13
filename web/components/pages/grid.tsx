@@ -281,7 +281,7 @@ async function frameQuery(f: HTMLIFrameElement, m: { id?: unknown; params?: unkn
   reply({ data: (x.widgets || []).find((y) => y.id === f.dataset.wid)?.data?.data ?? null, at: x.at });
 }
 // What a widget asks goes in the page's "Ask for a change" box, for you to send (or not).
-function askPage(pid: string, text: string) {
+export function askPage(pid: string, text: string) {
   const p = (getApp().data?.pages || []).find((x) => x.id === pid);
   if (!p?.can_edit || p.archived) return void toast("Only the page's owner asks its agents for changes, from the box above it.");
   if (!text) return;
