@@ -177,7 +177,9 @@ else {
   check(!unsafeCode(path.join(code, "plugin")) && !unsafeCode(path.join(code, "node")), "agentbook's code is put where only root can change it");
   const env = { ...process.env, AGENTBOOK_SYSTEMD_DIR: path.join(code, "systemd") };
   for (const k of ["AGENTBOOK_SEATS_FILE", "AGENTBOOK_SEATS_SPOOL"]) delete env[k];
-  const cli = (...args) => spawnSync(path.join(code, "node"), [path.join(code, "plugin", "cli", "main.mjs"), "seat", ...args, ...(args[0] === "share" ? ["--no-start"] : [])], { env, encoding: "utf8" });
+  // Nothing here starts anyone's agentbook-cli: its unit is in code/systemd, which systemd doesn't read, so on a machine
+  // that runs systemd (GitHub's runners do), starting it fails, and with it the helper's add before its /work part.
+  const cli = (...args) => spawnSync(path.join(code, "node"), [path.join(code, "plugin", "cli", "main.mjs"), "seat", ...args, ...(["share", "serve"].includes(args[0]) ? ["--no-start"] : [])], { env, encoding: "utf8" });
   const pw = (name) => (spawnSync("getent", ["passwd", name], { encoding: "utf8" }).stdout || "").trim().split(":");
   const A = "abseatown";
   const B = "abseatmem";

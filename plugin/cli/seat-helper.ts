@@ -24,7 +24,8 @@
 //   agentbook-cli seat claim <owner> --machine <name> --enroll <file>   root, as a machine agentbook made sets
 //                                             itself up: the owner's seat, its login, /work, the spool and the helper,
 //                                             and the owner's passkeys, which came in that file with the login
-//   agentbook-cli seat serve [--once]         the helper (what systemd runs)
+//   agentbook-cli seat serve [--once] [--no-start]   the helper (what systemd runs); --no-start: the seats it adds,
+//                                             and the logins it hands, start nobody's agentbook-cli
 
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -210,10 +211,10 @@ export function handle(req, box: Box | null, { file = SEATS_FILE, now = Date.now
   return { error: "The seats helper adds a seat, removes one, or hands a seat its login. Nothing else." };
 }
 
-const realDeps = (file: string): HelperDeps => ({
+const realDeps = (file: string, { start = true }: { start?: boolean } = {}): HelperDeps => ({
   // Their seat, and their place in the code everyone on the machine shares.
   add(name) {
-    const said = addSeat(name, { file });
+    const said = addSeat(name, { file, start });
     joinWork(name);
     return said;
   },
@@ -231,7 +232,7 @@ const realDeps = (file: string): HelperDeps => ({
     fs.chownSync(f, pw.uid, pw.gid);
   },
   restart(name) {
-    if (!fs.existsSync("/run/systemd/system")) return;
+    if (!start || !fs.existsSync("/run/systemd/system")) return;
     spawnSync("systemctl", ["restart", `agentbook-cli@${name}`], { stdio: "ignore" });
   },
   // The image's script, as the sandbox's own first user, in a job of its own that outlives this helper (the script
@@ -334,9 +335,10 @@ export function drain({ file = SEATS_FILE, spool = SPOOL(), deps = realDeps(file
 }
 
 // What systemd runs as root: the spool, drained as requests arrive (and once as it starts).
-export async function serve({ once = false, file = SEATS_FILE, spool = SPOOL(), log = (m: string) => console.log(new Date().toISOString().slice(11, 19), m) }: { once?: boolean; file?: string; spool?: string; log?: (line: string) => void } = {}) {
+export async function serve({ once = false, start = true, file = SEATS_FILE, spool = SPOOL(), log = (m: string) => console.log(new Date().toISOString().slice(11, 19), m) }: { once?: boolean; start?: boolean; file?: string; spool?: string; log?: (line: string) => void } = {}) {
   if (process.platform !== "linux" || process.getuid() !== 0) throw new Error("The seats helper is for a shared Linux machine, and runs as root.");
-  drain({ file, spool, log });
+  const deps = realDeps(file, { start });
+  drain({ file, spool, deps, log });
   if (once) return "";
   log(`seats: watching ${spool}`);
   let busy = false;
@@ -345,7 +347,7 @@ export async function serve({ once = false, file = SEATS_FILE, spool = SPOOL(), 
     busy = true;
     setTimeout(() => {
       busy = false;
-      drain({ file, spool, log });
+      drain({ file, spool, deps, log });
     }, 150);
   };
   fs.watch(spool, go);

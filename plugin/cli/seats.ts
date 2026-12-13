@@ -418,7 +418,7 @@ export async function seatCommand([sub = "list", name, ...rest]: string[]) {
     case "share":
       return (await import("./seat-helper.ts")).shareBox(name, { plugin: PLUGIN_ROOT, run: sh, start: !flag("--no-start") });
     case "serve":
-      return (await import("./seat-helper.ts")).serve({ once: name === "--once" || flag("--once") });
+      return (await import("./seat-helper.ts")).serve({ once: name === "--once" || flag("--once"), start: !(name === "--no-start" || flag("--no-start")) });
     // A machine agentbook made: its owner's seat, logged in from the file it was made with, and shared.
     case "claim":
       return (await import("./seat-helper.ts")).claimBox(name, { machine: value("--machine"), enroll: value("--enroll"), admin: value("--admin") || process.env.SUDO_USER || null, plugin: PLUGIN_ROOT, run: sh, start: !flag("--no-start") });
