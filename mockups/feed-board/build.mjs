@@ -66,7 +66,7 @@ const archiveBtn = `<button class="fcard-x" type="button" title="Archive" aria-l
 function card(x, lane, inRow = false) {
   if (x.kind === "launch") {
     const [hue, tint] = HUES.claude;
-    return `<article class="bcard fcard is-starting" draggable="true" data-lane="running" data-ws="${esc(x.ws)}"><div class="fcard-top"><span class="av av--xs" style="--hue: ${hue}; --tint: ${tint};">C</span><b>Claude</b><span class="where">laptop${inRow ? "" : ` · ${esc(x.ws)}`}</span><time>${ago(x.at)}</time></div><div class="bcard-t">${esc(x.title)}</div><p class="fcard-live"><span class="chip chip--off">Waits for laptop</span><span>starts when it's back</span></p></article>`;
+    return `<article class="bcard fcard is-starting" data-lane="running" data-ws="${esc(x.ws)}"><div class="fcard-top"><span class="av av--xs" style="--hue: ${hue}; --tint: ${tint};">C</span><b>Claude</b><span class="where">laptop${inRow ? "" : ` · ${esc(x.ws)}`}</span><time>${ago(x.at)}</time></div><div class="bcard-t">${esc(x.title)}</div><p class="fcard-live"><span class="chip chip--off">Waits for laptop</span><span>starts when it's back</span></p></article>`;
   }
   const w = who(x);
   const unread = x.unread && lane !== "needs";
@@ -79,7 +79,7 @@ function card(x, lane, inRow = false) {
   } else if (lane === "done") body = x.updates.length || x.text ? `<p class="fcard-say is-done">${I("check")}<span>${esc(x.updates.at(-1) || x.text)}</span></p>` : "";
   else body = x.text ? `<p class="fcard-say">${esc(x.updates.at(-1) || x.text)}</p>` : "";
   const ws = where(x).filter((w) => !inRow || w !== x.ws?.[0]);
-  return `<article class="bcard fcard${lane === "needs" ? " is-needs" : ""}${unread ? " is-unread" : ""}${lane === "done" ? " is-finished" : ""}" draggable="true" data-lane="${lane}" data-ws="${esc(x.ws?.[0] || "")}">
+  return `<article class="bcard fcard${lane === "needs" ? " is-needs" : ""}${unread ? " is-unread" : ""}${lane === "done" ? " is-finished" : ""}" data-lane="${lane}" data-ws="${esc(x.ws?.[0] || "")}">
 <div class="fcard-top">${w.av}<b>${esc(w.name)}</b>${ws.length ? `<span class="where">${esc(ws.join(" · "))}</span>` : ""}${at}</div>
 <a class="bcard-t" href="#">${esc(x.title)}</a>
 ${body}${prLine(x.pr)}${archiveBtn}</article>`;
@@ -93,7 +93,7 @@ const LANES = [
   ["needs", "Needs you", '<i class="fb-dot fb-dot--needs"></i>', "Nothing waits for you."],
   ["running", "Running", '<i class="fb-dot fb-dot--live"></i>', "Nothing running."],
   ["idle", "Idle", '<i class="fb-dot fb-dot--ring"></i>', "Nothing idle."],
-  ["done", "Done", I("check"), "Drop a thread here when its work is done."],
+  ["done", "Done", I("check"), "Nothing done this week."],
 ];
 const IDLE_CAP = 8;
 function column([k, name, mark, none], list, { cap = true } = {}) {
@@ -168,6 +168,6 @@ ${swim}
 h = h.slice(0, mi) + newMain + h.slice(mj + "</main>".length);
 // The right column leaves: Needs you is the first column, as on the Tasks board.
 h = h.replace(/<aside class="col-side rail">[\s\S]*?<\/aside>(?=\s*<\/div>)/, "");
-h = h.replace("</body>", () => `<div class="fdrop" hidden>${I("archive")}<span>Drop here to archive</span></div><div class="mock-bar"><b>Mock</b><button type="button" class="is-on" data-rows-pick="none">Board</button><button type="button" data-rows-pick="ws">Rows by workspace</button><button type="button" data-mock-open>View menu</button></div><script>${SCRIPT}</script></body>`);
+h = h.replace("</body>", () => `<div class="mock-bar"><b>Mock</b><button type="button" class="is-on" data-rows-pick="none">Board</button><button type="button" data-rows-pick="ws">Rows by workspace</button><button type="button" data-mock-open>View menu</button></div><script>${SCRIPT}</script></body>`);
 fs.writeFileSync(path.join(HERE, "board.html"), h);
 console.log(`board.html: ${threads.length} threads (${LANES.map(([k]) => `${k} ${all[k].length}`).join(", ")}), ${notOnBoard} left out`);
