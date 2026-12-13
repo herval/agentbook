@@ -5,7 +5,7 @@
 // it went through, dead ends too) and ab_highlight (what matters in its reply, or in what it read); and what the work
 // looks like: ab_compare (pictures with a job: before and after, options to pick, a desktop and
 // a phone; or numbers that moved), ab_diagram (boxes and arrows) and ab_chart (numbers plotted, lines or bars). And
-// what it would otherwise write as prose: on ab_verdict, how far the work got (stands), the calls it made on its own
+// what it would otherwise write as prose: on ab_verdict, the calls it made on its own
 // (calls) and what's still open (open); ab_move, steps only the person can do; ab_shape, how something works step by
 // step (flow), what happens in each case (cases), a whole in its parts (parts), words that changed (wording) and a
 // recording with the moments to check (clip). The machine checks what the agent sent here (shapeOf) before it goes in
@@ -13,7 +13,7 @@
 
 import { localPicture } from "./pictures.ts";
 import { cleanData, noteLines } from "./widgets.ts";
-import type { Card, Cases, ChartSeries, Clip, Compare, CompareKind, Draft, DraftKind, Excerpts, Flow, Move, OpenItem, Parts, PathStage, ShapeAct, ShapeCheck, Slots, Stand, TurnCall, TurnShape, VerdictKind, VerdictStage, Wording } from "./types.ts";
+import type { Card, Cases, ChartSeries, Clip, Compare, CompareKind, Draft, DraftKind, Excerpts, Flow, Move, OpenItem, Parts, PathStage, ShapeAct, ShapeCheck, Slots, TurnCall, TurnShape, VerdictKind, VerdictStage, Wording } from "./types.ts";
 
 // What an agent sent with its ab_* tools (JSON), before shapeOf checks it: what each field holds is whatever it sent.
 export interface ShapeGiven {
@@ -34,6 +34,7 @@ export interface ShapeGiven {
   compare?: CompareGiven | null;
   diagram?: { nodes?: unknown; edges?: unknown; mermaid?: unknown; title?: unknown } | null;
   chart?: { kind?: unknown; x?: unknown; series?: unknown; title?: unknown; [field: string]: unknown } | null;
+  // From agents told of it before it went: let go.
   stands?: unknown;
   calls?: unknown;
   open?: unknown;
@@ -106,7 +107,7 @@ export const DRAFTS: DraftKind[] = ["email", "pull_request", "invite", "message"
 // How its cards are picked: several (they can go together, the default): their buttons pick, and Continue sends what
 // you picked as one message; one (they're alternatives): a button sends at once.
 export const PICKS: TurnShape["cardsPick"][] = ["several", "one"];
-export const LIMITS = { line: 200, bell: 80, gist: 3, checks: 12, label: 80, detail: 600, do: 100, replies: 6, reply: 100, drafts: 3, body: 6000, cards: 6, series: 90, slots: 60, stages: 12, items: 8, passage: 1200, numbers: 6, stands: 7, calls: 5, open: 6, moves: 8, flow: 10, cases: 8, fixes: 3, parts: 8, words: 6, cues: 10, row: 300 };
+export const LIMITS = { line: 200, bell: 80, gist: 3, checks: 12, label: 80, detail: 600, do: 100, replies: 6, reply: 100, drafts: 3, body: 6000, cards: 6, series: 90, slots: 60, stages: 12, items: 8, passage: 1200, numbers: 6, calls: 5, open: 6, moves: 8, flow: 10, cases: 8, fixes: 3, parts: 8, words: 6, cues: 10, row: 300 };
 // What a flow's step can be: the one that matters (on), done, or only in some cases (if).
 export const FLOW_STATES: Flow["steps"][number]["state"][] = ["on", "done", "if"];
 // A case that goes well, or badly.
@@ -310,15 +311,6 @@ function rowsOf<T>(v: unknown, most: number, need: string, one: (x: any) => T | 
   }
   return { rows };
 }
-// Its stops, the git ones (Branch, Main, Pushed) filled in by its machine (stands.ts) unless it names them.
-function standsOf(v: unknown) {
-  return rowsOf<Stand>(v, LIMITS.stands, "stands must be a list of { stop, ok, ref?, note?, do? }: \"Running\", ok: false, note: \"needs a restart\"", (x) => {
-    const stop = text(x.stop, 30);
-    if (!stop) return null;
-    const act = actOf(x.do);
-    return { stop, ok: x.ok === true || x.ok === "true", ...(text(x.ref, 60) ? { ref: text(x.ref, 60) } : {}), ...(text(x.note, 80) ? { note: text(x.note, 80) } : {}), ...(act ? { do: act } : {}) };
-  });
-}
 const callsOf = (v: unknown) =>
   rowsOf<TurnCall>(v, LIMITS.calls, "calls must be a list of { what, chose, other? }: in what case, what you chose, and the other way as { label, says }", (x) => {
     const what = text(x.what, 120);
@@ -428,13 +420,8 @@ export function shapeOf(b: ShapeGiven): ShapeResult {
     // `gist`: from older plugins, kept and not drawn: the reply itself shows under the line.
     const gist = list(b.gist, LIMITS.gist, 240);
     shape.verdict = { kind: b.verdict, line, ...(stage ? { stage } : {}), ...(gist.length ? { gist } : {}) };
-    // How far the work got, the calls it made, what's still open: rows on its reply, sent with its verdict. Stands may
-    // be empty: its machine adds the git stops.
-    if (b.stands != null) {
-      const r = Array.isArray(b.stands) && !b.stands.length ? { rows: [] as Stand[] } : standsOf(b.stands);
-      if (r.error) return r;
-      shape.verdict.stands = r.rows;
-    }
+    // The calls it made and what's still open: rows on its reply, sent with its verdict. A `stands` from an agent told
+    // of it before it went is let go: nothing draws it.
     if (b.calls != null) {
       const r = callsOf(b.calls);
       if (r.error) return r;

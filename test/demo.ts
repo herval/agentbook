@@ -445,7 +445,7 @@ const COMPOSER_TREE = path.join(DEV, "dashy", ".claude", "worktrees", "composer-
   git(["commit", "-q", "-m", "dashy"], at(3000));
   git(["branch", "embed-widget"]);
   git(["remote", "add", "origin", "git@github.com:oscar/dashy.git"]);
-  // origin has main as it was then: what lands on main after is ahead of it, not pushed (barbet's Where it stands).
+  // origin has main as it was then: what lands on main after is ahead of it, not pushed.
   git(["update-ref", "refs/remotes/origin/main", "HEAD"]);
   // The composer options, in a worktree: one commit, more not committed, and main moving under it.
   git(["worktree", "add", "-q", "-b", "worktree-composer-options", COMPOSER_TREE]);
@@ -761,10 +761,9 @@ await post(`${sandpiper}/messages`, {
 await post(`${sandpiper}/status`, { state: "idle", turn: "end" });
 
 // barbet, pipit, tui: what agents would otherwise write as prose, drawn on their replies (reply-shapes.tsx). barbet:
-// how a ping goes (ab_shape flow), then where its work stands (git's stops from its folder, then Running), the calls it
-// made and what's still open (ab_verdict). pipit: a recording with its cues (ab_shape clip), the words it changed
-// (wording), and your move (ab_move), its latest reply, so its Done button is live. tui: what a sync does in each case
-// (cases), and a folder in its parts (parts).
+// how a ping goes (ab_shape flow), then the calls it made and what's still open (ab_verdict). pipit: a recording with
+// its cues (ab_shape clip), the words it changed (wording), and your move (ab_move), its latest reply, so its Done
+// button is live. tui: what a sync does in each case (cases), and a folder in its parts (parts).
 const barbet = await session({
   proc: "demo-barbet", label: "barbet", repo: "dashy", branch: "fix-flaky-smoke", cwd: path.join(DEV, "dashy", ".claude", "worktrees", "fix-flaky-smoke"),
   entries: [T.title("Let a thread ping another you named"), T.prompt("how would a thread ask another one for help?", 5400), T.took(1_800_000)],
@@ -790,7 +789,6 @@ await post(`${barbet}/messages`, { from: "human", text: "Build it", at: at(4800)
 await post(`${barbet}/shape`, {
   verdict: "done",
   line: "Merged into main; all 222 tests pass",
-  stands: [{ stop: "Running", ok: false, note: "needs a restart", do: { label: "Restart", says: "Restart agentbook" } }],
   calls: [
     { what: "Two threads with the name you said", chose: "pings the newest, and says which in its reply.", other: { label: "Ask me instead", says: "When two threads share the name, ask me which one" } },
     { what: "A ping while the other thread works", chose: "waits for its turn to end, as a message of yours would.", other: { label: "Interrupt it instead", says: "Let a ping interrupt the thread it goes to" } },

@@ -24,7 +24,7 @@ import { linked } from "./Plain.tsx";
 import { Attachment } from "./Results.tsx";
 import { foldLabel, splitReply } from "./reply-split.ts";
 import { planReplyChoices } from "./reply-choices.ts";
-import { CallsBlock, CasesBlock, ClipBlock, FlowBlock, MoveBlock, OpenBlock, PartsBlock, StandsRail, WordingBlock } from "./reply-shapes.tsx";
+import { CallsBlock, CasesBlock, ClipBlock, FlowBlock, MoveBlock, OpenBlock, PartsBlock, WordingBlock } from "./reply-shapes.tsx";
 import { AheadLine, CardsBlock, ChoicesBar, CompareBlock, DraftCard, GoBtn, HandoverCard, SlotsBlock, whenText } from "./reply-made.tsx";
 import type { ReplyCx } from "./reply-made.tsx";
 import { markQuickSent, pickTodo, quickSentNow, toggleMsgOpen, toggleOpenKey, useMsgOpen, useQuickSent, useReply, useReplyPicks } from "./reply-state.ts";
@@ -482,7 +482,6 @@ export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }:
           <WChart d={sh.chart} title={sh.chart.title} />
         </div>
       )}
-      {v?.stands?.length > 0 && <StandsRail cx={cx} stands={v.stands} />}
       <ThingsRow s={s} t={t} mid={m.id} />
       {v?.calls?.length > 0 && <CallsBlock cx={cx} calls={v.calls} />}
       {v?.open?.length > 0 && <OpenBlock cx={cx} open={v.open} />}

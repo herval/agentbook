@@ -28,15 +28,13 @@ const coerced = shapeOf({ verdict: "partly", line: "Half built", stage: "done" }
 check(coerced.shape.verdict.stage === "idle" && coerced.notes?.some((n) => /stage "done"/.test(n)), "stage done on a partly/needs_you/blocked verdict is coerced to idle with a note");
 check(/verdict must be one of/.test(shapeOf({ verdict: "great", line: "x" }).error) && /line is required/.test(shapeOf({ verdict: "done", line: " " }).error), "a verdict it doesn't know, or without a line, is turned away");
 
-// ---------- what agents wrote as prose: on the verdict (stands, calls, open), ab_move, ab_shape's kinds ----------
+// ---------- what agents wrote as prose: on the verdict (calls, open), ab_move, ab_shape's kinds ----------
 {
-  const v = shapeOf({ verdict: "done", line: "Merged", stands: [{ stop: "Running", ok: false, note: "needs a restart", do: { label: "Restart", says: "Restart it" } }, { stop: "Live", ok: "true", ref: "v50", do: "Open it" }], calls: [{ what: "A title no playlist has", chose: "makes a new playlist", other: { label: "Refuse it instead" } }], open: [{ text: "Old posts still live", whose: "you", do: { label: "x" } }, { text: "A second channel on reconnect", whose: "me", do: { label: "Do it", says: "Fix the reconnect" } }] }).shape.verdict;
-  check(v.stands.length === 2 && v.stands[0].do.says === "Restart it" && v.stands[1].ok === true && v.stands[1].do.says === "Open it", "stands: each stop reached or not, with its button (says: its label when it doesn't say)");
+  const v = shapeOf({ verdict: "done", line: "Merged", stands: [{ stop: "Running", ok: false, note: "needs a restart" }], calls: [{ what: "A title no playlist has", chose: "makes a new playlist", other: { label: "Refuse it instead" } }], open: [{ text: "Old posts still live", whose: "you", do: { label: "x" } }, { text: "A second channel on reconnect", whose: "me", do: { label: "Do it", says: "Fix the reconnect" } }] }).shape.verdict;
+  check(!("stands" in v), "stands, from an agent told of them before they went, are let go: nothing draws them");
   check(v.calls[0].other.says === "Refuse it instead" && v.calls[0].chose === "makes a new playlist", "calls: what it chose, and the other way as a button");
   check(!v.open[0].do && v.open[1].do.label === "Do it", "open: yours has no button (it's out of agentbook); its agent's has one");
-  check(Array.isArray(shapeOf({ verdict: "done", line: "x", stands: [] }).shape.verdict.stands), "stands: [] asks for git's stops alone");
-  check(/stands must be/.test(shapeOf({ verdict: "done", line: "x", stands: [{ ok: true }] }).error) && /calls must be/.test(shapeOf({ verdict: "done", line: "x", calls: [{ what: "x" }] }).error) && /open must be/.test(shapeOf({ verdict: "done", line: "x", open: [{ text: "x", whose: "them" }] }).error), "a stop without its name, a call without what it chose, or an open end without whose, is turned away");
-  check(!shapeOf({ stands: [{ stop: "x", ok: true }] }).shape?.verdict, "stands without a verdict aren't kept: they ride on it");
+  check(!shapeOf({ verdict: "done", line: "x", stands: [{ ok: true }] }).error && /calls must be/.test(shapeOf({ verdict: "done", line: "x", calls: [{ what: "x" }] }).error) && /open must be/.test(shapeOf({ verdict: "done", line: "x", open: [{ text: "x", whose: "them" }] }).error), "a call without what it chose, or an open end without whose, is turned away");
 
   const mv = shapeOf({ move: { where: "In the Chrome tab", steps: ["Type the tax ID", { text: "Click Next", copy: " 12.345 ", link: "http://x.test" }], then: "I fill in the rest" } }).shape.move;
   check(mv.steps.length === 2 && mv.steps[1].copy === "12.345" && !mv.steps[1].link && mv.done.label === "Done, go on", "move: its steps (a plain https link only), what it does after, and Done, go on unless it says");

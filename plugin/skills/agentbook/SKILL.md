@@ -58,7 +58,6 @@ Right before that reply, two tools, every time but a one-line answer:
 Everything else is **by exception**: only when text can't do the job, and never instead of the sentence that explains it.
 
 - **On `ab_verdict`**, what you'd otherwise write as a paragraph about the turn:
-  - `stands`: how far work that ships got, as stops on a line. agentbook adds Branch, Main and Pushed from your folder's git, so `stands: []` shows just those; add the stops past them, in order: `{ stop: "Running", ok: false, note: "needs a restart", do: { label: "Restart", says: "Restart it" } }`, `{ stop: "Live", ok: true, ref: "v50" }`, `{ stop: "Tried for real", ok: false, note: "no real sign-in yet" }`. The first stop not reached shows its button.
   - `calls`: what you decided on your own that they might want the other way: `{ what: "A title no playlist has", chose: "makes a new playlist, as visible as the video", other: { label: "Refuse it instead", says: "Refuse titles no playlist has" } }`. Instead of "say if you'd rather" in the text, or a to-do with answers.
   - `open`: what's left once the turn ends, and whose: `whose: "you"` (theirs, outside agentbook, no button) or `"me"` (yours once they say, with `do` as its button).
 - **`ab_move`**: steps only they can do now, where you'd otherwise write "type X in the field, click Next and tell me": `where`, `steps` (`{ text, copy?, link? }`, `copy` gets a copy button), `then` (what you do after). One Done button sends you "Done, go on". Yellow, as what needs them is; pair it with verdict `needs_you`.

@@ -7,7 +7,7 @@
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "../../lib/toast.ts";
-import type { Cases, Clip, Flow, Move, OpenItem, Parts, ShapeAct, Stand, TurnCall, Wording } from "../../../plugin/shared/types.ts";
+import type { Cases, Clip, Flow, Move, OpenItem, Parts, ShapeAct, TurnCall, Wording } from "../../../plugin/shared/types.ts";
 import { Icon } from "../Icon.tsx";
 import { InlineMd } from "../worktrees/PageText.tsx";
 import { peekOf } from "./Bubble.tsx";
@@ -54,25 +54,6 @@ const Head = ({ icon, title, n, children }: { icon?: "hand" | "path"; title: str
 );
 
 /* ---------- on its verdict ---------- */
-
-// How far the work got: its stops on a line, ticked as far as it got, the first one it hasn't reached with its button.
-export function StandsRail({ cx, stands }: { cx: ReplyCx; stands: Stand[] }) {
-  const next = stands.findIndex((x) => !x.ok);
-  return (
-    <div className="sh sh-stand" aria-label="Where it stands">
-      <ol>
-        {stands.map((x, i) => (
-          <li className={x.ok ? "is-done" : undefined} key={i} title={[x.stop, x.ref, x.note].filter(Boolean).join(": ")}>
-            <i />
-            <b>{x.stop}</b>
-            {(x.ref || x.note) && <small className={x.ref && !x.note ? "is-ref" : undefined}>{x.note || x.ref}</small>}
-            {i === next && <Act cx={cx} k={`stand:${i}`} a={x.do} />}
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
 
 // The calls it made on its own, each with the other way a click away.
 export function CallsBlock({ cx, calls }: { cx: ReplyCx; calls: TurnCall[] }) {

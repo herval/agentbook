@@ -40,8 +40,6 @@ export interface Verdict {
   gist?: string[];
   next?: string[];
   sections?: { heading: string; lead: string; body: string; number?: string; yours?: boolean }[];
-  // How far the work got: its stops in order, Branch, Main and Pushed from its git (`git`), the rest its agent's.
-  stands?: Stand[];
   // What its agent decided on its own, each with the other way.
   calls?: TurnCall[];
   // What's left once the turn ends: the person's, or its agent's once they say.
@@ -51,16 +49,6 @@ export interface Verdict {
 export interface ShapeAct {
   label: string;
   says: string;
-}
-// A stop the work reached (`ok`) or hasn't yet: "Main" at 94f25ed, "Running" with "needs a restart". The first one it
-// hasn't reached shows its `do`.
-export interface Stand {
-  stop: string;
-  ok: boolean;
-  ref?: string;
-  note?: string;
-  do?: ShapeAct;
-  git?: true;
 }
 // A call its agent made: in what case (`what`), what it chose, and the other way, a click away.
 export interface TurnCall {
