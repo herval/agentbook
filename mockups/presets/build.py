@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Builds mockups/presets/{feed,states}.html: the composer's picks (agent, model, effort, mode, workspace, branch, where
 # it goes, who sees it) bundled into presets. One button under the box shows the preset in use with what it sets
-# underneath, and opens the saved presets; Custom beside it picks each setting, with a Save as preset box. Each preset is
-# named after a bird, and the threads it starts take its bird and the next number ("gannet 10").
+# underneath, and opens the saved presets; Custom beside it picks each setting, with a Save as preset box. No names in
+# the box: a preset shows as its agent and what it sets.
 # Sources: src/feed.html (the demo's feed, its DOM as the page drew it, scripts left out), src/sheet.html (the phone's
 # compose sheet). Usage: python3 build.py
 import html, os, re
@@ -35,8 +35,7 @@ def av(p, cls="av av--xs"):
     return f'<span class="{cls}" style="{p["style"]}">{face}</span>'
 
 
-# The presets, last used first, each named after a bird no open thread has; `n` is how many threads it has started,
-# so its next one is "<bird> <n + 1>". The demo's working thread "Cut dead tests from core-api" is gannet 9.
+# The presets, last used first. `bird` is only the mock's key for each one; the page never shows it.
 P = [
     dict(bird="gannet", agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Opus", effort="High", lv=(5, 2), mode="Auto", ws="platform", branch="new worktree", where=CLEANUP, vis="platform cleanup", used="now", n=9),
     dict(bird="falcon", agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Opus", effort="Extra high", lv=(5, 3), mode="Auto", ws="dashy", branch="new worktree", where=FEEDW, vis="Private", used="12m", n=14),
@@ -50,7 +49,6 @@ P = [
 BY = {p["bird"]: p for p in P}
 # What Custom holds until you change it: the composer's picks today (src/feed.html's bar).
 TODAY = dict(bird=None, agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Opus", effort="Extra high", lv=(5, 3), mode="Auto", ws="dashy", branch="main", where=FEEDW, vis="Private")
-NEXT = lambda p: f'{p["bird"]} {p["n"] + 1}'
 
 
 def where_face(w, cls="opt-v"):
@@ -103,25 +101,29 @@ def full_mark(p):
     return f'<span class="ps-full" title="Full access: never asks">{I("hand")}</span>' if p["mode"] == "Full" else ""
 
 
-def sub(p):
-    """The settings under the preset's name, short, in one line; full access in amber."""
-    bits = [f'{p["agent"]} @ {p["at"]}']
+def sub(p, amber=True):
+    """What the preset sets besides its agent, short, in one line; full access in amber."""
+    bits = []
     if p["model"]:
         bits.append(f'{p["model"]} {p["effort"].lower()}')
     if p["mode"]:
-        bits.append('<b class="ps-amber">Full access</b>' if p["mode"] == "Full" else p["mode"])
+        bits.append(('<b class="ps-amber">Full access</b>' if amber else "Full access") if p["mode"] == "Full" else p["mode"])
     bits.append(f'{p["ws"]} / {p["branch"]}' if p["ws"] else "no workspace")
     w = p["where"]
     bits.append("Feed" if w[0] == "home" else f'{w[2]} {E(w[1])}')
     return " · ".join(bits)
 
 
+def who(p):
+    return f'{E(p["agent"])} <span class="psb-at">@ {E(p["at"])}</span>'
+
+
 def preset_btn(p, label=None, open_=False, menu_html="", note=""):
-    """The one preset button: its name, and what it sets underneath. It opens the saved presets."""
-    name = label or p["bird"]
+    """The one preset button: its agent, and what else it sets underneath. It opens the saved presets."""
+    name = label or who(p)
     note = f'<span class="psb-tag">{note}</span>' if note else ""
-    return (f'<span class="pk psb-pk"><button class="psb{" is-open" if open_ else ""}" type="button" aria-haspopup="menu" aria-expanded="{str(open_).lower()}" style="{p["style"]}" title="{E(name)}: {E(spec(p))}">'
-            f'{av(p, "av av--sm")}<span class="psb-t"><span class="psb-nm">{E(name)}{note}</span><span class="psb-sub">{sub(p)}</span></span>{I("down", "i caret")}</button>{menu_html}</span>')
+    return (f'<span class="pk psb-pk"><button class="psb{" is-open" if open_ else ""}" type="button" aria-haspopup="menu" aria-expanded="{str(open_).lower()}" style="{p["style"]}" title="{E(spec(p))}">'
+            f'{av(p, "av av--sm")}<span class="psb-t"><span class="psb-nm">{name}{note}</span><span class="psb-sub">{sub(p)}</span></span>{I("down", "i caret")}</button>{menu_html}</span>')
 
 
 def custom_btn(on=False, open_=False, panel=""):
@@ -135,7 +137,7 @@ def row(p, label=None, list_open=False, custom_on=False, custom_open=False, pane
 
 
 def menu(sel="gannet", hover=None, phone=False):
-    """The saved presets, last used first: each one's bird, its next thread's name, what it sets, when last used."""
+    """The saved presets, last used first: each one's agent, what else it sets, when last used."""
     rows = []
     for i, p in enumerate(P):
         on = p["bird"] == sel
@@ -143,7 +145,7 @@ def menu(sel="gannet", hover=None, phone=False):
         note = f'<span class="psl-off">{E(p["off"])}</span>' if p.get("off") else ""
         rows.append(
             f'<button class="fb-row psl{" is-on" if on else ""}{" is-off" if p.get("off") else ""}{" is-hover" if hover == i else ""}" type="button" role="menuitemradio">'
-            f'{av(p)}<span class="psl-t"><span class="psl-nm">{p["bird"]} {full_mark(p)}<span class="psl-n">next {NEXT(p)}</span></span><span class="psl-spec">{E(spec(p))}</span>{note}</span>'
+            f'{av(p)}<span class="psl-t"><span class="psl-nm">{who(p)} {full_mark(p)}</span><span class="psl-spec">{E(sub(p, amber=False))}</span>{note}</span>'
             f'<span class="psl-r">{acts or f"<span class=\"psl-at\">{p["used"]}</span>"}</span>'
             f'<span class="fb-on">{I("check") if on else ""}</span></button>'
         )
@@ -152,7 +154,7 @@ def menu(sel="gannet", hover=None, phone=False):
     return f'<div class="{cls}" role="menu" aria-label="Presets">{head}<div class="fb-list">{"".join(rows)}</div></div>'
 
 
-def custom_panel(p, changed=(), save=False, from_=None, phone=False, new_bird="kestrel"):
+def custom_panel(p, changed=(), save=False, phone=False):
     """Custom: each setting on its own row, as today's menus pick them; at the foot, Save as preset."""
     tree = p["branch"] == "new worktree"
     w = p["where"]
@@ -169,9 +171,9 @@ def custom_panel(p, changed=(), save=False, from_=None, phone=False, new_bird="k
     body = "".join(
         f'<div class="cs-row{" is-changed" if k in changed else ""}"><span class="cs-k">{label}</span><button class="cs-v" type="button" aria-haspopup="menu">'
         f'<span class="cs-face">{face}</span>{I("down", "i caret")}</button></div>' for k, label, face in rows)
-    head = f'<div class="cs-head"><b>Custom</b><span class="muted">{"from " + from_ if from_ else "pick each setting"}</span></div>'
+    head = f'<div class="cs-head"><b>Custom</b><span class="muted">pick each setting</span></div>'
     box = f'<span class="cs-box{" is-on" if save else ""}">{I("check") if save else ""}</span>'
-    hint = f"It'll be called {new_bird}, and this thread {new_bird} 1" if save else "Keep these settings in your presets"
+    hint = "It goes in your presets when the thread starts" if save else "Keep these settings in your presets"
     foot = f'<label class="cs-save">{box}<span class="cs-save-t"><b>Save as preset</b><span class="muted">{hint}</span></span></label>'
     cls = "fb-menu pk-menu cs-menu" + (" cs-menu--sheet" if phone else "")
     return f'<div class="{cls}" role="dialog" aria-label="Custom settings">{head}{body}{foot}</div>'
@@ -197,6 +199,7 @@ CSS = """
 .psb:hover, .psb.is-open { background: var(--hover); }
 .psb .av { flex: none; }
 .psb-t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.psb-at { color: var(--ink-3); font-weight: 500; }
 .psb-nm { display: flex; align-items: baseline; gap: 6px; font-size: 0.875rem; font-weight: 650; line-height: 1.2; }
 .psb-tag { padding: 0 6px; border-radius: 6px; background: var(--ink); color: var(--card); font-size: 0.6875rem; font-weight: 650; line-height: 1.45; }
 .psb-sub { overflow: hidden; color: var(--ink-3); font-size: 0.71875rem; font-weight: 450; line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; }
@@ -299,35 +302,34 @@ def sheet(p, start, label=None, overlay="", custom_on=False, note=""):
     return s
 
 
-# feed.html: the demo's feed, its composer on gannet, and its working thread named for it.
+# feed.html: the demo's feed, its composer on the last used preset.
 g = BY["gannet"]
-feed = FEED.replace(COMPOSE, compose_with(row(g), f"Start {NEXT(g)}"))
-feed = feed.replace("<b>Claude finch</b>", "<b>Claude gannet 9</b>")
+feed = FEED.replace(COMPOSE, compose_with(row(g)))
 feed = feed.replace("</head>", f"<style>{CSS}</style></head>", 1)
 open(os.path.join(T, "feed.html"), "w").write(feed)
 
 gmax = dict(g, effort="Max", lv=(5, 4), vis="platform cleanup")
 board = f"""
 <h1>Presets in the composer</h1>
-<p class="lede">Under the box, one button: the preset in use, with what it sets underneath. Clicking it opens the saved presets, last used first. Beside it, <b>Custom</b> opens each setting on its own row, as today's menus pick them, with a <b>Save as preset</b> box at the foot. Each preset is a bird, and its threads take the bird and the next number: gannet's next is gannet 10. The demo's own content throughout.</p>
+<p class="lede">Under the box, one button: the preset in use, with what it sets underneath. Clicking it opens the saved presets, last used first. Beside it, <b>Custom</b> opens each setting on its own row, as today's menus pick them, with a <b>Save as preset</b> box at the foot. A preset has no name of its own: it shows as its agent and what it sets. The demo's own content throughout.</p>
 
 <h2>Today</h2>
 <div class="frames"><div class="frame frame--desk"><p class="cap">Desktop, the feed</p>{COMPOSE}</div></div>
 
 <h2>Desktop</h2>
 <div class="frames">
-<div class="frame frame--desk"><p class="cap">1 · gannet in use</p>{compose_with(row(g), "Start gannet 10")}</div>
-<div class="frame frame--desk"><p class="cap">2 · After Custom with Save as preset ticked: a new preset, kestrel</p>{compose_with(row(gmax, label="kestrel", custom_on=True, note="new"), "Start kestrel 1")}</div>
+<div class="frame frame--desk"><p class="cap">1 · The last used preset</p>{compose_with(row(g))}</div>
+<div class="frame frame--desk"><p class="cap">2 · After Custom, with Save as preset ticked</p>{compose_with(row(gmax, custom_on=True, note="new"))}</div>
 <div class="frame frame--desk tall"><p class="cap">3 · Click the preset: the saved ones, last used first</p>{compose_with(row(g, list_open=True, hover=3))}</div>
-<div class="frame frame--desk tall"><p class="cap">4 · Click Custom: each setting, from gannet; effort changed to Max</p>{compose_with(row(gmax, label="kestrel", note="new", custom_open=True, custom_on=True, panel=custom_panel(gmax, changed=("effort",), save=True, from_="gannet")))}</div>
+<div class="frame frame--desk tall"><p class="cap">4 · Click Custom: each setting on its own row; effort changed to Max</p>{compose_with(row(gmax, note="new", custom_open=True, custom_on=True, panel=custom_panel(gmax, changed=("effort",), save=True)))}</div>
 </div>
 
 <h2>Phone</h2>
 <p>The sheet's head holds the preset button and Custom; the row of words under the box is gone. Each opens as a sheet from the bottom.</p>
 <div class="frames">
-<div class="frame frame--phone"><p class="cap">gannet in use</p>{sheet(g, "Start gannet 10")}</div>
-<div class="frame frame--phone"><p class="cap">The presets</p>{sheet(g, "Start gannet 10", overlay=menu("gannet", phone=True))}</div>
-<div class="frame frame--phone"><p class="cap">Custom</p>{sheet(gmax, "Start kestrel 1", label="kestrel", note="new", custom_on=True, overlay=custom_panel(gmax, changed=("effort",), save=True, from_="gannet", phone=True))}</div>
+<div class="frame frame--phone"><p class="cap">The last used preset</p>{sheet(g, "Start")}</div>
+<div class="frame frame--phone"><p class="cap">The presets</p>{sheet(g, "Start", overlay=menu("gannet", phone=True))}</div>
+<div class="frame frame--phone"><p class="cap">Custom</p>{sheet(gmax, "Start", note="new", custom_on=True, overlay=custom_panel(gmax, changed=("effort",), save=True, phone=True))}</div>
 </div>
 """
 open(os.path.join(T, "states.html"), "w").write(page(board, "Presets in the composer", BOARD_CSS, "mk"))
