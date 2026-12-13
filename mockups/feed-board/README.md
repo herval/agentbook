@@ -37,3 +37,4 @@ The demo marks none of its threads as done, so three that ended with their work 
 
 1. **No dragging at all.** The mock had Idle → Done, Done → Idle and drop-to-archive; herval picked none of it. Archive on the card is the only action besides answering.
 2. **Plain columns only.** The mock had a Rows line in the view menu (None, Workspace, Agent), each workspace a row of the four columns; herval picked plain columns. The Workspace and Agent filters narrow the board instead.
+3. **Build it** as mocked: web/views/feed/Board.tsx, picked as Board in the Feed's view menu. Two things the mock didn't have: a guest thread's question on its host's card names who asks ("wren asks: …"), and Archive's toast has Undo unless archiving deletes the thread's worktree too, which Undo can't bring back.

@@ -1,7 +1,7 @@
 // A feed (q/feed), as every page with one shows it: the Feed, People, and an agent's, a workspace's and a group's
 // page. Its filter bar (ScopeBar.tsx: its Status menu, and the other menus the page has, its sort and how it shows)
 // with "N new" in it as more comes in; then the list as cards, compact rows in one card, or pictures (agentbook.feedView,
-// one for every feed; the Feed has its inbox too); more as you scroll. `empty`: what it says with nothing in it, which
+// one for every feed; the Feed has its board, inbox and workbench too); more as you scroll. `empty`: what it says with nothing in it, which
 // is each page's to say. `always`: the bar shows with nothing listed too; else once something is (or it narrows).
 import { useRef } from "react";
 import type { ReactNode } from "react";
@@ -20,6 +20,7 @@ import { FeedCards, FeedMore } from "./ThreadCard.tsx";
 import { LaunchRow, PageRowLine, ThreadRow } from "./ThreadRow.tsx";
 import { feedSort, feedViewOf, hereSort, useStreamAsk } from "./bar/scope.ts";
 import type { FeedSort, HereName } from "./bar/scope.ts";
+import { FeedBoard } from "../views/feed/Board.tsx";
 import { InboxDeck } from "../views/feed/InboxDeck.tsx";
 import { Workbench } from "../views/feed/Workbench.tsx";
 import { TheirRowLine } from "./people/TheirCard.tsx";
@@ -179,11 +180,11 @@ export function FeedStream({ name, id = "", title, acts, empty, always = false }
   const q = useChrome((c) => c.q);
   const [viewKept] = usePref("feedView", "cards");
   const [sortKept] = usePref("feedSort", "started");
-  const view = feedViewOf(viewKept, name === "feed");
+  const bar = useBarSet(name);
+  const view = feedViewOf(viewKept, name === "feed", bar.status);
   const sort: FeedSort = name === "feed" ? feedSort(route, sortKept) : hereSort(sortKept);
   const ask = useStreamAsk(name, id, view, q);
-  const bar = useBarSet(name);
-  // Compact, Pictures, Inbox and Workbench ask for 100 at a time, Cards 20.
+  // Compact, Board, Pictures, Inbox and Workbench ask for 100 at a time, Cards 20.
   const nAt = useRef<{ ask: string; n: number } | null>(null);
   if (nAt.current?.ask !== ask) nAt.current = { ask, n: view !== "cards" ? 100 : FEED_N };
   const n = nAt.current.n;
@@ -211,6 +212,13 @@ export function FeedStream({ name, id = "", title, acts, empty, always = false }
       <>
         {head(true)}
         <Workbench feed={F} none={none} />
+      </>
+    );
+  if (view === "board")
+    return (
+      <>
+        {head(true)}
+        {none || <FeedBoard feed={F} />}
       </>
     );
   if (view === "pictures") {

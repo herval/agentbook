@@ -951,11 +951,33 @@ for (let i = 0; i < 30; i++) {
 check(!afterClear.includes("agent=") && !afterClear.includes("workspace=") && !afterClear.includes("status=") && afterClear.includes("sort=oldest"), `Clear all clears saved filters on reload while keeping sort (${afterClear})`);
 await desktop.js(`localStorage.removeItem('agentbook.feedScope'); localStorage.removeItem('agentbook.feedFilter'); localStorage.removeItem('agentbook.feedSort'); localStorage.removeItem('agentbook.feedView');`);
 
+// Board, from the view menu: the feed's threads in four columns by status, the right column's room too; a status
+// picked shows them as cards again.
+await desktop.load(`${BASE}/#/`);
+await desktop.click('.fb-show .fb-opt');
+const boardPicked = await desktop.click('.fb-show .fb-row:nth-child(3)');
+let board = { lanes: [] as string[], cards: 0, needs: 0, rail: true, view: "" as string | null };
+for (let i = 0; i < 50; i++) {
+  board = await desktop.js<typeof board>(`({ lanes: [...document.querySelectorAll('.fboard .board-col')].map((c) => c.getAttribute('data-board-lane') || ''), cards: document.querySelectorAll('.fboard .fcard[data-thread]').length, needs: document.querySelectorAll('.fboard [data-board-lane="needs"] .fcard').length, rail: !!document.querySelector('.feed-shell.is-board > .rail') && getComputedStyle(document.querySelector('.feed-shell.is-board > .rail')).display !== 'none', view: localStorage.getItem('agentbook.feedView') })`);
+  if (board.cards > 1) break;
+  await sleep(100);
+}
+check(boardPicked && board.view === "board" && board.lanes.join() === "needs,running,idle,done" && board.cards > 1 && board.needs > 0 && !board.rail, `Board, picked from the view menu, shows the feed's threads in Needs you, Running, Idle and Done, without the right column (${JSON.stringify(board)})`);
+await desktop.load(`${BASE}/#/?status=working`);
+let boardStatus = { board: true, label: "" };
+for (let i = 0; i < 40; i++) {
+  boardStatus = await desktop.js<typeof boardStatus>(`({ board: !!document.querySelector('.fboard'), label: document.querySelector('.fb-show .fb-opt')?.getAttribute('aria-label') || '' })`);
+  if (!boardStatus.board && boardStatus.label) break;
+  await sleep(100);
+}
+check(!boardStatus.board && boardStatus.label === "Show as Cards", `the Board with a status picked shows the feed as cards (${JSON.stringify(boardStatus)})`);
+await desktop.js(`localStorage.removeItem('agentbook.feedFilter')`);
+
 // Workbench, from the view menu: the feed's threads in a rail, one open in the middle; a row opens its thread, ↑ the one
 // above it.
 await desktop.load(`${BASE}/#/`);
 await desktop.click('.fb-show .fb-opt');
-const wbPicked = await desktop.click('.fb-show .fb-row:nth-child(5)');
+const wbPicked = await desktop.click('.fb-show .fb-row:nth-child(6)');
 let wb = { rows: [] as string[], title: "", view: "" as string | null };
 for (let i = 0; i < 50; i++) {
   wb = await desktop.js<typeof wb>(`({ rows: [...document.querySelectorAll('.wb-rail [data-wb-row]:not([data-wb-row^="launch:"])')].map((el) => el.getAttribute('data-wb-row') || ''), title: document.querySelector('.wb-mid .wb-title')?.textContent?.trim() || '', view: localStorage.getItem('agentbook.feedView') })`);

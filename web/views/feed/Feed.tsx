@@ -106,7 +106,8 @@ function EmptyFeed({ status }: { status: string }) {
 
 export function Feed() {
   const [viewKept] = usePref("feedView", "cards");
-  const view = feedViewOf(viewKept);
+  const { status } = useBarSet("feed");
+  const view = feedViewOf(viewKept, true, status);
   // The Workbench is the window's whole width: the menu goes behind ☰, as on a thread's page, and the right column
   // leaves (what needs you is first in its rail).
   if (view === "workbench")
@@ -115,12 +116,14 @@ export function Feed() {
         <FeedStream name="feed" always empty={(_F, status) => <EmptyFeed status={status} />} />
       </Shell>
     );
+  // The Board takes the right column's room too, as the Tasks board does (agentbook.css hides it beside the board;
+  // a phone still has it behind ▥): Needs you is its first column.
   return (
     <Shell
-      className={`shell feed-shell${view === "inbox" ? " feed-shell--inbox" : ""}`}
+      className={`shell feed-shell${view === "inbox" ? " feed-shell--inbox" : view === "board" ? " is-board" : ""}`}
       right={
         <>
-          {view !== "inbox" && <NeedsRailCard />}
+          {view !== "inbox" && view !== "board" && <NeedsRailCard />}
           <ComingUp />
           <TasksCard />
         </>

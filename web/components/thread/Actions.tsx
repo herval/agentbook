@@ -72,8 +72,9 @@ async function cleanUp(c: CleanBranch) {
   else if (r.ok) toast(`Deleted ${c.branch}${r.data.removed ? ", and its worktree" : ""}.`);
   return r.ok;
 }
-// Pin (yours alone), Hide or Archive it, or put it back; whether it took.
-async function setFlag(id: string, flag: string, on: boolean): Promise<boolean> {
+// Pin (yours alone), Hide or Archive it, or put it back; whether it took. `undo`: its toast has Undo (the Board's
+// cards), unless archiving it deletes its worktree too, which Undo can't bring back.
+async function setFlag(id: string, flag: string, on: boolean, undo = false): Promise<boolean> {
   if (flag === "pinned") {
     const r = await post("/api/pins", { post: id, pinned: on });
     // Pinned threads go on top of the feed: it's asked for again, to put it there.
@@ -85,15 +86,16 @@ async function setFlag(id: string, flag: string, on: boolean): Promise<boolean> 
     return true;
   }
   const r = await post<{ slept?: boolean; cleans?: string; clean?: CleanBranch; subs?: number; subs_clean?: CleanBranch[] }>(`/api/sessions/${encodeURIComponent(id)}/flag`, { [flag]: on });
-  // Its subthreads go with it, and come back with it.
+  // Its subthreads go with it, and come back with it. Undo only while nothing's worktree is being cleaned away.
   const subs = r.ok && r.data.subs ? (r.data.subs === 1 ? "its subthread" : `its ${r.data.subs} subthreads`) : "";
-  if (r.ok && flag === "archived") toast(on ? `Archived${subs ? `, with ${subs}` : ""}${r.data.slept ? ", and its agent put to sleep" : ""}. ${r.data.cleans ? `Its worktree goes too: everything on ${r.data.cleans} is on main. ` : ""}Pick Archived under Threads to find it.` : `${threadRow(id)?.hidden ? "It's back under Hidden" : "It's back in the feed"}${subs ? `, with ${subs}` : ""}.`);
+  const undoable = r.ok && on && undo && !r.data.clean && !r.data.subs_clean?.length;
+  if (r.ok && flag === "archived") toast(on ? `Archived${subs ? `, with ${subs}` : ""}${r.data.slept ? ", and its agent put to sleep" : ""}. ${r.data.cleans ? `Its worktree goes too: everything on ${r.data.cleans} is on main. ` : ""}Pick Archived under Threads to find it.` : `${threadRow(id)?.hidden ? "It's back under Hidden" : "It's back in the feed"}${subs ? `, with ${subs}` : ""}.`, undoable ? { label: "Undo", run: () => void setFlag(id, "archived", false) } : undefined);
   if (r.ok && on) for (const c of [...(r.data.subs_clean || []), ...(r.data.clean ? [r.data.clean] : [])]) await cleanUp(c);
   if (r.ok && flag === "hidden") toast(on ? "Hidden: it keeps going, off the feed. Pick Hidden under Threads to find it." : "It's back in the feed.");
   return r.ok;
 }
-// Archive it or put it back, as its Archive button does: the Workbench's rail rows have one too.
-export const archiveThread = (id: string, on: boolean) => setFlag(id, "archived", on);
+// Archive it or put it back, as its Archive button does: the Workbench's rail rows and the Board's cards have one too.
+export const archiveThread = (id: string, on: boolean, undo = false) => setFlag(id, "archived", on, undo);
 // Whether it has Archive (its owner's alone; one you stopped following comes back by following it again).
 export const archivable = (s: Thread) => s.mine !== false && !s.off;
 // Stop following it, or follow it again: its machine keeps its session off agentbook, and

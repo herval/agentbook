@@ -2734,6 +2734,69 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
   .board-col { scroll-snap-align: start; }
 }
 
+/* the Feed's Board (views/feed/Board.tsx): the composer and four columns in the right column's room too, as the Tasks
+   board; a phone scrolls them sideways, a column at a time. A card: who and where, its title, one line on how it's
+   going, and its pull request. No dragging: a card's column is its thread's state. */
+@media (min-width: 1181px) {
+  .feed-shell.is-board { grid-template-columns: 280px minmax(0, 1fr); }
+}
+@media (min-width: 861px) {
+  .feed-shell.is-board > .rail { display: none; }
+}
+@media (min-width: 861px) and (max-width: 1180px) {
+  .feed-shell.is-board { grid-template-columns: minmax(0, 1fr); }
+}
+.fboard { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 4px; }
+.fcard { gap: 6px; padding: 9px 11px 10px; cursor: default; }
+.fcard-top { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink-3); font-size: 0.75rem; line-height: 1.3; }
+.fcard-top .av { flex: none; width: 18px; height: 18px; font-size: 9px; }
+.fcard-top b { flex: none; max-width: 60%; overflow: hidden; color: var(--ink-2); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.fcard-top .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fcard-top .where::before { content: "· "; }
+.fcard-top time { flex: none; margin-left: auto; padding-left: 4px; }
+.fcard .bcard-t { padding-right: 0; color: var(--ink); font-weight: 520; text-decoration: none; -webkit-line-clamp: 2; cursor: pointer; }
+.fcard .bcard-t:hover { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.fcard .bcard-t svg.i { width: 12px; height: 12px; margin-right: 4px; color: var(--ink-3); }
+.fcard.is-unread .bcard-t { font-weight: 650; }
+.fcard-say, .fcard-live { display: -webkit-box; margin: 0; overflow: hidden; color: var(--ink-2); font-size: 0.78125rem; line-height: 1.4; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.fcard-live { display: flex; align-items: baseline; gap: 7px; }
+.fcard-live > span:not(.chip) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.fcard-live .pulse { position: relative; top: -1px; width: 6px; height: 6px; --hue: var(--green); }
+.fcard-live .chip { flex: none; }
+.fcard-say.is-done { display: flex; align-items: baseline; gap: 6px; color: var(--ink-3); }
+.fcard-say.is-done svg.i { position: relative; top: 2px; flex: none; width: 13px; height: 13px; color: var(--green); }
+.fcard-say.is-done span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.fcard.is-finished { background: light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.07)); box-shadow: none; }
+.fcard.is-finished .bcard-t { color: var(--ink-2); }
+.fcard .bcard-ask p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.fcard .bcard-ask code { font-size: 0.71875rem; overflow-wrap: anywhere; }
+.fcard .bcard-acts { flex-wrap: wrap; }
+.fcard.is-needs .btn:not(.btn--dark) { background: var(--card); box-shadow: inset 0 0 0 1px var(--sun-edge); }
+.fcard-pr { display: flex; align-items: center; gap: 6px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 0.75rem; text-decoration: none; }
+.fcard-pr:hover { color: var(--ink); text-decoration: none; }
+.fcard.is-needs .fcard-pr { border-top-color: var(--sun-edge); }
+.fcard-pr svg.i { flex: none; width: 13px; height: 13px; color: var(--green); }
+.fcard-pr b { color: var(--ink-2); font-weight: 600; }
+.fcard-pr .vz-checks { margin: 0; gap: 2px; }
+.fcard-pr .vz-checks i { width: 6px; height: 6px; }
+.fcard-pr > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fcard-pr.is-red svg.i, .fcard-pr.is-red > span:last-child { color: var(--red-ink); }
+.fcard-pr.is-merged svg.i { color: light-dark(#6a3fc4, #c3b0ff); }
+.fcard-pr.is-closed svg.i { color: var(--ink-3); }
+.fcard-x { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: var(--card); color: var(--ink-3); opacity: 0; box-shadow: 0 0 0 1px var(--line); }
+.fcard-x svg.i { width: 14px; height: 14px; }
+.fcard-x:hover { color: var(--ink); }
+.fcard:hover .fcard-x, .fcard-x:focus-visible { opacity: 1; }
+.fcard.is-needs .fcard-x { background: var(--sun-card); }
+.fcol-more { margin: 0 2px; padding: 7px; border: 0; border-radius: 10px; background: light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.06)); color: var(--ink-2); font: inherit; font-size: 0.78125rem; font-weight: 600; }
+.fcol-more:hover { background: var(--card); color: var(--ink); }
+@media (hover: none) {
+  .fcard-x { opacity: 1; }
+}
+@media (max-width: 860px) {
+  .fboard { grid-template-columns: repeat(4, minmax(260px, 84%)); }
+}
+
 /* the composer, when its post is for a task */
 .for-task { display: flex; min-width: 0; margin: 8px 0 0 50px; }
 .for-task .chip { gap: 6px; max-width: 100%; padding: 2px 3px 2px 8px; background: var(--sun-card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sun-edge); }
