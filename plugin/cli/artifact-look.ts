@@ -136,7 +136,7 @@ const untokened = (s: string) => s.replace(/(?:https?:\/\/[^\s'"]+)?\/api\/artif
 // What the frame refused, by what it reached for: "https://x/y.js (a script)". The CSP's directive says what it was.
 const WHAT: Record<string, string> = { "connect-src": "a fetch", "script-src": "a script", "script-src-elem": "a script", "style-src": "a stylesheet", "style-src-elem": "a stylesheet", "img-src": "a picture", "font-src": "a font", "media-src": "a sound or video", "frame-src": "a frame", "child-src": "a frame", "worker-src": "a worker", "form-action": "a form's submit", "default-src": "a load" };
 function refusal(t: string): string {
-  const url = /(?:Connecting to|Refused to (?:load|connect to|frame|apply inline style from|execute)(?: the [\w ]+?)?) '([^']+)'/.exec(t)?.[1] || /Fetch API cannot load (\S+?)\.? Refused/.exec(t)?.[1];
+  const url = /(?:Connecting to|Loading the [\w ]+?|Refused to (?:load|connect to|frame|apply inline style from|execute)(?: the [\w ]+?)?) '([^']+)'/.exec(t)?.[1] || /Fetch API cannot load (\S+?)\.? Refused/.exec(t)?.[1];
   const dir = /directive:? "([\w-]+)/.exec(t)?.[1] || (/Fetch API/.test(t) ? "connect-src" : "");
   return url ? `${untokened(url)} (${WHAT[dir] || "a load"})` : short(untokened(t), 200);
 }

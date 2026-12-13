@@ -132,7 +132,7 @@ try {
     keep("good", four);
 
     // One that goes wrong every way it can.
-    const BAD = `<!doctype html><html><head><title>Broken</title><style>body{margin:0;background:#fff;color:#111}.strip{width:2000px;height:20px;background:#c00}</style><script src="missing.js"></script></head>
+    const BAD = `<!doctype html><html><head><title>Broken</title><style>body{margin:0;background:#fff;color:#111}.strip{width:2000px;height:20px;background:#c00}</style><script src="missing.js"></script><link rel="stylesheet" href="https://example.com/look.css"></head>
 <body><div class="strip"></div><script>fetch("https://example.com/data.json").catch(() => {}); const x = undefined; x.boom();</script></body></html>`;
     fs.writeFileSync(path.join(project, "bad.html"), BAD);
     await run(artifactWrite as never, { title: "Broken", path: "bad.html" });
@@ -141,7 +141,8 @@ try {
     keep("bad", bad);
     check(/Script errors/.test(b) && /reading 'boom'\) \(index\.html:2\)/.test(b) && /in all four/.test(b), "a script error, said once for all four views, at its line in the file as written", b);
     check(/Didn't load/.test(b) && /missing\.js \(404\)/.test(b), "a file it doesn't have: named by its path, without the link's token", b);
-    check(/refused/.test(b) && /- https:\/\/example\.com\/data\.json \(a fetch\) \(in all four\)/.test(b) && (b.match(/example\.com/g) || []).length === 1, "a fetch elsewhere: refused by its frame, said once, plainly", b);
+    check(/refused/.test(b) && /- https:\/\/example\.com\/data\.json \(a fetch\) \(in all four\)/.test(b) && (b.match(/example\.com\/data\.json/g) || []).length === 1, "a fetch elsewhere: refused by its frame, said once, plainly", b);
+    check(/- https:\/\/example\.com\/look\.css \(a stylesheet\) \(in all four\)/.test(b), "and a stylesheet on the web it couldn't take in, the same way", b);
     check(/Wider than the screen on a phone: 2000 px in 390/.test(b) && /div\.strip/.test(b) && /Wider than the screen wide: 2000 px in 1280/.test(b), "wider than the screen, wide and on a phone, with what's past its edge", b);
     check(/first screen wide shows next to nothing/.test(b), "an empty first screen", b);
     check(/In dark \(wide\), it stays light \(its background is rgb\(255, 255, 255\)\)/.test(b), "a dark theme that stays light", b);
