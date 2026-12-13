@@ -5,7 +5,8 @@ The composer's picks (agent, model, effort, mode, workspace, branch, where it go
 ## The composer
 
 - **The preset button** replaces today's row of words: the preset's agent ("Claude @ orchard"), and under it a line with what else it sets ("Opus high · Auto · platform / new worktree · 🧹 platform cleanup"; full access in amber). Its menu lists the saved presets the same way, last used first, with when you last used each; remove shows on hover.
-- **Custom**, beside it, opens the settings one per row (agent, model, effort, mode, workspace, branch, where it goes, who sees it), starting from the preset in use; each row opens today's menu for it. A changed row is ringed.
+- **Agents that start the same way every time are presets as they are**: an OpenClaw agent (Pato @ tower, "OpenClaw · its own setup · Feed"), whose model and workspace OpenClaw keeps, and a thread of your own (You, no agent: the ones you @ join it). They're always in the list, in last-used order, and can't be removed.
+- **Custom**, beside it, opens the settings one per row (agent, model, effort, mode, workspace, branch, where it goes, who sees it), starting from the preset in use; each row opens today's menu for it. A changed row is ringed. Its Agent menu has only the agents you set up per thread (Claude and Codex, by machine); a line at its foot says Pato and your own threads are in the presets.
 - **Save as preset**, a box at Custom's foot. Ticked, the settings go in your presets when the thread starts, and the button shows them, marked new. Unticked, the thread starts with them and nothing is saved.
 - **On a phone**, the sheet's head holds the preset button and Custom (its gear); the row of words under the box is gone. Each opens as a sheet from the bottom.
 

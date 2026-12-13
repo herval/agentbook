@@ -32,6 +32,7 @@ def meter(levels, at, cls="meter"):
 
 def av(p, cls="av av--xs"):
     face = f'<span class="em">{p["em"]}</span>' if p.get("em") else p["letter"]
+    cls += f' {p["av_cls"]}' if p.get("av_cls") else ""
     return f'<span class="{cls}" style="{p["style"]}">{face}</span>'
 
 
@@ -42,10 +43,15 @@ P = [
     dict(bird="puffin", agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Sonnet", effort="High", lv=(5, 2), mode="Full", ws="platform", branch="main", where=FEEDW, vis="Private", used="2h", n=6),
     dict(bird="raven", agent="Codex", at="orchard", letter="Co", style=CODEX, model="gpt-6-astra", effort="Medium", lv=(4, 1), mode="Auto", ws="platform", branch="main", where=FEEDW, vis="Private", used="yesterday", n=11),
     dict(bird="crane", agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Opus", effort="High", lv=(5, 2), mode="Auto", ws="platform", branch="main", where=RELIABILITY, vis="Private", used="yesterday", n=3),
-    dict(bird="merlin", agent="Pato", at="tower", letter="P", em="🦆", style=CODEX, model=None, effort=None, lv=None, mode=None, ws=None, branch=None, where=FEEDW, vis="Private", used="2d", n=4),
+    dict(bird="merlin", agent="Pato", at="tower", letter="P", em="🦆", style=CODEX, fixed="OpenClaw · its own setup", model=None, effort=None, lv=None, mode=None, ws=None, branch=None, where=FEEDW, vis="Private", used="2d", n=4),
     dict(bird="godwit", agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Fable", effort="Max", lv=(5, 4), mode="Plan", ws="dashy", branch="main", where=FEEDW, vis="Private", used="4d", n=2),
     dict(bird="fulmar", agent="Claude", at="laptop", letter="C", style=CLAUDE, model="Opus", effort="Extra high", lv=(5, 3), mode="Auto", ws="dashy", branch="new worktree", where=DASHY04, vis="dashy 0.4", used="1w", n=5, off="laptop is off: it starts when it's back"),
+    dict(bird="you", agent="You", at=None, letter="Y", av_cls="you", style="", fixed="No agent: the ones you @ join it", model=None, effort=None, lv=None, mode=None, ws=None, branch=None, where=FEEDW, vis="Private", used="", n=0),
 ]
+# Agents that start the same way every time (OpenClaw's, and a thread of your own) are presets as they are; Custom's
+# Agent menu has only the agents you set up per thread.
+CUSTOM_AGENTS = [("orchard", [dict(agent="Claude", letter="C", style=CLAUDE, on=True), dict(agent="Codex", letter="Co", style=CODEX)]),
+                 ("laptop", [dict(agent="Claude", letter="C", style=CLAUDE, n="offline")])]
 BY = {p["bird"]: p for p in P}
 # What Custom holds until you change it: the composer's picks today (src/feed.html's bar).
 TODAY = dict(bird=None, agent="Claude", at="orchard", letter="C", style=CLAUDE, model="Opus", effort="Extra high", lv=(5, 3), mode="Auto", ws="dashy", branch="main", where=FEEDW, vis="Private")
@@ -103,19 +109,20 @@ def full_mark(p):
 
 def sub(p, amber=True):
     """What the preset sets besides its agent, short, in one line; full access in amber."""
-    bits = []
+    bits = [p["fixed"]] if p.get("fixed") else []
     if p["model"]:
         bits.append(f'{p["model"]} {p["effort"].lower()}')
     if p["mode"]:
         bits.append(('<b class="ps-amber">Full access</b>' if amber else "Full access") if p["mode"] == "Full" else p["mode"])
-    bits.append(f'{p["ws"]} / {p["branch"]}' if p["ws"] else "no workspace")
+    if p["ws"]:
+        bits.append(f'{p["ws"]} / {p["branch"]}')
     w = p["where"]
     bits.append("Feed" if w[0] == "home" else f'{w[2]} {E(w[1])}')
     return " · ".join(bits)
 
 
 def who(p):
-    return f'{E(p["agent"])} <span class="psb-at">@ {E(p["at"])}</span>'
+    return f'{E(p["agent"])} <span class="psb-at">@ {E(p["at"])}</span>' if p["at"] else E(p["agent"])
 
 
 def preset_btn(p, label=None, open_=False, menu_html="", note=""):
@@ -141,12 +148,12 @@ def menu(sel="gannet", hover=None, phone=False):
     rows = []
     for i, p in enumerate(P):
         on = p["bird"] == sel
-        acts = f'<span class="psl-acts"><span class="icon-btn" title="Rename">{I("pencil")}</span><span class="icon-btn" title="Remove">{I("x")}</span></span>' if hover == i else ""
+        acts = "" if p.get("fixed") else f'<span class="psl-acts"><span class="icon-btn" title="Remove">{I("x")}</span></span>' if hover == i else ""
         note = f'<span class="psl-off">{E(p["off"])}</span>' if p.get("off") else ""
         rows.append(
             f'<button class="fb-row psl{" is-on" if on else ""}{" is-off" if p.get("off") else ""}{" is-hover" if hover == i else ""}" type="button" role="menuitemradio">'
             f'{av(p)}<span class="psl-t"><span class="psl-nm">{who(p)} {full_mark(p)}</span><span class="psl-spec">{E(sub(p, amber=False))}</span>{note}</span>'
-            f'<span class="psl-r">{acts or f"<span class=\"psl-at\">{p["used"]}</span>"}</span>'
+            f'<span class="psl-r">{acts if hover == i and acts else f"<span class=\"psl-at\">{p["used"]}</span>"}</span>'
             f'<span class="fb-on">{I("check") if on else ""}</span></button>'
         )
     head = '<div class="psl-head"><b>Presets</b><span class="muted">last used first</span></div>'
@@ -154,7 +161,19 @@ def menu(sel="gannet", hover=None, phone=False):
     return f'<div class="{cls}" role="menu" aria-label="Presets">{head}<div class="fb-list">{"".join(rows)}</div></div>'
 
 
-def custom_panel(p, changed=(), save=False, phone=False):
+def agent_menu():
+    """Custom's Agent menu: only the agents you set up per thread."""
+    rows = []
+    for machine, agents in CUSTOM_AGENTS:
+        rows.append(f'<div class="pk-div" role="separator">{machine}</div>')
+        for a in agents:
+            n = f'<span class="fb-n">{a["n"]}</span>' if a.get("n") else ""
+            rows.append(f'<button class="fb-row fb-row--one{" is-on" if a.get("on") else ""}" type="button" role="menuitemradio">{av(a)}<span class="fb-nm">{a["agent"]}</span>{n}<span class="fb-on">{I("check") if a.get("on") else ""}</span></button>')
+    foot = '<p class="cs-sub-note">Pato and threads of your own start the same way every time: they\'re in the presets.</p>'
+    return f'<div class="fb-menu pk-menu cs-sub" role="menu" aria-label="Agent"><div class="fb-list">{"".join(rows)}</div>{foot}</div>'
+
+
+def custom_panel(p, changed=(), save=False, phone=False, agent_open=False):
     """Custom: each setting on its own row, as today's menus pick them; at the foot, Save as preset."""
     tree = p["branch"] == "new worktree"
     w = p["where"]
@@ -169,8 +188,8 @@ def custom_panel(p, changed=(), save=False, phone=False):
         ("vis", "Who sees it", I("lock") + f'<span>{E(p["vis"])}</span>'),
     ]
     body = "".join(
-        f'<div class="cs-row{" is-changed" if k in changed else ""}"><span class="cs-k">{label}</span><button class="cs-v" type="button" aria-haspopup="menu">'
-        f'<span class="cs-face">{face}</span>{I("down", "i caret")}</button></div>' for k, label, face in rows)
+        f'<div class="cs-row{" is-changed" if k in changed else ""}"><span class="cs-k">{label}</span><button class="cs-v{" is-open" if agent_open and k == "agent" else ""}" type="button" aria-haspopup="menu">'
+        f'<span class="cs-face">{face}</span>{I("down", "i caret")}</button>{agent_menu() if agent_open and k == "agent" else ""}</div>' for k, label, face in rows)
     head = f'<div class="cs-head"><b>Custom</b><span class="muted">pick each setting</span></div>'
     box = f'<span class="cs-box{" is-on" if save else ""}">{I("check") if save else ""}</span>'
     hint = "It goes in your presets when the thread starts" if save else "Keep these settings in your presets"
@@ -236,7 +255,10 @@ CSS = """
 .psl .fb-on { align-self: center; width: 16px; }
 /* Custom's settings */
 .cs-menu { position: absolute; top: calc(100% + 6px); right: 0; left: auto; z-index: 40; width: 360px !important; max-width: min(360px, calc(100vw - 32px)) !important; padding: 6px 8px 8px; }
-.cs-row { display: flex; align-items: center; gap: 10px; padding: 2px 0; }
+.cs-row { position: relative; display: flex; align-items: center; gap: 10px; padding: 2px 0; }
+.cs-v.is-open { background: var(--hover); }
+.cs-sub { position: absolute; top: calc(100% + 2px); right: 0; left: 96px; z-index: 5; width: auto !important; }
+.cs-sub-note { margin: 4px 0 0; padding: 8px 10px 4px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 0.75rem; line-height: 1.4; }
 .cs-k { flex: none; width: 86px; padding-left: 8px; color: var(--ink-3); font-size: 0.8125rem; }
 .cs-v { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; height: 32px; padding: 0 6px 0 10px; border: 0; border-radius: 9px; background: var(--well); color: var(--ink); font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
 .cs-v:hover { background: var(--hover); }
@@ -311,7 +333,7 @@ open(os.path.join(T, "feed.html"), "w").write(feed)
 gmax = dict(g, effort="Max", lv=(5, 4), vis="platform cleanup")
 board = f"""
 <h1>Presets in the composer</h1>
-<p class="lede">Under the box, one button: the preset in use, with what it sets underneath. Clicking it opens the saved presets, last used first. Beside it, <b>Custom</b> opens each setting on its own row, as today's menus pick them, with a <b>Save as preset</b> box at the foot. A preset has no name of its own: it shows as its agent and what it sets. The demo's own content throughout.</p>
+<p class="lede">Under the box, one button: the preset in use, with what it sets underneath. Clicking it opens the saved presets, last used first. Beside it, <b>Custom</b> opens each setting on its own row, as today's menus pick them, with a <b>Save as preset</b> box at the foot. A preset has no name of its own: it shows as its agent and what it sets. Agents that start the same way every time, like OpenClaw's Pato, are presets as they are; Custom's Agent menu has only Claude and Codex. The demo's own content throughout.</p>
 
 <h2>Today</h2>
 <div class="frames"><div class="frame frame--desk"><p class="cap">Desktop, the feed</p>{COMPOSE}</div></div>
@@ -319,9 +341,11 @@ board = f"""
 <h2>Desktop</h2>
 <div class="frames">
 <div class="frame frame--desk"><p class="cap">1 · The last used preset</p>{compose_with(row(g))}</div>
-<div class="frame frame--desk"><p class="cap">2 · After Custom, with Save as preset ticked</p>{compose_with(row(gmax, custom_on=True, note="new"))}</div>
+<div class="frame frame--desk"><p class="cap">2 · Pato picked: OpenClaw starts it its own way</p>{compose_with(row(BY["merlin"]))}</div>
 <div class="frame frame--desk tall"><p class="cap">3 · Click the preset: the saved ones, last used first</p>{compose_with(row(g, list_open=True, hover=3))}</div>
 <div class="frame frame--desk tall"><p class="cap">4 · Click Custom: each setting on its own row; effort changed to Max</p>{compose_with(row(gmax, note="new", custom_open=True, custom_on=True, panel=custom_panel(gmax, changed=("effort",), save=True)))}</div>
+<div class="frame frame--desk"><p class="cap">5 · After Custom, with Save as preset ticked</p>{compose_with(row(gmax, custom_on=True, note="new"))}</div>
+<div class="frame frame--desk tall"><p class="cap">6 · Custom's Agent menu: only the agents you set up</p>{compose_with(row(g, custom_open=True, custom_on=True, panel=custom_panel(g, agent_open=True)))}</div>
 </div>
 
 <h2>Phone</h2>
