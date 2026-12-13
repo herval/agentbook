@@ -5798,6 +5798,21 @@ td.has-bar { background-image: linear-gradient(90deg, color-mix(in srgb, var(--h
 
 .vz-dia { margin-top: 10px; padding: 4px 0; border-radius: 12px; background: var(--well); overflow-x: auto; }
 .vz-dia svg { display: block; width: 100%; height: auto; margin: 0 auto; }
+/* A Mermaid diagram (components/visual/Mermaid.tsx): on the same well, its svg Mermaid's own width at most, down to
+   six tenths of it (--mmd-min), then the well scrolls sideways; Full size opens it in a viewer at its own width. */
+.vz-dia.vz-mmd { position: relative; padding: 12px; overflow: visible; }
+.vz-mmd-svg { overflow-x: auto; }
+/* Mermaid's drop shadows, a light glow on a dark page: the boxes' edges are enough. */
+.vz-mmd-svg svg *, .vz-mmd-full svg * { filter: none !important; }
+.vz-mmd-big { position: absolute; top: 6px; right: 6px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow); }
+.viewer--mmd { width: calc(100vw - 32px); }
+.vz-mmd-full { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px; background: var(--well); }
+.vz-mmd-full svg { display: block; width: var(--mmd-w); max-width: none !important; height: auto; margin: 0 auto; }
+.vz-mmd.is-drawing { display: grid; place-items: center; min-height: 96px; font-size: 0.8125rem; }
+.vz-mmd-svg svg { display: block; height: auto; margin: 0 auto; min-width: var(--mmd-min, 0); }
+.vz-mmd--err { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.vz-mmd-err { margin: 0 0 6px; color: var(--red); font-size: 0.8125rem; }
+.vz-mmd--err pre { margin: 0; max-height: 240px; overflow: auto; font: 0.75rem/1.45 var(--mono); color: var(--ink-2); white-space: pre; }
 .vz-dia .nd rect { fill: var(--card); stroke: var(--line-2); stroke-width: 1; }
 .vz-dia .nd--on rect { fill: var(--tint, #eef3fb); stroke: var(--hue, var(--ink-2)); stroke-width: 1.5; }
 .vz-dia .nd--done rect { fill: #e4f2ea; stroke: color-mix(in srgb, var(--green) 50%, var(--card)); }

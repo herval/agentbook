@@ -1,6 +1,6 @@
 // Agents write markdown: <Markdown text={…}/> draws it, safely (no HTML of theirs reaches the page), with GitHub's
 // tables, task lists and bare links, a line break where they broke a line, headings two sizes down, and code blocks
-// with Copy (and ▶, where they can run). Words other parts of the page know (an @page, a thread's name, a file
+// with Copy (and ▶, where they can run), and a ```mermaid block drawn as its diagram. Words other parts of the page know (an @page, a thread's name, a file
 // path) become what they name: lib/markdown.ts.
 import type { Element } from "hast";
 import type { Code, Emphasis, PhrasingContent, Root } from "mdast";
@@ -20,6 +20,7 @@ import { filePath, inlineTokens, localPic, mdActions, mdUrl } from "../lib/markd
 import type { MdContext } from "../lib/markdown.ts";
 import { getApp, useApp } from "../lib/store.ts";
 import { Icon } from "./Icon.tsx";
+import { Mermaid } from "./visual/Mermaid.tsx";
 
 // Each code block has Copy in its corner. One in a thread's message, in a shell's language or none (not a drawing), can
 // be run in the thread's folder on its machine (▶). A code block wraps its long lines, each wrapped part indented under
@@ -223,6 +224,7 @@ function Md({ text, peek = null, pics = null, from = null, run = null, className
         const code = node?.children?.[0] as Element | undefined;
         const lang = String(code?.properties?.className?.[0] || "").replace(/^language-/, "").toLowerCase();
         const text = (code?.children || []).map((c) => (c.type === "text" ? c.value : "")).join("");
+        if (lang === "mermaid" && text.trim()) return <Mermaid src={text.trim()} />;
         return <CodeBlock code={text} lang={lang} block={Number(code?.properties?.dataBlock ?? 0)} run={run} />;
       },
       "ab-token": ({ k, children }: { k?: string; children?: ReactNode }) => {

@@ -17,6 +17,8 @@ const para = (n: number, w = "word") => Array.from({ length: n }, (_, i) => `${w
 check(splitReply("") === null && splitReply("Done, it's on main.") === null, "an empty or short reply doesn't fold");
 const visual = [para(40), para(50), para(45)].join("\n\n");
 check(wordsIn(visual) > 120 && wordsIn(visual) <= FOLD_AT && splitReply(visual) === null, "a reply of 120 to 220 words, most of them, shows whole");
+const chart = "```mermaid\nsequenceDiagram\n" + Array.from({ length: 40 }, (_, k) => `  A${k}->>B${k}: step ${k} of the refund`).join("\n") + "\n```";
+check(splitReply(`${"word ".repeat(180)}\n\n${chart}\n\nThat's all.`) === null && wordsIn(chart) === 0, "a ```mermaid block's source isn't counted as words, so a reply of 180 words and a diagram shows whole");
 
 // ---------- its agent's line ----------
 const marked = `${para(30)}\n\n---\n\n**Evidence:** ${para(20)}\n\n**Paths:** ${para(10)}`;

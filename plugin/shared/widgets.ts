@@ -16,6 +16,7 @@
 // - hide: kept, but not in the description: what the page itself sets, like a list item's `ok`.
 
 import { BODY_MAX } from "./text.ts";
+import { mermaidOf } from "./mermaid.ts";
 import type { ChartSeries, DiagramData, NodeState, Status, WidgetData, WidgetType, WidgetWidth } from "./types.ts";
 
 // A field (above), by its kind (`t`): what's common to all of them, then each kind's own.
@@ -234,10 +235,11 @@ export const WIDGETS: Record<string, WidgetKind> = {
     width: "full",
     follows: false,
     fields: {
-      nodes: { t: "list", max: 30, need: true, of: { t: "obj", short: "title", fields: { id: { t: "text", max: 40 }, title: { t: "text", max: 60, need: true }, text: { t: "text", max: 120, say: "a line under it" }, state: { t: "one", of: NODE_STATES } } } },
+      nodes: { t: "list", max: 30, need: (d) => d.mermaid == null, of: { t: "obj", short: "title", fields: { id: { t: "text", max: 40 }, title: { t: "text", max: 60, need: true }, text: { t: "text", max: 120, say: "a line under it" }, state: { t: "one", of: NODE_STATES } } } },
       edges: { t: "list", max: 60, of: { t: "obj", fields: { from: { t: "text", need: true }, to: { t: "text", need: true }, label: { t: "text", max: 40 } } } },
+      mermaid: { t: "text", say: "a Mermaid diagram's source, instead of nodes and edges" },
     },
-    about: ": boxes and arrows, which agentbook lays out in columns, left to right along the arrows: how something works, a cause chain, a pipeline. Edges name nodes by id (a node without one goes by its title). state: 'on' lights a box (where it broke, what matters), 'done' ticks it, 'failed' marks it red, 'off' greys it.",
+    about: ": boxes and arrows, which agentbook lays out in columns, left to right along the arrows: how something works, a cause chain, a pipeline. Edges name nodes by id (a node without one goes by its title). state: 'on' lights a box (where it broke, what matters), 'done' ticks it, 'failed' marks it red, 'off' greys it. Or any other diagram as mermaid, its Mermaid source (a sequence, a state machine, a timeline, a gantt, an ER or class diagram, a mindmap), instead of nodes and edges.",
     post: diagramPost,
   },
   html: {
@@ -286,6 +288,12 @@ export const TYPES = Object.keys(WIDGETS);
 // A diagram's nodes each with an id (its title, when it has none; made unique), and only the edges between two of
 // them, once each.
 function diagramPost(d: WidgetData, out: CleanOut, at: string): DiagramData {
+  if (d.mermaid != null) {
+    const m = mermaidOf(d.mermaid);
+    if (m.error) out.errors.push(m.error.replace(/^mermaid/, `${at}.mermaid`));
+    if (d.nodes || d.edges) out.notes.push(`left out ${at}.nodes and edges: a diagram is drawn from its mermaid, or from them, not both.`);
+    return { mermaid: m.src || "" };
+  }
   const ids = new Set<string>();
   const nodes = (d.nodes || []).map((n) => {
     let id = String(n.id ?? n.title).trim().slice(0, 40) || "node";

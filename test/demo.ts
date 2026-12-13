@@ -914,6 +914,51 @@ await post(`${tui}/shape`, { replies: ["Delete the frames", "Keep them"] });
 await post(`${tui}/messages`, { from: "agent", at: at(3700), text: "The frames can be rendered again from the project's code, so they're the safe part to delete; everything else is source or what the last build used." });
 await post(`${tui}/status`, { state: "idle", turn: "end" });
 
+// shrike: Mermaid diagrams, one sent as ab_diagram's mermaid (a sequence), one written in a reply's markdown (a
+// state machine), drawn by Mermaid in the page's colors.
+const shrike = await session({
+  proc: "demo-shrike", label: "shrike", repo: "platform",
+  entries: [T.title("How a refund reaches the ledger"), T.prompt("walk me through what happens when someone clicks Refund", 5000), T.took(420_000)],
+});
+await post(`${shrike}/post`, { title: "How a refund reaches the ledger", text: "The refund goes through Ledgerly before the order changes, so a declined refund leaves the order as it was." });
+await post(`${shrike}/messages`, { from: "human", via: "terminal", text: "walk me through what happens when someone clicks Refund", at: at(5000) });
+await post(`${shrike}/shape`, { verdict: "found", line: "Refunds wait on Ledgerly; the order changes only once it says yes" });
+await post(`${shrike}/shape`, {
+  diagram: {
+    title: "Clicking Refund",
+    mermaid: [
+      "sequenceDiagram",
+      "  actor You",
+      "  participant Admin as Admin page",
+      "  participant API as checkout API",
+      "  participant L as Ledgerly",
+      "  participant Q as orders queue",
+      "  You->>Admin: Refund $42",
+      "  Admin->>API: POST /refunds",
+      "  API->>L: refund(charge, 4200)",
+      "  alt approved",
+      "    L-->>API: ok, rf_81",
+      "    API->>Q: order.refunded",
+      "    API-->>Admin: Refunded",
+      "  else declined",
+      "    L-->>API: declined",
+      "    API-->>Admin: Couldn't refund, order unchanged",
+      "  end",
+      "  Note over L,Q: the queue retries for 24 h, and the order page reads it",
+    ].join("\n"),
+  },
+});
+await post(`${shrike}/shape`, { replies: ["Show the queue's retries", "What if Ledgerly times out?"] });
+await post(`${shrike}/messages`, { from: "agent", at: at(4700), text: "Nothing changes on the order until Ledgerly answers, so a declined refund leaves it exactly as it was, and the person sees why on the admin page." });
+await post(`${shrike}/messages`, { from: "human", text: "and what states can an order be in?", at: at(3000) });
+await post(`${shrike}/shape`, { verdict: "found", line: "Five states; only a paid order can be refunded" });
+await post(`${shrike}/messages`, {
+  from: "agent",
+  at: at(2800),
+  text: "An order is paid before anything else can happen to it, and a refund is only possible from paid or shipped:\n\n```mermaid\nstateDiagram-v2\n  [*] --> Pending\n  Pending --> Paid: charge ok\n  Pending --> Cancelled: no payment in 1 h\n  Paid --> Shipped: label printed\n  Paid --> Refunded: refund ok\n  Shipped --> Refunded: return received\n  Refunded --> [*]\n  Cancelled --> [*]\n```\n\nA shipped order is refunded only once its return arrives, which the warehouse marks by hand.",
+});
+await post(`${shrike}/status`, { state: "idle", turn: "end" });
+
 // tern: an email it drafted, and times for a call, each with its button (ab_draft, ab_slots).
 const tern = await session({ proc: "demo-tern", label: "tern", repo: "platform", branch: "main", entries: [T.title("Ask Ledgerly to raise our batch limit"), T.prompt("ask ledgerly to raise our taxRates batch limit, and find a time for a call with them next week", 900), T.took(240_000)] });
 await post(`${tern}/post`, { title: "Ask Ledgerly to raise our batch limit", text: "Wholesale carts go up to 600 lines; their batch limit is 200." });

@@ -12,6 +12,7 @@ import { isPicture, lifeOf } from "../plugin/shared/life.ts";
 import { localPictures, shapeOf } from "../plugin/shared/shapes.ts";
 import { createStore, publicState } from "../plugin/shared/store.ts";
 import { ATTACHABLE, cleanData, widgetDocs } from "../plugin/shared/widgets.ts";
+import { mermaidOf } from "../plugin/shared/mermaid.ts";
 import { postForOthers } from "../server/policy.ts";
 import { parseHead } from "../server/integrations/unfurl.ts";
 import { blocksOf, cellNumber, checkDotsOf, diagramParts, layoutDiagram, miniChartOf, miniTableBars, movedOf, pickedOf, planParts, stepKind, sortedRows, sortsAsNumber, tableBars, tableOrder, tableSort, thumbWidgets, tilesOf, timelineOf, widgetSpan } from "../web/lib/visual.ts";
@@ -84,6 +85,16 @@ check(D.down && box("Agent").y < box("Server").y && box("Page").y < box("Frame")
 const drawn = diagramParts(dg.shape.diagram);
 check(drawn.boxes.length === 4 && drawn.boxes.some((b) => b.n.state === "failed" && b.title.startsWith("✕ ")) && drawn.labels.some((l) => l.text === "retry") && drawn.L.edges.length === 3 && drawn.min <= drawn.L.width && diagramParts({ nodes: [] }) === null, "drawn: its boxes, the failed one red, its arrows and their labels");
 check(ATTACHABLE.includes("chart") && ATTACHABLE.includes("diagram") && widgetDocs(["diagram"]).includes("nodes"), "ab_attach takes a chart and a diagram, and the tool says how");
+// A Mermaid diagram: its source kept as sent (a ``` fence taken off), its kind on its first line checked, and the same
+// in a page's diagram widget; the page draws it (components/visual/Mermaid.tsx).
+const seq = "sequenceDiagram\n  You->>API: POST /refunds\n  API-->>You: ok";
+const mm = shapeOf({ diagram: { title: "Clicking Refund", mermaid: "```mermaid\n" + seq + "\n```" } });
+check(!mm.error && mm.shape.diagram.mermaid === seq && mm.shape.diagram.title === "Clicking Refund" && !mm.shape.diagram.nodes, "a Mermaid diagram on the reply: its source, its ``` fence taken off, and its title");
+check(mermaidOf("---\ntitle: Orders\n---\n%% states\n%%{init: {\"theme\": \"dark\"}}%%\nstateDiagram-v2\n  [*] --> Paid").kind === "stateDiagram" && mermaidOf("graph TD\n a-->b").kind === "graph" && mermaidOf("xychart-beta\n x-axis [a]").kind === "xychart", "its kind is read past front matter, comments and directives, -v2 and -beta too");
+check(/start with the kind of diagram/.test(shapeOf({ diagram: { mermaid: "A --> B" } }).error) && /under 10000/.test(shapeOf({ diagram: { mermaid: "graph TD\n" + "a-->b\n".repeat(2000) } }).error) && /needs nodes/.test(shapeOf({ diagram: { title: "x" } }).error), "a source with no kind first, one too long, or neither nodes nor mermaid, is turned away saying why");
+const mmOut = { errors: [], notes: [] };
+const mmWidget = cleanData("diagram", { mermaid: "timeline\n 2026 : v1", nodes: [{ title: "x" }] }, mmOut);
+check(mmWidget.mermaid === "timeline\n 2026 : v1" && !mmWidget.nodes && !mmOut.errors.length && mmOut.notes.some((n) => /not both/.test(n)) && widgetDocs(["diagram"]).includes("mermaid"), "a page's diagram widget takes mermaid too, instead of nodes and edges, and the tool says so");
 const out = { errors: [], notes: [] };
 const chart = cleanData("chart", { x: ["Mon", "Tue"], series: [{ name: "p95", values: [400, 330] }], markers: [{ x: "Tue", label: "a41c9e deployed" }, "Mon"] }, out);
 check(chart.markers.length === 2 && chart.markers[1].x === "Mon" && !out.errors.length, "a chart's markers: the moments that matter, at an x label");

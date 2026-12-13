@@ -17,7 +17,7 @@ export interface TurnShape {
   marks?: { text: string; note?: string }[];
   excerpts?: Excerpts;
   compare?: Compare;
-  diagram?: Pick<WidgetData, "nodes" | "edges" | "title">;
+  diagram?: Pick<WidgetData, "nodes" | "edges" | "mermaid" | "title">;
   chart?: Omit<WidgetData, "series"> & { series?: ChartSeries[] };
   // Steps only the person can do now, in the reply (ab_move).
   move?: Move;

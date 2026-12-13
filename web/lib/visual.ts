@@ -209,6 +209,8 @@ const ROW_GAP = 16;
 // dg: a diagram as an agent gave it, its boxes' ids anything that reads as one.
 export interface DiagramIn {
   title?: Text;
+  // A Mermaid diagram's source, drawn by Mermaid instead (components/visual/Mermaid.tsx).
+  mermaid?: string;
   nodes?: (Omit<DiagramNode, "id"> & { id: unknown })[];
   edges?: (Omit<DiagramEdge, "from" | "to"> & { from: unknown; to: unknown })[];
 }

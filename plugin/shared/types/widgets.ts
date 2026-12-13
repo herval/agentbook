@@ -57,6 +57,7 @@ export interface WidgetData {
   title?: Text;
   nodes?: DiagramNode[];
   edges?: DiagramEdge[];
+  mermaid?: string;
   // A widget of its own: its code, its data, and how tall it starts.
   html?: Text;
   css?: Text;
@@ -114,9 +115,11 @@ export interface DiagramEdge {
   to: string;
   label?: string;
 }
+// Boxes and arrows agentbook lays out, or a Mermaid diagram's source, which the page draws with Mermaid.
 export interface DiagramData {
-  nodes: DiagramNode[];
-  edges: DiagramEdge[];
+  nodes?: DiagramNode[];
+  edges?: DiagramEdge[];
+  mermaid?: string;
 }
 // A panel's query, in its source's own language (dashboards.ts). Several a formula combines go in `queries`.
 export interface PanelQuery {

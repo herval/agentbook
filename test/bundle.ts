@@ -50,7 +50,7 @@ const stop = async () => {
 
 try {
   const bytes = await buildBundle({ out: BUNDLE });
-  check(fs.existsSync(BUNDLE) && bytes > 1e6, `build.ts makes it (${(bytes / 1048576).toFixed(1)} MB)`);
+  check(fs.existsSync(BUNDLE) && bytes > 1e6 && bytes < 12 * 1048576, `build.ts makes it (${(bytes / 1048576).toFixed(1)} MB), the page's text gzipped in it`);
   const text = fs.readFileSync(BUNDLE, "utf8");
   check(!/^import .* from "(?!node:)/m.test(text), "and it imports nothing but Node's own modules");
 
@@ -68,6 +68,9 @@ try {
   check(index?.ok && html.includes('src="/app.js"'), "its page loads");
   const app = await get(PAGE_PORT, "/app.js");
   check(app?.ok && /javascript/.test(app.headers.get("content-type") || "") && (await app.text()).length > 100e3, "with the page's code, built into the bundle");
+  const mermaid = await get(PAGE_PORT, "/mermaid/mermaid.js");
+  const piece = mermaid?.ok ? (await mermaid.text()).match(/"\.\/(chunk-[\w-]+\.js)"/)?.[1] : null;
+  check(!!piece && (await get(PAGE_PORT, `/mermaid/${piece}`))?.ok, "and Mermaid, in its pieces, kept gzipped in the bundle");
   const css = await get(PAGE_PORT, "/agentbook.css");
   check(css?.ok && (await css.text()).includes(".card"), "and its stylesheet");
   const font = await get(PAGE_PORT, "/fonts/Geist-Variable.woff2");

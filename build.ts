@@ -14,6 +14,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { buildWeb } from "./server/web-assets.ts";
 
@@ -26,7 +27,9 @@ export async function buildBundle({ out = path.join(ROOT, "plugin", "agentbook.m
   const web = await buildWeb();
   const define: Record<string, string> = {
     AGENTBOOK_BUNDLE: "true",
-    AGENTBOOK_WEB: JSON.stringify(Object.fromEntries([...web].map(([k, v]) => [k, { type: v.type, b64: v.body.toString("base64") }]))),
+    // Its text gzipped (a third of the size: Mermaid alone is 5.5 MB of code), as the server sends it anyway; fonts and
+    // pictures, already compressed, as they are.
+    AGENTBOOK_WEB: JSON.stringify(Object.fromEntries([...web].map(([k, v]) => [k, /^(text\/|application\/(json|manifest))/.test(v.type) ? { type: v.type, gz: zlib.gzipSync(v.body, { level: 9 }).toString("base64") } : { type: v.type, b64: v.body.toString("base64") }]))),
   };
   const r = await esbuild.build({
     // The paths in its comments ("// plugin/cli/main.ts") are from the repo's top, wherever it's built.

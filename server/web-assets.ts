@@ -20,8 +20,9 @@ export interface WebAsset {
 }
 export type WebAssets = Map<string, WebAsset>;
 
-// Put here by build.ts: each asset's path, type and base64 body. Undefined when run from the source.
-declare const AGENTBOOK_WEB: Record<string, { type: string; b64: string }> | undefined;
+// Put here by build.ts: each asset's path, type and body in base64, gzipped for text (gz). Undefined when run from the
+// source.
+declare const AGENTBOOK_WEB: Record<string, { type: string; b64?: string; gz?: string }> | undefined;
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "web");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".map": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
@@ -47,7 +48,8 @@ function newest(dir = WEB): number {
 }
 
 // Build the page from web/ into memory: app.js and app.css from web/main.tsx, xterm.js from web/lib/xterm.ts (which
-// the page loads only once a terminal may show), and the files served as they are.
+// the page loads only once a terminal may show), mermaid/ from web/lib/mermaid.ts (once a Mermaid diagram shows), and
+// the files served as they are.
 // Always as it's sent to a browser, minified and with React's production build (the development one is eight times
 // the size, too much for a phone on every load). `map`: with its source map beside it (app.js.map), which only
 // devtools asks for, for a server run from the source. `dir`: written into that folder too, for a server that can't
@@ -70,8 +72,24 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
     logLevel: "silent",
     // esbuild is a dev dependency: the one-file build carries what it built, and never asks for it.
   });
+  // Mermaid in pieces, its own folder: mermaid.js, which loads the pieces a kind of diagram needs as it draws one
+  // (a flowchart's, a sequence's), so the page fetches about 200 KB of its 1.6 MB.
+  const mermaid = await esbuild.build({
+    entryPoints: { mermaid: path.join(WEB, "lib", "mermaid.ts") },
+    bundle: true,
+    splitting: true,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    write: false,
+    outdir: "/mermaid",
+    minify: true,
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    logLevel: "silent",
+  });
   const assets: WebAssets = new Map();
   for (const f of out.outputFiles) assets.set(path.basename(f.path), { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
+  for (const f of mermaid.outputFiles) assets.set(`mermaid/${path.basename(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of STATIC) assets.set(f, { type: TYPES[path.extname(f)] || "application/octet-stream", body: fs.readFileSync(path.join(WEB, f)) });
   // index.html links app.css: there's one even while no code imports a stylesheet.
   if (!assets.has("app.css")) assets.set("app.css", { type: TYPES[".css"], body: Buffer.alloc(0) });
@@ -98,7 +116,18 @@ function readBuilt(dir: string, rel = "", out: WebAssets = new Map()): WebAssets
 // The page's files, built or carried.
 export async function webAssets(): Promise<WebAssets> {
   if (typeof AGENTBOOK_WEB !== "undefined") {
-    if (!built) built = { at: 0, assets: new Map(Object.entries(AGENTBOOK_WEB).map(([k, v]) => [k, { type: v.type, body: Buffer.from(v.b64, "base64") }])), stamp: "" };
+    if (!built)
+      built = {
+        at: 0,
+        assets: new Map(
+          Object.entries(AGENTBOOK_WEB).map(([k, v]): [string, WebAsset] => {
+            if (!v.gz) return [k, { type: v.type, body: Buffer.from(v.b64, "base64") }];
+            const gz = Buffer.from(v.gz, "base64");
+            return [k, { type: v.type, body: zlib.gunzipSync(gz), gz }];
+          }),
+        ),
+        stamp: "",
+      };
     return built.assets;
   }
   if (process.env.AGENTBOOK_WEB_DIR) {

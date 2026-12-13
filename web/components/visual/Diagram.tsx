@@ -1,12 +1,17 @@
 // A diagram, drawn (ab_diagram, a diagram widget or attachment): boxes with a title and a line, lit, ticked, red or
 // grey; arrows between them, one going back dashed underneath. It shrinks to its card's width, down to three
-// quarters, then scrolls sideways. lib/visual.ts lays it out.
+// quarters, then scrolls sideways. lib/visual.ts lays it out. One sent as Mermaid's source, Mermaid draws.
 import { useState } from "react";
 import { diagramParts } from "../../lib/visual.ts";
 import type { DiagramIn } from "../../lib/visual.ts";
+import { Mermaid } from "./Mermaid.tsx";
 
 let diagrams = 0;
 export function Diagram({ dg, title = "" }: { dg: DiagramIn | null | undefined; title?: string }) {
+  if (dg?.mermaid) return <Mermaid src={dg.mermaid} title={String(title || dg.title || "")} />;
+  return <Boxes dg={dg} title={title} />;
+}
+function Boxes({ dg, title = "" }: { dg: DiagramIn | null | undefined; title?: string }) {
   const [id] = useState(() => `vz-ar-${++diagrams}`);
   const P = diagramParts(dg || null);
   if (!P) return null;

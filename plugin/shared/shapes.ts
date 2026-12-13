@@ -32,7 +32,7 @@ export interface ShapeGiven {
   source?: unknown;
   title?: unknown;
   compare?: CompareGiven | null;
-  diagram?: { nodes?: unknown; edges?: unknown; title?: unknown } | null;
+  diagram?: { nodes?: unknown; edges?: unknown; mermaid?: unknown; title?: unknown } | null;
   chart?: { kind?: unknown; x?: unknown; series?: unknown; title?: unknown; [field: string]: unknown } | null;
   stands?: unknown;
   calls?: unknown;
@@ -270,9 +270,10 @@ function compareOf(c: CompareGiven | null | undefined): { error?: string; compar
 
 // A diagram: a page's diagram widget, checked as one (widgets.ts).
 function diagramOf(d: ShapeGiven["diagram"]): { error?: string; diagram?: TurnShape["diagram"]; notes?: string[] } {
-  if (!d || typeof d !== "object" || !Array.isArray(d.nodes) || !d.nodes.length) return fail("diagram needs nodes: [{ id?, title, text?, state? }], and edges: [{ from, to }]");
+  const mermaid = d && typeof d === "object" && d.mermaid != null;
+  if (!mermaid && (!d || typeof d !== "object" || !Array.isArray(d.nodes) || !d.nodes.length)) return fail("diagram needs nodes: [{ id?, title, text?, state? }] and edges: [{ from, to }], or mermaid: a Mermaid diagram's source");
   const out = { errors: [] as string[], notes: [] as string[] };
-  const kept = cleanData("diagram", { nodes: d.nodes, edges: d.edges || [] }, out, { at: "diagram" });
+  const kept = cleanData("diagram", mermaid ? { mermaid: d.mermaid } : { nodes: d.nodes, edges: d.edges || [] }, out, { at: "diagram" });
   if (out.errors.length) return fail(out.errors.slice(0, 3).join(" "));
   return { diagram: { ...(text(d.title, 120) ? { title: text(d.title, 120) } : {}), ...kept }, notes: noteLines(out.notes) };
 }

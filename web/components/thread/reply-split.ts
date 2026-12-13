@@ -9,7 +9,9 @@ export const FOLD_AT = 220;
 const KEEP = 150;
 const MIN_MORE = 60;
 
-export const wordsIn = (t: string) => (String(t || "").match(/[\p{L}\p{N}]+/gu) || []).length;
+// Its words, a ```mermaid block's not among them: it's drawn as a diagram, read at a glance, not word by word.
+const MERMAID_BLOCK = /^(`{3,}|~{3,})[ \t]*mermaid\b[^\n]*\n[\s\S]*?^\1[ \t]*$/gim;
+export const wordsIn = (t: string) => (String(t || "").replace(MERMAID_BLOCK, "").match(/[\p{L}\p{N}]+/gu) || []).length;
 
 export interface ReplySplit {
   // What shows.
