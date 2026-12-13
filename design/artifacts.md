@@ -16,7 +16,7 @@ Dashboards set the pattern: a dashboard is a page with `kind: "dashboard"` whose
 - **Mentions**: `@id` in a message or a prompt links it and tells the agent how to read it (`pagesSeenBy`, plugin/shared/mentions.ts).
 - **Feed and sidebar**: one card that moves up when it changes, with Undo; listed with the pages in the sidebar.
 - **Threads**: its Threads tab, "Ask for a change", and a thread's card naming the artifact it made or changed.
-- **Search** and **other agentbooks** (publish.ts): as a page, with one exception below.
+- **Search** and **other agentbooks** (publish.ts): as a page, its files fetched apart (below).
 
 The other way, a fifth top-level thing (`state.artifacts` with its own ops, routes, policy lists, door record type, group item kind and sidebar section), copies all of that to keep in step forever, for nothing a viewer would notice. Not that.
 
@@ -59,9 +59,9 @@ An artifact is someone's code, so it runs where that code can do nothing with it
 - **Its feed card**: title, who changed it and how ("v4 by Claude kite: added the pricing table"), the files that changed, Undo.
 - **By hand**: Source becomes an editor for its owner and contributors, and saving there is a version (phase 3).
 
-## Other agentbooks: artifacts go, in the no-network frame
+## Other agentbooks: artifacts and html widgets go, in the no-network frame
 
-**Decided December 13, 2026.** A public page goes to your contacts' agentbooks without its html widgets (publish.ts): their page would run your code. An artifact is all code, so under that rule they'd get an empty card. Artifacts are the exception: they go, and run there in the same frame they run in here.
+**Decided December 13, 2026.** A public page goes to your contacts' agentbooks without its html widgets (publish.ts): their page would run your code. An artifact is all code, so under that rule they'd get an empty card. The rule goes: artifacts, and a page's html widgets with them, go to whoever may see them, and run there in the same frame they run in here.
 
 - **What goes**: a page record of kind `artifact`, with its title, emoji, about, version and list of files (`{ path, sha, size, type }`), to whoever may see it as policy.ts says (its contributors, and its owner's contacts while it's public), the same people a page goes to.
 - **Its bytes**: fetched when they open it, never inline, since a record is small and an artifact can be 8 MB. A door message is 256 KB at most (plugin/shared/door/wire.ts), so a file travels in pieces: their server asks for a sha (a new kind, `want_file`, as /api/open's `want` asks for a record), and your door answers with `file_piece` messages of about 180 KB each, so an 8 MB artifact is about 45 of them. Both kinds get their own line in `LIMITS`, outside the `*` one, so a big artifact can't crowd out comments and records. Their server checks the whole against the sha and keeps it as a blob, as it keeps a contact's records: apart from everything of theirs, and gone when your door stops saying the artifact (14 days) or withdraws it. Your door answers a sha only for someone the artifact's record went to, and only while it's one of that artifact's files. Until the files are in, their page shows the card with "Opening…".
@@ -69,14 +69,23 @@ An artifact is someone's code, so it runs where that code can do nothing with it
 - **Its bridge there**: none of it reaches you. `agentbook.ask` and `agentbook.query` are your page's (your "Ask for a change", your live routine), so on theirs the artifact is shown as it is: the calls do nothing, and `agentbook.open` still opens a web page after a click.
 - **Never their agents**: like everything a contact publishes, it's kept out of what their agents read.
 
-This is the first code agentbook runs that came from another agentbook. Html widgets keep the old rule for now: lifting it for them too is a separate call.
+**A page's html widgets** go the same way:
+
+- **In the page record**: each html widget as other widgets are (id, type, title, width, its data, up to 40 KB as theirs), with the sha and size of its code: its html, css and js, as one JSON document. publish.ts stops leaving them out, and its "never" list loses "a page's html widgets".
+- **Its code**: fetched by its sha with `want_file` and `file_piece`, as an artifact's files are. A widget's code can be 600 KB (200 KB each of html, css and js, `WIDGET_MAX`), past a door message, and the same code on a page that changed something else isn't sent twice.
+- **Its frame there**: their server makes the frame's document with its own `widgetDocument` (server/page-frame.ts), from the code it fetched and the data in the record, so it has their agentbook's look and their bridge, and serves it with `WIDGET_HEADERS`, at a route of their contact's records (`/api/people/:username/pages/:id/frame/:wid`, beside the routes of what contacts share). A contact's page card (web/components/people/TheirCard.tsx) draws it in a frame where it draws widgets now. Until its code is in, the widget shows its title with "Opening…".
+- **Its bridge there**: as an artifact's. `agentbook.filter` narrows nothing (their card has no filters), `agentbook.ask` and `agentbook.query` do nothing, `agentbook.open` opens a web page after a click.
+
+This is the first code agentbook runs that came from another agentbook, and docs/people-and-privacy.md says so where it describes the frame: whose code it is (the person whose page it's on), and that it runs with no site and no network on your agentbook as on theirs.
 
 ## Phases
 
 1. **Kept and seen** (server, CLI): the kind, files as blobs, versions and restore, the frame and its route on the previews' name, `ab_artifact_write`, and `ab_page_read` and `ab_page_list` for artifacts. Tests in test/artifact-pages.ts: writes and edits, versions and restore, the limits, who sees it as policy.ts says, the CSP and the token.
 2. **On the page**: the list's filter, the view, the feed card, the sidebar, Versions with file diffs, Source read only, uploading one by hand, and `ab_artifact keep`.
 3. **More**: web pieces taken in at write time, editing Source by hand, a live routine and the bridge.
-4. **Other agentbooks**: the record, `want_file` and `file_piece` with their limits, the files kept as blobs, the frame on their previews' name. Tests in test/artifact-door.ts: who gets the record, a sha refused to someone it didn't go to, an 8 MB artifact arriving in pieces, bytes that don't match their sha refused, a withdrawn artifact's files gone, and the frame's CSP on their side.
+4. **Other agentbooks**, in two steps:
+   - **Html widgets first.** They need nothing from phases 1 to 3, so they can go before artifacts are built, and they build the transport (`want_file`, `file_piece`, their limits, the files kept as blobs) on code of a few hundred KB. Tests in test/widget-door.ts: a public page's html widget reaches a contact and runs in their frame with no network, a private page's doesn't, its code fetched once for two versions that didn't change it, and code that doesn't match its sha refused.
+   - **Then artifacts**, on that transport: the record, the files, the frame on their previews' name. Tests in test/artifact-door.ts: who gets the record, a sha refused to someone it didn't go to, an 8 MB artifact arriving in pieces, a withdrawn artifact's files gone, and the frame's CSP on their side.
 
 Later, and not in these:
 
@@ -84,7 +93,6 @@ Later, and not in these:
 - **Storage that outlasts a visit** (Claude's `window.storage`). No network and no storage are what make the frame safe, so this would be a bridge call to the server, kept per artifact and per viewer.
 - **A link for people without an account.** Nothing in agentbook has that level, and an artifact isn't where it should start.
 
-## Open questions
+## Open question
 
-1. **Web pieces**: take them in at write time (recommended), or let the frame load from a short list of CDNs (simpler, works with any library as written, but every view tells the CDN who's looking, and the frame has a network, here and on contacts' agentbooks).
-2. **Html widgets on other agentbooks**: keep them off (as now), or let them go in the same frame as artifacts.
+**Web pieces**: take them in at write time (recommended), or let the frame load from a short list of CDNs (simpler, works with any library as written, but every view tells the CDN who's looking, and the frame has a network, here and on contacts' agentbooks).
