@@ -11,7 +11,7 @@ ifdef DEV
 export AGENTBOOK_PLUGIN_DIR := $(CURDIR)/plugin
 endif
 
-TARGETS := help install uninstall run dev start stop restart test typecheck build web demo node cli release-notes release
+TARGETS := help install uninstall run dev start stop restart test linux typecheck build web demo node cli release-notes release
 .PHONY: $(TARGETS)
 
 # make cli <command> …: what follows `cli` goes to bin/agentbook-cli instead of being make's goals, so each
@@ -37,6 +37,8 @@ help:
 	@echo "make stop        stop them"
 	@echo "make restart     stop it, then start it in the background (after changing its code)"
 	@echo "make test        run every test in test/"
+	@echo "make linux       CI's steps in a Linux container with systemd (docker; on a Mac, colima): make test, then the"
+	@echo "                 seats tests as root; STEPS=\"seats seat-helper\" for some of them"
 	@echo "make release-notes  list changes since the previous release and update RELEASE_NOTES.md for the plugin version"
 	@echo "make release     run checks, bump version, update RELEASE_NOTES.md, tag, push, and publish a GitHub Release (VERSION=, DRY_RUN=1, PUBLISH=)"
 	@echo "make typecheck   check the TypeScript types (tsc; npm install first, for it)"
@@ -84,6 +86,10 @@ cli: node
 
 test: node
 	@node test/all.ts
+
+# CI's Linux here (test/linux/run.sh): what only runs as root, or with systemd, checked before a push, not after.
+linux:
+	@test/linux/run.sh $(STEPS)
 
 release-notes: node
 	@node scripts/release-notes.mjs

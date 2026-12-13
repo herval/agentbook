@@ -22,6 +22,7 @@ Run the plugin straight from your checkout, without installing it:
 - It's TypeScript, run by Node as it is (Node strips the types: only syntax it can erase, so no enums, namespaces or parameter properties, and `import type` for types). `make typecheck` checks the types with `tsc` (TypeScript and Node's types are the only packages, for development: `npm install`). The store's records are in `plugin/shared/types.ts`.
 - The tests run every agentbook as its two halves (`test/harness.ts`), the server under the permission model and reaching only this machine, where the integrations' fakes run.
 - What a test makes in the system's temp folder is removed as it passes, and kept a day when it fails, for a look (`test/harness-tmp.ts`; `AGENTBOOK_TEST_KEEP_TMP=1` keeps it for good).
+- `make linux` runs CI's steps on your machine, in a Linux container with systemd running (`test/linux/`): `make test`, then the seats tests as root (`test/seats.ts`, `test/seat-helper.ts`), which a Mac skips. It takes docker; on a Mac, `brew install colima docker` and `colima start`. `STEPS="seats seat-helper"` runs only those. There's no Chrome for Linux on arm64, so on a Mac the page tests skip there.
 
 ## Try it without agents
 
