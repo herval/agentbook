@@ -157,7 +157,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
       {p.mine ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="off the feed and the sidebar, under Archived in Pages, its versions kept, its routines stopped until it's back" className="icon-btn pg-act" /> : null}
       {p.can_edit && !p.archived && !dash && p.widgets.length && pageWriters().length ? <TidyBtn p={p} /> : null}
       {p.can_edit && !p.archived && !dash ? (
-        <button className="btn btn--dark pg-edit" type="button" aria-label="Edit" title="Edit it" onClick={edit}>
+        <button className="btn btn--dark pg-edit" type="button" aria-label="Edit" title={p.lean ? "It's still opening" : "Edit it"} disabled={!!p.lean} onClick={edit}>
           <Icon name="pencil" />
           <span className="pg-edit-t">Edit</span>
         </button>

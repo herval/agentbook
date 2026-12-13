@@ -4,6 +4,7 @@
 // bar's picks, what Pages is narrowed to) last as you go from page to page, as they did on the old page.
 import { create } from "zustand";
 import { getJSON } from "../../lib/api.ts";
+import { fullPage } from "../../lib/side.ts";
 import { getApp, takeRows } from "../../lib/store.ts";
 import type { DashAnswers, PageAt, PageEdit, PageLive, PageView } from "../../lib/types.ts";
 import type { PageRec } from "./pages.ts";
@@ -62,6 +63,9 @@ export function loadPage(id: string, tab: string, v: string | null) {
       getJSON<PageView>(`/api/pages/${enc(id)}`),
       tab === "at" && v ? fetch(`/api/pages/${enc(id)}/versions/${enc(v)}`).then((r) => (r.ok ? r.json() : r.status === 404 ? { missing: true, v: Number(v), page: id } : null)).catch(() => null) : null,
     ]);
+    // Its widgets in full, which the chrome sends without what they show (lib/side.ts's fullPage): even when another
+    // page is wanted by now, so this one opens filled in next time.
+    fullPage(detail);
     if (want?.id !== id) return;
     takeRows(detail?.threads);
     setPageUi({ ...(detail ? { detail } : {}), ...(at ? { at: { ...at, page: id, v: Number(v) } } : {}) });

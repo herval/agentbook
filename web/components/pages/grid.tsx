@@ -486,6 +486,9 @@ const NEW_WIDGET: Record<string, { title: string; width?: WidgetWidth; data: Wid
   table: { title: "Table", data: { columns: ["Name", "Value"], rows: [] } },
 };
 export function startEdit(p: PageRec) {
+  // Not from widgets the chrome sent without what they show, or from an older version than the page is (lib/side.ts's
+  // fullPage): saving would write them back as that.
+  if (p.lean) return;
   setPageUi({ edit: { pid: p.id, base: p.version, widgets: structuredClone(p.widgets), original: structuredClone(p.widgets), removed: [], open: null, title: p.title, emoji: p.emoji, about: p.about || "" } });
 }
 function WidgetTools({ w, edit }: { w: EditW; edit: PageEdit }) {

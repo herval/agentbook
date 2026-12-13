@@ -16,6 +16,7 @@ import type { FolderInfo } from "./relay.ts";
 import { THREAD_MENTION } from "../plugin/shared/mentions.ts";
 import type { Iso, Question } from "../plugin/shared/types.ts";
 import { addedKey } from "../plugin/shared/api.ts";
+import { thumbData, thumbWidgets } from "../plugin/shared/thumbs.ts";
 import type { AgentRow, ConnectorRow, FolderRow, GroupRow, LaunchRow, MachineRow, NoteRow, PageData, PageRow, RoutineRow, SideQ, SideRecord, TaskRow, Thread, WorkspaceRow } from "../plugin/shared/api.ts";
 
 // A thread as the chrome reads it, besides what the feed does.
@@ -91,8 +92,19 @@ export function sideOf(v: SideView): Side {
   };
   const named = new Set<string>(); // threads a record names, to send a row of
   const name = (id: string | null | undefined) => id && named.add(id);
-  const byAgent = new Map<string, SideThread[]>();
-  for (const s of v.sessions) byAgent.set(s.agent, [...(byAgent.get(s.agent) || []), s]);
+  // Threads by what the records below look them up by, in the view's order: their agent, the workspaces they ran in,
+  // the pull requests they linked, the branch they ran on, and the folder and branch they ran in (each once over every
+  // thread, which a person with many has thousands of, and not once for each record).
+  const index = <K>(keys: (s: SideThread) => Iterable<K>) => {
+    const m = new Map<K, SideThread[]>();
+    for (const s of v.sessions) for (const k of new Set(keys(s))) m.has(k) ? m.get(k).push(s) : m.set(k, [s]);
+    return m;
+  };
+  const byAgent = index((s) => [s.agent]);
+  const byWs = index((s) => ws.of(s));
+  const byPr = index((s) => Object.keys(s.prs || {}).map((u) => u.toLowerCase()));
+  const byBranch = index((s) => [s.branch]);
+  const byPlace = index((s) => [`${machineOf(s)}\n${s.root}\n${s.branch}`]);
   const hiddenAgents = new Set(v.agents.filter((a) => a.mine !== false && a.hidden).map((a) => a.id));
 
   // Agents: how their threads are going (the view counts those on the feed), and what they've done in all.
@@ -122,7 +134,7 @@ export function sideOf(v: SideView): Side {
   let wsRunning = 0;
   for (const s of v.sessions) if (s.effective === "working" && !shelf(s) && ws.of(s).length) wsRunning++;
   for (const w of v.workspaces || []) {
-    const all = v.sessions.filter((s) => ws.of(s).includes(w.id));
+    const all = byWs.get(w.id) || [];
     const threads = all.filter((s) => !hiddenAgents.has(s.agent)).sort((a, b) => (b.updated || "").localeCompare(a.updated || ""));
     const open = (...states: string[]) => threads.filter((s) => !shelf(s) && states.includes(s.effective)).length;
     const agents = distinct(threads.map((s) => s.agent)).map((id) => {
@@ -144,8 +156,8 @@ export function sideOf(v: SideView): Side {
         ...w.pulls,
         pulls: w.pulls.pulls.map((p) => {
           const url = String(p.url || "").toLowerCase();
-          const linked = v.sessions.filter((s) => Object.keys(s.prs || {}).some((u) => u.toLowerCase() === url)).sort(newest).map((s) => s.id);
-          const onBranch = v.sessions.filter((s) => s.branch === p.head && inWs(s)).sort(newest).map((s) => s.id);
+          const linked = [...(byPr.get(url) || [])].sort(newest).map((s) => s.id);
+          const onBranch = (byBranch.get(p.head) || []).filter(inWs).sort(newest).map((s) => s.id);
           for (const id of [...linked, ...onBranch]) name(id);
           return { ...p, linked, on_branch: onBranch };
         }),
@@ -167,7 +179,7 @@ export function sideOf(v: SideView): Side {
     const rec: FolderRow = { ...f, machine };
     if (Array.isArray(f.wip)) {
       rec.wip = f.wip.map((w) => {
-        const posts = v.sessions.filter((s) => machineOf(s) === machine && s.root === w.root && s.branch === w.branch).sort(newest).map((s) => s.id);
+        const posts = [...(byPlace.get(`${machine}\n${w.root}\n${w.branch}`) || [])].sort(newest).map((s) => s.id);
         posts.forEach(name);
         return { ...w, posts };
       });
@@ -178,7 +190,7 @@ export function sideOf(v: SideView): Side {
   // Pages, groups, and what's yours: tasks, routines, connectors, questions, threads starting.
   const onPage = (p: { id: string }, id: string | null | undefined) => (id && p.id.includes("~") && !String(id).includes("~") ? `${p.id.split("~")[0]}~${id}` : id);
   for (const p of v.pages || []) {
-    put("page", p.id, p);
+    put("page", p.id, leanPage(p));
     for (const by of [p.by, p.last?.by, ...(p.recent || []).map((r) => r.by), ...(p.widgets || []).map((w) => w.by)]) name(onPage(p, by?.post));
     for (const x of p.posts || []) name(onPage(p, x.post));
   }
@@ -252,6 +264,19 @@ export function sideOf(v: SideView): Side {
   // the routines' failures they took off Needs you. `mesh_trouble`: only for the page's own person (views.ts), and
   // null rather than left out once it clears, since the page merges `data` into what it had.
   return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [], machines_gone: v.machines_gone || [], ...(v.mesh_trouble !== undefined ? { mesh_trouble: v.mesh_trouble } : {}) } };
+}
+
+// A page as the chrome has it: its widgets without what they show, which its own screen asks for with the page
+// (GET /api/pages/:id) and the chrome would otherwise send again each time it changes; but for what its thumbnail
+// draws and a filter's values, and how many of its list's items wait for an OK (`oks`), which its sidebar counts.
+// `lean`: the page fills it in from what it asks for. A dashboard as it is: its panels hold queries, not answers.
+export function leanPage(p: PageRow): PageRow {
+  if (p.kind === "dashboard" || !p.widgets?.length) return p;
+  const thumbs = new Set(thumbWidgets(p).map((w) => w.id));
+  let oks = 0;
+  for (const w of p.widgets) if (w.type === "list" && Array.isArray(w.data?.items)) for (const it of w.data.items) if (it?.ask === "ok" && it.ok == null) oks++;
+  const widgets = p.widgets.map((w) => (w.type === "filter" ? w : { ...w, data: thumbs.has(w.id) ? thumbData(w.type, w.data) : {} }));
+  return { ...p, widgets, lean: true, oks };
 }
 
 // What changed between two answers: the records to put (new or different, as JSON says), the keys gone, and the

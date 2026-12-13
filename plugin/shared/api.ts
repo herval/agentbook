@@ -531,7 +531,10 @@ export function effortsOf(m: AgentModels | null | undefined, id: string | null |
 }
 
 // A page, with whether it's yours, you follow it or may change it, and its owner's machine (a dashboard's).
-export type PageRow = Omit<Page, "machine"> & { mine?: boolean; owner?: string | null; followed?: boolean; can_edit?: boolean; machine?: string | null; face?: unknown; posts?: { post: string }[] };
+// `lean`: as the chrome sends it (server/side.ts's leanPage), its widgets without what they show but for its
+// thumbnail; "stale" once the page has filled them in from an older version of it. `oks`: its list's items waiting
+// for an OK.
+export type PageRow = Omit<Page, "machine"> & { mine?: boolean; owner?: string | null; followed?: boolean; can_edit?: boolean; machine?: string | null; face?: unknown; posts?: { post: string }[]; lean?: boolean | "stale"; oks?: number };
 
 // A note in brief (the server's noteSummary): how it starts, its words, its open comments and suggestions counted, the
 // threads it's tied to, and who's on it.

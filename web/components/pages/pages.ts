@@ -191,7 +191,8 @@ export const inPageFilter = (p: PageRec, f: string) => (f === "archived") === !!
 // of its routines (on yours).
 export function pageWaits(p: PageRec) {
   if (p.archived) return 0;
-  const oks = p.can_edit ? (p.widgets || []).filter((w) => w.type === "list").reduce((n, w) => n + (w.data?.items || []).filter((it) => it.ask === "ok" && it.ok == null).length, 0) : 0;
+  // (Counted by the server, which has its lists' items: the chrome sends its widgets without them, server/side.ts.)
+  const oks = !p.can_edit ? 0 : (p.oks ?? (p.widgets || []).filter((w) => w.type === "list").reduce((n, w) => n + (w.data?.items || []).filter((it) => it.ask === "ok" && it.ok == null).length, 0));
   return oks + (p.mine ? (p.routines || []).filter((r) => r.waiting).length : 0);
 }
 

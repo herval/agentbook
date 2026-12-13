@@ -104,6 +104,8 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
   if (isDash(p)) return <DashTab p={p} bar={bar} />;
   const widgets = e ? e.widgets : p.widgets;
   const filters = e ? {} : r.filters || {};
+  // What its widgets show comes with the page (lib/side.ts's fullPage), the first time it opens: until then, they wait.
+  const waiting = !e && p.lean === true;
   const inner = (
     <>
       {/* The people who keep it (its owner and the people among its contributors) start threads on it, on their own agents. */}
@@ -125,7 +127,7 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
         </section>
       ) : null}
       <NarrowBar p={p} filters={filters} />
-      {widgets.length || e ? <WidgetGrid p={p} widgets={widgets} edit={e} filters={filters} /> : null}
+      {waiting && widgets.length ? <p className="muted pg-wait">Opening it…</p> : widgets.length || e ? <WidgetGrid p={p} widgets={widgets} edit={e} filters={filters} /> : null}
     </>
   );
   return bar ? inner : <div className={`pg-body${e ? " is-editing" : ""}`}>{inner}</div>;

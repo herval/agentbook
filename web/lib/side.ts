@@ -5,7 +5,7 @@
 import { loader, query } from "./api.ts";
 import { restartLive } from "./live.ts";
 import { getApp, setApp } from "./store.ts";
-import type { PageData, SideRecord, TaskRow, Thread } from "./types.ts";
+import type { PageData, PageRow, SideRecord, TaskRow, Thread, Widget } from "./types.ts";
 
 const SIDE_KINDS = { agent: "agents", page: "pages", note: "notes", group: "groups", machine: "machines", workspace: "workspaces", task: "tasks", routine: "routines", connector: "connectors", question: "questions", launch: "launches", folder: "folders" };
 // What q/side sent, and the stream since: records by `type:id`, each kind's keys in order, what isn't a record, and
@@ -20,11 +20,28 @@ export interface SideDelta {
   data?: Partial<PageData>;
 }
 
+// Pages' widgets in full, as their own screen last asked for them (fullPage), by page, with the version they're of.
+// The chrome sends a page's widgets without what they show but for its thumbnail (`lean`: server/side.ts's leanPage);
+// a page filled in from an older version than the chrome's is "stale" until its screen asks again, which it does as
+// its version changes (PageView).
+const full = new Map<string, { version: number; widgets: Widget[] }>();
+const filled = (p: PageRow): PageRow => {
+  const f = p.lean && full.get(p.id);
+  return f ? { ...p, widgets: f.widgets, lean: f.version >= p.version ? false : "stale" } : p;
+};
+// A page as its screen got it, whole: its widgets fill its record in.
+export function fullPage(p: { id: string; version: number; widgets?: Widget[] } | null | undefined) {
+  if (!p?.widgets) return;
+  full.set(p.id, { version: p.version, widgets: p.widgets });
+  if (side.records[`page:${p.id}`]) build(["page"]);
+}
+
 function build(kinds: string[]) {
   const d = { ...(getApp().data || {}), ...side.data } as PageData;
   let rows: Record<string, Thread> | null = null;
   for (const kind of kinds) {
-    const list = (side.order[kind] || []).map((k) => side.records[k]).filter(Boolean);
+    const recs = (side.order[kind] || []).map((k) => side.records[k]).filter(Boolean);
+    const list = kind === "page" ? (recs as PageRow[]).map(filled) : recs;
     if (SIDE_KINDS[kind]) d[SIDE_KINDS[kind]] = list;
     // The to-dos threads keep for you (`scope`, ab_todo) are theirs, on them: not on Tasks.
     if (kind === "task") Object.assign(d, { tasks: list.filter((t: TaskRow) => !t.scope), todos: list.filter((t: TaskRow) => t.scope) });
@@ -91,4 +108,5 @@ export function clearSide() {
   clearTimeout(retry);
   tries = 0;
   Object.assign(side, { v: 0, records: {}, order: {}, data: {}, loading: false, held: [] });
+  full.clear();
 }

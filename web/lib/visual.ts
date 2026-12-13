@@ -3,6 +3,7 @@
 // a table, a diagram's boxes and arrows, where a thread's time went, a page as a thumbnail. Pure: what to draw and
 // where, which web/components/visual/ draws, and test/visual.ts checks.
 
+import { SPAN } from "../../plugin/shared/thumbs.ts";
 import type { ChartSeries, DiagramEdge, DiagramNode, PlanItem, PrChecks, Text, TurnChanges, WidgetData, WidgetType, WidgetWidth } from "../../plugin/shared/types.ts";
 
 // A moment: an ISO time, or milliseconds.
@@ -545,8 +546,6 @@ export function pickedOf(tl: TimelineParts | null, pick: string | null): BlockVi
 
 /* ---------- 7: a page as a thumbnail ---------- */
 
-// How many quarters of a page's width a widget takes.
-const SPAN: Record<string, number> = { quarter: 1, third: 1, half: 2, "two-thirds": 3, full: 4 };
 export const widgetSpan = (w: { width?: WidgetWidth; type?: WidgetType }): number => SPAN[w.width] || (["chart", "table", "doc", "options", "diagram"].includes(w.type) ? 2 : 1);
 // A line of numbers, small: its points in a 100×30 box, or null with fewer than two.
 export function miniLinePoints(values: unknown[]): string | null {
@@ -580,24 +579,6 @@ export function miniTableBars(d: WidgetData): string[] {
   const [col, widths] = [...bars.entries()][0] || [];
   return rows.map((_, i) => pct(col != null ? Math.max(widths[i] ?? 0, 6) : 100 - i * 14));
 }
-export interface WidgetIn {
-  id?: string;
-  type: WidgetType;
-  title?: Text;
-  width?: WidgetWidth;
-  data?: WidgetData;
-}
-// The widgets a thumbnail can draw small.
-export const MINI_TYPES = new Set<string>(["metric", "chart", "table", "list", "tasks", "options", "doc", "note", "diagram"]);
-// A page's first widgets that fit its thumbnail: two rows of four quarters, filters and HTML left out.
-export function thumbWidgets(p: { widgets?: WidgetIn[] }): WidgetIn[] {
-  const out: WidgetIn[] = [];
-  let room = 8;
-  for (const w of (p.widgets || []).filter((w) => w.type !== "filter" && w.type !== "html")) {
-    if (!MINI_TYPES.has(w?.type)) continue;
-    out.push(w);
-    room -= SPAN[w.width] || 1;
-    if (room <= 0) break;
-  }
-  return out;
-}
+// A page's first widgets that fit its thumbnail (plugin/shared/thumbs.ts, which the server sends pages with as much of).
+export { MINI_TYPES, thumbWidgets } from "../../plugin/shared/thumbs.ts";
+export type { WidgetIn } from "../../plugin/shared/thumbs.ts";
