@@ -92,6 +92,8 @@ const PINS: Spec = { type: "object", values: ID, bytes: 16 * 1024 };
 const ROUTINE_REF: Spec = { type: "object", fields: { id: S(100), name: S(200), "why?": S(20) }, nullable: true };
 // A peer-to-peer ping between agents sharing a thread.
 const PING_REF: Spec = { type: "object", fields: { id: ID, from_post: ID, from_label: S(80), from_agent: S(80), hop: N, "max_hops?": N }, nullable: true };
+// A hook of the thread's own that woke it (ab_when, hooks.ts): which, and whether its deadline passed instead.
+const HOOK_WAKE: Spec = { type: "object", fields: { id: ID, "expired?": B }, nullable: true };
 // A code block run from a message (post.run): how much of it there may be, how much of what it printed is kept with
 // the post, and how a run stands.
 export const RUN_CODE_MAX = 20000;
@@ -208,6 +210,8 @@ const SPECS = {
   "post.sleep": { t: "session.sleep", fields: { post: ID, "reason?": S(200) } },
   "post.post": { t: "session.post", fields: { post: ID, "title?": S(200), "text?": { type: "string", max: 8000, nullable: true }, "rename?": B, "pins?": PINS } },
   "post.update": { t: "session.update", fields: { post: ID, text: S(600), "link?": { type: "string", max: 2000, nullable: true }, "changes?": OBJ(16 * 1024), "pr?": OBJ(4096), "notify?": B, "sub?": OBJ(512), "pins?": PINS } },
+  // What it waits for with ab_when (hooks.ts): a hook made, or one gone. The server fires them (server/api/hooks.ts).
+  "post.when": { t: "session.when", fields: { post: ID, "hook?": OBJ(16 * 1024), "id?": S(40), "off?": S(10) } },
   "post.pr": { t: "session.pr", fields: { post: ID, url: S(500), "number?": N, "repo?": S(300), "how?": S(20), "at?": S(40), "off?": B, "gh?": { type: "object", bytes: 32 * 1024, nullable: true } } },
   "post.attach": { t: "session.attach", fields: { post: ID, key: S(60), "type?": S(20), "title?": S(200), "data?": OBJ(512 * 1024), "remove?": B } },
   // How its turn went, to show on the reply that ends it: its verdict, what it didn't check, the
@@ -247,7 +251,7 @@ const SPECS = {
   "question.answer": { t: "question.answer", fields: { qid: ID, value: { type: "any", bytes: 8192 }, "by?": S(20), "user?": { type: "string", max: 80, nullable: true }, "file_id?": { type: "string", max: 300, nullable: true }, "file?": { type: "object", bytes: 4096, nullable: true }, "mode?": { type: "string", enum: ["ask", "auto", "plan", "full"] } } },
   "file.add": { t: "file.add", fields: { fid: ID, "post?": { type: "string", max: 300, nullable: true }, from: S(20), name: S(300), "title?": S(300), "size?": N, "stored?": { type: "string", max: 400, nullable: true }, "blob?": { type: "string", max: 80, nullable: true }, "type?": { type: "string", max: 120, nullable: true }, "draft?": B, "embedded?": B, "pending?": B, "silent?": B, "remote?": ANY(4096), "artifact?": { type: "string", max: 300, nullable: true } }, makes: (op) => [["file", op.fid]] },
   "file.size": { t: "file.size", fields: { fid: ID, size: N } },
-  "message.add": { t: "message.add", fields: { post: ID, mid: ID, from: S(20), "via?": S(20), "text?": S(16000), "file_id?": { type: "string", max: 300, nullable: true }, "files?": ARR(ID, 50), "when?": S(40), "ext?": { type: "string", max: 300, nullable: true }, "resume?": { type: "string", max: 300, nullable: true }, "routine?": ROUTINE_REF, "ping?": PING_REF, "queue?": B, "command?": S(100), "user?": { type: "string", max: 80, nullable: true }, "launch?": ID, "pins?": PINS }, makes: (op) => [["message", op.mid]] },
+  "message.add": { t: "message.add", fields: { post: ID, mid: ID, from: S(20), "via?": S(20), "text?": S(16000), "file_id?": { type: "string", max: 300, nullable: true }, "files?": ARR(ID, 50), "when?": S(40), "ext?": { type: "string", max: 300, nullable: true }, "resume?": { type: "string", max: 300, nullable: true }, "routine?": ROUTINE_REF, "ping?": PING_REF, "hook?": HOOK_WAKE, "queue?": B, "command?": S(100), "user?": { type: "string", max: 80, nullable: true }, "launch?": ID, "pins?": PINS }, makes: (op) => [["message", op.mid]] },
   "message.files": { t: "message.files", fields: { post: ID, ext: S(300), files: ARR(ID, 50) } },
   "message.text": { t: "message.text", fields: { post: ID, ext: S(300), text: S(16000) } },
   "message.drop": { t: "message.drop", fields: { post: ID, mids: ARR(ID, 2000, 128 * 1024) } },
@@ -468,7 +472,7 @@ const FILE_REF: Spec = { type: "object", fields: { id: ID, name: S(300), "size?"
 export const COMMANDS: Record<string, CommandSpec> = {
   "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(12000), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "again?": B, "ok?": OK } },
   // `queue`: while its turn runs, it waits for the turn to end.
-  "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(12000), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "ping?": PING_REF, "queue?": B, "command?": S(100), "ok?": OK } },
+  "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(12000), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "ping?": PING_REF, "hook?": HOOK_WAKE, "queue?": B, "command?": S(100), "ok?": OK } },
   "post.answer": { steer: true, expires: 60e3, fields: { post: ID, qid: ID, "value?": { type: "string", max: 2000, nullable: true }, "skip?": B, "archived?": B, "user?": { type: "string", max: 80, nullable: true }, "file?": FILE_REF, "mode?": S(10), "saved?": S(64) } },
   "post.notify": { steer: true, expires: 7 * 86400e3, fields: { post: ID, event: OBJ(16 * 1024), "ok?": OK } },
   // A side thread: what you wrote, to a new session that goes on from the thread's conversation so far, in its folder.
@@ -478,6 +482,8 @@ export const COMMANDS: Record<string, CommandSpec> = {
   "post.off": { steer: true, expires: 7 * 86400e3, fields: { post: ID, off: B } },
   // A command it left running in the background (a dev server, a monitor), stopped: `id` is Claude Code's for it.
   "post.going_stop": { steer: true, expires: 60e3, fields: { post: ID, id: S(80) } },
+  // One of what it waits for with ab_when (a hook: hooks.ts), stopped by its person. It hears so with its next message.
+  "post.when_stop": { steer: true, expires: 3600e3, fields: { post: ID, id: S(40) } },
   // One of its workers (a subagent), stopped: `id` is the worker's (workers.ts). Its runtime stops it where it can
   // (Claude Code's at its next tool call, by its own hook), and its agent hears who stopped it.
   "post.worker_stop": { steer: true, expires: 600e3, fields: { post: ID, id: S(200) } },

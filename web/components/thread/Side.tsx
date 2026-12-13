@@ -30,6 +30,7 @@ import { PR_CHIP, openPrLink, prReady, prsOf } from "./Results.tsx";
 import { loopAct, useLoopBusy } from "../post/Loops.tsx";
 import { SubsCard } from "./Subs.tsx";
 import { nestsUnder, parentOf } from "../../lib/subs.ts";
+import { waitingFor } from "../../../plugin/shared/hooks.ts";
 
 // Copied, to paste in a terminal.
 async function copy(text: string) {
@@ -478,6 +479,51 @@ function LoopsCard({ s }: { s: Thread }) {
   );
 }
 
+/* ---------- what it waits for ---------- */
+
+// What a post waits for with ab_when (hooks: plugin/shared/hooks.ts): each until it happens, its deadline passes, or
+// it's stopped here. Stop is its owner's; its agent hears so with its next message, and can ask ab_when what's left.
+function WaitsCard({ s }: { s: Thread }) {
+  const [busy, setBusy] = useState("");
+  const list = Object.values(s.when || {}).sort((a, b) => a.by.localeCompare(b.by));
+  if (!list.length) return null;
+  async function stop(id: string) {
+    setBusy(id);
+    const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/when/${encodeURIComponent(id)}/stop`, {});
+    setBusy("");
+    if (r.ok) toast("It doesn't wait for that anymore.");
+  }
+  return (
+    <section className="card rail-card" data-waits>
+      <h3 className="rail-h">
+        Waits for{list.length > 1 && <span className="n">{list.length}</span>}
+      </h3>
+      <ul className="loops">
+        {list.map((h) => (
+          <li key={h.id}>
+            <span className="rt-dot rt-dot--ok" />
+            <div>
+              <span className="loop-name" title={h.say || undefined}>
+                {waitingFor(h)}
+              </span>
+              <small>Until {dayTime(h.by)}</small>
+              {h.say && <small className="rt-what">{h.say}</small>}
+              {s.mine && (
+                <div className="rt-acts">
+                  <button className="btn btn--line btn--sm" type="button" data-when-stop={h.id} disabled={busy === h.id} onClick={() => stop(h.id)}>
+                    <Icon name="stop" />
+                    Stop
+                  </button>
+                </div>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /* ---------- the routines that write to it ---------- */
 
 // The routines tied to a thread: each run is a message to it, from the routine. "Repeat…" makes one.
@@ -535,6 +581,7 @@ export function ThreadSide({ s, brief = false, details = null }: { s: Thread; br
       {/* Its subthreads: side threads, threads it started, guests, subagents, what it left running; running first. */}
       <SubsCard s={s} />
       {s.mine && <LoopsCard s={s} />}
+      <WaitsCard s={s} />
       {s.mine && <ThreadRoutinesCard s={s} brief={brief} />}
       {!brief && others.length > 0 && (
         <section className="card rail-card">

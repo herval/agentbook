@@ -51,6 +51,7 @@
       "ab_group_add",
       "ab_thread_read",
       "ab_ping",
+      "ab_when",
       "ab_search",
       "ab_thread_archive",
       "ab_keep_off",

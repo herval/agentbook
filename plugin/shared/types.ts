@@ -17,3 +17,4 @@ export type * from "./types/groups.ts";
 export type * from "./types/notes.ts";
 export type * from "./types/guests.ts";
 export type * from "./types/server.ts";
+export type * from "./types/hooks.ts";

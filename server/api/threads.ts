@@ -248,6 +248,13 @@ route("GET", "/api/sessions/:id/going/:gid/output", async (req, res, { params })
   const p = postOr404(req, res, params.id, "own");
   if (p) await readOf(res, p.D, "read.going", { post: p.local, id: str(params.gid, 80) });
 });
+// One of what it waits for with ab_when (a hook), stopped, on its machine: its owner's.
+route("POST", "/api/sessions/:id/when/:hid/stop", async (req, res, { params }) => {
+  const p = postOr404(req, res, params.id, "own");
+  if (!p) return;
+  if (!relay.online(p.D)) return fail(res, 503, `${p.D.name} is off.`, { offline: true });
+  await steer(req, res, p.D, "post.when_stop", { post: p.local, id: str(params.hid, 40) });
+});
 route("POST", "/api/sessions/:id/going/:gid/stop", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;

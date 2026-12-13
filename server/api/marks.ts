@@ -159,7 +159,7 @@ function applyPrs(p: PostRef, set: ThreadMark["set"]): boolean {
     // One it doesn't link here: its link came from its machine, or will.
     if (!key || (have.gh && x.at <= (have.read || LONG_AGO)) || canonical(have.gh || null) === canonical(card)) continue;
     markHere(p, "post", { t: "session.pr", url: key, gh: card, read: x.at });
-    for (const l of prChanges(have.gh, card)) markHere(p, "post", { t: "session.update", text: l.text, pr: { url: key, number: card.number, kind: l.kind } });
+    for (const l of prChanges(have.gh, card)) markHere(p, "post", { t: "session.update", text: l.text, pr: { url: key, number: card.number, kind: l.kind, ...(l.what ? { what: l.what } : {}) } });
     did = true;
   }
   return did;

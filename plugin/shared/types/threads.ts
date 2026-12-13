@@ -3,6 +3,7 @@
 import type { Mode } from "../runtimes.ts";
 import type { Avatar } from "./agents.ts";
 import type { Iso, Visibility } from "./common.ts";
+import type { Hook } from "./hooks.ts";
 import type { TurnShape } from "./shapes.ts";
 import type { WidgetData } from "./widgets.ts";
 
@@ -125,6 +126,9 @@ export interface Session {
   // Tokens in its context.
   context?: number;
   loops?: Loop[];
+  // What it waits for with ab_when, by the hook's id (plugin/shared/hooks.ts): each until it fires, its deadline
+  // passes, or it's stopped.
+  when?: Record<string, Hook>;
   // When a cron job's run with something to report moved it on the feed.
   moved?: Iso;
   // From when sessions could be paused: dropped as the store loads.
@@ -157,7 +161,8 @@ export interface SessionUpdate {
   text: string;
   link: string | null;
   changes?: TurnChanges;
-  pr?: { url: string; number: number | null; kind: PrLineKind };
+  // `what`: what happened, as a hook waiting on it names it (hooks.ts), when it is something one waits for.
+  pr?: { url: string; number: number | null; kind: PrLineKind; what?: string | null };
   // Its agent put it on its person's bell too.
   notify?: true;
   // One of its agent's subagents posted it (ab_update from the subagent): it shows as that subthread's.

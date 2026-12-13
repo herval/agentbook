@@ -90,7 +90,8 @@ check(prChanges(passed, step({ ...passed, review: "changes", reviewer: "maria", 
 check(prChanges(passed, step({ ...passed, review: "approved", reviewer: "maria" }))[0]?.text === "@maria approved #41", "approved");
 check(prChanges(passed, step({ ...passed, mergeable: "conflicts" }))[0]?.text === "#41 conflicts with `main` now", "a conflict");
 check(prChanges(passed, step({ ...passed, said: [{ who: "joe", at: new Date().toISOString() }] }))[0]?.text === "@joe commented on #41", "someone else commenting");
-check(JSON.stringify(prChanges(passed, step({ ...passed, state: "merged", merged_by: "maria" }))) === '[{"kind":"merged","text":"@maria merged #41 into `main`"}]' && prChanges(passed, step({ ...passed, state: "closed" }))[0].text === "#41 was closed without merging", "merged by someone, or closed: one line, nothing else");
+check(prChanges(passed, failedAgain)[0]?.what === "checks_failed" && prChanges(passed, step({ ...passed, review: "approved", reviewer: "maria" }))[0]?.what === "approved" && prChanges(passed, step({ ...passed, said: [{ who: "joe", at: new Date().toISOString() }] }))[0]?.what === "commented", "each line says what happened, as a hook waiting on it names it");
+check(JSON.stringify(prChanges(passed, step({ ...passed, state: "merged", merged_by: "maria" }))) === '[{"kind":"merged","text":"@maria merged #41 into `main`","what":"merged"}]' && prChanges(passed, step({ ...passed, state: "closed" }))[0].text === "#41 was closed without merging", "merged by someone, or closed: one line, nothing else");
 
 // ---------- the server ----------
 const shop = path.join(HOME, "dev", "shop");

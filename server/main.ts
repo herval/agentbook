@@ -30,6 +30,7 @@ import { pictureSent } from "./api/queries.ts";
 import { terminals } from "./api/terminals.ts";
 import { archiveHear, offHear } from "./api/archive.ts";
 import { hear as marksHear, startMarks } from "./api/marks.ts";
+import { hooksHear, startHooks } from "./api/hooks.ts";
 import { onPreviewName } from "./api/files.ts";
 import { noteSharesMemo, pageSharesMemo } from "./api/tasks.ts";
 import { archivePagesRoutines, routines, unremoveRoutines, watchHooks } from "./api/routines.ts";
@@ -82,6 +83,8 @@ wirePeopleComments();
 wirePeopleSpaces();
 // What you set on threads and agents goes to your other machines' pages, once you've signed which are hubs.
 startMarks(hubsListed, pictureFromPages);
+// What threads wait for with ab_when: fired as it happens, and swept every minute for deadlines (api/hooks.ts).
+startHooks();
 startFaces(pictureFromPages);
 export { meshPeers, setMachine, unlinkMesh } from "./api/mesh.ts";
 
@@ -112,6 +115,7 @@ whenRelay({
     archiveHear(D, op, info);
     offHear(D, op);
     marksHear(D, op);
+    hooksHear(D, op);
     news?.hear(D, op);
   },
 });

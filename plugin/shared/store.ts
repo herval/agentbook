@@ -266,6 +266,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "session.group":
       case "session.wip":
       case "session.paged":
+      case "session.when":
       case "session.visibility":
       case "session.where":
       case "session.landed":

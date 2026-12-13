@@ -3,6 +3,7 @@
 import type { Mode } from "../runtimes.ts";
 import type { DoneBy, Iso, RoutineRef, Visibility } from "./common.ts";
 import type { PingRef } from "./guests.ts";
+import type { HookWake } from "./hooks.ts";
 import type { TurnShape } from "./shapes.ts";
 import type { RunState, SubRef, ThreadLife } from "./threads.ts";
 
@@ -183,6 +184,8 @@ export interface Message {
   ext?: string;
   routine?: RoutineRef;
   ping?: PingRef;
+  // A hook of its thread's own that woke it (ab_when, hooks.ts).
+  hook?: HookWake;
   // One of yours waiting for its thread's turn to end.
   queued?: true;
   // It waited in the queue.
@@ -223,6 +226,8 @@ export interface MessageEvent {
   command?: string;
   user?: string;
   ping?: PingRef;
+  // A hook of the thread's own that woke it (ab_when): what happened, which isn't the owner's words.
+  hook?: HookWake;
 }
 export interface FileEvent {
   type: "file";
