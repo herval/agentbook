@@ -6,10 +6,10 @@
 // it, are in its head, as on its card.
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { agentName, appName, drivenBy, fromNow, kindCaps, postOwner, routineWhen, runtimeOfRow, threadName, tildeOn } from "../../lib/agents.ts";
+import { agentName, appName, drivenBy, fromNow, kindCaps, postOwner, routineWhen, runtimeOfRow, threadName, tildeOn, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agoText, dayTime, model, plural, tokens } from "../../lib/format.ts";
-import { agentHref, routineHref } from "../../lib/route.ts";
+import { agentHref, routineHref, workspaceHref } from "../../lib/route.ts";
 import { agentOf, allRows, useAgent, useApp } from "../../lib/store.ts";
 import { openTerminal, terminalShown } from "../../lib/terminal.ts";
 import { toast } from "../../lib/toast.ts";
@@ -239,9 +239,48 @@ function PrsRow({ s }: { s: Thread }) {
     </>
   );
 }
-function ProjectRow({ s }: { s: Thread }) {
+// Where it works, a row each, in the Workbench's About (`ProjectRow`'s split, and a start's): the workspace it's in,
+// as the rail groups it, else the folder it's in; then its branch.
+export function WhereRows({ ws, folder, root, branch }: { ws: { id: string; name: string } | null; folder: string; root?: string | null; branch: ReactNode }) {
+  return (
+    <>
+      {ws ? (
+        <>
+          <dt>Workspace</dt>
+          <dd title={root || undefined}>
+            <a href={workspaceHref(ws.id)}>{ws.name}</a>
+          </dd>
+        </>
+      ) : folder ? (
+        <>
+          <dt>Folder</dt>
+          <dd title={root || undefined}>{folder}</dd>
+        </>
+      ) : null}
+      {branch ? (
+        <>
+          <dt>Branch</dt>
+          <dd>{branch}</dd>
+        </>
+      ) : null}
+    </>
+  );
+}
+// The workspace a thread is in, the first of its that's still one, as the Workbench's rail finds it.
+export const wsOfThread = (s: { workspaces?: string[] | null }) => {
+  const ids = s.workspaces || [];
+  return workspaces().find((w) => ids.includes(w.id)) || null;
+};
+
+// "agentbook, on its-branch" on its page; `split`, its workspace and its branch a row each (WhereRows).
+function ProjectRow({ s, split = false }: { s: Thread; split?: boolean }) {
   useWorld();
+  useApp((st) => st.data?.workspaces);
   const branched = !!s.branch && s.branch !== "HEAD";
+  if (split) {
+    const w = branched ? wipOfPost(s) : null;
+    return <WhereRows ws={wsOfThread(s)} folder={s.repo || ""} root={s.root} branch={branched ? w ? <a href={wipHref(w)}>{s.branch}</a> : s.branch : null} />;
+  }
   if (!s.repo && branched)
     return (
       <>
@@ -267,9 +306,10 @@ function ProjectRow({ s }: { s: Thread }) {
 }
 
 // `brief`: in the Workbench, whose top bar has its pull request's number and Archive, whose About has its pull requests
-// under this, and whose tabs have its terminal; its agent and name (one row) and its branch (in its Project) are here.
-// Left out there: those, how it hears you, the people on it, Link a pull request (its form is on its page), and Stop
-// following, all on its page.
+// under this, whose tabs have its terminal, and whose post box has its model and mode; its agent and name (one row),
+// and its workspace and its branch (a row each), are here. Left out there: those, how it hears you, the people on it,
+// Link a pull request (its form is on its page), and Stop following, all on its page. Someone else's thread, with no
+// post box of yours, keeps its model and mode.
 function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
   const driven = drivenBy(s);
   const bg = s.rt?.kind === "background";
@@ -306,14 +346,18 @@ function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
             <PrsRow s={s} />
           </>
         )}
-        <ProjectRow s={s} />
+        <ProjectRow s={s} split={brief} />
         <dt>Started</dt>
         <dd>
           {new Date(s.started).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
           {s.launch ? ", from agentbook" : ""}
         </dd>
-        <ModelRow s={s} />
-        <ModeRow s={s} />
+        {brief && s.mine !== false ? null : (
+          <>
+            <ModelRow s={s} />
+            <ModeRow s={s} />
+          </>
+        )}
         <FromRow s={s} brief={brief} />
         {s.machine ? (
           <>

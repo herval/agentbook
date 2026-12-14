@@ -50,7 +50,7 @@ import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
 import { PrLines, prsOf } from "../../components/thread/Results.tsx";
-import { ThreadSide } from "../../components/thread/Side.tsx";
+import { ThreadSide, WhereRows } from "../../components/thread/Side.tsx";
 import { SubDock, useSubs } from "../../components/thread/Subs.tsx";
 import type { Sub } from "../../lib/subs.ts";
 import { SwitchChips } from "../../components/thread/Switch.tsx";
@@ -596,8 +596,10 @@ function WbStarting({ l }: { l: Launch }) {
 }
 function WbStartSide({ l }: { l: Launch }) {
   const [, setSide] = useWbSide();
-  const where = (l.cwd || l.root || "").split("/").pop();
+  const where = (l.cwd || l.root || "").split("/").pop() || "";
   const machine = agentWhere(l.agent).machine;
+  // The workspace whose checkout it starts in, on its machine where that's known.
+  const ws = l.root ? workspaces().find((w) => w.checkouts.some((c) => c.root === l.root && (!machine || c.machine === machine))) || null : null;
   return (
     <aside className="wb-side" aria-label="What it made">
       <div className="wb-tabs" role="tablist">
@@ -618,15 +620,7 @@ function WbStartSide({ l }: { l: Launch }) {
                 <b>{threadName({ agent: l.agent })}</b>
               </a>
             </dd>
-            {where ? (
-              <>
-                <dt>Project</dt>
-                <dd title={l.root || undefined}>
-                  {where}
-                  {l.branch && l.branch !== "HEAD" ? `, on ${l.branch}` : ""}
-                </dd>
-              </>
-            ) : null}
+            <WhereRows ws={ws} folder={where} root={l.root} branch={l.branch && l.branch !== "HEAD" ? l.branch : null} />
             <dt>Started</dt>
             <dd>{new Date(l.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}, from agentbook</dd>
             {machine ? (
