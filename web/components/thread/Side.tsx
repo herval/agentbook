@@ -241,14 +241,22 @@ function PrsRow({ s }: { s: Thread }) {
 }
 function ProjectRow({ s }: { s: Thread }) {
   useWorld();
+  const branched = !!s.branch && s.branch !== "HEAD";
+  if (!s.repo && branched)
+    return (
+      <>
+        <dt>Branch</dt>
+        <dd>{s.branch}</dd>
+      </>
+    );
   if (!s.repo) return null;
-  const w = s.branch && s.branch !== "HEAD" ? wipOfPost(s) : null;
+  const w = branched ? wipOfPost(s) : null;
   return (
     <>
       <dt>Project</dt>
       <dd title={s.root || undefined}>
         {s.repo}
-        {s.branch && s.branch !== "HEAD" ? (
+        {branched ? (
           <>
             , on {w ? <a href={wipHref(w)}>{s.branch}</a> : s.branch}
           </>
@@ -258,9 +266,9 @@ function ProjectRow({ s }: { s: Thread }) {
   );
 }
 
-// `brief`: in the Workbench, whose top bar has its agent, its name, its branch, its pull request and Archive, and whose
-// tabs have its pull request and its terminal. Left out there: those, who it's posted as, how it hears you, the people
-// on it, and Stop following, all on its page.
+// `brief`: in the Workbench, whose top bar has its agent, its name, its pull request's number and Archive, whose About
+// has its pull request over this, and whose tabs have its terminal; its branch is here, in its Project. Left out there:
+// those, who it's posted as, how it hears you, the people on it, and Stop following, all on its page.
 function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
   const driven = drivenBy(s);
   const bg = s.rt?.kind === "background";

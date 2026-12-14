@@ -1,8 +1,8 @@
 // The Feed as a workbench (agentbook.feedView "workbench"), laid out as Conductor lays out its workspaces: the feed's
 // threads in a rail on the left, grouped by workspace (or by how they're going), the one you opened in the middle as
-// its conversation with the box to write to it, and on the right what it made: its pull request, its changes with
-// their diffs, its assets (what it made that isn't code, what it sent you, the pictures it saw), its terminal (a shell
-// in its folder), a preview of the server it has running, and About this thread.
+// its conversation with the box to write to it, and on the right what it made: About this thread (its pull request
+// first), its changes with their diffs and under them its assets (what it made that isn't code, what it sent you, the
+// pictures it saw), each folding, its terminal (a shell in its folder), and a preview of the server it has running.
 // In the rail a thread that needs you comes first, with what it asks under its title; then those working, those
 // unread, the rest, and those done last; a group folds under its name. It looks the way Conductor
 // and Claude's desktop app do: the conversation in a centred column with no avatars (yours in a bubble on the right,
@@ -570,12 +570,6 @@ function WbChat({ detail }: { detail: ThreadDetail }) {
         <p className="wb-sub">
           <StatusChip thread={t} />
           <span className="wb-who">{threadName(t)}</span>
-          {s.branch && (
-            <span className="wb-br">
-              <Icon name="branch" />
-              {s.branch}
-            </span>
-          )}
           <PrMark t={t} />
         </p>
         <span className="wb-acts">
@@ -633,7 +627,9 @@ function WbChat({ detail }: { detail: ThreadDetail }) {
   );
 }
 
-type Tab = "pr" | "changes" | "assets" | "terminal" | "preview" | "about";
+type Tab = "about" | "changes" | "terminal" | "preview";
+// Tabs it had before About took in its pull request and Changes its assets, as kept in this browser: where they went.
+const MOVED: Record<string, Tab> = { pr: "about", assets: "changes" };
 function WbSide({ detail, grip }: { detail: ThreadDetail; grip: ReactNode }) {
   const chg = useApp((st) => (st.open?.id === detail.id ? st.open.chg : null));
   const steps = useApp((st) => (st.open?.id === detail.id ? st.open.steps : null));
@@ -645,20 +641,19 @@ function WbSide({ detail, grip }: { detail: ThreadDetail; grip: ReactNode }) {
   // A shell and its servers are its owner's, on its machine: not for one in the cloud, or one with no folder.
   const local = t.mine !== false && t.rt?.kind !== "cloud" && !!(t.cwd || t.root);
   const tabs: [Tab, string, ReactNode][] = [
-    ...(prs.length ? ([["pr", "Pull request", null]] as [Tab, string, ReactNode][]) : []),
+    ["about", "About", null],
     ["changes", "Changes", chg?.totals.files ? <ChgSize add={chg.totals.add} del={chg.totals.del} /> : null],
-    ["assets", "Assets", null],
     ...(local
       ? ([
           ["terminal", "Terminal", null],
           ["preview", "Preview", null],
         ] as [Tab, string, ReactNode][])
       : []),
-    ["about", "About", null],
   ];
-  // The tab you were on, when this thread has it; else its pull request, what it changed, or about it.
-  const first: Tab = prs.length ? "pr" : changed || !local ? "changes" : "about";
-  const tab = (tabs.some(([k]) => k === kept) ? kept : first) as Tab;
+  // The tab you were on, when this thread has it; else About when it has a pull request, what it changed, or About.
+  const first: Tab = prs.length ? "about" : changed || !local ? "changes" : "about";
+  const want = MOVED[kept] || kept;
+  const tab = (tabs.some(([k]) => k === want) ? want : first) as Tab;
   // A terminal opened from another tab (About's Open terminal, a block run with ▶) shows in its own.
   const term = useSyncExternalStore(onDock, dockView);
   const termHere = term?.post === detail.id ? term.tid : "";
@@ -680,18 +675,24 @@ function WbSide({ detail, grip }: { detail: ThreadDetail; grip: ReactNode }) {
         </button>
       </div>
       <div className={`wb-pane wb-pane--${tab}`}>
-        {tab === "pr" ? (
-          <PrCards thread={t} />
-        ) : tab === "changes" ? (
-          <ChangesSection s={detail} bare />
-        ) : tab === "assets" ? (
-          <AssetsPane s={detail} chg={chg} steps={steps?.steps || []} toChanges={() => setTab("changes")} />
+        {tab === "changes" ? (
+          <>
+            <ChangesSection s={detail} fold="wb-changes" />
+            <AssetsPane s={detail} chg={chg} steps={steps?.steps || []} fold="wb-assets" />
+          </>
         ) : tab === "terminal" ? (
           <TermPane s={t} />
         ) : tab === "preview" ? (
           <PreviewPane s={t} />
         ) : (
-          <ThreadSide s={t} brief />
+          <>
+            {prs.length > 0 && (
+              <div className="wb-prs">
+                <PrCards thread={t} />
+              </div>
+            )}
+            <ThreadSide s={t} brief />
+          </>
         )}
       </div>
     </aside>

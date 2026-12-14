@@ -1112,16 +1112,18 @@ const wbHidden = await wbPaneWait(false);
 await desktop.click('.wb-acts button[aria-label="Right pane"]');
 const wbBack = await wbPaneWait(true);
 check(wbShown.side && !wbHidden.side && wbBack.side && !wbShown.scrolls, `▥ hides the Workbench's right pane and brings it back, and the page doesn't scroll (${JSON.stringify({ wbShown, wbHidden, wbBack })})`);
-// Its right pane has its assets, its terminal and a preview of what it has running, as tabs, and no Results: the
-// terminal opens in the pane, not docked under the conversation.
+// Its right pane has About (its pull request in it), Changes (its assets folded under its changes), its terminal and a
+// preview of what it has running, as tabs, and no Results, Pull request or Assets tab: the terminal opens in the pane,
+// not docked under the conversation.
 const wbTabs = await desktop.js<string[]>(`[...document.querySelectorAll('.wb-tabs [data-wb-tab]')].map((el) => el.getAttribute('data-wb-tab') || '')`);
 let wbTerm = "";
 let wbPrev = "";
 let wbAssets = "";
-if (wbTabs.includes("assets")) {
-  await desktop.click('.wb-tabs [data-wb-tab="assets"]');
+if (wbTabs.includes("changes")) {
+  await desktop.click('.wb-tabs [data-wb-tab="changes"]');
   for (let i = 0; i < 30 && !wbAssets; i++) {
-    wbAssets = await desktop.js<string>(`document.querySelector('.wb-pane--assets .assets') ? 'assets' : document.querySelector('.wb-pane--assets .pv-none') ? 'none' : ''`);
+    wbAssets = await desktop.js<string>(`[...document.querySelectorAll('.wb-pane--changes [data-sec]')].map((el) => el.getAttribute('data-sec')).join(',') + (document.querySelector('.wb-pane--changes .assets') ? '+assets' : '')`);
+    if (!wbAssets.includes("wb-assets")) wbAssets = "";
     if (!wbAssets) await sleep(100);
   }
 }
@@ -1139,7 +1141,7 @@ if (wbTabs.includes("terminal")) {
   }
   await desktop.js(`localStorage.removeItem('agentbook.wbTab')`);
 }
-check(wbTabs.includes("assets") && !!wbAssets && wbTabs.includes("terminal") && wbTabs.includes("preview") && !wbTabs.includes("results") && (wbTerm === "pane" || wbTerm === "button") && !!wbPrev, `the Workbench's right pane has Assets, Terminal and Preview tabs and no Results, its terminal in the pane (${JSON.stringify({ wbTabs, wbAssets, wbTerm, wbPrev })})`);
+check(wbTabs[0] === "about" && wbAssets.startsWith("wb-changes,wb-assets") && wbTabs.includes("terminal") && wbTabs.includes("preview") && !wbTabs.some((k) => ["results", "pr", "assets"].includes(k)) && (wbTerm === "pane" || wbTerm === "button") && !!wbPrev, `the Workbench's right pane has About, Changes (its assets under its changes), Terminal and Preview tabs, its terminal in the pane (${JSON.stringify({ wbTabs, wbAssets, wbTerm, wbPrev })})`);
 // The open thread is in the address; a thread's address (⌘K, the bell, a link) opens it in the Workbench, and Back
 // goes to the one before.
 const wbHash = () => desktop.js<string>(`decodeURIComponent(location.hash)`);

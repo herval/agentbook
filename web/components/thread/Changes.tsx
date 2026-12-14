@@ -85,9 +85,9 @@ function ChgCommit({ c, thread, can }: { c: Commit & { add?: number; del?: numbe
 // The post's Changes: the files its session changed, for the turn it's on or the whole session, and its commits.
 // ?changes=<turn> (a "Changed 3 files" line links there) opens it on that turn and scrolls to it; &file=<path> (one of
 // its tiles) opens that file's diff. `canWrite`: you can write to it (the page's check, with its folder's), so its
-// lines take comments; by default, as writable() says. `bare`: without its folding heading, its count and turns on a
-// line of their own (Workbench's Changes tab), and saying so when nothing changed.
-export function ChangesSection({ s, canWrite, bare = false }: { s: ThreadDetail; canWrite?: boolean; bare?: boolean }) {
+// lines take comments; by default, as writable() says. `fold`: its folding heading's key when it isn't the page's
+// (the Workbench's Changes tab, with its Assets under it), there while it loads or has nothing too, saying so.
+export function ChangesSection({ s, canWrite, fold = "" }: { s: ThreadDetail; canWrite?: boolean; fold?: string }) {
   const c = useApp((st) => (st.open?.id === s.id ? st.open.chg : null));
   const route = useRoute();
   useDiffThread(s.id);
@@ -107,8 +107,14 @@ export function ChangesSection({ s, canWrite, bare = false }: { s: ThreadDetail;
     want.current = undefined;
     requestAnimationFrame(() => document.getElementById("changes")?.scrollIntoView({ block: "start" }));
   }, [c]);
-  if (!c) return bare ? <p className="chg-note">Loading what it changed…</p> : null;
-  if (!c.files.length && !c.commits.length && c.scope === "all") return bare ? <p className="chg-note">Nothing changed in this session.</p> : null;
+  const note = (text: string) =>
+    fold ? (
+      <Sec k={fold} label="Changes" id={fold}>
+        <p className="chg-note">{text}</p>
+      </Sec>
+    ) : null;
+  if (!c) return note("Loading what it changed…");
+  if (!c.files.length && !c.commits.length && c.scope === "all") return note("Nothing changed in this session.");
   const can = canWrite ?? writable(s);
   const latest = String(c.latest);
   const earlier = c.scope !== "all" && c.scope !== latest;
@@ -174,18 +180,8 @@ export function ChangesSection({ s, canWrite, bare = false }: { s: ThreadDetail;
       ) : null}
     </>
   );
-  if (bare)
-    return (
-      <>
-        <p className="chg-head">
-          {count}
-          {seg}
-        </p>
-        {body}
-      </>
-    );
   return (
-    <Sec k="changes" label="Changes" id="changes" acts={seg} count={count}>
+    <Sec k={fold || "changes"} label="Changes" id={fold || "changes"} acts={seg} count={count}>
       {body}
     </Sec>
   );

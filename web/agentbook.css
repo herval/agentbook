@@ -7049,7 +7049,7 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-new .compose .text-box, .wb-new .compose .text-box:focus-within { align-items: flex-end; background: none; box-shadow: none; }
 .wb-new .compose :is(textarea, ab-box) { min-height: 80px; padding: 8px 6px 8px 4px; }
 .wb-new .compose-bar { margin-top: 2px; padding-top: 6px; border-top: 0; }
-/* what it made: its pull request, its changes, its results, About */
+/* what it made: About (its pull request first), its changes and assets, its terminal, its preview */
 .wb-side { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--card); }
 .wb-tabs { flex: none; display: flex; align-items: center; gap: 0; height: 48px; padding: 0 8px; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: none; }
 .wb-tabs button { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 1.875rem; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--ink-3); font-size: 0.8125rem; font-weight: 550; white-space: nowrap; }
@@ -7057,9 +7057,11 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-tabs button.is-on { background: var(--wb-fill); color: var(--ink); }
 /* One column as wide as the pane: a long line (a subthread's command) wraps or ends in … instead of widening it. */
 .wb-pane { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; overflow-y: auto; padding: 12px 14px 28px; overscroll-behavior: contain; }
-/* About: the thread page's side column (ThreadSide) without its cards. Its parts one under another, a line between
-   them, headed like Assets' (the first needs none: the tab says About), and its buttons small, on a row that wraps. */
+/* About: its pull request, then the thread page's side column (ThreadSide) without its cards. Its parts one under
+   another, a line between them, headed like Assets' (About this thread needs none when it's first: the tab says
+   About), and its buttons small, on a row that wraps. */
 .wb-pane--about { gap: 0; padding: 0 18px 28px; }
+.wb-prs { display: grid; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .wb-pane--about .rail-card { padding: 14px 0; border-radius: 0; background: none; box-shadow: none; }
 .wb-pane--about .rail-card + .rail-card { border-top: 1px solid var(--line); }
 .wb-pane--about .rail-card:first-child > .rail-h { display: none; }
@@ -7119,8 +7121,10 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .as-code:hover { background: var(--wb-hover); color: var(--ink); }
 .as-code .i { width: 14px; height: 14px; }
 .wb-pane .as-files { margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
-.chg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 0.8125rem; }
-.chg-head .seg { margin-left: auto; }
+/* Changes: its changes, then its assets, each under a heading that folds it (Sec), the first with no line over it. */
+.wb-pane--changes > .sec-h { margin: 10px 0 0 !important; font-size: 0.8125rem; }
+.wb-pane--changes > .sec-h:first-child { margin-top: 0 !important; padding-top: 0; border-top: 0; }
+.wb-pane--changes > :is(.chg-note, .chg-files:first-of-type) { margin: 0; }
 
 /* The drawers: below 1180px the right pane slides over the conversation from the right, below 860px (a phone) the
    rail from the left too; a scrim behind shuts them. */
@@ -7140,7 +7144,7 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb--raildrawer .wb-railbtn { display: grid; flex: none; width: 34px; height: 34px; margin-left: -4px; }
 .wb--raildrawer .wb-railbtn svg.i { width: 18px; height: 18px; }
 .wb--raildrawer .wb-head { gap: 6px; padding: 0 6px 0 10px; }
-.wb--raildrawer .wb-sub :is(.wb-who, .wb-br) { display: none; }
+.wb--raildrawer .wb-sub .wb-who { display: none; }
 .wb--raildrawer .wb-chat { padding: 4px 14px 12px; }
 .wb--raildrawer .wb-reply { padding: 0 8px 8px; }
 .wb--raildrawer .wb-chat .cmt:has(> .av.you) > .cmt-wide { max-width: 90%; }
