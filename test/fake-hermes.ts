@@ -11,6 +11,11 @@
 //                                as each opens: /help and /version it answers only over ACP, writing nothing to the
 //                                database; /retry says the last prompt again, as a turn.
 //   hermes chat --resume <id> …  the prompt on stdin continues that session: it replies "Resumed: <prompt>".
+//   hermes cron <action> <job>   pause and resume change $HERMES_HOME/cron/jobs.json; run fires it then and there, as
+//                                Hermes does: a row in cron/executions.db, and a session of its own (source "cron",
+//                                local-<hash>, its admission naming the job and fire) that runs a command and says
+//                                "Ran: <prompt>", held while FAKE_HERMES_DIR/cron-hold exists; cancel stops that run.
+//                                A job it doesn't have: "Failed to <action> job: …", and it exits 0, as Hermes does.
 
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
@@ -65,6 +70,49 @@ if (args[0] === "config") {
   const wait = setInterval(() => {
     if (!fs.existsSync(path.join(process.env.FAKE_HERMES_DIR, "config-hold"))) { clearInterval(wait); process.exit(0); }
   }, 20);
+} else if (args[0] === "cron") {
+  const [, action, job] = args;
+  log({ cmd: "cron", args });
+  const file = path.join(process.env.HERMES_HOME, "cron", "jobs.json");
+  const data = JSON.parse(fs.readFileSync(file, "utf8"));
+  const j = data.jobs.find((x) => x.id === job);
+  const save = () => fs.writeFileSync(file, JSON.stringify(data, null, 2));
+  const fires = new DatabaseSync(path.join(process.env.HERMES_HOME, "cron", "executions.db"));
+  const iso = () => new Date().toISOString();
+  if (!j) {
+    console.log(`Failed to ${action} job: Job with ID or name '${job}' not found.`);
+    process.exit(0);
+  }
+  if (action === "pause" || action === "resume") {
+    Object.assign(j, action === "pause" ? { enabled: false, state: "paused", paused_at: iso() } : { enabled: true, state: "scheduled", paused_at: null });
+    save();
+    console.log(`${action === "pause" ? "Paused" : "Resumed"} job: ${j.name} (${job})`);
+  } else if (action === "cancel") {
+    fires.prepare("UPDATE executions SET status = 'cancelled', finished_at = ? WHERE job_id = ? AND status = 'running'").run(iso(), job);
+    console.log(`Cancelled job: ${j.name} (${job})`);
+  } else if (action === "run") {
+    const fire = crypto.randomUUID().replace(/-/g, "");
+    const sid = `local-${crypto.createHash("sha256").update(fire).digest("hex")}`;
+    fires.prepare("INSERT INTO executions (id, job_id, source, process_id, pid, status, claimed_at, started_at) VALUES (?, ?, 'direct', ?, ?, 'running', ?, ?)").run(fire, job, String(process.pid), process.pid, iso(), iso());
+    db.prepare("INSERT INTO sessions (id, source, created_source, title, started_at, last_activity_at, cwd) VALUES (?, 'cron', 'cron', ?, ?, ?, ?)").run(sid, `${j.name} · now`, now(), now(), j.workdir || null);
+    db.prepare("INSERT INTO session_admissions (request_id, principal_id, target_session_id) VALUES (?, 'cron-owner', ?)").run(`cron:${job}:${fire}`, sid);
+    say(sid, "user", j.prompt);
+    ranCommand(sid, "git log --since=yesterday");
+    const wait = setInterval(() => {
+      if (fs.existsSync(path.join(process.env.FAKE_HERMES_DIR, "cron-hold"))) return;
+      clearInterval(wait);
+      if (fires.prepare("SELECT status FROM executions WHERE id = ?").get(fire)?.status === "cancelled") process.exit(0);
+      say(sid, "assistant", `Ran: ${j.prompt}`);
+      db.prepare("UPDATE sessions SET ended_at = ?, end_reason = 'cron_complete' WHERE id = ?").run(now(), sid);
+      fires.prepare("UPDATE executions SET status = 'completed', finished_at = ? WHERE id = ?").run(iso(), fire);
+      // Read again: a pause may have come in while it ran.
+      const fresh = JSON.parse(fs.readFileSync(file, "utf8"));
+      Object.assign(fresh.jobs.find((x) => x.id === job), { last_run_at: iso(), last_status: "ok", last_error: null, failure_streak: 0 });
+      fs.writeFileSync(file, JSON.stringify(fresh, null, 2));
+      console.log(`Triggered job: ${j.name} (${job})\n  Ran now: succeeded.`);
+      process.exit(0);
+    }, 50);
+  }
 } else if (args[0] === "chat") {
   const sid = args[args.indexOf("--resume") + 1];
   let text = "";

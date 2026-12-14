@@ -43,6 +43,7 @@ import type { PastSession, Runtime, RuntimeContext, SlashCommand, SlashCommands 
 import { CLI_HOME } from "../../../shared/store.ts";
 import { agentDataHome } from "../../agent-context.ts";
 import { hermesHomeLive, hermesProfileArgs, hermesProfiles } from "./profile.ts";
+import { hermesRoutines } from "./cron.ts";
 
 const HOME_DIR = () => agentDirectory("hermes");
 const DAYS = Number(process.env.AGENTBOOK_HERMES_DAYS || 14);
@@ -310,6 +311,18 @@ export function createHermes(): Runtime {
     for (const m of all(MESSAGES, worker, 0)) if (m.display_kind !== "hidden") fold(d, m, post(id)?.cwd);
     return { steps: d.steps.slice(-WORKER_STEPS).map(({ id, kind, at, tool, title, text, done, error }) => ({ id, kind, at, tool, title, text, done, error })), n: d.tools };
   }
+  // A cron run's steps and last reply, from its own session's messages (cron.ts).
+  function runSteps(session: string) {
+    const d = blank();
+    const cwd = all("SELECT cwd FROM sessions WHERE id = ?", session)[0]?.cwd || null;
+    let reply = null;
+    for (const m of all(MESSAGES, session, 0)) {
+      if (m.display_kind === "hidden") continue;
+      const { text, calls } = fold(d, m, cwd);
+      if (m.role === "assistant" && text && !calls.length) reply = { text, at: iso(m.timestamp) };
+    }
+    return { steps: d.steps.map(({ id, kind, at, tool, title, text, done, error }) => ({ id, kind, at, tool, title, text, done, error })), reply };
+  }
   function lastStep(session, id) {
     const m = all("SELECT tool_calls, timestamp FROM messages WHERE session_id = ? AND active = 1 AND role = 'assistant' AND tool_calls IS NOT NULL ORDER BY id DESC LIMIT 1", session)[0];
     const call = (parse(m?.tool_calls) || []).at(-1);
@@ -534,5 +547,7 @@ export function createHermes(): Runtime {
     },
     resumeCommand: (s) => `hermes --resume ${s.session_id}`,
     workers: { list: (id) => workers.get(id) || [], steps: async (id, worker) => workerSteps(id, worker) },
+    // Its cron jobs (`hermes cron`), a profile's its own.
+    routines: hermesRoutines({ agent: AGENT, home: HOME_DIR, all, steps: runSteps, bin, env: () => runtimeProviders.env("hermes"), args: () => hermesProfileArgs(), log }),
   };
 }

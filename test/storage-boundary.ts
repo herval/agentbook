@@ -13,6 +13,7 @@ const LAYER = ["plugin/shared/storage.ts", "plugin/shared/storage/", "server/sto
 // SQL that isn't against agentbook's database.
 const OTHERS = {
   "plugin/cli/runtimes/hermes/hermes.ts": "Hermes's own state.db, read-only, in its schema",
+  "plugin/cli/runtimes/hermes/cron.ts": "Hermes's own state.db and cron/executions.db, read-only, in its schema",
   "plugin/cli/runtimes/codex/automations.ts": "the Codex app's codex.db, read-only, in its schema",
   "server/integrations/connectors/boat-catalog.ts": "a cloud sandbox's Postgres, in the shell script that sets it up",
   "plugin/shared/door/db.ts": "door.db, your door's own, which the door and the page share: never storage.db",

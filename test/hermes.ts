@@ -36,7 +36,8 @@ const SCHEMA = `PRAGMA journal_mode = WAL;
     message_count INTEGER DEFAULT 0, tool_call_count INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, archived INTEGER DEFAULT 0, pinned INTEGER DEFAULT 0);
   CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT,
     timestamp REAL, finish_reason TEXT, reasoning TEXT, active INTEGER DEFAULT 1, display_kind TEXT, message_uid TEXT);
-  CREATE TABLE session_turn_leases (conversation_id TEXT, holder TEXT, expires_at REAL);`;
+  CREATE TABLE session_turn_leases (conversation_id TEXT, holder TEXT, expires_at REAL);
+  CREATE TABLE session_admissions (seq INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT, principal_id TEXT, target_session_id TEXT);`;
 const db = new DatabaseSync(path.join(HERMES_HOME, "state.db"));
 db.exec(SCHEMA);
 const t0 = Date.now() / 1000;
@@ -84,6 +85,36 @@ const WK = "20261006_095000_wk";
 workDb.prepare("INSERT INTO sessions (id, source, title, started_at, last_activity_at, cwd) VALUES (?, 'cli', 'Draft the launch post', ?, ?, ?)").run(WK, t0 - 900, t0 - 900, project);
 workDb.prepare("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, 'user', 'Draft the launch post', ?)").run(WK, t0 - 900);
 workDb.close();
+fs.mkdirSync(path.join(WORK, "cron"));
+fs.writeFileSync(path.join(WORK, "cron", "jobs.json"), JSON.stringify({ jobs: [{ id: "plan03", name: "Weekly plan", prompt: "Plan the week", schedule: { kind: "cron", expr: "0 8 * * 1" }, enabled: true, state: "scheduled", deliver: "local", next_run_at: new Date(Date.now() + 86400e3).toISOString() }] }));
+
+// Its cron jobs (cron/jobs.json, as Hermes 1.0 writes it): a weekday digest that ran once, its fire in
+// cron/executions.db and its session in state.db, which names the job only through its admission; and a paused one
+// that failed last, with a run from before Hermes kept fires (a session named cron_<job>_<time>).
+const CRON = path.join(HERMES_HOME, "cron");
+fs.mkdirSync(CRON);
+const isoAgo = (s: number) => new Date(Date.now() - s * 1000).toISOString();
+const cronJob = (id: string, name: string, schedule: object, extra: object = {}) => ({ id, name, prompt: `${name}, please`, schedule, enabled: true, state: "scheduled", deliver: "local", origin: null, workdir: null, created_at: isoAgo(86400), next_run_at: new Date(Date.now() + 3600e3).toISOString(), last_run_at: null, last_status: null, last_error: null, failure_streak: 0, ...extra });
+fs.writeFileSync(path.join(CRON, "jobs.json"), JSON.stringify({ jobs: [
+  cronJob("digest01", "Morning digest", { kind: "cron", expr: "0 9 * * 1-5", display: "0 9 * * 1-5" }, { deliver: "telegram:1234", workdir: project, last_run_at: isoAgo(7200), last_status: "ok" }),
+  cronJob("build02", "Check the build", { kind: "interval", minutes: 120, display: "every 120m" }, { enabled: false, state: "paused", last_run_at: isoAgo(600), last_status: "error", last_error: "No provider is set up", failure_streak: 3 }),
+], updated_at: isoAgo(60) }));
+const fires = new DatabaseSync(path.join(CRON, "executions.db"));
+fires.exec(`CREATE TABLE executions (id TEXT PRIMARY KEY, job_id TEXT NOT NULL, source TEXT NOT NULL, process_id TEXT NOT NULL, pid INTEGER NOT NULL, process_started_at INTEGER,
+  status TEXT NOT NULL, handoff_pending INTEGER NOT NULL DEFAULT 0, handoff_started_at REAL, claimed_at TEXT NOT NULL, started_at TEXT, finished_at TEXT, error TEXT)`);
+fires.prepare("INSERT INTO executions (id, job_id, source, process_id, pid, status, claimed_at, started_at, finished_at) VALUES ('fire1', 'digest01', 'scheduler', 'p', 1, 'completed', ?, ?, ?)").run(isoAgo(7290), isoAgo(7290), isoAgo(7200));
+fires.prepare("INSERT INTO executions (id, job_id, source, process_id, pid, status, claimed_at) VALUES ('fire0', 'digest01', 'scheduler', 'p', 1, 'missed', ?)").run(isoAgo(90000));
+fires.close();
+const FIRED = "local-0f1e2d3c";
+session(FIRED, "cron", "Morning digest · Oct 06 09:00", 7290);
+msg(FIRED, "user", "Morning digest, please");
+msg(FIRED, "assistant", "", { calls: [{ id: "call_c1", type: "function", function: { name: "terminal", arguments: '{"command":"git log --since=yesterday"}' } }] });
+msg(FIRED, "tool", "3 commits", { call: "call_c1" });
+msg(FIRED, "assistant", "Three commits landed yesterday.");
+db.prepare("INSERT INTO session_admissions (request_id, principal_id, target_session_id) VALUES ('cron:digest01:fire1', 'cron-owner', ?)").run(FIRED);
+const OLD_RUN = "cron_build02_20261005_080000";
+session(OLD_RUN, "cron", "Check the build", 90000);
+msg(OLD_RUN, "assistant", "The build is green.");
 
 // What the fake Hermes logged of each call: a command it ran (`cmd`), or an ACP request it was sent (`method`).
 type Call = { cmd: string; method?: string; params?: { sessionId?: string; cwd?: string; mcpServers?: McpServer[] }; args?: string[]; cwd?: string; text?: string; sessionId?: string; outcome?: { outcome?: string; optionId?: string }; result?: ToolResult | null };
@@ -171,6 +202,46 @@ try {
     return (!a || a.gone) && true;
   });
   check(gone && !(await state()).agents.find((x) => x.id === workAgent)?.gone, "and one deleted leaves the list, the others staying");
+
+  // ---------- its cron jobs, as routines ----------
+  const hermesRow = (await state()).agents.find((a) => a.id === "hermes");
+  check(hermesRow?.routines?.n === 2 && hermesRow.routines.paused === 1 && hermesRow.routines.failing === 0 && !!hermesRow.routines.next, `its profile counts its cron jobs (${JSON.stringify(hermesRow?.routines)})`);
+  const cronList = await get("/api/agents/hermes/routines");
+  const digest = cronList.routines?.find((r) => r.id === "digest01");
+  const build = cronList.routines?.find((r) => r.id === "build02");
+  check(digest?.name === "Morning digest" && digest.schedule?.kind === "cron" && digest.schedule.expr === "0 9 * * 1-5" && digest.delivery?.channel === "telegram" && digest.delivery.to === "1234" && digest.status === "ok" && digest.enabled && digest.place?.cwds?.[0] === project, "its cron jobs are its routines, with their schedule, where their results go, and how they last went");
+  check(build?.enabled === false && build.schedule?.kind === "every" && build.schedule.everyMs === 7200e3 && build.status === "error" && build.error === "No provider is set up" && build.failing === 3, "a paused one that failed, with its error");
+  const workRoutines = await get(`/api/agents/${workAgent}/routines`);
+  check(workRoutines.routines?.length === 1 && workRoutines.routines[0].id === "plan03", "a profile's are its own");
+  const opened = await get("/api/agents/hermes/routines/digest01");
+  const fired = opened.runs?.find((r) => r.id === "fire1");
+  check(opened.runs?.length === 1 && fired?.status === "ok" && fired.session === FIRED && fired.summary === "Three commits landed yesterday." && fired.took === 90000, `a routine's runs are its fires, each with its session and what it said, not the missed ones (${JSON.stringify(opened.runs)})`);
+  const ran = await get(`/api/agents/hermes/routines/digest01/run?session=${encodeURIComponent(FIRED)}`);
+  check(ran.steps?.some((st) => st.kind === "tool" && /git log/.test(st.title || "")) && ran.reply?.text === "Three commits landed yesterday.", "a run opens to the steps it took and its reply");
+  check((await req(`/api/agents/hermes/routines/build02/run?session=${encodeURIComponent(FIRED)}`)).status === 404, "and only as a run of its own job");
+  const oldRuns = await get("/api/agents/hermes/routines/build02");
+  check(oldRuns.runs?.[0]?.session === OLD_RUN && oldRuns.runs[0].summary === "The build is green.", "one from before Hermes kept fires is a run too, by its session's name");
+  check(!(await state()).sessions.some((x) => x.id === FIRED || x.id === OLD_RUN), "its runs stay off the feed");
+  const jobsNow = () => JSON.parse(fs.readFileSync(path.join(CRON, "jobs.json"), "utf8")).jobs;
+  const paused = await post("/api/agents/hermes/routines/digest01", { action: "pause" });
+  check(paused.status === 200 && jobsNow().find((j) => j.id === "digest01").enabled === false && calls().some((c) => c.cmd === "cron" && c.args?.join(" ") === "cron pause digest01"), "Pause pauses it in Hermes, with hermes cron pause");
+  const resumedJob = await post("/api/agents/hermes/routines/digest01", { action: "resume" });
+  check(resumedJob.status === 200 && jobsNow().find((j) => j.id === "digest01").enabled === true, "and Resume turns it on again");
+  const missing = await post("/api/agents/hermes/routines/nope", { action: "pause" });
+  check(missing.status === 404, "a job it doesn't have isn't one");
+  fs.writeFileSync(path.join(FAKE, "cron-hold"), "");
+  const t = Date.now();
+  const started = await post("/api/agents/hermes/routines/digest01", { action: "run" });
+  const runningNow = await until(async () => (await get("/api/agents/hermes/routines/digest01")).routine?.running && true);
+  const withStop = (await get("/api/agents/hermes/routines/digest01")).routine;
+  check(started.status === 200 && Date.now() - t < 15000 && runningNow && withStop?.acts?.includes("stop"), "Run now starts it, without waiting for its run to end, and it shows running, with Stop");
+  const stopped = await post("/api/agents/hermes/routines/digest01", { action: "stop" });
+  const cancelledRun = await until(async () => (await get("/api/agents/hermes/routines/digest01")).runs?.some((r) => r.status === "skipped"));
+  check(stopped.status === 200 && cancelledRun && calls().some((c) => c.cmd === "cron" && c.args?.[1] === "cancel"), "Stop cancels its run with hermes cron cancel");
+  fs.rmSync(path.join(FAKE, "cron-hold"));
+  await post("/api/agents/hermes/routines/digest01", { action: "run" });
+  const ranOut = await until(async () => (await get("/api/agents/hermes/routines/digest01")).runs?.find((r) => r.status === "ok" && r.summary === "Ran: Morning digest, please"), 15000);
+  check(ranOut?.session?.startsWith("local-"), "a run it finishes shows with what it said");
 
   // ---------- starting one ----------
   const launchAt = calls().length;

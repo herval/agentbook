@@ -30,3 +30,4 @@ A condition that takes judgment ("that look risky") is a question to a decider (
 - Claude Code: its routines on claude.ai and its loops, in [Claude Code](agents/claude-code.md#claudes-routines).
 - Codex: the ChatGPT app's automations, in [Codex](agents/codex.md).
 - OpenClaw: each agent's cron jobs, in [OpenClaw](agents/openclaw.md).
+- Hermes: its cron jobs, each profile's its own, in [Hermes](agents/hermes.md).

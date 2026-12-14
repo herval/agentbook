@@ -3,6 +3,7 @@
 // head (and why it's failing), the box that starts a thread on it and the threads it has, then what it's told and its
 // runs; on the right, about it, and Run now / Pause.
 import { useState } from "react";
+import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
 import { agentName, fromNow, inactiveAgent, scheduleWords, startable, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { clock, dayTime, dur, hueVars, model } from "../../lib/format.ts";
@@ -339,7 +340,9 @@ function RunBody({ run, d }: { run: Run; d: CronRunRead | null }) {
 // routine says it), its model, since when; and Run now, Pause or Resume, Stop, and opening it where it lives.
 function About({ id, job, r, reload }: { id: string; job: string; r: AgentCron; reload: () => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
-  const inactive = inactiveAgent(useAgent(id));
+  const agent = useAgent(id);
+  const inactive = inactiveAgent(agent);
+  const app = (isRuntimeId(agent?.runtime) && RUNTIMES[agent.runtime].scheduler) || "OpenClaw";
   const rows = useApp((s) => s.rows);
   const postLink = (pid: string) => (rows[pid] ? <a href={`#/threads/${encodeURIComponent(pid)}`}>{rows[pid].title}</a> : pid);
   const base = (p: string) => String(p).split("/").filter(Boolean).pop() || p;
@@ -347,7 +350,7 @@ function About({ id, job, r, reload }: { id: string; job: string; r: AgentCron; 
   let place = null;
   if (r.target !== undefined) {
     const goes = !r.delivery
-      ? "Nowhere: they stay in OpenClaw"
+      ? `Nowhere: they stay in ${app}`
       : r.delivery.mode === "webhook"
         ? "A webhook"
         : r.delivery.channel && r.delivery.channel !== "last"
@@ -444,7 +447,9 @@ function About({ id, job, r, reload }: { id: string; job: string; r: AgentCron; 
           : what === "pause"
             ? "Paused. It won't run until you resume it."
             : what === "stop"
-              ? "Asked it to stop the loop."
+              ? r.group === "loop"
+                ? "Asked it to stop the loop."
+                : "Asked it to stop this run."
               : "Resumed.",
       );
     await reload();
