@@ -9,7 +9,10 @@
 //                                FAKE_HERMES_DIR/http exists when it starts, else only as commands. As Hermes 1.0 does, it
 //                                keeps its sessions as source "local", created_source "acp", and lists its slash commands
 //                                as each opens: /help and /version it answers only over ACP, writing nothing to the
-//                                database; /retry says the last prompt again, as a turn.
+//                                database; /retry says the last prompt again, as a turn. Its modes are Hermes's ACP
+//                                modes (default, accept_edits, dont_ask), switched with session/set_mode while a session
+//                                is idle only. A prompt that "waits" holds its turn until /steer guides it, and then says
+//                                "Steered: <guidance>"; /steer with no turn running is a prompt.
 //   hermes chat --resume <id> …  the prompt on stdin continues that session: it replies "Resumed: <prompt>".
 //   hermes cron <action> <job>   pause and resume change $HERMES_HOME/cron/jobs.json; run fires it then and there, as
 //                                Hermes does: a row in cron/executions.db, and a session of its own (source "cron",
@@ -41,7 +44,7 @@ export interface ToolResult {
 interface AcpMessage {
   id?: number;
   method?: string;
-  params?: { sessionId?: string; cwd?: string; mcpServers?: McpServer[]; prompt?: { type: string; text: string }[] };
+  params?: { sessionId?: string; cwd?: string; mcpServers?: McpServer[]; prompt?: { type: string; text: string }[]; modeId?: string };
   result?: unknown;
 }
 // More of a message in the database: the tool calls it made, or the call it answers.
@@ -128,6 +131,10 @@ if (args[0] === "config") {
   const send = (m: object) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
   const waiting = new Map<number, (result: unknown) => void>(); // our requests to the client
   const cancels = new Map<string, () => void>(); // session -> resolve
+  const steers = new Map<string, (guidance: string) => void>(); // session -> its turn waiting to be steered
+  const modes = new Map<string, string>(); // session -> its mode
+  const MODES = ["default", "accept_edits", "dont_ask"];
+  const modeState = (sid: string) => ({ currentModeId: modes.get(sid) || "default", availableModes: MODES.map((id) => ({ id, name: id })) });
   let nextId = 1000;
   const ask = (method: string, params: object) => new Promise<{ outcome?: { outcome?: string; optionId?: string } }>((resolve) => (waiting.set(nextId, resolve), send({ id: nextId++, method, params })));
   const http = fs.existsSync(path.join(process.env.FAKE_HERMES_DIR, "http"));
@@ -167,6 +174,17 @@ if (args[0] === "config") {
   };
 
   async function prompt(sid: string, text: string) {
+    if (/^\/steer\s/.test(text)) {
+      const guidance = text.replace(/^\/steer\s+/, "");
+      const turn = steers.get(sid);
+      log({ cmd: "steer", sessionId: sid, guidance, running: !!turn });
+      if (turn) {
+        turn(guidance);
+        chunk(sid, `⏩ Steer queued for the active turn: ${guidance}\n`);
+        return { stopReason: "end_turn" };
+      }
+      text = guidance;
+    }
     const answer = ANSWERS[/^\/(\w+)/.exec(text)?.[1] || ""];
     if (answer) {
       chunk(sid, answer);
@@ -199,6 +217,10 @@ if (args[0] === "config") {
       const r = await callTool(sid, "ab_post", args);
       log({ cmd: "tool", sessionId: sid, result: r });
       say(sid, "assistant", r && !r.isError ? "Set the headline." : "I have no agentbook tools.");
+    } else if (/waits/i.test(text)) {
+      const guidance = await new Promise<string>((resolve) => steers.set(sid, resolve));
+      steers.delete(sid);
+      say(sid, "assistant", `Steered: ${guidance}`);
     } else if (/slow/i.test(text)) {
       await new Promise<void>((resolve) => cancels.set(sid, resolve));
       stopReason = "cancelled";
@@ -228,12 +250,18 @@ if (args[0] === "config") {
         db.prepare("INSERT INTO sessions (id, source, created_source, cwd, started_at, last_activity_at, hidden) VALUES (?, 'local', 'acp', ?, ?, ?, 0)").run(sid, p.cwd, now(), now());
         servers.set(sid, p.mcpServers || []);
         listCommands(sid);
-        return send({ id: m.id, result: { sessionId: sid } });
+        return send({ id: m.id, result: { sessionId: sid, modes: modeState(sid) } });
       }
       case "session/load":
         servers.set(p.sessionId, p.mcpServers || []);
         listCommands(p.sessionId);
-        return send({ id: m.id, result: null });
+        return send({ id: m.id, result: { modes: modeState(p.sessionId) } });
+      case "session/set_mode": {
+        const busy = (db.prepare("SELECT COUNT(*) AS n FROM session_turn_leases WHERE conversation_id = ?").get(p.sessionId) as { n: number }).n > 0;
+        if (!MODES.includes(p.modeId) || busy) return send({ id: m.id, error: { code: -32602, message: busy ? "Mode: the session is busy" : "invalid_params" } });
+        modes.set(p.sessionId, p.modeId);
+        return send({ id: m.id, result: {} });
+      }
       case "session/prompt":
         return send({ id: m.id, result: await prompt(p.sessionId, p.prompt.map((c) => c.text).join("\n")) });
       case "session/cancel":

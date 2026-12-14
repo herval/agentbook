@@ -41,7 +41,7 @@ export const switchTo = (s: Thread, what: "model" | "effort" | "mode", value: st
 // The modes a thread can be switched to: Full access only by its owner (and shown to anyone while it's in it).
 export function modesOf(s: Thread): Mode[] {
   const caps = capsOf(s);
-  if (!caps?.switchesMode) return [];
+  if (!caps?.switchesMode || s.rt?.modes === false) return [];
   const available = agentOf(s.agent)?.modes ?? caps.modes;
   return available.filter((x) => x !== "full" || s.mine !== false || s.mode === "full");
 }

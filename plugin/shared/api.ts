@@ -154,6 +154,8 @@ export interface ThreadRuntime {
   models?: unknown;
   syncing?: boolean;
   blocked?: boolean;
+  // Its mode isn't switched from here, though its runtime's are (a Hermes terminal session's).
+  modes?: false;
   why?: string;
 }
 

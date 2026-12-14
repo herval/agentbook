@@ -593,7 +593,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (s.cloud === "claude") return { kind: "cloud", url: s.url, teleport: cloud.teleportCommand(s.session_id) };
     if (s.cloud === "codex") return { kind: "cloud", url: s.url, apply: `codex cloud apply ${s.session_id}` };
     const d = claudeThread(s) ? null : rtOf(s);
-    if (d) return { name: d.info.name, working: d.working(s.id), syncing: !!d.syncing?.(s.id), models: d.info.caps.models, resume: s.session_id ? d.resumeCommand(s) : null, blocked: d.blocked(s), ...(d.info.caps.where === "repo" ? { remote: true } : {}) };
+    if (d) return { name: d.info.name, working: d.working(s.id), syncing: !!d.syncing?.(s.id), models: d.info.caps.models, resume: s.session_id ? d.resumeCommand(s) : null, blocked: d.blocked(s), ...(d.info.caps.switchesMode && d.switches?.refuse?.(s, "mode") ? { modes: false } : {}), ...(d.info.caps.where === "repo" ? { remote: true } : {}) };
     const a = claude.info(s.session_id);
     if (!a) return null;
     return { kind: a.kind, id: a.id, state: a.state, status: a.status, waiting_for: a.waitingFor || null };
@@ -4999,8 +4999,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return gatewayError(e, d);
     }
   };
-  // An agent's workspace (an OpenClaw agent's own folder, on its gateway's machine): what's in it (or in one of its
-  // folders, `dir`, by its path from its root), and one of its files (or folders), opened as a post's are.
+  // An agent's workspace (an OpenClaw agent's own folder, on its gateway's machine, or Hermes's own files): what's in
+  // it (or in one of its folders, `dir`, by its path from its root), and one of its files (or folders), opened as a
+  // post's are.
   const workspaceDriver = (id: string) => {
     const d = rtOfAgent(id);
     return state.agents[id] && d?.workspace ? d : null;

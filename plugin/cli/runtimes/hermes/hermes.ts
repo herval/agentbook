@@ -21,6 +21,11 @@
 //   both are ACP threads, so writing on one loads it over ACP again after agentbook restarts.
 // - Each of Hermes's profiles (profile.ts) is an agent of its own: the Hermes whose root they're in tells agentbook-cli
 //   of them (foundAgents), which runs each as a Hermes added with that folder is run, this same runtime over it.
+// - An ACP thread's mode is one of Hermes's ACP modes (HERMES_MODES), set as its session starts or loads, and
+//   switched between turns: Hermes switches an idle session's only, so a switch asked mid-turn waits for its end.
+// - What you write while an ACP turn of agentbook's runs steers it (Hermes's /steer). Mid-turn in any other session
+//   (a terminal's, or one working in Hermes elsewhere) it waits for the turn to end.
+// - Its workspace is its own files in its home: SOUL.md, memories/ and skills/ (workspace.ts).
 
 import { agentDirectory, currentAgentConfig } from "../../agent-context.ts";
 import { spawn } from "node:child_process";
@@ -39,22 +44,31 @@ import { runtimeProviders } from "../../runtime-providers.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
 import { shown as shownWorkers, stateOf } from "../../workers.ts";
 import type { Worker } from "../../workers.ts";
-import type { PastSession, Runtime, RuntimeContext, SlashCommand, SlashCommands } from "../runtime.ts";
+import type { PastSession, Runtime, RuntimeContext, SlashCommand, SlashCommands, StartRequest } from "../runtime.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
 import { agentDataHome } from "../../agent-context.ts";
 import { hermesHomeLive, hermesProfileArgs, hermesProfiles } from "./profile.ts";
 import { hermesRoutines } from "./cron.ts";
+import { hermesWorkspace } from "./workspace.ts";
+import type { Mode } from "../../../shared/runtimes.ts";
 
 const HOME_DIR = () => agentDirectory("hermes");
 const DAYS = Number(process.env.AGENTBOOK_HERMES_DAYS || 14);
 const HIDDEN_SOURCES = new Set(["subagent", "tool", "cron", "oneshot", "kanban", "batch"]);
 const CHANNELS = new Set(["telegram", "discord", "slack", "whatsapp", "signal", "matrix", "email", "sms", "api_server", "homeassistant"]);
 const sourceOf = (row) => (row.source === "local" && row.created_source === "acp" ? "acp" : row.source);
-// Those agentbook won't send, and why: it sends commands only between turns, and Hermes queues what you write mid-turn.
+// Those agentbook won't send, and why: what you write mid-turn steers the turn already, and it sends commands only
+// between turns.
 const NOT_HERE: Record<string, string> = {
-  steer: "steers a turn as it runs, and agentbook sends commands only between turns",
-  queue: "queues a prompt for after the turn, as what you write while Hermes works already is",
+  steer: "steers a turn as it runs, as what you write while Hermes works does",
+  queue: "queues a prompt for after the turn, and agentbook sends commands only once a turn ends",
 };
+// A thread's mode as Hermes's ACP modes (acp_adapter/modes.py), which say what it edits without asking: Ask asks before
+// each edit, Auto edits in its folder, Full access edits anywhere but sensitive paths. Each still asks before a
+// dangerous command, as Hermes does, unless its own approvals are off. It has no Plan.
+const HERMES_MODES: Partial<Record<Mode, string>> = { ask: "default", auto: "accept_edits", full: "dont_ask" };
+const MODE_OF = Object.fromEntries(Object.entries(HERMES_MODES).map(([m, h]) => [h, m])) as Record<string, Mode>;
+const MODE_NAMES: Partial<Record<Mode, string>> = { ask: "Ask", auto: "Auto", full: "Full access" };
 // Its slash commands as Hermes lists them. What one takes is a hint ("model name to switch to"), and each does
 // something bare too (/model says which it's on), so what it takes is optional.
 function commandsOf(list: unknown): SlashCommands {
@@ -337,7 +351,9 @@ export function createHermes(): Runtime {
 
   /* ---------- ACP: Hermes's Agent Client Protocol server ---------- */
 
-  const acpTurns = new Set<string>(); // threads with an ACP prompt running
+  // Threads with ACP prompts running, and how many: a steer that came as the turn ended is a turn of its own.
+  const acpTurns = new Map<string, number>();
+  const modeOf = new Map<string, Mode>(); // session id -> the mode it's in over ACP, as Hermes said or agentbook set
   const acp = createAcp({
     name: NAME,
     prefix: "hm",
@@ -361,7 +377,7 @@ export function createHermes(): Runtime {
       const heard = said.get(String(p.sessionId));
       if (heard && u?.sessionUpdate === "agent_message_chunk" && u.content?.type === "text") heard.text += String(u.content.text || "");
     },
-    onExit: () => acpTurns.clear(),
+    onExit: () => (acpTurns.clear(), modeOf.clear()),
   });
 
   function noteCommands(list: unknown) {
@@ -407,8 +423,12 @@ export function createHermes(): Runtime {
     if (!loading.has(sessionId)) {
       const cwd = post(id)?.cwd || os.homedir();
       const load = a.rpc
-        .call("session/load", { sessionId, cwd, mcpServers: acp.equip(ctx, a, `hermes:${id}`, cwd) })
-        .then(() => a.open.add(sessionId))
+        .call<{ modes?: { currentModeId?: string } }>("session/load", { sessionId, cwd, mcpServers: acp.equip(ctx, a, `hermes:${id}`, cwd) })
+        .then(async (r) => {
+          a.open.add(sessionId);
+          noteMode(sessionId, r);
+          await inMode(a, sessionId, post(id)?.mode).catch((e) => log(`hermes: couldn't put ${sessionId} in its mode: ${e.message}`));
+        })
         .finally(() => loading.delete(sessionId));
       loading.set(sessionId, load);
     }
@@ -416,25 +436,54 @@ export function createHermes(): Runtime {
     return a;
   }
 
+  // The mode a session is in, as Hermes answered a session/new or session/load with it.
+  function noteMode(sessionId: string, r: { modes?: { currentModeId?: string } } | null) {
+    const m = MODE_OF[r?.modes?.currentModeId || ""];
+    if (m) modeOf.set(sessionId, m);
+  }
+  // A session open over ACP, in `mode` (none leaves it as it is). Hermes switches an idle session's only.
+  async function inMode(a, sessionId: string, mode?: Mode | null) {
+    if (!mode || !HERMES_MODES[mode] || modeOf.get(sessionId) === mode) return;
+    await a.rpc.call("session/set_mode", { sessionId, modeId: HERMES_MODES[mode] });
+    modeOf.set(sessionId, mode);
+  }
+  // A mode picked while a turn ran, taken up before the next prompt.
+  async function modeFor(a, id: string, sessionId: string) {
+    const to = post(id)?.mode_pick;
+    if (!to || !HERMES_MODES[to]) return;
+    try {
+      await inMode(a, sessionId, to);
+      ctx.emit({ e: "fact", op: { t: "session.mode", post: id, pick: null, mode: to } });
+    } catch (e) {
+      ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: `agentbook couldn't put Hermes in ${MODE_NAMES[to]} mode, so it carries on as it was: ${e.message}` });
+      ctx.emit({ e: "fact", op: { t: "session.mode", post: id, pick: null } });
+    }
+  }
+
   // Send a prompt over ACP, and keep the thread working until its turn ends. A slash command (`command`) Hermes
   // answers itself writes nothing to its database: what it said over ACP goes on the thread as what it printed,
-  // unless the command became a turn (/retry), whose rows say it as any turn's do.
+  // unless the command became a turn (/retry), whose rows say it as any turn's do. While a turn of ours runs, what
+  // you write steers it (`/steer`), which Hermes takes as the next prompt instead when the turn ended meanwhile.
   async function acpPrompt(id, sessionId, text, command?: string) {
     const a = await attach(id, sessionId);
-    acpTurns.add(id);
-    setBusy(id, true);
+    const steers = !command && acpTurns.has(id);
+    if (!steers) await modeFor(a, id, sessionId);
+    acpTurns.set(id, (acpTurns.get(id) || 0) + 1);
+    if (!steers) setBusy(id, true);
     const rows = conv(id).rows;
     if (command) said.set(sessionId, { text: "" });
     a.rpc
-      .call("session/prompt", { sessionId, prompt: [{ type: "text", text }] }, 0)
+      .call("session/prompt", { sessionId, prompt: [{ type: "text", text: steers ? `/steer ${text}` : text }] }, 0)
       .catch((e) => ctx.emit({ e: "failed", thread: id, why: e.message }))
       .finally(() => {
-        acpTurns.delete(id);
+        const left = (acpTurns.get(id) || 1) - 1;
+        if (left) acpTurns.set(id, left);
+        else acpTurns.delete(id);
         sync();
         const heard = command ? said.get(sessionId) : null;
         if (command) said.delete(sessionId);
         if (heard?.text.trim() && conv(id).rows === rows) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: printed(heard.text), command });
-        setBusy(id, false);
+        if (!left) setBusy(id, false);
       });
   }
 
@@ -467,18 +516,22 @@ export function createHermes(): Runtime {
     return chatResume(id, newest(id), text);
   }
 
-  async function start({ cwd, prompt, shown = prompt, lid }) {
+  async function start({ cwd, prompt, shown = prompt, lid, mode }: StartRequest) {
     startFolder(cwd);
     const a = await acp.start();
     // Its thread doesn't exist until Hermes names the session: the tools write to the launch's until then.
-    const r = await a.rpc.call<{ sessionId: string }>("session/new", { cwd, mcpServers: acp.equip(ctx, a, `launch:${lid}`, cwd) });
+    const r = await a.rpc.call<{ sessionId: string; modes?: { currentModeId?: string } }>("session/new", { cwd, mcpServers: acp.equip(ctx, a, `launch:${lid}`, cwd) });
     const id = r.sessionId;
     a.open.add(id);
+    noteMode(id, r);
+    const unmoded = await inMode(a, id, mode).then(() => null, (e) => e.message);
     rootOf.set(id, id);
     conv(id).source = "acp";
     ensurePost(id, { source: "acp", cwd, started_at: Date.now() / 1000 }, { lid, prompt });
+    if (modeOf.get(id)) ctx.emit({ e: "fact", op: { t: "session.mode", post: id, mode: modeOf.get(id) } });
     ctx.emit({ e: "message", thread: id, from: "human", via: "dash", text: shown, resume: lid });
     ctx.echo(id, prompt);
+    if (unmoded) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: `agentbook couldn't put Hermes in ${MODE_NAMES[mode]} mode, so it starts in ${MODE_NAMES[modeOf.get(id)] || "its own"}: ${unmoded}` });
     acpPrompt(id, id, prompt);
     return { id };
   }
@@ -532,7 +585,16 @@ export function createHermes(): Runtime {
     send: (id, text, _files, opts) => send(id, text, opts?.command),
     // Over ACP only: `hermes chat --resume` takes what you write as a prompt.
     commands: { ready: (s) => (conv(s.id).source === "acp" ? true : "terminal"), list: (s) => listCommands(s) },
-    holds: () => runtimeProviders.changing("hermes"),
+    // While its provider changes, and mid-turn but in an ACP turn of agentbook's, which takes what you write as a steer.
+    holds: (id) => runtimeProviders.changing("hermes") || (!!posts.get(id)?.busy && !acpTurns.has(id)),
+    // Over ACP only: a terminal session takes none from `hermes chat --resume`, and a channel's is its channel's.
+    switches: {
+      refuse: (s, what) => (what === "mode" && posts.get(s.id)?.source !== "acp" ? "agentbook switches the mode of a Hermes thread it started here only. Set this one's in Hermes." : null),
+      mode: async (s, mode) => {
+        if (acpTurns.has(s.id) || conv(s.id).busy) return "next";
+        await inMode(await attach(s.id, newest(s.id)), newest(s.id), mode);
+      },
+    },
     answer: (id, e) => acp.answer(e),
     interrupt,
     read: async (id) => conv(id).digest,
@@ -547,6 +609,7 @@ export function createHermes(): Runtime {
     },
     resumeCommand: (s) => `hermes --resume ${s.session_id}`,
     workers: { list: (id) => workers.get(id) || [], steps: async (id, worker) => workerSteps(id, worker) },
+    workspace: hermesWorkspace({ agent: AGENT, home: HOME_DIR }),
     // Its cron jobs (`hermes cron`), a profile's its own.
     routines: hermesRoutines({ agent: AGENT, home: HOME_DIR, all, steps: runSteps, bin, env: () => runtimeProviders.env("hermes"), args: () => hermesProfileArgs(), log }),
   };

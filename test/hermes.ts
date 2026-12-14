@@ -88,6 +88,23 @@ workDb.close();
 fs.mkdirSync(path.join(WORK, "cron"));
 fs.writeFileSync(path.join(WORK, "cron", "jobs.json"), JSON.stringify({ jobs: [{ id: "plan03", name: "Weekly plan", prompt: "Plan the week", schedule: { kind: "cron", expr: "0 8 * * 1" }, enabled: true, state: "scheduled", deliver: "local", next_run_at: new Date(Date.now() + 86400e3).toISOString() }] }));
 
+// Its own files: who it is, what it remembers and its skills, beside its keys, settings and logs; a skill linked in from
+// somewhere outside, and the work profile's own SOUL.md.
+fs.writeFileSync(path.join(HERMES_HOME, "SOUL.md"), "You are a calm helper.\n");
+fs.mkdirSync(path.join(HERMES_HOME, "memories"));
+fs.writeFileSync(path.join(HERMES_HOME, "memories", "MEMORY.md"), "The CI runs on main.\n");
+fs.writeFileSync(path.join(HERMES_HOME, "memories", "USER.md"), "Alice likes short answers.\n");
+fs.mkdirSync(path.join(HERMES_HOME, "skills", "notes"), { recursive: true });
+fs.writeFileSync(path.join(HERMES_HOME, "skills", "notes", "SKILL.md"), "---\nname: notes\n---\nTake notes.\n");
+fs.writeFileSync(path.join(HERMES_HOME, ".env"), "OPENROUTER_API_KEY=fixture-hermes-env-key\n");
+fs.writeFileSync(path.join(HERMES_HOME, "auth.json"), "{}\n");
+fs.mkdirSync(path.join(HERMES_HOME, "logs"));
+fs.writeFileSync(path.join(HERMES_HOME, "logs", "agent.log"), "started\n");
+fs.mkdirSync(path.join(HOME, "elsewhere"));
+fs.writeFileSync(path.join(HOME, "elsewhere", "SKILL.md"), "Not Hermes's.\n");
+fs.symlinkSync(path.join(HOME, "elsewhere"), path.join(HERMES_HOME, "skills", "linked"));
+fs.writeFileSync(path.join(WORK, "SOUL.md"), "You plan work.\n");
+
 // Its cron jobs (cron/jobs.json, as Hermes 1.0 writes it): a weekday digest that ran once, its fire in
 // cron/executions.db and its session in state.db, which names the job only through its admission; and a paused one
 // that failed last, with a run from before Hermes kept fires (a session named cron_<job>_<time>).
@@ -243,6 +260,20 @@ try {
   const ranOut = await until(async () => (await get("/api/agents/hermes/routines/digest01")).runs?.find((r) => r.status === "ok" && r.summary === "Ran: Morning digest, please"), 15000);
   check(ranOut?.session?.startsWith("local-"), "a run it finishes shows with what it said");
 
+  // ---------- its workspace ----------
+  const ws = await get("/api/agents/hermes/workspace");
+  const wsPaths = (ws.files || []).map((f) => f.path).sort();
+  check((await state()).agents.find((a) => a.id === "hermes")?.workspace?.at && ws.root === HERMES_HOME && JSON.stringify(wsPaths) === JSON.stringify(["SOUL.md", "memories/MEMORY.md", "memories/USER.md", "skills/notes/SKILL.md"]), `its workspace is its SOUL.md, memories and skills, not its keys, settings, logs or databases (${JSON.stringify(wsPaths)})`);
+  const soul = await get(`/api/agents/hermes/workspace/file?path=${encodeURIComponent(path.join(HERMES_HOME, "SOUL.md"))}`);
+  const memory = await get("/api/agents/hermes/workspace/file?path=memories/MEMORY.md");
+  check(soul.kind === "text" && soul.text === "You are a calm helper.\n" && memory.text === "The CI runs on main.\n", "its files open");
+  const outside = await Promise.all(["config.yaml", ".env", "state.db", "skills/linked/SKILL.md", "memories/../config.yaml", path.join(HOME, "elsewhere", "SKILL.md")].map(async (p) => (await req(`/api/agents/hermes/workspace/file?path=${encodeURIComponent(p)}`)).status));
+  check(outside.every((st) => st === 404 || st === 403), `but nothing else in its home, nor what a link leads outside it (${outside.join(", ")})`);
+  const skillsDir = await get("/api/agents/hermes/workspace?dir=skills");
+  check(skillsDir.dir === "skills" && skillsDir.files?.some((f) => f.path === "skills/notes/SKILL.md") && !JSON.stringify(skillsDir).includes("linked"), "one of its folders lists alone");
+  const workWs = await get(`/api/agents/${encodeURIComponent(workAgent)}/workspace`);
+  check(fs.realpathSync(String(workWs.root || "/")) === fs.realpathSync(WORK) && JSON.stringify((workWs.files || []).map((f) => f.path)) === JSON.stringify(["SOUL.md"]), `a profile's workspace is its own folder's (${JSON.stringify(workWs)})`);
+
   // ---------- starting one ----------
   const launchAt = calls().length;
   const launched = await post("/api/launch", { prompt: "Add a README", agent: "hermes", root: project });
@@ -255,7 +286,7 @@ try {
   // ---------- its slash commands ----------
   const listed = await get(`/api/sessions/${sid}/commands`);
   const by = Object.fromEntries((listed.list || []).map((c) => [c.name, c]));
-  check(listed.runs === true && by.help && by.model?.hint === "[model name to switch to]" && by.model.takes === "opt" && !by.steer && listed.off?.some((c) => c.name === "steer") && listed.off.some((c) => c.name === "queue"), "a thread it started lists Hermes's slash commands, but /steer and /queue, which don't fit between turns");
+  check(listed.runs === true && by.help && by.model?.hint === "[model name to switch to]" && by.model.takes === "opt" && !by.steer && listed.off?.some((c) => c.name === "steer") && listed.off.some((c) => c.name === "queue"), "a thread it started lists Hermes's slash commands, but /steer and /queue, which what you write does already");
   const inTerminal = await get(`/api/sessions/${CLI}/commands`);
   check(inTerminal.runs === false && inTerminal.why === "terminal", "a terminal session's are its terminal's");
   await post(`/api/sessions/${sid}/messages`, { text: "/help", command: "help" });
@@ -288,6 +319,42 @@ try {
   const allowed = await until(() => calls().find((c) => c.cmd === "permission"));
   const done = await until(async () => (await detail(sid)).messages?.find((m) => m.text === "Deleted the build folder."));
   check(allowed?.outcome?.optionId === "allow_once" && done, "allowing it lets it go ahead, once");
+
+  // ---------- its mode ----------
+  const modedAt = calls().length;
+  const moded = await post("/api/launch", { prompt: "Tidy the docs", agent: "hermes", root: project, mode: "auto" });
+  const msid = await until(async () => (await state()).sessions.find((x) => x.agent === "hermes" && x.launch === moded.lid)?.id);
+  await until(async () => (await detail(msid)).messages?.some((m) => m.text === "Done: Tidy the docs"));
+  const sinceModed = calls().slice(modedAt);
+  const setAuto = sinceModed.findIndex((c) => c.method === "session/set_mode" && c.params.sessionId === msid && (c.params as { modeId?: string }).modeId === "accept_edits");
+  const firstPrompt = sinceModed.findIndex((c) => c.method === "session/prompt" && c.params.sessionId === msid);
+  check(moded.status === 200 && setAuto >= 0 && setAuto < firstPrompt && (await state()).sessions.find((x) => x.id === msid)?.mode === "auto", "a thread started in Auto puts its session in Hermes's Accept Edits before its first prompt");
+  const toFull = await post(`/api/sessions/${msid}/mode`, { mode: "full" });
+  const setFull = calls().findLast((c) => c.method === "session/set_mode") as Call & { params: { modeId?: string } };
+  check(toFull.status === 200 && toFull.now === true && setFull?.params.modeId === "dont_ask" && (await state()).sessions.find((x) => x.id === msid)?.mode === "full", "switched between turns it switches at once, Full access as Don't Ask");
+  const terminal = (await state()).sessions.find((x) => x.id === CLI);
+  check(terminal?.rt?.modes === false && (await post(`/api/sessions/${CLI}/mode`, { mode: "auto" })).status === 409, "a terminal session's mode stays Hermes's, with no Mode chip");
+
+  // ---------- steering a turn ----------
+  await post(`/api/sessions/${msid}/messages`, { text: "Draft it, then this waits for you" });
+  await until(async () => (await state()).sessions.find((x) => x.id === msid)?.effective === "working");
+  const midTurn = await post(`/api/sessions/${msid}/mode`, { mode: "ask" });
+  const held = (await state()).sessions.find((x) => x.id === msid);
+  check(midTurn.status === 200 && !midTurn.now && held?.mode === "full" && held.mode_pick === "ask", "one picked mid-turn waits for the turn to end, as Hermes switches an idle session only");
+  const steerAt = calls().length;
+  await post(`/api/sessions/${msid}/messages`, { text: "Keep it short" });
+  const steered = await until(() => calls().slice(steerAt).find((c) => c.cmd === "steer") as Call & { guidance?: string; running?: boolean });
+  const steeredReply = await until(async () => (await detail(msid)).messages?.find((m) => m.from === "agent" && m.text === "Steered: Keep it short"));
+  check(steered?.guidance === "Keep it short" && steered.running && steeredReply && calls().slice(steerAt).some((c) => c.method === "session/prompt" && JSON.stringify(c.params).includes('"/steer Keep it short"')), "what you write while it works steers its turn, with Hermes's /steer");
+  check(await until(async () => (await state()).sessions.find((x) => x.id === msid)?.effective !== "working"), "and its turn ends once, as Hermes ends it");
+  const pickAt = calls().length;
+  await post(`/api/sessions/${msid}/messages`, { text: "Check it again" });
+  await until(async () => (await detail(msid)).messages?.some((m) => m.text === "Done: Check it again"));
+  const sincePick = calls().slice(pickAt);
+  const setAsk = sincePick.findIndex((c) => c.method === "session/set_mode" && (c.params as { modeId?: string }).modeId === "default");
+  const nextPrompt = sincePick.findIndex((c) => c.method === "session/prompt");
+  const asked2 = (await state()).sessions.find((x) => x.id === msid);
+  check(setAsk >= 0 && setAsk < nextPrompt && asked2?.mode === "ask" && !asked2.mode_pick, "and the next prompt goes in it");
 
   // ---------- writing to a terminal session ----------
   await post(`/api/sessions/${CLI}/messages`, { text: "Run it again" });

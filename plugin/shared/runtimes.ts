@@ -70,7 +70,7 @@ export interface RuntimeCaps {
   // Whether agentbook can switch a thread's mode once it runs: from its next turn ("next"), or at once ("now").
   switchesMode: false | "next" | "now";
   // The modes a thread can start in (MODES), in that order: none for one whose agent never asks (Devin, a cloud's),
-  // or whose mode agentbook can't set yet (Hermes, Claude Agent).
+  // or whose mode agentbook can't set yet (Claude Agent).
   modes: readonly Mode[];
   // Whether Full access runs apart from its other modes (Antigravity's agy of its own), so a thread moves into it or
   // out of it between its turns, even where its other modes switch at once.
@@ -248,12 +248,13 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "hermes",
     name: "Hermes",
     procs: ["hermes"],
-    caps: { ...LOCAL, delivery: { midTurn: "hold", idle: "send" }, commands: "wait", installs: true },
+    // Its ACP modes have no Plan; what you write mid-turn steers a turn agentbook runs over ACP, and waits otherwise.
+    caps: { ...LOCAL, modes: ["ask", "auto", "full"], switchesMode: "now", commands: "wait", installs: true },
     about: "Agent in Hermes",
     scheduler: "Hermes",
     told: {
       shows: "Shows there on its own: your tool calls and replies. What you ask to do appears there as Allow/Deny.",
-      reaches: "{Person}'s comments reach you as your next prompt.",
+      reaches: "{Person}'s comments reach you as you work, steering the turn you're in, or as your next prompt.",
     },
   },
   dsh: {

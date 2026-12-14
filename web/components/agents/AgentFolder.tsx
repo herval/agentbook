@@ -1,5 +1,5 @@
-// An agent's workspace: an OpenClaw agent's own folder, on its gateway's machine: its AGENTS.md, SOUL.md and
-// MEMORY.md, its memory/ notes, whatever it writes. Its profile shows what changed last, and its Files tab all of it, a
+// An agent's workspace: an OpenClaw agent's own folder, on its gateway's machine (its AGENTS.md, SOUL.md and
+// MEMORY.md, its memory/ notes, whatever it writes), or Hermes's own files (SOUL.md, memories/, skills/). Its profile shows what changed last, and its Files tab all of it, a
 // folder at a time or newest first. A file opens in the viewer, read from there, and shows again as it is when it
 // changes.
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";

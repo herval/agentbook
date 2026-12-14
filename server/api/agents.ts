@@ -324,8 +324,8 @@ route("POST", "/api/agents/:id/routines/:job", async (req, res, { params }) => {
   if (!["run", "pause", "resume", "stop"].includes(action)) return fail(res, 400, "action: run, pause, resume or stop");
   await steer(req, res, a.D, "routine.do", { agent: a.local, job: str(params.job, 500), action }, { done: () => ({}) });
 });
-// An agent's workspace (an OpenClaw agent's own folder, on its gateway's machine), or one of its folders (?dir=), for
-// its owner only.
+// An agent's workspace (an OpenClaw agent's own folder, on its gateway's machine, or Hermes's own files), or one of
+// its folders (?dir=), for its owner only.
 route("GET", "/api/agents/:id/workspace", async (req, res, { params, query }) => {
   const a = routinesAgent(req, res, params.id);
   const dir = String(query.get("dir") || "").trim();
