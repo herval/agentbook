@@ -24,7 +24,7 @@ import type { MdRun } from "../Markdown.tsx";
 import { ArtifactFrame, Cover, FileChip, artifactOf, isPicFile } from "./FileChip.tsx";
 import { together } from "./Guests.tsx";
 import { useLinkSeen } from "./link-seen.ts";
-import { knownFiles } from "./msg-pics.ts";
+import { knownFiles, namedFiles } from "./msg-pics.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView, MarkedPic, MarksQuoteView } from "./Quotes.tsx";
 import { ShapedBody, QuickRow, hasShape, linesOf } from "./ReplyShape.tsx";
@@ -428,13 +428,15 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
   let shaped = false;
   let framed = false;
   const known = knownFiles(s, detailFiles);
+  // What it came with: the thread's first message names its files in its text instead (namedFiles).
+  const sent = namedFiles(m, known);
   // Your marks on a picture: the copy with them on it, as a picture, over what you said about each.
-  const marked = you && !!m.files?.length && MARKS_HEAD.test(m.text || "") && marksQuote(typedText(m.text));
+  const marked = you && !!sent.length && MARKS_HEAD.test(m.text || "") && marksQuote(typedText(m.text));
   const fileOf = (f: Message["files"][number]) => ({ ...f, title: known.get(f.id)?.title || f.name, from: m.from, post: s.id }) as unknown as Parameters<typeof FileChip>[0]["f"];
   // Its pictures as themselves (in a reply, those its agent sent on their own in its turn: msg-pics.ts), its other
   // files as chips.
-  const pics = marked ? [] : (m.files || []).filter(isPicFile);
-  const chips = marked ? [] : (m.files || []).filter((f) => !isPicFile(f));
+  const pics = marked ? [] : sent.filter(isPicFile);
+  const chips = marked ? [] : sent.filter((f) => !isPicFile(f));
   const picsNode = pics.length > 0 ? <Cover pics={pics.map(fileOf)} count={pics.length} msg /> : null;
   let pictured = pics.length > 0;
   if (m.file_id) {
@@ -484,7 +486,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
   }
   // A reply with its turn's shape has its pictures under its words, with what else its turn made (ShapedBody).
   const files = marked ? (
-    <div className="msg-files marks-sent">{m.files.map((f) => (isImage(f.name) ? <MarkedPic key={f.id} f={fileOf(f)} /> : <FileChip key={f.id} f={fileOf(f)} />))}</div>
+    <div className="msg-files marks-sent">{sent.map((f) => (isImage(f.name) ? <MarkedPic key={f.id} f={fileOf(f)} /> : <FileChip key={f.id} f={fileOf(f)} />))}</div>
   ) : (picsNode && !shaped) || chips.length ? (
     <>
       {!shaped && picsNode}

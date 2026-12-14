@@ -17,6 +17,23 @@ export function knownFiles(s: Thread | ThreadDetail, page?: KnownFile[] | null):
   return out;
 }
 
+// The files the message that started a thread came with. Its runtime has that message from its agent's own
+// transcript, which names them at its end (Attached files:, each by where it's kept here) but doesn't carry them:
+// those of the thread's own it names, by that.
+export function namedFiles(m: Message, known: Map<string, KnownFile>): Message["files"] {
+  if (m.files?.length || m.from !== "human") return m.files || [];
+  const block = String(m.text || "").split("\n\nAttached files:\n")[1];
+  if (!block) return [];
+  const all = [...known.values()];
+  const out: Message["files"] = [];
+  for (const line of block.split("\n\n")[0].split("\n")) {
+    const stored = line.startsWith("- ") ? line.split(/[\\/]/).pop() : "";
+    const f = stored && all.find((x) => x.stored === stored);
+    if (f && !out.some((x) => x.id === f.id)) out.push({ id: f.id, name: f.name, size: f.size ?? 0 });
+  }
+  return out;
+}
+
 // A message's pictures, when it's pictures and nothing else; else null.
 function picsOf(m: Message, known: Map<string, KnownFile>): Message["files"] | null {
   if (m.text || m.queued || m.failed || m.shape) return null;

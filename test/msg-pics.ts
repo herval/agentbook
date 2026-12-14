@@ -8,7 +8,7 @@
 
 import { latestSaid } from "../plugin/shared/store.ts";
 import type { FileRecord } from "../plugin/shared/types.ts";
-import { foldPics, knownFiles } from "../web/components/thread/msg-pics.ts";
+import { foldPics, knownFiles, namedFiles } from "../web/components/thread/msg-pics.ts";
 import type { Message, Thread } from "../web/lib/types.ts";
 
 let failures = 0;
@@ -63,6 +63,14 @@ const orig = msg("a", { file_id: "f1" });
 const reply = msg("reply", { text: "Here." });
 foldPics([orig, reply], known);
 check(orig.file_id === "f1" && !orig.files.length && !reply.files.length, "the messages it's given aren't changed");
+
+// The message that started a thread: its files named in its text, by where they're kept (namedFiles).
+const ups = knownFiles({ id: "p" } as unknown as Thread, [file("u1", "shot.png", { from: "human", stored: "mx1-ab-shot.png" }), file("u2", "spec.pdf", { from: "human", stored: "mx2-cd-spec.pdf" })]);
+const started = msg("s", { from: "human", text: "look at this\n\nAttached files:\n- shot.png: /Users/x/.agentbook/cli/files/mx1-ab-shot.png\n- spec.pdf: C:\\ab\\files\\mx2-cd-spec.pdf\n- other.png: /tmp/mx9-zz-other.png" });
+check(ids({ ...started, files: namedFiles(started, ups) }) === "u1,u2", "the files a thread started with come from the names in its text, and only the thread's own");
+check(namedFiles(msg("s2", { from: "human", text: "hi\n\nAttached files:\n- a.png: /x/mx1-ab-shot.png", files: [{ id: "u2", name: "spec.pdf", size: 1 }] }), ups).map((f) => f.id).join() === "u2", "a message with its own files keeps them");
+check(!namedFiles(msg("s3", { text: "Attached files:\n- shot.png: /x/mx1-ab-shot.png" }), ups).length, "its agent's messages aren't read for them");
+check(!namedFiles(msg("s4", { from: "human", text: "no files here" }), ups).length, "a message that names none has none");
 
 // A card's latest messages.
 const many = Array.from({ length: 15 }, (_, i) => file(`p${i}`, `shot-${i}.png`));

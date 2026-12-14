@@ -26,7 +26,7 @@ import { NextBar } from "../post/Loops.tsx";
 import { ShareAsk, askToShare } from "../Visibility.tsx";
 import { resumable, sideOk, typedText, untrustedIn } from "./Bubble.tsx";
 import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
-import { FileChip } from "./FileChip.tsx";
+import { Cover, FileChip, isPicFile } from "./FileChip.tsx";
 import { ToHint, guestParent, guestRows, sendToGuests } from "./Guests.tsx";
 import { addressing, asMentions, guestWords, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setReplyTo, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
 import { plainParts } from "./Plain.tsx";
@@ -789,6 +789,10 @@ export function QueueTray({ s, queue, compact = false }: { s: Thread; queue: Mes
       </div>
       {shown.map((m, i) => {
         const q = dvQuote(typedText(m.text));
+        const files = (m.files || []).map((f) => ({ ...f, title: f.name, from: "human", post: s.id }));
+        // In the bar under a card (`compact`) all as chips.
+        const pics = compact ? [] : files.filter(isPicFile);
+        const chips = files.filter((f) => !pics.includes(f));
         return (
           <div className="cmt cmt-queued" key={m.id}>
             <YouAvatar />
@@ -799,11 +803,18 @@ export function QueueTray({ s, queue, compact = false }: { s: Thread; queue: Mes
                   {i === 0 && <span className="q-tag">Next</span>}
                   {plainParts(q && !compact ? q.rest.trim() : saidShort(typedText(m.text)), { from: s.id })}
                 </p>
-                {m.files?.length > 0 && (
-                  <div className="msg-files">
-                    {m.files.map((f) => (
-                      <FileChip key={f.id} f={{ ...f, title: f.name, from: "human", post: s.id } as unknown as Parameters<typeof FileChip>[0]["f"]} />
-                    ))}
+                {/* What it goes with: its pictures as themselves, its other files as chips. A click opens one, and
+                    doesn't take the message back to your box. */}
+                {files.length > 0 && (
+                  <div className="q-files" onClick={(e) => e.stopPropagation()}>
+                    {pics.length > 0 && <Cover pics={pics} count={pics.length} msg />}
+                    {chips.length > 0 && (
+                      <div className="msg-files">
+                        {chips.map((f) => (
+                          <FileChip key={f.id} f={f} />
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

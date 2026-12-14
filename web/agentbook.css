@@ -1880,6 +1880,11 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-queued .cmt-wide { display: flex; align-items: center; gap: 4px; }
 .cmt-queued .cmt-bub { padding: 6.5px 10.5px; border: 1.5px dashed var(--line-2); background: transparent; color: var(--ink-2); cursor: text; }
 .cmt-queued .cmt-bub:hover { border-color: var(--ink-3); }
+/* A queued message's pictures: small, its top as a thumbnail, as what it waits to send. */
+.q-files { cursor: default; }
+.q-files .cover--msg { width: min(100%, 220px); margin-top: 6px; }
+.q-files .cover--msg.cover--1 .cv-p img { height: 130px; max-height: none; object-fit: cover; object-position: center top; }
+.q-files .msg-files { margin-top: 6px; }
 .q-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 6px; background: var(--well); color: var(--ink-2); font-size: 0.71875rem; font-weight: 650; vertical-align: 1px; }
 .q-acts { display: flex; flex: none; opacity: 0; transition: opacity 0.12s; }
 .cmt-queued:hover .q-acts, .cmt-queued:focus-within .q-acts { opacity: 1; }
