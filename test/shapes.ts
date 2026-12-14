@@ -11,8 +11,8 @@ import type { Draft, TurnShape } from "../plugin/shared/types.ts";
 import { createStore, publicState, sessionDetail } from "../plugin/shared/store.ts";
 import { contextText } from "../plugin/cli/context.ts";
 import { QUIET_MS, SHOWN_MAX, renderText } from "../server/show.ts";
-import { EMPTY_PICKS, planReplyChoices } from "../web/components/thread/reply-choices.ts";
-import { clearReplyPicks, pickCard, pickCompare, pickSlot, pickTodo, toggleDraftPick, useReply } from "../web/components/thread/reply-state.ts";
+import { EMPTY_PICKS, PARALLEL_SAYS, planReplyChoices } from "../web/components/thread/reply-choices.ts";
+import { clearReplyPicks, pickCard, pickCompare, pickSlot, pickTodo, toggleDraftPick, toggleWorkPick, useReply } from "../web/components/thread/reply-state.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -298,6 +298,35 @@ check(todosOnly.batch && todosOnly.kind === "todos" && todosOnly.anchor === "tod
 check(!planOf({}, [{ ...twoTodos[0], done: true }, twoTodos[1]]).batch, "ticking one of two to-dos done leaves a single one-click to-do");
 const mixedTodo = planOf({ drafts: [ytDraft] }, [twoTodos[0]], { ...EMPTY_PICKS, drafts: { 0: true }, todos: { t1: 0 } });
 check(mixedTodo.batch && mixedTodo.kind === "mixed" && mixedTodo.anchor === "todos" && mixedTodo.picked.length === 2, "a single draft plus a single to-do batch together under the to-dos");
+
+// A verdict's calls (with the other way) and open items (with a button) are decisions too: several of them batch, any
+// number picked, and two or more picked can go in parallel.
+const verdictOf = (calls: TurnShape["verdict"]["calls"], open: TurnShape["verdict"]["open"] = []): TurnShape => ({ verdict: { kind: "done", line: "Done", calls, open } });
+const threeCalls = [
+  { what: "Upsert", chose: "replaces fields", other: { label: "Merge keys instead", says: "Merge keys instead of replacing" } },
+  { what: "Ids", chose: "opaque strings", other: { label: "Use datalayer refs", says: "Use datalayer refs for the ids" } },
+  { what: "Context", chose: "created on upsert" },
+];
+const workOpen = [
+  { text: "Review the PR", whose: "you" as const },
+  { text: "Wire the extension", whose: "me" as const, do: { label: "Start the extension PR", says: "Start the extension PR" } },
+];
+check(!planOf(verdictOf([threeCalls[0], threeCalls[2]])).batch && planOf(verdictOf([threeCalls[0], threeCalls[2]])).total === 1, "a single call with the other way stays one-click; a call without one isn't a decision");
+const work = planOf(verdictOf(threeCalls, workOpen));
+check(work.batch && work.total === 3 && work.anchor === "open" && work.kind === "mixed" && work.parallel === null, "two calls and an open item batch into 3 decisions, the bar under what's still open");
+check(planOf(verdictOf(threeCalls)).anchor === "calls", "with no open item to act on, the bar sits under the calls");
+const twoWork = planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 1: true }, open: { 1: true } });
+check(twoWork.keys.join() === "call:1,open:1" && twoWork.text === "- Use datalayer refs for the ids\n- Start the extension PR" && twoWork.parallel === `${twoWork.text}\n\n${PARALLEL_SAYS}`, "picking a call and an open item sends both, and offers them in parallel");
+const oneWork = planOf({ drafts: [ytDraft], ...verdictOf(threeCalls) }, [], { ...EMPTY_PICKS, drafts: { 0: true }, calls: { 0: true } });
+check(oneWork.picked.length === 2 && oneWork.parallel === null, "one piece of work beside a draft has nothing to run in parallel");
+check(planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 0: true } }, { gone: (k) => k === "call:0" }).keys.join() === "", "a call that went already isn't sent again");
+toggleWorkPick("m2", "calls", 0);
+toggleWorkPick("m2", "calls", 1);
+toggleWorkPick("m2", "open", 1);
+toggleWorkPick("m2", "calls", 0);
+const st2 = useReply.getState().picks.m2;
+check(!st2.calls[0] && st2.calls[1] && st2.open[1], "calls and open items toggle on and off, any number at once");
+clearReplyPicks("m2");
 
 // reply-state.ts toggle / mutually-exclusive / clear behavior
 toggleDraftPick("m1", 0);

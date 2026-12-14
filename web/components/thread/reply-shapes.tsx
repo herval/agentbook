@@ -3,7 +3,8 @@
 // still open (whose); ab_move, the steps only you can do (yellow, as what needs you is); ab_shape, how something works
 // (numbered steps with who does each), what happens in each case (the bad ones red), a whole in its parts (a bar),
 // words that changed (old over new) and a recording with the moments to check (a tap plays from just before one).
-// Their buttons send what they say, on the thread's latest reply only (`cx.act`).
+// Their buttons send what they say, on the thread's latest reply only (`cx.act`); a call's and an open item's only
+// pick it when the reply has more than one decision (`cx.batch`), for its one Send bar.
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "../../lib/toast.ts";
@@ -13,14 +14,23 @@ import { InlineMd } from "../worktrees/PageText.tsx";
 import { peekOf } from "./Bubble.tsx";
 import { AheadLine, GoBtn, priceText } from "./reply-made.tsx";
 import type { ReplyCx } from "./reply-made.tsx";
+import { toggleWorkPick, useReplyPicks } from "./reply-state.ts";
 
 // A line of the agent's, its `code`, **bold** and links drawn.
 const Md = ({ cx, text }: { cx: ReplyCx; text: string }) => <InlineMd text={text} peek={peekOf(cx.s)} from={cx.s.id} />;
 
-// A button that sends what it says, once; then a line that it went.
-function Act({ cx, k, a, dark = false }: { cx: ReplyCx; k: string; a: ShapeAct | null | undefined; dark?: boolean }) {
+// A button that sends what it says, once; then a line that it went. With other decisions on the reply (`cx.batch`) and
+// a `pick` (a call's, an open item's), it only picks it, for the reply's Send bar.
+function Act({ cx, k, a, dark = false, pick }: { cx: ReplyCx; k: string; a: ShapeAct | null | undefined; dark?: boolean; pick?: { on: boolean; flip: () => void } }) {
   if (!a || !cx.act) return null;
   if (cx.gone(k)) return <AheadLine what={`Told ${cx.s.label || "it"}`} />;
+  if (cx.batch && pick)
+    return (
+      <button className={`btn ${pick.on ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={pick.on} onClick={pick.flip}>
+        {pick.on && <Icon name="check" />}
+        {a.label}
+      </button>
+    );
   return <GoBtn cx={cx} k={k} label={a.label} says={a.says} dark={dark} />;
 }
 
@@ -57,6 +67,7 @@ const Head = ({ icon, title, n, children }: { icon?: "hand" | "path"; title: str
 
 // The calls it made on its own, each with the other way a click away.
 export function CallsBlock({ cx, calls }: { cx: ReplyCx; calls: TurnCall[] }) {
+  const on = useReplyPicks(cx.m.id).calls || {};
   return (
     <div className="sh sh-calls">
       <Head title="Calls I made" n={calls.length > 1 ? calls.length : null} />
@@ -69,7 +80,7 @@ export function CallsBlock({ cx, calls }: { cx: ReplyCx; calls: TurnCall[] }) {
               </b>{" "}
               <Md cx={cx} text={c.chose} />
             </span>
-            <Act cx={cx} k={`call:${i}`} a={c.other} />
+            <Act cx={cx} k={`call:${i}`} a={c.other} pick={{ on: !!on[i], flip: () => toggleWorkPick(cx.m.id, "calls", i) }} />
           </li>
         ))}
       </ul>
@@ -79,6 +90,7 @@ export function CallsBlock({ cx, calls }: { cx: ReplyCx; calls: TurnCall[] }) {
 
 // What's still open, and whose: yours (out of agentbook, no button), or its agent's once you say.
 export function OpenBlock({ cx, open }: { cx: ReplyCx; open: OpenItem[] }) {
+  const on = useReplyPicks(cx.m.id).open || {};
   return (
     <div className="sh sh-open">
       <Head title="Still open" n={open.length > 1 ? open.length : null} />
@@ -89,7 +101,7 @@ export function OpenBlock({ cx, open }: { cx: ReplyCx; open: OpenItem[] }) {
             <span>
               <Md cx={cx} text={o.text} />
             </span>
-            <Act cx={cx} k={`open:${i}`} a={o.do} />
+            <Act cx={cx} k={`open:${i}`} a={o.do} pick={{ on: !!on[i], flip: () => toggleWorkPick(cx.m.id, "open", i) }} />
           </li>
         ))}
       </ul>

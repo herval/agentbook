@@ -1,6 +1,8 @@
 // Batched choices on one reply: when a reply puts more than one decision in front of you (drafts to approve, cards to
-// pick, a time slot, picture options, or to-dos with answers), clicking a button only picks it and one confirmation
-// bar sends every pick together in one message, instead of the first click sending immediately and dropping the rest.
+// pick, a time slot, picture options, the other way of a call it made, what's still open, or to-dos with answers),
+// clicking a button only picks it and one confirmation bar sends every pick together in one message, instead of the
+// first click sending immediately and dropping the rest. Two or more of its calls and open items picked can go "in
+// parallel": the same message, with a line asking its agent to do them at once.
 import type { Card, Compare, Draft, DraftKind, Slots, TurnShape } from "../../../plugin/shared/types.ts";
 
 export interface ChoiceTodo {
@@ -22,9 +24,16 @@ export interface ReplyPicks {
   compare?: number;
   // To-do id -> answer index.
   todos: Record<string, number>;
+  // Its verdict's calls whose other way is picked, and its open items whose button is, by index.
+  calls?: Record<number, boolean>;
+  open?: Record<number, boolean>;
 }
 
 export const EMPTY_PICKS: ReplyPicks = { drafts: {}, cards: {}, todos: {} };
+
+// What goes under picks sent in parallel: each its own worker, so they don't wait on each other or trip over each
+// other's files, and one answer once they're all done.
+export const PARALLEL_SAYS = "Do these in parallel: each in a subagent of its own (in a worktree of its own when it changes files), then bring what they did together.";
 
 export const DRAFT_GO: Record<DraftKind, string> = {
   email: "Send",
@@ -65,7 +74,7 @@ export const todoSays = (t: Pick<ChoiceTodo, "text">, a: { label: string; says?:
 };
 
 // Which choice block sits last on the reply, so the confirmation bar renders right beneath it.
-export type ChoiceAnchor = "drafts" | "cards" | "slots" | "compare" | "todos";
+export type ChoiceAnchor = "drafts" | "cards" | "slots" | "compare" | "calls" | "open" | "todos";
 export type ChoiceKind = "cards" | "todos" | "mixed";
 
 export interface ReplyChoicePlan {
@@ -79,14 +88,16 @@ export interface ReplyChoicePlan {
   anchor: ChoiceAnchor | null;
   // Drives copy: pure cards ("Continue with N"), pure to-dos ("Send N answers"), or mixed ("Send N choices").
   kind: ChoiceKind;
-  // Selected items in display order.
-  picked: { keys: string[]; line: string; hasSlot?: boolean }[];
+  // Selected items in display order; `work`, a call's other way or an open item: something for its agent to do.
+  picked: { keys: string[]; line: string; hasSlot?: boolean; work?: boolean }[];
   // Acted keys to mark on send (relative to message id).
   keys: string[];
   // Formatted message sent when confirmed.
   text: string;
   // Whether a slot pick is included in the send.
   pickedSlot: boolean;
+  // The same message asking for the work in it to go in parallel, when two or more of its picks are work; else null.
+  parallel: string | null;
 }
 
 export function planReplyChoices(
@@ -95,7 +106,7 @@ export function planReplyChoices(
   picks: ReplyPicks,
   { act, gone, fmtTime }: { act: boolean; gone: (key: string) => boolean; fmtTime: (at: string) => string },
 ): ReplyChoicePlan {
-  const picked: { keys: string[]; line: string; hasSlot?: boolean }[] = [];
+  const picked: ReplyChoicePlan["picked"] = [];
   let anchor: ChoiceAnchor | null = null;
 
   // A handover isn't one: its button starts another agent, and sends this one nothing (reply-made.tsx).
@@ -159,6 +170,29 @@ export function planReplyChoices(
     }
   }
 
+  // Its verdict's calls with the other way, then what's still open with a button: each one decision, any number picked.
+  const v = sh.verdict;
+  let callUnits = 0;
+  let callRem = 0;
+  (v?.calls || []).forEach((c, i) => {
+    if (!c.other) return;
+    callUnits++;
+    anchor = "calls";
+    if (gone(`call:${i}`)) return;
+    callRem++;
+    if (picks.calls?.[i]) picked.push({ keys: [`call:${i}`], line: c.other.says, work: true });
+  });
+  let openUnits = 0;
+  let openRem = 0;
+  (v?.open || []).forEach((o, i) => {
+    if (!o.do) return;
+    openUnits++;
+    anchor = "open";
+    if (gone(`open:${i}`)) return;
+    openRem++;
+    if (picks.open?.[i]) picked.push({ keys: [`open:${i}`], line: o.do.says, work: true });
+  });
+
   const openTodos = todos.filter((x) => !x.done && !!x.answers?.length);
   const todoUnits = openTodos.length;
   let todoRem = 0;
@@ -171,16 +205,17 @@ export function planReplyChoices(
     if (k != null && x.answers[k]) picked.push({ keys: [key], line: todoSays(x, x.answers[k]) });
   }
 
-  const total = draftUnits + cardUnits + slotUnits + compareUnits + todoUnits;
-  const remaining = draftRem + cardRem + slotRem + compareRem + todoRem;
+  const total = draftUnits + cardUnits + slotUnits + compareUnits + callUnits + openUnits + todoUnits;
+  const remaining = draftRem + cardRem + slotRem + compareRem + callRem + openRem + todoRem;
   const batch = act && total > 1 && remaining > 0;
   const kind: ChoiceKind =
-    cardUnits > 0 && !cardsOne && !draftUnits && !slotUnits && !compareUnits && !todoUnits
+    cardUnits > 0 && !cardsOne && !draftUnits && !slotUnits && !compareUnits && !callUnits && !openUnits && !todoUnits
       ? "cards"
-      : todoUnits > 0 && !draftUnits && !cardUnits && !slotUnits && !compareUnits
+      : todoUnits > 0 && !draftUnits && !cardUnits && !slotUnits && !compareUnits && !callUnits && !openUnits
         ? "todos"
         : "mixed";
   const keys = picked.flatMap((p) => p.keys);
   const text = picked.length > 1 ? picked.map((p) => `- ${p.line}`).join("\n") : picked[0]?.line || "";
-  return { total, remaining, batch, anchor: batch ? anchor : null, kind, picked, keys, text, pickedSlot: picked.some((p) => p.hasSlot) };
+  const parallel = picked.filter((p) => p.work).length > 1 ? `${text}\n\n${PARALLEL_SAYS}` : null;
+  return { total, remaining, batch, anchor: batch ? anchor : null, kind, picked, keys, text, pickedSlot: picked.some((p) => p.hasSlot), parallel };
 }

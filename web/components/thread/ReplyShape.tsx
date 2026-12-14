@@ -484,7 +484,9 @@ export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }:
       )}
       <ThingsRow s={s} t={t} mid={m.id} />
       {v?.calls?.length > 0 && <CallsBlock cx={cx} calls={v.calls} />}
+      {plan.anchor === "calls" && bar}
       {v?.open?.length > 0 && <OpenBlock cx={cx} open={v.open} />}
+      {plan.anchor === "open" && bar}
       <YoursBlock cx={cx} yours={yours} footer={insideYours ? bar : null} />
       {plan.anchor === "todos" && !insideYours && bar}
       {(sh.path || sh.excerpts) && (

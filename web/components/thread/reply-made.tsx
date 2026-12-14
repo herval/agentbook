@@ -65,7 +65,8 @@ export const AheadLine = ({ what }: { what: string }) => (
 );
 
 // One confirmation bar for a reply with multiple decisions: sends every pick in one message instead of the first click
-// ending the turn before the rest can be picked.
+// ending the turn before the rest can be picked. With two or more of its calls and open items picked, "In parallel"
+// sends the same with a line asking its agent to do them at once (PARALLEL_SAYS).
 export function ChoicesBar({ cx, plan, inside = false }: { cx: ReplyCx; plan: ReplyChoicePlan; inside?: boolean }) {
   if (!plan.batch) return null;
   const { s, m } = cx;
@@ -89,18 +90,23 @@ export function ChoicesBar({ cx, plan, inside = false }: { cx: ReplyCx; plan: Re
       : plan.kind === "todos"
         ? "Pick one for each, then send."
         : "Pick what you want, then send.";
-  const send = () =>
+  const send = (text: string) =>
     goAhead(
       s.id,
       plan.keys.map((k) => `${m.id}:${k}`),
-      plan.text,
+      text,
       () => clearReplyPicks(m.id, { keepSlot: plan.pickedSlot }),
     );
   return (
     <div className={inside ? "rc-ans-go" : `rs-confirm${n > 0 ? " is-ready" : ""}`} data-choices-bar={m.id}>
-      <button className="btn btn--dark btn--sm" type="button" disabled={!n} onClick={send}>
+      <button className="btn btn--dark btn--sm" type="button" disabled={!n} onClick={() => send(plan.text)}>
         {label}
       </button>
+      {plan.parallel && (
+        <button className="btn btn--line btn--sm" type="button" title="The same, asking it to do them at once, each in a subagent of its own" onClick={() => send(plan.parallel)}>
+          In parallel
+        </button>
+      )}
       <span className="muted">{hint}</span>
       {n > 0 && (
         <button className="rs-ghost" type="button" onClick={() => clearReplyPicks(m.id)}>
