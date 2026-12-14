@@ -307,13 +307,37 @@ const asksRelease = (install: ReturnType<typeof installOf>) => install.kind !== 
 // by commit (mainAhead).
 export const releaseSaid = (install = installOf()): string | null => (asksRelease(install) && updateTrack(install) === "releases" ? checkedFor("releases")?.version || null : null);
 export const mainSaid = releaseSaid;
+// Commits a clone has of its own, that origin doesn't: in `from` (its checkout, or the commit it runs) and not in
+// `target` (what it would go to) or anything of origin's. Someone who develops on a clone's main commits there before
+// pushing, and going to origin's would reset the branch past them. A shallow clone (an install's) can't tell, and
+// nobody commits there: it has none.
+const ownSeen = new Map<string, number>();
+export function ownCommits(repo: string, target: string, from = "HEAD"): number {
+  const k = `${repo}|${target}|${from}`;
+  if (from !== "HEAD" && ownSeen.has(k)) return ownSeen.get(k);
+  let n = 0;
+  try {
+    if (git(repo, ["rev-parse", "--is-shallow-repository"], { timeout: 10e3 }).stdout.trim() !== "true") {
+      const r = git(repo, ["rev-list", "--count", from, "--not", target, "--remotes=origin"], { timeout: 10e3 });
+      n = r.status === 0 ? Number(r.stdout.trim()) || 0 : 0;
+    }
+  } catch {}
+  if (from !== "HEAD") {
+    ownSeen.set(k, n);
+    if (ownSeen.size > 50) ownSeen.delete(ownSeen.keys().next().value);
+  }
+  return n;
+}
+const ownText = (repo: string, n: number) => `${repo} has ${n === 1 ? "a commit" : `${n} commits`} of its own that origin doesn't have, so it stays as it is: push ${n === 1 ? "it" : "them"}, and it updates from there`;
+
 // Main's newest commit as it was last asked, where this machine follows main and runs another one: what it would go
-// to. Never one whose version is older than the one it runs.
+// to. Never one whose version is older than the one it runs, nor one the clone has commits of its own past.
 export function mainAhead(install: Install = installOf(), running = runningCommit(install)): (Checked & { commit: string; version: string }) | null {
   if (!asksRelease(install) || updateTrack(install) !== "main") return null;
   const c = checkedFor("main");
   if (!c?.commit || !isVersion(c.version) || !running || c.commit === running) return null;
-  return VERSION && olderVersion(c.version, VERSION) ? null : (c as Checked & { commit: string; version: string });
+  if (VERSION && olderVersion(c.version, VERSION)) return null;
+  return install.kind === "clone" && ownCommits(install.repo, c.commit, running) ? null : (c as Checked & { commit: string; version: string });
 }
 // What the latest release tag has (or main, on main), from the last ask if it's newer than `within` ms, else asked
 // now. -> null where it isn't updated from here (nothing to ask), or while it's updating (that asks origin itself).
@@ -529,6 +553,8 @@ export async function update({ to = null, print = () => {}, waitMs = Number(proc
       if (to && olderVersion(head.version, to)) throw new UpdateError(`latest release tag ${head.tag} has agentbook-cli ${head.version}, not ${to} yet`);
       if (newest(head.version)) return newest(head.version);
     }
+    const own = install.kind === "clone" ? ownCommits(install.repo, head.commit) : 0;
+    if (own) return { updated: false, why: `${ownText(install.repo, own)}.` };
     remember({ running: { pid: process.pid, to: head.version, ...(main ? { commit: head.commit } : {}), at: new Date().toISOString() } });
     print(`${main ? "main" : head.tag} has agentbook-cli ${head.version}, at ${head.commit.slice(0, 10)}.`);
     tryVersion(install.repo, head);

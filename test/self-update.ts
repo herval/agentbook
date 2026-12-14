@@ -20,7 +20,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { freePort } from "./harness-ports.ts";
-import { latestReleaseTag } from "../plugin/cli/update.ts";
+import { latestReleaseTag, ownCommits } from "../plugin/cli/update.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-self-update-")));
@@ -148,6 +148,45 @@ try {
   );
   check(picked?.tag === "v0.3.10" && picked.version === "0.3.10" && picked.commit === sha("3"), `latestReleaseTag picks highest numeric v* tag, prefers peeled commit, and ignores prereleases (${JSON.stringify(picked)})`);
   check(latestReleaseTag("") === null && latestReleaseTag(`${sha("1")}\trefs/tags/v1.0.0-beta.1`) === null, "latestReleaseTag returns null when no numeric v* tag exists");
+
+  // ====================== commits of a clone's own ======================
+  // Someone who develops on a clone's main commits there before pushing: going to origin's main would reset past
+  // them, so it holds while they're only its own. A shallow clone (an install's) never holds.
+  {
+    const O = path.join(BASE, "own-origin");
+    const W = path.join(BASE, "own-work");
+    fs.mkdirSync(O);
+    git(O, "init", "-q", "-b", "main");
+    git(O, "config", "receive.denyCurrentBranch", "updateInstead");
+    fs.writeFileSync(path.join(O, "a.txt"), "1\n");
+    git(O, "add", "a.txt");
+    git(O, "commit", "-q", "-m", "one");
+    git(BASE, "clone", "-q", `file://${O}`, W);
+    const at = (repo: string, ref: string) => git(repo, "rev-parse", ref).stdout.trim();
+    check(ownCommits(W, at(W, "origin/main")) === 0, "a clone at origin's main has no commits of its own");
+    fs.writeFileSync(path.join(W, "b.txt"), "mine\n");
+    git(W, "add", "b.txt");
+    git(W, "commit", "-q", "-m", "mine");
+    check(ownCommits(W, at(W, "origin/main")) === 1 && ownCommits(W, at(W, "origin/main"), at(W, "HEAD")) === 1, "one committed on its main, and not pushed, is its own: it holds");
+    fs.writeFileSync(path.join(O, "c.txt"), "theirs\n");
+    git(O, "add", "c.txt");
+    git(O, "commit", "-q", "-m", "theirs");
+    git(W, "fetch", "-q", "origin");
+    check(ownCommits(W, at(W, "origin/main")) === 1, "and still, once origin's main moves on without it");
+    git(W, "pull", "-q", "--rebase", "origin", "main");
+    git(W, "push", "-q", "origin", "HEAD:main");
+    fs.writeFileSync(path.join(O, "d.txt"), "next\n");
+    git(O, "add", "d.txt");
+    git(O, "commit", "-q", "-m", "next");
+    git(W, "fetch", "-q", "origin");
+    check(ownCommits(W, at(W, "origin/main")) === 0, "once pushed, it's origin's, and the clone updates past it");
+    const S = path.join(BASE, "own-shallow");
+    git(BASE, "clone", "-q", "--depth", "1", `file://${O}`, S);
+    fs.writeFileSync(path.join(S, "e.txt"), "x\n");
+    git(S, "add", "e.txt");
+    git(S, "commit", "-q", "-m", "x");
+    check(ownCommits(S, at(S, "origin/main")) === 0, "a shallow clone never holds");
+  }
 
   // ====================== a checkout someone develops in ======================
   push("1.0.1");
