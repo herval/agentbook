@@ -34,8 +34,10 @@ export interface Chrome {
   gotoInitial: string;
   // ▥'s name and badge: what's on top of the screen's right column, and how many threads it has.
   panel: { title: string; n?: number; needs?: boolean } | null;
+  // The top bar's middle, empty unless a screen puts its own bar there (the Workbench's filters: FeedStream.tsx).
+  topMid: HTMLElement | null;
 }
-export const useChrome = create<Chrome>(() => ({ drawer: null, sided: false, searching: false, q: "", bellOpen: false, gotoOpen: false, gotoInitial: "", panel: null }));
+export const useChrome = create<Chrome>(() => ({ drawer: null, sided: false, searching: false, q: "", bellOpen: false, gotoOpen: false, gotoInitial: "", panel: null, topMid: null }));
 export const setChrome = (c: Partial<Chrome>) => useChrome.setState(c);
 export const openDrawer = (side: "left" | "right") => setChrome({ drawer: useChrome.getState().drawer === side ? null : side });
 export const closeDrawer = () => setChrome({ drawer: null });

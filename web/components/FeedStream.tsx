@@ -1,12 +1,16 @@
 // A feed (q/feed), as every page with one shows it: the Feed, People, and an agent's, a workspace's and a group's
 // page. Its filter bar (ScopeBar.tsx: its Status menu, and the other menus the page has, its sort and how it shows)
 // with "N new" in it as more comes in; then the list as cards, compact rows in one card, or pictures (agentbook.feedView,
-// one for every feed; the Feed has its board, inbox and workbench too); more as you scroll. `empty`: what it says with nothing in it, which
-// is each page's to say. `always`: the bar shows with nothing listed too; else once something is (or it narrows).
+// one for every feed; the Feed has its board, inbox and workbench too); more as you scroll. The Workbench's bar is in
+// the top bar's middle, so the window has one bar above its rail, and with no title there ("Feed" by the wordmark says
+// nothing: its page menu is a ⌂ among the others); a phone's top bar has no room, and it's a row under it. `empty`:
+// what it says with nothing in it, which is each page's to say. `always`: the bar shows with nothing listed too; else
+// once something is (or it narrows).
 import { useRef } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { agentName, threadName } from "../lib/agents.ts";
-import { useChrome } from "../lib/chrome.ts";
+import { NARROW, useChrome, useMedia } from "../lib/chrome.ts";
 import { FEED_N, showFresh, useFeedList } from "../lib/feed.ts";
 import { ago, hueVars, pageStyle } from "../lib/format.ts";
 import { usePref } from "../lib/hooks.ts";
@@ -22,7 +26,7 @@ import { feedSort, feedViewOf, hereSort, useStreamAsk } from "./bar/scope.ts";
 import type { FeedSort, HereName } from "./bar/scope.ts";
 import { FeedBoard } from "../views/feed/Board.tsx";
 import { InboxDeck } from "../views/feed/InboxDeck.tsx";
-import { Workbench } from "../views/feed/Workbench.tsx";
+import { WbGroupBy, Workbench } from "../views/feed/Workbench.tsx";
 import { TheirRowLine } from "./people/TheirCard.tsx";
 import { TaskRowLine } from "./post/TaskFeedCard.tsx";
 import { PostRowLine, postHref } from "./post/FeedPostCard.tsx";
@@ -178,6 +182,8 @@ const listedOf = (F: FeedList | null) => (F ? (F.counts.states.all || 0) + (F.co
 export function FeedStream({ name, id = "", title, acts, empty, always = false }: { name: "feed" | HereName; id?: string; title?: string; acts?: ReactNode; empty: (F: FeedList, status: string) => ReactNode; always?: boolean }) {
   const route = useRoute();
   const q = useChrome((c) => c.q);
+  const topMid = useChrome((c) => c.topMid);
+  const narrow = useMedia(NARROW);
   const [viewKept] = usePref("feedView", "cards");
   const [sortKept] = usePref("feedSort", "started");
   const bar = useBarSet(name);
@@ -210,7 +216,7 @@ export function FeedStream({ name, id = "", title, acts, empty, always = false }
   if (view === "workbench")
     return (
       <>
-        {head(true)}
+        {showBar ? (topMid && !narrow ? createPortal(<ScopeBar name={name} feed={F} acts={<WbGroupBy />} bare untitled after={fresh} />, topMid) : <ScopeBar name={name} feed={F} title={title} acts={<WbGroupBy />} bare sticky after={fresh} />) : null}
         <Workbench feed={F} none={none} />
       </>
     );

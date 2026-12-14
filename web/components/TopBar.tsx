@@ -1,5 +1,6 @@
 // The top bar: ☰ for the menu, the wordmark, unified search trigger (opens ⌘K, and shows an active feed
-// filter chip when set), the connection when it's down, the bell (Needs you), ▥ for the side column, and you.
+// filter chip when set), the connection when it's down, the bell (Needs you), ▥ for the side column, and you. Its
+// middle is empty, but for a screen that puts its own bar there (the Workbench's filters, so the window has one bar).
 import { useEffect } from "react";
 import { plural } from "../lib/format.ts";
 import { closeDrawer, MENU, NARROW, openDrawer, setChrome, useChrome, useMedia } from "../lib/chrome.ts";
@@ -12,6 +13,8 @@ import { GOTO_KEY, openGoto } from "./Goto.tsx";
 import { Icon } from "./Icon.tsx";
 
 let drawerFrom: Element | null = null;
+// One function, so React hands it the middle once rather than on every render.
+const keepTopMid = (el: HTMLDivElement | null) => setChrome({ topMid: el });
 function toggleDrawer(side: "left" | "right") {
   if (useChrome.getState().drawer === side) return closeDrawer();
   drawerFrom = document.activeElement;
@@ -67,6 +70,7 @@ export function TopBar() {
           ) : null}
         </div>
       </div>
+      <div className="top-mid" ref={keepTopMid} />
       <div className="top-right">
         <span className="conn off" data-conn hidden={!conn}>
           {conn || "connecting"}

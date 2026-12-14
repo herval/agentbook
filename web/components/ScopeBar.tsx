@@ -144,7 +144,8 @@ export function NoMatch() {
 }
 
 // `title`: the Feed's page menu as its list's title, "Feed" or the page's or group's name.
-function FbButton({ name, k, b, agents, pages, groups, title }: { name: ScopeName; k: "status" | "agent" | "workspace" | "page"; b: BarState; agents: AgentRow[]; pages: PageRow[]; groups: GroupRow[]; title?: boolean }) {
+// `wordless`: with nothing picked, just its icon (the Feed's page menu in the top bar, where "Feed" says nothing).
+function FbButton({ name, k, b, agents, pages, groups, title, wordless }: { name: ScopeName; k: "status" | "agent" | "workspace" | "page"; b: BarState; agents: AgentRow[]; pages: PageRow[]; groups: GroupRow[]; title?: boolean; wordless?: boolean }) {
   const m = FB[k];
   const open = useBar((s) => s.open === k);
   const close = useCallback(() => setBar({ open: null }), []);
@@ -158,7 +159,7 @@ function FbButton({ name, k, b, agents, pages, groups, title }: { name: ScopeNam
   const none = (
     <>
       {title ? null : <Icon name={m.icon} />}
-      <span>{m.label}</span>
+      {wordless ? null : <span>{m.label}</span>}
     </>
   );
   let face: ReactNode = none;
@@ -210,7 +211,7 @@ function FbButton({ name, k, b, agents, pages, groups, title }: { name: ScopeNam
   const clear = () => (k === "status" ? b.setStatus(b.first) : b.narrow({ ...scope, [k]: [], ...(k === "page" ? { group: [] } : {}) }));
   return (
     <div className={`fb-f${set ? " is-set" : ""}${title ? " fb-title" : ""}`} ref={ref}>
-      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} title={set && names ? `${k === "page" ? "Just" : `${m.label}:`} ${names}` : m.tip} onClick={() => flushSync(() => setBar({ open: open ? null : k, find: "" }))}>
+      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={wordless && !set ? m.label : undefined} title={set && names ? `${k === "page" ? "Just" : `${m.label}:`} ${names}` : m.tip} onClick={() => flushSync(() => setBar({ open: open ? null : k, find: "" }))}>
         {face}
       </button>
       {set && (
@@ -517,10 +518,11 @@ function fbCount(name: ScopeName, lens: Lens, scope: Scope, f: string): string {
 // right, in the composer's order (who, which folder, then status), then how it shows. On the Feed the page menu is the
 // title ("Feed", or the page's or group's name); on Tasks and Worktrees it's a menu like the others. On an agent's, a
 // workspace's or a group's page: its menus (HERE). `acts`: Tasks' Connectors and List / Board, Worktrees' List /
-// Timeline, a group's Add a thread. `bare`: on the page's background, above a list of cards, rather than inside the one
+// Timeline, a group's Add a thread, the Workbench's Group by. `bare`: on the page's background, above a list of cards, rather than inside the one
 // card that is the list. `sticky`: stays under the top bar as the list scrolls. `after`: what hangs under it (the
-// Feed's "N new"). `feed`: the list it narrows, where it isn't the page's (q/feed's, in the store).
-export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky, after, empty }: { name: ScopeName; acts?: ReactNode; feed?: FeedList | null; title?: string; h1?: boolean; bare?: boolean; sticky?: boolean; after?: ReactNode; empty?: boolean }) {
+// Feed's "N new"). `feed`: the list it narrows, where it isn't the page's (q/feed's, in the store). `untitled`: the
+// Feed's bar with no title, its page menu a ⌂ before the others (the Workbench's, in the top bar).
+export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky, after, empty, untitled }: { name: ScopeName; acts?: ReactNode; feed?: FeedList | null; title?: string; h1?: boolean; bare?: boolean; sticky?: boolean; after?: ReactNode; empty?: boolean; untitled?: boolean }) {
   const b = useBarState(name, feed);
   const data = useApp((s) => s.data);
   const q = useChrome((c) => c.q);
@@ -553,7 +555,8 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
   const set = (b.statusSet ? 1 : 0) + SCOPE_KEYS.filter((k) => scope[k].length).length;
   const hideFilters = !!empty && !set;
   const feedHead = name === "feed";
-  const keys = hideFilters ? [] : ((H ? HERE[name] : ["page", "agent", "workspace", "status"]) as ("status" | "agent" | "workspace" | "page")[]).filter((k) => !(feedHead && k === "page"));
+  const titled = feedHead && !untitled;
+  const keys = hideFilters ? [] : ((H ? HERE[name] : ["page", "agent", "workspace", "status"]) as ("status" | "agent" | "workspace" | "page")[]).filter((k) => !(titled && k === "page"));
   // A page's threads say just the number, beside "Threads"; Tasks and Worktrees say what kind.
   // People's: everything it shows, of every kind.
   const count = feedHead || hideFilters ? "" : H ? (b.F && b.F.ask === hereAsk(name, route.id, b.here, b.status, q, b.sort) ? String(name === "people" ? b.F.counts.states[b.status] || 0 : b.F.counts.threads) : "") : fbCount(name, b.lens, scope, b.status);
@@ -561,18 +564,18 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
   return (
     <div className={`list-head${bare ? " list-head--bare" : ""}${sticky ? " is-sticky" : ""}`} role="group" aria-label="Filters">
       <div className="lh-title">
-        {feedHead ? <FbButton name={name} k="page" b={b} agents={agents} pages={pages} groups={groups} title /> : <H1 className="lh-h">{title}</H1>}
+        {titled ? <FbButton name={name} k="page" b={b} agents={agents} pages={pages} groups={groups} title /> : untitled ? null : <H1 className="lh-h">{title}</H1>}
         {count ? <span className={`lh-count${H ? " lh-count--n" : ""}`}>{count}</span> : null}
       </div>
       {keys.map((k) => (
-        <FbButton key={k} name={name} k={k} b={b} agents={agents} pages={pages} groups={groups} />
+        <FbButton key={k} name={name} k={k} b={b} agents={agents} pages={pages} groups={groups} wordless={untitled && k === "page"} />
       ))}
       {set > 1 && (
         <button className="fb-clear" type="button" onClick={b.clearAll}>
           Clear all
         </button>
       )}
-      {feedHead ? null : acts}
+      {acts}
       {feedHead || H ? (
         <>
           <FeedSortMenu sort={b.sort} onPick={b.setSort} />

@@ -16,12 +16,12 @@
 // A narrower window has the right pane as a drawer over the conversation (SIDE_DRAWER), and a phone the rail too
 // (NARROW): ▥ opens the pane's, the list button at the head's start the rail's, and they shut when you pick something
 // in them, tap beside them or press Esc.
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { agentName, agentWhere, threadName, workspaces } from "../../lib/agents.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
 import { NARROW, useMedia } from "../../lib/chrome.ts";
-import { usePref } from "../../lib/hooks.ts";
+import { useDismiss, usePref } from "../../lib/hooks.ts";
 import { useReadInView } from "../../lib/read.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { agentHref, go, NO_SCOPE, replaceHash, scopeHref, threadHref, threadsOpenInWorkbench, toPage, useRoute } from "../../lib/route.ts";
@@ -34,6 +34,8 @@ import type { PrCard } from "../../../plugin/shared/types.ts";
 import { StatusChip } from "../../components/Chips.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
+import type { IconName } from "../../components/Icon.tsx";
+import { setBar, useBar } from "../../components/bar/scope.ts";
 import { FeedMore, LaunchState } from "../../components/ThreadCard.tsx";
 import type { AskingThread } from "../../components/bar/bell.ts";
 import { InConvo, WaitingElsewhere, threadQs, waitsElsewhere } from "../../components/post/Ask.tsx";
@@ -56,6 +58,55 @@ import { AssetsPane } from "../../components/thread/Assets.tsx";
 import { PreviewPane } from "../../components/thread/Preview.tsx";
 import { TermPane } from "../../components/thread/TermDock.tsx";
 import type { ThreadX } from "../../components/thread/types.ts";
+
+// How the rail groups its threads, by workspace (the default) or by how they're going: a menu in the feed's bar, as
+// Sort is beside it (FeedStream.tsx), saying "Group" until it groups another way.
+const GROUP_BY: ["workspace" | "status", string, string, IconName][] = [
+  ["workspace", "By workspace", "Group", "folder"],
+  ["status", "By status", "By status", "status"],
+];
+export function WbGroupBy() {
+  const [kept, setBy] = usePref("wbGroup", "workspace");
+  const by = kept === "status" ? "status" : "workspace";
+  const open = useBar((s) => s.open === "group");
+  const close = useCallback(() => setBar({ open: null }), []);
+  const ref = useDismiss<HTMLDivElement>(open, close);
+  const [, label, short] = GROUP_BY.find(([k]) => k === by) || GROUP_BY[0];
+  const set = by !== "workspace";
+  return (
+    <div className={`fb-f fb-group${set ? " is-set" : ""}`} ref={ref}>
+      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Group: ${label}`} title={`Group ${label.toLowerCase()}`} onClick={() => setBar({ open: open ? null : "group", find: "" })}>
+        <Icon name="cards" />
+        <span className={set ? "fb-v" : undefined}>{short}</span>
+      </button>
+      {open && (
+        <div className="fb-menu" role="menu" aria-label="Group by">
+          <div className="fb-list">
+            {GROUP_BY.map(([k, l, , icon]) => (
+              <button
+                key={k}
+                className={`fb-row fb-row--one${by === k ? " is-on" : ""}`}
+                type="button"
+                role="menuitemradio"
+                aria-checked={by === k}
+                onClick={() => {
+                  setBy(k);
+                  close();
+                }}
+              >
+                <span className="fb-mark">
+                  <Icon name={icon} />
+                </span>
+                <span className="fb-nm">{l}</span>
+                <span className="fb-on">{by === k && <Icon name="check" />}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 // An edit in the conversation shows its first this many lines, with Show all for the rest.
 const WB_FOLD = 12;
@@ -315,7 +366,7 @@ function BareHead() {
 }
 
 export function Workbench({ feed: F, none }: { feed: FeedList | null; none: ReactNode }) {
-  const [by, setBy] = usePref("wbGroup", "workspace");
+  const [by] = usePref("wbGroup", "workspace");
   // What's open is in the address (#/?open=<thread>, launch:<id> while it starts, or new), and kept in this browser
   // for a bare #/.
   const [kept, keep] = usePref("wbOpen", "");
@@ -414,14 +465,6 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
         <Icon name="pencil" />
         New thread
       </button>
-      <span className="wb-by" role="group" aria-label="Group by">
-        <button type="button" className={by !== "status" ? "is-on" : undefined} aria-pressed={by !== "status"} title="Group by workspace" onClick={() => setBy("workspace")}>
-          <Icon name="folder" />
-        </button>
-        <button type="button" className={by === "status" ? "is-on" : undefined} aria-pressed={by === "status"} title="Group by status" onClick={() => setBy("status")}>
-          <Icon name="status" />
-        </button>
-      </span>
     </div>
   );
   const railShut = railDrawn && !drawn.rail;
