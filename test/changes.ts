@@ -8,7 +8,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyHunks, argEdits, codexEdits, diffTexts, fileChange, parsePatch, parseUnified, sizeOf, statesOf } from "../plugin/cli/changes.ts";
+import { applyHunks, argEdits, codexEdits, createChanges, diffTexts, fileChange, parsePatch, parseUnified, sizeOf, statesOf } from "../plugin/cli/changes.ts";
+import type { KeptEdit } from "../plugin/cli/changes.ts";
 import { postForOthers } from "../server/policy.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
@@ -98,6 +99,16 @@ const lines = (n: number, f = (i: number) => `line ${i + 1}`) => Array.from({ le
   const post: Json = { updates: [{ text: "Changed server/secret.mjs, +3", changes: { files: 1, add: 3, del: 0 } }], show_work: false, visibility: "public" };
   const others = postForOthers(post, { visibility: "public" }, "me");
   check(others.updates[0].text === "Changed server/secret.mjs, +3", "others who see a thread see which files a turn changed: whoever sees it sees its work");
+
+  // A session that moved into a worktree after its edits: they kept the paths from where it was, and show from where
+  // it is now. One in its repo's own folder shows from the repo, unless a file of the worktree would show the same.
+  const repo = "/v/dev/mono";
+  const wt = `${repo}/.claude/worktrees/feat`;
+  const made = (abs: string, path: string): KeptEdit => ({ abs, path, kind: "create", add: 1, del: 0, at: "2026-12-14T10:00:00Z", step: null, turn: 1, op: { created: true, before: null, after: "x\n" } });
+  const wtFiles = createChanges({ load: () => null }).changes("p", [made(`${wt}/graphql/a.graphql`, `${wt}/graphql/a.graphql`), made(`${repo}/docs/b.md`, `${repo}/docs/b.md`)], { cwd: wt, root: repo }, "all");
+  check(wtFiles.map((f) => f.path).join() === "docs/b.md,graphql/a.graphql", `a session's files show from its folder as it is now, then its repo's (${wtFiles.map((f) => f.path).join()})`);
+  const twins = createChanges({ load: () => null }).changes("q", [made(`${wt}/x.ts`, `${wt}/x.ts`), made(`${repo}/x.ts`, `${repo}/x.ts`)], { cwd: wt, root: repo }, "all");
+  check(twins.length === 2 && new Set(twins.map((f) => f.path)).size === 2 && twins.some((f) => f.path === "x.ts") === false, "two files that would show the same each show as their own");
 }
 
 /* ---------- a session on a real server ---------- */

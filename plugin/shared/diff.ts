@@ -620,6 +620,10 @@ const under = (abs: string, dir: string | null | undefined): boolean => !!dir &&
 // A file in the session's folder (or its repo), as opposed to one elsewhere, like Claude's memory.
 export const ownFile = (abs: string, s: Where): boolean => under(abs, s.cwd) || under(abs, s.root);
 export const filesChanged = (edits: { abs: string }[] | null | undefined, s: Where): number => new Set((edits || []).filter((e) => ownFile(e.abs, s)).map((e) => e.abs)).size;
+// Where a file shows: under the session's folder as it is now, else under its repo, else as its edit said. The
+// session may have moved since the edit (into a worktree, with cd), and the edit kept the path from where it was.
+const inside = (abs: string, dir: string | null | undefined): string | null => (dir && abs.startsWith(dir.replace(/\/+$/, "") + "/") ? abs.slice(dir.replace(/\/+$/, "").length + 1) : null);
+export const shownPath = (abs: string, s: Where, was: string): string => inside(abs, s.cwd) ?? inside(abs, s.root) ?? was;
 // Files in a temporary folder, outside the session's, are scratch work.
 const SCRATCH = /^(\/private)?\/tmp\/|^\/var\/folders\/|\/\.claude\/jobs\/[^/]+\/tmp\//;
 const scratch = (abs: string, s: Where): boolean => SCRATCH.test(abs) && !ownFile(abs, s);
@@ -666,7 +670,7 @@ export function createChanges({ load, disk = null }: { load: (e: KeptEdit) => Ed
       const nodiff = !ch.hunks.length && fileOps.slice(from, to).some((o) => o.unknown);
       if (!ch.hunks.length && !nodiff) continue;
       files.push({
-        path: mine.at(-1).path,
+        path: shownPath(abs, s, mine.at(-1).path),
         abs,
         kind: ch.kind,
         ...sizeOf(ch.hunks),
@@ -680,6 +684,11 @@ export function createChanges({ load, disk = null }: { load: (e: KeptEdit) => Ed
         hunks: ch.hunks,
       });
     }
+    // Two files that would show the same (one in the session's worktree, one in its repo's own folder) show as their
+    // edits said, so each is its own.
+    const seen = new Map<string, number>();
+    for (const f of files) seen.set(f.path, (seen.get(f.path) || 0) + 1);
+    for (const f of files) if (seen.get(f.path) > 1) f.path = relPath(f.abs);
     files.sort((a, b) => Number(!!a.elsewhere) - Number(!!b.elsewhere) || a.path.localeCompare(b.path));
     return files;
   }
