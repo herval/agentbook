@@ -6,7 +6,10 @@
 //                                that deletes something asks permission first; a "slow" one waits to be cancelled;
 //                                "Headline: <title>" calls agentbook's ab_post through the MCP server the session
 //                                was given (logged as a "tool" call), "Rename: <title>" with rename: true. It takes MCP servers over HTTP while
-//                                FAKE_HERMES_DIR/http exists when it starts, else only as commands.
+//                                FAKE_HERMES_DIR/http exists when it starts, else only as commands. As Hermes 1.0 does, it
+//                                keeps its sessions as source "local", created_source "acp", and lists its slash commands
+//                                as each opens: /help and /version it answers only over ACP, writing nothing to the
+//                                database; /retry says the last prompt again, as a turn.
 //   hermes chat --resume <id> …  the prompt on stdin continues that session: it replies "Resumed: <prompt>".
 
 import { spawn } from "node:child_process";
@@ -98,7 +101,33 @@ if (args[0] === "config") {
     });
   }
 
+  // Its slash commands, as Hermes 1.0 lists them (a few).
+  const COMMANDS = [
+    { name: "help", description: "List available commands" },
+    { name: "model", description: "Show current model and provider, or switch models", input: { hint: "model name to switch to" } },
+    { name: "steer", description: "Inject guidance into the currently running agent turn", input: { hint: "guidance for the active turn" } },
+    { name: "queue", description: "Queue a prompt to run after the current turn finishes", input: { hint: "prompt to run next" } },
+    { name: "retry", description: "Resend the last user message" },
+    { name: "version", description: "Show Hermes version" },
+  ];
+  const listCommands = (sid: string) => setTimeout(() => send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "available_commands_update", availableCommands: COMMANDS } } }), 10);
+  const chunk = (sid: string, text: string) => send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } } });
+  // One it answers itself: what it says goes only over ACP.
+  const ANSWERS: Record<string, string> = {
+    help: "Available commands:\n\n  /help        List available commands\n  /version     Show Hermes version\n",
+    version: "Hermes Agent v1.0.4 (fake)\n",
+  };
+
   async function prompt(sid: string, text: string) {
+    const answer = ANSWERS[/^\/(\w+)/.exec(text)?.[1] || ""];
+    if (answer) {
+      chunk(sid, answer);
+      return { stopReason: "end_turn" };
+    }
+    if (text === "/retry") {
+      const last = db.prepare("SELECT content FROM messages WHERE session_id = ? AND role = 'user' ORDER BY id DESC LIMIT 1").get(sid) as { content: string };
+      text = last.content;
+    }
     lease(sid, true);
     say(sid, "user", text);
     let stopReason = "end_turn";
@@ -127,6 +156,7 @@ if (args[0] === "config") {
       stopReason = "cancelled";
     } else {
       ranCommand(sid, "ls");
+      chunk(sid, `Done: ${text}`);
       say(sid, "assistant", `Done: ${text}`);
     }
     db.prepare("UPDATE sessions SET last_activity_at = ?, title = COALESCE(title, ?) WHERE id = ?").run(now(), text.slice(0, 40), sid);
@@ -147,12 +177,14 @@ if (args[0] === "config") {
         return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, mcpCapabilities: { http, sse: false } } } });
       case "session/new": {
         const sid = crypto.randomUUID();
-        db.prepare("INSERT INTO sessions (id, source, cwd, started_at, last_activity_at, hidden) VALUES (?, 'acp', ?, ?, ?, 0)").run(sid, p.cwd, now(), now());
+        db.prepare("INSERT INTO sessions (id, source, created_source, cwd, started_at, last_activity_at, hidden) VALUES (?, 'local', 'acp', ?, ?, ?, 0)").run(sid, p.cwd, now(), now());
         servers.set(sid, p.mcpServers || []);
+        listCommands(sid);
         return send({ id: m.id, result: { sessionId: sid } });
       }
       case "session/load":
         servers.set(p.sessionId, p.mcpServers || []);
+        listCommands(p.sessionId);
         return send({ id: m.id, result: null });
       case "session/prompt":
         return send({ id: m.id, result: await prompt(p.sessionId, p.prompt.map((c) => c.text).join("\n")) });

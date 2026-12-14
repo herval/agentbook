@@ -14,6 +14,11 @@
 // - ACP's permission requests are Allow/Deny on the thread; Hermes denies one left unanswered for 5 minutes.
 //   Hermes has no questions to ask over ACP.
 // - The ACP sessions agentbook starts or loads have agentbook's tools (ab_post, ab_ask…).
+// - An ACP thread takes Hermes's slash commands: those it lists as a session opens (available_commands_update), sent
+//   as a prompt between turns. What one it answers itself says comes only over ACP, never into its database, so
+//   agentbook puts it on the thread as what the command printed.
+// - Hermes 1.0 keeps a session an ACP client started as source "local", created_source "acp" (earlier ones as "acp"):
+//   both are ACP threads, so writing on one loads it over ACP again after agentbook restarts.
 
 import { agentDirectory, currentAgentConfig } from "../../agent-context.ts";
 import { spawn } from "node:child_process";
@@ -32,12 +37,38 @@ import { runtimeProviders } from "../../runtime-providers.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
 import { shown as shownWorkers, stateOf } from "../../workers.ts";
 import type { Worker } from "../../workers.ts";
-import type { PastSession, Runtime, RuntimeContext } from "../runtime.ts";
+import type { PastSession, Runtime, RuntimeContext, SlashCommand, SlashCommands } from "../runtime.ts";
+import { CLI_HOME } from "../../../shared/store.ts";
 
 const HOME_DIR = () => agentDirectory("hermes");
 const DAYS = Number(process.env.AGENTBOOK_HERMES_DAYS || 14);
 const HIDDEN_SOURCES = new Set(["subagent", "tool", "cron", "oneshot", "kanban", "batch"]);
 const CHANNELS = new Set(["telegram", "discord", "slack", "whatsapp", "signal", "matrix", "email", "sms", "api_server", "homeassistant"]);
+const sourceOf = (row) => (row.source === "local" && row.created_source === "acp" ? "acp" : row.source);
+// Its slash commands as Hermes last listed them, for a thread whose session isn't open over ACP yet.
+const COMMANDS_FILE = () => path.join(CLI_HOME, "hermes-commands.json");
+// Those agentbook won't send, and why: it sends commands only between turns, and Hermes queues what you write mid-turn.
+const NOT_HERE: Record<string, string> = {
+  steer: "steers a turn as it runs, and agentbook sends commands only between turns",
+  queue: "queues a prompt for after the turn, as what you write while Hermes works already is",
+};
+// Its slash commands as Hermes lists them. What one takes is a hint ("model name to switch to"), and each does
+// something bare too (/model says which it's on), so what it takes is optional.
+function commandsOf(list: unknown): SlashCommands {
+  const rows = (Array.isArray(list) ? list : []).filter((c) => c && typeof c.name === "string" && /^[\w:.-]+$/.test(c.name));
+  const out: SlashCommand[] = rows.filter((c) => !NOT_HERE[c.name]).map((c) => {
+    const hint = typeof c.input?.hint === "string" ? short(c.input.hint, 200) : "";
+    return { name: c.name, hint: hint ? `[${hint}]` : "", description: short(String(c.description || ""), 200), takes: hint ? "opt" : "", from: "built-in" };
+  });
+  return { list: out, off: rows.filter((c) => NOT_HERE[c.name]).map((c) => ({ name: c.name, why: NOT_HERE[c.name] })) };
+}
+// What a command printed, as it printed it: Hermes lines up its tables with spaces.
+const printed = (text: string) => {
+  const t = text.replace(/\s+$/, "");
+  if (!t.includes("\n")) return t;
+  const fence = t.includes("```") ? "````" : "```";
+  return `${fence}text\n${t}\n${fence}`;
+};
 const BOOT = Date.now() / 1000; // sessions that started since are new; older ones' messages are history
 
 const textOf = (content) => {
@@ -69,6 +100,8 @@ interface Conv {
   busy: boolean;
   source: string | null;
   sessions: Set<string>;
+  // How many message rows of it were read: a command that became a turn wrote some.
+  rows: number;
 }
 
 export function createHermes(): Runtime {
@@ -85,21 +118,27 @@ export function createHermes(): Runtime {
   const rootOf = new Map<string, string>(); // session id -> its thread id
   const running = new Map(); // thread id -> a `hermes chat` child agentbook runs
   let workers = new Map<string, Worker[]>(); // thread id -> its subagents, as workers (noteWorkers)
+  let commands: SlashCommands | null = null;
+  const commandsHeard = new Set<() => void>(); // what waits for Hermes to list them
+  const said = new Map<string, { text: string }>(); // session id -> what Hermes said over ACP to a command running in it
+  const loading = new Map<string, Promise<unknown>>(); // session id -> its session/load
 
   /* ---------- the database ---------- */
 
+  let created = "NULL AS created_source"; // Hermes before 1.0 has no created_source
   function open() {
     if (db) return db;
     const file = path.join(HOME_DIR(), "state.db");
     if (!fs.existsSync(file)) return null;
     db = new DatabaseSync(file, { readOnly: true });
+    created = db.prepare("PRAGMA table_info(sessions)").all().some((c) => c.name === "created_source") ? "created_source" : "NULL AS created_source";
     return db;
   }
   const all = (sql, ...args) => open()?.prepare(sql).all(...args) || [];
 
   const post = (id) => ctx.state.sessions[id];
   const conv = (id: string): Conv => {
-    if (!posts.has(id)) posts.set(id, { last: new Map(), digest: blank(), busy: false, source: null, sessions: new Set([id]) });
+    if (!posts.has(id)) posts.set(id, { last: new Map(), digest: blank(), busy: false, source: null, sessions: new Set([id]), rows: 0 });
     return posts.get(id);
   };
 
@@ -144,6 +183,7 @@ export function createHermes(): Runtime {
   // Fold new message rows into their thread. `live`: they happened now, so they join its conversation.
   function take(id, session, rows, live) {
     const c = conv(id);
+    c.rows += rows.length;
     for (const m of rows) {
       c.last.set(session, Math.max(c.last.get(session) || 0, m.id));
       if (m.display_kind === "hidden") continue;
@@ -191,7 +231,8 @@ export function createHermes(): Runtime {
     if (!enabled || !open()) return;
     try {
       const since = (ctx.pastSince ? ctx.pastSince("hermes", DAYS) : Math.max(Date.now() - DAYS * 86400e3, ctx.historyFrom?.() || 0)) / 1000;
-      const rows = all("SELECT id, source, title, started_at, ended_at, last_activity_at, cwd, model, model_config, git_branch, parent_session_id, end_reason, hidden FROM sessions WHERE hidden = 0 AND (last_activity_at > ? OR started_at > ?) ORDER BY started_at", since, since);
+      const rows = all(`SELECT id, source, ${created}, title, started_at, ended_at, last_activity_at, cwd, model, model_config, git_branch, parent_session_id, end_reason, hidden FROM sessions WHERE hidden = 0 AND (last_activity_at > ? OR started_at > ?) ORDER BY started_at`, since, since);
+      for (const row of rows) row.source = sourceOf(row);
       const byId = new Map(rows.map((r) => [r.id, r]));
       const leased = new Set(all("SELECT conversation_id FROM session_turn_leases WHERE expires_at > ?", Date.now() / 1000).map((r) => r.conversation_id));
       const busy = new Map(); // thread -> working
@@ -294,25 +335,87 @@ export function createHermes(): Runtime {
       ctx.emit({ e: "ask", thread: id, kind: "permission", request_id: key, title: "Allow this?", tool_name: tc.kind === "execute" ? "Terminal" : String(tc.title || NAME), detail: String(tc.title || "Hermes wants to go ahead with this."), preview: input.command || input.path || "" });
       return id;
     },
+    // What it says over ACP is in its database too, but its slash commands (as a session opens) and what a command
+    // it answers itself printed.
+    onUpdate: (p) => {
+      const u = p.update as Record<string, any>;
+      if (u?.sessionUpdate === "available_commands_update") return noteCommands(u.availableCommands);
+      const heard = said.get(String(p.sessionId));
+      if (heard && u?.sessionUpdate === "agent_message_chunk" && u.content?.type === "text") heard.text += String(u.content.text || "");
+    },
     onExit: () => acpTurns.clear(),
   });
 
-  // Send a prompt over ACP, and keep the thread working until its turn ends.
-  async function acpPrompt(id, sessionId, text) {
-    const a = await acp.start();
-    if (!a.open.has(sessionId)) {
-      const cwd = post(id)?.cwd || os.homedir();
-      await a.rpc.call("session/load", { sessionId, cwd, mcpServers: acp.equip(ctx, a, `hermes:${id}`, cwd) });
-      a.open.add(sessionId);
+  function noteCommands(list: unknown) {
+    const next = commandsOf(list);
+    for (const heard of commandsHeard) heard();
+    if (JSON.stringify(next) === JSON.stringify(commands)) return;
+    commands = next;
+    try {
+      fs.mkdirSync(path.dirname(COMMANDS_FILE()), { recursive: true });
+      fs.writeFileSync(`${COMMANDS_FILE()}.tmp`, JSON.stringify(commands));
+      fs.renameSync(`${COMMANDS_FILE()}.tmp`, COMMANDS_FILE());
+    } catch (e) {
+      log(`hermes: couldn't keep its commands: ${e.message}`);
     }
+  }
+  function knownCommands(): SlashCommands | null {
+    if (commands) return commands;
+    try {
+      const saved = JSON.parse(fs.readFileSync(COMMANDS_FILE(), "utf8"));
+      if (Array.isArray(saved?.list) && Array.isArray(saved?.off)) commands = saved;
+    } catch {}
+    return commands;
+  }
+  // Its commands for a thread: those Hermes last listed, or, before it ever has here, what it lists as the thread's
+  // session opens over ACP (which the thread's next prompt would do anyway).
+  async function listCommands(s): Promise<SlashCommands> {
+    if (!knownCommands()) {
+      const heard = new Promise<void>((resolve) => {
+        const done = () => (commandsHeard.delete(done), resolve());
+        commandsHeard.add(done);
+        setTimeout(done, 10e3).unref?.();
+      });
+      await attach(s.id, newest(s.id));
+      await heard;
+    }
+    return knownCommands() || { list: [], off: [] };
+  }
+
+  // Its session, open over ACP: loaded, with agentbook's tools, unless it is already.
+  async function attach(id, sessionId) {
+    const a = await acp.start();
+    if (a.open.has(sessionId)) return a;
+    if (!loading.has(sessionId)) {
+      const cwd = post(id)?.cwd || os.homedir();
+      const load = a.rpc
+        .call("session/load", { sessionId, cwd, mcpServers: acp.equip(ctx, a, `hermes:${id}`, cwd) })
+        .then(() => a.open.add(sessionId))
+        .finally(() => loading.delete(sessionId));
+      loading.set(sessionId, load);
+    }
+    await loading.get(sessionId);
+    return a;
+  }
+
+  // Send a prompt over ACP, and keep the thread working until its turn ends. A slash command (`command`) Hermes
+  // answers itself writes nothing to its database: what it said over ACP goes on the thread as what it printed,
+  // unless the command became a turn (/retry), whose rows say it as any turn's do.
+  async function acpPrompt(id, sessionId, text, command?: string) {
+    const a = await attach(id, sessionId);
     acpTurns.add(id);
     setBusy(id, true);
+    const rows = conv(id).rows;
+    if (command) said.set(sessionId, { text: "" });
     a.rpc
       .call("session/prompt", { sessionId, prompt: [{ type: "text", text }] }, 0)
       .catch((e) => ctx.emit({ e: "failed", thread: id, why: e.message }))
       .finally(() => {
         acpTurns.delete(id);
         sync();
+        const heard = command ? said.get(sessionId) : null;
+        if (command) said.delete(sessionId);
+        if (heard?.text.trim() && conv(id).rows === rows) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: printed(heard.text), command });
         setBusy(id, false);
       });
   }
@@ -340,9 +443,9 @@ export function createHermes(): Runtime {
   }
 
   const newest = (id) => [...conv(id).sessions].at(-1) || id;
-  async function send(id: string, text: string) {
+  async function send(id: string, text: string, command?: string) {
     const c = conv(id);
-    if (c.source === "acp" || acp.current()?.open.has(newest(id))) return acpPrompt(id, newest(id), text);
+    if (c.source === "acp" || acp.current()?.open.has(newest(id))) return acpPrompt(id, newest(id), text, command);
     return chatResume(id, newest(id), text);
   }
 
@@ -398,7 +501,9 @@ export function createHermes(): Runtime {
         : onPath(bin()) ? { ok: true, status: "Installed", detail: "Run hermes setup to choose your model provider. Its conversations show here once you've used it." }
         : { ok: false, status: "Not found", detail: "Install Hermes Agent here. Once you've used it, it shows up as an agent." },
     start,
-    send: (id, text) => send(id, text),
+    send: (id, text, _files, opts) => send(id, text, opts?.command),
+    // Over ACP only: `hermes chat --resume` takes what you write as a prompt.
+    commands: { ready: (s) => (conv(s.id).source === "acp" ? true : "terminal"), list: (s) => listCommands(s) },
     holds: () => runtimeProviders.changing("hermes"),
     answer: (id, e) => acp.answer(e),
     interrupt,

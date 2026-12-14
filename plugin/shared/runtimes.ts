@@ -248,7 +248,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "hermes",
     name: "Hermes",
     procs: ["hermes"],
-    caps: { ...LOCAL, delivery: { midTurn: "hold", idle: "send" }, installs: true },
+    caps: { ...LOCAL, delivery: { midTurn: "hold", idle: "send" }, commands: "wait", installs: true },
     about: "Agent in Hermes",
     scheduler: "Hermes",
     told: {

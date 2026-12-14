@@ -44,8 +44,8 @@ check(
   all
     .filter((r) => r.procs.length && r.caps.commands)
     .map((r) => r.id)
-    .join(",") === "codex,openclaw,grok,acp",
-  "the driven threads that take slash commands are Codex's, OpenClaw's, Grok's and ACP's",
+    .join(",") === "codex,openclaw,hermes,grok,acp",
+  "the driven threads that take slash commands are Codex's, OpenClaw's, Hermes's, Grok's and ACP's",
 );
 check(which((c) => c.applies) === "codex-cloud" && which((c) => !c.replies) === "codex-cloud", "Codex Cloud's tasks apply here, and take replies on their own page");
 check(

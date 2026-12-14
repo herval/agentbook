@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Hermes on agentbook: its sessions come from its database (a state.db this test writes, with Hermes's
 // tables), and a stand-in `hermes` (fake-hermes.ts) answers ACP and `hermes chat --resume`. Sessions are posts
-// with their steps; you start them, write to them, allow what they ask, and stop them. The ones agentbook starts
-// have its tools, over HTTP or through its bridge.
+// with their steps; you start them, write to them, run their slash commands, allow what they ask, and stop them. The
+// ones agentbook starts have its tools, over HTTP or through its bridge, and load over ACP again after a restart.
 // Run: node test/hermes.ts
 
 import fs from "node:fs";
@@ -140,6 +140,23 @@ try {
   const reply = await until(async () => (await detail(sid)).messages?.find((m) => m.from === "agent" && m.text === "Done: Add a README"));
   const asked = (await detail(sid)).messages.filter((m) => m.text === "Add a README");
   check(reply && asked.length === 1 && asked[0].from === "human" && !(await state()).launches.some((l) => l.id === launched.lid && !l.post), "its post takes the launch's place, with your message once and its reply");
+  // ---------- its slash commands ----------
+  const listed = await get(`/api/sessions/${sid}/commands`);
+  const by = Object.fromEntries((listed.list || []).map((c) => [c.name, c]));
+  check(listed.runs === true && by.help && by.model?.hint === "[model name to switch to]" && by.model.takes === "opt" && !by.steer && listed.off?.some((c) => c.name === "steer") && listed.off.some((c) => c.name === "queue"), "a thread it started lists Hermes's slash commands, but /steer and /queue, which don't fit between turns");
+  const inTerminal = await get(`/api/sessions/${CLI}/commands`);
+  check(inTerminal.runs === false && inTerminal.why === "terminal", "a terminal session's are its terminal's");
+  await post(`/api/sessions/${sid}/messages`, { text: "/help", command: "help" });
+  const help = await until(async () => (await detail(sid)).messages?.find((m) => m.from === "agent" && m.command === "help"));
+  check(help && /^```text\nAvailable commands:\n\n {2}\/help {8}List/.test(help.text) && calls().some((c) => c.method === "session/prompt" && JSON.stringify(c.params).includes('"/help"')), "a command Hermes answers itself goes as a prompt, and what it printed only over ACP shows on the thread as printed");
+  await post(`/api/sessions/${sid}/messages`, { text: "/version", command: "version" });
+  const version = await until(async () => (await detail(sid)).messages?.find((m) => m.from === "agent" && m.command === "version"));
+  check(version?.text === "Hermes Agent v1.0.4 (fake)", "one line as a line");
+  await post(`/api/sessions/${sid}/messages`, { text: "/retry", command: "retry" });
+  const retried = await until(async () => (await detail(sid)).messages?.filter((m) => m.from === "agent" && m.text === "Done: Add a README").length === 2);
+  await sleep(500);
+  check(retried && !(await detail(sid)).messages.some((m) => m.from === "agent" && m.command === "retry"), "one that becomes a turn shows as its turn does, once");
+
   const given = made?.params.mcpServers?.[0];
   check(given?.type === "http" && given.name === "agentbook" && new globalThis.URL(given.url).searchParams.get("proc") === `launch:${launched.lid}`, "it has agentbook's tools, at their address, writing to the launch until its post exists");
   await post(`/api/sessions/${sid}/messages`, { text: "Headline: Write the README" });
@@ -224,12 +241,17 @@ try {
   await sleep(1500);
   const after = await detail(sid);
   check(after.messages?.length === before, `a restart doesn't post its messages again (${before} → ${after.messages?.length})`);
+  const loads = () => calls().filter((c) => c.method === "session/load").length;
+  const loadsBefore = loads();
+  const keptCommands = await get(`/api/sessions/${sid}/commands`);
+  check(keptCommands.runs === true && keptCommands.list?.some((c) => c.name === "help") && loads() === loadsBefore, "it still lists them, as Hermes last did, without loading its session");
   const loadAt = calls().length;
   await post(`/api/sessions/${sid}/messages`, { text: "Rename: Ship the README" });
   const loaded = await until(() => calls().slice(loadAt).findLast((c) => c.method === "session/load" && c.params.sessionId === sid));
   const bridge = loaded?.params.mcpServers?.[0];
   const retitled = await until(async () => (await state()).sessions.find((x) => x.id === sid)?.title === "Ship the README");
-  check(bridge?.name === "agentbook" && /http-bridge\.ts$/.test(bridge.args?.[0] || "") && new globalThis.URL(bridge.args[1]).searchParams.get("proc") === `hermes:${sid}` && retitled, "loaded again by a Hermes without HTTP ones, it gets them through agentbook's bridge, writing to its post");
+  check(bridge?.name === "agentbook" && /http-bridge\.ts$/.test(bridge.args?.[0] || "") && new globalThis.URL(bridge.args[1]).searchParams.get("proc") === `hermes:${sid}` && retitled, "a session Hermes keeps as local, created over ACP, is loaded over ACP again, and by a Hermes without HTTP ones it gets them through agentbook's bridge, writing to its post");
+  check(!calls().slice(loadAt).some((c) => c.cmd === "chat"), "rather than continued with hermes chat --resume");
 
   // ---------- with no folder picked ----------
   const noFolder = await post("/api/launch", { prompt: "Try this out", agent: "hermes" });
