@@ -108,19 +108,21 @@ export function presetItems(presets: typeof NONE, agents: (AgentSeen & { id?: st
 // phone's narrow menu still shows it. Full access in amber (`amber`), so a risky preset never hides.
 export function picksWords(p: PresetPicks, amber = true): ReactNode[] {
   if (p.agent === YOU_PRESET) return ["No agent: the ones you @ join it", whereWords(p.where)];
-  const a = agentOf(p.agent);
-  if (fixedAgent(a)) return [...settingsWords(p, amber), whereWords(p.where)];
+  if (fixedAgent(agentOf(p.agent))) return [...settingsWords(p, amber), whereWords(p.where)];
+  return [agentAt(p), repoWords(p), modeWords(p, amber), modelWords(p), whereWords(p.where)].filter(Boolean);
+}
+// The repo it works in, and on what: "platform / new worktree", "platform / main". "" for none.
+export function repoWords(p: Pick<PresetPicks, "agent" | "ws" | "branch">): string {
   const w = p.ws ? workspaces().find((x) => x.id === p.ws) : null;
-  let repo = "";
-  if (w) {
-    const here = w.checkouts.find((c) => c.machine === (a.machine || getApp().data?.machine));
-    const branch = p.branch === "tree" ? "new worktree" : p.branch?.startsWith("in:") ? p.branch.slice(3) : here?.branch || "";
-    repo = branch ? `${w.name} / ${branch}` : w.name;
-  }
-  return [agentAt(p), repo, modeWords(p, amber), modelWords(p), whereWords(p.where)].filter(Boolean);
+  if (!w) return "";
+  const a = agentOf(p.agent);
+  const here = w.checkouts.find((c) => c.machine === (a.machine || getApp().data?.machine));
+  const branch = p.branch === "tree" ? "new worktree" : p.branch?.startsWith("in:") ? p.branch.slice(3) : here?.branch || "";
+  return branch ? `${w.name} / ${branch}` : w.name;
 }
 // Its agent and machine, then how it runs (model and effort, mode): what a preset sets wherever it starts, as the @ list
-// in a thread's box says it (where it works is the thread's). One that starts the same way every time: its own setup.
+// in a thread's box says it (with where it works there: guest-rows.ts). One that starts the same way every time: its
+// own setup.
 export function settingsWords(p: Pick<PresetPicks, "agent" | "model" | "effort" | "mode">, amber = false): ReactNode[] {
   const a = agentOf(p.agent);
   if (fixedAgent(a)) return [`${isRuntimeId(a.runtime || a.kind) ? RUNTIMES[a.runtime || a.kind].name : a.kind} @ ${agentWhere(p.agent).machine} · its own setup`];

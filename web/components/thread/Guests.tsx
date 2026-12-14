@@ -20,7 +20,7 @@ import { launchMode } from "../bar/compose-state.ts";
 import { fixedAgent, getPresets, presetUsed } from "../bar/presets.tsx";
 import { agentPresetKey } from "../../../plugin/shared/presets.ts";
 import { StopButton, stoppable } from "./Live.tsx";
-import { boxMentions, guestParent, guestPlace, guestRows, guestsOn, guestWords, msgsOf, parentTitle, replyMentions, talkNamed, talkTarget, talkToNow, targetAgent, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
+import { boxMentions, guestParent, guestPlace, guestRows, guestsOn, guestWords, msgsOf, parentTitle, presetGuestBody, presetHome, replyMentions, talkNamed, talkTarget, talkToNow, targetAgent, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
 import type { Guest } from "./guest-rows.ts";
 
 export { addressing, asMentions, boxMentions, boxTargets, guestParent, guestPlace, guestPlaceWords, guestRows, guestsOn, guestWords, joinRows, parentTitle, talkRows, talkNamed, targetName, together, guestKind } from "./guest-rows.ts";
@@ -203,12 +203,19 @@ export function toHintText(threadId: string | null, text: string, { talk = false
   };
   const sent = [...(host ? [s?.label || "this thread"] : []), ...to.map(name).filter(Boolean)];
   const bringing = to.filter((t) => targetAgent(t));
-  const joining = bringing.map((t) => agentOf(targetAgent(t)));
   const joins = bringing.map(targetName);
-  // Where they work, when it's the same for all of them.
+  // Where they work, when it's the same for all of them: a preset in its workspace ("ws:<name>"), the others where the
+  // thread has them.
   const placeHost = parent || s;
-  const hows = [...new Set(joining.map((a) => (parent?.talk ? (a.folders === false ? "none" : "other") : placeHost ? guestPlace(placeHost, a) : "other")))];
-  const where = hows.length !== 1 ? "" : hows[0] === "same" ? `, in ${parent ? `${target}'s` : "this thread's"} folder` : hows[0] === "none" ? ", with no folder" : "";
+  const placeOf = (t: string) => {
+    const p = t.startsWith("preset:") ? getPresets().list.find((x) => x.bird === t.slice(7)) : null;
+    const home = p && presetHome(p);
+    if (home) return `ws:${home.ws.name}`;
+    const a = agentOf(targetAgent(t));
+    return parent?.talk ? (a.folders === false ? "none" : "other") : placeHost ? guestPlace(placeHost, a) : "other";
+  };
+  const hows = [...new Set(bringing.map(placeOf))];
+  const where = hows.length !== 1 ? "" : hows[0] === "same" ? `, in ${parent ? `${target}'s` : "this thread's"} folder` : hows[0] === "none" ? ", with no folder" : hows[0].startsWith("ws:") ? `, in ${hows[0].slice(3)}` : "";
   const asIs = to.filter((t) => t.startsWith("join:")).map((t) => threadRow(t.slice(5))?.label).filter(Boolean);
   // Agents and threads it names further on: mentioned to whoever gets it, which can bring them in, not brought in.
   const said = [...new Set(boxMentions(threadId, text).map((r) => (r.kind === "join" ? r.name : agentOf(r.agent).name)))];
@@ -274,9 +281,10 @@ export async function sendToGuests(id: string, { to, host }: { to: string[]; hos
         toast(`${tid} isn't one of your presets any more.`);
         return { ok: false, data: { error: `${tid} isn't one of your presets any more.` } };
       }
-      if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { agent: p.agent, text, bird: p.bird, ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), ...(p.mode ? { mode: p.mode } : {}) }))) return r;
+      if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { ...presetGuestBody(p), text }))) return r;
       void presetUsed(p.bird);
-      toast(`${p.bird} (${agentOf(p.agent).name}) joins ${where}, in a thread of its own.`, openParent);
+      const home = presetHome(p);
+      toast(`${p.bird} (${agentOf(p.agent).name}) joins ${where}, in a thread of its own${home ? `, in ${home.ws.name}` : ""}.`, openParent);
     } else if (kind === "join") {
       if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { thread: tid, text }))) return r;
       toast(`${threadRow(tid)?.label || "It"} joins ${where}, as it is.`, openParent);

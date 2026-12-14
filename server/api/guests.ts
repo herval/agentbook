@@ -65,6 +65,23 @@ function guestPlace(req: Viewer, p: PostRef, known) {
   }
   return { how: "own", args: { for_talk: `guests-${crypto.createHash("sha256").update(p.id).digest("hex").slice(0, 16)}` } };
 }
+// Where a guest from one of your presets works (the page's presetHome, thread/guest-rows.ts): the folder its workspace
+// has on the agent's machine (`root`, on the branch the preset keeps: `worktree`, `branch`), or a clone of its repo
+// (`clone`), as /api/launch starts one from the feed's composer, not the thread's folder. That folder being the thread's
+// own, as it stands: the same as bringing the agent in. Null when it names none: it works where the thread has it
+// (guestPlace).
+function presetPlace(p: PostRef, known, b: { root?: string; clone?: string; worktree?: boolean; branch?: string }) {
+  if (!takesFolders(known.D, known.local)) return null;
+  const root = b.root ? str(b.root, 2000) : "";
+  const clone = b.clone ? str(b.clone, 1000) : "";
+  if (clone && !root) return { how: "preset", args: { clone }, root: null, clone };
+  if (!root) return null;
+  const tree = !!b.worktree;
+  const branch = b.branch ? str(b.branch, 200) : "";
+  const theirs = takesFolders(p.D, p.s.agent) && !p.s.cloud ? p.s.cwd || p.s.root || null : null;
+  if (!tree && known.D === p.D && root === theirs) return { how: "same", args: { root }, root };
+  return { how: "preset", args: { root, ...(tree ? { worktree: true } : {}), ...(branch ? { branch } : {}) }, root, tree, branch };
+}
 // The thread a guest is: its post, or, while it starts, the post its launch became.
 export function guestPost(g: ThreadGuest) {
   if (g.post) return g.post;
@@ -183,7 +200,9 @@ function guestBrief(p: PostRef, known, user, place, pinged: PostRef | null = nul
       ? `${its}, and so do you: read anything, change files only when ${person} asks you to, and don't commit, stash or reset there without asking ${person} first: it's ${threadNameOf(p)}'s work in progress, and ${person}'s yes is what makes it yours to change.`
       : place.how === "checkout"
         ? `${its}. You work on ${known.D.name}, in ${place.root}: that machine's checkout of the same workspace, as it stands there. It can be on another branch, and has nothing ${threadNameOf(p)} hasn't pushed. Read anything, change files only when ${person} asks you to, and don't commit, stash or reset there without asking ${person} first: it's ${threadNameOf(p)}'s work in progress, and ${person}'s yes is what makes it yours to change.`
-        : place.how === "own"
+        : place.how === "preset"
+          ? `${its ? `${its}. ` : ""}You work on ${known.D.name}, ${place.clone ? `in a clone of ${place.clone}` : `in ${place.root}${place.tree ? `, in a worktree of its own${place.branch ? ` on ${place.branch}` : ""}` : ""}`}: the workspace of the preset ${person} brought you in with, not ${threadNameOf(p)}'s folder.`
+          : place.how === "own"
           ? `${its ? `${its}. ` : ""}You work in a folder of this thread's own on ${known.D.name}, with nothing of ${person}'s in it: what's said in the thread is what you have to go on.`
           : `${its ? `${its}. ` : ""}You have no folder there, and can't read its files: what's said in the thread is what you have to go on.`;
   // Agents with agentbook's tools read the rest themselves; the others may have them (its plugin for OpenClaw, Hermes's).
@@ -409,11 +428,12 @@ export async function threadReadFor(D: Device, o: User, me: Asker, b) {
 
 // Bring an agent into thread `:id` (`agent`, with what you wrote, `text`, and `files`): a thread of its own, started
 // where the thread works, as its guest, with a note on the thread it's in. Or take one out (`remove`, its thread).
-// From one of your presets: its `model`, `effort` and `mode`, and its `bird`, which the guest's name takes ("gannet 3").
+// From one of your presets: its `model`, `effort` and `mode`, its `bird`, which the guest's name takes ("gannet 3"), and
+// the folder of its workspace (`root` with `worktree` and `branch`, or `clone`: presetPlace), where it works.
 route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;
-  const b = await readBody<{ remove?: string; thread?: string; text?: string; files?: unknown[]; agent?: string; mode?: string; model?: string; effort?: string; bird?: string }>(req);
+  const b = await readBody<{ remove?: string; thread?: string; text?: string; files?: unknown[]; agent?: string; mode?: string; model?: string; effort?: string; bird?: string; root?: string; clone?: string; worktree?: boolean; branch?: string }>(req);
   if (b.remove) {
     const gid = str(b.remove, 300);
     const g = guestsOf(state, p.id).find((x) => !x.removed && (guestPost(x) === gid || x.launch === gid));
@@ -452,7 +472,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   const effort = b.effort ? str(b.effort, 20).trim() : undefined;
   if (effort && !/^[a-z]+$/.test(effort)) return fail(res, 400, "That isn't an effort level.");
   const bird = typeof b.bird === "string" && BIRDS.includes(b.bird) ? b.bird : undefined;
-  const place = guestPlace(req, p, known);
+  const place = presetPlace(p, known, b) || guestPlace(req, p, known);
   const seen = pagesSeenBy(req.user);
   const text = agentsByMachine(req.user, expandMentions(str(b.text, 12000), null).trim());
   const files = uploadsOf(req, b.files);

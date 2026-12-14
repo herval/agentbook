@@ -129,7 +129,16 @@ try {
   hook("SessionStart", { session_id: "sess-gu", source: "startup" }, 930005, { AGENTBOOK_LAUNCH_ID: String(brought.lid) });
   const guest = (await until(async () => (await state()).sessions.find((s) => s.id === "sess-gu")))?.label;
   check(guest === "puffin 1", `and named after its bird (${guest})`);
+  check(gl?.root === project, `one whose preset keeps no workspace works where any agent brought in does: the thread's folder here (${gl?.root})`);
   check((await post("/api/sessions/sess-p/guests", { agent: "claude", text: "Again", model: "not a model!" })).status === 400, "a model that isn't one is refused");
+  // One whose preset keeps a workspace works in that workspace's folder (the page sends it, as /api/launch takes it),
+  // not the thread's.
+  const lib = path.join(HOME, "dev", "lib");
+  fs.mkdirSync(lib, { recursive: true });
+  fs.writeFileSync(path.join(FAKE, "next.txt"), "sess-gw");
+  const homed = await post("/api/sessions/sess-p/guests", { agent: "claude", text: "Look at the lib", bird: "gannet", mode: "auto", root: lib });
+  const hl = (await until(async () => (await state()).launches?.find((l) => l.id === homed.lid && l.session))) as Json | undefined;
+  check(homed.status === 200 && hl?.root === lib, `a preset with a workspace brought into a thread works in its workspace's folder, not the thread's (${homed.status} ${hl?.root})`);
 } finally {
   server.kill("SIGTERM");
   await sleep(300);

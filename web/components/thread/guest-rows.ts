@@ -5,11 +5,13 @@ import { create } from "zustand";
 import { DEFAULT_KIND, hiddenAgent, kindCaps, sortAgents, workspaces } from "../../lib/agents.ts";
 import { agentOf, allRows, getApp, threadRow, type AppState } from "../../lib/store.ts";
 import type { AgentSeen, Message, Thread } from "../../lib/types.ts";
+import type { Preset } from "../../../plugin/shared/types.ts";
 import type { SaidMsg } from "./types.ts";
 import { guestHostId, guestsOn, guestWords, together } from "../post/PostHead.tsx";
 import { reEsc } from "../../lib/format.ts";
 import { addressedIn, mentionedIn, mentionsAsTokens, namesIn } from "../../../plugin/shared/mentions.ts";
-import { getPresets, presetAsPicked, presetItems, settingsWords } from "../bar/presets.tsx";
+import { getPresets, presetAsPicked, presetItems, repoWords, settingsWords } from "../bar/presets.tsx";
+import { branchRequest } from "../bar/compose-state.ts";
 
 // Who's in a thread, and how each is doing: the core area's (post/PostHead.tsx), as the thread's head shows them.
 export { guestsOn, guestWords, together };
@@ -102,6 +104,32 @@ export const guestPlaceWords = (s: Thread, a: AgentSeen, hostName?: string | nul
   const how = guestPlace(s, a);
   return how === "none" ? "A thread of its own, with no folder: it goes by what's said here" : how === "same" ? `A thread of its own, in ${hostName ? `${hostName}'s` : "this thread's"} folder` : "A thread of its own, in a checkout or folder there";
 };
+// The same, short, for a row that says the rest too: "in this thread's folder", "in a checkout there", "" for none.
+const placeWords = (s: Thread, a: AgentSeen, hostName?: string | null) => {
+  const how = guestPlace(s, a);
+  return how === "none" ? "" : how === "same" ? `in ${hostName ? `${hostName}'s` : "this thread's"} folder` : "in a checkout there";
+};
+// Where one of your presets brought into a thread works: in its workspace, as the feed's composer starts it there (that
+// workspace's checkout on the agent's machine, on the branch the preset keeps, else a clone of its repo), not in the
+// thread's folder. Null when it keeps none, its agent has no folders, or the workspace can't be had on that machine (not
+// checked out there, no repo to clone): it works where any agent brought in does (guestPlace).
+export function presetHome(p: Preset) {
+  const a = agentOf(p.agent);
+  if (!p.ws || a.folders === false) return null;
+  const ws = workspaces().find((w) => w.id === p.ws);
+  const machine = a.machine || dataOf()?.machine;
+  const here = ws?.checkouts.find((c) => c.machine === machine);
+  const clone = here ? null : ws?.url || ws?.repo || null;
+  if (!ws || (!here && !clone)) return null;
+  return { ws, root: here?.root || null, clone, branch: here ? p.branch || "" : "" };
+}
+// What bringing preset `p` in asks /api/sessions/:id/guests for, as /api/launch takes it: its model, effort and mode,
+// its bird, and the folder of its workspace (presetHome) with the branch it keeps.
+export function presetGuestBody(p: Preset) {
+  const home = presetHome(p);
+  const place = !home ? {} : home.root ? { root: home.root, ...branchRequest(home.branch) } : { clone: home.clone };
+  return { agent: p.agent, bird: p.bird, ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), ...(p.mode ? { mode: p.mode } : {}), ...place };
+}
 const hitter = (words: string[]) => (hay: string) => words.every((x) => new RegExp(`(^|[\\s_,(:/.-])${reEsc(x)}`).test(hay.toLowerCase()));
 
 // The rows @ lists in a thread's box: who's in it, then your agents it can bring in. A guest thread routes @ into
@@ -143,15 +171,16 @@ function presetRows(host: Thread, yours: AgentSeen[], bring: GuestRow[], where: 
   const presets = getPresets();
   const items = presetItems(presets, yours, false);
   if (!items.length) return bring;
-  const placeWords = (a: AgentSeen) => {
-    const how = guestPlace(host, a);
-    return how === "none" ? "" : how === "same" ? `in ${where ? `${where}'s` : "this thread's"} folder` : "in a checkout there";
-  };
   const rows: GuestRow[] = items.map((x) => {
     const a = agentOf(x.agent);
     if (x.kind === "agent") return { ...(bring.find((r) => r.agent === a.id) || { kind: "bring", to: `agent:${a.id}`, agent: a.id, name: a.name, hay: `${a.name} ${machineOf(a) || ""}`, ...(where ? { parent: where } : {}) }), sub: settingsWords({ agent: a.id }).join(" · "), machine: null, preset: true, used: x.used };
     const p = presetAsPicked(x.preset);
-    return { kind: "bring", to: `preset:${x.key}`, agent: a.id, name: x.name, sub: [...settingsWords(p), placeWords(a)].filter(Boolean).join(" · "), hay: `${x.name} ${a.name} ${machineOf(a) || ""} preset`, machine: null, preset: true, used: x.used, full: p.mode === "full", ...(where ? { parent: where } : {}) };
+    // Its agent and machine, where it works (its workspace, as the Agent menu says it, else the thread's place), then
+    // how it runs.
+    const [who, ...how] = settingsWords(p);
+    const home = presetHome(x.preset);
+    const place = home ? repoWords(x.preset) : placeWords(host, a, where);
+    return { kind: "bring", to: `preset:${x.key}`, agent: a.id, name: x.name, sub: [who, place, ...how].filter(Boolean).join(" · "), hay: `${x.name} ${a.name} ${machineOf(a) || ""} ${home?.ws.name || ""} preset`, machine: null, preset: true, used: x.used, full: p.mode === "full", ...(where ? { parent: where } : {}) };
   });
   const taken = new Set([...presets.list.map((p) => p.agent), ...items.map((x) => x.agent)]);
   return [...rows, ...bring.filter((r) => !taken.has(r.agent)).map((r) => ({ ...r, bare: true }))];
