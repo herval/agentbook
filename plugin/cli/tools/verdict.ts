@@ -30,5 +30,5 @@ export default shape({
   },
   part: (args) => ({ verdict: args.verdict ?? "", line: args.line, ...(args.stage != null ? { stage: args.stage } : {}), ...(args.calls != null ? { calls: args.calls } : {}), ...(args.open != null ? { open: args.open } : {}) }),
   said: "It shows on the reply that ends your turn.",
-  brief: "ab_verdict (the one line of the reply that ends your turn, with stage 'done' only when all planned work is fully finished including merged and no pending tasks or recommendations remain, else 'idle') and ab_suggest (what they'd say next), right before that reply. Its calls and open, ab_move, ab_checks, ab_draft, ab_cards, ab_slots, ab_path, ab_highlight, ab_compare, ab_shape, ab_diagram, ab_chart only when text can't do the job. Your context says how to write the reply (Visual mode).",
+  brief: "ab_verdict (the one line of the reply that ends your turn, with stage 'done' only when all planned work is fully finished including merged and no pending tasks or recommendations remain, else 'idle') and ab_suggest (what they'd say next, but what its calls and open offer), right before that reply. Its calls and open, ab_move, ab_checks, ab_draft, ab_cards, ab_slots, ab_path, ab_highlight, ab_compare, ab_shape, ab_diagram, ab_chart only when text can't do the job. Your context says how to write the reply (Visual mode).",
 });

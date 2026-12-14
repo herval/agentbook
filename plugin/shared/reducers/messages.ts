@@ -1,4 +1,5 @@
 import { mentionNote } from "../mentions.ts";
+import { oneOfEach } from "../shapes.ts";
 import { typedPart } from "../text.ts";
 import type { MessageOp } from "../ops.ts";
 import type { State } from "../types.ts";
@@ -49,7 +50,7 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
       // `command`: a slash command you ran (its name), or, on the agent's message, the one whose output it is.
       // `shape`: how its turn went, as its agent said with ab_verdict, ab_checks and ab_suggest, on the reply that
       // ends the turn: its first message after them (its closing words, or what it said with ab_reply).
-      const shape = op.from === "agent" && post.shape && !op.command && !op.file_id ? post.shape : null;
+      const shape = op.from === "agent" && post.shape && !op.command && !op.file_id ? oneOfEach(post.shape) : null;
       if (shape) delete post.shape;
       // `via: "side"`: what you sent on the side, which started a side thread (`launch`, its launch) and never reached
       // this thread's session.

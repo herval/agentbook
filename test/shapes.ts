@@ -146,6 +146,14 @@ check(last().shape?.verdict?.line === "All of it" && last().shape.checks[0].labe
 store.commit({ t: "message.add", post: "s1", from: "agent", via: "dash", text: "And one more thing." });
 check(!last().shape && !store.state.sessions.s1.shape, "once: the next message doesn't take it again");
 
+store.commit({ t: "session.shape", post: "s1", shape: { verdict: { kind: "done", line: "Built it", calls: [{ what: "Its modes", chose: "three", other: { label: "Only two", says: "Offer only Ask and Auto" } }], open: [{ text: "Push main", whose: "me", do: { label: "Push main", says: "Push main" } }] } } });
+store.commit({ t: "session.shape", post: "s1", shape: { replies: ["push main.", "Offer only Ask and Auto", "Show me the diff"] } });
+store.commit({ t: "message.add", post: "s1", from: "agent", via: "dash", text: "Built." });
+check(JSON.stringify(last().shape?.replies) === '["Show me the diff"]' && last().shape.verdict.calls[0].other.says === "Offer only Ask and Auto", "a suggested reply that a call's or an open item's button sends already isn't offered twice");
+store.commit({ t: "session.shape", post: "s1", shape: { verdict: { kind: "done", line: "Built it", open: [{ text: "Push main", whose: "me", do: { label: "Push main", says: "Push main" } }] }, replies: ["Push main"] } });
+store.commit({ t: "message.add", post: "s1", from: "agent", via: "dash", text: "Built again." });
+check(last().shape && !("replies" in last().shape), "and with none left, it has none");
+
 store.commit({ t: "session.shape", post: "s1", shape: { verdict: { kind: "blocked", line: "No access" } } });
 store.commit({ t: "message.add", post: "s1", from: "human", via: "dash", text: "Try again" });
 check(!last().shape && store.state.sessions.s1.shape, "a message of yours doesn't take it");

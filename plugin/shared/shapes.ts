@@ -515,6 +515,18 @@ export function shapeOf(b: ShapeGiven): ShapeResult {
 }
 
 // A draft added to the turn's others: one like it (the same kind and subject or title) replaced, three at most.
+// A turn's shape with its suggested replies but those a button of its verdict sends already (a call's other way, or
+// what's left that its agent does once they say), which says why: each choice is offered once.
+export function oneOfEach(shape: TurnShape): TurnShape {
+  const same = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/[.!\s]+$/, "");
+  const acts = [...(shape.verdict?.calls || []).map((c) => c.other), ...(shape.verdict?.open || []).map((o) => o.do)].filter(Boolean);
+  const sent = new Set(acts.flatMap((a) => [same(a.says), same(a.label)]));
+  if (!shape.replies?.length || !sent.size) return shape;
+  const { replies, ...rest } = shape;
+  const kept = replies.filter((r) => !sent.has(same(r)));
+  return kept.length ? { ...rest, replies: kept } : rest;
+}
+
 export function withDraft(had: Draft[] | null | undefined, draft: Draft): Draft[] {
   const same = (d: Draft) => d.kind === draft.kind && (d.subject || d.title || d.to) === (draft.subject || draft.title || draft.to);
   return [...(had || []).filter((d) => !same(d)), draft].slice(-LIMITS.drafts);
