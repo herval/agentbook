@@ -3962,6 +3962,7 @@ a.task-text { cursor: pointer; }
 .rt-dot--ok { background: var(--green); }
 .rt-dot--error { background: var(--red); }
 .rt-dot--off { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.rt-dot--merged { background: light-dark(#6a3fc4, #c3b0ff); }
 .rt-dot--run { background: var(--hue); animation: pulse 1.4s ease-in-out infinite; }
 /* an agent's usage limits, on its profile: a bar for each, gray (not its hue, which may be red), amber from 80%,
    red once it's used up */
@@ -6999,7 +7000,6 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-title { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; font-size: 0.90625rem; font-weight: 650; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .wb-sub { flex: 0 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 50%; margin: 0; overflow: hidden; color: var(--ink-3); font-size: 0.78125rem; white-space: nowrap; }
 .wb-sub > * { flex: none; }
-.wb-sub > .wb-who { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .wb-acts { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
 /* Thinking, Diffs and Raw output: icons like the bar's own (their words in their tooltips and for screen readers),
    filled while on, a line between them and Open and the right pane. */
@@ -7062,11 +7062,10 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-tabs button.is-on { background: var(--wb-fill); color: var(--ink); }
 /* One column as wide as the pane: a long line (a subthread's command) wraps or ends in … instead of widening it. */
 .wb-pane { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; overflow-y: auto; padding: 12px 14px 28px; overscroll-behavior: contain; }
-/* About: its pull request, then the thread page's side column (ThreadSide) without its cards. Its parts one under
+/* About: the thread page's side column (ThreadSide) without its cards, its pull requests under its subthreads. Its parts one under
    another, a line between them, headed like Assets' (About this thread needs none when it's first: the tab says
    About), and its buttons small, on a row that wraps. */
 .wb-pane--about { gap: 0; padding: 0 18px 28px; }
-.wb-prs { display: grid; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .wb-pane--about .rail-card { padding: 14px 0; border-radius: 0; background: none; box-shadow: none; }
 .wb-pane--about .rail-card + .rail-card { border-top: 1px solid var(--line); }
 .wb-pane--about .rail-card:first-child > .rail-h { display: none; }
@@ -7074,6 +7073,7 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-pane--about .rail-h a { font-size: 0.75rem; }
 .wb-pane--about .kv { gap: 7px 14px; font-size: 0.8125rem; }
 .wb-pane--about .muted { margin: 0; font-size: 0.8125rem; }
+.wb-pane--about .wb-start-note { margin-top: 12px; }
 .wb-pane--about .privacy-people { margin: 12px 0 0; }
 .wb-pane--about .privacy-people .opt { margin: 0 0 0 -7px; }
 .wb-pane--about .act-row b { font-size: 0.84375rem; }
@@ -7084,6 +7084,11 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-pane--about .loops .rt-acts .btn { flex: none; width: auto; gap: 6px; padding: 5px 10px; border-radius: 8px; font-size: 0.78125rem; }
 .wb-pane--about .loops .rt-acts .btn svg.i { width: 14px; height: 14px; }
 .wb-pane--about .side-acts .btn { width: auto; gap: 6px; padding: 5px 10px; border-radius: 8px; font-size: 0.78125rem; }
+/* Its pull requests, a row each as its subthreads have, and under one, the thing it needs of its agent. */
+.prr { padding-right: 6px; }
+.prr-acts { display: flex; margin: 2px 0 6px 25px; }
+.prr-acts .btn { gap: 6px; padding: 4px 10px; border-radius: 8px; font-size: 0.78125rem; }
+.prr-acts .btn svg.i { width: 13px; height: 13px; }
 .wb-pane--about .side-acts .btn svg.i { width: 14px; height: 14px; }
 /* Its terminal and its preview fill the pane, edge to edge. */
 .wb-pane--terminal, .wb-pane--preview { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
@@ -7149,7 +7154,6 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb--raildrawer .wb-railbtn { display: grid; flex: none; width: 34px; height: 34px; margin-left: -4px; }
 .wb--raildrawer .wb-railbtn svg.i { width: 18px; height: 18px; }
 .wb--raildrawer .wb-head { gap: 6px; padding: 0 6px 0 10px; }
-.wb--raildrawer .wb-sub .wb-who { display: none; }
 .wb--raildrawer .wb-chat { padding: 4px 14px 12px; }
 .wb--raildrawer .wb-reply { padding: 0 8px 8px; }
 .wb--raildrawer .wb-chat .cmt:has(> .av.you) > .cmt-wide { max-width: 90%; }

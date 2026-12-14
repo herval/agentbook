@@ -1194,6 +1194,96 @@ for (let i = 0; i < 30 && !wbStarted.includes("launch"); i++) {
 }
 const wbStartPane = await desktop.js<boolean>(`!document.querySelector('.wb-new') && !!document.querySelector('.wb-starting')`);
 check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started from the Workbench's New thread opens there while it starts (${JSON.stringify({ wbStarted, wbStartPane })})`);
+// While it starts it shows as its thread will: your message first, where it is under it, and the right pane's About;
+// then its thread opens in its place, with nothing moving or blinking (no "Loading…", nor a title it doesn't keep).
+// The demo's stand-in Claude doesn't say hello, so the session's is sent here, as the one Claude named (next.txt).
+{
+  const demoHome = demoLog.match(/to stop; data in (\S+?)\)/)?.[1] || "";
+  const sid = "wbstart0-0000-4000-8000-000000000001";
+  fs.writeFileSync(path.join(demoHome, "fake-claude", "next.txt"), sid);
+  const prompt = "Say what the dashy README's intro is for";
+  const waitFor = async (ok: () => Promise<boolean>, ms: number) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await ok()) return true;
+    return false;
+  };
+  // Started with Claude (the box's agent here is Antigravity, whose threads have no start to show), and opened by its
+  // address, as the box does with what it started.
+  const dashy = path.join(demoHome, "dev", "dashy");
+  const launched = await desktop.js<Json>(`fetch('/api/launch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: 'claude', prompt: ${JSON.stringify(prompt)}, root: ${JSON.stringify(dashy)} }) }).then((r) => r.json())`);
+  await desktop.js(`location.hash = '#/?open=launch:' + ${JSON.stringify(String(launched.lid || ""))}`);
+  const startView = await waitFor(() => desktop.js<boolean>(`!!document.querySelector('.wb-chat .wb-starting .cmt-bub') && !!document.querySelector('.wb-side [data-wb-tab="about"]')`), 8000);
+  const lid = String(launched.lid || "").split("~").pop();
+  const starting = await desktop.js<{ bub: string; live: boolean; about: string; title: string }>(`({
+    bub: document.querySelector('.wb-starting .cmt-bub')?.textContent || '',
+    live: !!document.querySelector('.wb-starting .live'),
+    about: [...document.querySelectorAll('.wb-side .kv dt')].map((e) => e.textContent).join(),
+    title: document.querySelector('.wb-mid .wb-title')?.textContent || '',
+  })`);
+  // Each frame from here on: what the middle shows, how wide, where your message is, and its title.
+  await desktop.js(`(() => {
+    window.__wbFrames = [];
+    const look = () => {
+      const mid = document.querySelector('.wb > .wb-mid');
+      const first = document.querySelector('.wb-chat .cmt');
+      window.__wbFrames.push({ note: document.querySelector('.wb-mid .wb-note')?.textContent || '', card: !!document.querySelector('.wb-mid .card.post'), w: mid ? Math.round(mid.getBoundingClientRect().width) : 0, top: first ? Math.round(first.getBoundingClientRect().top) : -1, title: document.querySelector('.wb-mid .wb-title')?.textContent || '', who: !!document.querySelector('.wb-head .wb-who'), hash: location.hash });
+      if (window.__wbFrames.length < 2000) requestAnimationFrame(look);
+    };
+    look();
+  })()`);
+  const said = (p: string, body: unknown) => fetch(BASE + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json() as Promise<Json>);
+  const hello = await said("/api/hello", { proc: "page-wbstart", label: "wagtail", agent: "Claude", kind: "claude-code", session_id: sid, cwd: dashy, root: dashy, host: "workstation01", pid: 4343, launch: lid });
+  await said("/api/procs/page-wbstart/status", { state: "working" });
+  const opened = await waitFor(async () => (await wbHash()).includes(`open=${hello.post}`) && desktop.js<boolean>(`!!document.querySelector('.wb-mid .wb-head .wb-acts')`), 8000);
+  await sleep(600);
+  await said("/api/procs/page-wbstart/messages", { from: "human", via: "terminal", text: prompt });
+  const inConvo = await waitFor(() => desktop.js<boolean>(`!!document.querySelector('.wb-mid #convo .cmt')`), 8000);
+  await sleep(300);
+  const frames = await desktop.js<{ note: string; card: boolean; w: number; top: number; title: string; who: boolean; hash: string }[]>(`window.__wbFrames`);
+  const odd = frames.filter((f) => f.note || f.card || f.w !== frames[0].w || f.top !== frames[0].top || f.title !== prompt || f.who);
+  const about = await desktop.js<string>(`(() => { const dt = [...document.querySelectorAll('.wb-side .kv dt')].find((e) => e.textContent === 'Agent'); return dt?.nextElementSibling?.textContent || ''; })()`);
+  check(startView && starting.bub.includes(prompt) && starting.live && starting.about.startsWith("Agent") && starting.title === prompt, `a thread starting in the Workbench shows your message, where it is, and its About, as its thread will (${JSON.stringify({ startView, starting })})`);
+  check(opened && inConvo && frames.length > 20 && !odd.length, `and its thread opens in its place, with nothing moving, no "Loading…", and its title kept (${JSON.stringify({ opened, inConvo, frames: frames.length, odd: odd.slice(0, 3) })})`);
+  check(/^Claude.*wagtail/.test(about), `its About names its agent and thread, which the top bar no longer does (${about})`);
+  await said("/api/procs/page-wbstart/status", { state: "idle", turn: "end" });
+}
+// About has a thread's details first, its subthreads, then its pull requests under a heading of their own, a row
+// each, without Link a pull request (its form is on the thread's page).
+{
+  await desktop.js(`location.hash = '#/?open=finch-0000-4000-8000-demo-finch'`);
+  await sleep(600);
+  await desktop.js(`document.querySelector('.wb-tabs [data-wb-tab="about"]')?.click()`);
+  let order: { kids: string[]; head: string; rows: number; link: boolean } = { kids: [], head: "", rows: 0, link: true };
+  for (let i = 0; i < 30 && !order.kids.includes("prs"); i++) {
+    await sleep(100);
+    order = await desktop.js<typeof order>(`({ kids: [...(document.querySelector('.wb-pane--about')?.children || [])].map((e) => e.matches('[data-prs-card]') ? 'prs' : e.matches('[data-subs-card]') ? 'subs' : e.querySelector('.kv') ? 'details' : e.className), head: document.querySelector('[data-prs-card] .rail-h')?.textContent.replace(/\\s+/g, ' ').trim() || '', rows: document.querySelectorAll('[data-prs-card] [data-pr-row]').length, link: !!document.querySelector('.wb-side [data-pr-link]') })`);
+  }
+  check(order.kids[0] === "details" && order.kids.indexOf("prs") === order.kids.indexOf("subs") + 1 && /^Pull requests \d/.test(order.head) && order.rows > 0 && !order.link, `the Workbench's About has its details, its subthreads, then its pull requests under their heading, a row each, and no Link a pull request (${JSON.stringify(order)})`);
+}
+// A subthread's pull requests show on its parent's About too, under its own, saying which subthread's. starling is a
+// side thread of dunlin's (a Claude Desktop task); a pull request linked to it is on dunlin's About, and goes again.
+{
+  const SUBPR = "https://github.com/Acme-AI/platform/pull/16620";
+  const link = (off: boolean) => desktop.js<number>(`fetch('/api/sessions/starling-0000-4000-8000-demo-starling/prs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: ${JSON.stringify(SUBPR)}${off ? ", off: true" : ""} }) }).then((r) => r.status)`);
+  const linked = await link(false);
+  await desktop.js(`location.hash = '#/?open=dunlin-0000-4000-8000-demo-dunlin'`);
+  await sleep(600);
+  await desktop.js(`document.querySelector('.wb-tabs [data-wb-tab="about"]')?.click()`);
+  const subPr = () => desktop.js<{ text: string; x: boolean }>(`(() => { const c = document.querySelector('[data-prs-card] [data-pr-row*="16620"]'); return { text: c ? c.textContent.replace(/\\s+/g, ' ').trim() : '', x: !!c?.querySelector('.prl-x') }; })()`);
+  let seen = { text: "", x: false };
+  for (let i = 0; i < 30 && !seen.text; i++) {
+    await sleep(100);
+    seen = await subPr();
+  }
+  check(linked === 200 && /from starling/i.test(seen.text) && !seen.x, `a subthread's pull request shows on its parent's About in the Workbench, saying it's a subthread's, without unlinking there (${JSON.stringify({ linked, ...seen })})`);
+  await link(true);
+}
+// Its rail's workspaces are in name order, which their threads' comings and goings don't change; No workspace last.
+{
+  const names = await desktop.js<string[]>(`[...document.querySelectorAll('.wb-rail .wb-group .wb-gname')].map((e) => e.textContent.trim()).filter((n) => n !== 'Starting')`);
+  const named = names.filter((n) => n !== "No workspace");
+  const sorted = [...named].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }));
+  check(named.length > 1 && named.join() === sorted.join() && (!names.includes("No workspace") || names.at(-1) === "No workspace"), `the Workbench's rail lists its workspaces by name, No workspace last (${JSON.stringify(names)})`);
+}
 // A thread started on a workspace's page stays there, where it shows while it starts: not off to the Feed, which is
 // the Workbench while it's the view picked.
 await desktop.open("#/people/demo/workspaces");

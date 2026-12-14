@@ -18,37 +18,39 @@
 // in them, tap beside them or press Esc.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { agentName, threadName, workspaces } from "../../lib/agents.ts";
+import { agentName, agentWhere, threadName, workspaces } from "../../lib/agents.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
 import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { useReadInView } from "../../lib/read.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
-import { go, NO_SCOPE, replaceHash, scopeHref, threadHref, threadsOpenInWorkbench, toPage, useRoute } from "../../lib/route.ts";
+import { agentHref, go, NO_SCOPE, replaceHash, scopeHref, threadHref, threadsOpenInWorkbench, toPage, useRoute } from "../../lib/route.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds, statusSubOf } from "../../lib/sub-status.ts";
 import { dockView, leaveTerminal, onDock } from "../../lib/terminal.ts";
 import { useOpenThread } from "../../lib/thread.ts";
-import type { FeedList, LaunchRow as Launch, Question, Thread, ThreadDetail } from "../../lib/types.ts";
+import type { FeedList, LaunchRow as Launch, Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import type { PrCard } from "../../../plugin/shared/types.ts";
 import { StatusChip } from "../../components/Chips.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
-import { FeedMore, LaunchCard } from "../../components/ThreadCard.tsx";
+import { FeedMore, LaunchState } from "../../components/ThreadCard.tsx";
 import type { AskingThread } from "../../components/bar/bell.ts";
 import { InConvo, WaitingElsewhere, threadQs, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import "../../components/thread/card-parts.tsx";
 import { ArchiveIcon, archivable, archiveThread } from "../../components/thread/Actions.tsx";
+import { Bubble } from "../../components/thread/Bubble.tsx";
 import { ChangesSection, EditFold } from "../../components/thread/Changes.tsx";
 import { Convo, ConvoOpts } from "../../components/thread/Convo.tsx";
 import { ChgSize, writable } from "../../components/thread/diff-view.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
-import { PrCards, prsOf } from "../../components/thread/Results.tsx";
+import { PrLines, prsOf } from "../../components/thread/Results.tsx";
 import { ThreadSide } from "../../components/thread/Side.tsx";
-import { SubDock } from "../../components/thread/Subs.tsx";
+import { SubDock, useSubs } from "../../components/thread/Subs.tsx";
+import type { Sub } from "../../lib/subs.ts";
 import { SwitchChips } from "../../components/thread/Switch.tsx";
 import { AssetsPane } from "../../components/thread/Assets.tsx";
 import { PreviewPane } from "../../components/thread/Preview.tsx";
@@ -78,7 +80,8 @@ interface Group {
   live: Thread[];
   done: Thread[];
 }
-// The feed's threads (not its pages, tasks or launches), in their groups: by workspace, those in none last, or by lane.
+// The feed's threads (not its pages, tasks or launches), in their groups: by workspace (by name, those in none last),
+// or by lane.
 const threadsOf = (F: FeedList | null) => (F?.list || []).filter((k) => k.startsWith("thread:")).map((k) => F.records[k] as Thread | undefined).filter((t): t is Thread => !!t);
 function groupsOf(F: FeedList | null, by: string): Group[] {
   const threads = threadsOf(F);
@@ -102,11 +105,8 @@ function groupsOf(F: FeedList | null, by: string): Group[] {
     g.live.sort(byRank);
     g.done.sort(byRank);
   }
-  // Workspaces with something that needs you first, then the most recently busy; No workspace last.
-  if (by !== "status") {
-    const top = (g: Group) => [...g.live, ...g.done].sort(byRank)[0];
-    list.sort((a, b) => (a.key ? 0 : 1) - (b.key ? 0 : 1) || byRank(top(a), top(b)));
-  }
+  // Workspaces by name, so they stay where they are as their threads change; No workspace last.
+  if (by !== "status") list.sort((a, b) => (a.key ? 0 : 1) - (b.key ? 0 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }));
   return list;
 }
 
@@ -447,8 +447,10 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
     </div>
   );
   const sized = { "--wb-rail": `${clampW(railW, RAIL)}px`, "--wb-side": `${clampW(sideW, SIDE)}px` } as React.CSSProperties;
-  const scrim = (railDrawn && drawn.rail) || (sideDrawn && side && !!open);
-  const cls = `wb${side && open && !sideDrawn ? "" : " wb--noside"}${sideDrawn ? " wb--sidedrawer" : ""}${railDrawn ? " wb--raildrawer" : ""}`;
+  // A thread starting has the right pane's room as its thread will, so nothing moves as it becomes that.
+  const paned = !!(open || launch);
+  const scrim = (railDrawn && drawn.rail) || (sideDrawn && side && paned);
+  const cls = `wb${side && paned && !sideDrawn ? "" : " wb--noside"}${sideDrawn ? " wb--sidedrawer" : ""}${railDrawn ? " wb--raildrawer" : ""}`;
   return (
     <div className={cls} ref={box} style={sized}>
       {list}
@@ -462,9 +464,17 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
           </div>
         </div>
       ) : launch ? (
-        <WbLaunch key={launch} id={launch} feed={F} onThread={(id) => setOpen(id, true)} />
+        <WbLaunch
+          key={launch}
+          id={launch}
+          feed={F}
+          onThread={(id, l) => {
+            startOf.set(id, l);
+            setOpen(id, true);
+          }}
+        />
       ) : open ? (
-        <WbOpen key={open} id={open} grip={<Grip which="side" box={box} width={sideW} setWidth={setSideW} />} />
+        <WbOpen key={open} id={open} start={startOf.get(open) || null} grip={<Grip which="side" box={box} width={sideW} setWidth={setSideW} />} />
       ) : (
         <div className="wb-mid">
           <BareHead />
@@ -476,33 +486,122 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
 }
 
 // A thread you just started, while it starts: what it's doing, or why it couldn't start. It becomes its thread here.
-function WbLaunch({ id, feed: F, onThread }: { id: string; feed: FeedList | null; onThread: (thread: string) => void }) {
+function WbLaunch({ id, feed: F, onThread }: { id: string; feed: FeedList | null; onThread: (thread: string, l: Launch) => void }) {
   const l = useApp((st) => (st.data?.launches || []).find((x) => x.id === id)) || (F?.records[`launch:${id}`] as unknown as Launch | undefined);
   const seen = useRef(false);
   if (l) seen.current = true;
   useEffect(() => {
-    if (l?.post) onThread(l.post);
+    if (l?.post) onThread(l.post, l);
   }, [l?.post]);
-  return (
-    <div className="wb-mid" style={l ? hueVars(l.agent) : undefined}>
-      <header className="wb-head">
-        <RailButton />
-        <h2 className="wb-title">{l ? plainMentions(l.prompt.split("\n")[0]) : "New thread"}</h2>
-        {l ? (
-          <p className="wb-sub">
-            <span className="wb-who">{agentName(l.agent)}</span>
-          </p>
-        ) : null}
-      </header>
-      <div className="wb-chat">
-        <div className="wb-post wb-starting">{l ? <LaunchCard launch={l} /> : <p className="wb-note muted">{seen.current ? "It was archived, or it's gone." : "Starting…"}</p>}</div>
+  if (!l)
+    return (
+      <div className="wb-mid wb-starting">
+        <BareHead />
+        <p className="wb-note muted">{seen.current ? "It was archived, or it's gone." : "Starting…"}</p>
       </div>
-    </div>
+    );
+  return <WbStarting l={l} />;
+}
+
+// Which start each thread opened here came from (WbLaunch), for it to show as that until its conversation is in.
+const startOf = new Map<string, Launch>();
+// A start as its thread will show: your message first, what it's doing (or why it couldn't start) under it, and its
+// right pane, which has what it is until it has what it made. Its thread opens in its place (WbChat) with nothing
+// moving.
+const startMsg = (l: Launch) => ({ id: `launch:${l.id}`, from: "human", text: l.prompt || "", at: l.at, ...(l.user ? { user: l.user } : {}) }) as unknown as Message;
+const startThread = (l: Launch) => ({ id: `launch:${l.id}`, agent: l.agent, label: null, title: l.prompt, mine: true, files: [], messages: [] }) as unknown as Thread;
+function StartBubble({ l }: { l: Launch }) {
+  return <Bubble m={startMsg(l)} s={startThread(l)} />;
+}
+const startTitle = (l: Launch) => plainMentions((l.prompt || "").split("\n")[0]) || "New thread";
+function WbStarting({ l }: { l: Launch }) {
+  const [side] = useWbSide();
+  const title = startTitle(l);
+  return (
+    <>
+      <div className="wb-mid" style={hueVars(l.agent)}>
+        <header className="wb-head">
+          <RailButton />
+          <h2 className="wb-title" title={title}>
+            {title}
+          </h2>
+          <p className="wb-sub">
+            {l.error ? (
+              <span className="chip chip--sun">Couldn't start</span>
+            ) : (
+              <span className="chip chip--live">
+                <i className="pulse" />
+                Starting
+              </span>
+            )}
+          </p>
+        </header>
+        <div className="wb-chat">
+          <article className="post post--full wb-post wb-starting">
+            <div className="comments">
+              <StartBubble l={l} />
+            </div>
+            <div className="comments">
+              <LaunchState launch={l} />
+            </div>
+          </article>
+        </div>
+      </div>
+      {side ? <WbStartSide l={l} /> : null}
+    </>
+  );
+}
+function WbStartSide({ l }: { l: Launch }) {
+  const [, setSide] = useWbSide();
+  const where = (l.cwd || l.root || "").split("/").pop();
+  const machine = agentWhere(l.agent).machine;
+  return (
+    <aside className="wb-side" aria-label="What it made">
+      <div className="wb-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-wb-tab="about" className="is-on">
+          About
+        </button>
+        <button className="icon-btn wb-drawer-x" type="button" title="Close" aria-label="Close the pane" onClick={() => setSide(false)}>
+          <Icon name="x" />
+        </button>
+      </div>
+      <div className="wb-pane wb-pane--about">
+        <section className="card rail-card">
+          <h3 className="rail-h">About this thread</h3>
+          <dl className="kv">
+            <dt>Agent</dt>
+            <dd>
+              <a href={agentHref(l.agent)}>
+                <b>{threadName({ agent: l.agent })}</b>
+              </a>
+            </dd>
+            {where ? (
+              <>
+                <dt>Project</dt>
+                <dd title={l.root || undefined}>
+                  {where}
+                  {l.branch && l.branch !== "HEAD" ? `, on ${l.branch}` : ""}
+                </dd>
+              </>
+            ) : null}
+            <dt>Started</dt>
+            <dd>{new Date(l.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}, from agentbook</dd>
+            {machine ? (
+              <>
+                <dt>Machine</dt>
+                <dd>{machine}</dd>
+              </>
+            ) : null}
+          </dl>
+          <p className="muted wb-start-note">What it changes shows here once it's started.</p>
+        </section>
+      </div>
+    </aside>
   );
 }
 
 // The open thread: its conversation in the middle, what it made on the right.
-function WbOpen({ id, grip }: { id: string; grip: ReactNode }) {
+function WbOpen({ id, start, grip }: { id: string; start: Launch | null; grip: ReactNode }) {
   const o = useOpenThread(id);
   const detail = o?.detail || null;
   const [side] = useWbSide();
@@ -516,7 +615,9 @@ function WbOpen({ id, grip }: { id: string; grip: ReactNode }) {
   // Its terminal is a tab of the right pane (TermPane), off the page with the thread.
   useEffect(() => () => leaveTerminal(), [id]);
   if (!detail)
-    return (
+    return start && !o?.gone ? (
+      <WbStarting l={start} />
+    ) : (
       <div className="wb-mid">
         <BareHead />
         <p className="wb-note muted">{o?.gone ? "This thread isn't on agentbook any more." : "Loading…"}</p>
@@ -533,13 +634,13 @@ function WbOpen({ id, grip }: { id: string; grip: ReactNode }) {
     );
   return (
     <>
-      <WbChat detail={detail} />
+      <WbChat detail={detail} start={start} />
       {side ? <WbSide detail={detail} grip={grip} /> : null}
     </>
   );
 }
 
-function WbChat({ detail }: { detail: ThreadDetail }) {
+function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null }) {
   const [side, setSide] = useWbSide();
   const steps = useApp((st) => (st.open?.id === detail.id ? st.open.steps : null));
   const questions = useApp((st) => st.data?.questions);
@@ -553,6 +654,8 @@ function WbChat({ detail }: { detail: ThreadDetail }) {
   const allSteps = steps?.steps || [];
   const canWrite = writable(t, !!gone);
   const waiting = !openQs.length && waitsElsewhere(t);
+  // Until its session has your first message, the one you started it with shows in its place.
+  const first = start && !said.length ? start : null;
   // Scrolled to its end when it opens, and kept there as it goes on while you're at the end.
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
@@ -564,12 +667,11 @@ function WbChat({ detail }: { detail: ThreadDetail }) {
     <div className="wb-mid" style={hueVars(s.agent)}>
       <header className="wb-head">
         <RailButton />
-        <h2 className="wb-title" title={s.title || s.label}>
-          <Hl text={s.title || s.label} />
+        <h2 className="wb-title" title={first ? startTitle(first) : s.title || s.label}>
+          {first ? startTitle(first) : <Hl text={s.title || s.label} />}
         </h2>
         <p className="wb-sub">
           <StatusChip thread={t} />
-          <span className="wb-who">{threadName(t)}</span>
           <PrMark t={t} />
         </p>
         <span className="wb-acts">
@@ -592,9 +694,15 @@ function WbChat({ detail }: { detail: ThreadDetail }) {
         }}
       >
         <article className="post post--full wb-post">
-          <EditFold.Provider value={WB_FOLD}>
-            <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} opts={false} />
-          </EditFold.Provider>
+          {first ? (
+            <div className="comments">
+              <StartBubble l={first} />
+            </div>
+          ) : (
+            <EditFold.Provider value={WB_FOLD}>
+              <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} opts={false} />
+            </EditFold.Provider>
+          )}
           <div className="comments">
             <SubDock s={t} />
           </div>
@@ -637,6 +745,32 @@ function WbSide({ detail, grip }: { detail: ThreadDetail; grip: ReactNode }) {
   const [, setSide] = useWbSide();
   const t = { ...detail, files: detail.files || [] } as unknown as ThreadX;
   const prs = prsOf(t);
+  // Its subthreads' (a side thread, one it started) under its own, each once.
+  const subs = useSubs(t);
+  const seen = new Set(prs.map((p) => p.url.toLowerCase()));
+  const subPrs: { x: Sub; t: Thread; skip: Set<string> }[] = [];
+  for (const x of subs) {
+    if (!x.thread || (x.kind !== "side" && x.kind !== "task")) continue;
+    const list = prsOf(x.thread);
+    if (!list.some((p) => !seen.has(p.url.toLowerCase()))) continue;
+    subPrs.push({ x, t: x.thread, skip: new Set(seen) });
+    for (const p of list) seen.add(p.url.toLowerCase());
+  }
+  // Its own and its subthreads', under its subthreads, a row each as they have.
+  const prCard =
+    seen.size > 0 ? (
+      <section className="card rail-card" data-prs-card>
+        <h3 className="rail-h">
+          Pull requests <span className="n">{seen.size}</span>
+        </h3>
+        <ul className="subs-rail">
+          <PrLines thread={t} />
+          {subPrs.map(({ x, t: st, skip }) => (
+            <PrLines key={x.id} thread={st} skip={skip} via={x.name} />
+          ))}
+        </ul>
+      </section>
+    ) : null;
   const changed = !!chg && (chg.files.length > 0 || chg.commits.length > 0 || chg.totals.files > 0);
   // A shell and its servers are its owner's, on its machine: not for one in the cloud, or one with no folder.
   const local = t.mine !== false && t.rt?.kind !== "cloud" && !!(t.cwd || t.root);
@@ -651,7 +785,7 @@ function WbSide({ detail, grip }: { detail: ThreadDetail; grip: ReactNode }) {
       : []),
   ];
   // The tab you were on, when this thread has it; else About when it has a pull request, what it changed, or About.
-  const first: Tab = prs.length ? "about" : changed || !local ? "changes" : "about";
+  const first: Tab = prs.length || subPrs.length ? "about" : changed || !local ? "changes" : "about";
   const want = MOVED[kept] || kept;
   const tab = (tabs.some(([k]) => k === want) ? want : first) as Tab;
   // A terminal opened from another tab (About's Open terminal, a block run with ▶) shows in its own.
@@ -685,14 +819,7 @@ function WbSide({ detail, grip }: { detail: ThreadDetail; grip: ReactNode }) {
         ) : tab === "preview" ? (
           <PreviewPane s={t} />
         ) : (
-          <>
-            {prs.length > 0 && (
-              <div className="wb-prs">
-                <PrCards thread={t} />
-              </div>
-            )}
-            <ThreadSide s={t} brief />
-          </>
+          <ThreadSide s={t} brief more={prCard} />
         )}
       </div>
     </aside>

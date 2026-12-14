@@ -225,13 +225,12 @@ function LaunchLive({ l }: { l: Launch }) {
   );
 }
 
-// A thread still starting: what it's doing, or why it couldn't start, or the machine it waits for.
-export function LaunchCard({ launch: l }: { launch: Launch }) {
-  // A machine of yours that runs in a cloud sandbox, as the server last said (cloud.ts): { waking, error } or null.
-  const cloud = useApp((st) => (l.waiting ? (st.data?.machines || []).find((m) => m.name === l.waiting)?.cloud || null : null));
-  const group = useThreadGroup(l.group);
-  const where = (l.root || "").split("/").pop();
-  const verb = l.error ? "couldn't start" : l.waiting ? (cloud?.waking ? `starts once ${l.waiting} is awake` : `starts when ${l.waiting} is back`) : l.teleport ? "is teleporting from claude.ai" : l.cloning ? `is cloning ${repoName(l.cloning)}` : l.step ? `is ${l.step.replace(/^./, (c) => c.toLowerCase())}` : "is starting";
+// A machine of yours that runs in a cloud sandbox, as the server last said (cloud.ts): { waking, error } or null.
+const useLaunchCloud = (l: Launch) => useApp((st) => (l.waiting ? (st.data?.machines || []).find((m) => m.name === l.waiting)?.cloud || null : null));
+// Where a start is: what it's doing, or why it couldn't start, or the machine it waits for. Under its card's title in
+// the feed, and under its first message in the Workbench.
+export function LaunchState({ launch: l }: { launch: Launch }) {
+  const cloud = useLaunchCloud(l);
   const archiveBtn = (
     <ArchiveLaunch launch={l} className="btn btn--sm btn--line">
       <Icon name="archive" />
@@ -314,6 +313,15 @@ export function LaunchCard({ launch: l }: { launch: Launch }) {
       </>
     );
   else body = <LaunchLive l={l} />;
+  return body;
+}
+
+// A thread still starting: what it's doing, or why it couldn't start, or the machine it waits for.
+export function LaunchCard({ launch: l }: { launch: Launch }) {
+  const cloud = useLaunchCloud(l);
+  const group = useThreadGroup(l.group);
+  const where = (l.root || "").split("/").pop();
+  const verb = l.error ? "couldn't start" : l.waiting ? (cloud?.waking ? `starts once ${l.waiting} is awake` : `starts when ${l.waiting} is back`) : l.teleport ? "is teleporting from claude.ai" : l.cloning ? `is cloning ${repoName(l.cloning)}` : l.step ? `is ${l.step.replace(/^./, (c) => c.toLowerCase())}` : "is starting";
   return (
     <article className="card post" style={hueVars(l.agent)}>
       <header className="post-head">
@@ -347,7 +355,7 @@ export function LaunchCard({ launch: l }: { launch: Launch }) {
           plainMentions(l.prompt.split("\n")[0])
         )}
       </h2>
-      {body}
+      <LaunchState launch={l} />
     </article>
   );
 }

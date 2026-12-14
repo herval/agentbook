@@ -723,7 +723,8 @@ export function threadSeen(req: Viewer, id: string): ThreadSnapshot | null {
 }
 // What a thread's page shows around it, from the threads its person may see: every thread named around it (names.ts),
 // the workspaces it's in, its agent's other latest threads, the thread it was started from and the ones it started
-// (a Claude Desktop session that started another), as rows.
+// (a Claude Desktop session that started another), as rows. Those it started with their pull requests too, which the
+// Workbench's About shows under its own.
 export function aroundThread(req: Viewer, record) {
   const v = viewForReq(req);
   const ws = workspacesOf(v);
@@ -731,7 +732,7 @@ export function aroundThread(req: Viewer, record) {
   const others = record.agent == null ? [] : v.sessions.filter((s) => s.agent === record.agent && s.id !== record.id).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.pinned_at || "").localeCompare(a.pinned_at || "") || b.started.localeCompare(a.started)).slice(0, 5);
   const from = self.started_from ? v.sessions.find((s) => s.id === self.started_from) : null;
   const started = v.sessions.filter((s) => s.started_from === record.id).sort((a, b) => (a.started || "").localeCompare(b.started || ""));
-  return { names: Object.fromEntries(namesNear(v.sessions, self)), workspaces: ws.of(self), others: others.map((s) => rowOf(s, ws)), from: from ? rowOf(from, ws) : null, started: started.map((s) => (s.side_at ? { ...rowOf(s, ws), reply: sideReply(s) } : rowOf(s, ws))) };
+  return { names: Object.fromEntries(namesNear(v.sessions, self)), workspaces: ws.of(self), others: others.map((s) => rowOf(s, ws)), from: from ? rowOf(from, ws) : null, started: started.map((s) => ({ ...rowOf(s, ws), ...(s.prs ? { prs: s.prs } : {}), ...(s.side_at ? { reply: sideReply(s) } : {}) })) };
 }
 // A side thread's latest reply, for the thread it was sent from: what it shows under what you
 // sent, and what Bring back sends that thread. Null until it has said something.

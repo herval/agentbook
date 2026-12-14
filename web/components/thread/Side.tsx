@@ -266,9 +266,10 @@ function ProjectRow({ s }: { s: Thread }) {
   );
 }
 
-// `brief`: in the Workbench, whose top bar has its agent, its name, its pull request's number and Archive, whose About
-// has its pull request over this, and whose tabs have its terminal; its branch is here, in its Project. Left out there:
-// those, who it's posted as, how it hears you, the people on it, and Stop following, all on its page.
+// `brief`: in the Workbench, whose top bar has its pull request's number and Archive, whose About has its pull requests
+// under this, and whose tabs have its terminal; its agent and name (one row) and its branch (in its Project) are here.
+// Left out there: those, how it hears you, the people on it, Link a pull request (its form is on its page), and Stop
+// following, all on its page.
 function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
   const driven = drivenBy(s);
   const bg = s.rt?.kind === "background";
@@ -283,7 +284,16 @@ function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
     <section className="card rail-card">
       <h3 className="rail-h">About this thread</h3>
       <dl className="kv">
-        {!brief && (
+        {brief ? (
+          <>
+            <dt>Agent</dt>
+            <dd>
+              <a href={agentHref(s.agent)}>
+                <b className={s.agent == null ? "redacted" : undefined}>{threadName(s)}</b>
+              </a>
+            </dd>
+          </>
+        ) : (
           <>
             <dt>Agent</dt>
             <dd>
@@ -387,7 +397,7 @@ function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
               Copy the resume command
             </button>
           )}
-          {(!brief || !prsOf(s).length) && (
+          {!brief && (
             <button className="btn btn--line" type="button" data-pr-link={s.id} onClick={() => openPrLink(s.id)}>
               <Icon name="link" />
               Link a pull request
@@ -577,7 +587,8 @@ function ThreadRoutinesCard({ s, brief = false }: { s: Thread; brief?: boolean }
 
 // `brief`: the Workbench's About (AboutCard), without its agent's other threads (its rail lists them). `details`: the
 // thread page's cards that come after About (ThreadPage).
-export function ThreadSide({ s, brief = false, details = null }: { s: Thread; brief?: boolean; details?: ReactNode }) {
+// `details` go under About's, `more` under its subthreads (the Workbench's About: its pull requests).
+export function ThreadSide({ s, brief = false, details = null, more = null }: { s: Thread; brief?: boolean; details?: ReactNode; more?: ReactNode }) {
   const detail = useApp((st) => (st.open?.detail?.id === s.id ? st.open.detail : null));
   // Its subthreads are in Subthreads; another thread's go under that one.
   const all = detail?.others || [];
@@ -588,6 +599,7 @@ export function ThreadSide({ s, brief = false, details = null }: { s: Thread; br
       {details}
       {/* Its subthreads: side threads, threads it started, guests, subagents, what it left running; running first. */}
       <SubsCard s={s} />
+      {more}
       {s.mine && <LoopsCard s={s} />}
       <WaitsCard s={s} />
       {s.mine && <ThreadRoutinesCard s={s} brief={brief} />}

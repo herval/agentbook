@@ -243,7 +243,7 @@ function PrCardOf({ s, p, feed }: { s: Thread; p: PostPr; feed: boolean }) {
       <>
         <span>
           <Icon name="pr" />
-          {p.how === "opened" || !p.how ? "Opened" : "Linked"} {ago(p.at)} ago
+          {p.how === "opened" || !p.how ? "Opened" : "Linked"} {agoText(p.at)}
         </span>
         {where && <span>{where}</span>}
         {!github && s.mine !== false && (
@@ -294,12 +294,6 @@ function PrCardOf({ s, p, feed }: { s: Thread; p: PostPr; feed: boolean }) {
       Ask {threadName(s)} to {need[1]}
     </button>
   ) : null;
-  const open = feed ? null : (
-    <a className="btn btn--ghost" href={webUrl(p.url) || "#"} target="_blank" rel="noopener">
-      <Icon name="external" />
-      Open on GitHub
-    </a>
-  );
   const theirs = !g.mine && g.author ? ` · by @${g.author}` : "";
   return (
     <div className={`prl prl--${g.state}${feed ? " prl--sm" : ""}`}>
@@ -321,12 +315,7 @@ function PrCardOf({ s, p, feed }: { s: Thread; p: PostPr; feed: boolean }) {
           <Hl text={g.title} />
         </a>
         <ul className="prl-rows">{shown.map((r) => r.node)}</ul>
-        {(fix || open) && (
-          <div className="prl-acts">
-            {fix}
-            {open}
-          </div>
-        )}
+        {fix && <div className="prl-acts">{fix}</div>}
       </div>
     </div>
   );
@@ -341,6 +330,75 @@ export function PrCards({ thread: s, feed = false, except = "" }: { thread: Thre
           <PrCardOf key={p.url} s={s} p={p} feed={feed} />
         ))}
     </>
+  );
+}
+
+// Its pull requests as rows, the way a side column lists its subthreads (the Workbench's About): where it stands a
+// dot, its title, its repo and number and where it stands on one line under it, and the one thing it needs of its
+// agent a small button. Those in `skip` (lowercased) are listed already. `via`: a subthread's, saying which.
+export function PrLines({ thread: s, skip, via }: { thread: Thread; skip?: Set<string>; via?: string }) {
+  return (
+    <>
+      {prsOf(s)
+        .filter((p) => !skip?.has(p.url.toLowerCase()))
+        .map((p) => (
+          <PrRowOf key={p.url} s={s} p={p} via={via} />
+        ))}
+    </>
+  );
+}
+// Where it stands, in a few words: what's over, its checks, conflicts, its review.
+function prSays(g: PrCard): string {
+  if (g.state === "merged") return `merged into ${g.base}`;
+  if (g.state === "closed") return "closed without merging";
+  const c = g.checks;
+  const out: string[] = [];
+  if (c?.fail) out.push(`${c.fail} of ${c.total} checks failing`);
+  else if (c?.pending) out.push(`${c.pending} of ${c.total} checks running`);
+  else if (c?.pass) out.push("checks pass");
+  if (g.mergeable === "conflicts") out.push(`conflicts with ${g.base}`);
+  if (g.review === "changes") out.push("changes requested");
+  else if (g.review === "approved") out.push("approved");
+  else if (g.threads) out.push(`${plural(g.threads, "thread")} unresolved`);
+  return out.join(" · ");
+}
+function PrRowOf({ s, p, via }: { s: Thread; p: PostPr; via?: string }) {
+  const x = usePrWip(p.url);
+  const g = ghOf(p.gh);
+  const href = x ? wipHref(x) : webUrl(p.url) || "#";
+  const out = x ? {} : { target: "_blank", rel: "noopener" };
+  const state = g?.state || x?.pr.state || "open";
+  const ready = !!g && prReady(g);
+  const bad = !!g && (state === "open" || state === "draft") && (!!g.checks?.fail || g.mergeable === "conflicts" || g.review === "changes");
+  const dot = state === "merged" ? "merged" : state === "closed" || state === "draft" ? "off" : bad ? "error" : ready || g?.review === "approved" ? "ok" : "";
+  const title = g?.title || x?.title || p.title || `Pull request #${p.number}`;
+  // Not read from GitHub yet: where its page says it stands, or when it was linked.
+  const says = g ? prSays(g) : (x ? prWhy(x.pr).split(", ").slice(1).join(", ") : "") || `${p.how === "opened" || !p.how ? "opened" : "linked"} ${agoText(p.at)}`;
+  const line = [`${(p.repo || "").split("/").pop()} #${g?.number || p.number}`, via ? `from ${via}` : "", says].filter(Boolean).join(" · ");
+  const over = state === "merged" || state === "closed" ? g?.closed : null;
+  const need = g ? prNeeds(s, p, g) : null;
+  return (
+    <li className="prr" data-pr-row={p.url}>
+      <a className="sr-btn" href={href} {...out} title={p.repo ? `${p.repo}, pull request #${g?.number || p.number}` : undefined}>
+        <span className={`rt-dot${dot ? ` rt-dot--${dot}` : ""}`} />
+        <span className="sr-t">
+          <b>{title}</b>
+          <small>{line}</small>
+        </span>
+        <span className="sr-m">
+          {ready ? "Ready" : (PR_CHIP[state] || PR_CHIP.open)[0]}
+          {over ? ` · ${ago(over)}` : ""}
+        </span>
+      </a>
+      {need && (
+        <div className="prr-acts">
+          <button className="btn btn--line btn--sm" type="button" title={`Writes to ${threadName(s)}`} onClick={(e) => prFix(e, s, p, g, need[0])}>
+            <Icon name={need[0] === "merge" ? "up" : "send"} />
+            Ask {threadName(s)} to {need[1]}
+          </button>
+        </div>
+      )}
+    </li>
   );
 }
 
