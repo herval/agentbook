@@ -63,6 +63,12 @@ check(/^- ab_post: a headline for what this session is doing/m.test(told) && /^-
 check(!/^- ab_show:/m.test(told) && /^- ab_show:/m.test(toldDriven), "a line for only one of them (ab_show's) goes to only that one");
 const unknownCall = await ask("tools/call", { proc: "host-1" }, { name: "ab_nope", arguments: {} });
 check(unknownCall.isError && /Unknown tool ab_nope/.test(unknownCall.content[0].text), "a tool there isn't is an error that says so");
+// A diagram Mermaid can't parse (plugin/lib/mermaid-check.ts) is turned away before the tool does anything, with
+// where it is and Mermaid's error, so the agent sends it again fixed: ab_diagram's, and one in a text.
+const unparsed = await ask("tools/call", { proc: "host-1" }, { name: "ab_diagram", arguments: { mermaid: "sequenceDiagram\n  App->>API: check stock, price; reserve\n  API->>Q: order.created" } });
+check(unparsed.isError && /^Not done: Mermaid can't parse the diagram in mermaid, so it would show as an error, not a diagram\. Parse error on line 2.*Then call ab_diagram again\.$/s.test(unparsed.content[0].text) && /#59;/.test(unparsed.content[0].text), "a diagram Mermaid can't parse is turned away, with Mermaid's error, before the tool runs");
+const inText = await ask("tools/call", { proc: "host-1" }, { name: "ab_update", arguments: { text: "Shipped.\n\n```mermaid\nflowchart LR\n  A --> B[one (two)]\n```" } });
+check(inText.isError && /the diagram in text \(its block at line 3\).*Parse error on line 2 \(line 5 of text\)/.test(inText.content[0].text), "so is one in a ```mermaid block in its text, said where in the text");
 
 console.log(failures ? `\n${failures} failed` : "\nAll passed");
 process.exit(failures ? 1 : 0);

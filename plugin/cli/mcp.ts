@@ -18,6 +18,7 @@ import { TOOLS } from "./tools/index.ts";
 import { err, isDriven } from "./tools/tool.ts";
 import type { Tool, Who } from "./tools/tool.ts";
 import { localDisk } from "./tools/disk.ts";
+import { mermaidRefusal } from "../lib/mermaid-check.ts";
 import ask from "./tools/ask.ts";
 import when from "./tools/when.ts";
 import attach from "./tools/attach.ts";
@@ -94,6 +95,10 @@ const byName = new Map<string, Tool>(TOOLS.map((t) => [t.name, t]));
 async function callTool(name: string, args, who: Who) {
   const t = byName.get(name);
   if (!t) return err(`Unknown tool ${name}`);
+  // A Mermaid diagram in it (ab_diagram's, a widget's, a ```mermaid block in its text) that Mermaid can't parse would
+  // show as an error, not a diagram: the agent hears why now, and sends it again fixed.
+  const unparsed = await mermaidRefusal(args);
+  if (unparsed) return err(`Not done: ${unparsed} Then call ${name} again.`);
   // Where its relative paths are: the folder the agent works in, on its machine.
   const disk = who.disk || localDisk;
   return t.run(args, { who, call: caller(who), driven: isDriven(who.proc), disk, where: who.cwd || disk.home });

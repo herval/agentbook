@@ -25,7 +25,12 @@ const DIST = path.join(ROOT, "dist", "plugin");
 export async function buildBundle({ out = path.join(ROOT, "plugin", "agentbook.mjs"), minify = false }: { out?: string; minify?: boolean } = {}): Promise<number> {
   const esbuild = await import("esbuild");
   const web = await buildWeb();
+  // Mermaid's parser for Node (plugin/lib/mermaid-engine.ts, which a worker runs), built on its own and carried
+  // gzipped: as large as all the rest, and only a diagram to check needs it (plugin/lib/mermaid-check.ts writes it
+  // out then).
+  const engine = await esbuild.build({ absWorkingDir: ROOT, entryPoints: [path.join(ROOT, "plugin", "lib", "mermaid-engine.ts")], bundle: true, platform: "node", format: "esm", target: "node22", minify: true, write: false, legalComments: "none", logLevel: "warning" });
   const define: Record<string, string> = {
+    AGENTBOOK_MERMAID: JSON.stringify(zlib.gzipSync(engine.outputFiles[0].contents, { level: 9 }).toString("base64")),
     AGENTBOOK_BUNDLE: "true",
     // Its text gzipped (a third of the size: Mermaid alone is 5.5 MB of code), as the server sends it anyway; fonts and
     // pictures, already compressed, as they are.

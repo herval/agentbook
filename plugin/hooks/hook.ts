@@ -4,7 +4,8 @@
 // Keeps each session's post current without Claude doing anything: registers it, mirrors the terminal
 // conversation into its comments, marks where turns start and end, asks on agentbook when a background
 // session needs permission, and hands Claude what the person did: at its next step (PostToolUse) when they sent
-// it now, and, when live delivery is off, at the end of each turn.
+// it now, and, when live delivery is off, at the end of each turn. And after it writes a Markdown file
+// (MermaidCheck), hands it Mermaid's error for a diagram there that Mermaid can't parse.
 //
 // A hook must never break the session: every failure exits 0 quietly.
 
@@ -17,6 +18,8 @@ import { markOff } from "../shared/off.ts";
 import { HOME } from "../shared/home.ts";
 import { keyRefs, runsVault, shellQuote, vaultShell } from "../shared/vault.ts";
 import type { OutboxEvent, Question } from "../shared/types.ts";
+import { mermaidError } from "../lib/mermaid-check.ts";
+import { MERMAID_TIPS, mermaidInFile, mermaidWhy } from "../shared/mermaid.ts";
 
 // What Claude Code hands a hook on stdin: the fields of the events handled here.
 interface HookInput {
@@ -28,6 +31,7 @@ interface HookInput {
   prompt?: string;
   tool_name?: string;
   tool_input?: { questions?: { question: string }[]; [field: string]: unknown };
+  tool_response?: { originalFile?: string | null; [field: string]: unknown };
   tool_use_id?: string;
   last_assistant_message?: string;
   error?: string;
@@ -163,8 +167,42 @@ async function vaultGate(input: HookInput) {
   }
 }
 
+// After Claude writes a file (Write, Edit): each Mermaid diagram it added or changed there, asked of Mermaid
+// (lib/mermaid-check.ts). One Mermaid can't parse shows on GitHub and on agentbook as an error, not a diagram, so
+// Claude hears Mermaid's error now, while it's still on it. A diagram the file had before, as it was, isn't its doing,
+// and isn't brought up. hooks.json starts this only for a Markdown or .mmd file, when what it hands the hook says
+// "mermaid".
+async function mermaidCheck(input: HookInput) {
+  const file = typeof input.tool_input?.file_path === "string" ? input.tool_input.file_path : "";
+  if (!file) return;
+  let now: string;
+  try {
+    now = fs.readFileSync(file, "utf8");
+  } catch {
+    now = typeof input.tool_input?.content === "string" ? input.tool_input.content : "";
+  }
+  const was = input.tool_response?.originalFile;
+  const before = new Set(typeof was === "string" ? mermaidInFile(file, was).map((d) => d.src) : []);
+  const bad: string[] = [];
+  for (const d of mermaidInFile(file, now)) {
+    if (before.has(d.src)) continue;
+    const error = await mermaidError(d.src);
+    if (error) bad.push(`- The diagram at line ${d.line}: ${mermaidWhy(error, d.offset)}.`);
+  }
+  if (!bad.length) return;
+  const rel = input.cwd ? path.relative(input.cwd, file) : "";
+  const shown = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel : file;
+  const one = bad.length === 1;
+  out({ decision: "block", reason: `agentbook: Mermaid can't parse ${one ? "a diagram" : `${bad.length} diagrams`} you just wrote in ${shown}, so GitHub and agentbook would show ${one ? "it" : "them"} as an error, not a diagram. Fix ${one ? "it" : "them"} now:\n${bad.join("\n")}\n${MERMAID_TIPS}` });
+}
+
 async function main() {
   const input = await readInput();
+  // Any session's, a subagent's too: it isn't about the thread. Not grok's, whose tools aren't these.
+  if (event === "MermaidCheck") {
+    if (process.env.GROK_HOOK_EVENT || offSwitch()) return;
+    return void (await mermaidCheck(input));
+  }
   if (event === "PreToolUse") {
     if (headless() || process.env.GROK_HOOK_EVENT || offSwitch()) return;
     return void (await vaultGate(input));
