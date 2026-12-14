@@ -1,6 +1,6 @@
 # Vault
 
-Proposed 2026-12-10; steps 1 and 2 built the same day (As built, at the end). Builds on how connectors keep their keys (server/secrets.ts, server/hub-connectors.ts), on the
+Proposed 2026-12-10; steps 1 and 2 built the same day, and step 3's sync between hubs 2026-12-14 (As built, at the end). Builds on how connectors keep their keys (server/secrets.ts, server/hub-connectors.ts), on the
 GitHub sign-in that git and gh get on a cloud machine (plugin/cli/git-credential.ts), and on design/hubs-and-spokes.md.
 
 ## The problem
@@ -154,7 +154,7 @@ The same as connector keys, so nothing new about the trust model:
   (server/secrets.ts, `what` = `vault:<id>`), so a copy of the data folder or a backup has only sealed values. A
   server with no secret key keeps no vault, and Settings › Vault says so, as Connectors does.
 - **To every hub**, over iroh, each hub sealing the values with its own secret key as it takes them; never to a spoke
-  (server/hub-connectors.ts does this for connectors, and vault entries ride along with them). A change on any hub
+  (server/hub-vault.ts, connectors' hub-connectors.ts's twin on a path of its own). A change on any hub
   reaches the others, the later one winning; one removed on a hub goes from the others.
 - **To a spoke, one key at a time**, only when one of its threads asks for a key ticked for that spoke: its
   agentbook-cli asks a hub, as a spoke with no page of its own asks one for its tasks and pages today, and holds it
@@ -218,8 +218,8 @@ In three steps, each one useful by itself:
 2. **Claude Code variables and `ab_ask` kind `secret`.** The PreToolUse hook on Bash (rewriting into the keys and the
    mask) and on Read (refusing a file that holds a key), and the secret card on Needs you (web) with its answer going
    to the vault, never to the question.
-3. **Spokes, rules and Ask first.** Per-key agents, workspaces and spokes; vault entries going to every hub with
-   connectors (hub-connectors.ts); a spoke asking its hub; Ask first with its card and passkey signature; Expires.
+3. **Spokes, rules and Ask first.** Per-key agents, workspaces and spokes; vault entries going to every hub (built
+   2026-12-14, on a path of its own: hub-vault.ts); a spoke asking its hub; Ask first with its card and passkey signature; Expires.
 
 Tests: a value sealed and opened, and not opened with another key or as another row; a thread outside a key's rules
 refused; a spoke refused a key not ticked for it, and given one that is; another seat's process refused for want of
@@ -298,3 +298,37 @@ Step 2, the same day, with one change from the proposal:
   refused on a file holding a handed-out key and not on another, and the secret ask: a name there already, the card,
   the plain answer refused, the value saved with its note and nowhere in the thread, the agent's command getting it,
   and Replace it. The rewrite as Claude Code itself runs it, in a live Full access session, isn't tested.
+
+### Your Vault on every hub, 2026-12-14
+
+Step 3's sync, on its own (spokes, rules, Ask first and Expires are still to come). It was found missing when a key
+saved from an agent's `ab_ask` card, answered on one hub's page, wasn't there for that agent on another hub, which
+asks its own page.
+
+- **Its own path, not in connectors' payload.** `server/hub-vault.ts` is `hub-connectors.ts`'s twin on
+  `/api/cli/mesh/vault`: the same peers (your hubs' pages linked over iroh), the same checks on the way in (a linked
+  page of this page's person's, on a machine the signed list calls a hub, and this one a hub too), the same resend on a
+  page's hello. Separate so an older hub, whose connectors route would drop an unknown field, says 404 and gets the
+  keys again once it's updated, and so the hash of what was last sent (no value kept in memory) covers keys alone.
+- **What goes** (`vault.share`): this page's person's keys with their values opened, note, created, updated (the
+  value set), `changed` (value or note) and `made` (the hub whose page set the value), and `gone`: names removed in the
+  last 30 days, with when. Only `ACCOUNT.person`'s, as with connectors: other people's Vaults on a hub stay there.
+- **What's kept** (`vault.takeShared`), name by name: a copy whose `changed` is later than this one's replaces it,
+  sealed with this hub's key under this row's id; a removal later than this copy's `changed` removes it and is kept
+  (`vault_gone`), so a hub that was off doesn't bring it back; a copy changed after the removal stays and goes back
+  (saved again wins). A change here is stamped after the one it replaces (`after`), so a clock a little behind still
+  wins with a later edit. A key taken is told on (`onChange`), so a third hub hears of it through either.
+- **Schema v4**: `vault.changed`, `vault.made`, and `vault_gone (owner, name, at)`; a key from before is as changed
+  when its value was set, made here. A note edit doesn't touch `updated`, which the page shows as Set.
+- **Made a spoke**: `dropOthers` drops what other hubs sent (`dropShared`: `made` is another machine), and keeps a key
+  whose value was set on its own page. A spoke's page is sent nothing and refuses what's sent.
+- **The machines told**: after taking a key, the page nudges this person's machines, as its own Vault routes do, so
+  agentbook-cli drops what it held and the next `vault run` has the new value.
+- **Tests.** `test/vault-hubs.ts`: two Vaults in one process, each with its own database and secret key: a key
+  across, sealed with the receiver's key and nowhere in plain; a note back without touching the value; the same name on
+  both while apart (later wins); an old copy late; removal, and a change after removal winning; bad input; a spoke
+  dropping only others' keys; a Vault from v3 migrated; the sender's hub-only, send-once, resend-on-hello and
+  resend-after-404. `test/hubs.ts`: three real machines: a key saved on alpha's page in beta's and gamma's Vaults, a
+  command on beta getting it; replaced on alpha, beta's agentbook-cli, which held the old value, handing out the new;
+  its note changed on beta reaching alpha with the value as it was; removed on gamma, gone from the others; and gamma
+  dropping what the hubs sent once it's a spoke, and getting no key saved after.

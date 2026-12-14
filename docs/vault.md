@@ -8,7 +8,7 @@
 
 ## How agents use them
 
-Every agent of yours on your hubs may use every key: not a spoke, nor a cloud machine, and nobody else's agents. A thread's brief names the keys, and `ab_vault` lists them with their notes. The agent uses one through its shell:
+Every agent of yours on your hubs may use every key: not a spoke, nor a cloud machine, and nobody else's agents. A key you save on one hub's page is on all of them within a few seconds of their being linked, and so is a note changed, a key replaced or removed; if the same name changes on two hubs while they can't reach each other, the later change wins on both. Each hub keeps the values sealed with its own secret key, and they travel between your machines over the encrypted link they already share, never to a spoke. A thread's brief names the keys, and `ab_vault` lists them with their notes. The agent uses one through its shell:
 
 ```sh
 ~/.agentbook/bin/agentbook-cli vault run OPENAI_API_KEY -- python eval.py

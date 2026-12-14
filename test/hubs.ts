@@ -281,6 +281,32 @@ try {
   const allHubs = await hubsOf(A);
   check(allHubs?.signed && allHubs.machines.every((m: Json) => m.hub), `alpha's Machines has all three as hubs, signed (${JSON.stringify(allHubs?.machines?.map((m: Json) => m.hub))})`);
 
+  // ---------- your Vault on every hub (server/hub-vault.ts) ----------
+  // A key saved on one hub's page is in the others' Vaults, its value with it: a command on beta gets it from beta's
+  // own. Replaced on beta, and removed on gamma, each reaches the rest. One gamma took from the others goes once it's
+  // a spoke, and one saved after never reaches it. No value is printed: a command says whether it got the one expected.
+  const keyOn = async (base: string, name: string): Promise<Json | null> => ((await get(base, "/api/vault")).keys || []).find((k: Json) => k.name === name) || null;
+  const [V1, V2, V3] = ["Mq4Wz8Lr2Tn6Vb1Xc5Hd", "Pj7Ks3Fy9Gd2Nw5Rt8Qa", "Ub6Xe1Hm4Zc9Lq2Vs7Do"];
+  const gets = (e: NodeJS.ProcessEnv, name: string, value: string) => {
+    const r = spawnSync(process.execPath, [path.join(ROOT, "cli", "main.mjs"), "vault", "run", name, "--", "sh", "-c", `[ "$${name}" = "${value}" ] && echo same || echo other`], { env: e, encoding: "utf8", timeout: 30e3 });
+    return ((r.stdout || "") + (r.stderr || "")).trim();
+  };
+  check((await post(A, "/api/vault", { name: "HUB_TOKEN", value: V1, note: "Saved on alpha" })).status === 200, "oscar saves a key on alpha's page");
+  check(await until(async () => (await keyOn(B, "HUB_TOKEN"))?.note === "Saved on alpha" && (await keyOn(C, "HUB_TOKEN"))?.hint === "••••c5Hd", 20e3), "it's in beta's and gamma's Vaults too, with its note");
+  check(gets(env.beta, "HUB_TOKEN", V1) === "same", `a command on beta gets it, from beta's own Vault (${gets(env.beta, "HUB_TOKEN", V1)})`);
+  // Beta's agentbook-cli holds the value it handed out for a while; one replaced on another hub's page reaches it too.
+  const keyA = await keyOn(A, "HUB_TOKEN");
+  check((await post(A, `/api/vault/${keyA?.id}/replace`, { value: V2 })).status === 200, "oscar replaces it on alpha's page");
+  check(await until(async () => (await keyOn(B, "HUB_TOKEN"))?.hint === "••••t8Qa" && (await keyOn(C, "HUB_TOKEN"))?.hint === "••••t8Qa", 20e3), "and beta's and gamma's have the new one");
+  check(await until(() => gets(env.beta, "HUB_TOKEN", V2) === "same", 10e3), "which a command on beta gets, not the one it had before");
+  const keyB = await keyOn(B, "HUB_TOKEN");
+  check((await post(B, `/api/vault/${keyB?.id}/note`, { note: "Noted on beta" })).status === 200, "oscar changes its note on beta's page");
+  check(await until(async () => (await keyOn(A, "HUB_TOKEN"))?.note === "Noted on beta", 20e3) && gets(env.alpha, "HUB_TOKEN", V2) === "same", "alpha has the note, and the value as it was");
+  const keyC = await keyOn(C, "HUB_TOKEN");
+  check((await post(C, `/api/vault/${keyC?.id}/remove`, {})).status === 200, "oscar removes it on gamma's page");
+  check(await until(async () => !(await keyOn(A, "HUB_TOKEN")) && !(await keyOn(B, "HUB_TOKEN")), 20e3), "and it's gone from alpha's and beta's too");
+  check((await post(A, "/api/vault", { name: "KEPT_TOKEN", value: V3 })).status === 200 && (await until(() => keyOn(C, "KEPT_TOKEN"), 20e3)), "another saved on alpha's page reaches gamma's");
+
   // ---------- gamma made a spoke, on alpha's page ----------
   const want = { hubs: [id.alpha, id.beta] };
   const ask = await post(A, "/api/mesh/hubs", want);
@@ -292,6 +318,9 @@ try {
   check(await until(() => kept(B, "beta"), 20e3), "beta's gate takes it from alpha's page");
   check(await until(() => kept(C, "gamma"), 20e3), "and so does gamma's, the spoke");
   check(await until(() => !!(/dropped 2 other machines' threads/.test(logOf("gamma"))), 20e3), "gamma's page drops the other two machines' threads");
+  check(/vault: dropped 1 key your hubs sent/.test(logOf("gamma")), "and the Vault key the hubs sent it");
+  check((await post(A, "/api/vault", { name: "AFTER_TOKEN", value: V1 })).status === 200 && (await until(() => keyOn(B, "AFTER_TOKEN"), 20e3)), "a key saved on alpha's page now reaches beta's");
+  check(!/AFTER_TOKEN/.test(logOf("gamma")), "but not gamma's, a spoke");
   check(!(await threadOn(C, "alpha-1")) && !(await threadOn(C, "beta-1")) && !!(await threadOn(C, "gamma-1")), "so its feed has only gamma's own");
   check((await get(C, "/api/sessions/alpha-1")).status === 404, "and alpha's thread doesn't open there");
   check(!(await pageOn(C, plans.id)), "and it drops alpha's page too: every record of another machine's goes");

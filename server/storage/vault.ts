@@ -1,8 +1,11 @@
 // Each person's Vault (server/vault.ts): their named keys, each value sealed on its own (secrets.ts), and the log of
 // every time one was handed to a command. storage.use(VaultTables).
 //
-// vault: { id, owner, name, note, value (sealed), hint, created, updated }, one name per person.
+// vault: { id, owner, name, note, value (sealed), hint, created, updated (its value set), changed (its value or note,
+//   which your other hubs go by), made (the machine whose page set it last, when that's another hub's: "" for here) },
+//   one name per person.
 // vault_log: one row per handout, kept 90 days: { key (its id), owner, at, data (who, where and what, as JSON) }.
+// vault_gone: a key removed, by its name, and when, kept 30 days: your other hubs remove theirs as they hear it.
 
 import type { DatabaseSync } from "../../plugin/shared/storage/sqlite.ts";
 
@@ -16,6 +19,8 @@ export type VaultRow = {
   hint: string;
   created: string;
   updated: string;
+  changed: string;
+  made: string;
 };
 export type VaultLogRow = {
   key: string;
@@ -29,6 +34,10 @@ export class VaultTables {
     "create table vault (id text primary key, owner text not null, name text not null, note text not null default '', value text not null, hint text not null default '', created text not null, updated text not null, unique (owner, name))",
     "create table vault_log (n integer primary key autoincrement, key text not null, owner text not null, at text not null, data text not null)",
     "create index vault_log_key on vault_log (key, at)",
+    `alter table vault add column changed text not null default '';
+     alter table vault add column made text not null default '';
+     update vault set changed = updated;
+     create table vault_gone (owner text not null, name text not null, at text not null, primary key (owner, name));`,
   ];
 
   #db: DatabaseSync;
@@ -53,15 +62,31 @@ export class VaultTables {
   }
   // A key kept as given (its value sealed already): a new one, or one already here written over.
   put(r: VaultRow): void {
-    this.#db.prepare("insert into vault (id, owner, name, note, value, hint, created, updated) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (id) do update set name = excluded.name, note = excluded.note, value = excluded.value, hint = excluded.hint, updated = excluded.updated").run(r.id, r.owner, r.name, r.note, r.value, r.hint, r.created, r.updated);
+    this.#db
+      .prepare("insert into vault (id, owner, name, note, value, hint, created, updated, changed, made) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (id) do update set name = excluded.name, note = excluded.note, value = excluded.value, hint = excluded.hint, updated = excluded.updated, changed = excluded.changed, made = excluded.made")
+      .run(r.id, r.owner, r.name, r.note, r.value, r.hint, r.created, r.updated, r.changed || r.updated, r.made || "");
+    this.#db.prepare("delete from vault_gone where owner = ? and name = ?").run(r.owner, r.name);
   }
   remove(owner: string, id: string): void {
     this.#db.prepare("delete from vault where owner = ? and id = ?").run(owner, id);
   }
-  // Everything of a person's: their keys and their log (their account deleted).
+  // Everything of a person's: their keys, their log and what they removed (their account deleted).
   forget(owner: string): void {
     this.#db.prepare("delete from vault where owner = ?").run(owner);
     this.#db.prepare("delete from vault_log where owner = ?").run(owner);
+    this.#db.prepare("delete from vault_gone where owner = ?").run(owner);
+  }
+
+  // The keys a person removed, by name: name -> when.
+  gone(owner: string): Record<string, string> {
+    const rows = this.#db.prepare("select name, at from vault_gone where owner = ?").all(owner) as { name: string; at: string }[];
+    return Object.fromEntries(rows.map((r) => [r.name, r.at]));
+  }
+  setGone(owner: string, name: string, at: string): void {
+    this.#db.prepare("insert into vault_gone (owner, name, at) values (?, ?, ?) on conflict (owner, name) do update set at = excluded.at").run(owner, name, at);
+  }
+  pruneGone(before: string): void {
+    this.#db.prepare("delete from vault_gone where at < ?").run(before);
   }
 
   // A key handed out: what the log keeps of it.

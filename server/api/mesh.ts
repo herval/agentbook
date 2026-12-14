@@ -10,9 +10,10 @@ import { ownMachine, sayHubs, sayOwnMachine, sayPrimary, upgrade } from "../core
 import { purgeRecords } from "../purge.ts";
 import { createRecords, RECORDS_PATH } from "../records.ts";
 import { CONNECTORS_PATH, createHubConnectors } from "../hub-connectors.ts";
+import { VAULT_PATH, createHubVault } from "../hub-vault.ts";
 import { createDoorCopy, DOOR_CHECK_PATH, DOOR_COPY_PATH, HANDOVER_PATH } from "../door-copy.ts";
 import { createPrimary, PRIMARY_PATH, type PrimaryView } from "../primary.ts";
-import { connectors, dashboards, search, secrets } from "../core/services.ts";
+import { connectors, dashboards, search, secrets, vault } from "../core/services.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import { byName, deviceFor, ownerOf, viewerName } from "../core/refs.ts";
@@ -260,9 +261,10 @@ function dropOthers(): number {
   const self = ownMachine();
   const records = purgeRecords({ store, keep: (m) => m === null || m === self, posts });
   const shared = connectors.dropShared(self);
+  const keys = ACCOUNT?.person && vault.ready ? vault.dropShared(ACCOUNT.person, self) : 0;
   search.rebuildServerScope();
   dashboards.tidyAll(store.state.pages);
-  const what = [gone.length && `${gone.length} other machine${gone.length === 1 ? "" : "s"}' threads`, bytes && `${bytes} file${bytes === 1 ? "" : "s"} only they sent`, shared && `${shared} connector${shared === 1 ? "" : "s"} your hubs sent`, ...Object.entries(records).filter(([, n]) => n).map(([k, n]) => `${n} of their ${k}`)].filter(Boolean);
+  const what = [gone.length && `${gone.length} other machine${gone.length === 1 ? "" : "s"}' threads`, bytes && `${bytes} file${bytes === 1 ? "" : "s"} only they sent`, shared && `${shared} connector${shared === 1 ? "" : "s"} your hubs sent`, keys && `${keys} Vault key${keys === 1 ? "" : "s"} your hubs sent`, ...Object.entries(records).filter(([, n]) => n).map(([k, n]) => `${n} of their ${k}`)].filter(Boolean);
   if (what.length) log(`mesh: this page's machine is a spoke now, so it dropped ${what.join(", ")}`);
   pushLive();
   return gone.length;
@@ -343,6 +345,39 @@ route("POST", CONNECTORS_PATH, async (req, res) => {
   if (!isHub(row.machine)) return fail(res, 403, "Only one of your hubs sends connectors: a spoke's are its own.");
   const r = connectors.takeShared(await readBody(req).catch(() => null), row.name);
   "error" in r ? fail(res, r.status, r.error) : ok(res, r);
+});
+
+// ---------- your Vault, hub to hub (server/hub-vault.ts) ----------
+// Once you've signed which machines are hubs, and only between them, as connectors go: this page's person's keys.
+const vaultShare = () => {
+  const m = ownMachine();
+  return m && isHub(m) && ACCOUNT?.person && vault.ready ? vault.share(ACCOUNT.person, m) : null;
+};
+const hubVault = createHubVault({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub, share: vaultShare, log });
+// Once the modules are all loaded, as connectors' are (vault is made in core/services.ts, which loads this one).
+setImmediate(() => vault.onChange(() => hubVault.soon()));
+setTimeout(() => hubVault.soon(0), 5000).unref();
+meshChanged.on("changed", () => hubVault.soon());
+meshChanged.on("hello", (name: string) => {
+  hubVault.forget(name);
+  hubVault.soon();
+});
+// Another hub of yours sends this one your keys: each kept here sealed with this page's secret key, and its
+// machines told, so agentbook-cli drops what it held and the next command has the new one.
+route("POST", VAULT_PATH, async (req, res) => {
+  const D = deviceOf(req, res);
+  if (!D) return;
+  const row = mesh.get(D.name);
+  if (!row?.machine || !row.site) return fail(res, 403, "Only another page of yours linked to this one sends it keys.");
+  if (!ACCOUNT?.person || ownerOf(D)?.id !== ACCOUNT.person) return fail(res, 403, "That machine isn't this page's person's.");
+  if (!isHub(row.machine)) return fail(res, 403, "Only one of your hubs sends keys: a spoke's page keeps none.");
+  const self = ownMachine();
+  if (!self || !isHub(self)) return fail(res, 409, "This page's machine isn't one of your hubs: keys go to hubs only.");
+  if (!vault.ready) return fail(res, 503, vault.problem || "This page keeps no vault: it has no secret key.");
+  const body = await readBody(req).catch(() => null);
+  const took = vault.takeShared(ACCOUNT.person, body, { from: row.name, machine: row.machine });
+  if (took.length) for (const M of relay.devices.values()) if (ownerOf(M)?.id === ACCOUNT.person) relay.nudge(M);
+  ok(res, { took: took.length });
 });
 
 // ---------- your door, from its home to every hub (server/door-copy.ts) ----------
