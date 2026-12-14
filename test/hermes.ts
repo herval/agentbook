@@ -30,14 +30,15 @@ const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT)
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_HERMES"]) delete env[k];
 
 // Hermes's database: the tables and columns agentbook reads.
-const db = new DatabaseSync(path.join(HERMES_HOME, "state.db"));
-db.exec(`PRAGMA journal_mode = WAL;
+const SCHEMA = `PRAGMA journal_mode = WAL;
   CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, created_source TEXT, title TEXT, title_source TEXT, parent_session_id TEXT, end_reason TEXT,
     started_at REAL, ended_at REAL, last_activity_at REAL, last_activity_description TEXT, cwd TEXT, git_branch TEXT, model TEXT, model_config TEXT,
     message_count INTEGER DEFAULT 0, tool_call_count INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, archived INTEGER DEFAULT 0, pinned INTEGER DEFAULT 0);
   CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT,
     timestamp REAL, finish_reason TEXT, reasoning TEXT, active INTEGER DEFAULT 1, display_kind TEXT, message_uid TEXT);
-  CREATE TABLE session_turn_leases (conversation_id TEXT, holder TEXT, expires_at REAL);`);
+  CREATE TABLE session_turn_leases (conversation_id TEXT, holder TEXT, expires_at REAL);`;
+const db = new DatabaseSync(path.join(HERMES_HOME, "state.db"));
+db.exec(SCHEMA);
 const t0 = Date.now() / 1000;
 // A session as Hermes keeps one, started `ago` seconds back.
 const session = (id: string, source: string, title: string, ago: number, extra: { cwd?: string; parent?: string; end?: string; hidden?: number } = {}) => db.prepare("INSERT INTO sessions (id, source, title, started_at, last_activity_at, cwd, parent_session_id, end_reason, hidden) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, source, title, t0 - ago, t0 - ago + 60, extra.cwd ?? project, extra.parent ?? null, extra.end ?? null, extra.hidden ?? 0);
@@ -68,6 +69,21 @@ msg(LONG, "assistant", "Started on it.");
 session("20261006_063000_p1c", "tui", "Long refactor", 4000, { parent: LONG });
 msg("20261006_063000_p1c", "user", "keep going");
 msg("20261006_063000_p1c", "assistant", "Refactored 12 files.");
+
+// A profile of Hermes's ("work"), with a conversation of its own; a folder under profiles/ that isn't one (nothing marks
+// it as one); and one deleted, whose tombstone stays in profiles/.deleted.
+const PROFILES = path.join(HERMES_HOME, "profiles");
+const WORK = path.join(PROFILES, "work");
+for (const d of [WORK, path.join(PROFILES, "cache"), path.join(PROFILES, "old"), path.join(PROFILES, ".deleted")]) fs.mkdirSync(d, { recursive: true });
+fs.writeFileSync(path.join(WORK, "config.yaml"), "model:\n  provider: anthropic\n");
+fs.writeFileSync(path.join(PROFILES, "old", "config.yaml"), "");
+fs.writeFileSync(path.join(PROFILES, ".deleted", "old"), "deleted\n");
+const workDb = new DatabaseSync(path.join(WORK, "state.db"));
+workDb.exec(SCHEMA);
+const WK = "20261006_095000_wk";
+workDb.prepare("INSERT INTO sessions (id, source, title, started_at, last_activity_at, cwd) VALUES (?, 'cli', 'Draft the launch post', ?, ?, ?)").run(WK, t0 - 900, t0 - 900, project);
+workDb.prepare("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, 'user', 'Draft the launch post', ?)").run(WK, t0 - 900);
+workDb.close();
 
 // What the fake Hermes logged of each call: a command it ran (`cmd`), or an ACP request it was sent (`method`).
 type Call = { cmd: string; method?: string; params?: { sessionId?: string; cwd?: string; mcpServers?: McpServer[] }; args?: string[]; cwd?: string; text?: string; sessionId?: string; outcome?: { outcome?: string; optionId?: string }; result?: ToolResult | null };
@@ -132,9 +148,34 @@ try {
   const tg = first.sessions.find((x) => x.id === TG);
   check(tg && /Telegram/.test(tg.rt?.blocked || "") && (await post(`/api/sessions/${TG}/messages`, { text: "and eggs" })).status === 409, "a Telegram conversation shows, and takes replies on Telegram");
 
+  // ---------- its profiles ----------
+  const workAgent = "hermes-profile-work";
+  const profiled = await until(async () => {
+    const s = await state();
+    return s.sessions?.some((x) => x.id === WK) && s;
+  });
+  const work = profiled?.agents.find((a) => a.id === workAgent);
+  check(work?.kind === "hermes" && work.name === "Hermes work" && !profiled.agents.some((a) => /old|cache/.test(a.id)), "each profile Hermes has is an agent of its own, not a folder that isn't one or one it deleted");
+  check(profiled?.sessions.find((x) => x.id === WK)?.agent === workAgent && !profiled.sessions.some((x) => x.agent === workAgent && x.id !== WK), "with its own conversations");
+  const atWork = await post("/api/launch", { prompt: "Plan the week", agent: workAgent, root: project });
+  const workThread = await until(async () => (await state()).sessions.find((x) => x.launch === atWork.lid)?.id, 15000);
+  const inWork = workThread && new DatabaseSync(path.join(WORK, "state.db"), { readOnly: true }).prepare("SELECT id FROM sessions WHERE id = ?").get(workThread);
+  check(atWork.status === 200 && (await state()).sessions.find((x) => x.id === workThread)?.agent === workAgent && inWork && !db.prepare("SELECT id FROM sessions WHERE id = ?").get(workThread), "posting on its wall starts a session in that profile");
+  fs.mkdirSync(path.join(PROFILES, "notes"));
+  fs.writeFileSync(path.join(PROFILES, "notes", "SOUL.md"), "You keep notes.\n");
+  const notes = await until(async () => (await state()).agents.find((a) => a.id === "hermes-profile-notes" && !a.gone));
+  check(notes?.name === "Hermes notes", "one made while agentbook runs shows up, before it has a conversation");
+  fs.writeFileSync(path.join(PROFILES, ".deleted", "notes"), "deleted\n");
+  const gone = await until(async () => {
+    const a = (await state()).agents.find((x) => x.id === "hermes-profile-notes");
+    return (!a || a.gone) && true;
+  });
+  check(gone && !(await state()).agents.find((x) => x.id === workAgent)?.gone, "and one deleted leaves the list, the others staying");
+
   // ---------- starting one ----------
+  const launchAt = calls().length;
   const launched = await post("/api/launch", { prompt: "Add a README", agent: "hermes", root: project });
-  const made = await until(() => calls().find((c) => c.method === "session/new"));
+  const made = await until(() => calls().slice(launchAt).find((c) => c.method === "session/new"));
   check(launched.status === 200 && made?.params.cwd === project, "posting on Hermes's wall starts an ACP session in the folder picked");
   const sid = await until(async () => (await state()).sessions.find((x) => x.agent === "hermes" && x.launch === launched.lid)?.id);
   const reply = await until(async () => (await detail(sid)).messages?.find((m) => m.from === "agent" && m.text === "Done: Add a README"));
@@ -241,6 +282,8 @@ try {
   await sleep(1500);
   const after = await detail(sid);
   check(after.messages?.length === before, `a restart doesn't post its messages again (${before} → ${after.messages?.length})`);
+  const afterAgents = (await state()).agents.filter((a) => a.kind === "hermes");
+  check(afterAgents.filter((a) => a.id === workAgent && !a.gone).length === 1 && afterAgents.filter((a) => a.name === "Hermes work").length === 1, "a restart keeps a profile's agent, once");
   const loads = () => calls().filter((c) => c.method === "session/load").length;
   const loadsBefore = loads();
   const keptCommands = await get(`/api/sessions/${sid}/commands`);

@@ -343,6 +343,45 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   for (const a of Object.values(state.agents)) if (AGENT_CONFIGS[a.kind] && a.config_dir && !isDefaultAgentConfig(a.kind as RuntimeId, a.config_dir)) {
     runtimes.push(customRuntime({ id: a.id, name: a.name, kind: a.kind as RuntimeId, configDir: a.config_dir }));
   }
+  // The agents a runtime's app keeps in folders of their own (Hermes's profiles: runtime.ts's foundAgents). One not
+  // here yet runs as one added with its folder does; one gone from there leaves the lists, its threads kept; one back
+  // comes back. After the runtime's turn, as it's told while runtimes are being connected.
+  function foundAgents(kind: RuntimeId, root: string, found: { key: string; name: string; dir: string }[]) {
+    queueMicrotask(() => {
+      const canon = (d: string) => {
+        try { return canonicalAgentDirectory(d); } catch { return path.resolve(d); }
+      };
+      const mine = Object.values(state.agents).filter((a) => a.kind === kind && a.config_dir);
+      const there = new Set<string>();
+      let changed = false;
+      for (const f of found) {
+        const dir = canon(f.dir);
+        there.add(dir);
+        const known = mine.find((a) => canon(a.config_dir) === dir);
+        if (known) {
+          if (known.gone) changed = !!commit({ t: "agent.gone", agent: known.id, gone: false }) || changed;
+          continue;
+        }
+        const id = `${kind}-profile-${f.key}`;
+        if (state.agents[id]) continue;
+        commit({ t: "agent.hello", agent: id, agent_name: f.name, kind, config_dir: dir });
+        threads.add(customRuntime({ id, name: f.name, kind, configDir: dir }));
+        changed = true;
+      }
+      const under = canon(root);
+      for (const a of mine) {
+        const dir = canon(a.config_dir);
+        if (a.gone || path.dirname(dir) !== under || there.has(dir)) continue;
+        log(`${a.name} is gone from ${root}`);
+        commit({ t: "agent.gone", agent: a.id, gone: true });
+        changed = true;
+      }
+      if (changed) {
+        pageChanged();
+        uplink?.push();
+      }
+    });
+  }
   const acpStore = createAcpStore({
     state,
     commit,
@@ -402,6 +441,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         // Bytes kept on the server (an agent's picture): their sha256, or null while it can't be reached.
         blobPut: (buf, type) => blobPut(buf, type),
         hosted: () => hosted(),
+        foundAgents,
         log,
       } satisfies Omit<RuntimeContext, "emit" | "echo" | "echoed" | "deliver">,
     },

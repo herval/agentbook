@@ -19,6 +19,8 @@
 //   agentbook puts it on the thread as what the command printed.
 // - Hermes 1.0 keeps a session an ACP client started as source "local", created_source "acp" (earlier ones as "acp"):
 //   both are ACP threads, so writing on one loads it over ACP again after agentbook restarts.
+// - Each of Hermes's profiles (profile.ts) is an agent of its own: the Hermes whose root they're in tells agentbook-cli
+//   of them (foundAgents), which runs each as a Hermes added with that folder is run, this same runtime over it.
 
 import { agentDirectory, currentAgentConfig } from "../../agent-context.ts";
 import { spawn } from "node:child_process";
@@ -40,7 +42,7 @@ import type { Worker } from "../../workers.ts";
 import type { PastSession, Runtime, RuntimeContext, SlashCommand, SlashCommands } from "../runtime.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
 import { agentDataHome } from "../../agent-context.ts";
-import { hermesProfileArgs } from "./profile.ts";
+import { hermesHomeLive, hermesProfileArgs, hermesProfiles } from "./profile.ts";
 
 const HOME_DIR = () => agentDirectory("hermes");
 const DAYS = Number(process.env.AGENTBOOK_HERMES_DAYS || 14);
@@ -483,9 +485,19 @@ export function createHermes(): Runtime {
     connect(c) {
       ctx = c;
       if (!enabled) return;
-      const hasHermes = () => fs.existsSync(path.join(HOME_DIR(), "state.db"));
+      // A profile's database stays a while after `hermes profile delete`, which leaves it gone.
+      const hasHermes = () => fs.existsSync(path.join(HOME_DIR(), "state.db")) && hermesHomeLive(HOME_DIR());
+      let found = null; // the profiles it last told of
       poll(
         () => {
+          // Hermes's profiles, each an agent of its own, told of by the Hermes they're in (not by one of them).
+          if (!config) {
+            const list = hermesProfiles(HOME_DIR());
+            if (JSON.stringify(list) !== found) {
+              found = JSON.stringify(list);
+              ctx.foundAgents?.("hermes", path.join(HOME_DIR(), "profiles"), list);
+            }
+          }
           if (!hasHermes()) return;
           ctx.emit({ e: "agent", agent: AGENT, name: NAME, kind: "hermes" });
           sync();
