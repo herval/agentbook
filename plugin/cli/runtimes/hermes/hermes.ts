@@ -39,14 +39,14 @@ import { shown as shownWorkers, stateOf } from "../../workers.ts";
 import type { Worker } from "../../workers.ts";
 import type { PastSession, Runtime, RuntimeContext, SlashCommand, SlashCommands } from "../runtime.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
+import { agentDataHome } from "../../agent-context.ts";
+import { hermesProfileArgs } from "./profile.ts";
 
 const HOME_DIR = () => agentDirectory("hermes");
 const DAYS = Number(process.env.AGENTBOOK_HERMES_DAYS || 14);
 const HIDDEN_SOURCES = new Set(["subagent", "tool", "cron", "oneshot", "kanban", "batch"]);
 const CHANNELS = new Set(["telegram", "discord", "slack", "whatsapp", "signal", "matrix", "email", "sms", "api_server", "homeassistant"]);
 const sourceOf = (row) => (row.source === "local" && row.created_source === "acp" ? "acp" : row.source);
-// Its slash commands as Hermes last listed them, for a thread whose session isn't open over ACP yet.
-const COMMANDS_FILE = () => path.join(CLI_HOME, "hermes-commands.json");
 // Those agentbook won't send, and why: it sends commands only between turns, and Hermes queues what you write mid-turn.
 const NOT_HERE: Record<string, string> = {
   steer: "steers a turn as it runs, and agentbook sends commands only between turns",
@@ -122,6 +122,9 @@ export function createHermes(): Runtime {
   const commandsHeard = new Set<() => void>(); // what waits for Hermes to list them
   const said = new Map<string, { text: string }>(); // session id -> what Hermes said over ACP to a command running in it
   const loading = new Map<string, Promise<unknown>>(); // session id -> its session/load
+  // Its slash commands as this Hermes (this profile: skills differ) last listed them, for a thread whose session isn't
+  // open over ACP yet.
+  const commandsFile = path.join(agentDataHome(CLI_HOME), "hermes-commands.json");
 
   /* ---------- the database ---------- */
 
@@ -324,7 +327,7 @@ export function createHermes(): Runtime {
     name: NAME,
     prefix: "hm",
     command: bin,
-    args: ["acp"],
+    args: () => ["acp", ...hermesProfileArgs()],
     env: () => ({ ...runtimeProviders.env("hermes"), HERMES_ACP_SKIP_CONFIGURED_MCP: "1" }),
     missing: "Hermes isn't installed here.",
     onPermission: (p, key) => {
@@ -352,9 +355,9 @@ export function createHermes(): Runtime {
     if (JSON.stringify(next) === JSON.stringify(commands)) return;
     commands = next;
     try {
-      fs.mkdirSync(path.dirname(COMMANDS_FILE()), { recursive: true });
-      fs.writeFileSync(`${COMMANDS_FILE()}.tmp`, JSON.stringify(commands));
-      fs.renameSync(`${COMMANDS_FILE()}.tmp`, COMMANDS_FILE());
+      fs.mkdirSync(path.dirname(commandsFile), { recursive: true });
+      fs.writeFileSync(`${commandsFile}.tmp`, JSON.stringify(commands));
+      fs.renameSync(`${commandsFile}.tmp`, commandsFile);
     } catch (e) {
       log(`hermes: couldn't keep its commands: ${e.message}`);
     }
@@ -362,7 +365,7 @@ export function createHermes(): Runtime {
   function knownCommands(): SlashCommands | null {
     if (commands) return commands;
     try {
-      const saved = JSON.parse(fs.readFileSync(COMMANDS_FILE(), "utf8"));
+      const saved = JSON.parse(fs.readFileSync(commandsFile, "utf8"));
       if (Array.isArray(saved?.list) && Array.isArray(saved?.off)) commands = saved;
     } catch {}
     return commands;
@@ -423,7 +426,7 @@ export function createHermes(): Runtime {
   // A terminal session continues with `hermes chat --resume`, without approvals (Hermes denies them).
   function chatResume(id, sessionId, text) {
     return new Promise<void>((resolve, reject) => {
-      const child = spawn(bin(), ["chat", "--resume", sessionId, "--query-file", "-", "-Q", "--format", "stream-json", "--source", "cli"], { env: runtimeProviders.env("hermes"), cwd: post(id)?.cwd && fs.existsSync(post(id).cwd) ? post(id).cwd : os.homedir(), stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(bin(), ["chat", "--resume", sessionId, "--query-file", "-", "-Q", "--format", "stream-json", "--source", "cli", ...hermesProfileArgs()], { env: runtimeProviders.env("hermes"), cwd: post(id)?.cwd && fs.existsSync(post(id).cwd) ? post(id).cwd : os.homedir(), stdio: ["pipe", "pipe", "pipe"] });
       let err = "";
       child.stderr.on("data", (d) => (err += d));
       child.on("error", (e: NodeJS.ErrnoException) => reject(new Error(e.code === "ENOENT" ? "Hermes isn't installed here." : e.message)));

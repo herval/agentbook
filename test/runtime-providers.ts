@@ -10,11 +10,15 @@ import { COMMANDS, checkCommand } from "../plugin/shared/protocol.ts";
 import { needsSignature } from "../plugin/shared/signed.ts";
 import { secretFile } from "../plugin/cli/redact.ts";
 import { createGate } from "../plugin/cli/gate.ts";
+import { withAgentConfig } from "../plugin/cli/agent-context.ts";
+import { hermesProfileArgs } from "../plugin/cli/runtimes/hermes/profile.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-providers-"));
 const home = path.join(root, "cli");
 const userHome = path.join(root, "user");
 const key = "fixture-secret-do-not-return";
+// Not the machine's own Hermes, whose profile switch (`hermes profile use`) would change the arguments it's run with.
+process.env.HERMES_HOME = path.join(root, "hermes-default");
 const calls: { bin: string; args: string[] }[] = [];
 const providers = createRuntimeProviders({ home, userHome, run: async (bin, args) => { calls.push({ bin, args }); } });
 const pass = (name: string) => console.log(`PASS  ${name}`);
@@ -48,6 +52,19 @@ try {
   await assert.rejects(providers.configure("hermes", { provider: "anthropic", model: "claude-model" }), /API key/);
   assert.equal(providers.info("hermes").provider, "openrouter");
   pass("Hermes keeps its saved key without exposing it in reads or process arguments; provider changes require their own key");
+  // Told no profile, Hermes answers from the one `hermes profile use` picked: agentbook names the one it reads.
+  const hermesRoot = path.join(root, "hermes");
+  fs.mkdirSync(path.join(hermesRoot, "profiles", "work"), { recursive: true });
+  fs.writeFileSync(path.join(hermesRoot, "active_profile"), "work\n");
+  const configuredIn = (dir: string) => withAgentConfig({ id: "hermes-x", name: "Hermes", kind: "hermes", configDir: dir }, async () => {
+    calls.length = 0;
+    await providers.configure("hermes", { provider: "openrouter", model: "vendor/updated" });
+    return calls.map((c) => c.args);
+  });
+  assert((await configuredIn(hermesRoot)).every((args) => args.at(-1) === "--profile=default"));
+  assert(!(await configuredIn(path.join(hermesRoot, "profiles", "work"))).flat().some((a) => a.startsWith("--profile")));
+  assert.deepEqual(hermesProfileArgs(path.join(root, "hermes-default")), []);
+  pass("Hermes is run in the profile agentbook reads: a root's default once it has profiles, a profile's folder as itself");
 
   for (const values of [{ provider: "bash", key, model: "m" }, { provider: "deepseek", key: "bad\nkey", model: "m" }, { provider: "deepseek", key, model: "two words" }, ...["file:///tmp/a", "https://user:pass@example.com/v1", "https://example.com/v1?key=x", "https://example.com/v1#x"].map((endpoint) => ({ provider: "custom", key, model: "m", endpoint }))]) await assert.rejects(providers.configure("dsh", values));
   await providers.configure("dsh", { provider: "deepseek", key, model: "deepseek-v4-flash" });

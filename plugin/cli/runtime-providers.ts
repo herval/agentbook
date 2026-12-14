@@ -1,6 +1,7 @@
 // The relay gets only a sanitized description. Keys stay in this account's private CLI home and enter runtime
 // children through their environment, never their command line or the machine's event store.
 import { agentDataHome, agentEnvironment } from "./agent-context.ts";
+import { hermesProfileArgs } from "./runtimes/hermes/profile.ts";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -93,7 +94,7 @@ export function createRuntimeProviders({ home = CLI_HOME, userHome = os.homedir(
     // Native Hermes config retains its tools, channels and other settings. No key goes through config set's argv.
     if (kind === "hermes") {
       for (const [k, v] of [["model.provider", option.id], ["model.default", model], ["model.base_url", endpoint || ""]]) {
-        await run(bin(kind), ["config", "set", k, v], env(kind));
+        await run(bin(kind), ["config", "set", k, v, ...hermesProfileArgs()], env(kind));
       }
     }
     if (kind === "antigravity") agyProvider(true);
