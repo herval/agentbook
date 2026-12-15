@@ -259,7 +259,6 @@ export function AddMachine({ none, username, stayHere = false }: { none: boolean
           <span className="setup-t">
             <b>Add a machine</b>
           </span>
-          <small>Its Claude Code, Codex, Hermes and OpenClaw join yours</small>
         </span>
         {!none && (
           <button className="btn btn--sm btn--line" type="button" aria-expanded={open}>

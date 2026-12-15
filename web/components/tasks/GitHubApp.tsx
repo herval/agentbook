@@ -41,7 +41,7 @@ export function GithubAppBox({ x }: { x: ConnCtx }) {
           {links.settings ? (
             <a className="btn btn--sm btn--dark" href={links.settings} target="_blank" rel="noopener">
               <Icon name="external" />
-              Its settings
+              Settings
             </a>
           ) : null}
           {links.install ? (
@@ -72,9 +72,7 @@ export function GithubAppBox({ x }: { x: ConnCtx }) {
         <Field
           name="org"
           label={
-            <>
-              For an organization <small>its GitHub name, if the app belongs to an org; empty for your own account</small>
-            </>
+            "Organization"
           }
           type="text"
           autoComplete="off"
@@ -95,9 +93,7 @@ export function GithubAppBox({ x }: { x: ConnCtx }) {
           <Field
             name="client_id"
             label={
-              <>
-                Its client ID <small>on its settings page, not its app ID</small>
-              </>
+              "Client ID"
             }
             type="text"
             autoComplete="off"
@@ -107,9 +103,7 @@ export function GithubAppBox({ x }: { x: ConnCtx }) {
           <Field
             name="slug"
             label={
-              <>
-                Its slug <small>the end of its page's address, github.com/apps/&lt;slug&gt;</small>
-              </>
+              "Slug"
             }
             type="text"
             autoComplete="off"
@@ -203,7 +197,7 @@ export function SigninPanel() {
       <div className="gh-signin">
         <p className="auth-err">{g.error}</p>
         <div className="row-acts">
-          <button className="btn btn--dark btn--sm" type="button" onClick={() => githubSignin(g.form, g.body)}>
+          <button className="btn btn--dark btn--sm" type="button" onClick={async () => { const why = await githubSignin(g.form, g.body); if (why) setConnUi({ signin: { ...g, error: why } }); }}>
             Sign in again
           </button>
           <button className="btn btn--line btn--sm" type="button" onClick={() => setConnUi({ signin: null })}>

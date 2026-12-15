@@ -1,0 +1,105 @@
+/* What the Connectors revamp adds to web/agentbook.css (Add machine's Cloud Sandbox, the list, the modals), then
+   what only this mock needs (its own bar at the bottom). */
+
+/* ---- Add machine: Cloud Sandbox ---- */
+.sbx { margin: 10px 0 2px 40px; border: 1px solid var(--line); border-radius: 13px; overflow: hidden; }
+.sbx-row { display: flex; align-items: center; gap: 11px; padding: 11px 12px; }
+.sbx-row + .sbx-row { border-top: 1px solid var(--line); }
+.sbx-t { flex: 1; min-width: 0; }
+.sbx-t b { font-size: 0.90625rem; font-weight: 650; }
+.sbx-t small { display: block; margin-top: 1px; color: var(--ink-2); font-size: 0.78125rem; line-height: 1.4; }
+.sbx-t .sbx-st { display: inline-flex; align-items: center; gap: 5px; margin-left: 7px; color: var(--ink-3); font-size: 0.75rem; font-weight: 500; }
+.sbx-row .btn { flex: none; min-width: 104px; }
+.modal--add .modal-sec--sbx { padding: 8px 0 16px; }
+
+/* ---- A modal with a form ---- */
+.modal--form .viewer-h { gap: 10px; padding: 14px 12px 12px 20px; border-bottom: 1px solid var(--line); }
+.modal--form .viewer-h .modal-back { margin: 0 -2px 0 -10px; }
+.modal--form .modal-body { padding: 0 20px 4px; }
+.modal--form .modal-sec { padding: 16px 0; }
+.modal--form .stack { gap: 16px; justify-items: stretch; }
+.modal-f { display: flex; flex: none; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.modal-f .modal-note { flex: 1; min-width: 0; margin-right: 6px; color: var(--ink-3); font-size: 0.78125rem; line-height: 1.35; }
+.modal-lede { margin: 0; color: var(--ink-2); font-size: 0.875rem; line-height: 1.45; }
+.modal--form .sec-t { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 8px; font-size: 0.84375rem; font-weight: 600; }
+.modal--form .sec-t small { color: var(--ink-3); font-size: 0.78125rem; font-weight: 450; }
+.modal--form .cmd { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; padding: 10px 8px 10px 12px; }
+.modal--form .cmd code { flex: 1; min-width: 0; font: inherit; overflow-wrap: anywhere; }
+.modal--form .cmd .btn { flex: none; background: color-mix(in srgb, var(--on-ink) 14%, transparent); color: inherit; box-shadow: none; }
+.modal--form .step-t { margin: 0; font-size: 0.84375rem; font-weight: 550; }
+.modal--form .cn-repos { margin: 0; }
+.modal--form .cn-repos-list.is-scroll { max-height: 236px; }
+.modal--form .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.modal--form .switch { margin: 0; }
+.modal--small { width: min(440px, calc(100vw - 32px)); }
+
+/* ---- The list ---- */
+.cl-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.cl-card { padding: 14px 16px 14px 16px; }
+.cl-head { display: flex; align-items: center; gap: 12px; }
+.cl-title { flex: 1; min-width: 0; }
+.cl-title-row { display: flex; align-items: center; gap: 7px; }
+.cl-title b { font-size: 0.96875rem; font-weight: 680; letter-spacing: -0.01em; }
+.cl-sub { display: block; overflow: hidden; margin-top: 1px; color: var(--ink-3); font-size: 0.78125rem; text-overflow: ellipsis; white-space: nowrap; }
+.cl-acts { display: flex; flex: none; align-items: center; gap: 6px; }
+.cl-acts .btn { height: 1.8125rem; padding: 0 11px; border-radius: 8px; font-size: 0.78125rem; }
+.cl-acts .btn svg.i { width: 13px; height: 13px; }
+.cl-acts .cn-st { margin-right: 4px; }
+.cl-ib { display: inline-grid; place-items: center; width: 29px; height: 29px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink-2); }
+.cl-ib:hover, .cl-ib[aria-expanded="true"] { background: var(--well); color: var(--ink); }
+.cl-ib svg.i { width: 15px; height: 15px; }
+.cl-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 18px; margin: 12px 0 0 48px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cl-facts .w2 { grid-column: span 2; }
+.cl-facts .cn-kv-v .link-btn { font-size: inherit; }
+.cl-card .cn-alerts { margin: 12px 0 0 48px; }
+.cl-more { position: relative; display: inline-flex; }
+.cl-avail { overflow: hidden; }
+.cl-av { display: flex; align-items: center; gap: 12px; padding: 11px 16px; }
+.cl-av + .cl-av { border-top: 1px solid var(--line); }
+.cl-av-t { flex: 1; min-width: 0; }
+.cl-av-t b { font-size: 0.875rem; font-weight: 650; }
+.cl-av-t .cn-tag { margin-left: 6px; }
+.cl-av-t small { display: block; margin-top: 1px; color: var(--ink-2); font-size: 0.78125rem; line-height: 1.4; }
+.cl-av .btn { flex: none; height: 1.8125rem; min-width: 84px; padding: 0 11px; border-radius: 8px; font-size: 0.78125rem; }
+
+@media (max-width: 720px) {
+  .cl-head { flex-wrap: wrap; gap: 10px 12px; }
+  .cl-title { flex: 1 1 60%; }
+  .cl-acts { width: 100%; padding-left: 48px; }
+  .cl-acts .cn-st { margin-right: auto; }
+  .cl-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .cl-facts, .cl-card .cn-alerts, .sbx { margin-left: 0; }
+  .cl-acts { padding-left: 0; }
+  .sbx-row { padding: 11px 10px; }
+  .sbx-row .btn { min-width: 0; }
+  .sbx-t .sbx-st { margin-left: 4px; }
+  .modal--form .two { grid-template-columns: 1fr; }
+  .modal-f { flex-wrap: wrap; }
+  .modal-f .modal-note { flex: 1 0 100%; }
+  .modal-f .modal-note:empty { display: none; }
+  .modal-f .btn { flex: 1; }
+  .mk-bar { flex-direction: column; gap: 4px; padding: 5px 7px; }
+  .mk-bar > i { display: none; }
+  #dlg.modal--add { margin-top: 12px; max-height: calc(100dvh - 112px); }
+}
+
+/* ---- The mock's own ---- */
+body { padding-bottom: 84px; }
+#app { padding: 0; }
+.mk-mach { max-width: 1100px; margin: 0 auto; padding: 18px 16px 60px; }
+.mk-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.mk-stats span { padding: 10px 12px; border-radius: 12px; background: var(--well); font-size: 0.75rem; color: var(--ink-3); }
+.mk-stats b { display: block; color: var(--ink); font-size: 1.25rem; }
+.mk-card { padding: 16px 18px; }
+.mk-bar { position: fixed; z-index: 40; bottom: 12px; left: 50%; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 16px); padding: 6px 8px 6px 12px; transform: translateX(-50%); border: 1.5px dashed var(--line-2); border-radius: 14px; background: var(--card); box-shadow: 0 8px 28px rgba(18, 24, 33, 0.18); color: var(--ink-3); font-size: 0.75rem; white-space: nowrap; }
+.mk-bar .seg button { padding: 5px 10px; }
+#scrim { display: none; position: fixed; z-index: 20; inset: 0; background: rgba(18, 24, 33, 0.42); }
+.has-modal { overflow: hidden; }
+.has-modal #scrim { display: block; }
+#dlg[open] { position: fixed; z-index: 30; inset: 0 0 auto; margin-right: auto; margin-left: auto; }
+#dlg.modal--add { max-height: calc(100dvh - min(8vh, 64px) - 78px); }
+.set-nav { margin-top: 0; }
+.prof-col:has(.set-nav) > div { top: 16px; }
+.mk-toast { position: fixed; z-index: 99; bottom: 70px; left: 50%; transform: translateX(-50%); padding: 10px 16px; border-radius: 12px; background: var(--ink); color: var(--on-ink); font-size: 0.84375rem; }

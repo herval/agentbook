@@ -2,13 +2,14 @@
 // machine's folders (it lists them itself), or from where your agents already worked. What's here is what its page
 // (#/workspaces/new) and its box (AddWsDialog, from a composer's picker or your profile) share: which box is open,
 // the folder being looked through, your repos on GitHub, and adding one.
+import { useEffect } from "react";
 import { create } from "zustand";
 import { loader, post } from "../../lib/api.ts";
 import { machineInfo, machineOf, many, repoName, tildeOn, workspaces } from "../../lib/agents.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import { go, workspaceHref } from "../../lib/route.ts";
 import { signedOut } from "../../lib/session.ts";
-import { getApp } from "../../lib/store.ts";
+import { getApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { FolderListing, FolderRow, GhRepo, GhRepos } from "../../lib/types.ts";
 
@@ -185,6 +186,13 @@ export async function addWorkspace(body: { repo?: string; url?: string; folder?:
 export const wantGhRepos = () => {
   if (getApp().data?.github && !S().gh) void loadGhRepos();
 };
+// The same, as owner/repo, for a box that offers them as you type (a new cloud machine's repo).
+export function useGhRepos(): string[] {
+  const github = useApp((s) => s.data?.github);
+  const gh = useAddWs((s) => s.gh);
+  useEffect(wantGhRepos, [github]);
+  return ((github && gh?.data?.repos) || []).map((g) => g.slug);
+}
 // The folder being looked through, read when it isn't yet.
 export const wantFolders = () => {
   const b = S().browse;

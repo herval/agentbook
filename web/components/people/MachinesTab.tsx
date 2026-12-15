@@ -9,20 +9,19 @@ import { inactiveAgent, tildeOn, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { CLOUD_KINDS, cloudName } from "../../lib/images.ts";
+import { cloudName } from "../../lib/images.ts";
 import { go, personHref, setupHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { DeviceRow, HubsView, MachineRow, PersonView } from "../../lib/types.ts";
 import type { AgentRow } from "../agents/types.ts";
-import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
 import { Menu } from "../Menu.tsx";
 import { Act, BoxInvites, SignState, cloudAct } from "../machines/Machine.tsx";
 import type { MachineFull } from "../machines/Machine.tsx";
 import { MachineSheet, TakeBack, hasPeople, isSheetTab } from "../machines/MachineSheet.tsx";
 import type { SheetTab } from "../machines/MachineSheet.tsx";
-import { AddMachine } from "../machines/Setup.tsx";
+import { AddMachineDialog } from "../machines/AddMachineDialog.tsx";
 import { kindWords, osWords } from "../machines/words.ts";
 import { WakeButton, machineNames } from "./MachineAgents.tsx";
 import { Disconnect, HubSwitch, MeshLine, RetryLinks, Unlink } from "./Machines.tsx";
@@ -146,26 +145,7 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
         </section>
       )}
       {person?.iroh_why && <p className="muted">This machine: {person.iroh_why}.</p>}
-      <Dialog open={route.open === "machine"} onClose={() => go(personHref(username, "machines"))} label="Add machine" className="viewer modal modal--add">
-        <header className="viewer-h">
-          <b className="viewer-t">Add machine</b>
-          <button className="icon-btn" type="button" aria-label="Close" onClick={() => go(personHref(username, "machines"))}>
-            <Icon name="x" />
-          </button>
-        </header>
-        <div className="modal-body">
-          <section className="modal-sec">
-            <AddMachine username={username} none stayHere />
-            {data?.connectors?.some((c) => CLOUD_KINDS.includes(c.kind) && !c.off) && (
-              <p>
-                <a className="btn" href="#/workspaces/new?cloud=">
-                  Create a cloud machine
-                </a>
-              </p>
-            )}
-          </section>
-        </div>
-      </Dialog>
+      <AddMachineDialog open={route.open === "machine"} username={username} onClose={() => go(personHref(username, "machines"))} />
     </div>
   );
 }

@@ -22,7 +22,7 @@ export const ABOUT = "Your boat.dev account. With a key that has only sandbox.re
 export const SIZES = ["small", "default", "large", "xlarge"];
 // A field's `hint` and `unit`: what the page says beside it.
 export const FIELDS: Record<string, KindField & { hint?: string; unit?: string }> = {
-  org: { default: "personal", label: "Wallet that pays", hint: "personal, or an organization's name as boat org list shows it" },
+  org: { default: "personal", label: "Wallet that pays", hint: "personal, or an organization's name" },
   size: { of: SIZES, default: "default", label: "Size of a new machine" },
   idle: { of: ["5", "15", "30", "60"], default: "15", label: "An idle machine stops after", unit: "minutes" },
   busy: { of: ["2", "4", "8", "24"], default: "8", label: "A busy one stops anyway after", unit: "hours" },

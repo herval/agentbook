@@ -23,14 +23,14 @@ export const CATEGORY_TAG: Record<ConnectorCategory, string> = { tasks: "Tasks",
 
 export const KIND_NAMES: Record<string, string> = { linear: "Linear", github: "GitHub", datadog: "Datadog", boat: "boat", exe: "exe.dev", openai: "OpenAI", gemini: "Gemini", jev: "Jev" };
 export const KIND_ABOUT: Record<string, string> = {
-  datadog: "Read-only metrics, APM spans, monitors and events for dashboards.",
-  linear: "Assigned issues in your Tasks, synced bidirectionally on tick.",
-  github: "Assigned issues, PR review requests, and workspace pull requests.",
-  boat: "Wake cloud sandboxes on demand and manage starter images.",
-  exe: "Make VMs that install agentbook and join your account; resume paused ones.",
-  openai: "Images, speech, transcription, embeddings, text and decisions for your agents, with your key.",
-  gemini: "Images, Veo video, speech, embeddings, text and decisions for your agents, with your key.",
-  jev: "TypeSafe's decision model: yes/no, choice and score answers with probabilities.",
+  datadog: "Metrics, traces, monitors and events",
+  linear: "Issues assigned to you",
+  github: "Issues, reviews and pull requests",
+  boat: "Sandboxes that sleep when idle, billed while on",
+  exe: "VMs that stay on, billed by the month",
+  openai: "Text, images, speech and embeddings",
+  gemini: "Text, images, video, speech and embeddings",
+  jev: "Yes/no, choice and score answers",
 };
 
 export function categoryOf(x: ConnCtx, kind: string): ConnectorCategory {
@@ -107,49 +107,20 @@ export function ConnectorBrand({ kind, cat, size = "" }: { kind: string; cat?: C
   const fallback = cat === "cloud" ? "laptop" : cat === "data" ? "gauge" : "plug";
   return <span className={`cn-brand${known ? ` cn-brand--${kind}` : ""}${size ? ` cn-brand--${size}` : ""}`}>{known || <Icon name={fallback} />}</span>;
 }
-// How each kind's card and form say things: its key, which of its work comes in, where from, and what ticking does.
+// How each task kind's card and form say things: its key, which of its work comes in, from where (`teamsEmpty` on its
+// card and `teamsHint` in its box, with none named), and what ticking does.
 export interface KindText {
   key: string;
-  keyHelp: string;
-  placeholder: string;
   what: string;
-  teams: ReactNode;
+  teams: string;
   teamsEmpty: string;
-  everywhere: string;
+  teamsHint: string;
   upper: boolean;
-  closeOn: [string, string];
+  closeOn: string;
 }
 export const KIND_TEXT: Record<string, KindText> = {
-  linear: {
-    key: "API key",
-    keyHelp: "in Linear: Settings › Account › Security & Access › New API key",
-    placeholder: "lin_api_…",
-    what: "Issues assigned to you, in",
-    teams: (
-      <>
-        Teams <small>their keys, like ENG; empty for every team</small>
-      </>
-    ),
-    teamsEmpty: "Every team",
-    everywhere: "in every team",
-    upper: true,
-    closeOn: ["Ticking a task closes its issue", "In its team's first done state. Unticking puts it back the way it was."],
-  },
-  github: {
-    key: "Token",
-    keyHelp: "a personal access token, from GitHub's Settings › Developer settings › Personal access tokens: one that reads your repos' pull requests, contents, checks and statuses, and their issues (and writes issues, to close them)",
-    placeholder: "github_pat_… or ghp_…",
-    what: "What comes into your Tasks",
-    teams: (
-      <>
-        Repos and organizations <small>owner/name, or an organization's name; empty for all of them</small>
-      </>
-    ),
-    teamsEmpty: "All of them",
-    everywhere: "in every repo",
-    upper: false,
-    closeOn: ["Ticking an issue's task closes it on GitHub", "And unticking opens it again. A review's task goes once you've reviewed it."],
-  },
+  linear: { key: "API key", what: "Issues assigned to you, in", teams: "Teams", teamsEmpty: "Every team", teamsHint: "Every team, or ENG, OPS", upper: true, closeOn: "Ticking a task closes its issue" },
+  github: { key: "Token", what: "What comes into your Tasks", teams: "Repos and organizations", teamsEmpty: "All of them", teamsHint: "All of them, or acme, acme/shop", upper: false, closeOn: "Ticking an issue's task closes it on GitHub" },
 };
 export const kindText = (kind: string): KindText => KIND_TEXT[kind] || KIND_TEXT.linear;
 // The name of the connector something came from (a task's source): the one set up, else its kind's.
@@ -184,15 +155,18 @@ export interface ConnCtx {
   // An API connector's calls today and spending against its day limit (/api/connectors's api_usage).
   usage?: ApiUsage[];
 }
+// What makes a key for one of the clouds, in your terminal, with what agentbook needs it to do (its `scopes`).
+export const keyCommand = (k: ConnectorKind | undefined): string | null =>
+  k?.kind === "exe" ? `ssh exe.dev ssh-key generate-api-key --label=agentbook --cmds=${(k.scopes || []).join(",")}` : k?.kind === "boat" ? `boat api-key create agentbook --actions ${(k.scopes || []).join(",")}` : null;
 export const kindOf = (x: ConnCtx, kind: string): ConnectorKind | undefined => x.kinds.find((k) => k.kind === kind);
 // A connector with a Data side and no Tasks (Datadog): what it answers dashboards with, and as whom.
 // A kind with keys and nothing about tasks: one that answers dashboards (Datadog), or wakes machines (boat).
 export const dataOnly = (x: ConnCtx, kind: string): boolean => (!!kindOf(x, kind)?.data || !!kindOf(x, kind)?.machines) && !kindOf(x, kind)?.tasks;
 export const secretLabel = (v: unknown, name: string): string => (typeof v === "string" ? v : (v as { label?: string } | null)?.label || name);
 
-// What's open on Connectors, kept while you go elsewhere and come back, as the old page's S was: the form open (a
-// connector's id, or "new:<kind>"), Remove pressed once, a sign-in with GitHub under way, pasting a token instead of
-// signing in, what happened making agentbook's GitHub App (`note`), and a count that asks for the list again (`seq`).
+// What's open on Connectors: the modal with a connector's form (its id, or "new:<kind>"), the one that asks before it's
+// removed (its id), a sign-in with GitHub under way, pasting a GitHub token instead of signing in, what happened making
+// agentbook's GitHub App (`note`), and a count that asks for the list again (`seq`).
 interface ConnUi {
   edit: string | null;
   removing: string | null;
@@ -205,7 +179,7 @@ export const useConnUi = create<ConnUi>(() => ({ edit: null, removing: null, sig
 export const setConnUi = useConnUi.setState;
 export const reloadConnectors = () => setConnUi((s) => ({ seq: s.seq + 1 }));
 
-// Open a connector's form (its id), or a new one's ("new:<kind>"); Remove pressed once is forgotten.
+// Open a connector's form (its id), or a new one's ("new:<kind>").
 export const openForm = (which: string) => setConnUi({ edit: which, removing: null });
 // Close the form, with any sign-in under way and the token toggle.
 export const closeForm = () => setConnUi({ edit: null, signin: null, token: false });
@@ -224,36 +198,42 @@ export async function syncConnector(id: string) {
   if (rt.name === "connectors" || (rt.name === "person" && rt.tab === "settings" && rt.sub === "connectors")) reloadConnectors();
 }
 
-// Remove, pressed once, asks; pressed again, removes it. A boat or exe.dev connector's machines are deleted with it
+// Remove, from a connector's menu, asks in a modal; from that modal, removes it. A boat or exe.dev connector's machines are deleted with it
 // there (`machines: "delete"`) or left there, unmanaged ("leave"). `where`: boat or exe.dev.
 export async function removeConnector(id: string, machines?: "delete" | "leave", where = "boat") {
   if (useConnUi.getState().removing !== id) return setConnUi({ removing: id });
   setConnUi({ removing: null });
   const r = await post(`/api/connectors/${encodeURIComponent(id)}/delete`, machines ? { machines } : {});
-  if (r.ok) toast(machines === "delete" ? `Removed, with its machines on ${where}.` : machines ? `Removed. Its machines stay on ${where}, and agentbook no longer wakes them.` : "Removed. Its tasks stay on your list.");
+  if (r.ok) toast(machines === "delete" ? `Removed, with the machines on ${where}.` : machines ? `Removed. The machines stay on ${where}, and agentbook no longer wakes them.` : "Removed. Tasks from it stay on your list.");
   else if (!r.data.passkey) toast(r.data.error || "Couldn't remove it.");
   reloadConnectors();
 }
 
 // Sign in with Linear: for a connector being made (its settings), or one signing in again (`{ id }`). The page goes to
-// Linear, which sends it back to Connectors, where what came of it is said.
-export async function linearSignin(body: object) {
+// Linear, which sends it back to Connectors, where what came of it is said. Like githubSignin, it answers with why it
+// couldn't start, for a form to say: a toast would be under the form's modal.
+export async function linearSignin(body: object): Promise<string | null> {
   const r = await post<{ url?: string }>("/api/linear/signin", body);
-  if (r.ok && r.data.url) return window.location.assign(r.data.url);
-  toast(r.data.error || "Couldn't start signing in with Linear.");
+  if (!r.ok || !r.data.url) return r.data.error || "Couldn't start signing in with Linear.";
+  window.location.assign(r.data.url);
+  return null;
 }
 // Either sign-in, by kind: `form` is the form or card it's for, which a sign-in with GitHub shows its code in.
-export const signin = (kind: string, form: string, body: object) => (kind === "linear" ? linearSignin(body) : githubSignin(form, body));
+export const signin = (kind: string, form: string, body: object): Promise<string | null> => (kind === "linear" ? linearSignin(body) : githubSignin(form, body));
 
 // Start a sign-in with GitHub: for a connector being made (its settings), or one signing in again.
-export async function githubSignin(form: string, body: object) {
+export async function githubSignin(form: string, body: object): Promise<string | null> {
   const res = await fetch("/api/github/signin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const data: { id?: string; user_code?: string; verification_uri?: string; expires_in?: number; error?: string } = await res.json().catch(() => ({}));
-  if (res.status === 401) return signedOut();
-  if (!res.ok) return toast(data.error || `Something went wrong (HTTP ${res.status})`);
+  if (res.status === 401) {
+    signedOut();
+    return null;
+  }
+  if (!res.ok) return data.error || `Something went wrong (HTTP ${res.status})`;
   setConnUi({ signin: { id: data.id, form, user_code: data.user_code, verification_uri: data.verification_uri, until: Date.now() + data.expires_in * 1000, error: null, body } });
   window.open(webUrl(data.verification_uri) || "about:blank", "_blank", "noopener");
   waitGithub(data.id);
+  return null;
 }
 // Until GitHub says yes (or no, or the code runs out): then the connector is theirs, signed in.
 async function waitGithub(id: string) {
@@ -286,11 +266,12 @@ export function ListOf({ items }: { items: ReactNode[] }) {
     </>
   );
 }
-// A labelled box in a form, as the old page's field() drew one.
-export function Field({ label, ...input }: { label: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
+// A labelled box in a form, as the old page's field() drew one. `help`: a line of its own between the two.
+export function Field({ label, help, ...input }: { label: ReactNode; help?: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="field">
       <span>{label}</span>
+      {help ? <small>{help}</small> : null}
       <input {...input} />
     </label>
   );

@@ -12,7 +12,7 @@ import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
 import { CloudForm } from "../machines/CloudForm.tsx";
 import { Opt } from "../machines/Opt.tsx";
-import { addRepoList, addWorkspace, addWsTab, browsable, browseMachine, browseTo, closeAddWs, cloneHereNote, keptFolder, useAddWs, wantFolders, wantGhRepos } from "./addws.ts";
+import { addRepoList, addWorkspace, addWsTab, browsable, browseMachine, browseTo, closeAddWs, cloneHereNote, keptFolder, useAddWs, useGhRepos, wantFolders, wantGhRepos } from "./addws.ts";
 import type { AddWsTab, RepoHit } from "./addws.ts";
 
 // A button that stays pressed while what it adds is being added, as the old page's `button.disabled = true` did.
@@ -248,10 +248,7 @@ function FolderPicker({ target }: { target?: string }) {
 // In the cloud: a machine on your boat account, made here, with a repo to start in (components/machines/CloudForm),
 // offered your repos on GitHub as you type. `image`: the one to start from (an image's New machine from it).
 export function CloudPart({ image = "", dialogId }: { image?: string; dialogId?: symbol }) {
-  const github = useApp((s) => s.data?.github);
-  const gh = useAddWs((s) => s.gh);
-  useEffect(wantGhRepos, [github]);
-  const repos = ((github && gh?.data?.repos) || []).map((g) => g.slug);
+  const repos = useGhRepos();
   return <CloudForm image={image} repos={repos} onMade={dialogId ? () => { if (useAddWs.getState().box?.id === dialogId) closeAddWs(); } : undefined} />;
 }
 

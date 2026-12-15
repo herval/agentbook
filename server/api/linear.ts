@@ -52,7 +52,7 @@ route("GET", CALLBACK, async (req, res, { query }) => {
     const tokens = await exchange(str(query.get("code"), 500), s);
     const c = await connectors.signedIn(s.uid, s.by, s.settings, tokens, "linear");
     pushLive();
-    back(`Signed in with Linear${c.who ? ` as ${c.who}` : ""}. ${s.settings.id ? "" : "Its issues are on their way to your Tasks."}`.trim());
+    back(`Signed in with Linear${c.who ? ` as ${c.who}` : ""}. ${s.settings.id ? "" : "Your issues are on their way to Tasks."}`.trim());
   } catch (e) {
     back(`Linear didn't sign you in: ${e.message}`);
   }

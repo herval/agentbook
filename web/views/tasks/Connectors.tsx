@@ -6,12 +6,17 @@ import type { Loaded } from "../../lib/hooks.ts";
 import { personHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { ConnectorsView, GhApp, GhInstalls } from "../../lib/types.ts";
+import { Dialog } from "../../components/Dialog.tsx";
 import { Icon } from "../../components/Icon.tsx";
+import { MODAL_FORM, MODAL_SMALL } from "../../components/ModalForm.tsx";
+import { CatTag } from "../../components/tasks/ConnCard.tsx";
 import { ConnectorCard } from "../../components/tasks/ConnectorCard.tsx";
 import { ConnectorForm } from "../../components/tasks/ConnectorForm.tsx";
+import type { FormFor } from "../../components/tasks/ConnectorForm.tsx";
 import { GithubAppBox } from "../../components/tasks/GitHubApp.tsx";
+import { RemoveConnector } from "../../components/tasks/RemoveConnector.tsx";
 import { toast } from "../../lib/toast.ts";
-import { CATEGORY_LABELS, CATEGORY_TAG, ConnectorBrand, KIND_ABOUT, categoryOf, openForm, setConnUi, useConnUi } from "../../components/tasks/connectors.tsx";
+import { CATEGORY_LABELS, ConnectorBrand, KIND_ABOUT, categoryOf, closeForm, kindOf, openForm, setConnUi, useConnUi } from "../../components/tasks/connectors.tsx";
 import type { ConnCtx, ConnSeen, ConnectorCategory } from "../../components/tasks/connectors.tsx";
 
 const CAT_ORDER: ConnectorCategory[] = ["tasks", "data", "apis", "cloud"];
@@ -42,6 +47,7 @@ export function ConnectorsPanel() {
   const seen = useApp((s) => s.data?.connectors);
   const seq = useConnUi((s) => s.seq);
   const edit = useConnUi((s) => s.edit);
+  const removing = useConnUi((s) => s.removing);
   const [cat, setCat] = useState<"all" | ConnectorCategory>("all");
 
   const again = [seen || [], seq];
@@ -58,6 +64,14 @@ export function ConnectorsPanel() {
   useEffect(() => {
     if (N.data?.note) toast(N.data.note);
   }, [N.data]);
+  // Its modals don't wait for you to come back to the page. A code to enter on GitHub does: it's being waited for.
+  useEffect(
+    () => () => {
+      if (!useConnUi.getState().signin) closeForm();
+      setConnUi({ removing: null });
+    },
+    [],
+  );
 
   const d = L.data;
   const failed = failedOf(L);
@@ -70,6 +84,12 @@ export function ConnectorsPanel() {
   };
   const conns = (d?.connectors || []) as ConnSeen[];
   const connectedKinds = new Set(conns.map((c) => c.kind));
+
+  // The ones you don't have yet first: the rest only take another account.
+  const kinds = [...x.kinds].sort((a, b) => Number(connectedKinds.has(a.kind)) - Number(connectedKinds.has(b.kind)));
+  // What the modal's form is for, once the page has what it asks with: a new one of a kind, or one of yours.
+  const form: FormFor | null = !edit || !ready ? null : edit.startsWith("new:") ? (kindOf(x, edit.slice(4)) ? { kind: edit.slice(4) } : null) : conns.find((c) => c.id === edit && kindOf(x, c.kind)) || null;
+  const gone = removing ? conns.find((c) => c.id === removing) : null;
 
   const counts = {
     tasks: conns.filter((c) => categoryOf(x, c.kind) === "tasks").length,
@@ -125,63 +145,48 @@ export function ConnectorsPanel() {
                 </div>
               ) : null}
 
-              <div className="cn-grid">
-                {shown.map((c) => (edit === c.id ? <ConnectorForm key={`f-${c.id}`} c={c} x={x} /> : <ConnectorCard key={`c-${c.id}`} c={c} x={x} />))}
+              <div className="cl-list">
+                {shown.map((c) => (
+                  <ConnectorCard key={c.id} c={c} x={x} />
+                ))}
               </div>
             </>
-          ) : (
-            <p className="cn-empty-lede">
-              <Icon name="lock" />
-              Connect the tools you work in to sync tasks, power read-only dashboards, give your agents APIs like OpenAI and Gemini, or wake cloud machines. Keys stay encrypted on agentbook-server and are private to you.
-            </p>
-          )}
-
-          {edit?.startsWith("new:") ? (
-            <div className="cn-new-form">
-              <ConnectorForm key={edit} c={{ kind: edit.slice(4) }} x={x} />
-            </div>
           ) : null}
 
           <div className="cn-cat-head" id="connectors-catalog">
             <h3>{conns.length ? "Available connectors" : "Add a connector"}</h3>
-            <span>{conns.length ? "Add another account or workspace" : "Pick a tool to connect"}</span>
           </div>
 
-          <div className="cn-cat">
-            {x.kinds.map((k) => {
-              const catOfKind = categoryOf(x, k.kind);
-              const isConnected = connectedKinds.has(k.kind);
-              return (
-                <div className="card cn-cat-tile" key={k.kind}>
-                  <div className="cn-cat-tile-top">
-                    <ConnectorBrand kind={k.kind} cat={catOfKind} size="sm" />
-                    <b>{k.name}</b>
-                    <span className={`cn-tag${catOfKind !== "tasks" ? ` cn-tag--${catOfKind}` : ""}`}>{CATEGORY_TAG[catOfKind]}</span>
-                  </div>
-                  <p>{KIND_ABOUT[k.kind] || k.about || ""}</p>
-                  <div className="cn-cat-tile-foot">
-                    {isConnected ? (
-                      <>
-                        <span className="cn-done-mark">
-                          <Icon name="check" />
-                          Connected
-                        </span>
-                        <button className="btn btn--sm" type="button" onClick={() => openForm(`new:${k.kind}`)}>
-                          + Another
-                        </button>
-                      </>
-                    ) : (
-                      <button className="btn btn--sm btn--dark" type="button" onClick={() => openForm(`new:${k.kind}`)}>
-                        Connect
-                      </button>
-                    )}
-                  </div>
+          <section className="card cl-avail">
+            {kinds.map((k) => (
+              <div className="cl-av" key={k.kind}>
+                <ConnectorBrand kind={k.kind} cat={categoryOf(x, k.kind)} size="sm" />
+                <div className="cl-av-t">
+                  <b>{k.name}</b>
+                  <CatTag cat={categoryOf(x, k.kind)} />
+                  <small>{KIND_ABOUT[k.kind] || k.about || ""}</small>
                 </div>
-              );
-            })}
-          </div>
+                {connectedKinds.has(k.kind) ? (
+                  <button className="btn" type="button" aria-label={`Connect another ${k.name}`} onClick={() => openForm(`new:${k.kind}`)}>
+                    + Another
+                  </button>
+                ) : (
+                  <button className="btn btn--dark" type="button" aria-label={`Connect ${k.name}`} onClick={() => openForm(`new:${k.kind}`)}>
+                    Connect
+                  </button>
+                )}
+              </div>
+            ))}
+          </section>
         </>
       )}
+
+      <Dialog open={!!form} onClose={closeForm} className={MODAL_FORM} label={form?.id ? `Edit ${form.name}` : `Connect ${kindOf(x, form?.kind)?.name || ""}`}>
+        {form ? <ConnectorForm key={edit} c={form} x={x} onClose={closeForm} /> : null}
+      </Dialog>
+      <Dialog open={!!gone} onClose={() => setConnUi({ removing: null })} className={MODAL_SMALL} label={`Remove ${gone?.name || ""}`}>
+        {gone ? <RemoveConnector key={gone.id} c={gone} x={x} onClose={() => setConnUi({ removing: null })} /> : null}
+      </Dialog>
     </div>
   );
 }

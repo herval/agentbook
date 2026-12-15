@@ -170,15 +170,6 @@ export function buildFacts(b: BuildView, ago: (iso: string) => string, day: (iso
 
 export const summaryState = (i: ImageSummary): string => (i.state === "building" || i.state === "saving" ? `building v${i.v}${i.step ? `: ${i.step}` : ""}` : i.built ? `v${i.built} built` : i.state === "failed" ? `v${i.v} failed` : "not built yet");
 
-// New machine, In the cloud: what a machine made from `img` starts as (Basic without one).
-export function cloudHow(img: ImageView | null): string {
-  if (!img) return "Basic: agentbook and Claude Code. It installs them as it starts, which takes a minute or two.";
-  if (img.built) {
-    const n = img.changes?.length || 0;
-    return `Starts from ${img.name} v${img.built.v}, ready in seconds.${n ? ` Its draft has ${n === 1 ? "a change" : `${n} changes`} that ${n === 1 ? "isn't" : "aren't"} built, and ${n === 1 ? "isn't" : "aren't"} in it.` : ""}`;
-  }
-  return `${img.name} isn't built, so the machine installs everything on it as it starts. That takes minutes; a build makes it seconds.`;
-}
 // The secrets a machine made from `img` asks for: its own, and Claude Code's token when it signs in with one.
 export const askedOf = (img: ImageView | null): string[] => (img ? [...new Set([...(img.def.secrets || []), ...(img.def.claude === "token" ? ["CLAUDE_CODE_OAUTH_TOKEN"] : [])])] : []);
 // The kinds of connector that run machines (server/integrations/connectors/machines.ts), and each one's name.

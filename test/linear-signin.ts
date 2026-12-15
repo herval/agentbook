@@ -148,7 +148,7 @@ try {
   check(!/verifier|secret/.test(started.url), "the verifier stays here, and there's no client secret anywhere");
   const went = await browse(alice, started.url);
   check(went.linear === 302 && went.location === "/#/connectors", "Linear sends her back, and agentbook takes her to Connectors");
-  check(/^Signed in with Linear as Alice, in Acme\. Its issues are on their way/.test(await note(alice)) && (await note(alice)) === null, "where it says once who she signed in as");
+  check(/^Signed in with Linear as Alice, in Acme\. Your issues are on their way/.test(await note(alice)) && (await note(alice)) === null, "where it says once who she signed in as");
   const theirs = (await alice.get("/api/connectors")).connectors;
   const conn = theirs[0];
   check(theirs.length === 1 && conn.kind === "linear" && conn.via === "app" && conn.key_set && conn.who === "Alice, in Acme" && JSON.stringify(conn.teams) === '["ENG"]' && !JSON.stringify(theirs).includes("lin_oauth_") && !JSON.stringify(theirs).includes("lin_refresh_"), "her Linear connector signs in as her, with the settings she picked, and no token reaches the page");

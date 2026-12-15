@@ -1,27 +1,32 @@
-// Setting a connector up, or changing it, on Connectors: a task connector's key, which of its work comes in and from
-// where, and what their tasks are for (with Sign in with Linear, and Sign in with GitHub when there's agentbook's
-// GitHub App); a Data or machines connector's keys and settings. It posts to /api/connectors itself, so what's wrong
-// shows in the form.
-import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
-import { agentName, onGitHub, workspaces } from "../../lib/agents.ts";
+// Setting a connector up, or changing it, in a modal: a task connector's sign-in (Linear's always, GitHub's when there's
+// agentbook's GitHub App, else a token), which of its work comes in and from where; a Data or machines connector's keys
+// and settings; an API one's key, the APIs it starts with on, and its day limit. It posts to /api/connectors itself, so
+// what's wrong shows in the form. On Connectors, and a step of Add machine (onBack, onDone).
+// A label says what its box is and no more. Where a key comes from is on a line of its own under it (Field's `help`),
+// and what to type is the box's placeholder.
+import { useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { onGitHub, workspaces } from "../../lib/agents.ts";
 import { signedOut } from "../../lib/session.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
+import type { ConnectorKind } from "../../lib/types.ts";
+import type { WorkspaceIssueSync } from "../../../plugin/shared/types.ts";
 import { Icon } from "../Icon.tsx";
-import { leftOut } from "../../../plugin/shared/apis.ts";
+import { ModalForm, ModalSec, useFocusFirst } from "../ModalForm.tsx";
+import type { ModalStep } from "../ModalForm.tsx";
+import { switchKey } from "../../../plugin/shared/apis.ts";
 import { SigninPanel, ghInstallUrl } from "./GitHubApp.tsx";
-import { ConnectorBrand, Field, categoryOf, closeForm, dataOnly, effectiveIssueSync, kindOf, kindText, reloadConnectors, secretLabel, setConnUi, signin as startSignin, taskAgents, useConnUi } from "./connectors.tsx";
+import { GhWorkspaces } from "./GhWorkspaces.tsx";
+import { ConnectorBrand, Field, categoryOf, dataOnly, effectiveIssueSync, keyCommand, kindOf, kindText, reloadConnectors, secretLabel, setConnUi, setWorkspaceIssueSync, signin as startSignin, useConnUi } from "./connectors.tsx";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 
 // What a connector's form sends (POST /api/connectors): a Data connector's settings and keys, by name; a task
-// connector's states, teams, workspace, agent and whether to close; its key and name; and its kind (a new one) or id.
+// connector's states, teams and whether to close; its key and name; and its kind (a new one) or id.
 interface ConnectorFormBody {
   settings?: Record<string, string>;
   states?: FormDataEntryValue[];
   teams?: string;
-  workspace?: FormDataEntryValue | null;
-  agent?: FormDataEntryValue | null;
   close?: boolean;
   api_key?: string;
   name?: string;
@@ -30,11 +35,14 @@ interface ConnectorFormBody {
   [key: string]: unknown;
 }
 // The connector a form is for: one set up (with its id), or a new one of a kind.
-type FormFor = Partial<ConnSeen> & { kind: string };
+export type FormFor = Partial<ConnSeen> & { kind: string };
+// `onDone`: what follows connecting it (Add machine goes on to a new machine on it), in place of closing.
+type FormProps = ModalStep & { c: FormFor; x: ConnCtx; onDone?: (id: string) => void };
 
-// What both forms do: send what's in them, saying in the form what's wrong, or start a sign-in instead (`signin`: its
-// button is the form's). Done, the form closes, a toast says what came of it, and the list comes again.
-function useSubmit(c: FormFor, x: ConnCtx, signin: boolean) {
+// What every form does: send what's in it, saying in the form what's wrong, or start a sign-in instead (`signin`: its
+// button is the form's). Done, the form closes, a toast says what came of it, and the list comes again. `also`: what's
+// saved besides the connector, once it is (a GitHub one's workspaces), which answers with what went wrong.
+function useSubmit({ c, x, onClose, onDone }: FormProps, signin = false, also?: () => Promise<string | null>) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const which = c.id || `new:${c.kind}`;
@@ -46,27 +54,30 @@ function useSubmit(c: FormFor, x: ConnCtx, signin: boolean) {
     const isData = dataOnly(x, kind) || !!kindOf(x, kind)?.apis?.length;
     const body: ConnectorFormBody = isData
       ? { settings: Object.fromEntries([...f.entries()].filter(([k]) => k.startsWith("setting:")).map(([k, v]) => [k.slice(8), String(v)])) }
-      : { states: f.getAll("states"), teams: String(f.get("teams") || ""), workspace: f.get("workspace") || null, agent: f.get("agent") || null, close: f.get("close") === "on" };
+      : { states: f.getAll("states"), teams: String(f.get("teams") || ""), close: f.get("close") === "on" };
     if (isData) for (const name of Object.keys(kindOf(x, kind).secrets || {})) if (String(f.get(name) || "").trim()) body[name] = String(f.get(name)).trim();
     if (!isData && !body.states.length && !kindOf(x, kind)?.optional) return setErr("Pick at least one kind of issue.");
     if (String(f.get("api_key") || "").trim()) body.api_key = String(f.get("api_key")).trim();
     if (f.get("name")) body.name = String(f.get("name")).trim();
     if (which.startsWith("new:")) body.kind = which.slice(4);
     else body.id = which;
+    setErr("");
     // Signing in: the same settings, and Linear's page or a code to enter on GitHub rather than a key.
     if (signin) {
       delete body.kind;
-      return startSignin(kind, which, body);
+      return setErr((await startSignin(kind, which, body)) || "");
     }
     setBusy(true);
-    setErr("");
-    const res = await fetch("/api/connectors", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const data: { error?: string; connector?: { name?: string; who?: string } } = await res.json().catch(() => ({}));
+    const res = await fetch("/api/connectors", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    const data: { error?: string; connector?: { id?: string; name?: string; who?: string } } = (await res?.json().catch(() => null)) || {};
+    const wrong = !res ? "Couldn't reach agentbook. Try again." : res.ok ? await also?.() : data.error || `Something went wrong (HTTP ${res.status})`;
     setBusy(false);
-    if (res.status === 401) return signedOut();
-    if (!res.ok) return setErr(data.error || `Something went wrong (HTTP ${res.status})`);
+    if (res?.status === 401) return signedOut();
+    if (wrong) return setErr(wrong);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    setConnUi({ edit: null });
+    reloadConnectors();
+    if (onDone && data.connector?.id) return onDone(data.connector.id);
+    onClose();
     toast(
       body.id
         ? "Saved."
@@ -74,77 +85,131 @@ function useSubmit(c: FormFor, x: ConnCtx, signin: boolean) {
           ? `Connected ${data.connector?.name || kindOf(x, kind).name}${data.connector?.who ? `: ${data.connector.who}` : ""}`
           : kind === "github"
             ? `Connected ${data.connector.name}${data.connector.who ? `, as ${data.connector.who}` : ""}. ${body.states.length ? "What's yours there is on its way to your Tasks, and" : "From now on"} your workspaces' pull requests are read as you.`
-            : `Connected ${data.connector.name}. Its issues are on their way to your Tasks.`,
+            : `Connected ${data.connector.name}. Your issues are on their way to Tasks.`,
     );
-    reloadConnectors();
   };
   return { err, busy, onSubmit };
 }
-// The form's first box has the cursor as it opens, as it had after Connect or Edit.
-function useFocusFirst() {
-  const ref = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector("input")?.focus();
-  }, []);
-  return ref;
+
+// What a key's box says in it: nothing for a new one, and for one that's set up, that another can go in its place.
+const pasteOf = (c: FormFor, what: string) => (!c.id ? "" : c.locked ? `Paste the ${what} again` : c.via === "app" ? `Paste ${/^[aeiou]/i.test(what) ? "an" : "a"} ${what} here` : `Paste a new ${what} here`);
+const out = (href: string, words: string) => (
+  <a href={href} target="_blank" rel="noopener">
+    {words}
+  </a>
+);
+// Where each kind's keys are made, under their label while it's being connected.
+const KEY_FROM: Record<string, ReactNode> = {
+  github: <>From {out("https://github.com/settings/personal-access-tokens", "GitHub › Developer settings › Personal access tokens")}, with access to contents, pull requests, checks, statuses and issues</>,
+  datadog: "From Datadog › Organization Settings › API Keys",
+  openai: <>From {out("https://platform.openai.com/api-keys", "platform.openai.com › API keys")}</>,
+  gemini: <>From {out("https://aistudio.google.com/apikey", "Google AI Studio › Get API key")}</>,
+  jev: "From TypeSafe's console",
+};
+// What's the same in every form: its head, its buttons, what went wrong, and the name of one that's set up.
+const headOf = ({ c, x, onClose, onBack }: FormProps, k: ConnectorKind) => ({ mark: <ConnectorBrand kind={c.kind} cat={categoryOf(x, c.kind)} size="sm" />, title: c.id ? `Edit ${c.name}` : `Connect ${k.name}`, onClose, onBack });
+function Acts({ c, onClose, onBack, onDone, busy, children }: FormProps & { busy: boolean; children?: ReactNode }) {
+  return (
+    <>
+      <button className="btn" type="button" onClick={onBack || onClose}>
+        {onBack ? "Back" : "Cancel"}
+      </button>
+      <button className="btn btn--dark" type="submit" disabled={busy}>
+        {children || (c.id ? (busy ? "Saving…" : "Save") : busy ? "Connecting…" : onDone ? "Connect and continue" : "Connect")}
+      </button>
+    </>
+  );
+}
+const Err = ({ err }: { err: string }) =>
+  err ? (
+    <p className="auth-err modal-err" role="alert">
+      {err}
+    </p>
+  ) : null;
+const NameField = ({ c }: { c: FormFor }) => (c.id ? <Field name="name" label="Name" type="text" defaultValue={c.name} maxLength={60} autoComplete="off" /> : null);
+
+export function ConnectorForm(props: FormProps) {
+  const k = kindOf(props.x, props.c.kind);
+  if (!k) return null;
+  if (k.apis?.length) return <ApiConnectorForm {...props} k={k} />;
+  if (dataOnly(props.x, k.kind)) return <DataConnectorForm {...props} k={k} />;
+  return <TaskConnectorForm {...props} k={k} />;
 }
 
-export function ConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
+// A task connector's form (Linear, GitHub).
+function TaskConnectorForm(props: FormProps & { k: ConnectorKind }) {
+  const { c, x, k } = props;
   useApp((s) => s.data);
   const token = useConnUi((s) => s.token);
   const which = c.id || `new:${c.kind}`;
   const signingIn = useConnUi((s) => s.signin?.form === which);
-  const k = kindOf(x, c.kind);
   const editing = !!c.id;
-  // Linear, and GitHub with agentbook's GitHub App: Sign in with it, unless they'd rather paste a key.
-  const canSignin = !!k?.signin || (c.kind === "github" && !!x.app?.app);
-  const signin = canSignin && !token && !editing;
-  const { err, busy, onSubmit } = useSubmit(c, x, signin && !signingIn);
-  const ref = useFocusFirst();
+  const github = c.kind === "github";
+  // Linear, and GitHub with agentbook's GitHub App, are signed in with. GitHub's also takes a token, for repos the App
+  // isn't installed on.
+  const viaApp = github && !!x.app?.app;
+  const signin = !editing && (!!k.signin || (viaApp && !token));
   // A new one starts with the default picks; one being changed has its own, which for GitHub may be none.
-  const initialStates = editing && k?.optional ? c.states || [] : c.states?.length ? c.states : k?.default_states || [];
-  const [picked, setPicked] = useState<string[]>(initialStates);
-  if (!k) return null;
-  if (k.apis?.length) return <ApiConnectorForm c={c} x={x} />;
-  if (dataOnly(x, c.kind)) return <DataConnectorForm c={c} x={x} />;
+  const [picked, setPicked] = useState<string[]>(editing && k.optional ? c.states || [] : c.states?.length ? c.states : k.default_states || []);
+  // A GitHub one's workspaces, each Off, Assigned or All: picked here, and saved with the rest.
+  const [sync, setSync] = useState<Record<string, WorkspaceIssueSync>>({});
+  const ghWs = github ? workspaces().filter((w) => onGitHub(w)) : [];
+  const modeOf = (w: (typeof ghWs)[number]) => sync[w.id] ?? effectiveIssueSync(w, { ...c, states: picked });
+  const saveSync = async () => {
+    for (const w of ghWs) if (sync[w.id] && sync[w.id] !== w.sync_issues && !(await setWorkspaceIssueSync(w.id, sync[w.id]))) return `The rest is saved, but not ${w.name}'s issues. Try again.`;
+    return null;
+  };
+  const { err, busy, onSubmit } = useSubmit(props, signin && !signingIn, saveSync);
+  const ref = useFocusFirst(!editing && !signin);
+
   const kt = kindText(c.kind);
-  const toggleState = (v: string, checked: boolean) => setPicked((prev) => (checked ? (prev.includes(v) ? prev : [...prev, v]) : prev.filter((x) => x !== v)));
-  const hasWsSync = c.kind === "github" && workspaces().some((w) => onGitHub(w) && effectiveIssueSync(w, c) !== "off");
-  const ws = c.workspace ? workspaces().find((w) => w.id === c.workspace || w.name === c.workspace)?.id || "" : "";
-  const aKey = c.kind === "github" ? "a token" : "an API key";
-  const keyHelp = editing ? (c.locked ? "the one it has can't be read here: paste it again" : c.key_env ? `from ${c.key_env}; paste one to use it instead` : c.via === "app" ? `signed in with ${k?.name}; paste ${aKey} to use it instead` : "leave it empty to keep the one it has") : kt.keyHelp;
-  const toggleToken = () => setConnUi((s) => ({ token: !s.token }));
-  const noApp =
-    c.kind === "github" && !x.app?.app ? (
-      <p className="muted">{x.app?.admin ? "Or make agentbook's GitHub App (above), and everyone here signs in with GitHub instead." : "Signing in with GitHub instead needs agentbook's GitHub App, which an admin here sets up on this page."}</p>
-    ) : null;
+  const toggleState = (v: string, checked: boolean) => setPicked((prev) => (checked ? (prev.includes(v) ? prev : [...prev, v]) : prev.filter((s) => s !== v)));
   // Signed in with GitHub, the repos and organizations named here only narrow where agentbook's GitHub App is installed.
-  const install = c.kind === "github" && c.via === "app" ? ghInstallUrl(x) : null;
+  const install = github && c.via === "app" ? ghInstallUrl(x) : null;
+  // Nothing of GitHub's comes in: what ticking does has nothing to say.
+  const quiet = !!k.optional && !picked.length && !ghWs.some((w) => modeOf(w) !== "off");
+  const key = <Field name="api_key" label={kt.key} help={editing ? null : KEY_FROM[c.kind]} type="password" autoComplete="off" spellCheck={false} placeholder={pasteOf(c, github ? "token" : "API key")} required={!editing} />;
+  const teams = (
+    <>
+      <Field name="teams" label={kt.teams} type="text" defaultValue={(c.teams || []).join(", ")} autoCapitalize={kt.upper ? "characters" : "off"} autoComplete="off" spellCheck={false} placeholder={kt.teamsHint} />
+      {install ? <small className="conn-hint">{out(install, "Add repos on GitHub")}</small> : null}
+    </>
+  );
   return (
-    <section className="card box conn-card cn-form-card">
-      <div className="cn-form-head">
-        <ConnectorBrand kind={c.kind} cat={categoryOf(x, c.kind)} />
-        <h2 className="page-h">{editing ? `Edit ${c.name}` : `Connect ${k.name}`}</h2>
-      </div>
-      <form className="stack conn-form" ref={ref} onSubmit={onSubmit}>
-        {signin ? null : (
+    <ModalForm
+      {...headOf(props, k)}
+      onSubmit={onSubmit}
+      formRef={ref}
+      foot={
+        signingIn ? (
+          <div className="modal-f modal-f--wait">
+            <SigninPanel />
+          </div>
+        ) : null
+      }
+      note={
+        viaApp && !editing ? (
           <>
-            <Field
-              name="api_key"
-              label={
-                <>
-                  {kt.key} <small>{keyHelp}</small>
-                </>
-              }
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={editing ? "Keep the one it has" : kt.placeholder}
-              required={!editing}
-            />
-            {noApp}
+            or{" "}
+            <button className="link-btn" type="button" onClick={() => setConnUi((s) => ({ token: !s.token }))}>
+              {signin ? "paste a token" : "sign in with GitHub"}
+            </button>
           </>
-        )}
+        ) : null
+      }
+      acts={
+        <Acts {...props} busy={busy}>
+          {signin ? (
+            <>
+              <Icon name="external" />
+              Sign in with {k.name}
+            </>
+          ) : null}
+        </Acts>
+      }
+    >
+      {signin || editing ? null : <ModalSec>{key}</ModalSec>}
+      <ModalSec>
         <fieldset className="field conn-states">
           <legend>{kt.what}</legend>
           <div className="conn-checks">
@@ -155,268 +220,151 @@ export function ConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
               </label>
             ))}
           </div>
-          {k.optional ? <small className="muted">Off by default: you can also sync assigned or all open issues per GitHub workspace on the GitHub card or in Workspace › Settings.</small> : null}
         </fieldset>
-        <div className="stack conn-task-opts" hidden={k.optional && !picked.length && !hasWsSync}>
-          <Field name="teams" label={kt.teams} type="text" defaultValue={(c.teams || []).join(", ")} autoCapitalize={kt.upper ? "characters" : "off"} autoComplete="off" spellCheck={false} placeholder={kt.teamsEmpty} />
-          {install ? (
-            <small className="conn-hint">
-              Signed in with GitHub, it reads only the repos agentbook's GitHub App is installed on:{" "}
-              <a href={install} target="_blank" rel="noopener">
-                add repos or organizations
-              </a>{" "}
-              on GitHub.
-            </small>
-          ) : null}
-          <div className="conn-for">
-            <label className="field">
-              <span>Their tasks are in</span>
-              <select name="workspace" defaultValue={ws}>
-                <option value="">{c.kind === "github" ? "Matching workspace" : "No workspace"}</option>
-                {workspaces().map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>For</span>
-              <select name="agent" defaultValue={c.agent || ""}>
-                <option value="">Any agent</option>
-                {taskAgents(c.agent).map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {agentName(a.id)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <label className="switch">
-            <input type="checkbox" name="close" role="switch" defaultChecked={c.close !== false} />
-            <span className="track" aria-hidden="true"></span>
-            <span>
-              <b>{kt.closeOn[0]}</b>
-              <small>{kt.closeOn[1]}</small>
-            </span>
-          </label>
-        </div>
-        {editing ? <Field name="name" label="Name" type="text" defaultValue={c.name} maxLength={60} autoComplete="off" /> : null}
-        <p className="auth-err" hidden={!err}>
-          {err}
-        </p>
-        {signingIn ? (
-          <SigninPanel />
-        ) : (
-          <div className="row-acts">
-            {signin ? (
-              <>
-                <button className="btn btn--dark" type="submit">
-                  <Icon name="external" />
-                  Sign in with {k.name}
-                </button>
-                <button className="link-btn" type="button" onClick={toggleToken}>
-                  or paste {aKey}
-                </button>
-              </>
-            ) : (
-              <>
-                <button className="btn btn--dark" type="submit" disabled={busy}>
-                  {editing ? "Save" : "Connect"}
-                </button>
-                {canSignin && !editing ? (
-                  <button className="link-btn" type="button" onClick={toggleToken}>
-                    or sign in with {k.name}
-                  </button>
-                ) : null}
-              </>
-            )}
-            <button className="btn btn--line" type="button" onClick={closeForm}>
-              Cancel
-            </button>
-          </div>
-        )}
-      </form>
-    </section>
+        {github ? null : teams}
+      </ModalSec>
+      {editing && ghWs.length ? (
+        <ModalSec>
+          <GhWorkspaces all={ghWs} modeOf={modeOf} off={c.off} onPick={(id, mode) => setSync((s) => ({ ...s, [id]: mode }))} />
+        </ModalSec>
+      ) : null}
+      <ModalSec hidden={quiet}>
+        {github && !editing ? teams : null}
+        <label className="switch switch--flush">
+          <input type="checkbox" name="close" role="switch" defaultChecked={c.close !== false} />
+          <span className="track" aria-hidden="true"></span>
+          <span>
+            <b>{kt.closeOn}</b>
+          </span>
+        </label>
+      </ModalSec>
+      {editing ? (
+        <ModalSec>
+          {github ? teams : null}
+          <NameField c={c} />
+          {key}
+        </ModalSec>
+      ) : null}
+      <Err err={err} />
+    </ModalForm>
   );
 }
 
-// A Data connector's form (Datadog), or a machines one's (boat): its key and secrets, and its settings, each one of a
-// few (`of`, with its unit, like "15 minutes") or words of yours (a wallet's name).
-export function DataConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
-  const { err, busy, onSubmit } = useSubmit(c, x, false);
-  const ref = useFocusFirst();
-  const k = kindOf(x, c.kind);
-  if (!k) return null;
-  const editing = !!c.id;
-  const keep = editing ? "leave it empty to keep the one it has" : "";
+// A command to run in your terminal, whole, with a button that copies it.
+function Command({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {}
+  };
   return (
-    <section className="card box conn-card cn-form-card">
-      <div className="cn-form-head">
-        <ConnectorBrand kind={c.kind} cat={categoryOf(x, c.kind)} />
-        <h2 className="page-h">{editing ? `Edit ${c.name}` : `Connect ${k.name}`}</h2>
-      </div>
-      {k.about ? <p className="muted">{k.about}</p> : null}
-      <form className="stack conn-form" ref={ref} onSubmit={onSubmit}>
-        <Field
-          name="api_key"
-          label={
-            <>
-              Its {k.key || "API key"}{" "}
-              <small>
-                {keep ||
-                  (c.kind === "datadog" ? (
-                    "in Datadog: Organization Settings › API Keys"
-                  ) : c.kind === "exe" ? (
-                    <>
-                      from <code>ssh exe.dev ssh-key generate-api-key --label=agentbook --cmds={(k.scopes || []).join(",")}</code>
-                    </>
-                  ) : (
-                    ""
-                  ))}
-              </small>
-            </>
-          }
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder={editing ? "Keep the one it has" : ""}
-          required={!editing}
-        />
-        {Object.entries(k.secrets || {}).map(([name, label]) => (
-          <Field
-            key={name}
-            name={name}
-            label={
-              <>
-                Its {secretLabel(label, name)} <small>{keep || (c.kind === "datadog" ? "in Datadog: Organization Settings › Application Keys; give it read scopes only" : "")}</small>
-              </>
-            }
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={editing ? "Keep the one it has" : ""}
-            required={!editing}
-          />
-        ))}
-        {Object.entries(k.fields || {}).map(([name, f]) =>
-          f.of ? (
-            <label key={name} className="field">
-              <span>{f.label || name}</span>
-              <select name={`setting:${name}`} defaultValue={c.settings?.[name] ?? f.default}>
-                {f.of.map((o) => (
-                  <option key={o} value={o}>
-                    {f.unit ? `${o} ${f.unit}` : o}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <Field
-              key={name}
-              name={`setting:${name}`}
-              label={
-                <>
-                  {f.label || name}
-                  {f.hint ? (
-                    <>
-                      {" "}
-                      <small>{f.hint}</small>
-                    </>
-                  ) : null}
-                </>
-              }
-              type="text"
-              defaultValue={c.settings?.[name] ?? f.default ?? ""}
-              maxLength={200}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          ),
-        )}
-        <p className="muted">{k.machines ? "agentbook checks the key before it keeps it. It's kept encrypted on agentbook-server, and never reaches a page, an agent or a sandbox." : "agentbook checks the keys before it keeps them: a key that can write is turned down. They're kept encrypted on agentbook-server, and never reach a page or an agent: agents get answers."}</p>
-        {editing ? <Field name="name" label="Name" type="text" defaultValue={c.name} maxLength={60} autoComplete="off" /> : null}
-        <p className="auth-err" hidden={!err}>
-          {err}
-        </p>
-        <div className="row-acts">
-          <button className="btn btn--dark" type="submit" disabled={busy}>
-            {editing ? "Save" : "Connect"}
-          </button>
-          <button className="btn btn--line" type="button" onClick={closeForm}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </section>
+    <pre className="cmd">
+      <code>{text}</code>
+      <button className="btn btn--sm" type="button" onClick={() => void copy()}>
+        <Icon name={copied ? "check" : "copy"} />
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </pre>
   );
 }
 
-// An API connector's form (OpenAI, Gemini, Jev): its key, its name, its day limit, and the workspaces whose threads
-// can't use it. Each API's switch and model are on its card.
-const KEY_HELP: Record<string, string> = {
-  openai: "from platform.openai.com › API keys; a project key limits what it can reach",
-  gemini: "from Google AI Studio (aistudio.google.com › Get API key)",
-  jev: "from TypeSafe's console",
-};
-export function ApiConnectorForm({ c, x }: { c: FormFor; x: ConnCtx }) {
-  const { err, busy, onSubmit } = useSubmit(c, x, false);
-  const ref = useFocusFirst();
-  const k = kindOf(x, c.kind);
+// One of a kind's settings: one of a few (`of`, with its unit, like "15 minutes") or words of yours (a wallet's name).
+function Setting({ name, f, value }: { name: string; f: ConnectorKind["fields"][string]; value?: string }) {
+  if (f.of)
+    return (
+      <label className="field">
+        <span>{f.label || name}</span>
+        <select name={`setting:${name}`} defaultValue={value ?? f.default}>
+          {f.of.map((o) => (
+            <option key={o} value={o}>
+              {f.unit ? `${o} ${f.unit}` : o}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  // Empty is its default, which is what its placeholder says.
+  return <Field name={`setting:${name}`} label={f.label || name} type="text" placeholder={f.hint || f.default} defaultValue={value === f.default ? "" : value} maxLength={200} autoComplete="off" spellCheck={false} />;
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+// A Data connector's form (Datadog), or a machines one's (boat, exe.dev): its key and secrets, and its settings. A
+// new machines one's key comes from a command, so that's its first step.
+function DataConnectorForm(props: FormProps & { k: ConnectorKind }) {
+  const { c, k } = props;
+  const { err, busy, onSubmit } = useSubmit(props);
   const editing = !!c.id;
-  const [out, setOut] = useState<string[]>(() => leftOut(c.settings));
-  if (!k) return null;
-  const ws = workspaces();
+  const ref = useFocusFirst(!editing);
+  const datadog = c.kind === "datadog";
+  const command = editing ? null : keyCommand(k);
+  const fields = Object.entries(k.fields || {});
+  const timed = fields.filter(([, f]) => f.unit);
+  const keyed = cap(k.key || "API key");
+  const secret = { type: "password", autoComplete: "off", spellCheck: false, required: !editing };
   return (
-    <section className="card box conn-card cn-form-card">
-      <div className="cn-form-head">
-        <ConnectorBrand kind={c.kind} cat="apis" />
-        <h2 className="page-h">{editing ? `Edit ${c.name}` : `Connect ${k.name}`}</h2>
-      </div>
-      {k.about ? <p className="muted">{k.about}</p> : null}
-      <form className="stack conn-form" ref={ref} onSubmit={onSubmit}>
-        <Field
-          name="api_key"
-          label={
-            <>
-              Its {k.key || "API key"} <small>{editing ? (c.key_env ? `from ${c.key_env}; paste one to use it instead` : "leave it empty to keep the one it has") : KEY_HELP[c.kind] || ""}</small>
-            </>
-          }
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder={editing ? "Keep the one it has" : ""}
-          required={!editing}
-        />
-        <Field name="setting:day_limit" label={<>Day limit, in dollars <small>past it, calls are refused until tomorrow</small></>} type="number" min="0" step="0.5" defaultValue={c.settings?.day_limit ?? "5"} />
-        {ws.length ? (
-          <fieldset className="field cn-leave-out">
-            <legend>
-              Workspaces left out <small>their threads can't use it: one with data that mustn't leave, say</small>
-            </legend>
-            {ws.map((w) => (
-              <label key={w.id} className="check">
-                <input type="checkbox" checked={out.includes(w.name) || out.includes(w.id)} onChange={(e) => setOut((o) => (e.target.checked ? [...o.filter((n) => n !== w.id), w.name] : o.filter((n) => n !== w.name && n !== w.id)))} />
-                {w.name}
-              </label>
-            ))}
-            <input type="hidden" name="setting:leave_out" value={out.join(", ")} />
-          </fieldset>
+    <ModalForm {...headOf(props, k)} onSubmit={onSubmit} formRef={ref} acts={<Acts {...props} busy={busy} />}>
+      <ModalSec>
+        {command ? (
+          <div>
+            <p className="step-t">1. Run this in your terminal</p>
+            <Command text={command} />
+          </div>
         ) : null}
-        <p className="muted">agentbook checks the key before it keeps it. It's kept encrypted on agentbook-server and never reaches a page or an agent: agentbook makes each call. Every API starts Off; switch on the ones your agents may use on its card.</p>
-        {editing ? <Field name="name" label="Name" type="text" defaultValue={c.name} maxLength={60} autoComplete="off" /> : null}
-        <p className="auth-err" hidden={!err}>
-          {err}
-        </p>
-        <div className="row-acts">
-          <button className="btn btn--dark" type="submit" disabled={busy}>
-            {editing ? "Save" : "Connect"}
-          </button>
-          <button className="btn btn--line" type="button" onClick={closeForm}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </section>
+        <Field name="api_key" label={command ? "2. Paste the key it prints" : keyed} help={editing || command ? null : KEY_FROM[c.kind]} placeholder={pasteOf(c, k.key || "API key")} {...secret} />
+        {Object.entries(k.secrets || {}).map(([name, label]) => (
+          <Field key={name} name={name} label={cap(secretLabel(label, name))} help={!editing && datadog ? "From Datadog › Organization Settings › Application Keys, with read scopes only" : null} placeholder={pasteOf(c, secretLabel(label, name))} {...secret} />
+        ))}
+      </ModalSec>
+      {fields.length || editing ? (
+        <ModalSec>
+          {fields.map(([name, f]) => (f.unit ? null : <Setting key={name} name={name} f={f} value={c.settings?.[name]} />))}
+          {timed.length ? (
+            <div className="two">
+              {timed.map(([name, f]) => (
+                <Setting key={name} name={name} f={f} value={c.settings?.[name]} />
+              ))}
+            </div>
+          ) : null}
+          <NameField c={c} />
+        </ModalSec>
+      ) : null}
+      <Err err={err} />
+    </ModalForm>
+  );
+}
+
+// An API connector's form (OpenAI, Gemini, Jev): its key, its day limit, and, while it's being connected, its APIs, each
+// with a switch. One that can cost dollars a call starts at Ask first. After that, they're on its card.
+function ApiConnectorForm(props: FormProps & { k: ConnectorKind }) {
+  const { c, k } = props;
+  const { err, busy, onSubmit } = useSubmit(props);
+  const editing = !!c.id;
+  const ref = useFocusFirst(!editing);
+  return (
+    <ModalForm {...headOf(props, k)} onSubmit={onSubmit} formRef={ref} acts={<Acts {...props} busy={busy} />}>
+      <ModalSec>
+        <Field name="api_key" label="API key" help={editing ? null : KEY_FROM[c.kind]} type="password" autoComplete="off" spellCheck={false} placeholder={pasteOf(c, "API key")} required={!editing} />
+        {editing ? null : (
+          <fieldset className="field conn-states">
+            <legend>APIs</legend>
+            <div className="api-picks">
+              {k.apis.map((a) => (
+                <label key={a.id} className="switch switch--flush">
+                  <input type="checkbox" role="switch" name={`setting:${switchKey(a.id)}`} value={a.ask_first ? "ask" : "on"} />
+                  <span className="track" aria-hidden="true"></span>
+                  <b>{a.name}</b>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        <Field name="setting:day_limit" label="Day limit, in dollars" type="number" min="0" step="0.5" defaultValue={c.settings?.day_limit ?? "5"} />
+        <NameField c={c} />
+      </ModalSec>
+      <Err err={err} />
+    </ModalForm>
   );
 }

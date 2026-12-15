@@ -8,9 +8,9 @@ import { agoText } from "../../lib/format.ts";
 import { toast } from "../../lib/toast.ts";
 import type { ApiInfo, ApiSwitch } from "../../../plugin/shared/apis.ts";
 import { dayLimitOf, leftOut, modelKey, switchKey, switchOf } from "../../../plugin/shared/apis.ts";
-import { Icon } from "../Icon.tsx";
-import { Menu } from "../Menu.tsx";
-import { ConnectorBrand, SyncBtn, kindOf, openForm, reloadConnectors, removeConnector, setConnUi, useConnUi } from "./connectors.tsx";
+import { ConnCard, Fact } from "./ConnCard.tsx";
+import type { Tone } from "./ConnCard.tsx";
+import { kindOf, reloadConnectors } from "./connectors.tsx";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 
 const money = (usd: number | null | undefined) => (usd == null ? "$0" : usd >= 0.01 ? `$${usd.toFixed(2)}` : usd > 0 ? `$${usd.toFixed(4)}` : "$0");
@@ -157,7 +157,6 @@ function ApiLog({ c }: { c: ConnSeen }) {
 }
 
 export function ApiConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
-  const removing = useConnUi((s) => s.removing === c.id);
   const [trying, setTrying] = useState<string | null>(null);
   const [log, setLog] = useState(false);
   const k = kindOf(x, c.kind);
@@ -166,7 +165,7 @@ export function ApiConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
   const limit = use?.limit ?? dayLimitOf(c.settings);
   const spent = use?.spent || 0;
   const on = apis.filter((a) => switchOf(c.settings, a.id) !== "off").length;
-  const tone: "ok" | "warn" | "err" | "idle" = c.off ? "idle" : c.error ? "err" : spent >= limit ? "warn" : c.who ? "ok" : "idle";
+  const tone: Tone = c.off ? "idle" : c.error ? "err" : spent >= limit ? "warn" : c.who && on ? "ok" : "idle";
   const status = c.off ? "Off" : c.error ? "Can't reach" : spent >= limit ? "Day limit" : on ? `${on} on` : "All off";
   const out = leftOut(c.settings);
   const flip = (a: ApiInfo, v: ApiSwitch) => {
@@ -178,115 +177,70 @@ export function ApiConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
     setSettings(c.id, { [switchKey(a.id)]: v });
   };
   return (
-    <article className="card cn-card cn-api-card">
-      <div className="cn-card-head">
-        <ConnectorBrand kind={c.kind} cat="apis" />
-        <div className="cn-card-title">
-          <div className="cn-card-title-row">
-            <b>{c.name}</b>
-            <span className="cn-tag cn-tag--apis">APIs</span>
+    <ConnCard
+      c={c}
+      cat="apis"
+      sub={c.who}
+      tone={tone}
+      status={status}
+      sync="Check key"
+      body={
+        <>
+          <ul className="cn-api-rows">
+            {apis.map((a) => {
+              const sw = switchOf(c.settings, a.id);
+              const today = use?.apis?.[a.id];
+              return (
+                <li key={a.id} className={`cn-api-row${sw === "off" ? " is-off" : ""}`}>
+                  <div className="cn-api-name">
+                    <b title={a.about}>{a.name}</b>
+                    <small className="cn-api-meta">
+                      {sw !== "off" ? <ModelPick c={c} a={a} /> : <span>{c.settings?.[modelKey(a.id)] || a.model}</span>}
+                      <span>{a.price}</span>
+                      {today?.n ? (
+                        <span>
+                          {today.n} today, {money(today.usd)}
+                        </span>
+                      ) : null}
+                    </small>
+                  </div>
+                  <div className="cn-api-acts">
+                    <SwitchSeg value={sw} label={`${a.name}: off, on, or ask first`} onChange={(v) => flip(a, v)} />
+                    {a.try && sw !== "off" && !c.off ? (
+                      <button className="btn btn--sm" type="button" onClick={() => setTrying(trying === a.id ? null : a.id)}>
+                        Try
+                      </button>
+                    ) : null}
+                  </div>
+                  {trying === a.id ? <TryBox c={c} a={a} onClose={() => setTrying(null)} /> : null}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      }
+      after={
+        log ? (
+          <div className="cl-in">
+            <ApiLog c={c} />
           </div>
-          {c.who ? <span className="cn-card-sub" title={c.who}>{c.who}</span> : null}
-        </div>
-        <span className={`cn-st${tone !== "idle" ? ` cn-st--${tone}` : ""}`}>
-          <i className={`cn-dot${tone !== "idle" ? ` cn-dot--${tone}` : ""}`} />
-          {status}
-        </span>
-      </div>
-      {c.error ? <p className="auth-err">{c.error}</p> : null}
-      <p className="cn-api-lede">Your agents call these with ab_api, and agentbook makes each call with your key, which never reaches them. An API that's on lets them send {c.name} what they're working on.</p>
-      <ul className="cn-api-rows">
-        {apis.map((a) => {
-          const sw = switchOf(c.settings, a.id);
-          const today = use?.apis?.[a.id];
-          return (
-            <li key={a.id} className={`cn-api-row${sw === "off" ? " is-off" : ""}`}>
-              <div className="cn-api-name">
-                <b>{a.name}</b>
-                <small>{a.about}</small>
-                <small className="cn-api-meta">
-                  {sw !== "off" ? <ModelPick c={c} a={a} /> : <span>{c.settings?.[modelKey(a.id)] || a.model}</span>}
-                  <span>{a.price}</span>
-                  {today?.n ? (
-                    <span>
-                      {today.n} today, {money(today.usd)}
-                    </span>
-                  ) : null}
-                </small>
-              </div>
-              <div className="cn-api-acts">
-                <SwitchSeg value={sw} label={`${a.name}: off, on, or ask first`} onChange={(v) => flip(a, v)} />
-                {a.try && sw !== "off" && !c.off ? (
-                  <button className="btn btn--sm" type="button" onClick={() => setTrying(trying === a.id ? null : a.id)}>
-                    Try
-                  </button>
-                ) : null}
-              </div>
-              {trying === a.id ? <TryBox c={c} a={a} onClose={() => setTrying(null)} /> : null}
-            </li>
-          );
-        })}
-      </ul>
-      <div className="cn-kv">
-        <div className="cn-kv-item">
-          <span className="cn-kv-k">Spent today</span>
-          <span className="cn-kv-v">
-            {money(spent)} of {money(limit)}
-          </span>
-        </div>
-        <div className="cn-kv-item">
-          <span className="cn-kv-k">Who can use it</span>
-          <span className="cn-kv-v">{out.length ? `Your agents, but not in ${out.join(", ")}` : "All your agents"}</span>
-        </div>
-      </div>
-      {log ? <ApiLog c={c} /> : null}
-      {removing ? (
-        <div className="cn-confirm">
-          <span>
-            <b>Remove {c.name}?</b>
-            <small>Your agents can't call its APIs after, and its log goes with it.</small>
-          </span>
-          <div className="cn-confirm-acts">
-            <button className="btn btn--sm btn--red" type="button" onClick={() => removeConnector(c.id)}>
-              Remove
-            </button>
-            <button className="btn btn--sm" type="button" onClick={() => setConnUi({ removing: null })}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="cn-foot">
-          <SyncBtn className="btn btn--sm" id={c.id} disabled={c.syncing || c.off}>
-            <Icon name="sync" />
-            Check key
-          </SyncBtn>
-          <button className="btn btn--sm" type="button" onClick={() => setLog(!log)}>
-            {log ? "Hide log" : "Log"}
+        ) : null
+      }
+    >
+      <Fact k="Spent today">
+        {money(spent)} of {money(limit)} ·{" "}
+        <button className="link-btn" type="button" aria-expanded={log} onClick={() => setLog(!log)}>
+          {log ? "Hide log" : "Log"}
+        </button>
+      </Fact>
+      {out.length ? (
+        <Fact k="Not used in" wide>
+          {out.join(", ")} ·{" "}
+          <button className="link-btn" type="button" onClick={() => void setSettings(c.id, { leave_out: "" })}>
+            Allow
           </button>
-          <div className="cn-foot-r">
-            <button className="btn btn--sm" type="button" onClick={() => openForm(c.id)}>
-              <Icon name="pencil" />
-              Edit
-            </button>
-            <Menu className="cn-more" menuClass="fb-menu cn-more-menu" label={`More actions for ${c.name}`} title="More" button={<Icon name="dots" />}>
-              {(close) => (
-                <button
-                  type="button"
-                  className="fb-row fb-row--warn"
-                  onClick={() => {
-                    close();
-                    removeConnector(c.id);
-                  }}
-                >
-                  <Icon name="x" />
-                  Remove
-                </button>
-              )}
-            </Menu>
-          </div>
-        </div>
-      )}
-    </article>
+        </Fact>
+      ) : null}
+    </ConnCard>
   );
 }
