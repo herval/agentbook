@@ -108,7 +108,7 @@ export function NewAgent({ machine, openKind, done }: { machine: string; openKin
         ? <CreateAgentForm key={runtime.kind} runtime={runtime} machine={machine} done={done} />
         : runtime?.ok && supportsProfiles(runtime) && !runtimes?.profiles
           ? <p>Update agentbook-cli on {machine} to add agents with their own config directory. <a href={machineHref(machine)}>View machine details</a></p>
-        : <SetupAgents key={selected} machine={machine} openKind={selected} onlyKind={selected} onLoaded={setRuntimes} />}
+        : <SetupAgents key={selected} machine={machine} openKind={selected} kinds={[selected]} onLoaded={setRuntimes} />}
       {runtime?.ok && (setUpHere || !supportsProfiles(runtime)) && (made ? <NameMadeAgent key={made.id} agent={made} done={done} /> : <button className="btn btn--dark" onClick={done}>Done</button>)}
     </>}
   </div>;

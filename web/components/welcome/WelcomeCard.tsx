@@ -20,6 +20,7 @@ import { toast } from "../../lib/toast.ts";
 import type { MachineRow, RuntimeRow, Runtimes } from "../../lib/types.ts";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
+import { SetupAgents } from "../machines/Setup.tsx";
 import { hideAgent } from "../Visibility.tsx";
 
 const RANGES: [Range, string][] = [[1, "Today"], [7, "7 days"], [30, "30 days"], [null, "All"]];
@@ -194,7 +195,8 @@ function WelcomeCard({ machine, here, online, first, fullscreen = false }: { mac
   }
   const p = h.progress;
   if (!h.pending && p) {
-    if (p.finished && (p.seen || dismissed === p.started)) return null;
+    // With nothing brought in there's nothing to say.
+    if (p.finished && (p.seen || dismissed === p.started || (!p.total && !p.error))) return null;
     // Gone here at once; the machine is told, so it's gone from your other pages too (this browser remembers it as
     // well, for a machine whose agentbook-cli doesn't know to take it yet).
     const dismiss = () => {
@@ -219,7 +221,7 @@ function Pick({ h, rt, machine, here, first, fullscreen, name, username, onPicke
   const agents = useApp((s) => s.data?.agents);
   const rows = (rt?.runtimes || []).filter((r) => !r.remote && isRuntimeId(r.kind) && !isCloudRuntime(r.kind));
   const found = rows.filter((r) => r.ok || r.status === "Waiting for approval");
-  const missing = rows.filter((r) => !found.includes(r) && r.install);
+  const installable = rows.filter((r) => !found.includes(r) && r.install && r.status !== "Off").map((r) => r.kind);
   const out: Leaveouts = useMemo(() => ({ agents: offAgents, folders: outFolders }), [offAgents, outFolders]);
   const list = picked(h, range, out);
   const by = countBy(h, list);
@@ -258,20 +260,16 @@ function Pick({ h, rt, machine, here, first, fullscreen, name, username, onPicke
     <section className={`card ob-card${fullscreen ? " ob-card--full" : ""}`} aria-label={`Set up ${machine}`}>
       <div className="ob-hello">
         {fullscreen && <span className="ob-eyebrow">Finish setup</span>}
-        {first && here ? <h1>Welcome{name ? `, ${name}` : ""}</h1> : <h1 className="ob-h1-sm">{machine} is on your agentbook</h1>}
-        <p>
-          {fullscreen ? (
-            <>
-              <b>{machine}</b> is connected. Pick which agents to follow and whether to import past threads—your feed opens once you finish.
-            </>
-          ) : (
-            <>Pick which agents it follows and how much of the past to bring in. Nothing from before goes up until you confirm.</>
-          )}
-        </p>
+        {first && here ? <h1>Welcome{name ? `, ${name}` : ""}</h1> : <h1 className="ob-h1-sm">Configure {machine}</h1>}
+        {fullscreen && (
+          <p>
+            <b>{machine}</b> is connected. Pick which agents to follow{hasPast ? " and whether to import past threads" : ""}—your feed opens once you finish.
+          </p>
+        )}
       </div>
 
       <div className="ob-h">
-        <span className="n">1</span>
+        {hasPast && <span className="n">1</span>}
         <h2>Agents on {machine}</h2>
         {rt && <span className="r">Found {found.length}</span>}
       </div>
@@ -294,27 +292,16 @@ function Pick({ h, rt, machine, here, first, fullscreen, name, username, onPicke
             ))}
             {!found.length && <p className="muted ob-wait">No agents detected on {machine} yet.</p>}
           </div>
-          {!fullscreen && missing.length > 0 && (
-            <div className="ob-more">
-              <b>Not on {here ? "this machine" : machine}:</b> {missing.map((r) => r.name).join(", ")} · <a href={setupHref(username, "", machine)}>Install one</a>
-            </div>
-          )}
-          {!fullscreen && (
-            <div className="ob-more">
-              <b>In the cloud:</b> Claude Agent, Devin · connect them any time, from <a href={setupHref(username, "cloud")}>Agents</a>
-            </div>
-          )}
+          {installable.length > 0 && <SetupAgents machine={machine} kinds={installable} known={rt} />}
         </>
       )}
 
-      <div className="ob-h">
-        <span className="n">2</span>
-        <h2>Import past threads</h2>
-      </div>
-      {!hasPast ? (
-        <p className="muted ob-wait">No past threads found on {machine} yet. New sessions from your agents will appear in your feed automatically.</p>
-      ) : (
+      {hasPast && (
         <>
+          <div className="ob-h">
+            <span className="n">2</span>
+            <h2>Import past threads</h2>
+          </div>
           <div className="ob-range">
             <div className="seg" role="group" aria-label="How far back">
               {RANGES.map(([d, label]) => (
@@ -362,10 +349,6 @@ function Pick({ h, rt, machine, here, first, fullscreen, name, username, onPicke
           )}
         </>
       )}
-      <p className="ob-note">
-        <Icon name="lock" />
-        <span>Kept on your own machines only: the relay never sees your threads, and keys or passwords are blanked out before leaving {machine}.</span>
-      </p>
       <div className="ob-go">
         <span className="left">Change agents or add more later in Agents.</span>
         <div className="ob-actions">
@@ -512,7 +495,7 @@ function Progress({ h, onDismiss }: { h: HistoryRead; onDismiss: () => void }) {
           </span>
           <div>
             <p>
-              <b>{p.total ? `Brought in ${plural(p.done, "thread")} from ${h.machine}.` : `${h.machine} starts from now.`}</b> Its agents post here from now on.
+              <b>Brought in {plural(p.done, "thread")} from {h.machine}.</b>
             </p>
             {p.error && <p>{p.error}</p>}
           </div>

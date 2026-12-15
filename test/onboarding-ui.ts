@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // First-run onboarding in a real browser: before the person finishes onboarding, the sidebar, menu drawer, and feed
 // chrome stay hidden, and both "Bring in N threads" and "Don't import anything" are visible in the initial viewport
-// without scrolling. Clicking either finishes onboarding and reveals the sidebar and feed.
+// without scrolling. Clicking either finishes onboarding and reveals the sidebar and feed. A machine added later gets
+// its card on the feed: the agents it can install are rows with their own Install, as in Add agent, and with nothing
+// to import it doesn't say so.
 // Run: node test/onboarding-ui.ts
 
 import fs from "node:fs";
@@ -178,12 +180,16 @@ async function connectChrome() {
       ws!.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
   return {
-    async openTab(url: string, cookies: { name: string; value: string }[], width = 1280, height = 800) {
+    async openTab(url: string, cookies: { name: string; value: string }[], width = 1280, height = 800, before = "") {
       const targetId = (await send("Target.createTarget", { url: "about:blank" })).result.targetId;
       const sid = (await send("Target.attachToTarget", { targetId, flatten: true })).result.sessionId;
       const cdp = (method: string, params: object = {}) => send(method, params, sid);
       await cdp("Runtime.enable");
       await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
+      if (before) {
+        await cdp("Page.enable");
+        await cdp("Page.addScriptToEvaluateOnNewDocument", { source: before });
+      }
       for (const c of cookies) await cdp("Network.setCookie", { url, name: c.name, value: c.value });
       await cdp("Page.navigate", { url });
       const js = async (expression: string) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
@@ -197,6 +203,47 @@ async function connectChrome() {
     },
   };
 }
+
+// A second machine, as the page hears of one: new, with agents found, agents it can install, and no past sessions.
+// Installing one takes two reads, then it's there, waiting for its provider.
+const NEW_MACHINE = "build-box";
+const secondMachine = `(() => {
+  const real = window.fetch;
+  const json = (x) => new Response(JSON.stringify(x), { headers: { "content-type": "application/json" } });
+  const row = (kind, agent, name, more) => ({ kind, agent, name, ok: true, status: "Connected", detail: "", ...more });
+  const recipe = { state: "available", source: "https://example.com/guide", after: "" };
+  const missing = { ok: false, status: "Not connected", detail: "" };
+  let reads = -1;
+  window.__installs = [];
+  window.fetch = async (input, init) => {
+    const u = new URL(typeof input === "string" ? input : input.url, location.href);
+    if (u.pathname === "/api/q/side") {
+      const d = await (await real(input, init)).json();
+      d.records["machine:${NEW_MACHINE}"] = { name: "${NEW_MACHINE}", mine: true, online: true, here: false, history: "pending" };
+      d.order.machine = [...(d.order.machine || []), "machine:${NEW_MACHINE}"];
+      return json(d);
+    }
+    if (u.searchParams.get("machine") !== "${NEW_MACHINE}") return real(input, init);
+    if (u.pathname === "/api/history") return json({ machine: "${NEW_MACHINE}", pending: true, today: new Date().toISOString().slice(0, 10), agents: [], folders: [], sessions: [] });
+    if (u.pathname === "/api/openclaw") return json({});
+    if (u.pathname === "/api/runtimes/install") {
+      window.__installs.push(JSON.parse(init.body).kind);
+      reads = 0;
+      return json({ ok: true });
+    }
+    if (u.pathname !== "/api/runtimes") return real(input, init);
+    if (reads >= 0) reads++;
+    const hermes = reads < 0 ? { ...missing, install: recipe } : reads < 3 ? { ...missing, install: { ...recipe, state: "installing", output: "Downloading" } } : { install: { ...recipe, state: "installed" }, provider: { configured: false } };
+    return json({ machine: "${NEW_MACHINE}", runtimes: [
+      row("claude-code", "claude", "Claude Code", { detail: "Threads you start from agentbook run in the background." }),
+      row("codex", "codex", "Codex", { detail: "Through Codex's own daemon." }),
+      row("hermes", "hermes", "Hermes", hermes),
+      row("dsh", "dsh", "DeepSeek Harness", { ...missing, install: recipe }),
+      row("grok", "grok", "Grok", { ...missing, status: "Off", install: recipe }),
+      row("devin", "devin", "Devin", { remote: true }),
+    ] });
+  };
+})()`;
 
 let skipEnv: Awaited<ReturnType<typeof startFresh>> | null = null;
 let importEnv: Awaited<ReturnType<typeof startFresh>> | null = null;
@@ -243,6 +290,12 @@ try {
   await tab1.js('document.querySelector("[data-ob-skip]").click()');
   const afterSkip = await until(() => tab1.js('!document.querySelector("[data-onboarding]") && !!document.querySelector(".nav--top") && !!document.querySelector(".col-side") && !!document.querySelector(".compose")'));
   check(afterSkip, "clicking \"Don't import anything\" exits onboarding, opens the feed, and shows the sidebar");
+  check(await until(() => tab1.js('fetch("/api/history?machine=fresh-skip").then((r) => r.json()).then((h) => (!h.pending && !!h.progress?.finished) || null)'), 15e3), "the machine has the pick, with nothing to bring in");
+  await tab1.js("location.reload(); true");
+  await sleep(500);
+  check(await until(() => tab1.js('!!document.querySelector(".compose") || null')), "the feed opens again");
+  await sleep(1500);
+  check(!(await tab1.js('!!document.querySelector(".ob-card")')), "and no card is left on it to say nothing came in");
   await tab1.shot("after-skip-desktop");
   const gateAfterSkip = JSON.parse(fs.readFileSync(path.join(skipEnv.home, "cli", "gate.json"), "utf8"));
   check(gateAfterSkip.history_pick && gateAfterSkip.history_pick !== "pending", "skipping records the pick in gate.json");
@@ -271,6 +324,39 @@ try {
   await sleep(500);
   const fresh = await until(() => tab2.js('!!document.querySelector(".nav--top") && document.body.textContent.includes("Fix auth redirect") || null'), 20e3);
   check(fresh && !(await tab2.js('!!document.querySelector(".ob-done")')), "and it stays away on a page that never saw it dismissed: the machine stopped saying it");
+
+  // ---------- 4. A machine added later: its card on the feed ----------
+  const tab4 = await browser.openTab(`${importEnv.page}/#/`, importEnv.cookie, 393, 852, secondMachine);
+  const CARD = `document.querySelector('[aria-label="Set up ${NEW_MACHINE}"]')`;
+  check(await until(() => tab4.js(`!!${CARD}?.querySelector(".setup-row") || null`)), "a machine added later has its card on the feed");
+  const card = (await tab4.js(`(() => {
+    const c = ${CARD};
+    return {
+      title: c.querySelector("h1").textContent,
+      heads: [...c.querySelectorAll("h2")].map((x) => x.textContent),
+      numbers: c.querySelectorAll(".ob-h .n").length,
+      follows: [...c.querySelectorAll(".ob-row .t b")].map((x) => x.textContent),
+      installs: [...c.querySelectorAll(".setup-row")].map((x) => [x.querySelector("b").textContent, x.querySelector(".setup-line .btn")?.textContent].join(": ")),
+      text: c.textContent,
+      captions: c.querySelectorAll(".ob-hello p, .ob-note").length,
+      over: c.scrollWidth - c.clientWidth,
+    };
+  })()`)) as Json;
+  check(card.title === `Configure ${NEW_MACHINE}`, `it's titled for what it's for (${card.title})`);
+  check(card.captions === 0, "with no caption under the title, and no note under the agents");
+  check(card.heads.join() === `Agents on ${NEW_MACHINE}` && card.numbers === 0 && !/past/i.test(card.text), `with nothing to import, it has no import step, and no step numbers (${card.heads.join()})`);
+  check(card.follows.join() === "Claude Code,Codex" && card.installs.join() === "Hermes: Install,DeepSeek Harness: Install", `each agent it can install has its own Install, and one turned off there isn't listed (${card.installs.join()})`);
+  check(!/cloud|Devin/i.test(card.text), "no cloud agents: they don't install on a machine");
+  check(card.over <= 0, "nothing is wider than the card on a phone");
+  await tab4.shot("new-machine-phone");
+  const press = (label: string) => tab4.js(`(() => { const b = [...${CARD}.querySelectorAll(".setup-row button")].find((x) => x.textContent === ${JSON.stringify(label)}); return b ? (b.click(), true) : null; })()`);
+  await press("Install");
+  check(await until(() => press(`Install on ${NEW_MACHINE}`)), "Install opens the same step as in Add agent, in the card");
+  check(await until(() => tab4.js(`/Installing…/.test(${CARD}.textContent) || null`)), "the card follows the install");
+  await tab4.shot("new-machine-installing");
+  check(await until(() => tab4.js(`!!${CARD}.querySelector(".provider-setup") || null`)), "once it's in, its provider is set up right there");
+  check((await tab4.js("window.__installs.join()")) === "hermes" && (await tab4.js("location.hash")) === "#/", "and the page never left the feed");
+  await tab4.shot("new-machine-installed");
 } finally {
   ws?.close();
   try {

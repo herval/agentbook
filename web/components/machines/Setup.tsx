@@ -1,4 +1,4 @@
-// Runtime installation and setup for one machine on the Agents tab.
+// Runtime installation and setup for one machine: in Add agent, and on the card that configures a new machine.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { create } from "zustand";
@@ -51,11 +51,12 @@ function AsOf({ d, machine }: { d: { offline?: boolean; as_of?: string } | null;
 
 const setupable = (x: RuntimeRow) => (x.kind === "openclaw" || x.install || (x.provider && x.ok)) && x.status !== "Off";
 
-export function SetupAgents({ machine, openKind, onlyKind, onLoaded }: { machine: string; openKind?: string | null; onlyKind?: string; onLoaded?: (r: Runtimes) => void }) {
+// `kinds` keeps it to those runtimes; `known` is what the machine said already, shown until it answers here.
+export function SetupAgents({ machine, openKind, kinds, known, onLoaded }: { machine: string; openKind?: string | null; kinds?: string[]; known?: Runtimes; onLoaded?: (r: Runtimes) => void }) {
   const data = useApp((s) => s.data);
   const host = data?.machines?.find((m) => m.mine && m.name === machine);
   const section = useRef<HTMLDivElement>(null);
-  const [st, setSt] = useState<SetupState>({ openclaw: null });
+  const [st, setSt] = useState<SetupState>({ openclaw: null, runtimes: known });
   // The row that's open, and how OpenClaw's connects (a setup code or its token).
   const [open, setOpen] = useState<string | null>(openKind || null);
   const [using, setUsing] = useState<string | null>(null);
@@ -81,9 +82,9 @@ export function SetupAgents({ machine, openKind, onlyKind, onLoaded }: { machine
   }, [machine, onLoaded]);
   useEffect(() => {
     clearTimeout(polling.current);
-    setSt({ openclaw: null });
+    setSt({ openclaw: null, runtimes: known });
     load();
-  }, [load]);
+  }, [load, known]);
   // A link to one row (?open=): it may be below the fold, and the rows arrive after the page does.
   useEffect(() => {
     if (!openKind) return;
@@ -133,7 +134,7 @@ export function SetupAgents({ machine, openKind, onlyKind, onLoaded }: { machine
   };
 
   const r = st.runtimes;
-  const rows = (r?.runtimes || []).filter((x) => !x.remote && !isCloudRuntime(x.kind) && (!onlyKind || x.kind === onlyKind)).sort((a, b) => rank(a) - rank(b));
+  const rows = (r?.runtimes || []).filter((x) => !x.remote && !isCloudRuntime(x.kind) && (!kinds || kinds.includes(x.kind))).sort((a, b) => rank(a) - rank(b));
   return (
     <div className="setup" id="set-agents" ref={section} aria-label={`Agent setup on ${machine}`}>
       {r === null && host?.online !== false ? <p className="muted">Couldn’t read runtimes on {machine}. <button className="btn btn--sm" type="button" onClick={() => void load()}>Retry</button></p> : r ? <AsOf d={r} machine={machine} /> : <p className="muted">{host?.online === false ? `${machine} is off. Its agents will show here when it reconnects.` : `Reading runtimes on ${machine}…`}</p>}
