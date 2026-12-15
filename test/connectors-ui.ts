@@ -206,10 +206,7 @@ try {
   // GitHub by signing in: a code to enter there, in the modal, which closes once it's entered.
   await tab.js(click(row("GitHub"), "Connect GitHub"));
   check(await tab.sees(`${TITLE} === 'Connect GitHub' && !!${button(DLG, "Sign in with GitHub")} && !${DLG}.querySelector('[name=api_key]')`), "GitHub's is signed in with, no key asked for");
-  await tab.js(click(DLG, "paste a token"));
-  check(await tab.sees(`!!${DLG}.querySelector('[name=api_key]') && !!${button(DLG, "Connect")}`), "unless you'd rather paste a token");
-  await tab.shot("connect-github-token");
-  await tab.js(click(DLG, "sign in with GitHub"));
+  check(!(await tab.js(`/token/i.test(${text(DLG)})`)), "and no token offered");
   await tab.sees(click(DLG, "Sign in with GitHub"));
   const code = await tab.sees(`${DLG}?.querySelector('.gh-code code')?.textContent`);
   check(/^[0-9A-F]{4}-[0-9A-F]{4}$/.test(String(code)), `then there's a code to enter on GitHub (${code})`);
@@ -259,6 +256,7 @@ try {
   await tab.js(click(REPO("shop"), "Assigned"));
   await tab.js(click(REPO("ledger"), "All"));
   check(await tab.sees(`${ON("shop")} === 'Assigned' && ${ON("ledger")} === 'All' && /2 of 7 on/.test(${text(`${DLG}.querySelector('.sec-t')`)})`), "each is Off, Assigned or All");
+  check(!(await tab.js(`${DLG}.querySelector('[name=api_key]')`)), "with no token to paste, signed in as it is");
   await tab.shot("edit-github");
   check(!sent.some((s) => /\/issues$/.test(s.at)), "and nothing is sent as you pick");
   await tab.js(click(DLG, "Cancel"));
@@ -295,6 +293,12 @@ try {
   await tab.shot("edit-datadog");
   await tab.go("#/tasks");
   await tab.sees("/tasks/.test(location.hash)");
+
+  // With no GitHub App here (its answer made to say so), a token is the only way in, so it's asked for.
+  await tab.js(`(() => { const f = window.fetch; window.fetch = (u, ...a) => (String(u).endsWith('/api/github/app') ? Promise.resolve(new Response('{"app":null}', { headers: { 'content-type': 'application/json' } })) : f(u, ...a)); location.hash = '${SETTINGS}'; })()`);
+  await tab.sees(click(row("GitHub"), "Connect another GitHub"));
+  check(await tab.sees(`${TITLE} === 'Connect GitHub' && !!${DLG}.querySelector('[name=api_key]') && !!${button(DLG, "Connect")}`), "with no GitHub App, GitHub takes a token");
+  await tab.shot("connect-github-token");
 
   console.log("\n-- a cloud's machines and images");
   await tab.go(SETTINGS);

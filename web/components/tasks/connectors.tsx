@@ -165,24 +165,23 @@ export const dataOnly = (x: ConnCtx, kind: string): boolean => (!!kindOf(x, kind
 export const secretLabel = (v: unknown, name: string): string => (typeof v === "string" ? v : (v as { label?: string } | null)?.label || name);
 
 // What's open on Connectors: the modal with a connector's form (its id, or "new:<kind>"), the one that asks before it's
-// removed (its id), a sign-in with GitHub under way, pasting a GitHub token instead of signing in, what happened making
+// removed (its id), a sign-in with GitHub under way, what happened making
 // agentbook's GitHub App (`note`), and a count that asks for the list again (`seq`).
 interface ConnUi {
   edit: string | null;
   removing: string | null;
   signin: GhSignin | null;
-  token: boolean;
   note: string | null;
   seq: number;
 }
-export const useConnUi = create<ConnUi>(() => ({ edit: null, removing: null, signin: null, token: false, note: null, seq: 0 }));
+export const useConnUi = create<ConnUi>(() => ({ edit: null, removing: null, signin: null, note: null, seq: 0 }));
 export const setConnUi = useConnUi.setState;
 export const reloadConnectors = () => setConnUi((s) => ({ seq: s.seq + 1 }));
 
 // Open a connector's form (its id), or a new one's ("new:<kind>").
 export const openForm = (which: string) => setConnUi({ edit: which, removing: null });
-// Close the form, with any sign-in under way and the token toggle.
-export const closeForm = () => setConnUi({ edit: null, signin: null, token: false });
+// Close the form, with any sign-in under way.
+export const closeForm = () => setConnUi({ edit: null, signin: null });
 // Navigate to Connectors, optionally opening the setup form for a specific kind.
 export function goConnect(kind?: string) {
   if (kind) openForm(`new:${kind}`);
@@ -245,7 +244,7 @@ async function waitGithub(id: string) {
     if (ui().signin?.id !== id) return;
     if (!r || r.status === "pending") continue;
     if (r.status === "done") {
-      setConnUi({ signin: null, edit: null, token: false });
+      setConnUi({ signin: null, edit: null });
       toast(`Signed in with GitHub${r.connector?.who ? ` as ${r.connector.who}` : ""}. Your workspaces' pull requests are read as you.`);
       return reloadConnectors();
     }

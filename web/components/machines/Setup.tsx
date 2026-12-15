@@ -348,7 +348,7 @@ function OpenClawBody({ o, machine, using: picked, setUsing, set, load }: { o: S
         <>
           <form className="stack" onSubmit={connect}>
             <Field name="url" label="Gateway address" type="url" placeholder="wss://gateway.your-tailnet.ts.net" defaultValue={o.url || ""} spellCheck={false} required />
-            <Field name="token" label="Its token" type="password" autoComplete="off" required />
+            <Field name="token" label="Token" type="password" autoComplete="off" required />
             {go_}
           </form>
           <p className="muted small">

@@ -258,7 +258,7 @@ export function MachineCloud({ m, usage, boxes, images, deleting, setDeleting, r
   if (c?.shared)
     return (
       <section className="card box">
-        <h3>Its sandbox</h3>
+        <h3>Sandbox</h3>
         <p className="muted">
           It runs in @{c.shared.owner || "its owner"}'s boat sandbox, with {c.shared.machine || "their machine"}. agentbook wakes it when you send it something, on their boat account.
         </p>
@@ -271,7 +271,7 @@ export function MachineCloud({ m, usage, boxes, images, deleting, setDeleting, r
     return (
       <>
         <section className="card box">
-          <h3>{c.kind === "exe" ? "Its VM" : "Its sandbox"}</h3>
+          <h3>{c.kind === "exe" ? "VM" : "Sandbox"}</h3>
           <p className="muted">
             {c.kind === "exe" ? (
               <>
@@ -326,7 +326,7 @@ export function MachineCloud({ m, usage, boxes, images, deleting, setDeleting, r
   const where = on.kind === "exe" ? { one: "an exe.dev VM", them: "exe.dev VMs" } : { one: "a boat sandbox", them: "boat sandboxes" };
   return (
     <section className="card box">
-      <h3>{on.kind === "exe" ? "Its VM" : "Its sandbox"}</h3>
+      <h3>{on.kind === "exe" ? "VM" : "Sandbox"}</h3>
       <p className="muted">If {m.name} runs in {where.one}, say which one: agentbook then wakes it when you send it something, instead of waiting for it.</p>
       {boxes.error ? (
         <p className="auth-err">{boxes.error}</p>
@@ -413,7 +413,7 @@ export function MadeMachine({ m, img, deleting, setDeleting, reload }: { m: Mach
           </p>
         </>
       )}
-      <h3 className="im-sub">Its secrets</h3>
+      <h3 className="im-sub">Secrets</h3>
       {c.secrets?.length ? (
         <ul className="rows">
           {c.secrets.map((k) => (
@@ -425,7 +425,7 @@ export function MadeMachine({ m, img, deleting, setDeleting, reload }: { m: Mach
                 <b>
                   <code>{k}</code>
                 </b>
-                <small>Its value is on boat, not here.</small>
+                <small>The value is on boat, not here.</small>
               </span>
               <Act
                 run={async () => {
@@ -517,7 +517,7 @@ function SecretForm({ onSubmit }: { onSubmit: (e: FormEvent<HTMLFormElement>) =>
   return (
     <form className="im-add" onSubmit={onSubmit}>
       <input name="name" placeholder="NAME" aria-label="A secret's name" autoComplete="off" autoCapitalize="characters" spellCheck={false} required />
-      <input name="value" type="password" placeholder="its value" aria-label="Its value" autoComplete="off" spellCheck={false} required />
+      <input name="value" type="password" placeholder="value" aria-label="Value" autoComplete="off" spellCheck={false} required />
       <button className="btn btn--sm" type="submit">
         <Icon name="plus" />
         Set
@@ -667,7 +667,7 @@ export function SeatSecrets({ m, reload }: { m: MachineFull; reload: Reload }) {
                 <b>
                   <code>{k}</code>
                 </b>
-                <small>Its value is in your home on the machine, not here.</small>
+                <small>The value is in your home on the machine, not here.</small>
               </span>
               <button
                 className="btn btn--sm"

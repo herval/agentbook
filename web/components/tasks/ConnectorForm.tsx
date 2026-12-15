@@ -18,7 +18,7 @@ import type { ModalStep } from "../ModalForm.tsx";
 import { switchKey } from "../../../plugin/shared/apis.ts";
 import { SigninPanel, ghInstallUrl } from "./GitHubApp.tsx";
 import { GhWorkspaces } from "./GhWorkspaces.tsx";
-import { ConnectorBrand, Field, categoryOf, dataOnly, effectiveIssueSync, keyCommand, kindOf, kindText, reloadConnectors, secretLabel, setConnUi, setWorkspaceIssueSync, signin as startSignin, useConnUi } from "./connectors.tsx";
+import { ConnectorBrand, Field, categoryOf, dataOnly, effectiveIssueSync, keyCommand, kindOf, kindText, reloadConnectors, secretLabel, setWorkspaceIssueSync, signin as startSignin, useConnUi } from "./connectors.tsx";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 
 // What a connector's form sends (POST /api/connectors): a Data connector's settings and keys, by name; a task
@@ -140,15 +140,12 @@ export function ConnectorForm(props: FormProps) {
 function TaskConnectorForm(props: FormProps & { k: ConnectorKind }) {
   const { c, x, k } = props;
   useApp((s) => s.data);
-  const token = useConnUi((s) => s.token);
   const which = c.id || `new:${c.kind}`;
   const signingIn = useConnUi((s) => s.signin?.form === which);
   const editing = !!c.id;
   const github = c.kind === "github";
-  // Linear, and GitHub with agentbook's GitHub App, are signed in with. GitHub's also takes a token, for repos the App
-  // isn't installed on.
-  const viaApp = github && !!x.app?.app;
-  const signin = !editing && (!!k.signin || (viaApp && !token));
+  // Linear, and GitHub with agentbook's GitHub App, are signed in with. With no App, GitHub takes a token.
+  const signin = !editing && (!!k.signin || (github && !!x.app?.app));
   // A new one starts with the default picks; one being changed has its own, which for GitHub may be none.
   const [picked, setPicked] = useState<string[]>(editing && k.optional ? c.states || [] : c.states?.length ? c.states : k.default_states || []);
   // A GitHub one's workspaces, each Off, Assigned or All: picked here, and saved with the rest.
@@ -185,16 +182,6 @@ function TaskConnectorForm(props: FormProps & { k: ConnectorKind }) {
           <div className="modal-f modal-f--wait">
             <SigninPanel />
           </div>
-        ) : null
-      }
-      note={
-        viaApp && !editing ? (
-          <>
-            or{" "}
-            <button className="link-btn" type="button" onClick={() => setConnUi((s) => ({ token: !s.token }))}>
-              {signin ? "paste a token" : "sign in with GitHub"}
-            </button>
-          </>
         ) : null
       }
       acts={
@@ -242,7 +229,7 @@ function TaskConnectorForm(props: FormProps & { k: ConnectorKind }) {
         <ModalSec>
           {github ? teams : null}
           <NameField c={c} />
-          {key}
+          {github && c.via === "app" ? null : key}
         </ModalSec>
       ) : null}
       <Err err={err} />
