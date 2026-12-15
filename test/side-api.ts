@@ -220,6 +220,15 @@ try {
   for (const e of hers.events) hh.apply(e);
   check(!hh.records["agent:claude"] && !hh.records["thread:sess-4"], "and when it goes private again, they're gone");
 
+  // ---------- your composer's presets ----------
+  // One saved on another page of yours (or another hub, which comes the same way) reaches the pages open, and is yours
+  // alone.
+  await owner.post("/api/me/presets", { save: { bird: "wren", agent: "claude", mode: "plan" } });
+  await settled();
+  const heard = page.of("side").filter((e) => e.data.data?.presets).at(-1)?.data.data.presets;
+  check(heard?.list?.length === 1 && heard.list[0].bird === "wren" && !!heard.used.wren, `a preset saved on one page reaches your others while they're open (${JSON.stringify(heard?.list)})`);
+  check(!hers.of("side").some((e) => e.data.data?.presets?.list?.length) && !(await alice.get("/api/q/side")).data.presets.list.length, "and nobody else's");
+
   for (const s of [page, hers]) s.close();
 } finally {
   server.kill();

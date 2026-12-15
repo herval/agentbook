@@ -6,10 +6,11 @@ import { createMesh, type MeshStatus, type Unlinked } from "../mesh.ts";
 import { ACCOUNT, PUBLIC_URL } from "../config.ts";
 import { HOME } from "../../plugin/shared/home.ts";
 import { accounts, blobs, commit, log, relay, state, storage, store } from "../core/state.ts";
-import { ownMachine, sayHubs, sayOwnMachine, sayPrimary, upgrade } from "../core/machines.ts";
+import { idHere, ownMachine, recordHere, recordRef, refOf, sayHubs, sayOwnMachine, sayPrimary, upgrade } from "../core/machines.ts";
 import { purgeRecords } from "../purge.ts";
 import { createRecords, RECORDS_PATH } from "../records.ts";
 import { CONNECTORS_PATH, createHubConnectors } from "../hub-connectors.ts";
+import { PRESETS_PATH, createHubPresets } from "../hub-presets.ts";
 import { VAULT_PATH, createHubVault } from "../hub-vault.ts";
 import { createDoorCopy, DOOR_CHECK_PATH, DOOR_COPY_PATH, HANDOVER_PATH } from "../door-copy.ts";
 import { createPrimary, PRIMARY_PATH, type PrimaryView } from "../primary.ts";
@@ -24,6 +25,7 @@ import { firstAccountMade } from "./people.ts";
 import { terminals } from "./terminals.ts";
 import { meshChanged, PeerTables, type PeerRow } from "../../plugin/shared/storage/peers.ts";
 import { HUBS_PATH } from "../../plugin/shared/mesh-link.ts";
+import { bookOf } from "../../plugin/shared/presets.ts";
 import { canonical, hubsEnvelope, isHubsEnvelope, type HubList } from "../../plugin/shared/signed.ts";
 import type { Device } from "../relay.ts";
 import { pushLive } from "../core/services.ts";
@@ -306,6 +308,7 @@ export function hubsHeard(D: Device): void {
   marks.before();
   records.soon(1000);
   hubConnectors.soon(1000);
+  hubPresets.soon(1000);
   doorCopy.soon(1000);
   // Another list may pick another primary.
   primary.tick();
@@ -345,6 +348,41 @@ route("POST", CONNECTORS_PATH, async (req, res) => {
   if (!isHub(row.machine)) return fail(res, 403, "Only one of your hubs sends connectors: a spoke's are its own.");
   const r = connectors.takeShared(await readBody(req).catch(() => null), row.name);
   "error" in r ? fail(res, r.status, r.error) : ok(res, r);
+});
+
+// ---------- your composer's presets, hub to hub (server/hub-presets.ts) ----------
+// Once you've signed which machines are hubs, and only between them, as connectors go: this page's person's.
+const hubPresets = createHubPresets({
+  peers: () => storage.use(PeerTables).list(),
+  fetch: (row, p, init) => mesh.peerFetch(row, p, init),
+  isHub,
+  book: () => {
+    const m = ownMachine();
+    return m && isHub(m) && ACCOUNT?.person ? bookOf(state.prefs?.[ACCOUNT.person]) : null;
+  },
+  merge: (theirs) => void commit({ t: "preset.merge", user: ACCOUNT.person, ...theirs }),
+  names: { refOf, idHere, recordRef, recordHere },
+  log,
+});
+store.onChange((op) => op.t.startsWith("preset.") && hubPresets.soon());
+setTimeout(() => hubPresets.soon(0), 5000).unref();
+meshChanged.on("changed", () => hubPresets.soon());
+meshChanged.on("hello", (name: string) => {
+  hubPresets.forget(name);
+  hubPresets.soon();
+});
+// Another hub of yours sends this one your presets.
+route("POST", PRESETS_PATH, async (req, res) => {
+  const D = deviceOf(req, res);
+  if (!D) return;
+  const row = mesh.get(D.name);
+  if (!row?.machine || !row.site) return fail(res, 403, "Only another page of yours linked to this one sends it presets.");
+  if (!ACCOUNT?.person || ownerOf(D)?.id !== ACCOUNT.person) return fail(res, 403, "That machine isn't this page's person's.");
+  if (!isHub(row.machine)) return fail(res, 403, "Only one of your hubs sends presets: a spoke's are its own.");
+  const r = hubPresets.take(await readBody(req).catch(() => null), row.name);
+  if (!r) return fail(res, 409, "This page's machine isn't one of your hubs: presets go to hubs only.");
+  if (r.took) log(`presets: took your presets from ${row.name}'s page`);
+  ok(res, r);
 });
 
 // ---------- your Vault, hub to hub (server/hub-vault.ts) ----------

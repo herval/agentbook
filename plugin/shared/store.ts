@@ -455,6 +455,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "routine.thread":
       case "prefs.set":
       case "preset.save":
+      case "preset.merge":
       case "preset.remove":
       case "preset.used":
       case "machine.cloud":

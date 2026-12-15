@@ -111,6 +111,18 @@ export function idHere(ref: Ref | null | undefined): string | null {
 }
 // A record's machine, as a spoke's view and the hubs' sending read it: null is this page's own.
 export const recordMachine = (r: { machine?: string | null } | null | undefined): string | null => r?.machine ?? own().id;
+// A workspace, page or group as your other pages know it: its id on its own machine's page, and that machine (null:
+// one this page doesn't have). And which one here that is: one whose id another record had is under a new one
+// (server/records.ts, `alias`); one not here yet comes under its own.
+export type RecordRef = { id: string; machine: string | null };
+type Named = Record<string, { id: string; machine?: string | null; alias?: string }>;
+export function recordRef(kind: "workspaces" | "pages" | "groups", id: string): RecordRef {
+  const r = ((state[kind] || {}) as unknown as Named)[id];
+  return { id: r?.alias || id, machine: r ? recordMachine(r) : null };
+}
+export function recordHere(kind: "workspaces" | "pages" | "groups", ref: RecordRef): string {
+  return Object.values((state[kind] || {}) as unknown as Named).find((r) => r.alias === ref.id && recordMachine(r) === ref.machine)?.id || ref.id;
+}
 
 // What the op that makes a record says of who made it.
 type Maker = { post?: string | null; agent?: string | null };

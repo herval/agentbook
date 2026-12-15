@@ -1,6 +1,7 @@
 // People: who's signed in (only the page's person, its account's: ./signin.ts), profiles, and the machines they log
 // in. Everyone else is someone this page knows of, who doesn't sign in here.
 
+import crypto from "node:crypto";
 import { clientAddress } from "../accounts.ts";
 import { prunePictures } from "../avatars.ts";
 import { ACCOUNT, PUBLIC_URL, RELAY_PROVIDERS, SIGNIN_RELAY, TRUST_PROXY } from "../config.ts";
@@ -9,7 +10,7 @@ import type { IncomingMessage } from "node:http";
 import type { User } from "../accounts.ts";
 import type { Prefs, Preset } from "../../plugin/shared/types.ts";
 import { BIRDS, machineName } from "../../plugin/shared/ids.ts";
-import { samePreset } from "../../plugin/shared/presets.ts";
+import { bookOf, samePreset } from "../../plugin/shared/presets.ts";
 import { isLevel } from "../../plugin/shared/visibility.ts";
 import { accounts, blobs, commit, log, relay, state, store } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
@@ -111,8 +112,8 @@ route("POST", "/api/me/prefs", async (req, res) => {
 // The composer's presets (plugin/shared/presets.ts), the order they were saved in, and when a thread last started from
 // each: a saved one by its bird, an agent that starts the same way every time by `agent:<id>`, a thread of yours "~you".
 export function presetsOf(uid: string): { list: Preset[]; used: Record<string, string> } {
-  const p = (uid && state.prefs?.[uid]) || {};
-  return { list: p.presets || [], used: p.preset_used || {} };
+  const { list, used } = bookOf(uid ? state.prefs?.[uid] : null);
+  return { list, used };
 }
 // A preset as it's saved: its bird one of those threads are named after, each pick a short string as the composer
 // keeps it, who sees it a level. Null when it isn't one.
@@ -122,7 +123,7 @@ function presetFrom(b: unknown): Preset | null {
   const bird = str(x.bird, 40);
   const agent = str(x.agent, 200).trim();
   if (!BIRDS.includes(bird) || !agent) return null;
-  const out: Preset = { bird, agent, made: new Date().toISOString() };
+  const out: Preset = { id: crypto.randomUUID(), bird, agent, made: new Date().toISOString() };
   for (const k of ["model", "effort", "mode", "ws", "where"] as const) if (x[k]) out[k] = str(x[k], 200);
   if (x.branch) out.branch = str(x.branch, 300);
   if (isLevel(x.vis)) out.vis = x.vis;

@@ -1,8 +1,8 @@
 // The composer's presets (Prefs.presets, types/server.ts): the picks a thread starts with, each under a bird's name,
 // which the threads it starts take with a number ("gannet 9": presetName). Kept with the person's account,
-// so their phone and their Mac have the same ones.
+// so their phone and their Mac have the same ones, on every hub of theirs (mergePresets, server/hub-presets.ts).
 import { BIRDS } from "./ids.ts";
-import type { Preset } from "./types.ts";
+import type { Iso, Prefs, Preset } from "./types.ts";
 
 // The settings a preset is, without its name: two presets that are the same are one.
 export const PRESET_PICKS = ["agent", "model", "effort", "mode", "ws", "branch", "where", "vis"] as const;
@@ -32,4 +32,71 @@ export function presetName(bird: string, labels: Iterable<string>): string {
     if (m && m[1] === bird) n = Math.max(n, Number(m[2]));
   }
   return `${bird} ${n + 1}`;
+}
+
+// ---------- the same presets on every hub ----------
+// A person's presets as a page keeps them: the list, when a thread last started from each, and the ones gone lately,
+// by id with when, so a hub that still has one doesn't bring it back.
+export interface PresetBook {
+  list: Preset[];
+  used: Record<string, Iso>;
+  gone: Record<string, Iso>;
+}
+export const bookOf = (p: Prefs | null | undefined): PresetBook => ({ list: p?.presets || [], used: p?.preset_used || {}, gone: p?.preset_gone || {} });
+// A preset's id, the same on every hub whatever its bird. One saved before they had ids: when it was made, and its
+// bird then (its id is written on it before another bird ever is: mergePresets).
+export const presetId = (p: Pick<Preset, "id" | "made" | "bird">): string => p.id || `${p.made}/${p.bird}`;
+// How many of those gone are remembered: the latest.
+const GONE_KEPT = 400;
+export function presetGone(gone: Record<string, Iso>, id: string, at: Iso): void {
+  if (!(gone[id] >= at)) gone[id] = at;
+  const ids = Object.keys(gone);
+  if (ids.length > GONE_KEPT) for (const old of ids.sort((a, b) => gone[a].localeCompare(gone[b]) || a.localeCompare(b)).slice(0, ids.length - GONE_KEPT)) delete gone[old];
+}
+const later = (a: Iso | undefined, b: Iso | undefined): Iso => ((a || "") >= (b || "") ? a || "" : b || "");
+
+// Two hubs' presets as one, the same whichever hub works it out: each either has, but those gone on one. The same
+// settings saved on both are one, the first made. Two with one bird (a first preset is offered the same bird on every
+// hub) keep both, the one made later under another bird. Past the most kept, the ones used longest ago go.
+export function mergePresets(mine: PresetBook, theirs: PresetBook, now: Iso): PresetBook {
+  const gone = { ...mine.gone };
+  for (const [id, at] of Object.entries(theirs.gone)) presetGone(gone, id, at);
+  const byId = new Map<string, { p: Preset; used: Iso }>();
+  for (const from of [mine, theirs]) {
+    for (const x of from.list) {
+      const id = presetId(x);
+      if (gone[id]) continue;
+      const used = from.used[x.bird] || x.made;
+      const had = byId.get(id);
+      if (!had) byId.set(id, { p: { ...x, id }, used });
+      else {
+        // Given another bird on one of them: the one given last.
+        const [a, b] = [had.p.rebirds || 0, x.rebirds || 0];
+        if (b > a || (b === a && x.bird < had.p.bird)) had.p = { ...had.p, bird: x.bird, ...(b ? { rebirds: b } : {}) };
+        had.used = later(had.used, used);
+      }
+    }
+  }
+  let kept: { p: Preset; used: Iso }[] = [];
+  for (const x of [...byId.values()].sort((a, b) => a.p.made.localeCompare(b.p.made) || a.p.id.localeCompare(b.p.id))) {
+    const same = kept.find((k) => samePreset(k.p, x.p));
+    if (same) {
+      same.used = later(same.used, x.used);
+      presetGone(gone, x.p.id, now);
+    } else kept.push(x);
+  }
+  while (kept.length > MAX_PRESETS) {
+    const old = kept.reduce((a, b) => (a.used <= b.used ? a : b));
+    kept = kept.filter((k) => k !== old);
+    presetGone(gone, old.p.id, now);
+  }
+  const birds = new Set<string>();
+  for (const x of kept) {
+    if (birds.has(x.p.bird)) x.p = { ...x.p, bird: presetBird(kept.map((k) => k.p), [], BIRDS.indexOf(x.p.bird) + 1), rebirds: (x.p.rebirds || 0) + 1 };
+    birds.add(x.p.bird);
+  }
+  const used: Record<string, Iso> = {};
+  for (const from of [mine, theirs]) for (const [k, at] of Object.entries(from.used)) if (k === YOU_PRESET || k.startsWith("agent:")) used[k] = later(used[k], at);
+  for (const x of kept) used[x.p.bird] = x.used;
+  return { list: kept.map((x) => x.p), used, gone };
 }

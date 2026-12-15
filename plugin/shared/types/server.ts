@@ -58,16 +58,21 @@ export interface Prefs {
   agent_thread_titles_at?: Iso;
   // The composer's presets, in the order they were saved, and when a thread last started from each (`preset_used`):
   // a saved one by its bird, an agent that starts the same way every time by `agent:<id>`, a thread of yours by "~you".
+  // `preset_gone`: the ones gone lately, by id with when, which your other hubs hear of (plugin/shared/presets.ts).
   presets?: Preset[];
   preset_used?: Record<string, Iso>;
+  preset_gone?: Record<string, Iso>;
 }
 // A preset (the feed's composer): the picks a thread starts with, under a bird's name, which the threads it starts
 // take with a number ("gannet 9"). As the composer keeps them: `agent` the agent's id on the page; `model`, `effort`
 // and `mode` "" for its default; `ws` a workspace's id or "" for none; `branch` the branch menu's value ("" the
 // folder's branch, "tree" a new worktree, or a branch's name); `where` "" your feed, a page's id or "group:<id>";
-// `vis` who sees it ("" its agent's own setting).
+// `vis` who sees it ("" its agent's own setting). `id` is the same on every hub of yours; `rebirds`, how many times it
+// was given another bird, as another hub's preset had its own (none: never).
 export interface Preset {
+  id?: string;
   bird: string;
+  rebirds?: number;
   agent: string;
   model?: string;
   effort?: string;

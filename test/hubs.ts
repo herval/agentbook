@@ -6,7 +6,8 @@
 // losing out), alpha and beta stop sending to gamma, and gamma's page drops their threads, so it has only its own;
 // gamma's threads still go to both hubs, with their work, as they happen. A spoke's page can't change the list, nor
 // can gamma make itself a hub with a list nobody signed, nor hand on one older than the one kept. Made a hub again,
-// gamma's page fills in with everything. A thread archived on one hub's page is archived on the others. Oscar's picture
+// gamma's page fills in with everything. A thread archived on one hub's page is archived on the others, and a composer's
+// preset saved or taken out on one is on, or off, the others, naming the same agent. Oscar's picture
 // and name, set on one page, show on all three, the spoke's too, and so does an agent's picture on its machine's page.
 // A page says whose it is by the machine's name, as an agent does, and which machines are spokes. One hub stands in as
 // primary until oscar picks one (beta, one more signature), and then every hub's page has beta acting as it.
@@ -307,6 +308,28 @@ try {
   check(await until(async () => !(await keyOn(A, "HUB_TOKEN")) && !(await keyOn(B, "HUB_TOKEN")), 20e3), "and it's gone from alpha's and beta's too");
   check((await post(A, "/api/vault", { name: "KEPT_TOKEN", value: V3 })).status === 200 && (await until(() => keyOn(C, "KEPT_TOKEN"), 20e3)), "another saved on alpha's page reaches gamma's");
 
+  // ---------- the composer's presets on every hub (server/hub-presets.ts) ----------
+  const presetsOn = async (base: string): Promise<Json[]> => (await get(base, "/api/auth/me")).presets?.list || [];
+  const presetOn = async (base: string, bird: string) => (await presetsOn(base)).find((p) => p.bird === bird) || null;
+  // What each page calls a machine's Claude: "claude" for the first it met, "beta~claude" for another's.
+  const claudeOf = async (base: string, name: string) => (await threadOn(base, `${name}-1`))?.agent;
+  const alphasOnA = await claudeOf(A, "alpha");
+  const savedPreset = await post(A, "/api/me/presets", { save: { bird: "jay", agent: alphasOnA, model: "opus", ws: alphaApp.id, branch: "tree", where: `group:${crew.id}` } });
+  check(savedPreset.status === 200 && savedPreset.saved === "jay", `oscar saves a preset on alpha's page (${savedPreset.status} ${savedPreset.error || ""})`);
+  check(await until(async () => (await presetOn(B, "jay")) && (await presetOn(C, "jay")), 20e3), "it's on beta's and gamma's pages too");
+  const jayOnB = await presetOn(B, "jay");
+  check(jayOnB?.agent === (await claudeOf(B, "alpha")) && jayOnB.model === "opus" && jayOnB.ws === alphaApp.id && jayOnB.branch === "tree" && jayOnB.where === `group:${crew.id}`, `with alpha's agent as beta names it, and the rest as it was (${alphasOnA} on alpha, ${JSON.stringify(jayOnB)})`);
+  for (const [bird, name] of [["kite", "beta"], ["heron", "gamma"]]) await post(A, "/api/me/presets", { save: { bird, agent: await claudeOf(A, name) } });
+  check(await until(async () => (await presetOn(B, "heron")) && (await presetOn(C, "heron")), 20e3), "one for beta's Claude and one for gamma's reach the other pages too");
+  const named3 = await Promise.all([A, B, C].map(async (base) => [(await presetOn(base, "jay"))?.agent, (await presetOn(base, "kite"))?.agent, (await presetOn(base, "heron"))?.agent].join()));
+  const called = await Promise.all([A, B, C].map(async (base) => (await Promise.all(["alpha", "beta", "gamma"].map((x) => claudeOf(base, x)))).join()));
+  check(named3.join(" ") === called.join(" "), `each naming its agent as the page it's on does (${named3.join(" ")})`);
+  const sideB = await get(B, "/api/q/side");
+  check(sideB.data?.presets?.list?.some((p: Json) => p.bird === "jay"), "and a page of beta's that's open hears of it");
+  check((await post(C, "/api/me/presets", { remove: "jay" })).status === 200 && (await until(async () => !(await presetOn(A, "jay")) && !(await presetOn(B, "jay")), 20e3)), "taken out on gamma's page, it's gone from alpha's and beta's");
+  await post(A, "/api/me/presets", { save: { bird: "wren", agent: alphasOnA } });
+  check(await until(() => presetOn(C, "wren"), 20e3), "another saved on alpha's page reaches gamma's");
+
   // ---------- gamma made a spoke, on alpha's page ----------
   const want = { hubs: [id.alpha, id.beta] };
   const ask = await post(A, "/api/mesh/hubs", want);
@@ -321,6 +344,8 @@ try {
   check(/vault: dropped 1 key your hubs sent/.test(logOf("gamma")), "and the Vault key the hubs sent it");
   check((await post(A, "/api/vault", { name: "AFTER_TOKEN", value: V1 })).status === 200 && (await until(() => keyOn(B, "AFTER_TOKEN"), 20e3)), "a key saved on alpha's page now reaches beta's");
   check(!/AFTER_TOKEN/.test(logOf("gamma")), "but not gamma's, a spoke");
+  await post(A, "/api/me/presets", { save: { bird: "tern", agent: alphasOnA, model: "sonnet" } });
+  check((await until(() => presetOn(B, "tern"), 20e3)) && !(await presetOn(C, "tern")), "and so a preset saved on alpha's page: on beta's, not gamma's");
   check(!(await threadOn(C, "alpha-1")) && !(await threadOn(C, "beta-1")) && !!(await threadOn(C, "gamma-1")), "so its feed has only gamma's own");
   check((await get(C, "/api/sessions/alpha-1")).status === 404, "and alpha's thread doesn't open there");
   check(!(await pageOn(C, plans.id)), "and it drops alpha's page too: every record of another machine's goes");

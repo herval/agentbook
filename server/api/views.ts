@@ -13,10 +13,11 @@ import { searchWords } from "../../plugin/shared/search.ts";
 import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { taskMoved } from "../../plugin/shared/task-changes.ts";
 import { routinesOfPage } from "../../plugin/shared/routines.ts";
+import { bookOf } from "../../plugin/shared/presets.ts";
 import { sessionDetail } from "../../plugin/shared/store.ts";
 import { COMMANDS } from "../../plugin/shared/protocol.ts";
 import { ACCOUNT, PREVIEW_URL } from "../config.ts";
-import type { FeedQ, LiveLine, TheirCard, Thread, ThreadCard, ThreadSnapshot } from "../../plugin/shared/api.ts";
+import type { FeedQ, LiveLine, PageData, TheirCard, Thread, ThreadCard, ThreadSnapshot } from "../../plugin/shared/api.ts";
 import type { User } from "../accounts.ts";
 import type { Device, QueuedCommand } from "../relay.ts";
 import type { StartArgs } from "../storage/relay.ts";
@@ -167,6 +168,7 @@ export interface View {
   // For this page's own person: what wants a look in how it links their machines (server/mesh.ts status), or null.
   mesh_trouble?: string | null;
   machines_gone?: string[];
+  presets?: PageData["presets"];
 }
 // What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, their
 // sidebar, the cards their feeds show (by person, then by the thread each is of), and the messages each search found.
@@ -354,6 +356,11 @@ export function viewForReq(req: Viewer): View {
   // "This machine": your first that's on, else the one seen last.
   v.machine = firstMachine(yours)?.name || null;
   if (req.user && req.user.id === ACCOUNT?.person) v.mesh_trouble = meshStatus().trouble;
+  // Their composer's presets, so a page that's open hears of one saved on another, or on another hub.
+  if (req.user) {
+    const { list, used } = bookOf(state.prefs?.[req.user.id]);
+    v.presets = { list, used };
+  }
   for (const m of v.machines) m.here = m.name === v.machine;
   // Your machines logged out, by name, for the page to leave their agents and checkouts off your Machines, Agents and
   // Workspaces tabs. Not one whose name a machine of yours has again.

@@ -36,6 +36,12 @@ export function fullPage(p: { id: string; version: number; widgets?: Widget[] } 
   if (side.records[`page:${p.id}`]) build(["page"]);
 }
 
+// Your composer's presets, as the page keeps them (auth.presets), when one was saved, used or taken out on another
+// page of yours, or on another hub.
+function hearPresets() {
+  const { presets } = side.data;
+  if (presets && getApp().auth) setApp((s) => ({ auth: { ...s.auth, presets } }));
+}
 function build(kinds: string[]) {
   const d = { ...(getApp().data || {}), ...side.data } as PageData;
   let rows: Record<string, Thread> | null = null;
@@ -77,6 +83,7 @@ export const loadSide = loader(async () => {
   if (liveId && !q.watching) again(liveId, restartLive);
   else tries = 0;
   Object.assign(side, { v: q.watching || 0, records: q.records, order: q.order, data: q.data });
+  hearPresets();
   build([...Object.keys(SIDE_KINDS), "thread"]);
   for (const d of side.held.splice(0)) heardSide(d);
 });
@@ -99,7 +106,10 @@ export function heardSide(d: SideDelta) {
   }
   if (gone.length) setApp((s) => ({ more: Object.fromEntries(Object.entries(s.more).filter(([id]) => !gone.includes(id))) }));
   Object.assign(side.order, d.order || {});
-  if (d.data) side.data = d.data;
+  if (d.data) {
+    side.data = d.data;
+    hearPresets();
+  }
   build([...kinds]);
 }
 

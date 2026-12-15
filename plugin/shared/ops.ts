@@ -238,8 +238,10 @@ export type ServerOp =
   | { t: "routine.thread"; key: string; lid: string; agent?: string | null; user?: string | null }
   | ({ t: "prefs.set"; user: string } & { [K in "auto_archive" | "private_terminals" | "agent_thread_titles"]?: boolean })
   // The composer's presets: one saved (one the same as it, kept instead), one removed (by its bird), and a thread
-  // started from one (`key`: its bird, `agent:<id>`, or "~you").
+  // started from one (`key`: its bird, `agent:<id>`, or "~you"); and another hub's, merged with the ones here
+  // (mergePresets), by this page's ids.
   | { t: "preset.save"; user: string; preset: Preset }
+  | { t: "preset.merge"; user: string; list: Preset[]; used: Record<string, Iso>; gone: Record<string, Iso> }
   | { t: "preset.remove"; user: string; bird: string }
   | { t: "preset.used"; user: string; key: string }
   // Threads Auto-archive archived; `skipped`, done already when it was turned on.
