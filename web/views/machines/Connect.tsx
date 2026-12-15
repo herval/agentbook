@@ -1,4 +1,4 @@
-// Keep the sidebar's Add agents link and CLI pairing links pointed at your Agents tab.
+// Keep #/connect and CLI pairing links pointed at your Agents and Machines tabs.
 import { useEffect } from "react";
 import { setupHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";

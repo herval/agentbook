@@ -1,43 +1,61 @@
 import { nestsUnder } from "./subs.ts";
-import type { AgentRow, GroupRow, LaunchRow, NoteRow, PageRow, Thread } from "./types.ts";
+import type { AgentRow, GroupRow, MachineRow, NoteRow, PageRow, Thread } from "./types.ts";
 
-// Agents to list under Agents in the sidebar: active ones that have at least one non-archived, non-hidden thread
-// (or a thread currently launching), plus whichever agent's profile or thread is currently open. While picking which
-// agents are active (`editing`), all of your own agents show as switches regardless of threads.
-export function sidebarAgents(
-  ordered: AgentRow[],
-  rows: Record<string, Pick<Thread, "agent" | "archived" | "hidden">>,
-  {
-    launches = [],
-    editing = false,
-    shutAll = false,
-    has = () => false,
-  }: {
-    launches?: Pick<LaunchRow, "agent" | "post" | "error">[];
-    editing?: boolean;
-    shutAll?: boolean;
-    has?: (a: AgentRow) => boolean;
-  } = {},
-): AgentRow[] {
-  const active = new Set<string>();
-  for (const s of Object.values(rows)) {
-    if (s.agent && !s.archived && !s.hidden) active.add(s.agent);
+// Your machines, for the sidebar to list under Machines, each with its threads going: the ones that run or wait on you
+// (`live`, `needs`), not archived or hidden, and the one you're on (`here`) whatever it's doing, so it doesn't go from
+// under you as its turn ends. A thread is on its agent's machine: for an OpenClaw agent, its gateway's (`host`) when
+// that's a machine of yours too. A subthread goes under its parent when that's listed. They're in their agents' order,
+// by name, so a row stays where it is as others come and go; an agent's, the ones that need you first, then the newest.
+// This page's machine is first, then yours by name, with or without threads; then other people's, only while a thread of
+// theirs you can see is going. An agent you've hidden, and one that's gone with its machine (logged out, so its machine
+// linked again under the same name would list it twice) or from its runtime, has none here but the one you're on.
+export interface MachineThreads<T> {
+  name: string;
+  owner: string; // whose it is, when it isn't yours
+  machine: MachineRow | null;
+  threads: T[];
+  live: number;
+  needs: number;
+  syncing: boolean;
+}
+type MachineThread = PlaceThread & Pick<Thread, "agent" | "machine">;
+export function sidebarMachines<T extends MachineThread>(
+  rows: Record<string, T>,
+  { agents = [], machines = [], machine = "" }: { agents?: AgentRow[]; machines?: MachineRow[]; machine?: string | null },
+  { live, needs, here = null }: { live: (s: T) => boolean; needs: (s: T) => boolean; here?: T | null },
+): MachineThreads<T>[] {
+  const mine = machines.filter((m) => m.mine);
+  const names = new Set(mine.map((m) => m.name));
+  const byId = new Map(agents.map((a) => [a.id, a]));
+  const groups = new Map<string, MachineThreads<T> & { all: T[] }>();
+  const group = (name: string, owner = "") => {
+    const key = `${owner}\n${name}`;
+    if (!groups.has(key)) groups.set(key, { name, owner, machine: owner ? null : mine.find((m) => m.name === name) || null, threads: [], live: 0, needs: 0, syncing: false, all: [] });
+    return groups.get(key)!;
+  };
+  for (const m of mine) group(m.name);
+  const placeOf = (a: AgentRow, s?: T) => (a.mine === false ? { name: s?.machine || a.machine || "", owner: a.owner || "" } : { name: a.host && names.has(a.host) ? a.host : s?.machine || a.machine || machine || "", owner: "" });
+  for (const a of agents) if (a.syncing && a.mine !== false && names.has(placeOf(a).name)) group(placeOf(a).name).syncing = true;
+  const going = Object.values(rows).filter((s) => !s.archived && !s.hidden && !s.finished && (live(s) || needs(s)));
+  if (here && !going.some((s) => s.id === here.id)) going.push(here);
+  for (const s of going) {
+    const a = s.agent ? byId.get(s.agent) : null;
+    if (!a || (s.id !== here?.id && (a.gone || a.machine_gone || (a.mine !== false && a.hidden)))) continue;
+    const at = placeOf(a, s);
+    if (at.name && (a.mine !== false || at.owner)) group(at.name, at.owner).all.push(s);
   }
-  for (const l of launches) {
-    if (l.agent && !l.post && !l.error) active.add(l.agent);
+  const nameOf = (s: T) => byId.get(s.agent!)!.name;
+  for (const g of groups.values()) {
+    const ids = new Set(g.all.map((s) => s.id));
+    g.live = g.all.filter((s) => live(s)).length;
+    g.needs = g.all.filter((s) => needs(s)).length;
+    g.threads = g.all
+      .filter((s) => s.id === here?.id || !nestsUnder(s as unknown as Thread, (p) => ids.has(p)))
+      .sort((x, y) => nameOf(x).localeCompare(nameOf(y)) || String(x.agent).localeCompare(String(y.agent)) || Number(needs(y)) - Number(needs(x)) || String(y.started || "").localeCompare(String(x.started || "")));
   }
-  const hidden = (a: AgentRow) => a.mine !== false && !!a.hidden;
-  return ordered.filter((a) => {
-    if (shutAll) return !hidden(a) && has(a);
-    // A machine logged out (Disconnect, Unlink) keeps its threads, but its agents take nothing more, so they stay off
-    // the list as they do off the Agents tab, unless you're on one's profile or thread. A machine that logs in again
-    // with a new store comes back as a new machine of the same name, and its agents would show twice. So does one its
-    // runtime no longer has (deleted from OpenClaw).
-    if (a.machine_gone || a.gone) return !editing && has(a);
-    if (editing && a.mine !== false) return true;
-    if (hidden(a)) return false;
-    return active.has(a.id) || !!a.working || has(a);
-  });
+  return [...groups.values()]
+    .sort((x, y) => Number(!!x.owner) - Number(!!y.owner) || Number(y.name === machine) - Number(x.name === machine) || x.name.localeCompare(y.name) || x.owner.localeCompare(y.owner))
+    .map(({ all: _, ...g }) => g);
 }
 
 // The groups, pages, dashboards, artifacts and notes your agents are working on, for the sidebar to list under Groups,

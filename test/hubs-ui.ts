@@ -241,31 +241,25 @@ try {
   check(/Workspaces without a checkout/.test(String(await tab.js("document.querySelector('.machine-agents')?.textContent || ''"))), "where its workspace has no checkout now");
 
   // Logged out, then linked again under its old name: the old machine's agent is gone, though a machine of yours has
-  // that name again (so machines_gone doesn't list it), and it's off the sidebar's switches for which agents show.
+  // that name again (so machines_gone doesn't list it), and its threads are off the sidebar's Machines.
   const relinked = (gone: boolean) => {
     const s = sideWith(gone);
     const again = { id: "new-claude", name: "Claude", kind: "claude", machine: "orchard", mine: true, owner: "oscar", visibility: "private" };
+    const asks = (id: string, agent: string) => ({ id, agent, title: `From ${agent}`, machine: "orchard", state: "needs", effective: "needs", mine: true, started: at, updated: at });
     return {
       ...s,
-      records: { ...s.records, "agent:old-claude": { ...s.records["agent:old-claude"], machine: "orchard" }, "agent:new-claude": again },
-      order: { ...s.order, agent: [...s.order.agent, "agent:new-claude"] },
+      records: { ...s.records, "agent:old-claude": { ...s.records["agent:old-claude"], machine: "orchard" }, "agent:new-claude": again, "thread:t-old": asks("t-old", "old-claude"), "thread:t-new": asks("t-new", "new-claude") },
+      order: { ...s.order, agent: [...s.order.agent, "agent:new-claude"], thread: [...(s.order.thread || []), "thread:t-old", "thread:t-new"] },
       data: { ...s.data, machines_gone: [] },
     };
   };
-  const picks = () => tab.js(`[...document.querySelectorAll('.nav--pick .nav-pick')].map((l) => l.querySelector('small')?.textContent + ':' + l.querySelector('b')?.textContent).join(',')`);
-  const claudes = async () => String(await picks()).split(",").filter((p) => p === "orchard:Claude").length;
-  const choosing = async () => {
-    await tab.go("#/people/oscar/agents");
-    await until(async () => !!(await tab.js(`!!document.querySelector('.nav-more[aria-pressed]')`)));
-    await tab.js(`document.querySelector('.nav-more[aria-pressed="false"]')?.click()`);
-  };
+  const going = async () => String(await tab.js(`[...document.querySelectorAll('.nav--machines .wip-nav .t')].map((t) => t.textContent).sort().join(',')`));
   fakes.set("GET /api/q/side", () => ({ json: relinked(false) }));
-  await choosing();
-  check(await until(async () => (await claudes()) === 2), `off, the old machine's Claude has a switch beside the new one's (${await picks()})`);
+  await tab.go("#/people/oscar/agents");
+  check(await until(async () => (await going()) === "From new-claude,From old-claude"), `off, the old machine's Claude has its thread on the sidebar beside the new one's (${await going()})`);
   fakes.set("GET /api/q/side", () => ({ json: relinked(true) }));
   await tab.go("#/people/oscar/machines");
-  await choosing();
-  check(await until(async () => (await claudes()) === 1), `logged out, only the new one has (${await picks()})`);
+  check(await until(async () => (await going()) === "From new-claude"), `logged out, only the new one has (${await going()})`);
 } finally {
   ws?.close();
   try {
