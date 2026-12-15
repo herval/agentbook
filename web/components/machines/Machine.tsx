@@ -445,7 +445,7 @@ export function MadeMachine({ m, img, deleting, setDeleting, reload }: { m: Mach
       <SecretForm onSubmit={setSecret} />
       <p className="muted im-note">New sessions on it get a secret once its agentbook-cli starts again: at its next wake, or sooner if you restart it there.</p>
       <div className="set-row made-del">
-        <p>{deleting ? `Delete ${m.name}? Its sandbox, its disk and its secrets are deleted from boat. Work on it that isn't pushed is lost. Its threads stay here, ended.` : "Delete this machine: its sandbox and its secrets on boat, and its login here."}</p>
+        <p>{deleting ? `Delete ${m.name}? The sandbox, disk and secrets are deleted from boat. Work that isn't pushed is lost. Threads stay here, ended.` : "Delete this machine: the sandbox and secrets on boat, and the login here."}</p>
         <button className={`btn btn--sm${deleting ? " btn--dark" : ""}`} type="button" onClick={del}>
           {deleting ? "Delete it" : "Delete"}
         </button>
@@ -505,7 +505,7 @@ function MadeOnExe({ m, deleting, setDeleting, reload }: { m: MachineFull; delet
         />
       ) : null}
       <div className="set-row made-del">
-        <p>{deleting ? `Delete ${m.name}? Its VM and its disk are deleted from exe.dev. Work on it that isn't pushed is lost. Its threads stay here, ended.` : "Delete this machine: its VM on exe.dev, and its login here."}</p>
+        <p>{deleting ? `Delete ${m.name}? The VM and disk are deleted from exe.dev. Work that isn't pushed is lost. Threads stay here, ended.` : "Delete this machine: the VM on exe.dev, and the login here."}</p>
         <button className={`btn btn--sm${deleting ? " btn--dark" : ""}`} type="button" onClick={del}>
           {deleting ? "Delete it" : "Delete"}
         </button>
@@ -548,7 +548,7 @@ export function MachinePeople({ m, reload }: { m: MachineFull; reload: Reload })
       <section className="card box">
         <h3>Your seat</h3>
         <p className="muted">
-          {m.name} is your seat on <b>{s.machine || "a shared machine"}</b>, @{s.owner || "its owner"}'s: your own Linux user there, with your own logins, beside theirs. Its sandbox is theirs, and wakes when any of you sends it something.
+          {m.name} is your seat on <b>{s.machine || "a shared machine"}</b>, @{s.owner || "its owner"}'s: your own Linux user there, with your own logins, beside theirs. The sandbox is theirs, and wakes when any of you sends it something.
         </p>
         {box && (
           <div className="row-acts">

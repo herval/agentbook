@@ -504,7 +504,7 @@ export function ImageBuilds({ img, ui, setUi }: { img: ImageView; ui: ImageUi; s
               The one before v{kept[0].v}, kept on boat in case v{kept[0].v} needs undoing.
             </p>
           ) : b.state === "gone" ? (
-            <p>Its saved snapshot was deleted from boat once two newer ones were built.</p>
+            <p>The saved snapshot was deleted from boat once two newer ones were built.</p>
           ) : null;
         return (
           <div key={b.v} className="im-build">
@@ -581,7 +581,7 @@ export function ImageDelete({ img, used, deleting, onDelete }: { img: ImageView;
   return (
     <section className="card box">
       <div className="set-row">
-        <p>{deleting ? `Delete ${img.name}? Its saved snapshots are deleted from boat.${used ? ` The ${used === 1 ? "machine" : `${used} machines`} made from it keep running.` : ""}` : "Delete this image, and its saved snapshots on boat."}</p>
+        <p>{deleting ? `Delete ${img.name}? The saved snapshots are deleted from boat.${used ? (used === 1 ? " The machine made from it keeps running." : ` The ${used} machines made from it keep running.`) : ""}` : "Delete this image, and the saved snapshots on boat."}</p>
         <button className={`btn btn--sm${deleting ? " btn--dark" : ""}`} type="button" onClick={onDelete}>
           {deleting ? "Delete it" : "Delete"}
         </button>
