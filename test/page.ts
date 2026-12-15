@@ -1293,6 +1293,28 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
   const sorted = [...named].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }));
   check(named.length > 1 && named.join() === sorted.join() && (!names.includes("No workspace") || names.at(-1) === "No workspace"), `the Workbench's rail lists its workspaces by name, No workspace last (${JSON.stringify(names)})`);
 }
+// Group, by machine: yours by name (the demo's own, and the one its OpenClaw gateway is on), then the cloud's threads,
+// then talks, which run on none; the same threads, and back to workspaces.
+{
+  const rail = () => desktop.js<{ names: string[]; rows: number; said: string }>(`({
+    names: [...document.querySelectorAll('.wb-rail .wb-group .wb-gname')].map((e) => e.textContent.trim()).filter((n) => n !== 'Starting'),
+    rows: document.querySelectorAll('.wb-rail [data-wb-row]:not([data-wb-row^="launch:"])').length,
+    said: document.querySelector('.fb-group .fb-opt')?.textContent?.trim() || '',
+  })`);
+  const says = async (w: string) => {
+    for (let i = 0; i < 50 && (await rail()).said !== w; i++) await sleep(100);
+  };
+  const was = await rail();
+  await desktop.click(".fb-group .fb-opt");
+  await desktop.click(".fb-group .fb-row:nth-child(3)");
+  await says("By machine");
+  const by = await rail();
+  await desktop.click(".fb-group .fb-opt");
+  await desktop.click(".fb-group .fb-row:nth-child(1)");
+  await says("Group");
+  const back = await rail();
+  check(by.said === "By machine" && by.names.join() === "orchard,tower,Cloud,No machine" && by.rows === was.rows && back.names.join() === was.names.join(), `the Workbench's rail groups its threads by machine, and back by workspace (${JSON.stringify({ by, was: was.rows, back: back.said })})`);
+}
 // A thread started on a workspace's page stays there, where it shows while it starts: not off to the Feed, which is
 // the Workbench while it's the view picked.
 await desktop.open("#/people/demo/workspaces");

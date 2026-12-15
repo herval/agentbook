@@ -1,10 +1,10 @@
 // The Feed as a workbench (agentbook.feedView "workbench"), laid out as Conductor lays out its workspaces: the feed's
-// threads in a rail on the left, grouped by workspace (or by how they're going), the one you opened in the middle as
-// its conversation with the box to write to it, and on the right what it made: About this thread (its pull request
-// first), its changes with their diffs and under them its assets (what it made that isn't code, what it sent you, the
-// pictures it saw), each folding, its terminal (a shell in its folder), and a preview of the server it has running.
-// In the rail a thread that needs you comes first, with what it asks under its title; then those working, those
-// unread, the rest, and those done last; a group folds under its name. It looks the way Conductor
+// threads in a rail on the left, grouped by workspace (or by how they're going, or by machine), the one you opened in
+// the middle as its conversation with the box to write to it, and on the right what it made: About this thread (its
+// pull request first), its changes with their diffs and under them its assets (what it made that isn't code, what it
+// sent you, the pictures it saw), each folding, its terminal (a shell in its folder), and a preview of the server it
+// has running. In the rail a thread that needs you comes first, with what it asks under its title; then those working,
+// those unread, the rest, and those done last; a group folds under its name. It looks the way Conductor
 // and Claude's desktop app do: the conversation in a centred column with no avatars (yours in a bubble on the right,
 // the agent's as plain text), its box a card floating at its foot, a new thread's box in the middle of the window.
 // The rail and the right pane are dragged wider by their edges, and ▥ in the thread's head hides the pane.
@@ -18,7 +18,7 @@
 // in them, tap beside them or press Esc.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { agentName, agentWhere, threadName, workspaces } from "../../lib/agents.ts";
+import { agentName, agentWhere, inCloud, postOwner, threadName, workspaces } from "../../lib/agents.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
 import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { useDismiss, usePref } from "../../lib/hooks.ts";
@@ -59,15 +59,20 @@ import { PreviewPane } from "../../components/thread/Preview.tsx";
 import { TermPane } from "../../components/thread/TermDock.tsx";
 import type { ThreadX } from "../../components/thread/types.ts";
 
-// How the rail groups its threads, by workspace (the default) or by how they're going: a menu in the feed's bar, as
-// Sort is beside it (FeedStream.tsx), saying "Group" until it groups another way.
-const GROUP_BY: ["workspace" | "status", string, string, IconName][] = [
+// How the rail groups its threads, by workspace (the default), by how they're going or by the machine they run on: a
+// menu in the feed's bar, as Sort is beside it (FeedStream.tsx), saying "Group" until it groups another way.
+type GroupKind = "workspace" | "status" | "machine";
+const GROUP_BY: [GroupKind, string, string, IconName][] = [
   ["workspace", "By workspace", "Group", "folder"],
   ["status", "By status", "By status", "status"],
+  ["machine", "By machine", "By machine", "laptop"],
 ];
+function useGroupBy(): [GroupKind, (by: GroupKind) => void] {
+  const [kept, setBy] = usePref<string>("wbGroup", "workspace");
+  return [GROUP_BY.find(([k]) => k === kept)?.[0] || "workspace", setBy];
+}
 export function WbGroupBy() {
-  const [kept, setBy] = usePref("wbGroup", "workspace");
-  const by = kept === "status" ? "status" : "workspace";
+  const [by, setBy] = useGroupBy();
   const open = useBar((s) => s.open === "group");
   const close = useCallback(() => setBar({ open: null }), []);
   const ref = useDismiss<HTMLDivElement>(open, close);
@@ -128,27 +133,40 @@ const byRank = (a: Thread, b: Thread) => rankOf(a) - rankOf(b) || latest(b).loca
 interface Group {
   key: string;
   name: string;
+  icon: IconName;
+  at: number;
   live: Thread[];
   done: Thread[];
 }
+// The machine a thread runs on, as its pill says it (Chips.tsx MachineChip): yours first, then your contacts', then
+// those in a cloud, which has none.
+function machineGroup(t: Thread): Pick<Group, "key" | "name" | "icon" | "at"> {
+  if (inCloud(t)) return { key: "cloud", name: "Cloud", icon: "cloud", at: 2 };
+  const name = agentWhere(t.agent).machine || t.machine;
+  if (!name) return { key: "no-machine", name: "No machine", icon: "file", at: 3 };
+  const owner = t.mine === false ? postOwner(t) : "";
+  return { key: `machine:${owner}:${name}`, name: owner ? `@${owner}'s ${name}` : name, icon: "laptop", at: owner ? 1 : 0 };
+}
 // The feed's threads (not its pages, tasks or launches), in their groups: by workspace (by name, those in none last),
-// or by lane.
+// by lane, or by machine.
 const threadsOf = (F: FeedList | null) => (F?.list || []).filter((k) => k.startsWith("thread:")).map((k) => F.records[k] as Thread | undefined).filter((t): t is Thread => !!t);
-function groupsOf(F: FeedList | null, by: string): Group[] {
+function groupsOf(F: FeedList | null, by: GroupKind): Group[] {
   const threads = threadsOf(F);
   const groups = new Map<string, Group>();
-  const add = (key: string, name: string, t: Thread) => {
-    if (!groups.has(key)) groups.set(key, { key, name, live: [], done: [] });
-    const g = groups.get(key);
+  const add = (to: Pick<Group, "key" | "name" | "icon" | "at">, t: Thread) => {
+    if (!groups.has(to.key)) groups.set(to.key, { ...to, live: [], done: [] });
+    const g = groups.get(to.key);
     (by !== "status" && laneOf(t) === "done" ? g.done : g.live).push(t);
   };
   if (by === "status") {
-    for (const [lane, name] of LANES) for (const t of threads) if (laneOf(t) === lane) add(lane, name, t);
+    for (const [lane, name] of LANES) for (const t of threads) if (laneOf(t) === lane) add({ key: lane, name, icon: "status", at: 0 }, t);
+  } else if (by === "machine") {
+    for (const t of threads) add(machineGroup(t), t);
   } else {
     const names = new Map(workspaces().map((w) => [w.id, w.name]));
     for (const t of threads) {
       const ws = (t.workspaces || []).find((id) => names.has(id));
-      add(ws ? `ws:${ws}` : "", ws ? names.get(ws) : "No workspace", t);
+      add(ws ? { key: `ws:${ws}`, name: names.get(ws), icon: "folder", at: 0 } : { key: "", name: "No workspace", icon: "file", at: 1 }, t);
     }
   }
   const list = [...groups.values()];
@@ -156,8 +174,8 @@ function groupsOf(F: FeedList | null, by: string): Group[] {
     g.live.sort(byRank);
     g.done.sort(byRank);
   }
-  // Workspaces by name, so they stay where they are as their threads change; No workspace last.
-  if (by !== "status") list.sort((a, b) => (a.key ? 0 : 1) - (b.key ? 0 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }));
+  // Workspaces and machines by name, so they stay where they are as their threads change; No workspace last.
+  if (by !== "status") list.sort((a, b) => a.at - b.at || a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }));
   return list;
 }
 
@@ -258,14 +276,14 @@ function RailRow({ t, on, pick, archive }: { t: Thread; on: boolean; pick: (id: 
   );
 }
 
-function RailGroup({ g, by, open, pick, archive, folded, fold }: { g: Group; by: string; open: string; pick: (id: string) => void; archive: (t: Thread) => void; folded: boolean; fold: (key: string, on: boolean) => void }) {
+function RailGroup({ g, open, pick, archive, folded, fold }: { g: Group; open: string; pick: (id: string) => void; archive: (t: Thread) => void; folded: boolean; fold: (key: string, on: boolean) => void }) {
   // The whole group folds under its name, as Conductor's repositories do.
   const needs = g.live.filter(needsYou).length;
   const shut = folded;
   return (
     <section className="wb-group" aria-label={g.name}>
       <button className={`wb-gh${shut ? " is-shut" : ""}`} type="button" aria-expanded={!shut} onClick={() => fold(g.key, !shut)}>
-        <Icon name={by === "status" ? "status" : g.key ? "folder" : "file"} />
+        <Icon name={g.icon} />
         <span className="wb-gname">{g.name}</span>
         {needs ? <span className="wb-gn">{needs}</span> : null}
         {shut ? <span className="wb-gcount">{g.live.length + g.done.length}</span> : null}
@@ -366,7 +384,7 @@ function BareHead() {
 }
 
 export function Workbench({ feed: F, none }: { feed: FeedList | null; none: ReactNode }) {
-  const [by] = usePref("wbGroup", "workspace");
+  const [by] = useGroupBy();
   // What's open is in the address (#/?open=<thread>, launch:<id> while it starts, or new), and kept in this browser
   // for a bare #/.
   const [kept, keep] = usePref("wbOpen", "");
@@ -483,7 +501,7 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
             ))}
           </section>
         ) : null}
-        {groups.length ? groups.map((g) => <RailGroup key={g.key} g={g} by={by} open={open} pick={pick} archive={archive} folded={folded.includes(g.key)} fold={fold} />) : F ? none || <p className="wb-note muted">No threads here.</p> : <p className="wb-note muted">Loading…</p>}
+        {groups.length ? groups.map((g) => <RailGroup key={g.key} g={g} open={open} pick={pick} archive={archive} folded={folded.includes(g.key)} fold={fold} />) : F ? none || <p className="wb-note muted">No threads here.</p> : <p className="wb-note muted">Loading…</p>}
         <FeedMore feed={F} />
       </div>
       <Grip which="rail" box={box} width={railW} setWidth={setRailW} />
