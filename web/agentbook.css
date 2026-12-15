@@ -6339,7 +6339,7 @@ a.mc-stat:hover { background: var(--hover); text-decoration: none; }
 .mc-row .btn { flex: none; }
 .mc-row--sun { background: var(--sun-card); box-shadow: inset 0 0 0 1px var(--sun-edge); }
 .mc-row--sun > svg.i { color: var(--sun-ink); }
-.mc-row--sun small { color: var(--on-sun-2); }
+.mc-row--sun small { color: var(--ink-2); }
 .mc-row .btn--line { background: transparent; }
 .mc-facts { display: flex; flex-wrap: wrap; gap: 3px 6px; color: var(--ink-2); font-size: 0.78125rem; }
 .mc-facts > span { min-width: 0; overflow-wrap: anywhere; }

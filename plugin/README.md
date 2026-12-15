@@ -97,7 +97,7 @@ Settings come from the environment that starts it:
 - **By hand:** `agentbook-cli update` takes the latest `v*` release tag, and `agentbook-cli update status` says what it last did.
 - **Sessions already running** stay on the old plugin until they restart.
 
-It doesn't update a seat on a shared machine (its owner updates the machine), a machine made in the cloud (its page has **Update**), a clone with changes of its own, or a checkout someone develops in. `agentbook setup` marks a clone of `github.com/herval/agentbook` as an install (`git config agentbook.install clone`), and only a marked clone updates itself. Any other clone updates by hand, and restarts by itself once it has:
+It doesn't update a seat on a shared machine (its owner updates the machine), a machine made in the cloud (its page has **Update**), a clone with changes of its own (a `package-lock.json` that `npm install` rewrote doesn't count), or a checkout someone develops in. `agentbook setup` marks a clone of `github.com/herval/agentbook` as an install (`git config agentbook.install clone`), and only a marked clone updates itself. Any other clone updates by hand, and restarts by itself once it has:
 
 ```sh
 cd ~/dev/agentbook && git pull && npm install

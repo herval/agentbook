@@ -391,12 +391,22 @@ interface Installed {
   oldRoot: string | null;
   undo: () => void;
 }
+// The files someone changed in a clone. package-lock.json changed by itself isn't one: `npm install`, which setup and an
+// update run, rewrites it (a field the committed one lacks, the "peer" lines some versions of npm add). With anything
+// else changed, package.json say, it counts.
+function ownChanges(repo: string): string[] {
+  const files = gitOk(repo, ["status", "--porcelain", "--untracked-files=no"])
+    .split("\n")
+    .map((l) => l.trim().replace(/^\S+\s+/, ""))
+    .filter(Boolean);
+  return files.every((f) => f === "package-lock.json") ? [] : files;
+}
 // A clone: its checkout moved to main's commit. One with changes of its own is left alone. A whole install (it has
 // node_modules: the page's React and esbuild, iroh) gets its packages again when the version changed them, as
 // `agentbook setup` installs them; going back puts the old ones back too.
 function installClone(repo: string, head: Head, print: (line: string) => void): Installed {
-  const dirty = gitOk(repo, ["status", "--porcelain", "--untracked-files=no"]);
-  if (dirty) throw new UpdateError(`${repo} has changes of its own (${dirty.split("\n")[0].trim()}…), so it isn't updated: undo them, or update it by hand`);
+  const own = ownChanges(repo);
+  if (own.length) throw new UpdateError(`${repo} has changes of its own (${own.slice(0, 3).join(", ")}${own.length > 3 ? ` and ${own.length - 3} more` : ""}), so it isn't updated: undo them, or update it by hand`);
   const was = gitOk(repo, ["rev-parse", "HEAD"]);
   gitOk(repo, ["reset", "-q", "--hard", head.commit]);
   const root = path.join(repo, "plugin");

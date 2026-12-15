@@ -47,7 +47,7 @@ const git = (cwd, ...args) => spawnSync("git", args, { cwd, env: gitEnv, encodin
 
 // What a clone needs to run agentbook-cli, and a server/ as the repo has, which a clone made as an install may have.
 const SRC = path.join(BASE, "source");
-for (const p of [".claude-plugin", "bin/agentbook-cli", "plugin", "package.json"]) fs.cpSync(path.join(REPO, p), path.join(SRC, p), { recursive: true });
+for (const p of [".claude-plugin", "bin/agentbook-cli", "plugin", "package.json", "package-lock.json"]) fs.cpSync(path.join(REPO, p), path.join(SRC, p), { recursive: true });
 fs.mkdirSync(path.join(SRC, "server"));
 fs.writeFileSync(path.join(SRC, "server", "main.ts"), "// the page's server would be here\n");
 const MANIFEST = path.join(SRC, "plugin/.claude-plugin/plugin.json");
@@ -400,12 +400,12 @@ process.exit(1);
 
   // ---------- a version that changes agentbook's packages, on a whole install ----------
   // A clone with node_modules (agentbook setup's) runs npm install for it, through a stand-in npm that says where it
-  // ran and fails while npm-fails is there.
+  // ran, fails while npm-fails is there, and rewrites package-lock.json as npm does.
   fs.mkdirSync(path.join(CLONE, "node_modules"), { recursive: true });
   const NPM = path.join(BASE, "npm");
   const npmLog = path.join(BASE, "npm.log");
   const npmFails = path.join(BASE, "npm-fails");
-  fs.writeFileSync(NPM, `#!/bin/sh\necho "$PWD $1" >> "${npmLog}"\nif [ -f "${npmFails}" ]; then echo "npm ERR! planted: no network" >&2; exit 1; fi\n`, { mode: 0o755 });
+  fs.writeFileSync(NPM, `#!/bin/sh\necho "$PWD $1" >> "${npmLog}"\nif [ -f "${npmFails}" ]; then echo "npm ERR! planted: no network" >&2; exit 1; fi\necho >> package-lock.json\n`, { mode: 0o755 });
   const pkg = path.join(SRC, "package.json");
   fs.writeFileSync(pkg, JSON.stringify({ ...JSON.parse(fs.readFileSync(pkg, "utf8")), description: "with a package more" }, null, 2) + "\n");
   push("1.0.11");
@@ -417,6 +417,16 @@ process.exit(1);
   check(fs.readFileSync(npmLog, "utf8").trim().split("\n").length === 2, "and its packages go back too (npm install again, on the old commit)");
   fs.rmSync(npmFails);
   fs.rmSync(npmLog);
+  // What someone changed in the clone holds it, and the lock npm rewrote (setup's npm install, here) doesn't.
+  const changed = () => git(CLONE, "status", "--porcelain", "--untracked-files=no").stdout.trim();
+  fs.appendFileSync(path.join(CLONE, "package-lock.json"), "\n");
+  fs.appendFileSync(path.join(CLONE, "package.json"), "\n");
+  // Its daemon, whose server still says 9.9.9, may be looking for that just then: one update at a time.
+  let uOwn;
+  await until(() => !/already under way/.test((uOwn = cli(AB1, env5, "update")).stderr), 20000);
+  check(uOwn.status === 1 && /has changes of its own \(package-lock\.json, package\.json\), so it isn't updated/.test(uOwn.stderr) && head1() === commitOf("1.0.9"), `a clone with changes of its own is left alone, and says which (${last(uOwn)})`);
+  git(CLONE, "checkout", "-q", "--", "package.json");
+  check(changed() === "M package-lock.json", `one where npm rewrote package-lock.json has only that changed (${changed()})`);
   // Claude Code has the plugin from this clone (a folder marketplace, as the welcome card puts it in), at 1.0.9, in
   // its cache. A stand-in for `claude plugin …` copies the clone's version in as the installed one, and says what it
   // was asked.
@@ -472,6 +482,7 @@ if (process.argv[3] === "update") {
   const am = asked(root1, env7);
   check(am.checked?.commit === D1 && am.checked.track === "main" && am.info?.track === "main" && am.info.state === "behind" && am.info.head === D1 && am.info.commit === tagged && am.info.to === "1.0.11", `then main's newest commit is ahead of it, at the same version (${JSON.stringify(am.info)})`);
   check(decide(root1, env7, { latest: "1.0.11", commit: D1 }) === "ask" && decide(root1, env7, { latest: "1.0.11", commit: tagged }) === "up to date", "and the daemon takes it only as its mode says, and never the commit it runs");
+  check(changed() === "M package-lock.json", `the update's own npm install left package-lock.json changed (${changed()})`);
   const um = cli(AB1, env7, "update");
   const hm = await answer(health1);
   check(um.status === 0 && /main has agentbook-cli 1\.0\.11, at [0-9a-f]{10}/.test(um.stdout) && new RegExp(`is running, at main's ${D1.slice(0, 7)}, updated from ${tagged.slice(0, 7)}`).test(um.stdout), `agentbook-cli update takes main's newest commit (${last(um)})`);
