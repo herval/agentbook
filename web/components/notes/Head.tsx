@@ -1,15 +1,13 @@
 // A note's head and foot: where it is (Notes / the notes it's inside of / it), who's in it and when it was last
 // changed, Share or Leave, its markdown, its version, Archive and who sees it; its owner's Share panel; and at its foot,
 // its words and who sees it, in words. Ported from the old page's renderNote, noteTools, noteSharePanel, noteWhoSees.
-import { Fragment, useEffect, useState } from "react";
-import type { FormEvent } from "react";
+import { Fragment } from "react";
 import { post } from "../../lib/api.ts";
 import { agoText, plural } from "../../lib/format.ts";
 import { agentHref, noteHref, personHref } from "../../lib/route.ts";
-import { loadPeople } from "../../lib/session.ts";
-import { agentOf, threadRow, useApp } from "../../lib/store.ts";
+import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import { agentName, threadLabelled } from "../../lib/agents.ts";
+import { agentName, threadLabelled, threadName } from "../../lib/agents.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
@@ -18,7 +16,7 @@ import { when } from "../groups/groups.ts";
 import { noteMdToggle } from "./editor.tsx";
 import { getNote, loadNote, noteById, noteNames, noteOpen, setNote, useNote } from "./store.ts";
 import type { NoteFull } from "./store.ts";
-import { AskedElsewhere, saidAsked } from "../people/AskedElsewhere.tsx";
+import { Sharing } from "../people/Sharing.tsx";
 
 const atNames = (list: string[]) => list.map((u) => `@${u}`).join(", ");
 const capFirst = (t: string) => String(t || "").replace(/^./, (c) => c.toUpperCase());
@@ -148,112 +146,56 @@ export function NoteWhoSees({ n }: { n: NoteFull }) {
   );
 }
 
-// Putting someone on it, by username: they see it at once.
-async function addNotePerson(id: string, user: string) {
-  user = String(user || "")
-    .trim()
-    .replace(/^@/, "");
-  if (!id || !user) return;
-  const r = await post<{ user: string; asked?: boolean }>(`/api/notes/${encodeURIComponent(id)}/people`, { user });
-  if (r.ok && !saidAsked(r.data, "the note")) toast(`@${r.data.user} is on it now.`);
-  loadNote();
-}
-
-// Its owner's, under its head: who's on it (× takes one off, but one it has through a note it's inside of comes off
-// there), and adding someone by username. They see it, the notes inside it and the threads its comments talk to, and
-// work in it as you do. Who else sees it is its corner's to say.
+// Its owner's, under its head: who's on it, and inviting people (Sharing). They see it, the notes inside it and the
+// threads its comments talk to, and work in it as you do. One on it through a note it's inside of comes off there.
 export function NoteSharePanel({ n }: { n: NoteFull }) {
   const me = useApp((s) => s.me?.username);
-  const everyone = useApp((s) => s.people);
-  const [typed, setTyped] = useState("");
-  useEffect(() => {
-    if (!everyone) loadPeople();
-  }, [everyone]);
-  const on = new Set([me, ...noteNames(n)]);
-  // A row of who's on it: its owner, someone on it, or someone on it through the note it's in.
-  const row = (u: string, what: React.ReactNode, x: React.ReactNode = null) => (
-    <div className="tk-person" key={u}>
-      <PersonAvatar who={u} size="av--sm" />
-      <span>
-        <b>{u === me ? "You" : `@${u}`}</b>
-        <small>{what}</small>
-      </span>
-      {x}
-    </div>
-  );
-  // Taking someone off it: it stops showing to them.
-  const off = (user: string) =>
-    post(`/api/notes/${encodeURIComponent(n.id)}/people`, { user, remove: true }).then((r) => {
-      if (r.ok) toast(`@${user} is off it.`);
-      loadNote();
+  // What someone new on it would see: the notes inside it, however deep, and your private threads their comments and
+  // its own talk to.
+  const willSee = () => {
+    const all = getApp().data?.notes || [];
+    const inside = all.filter((x) => {
+      for (let p = noteById(x.parent), i = 0; p && i < 100; p = noteById(p.parent), i++) if (p.id === n.id) return true;
+      return x.parent === n.id;
     });
-  const rows = [
-    row(me, "Its owner: says who's on it and who sees it"),
-    ...(n.people || []).map((p) => {
-      const from = p.from && noteById(p.from);
-      if (p.from)
-        return row(
-          p.user,
-          <>
-            On it through <a href={noteHref(p.from)}>{from ? (
-              <>
-                <ThingFace kind="note" of={from} inline /> {from.title}
-              </>
-            ) : (
-              "the note it's in"
-            )}</a>
-          </>,
-        );
-      return row(
-        p.user,
-        `On it since ${agoText(p.at)}`,
-        <button className="icon-btn" type="button" title={`Take @${p.user} off it: it stops showing to them`} aria-label={`Take @${p.user} off it`} onClick={() => off(p.user)}>
-          <Icon name="x" />
-        </button>,
-      );
-    }),
-  ];
-  const can = (everyone || []).filter((u) => u.contact && !on.has(u.username) && !u.disabled && !u.deleted);
-  const add = (e: FormEvent) => {
-    e.preventDefault();
-    addNotePerson(n.id, typed);
-    setTyped("");
+    const ids = new Set([...(n.comments || []).map((c) => c.thread), ...inside.flatMap((x) => x.threads || [])]);
+    const threads = [...ids].map((id) => (id ? threadRow(id) : null)).filter((s) => s && s.mine !== false && !s.public);
+    return { threads: threads.map((s) => threadName(s)), notes: inside.map((x) => x.title || "Untitled") };
   };
   return (
-    <section className="tk-share nt-share" aria-label="Share it">
-      <p className="tk-share-h">
-        Share it
-        <button className="icon-btn" type="button" aria-label="Close" title="Close" onClick={() => setNote({ share: null })}>
-          <Icon name="x" />
-        </button>
-      </p>
-      <div className="tk-people">{rows}</div>
-      <AskedElsewhere kind="note" id={n.id} />
-      <form className="tk-share-add" onSubmit={add}>
-        <input name="user" list={`nt-people-${n.id}`} placeholder="Add someone: @username" autoComplete="off" aria-label="Add someone by their username" value={typed} onChange={(e) => setTyped(e.target.value)} />
-        <datalist id={`nt-people-${n.id}`}>
-          {can.map((u) => (
-            <option key={u.username} value={u.username}>
-              {u.display_name || u.username}
-            </option>
-          ))}
-        </datalist>
-        <button className="btn btn--sm" type="submit">
-          Add
-        </button>
-      </form>
-      {can.length ? (
-        <div className="tk-share-sugg">
-          {can.slice(0, 6).map((u) => (
-            <button key={u.username} className="chip chip--add" type="button" title={`Put @${u.username} on it`} onClick={() => addNotePerson(n.id, u.username)}>
-              <PersonAvatar who={u.username} size="av--xs" />@{u.username}
-            </button>
-          ))}
-        </div>
-      ) : everyone ? (
-        <p className="muted tk-share-none">Everyone here is on it.</p>
-      ) : null}
-      <p className="muted tk-share-note">Everyone on it sees it and the notes inside it, writes in it, comments, and accepts or rejects what agents suggest. Their agents answer in it too. The threads its comments talk to show to all of them, with their steps and changes; each is still steered only by its owner.</p>
-    </section>
+    <div className="tk-share nt-share">
+      <Sharing
+        kind="note"
+        id={n.id}
+        name={`"${n.title || "Untitled"}"`}
+        title="People"
+        mine
+        owner={{ user: me }}
+        role="Can edit"
+        people={(n.people || []).map((p) => {
+          if (!p.from) return { user: p.user, at: p.at };
+          const from = noteById(p.from);
+          return {
+            user: p.user,
+            fixed: true,
+            says: (
+              <>
+                Through <a href={noteHref(p.from)}>{from ? (
+                  <>
+                    <ThingFace kind="note" of={from} inline /> {from.title}
+                  </>
+                ) : (
+                  "the note it's in"
+                )}</a>
+              </>
+            ),
+          };
+        })}
+        willSee={willSee}
+        offTip="it stops showing to them"
+        onChange={loadNote}
+        small
+      />
+    </div>
   );
 }

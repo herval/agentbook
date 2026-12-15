@@ -16,9 +16,6 @@ import { contactsRe } from "../lib/mentions.tsx";
 import { groupMine, groupPeople } from "./groups/groups.ts";
 import { Icon } from "./Icon.tsx";
 import { PersonAvatar } from "./Avatar.tsx";
-import { MenuPick } from "./MenuPick.tsx";
-import type { MenuRow } from "./MenuPick.tsx";
-import { personHref } from "../lib/route.ts";
 
 // The levels (plugin/shared/visibility.ts): only you and the people you put on it, or your
 // contacts too. Each with its icon and its name, and what it means where nothing says more.
@@ -369,56 +366,11 @@ export async function hideAgent(id: string, hidden: boolean, quiet = false) {
   return r;
 }
 
-// The people you put on a thread of yours: each sees it while it's private, with its steps and changes, and hears of it
-// on their bell. Only your contacts can be put on one.
-export function ThreadPeople({ s }: { s: Pick<Thread, "id" | "people"> }) {
-  const people = useApp((x) => x.people);
-  const [list, setList] = useState(s.people || []);
-  useEffect(() => setList(s.people || []), [s.people]);
-  const on = new Set(list.map((p) => p.user));
-  const change = async (user: string, remove = false) => {
-    const now = await putPerson(s.id, user, remove);
-    if (now) setList(now);
-  };
-  const rows: MenuRow[] = contactsOf(people).filter((p) => !on.has(p.username)).map((p) => ({ value: p.username, text: p.display_name || p.username, note: `@${p.username}`, face: <PersonAvatar who={p.username} size="av--xs" /> }));
-  return (
-    <div className="privacy-people">
-      {list.length > 0 && (
-        <ul className="privacy-who">
-          {list.map((p) => (
-            <li key={p.user}>
-              <PersonAvatar who={p.user} size="av--xs" />
-              <a href={personHref(p.user)}>{p.display_name}</a>
-              <button className="chip-x" type="button" aria-label={`Take @${p.user} off it`} title={`Take @${p.user} off it`} onClick={() => change(p.user, true)}>
-                <Icon name="x" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <MenuPick
-        id={`people:${s.id}`}
-        label="Put someone on it"
-        title="Put a contact on it: they see it while it's private"
-        face={
-          <>
-            <Icon name="plus" />
-            <span className="opt-v">Put someone on it</span>
-          </>
-        }
-        rows={rows.length ? rows : [{ hint: "Only your contacts can be put on it, and they're all on it, or you have none yet." }]}
-        none
-        find
-        what="contact"
-        onPick={(v) => change(v)}
-      />
-    </div>
-  );
-}
 // The copies of a thread the page holds take its people at once.
 function patchPeople(id: string, people: NonNullable<Thread["people"]>) {
   setApp((s) => ({
     ...(s.rows[id] ? { rows: { ...s.rows, [id]: { ...s.rows[id], people } } } : {}),
+    ...(s.more[id] ? { more: { ...s.more, [id]: { ...s.more[id], people } } } : {}),
     ...(s.open?.id === id && s.open.detail ? { open: { ...s.open, detail: { ...s.open.detail, people } } } : {}),
   }));
 }
@@ -430,8 +382,8 @@ export async function putPerson(id: string, user: string, remove = false): Promi
   const r = await post<{ people: NonNullable<Thread["people"]> }>(`/api/threads/${encodeURIComponent(id)}/people`, { user, ...(remove ? { remove: true } : {}) });
   if (!r.ok) return null;
   patchPeople(id, r.data.people);
-  if (remove) toast(`@${user} is off it now.`, { label: "Undo", run: () => void putPerson(id, user) });
-  else toast(`@${user} sees it now, with its steps and changes, and hears of it on their bell.`, { label: "Undo", run: () => void putPerson(id, user, true) });
+  if (remove) toast(`@${user} is off it.`, { label: "Undo", run: () => void putPerson(id, user) });
+  else toast(`@${user} is on it now.`, { label: "Undo", run: () => void putPerson(id, user, true) });
   return r.data.people;
 }
 

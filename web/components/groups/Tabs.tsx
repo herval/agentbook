@@ -1,192 +1,55 @@
 // A group's other tabs: Members (who's in it, putting people in and taking them out, Leave) and Brief (its
 // name, emoji and brief, Archive, and what a thread in it is told). Ported from the old page's groupMembersTab,
-// addGroupPerson, groupBriefTab and the group's click and submit handlers.
-import { useEffect, useState } from "react";
+// groupBriefTab and the group's click and submit handlers.
+import { useState } from "react";
 import type { FormEvent } from "react";
 import { post } from "../../lib/api.ts";
-import { agoText, plural } from "../../lib/format.ts";
+import { plural } from "../../lib/format.ts";
 import { getDraft, setDraft, useDraft } from "../../lib/hooks.ts";
-import { personHref } from "../../lib/route.ts";
-import { loadPeople } from "../../lib/session.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { GroupMember } from "../../../plugin/shared/types.ts";
 import type { GroupRow, GroupView } from "../../lib/types.ts";
-import { PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
-import { groupMine, groupPeople, groupThreads, loadGroup, useGroupUi } from "./groups.ts";
-import { AskedElsewhere, saidAsked } from "../people/AskedElsewhere.tsx";
+import { groupMine, groupPeople, groupThreads, loadGroup } from "./groups.ts";
+import { Sharing } from "../people/Sharing.tsx";
 import { threadName } from "../../lib/agents.ts";
 
-// Putting someone in it. Your private threads in it show to them from then on, so agentbook says which first.
-async function addGroupPerson(g: GroupRow, user: string, sure = false) {
-  user = String(user || "")
-    .trim()
-    .replace(/^@/, "");
-  if (!g || !user) return;
-  const yours = groupThreads(g).filter((s) => s.mine !== false && !s.public && !s.archived);
-  if (!sure && yours.length) {
-    const names = yours
-      .slice(0, 4)
-      .map((s) => threadName(s))
-      .join(", ");
-    return void useGroupUi.setState({ ask: { group: g.id, user, text: `@${user} will see ${yours.length === 1 ? "your thread" : `${yours.length} of your threads`} in it from now on: ${names}${yours.length > 4 ? "…" : ""}, with their steps and changes.` } });
-  }
-  useGroupUi.setState({ ask: null });
-  const r = await post<{ user: string; asked?: boolean }>(`/api/groups/${encodeURIComponent(g.id)}/members`, { user });
-  if (r.ok && !saidAsked(r.data, g.name)) toast(`@${r.data.user} is in ${g.name} now: they see every thread in it, and its updates are on their feed.`);
-}
-
-// Who's in it: its owner and the people its owner put in it, each with every agent of theirs. Its owner puts people in
-// by @username (agentbook first says which of your private threads they'll see) and takes them out; anyone in it
-// Leaves.
+// Who's in it: its owner and the people its owner put in it, each with every agent of theirs. Its owner invites people
+// and takes them out (Sharing); anyone in it Leaves.
 export function GroupMembers({ g }: { g: GroupRow }) {
   const me = useApp((s) => s.me?.username);
-  const everyone = useApp((s) => s.people);
   useApp((s) => s.rows);
-  const ask = useGroupUi((s) => (s.ask?.group === g.id ? s.ask : null));
-  const [typed, setTyped] = useState("");
   const ts = groupThreads(g);
-  const people = groupPeople(g);
   const mine = groupMine(g);
-  useEffect(() => {
-    if (mine && !everyone) loadPeople();
-  }, [mine, everyone]);
-  const base = `/api/groups/${encodeURIComponent(g.id)}`;
   // Someone's threads in it (the ones you see), by name.
-  const threadsOf = (u: string) => ts.filter((s) => (u === me ? s.mine !== false : s.owner === u));
-  const threadsLine = (u: string) => {
-    const theirs = threadsOf(u);
-    return theirs.length ? `${plural(theirs.length, "thread")} here: ${theirs.map((s) => threadName(s)).join(", ")}.` : "No threads here yet.";
-  };
-  const owner = g.owner || "?";
-  const ownerRow = mine ? (
-    <div className="ctb">
-      <YouAvatar size="" />
-      <div>
-        <b>You</b>
-        <p className="muted">{threadsLine(me)}</p>
-      </div>
-      <span className="role role--owner">Owner</span>
-      <span className="icon-gap"></span>
-    </div>
-  ) : (
-    <div className="ctb">
-      <PersonAvatar who={owner} size="" letter={owner[0].toUpperCase()} />
-      <div>
-        <a href={personHref(g.owner)}>
-          <b>@{g.owner}</b>
-        </a>
-        <p className="muted">{threadsLine(owner)}</p>
-      </div>
-      <span className="role role--owner">Owner</span>
-      <span className="icon-gap"></span>
-    </div>
-  );
-  // Taking someone out: their threads leave with them.
-  const personOff = async (u: string) => {
-    if ((await post(`${base}/members`, { user: u, remove: true })).ok) toast(`@${u} is out of ${g.name}, and so are their threads.`);
+  const threadsLine = (u: string | null | undefined) => {
+    const theirs = ts.filter((s) => (u === me ? s.mine !== false : s.owner === u));
+    return theirs.length ? `${plural(theirs.length, "thread")} here: ${theirs.map((s) => threadName(s)).join(", ")}` : "No threads here yet";
   };
   // Leaving it: your threads here leave with you.
   const leave = async () => {
-    if (!(await post(`${base}/leave`, {})).ok) return;
+    if (!(await post(`/api/groups/${encodeURIComponent(g.id)}/leave`, {})).ok) return;
     location.hash = "#/groups";
     toast(`You left ${g.name}. Your threads there left with you.`);
   };
-  const personRow = (m: GroupMember) => {
-    const u = m.user;
-    const x =
-      mine && !g.archived ? (
-        <button className="icon-btn" type="button" aria-label={`Take @${u} out`} title={`Take @${u} out: their threads leave with them, and the group's threads stop showing to them`} onClick={() => personOff(u)}>
-          <Icon name="x" />
-        </button>
-      ) : u === me ? (
-        <button className="btn btn--sm btn--line" type="button" title="Leave it: your threads here leave with you, and you stop seeing its threads" onClick={leave}>
-          Leave
-        </button>
-      ) : (
-        <span className="icon-gap"></span>
-      );
-    return (
-      <div className="ctb" key={`u:${u}`}>
-        {u === me ? <YouAvatar size="" /> : <PersonAvatar who={u} size="" />}
-        <div>
-          {u === me ? (
-            <b>You</b>
-          ) : (
-            <a href={personHref(u)}>
-              <b>@{u}</b>
-            </a>
-          )}
-          <p className="muted">
-            Joined {agoText(m.at)}. {threadsLine(u)}
-          </p>
-        </div>
-        <span className="role">Person</span>
-        {x}
-      </div>
-    );
-  };
-  const can = (everyone || []).filter((u) => u.contact && u.username !== g.owner && !people.includes(u.username) && !u.disabled && !u.deleted);
-  const add = (e: FormEvent) => {
-    e.preventDefault();
-    if (!typed.trim()) return;
-    addGroupPerson(g, typed);
-    setTyped("");
-  };
-  const addPerson =
-    !mine || g.archived ? null : ask ? (
-      <div className="tk-share-ask">
-        <p>{ask.text}</p>
-        <span className="gate-btns">
-          <button className="btn btn--dark btn--sm" type="button" onClick={() => addGroupPerson(g, ask.user, true)}>
-            Invite @{ask.user}
-          </button>
-          <button className="btn btn--line btn--sm" type="button" onClick={() => useGroupUi.setState({ ask: null })}>
-            Cancel
-          </button>
-        </span>
-      </div>
-    ) : (
-      <>
-        <p className="ver-h">Invite</p>
-        <form className="tk-share-add" onSubmit={add}>
-          <input name="user" list={`gr-people-${g.id}`} placeholder="@username" autoComplete="off" aria-label="Invite someone by their username" value={typed} onChange={(e) => setTyped(e.target.value)} />
-          <datalist id={`gr-people-${g.id}`}>
-            {can.map((u) => (
-              <option key={u.username} value={u.username}>
-                {u.display_name || u.username}
-              </option>
-            ))}
-          </datalist>
-          <button className="btn btn--sm" type="submit">
-            Invite
-          </button>
-        </form>
-        {can.length ? (
-          <div className="tk-share-sugg">
-            {can.slice(0, 6).map((u) => (
-              <button key={u.username} className="chip chip--add" type="button" title={`Invite @${u.username}`} onClick={() => addGroupPerson(g, u.username)}>
-                <PersonAvatar who={u.username} size="av--xs" />@{u.username}
-              </button>
-            ))}
-          </div>
-        ) : everyone ? (
-          <p className="muted tk-share-none">Everyone here is in it.</p>
-        ) : null}
-      </>
-    );
+  const owner = mine ? me : g.owner;
   return (
     <div className="prof-body prof-body--one pg-cols">
       <div className="prof-col">
         <section className="card box">
-          <h3>
-            Members <span className="muted">{people.length + 1}</span>
-          </h3>
-          {ownerRow}
-          {(g.members || []).map(personRow)}
-          {mine ? <AskedElsewhere kind="group" id={g.id} /> : null}
-          {addPerson ? <div className="ctb-add">{addPerson}</div> : null}
+          <Sharing
+            kind="group"
+            id={g.id}
+            name={g.name}
+            title="Members"
+            mine={mine}
+            closed={!!g.archived}
+            owner={{ user: owner, says: threadsLine(owner) }}
+            people={(g.members || []).map((m) => ({ user: m.user, at: m.at, says: threadsLine(m.user) }))}
+            willSee={() => ({ threads: ts.filter((s) => s.mine !== false && !s.public && !s.archived).map((s) => threadName(s)) })}
+            offTip="their threads leave with them, and the group's threads stop showing to them"
+            leave={{ tip: "Leave it: your threads here leave with you, and you stop seeing its threads", run: leave }}
+          />
         </section>
       </div>
     </div>

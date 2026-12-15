@@ -205,7 +205,7 @@ export function PersonPage() {
         {waiting}
       </span>
     ) : k === "contacts" && asking ? (
-      <span className="n badge" title={`${plural(asking, "ask")} to be your contact, waiting for your yes or no`}>
+      <span className="n badge" title={`${plural(asking, "invite")} to answer`}>
         {asking}
       </span>
     ) : (

@@ -174,7 +174,7 @@ try {
   })) as Json[] | null;
   check(rows?.length === 4, `the Needs you card lists the ask, the invitation, the mention and the comment, not the answered comment or the news (${JSON.stringify(rows)})`);
   const row = (kind: string) => rows?.find((r) => r.kind === kind);
-  check(/Alice Lee/.test(row("contact-ask")?.text) && /@alice asks to be your contact/.test(row("contact-ask")?.text) && row("contact-ask")?.href === "#/people/alice", `the ask: who, and that it waits for an answer on her profile (${JSON.stringify(row("contact-ask"))})`);
+  check(/Alice Lee/.test(row("contact-ask")?.text) && /@alice invited you to be their contact/.test(row("contact-ask")?.text) && row("contact-ask")?.href === "#/people/alice", `the ask: who, and that it waits for an answer on her profile (${JSON.stringify(row("contact-ask"))})`);
   check(/Ledger import/.test(row("space")?.text) && /@bob invited you to their group/.test(row("space")?.text) && row("space")?.href === "#/people/bob", `the invitation: which group, whose, answered on his profile (${JSON.stringify(row("space"))})`);
   check(/Fix the March totals/.test(row("mention")?.text) && /@carol named you in a thread/.test(row("mention")?.text) && row("mention")?.href === "#/people/carol/things/t-42", `the mention: which thread, who, opening it (${JSON.stringify(row("mention"))})`);
   check(/Rotate the keys/.test(row("comment")?.text) && /@dave wrote on your thread/.test(row("comment")?.text) && row("comment")?.href === "#/threads/t-7", `the comment: which thread of yours, who, opening it (${JSON.stringify(row("comment"))})`);
@@ -186,7 +186,7 @@ try {
   await tab.js(`${button(CARD, "Open Inbox")}.click()`);
   check(await until(async () => (await tab.js(DECK_KIND)) === "contact-ask"), `Open Inbox: the ask is the top card (${await tab.js(DECK_KIND)})`);
   const askText = String(await tab.js(DECK_TEXT));
-  check(/Alice Lee/.test(askText) && /@alice asks to be your contact/.test(askText) && /We met at the meetup/.test(askText) && /Accept, and you each see what the other made public/.test(askText), `it says who, what she wrote, and what Accept does (${askText.slice(0, 240)})`);
+  check(/Alice Lee/.test(askText) && /@alice invited you to be their contact/.test(askText) && /We met at the meetup/.test(askText) && /Accept, and you each see what the other made public/.test(askText), `it says who, what she wrote, and what Accept does (${askText.slice(0, 240)})`);
   await tab.shot("invites-inbox-ask");
   await tab.js(`${button(DECK, "Accept")}.click()`);
   check(await until(async () => sent.some((x) => x.at === "POST /api/people/alice/contact" && x.body.act === "yes")), `Accept says yes to her ask (${JSON.stringify(sent)})`);

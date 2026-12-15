@@ -2,7 +2,7 @@
 // done, what a task is on and who it's for, the filter bar's lens, and what ticking, sending, editing, moving,
 // sharing and deleting one does. The components beside this file draw them.
 import { create } from "zustand";
-import { agentName, hiddenAgent, seniority, startable, threadName, workspaces } from "../../lib/agents.ts";
+import { agentName, hiddenAgent, seniority, startable, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { listText } from "../../lib/format.ts";
 import { getDraft, setDraft } from "../../lib/hooks.ts";
@@ -11,7 +11,6 @@ import { agentOf, allRows, getApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, LaunchRow, PageRow, Scope, TaskRow, Thread } from "../../lib/types.ts";
 import { sessionById } from "../worktrees/wips.ts";
-import { saidAsked } from "../people/AskedElsewhere.tsx";
 
 // What the Tasks page and its rows keep while you're on them (the old S.justDone, S.taskOpen, S.taskEdit, …).
 // Something you tick stays where it was, crossed out, until you leave the page, so a slip is easy to undo.
@@ -26,14 +25,13 @@ interface TasksUi {
   tasksPageDone: boolean;
   pageTasksDone: Set<string>;
   taskShare: string | null;
-  shareAsk: { task: string; user: string; text: string } | null;
   // A dragged task (by its handle, in a list) and a dragged card (on the board).
   taskDrag: string | null;
   cardDrag: string | null;
   // A task's History, all of it.
   wipAll: boolean;
 }
-export const useTasksUi = create<TasksUi>(() => ({ justDone: new Set(), taskOpen: new Set(), taskEdit: null, taskEditAt: null, taskNew: false, tasksDone: false, tasksPageDone: false, pageTasksDone: new Set(), taskShare: null, shareAsk: null, taskDrag: null, cardDrag: null, wipAll: false }));
+export const useTasksUi = create<TasksUi>(() => ({ justDone: new Set(), taskOpen: new Set(), taskEdit: null, taskEditAt: null, taskNew: false, tasksDone: false, tasksPageDone: false, pageTasksDone: new Set(), taskShare: null, taskDrag: null, cardDrag: null, wipAll: false }));
 const ui = () => useTasksUi.getState();
 export const setUi = (p: Partial<TasksUi>) => useTasksUi.setState(p);
 export const forgetTicked = () => setUi({ justDone: new Set() });
@@ -247,29 +245,6 @@ export async function addTask(key: string, body: { text: string; page?: string |
   const r = await post("/api/tasks", body);
   if (!r.ok) setDraft(key, body.text);
   return r.ok;
-}
-// Putting someone on it. Your private threads on it show to them from then on, so agentbook says which first.
-export async function addTaskPerson(t: TaskRow | undefined, who: string, sure = false) {
-  const user = String(who || "")
-    .trim()
-    .replace(/^@/, "");
-  if (!t || !user) return;
-  const yours = threadsOnTask(t).filter((s) => s.mine !== false && !s.public);
-  if (!sure && yours.length) {
-    const names = yours
-      .slice(0, 4)
-      .map((s) => threadName(s))
-      .join(", ");
-    return setUi({ shareAsk: { task: t.id, user, text: `@${user} will see ${yours.length === 1 ? "your thread" : `${yours.length} of your threads`} on it from now on: ${names}${yours.length > 4 ? "…" : ""}, with their steps and changes.` } });
-  }
-  setUi({ shareAsk: null });
-  const r = await post<{ user: string; asked?: boolean }>(`/api/tasks/${encodeURIComponent(t.id)}/people`, { user });
-  if (r.ok && !saidAsked(r.data, "the task")) toast(`@${r.data.user} is on it now: it's on their Tasks.`);
-}
-// Taking someone off it.
-export async function removeTaskPerson(task: string, user: string) {
-  const r = await post(`/api/tasks/${encodeURIComponent(task)}/people`, { user, remove: true });
-  if (r.ok) toast(`@${user} is off it.`);
 }
 // A thread's to-do onto your Tasks, for when it outlives the thread.
 export async function todoLater(id: string) {

@@ -1,11 +1,12 @@
 // People on other agentbooks in a group, task, page or note of yours (server/api/people-spaces.ts): the ones you asked
 // who haven't said yes yet (they're in it, as anyone is, only once they do; Cancel withdraws the ask), and the
-// threads the ones in it put in it, which stay on their machines and show here as their copies.
+// threads the ones in it put in it, which stay on their machines and show here as their copies. Who is on it, and the
+// invites still open, are Sharing.tsx's to list.
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
 import { agoText } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { personHref, theirThingHref } from "../../lib/route.ts";
+import { theirThingHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 
 type Asked = { username: string | null; handle: string | null; name: string | null; state: "asked" | "in"; at: string };
@@ -21,29 +22,16 @@ export function saidAsked(r: { asked?: boolean; user?: string } | null | undefin
   return true;
 }
 
-export function AskedElsewhere({ kind, id }: { kind: "group" | "task" | "page" | "note"; id: string }) {
+// The ones asked who haven't answered, and Cancel, for what lists who's on it (Sharing.tsx); none without a `kind`.
+export function useAsked(kind: "group" | "task" | "page" | "note" | null, id: string) {
   const n = useAsks((s) => s.n);
-  const asks = useLoad<{ people: Asked[]; threads: Theirs[] }>(`/api/spaces/${kind}/${enc(id)}/elsewhere`, n);
+  const asks = useLoad<{ people: Asked[]; threads: Theirs[] }>(kind && `/api/spaces/${kind}/${enc(id)}/elsewhere`, n);
   const waiting = (asks.data?.people || []).filter((p) => p.state === "asked" && p.username);
-  if (!waiting.length) return null;
-  const takeBack = async (p: Asked) => {
+  const cancel = async (p: Asked) => {
     if ((await post(`/api/spaces/${kind}/${enc(id)}/elsewhere/${enc(p.username!)}/take-back`, {})).ok) toast(`Canceled your invite to @${p.username || p.handle}.`);
     asks.reload();
   };
-  return (
-    <div className="asked-elsewhere">
-      <p className="ver-h">Open invites</p>
-      {waiting.map((p) => (
-        <p key={p.username} className="asked-row">
-          <a href={personHref(p.username!)}>@{p.username || p.handle}</a>
-          <span className="muted"> {agoText(p.at)}</span>
-          <button className="btn btn--sm btn--line" type="button" onClick={() => takeBack(p)}>
-            Cancel
-          </button>
-        </p>
-      ))}
-    </div>
-  );
+  return { waiting, cancel };
 }
 
 // Their threads in it, for its rail (a group's) or under its threads (a task's).

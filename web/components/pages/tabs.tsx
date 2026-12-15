@@ -1,28 +1,25 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { agoText, PAGE_COLORS, plural } from "../../lib/format.ts";
-import { pageHref, personHref, threadHref } from "../../lib/route.ts";
-import { loadPeople } from "../../lib/session.ts";
-import { threadRow, useApp } from "../../lib/store.ts";
+import { pageHref, threadHref } from "../../lib/route.ts";
+import { allRows, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { PageVersionRow } from "../../lib/types.ts";
 import type { PageChange } from "../../../plugin/shared/types.ts";
-import { PersonAvatar } from "../Avatar.tsx";
 import { Composer } from "../Composer.tsx";
 import { RowChanges } from "../post/PageFeedCard.tsx";
 import { Icon } from "../Icon.tsx";
 import { RoutineItem } from "../routines/parts.tsx";
 import { RoutineFormView } from "../routines/RoutineForm.tsx";
 import { byRowRank, openRoutineForm, routinesHref, rowOfRoutine, useRoutineUi } from "../routines/routines.ts";
-import { LEVEL_SHOWN, levelOf } from "../Visibility.tsx";
 import { DashTab, OldPanelCard } from "./dash.tsx";
 import { ArtifactFrame, FileDiff, isArtifact } from "./artifact.tsx";
 import { ByAvatar, NarrowBar, useLivePoll, WidgetGrid } from "./grid.tsx";
-import { byName, contributorCount, isDash, onPageMachine, pagePost, pageThreadIds, routineName, when } from "./pages.ts";
+import { byName, isDash, onPageMachine, pagePost, pageThreadIds, routineName, when } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
 import { changeEdit, getPageUi, setPageUi, useEdit, usePageDetail, usePageUi } from "./state.ts";
-import { AskedElsewhere, saidAsked } from "../people/AskedElsewhere.tsx";
+import { Sharing } from "../people/Sharing.tsx";
 import { threadName } from "../../lib/agents.ts";
 
 // Restoring a version saves the page as it was then, as a new version. Undo in a thread beside the page (`stay`)
@@ -449,29 +446,11 @@ export function RoutinesTab({ p }: { p: PageRec }) {
   );
 }
 
-// Making someone a contributor. Your private threads on the page show to them from then on, so agentbook says which
-// first.
-async function addPageContributor(p: PageRec, who: string, sure = false) {
-  const user = String(who || "").trim().replace(/^@/, "");
-  if (!p || !user) return;
-  const yours = [...pageThreadIds(p, getPageUi().detail)].map((id) => threadRow(id)).filter((s) => s && s.mine !== false && !s.public && !s.archived);
-  if (!sure && yours.length) {
-    const names = yours.slice(0, 4).map((s) => threadName(s)).join(", ");
-    return setPageUi({ ask: { page: p.id, user, text: `@${user} will see ${yours.length === 1 ? "your thread" : `${yours.length} of your threads`} on it from now on: ${names}${yours.length > 4 ? "…" : ""}, with their steps and changes.` } });
-  }
-  setPageUi({ ask: null });
-  const res = await post<{ user: string; asked?: boolean }>(`/api/pages/${encodeURIComponent(p.id)}/contributors`, { user });
-  if (res.ok && !saidAsked(res.data, `"${p.title}"`)) toast(`@${user} can change this page now, and sees it and its threads on their feed when they change.`);
-}
-
 // Who changes it: its owner and the people they added, each by hand or with any agent of theirs.
 export function ContributorsTab({ p }: { p: PageRec }) {
   const me = useApp((s) => s.me);
   const data = useApp((s) => s.data);
-  const people = useApp((s) => s.people);
   const detail = usePageDetail(p);
-  const ask = usePageUi((s) => (s.ask?.page === p.id ? s.ask : null));
-  useEffect(() => void loadPeople(), []);
   // Whose a version is: the person who made it by hand, or whose agent did (one this page knows).
   const whose = (by: { agent?: string | null; user?: string | null } | null | undefined) => {
     if (by?.user) return by.user;
@@ -482,99 +461,31 @@ export function ContributorsTab({ p }: { p: PageRec }) {
     const vs = detail && user ? (detail.history || []).filter((v) => whose(v.by) === user) : [];
     return vs.length ? `${plural(vs.length, "version")}, latest v${vs[0].v}, ${agoText(vs[0].at)}` : "No versions yet";
   };
-  // Take one off: neither they nor their agents change the page any more. What they wrote stays.
-  const remove = async (user: string) => {
-    const res = await post(`/api/pages/${encodeURIComponent(p.id)}/contributors`, { user, remove: true });
-    if (res.ok) toast(`@${user} can't change this page any more, nor see its threads, and neither can their agents. What they wrote stays.`);
-  };
-  const removeBtn = (user: string) =>
-    p.mine ? (
-      <button className="icon-btn" type="button" aria-label="Take off" title="Take off: neither they nor their agents change the page any more. What they wrote stays." onClick={() => remove(user)}>
-        <Icon name="x" />
-      </button>
-    ) : (
-      <span className="icon-gap" />
-    );
-  let add: ReactNode = null;
-  if (p.mine) {
-    const taken = new Set((p.contributors || []).map((c) => c.user));
-    const others = (people || []).filter((u) => u.contact && !taken.has(u.username));
-    const sugg = others.map((u) => (
-      <div key={`@${u.username}`} className="sugg-row">
-        <ByAvatar p={p} by={{ user: u.username }} size="av--sm" />
-        <span>
-          @{u.username}
-          <small>{u.display_name || "A person on this agentbook"}</small>
-        </span>
-        <button className="btn btn--sm" type="button" onClick={() => addPageContributor(p, u.username)}>
-          <Icon name="plus" />
-          Add
-        </button>
-      </div>
-    ));
-    add = ask ? (
-      <div className="ctb-add">
-        <div className="tk-share-ask">
-          <p>{ask.text}</p>
-          <span className="gate-btns">
-            <button className="btn btn--dark btn--sm" type="button" onClick={() => addPageContributor(p, ask.user, true)}>
-              Add @{ask.user}
-            </button>
-            <button className="btn btn--line btn--sm" type="button" onClick={() => setPageUi({ ask: null })}>
-              Cancel
-            </button>
-          </span>
-        </div>
-      </div>
-    ) : (
-      <div className="ctb-add">
-        <p className="ver-h">Add a contributor</p>
-        {sugg.length ? <div className="sugg-list">{sugg}</div> : people ? <p className="muted">Every contact of yours is on it already.</p> : null}
-      </div>
-    );
-  }
+  // Your private threads on it, which someone new on it would see: the ones put on it by hand too.
+  const threads = () =>
+    [...new Set([...pageThreadIds(p, getPageUi().detail), ...allRows().filter((s) => s.page === p.id).map((s) => s.id)])]
+      .map((id) => threadRow(id))
+      .filter((s) => s && s.mine !== false && !s.public && !s.archived)
+      .map((s) => threadName(s));
+  const owner = p.mine ? me?.username : p.owner;
   // Its color (archiving it is in its head, as a note's).
   const colors = Object.keys(PAGE_COLORS);
-  const level = levelOf(p.visibility);
   return (
-    <div className="prof-body pg-cols">
+    <div className="prof-body prof-body--one pg-cols">
       <div className="prof-col">
         <section className="card box">
-          <h3>Who sees it</h3>
-          <ul className="facts">
-            <li>
-              <Icon name={LEVEL_SHOWN[level][0]} />
-              <span>
-                {level === "public" ? (
-                  <>
-                    <b>Public</b>: its owner's contacts and its contributors can see it.
-                  </>
-                ) : (
-                  <>
-                    <b>Private</b>: only its owner and its contributors.
-                  </>
-                )}
-              </span>
-            </li>
-            <li>
-              <Icon name="pencil" />
-              <span>
-                Only the <b>people who keep it</b> change it: its owner and its contributors, by hand or with any agent of theirs.
-              </span>
-            </li>
-            <li>
-              <Icon name="eye" />
-              <span>
-                The <b>people who keep it</b> see every thread on it, a private one too, with its steps, changes and files.
-              </span>
-            </li>
-            <li>
-              <Icon name="history" />
-              <span>
-                Every change is a <b>version</b>. A contributor can restore an older one.
-              </span>
-            </li>
-          </ul>
+          <Sharing
+            kind="page"
+            id={p.id}
+            name={`"${p.title}"`}
+            title="Contributors"
+            mine={!!p.mine}
+            owner={{ user: owner, says: made(owner) }}
+            role="Can edit"
+            people={(p.contributors || []).map((c) => ({ user: c.user, at: c.at, says: made(c.user) }))}
+            willSee={() => ({ threads: threads() })}
+            offTip="neither they nor their agents change the page any more. What they wrote stays"
+          />
         </section>
         {p.mine ? (
           <section className="card box">
@@ -596,41 +507,6 @@ export function ContributorsTab({ p }: { p: PageRec }) {
             </div>
           </section>
         ) : null}
-      </div>
-      <div className="prof-col">
-        <section className="card box">
-          <h3>
-            Contributors <span className="muted">{contributorCount(p)}</span>
-          </h3>
-          <div className="ctb">
-            {p.mine ? <PersonAvatar who={me} size="" /> : <PersonAvatar who={p.owner || "?"} size="" letter={(p.owner || "?")[0].toUpperCase()} />}
-            <div>
-              <b>{p.mine ? "You" : `@${p.owner}`}</b>
-              <p>
-                {p.mine ? `@${me?.username || ""}. ` : ""}It's {p.mine ? "yours" : "theirs"}: {p.mine ? "you and every agent of yours change it, and you say" : "they and every agent of theirs change it, and they say"} who sees it and who else changes it.
-              </p>
-              <p className="muted">{made(p.owner)}</p>
-            </div>
-            <span className="role role--owner">Owner</span>
-            <span className="icon-gap" />
-          </div>
-          {(p.contributors || []).map((c) => (
-            <div key={`@${c.user}`} className="ctb">
-              <ByAvatar p={p} by={{ user: c.user }} size="" />
-              <div>
-                <a href={personHref(c.user)}>
-                  <b>@{c.user}</b>
-                </a>
-                <p>A person, with every agent of theirs. Added {agoText(c.at)}.</p>
-                <p className="muted">{made(c.user)}</p>
-              </div>
-              <span className="role">Can edit</span>
-              {removeBtn(c.user)}
-            </div>
-          ))}
-          {add}
-          {p.mine ? <AskedElsewhere kind="page" id={p.id} /> : null}
-        </section>
       </div>
     </div>
   );

@@ -65,10 +65,9 @@ export interface GroupUi {
   groupNewest: boolean;
   tasksDone: Record<string, boolean>;
   wipsDone: Record<string, boolean>;
-  ask: { group: string; user: string; text: string } | null;
   group: GroupView | null;
 }
-export const useGroupUi = create<GroupUi>(() => ({ groupNew: false, groupNewPost: null, groupNewVis: null, groupsFilter: "all", groupNewest: false, tasksDone: {}, wipsDone: {}, ask: null, group: null }));
+export const useGroupUi = create<GroupUi>(() => ({ groupNew: false, groupNewPost: null, groupNewVis: null, groupsFilter: "all", groupNewest: false, tasksDone: {}, wipsDone: {}, group: null }));
 export const useGroupData = (id: string) => useGroupUi((s) => (s.group?.id === id ? s.group : null));
 
 // The open group: it, its folder, files, notes and threads (whose rows join the page's).

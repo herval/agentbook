@@ -3,28 +3,28 @@
 // in progress of those threads, each branch and pull request. You edit, tick, send and delete it here as on your
 // list, and link a thread to it or unlink one. Clicking a task's title anywhere opens it.
 import { useEffect, useState, type ReactNode } from "react";
-import { agentName, workspaces } from "../../lib/agents.ts";
+import { agentName, threadName, workspaces } from "../../lib/agents.ts";
 import { ago, agoText, pageStyle } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { pageHref, threadHref, useRoute } from "../../lib/route.ts";
 import { takeRows, useApp } from "../../lib/store.ts";
 import type { TaskRow, TaskSeen, Thread } from "../../lib/types.ts";
-import { Avatar, PersonAvatar, ThingFace } from "../../components/Avatar.tsx";
+import { Avatar, ThingFace } from "../../components/Avatar.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { Icon, type IconName } from "../../components/Icon.tsx";
 import { MenuPick } from "../../components/MenuPick.tsx";
 import { Shell, ShellMsg } from "../../components/Shell.tsx";
 import { LaunchRow, ThreadRow } from "../../components/ThreadRow.tsx";
-import { LEVEL_SHOWN, LEVELS, levelOf, TaskCorner } from "../../components/Visibility.tsx";
+import { TaskCorner } from "../../components/Visibility.tsx";
 import { linked } from "../../components/thread/Plain.tsx";
 import { GroupChip, PgIco, WsChip } from "../../components/tasks/Chips.tsx";
 import { SetChanges, setChangesCount, setChgParts, setStory, TaskShipCard, type HistEvent } from "../../components/tasks/ShipCard.tsx";
 import { TaskEditForm, TaskFaces, TaskSource, TaskSourceNote, TaskTick } from "../../components/tasks/TaskRow.tsx";
-import { addTaskPerson, atNames, connectorName, deleteTask, editTask, groupById, leaveTask, linkableThreads, linkPage, linkThread, me, pageById, removeTaskPerson, setUi, taskById, taskLaunches, taskMine, taskPageIds, taskPagesOf, taskPeople, taskStatus, threadsOnTask, useTasksUi } from "../../components/tasks/tasks.ts";
-import { post } from "../../lib/api.ts";
+import { atNames, connectorName, deleteTask, editTask, groupById, leaveTask, linkableThreads, linkPage, linkThread, me, pageById, setUi, taskById, taskLaunches, taskMine, taskPageIds, taskPagesOf, taskPeople, taskStatus, threadsOnTask, useTasksUi } from "../../components/tasks/tasks.ts";
 import { shipOfTask, type TaskShip } from "../../components/worktrees/ship.ts";
 import { sessionById, useWorld } from "../../components/worktrees/wips.ts";
-import { AskedElsewhere, ThreadsElsewhere } from "../../components/people/AskedElsewhere.tsx";
+import { ThreadsElsewhere } from "../../components/people/AskedElsewhere.tsx";
+import { Sharing } from "../../components/people/Sharing.tsx";
 
 function Facts({ items, acts = null }: { items: [IconName | "", ReactNode, string?][]; acts?: ReactNode }) {
   const list = items.filter(([, node]) => node);
@@ -105,13 +105,13 @@ function TaskHead({ t }: { t: TaskRow }) {
   );
   const from = t.from && sessionById(t.from);
   const by = t.done && t.done_by === "agent" ? sessionById(t.done_post) : null;
-  const toggleShare = () => setUi({ taskShare: sharing ? null : t.id, shareAsk: null });
+  const toggleShare = () => setUi({ taskShare: sharing ? null : t.id });
   // Yours: Share (not a thread's own to-do) and Delete. Shared with you: Leave. A public one you're not on: nothing.
   const acts =
     editing || t.on === false ? null : taskMine(t) ? (
       <span className="tk-acts">
         {t.scope ? null : (
-          <button className={`wf-btn wf-btn--plain${sharing ? " is-on" : ""}`} type="button" aria-expanded={sharing} title="Put people on it, and say who sees it" onClick={toggleShare}>
+          <button className={`wf-btn wf-btn--plain${sharing ? " is-on" : ""}`} type="button" aria-expanded={sharing} title="Put people on it" onClick={toggleShare}>
             <Icon name="group" />
             Share
           </button>
@@ -221,103 +221,24 @@ function TaskHead({ t }: { t: TaskRow }) {
   );
 }
 
-// Sharing it, its owner's, under its head: who's on it (× takes one off), adding someone
-// (agentbook first says which of your private threads they'll see), and who sees it besides them. The people on it see
-// its threads' work too, always: there's no switch for it.
-function TaskSharePanel({ t }: { t: TaskRow }) {
-  const people = useApp((s) => s.people);
-  const ask = useTasksUi((s) => (s.shareAsk?.task === t.id ? s.shareAsk : null));
-  const [user, setUser] = useState("");
-  const on = new Set(taskPeople(t));
-  const row = (u: string, what: string, x: ReactNode = null) => (
-    <div className="tk-person" key={u}>
-      <PersonAvatar who={u} size="av--sm" />
-      <span>
-        <b>{u === me() ? "You" : `@${u}`}</b>
-        <small>{what}</small>
-      </span>
-      {x}
-    </div>
-  );
-  const can = (people || []).filter((u) => u.contact && !on.has(u.username) && !u.disabled && !u.deleted);
-  const level = levelOf(t.visibility);
-  const says = { public: "Your contacts see it by its link too, with only the threads on it that they'd see anyway.", private: "Only you and the people on it." };
-  return (
-    <section className="tk-share" aria-label="Share it">
-      <p className="tk-share-h">
-        Share it
-        <button className="icon-btn" type="button" aria-label="Close" title="Close" onClick={() => setUi({ taskShare: null, shareAsk: null })}>
-          <Icon name="x" />
-        </button>
-      </p>
-      <div className="tk-people">
-        {row(t.owner_name || me(), "Its owner: says who's on it and who sees it")}
-        {(t.people || []).map((p) =>
-          row(
-            p.user,
-            `On it since ${agoText(p.at)}`,
-            <button className="icon-btn" type="button" title={`Take @${p.user} off it: it leaves their Tasks, and its threads stop showing to them`} aria-label={`Take @${p.user} off it`} onClick={() => void removeTaskPerson(t.id, p.user)}>
-              <Icon name="x" />
-            </button>,
-          ),
-        )}
-      </div>
-      {ask ? (
-        <div className="tk-share-ask">
-          <p>{ask.text}</p>
-          <span className="gate-btns">
-            <button className="btn btn--dark btn--sm" type="button" onClick={() => void addTaskPerson(t, ask.user, true)}>
-              Add @{ask.user}
-            </button>
-            <button className="btn btn--line btn--sm" type="button" onClick={() => setUi({ shareAsk: null })}>
-              Cancel
-            </button>
-          </span>
-        </div>
-      ) : (
-        <>
-          <form className="tk-share-add" onSubmit={(e) => (e.preventDefault(), user.trim() && void addTaskPerson(t, user))}>
-            <input name="user" list={`tk-people-${t.id}`} value={user} onChange={(e) => setUser(e.target.value)} placeholder="Add someone: @username" autoComplete="off" aria-label="Add someone by their username" />
-            <datalist id={`tk-people-${t.id}`}>
-              {can.map((u) => (
-                <option key={u.username} value={u.username}>
-                  {u.display_name || u.username}
-                </option>
-              ))}
-            </datalist>
-            <button className="btn btn--sm" type="submit">
-              Add
-            </button>
-          </form>
-          {can.length ? (
-            <div className="tk-share-sugg">
-              {can.slice(0, 6).map((u) => (
-                <button key={u.username} className="chip chip--add" type="button" title={`Put @${u.username} on it`} onClick={() => void addTaskPerson(t, u.username)}>
-                  <PersonAvatar who={u.username} size="av--xs" />@{u.username}
-                </button>
-              ))}
-            </div>
-          ) : people ? (
-            <p className="muted tk-share-none">Everyone here is on it.</p>
-          ) : null}
-        </>
-      )}
-      <AskedElsewhere kind="task" id={t.id} />
-      <div className="tk-share-vis">
-        <span className="tk-share-l">Who sees it</span>
-        <span className="seg">
-          {LEVELS.map((v) => (
-            <button key={v} type="button" className={v === level ? "is-on" : ""} aria-pressed={v === level} onClick={() => void post(`/api/tasks/${encodeURIComponent(t.id)}/visibility`, { visibility: v })}>
-              {LEVEL_SHOWN[v][1]}
-            </button>
-          ))}
-        </span>
-        <small>{says[level]}</small>
-      </div>
-      <p className="muted tk-share-note">Everyone on it sees every thread on it, a private one too, with its steps, changes and files. They add their own threads; the rest is yours, ticking it off too. A thread is still steered only by its owner.</p>
-    </section>
-  );
-}
+// Sharing it, its owner's, under its head: who's on it, and inviting people (Sharing), who see its threads' work too,
+// always: there's no switch for it. Who sees it besides them is its corner's to say.
+const TaskSharePanel = ({ t }: { t: TaskRow }) => (
+  <div className="tk-share">
+    <Sharing
+      kind="task"
+      id={t.id}
+      name="the task"
+      title="People"
+      mine
+      owner={{ user: t.owner_name || me() }}
+      people={(t.people || []).map((p) => ({ user: p.user, at: p.at }))}
+      willSee={() => ({ threads: threadsOnTask(t).filter((s) => s.mine !== false && !s.public).map((s) => threadName(s)) })}
+      offTip="it leaves their Tasks, and its threads stop showing to them"
+      small
+    />
+  </div>
+);
 
 // Its threads, a row each as in the feed, with its status chip and an × that unlinks it; the ones it just went out
 // as, starting; and Link a thread, which finds any thread of yours. The composer above them starts another on it.

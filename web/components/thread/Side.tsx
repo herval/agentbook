@@ -22,7 +22,7 @@ import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { useStartedFrom } from "../post/util.tsx";
 import { ThreadRows } from "../ThreadRow.tsx";
-import { ThreadPeople } from "../Visibility.tsx";
+import { ThreadPeople } from "../people/Sharing.tsx";
 import { useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
 import { applyCloud, OffButton, teleport } from "./Actions.tsx";
 import { modesOf, modeWaits, ranOn, switchesHere, switchTo } from "./Switch.tsx";

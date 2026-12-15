@@ -1,13 +1,12 @@
 /* ---------- the Contacts box on your profile ---------- */
-// Your contacts and the asks waiting, in one list: asks to you first, then yours, then your contacts by name. Becoming
-// contacts is an ask the other says yes to; then each sees
-// what the other made public. Whether a contact's things are in your feed is yours alone ("Follow is only used for
+// Your contacts and the invites waiting (asks, in the code), in one list: those to you first, then yours, then your
+// contacts by name. Becoming contacts is an invite the other accepts; then each sees what the other made public. Whether a contact's things are in your feed is yours alone ("Follow is only used for
 // content staying in your main feed or not"). Removing one takes each of you off everything of the other's.
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
-import { agoText } from "../../lib/format.ts";
+import { agoText, plural } from "../../lib/format.ts";
 import { personHref } from "../../lib/route.ts";
 import { loadPeople } from "../../lib/session.ts";
 import { getApp, useApp } from "../../lib/store.ts";
@@ -43,7 +42,8 @@ async function followDo(username: string, follow: boolean, reload: () => unknown
   if (r.ok) toast(follow ? `@${username}'s public things are in your feed.` : `@${username}'s things stay on their profile, out of your feed.`);
   await reload();
 }
-const ASK_SAID = (u: string) => `Asked @${u}. You're contacts once they say yes.`;
+const ASK_SAID = (u: string) => `Invited @${u}.`;
+const CANCEL_SAID = (u: string) => `Canceled your invite to @${u}.`;
 
 // A contact's menu: Following (their public things in your feed) or not, and removing them.
 function ContactMenu({ user, following, reload }: { user: string; following: boolean; reload: () => unknown }) {
@@ -87,15 +87,15 @@ function RemoveConfirm({ user, reload }: { user: string; reload: () => unknown }
     </>
   );
 }
-// Yes or no to someone's ask.
+// Accept or Decline someone's invite, the words Needs you has for it (bar/invites.tsx).
 function Answer({ user, reload }: { user: string; reload: () => unknown }) {
   return (
     <div className="fl-asks">
       <button className="btn btn--dark btn--sm" type="button" title={`You each see what the other made public, and @${user}'s is in your feed`} onClick={() => contactDo(user, "yes", reload, `You and @${user} are contacts now.`)}>
-        Yes
+        Accept
       </button>
-      <button className="btn btn--line btn--sm" type="button" onClick={() => contactDo(user, "no", reload, `Said no. @${user} can ask again.`)}>
-        No
+      <button className="btn btn--line btn--sm" type="button" onClick={() => contactDo(user, "no", reload, `Declined @${user}'s invite.`)}>
+        Decline
       </button>
     </div>
   );
@@ -125,7 +125,7 @@ function ContactRow({ r, reload }: { r: Row; reload: () => unknown }) {
     body = (
       <>
         <div className="fl-chips">
-          <span className="chip chip--sun">Asks to be your contact</span>
+          <span className="chip chip--sun">Invited you</span>
         </div>
         {r.note && <p className="fl-says">“{r.note}”</p>}
         <Answer user={r.user} reload={reload} />
@@ -133,13 +133,11 @@ function ContactRow({ r, reload }: { r: Row; reload: () => unknown }) {
     );
   else if (r.kind === "asked")
     body = (
-      <div className="fl-chips">
-        <span className="fl-c fl-c--wait" title={`Waiting for @${r.user} to say yes`}>
-          Asked {agoText(r.at)}
-          <button className="chip-x" type="button" aria-label="Take back your ask" title="Take back your ask" onClick={() => contactDo(r.user, "take_back", reload, "Took back your ask.")}>
-            <Icon name="x" />
-          </button>
-        </span>
+      <div className="fl-asks">
+        <span className="chip">Invited</span>
+        <button className="btn btn--line btn--sm" type="button" onClick={() => contactDo(r.user, "take_back", reload, CANCEL_SAID(r.user))}>
+          Cancel
+        </button>
       </div>
     );
   else
@@ -170,7 +168,7 @@ function ContactRow({ r, reload }: { r: Row; reload: () => unknown }) {
 
 // An invite link someone gave you (server/door.ts's inviteLink), or what's after its #.
 const isInvite = (q: string) => /\/invite#v1\.|^\s*v1\.[A-Za-z0-9_-]{20,}/.test(q);
-// People here to ask: not you, not a contact, not asked either way.
+// People here to invite: not you, not a contact, not invited either way.
 function Suggest({ d, reload }: { d: ContactsList; reload: () => unknown }) {
   const q0 = useCt((s) => s.q);
   const note = useCt((s) => s.note);
@@ -195,9 +193,9 @@ function Suggest({ d, reload }: { d: ContactsList; reload: () => unknown }) {
         </div>
       </div>
     );
-  return q0.trim() ? (
+  return q0.trim() && !isInvite(q0) ? (
     <div className="fb-menu">
-      <p className="fl-none">{isInvite(q0) ? "Your ask goes to whoever this invite link is for." : "This agentbook knows nobody by that name. For someone on another agentbook, paste the invite link they gave you."}</p>
+      <p className="fl-none">Nobody here by that name. Paste their invite link instead.</p>
     </div>
   ) : null;
 }
@@ -227,22 +225,18 @@ function AddBox({ d, reload }: { d: ContactsList; reload: () => unknown }) {
         return ask(r.data.user.username);
       });
     const who = q.trim().replace(/^@/, "").toLowerCase();
-    if (!who) return void toast(others ? "Who? Paste their invite link, or type their @username." : "Paste the invite link they gave you.");
+    if (!who) return void toast(others ? "Who? Paste their invite link, or type their @username." : "Paste their invite link.");
     const u = (s.people || []).find((x) => x.username === who);
     if (u && u.username !== s.me?.username) return void ask(u.username);
-    toast(`This agentbook knows no @${who}. For someone on another agentbook, paste the invite link they gave you.`);
+    toast(`Nobody here is @${who}. Paste their invite link instead.`);
   };
   return (
     <div className="fl-add">
-      <p>
-        Paste the invite link someone on another agentbook gave you{others ? ", or type the @username of someone this agentbook knows already" : ""}. You're contacts once they say yes: each of
-        you sees what the other made public.
-      </p>
       <form onSubmit={submit}>
-        <input ref={input} value={q} placeholder={others ? "Their invite link, or an @username" : "Their invite link"} autoComplete="off" spellCheck={false} aria-label="Who to ask" onChange={(e) => setCt({ q: e.target.value, suggest: true })} onKeyDown={(e) => e.key === "Escape" && setCt({ adding: false })} />
+        <input ref={input} value={q} placeholder={others ? "Their invite link, or an @username" : "Their invite link"} autoComplete="off" spellCheck={false} aria-label="Who to invite" onChange={(e) => setCt({ q: e.target.value, suggest: true })} onKeyDown={(e) => e.key === "Escape" && setCt({ adding: false })} />
         <input value={note} placeholder="A line for them (optional)" maxLength={500} aria-label="A line for them" onChange={(e) => setCt({ note: e.target.value })} onKeyDown={(e) => e.key === "Escape" && setCt({ adding: false })} />
         <button className="btn btn--dark btn--sm" type="submit">
-          Ask
+          Invite
         </button>
         <button className="btn btn--line btn--sm" type="button" onClick={() => setCt({ adding: false })}>
           Cancel
@@ -267,7 +261,7 @@ function InviteLink({ door }: { door: DoorStatus }) {
   if (door.state === "up" && door.invite)
     return (
       <div className="fl-invite">
-        <p>Your invite link. Give it to someone on another agentbook, and they can ask to be your contact with it.</p>
+        <p>Your invite link</p>
         <div>
           <input readOnly value={door.invite} aria-label="Your invite link" onFocus={(e) => e.currentTarget.select()} />
           <button className="btn btn--dark btn--sm" type="button" onClick={copy}>
@@ -279,10 +273,10 @@ function InviteLink({ door }: { door: DoorStatus }) {
   return (
     <p className="fl-invite fl-invite--off">
       {door.state === "elsewhere"
-        ? `${door.machine} handles your contacts on other agentbooks: your invite link is on its page, and so is asking, answering or removing someone there. Your other hubs show your contacts too.`
+        ? `Your invite link is on ${door.machine}'s page.`
         : door.state === "starting"
-          ? "Your door is starting. Your invite link shows here once it's up."
-          : `No door here, so nobody on another agentbook can add you as a contact yet${door.why ? `: ${door.why}` : "."}`}
+          ? "Your invite link is on its way."
+          : `No invite link yet${door.why ? `: ${door.why}` : "."}`}
     </p>
   );
 }
@@ -311,15 +305,13 @@ export function ContactsBox({ contacts: d, door, reload }: { contacts: ContactsL
           {asking > 0 && (
             <>
               {" "}
-              <span className="chip chip--sun" title={`${asking} waiting for you to say yes or no`}>
-                {asking} asking
-              </span>
+              <span className="chip chip--sun">{plural(asking, "invite")}</span>
             </>
           )}
         </span>
-        <button className="fl-h-btn" type="button" title="Ask someone to be your contact" onClick={add}>
+        <button className="fl-h-btn" type="button" onClick={add}>
           <Icon name="plus" />
-          Add a contact
+          Invite
         </button>
       </h3>
       {door ? <InviteLink door={door} /> : null}
@@ -331,7 +323,7 @@ export function ContactsBox({ contacts: d, door, reload }: { contacts: ContactsL
           ))}
         </ul>
       ) : (
-        <p className="fl-empty">No contacts yet. Add someone: once they say yes, each of you sees what the other made public.</p>
+        <p className="fl-empty">No contacts yet.</p>
       )}
     </section>
   );
@@ -360,7 +352,7 @@ export function PersonContactActs({ u, c, reload }: { u: Person; c: ContactState
     return (
       <>
         <span className="chip chip--sun" title={c.note ? `“${c.note}”` : undefined}>
-          Asks to be your contact
+          Invited you to be their contact
         </span>
         <Answer user={u.username} reload={reload} />
       </>
@@ -368,19 +360,17 @@ export function PersonContactActs({ u, c, reload }: { u: Person; c: ContactState
   if (c.asked)
     return (
       <>
-        <span className="chip chip--sun" title={`Waiting for @${u.username} to say yes`}>
-          Asked {agoText(c.asked)}
-        </span>
-        <button className="btn btn--line" type="button" onClick={() => contactDo(u.username, "take_back", reload, "Took back your ask.")}>
+        <span className="chip chip--sun">Invited {agoText(c.asked)}</span>
+        <button className="btn btn--line" type="button" onClick={() => contactDo(u.username, "take_back", reload, CANCEL_SAID(u.username))}>
           <Icon name="x" />
-          Take back
+          Cancel
         </button>
       </>
     );
   return (
-    <button className="btn btn--dark" type="button" title={`Ask @${u.username} to be your contact: once they say yes, each of you sees what the other made public.`} onClick={() => contactDo(u.username, "ask", reload, ASK_SAID(u.username))}>
+    <button className="btn btn--dark" type="button" onClick={() => contactDo(u.username, "ask", reload, ASK_SAID(u.username))}>
       <Icon name="plus" />
-      Add as contact
+      Invite as contact
     </button>
   );
 }

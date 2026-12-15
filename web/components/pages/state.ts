@@ -18,8 +18,6 @@ export interface PageUi {
   // Versions shows all of them, not the newest 40; a routine's refreshes folded into one row, opened.
   allVersions: boolean;
   verOpen: Record<string, boolean>;
-  // Adding someone who'd see your private threads on it asks first.
-  ask: { page: string; user: string; text: string } | null;
   // A table's sort, by "<page>/<widget>": how you look at it, here, until you reload.
   tblSort: Record<string, { col: number; dir: string }>;
   // The threads bar: which of its threads it lists (all, yours, others'), by state per page, and its open thread's
@@ -41,13 +39,13 @@ export interface PageUi {
   // A page's live routines' answers, while it's open (loadLive), by page.
   live: Record<string, PageLive>;
 }
-export const usePageUi = create<PageUi>(() => ({ detail: null, at: null, edit: null, allVersions: false, verOpen: {}, ask: null, tblSort: {}, barFilter: "all", barState: {}, barSteps: false, pagesFilter: "all", pageNew: false, dashNew: false, artNew: false, dash: {}, dashPick: false, pnMenu: null, pnQuery: null, live: {} }));
+export const usePageUi = create<PageUi>(() => ({ detail: null, at: null, edit: null, allVersions: false, verOpen: {}, tblSort: {}, barFilter: "all", barState: {}, barSteps: false, pagesFilter: "all", pageNew: false, dashNew: false, artNew: false, dash: {}, dashPick: false, pnMenu: null, pnQuery: null, live: {} }));
 export const setPageUi = (s: Partial<PageUi> | ((s: PageUi) => Partial<PageUi>)) => usePageUi.setState(s);
 export const getPageUi = usePageUi.getState;
 
 // Another page, or none: what was the open page's goes.
 export function leavePage() {
-  setPageUi({ detail: null, at: null, edit: null, allVersions: false, ask: null, barSteps: false });
+  setPageUi({ detail: null, at: null, edit: null, allVersions: false, barSteps: false });
 }
 
 // The page in full: its versions and the threads on it, whose rows the page keeps for its bar and chips. One at a

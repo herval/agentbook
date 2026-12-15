@@ -12,7 +12,7 @@ import type { BellLine } from "./bell.ts";
 
 const enc = encodeURIComponent;
 // What they did, in words, by the line's kind (an ask into something of theirs says which kind of thing).
-const DID: Record<string, string> = { "contact-ask": "asks to be your contact", mention: "named you in a thread", comment: "wrote on your thread", task: "put you on their task", group: "put you in their group", page: "made you a contributor to their page", thread: "put you on their thread" };
+const DID: Record<string, string> = { "contact-ask": "invited you to be their contact", mention: "named you in a thread", comment: "wrote on your thread", task: "put you on their task", group: "put you in their group", page: "made you a contributor to their page", thread: "put you on their thread" };
 const SPACE_WORDS: Record<string, string> = { group: "group", task: "task", page: "page", note: "note" };
 
 // Whether it waits for a yes or a no: an ask to be your contact, or into something of theirs.
