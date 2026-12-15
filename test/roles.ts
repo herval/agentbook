@@ -38,6 +38,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
 /* ---------- the roles, on their own ---------- */
 
 check(roleOf({}) === "edit" && (["edit", "comment", "view"] as Role[]).every((role) => roleOf({ role }) === role), "no role is edit, as everyone on something had before there were roles");
+check(roleOf({ role: "editor" }) === "edit" && pageRole({ contributors: [{ user: "ben", role: "editor", at: "", by: null } as never] }, "ben") === "edit", "nor is it less for someone whose entry says editor, from before that");
 check(["boss", "", "Edit", "manage", 7, {}].every((role) => roleOf({ role } as { role: Role }) === "view"), "one this agentbook doesn't know is view, never more");
 check(pageRole({ contributors: [{ user: "ann", at: "" }, { user: "bo", at: "", role: "owner" as Role }] }, "ann") === "edit" && pageRole({ contributors: [{ user: "bo", at: "", role: "owner" as Role }] }, "bo") === "view" && pageRole({ contributors: [] }, "ann") === null, "a page reads its people's so too");
 check(stronger("view", "comment") === "comment" && stronger("edit", "view") === "edit" && atLeast("manage", "edit") && !atLeast("view", "comment") && !atLeast(null, "view") && JSON.stringify([roleKept("edit"), roleKept("view")]) === '[{},{"role":"view"}]', "the stronger of two, what each takes in, and edit isn't written down");

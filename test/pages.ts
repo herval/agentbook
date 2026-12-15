@@ -539,6 +539,7 @@ try {
   const back = await owner.get(`/api/pages/${id}`);
   check(back.version === 5 && back.history.length === 5 && back.widgets[0].id === "n", "pages and their versions survive a restart");
   check(back.contributors.map((c) => c.user || `agent:${c.agent}`).join() === "alice", `the agents from when agents were contributors come off it as the server starts, its people stay (${JSON.stringify(back.contributors)})`);
+  check((await alice.get(`/api/pages/${id}`)).can_edit === true, "and alice, whose entry says editor, can still change it");
   check((await stateOf(owner.get)).pages.find((p) => p.id === id)?.followed === false, "and so does unfollowing one");
   check((await stateOf(owner.get)).tasks.filter((t) => onPg(t, "launch")).length === 5 && (await stateOf(owner.get)).tasks.find((t) => t.text === "Trim the meta descriptions")?.note, "and so do a page's tasks, with their notes");
   const after = await claude.post("/pages", { page: id, widgets: [{ id: "p95", data: { value: 377 } }] });
