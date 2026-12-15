@@ -26,9 +26,9 @@ import { ThreadPeople } from "../Visibility.tsx";
 import { useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
 import { applyCloud, OffButton, teleport } from "./Actions.tsx";
 import { modesOf, modeWaits, ranOn, switchesHere, switchTo } from "./Switch.tsx";
-import { PR_CHIP, openPrLink, prReady, prsOf } from "./Results.tsx";
+import { PR_CHIP, openPrLink, prReady, prsOf, subPrsOf } from "./Results.tsx";
 import { loopAct, useLoopBusy } from "../post/Loops.tsx";
-import { SubsCard } from "./Subs.tsx";
+import { SubsCard, useSubs } from "./Subs.tsx";
 import { nestsUnder, parentOf } from "../../lib/subs.ts";
 import { waitingFor } from "../../../plugin/shared/hooks.ts";
 
@@ -211,14 +211,16 @@ export function FromRow({ s, brief = false }: { s: Thread; brief?: boolean }) {
   );
 }
 
+// Its pull requests, then its subthreads', each saying whose.
 function PrsRow({ s }: { s: Thread }) {
-  const prs = prsOf(s);
+  const subs = subPrsOf(s, useSubs(s));
+  const prs = [...prsOf(s).map((p) => ({ p, via: "" })), ...subs.flatMap(({ x, thread, skip }) => prsOf(thread).filter((p) => !skip.has(p.url.toLowerCase())).map((p) => ({ p, via: x.name })))];
   if (!prs.length) return null;
   return (
     <>
       <dt>{prs.length > 1 ? "Pull requests" : "Pull request"}</dt>
       <dd className="kv-prs">
-        {prs.map((p, i) => {
+        {prs.map(({ p, via }, i) => {
           const chip = p.gh ? PR_CHIP[p.gh.state] || PR_CHIP.open : null;
           return (
             <span key={p.url}>
@@ -232,6 +234,7 @@ function PrsRow({ s }: { s: Thread }) {
                   <span className={`chip ${chip[1]}`}>{prReady(p.gh) ? "Ready" : chip[0]}</span>
                 </>
               )}
+              {via && <span className="muted"> from {via}</span>}
             </span>
           );
         })}

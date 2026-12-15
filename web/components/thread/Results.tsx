@@ -11,6 +11,7 @@ import { postPics } from "../../lib/markdown.ts";
 import { connectorsHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
+import type { Sub } from "../../lib/subs.ts";
 import type { Thread } from "../../lib/types.ts";
 import type { Attachment as AttachmentRec, PlanItem, PostPr as PostPrRec, PrCard } from "../../../plugin/shared/types.ts";
 import { sortedRows, tableBars } from "../../lib/visual.ts";
@@ -72,6 +73,21 @@ export function PlanSection({ plan }: { s?: Thread; plan: PlanItem[] | null | un
 // One linked before its title came from GitHub kept the title it was linked with.
 type PostPr = PostPrRec & { title?: string };
 export const prsOf = (s: Thread): PostPr[] => Object.values(s.prs || {}).filter((p) => p && typeof p.url === "string" && p.url && !p.off);
+// Those of its subthreads that are threads of their own (a side thread, one it started, a guest), each once and none of
+// its own again: by subthread, with the ones to leave out (lowercased), as PrLines takes them.
+export function subPrsOf(s: Thread, subs: Sub[]): { x: Sub; thread: Thread; skip: Set<string> }[] {
+  const seen = new Set(prsOf(s).map((p) => p.url.toLowerCase()));
+  const out: { x: Sub; thread: Thread; skip: Set<string> }[] = [];
+  for (const x of subs) {
+    if (!x.thread) continue;
+    const urls = prsOf(x.thread).map((p) => p.url.toLowerCase());
+    if (urls.every((u) => seen.has(u))) continue;
+    // Someone else's thread: nothing to ask of its subthreads either.
+    out.push({ x, thread: s.mine === false ? { ...x.thread, mine: false } : x.thread, skip: new Set(seen) });
+    for (const u of urls) seen.add(u);
+  }
+  return out;
+}
 const PR_HOW: Record<string, string> = { opened: "opened by this thread", worked: "worked on here", branch: "on its branch", agent: "linked by its agent", you: "linked by you" };
 export const prReady = (g: Partial<PrCard>) => g.state === "open" && !g.checks?.fail && !g.checks?.pending && g.mergeable !== "conflicts" && g.review !== "changes" && (g.merge_state === "clean" || (g.review === "approved" && g.mergeable === "yes"));
 export const PR_CHIP: Record<string, [string, string]> = { merged: ["Merged", "chip--merged"], closed: ["Closed", "chip--closed"], draft: ["Draft", ""], open: ["Open", "chip--open"] };

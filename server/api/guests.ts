@@ -319,7 +319,11 @@ export function withGuests(req: Viewer, p: PostRef, d: ThreadPayload): ThreadPay
   }
   const shown = guestsShown(req, p.id);
   if (!guestsOf(state, p.id).length) return out;
-  out.guests = guestRoster(req, p.id);
+  // With each one's pull requests, which the thread's list shows with its own.
+  out.guests = guestRoster(req, p.id).map((g) => {
+    const prs = postRef(g.id)?.s.prs;
+    return prs && Object.keys(prs).length ? { ...g, prs } : g;
+  });
   const theirs: Message[] = [];
   const asks: Question[] = [];
   for (const { g, gp } of shown) {

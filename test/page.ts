@@ -1285,6 +1285,31 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
   }
   check(linked === 200 && /from starling/i.test(seen.text) && !seen.x, `a subthread's pull request shows on its parent's About in the Workbench, saying it's a subthread's, without unlinking there (${JSON.stringify({ linked, ...seen })})`);
   await link(true);
+  // A guest's too, on the Workbench's About and on the thread's own page.
+  const DUNLIN = "dunlin-0000-4000-8000-demo-dunlin";
+  const GUESTPR = "https://github.com/Acme-AI/platform/pull/16621";
+  const write = (path: string, body: unknown) => desktop.js<number>(`fetch(${JSON.stringify(path)}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.status)`);
+  const guestJoined = await write(`/api/sessions/${DUNLIN}/guests`, { thread: "th-live", text: "Please open the pull request" });
+  const guestLinked = await write("/api/sessions/th-live/prs", { url: GUESTPR });
+  const guestPr = async (sel: string) => {
+    let text = "";
+    for (let i = 0; i < 30 && !text; i++) {
+      await sleep(100);
+      text = await desktop.js<string>(`document.querySelector(${JSON.stringify(sel)})?.textContent.replace(/\\s+/g, ' ').trim() || ''`);
+    }
+    return text;
+  };
+  await desktop.js(`document.querySelector('.wb-tabs [data-wb-tab="about"]')?.click()`);
+  const onAbout = await guestPr('[data-prs-card] [data-pr-row*="16621"]');
+  // A thread opens on its own page where the Workbench isn't the view picked.
+  await desktop.js(`localStorage.setItem('agentbook.feedView', 'cards')`);
+  await desktop.load(`${BASE}/#/threads/${DUNLIN}`);
+  const onPage = await guestPr(".kv-prs span:has(a[href*='16621'])");
+  check(guestJoined === 200 && guestLinked === 200 && / · from /.test(onAbout) && /^#16621.* from /.test(onPage), `a guest's pull request shows on its thread's About in the Workbench and on its page, saying whose (${JSON.stringify({ guestJoined, guestLinked, onAbout, onPage })})`);
+  await write("/api/sessions/th-live/prs", { url: GUESTPR, off: true });
+  await write(`/api/sessions/${DUNLIN}/guests`, { remove: "th-live" });
+  await desktop.js(`localStorage.setItem('agentbook.feedView', 'workbench')`);
+  await desktop.load(`${BASE}/#/?open=${DUNLIN}`);
 }
 // Its rail's workspaces are in name order, which their threads' comings and goings don't change; No workspace last.
 {

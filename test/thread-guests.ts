@@ -133,6 +133,11 @@ try {
   check(asked && asked.text.startsWith("@Claude does the migration") && said.indexOf(asked) < said.indexOf(reply) && said.indexOf(asked) > said.findIndex((m) => /^Done: each message/.test(m.text || "")), "with what you said to it, in time with the thread's own");
   check(detail.guests[0].id === "guest-ibis-1" && detail.guests[0].label === "ibis" && !detail.guests[0].removed, "the thread lists who's in it");
   check(!(await taken(host)), "the thread's agent isn't given a turn for any of it");
+  // A pull request of the guest's goes with it on the thread, whose list shows it with its own (the page's subPrsOf).
+  const GUEST_PR = "https://github.com/acme/app/pull/41";
+  await owner.post("/api/sessions/guest-ibis-1/prs", { url: GUEST_PR });
+  const withPr = await owner.get("/api/sessions/sess-host");
+  check(withPr.guests[0].prs?.[GUEST_PR]?.number === 41 && !withPr.prs?.[GUEST_PR], "a guest's pull request comes with it on the thread, and isn't the thread's own", JSON.stringify(withPr.guests[0].prs));
   const q = await owner.get("/api/q/thread/sess-host?n=50");
   check(q.messages?.some((k) => q.records[k]?.guest === "guest-ibis-1"), "the thread's page gets the guest's messages too");
   const feed = await owner.get("/api/q/feed?filter=all&n=100");

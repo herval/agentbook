@@ -49,10 +49,9 @@ import { ChgSize, writable } from "../../components/thread/diff-view.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
-import { PrLines, prsOf } from "../../components/thread/Results.tsx";
+import { PrLines, prsOf, subPrsOf } from "../../components/thread/Results.tsx";
 import { ThreadSide, WhereRows } from "../../components/thread/Side.tsx";
 import { SubDock, useSubs } from "../../components/thread/Subs.tsx";
-import type { Sub } from "../../lib/subs.ts";
 import { SwitchChips } from "../../components/thread/Switch.tsx";
 import { AssetsPane } from "../../components/thread/Assets.tsx";
 import { PreviewPane } from "../../components/thread/Preview.tsx";
@@ -800,28 +799,20 @@ function WbSide({ detail, grip }: { detail: ThreadDetail; grip: ReactNode }) {
   const [, setSide] = useWbSide();
   const t = { ...detail, files: detail.files || [] } as unknown as ThreadX;
   const prs = prsOf(t);
-  // Its subthreads' (a side thread, one it started) under its own, each once.
-  const subs = useSubs(t);
-  const seen = new Set(prs.map((p) => p.url.toLowerCase()));
-  const subPrs: { x: Sub; t: Thread; skip: Set<string> }[] = [];
-  for (const x of subs) {
-    if (!x.thread || (x.kind !== "side" && x.kind !== "task")) continue;
-    const list = prsOf(x.thread);
-    if (!list.some((p) => !seen.has(p.url.toLowerCase()))) continue;
-    subPrs.push({ x, t: x.thread, skip: new Set(seen) });
-    for (const p of list) seen.add(p.url.toLowerCase());
-  }
+  // Its subthreads' (a side thread, one it started, a guest) under its own, each once.
+  const subPrs = subPrsOf(t, useSubs(t));
+  const nPrs = new Set([...prs, ...subPrs.flatMap((o) => prsOf(o.thread))].map((p) => p.url.toLowerCase())).size;
   // Its own and its subthreads', under its subthreads, a row each as they have.
   const prCard =
-    seen.size > 0 ? (
+    nPrs > 0 ? (
       <section className="card rail-card" data-prs-card>
         <h3 className="rail-h">
-          Pull requests <span className="n">{seen.size}</span>
+          Pull requests <span className="n">{nPrs}</span>
         </h3>
         <ul className="subs-rail">
           <PrLines thread={t} />
-          {subPrs.map(({ x, t: st, skip }) => (
-            <PrLines key={x.id} thread={st} skip={skip} via={x.name} />
+          {subPrs.map(({ x, thread, skip }) => (
+            <PrLines key={x.id} thread={thread} skip={skip} via={x.name} />
           ))}
         </ul>
       </section>
