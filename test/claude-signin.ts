@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Claude Code signed in again from a thread's Login expired card (cli/claude-signin.ts): Sign in has its machine
 // run `claude auth login`, the card gets its link, and the code claude.ai shows after you sign in comes back to it.
-// Once it's taken, every background thread the expired login cut off is picked up. A code it doesn't take uses that
-// link up; the code is never written anywhere by agentbook.
+// Once it's taken, every background thread the expired login cut off is picked up. Part of a code is refused right
+// away, with the link still good for the whole one; a whole code it doesn't take uses that link up. The code is never
+// written anywhere by agentbook.
 // Run: node test/claude-signin.ts
 
 import { spawnSync } from "node:child_process";
@@ -126,9 +127,17 @@ try {
   check(spaced.status === 400 && /as it is/.test(spaced.error || "") && !spaced.ended, "something that can't be a code isn't sent to it, and the link still works");
   const empty = await signin("bg-a", { step: "code", code: "  " });
   check(empty.status === 400 && /Paste the code/.test(empty.error || ""), "nor is nothing");
+  // Claude Code refuses a code without its # and waits for another: the answer comes then, not once it's given up on.
+  for (const part of ["partofit", "stillpartofit"]) {
+    const t0 = Date.now();
+    const partial = await signin("bg-a", { step: "code", code: part });
+    check(partial.status === 400 && /^Claude Code didn't take the code: That doesn't look like the full code/.test(partial.error || "") && !partial.ended && Date.now() - t0 < 10e3, `part of a code (${part}) is refused in Claude Code's words within seconds, and the link still works`);
+  }
+  const same = await signin("bg-a", { step: "start" });
+  check(same.url === started.url && logins().length === 1, "Sign in after that gets the same link, not a word about a code being checked");
   let mark = calls().length;
   const wrong = await signin("bg-a", { step: "code", code: "wrong#state" });
-  check(wrong.status === 400 && /^Claude Code didn't take it: That code wasn't accepted/.test(wrong.error || "") && wrong.ended === true, "a code it doesn't take says so in Claude Code's words, and that the link is used up");
+  check(wrong.status === 400 && /^Claude Code didn't take the code: That code wasn't accepted/.test(wrong.error || "") && wrong.ended === true, "a code it doesn't take says so in Claude Code's words, and that the link is used up");
   check(fs.readFileSync(path.join(FAKE, "login-got.txt"), "utf8") === "wrong#state", "the code went to it as pasted");
   const late = await signin("bg-a", { step: "code", code: "another#state" });
   check(late.status === 409 && /Press Sign in again/.test(late.error || "") && late.ended === true, "another code after that is told to start over");

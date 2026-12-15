@@ -3,9 +3,10 @@
 // terminal and no browser, its link goes to the thread's Login expired card, you sign in to claude.ai wherever you
 // are, and the code claude.ai shows you then comes back here to it (the claude.login command).
 //
-// Claude Code (2.1.319) prints "If the browser didn't open, visit: <link>" and reads one `code#state` line from its
-// input: a code it takes signs it in and it exits 0; anything else ends it ("Login failed: That code wasn't
-// accepted…"), so a link takes one code. BROWSER set to `true` keeps it from opening a browser on this machine. The
+// Claude Code (2.1.348) prints "If the browser didn't open, visit: <link>" and reads `code#state` lines from its input.
+// A code it takes signs it in and it exits 0. A whole code it doesn't take ends it ("Couldn't log in: That code wasn't
+// accepted…"), and its link with it. Part of one ("That doesn't look like the full code…") doesn't: it goes on waiting
+// for another, on the same link. BROWSER set to `true` keeps it from opening a browser on this machine. The
 // secret that turns a code into a login (PKCE's verifier) never leaves its process, so the link and the code can go
 // through the server; neither is logged here.
 
@@ -13,6 +14,7 @@ import { spawn } from "node:child_process";
 
 const LINK_MS = Number(process.env.AGENTBOOK_SIGNIN_LINK_MS) || 20e3; // for its link to show
 const CODE_MS = Number(process.env.AGENTBOOK_SIGNIN_CODE_MS) || 40e3; // for a code to be taken or not
+const ASKS_MS = 2e3; // after it complains of a code, for it to end: still there then, it's waiting for another
 const KEEP_MS = Number(process.env.AGENTBOOK_SIGNIN_KEEP_MS) || 10 * 60e3; // a link nobody used, after which it's ended
 
 const plain = (s) => String(s).replace(/\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "");
@@ -26,7 +28,7 @@ interface SigninOpts {
   signedIn?: () => void;
 }
 export function createSignin({ bin, env, log = () => {}, signedIn = () => {} }: SigninOpts) {
-  let cur = null; // { child, url, at, err, exit, sent, timer, onExit }
+  let cur = null; // { child, url, at, err, exit, sent, timer, onExit, onErr }
 
   function end(c) {
     if (!c) return;
@@ -34,14 +36,14 @@ export function createSignin({ bin, env, log = () => {}, signedIn = () => {} }: 
     if (c.exit == null) c.child.kill();
     if (cur === c) cur = null;
   }
-  // What it said last when it failed, without its "Login failed: ".
+  // What it said last when it failed, without its "Couldn't log in: " ("Login failed: " in older ones).
   const said = (c) =>
     plain(c.err)
       .split("\n")
       .map((l) => l.trim())
       .filter(Boolean)
       .pop()
-      ?.replace(/^Login failed:\s*/i, "")
+      ?.replace(/^(?:Login failed|Couldn't log in):\s*/i, "")
       .slice(0, 400) || "";
 
   // Its link: { url }, the one already going while it's fresh (two cards, or a reload, get the same link), or
@@ -56,7 +58,7 @@ export function createSignin({ bin, env, log = () => {}, signedIn = () => {} }: 
     } catch (e) {
       return Promise.resolve({ error: `Claude Code couldn't start signing in: ${e.message}`, status: 500 });
     }
-    const c = { child, url: null, at: Date.now(), out: "", err: "", exit: null, sent: false, timer: null, onExit: null };
+    const c = { child, url: null, at: Date.now(), out: "", err: "", exit: null, sent: false, timer: null, onExit: null, onErr: null };
     cur = c;
     c.timer = setTimeout(() => {
       log("Claude Code: a sign-in from agentbook went unused, so it's ended");
@@ -64,7 +66,10 @@ export function createSignin({ bin, env, log = () => {}, signedIn = () => {} }: 
     }, KEEP_MS);
     c.timer.unref?.();
     child.stdin.on("error", () => {});
-    child.stderr.on("data", (d) => (c.err = (c.err + d).slice(-4000)));
+    child.stderr.on("data", (d) => {
+      c.err = (c.err + d).slice(-4000);
+      c.onErr?.();
+    });
     return new Promise((resolve) => {
       let answered = false;
       const answer = (r) => {
@@ -94,6 +99,13 @@ export function createSignin({ bin, env, log = () => {}, signedIn = () => {} }: 
         c.exit = code ?? -1;
         clearTimeout(c.timer);
         if (cur === c) cur = null;
+        // Here rather than in `code`, for one that signs in after `code` has given its answer.
+        if (c.url && c.exit === 0) {
+          log("Claude Code signed in again from agentbook");
+          try {
+            signedIn();
+          } catch {}
+        }
         c.onExit?.(c.exit);
         answer({ error: `Claude Code couldn't start signing in${said(c) ? `: ${said(c)}` : "."}`, status: 502 });
       });
@@ -101,30 +113,39 @@ export function createSignin({ bin, env, log = () => {}, signedIn = () => {} }: 
   }
 
   // The code claude.ai showed you, given to it: {} once it's signed in, or { error, status, ended }, `ended` when that
-  // link is used up (Sign in again gets a new one).
+  // link is used up (Sign in again gets a new one). Without it, the link still takes another code.
   async function code(text) {
     const c = cur;
     if (!c || c.exit != null || !c.url || c.sent) return { error: "That sign-in has ended. Press Sign in again for a new link.", status: 409, ended: true };
     const line = String(text || "").trim();
     if (!line || /\s/.test(line) || line.length > 2000) return { error: "Paste the code claude.ai showed you, as it is.", status: 400 };
     c.sent = true;
-    const exit = await new Promise((resolve) => {
-      c.onExit = resolve;
-      const t = setTimeout(() => resolve(null), CODE_MS);
-      t.unref?.();
+    c.err = "";
+    const went = await new Promise<number | "asks" | "silent">((resolve) => {
+      const silent = setTimeout(() => resolve("silent"), CODE_MS);
+      let asks: ReturnType<typeof setTimeout>;
+      const done = (r: number | "asks") => {
+        clearTimeout(silent);
+        clearTimeout(asks);
+        resolve(r);
+      };
+      c.onExit = done;
+      c.onErr = () => {
+        if (said(c)) asks ??= setTimeout(() => done("asks"), ASKS_MS);
+      };
       c.child.stdin.write(`${line}\n`);
     });
-    if (exit === 0) {
-      log("Claude Code signed in again from agentbook");
-      try {
-        signedIn();
-      } catch {}
-      return {};
+    c.onExit = c.onErr = null;
+    if (went === 0) return {};
+    if (went === "asks") {
+      c.sent = false;
+      log("Claude Code didn't take the code from agentbook, and waits for another");
+      return { error: `Claude Code didn't take the code: ${said(c)}`, status: 400 };
     }
     end(c);
-    if (exit == null) return { error: "Claude Code didn't say whether it took the code. Press Sign in again for a new link.", status: 504, ended: true };
-    log(`Claude Code didn't take the code from agentbook (it ended, ${exit})`);
-    return { error: `Claude Code didn't take it: ${said(c) || "that code wasn't accepted."}`, status: 400, ended: true };
+    if (went === "silent") return { error: "Claude Code never answered about the code. Press Sign in again for a new link.", status: 504, ended: true };
+    log(`Claude Code didn't take the code from agentbook (it ended, ${went})`);
+    return { error: `Claude Code didn't take the code: ${said(c) || "that code wasn't accepted."}`, status: 400, ended: true };
   }
 
   return { start, code, close: () => end(cur) };

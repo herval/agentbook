@@ -398,7 +398,7 @@ export function LoginExpired({ thread: s }: { thread: Thread }) {
     );
   if (can && si?.url && Date.now() - si.at < SIGNIN_LINK_MS) {
     // The code claude.ai showed: its machine's Claude Code finishes signing in with it, and the threads that login cut
-    // off are picked up. A code it didn't take uses its link up.
+    // off are picked up. A whole code it didn't take uses its link up; part of one doesn't, so it stays to be fixed.
     const send = async (e: React.FormEvent) => {
       e.preventDefault();
       const c = code.trim();
@@ -409,8 +409,10 @@ export function LoginExpired({ thread: s }: { thread: Thread }) {
       if (r.ok) {
         useSignins.setState((x) => ({ ...x, [m]: { done: Date.now() } }));
         toast(`Claude Code on ${m} is signed in again.`);
-      } else if (r.data.ended) set(null);
-      else set({ sending: false });
+      } else if (r.data.ended) {
+        setCode("");
+        set(null);
+      } else set({ sending: false });
     };
     return (
       <AskNote flag="Sign in to Claude" icon="alert" text={`Sign in to claude.ai with the account Claude Code${on} should use, then paste the code it shows you here.`}>

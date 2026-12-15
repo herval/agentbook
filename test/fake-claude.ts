@@ -109,22 +109,18 @@ if (args[0] === "--version") {
   process.stdout.write("2.1.316 (Claude Code)\n");
   process.exit(0);
 }
-// `claude auth login`, as Claude Code 2.1.319 does it with no terminal: it prints a link to sign in at (claude.ai shows
-// a code after), wrapped as a terminal hyperlink, and reads one `code#state` line. The code in
+// `claude auth login`, as Claude Code 2.1.348 does it with no terminal: it prints a link to sign in at (claude.ai shows
+// a code after), here wrapped as a terminal hyperlink, and reads `code#state` lines. The code in
 // FAKE_CLAUDE_DIR/login-code.txt signs it in: Claude Code's login, where it keeps it off macOS
-// ($CLAUDE_CONFIG_DIR/.credentials.json), is written, and it exits 0. Anything else ends it, failed, as Claude Code
-// does. FAKE_CLAUDE_DIR/login-silent: it never prints its link. What it got goes in FAKE_CLAUDE_DIR/login-got.txt, and
+// ($CLAUDE_CONFIG_DIR/.credentials.json), is written, and it exits 0. As Claude Code does, a line with no # in it is
+// refused and it waits for another, and any other code ends it, failed. FAKE_CLAUDE_DIR/login-silent: it never prints its link. What it got goes in FAKE_CLAUDE_DIR/login-got.txt, and
 // BROWSER as it ran in FAKE_CLAUDE_DIR/login-browser.txt.
 if (args[0] === "auth" && args[1] === "login") {
   fs.writeFileSync(path.join(dir, "login-browser.txt"), process.env.BROWSER || "");
   const link = `https://claude.com/cai/oauth/authorize?code=true&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=fake${process.pid}`;
   if (!fs.existsSync(path.join(dir, "login-silent"))) process.stdout.write(`Opening browser to sign in\u2026\nIf the browser didn't open, visit: \x1b]8;;${link}\x07${link}\x1b]8;;\x07\nPaste code here if prompted > `);
   let buf = "";
-  process.stdin.on("data", (d) => {
-    buf += d;
-    const i = buf.indexOf("\n");
-    if (i < 0) return;
-    const got = buf.slice(0, i).trim();
+  const take = (got: string) => {
     fs.writeFileSync(path.join(dir, "login-got.txt"), got);
     let want = null;
     try {
@@ -137,8 +133,17 @@ if (args[0] === "auth" && args[1] === "login") {
       process.stdout.write("\nLogin successful.\n");
       process.exit(0);
     }
-    process.stderr.write("Login failed: That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt. Sign in again to get a new code.\n");
+    if (!got.includes("#")) return void process.stderr.write("That doesn't look like the full code. Copy all of it, including the # in the middle.\n");
+    process.stderr.write("Couldn't log in: That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt. Sign in again to get a new code.\n");
     process.exit(1);
+  };
+  process.stdin.on("data", (d) => {
+    buf += d;
+    for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
+      const got = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      take(got);
+    }
   });
   process.stdin.on("end", () => process.exit(1));
   await new Promise(() => {});
