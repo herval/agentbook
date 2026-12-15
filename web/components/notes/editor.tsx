@@ -1,7 +1,8 @@
 // A note's page edits its markdown as blocks (lib/notes-md.ts), each block's words a contenteditable of their own, with
 // what agents suggest laid over them and the comments beside them: beside their words where there's room (A), else one
-// list, what needs you first (B). What you type is saved a second after you stop; the server keeps your edits a few
-// minutes apart as one version.
+// list, what needs you first (B). What you type is saved a second after you stop, and every three while you go on; the
+// server keeps your edits a few minutes apart as one version. What others change meanwhile comes in around your cursor
+// (noteTake), and what you both changed is put together (plugin/shared/notes-merge.ts).
 //
 // The words are edited in place, as the old page did it: the note's blocks are drawn into one element (NoteDoc's,
 // `NE.doc`) as HTML and read back from it, the cursor kept where it was, and what the browser would do to a selection
@@ -14,8 +15,9 @@ import type { Root } from "react-dom/client";
 import { agentName, DEFAULT_KIND, hiddenAgent, kindCaps, sortAgents, threadName, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { clipText } from "../../lib/clip.ts";
-import { cutBlocks, inlineHtml, inlineMd, joinBlocks, overlay, parseBlocks, sliceBlocks, unlay } from "../../lib/notes-md.ts";
+import { cellHtml, choicesOf, COLORS, cutBlocks, dateWords, inlineHtml, inlineMd, joinBlocks, overlay, parseBlocks, sliceBlocks, unlay } from "../../lib/notes-md.ts";
 import type { Block } from "../../lib/notes-md.ts";
+import { mergeText, movedBlocks, movedOff } from "../../../plugin/shared/notes-merge.ts";
 import { noteHref } from "../../lib/route.ts";
 import { agentOf, allRows, getApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -23,9 +25,15 @@ import { faceHtml } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { avatarHtml, iconHtml, mentioned, mentionChip, mentionRows, namedChip, noteMentionChip, noteNamed, slug, wsMentionChip, wsNamed } from "./html.ts";
-import { getNote, loadNote, noteById, noteCommentAgent, noteOpen, noteQuestion, noteRo, onTake, openSugg, setNote, suggKey } from "./store.ts";
+import { docSrc, figureKey, fileHtml, imgHtml, staysPut, tableHtml, tocHtml } from "./rich.ts";
+import { Mermaid } from "../visual/Mermaid.tsx";
+import { Tex, texHtml } from "../visual/Tex.tsx";
+import { NOTE_FILE_MAX } from "../../../plugin/shared/notes.ts";
+import { readKept } from "../../lib/frame-store.ts";
+import { answerFrame, liveFrame, tellStates, themed } from "../../lib/live-frames.ts";
+import { getNote, loadNote, noteById, noteCommentAgent, noteOpen, noteQuestion, noteRo, noteSays, onTake, openSugg, setNote, overKey } from "./store.ts";
 import type { NoteComment, NoteFull, PopCtx, PopItem } from "./store.ts";
-import { esc, hueCss } from "../../lib/format.ts";
+import { esc, fileSize, hueCss } from "../../lib/format.ts";
 
 // A line you @'d an agent in, while the cursor's in it: who it'd ask, by its token in the words.
 interface Ask {
@@ -42,31 +50,48 @@ interface At {
   bt?: HTMLElement;
 }
 
-// The open note's editor: its blocks, the version they're from, and what's waiting to be saved; the element the blocks
-// are drawn in, and its title's.
+// Where the cursor, or what's selected, is in a block's words or a table's cell: from and to, as characters of them.
+interface Spot {
+  i: number;
+  cell: { r: number; c: number } | null;
+  from: number;
+  to: number;
+  words: string;
+  top: number;
+  blk: HTMLElement;
+}
+// The open note's editor: its blocks; the version they're from (`base`, its id; "" when only what it said is known), its
+// words, title and icon (`saved`, `title0`, `emoji0`), and how much had happened on the note then (`rev`); what's waiting
+// to be saved, since when, and what's on its way (`sent`); the element the blocks are drawn in, and its title's.
 export const NE = {
   id: null as string | null,
   blocks: [] as EBlock[],
-  base: 0,
+  base: "",
+  rev: 0,
   saved: "",
+  title0: "",
+  emoji0: "",
+  since: 0,
+  sent: null as { text: string; title: string; emoji: string } | null,
+  // What others changed, to be drawn around your cursor: where that was, and which of their blocks are new.
+  fold: null as { at: Spot | null; to: number; fresh: Set<number> } | null,
+  typing: false, // an accent, or a word of Japanese, half typed
+  mdText: null as string | null,
   sugg: "",
   dirty: false,
   saving: false,
   timer: null as ReturnType<typeof setTimeout> | null,
-  typed: 0,
   stale: false,
   drawn: false,
   cross: false,
   drag: null as { a?: At; bt?: HTMLElement; x: number; y: number; f?: number } | null,
   undo: null as { blocks: EBlock[]; i: number; off: number } | null,
-  mdDirty: false,
   doc: null as HTMLElement | null,
   title: null as HTMLElement | null,
 };
 // The comment the pointer is over (its words are shaded deeper), and what's typed in each comment's box, by comment.
 let hover: string | null = null;
 export const boxes = new Map<string, string>();
-export const noteTyping = () => NE.cross || NE.dirty || NE.saving || Date.now() - NE.typed < 1500;
 const $$ = <E extends Element = HTMLElement>(sel: string, root: ParentNode = document): E[] => [...root.querySelectorAll<E>(sel)];
 const docOf = () => (NE.doc?.isConnected ? NE.doc : null);
 const noteNow = () => getNote().note;
@@ -80,75 +105,225 @@ const noteThreads = () =>
     .filter((s) => s.mine !== false && s.state !== "done" && !s.archived && takesNotes(agentOf(s.agent).kind))
     .sort((a, b) => String(b.updated).localeCompare(String(a.updated)))
     .slice(0, 6);
-const noteNewId = (prefix: string) => `${prefix}${Date.now().toString(36)}${Math.random().toString(16).slice(2, 8)}`;
-const textBlock = (b: EBlock) => !["hr", "sub", "raw"].includes(b.t);
+export const noteNewId = (prefix: string) => `${prefix}${Date.now().toString(36)}${Math.random().toString(16).slice(2, 8)}`;
+const textBlock = (b: EBlock) => !["hr", "sub", "raw", "table", "img", "toc", "file"].includes(b.t);
+// Kept as it's typed, with no markdown in it: code, and the choices of a doc's chips.
+const plainBlock = (b: EBlock) => b.t === "code" || b.t === "choices" || b.t === "ask";
+// Code that's drawn as what it says, its source a click away: a formula, a diagram.
+const drawnBlock = (b: EBlock) => b.t === "code" && /^(math|latex|tex|katex|mermaid)$/i.test(b.lang || "");
+// Words that can be set in the middle or on the right.
+const setBlock = (b: EBlock) => ["p", "h1", "h2", "h3", "quote", "callout"].includes(b.t);
 // The note's markdown as you edited it in Markdown: what marks a suggestion can't come from typing.
 const cleanMd = (s: unknown) => String(s || "").replace(/[\u0001-\u0004]/g, "");
 
 /* ---------- the note as the server has it, and saving ---------- */
 
-// The editor takes it whole when it's new to it, and again when its text or what's suggested changed elsewhere (an
-// accepted suggestion, an agent writing a note it made), unless you're typing: then once you stop.
+// The editor takes it whole when it's new to it. After that, what changed in it elsewhere (a person typing in it too, an
+// agent writing it, an accepted suggestion) goes in around what you've typed since, the cursor staying on its words. When
+// you both changed the same words, what you typed is saved first: the server says which stay.
+let behind = 0;
 function noteTake(n: NoteFull) {
   const fresh = NE.id !== n.id;
   if (fresh) {
-    Object.assign(NE, { id: n.id, dirty: false, stale: false });
+    Object.assign(NE, { id: n.id, dirty: false, stale: false, base: n.base || "", rev: n.rev || 0, saved: n.text, title0: n.title, emoji0: n.emoji, sugg: overKey(n), drawn: false, undo: null, fold: null, blocks: parseBlocks(overlay(n.text, openSugg(n)).md) });
     setNote({ title: n.title, emoji: n.emoji });
+    // What was set in a figure elsewhere, once the note is in the store.
+    return void setTimeout(tellStates);
   }
-  if (!fresh && noteTyping()) {
-    if (n.text !== NE.saved || suggKey(n) !== NE.sugg) NE.stale = true;
-    return;
+  // Asked for before your last save was in: ask again, a few times (a server put back from a backup counts from lower).
+  if ((n.rev || 0) < NE.rev && behind < 5) {
+    behind++;
+    return void setTimeout(() => NE.id === n.id && loadNote(), 300);
   }
-  NE.base = n.version;
-  if (!fresh && document.activeElement !== NE.title) setNote({ title: n.title, emoji: n.emoji });
-  if (!fresh && n.text === NE.saved && suggKey(n) === NE.sugg) return;
-  NE.blocks = parseBlocks(overlay(n.text, openSugg(n)).md);
-  NE.undo = null;
-  Object.assign(NE, { saved: n.text, sugg: suggKey(n), stale: false, drawn: false });
+  behind = 0;
+  if (noteHeld()) return noteStale();
+  setTimeout(tellStates);
+  const same = n.text === NE.saved && overKey(n) === NE.sugg;
+  if (!same && !noteFold(n)) return noteStale();
+  Object.assign(NE, { base: n.base || "", rev: n.rev || 0, saved: n.text, sugg: overKey(n), stale: false });
+  // Its title and icon, unless you changed them too.
+  const { title, emoji } = getNote();
+  if (title === NE.title0 && document.activeElement !== NE.title) {
+    NE.title0 = n.title;
+    setNote({ title: n.title });
+  }
+  if (emoji === NE.emoji0) {
+    NE.emoji0 = n.emoji;
+    setNote({ emoji: n.emoji });
+  }
 }
 onTake(noteTake);
+// Not now: a save is on its way, a word is half typed, or the cursor is in something that counts on the blocks as they are
+// (a selection across them, a menu, a link being written, one dragged).
+const noteHeld = () => NE.saving || NE.typing || NE.cross || !!NE.drag || !!getNote().pop || !!getNote().tb?.link || !!getNote().tb?.suggest || !!document.querySelector(".note-card .is-dragging");
+let staleTimer: ReturnType<typeof setTimeout> | undefined;
+function noteStale() {
+  NE.stale = true;
+  clearTimeout(staleTimer);
+  staleTimer = setTimeout(() => {
+    if (!NE.stale || !NE.id) return;
+    if (noteHeld() || NE.dirty) noteStale();
+    else void loadNote();
+  }, 500);
+}
+// A block with nothing in it yet isn't in the text, so while two changes are put together it's held by a mark.
+const EMPTY = "\uE0FF";
+// `n` as it is now with what was typed since: false when both changed the same words.
+function noteFold(n: NoteFull): boolean {
+  const md = getNote().md;
+  if (!md) noteSyncAll();
+  const was = NE.blocks.map(plain);
+  const typed = noteText();
+  const held = NE.mdText ?? joinBlocks(was.map((b) => (textBlock(b) && !b.md?.trim() ? { ...b, md: EMPTY } : b)));
+  const m = !NE.dirty && held === typed ? null : mergeText(NE.saved, held, n.text);
+  if (m?.clashes.length) return false;
+  const text = m ? m.text : n.text;
+  if (md) return noteFoldMd(n, text.replaceAll(EMPTY, ""));
+  const at = noteSpot();
+  const now: EBlock[] = parseBlocks(overlay(text, openSugg(n)).md).map((b) => (b.md?.includes(EMPTY) ? { ...b, md: b.md.replaceAll(EMPTY, "") } : b));
+  const plainNow = now.map(plain);
+  const to = movedBlocks(was, plainNow);
+  // A line with an agent @'d in it, and a toggle you opened, stay as they were.
+  was.forEach((b, i) => {
+    const x = now[to[i]];
+    if (!x) return;
+    const { ask } = NE.blocks[i];
+    if (ask && plain(x).md?.includes(`@${ask.tok}`)) x.ask = ask;
+    if (b.toggle && x.toggle && opened(NE.blocks[i])) openToggles.add(toggleKey(x));
+  });
+  const keyed = (b: Block) => joinBlocks([b]);
+  const had = new Set(was.map(keyed));
+  const fresh = new Set(plainNow.flatMap((b, i) => (had.has(keyed(b)) || !b.md?.trim() && textBlock(b) ? [] : [i])));
+  Object.assign(NE, { blocks: now, undo: null, drawn: false, fold: { at, to: at ? to[at.i] : -1, fresh } });
+  return true;
+}
+const plain = (b: EBlock): Block => {
+  const { ask: _, ...x } = b;
+  return { ...x, ...(x.md === undefined ? {} : { md: unlay(x.md) }), ...(x.rows ? { rows: x.rows.map((r) => r.map(unlay)) } : {}) };
+};
+// The same in Markdown: the text, the cursor where it was in it.
+function noteFoldMd(n: NoteFull, text: string): boolean {
+  const src = docOf()?.querySelector<HTMLTextAreaElement>("[data-note-src]");
+  NE.blocks = parseBlocks(overlay(text, openSugg(n)).md);
+  if (NE.mdText !== null) NE.mdText = text;
+  if (!src || src.value === text) return true;
+  const [from, to] = [src.selectionStart, src.selectionEnd].map((x) => movedOff(src.value, text, x));
+  const top = src.scrollTop;
+  src.value = text;
+  if (document.activeElement === src) src.setSelectionRange(from, to);
+  src.scrollTop = top;
+  return true;
+}
+// The cursor in the doc, and the block it's in.
+function noteSpot(): Spot | null {
+  const el = elOf(document.activeElement)?.closest<HTMLElement>(".bt, .tc");
+  const blk = el?.closest<HTMLElement>(".blk");
+  const sel = getSelection();
+  if (!el || !blk || !docOf()?.contains(blk) || !sel?.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  const upTo = (node: Node, off: number) => {
+    if (!el.contains(node)) return 0;
+    const x = document.createRange();
+    x.selectNodeContents(el);
+    x.setEnd(node, off);
+    return x.toString().length;
+  };
+  const tc = el.matches(".tc") ? { r: Number(el.dataset.r), c: Number(el.dataset.c) } : null;
+  return { i: Number(blk.dataset.i), cell: tc, from: upTo(r.startContainer, r.startOffset), to: upTo(r.endContainer, r.endOffset), words: el.textContent || "", top: blk.getBoundingClientRect().top, blk };
+}
+// Back there after the blocks were drawn again: in the words it was in, the page not moving under it.
+function noteSpotBack(at: Spot, i: number) {
+  const bt = noteBt(i);
+  const el = at.cell ? cellAt(i, at.cell.r, at.cell.c) || cellAt(i, 0, 0) : bt;
+  if (!el) return;
+  el.closest(".blk--drawn")?.classList.add("is-editing");
+  if (document.activeElement !== el) el.focus({ preventScroll: true });
+  const words = el.textContent || "";
+  const [from, to] = [at.from, at.to].map((x) => movedOff(at.words, words, x));
+  const sel = getSelection()!;
+  const r = rangeAt(el, from, to);
+  if (from === to) r.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(r);
+  const by = el.closest(".blk")!.getBoundingClientRect().top - at.top;
+  if (Math.abs(by) > 1) scrollBy({ top: by, behavior: "instant" });
+}
 // A new note's page: nothing of the last one's.
 export function noteFresh() {
   clearTimeout(NE.timer);
-  Object.assign(NE, { id: null, blocks: [], base: 0, saved: "", sugg: "", dirty: false, saving: false, typed: 0, stale: false, drawn: false, cross: false, drag: null, undo: null, mdDirty: false });
+  clearTimeout(staleTimer);
+  Object.assign(NE, { id: null, blocks: [], base: "", rev: 0, saved: "", title0: "", emoji0: "", sugg: "", since: 0, sent: null, fold: null, typing: false, mdText: null, dirty: false, saving: false, stale: false, drawn: false, cross: false, drag: null, undo: null });
   hover = null;
   boxes.clear();
 }
+// A second after you stop, or three after you began.
 export function noteDirty() {
   if (noteRo(noteNow())) return;
+  if (!NE.dirty) NE.since = Date.now();
   NE.dirty = true;
-  NE.typed = Date.now();
   clearTimeout(NE.timer);
-  NE.timer = setTimeout(noteSave, 900);
+  NE.timer = setTimeout(noteSave, Math.min(900, Math.max(0, NE.since + 3000 - Date.now())));
 }
-const noteText = () => joinBlocks(NE.blocks.map((b) => ({ ...b, md: unlay(b.md) })));
+const noteText = () => NE.mdText ?? joinBlocks(NE.blocks.map(plain));
+interface Saved {
+  version?: number;
+  id?: string;
+  rev?: number;
+  now?: { text: string };
+  kept?: { beside: number; left: number };
+  need?: string;
+}
 export async function noteSave({ leaving = false } = {}) {
   clearTimeout(NE.timer);
   if (!NE.dirty || !NE.id) return;
-  if (NE.saving) return void (NE.timer = setTimeout(noteSave, 400));
+  if (NE.saving && !leaving) return void (NE.timer = setTimeout(noteSave, 400));
   const id = NE.id;
-  const { title, emoji } = getNote();
-  const body = { text: noteText(), title: title.trim() || "Untitled", emoji: emoji || "📄", base: NE.base };
+  const { title: typed, emoji: icon } = getNote();
+  const it = { text: noteText(), title: typed.trim() || "Untitled", emoji: icon || "📄" };
+  // What it started from: a version, or what one said (one still on its way, when you leave before it's in).
+  const was = NE.sent || { text: NE.saved, title: NE.title0, emoji: NE.emoji0 };
+  const base = NE.sent ? "" : NE.base;
+  const body = { text: it.text, ...(it.title !== was.title ? { title: it.title } : {}), ...(it.emoji !== was.emoji ? { emoji: it.emoji } : {}), base };
   const url = `/api/notes/${encodeURIComponent(id)}/write`;
   NE.dirty = false;
-  // Leaving the page: it goes anyway.
-  if (leaving) return void fetch(url, { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+  // Leaving the page: it goes anyway, with what it started from (a page being closed may only send so much).
+  if (leaving) {
+    const all = JSON.stringify({ ...body, was });
+    const fits = (s: string) => new Blob([s]).size < 60_000;
+    const some = JSON.stringify(body);
+    const send = fits(all) || !base ? all : fits(some) ? some : all;
+    return void fetch(url, { method: "POST", keepalive: fits(send), headers: { "content-type": "application/json" }, body: send })
+      .then((r) => r.ok || toast(`The last words you typed in "${it.title}" couldn't be saved.`))
+      .catch(() => {});
+  }
   NE.saving = true;
-  const r = await post<{ version?: number }>(url, body);
-  NE.saving = false;
+  NE.sent = it;
+  const send = (x: object) => post<Saved>(url, x, { quiet: true }).catch(() => null);
+  let r = await send(base ? body : { ...body, was });
+  if (r && !r.ok && r.data.need === "was") r = await send({ ...body, was });
   if (NE.id !== id) return;
-  if (r.ok) Object.assign(NE, { base: r.data.version, saved: body.text });
-  // It changed elsewhere since (post() said so): take it as it is now.
-  else if (r.data?.version) {
-    NE.id = null;
-    loadNote();
-  } else NE.dirty = true;
-  if (NE.stale && !noteTyping()) loadNote();
+  Object.assign(NE, { saving: false, sent: null });
+  // The server wasn't there (it's restarting, or you're offline): it goes as soon as it can.
+  if (!r) {
+    if (!NE.dirty) NE.since = Date.now();
+    NE.dirty = true;
+    clearTimeout(NE.timer);
+    return void (NE.timer = setTimeout(noteSave, 4000));
+  }
+  if (!r.ok) {
+    NE.dirty = true;
+    return toast(r.data.error || "It couldn't be saved.");
+  }
+  const { now, kept } = r.data;
+  // Put together with what someone else changed: what's there now comes in, around what you've typed since.
+  Object.assign(NE, { base: now ? "" : r.data.id || "", rev: r.data.rev || NE.rev, saved: it.text, title0: it.title, emoji0: it.emoji });
+  if (kept) toast(kept.beside ? "Someone changed the same words: theirs stayed, and yours are a suggestion beside them." : "Someone changed the same words: theirs stayed, and yours are in the doc's versions.");
+  if (now || NE.stale) void loadNote();
 }
 
 /* ---------- the blocks ---------- */
 
-const NB_PH = { h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", ul: "List", ol: "List", todo: "To-do", quote: "Quote", callout: "Something to point out", code: "Code" };
+const NB_PH = { h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", ul: "List", ol: "List", todo: "To-do", quote: "Quote", callout: "Something to point out", code: "Code", ask: "What to ask an agent about this doc", fn: "What it says", choices: "Status: To do | Doing:blue | Done:green" };
 // A token in a note's words that names a page, a widget, a note, a workspace, one of your agents or a thread of theirs
 // is a chip. An agent's or a thread's is a name in the words (data-m), a comment's words can be on it.
 const noteSayChip = (tok: string, name: string, agent: string) => `<span class="mchip" contenteditable="false" data-m="${esc(tok)}" style="${hueCss(agent)}">@${esc(name)}</span>`;
@@ -165,22 +340,35 @@ function noteChip(tok: string): string | null {
   const s = allRows().find((x) => x.mine !== false && x.label && slug(x.label) === low);
   return s ? noteSayChip(tok, threadName(s), s.agent) : null;
 }
-// A suggestion's words, in the color of the agent that suggested them; you accept or reject them in its comment.
+// A suggestion's words, in the color of the agent that suggested them (a person's, plain); who can edit the doc accepts
+// or rejects them in its comment.
 function noteSuggAttr(sid: string) {
   const x = (noteNow()?.suggestions || []).find((s) => s.id === sid);
   const a = x?.by?.agent;
-  return ` contenteditable="false" style="${hueCss(a)}" title="${esc(agentOf(a).name)} suggests this: accept or reject it in its comment"`;
+  const who = x?.by?.user ? (x.by.user === getApp().me?.username ? "You suggested" : `@${x.by.user} suggests`) : `${agentOf(a).name} suggests`;
+  return ` contenteditable="false" style="${hueCss(a)}" title="${esc(who)} this${noteRo(noteNow()) ? "" : ": accept or reject it in its comment"}"`;
 }
+const inlineAs = { chip: noteChip, sugg: noteSuggAttr, tone: (name: string, v: string) => noteTone(name, v), file: (href: string) => docSrc(NE.id!, href) };
 function noteBlockHtml(b: EBlock, i: number, n: number) {
   const ro = noteRo(noteNow());
   const g = `<div class="blk-g" contenteditable="false"><button class="blk-add" type="button" data-nb-add="${i}" tabindex="-1" title="Add a block below">${iconHtml("plus")}</button><button class="blk-grip" type="button" draggable="true" data-nb-grip="${i}" tabindex="-1" title="Drag to move it, click for more">${iconHtml("grip")}</button></div>`;
-  const words = b.t === "code" ? esc(b.md) : inlineHtml(b.md, { chip: noteChip, sugg: noteSuggAttr });
-  const bt = (tag = "div") => `<${tag} class="bt" contenteditable="${!ro}" spellcheck="${b.t === "code" ? "false" : "true"}" data-ph="${esc(NB_PH[b.t] || "")}">${words}</${tag}>`;
+  const say = (md: string) => inlineHtml(md, inlineAs);
+  const words = plainBlock(b) ? esc(b.md) : say(b.md);
+  const bt = (tag = "div") => `<${tag} class="bt" contenteditable="${!ro}" spellcheck="${plainBlock(b) ? "false" : "true"}" data-ph="${esc(NB_PH[b.t] || "")}">${words}</${tag}>`;
   let inner: string;
-  if (b.t === "ul") inner = `<span class="bm" contenteditable="false">•</span>${bt()}`;
+  if (b.t === "ul" && b.toggle) inner = `<button class="bm bm--fold" type="button" data-nb-fold="${i}" contenteditable="false" aria-expanded="${opened(b)}" title="${opened(b) ? "Fold what's under it" : "Show what's under it"}">${iconHtml("down")}</button>${bt()}`;
+  else if (b.t === "table") inner = tableHtml(b, i, { ro, words: (md) => cellHtml(md, inlineAs) });
+  else if (b.t === "file") inner = fileHtml(b, NE.id!, ((f) => (f ? fileSize(f.size) : ""))(noteNow()?.files?.[b.href!.slice("files/".length)]));
+  else if (b.t === "ask") inner = `<span class="nb-what" contenteditable="false">Question for an agent</span>${bt("pre")}${ro ? "" : `<button class="btn btn--sm btn--dark nb-qbtn" type="button" data-nb-q="${i}" contenteditable="false">${iconHtml("bot")}Ask</button>`}`;
+  else if (b.t === "img") inner = imgHtml(b, i, { ro, id: NE.id, pics: notePic });
+  else if (b.t === "toc") inner = tocHtml(NE.blocks, say);
+  else if (b.t === "fn") inner = `<span class="bm" contenteditable="false">${esc(b.label || "1")}</span>${bt()}`;
+  else if (b.t === "choices") inner = `<span class="nb-what" contenteditable="false">Choices</span>${bt("pre")}`;
+  else if (b.t === "ul") inner = `<span class="bm" contenteditable="false">•</span>${bt()}`;
   else if (b.t === "ol") inner = `<span class="bm" contenteditable="false">${n}.</span>${bt()}`;
   else if (b.t === "todo") inner = `<button class="tick-box" type="button" data-nb-tick="${i}" contenteditable="false" aria-label="${b.done ? "Not done" : "Done"}">${b.done ? "✓" : ""}</button>${bt()}`;
   else if (b.t === "callout") inner = `<button class="co-em" type="button" data-nb-emoji="${i}" contenteditable="false" title="Change it">${esc(b.emoji || "💡")}</button>${bt()}`;
+  else if (drawnBlock(b)) inner = `<div class="nb-drawn" contenteditable="false" data-nb-drawn="${i}"${ro ? "" : ' tabindex="0" role="button" title="Click to change it"'}${drawnAt.has(b.md!) ? ` style="min-height:${drawnAt.get(b.md!)}px"` : ""}></div>${bt("pre")}`;
   else if (b.t === "code") inner = `${bt("pre")}<input class="lang" data-nb-lang="${i}" value="${esc(b.lang || "")}" placeholder="language" spellcheck="false" aria-label="Its language"${ro ? " readonly" : ""}>`;
   else if (b.t === "hr") inner = "<hr>";
   else if (b.t === "sub") {
@@ -188,8 +376,38 @@ function noteBlockHtml(b: EBlock, i: number, n: number) {
     inner = `<a class="nb-sub" href="${noteHref(b.href)}" contenteditable="false">${faceHtml("note", sub || { emoji: "📄" }, "em")}<span>${esc(sub?.title || b.label || "Untitled")}</span></a>`;
   } else if (b.t === "raw") inner = `<div class="nb-raw" contenteditable="false" title="Markdown shows it; change it in Markdown" data-raw="${i}"></div>`;
   else inner = bt();
-  return `<div class="blk blk--${b.t}${b.done ? " is-done" : ""}" data-i="${i}"${b.depth ? ` style="--depth:${b.depth}"` : ""}>${g}${inner}${noteAskBar(b)}</div>`;
+  return `<div class="blk blk--${b.t}${b.done ? " is-done" : ""}${folded(i) ? " is-folded" : ""}${drawnBlock(b) ? ` blk--drawn${unlay(b.md).trim() ? "" : " is-editing"}` : ""}" data-i="${i}"${b.depth ? ` style="--depth:${b.depth}"` : b.at && setBlock(b) ? ` style="text-align:${b.at}"` : ""}>${g}${inner}${noteAskBar(b)}${noteMetBar(b, i)}</div>`;
 }
+// Under a block two changes met in, until someone's looked at it: what was left out of it, and OK. Not when a suggestion
+// in it says what was.
+const metKey = (b: EBlock) => joinBlocks([plain(b)]).trimEnd();
+function noteMetBar(b: EBlock, i: number) {
+  const n = noteNow();
+  if (openSugg(n).some((s) => s.met && b.md?.includes(`\u0001${s.id}\u0002`))) return "";
+  const m = n?.met?.length && !noteRo(n) ? n.met.find((x) => x.md === metKey(b)) : null;
+  return m ? `<div class="nb-met" contenteditable="false">${iconHtml("history")}<span>Two changes met here</span>${m.left ? `<button type="button" data-nb-left="${esc(m.left)}">See what was left out</button>` : ""}<button type="button" data-nb-met="${i}">OK</button></div>` : "";
+}
+// A picture from the web is read through agentbook, as in any markdown here, so its site never learns who's looking.
+const notePic = (url: string) => `/api/notes/${encodeURIComponent(NE.id)}/pic?url=${encodeURIComponent(url)}`;
+// A choice's colour, as the doc's choices say it.
+let tones: ReturnType<typeof choicesOf> = {};
+const noteTone = (name: string, v: string) => tones[name]?.find((c) => c.text === v)?.color || "";
+// Toggles folded open, by their words: yours alone, until you leave the doc. What's under a closed one isn't drawn.
+const openToggles = new Set<string>();
+const toggleKey = (b: EBlock) => `${NE.id}:${unlay(b.md)}`;
+const opened = (b: EBlock) => openToggles.has(toggleKey(b));
+function folded(i: number): boolean {
+  let d = NE.blocks[i]?.depth || 0;
+  if (!LISTS.includes(NE.blocks[i]?.t)) return false;
+  for (let j = i - 1; j >= 0 && d > 0 && LISTS.includes(NE.blocks[j].t); j--) {
+    const b = NE.blocks[j];
+    if ((b.depth || 0) >= d) continue;
+    d = b.depth || 0;
+    if (b.toggle && !opened(b)) return true;
+  }
+  return false;
+}
+const LISTS = ["ul", "ol", "todo"];
 // Under a line you @'d an agent in, while the cursor's in it: what sends it. On a phone, the button is the way.
 const noteAskBar = (b: EBlock) =>
   b.ask
@@ -212,6 +430,76 @@ function rawsOn(doc: HTMLElement) {
     raws.push(r);
   }
 }
+// Formulas and diagrams, each drawn in its block (a React root of its own, as above) and, in a line, in its chip. How tall
+// each was is kept, so one drawn again doesn't move what's under it while it is.
+const drawnAt = new Map<string, number>();
+const drawnRoots = new Map<HTMLElement, Root>();
+const drawnOf = new WeakMap<HTMLElement, string>(); // what each shows
+const drawnKey = (b: EBlock) => `${b.lang} ${unlay(b.md).trim()}`;
+function drawnOn(doc: HTMLElement) {
+  // The doc was drawn again around them: one that says the same as before goes back in as it was.
+  const old = [...drawnRoots.keys()].filter((el) => !el.isConnected);
+  for (const el of $$("[data-nb-drawn]", doc)) {
+    const b = NE.blocks[Number(el.dataset.nbDrawn)];
+    const i = b ? old.findIndex((x) => drawnOf.get(x) === drawnKey(b)) : -1;
+    if (i < 0) {
+      drawBlock(el);
+      continue;
+    }
+    const [had] = old.splice(i, 1);
+    had.dataset.nbDrawn = el.dataset.nbDrawn;
+    el.replaceWith(had);
+  }
+  for (const el of old) {
+    const root = drawnRoots.get(el)!;
+    drawnRoots.delete(el);
+    setTimeout(() => root.unmount());
+  }
+  for (const el of $$(".tex[data-tex]", doc)) drawTex(el);
+}
+function drawBlock(el: HTMLElement) {
+  const b = NE.blocks[Number(el.dataset.nbDrawn)];
+  if (!b) return;
+  const src = unlay(b.md).trim();
+  const root = drawnRoots.get(el) || createRoot(el);
+  drawnRoots.set(el, root);
+  drawnOf.set(el, drawnKey(b));
+  root.render(!src ? null : /^mermaid$/i.test(b.lang || "") ? createElement(Mermaid, { src }) : createElement(Tex, { src }));
+  setTimeout(() => {
+    if (!el.isConnected || !src) return;
+    el.style.minHeight = "";
+    const h = el.offsetHeight;
+    if (h > 10) drawnAt.set(b.md!, h);
+    noteLayout();
+  }, 700);
+}
+const texDrawn = new Map<string, string>();
+function drawTex(el: HTMLElement) {
+  const src = el.dataset.tex!;
+  const had = texDrawn.get(src);
+  if (had) return void (el.innerHTML = had);
+  void texHtml(src, false).then(({ html, error }) => {
+    if (el.dataset.tex !== src) return;
+    el.classList.toggle("is-wrong", !!error);
+    el.title = error || "";
+    if (!html) return;
+    texDrawn.set(src, html);
+    el.innerHTML = html;
+  });
+}
+// Its source open, to change: what's drawn over it follows as it's typed.
+function drawnOpen(i: number) {
+  const blk = docOf()?.querySelector<HTMLElement>(`.blk--drawn[data-i="${i}"]`);
+  if (!blk || noteRo(noteNow())) return;
+  blk.classList.add("is-editing");
+  const bt = blk.querySelector<HTMLElement>(".bt")!;
+  if (document.activeElement !== bt) {
+    bt.focus({ preventScroll: true });
+    caretToEnd(bt);
+  }
+}
+let drawSoon: ReturnType<typeof setTimeout>;
+
 // Markdown as HTML, for what a copy puts on the clipboard.
 function mdHtml(text: string): string {
   const div = document.createElement("div");
@@ -230,26 +518,125 @@ function mdHtml(text: string): string {
 export function noteDocDraw({ focus = null }: { focus?: { i: number; off: number | "end" | "start" } | null } = {}) {
   const doc = docOf();
   if (!doc) return;
-  const caret = focus || noteCaret();
+  const fold = focus ? null : NE.fold;
+  NE.fold = null;
+  const caret = fold ? null : focus || noteCaret();
   noteCrossOff();
   NE.drawn = true;
   rawsOff();
   const n = noteNow();
   if (getNote().md) {
-    doc.innerHTML = `<textarea class="md-src" data-note-src spellcheck="false" aria-label="Its markdown"${noteRo(n) ? " readonly" : ""}>${esc(noteText())}</textarea><p class="md-hint">The note as it's kept, and as agents read it. Change it here, then Markdown again for the blocks.${openSugg(n).length ? ` Suggestions aren't in it until you accept them.` : ""}</p>`;
+    doc.innerHTML = `<textarea class="md-src" data-note-src spellcheck="false" aria-label="Its markdown"${noteRo(n) ? " readonly" : ""}>${esc(noteText())}</textarea><p class="md-hint">The doc as it's kept, and as agents read it.${noteRo(n) ? "" : " Change it here, then Markdown again for the blocks."}${openSugg(n).length ? ` Suggestions aren't in it until you accept them.` : ""}</p>`;
     doc.classList.remove("is-empty");
-    NE.mdDirty = false;
     return;
   }
   if (!NE.blocks.length) NE.blocks = [{ t: "p", md: "" }];
   let k = 0;
-  doc.innerHTML = NE.blocks.map((b, i) => ((k = b.t === "ol" ? k + 1 : 0), noteBlockHtml(b, i, k))).join("");
+  tones = choicesOf(NE.blocks);
+  const html = NE.blocks.map((b, i) => ((k = b.t === "ol" ? k + 1 : 0), noteBlockHtml(b, i, k)));
+  // The block you're typing in stays as it is when nobody else changed it, so what's half typed there, and ⌘Z, do too.
+  const still = fold?.at && fold.to >= 0 && !fold.fresh.has(fold.to) && !NE.blocks[fold.to].md?.includes("\u0001") && !fold.at.blk.querySelector("ins, del") ? { i: fold.to, el: fold.at.blk } : null;
+  drawBlocks(doc, html, still);
   doc.classList.toggle("is-empty", NE.blocks.length === 1 && !NE.blocks[0].md);
   rawsOn(doc);
+  drawnOn(doc);
+  figuresOn(doc);
   noteAnchor();
   noteDecorate();
   if (caret) noteFocus(caret.i, caret.off);
+  if (fold?.at && fold.to >= 0) noteSpotBack(fold.at, fold.to);
+  for (const i of fold?.fresh || []) doc.querySelector(`.blk[data-i="${i}"]`)?.classList.add("is-in");
   requestAnimationFrame(noteLayout);
+}
+// The blocks, drawn. A figure's frame starts over when it's taken out and put back, so a figure that's still there, in
+// the same order, stays where it is, and the rest is drawn around it. So does the block you're in (`still`).
+const figKey = (b: EBlock) => (staysPut(b) ? [b.src, b.width || "", b.at || ""].join(" ") : "");
+const figOf = new WeakMap<Element, string>();
+const NUMBERED = ["add", "grip", "size", "tick", "fold", "emoji", "lang", "drawn", "q", "met"].map((x) => `nb-${x}`).concat("ncap", "tb-row", "tb-col");
+function drawBlocks(doc: HTMLElement, html: string[], still: { i: number; el: HTMLElement } | null = null) {
+  const rows = [...doc.children] as HTMLElement[];
+  const mid = still ? rows.indexOf(still.el) : -1;
+  const old = rows.filter((el) => figOf.has(el) && el !== still?.el);
+  const kept = new Map<number, HTMLElement>();
+  let at = 0;
+  NE.blocks.forEach((b, i) => {
+    if (still && mid >= 0 && i === still.i) return void kept.set(i, still.el);
+    const key = figKey(b);
+    const there = (el: HTMLElement) => mid < 0 || rows.indexOf(el) < mid === i < still!.i;
+    const j = key ? old.findIndex((el, x) => x >= at && figOf.get(el) === key && there(el)) : -1;
+    if (j < 0) return;
+    kept.set(i, old[j]);
+    at = j + 1;
+  });
+  if (!kept.size) doc.innerHTML = html.join("");
+  else {
+    const stay = new Set(kept.values());
+    for (const el of [...doc.childNodes]) if (!stay.has(el as HTMLElement)) el.remove();
+    const all = document.createElement("template");
+    all.innerHTML = html.join("");
+    const made = [...all.content.children] as HTMLElement[];
+    let next: ChildNode | null = doc.firstChild;
+    made.forEach((el, i) => {
+      const was = kept.get(i);
+      if (!was) return void doc.insertBefore(el, next);
+      was.dataset.i = String(i);
+      for (const k of NUMBERED) for (const x of was.querySelectorAll(`[data-${k}]`)) x.setAttribute(`data-${k}`, String(i));
+      if (was === still?.el) {
+        was.className = el.className;
+        const [bm, to] = [was, el].map((x) => x.querySelector(":scope > span.bm"));
+        if (bm && to && bm.textContent !== to.textContent) bm.textContent = to.textContent;
+        was.querySelector(":scope > .nb-met")?.remove();
+        was.append(...el.querySelectorAll(":scope > .nb-met"));
+      }
+      const cap = was.querySelector<HTMLElement>(".ncap");
+      if (cap && cap.textContent !== (NE.blocks[i].alt || "")) cap.textContent = NE.blocks[i].alt || "";
+      next = was.nextSibling;
+    });
+  }
+  for (const el of doc.children) {
+    const key = figKey(NE.blocks[Number((el as HTMLElement).dataset.i)] || { t: "" });
+    if (key) figOf.set(el, key);
+  }
+}
+// Each figure's frame, put in its place once what it keeps in this browser is read: it's a live block (lib/live-frames.ts),
+// whose state is the doc's, and a question it asks is a comment beside it.
+const figuresOff = new Map<HTMLIFrameElement, () => void>();
+function figuresOn(doc: HTMLElement) {
+  for (const [f, off] of figuresOff) {
+    if (f.isConnected) continue;
+    off();
+    figuresOff.delete(f);
+  }
+  const id = NE.id!;
+  for (const slot of $$("div.nb-fig[data-fig]", doc)) {
+    const file = slot.dataset.fig!;
+    const key = figureKey(id, file);
+    void readKept(key).then((name) => {
+      if (!slot.isConnected || NE.id !== id) return;
+      const f = document.createElement("iframe");
+      f.className = "nb-fig";
+      f.setAttribute("sandbox", "allow-scripts");
+      f.setAttribute("scrolling", "no");
+      f.name = name;
+      f.title = slot.dataset.title || "Figure";
+      f.style.height = slot.style.height;
+      f.src = themed(`/api/notes/${encodeURIComponent(id)}/files/${encodeURIComponent(file)}`);
+      const ro = noteRo(noteNow());
+      const off = liveFrame(f, {
+        key,
+        stores: true,
+        state: () => noteNow()?.states?.[file],
+        stateUrl: ro ? null : `/api/notes/${encodeURIComponent(id)}/state/${encodeURIComponent(file)}`,
+        size: () => requestAnimationFrame(noteLayout),
+        hear: (m, at) => {
+          if (m.type === "query") answerFrame(at, m, { error: "A doc's figure has no routine to ask." });
+          if (m.type === "ask") noteAskAbout(Number(at.closest<HTMLElement>(".blk")?.dataset.i), String(m.text || "").trim().slice(0, 4000));
+        },
+      });
+      figuresOff.set(f, off);
+      slot.replaceWith(f);
+    });
+  }
 }
 // Where the cursor is in the note: which block, and how far into its words.
 function noteCaret(): { i: number; off: number } | null {
@@ -297,6 +684,7 @@ const caretToEnd = (el: HTMLElement) => {
 export function noteFocus(i: number, where: number | "end" | "start" = "end") {
   const el = noteBt(i);
   if (!el) return;
+  el.closest(".blk--drawn")?.classList.add("is-editing");
   el.focus({ preventScroll: true });
   const off = where === "end" ? el.textContent.length : where === "start" ? 0 : where;
   const r = rangeAt(el, off);
@@ -310,9 +698,19 @@ function noteSync(i: number, bt = noteBt(i)) {
   const b = NE.blocks[i];
   if (!b || !bt) return;
   if (bt.innerHTML === "<br>") bt.innerHTML = "";
-  b.md = b.t === "code" ? bt.textContent : inlineMd(bt);
+  b.md = plainBlock(b) ? bt.textContent : inlineMd(bt);
 }
-const noteSyncAll = () => NE.blocks.forEach((b, i) => textBlock(b) && noteSync(i));
+// A table's cell, read back into its block.
+function cellSync(tc: HTMLElement) {
+  const b = NE.blocks[Number(tc.closest<HTMLElement>(".blk").dataset.i)];
+  const r = Number(tc.dataset.r);
+  if (tc.innerHTML === "<br>") tc.innerHTML = "";
+  if (b?.rows?.[r]) b.rows[r][Number(tc.dataset.c)] = inlineMd(tc);
+}
+const noteSyncAll = () => {
+  NE.blocks.forEach((b, i) => textBlock(b) && noteSync(i));
+  for (const tc of $$(".tc", docOf() || document.createElement("div"))) cellSync(tc);
+};
 // A block changed shape (split, joined, moved, made another kind): the note again, saved, the cursor where asked.
 function noteReshape(focus?: { i: number; off: number | "end" | "start" }) {
   noteDirty();
@@ -327,7 +725,35 @@ function noteTurn(i: number, t: string) {
     return noteReshape({ i: b.md ? i + 2 : i + 1, off: 0 });
   }
   if (t === "sub") return void noteSubNote(i);
-  Object.assign(b, { t, ...(t === "todo" ? { done: false } : {}), ...(t === "callout" ? { emoji: b.emoji || "💡" } : {}), ...(t === "code" ? { lang: b.lang || "", md: unlay(b.md) } : {}) });
+  if (["table", "toc", "choices"].includes(t)) {
+    const made: EBlock = t === "table" ? { t, rows: [["", "", ""], ["", "", ""], ["", "", ""]] } : t === "choices" ? { t, md: "Status: To do | Doing:blue | Done:green" } : { t };
+    if (b.md) NE.blocks.splice(++i, 0, made);
+    else NE.blocks.splice(i, 1, made);
+    if (!NE.blocks[i + 1]) NE.blocks.push({ t: "p", md: "" });
+    noteReshape(t === "choices" ? { i, off: "end" } : { i: i + 1, off: 0 });
+    if (t === "table") cellFocus(i, 0, 0);
+    return;
+  }
+  if (t === "img" || t === "file") return notePickFiles(i, t === "img");
+  if (t === "math" || t === "mermaid") {
+    const made: EBlock = { t: "code", lang: t, md: t === "mermaid" ? "flowchart LR\n  A[Start] --> B[Next]" : "" };
+    if (b.md) NE.blocks.splice(++i, 0, made);
+    else NE.blocks.splice(i, 1, made);
+    if (!NE.blocks[i + 1]) NE.blocks.push({ t: "p", md: "" });
+    return noteReshape({ i, off: "end" });
+  }
+  if (t === "date") return noteInsert(i, `[[${new Date().toLocaleDateString("sv")}]]`);
+  if (t === "choice") {
+    const [name, list] = Object.entries(tones)[0] || ["Status", [{ text: "To do" }]];
+    return noteInsert(i, `[[${name}: ${list[0].text}]]`);
+  }
+  if (t === "toggle") {
+    Object.assign(b, { t: "ul", toggle: true });
+    openToggles.add(toggleKey(b));
+    return noteReshape({ i, off: "end" });
+  }
+  delete b.toggle;
+  Object.assign(b, { t, ...(t === "fn" ? { label: b.label || String(Math.max(0, ...NE.blocks.filter((x) => x.t === "fn").map((x) => Number(x.label) || 0)) + 1) } : {}), ...(t === "todo" ? { done: false } : {}), ...(t === "callout" ? { emoji: b.emoji || "💡" } : {}), ...(t === "code" ? { lang: b.lang || "", md: unlay(b.md) } : {}) });
   if (!["ul", "ol", "todo"].includes(t)) delete b.depth;
   noteReshape({ i, off: "end" });
 }
@@ -340,8 +766,223 @@ async function noteSubNote(i: number) {
   if (b && textBlock(b) && !b.md) NE.blocks.splice(i, 1, link);
   else NE.blocks.splice(i + 1, 0, link);
   noteReshape({ i: Math.min(i + 1, NE.blocks.length - 1), off: 0 });
-  toast("Made a note inside this one.", { label: "Open it", run: () => (location.hash = noteHref(r.data.id)) });
+  toast("Made a doc inside this one.", { label: "Open it", run: () => (location.hash = noteHref(r.data.id)) });
 }
+
+// Words put at the end of a block (a date, a choice), the cursor after them.
+function noteInsert(i: number, md: string) {
+  const b = NE.blocks[i];
+  b.md = `${b.md || ""}${b.md && !/\s$/.test(b.md) ? " " : ""}${md} `;
+  noteReshape({ i, off: "end" });
+}
+
+/* ---------- tables ---------- */
+
+const cellAt = (i: number, r: number, c: number) => docOf()?.querySelector<HTMLElement>(`.blk[data-i="${i}"] .tc[data-r="${r}"][data-c="${c}"]`) || null;
+function cellFocus(i: number, r: number, c: number) {
+  const tc = cellAt(i, r, c);
+  if (!tc) return;
+  tc.focus({ preventScroll: true });
+  caretToEnd(tc);
+}
+// The cell the cursor was last in, which a table's menu acts on.
+let cell: { i: number; r: number; c: number } | null = null;
+const cellOf = (tc: HTMLElement) => ({ i: Number(tc.closest<HTMLElement>(".blk").dataset.i), r: Number(tc.dataset.r), c: Number(tc.dataset.c) });
+// What's kept by cell ("row,column") when rows or columns come and go: `to` says where each row or column is now, or
+// null for one that's gone.
+const movedKeys = <T,>(o: Record<string, T> | undefined, row: (r: number) => number | null, col: (c: number) => number | null) => {
+  const out = Object.fromEntries(
+    Object.entries(o || {})
+      .map(([k, v]) => [k.split(",").map(Number), v] as const)
+      .map(([[r, c], v]) => [row(r), col(c), v] as const)
+      .filter(([r, c]) => r != null && c != null)
+      .map(([r, c, v]) => [`${r},${c}`, v]),
+  );
+  return Object.keys(out).length ? out : undefined;
+};
+const same = (x: number) => x;
+// A table's rows or columns changed: at `at`, one added (`n` 1) or taken out (-1). One whose cells span others loses
+// its spans when they'd no longer fit.
+export function tableChange(b: Block, what: "row" | "col", at: number, n: 1 | -1) {
+  const to = (x: number) => (n === 1 ? (x >= at ? x + 1 : x) : x === at ? null : x > at ? x - 1 : x);
+  const cols = b.rows[0].length;
+  if (what === "row") b.rows.splice(at, n === 1 ? 0 : 1, ...(n === 1 ? [Array<string>(cols).fill("")] : []));
+  else {
+    for (const r of b.rows) r.splice(at, n === 1 ? 0 : 1, ...(n === 1 ? [""] : []));
+    if (b.align) b.align.splice(at, n === 1 ? 0 : 1, ...(n === 1 ? ["" as const] : []));
+    if (b.widths) b.widths.splice(at, n === 1 ? 0 : 1, ...(n === 1 ? [0] : []));
+  }
+  b.fills = movedKeys(b.fills, what === "row" ? to : same, what === "col" ? to : same);
+  b.spans = movedKeys(b.spans, what === "row" ? to : same, what === "col" ? to : same);
+  for (const [k, [w, h]] of Object.entries(b.spans || {})) {
+    const [r, c] = k.split(",").map(Number);
+    if (r + h > b.rows.length || c + w > b.rows[0].length) delete b.spans[k];
+  }
+}
+function tableDo(i: number, what: "row" | "col", at: number, n: 1 | -1) {
+  noteSyncAll();
+  const b = NE.blocks[i];
+  if (n === -1 && (what === "row" ? b.rows.length : b.rows[0].length) < 2) {
+    NE.blocks.splice(i, 1);
+    return noteReshape({ i: Math.max(0, i - 1), off: "end" });
+  }
+  tableChange(b, what, at, n);
+  noteReshape({ i, off: 0 });
+  const r = what === "row" ? Math.min(at, b.rows.length - 1) : cell?.i === i ? Math.min(cell.r, b.rows.length - 1) : 0;
+  const c = what === "col" ? Math.min(at, b.rows[0].length - 1) : what === "row" && n === 1 ? 0 : cell?.i === i ? Math.min(cell.c, b.rows[0].length - 1) : 0;
+  cellFocus(i, r, c);
+}
+// In a cell: Tab and Enter go on to the next one (past the last, a new row), Shift goes back, ↑ and ↓ to the row above
+// or below, and out of the table past its ends.
+function cellKey(e: KeyboardEvent, tc: HTMLElement) {
+  const { i, r, c } = cellOf(tc);
+  const b = NE.blocks[i];
+  const cols = b.rows[0].length;
+  const cmd = e.metaKey || e.ctrlKey;
+  if (cmd && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    return void noteSave();
+  }
+  if (cmd && e.shiftKey && e.key.toLowerCase() === "m") {
+    e.preventDefault();
+    return noteCommentSel();
+  }
+  if (e.key === "Enter" && e.shiftKey) {
+    e.preventDefault();
+    if (cellLine(tc)) return;
+    return void document.execCommand("insertLineBreak");
+  }
+  // Back at the start of a list's line: it's a line of words again.
+  if (e.key === "Backspace" && getSelection()?.isCollapsed) {
+    const line = elOf(getSelection()!.anchorNode)?.closest<HTMLElement>(".cl[data-l]");
+    if (line && tc.contains(line) && caretOff(line) === 0) {
+      e.preventDefault();
+      cellPlain(line);
+      cellSync(tc);
+      return noteDirty();
+    }
+  }
+  if ((e.key === "Tab" || e.key === "Enter") && !e.isComposing) {
+    e.preventDefault();
+    const step = e.key === "Enter" ? cols : e.shiftKey ? -1 : 1;
+    let at = r * cols + c + step;
+    if (at < 0) return;
+    if (at >= b.rows.length * cols) return tableDo(i, "row", b.rows.length, 1);
+    while (at > 0 && at < b.rows.length * cols && !cellAt(i, Math.floor(at / cols), at % cols)) at += Math.sign(step);
+    return cellFocus(i, Math.floor(at / cols), at % cols);
+  }
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    const up = e.key === "ArrowUp";
+    const sel = getSelection();
+    const line = sel.rangeCount ? sel.getRangeAt(0).getClientRects()[0] : null;
+    const box = tc.getBoundingClientRect();
+    if (line && (up ? line.top - box.top > 14 : box.bottom - line.bottom > 14)) return;
+    e.preventDefault();
+    const next = r + (up ? -1 : 1);
+    if (cellAt(i, next, c)) return cellFocus(i, next, c);
+    let j = i + (up ? -1 : 1);
+    while (NE.blocks[j] && !textBlock(NE.blocks[j])) j += up ? -1 : 1;
+    if (NE.blocks[j]) noteFocus(j, up ? "end" : "start");
+  }
+}
+const cellPlain = (line: HTMLElement) => {
+  line.className = "cl";
+  delete line.dataset.l;
+  delete line.dataset.n;
+  line.removeAttribute("style");
+};
+// A new line in a cell's list is the next of it; on an empty one, the list ends.
+function cellLine(tc: HTMLElement): boolean {
+  const sel = getSelection();
+  const line = elOf(sel?.anchorNode || null)?.closest<HTMLElement>(".cl");
+  if (!sel?.rangeCount || !line || !tc.contains(line)) return false;
+  if (line.dataset.l && !line.textContent!.trim()) cellPlain(line);
+  else {
+    const r = sel.getRangeAt(0);
+    r.deleteContents();
+    r.setEnd(line, line.childNodes.length);
+    const next = line.cloneNode(false) as HTMLElement;
+    next.append(r.extractContents());
+    if (next.dataset.l?.includes("[x]")) Object.assign(next.dataset, { l: next.dataset.l.replace("[x]", "[ ]"), n: "" });
+    next.classList.remove("is-done");
+    if (/^\d/.test(next.dataset.n || "")) next.dataset.n = `${Number.parseInt(next.dataset.n!, 10) + 1}.`;
+    for (const x of [line, next]) if (!x.textContent) x.innerHTML = "<br>";
+    line.after(next);
+    sel.collapse(next, 0);
+  }
+  cellSync(tc);
+  noteDirty();
+  requestAnimationFrame(noteLayout);
+  return true;
+}
+// Out of a cell: what was typed as a list is drawn as one.
+function cellDraw(tc: HTMLElement) {
+  const { i, r, c } = cellOf(tc);
+  const md = NE.blocks[i]?.rows?.[r]?.[c];
+  if (md == null || tc.querySelector(".cl") || !/^\s*(- |\d+[.)] |```)/m.test(md)) return;
+  tc.innerHTML = cellHtml(md, inlineAs);
+  for (const el of $$(".tex[data-tex]", tc)) drawTex(el);
+  noteAnchor();
+}
+// Rows pasted in a cell (from a sheet, its cells apart by tabs) fill the cells from there, the table growing to hold
+// them; anything else goes in the cell as words.
+function cellPaste(e: ClipboardEvent, tc: HTMLElement) {
+  const text = clipText(e.clipboardData);
+  if (!text) return;
+  e.preventDefault();
+  const grid = text.replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
+  if (grid.length < 2 && grid[0].length < 2) return void document.execCommand("insertText", false, text);
+  noteSyncAll();
+  const { i, r, c } = cellOf(tc);
+  const b = NE.blocks[i];
+  while (b.rows.length < r + grid.length) tableChange(b, "row", b.rows.length, 1);
+  while (b.rows[0].length < c + Math.max(...grid.map((g) => g.length))) tableChange(b, "col", b.rows[0].length, 1);
+  grid.forEach((g, y) => g.forEach((v, x) => (b.rows[r + y][c + x] = v.trim())));
+  noteReshape({ i, off: 0 });
+  cellFocus(i, r, c);
+}
+
+/* ---------- pictures ---------- */
+
+// Files put in the doc after block `i` (in its place, when it's empty): each goes up as a file of the doc's, and shows as
+// what it is: a picture, a figure (an .html file), a video or a sound, or a file to save.
+const SHOWS = /\.(png|jpe?g|gif|webp|svg|html?|mp4|webm|mov|m4v|mp3|m4a|wav|ogg|aac)$/i;
+async function noteFiles(files: File[], i: number) {
+  const pics = files.slice(0, 20);
+  if (!pics.length) return;
+  const id = NE.id;
+  noteSyncAll();
+  const here = NE.blocks[i];
+  let at = here && textBlock(here) && !here.md ? i : i + 1;
+  for (const f of pics) {
+    if (f.size > NOTE_FILE_MAX) {
+      toast(`${f.name} is over the ${fileSize(NOTE_FILE_MAX)} a file in a doc may be.`);
+      continue;
+    }
+    const r = await fetch(`/api/notes/${encodeURIComponent(id)}/files?name=${encodeURIComponent(f.name || "picture.png")}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: f })
+      .then(async (x) => ({ ok: x.ok, data: await x.json() }))
+      .catch(() => null);
+    if (!r?.ok) {
+      toast(r?.data?.error || `${f.name} didn't go up.`);
+      continue;
+    }
+    if (NE.id !== id) return;
+    const b: EBlock = SHOWS.test(r.data.path) ? { t: "img", src: r.data.path, alt: "" } : { t: "file", href: r.data.path, label: f.name };
+    if (at === i && here) NE.blocks.splice(i, 1, b);
+    else NE.blocks.splice(at, 0, b);
+    at = Math.max(at, i) + 1;
+  }
+  if (!NE.blocks[at]) NE.blocks.push({ t: "p", md: "" });
+  noteReshape({ i: at, off: 0 });
+}
+function notePickFiles(i: number, pics: boolean) {
+  const input = document.createElement("input");
+  Object.assign(input, { type: "file", ...(pics ? { accept: "image/*" } : {}), multiple: true });
+  input.addEventListener("change", () => void noteFiles([...(input.files || [])], i));
+  input.click();
+}
+const picsIn = (d: DataTransfer | null) => [...(d?.files || [])].filter((f) => f.type.startsWith("image/"));
+const filesIn = (d: DataTransfer | null) => [...(d?.files || [])].filter((f) => f.size);
 
 const NB_SHORT: [RegExp, string][] = [
   [/^###\s$/, "h3"],
@@ -353,11 +994,12 @@ const NB_SHORT: [RegExp, string][] = [
   [/^>\s$/, "quote"],
   [/^```$/, "code"],
   [/^---$/, "hr"],
+  [/^>>\s$/, "toggle"],
 ];
 function noteShortcut(i: number, bt: HTMLElement) {
   const before = bt.textContent.slice(0, caretOff(bt)).replace(/\s/g, " ");
   const hit = NB_SHORT.find(([re]) => re.test(before));
-  if (!hit || hit[1] === NE.blocks[i].t || NE.blocks[i].t === "code") return false;
+  if (!hit || hit[1] === NE.blocks[i].t || plainBlock(NE.blocks[i])) return false;
   rangeAt(bt, 0, before.length).deleteContents();
   noteTurn(i, hit[1]);
   return true;
@@ -400,7 +1042,7 @@ function noteKeyBlock(e: KeyboardEvent, bt: HTMLElement) {
     return noteReshape({ i, off: caretOff(bt) });
   }
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-    if (b.t === "code" && !(e.metaKey || e.ctrlKey)) {
+    if (plainBlock(b) && !(e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       return void document.execCommand("insertText", false, "\n");
     }
@@ -420,7 +1062,7 @@ function noteKeyBlock(e: KeyboardEvent, bt: HTMLElement) {
     const box = document.createElement("div");
     box.append(tail.extractContents());
     noteSync(i);
-    const next: EBlock = { t: ["ul", "ol", "todo"].includes(b.t) ? b.t : "p", md: b.t === "code" ? box.textContent : inlineMd(box), ...(b.depth ? { depth: b.depth } : {}) };
+    const next: EBlock = { t: ["ul", "ol", "todo"].includes(b.t) ? b.t : "p", md: plainBlock(b) ? box.textContent : inlineMd(box), ...(b.depth ? { depth: b.depth } : {}) };
     // Enter at a heading's start pushes it down, rather than splitting it.
     if (/^h\d$/.test(b.t) && !b.md && next.md) {
       Object.assign(next, { t: b.t });
@@ -469,7 +1111,18 @@ function notePaste(e: ClipboardEvent, bt: HTMLElement) {
   if (!text) return;
   e.preventDefault();
   const i = Number(bt.closest<HTMLElement>(".blk").dataset.i);
-  if (!text.includes("\n") || NE.blocks[i].t === "code") return void document.execCommand("insertText", false, text);
+  // Rows from a sheet, their cells apart by tabs, are a table.
+  const rows = text.replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
+  if (rows.length > 1 && rows.every((x) => x.length > 1 && x.length === rows[0].length) && !plainBlock(NE.blocks[i])) {
+    noteSync(i);
+    const b: EBlock = { t: "table", rows };
+    if (NE.blocks[i].md) NE.blocks.splice(i + 1, 0, b);
+    else NE.blocks.splice(i, 1, b);
+    const j = NE.blocks.indexOf(b);
+    if (!NE.blocks[j + 1]) NE.blocks.push({ t: "p", md: "" });
+    return noteReshape({ i: j + 1, off: 0 });
+  }
+  if (!text.includes("\n") || plainBlock(NE.blocks[i])) return void document.execCommand("insertText", false, text);
   const r = getSelection().getRangeAt(0);
   r.deleteContents();
   const tail = document.createRange();
@@ -495,8 +1148,8 @@ function notePaste(e: ClipboardEvent, bt: HTMLElement) {
 function noteSegs() {
   const segs: { node: Text; at: number }[] = [];
   let text = "";
-  for (const bt of $$(".bt", docOf() || document.createElement("div"))) {
-    const w = document.createTreeWalker(bt, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest("ins.sg, .mchip:not([data-m])") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+  for (const bt of $$(".bt, .tc", docOf() || document.createElement("div"))) {
+    const w = document.createTreeWalker(bt, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest("ins.sg, .fnr, .tex, .mchip:not([data-m])") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
     for (let n: Text; (n = w.nextNode() as Text); ) {
       segs.push({ node: n, at: text.length });
       text += n.data;
@@ -651,6 +1304,25 @@ function noteCommentOn(raw: string, at: number) {
   noteTb(false);
   noteOpenCard(id);
 }
+// A question about a block, for an agent: a comment on its words (or on the nearest that has some, for a figure), its box
+// filled with an agent to ask and the question, for you to send or change.
+export function noteAskAbout(i: number, text: string) {
+  const n = noteNow();
+  const a = noteAgents().find((x) => x.id === n?.made) || noteAgents()[0];
+  if (!n || !noteSays(n)) return void toast("Only the people who can comment on this doc ask agents about it.");
+  if (!a) return void toast("No agent of yours can work in a doc yet.");
+  if (!text) return;
+  const near = [i, ...Array.from({ length: NE.blocks.length }, (_, k) => [i - k - 1, i + k + 1]).flat()].filter((k) => k >= 0 && k < NE.blocks.length);
+  const at = near.map(noteBlockWords).find((w) => w.words.trim());
+  if (!at) return void toast("Write something in the doc first, for the question to sit beside.");
+  noteCommentOn(at.words, at.at);
+  const id = getNote().draft?.id;
+  const box = id && document.querySelector<HTMLElement>(`[data-nbox="${CSS.escape(id)}"]`);
+  if (!box) return;
+  box.innerHTML = `${noteAgentChip(a)}&nbsp;${esc(text)}`;
+  boxes.set(id, box.innerHTML);
+  caretToEnd(box);
+}
 // A block's words as the note's words have them, and where they start.
 function noteBlockWords(i: number) {
   const bt = noteBt(i);
@@ -705,7 +1377,7 @@ const noteAgentChip = (a: { id: string; name: string }) => `<span class="mchip" 
 const noteThreadChip = (s: { id: string; label?: string; agent?: string }) => `<span class="mchip" contenteditable="false" data-to-thread="${esc(s.id)}" style="${hueCss(s.agent)}">@${esc(threadName(s))}</span>`;
 // A box's words, and who they're for: the first agent or thread it names. A page, a widget or a workspace in it is
 // its token, as in a message's box.
-function noteBoxValue(box: HTMLElement) {
+export function noteBoxValue(box: HTMLElement) {
   let text = "";
   let to: { agent: string } | { thread: string } | null = null;
   const walk = (node: Node) => {
@@ -757,11 +1429,19 @@ export async function noteResolve(cid: string, resolved: boolean) {
   await post(`/api/notes/${encodeURIComponent(n.id)}/comments/${encodeURIComponent(cid)}/resolve`, { resolved });
   loadNote();
 }
+// A block two changes met in, looked at.
+async function noteMetOk(i: number, el: HTMLElement) {
+  const n = noteNow();
+  const md = NE.blocks[i] && metKey(NE.blocks[i]);
+  if (!n || !md) return;
+  el.closest(".nb-met")!.remove();
+  setNote({ note: { ...n, met: (n.met || []).filter((m) => m.md !== md) } });
+  await post(`/api/notes/${encodeURIComponent(n.id)}/met`, { md });
+}
 // Accepting goes into the note as a version of yours; what you typed before it is saved first.
 export async function noteSettle(sid: string, keep: boolean) {
   await noteSave();
-  const r = await post(`/api/notes/${encodeURIComponent(noteNow().id)}/suggestions/${encodeURIComponent(sid)}`, { keep });
-  if (r.ok) NE.typed = 0;
+  await post(`/api/notes/${encodeURIComponent(noteNow().id)}/suggestions/${encodeURIComponent(sid)}`, { keep });
   loadNote();
 }
 
@@ -810,7 +1490,7 @@ async function noteAsk(i: number) {
   await noteSave();
   const r = await post(`/api/notes/${encodeURIComponent(n.id)}/comments`, { cid, mid, quote, nth, spot, text: quote, to });
   if (r.ok && r.data.queued) toast(waits(r.data, "it gets this"));
-  else if (r.ok && !noteBeside()) toast(`Asked ${name}: its reply shows in the comment, under the note.`);
+  else if (r.ok && !noteBeside()) toast(`Asked ${name}: its reply shows in the comment, under the doc.`);
   loadNote();
 }
 
@@ -833,8 +1513,6 @@ function noteCrossOff() {
   NE.drag = null;
   if (!NE.cross) return;
   NE.cross = false;
-  // What came in while it lasted (noteTyping held it back).
-  if (NE.stale) setTimeout(() => NE.stale && !noteTyping() && loadNote(), 1700);
   const doc = docOf();
   if (!doc) return;
   doc.removeAttribute("contenteditable");
@@ -981,7 +1659,7 @@ function noteCrossParts() {
     if (end) x.setEnd(end.node, end.off);
     const box = document.createElement("div");
     box.append(x.cloneContents());
-    return { md: NE.blocks[at(bt)].t === "code" ? box.textContent : inlineMd(box), len: x.toString().length };
+    return { md: plainBlock(NE.blocks[at(bt)]) ? box.textContent : inlineMd(box), len: x.toString().length };
   };
   const head = part(a, null, from);
   return { i: at(a), j: at(z), off: head.len, head: head.md, tail: part(z, to, null).md, first: part(a, from, null).md, last: part(z, null, to).md };
@@ -1075,13 +1753,14 @@ function noteKeyCross(e: KeyboardEvent) {
 
 /* ---------- the menus: the selection's toolbar, / for blocks, @ in a comment or in the text ---------- */
 
-// The toolbar over a selection in the note's words (Toolbar draws it), or none.
+// The toolbar over a selection in the note's words (Toolbar draws it), or none. For someone who can only comment, it's
+// only for that, and for suggesting other words.
 export function noteTb(show = true) {
   const { tb, md, note } = getNote();
-  if (tb?.link) return;
+  if (tb?.link || tb?.suggest) return;
   const sel = getSelection();
   const doc = docOf();
-  if (!show || !doc || md || noteRo(note) || !sel.rangeCount || sel.isCollapsed || !doc.contains(sel.anchorNode) || !sel.toString().trim()) return void (tb && setNote({ tb: null }));
+  if (!show || !doc || md || !noteSays(note) || !sel.rangeCount || sel.isCollapsed || !doc.contains(sel.anchorNode) || !sel.toString().trim()) return void (tb && setNote({ tb: null }));
   const r = sel.getRangeAt(0).getBoundingClientRect();
   const rect = { left: r.left, top: r.top, width: r.width };
   if (tb && tb.cross === NE.cross && JSON.stringify(tb.rect) === JSON.stringify(rect)) return;
@@ -1096,10 +1775,30 @@ export function noteFmt(kind: string) {
     return noteTb();
   }
   const sel = getSelection();
-  const bt = elOf(sel.anchorNode)?.closest<HTMLElement>(".bt");
+  const bt = elOf(sel.anchorNode)?.closest<HTMLElement>(".bt, .tc");
   if (!bt || sel.isCollapsed) return;
   const i = Number(bt.closest<HTMLElement>(".blk").dataset.i);
-  if (kind === "code") {
+  // A highlight, a colour, or a letter set above or below: its tag around what's selected, or that tag off again.
+  const look = /^(mark|span|sup|sub)(?::(\w+))?$/.exec(kind);
+  if (look) {
+    const [, tag, c] = look;
+    const rg = sel.getRangeAt(0);
+    const on = elOf(rg.commonAncestorContainer)?.closest<HTMLElement>(tag === "span" ? "span[data-c]" : tag);
+    if (on && bt.contains(on) && (!c || on.dataset.c === c || c === "none")) on.replaceWith(...on.childNodes);
+    else if (c !== "none") {
+      const el = document.createElement(tag);
+      if (c) el.dataset.c = c;
+      const inner = rg.extractContents();
+      // One colour at a time: a tag of the same kind inside goes.
+      for (const x of [...inner.querySelectorAll(tag === "span" ? "span[data-c]" : tag)]) x.replaceWith(...x.childNodes);
+      el.append(inner);
+      rg.insertNode(el);
+      sel.removeAllRanges();
+      const at = document.createRange();
+      at.selectNodeContents(el);
+      sel.addRange(at);
+    }
+  } else if (kind === "code") {
     const r = sel.getRangeAt(0);
     const c = document.createElement("code");
     c.textContent = r.toString();
@@ -1110,9 +1809,35 @@ export function noteFmt(kind: string) {
     if (tb) setNote({ tb: { ...tb, link: { range: sel.getRangeAt(0).cloneRange(), i } } });
     return;
   } else document.execCommand(kind);
-  noteSync(i);
+  if (bt.matches(".tc")) cellSync(bt);
+  else noteSync(i);
   noteDirty();
   noteTb();
+}
+// What's selected, when other words can be suggested for it by hand: words on one line that the markdown has as they are,
+// and once, so the suggestion lands on these. Null when not.
+export function noteSuggestable(): string | null {
+  const sel = getSelection();
+  if (!sel?.rangeCount || sel.isCollapsed || !docOf()?.contains(sel.anchorNode)) return null;
+  const find = noteRangeText(sel.getRangeAt(0)).quote.trim();
+  return find && !find.includes("\n") && NE.saved.split(find).length === 2 ? find : null;
+}
+// Other words for what's selected, from someone who can comment on the doc and not change it: the box to write them in,
+// then (Enter) a suggestion, in a comment of its own, for who can edit the doc to accept or reject.
+export function noteSuggestSel() {
+  const { tb } = getNote();
+  const find = noteSuggestable();
+  if (tb && find) setNote({ tb: { ...tb, suggest: find } });
+}
+export async function noteSuggest(replace: string | null) {
+  const find = getNote().tb?.suggest;
+  setNote({ tb: null });
+  if (!find || replace == null || replace === find) return;
+  const r = await post<{ comment: string }>(`/api/notes/${encodeURIComponent(NE.id!)}/suggestions`, { find, replace });
+  if (!r.ok) return;
+  toast(`Suggested. @${noteNow()?.owner_name} or someone who can edit the doc accepts it, or not.`);
+  await loadNote();
+  noteSetActive(r.data.comment);
 }
 // The link written for what was selected (Enter in the toolbar's box), or none (Esc).
 export function noteLink(url: string | null) {
@@ -1123,7 +1848,9 @@ export function noteLink(url: string | null) {
   a.href = url;
   a.append(link.range.extractContents());
   link.range.insertNode(a);
-  noteSync(link.i);
+  const tc = a.closest<HTMLElement>(".tc");
+  if (tc) cellSync(tc);
+  else noteSync(link.i);
   noteDirty();
 }
 
@@ -1140,8 +1867,21 @@ const NB_KINDS: [string, string, string, string][] = [
   ["callout", "Callout", "💡", "tip box"],
   ["code", "Code", "{ }", "snippet ```"],
   ["hr", "Divider", "—", "line rule ---"],
-  ["sub", "Note inside this one", "📄", "page child sub"],
+  ["toggle", "Toggle", "▸", "fold collapse details"],
+  ["table", "Table", "▦", "grid rows columns"],
+  ["img", "Picture", "▣", "image photo screenshot figure"],
+  ["file", "File, video or sound", "↧", "attachment pdf upload audio"],
+  ["math", "Formula", "∑", "equation tex latex math katex"],
+  ["mermaid", "Diagram", "◇", "mermaid flowchart sequence graph"],
+  ["ask", "Question for an agent", "?", "prompt ask button"],
+  ["date", "Date", "15", "today day"],
+  ["choice", "Choice", "◉", "status dropdown select tag"],
+  ["toc", "Contents", "≡", "table of contents headings"],
+  ["fn", "Footnote", "¹", "reference note"],
+  ["sub", "Doc inside this one", "📄", "page child sub note"],
 ];
+// What a line can't be turned into from its menu: these are put in, not made of its words.
+const PUT_IN = ["hr", "sub", "table", "img", "file", "math", "mermaid", "date", "choice", "toc"];
 const NB_EMOJI = ["📄", "📝", "🚀", "📌", "💡", "✅", "⚠️", "❓", "📨", "🗒️", "📐", "🧪", "🧭", "📚", "💸", "📈", "🔎", "🛠️", "🎯", "🗓️", "🤝", "🧠", "🔥", "⭐"];
 export function nbOpen(kind: "slash" | "at" | "emoji" | "menu", r: { left: number; top: number; bottom: number }, ctx: PopCtx = {}) {
   setNote({ pop: { kind, ctx, sel: 0, q: "", items: [], rect: { left: r.left, top: r.top, bottom: r.bottom } } });
@@ -1186,7 +1926,7 @@ export function nbPick(i: number) {
       const bt = noteBt(ctx.i);
       rangeAt(bt, ctx.start, caretOff(bt)).deleteContents();
       noteSync(ctx.i);
-      if (!NE.blocks[ctx.i].md || x.t === "hr" || x.t === "sub") return noteTurn(ctx.i, x.t);
+      if (!NE.blocks[ctx.i].md || PUT_IN.includes(x.t)) return noteTurn(ctx.i, x.t);
       NE.blocks.splice(ctx.i + 1, 0, { t: "p", md: "" });
       return noteTurn(ctx.i + 1, x.t);
     }
@@ -1222,7 +1962,7 @@ export function noteTyped(el: HTMLElement, e: InputEvent, i: number | null) {
   const text = el.textContent;
   if (e.inputType === "insertText" && (e.data === "/" || e.data === "@") && (off === 1 || /\s/.test(text[off - 2] || ""))) {
     const rect = getSelection().getRangeAt(0).getClientRects()[0] || el.getBoundingClientRect();
-    const code = i != null && NE.blocks[i]?.t === "code";
+    const code = i != null && plainBlock(NE.blocks[i]);
     if (e.data === "/" && i != null && !code) return nbOpen("slash", rect, { el, i, typed: true, start: off - 1 });
     if (e.data === "@" && !code) return nbOpen("at", rect, { el, i, start: off - 1 });
   }
@@ -1242,10 +1982,194 @@ export function noteTyped(el: HTMLElement, e: InputEvent, i: number | null) {
   }
   if (!items.length) nbClose();
 }
+// What a table's menu does, to the cell the cursor was last in (its first, before it was in any).
+function tableMenu(i: number): PopItem[] {
+  const b = NE.blocks[i];
+  const { r, c } = cell?.i === i && b.rows[cell.r]?.[cell.c] != null ? cell : { r: 0, c: 0 };
+  const at = `${r},${c}`;
+  const set = (f: () => void) => () => {
+    noteSyncAll();
+    f();
+    noteReshape({ i, off: 0 });
+    cellFocus(i, r, c);
+  };
+  const side = b.align?.[c] || "left";
+  return [
+    { k: "↑", l: "Row above", run: () => tableDo(i, "row", r, 1) },
+    { k: "↓", l: "Row below", run: () => tableDo(i, "row", r + 1, 1) },
+    { k: "←", l: "Column before", run: () => tableDo(i, "col", c, 1) },
+    { k: "→", l: "Column after", run: () => tableDo(i, "col", c + 1, 1) },
+    ...(["left", "center", "right"] as const).filter((x) => x !== side).map((x) => ({ k: x === "left" ? "⇤" : x === "right" ? "⇥" : "↔", l: `Set its column ${x === "center" ? "in the middle" : x}`, run: set(() => ((b.align ||= b.rows[0].map(() => ""))[c] = x)) })),
+    { k: "●", l: b.fills?.[at] ? "Another colour for the cell" : "Colour the cell", run: () => colourMenu(i, b.fills?.[at] || "", (x) => set(() => (x ? ((b.fills ||= {})[at] = x) : b.fills && delete b.fills[at]))()) },
+    { sep: true },
+    { k: "−", l: "Delete its row", red: true, run: () => tableDo(i, "row", r, -1) },
+    { k: "−", l: "Delete its column", red: true, run: () => tableDo(i, "col", c, -1) },
+    { sep: true },
+  ];
+}
+function colourMenu(i: number, now: string, pick: (c: string) => void) {
+  const rect = docOf()?.querySelector(`.blk[data-i="${i}"]`)?.getBoundingClientRect();
+  nbOpen("menu", rect, { items: [...(now ? [{ k: "×", l: "No colour", run: () => pick("") }] : []), ...COLORS.map((c) => ({ k: <i className="nb-dot" data-c={c} />, l: c[0].toUpperCase() + c.slice(1), run: () => pick(c) }))] });
+}
+// Where a paragraph's or a heading's words are set.
+function sideMenu(i: number): PopItem[] {
+  const b = NE.blocks[i];
+  return [
+    ...(["", "center", "right"] as const)
+      .filter((x) => x !== (b.at || ""))
+      .map((x) => ({
+        k: x === "" ? "⇤" : x === "right" ? "⇥" : "↔",
+        l: x === "center" ? "In the middle" : x === "right" ? "On the right" : "On the left",
+        run: () => {
+          noteSyncAll();
+          if (x) b.at = x;
+          else delete b.at;
+          noteReshape({ i, off: "end" });
+        },
+      })),
+    { sep: true },
+  ];
+}
+function picMenu(i: number): PopItem[] {
+  const b = NE.blocks[i];
+  const set = (f: () => void) => () => {
+    noteSyncAll();
+    f();
+    noteReshape();
+  };
+  return [
+    ...(["", "center", "right"] as const).filter((x) => x !== (b.at || "")).map((x) => ({ k: x === "" ? "⇤" : x === "right" ? "⇥" : "↔", l: x === "center" ? "In the middle" : x === "right" ? "On the right" : "On the left", run: set(() => (x ? (b.at = x) : delete b.at)) })),
+    ...(b.width ? [{ k: "↔", l: "Its own width", run: set(() => delete b.width) }] : []),
+    { sep: true },
+  ];
+}
+// A chip's menu: a choice's other choices, or a date's own picker.
+function chipMenu(el: HTMLElement) {
+  const was = el.dataset.x;
+  const host = el.closest<HTMLElement>(".bt, .tc");
+  const put = (x: string, words: string, c = "") => {
+    el.dataset.x = x;
+    el.textContent = words;
+    if (c) el.dataset.c = c;
+    else delete el.dataset.c;
+    if (host.matches(".tc")) cellSync(host);
+    else noteSync(Number(host.closest<HTMLElement>(".blk").dataset.i), host);
+    noteDirty();
+  };
+  const choice = /^\[\[([^:]+):\s*(.+)\]\]$/.exec(was);
+  if (choice) {
+    const name = choice[1].trim();
+    // Its choices, and any other value the doc already has under that name.
+    const listed = tones[name] || [];
+    const used = [...new Set($$(".dchip--choice", docOf()).map((x) => /^\[\[([^:]+):\s*(.+)\]\]$/.exec(x.dataset.x)).filter((m) => m?.[1].trim() === name).map((m) => m[2].trim()))].filter((v) => !listed.some((c) => c.text === v));
+    return nbOpen("menu", el.getBoundingClientRect(), { items: [...listed, ...used.map((text) => ({ text, color: "" }))].map((c) => ({ k: c.text === choice[2].trim() ? <Icon name="check" /> : <i className="nb-dot" data-c={c.color || undefined} />, l: c.text, run: () => put(`[[${name}: ${c.text}]]`, c.text, c.color) })) });
+  }
+  const input = document.createElement("input");
+  Object.assign(input, { type: "date", value: was.slice(2, -2) });
+  input.className = "nb-dateinput";
+  const box = el.getBoundingClientRect();
+  Object.assign(input.style, { left: `${box.left}px`, top: `${box.bottom}px` });
+  document.body.append(input);
+  const gone = () => input.remove();
+  input.addEventListener("change", () => {
+    if (input.value) put(`[[${input.value}]]`, dateWords(input.value));
+    gone();
+  });
+  input.addEventListener("blur", gone);
+  input.focus();
+  try {
+    input.showPicker();
+  } catch {}
+}
+// A formula in a line, changed in a box under it, drawn as you type. Emptied, it goes.
+function texMenu(el: HTMLElement) {
+  const host = el.closest<HTMLElement>(".bt, .tc")!;
+  const input = document.createElement("input");
+  Object.assign(input, { value: el.dataset.tex, className: "nb-texinput", spellcheck: false, ariaLabel: "The formula, as TeX" });
+  const box = el.getBoundingClientRect();
+  Object.assign(input.style, { left: `${Math.max(8, Math.min(box.left, innerWidth - 288))}px`, top: `${box.bottom + 6}px` });
+  document.body.append(input);
+  el.classList.add("is-on");
+  const put = () => {
+    const tex = input.value.trim();
+    el.dataset.tex = tex;
+    el.dataset.x = `$${tex}$`;
+    el.textContent = tex || " ";
+    if (tex) drawTex(el);
+  };
+  let done = false;
+  const gone = () => {
+    if (done) return;
+    done = true;
+    input.remove();
+    el.classList.remove("is-on");
+    if (!input.value.trim()) el.remove();
+    if (host.matches(".tc")) cellSync(host);
+    else noteSync(Number(host.closest<HTMLElement>(".blk")!.dataset.i), host);
+    noteDirty();
+    requestAnimationFrame(noteLayout);
+  };
+  input.addEventListener("input", put);
+  input.addEventListener("blur", gone);
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    gone();
+  });
+  input.focus();
+  input.select();
+}
+// $x^2$ typed whole is a formula: its chip takes the words' place, with a space after it at the end of a line, for the
+// cursor to go on from.
+function texTyped(el: HTMLElement): boolean {
+  const sel = getSelection();
+  const node = sel?.anchorNode;
+  if (!sel?.isCollapsed || !(node instanceof Text)) return false;
+  const off = sel.anchorOffset;
+  const m = /(^|[^\\$\w])\$(?![\s$])([^$\n]{1,600}?)(?<![\s\\])\$$/.exec(node.data.slice(0, off));
+  if (!m) return false;
+  const chip = document.createElement("span");
+  Object.assign(chip, { className: "tex", contentEditable: "false", textContent: m[2] });
+  Object.assign(chip.dataset, { x: `$${m[2]}$`, tex: m[2] });
+  const rest = node.splitText(off);
+  node.splitText(m.index + m[1].length).remove();
+  node.after(chip);
+  if (!rest.data) rest.data = "\u00a0";
+  if (!rest.isConnected) chip.after(rest);
+  sel.collapse(rest, rest.data === "\u00a0" ? 1 : 0);
+  drawTex(chip);
+  return el.contains(chip);
+}
+
+// A picture's width, dragged from its corner.
+function picResize(e: MouseEvent, handle: HTMLElement) {
+  e.preventDefault();
+  const i = Number(handle.dataset.nbSize);
+  const fig = handle.closest<HTMLElement>(".nb-img");
+  const b = NE.blocks[i];
+  const from = { x: e.clientX, w: fig.offsetWidth };
+  const most = fig.parentElement.clientWidth;
+  // One in the middle grows on both sides, so its corner keeps to the pointer.
+  const k = b.at === "center" ? 2 : b.at === "right" ? -1 : 1;
+  const move = (m: MouseEvent) => (fig.style.width = `${Math.round(Math.min(most, Math.max(80, from.w + (m.clientX - from.x) * k)))}px`);
+  const up = () => {
+    document.removeEventListener("mousemove", move);
+    document.removeEventListener("mouseup", up);
+    const w = fig.offsetWidth;
+    if (w >= most - 2) delete b.width;
+    else b.width = w;
+    noteDirty();
+    requestAnimationFrame(noteLayout);
+  };
+  document.addEventListener("mousemove", move);
+  document.addEventListener("mouseup", up);
+}
 function noteBlockMenu(i: number, rect: DOMRect) {
   const b = NE.blocks[i];
   const items: PopItem[] = [
-    ...(textBlock(b) && b.t !== "code"
+    ...(b.t === "table" ? tableMenu(i) : b.t === "img" ? picMenu(i) : setBlock(b) ? sideMenu(i) : []),
+    ...(textBlock(b) && !plainBlock(b)
       ? [
           {
             k: <Icon name="comment" />,
@@ -1267,7 +2191,7 @@ function noteBlockMenu(i: number, rect: DOMRect) {
         noteReshape({ i: i + 1, off: "end" });
       },
     },
-    ...(textBlock(b) ? [{ sep: true }, ...NB_KINDS.filter(([t]) => !["hr", "sub", b.t].includes(t)).map(([t, l, g]) => ({ k: g, l: `Turn into ${l.toLowerCase()}`, run: () => noteTurn(i, t) }))] : []),
+    ...(textBlock(b) ? [{ sep: true }, ...NB_KINDS.filter(([t]) => ![...PUT_IN, b.t].includes(t)).map(([t, l, g]) => ({ k: g, l: `Turn into ${l.toLowerCase()}`, run: () => noteTurn(i, t) }))] : []),
     { sep: true },
     {
       k: <Icon name="x" />,
@@ -1295,10 +2219,9 @@ export function noteEmojiPick(rect: DOMRect) {
 // The Markdown button: the note as its markdown, or back to its blocks (with what was changed there).
 export function noteMdToggle() {
   const { md, note } = getNote();
-  if (md && NE.mdDirty) {
-    const src = docOf()?.querySelector<HTMLTextAreaElement>("[data-note-src]");
-    NE.blocks = parseBlocks(overlay(cleanMd(src?.value), openSugg(note)).md);
-    noteDirty();
+  if (md && NE.mdText !== null) {
+    NE.blocks = parseBlocks(overlay(NE.mdText, openSugg(note)).md);
+    NE.mdText = null;
   } else if (!md) noteSyncAll();
   setNote({ md: !md });
   noteDocDraw();
@@ -1310,6 +2233,37 @@ export function noteTitleTyped(el: HTMLElement) {
 
 /* ---------- what the note's page does ---------- */
 
+// The menu's (Pop.tsx), wherever there's a comment's box, a doc's or a page's: a click anywhere closes one that's open
+// (before what it was on opens another); ↑ ↓ through it, Enter or Tab to pick, Esc to close, before what's typed in gets
+// them; and a press on it doesn't take the focus.
+export function menuListen(): () => void {
+  const press = (e: MouseEvent) => void (elOf(e.target)?.closest(".nb-pop button") && e.preventDefault());
+  const click = (e: MouseEvent) => void (elOf(e.target)?.closest(".nb-pop") || nbClose());
+  const key = (e: KeyboardEvent) => {
+    const NP = getNote().pop;
+    if (!NP || e.isComposing) return;
+    const n = NP.items.length;
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && n) {
+      let i = NP.sel;
+      do i = (i + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+      while (NP.items[i]?.sep);
+      nbMove(i);
+    } else if ((e.key === "Enter" || e.key === "Tab") && n) nbPick(NP.sel);
+    else if (e.key === "Escape") nbClose();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  document.addEventListener("mousedown", press);
+  document.addEventListener("click", click, true);
+  document.addEventListener("keydown", key, true);
+  return () => {
+    document.removeEventListener("mousedown", press);
+    document.removeEventListener("click", click, true);
+    document.removeEventListener("keydown", key, true);
+    nbClose();
+  };
+}
 // The page's own listeners, for as long as it's open (NoteDoc puts them on, and takes them off as it goes): clicks,
 // keys, typing, pasting and dragging in its words, the selection, and leaving the page.
 export function noteListen(): () => void {
@@ -1322,10 +2276,13 @@ export function noteListen(): () => void {
     const el = elOf(t);
     return !!el && !!docOf()?.contains(el);
   };
+  const menu = menuListen();
   add(document, "mousedown", (e: MouseEvent) => {
     // The toolbar and the menus act on the selection and the cursor, so they don't take the focus.
-    if (elOf(e.target)?.closest(".nb-tb button, .nb-pop button, .nb-ask button")) e.preventDefault();
-    else noteDragStart(e);
+    const size = elOf(e.target)?.closest<HTMLElement>("[data-nb-size]");
+    if (elOf(e.target)?.closest(".nb-tb button, .nb-pop button, .nb-ask button, .nb-met button, .tb-add")) e.preventDefault();
+    else if (size && inDoc(size)) picResize(e, size);
+    else if (!elOf(e.target)?.closest(".nb-table, .nb-img, .nb-toc, .nb-file, .nb-drawn, .tex")) noteDragStart(e);
   });
   add(document, "mousemove", (e: MouseEvent) => {
     if (!NE.drag) return;
@@ -1345,17 +2302,10 @@ export function noteListen(): () => void {
   });
   add(document, "compositionstart", (e: CompositionEvent) => {
     if (NE.cross && inDoc(e.target)) noteCrossCut();
+    NE.typing = inDoc(e.target);
   });
-  // A click anywhere closes a menu that's open (before what it was on opens another), and a click away from the
-  // comments, on nothing that does something, closes the one that's open.
-  add(
-    document,
-    "click",
-    (e: MouseEvent) => {
-      if (!elOf(e.target)?.closest(".nb-pop")) nbClose();
-    },
-    true,
-  );
+  add(document, "compositionend", () => void (NE.typing = false));
+  // A click away from the comments, on nothing that does something, closes the one that's open.
   add(document, "click", (e: MouseEvent) => {
     const t = elOf(e.target);
     if (!t || t.closest(".note-rail, .nb-tb, .nb-pop, button, a, .mchip, input, [role=button], .cm")) return;
@@ -1367,7 +2317,51 @@ export function noteListen(): () => void {
     const t = elOf(e.target);
     if (!t || !inDoc(t)) return;
     const n = noteNow();
-    if (noteRo(n) && t.closest("[data-nb-emoji], [data-nb-tick], [data-nb-add], [data-nb-grip]")) return;
+    // Folding a toggle and going to a heading change nothing, so anyone reading may.
+    const fold = t.closest<HTMLElement>("[data-nb-fold]");
+    if (fold) {
+      noteSyncAll();
+      const b = NE.blocks[Number(fold.dataset.nbFold)];
+      if (!openToggles.delete(toggleKey(b))) openToggles.add(toggleKey(b));
+      return noteDocDraw();
+    }
+    const head = t.closest<HTMLElement>("[data-toc]");
+    if (head) return void docOf()?.querySelector(`.blk[data-i="${head.dataset.toc}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+    const num = t.closest<HTMLElement>(".fnr");
+    if (num) {
+      const k = NE.blocks.findIndex((b) => b.t === "fn" && `[^${b.label}]` === num.dataset.x);
+      return void docOf()?.querySelector(`.blk[data-i="${k}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+    if (noteRo(n) && t.closest("[data-nb-emoji], [data-nb-tick], [data-nb-add], [data-nb-grip], .dchip")) return;
+    const chip = t.closest<HTMLElement>(".dchip");
+    if (chip) return chipMenu(chip);
+    const tex = t.closest<HTMLElement>(".tex");
+    if (tex) return noteRo(n) ? undefined : texMenu(tex);
+    const drawn = t.closest<HTMLElement>("[data-nb-drawn]");
+    if (drawn && !t.closest("button, a")) return drawnOpen(Number(drawn.dataset.nbDrawn));
+    const q = t.closest<HTMLElement>("[data-nb-q]");
+    if (q) {
+      noteSyncAll();
+      return noteAskAbout(Number(q.dataset.nbQ), unlay(NE.blocks[Number(q.dataset.nbQ)].md).trim());
+    }
+    // A to-do in a cell is ticked at its box, which is drawn before its words.
+    const todo = t.closest<HTMLElement>(".cl--todo");
+    if (todo && !noteRo(n) && e.clientX < todo.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(todo).paddingLeft)) {
+      const on = !todo.classList.contains("is-done");
+      todo.classList.toggle("is-done", on);
+      Object.assign(todo.dataset, { l: todo.dataset.l!.replace(/\[[ x]\]/, on ? "[x]" : "[ ]"), n: on ? "✓" : "" });
+      cellSync(todo.closest<HTMLElement>(".tc")!);
+      return noteDirty();
+    }
+    const file = t.closest<HTMLAnchorElement>("a[data-h]");
+    if (file) {
+      e.preventDefault();
+      return void window.open(`${file.href}?download=1`, "_self");
+    }
+    const row = t.closest<HTMLElement>("[data-tb-row]");
+    if (row) return tableDo(Number(row.dataset.tbRow), "row", NE.blocks[Number(row.dataset.tbRow)].rows.length, 1);
+    const col = t.closest<HTMLElement>("[data-tb-col]");
+    if (col) return tableDo(Number(col.dataset.tbCol), "col", NE.blocks[Number(col.dataset.tbCol)].rows[0].length, 1);
     const coem = t.closest<HTMLElement>("[data-nb-emoji]");
     if (coem) {
       const i = Number(coem.dataset.nbEmoji);
@@ -1393,6 +2387,13 @@ export function noteListen(): () => void {
     }
     const grip = t.closest<HTMLElement>("[data-nb-grip]");
     if (grip) return noteBlockMenu(Number(grip.dataset.nbGrip), grip.getBoundingClientRect());
+    const left = t.closest<HTMLElement>("[data-nb-left]");
+    if (left) {
+      setNote({ versions: left.dataset.nbLeft });
+      return void document.querySelector(".nh-tools")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+    const met = t.closest<HTMLElement>("[data-nb-met]");
+    if (met) return void noteMetOk(Number(met.dataset.nbMet), met);
     const ask = t.closest("[data-nb-ask], [data-nb-ask-off]");
     if (ask) {
       const i = Number(ask.closest<HTMLElement>(".blk").dataset.i);
@@ -1419,52 +2420,61 @@ export function noteListen(): () => void {
       noteCrossSync();
       return noteDirty();
     }
+    const tc = t.closest<HTMLElement>(".tc");
+    if (tc) {
+      NE.undo = null;
+      if (e.inputType === "insertText" && e.data?.endsWith("$")) texTyped(tc);
+      cellSync(tc);
+      noteTyped(tc, e, null);
+      noteDirty();
+      return void requestAnimationFrame(noteLayout);
+    }
+    const cap = t.closest<HTMLElement>("[data-ncap]");
+    if (cap) {
+      NE.blocks[Number(cap.dataset.ncap)].alt = cap.textContent.replace(/\s+/g, " ").trim();
+      return noteDirty();
+    }
     const bt = t.closest<HTMLElement>(".bt");
     if (bt) {
       NE.undo = null;
       const i = Number(bt.closest<HTMLElement>(".blk").dataset.i);
       if (e.inputType === "insertText" && [" ", "`", "-"].includes(e.data) && noteShortcut(i, bt)) return;
+      if (e.inputType === "insertText" && e.data?.endsWith("$") && !plainBlock(NE.blocks[i])) texTyped(bt);
       noteSync(i, bt);
+      const drawn = bt.closest<HTMLElement>(".blk--drawn")?.querySelector<HTMLElement>("[data-nb-drawn]");
+      if (drawn) {
+        clearTimeout(drawSoon);
+        drawSoon = setTimeout(() => drawn.isConnected && drawBlock(drawn), 300);
+      }
       if (NE.blocks[i]?.ask && !bt.querySelector(".mchip[data-m]")) noteAskOff(i);
       noteTyped(bt, e, i);
       noteDirty();
-      setTimeout(() => NE.stale && !noteTyping() && loadNote(), 1700);
       return void requestAnimationFrame(noteLayout);
     }
-    if (t.matches("[data-note-src]")) return void (NE.mdDirty = true);
+    if (t.matches("[data-note-src]")) {
+      NE.mdText = cleanMd((t as HTMLTextAreaElement).value);
+      return noteDirty();
+    }
     const lang = t.closest<HTMLInputElement>("[data-nb-lang]");
     if (lang) {
       NE.blocks[Number(lang.dataset.nbLang)].lang = lang.value.trim().slice(0, 20);
       return noteDirty();
     }
   });
-  // ↑ ↓ through a menu that's open, Enter or Tab to pick, Esc to close, before what's typed in gets them.
-  add(
-    document,
-    "keydown",
-    (e: KeyboardEvent) => {
-      const NP = getNote().pop;
-      if (!NP || e.isComposing) return;
-      const n = NP.items.length;
-      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && n) {
-        let i = NP.sel;
-        do i = (i + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
-        while (NP.items[i]?.sep);
-        nbMove(i);
-      } else if ((e.key === "Enter" || e.key === "Tab") && n) nbPick(NP.sel);
-      else if (e.key === "Escape") nbClose();
-      else return;
-      e.preventDefault();
-      e.stopPropagation();
-    },
-    true,
-  );
   add(document, "keydown", (e: KeyboardEvent) => {
     const t = elOf(e.target);
     if (!t) return;
+    const tc = inDoc(t) ? t.closest<HTMLElement>(".tc") : null;
+    if (tc) return cellKey(e, tc);
+    if (inDoc(t) && t.closest("[data-ncap]") && e.key === "Enter") return e.preventDefault();
     const bt = inDoc(t) ? t.closest<HTMLElement>(".bt") : null;
     if (bt) return noteKeyBlock(e, bt);
     if (NE.cross && t === docOf()) return noteKeyCross(e);
+    // Someone who can't write in it comments on what they selected with the same keys.
+    if (getNote().tb && noteRo(noteNow()) && (e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "m") {
+      e.preventDefault();
+      noteCommentSel();
+    }
   });
   add(document, "paste", (e: ClipboardEvent) => {
     if (NE.cross && (inDoc(e.target) || e.target === docOf())) {
@@ -1474,8 +2484,42 @@ export function noteListen(): () => void {
       NE.undo = undo;
       return;
     }
+    const pics = inDoc(e.target) && !clipText(e.clipboardData) ? picsIn(e.clipboardData) : [];
+    const at = inDoc(e.target) ? elOf(e.target).closest<HTMLElement>(".blk") : null;
+    if (pics.length && at) {
+      e.preventDefault();
+      return void noteFiles(pics, Number(at.dataset.i));
+    }
+    const tc = inDoc(e.target) ? elOf(e.target).closest<HTMLElement>(".tc") : null;
+    if (tc) return cellPaste(e, tc);
     const bt = inDoc(e.target) ? elOf(e.target).closest<HTMLElement>(".bt") : null;
     if (bt) notePaste(e, bt);
+  });
+  add(document, "focusout", (e: FocusEvent) => {
+    const t = inDoc(e.target) ? elOf(e.target) : null;
+    const tc = t?.closest<HTMLElement>(".tc");
+    if (tc && !tc.contains(e.relatedTarget as Node)) setTimeout(() => tc.isConnected && document.activeElement !== tc && cellDraw(tc));
+    // A formula or a diagram whose source is left is only what it draws again.
+    const blk = t?.closest<HTMLElement>(".blk--drawn.is-editing");
+    if (!blk || blk.contains(e.relatedTarget as Node)) return;
+    if (unlay(NE.blocks[Number(blk.dataset.i)]?.md).trim()) blk.classList.remove("is-editing");
+    requestAnimationFrame(noteLayout);
+  });
+  add(document, "focusin", (e: FocusEvent) => {
+    const drawn = inDoc(e.target) ? elOf(e.target)!.closest<HTMLElement>("[data-nb-drawn]") : null;
+    if (drawn && e.target === drawn && drawn.matches(":focus-visible")) return drawnOpen(Number(drawn.dataset.nbDrawn));
+    const tc = inDoc(e.target) ? elOf(e.target).closest<HTMLElement>(".tc") : null;
+    if (tc) cell = cellOf(tc);
+  });
+  // Files dropped on the doc go in where they're dropped.
+  add(document, "dragover", (e: DragEvent) => {
+    if (inDoc(e.target) && !noteRo(noteNow()) && [...(e.dataTransfer?.items || [])].some((x) => x.kind === "file")) e.preventDefault();
+  });
+  add(document, "drop", (e: DragEvent) => {
+    const pics = inDoc(e.target) && !noteRo(noteNow()) ? filesIn(e.dataTransfer) : [];
+    if (!pics.length) return;
+    e.preventDefault();
+    void noteFiles(pics, Number(elOf(e.target).closest<HTMLElement>(".blk")?.dataset.i ?? NE.blocks.length - 1));
   });
   let tbFrame = 0;
   add(document, "selectionchange", () => {
@@ -1530,8 +2574,13 @@ export function noteListen(): () => void {
   });
   add(window, "pagehide", () => NE.dirty && noteSave({ leaving: true }));
   return () => {
+    menu();
     for (const [t, type, fn, capture] of on) t.removeEventListener(type, fn, capture);
     cancelAnimationFrame(tbFrame);
     rawsOff();
+    for (const [el, root] of drawnRoots) {
+      drawnRoots.delete(el);
+      setTimeout(() => root.unmount());
+    }
   };
 }

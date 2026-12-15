@@ -4,6 +4,7 @@
 import { useEffect, useRef } from "react";
 import { BAR_SHEET, useMedia } from "../../lib/chrome.ts";
 import { usePref } from "../../lib/hooks.ts";
+import { artifactsHref } from "../../lib/artifacts.ts";
 import { useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { BarDock, barLinks, flashWidgets, PageBar, useBarShown } from "../../components/pages/bar.tsx";
@@ -24,9 +25,9 @@ export function PageView() {
   const shown = useBarShown(p);
   const sheet = useMedia(BAR_SHEET);
   const [folded] = usePref("barFolded", "0");
-  // The open page changed (a new version, a contributor, a routine, a thread started from it): look again.
+  // The open page changed (a new version, who's on it and what each may do, a routine, a thread started from it): look again.
   const changed = JSON.stringify([
-    p ? [p.version, p.contributors?.length, (p.routines || []).map((y) => [y.id, y.on, y.live_v, y.code_v, y.waiting?.v, y.last?.at, y.fails])] : null,
+    p ? [p.version, p.talk?.mark, p.contributors?.map((c) => [c.user, c.role]), (p.routines || []).map((y) => [y.id, y.on, y.live_v, y.code_v, y.waiting?.v, y.last?.at, y.fails])] : null,
     (data?.launches || []).filter((l) => l.page === r.id).map((l) => (l as { post?: string | null }).post),
   ]);
   useEffect(() => loadPage(r.id, r.tab, r.v || null), [r.id, r.tab, r.v, changed]);
@@ -59,9 +60,9 @@ export function PageView() {
   if (!p)
     return (
       <div className="shell-msg">
-        <p>{data?.pages ? "No page here, or it isn't yours to see." : "Loading…"}</p>
-        <a className="btn" href="#/pages">
-          Every page
+        <p>{data?.pages ? "Nothing here, or it isn't yours to see." : "Loading…"}</p>
+        <a className="btn" href={artifactsHref()}>
+          Every artifact
         </a>
       </div>
     );

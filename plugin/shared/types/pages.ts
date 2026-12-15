@@ -2,7 +2,11 @@
 
 import type { By, Iso, Visibility } from "./common.ts";
 import type { Picture } from "./agents.ts";
-import type { Widget } from "./widgets.ts";
+import type { NoteComment } from "./notes.ts";
+import type { PanelQuery, Widget } from "./widgets.ts";
+import type { Rule } from "../filter-rules.ts";
+import type { LiveStates } from "../live-state.ts";
+import type { Role } from "../roles.ts";
 
 export type PageColor = "purple" | "teal" | "red" | "amber" | "blue" | "pink" | "green" | "gray";
 // A page of widgets agents and people keep up to date (pages.ts), or a dashboard of panels that hold queries.
@@ -46,6 +50,10 @@ export interface Page {
   files?: ArtifactFiles;
   // An artifact copied from claude.ai (ab_artifact keep): the link it came from.
   from?: string;
+  // What's said on it (comments.ts), for the people who keep it.
+  comments?: NoteComment[];
+  // What readers set in its html widgets, by the widget's id (live-state.ts).
+  states?: LiveStates;
 }
 // An artifact's files, by their path in it ("index.html", "js/app.js"): each one's bytes are a blob, by their sha256,
 // so a version is a list of hashes rather than a copy (plugin/shared/artifacts.ts).
@@ -55,9 +63,11 @@ export interface ArtifactFile {
   type: string;
 }
 export type ArtifactFiles = Record<string, ArtifactFile>;
-// A person its owner added who changes a page (a username), with every agent of theirs. Its owner isn't listed.
+// A person its owner put on a page (a username), and what they may do with it (roles.ts; none says change it), with
+// every agent of theirs. Its owner isn't listed.
 export interface PageContributor {
   user: string;
+  role?: Role;
   at?: Iso;
   // Who added them: a username.
   by?: string | null;
@@ -78,11 +88,20 @@ export interface PageLast {
 export interface PageDash {
   vars: DashVar[];
   range: string;
+  // Queries with a name, which several of its panels may ask (a panel's query says which: `dataset`).
+  datasets?: Record<string, DashQuery>;
+}
+export interface DashQuery {
+  title: string;
+  description?: string;
+  query: PanelQuery;
 }
 export interface DashVar {
   id: string;
   label: string;
+  // What it's picked from; none when it's typed instead, as its rule lets (filter-rules.ts).
   values: string[];
+  rule?: Rule;
   default: string | string[];
   multi?: boolean;
   all?: false;

@@ -38,7 +38,7 @@ interface Item extends Ref {
   machine?: string;
 }
 
-const HEADS: Record<RefKind, string> = { agent: "Agents", machine: "Machines", workspace: "Workspaces", repo: "Repos", connector: "Connectors", note: "Notes", page: "Pages" };
+const HEADS: Record<RefKind, string> = { agent: "Agents", machine: "Machines", workspace: "Workspaces", repo: "Repos", connector: "Connectors", note: "Docs", page: "Pages" };
 // What each kind is, in the sentence: who does it (and where), or what it's about.
 const TONE: Record<RefKind, "who" | "src"> = { agent: "who", machine: "who", workspace: "who", repo: "src", connector: "src", note: "who", page: "who" };
 // How many of each the list shows, before anything's typed after the @ and after.

@@ -1,7 +1,8 @@
 // A note's menus, over the page as the old page put them (on the body): the toolbar over a selection in its words
-// (bold, italic, struck out, code, a link, Comment), and the menu that's open: / for a block's kind, a block's own
-// menu, @ for an agent, a thread or something to name, or an emoji. editor.tsx opens and fills them (the note's
-// store's `tb` and `pop`); these draw them. Ported from the old page's noteTb, noteFmt (its link box) and nbDraw.
+// (bold, italic, struck out, code, a link, Comment; only Comment and Suggest for someone who can't change it), and the
+// menu that's open: / for a block's kind, a block's own menu, @ for an agent, a thread or something to name, or an
+// emoji. editor.tsx opens and fills them (the note's store's `tb` and `pop`); these draw them. Ported from the old page's
+// noteTb, noteFmt (its link box) and nbDraw.
 import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { threadName, wsWhere } from "../../lib/agents.ts";
@@ -12,12 +13,13 @@ import { Avatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
 import { namedStyle, styleProp } from "./html.ts";
-import { nbPick, noteCommentSel, noteFmt, noteLink } from "./editor.tsx";
-import { useNote } from "./store.ts";
+import { nbPick, noteCommentSel, noteFmt, noteLink, noteSuggest, noteSuggestSel, noteSuggestable } from "./editor.tsx";
+import { noteRo, useNote } from "./store.ts";
 import type { PopItem } from "./store.ts";
 
 export function NoteToolbar() {
   const tb = useNote((s) => s.tb);
+  const ro = useNote((s) => noteRo(s.note));
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -47,6 +49,49 @@ export function NoteToolbar() {
       </div>,
       document.body,
     );
+  // Other words for what's selected, from someone who can only comment: Enter suggests them, Esc leaves it.
+  if (tb.suggest)
+    return createPortal(
+      <div className="nb-tb" role="toolbar" ref={ref}>
+        <input
+          type="text"
+          defaultValue={tb.suggest}
+          aria-label="What it should say instead"
+          autoFocus
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" || e.key === "Enter") e.preventDefault();
+            if (e.key === "Escape") void noteSuggest(null);
+            if (e.key === "Enter") void noteSuggest(e.currentTarget.value);
+          }}
+          onBlur={() => setTimeout(() => useNote.getState().tb?.suggest && void noteSuggest(null), 150)}
+        />
+        <button type="button" onClick={(e) => void noteSuggest(e.currentTarget.parentElement!.querySelector("input")!.value)}>
+          Suggest
+        </button>
+        <button type="button" aria-label="Cancel" title="Cancel" onClick={() => void noteSuggest(null)}>
+          <Icon name="x" />
+        </button>
+      </div>,
+      document.body,
+    );
+  const comment = (
+    <button type="button" title="Comment on it (⌘⇧M)" onClick={noteCommentSel}>
+      <Icon name="comment" />
+      Comment
+    </button>
+  );
+  if (ro)
+    return createPortal(
+      <div className="nb-tb" role="toolbar" ref={ref}>
+        {comment}
+        <button type="button" disabled={!noteSuggestable()} title={noteSuggestable() ? "Suggest other words for it" : "To suggest other words, select some on one line that the doc has only once"} onClick={noteSuggestSel}>
+          <Icon name="pencil" />
+          Suggest
+        </button>
+      </div>,
+      document.body,
+    );
   return createPortal(
     <div className="nb-tb" role="toolbar" ref={ref}>
       <button type="button" className="f-b" title="Bold (⌘B)" onClick={() => noteFmt("bold")}>
@@ -55,9 +100,22 @@ export function NoteToolbar() {
       <button type="button" className="f-i" title="Italic (⌘I)" onClick={() => noteFmt("italic")}>
         i
       </button>
+      <button type="button" className="f-u" title="Underline (⌘U)" onClick={() => noteFmt("underline")}>
+        U
+      </button>
       <button type="button" className="f-s" title="Strike" onClick={() => noteFmt("strikeThrough")}>
         S
       </button>
+      <button type="button" className="f-h" title="Highlight" onClick={() => noteFmt("mark")}>
+        <mark>H</mark>
+      </button>
+      <span className="f-cs" role="group" aria-label="Colour">
+        {["red", "orange", "green", "blue", "purple"].map((c) => (
+          <button key={c} type="button" className="f-dot" title={`${c[0].toUpperCase()}${c.slice(1)}`} aria-label={c} onClick={() => noteFmt(`span:${c}`)}>
+            <i className="nb-dot" data-c={c} />
+          </button>
+        ))}
+      </span>
       {tb.cross ? null : (
         <>
           <button type="button" className="f-c" title="Code" onClick={() => noteFmt("code")}>
@@ -69,10 +127,7 @@ export function NoteToolbar() {
         </>
       )}
       <span className="sep"></span>
-      <button type="button" title="Comment on it (⌘⇧M)" onClick={noteCommentSel}>
-        <Icon name="comment" />
-        Comment
-      </button>
+      {comment}
     </div>,
     document.body,
   );
@@ -96,7 +151,7 @@ function NamedRow({ x, q }: { x: PopItem; q: string }) {
         <span className="mp-t">
           {name(note.title)}
           <small>
-            Note{note.mine === false ? ` · @${note.owner_name}'s` : ""}
+            Doc{note.mine === false ? ` · @${note.owner_name}'s` : ""}
             {note.start ? ` · ${note.start}` : ""}
           </small>
         </span>
@@ -225,7 +280,7 @@ export function NotePop() {
     );
   };
   const head = kind === "slash" ? <div className="mp-h">{q ? `Blocks matching “${q}”` : "Blocks"}</div> : kind === "at" ? <div className="mp-h">{q ? `Matching “${q}”` : "Ask an agent or a thread, or name a note, a page or a workspace"}</div> : null;
-  const empty = kind === "at" ? "No agent, thread, note, page or workspace of yours matches. Claude Code and Codex agents can work on notes." : "Nothing matches.";
+  const empty = kind === "at" ? "No agent, thread, doc, page or workspace of yours matches. Claude Code and Codex agents can work on docs." : "Nothing matches.";
   const cls = ["nb-pop", kind === "emoji" ? "is-emoji" : "", kind === "at" ? "is-at" : ""].filter(Boolean).join(" ");
   return createPortal(
     <div className={cls} role="listbox" ref={ref}>

@@ -1,0 +1,194 @@
+// Canvases (design/unified-artifacts.md): an app whose files lay out screens, side by side, to pan, zoom and open one
+// at a time. Its canvas.json says where each screen is; each screen is an HTML file of its own, framed by the viewer
+// (canvas-viewer.ts), which is its index.html. What makes an artifact a canvas is that canvas.json.
+//
+// canvas.json is the shape Claude's Design canvases have, so one from there needs no change: { title, boards: { "home.html":
+// { x, y, w, h, title, page?, expand?, radius? } }, order: ["home.html"], notes: { id: { x, y, text, kind?, w?, … } },
+// pages: [{ id, name }], launch: { view: "canvas" | "focused", file } }. Claude's .zip of one says the same as lists
+// (artboards, annotations), which is read too.
+//
+// This runs on the page as well (a .zip uploaded by hand), so it's plain bytes and text: no Node here.
+
+import { artifactPath } from "./artifacts.ts";
+
+export const CANVAS_JSON = "canvas.json";
+type Files = Record<string, Uint8Array>;
+
+export interface Board {
+  file: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  title?: string;
+  page?: string;
+}
+
+// What a screen with no title is called: its file's name ("Check out" for screens/check-out.dc.html).
+export const screenName = (file: string): string => {
+  const s = (file.split("/").pop() || file).replace(/(\.dc)?\.html?$/i, "").replace(/[-_]+/g, " ").trim() || file;
+  return s[0].toUpperCase() + s.slice(1);
+};
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const num = (v: unknown, or: number) => (typeof v === "number" && Number.isFinite(v) ? v : or);
+
+// Its screens, in order, from either shape; ones with no place are set in a row. Null when it isn't a canvas.json.
+export function boardsOf(canvas: unknown): Board[] | null {
+  if (!isObj(canvas)) return null;
+  const said: [string, Record<string, unknown>][] = Array.isArray(canvas.artboards)
+    ? canvas.artboards.filter(isObj).map((b) => [String(b.file || ""), b])
+    : isObj(canvas.boards)
+      ? [...new Set([...(Array.isArray(canvas.order) ? canvas.order.map(String) : []), ...Object.keys(canvas.boards)])].filter((f) => isObj((canvas.boards as Record<string, unknown>)[f])).map((f) => [f, (canvas.boards as Record<string, Record<string, unknown>>)[f]])
+      : [];
+  if (!Array.isArray(canvas.artboards) && !isObj(canvas.boards)) return null;
+  let x = 0;
+  return said
+    .filter(([f]) => f)
+    .map(([file, b]) => {
+      const w = num(b.w, 1280);
+      const board = { file, x: num(b.x, x), y: num(b.y, 0), w, h: num(b.h, 800), ...(b.title ? { title: String(b.title) } : {}), ...(b.page ? { page: String(b.page) } : {}) };
+      x = Math.max(x, board.x + w + 80);
+      return board;
+    });
+}
+
+// What's wrong with a canvas's files, or null: its canvas.json has to say screens that are there.
+export function canvasProblem(text: string, paths: string[]): string | null {
+  let canvas: unknown;
+  try {
+    canvas = JSON.parse(text);
+  } catch (e) {
+    return `${CANVAS_JSON} isn't JSON: ${(e as Error).message}`;
+  }
+  const boards = boardsOf(canvas);
+  if (!boards) return `${CANVAS_JSON} needs boards: { "home.html": { "x": 0, "y": 0, "w": 1280, "h": 800, "title": "Home" } }, each a screen's file and where it sits.`;
+  if (!boards.length) return `${CANVAS_JSON} has no boards yet: name each screen's file in it.`;
+  const have = new Set(paths);
+  const gone = boards.map((b) => b.file).filter((f) => !have.has(f));
+  return gone.length ? `${CANVAS_JSON} names ${gone.slice(0, 6).join(", ")}${gone.length > 6 ? `, and ${gone.length - 6} more` : ""}, which ${gone.length === 1 ? "isn't" : "aren't"} in its files.` : null;
+}
+export const canvasTitle = (text: string): string => {
+  try {
+    return String(JSON.parse(text)?.title || "").trim().slice(0, 120);
+  } catch {
+    return "";
+  }
+};
+
+/* ---------- one brought in: from Claude's .zip, or a folder its files were read into ---------- */
+
+const RUNTIME = "artifact-type/dc-runtime.js";
+const isText = (p: string) => /\.(html?|css|m?js|json|svg|md|txt)$/i.test(p);
+// claude.ai's uploads: /_blob/<id> in a page, wherever its files may name one.
+const BLOB = /\/?_blob\/([A-Za-z0-9]{16,64})/g;
+
+// What a file with no extension is, by how it starts: it's served as what its extension says.
+// What a file is, by its first bytes: its extension, or "".
+export function extOf(b: Uint8Array): string {
+  const head = [...b.subarray(0, 12)].map((c) => String.fromCharCode(c)).join("");
+  if (head.startsWith("\x89PNG")) return "png";
+  if (head.startsWith("\xff\xd8\xff")) return "jpg";
+  if (head.startsWith("GIF8")) return "gif";
+  if (head.startsWith("RIFF") && head.slice(8, 12) === "WEBP") return "webp";
+  if (head.startsWith("wOF2")) return "woff2";
+  if (head.startsWith("wOFF")) return "woff";
+  if (head.startsWith("%PDF")) return "pdf";
+  if (head.slice(4, 8) === "ftyp") return "mp4";
+  return /^\s*<(\?xml|svg)/.test(head) ? "svg" : "";
+}
+
+export interface BroughtIn {
+  files: Files;
+  kind: "canvas" | "app";
+  title: string;
+  // What it names that isn't in what was given: its screens, and uploads kept on claude.ai.
+  missing: string[];
+  uploads: string[];
+}
+
+// The files of an artifact made elsewhere, as agentbook keeps one: a .zip's or a folder's, however deep they sit in
+// it. -> the files, whether it's a canvas, its title, and what it names that wasn't given; or { error }.
+// - Claude's .zip of a Design canvas: canvas.json, its screens and _runtime/ beside them. As it is.
+// - A Design canvas's own files, as Claude's tools read them: project/… and artifact-type/dc-runtime.js, which each
+//   screen loads as ./support.js. Its project folder becomes the root, with the runtime by each screen.
+// - Anything else with an index.html: as it is.
+export function bringIn(given: Files): BroughtIn | { error: string } {
+  const paths = Object.keys(given);
+  // Where it starts: the folder of its canvas.json or index.html that's nearest the top.
+  const roots = paths.filter((p) => /(^|\/)(canvas\.json|index\.html)$/i.test(p)).sort((a, b) => a.split("/").length - b.split("/").length || (/canvas\.json$/.test(a) ? -1 : 1));
+  const canvasAt = paths.filter((p) => /(^|\/)canvas\.json$/.test(p)).sort((a, b) => a.split("/").length - b.split("/").length)[0];
+  const html = paths.filter((p) => /\.html?$/i.test(p));
+  let root = canvasAt ?? roots[0];
+  // One HTML file by itself is its index.html, whatever its name.
+  const alone = !root && html.length === 1 ? html[0] : null;
+  if (!root && !alone) return { error: "It has no index.html or canvas.json: one of those is what opens." };
+  root = (alone || root).split("/").slice(0, -1).join("/");
+  const under = root ? `${root}/` : "";
+  const files: Files = {};
+  for (const p of paths) {
+    if (!p.startsWith(under)) continue;
+    const to = artifactPath(p === alone ? "index.html" : p.slice(under.length));
+    // Claude's own viewer, the same in every canvas, isn't part of one.
+    if (to && !/^(SKILL\.md|artifact-type\/)/.test(to)) files[to] = given[p];
+  }
+  const utf8 = new TextDecoder();
+  const bytes = new TextEncoder();
+  let canvas: unknown = null;
+  let missing: string[] = [];
+  if (files[CANVAS_JSON]) {
+    // Claude's page around a canvas is its viewer: ours takes its place.
+    if (canvasAt && under.endsWith("project/")) delete files["index.html"];
+    const text = utf8.decode(files[CANVAS_JSON]);
+    try {
+      canvas = JSON.parse(text);
+    } catch {
+      return { error: "Its canvas.json isn't JSON." };
+    }
+    const boards = boardsOf(canvas);
+    if (!boards?.length) return { error: "This canvas has no screens yet." };
+    missing = boards.map((b) => b.file).filter((f) => !files[f]);
+    const runtime = paths.find((p) => p === RUNTIME || p.endsWith(`/${RUNTIME}`));
+    for (const b of boards) {
+      if (!files[b.file]) continue;
+      const dir = b.file.split("/").slice(0, -1).join("/");
+      const own = dir ? `${dir}/support.js` : "support.js";
+      let page = utf8.decode(files[b.file]);
+      if (/<script\s+src=(["'])\.\/support\.js\1/i.test(page) && !files[own]) {
+        if (runtime) files[own] = given[runtime];
+        else if (!missing.includes(RUNTIME)) missing.push(RUNTIME);
+      }
+      // A link from the canvas's root (/flow/Cart.dc.html), from this screen's own folder.
+      const up = "../".repeat(dir ? dir.split("/").length : 0) || "./";
+      const linked = page.replace(/(<a\b[^>]*\shref=)(["'])\/([^"'/][^"']*\.html?(?:#[^"']*)?)\2/gi, (_, a, q, to) => `${a}${q}${up}${to}${q}`);
+      if (linked !== page) files[b.file] = bytes.encode((page = linked));
+    }
+  }
+  // Uploads: each one given (its file is named by its id, wherever it was saved) goes in _blob/, and what names it is
+  // pointed there from where it sits.
+  const saved = new Map<string, string>();
+  for (const p of paths) {
+    const m = /(?:^|\/)([A-Za-z0-9]{16,64})(?:\.[a-z0-9]{2,5})?$/.exec(p);
+    if (m) saved.set(m[1], p);
+  }
+  const uploads = new Set<string>();
+  for (const [p, b] of Object.entries(files)) {
+    if (!isText(p)) continue;
+    const text = utf8.decode(b);
+    if (!text.includes("_blob/")) continue;
+    const up = "../".repeat(p.split("/").length - 1);
+    const now = text.replace(BLOB, (was, id) => {
+      const at = saved.get(id);
+      if (!at) return uploads.add(id), was;
+      const ext = /\.([a-z0-9]{2,5})$/.exec(at)?.[1] || extOf(given[at]);
+      const to = `_blob/${id}${ext ? `.${ext}` : ""}`;
+      files[to] = given[at];
+      if (at !== `${under}${to}`) delete files[at.slice(under.length)];
+      return `${up}${to}`;
+    });
+    if (now !== text) files[p] = bytes.encode(now);
+  }
+  const index = files["index.html"] ? utf8.decode(files["index.html"]) : "";
+  const title = canvas ? String((canvas as { title?: unknown }).title || "").trim() : (/<title[^>]*>([^<]{1,200})<\/title>/i.exec(index)?.[1] || "").replace(/\s+/g, " ").trim();
+  return { files, kind: canvas ? "canvas" : "app", title, missing, uploads: [...uploads] };
+}

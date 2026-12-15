@@ -13,6 +13,6 @@ export function RoutinesMoved() {
     if (!me) return;
     if (form && !useRoutineUi.getState().form) openRoutineForm(null, form);
     location.replace(routinesHref());
-  }, [me, form?.thread, form?.page]);
+  }, [me, form?.thread, form?.page, form?.note]);
   return null;
 }

@@ -1,4 +1,5 @@
 import { post } from "../lib/api.ts";
+import { artifactsHref, artType, typeOfPage } from "../lib/artifacts.ts";
 import { groupHref, noteHref, pageHref } from "../lib/route.ts";
 import { getApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
@@ -6,20 +7,19 @@ import { Icon } from "./Icon.tsx";
 
 // What each kind is called in words, where its list is, and where one of it is.
 const KINDS = {
-  note: { list: "#/notes", where: "Notes", href: noteHref },
-  page: { list: "#/pages", where: "Pages", href: pageHref },
+  note: { list: artifactsHref("doc"), where: "Artifacts", href: noteHref },
+  page: { list: artifactsHref("page"), where: "Artifacts", href: pageHref },
   group: { list: "#/groups", where: "Groups", href: groupHref },
 } as const;
-// A dashboard's list and an artifact's are their own.
-const PAGE_LISTS: Record<string, { list: string; where: string }> = { dashboard: { list: "#/dashboards", where: "Dashboards" }, artifact: { list: "#/artifacts", where: "Artifacts" } };
 
 // Archive or Unarchive a note, page or group of yours, as one button in its head, pressed while it's archived (as a
 // thread's ArchiveIcon). Archiving takes you to its list, which has it under Archived, and the toast's Undo brings
-// it back where you were; Unarchive leaves you on it. `tip` says what archiving it does. A page's routines go and
-// come back with it, and the toast says how many did.
+// it back where you were; Unarchive leaves you on it. `tip` says what archiving it does. A page's or a doc's routines
+// go and come back with it, and the toast says how many did.
 export function ArchiveBtn({ kind, id, archived, tip, className = "icon-btn" }: { kind: keyof typeof KINDS; id: string; archived: boolean; tip: string; className?: string }) {
-  const pageKind = kind === "page" ? getApp().data?.pages?.find((p) => p.id === id)?.kind || "" : "";
-  const k = { ...KINDS[kind], ...PAGE_LISTS[pageKind] };
+  // A page goes to Artifacts at its own type (a dashboard's, an app's).
+  const type = kind === "page" ? typeOfPage(getApp().data?.pages?.find((p) => p.id === id)) : null;
+  const k = { ...KINDS[kind], ...(type ? { list: artifactsHref(artType(type).key) } : {}) };
   const url = `/api/${kind}s/${encodeURIComponent(id)}/archive`;
   const go = async () => {
     const r = await post<{ routines?: number }>(url, { archived: !archived });

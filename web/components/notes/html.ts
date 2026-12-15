@@ -70,7 +70,7 @@ function groupMentionChip(g: GroupRow, { box = false } = {}) {
   return box ? `<span ${attrs} contenteditable="false">${face}</span>` : `<a ${attrs} href="${groupHref(g)}">${face}</a>`;
 }
 export function noteMentionChip(n: NoteRow, { box = false } = {}) {
-  const attrs = `class="mchip mchip--note" data-ref="note:${esc(n.id)}" title="${esc(`The note ${n.title}`)}"`;
+  const attrs = `class="mchip mchip--note" data-ref="note:${esc(n.id)}" title="${esc(`The doc ${n.title}`)}"`;
   const face = `${faceHtml("note", n, "mchip-em")}<span class="mchip-t">${esc(n.title)}</span>`;
   return box ? `<span ${attrs} contenteditable="false">${face}</span>` : `<a ${attrs} href="${noteHref(n.id)}">${face}</a>`;
 }
@@ -116,7 +116,7 @@ export function mentionRows(q: string, open: string | null): Named[] {
     if (!words.length) rows.push({ p });
     else rows.push(...(hit(`${p.title} ${p.id}`) ? [{ p }] : []), ...ws.filter((w) => hit(`${w.title || ""} ${w.id} ${p.title}`)).map((w) => ({ p, w })));
   }
-  const notes = (d?.notes || []).filter((n) => !n.archived && n.id !== open && (!words.length || hit(`${n.title} ${n.id} note`))).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
+  const notes = (d?.notes || []).filter((n) => !n.archived && n.id !== open && (!words.length || hit(`${n.title} ${n.id} doc note`))).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
   const spaces = (d ? (workspaces() as (WorkspaceRow & { used: string })[]) : []).filter((w) => !words.length || hit(`${w.name} ${w.repo || ""} workspace`)).sort((a, b) => b.used.localeCompare(a.used));
   return [...rows.slice(0, 40), ...notes.slice(0, words.length ? 20 : 6).map((note) => ({ note })), ...spaces.slice(0, 20).map((ws) => ({ ws }))];
 }

@@ -1,5 +1,5 @@
-// The left column, and the menu below 1180px (the old page's leftNav): Feed; People, Groups, Pages, Dashboards and
-// Notes, each but People folding the ones your agents are working on; Machines, which folds your machines, each folding
+// The left column, and the menu below 1180px (the old page's leftNav): Feed; People, Groups and Artifacts, the last two
+// folding the ones your agents are working on; Machines, which folds your machines, each folding
 // its threads going; and Agents, which folds your agents, each folding its open threads.
 import { showsAsLive, showsAsNeeds } from "../lib/sub-status.ts";
 import { nestsUnder } from "../lib/subs.ts";
@@ -12,6 +12,7 @@ import { hideAgent } from "./Visibility.tsx";
 import { ago, hueVars, plural } from "../lib/format.ts";
 import { usePref } from "../lib/hooks.ts";
 import { openInbox, useUnreadCounts } from "../lib/read.ts";
+import { typeOfPage } from "../lib/artifacts.ts";
 import { agentHref, groupHref, machineHref, NO_SCOPE, noteHref, pageHref, personHref, scopeHref, setupHref, threadHref, useRoute } from "../lib/route.ts";
 import { sidebarAgents, sidebarMachines, sidebarPlaces } from "../lib/sidebar.ts";
 import type { MachineThreads, Place, PlaceKind } from "../lib/sidebar.ts";
@@ -95,28 +96,21 @@ function NavFoot({ children }: { children: ReactNode[] }) {
 export function agentsByUse(list: AgentRow[]): AgentRow[] {
   return sortAgents(list).sort((a, b) => (b.used || "").localeCompare(a.used || ""));
 }
-// A page's kind, which says whose row is lit on it: Dashboards' and Artifacts' have their own; the rest, Pages'.
-const kindOf = (data: PageData | null, id: string | undefined) => (data?.pages || []).find((p) => p.id === id)?.kind || "";
-// People, Groups, Pages, Dashboards, Artifacts and Notes, rows in the sidebar under Feed, each lit on its page and the
-// pages it lists.
+// People, Groups and Artifacts, rows in the sidebar under Feed, each lit on its page and the pages it lists.
 // People is lit on its feed and on someone else's profile; your own is yours, Machines your Machines tab and Agents your
 // Agents tab.
-// `place`: the kind of place it folds out, the ones of it your agents are working on (usePlacesNav).
-const NAV_TABS: { key: string; href: string; ico: IconName; label: string; place?: PlaceKind; on: (r: Route, me: string, data: PageData | null) => boolean }[] = [
+// `place`: what it folds out, the ones of it your agents are working on (usePlacesNav).
+const NAV_TABS: { key: string; href: string; ico: IconName; label: string; place?: PlaceRowKey; on: (r: Route, me: string) => boolean }[] = [
   { key: "people", href: "#/people", ico: "agents", label: "People", on: (r, me) => r.name === "people" || (r.name === "person" && r.id !== me) },
   { key: "groups", href: "#/groups", ico: "group", label: "Groups", place: "group", on: (r) => ["groups", "group"].includes(r.name) },
-  { key: "pages", href: "#/pages", ico: "page", label: "Pages", place: "page", on: (r, me, data) => r.name === "pages" || (r.name === "page" && !kindOf(data, r.id)) },
-  // Dashboards and Artifacts, rows of their own after Pages.
-  { key: "dashboards", href: "#/dashboards", ico: "gauge", label: "Dashboards", place: "dashboard", on: (r, me, data) => r.name === "dashboards" || (r.name === "page" && kindOf(data, r.id) === "dashboard") },
-  { key: "artifacts", href: "#/artifacts", ico: "code", label: "Artifacts", place: "artifact", on: (r, me, data) => r.name === "artifacts" || (r.name === "page" && kindOf(data, r.id) === "artifact") },
-  { key: "notes", href: "#/notes", ico: "note", label: "Notes", place: "note", on: (r) => ["notes", "note"].includes(r.name) },
+  // Docs, pages, dashboards and apps, in one list.
+  { key: "artifacts", href: "#/artifacts", ico: "page", label: "Artifacts", place: "artifact", on: (r) => ["artifacts", "page", "note"].includes(r.name) },
 ];
 
 // The sidebar: Feed; Machines, which folds your machines, each folding its threads going; and Agents, which folds your
 // agents, each folding its open threads, idle ones too (up to 5, with a link to the rest). Routines and Workspaces are
-// tabs on your profile; Tasks and WIP, cards on top of the feed's right column; People, Groups, Pages, Dashboards,
-// Artifacts and Notes, rows between Feed and Machines (NAV_TABS), the last five folding the ones your agents are working
-// on (usePlacesNav). Machines has a "!" while this page's machine isn't syncing your others (the relay doesn't answer
+// tabs on your profile; Tasks and WIP, cards on top of the feed's right column; People, Groups and Artifacts, rows between
+// Feed and Machines (NAV_TABS), the last two folding the ones your agents are working on (usePlacesNav). Machines has a "!" while this page's machine isn't syncing your others (the relay doesn't answer
 // it, or a link stopped trying).
 export function LeftNav() {
   const route = useRoute();
@@ -152,7 +146,7 @@ export function LeftNav() {
       <NavRow k="feed" href={scopeHref("feed", feedHrefScope, feedFilter !== "all" ? feedFilter : null, feedSort !== "started" ? feedSort : null)} ico="home" label="Feed" n={feedBadge} on={r === "feed"} folded={folded} onFold={fold} />
       {NAV_TABS.map((t) => {
         const sub = t.place ? places[t.place] : undefined;
-        return <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me, data) && !sub?.holds} fold={sub ? t.key : ""} sub={sub} folded={folded} onFold={fold} />;
+        return <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me) && !sub?.holds} fold={sub ? t.key : ""} sub={sub} folded={folded} onFold={fold} />;
       })}
       <NavRow k="machines" href={personHref(me, "machines")} ico="laptop" label="Machines" title={trouble ? `Not syncing: ${trouble}` : "Your machines, each with its threads that are running or need you"} n={trouble ? <span className="nav-unread-pill nav-unread-pill--sun">!</span> : null} on={r === "machine" || (r === "person" && route.tab === "machines" && route.id === me)} fold="machines" sub={machines} folded={folded} onFold={fold} />
       <NavRow k="agents" href={personHref(me, "agents")} ico="bot" label="Agents" title="Your agents, each with its open threads" on={(r === "person" && route.tab === "agents" && route.id === me) || (["agent", "skill", "routine"].includes(r) && !agents.holds)} fold="agents" sub={agents} folded={folded} onFold={fold} />
@@ -368,13 +362,13 @@ function useAgentsNav(folded: Folded, fold: (key: string) => void): NavSub & { h
   };
 }
 
-// Under Groups, Pages, Dashboards, Artifacts and Notes, the ones your agents are working on (sidebarPlaces), for the row of their
-// kind to fold (its key in NAV_TABS): each opens its page, ends with how many of its threads run (or, with none
+// Under Groups and Artifacts, the ones your agents are working on (sidebarPlaces), for their row to fold (its key in NAV_TABS): each opens its page, ends with how many of its threads run (or, with none
 // running, how many wait on you, in yellow), and has a chevron that folds its threads open under it (`place-open:<id>`,
 // they start folded). Folded, a row keeps just the place you're on, and counts its places with threads running. A
-// kind with none has no list, and its row no chevron.
-const PLACE_ROW: Record<PlaceKind, string> = { group: "groups", page: "pages", dashboard: "dashboards", artifact: "artifacts", note: "notes" };
-function usePlacesNav(folded: Folded, fold: (key: string) => void): Partial<Record<PlaceKind, NavSub & { holds: boolean }>> {
+// row with none has no list, and no chevron.
+type PlaceRowKey = "group" | "artifact";
+const PLACE_ROW: Record<PlaceRowKey, string> = { group: "groups", artifact: "artifacts" };
+function usePlacesNav(folded: Folded, fold: (key: string) => void): Partial<Record<PlaceRowKey, NavSub & { holds: boolean }>> {
   const route = useRoute();
   const rows = useApp((s) => s.rows);
   const data = useApp((s) => s.data);
@@ -386,14 +380,14 @@ function usePlacesNav(folded: Folded, fold: (key: string) => void): Partial<Reco
     }
     if (p.kind === "note") {
       const n = data?.notes?.find((x) => x.id === p.id);
-      return n ? { name: n.title || "Untitled", href: noteHref(n), face: <ThingFace kind="note" of={n} className="gr-ico nt-ico" />, what: "note" } : null;
+      return n ? { name: n.title || "Untitled", href: noteHref(n), face: <ThingFace kind="note" of={n} className="gr-ico nt-ico" />, what: "doc" } : null;
     }
     const pg = data?.pages?.find((x) => x.id === p.id);
-    return pg ? { name: pg.title || "Untitled", href: pageHref(pg), face: <PgIco p={pg} />, what: p.kind } : null;
+    return pg ? { name: pg.title || "Untitled", href: pageHref(pg), face: <PgIco p={pg} />, what: typeOfPage(pg) } : null;
   };
   const isOn = (p: Place<Thread>) => route.id === p.id && (p.kind === "group" ? route.name === "group" : p.kind === "note" ? route.name === "note" : route.name === "page");
-  const out: Partial<Record<PlaceKind, NavSub & { holds: boolean }>> = {};
-  for (const kind of Object.keys(PLACE_ROW) as PlaceKind[]) {
+  const out: Partial<Record<PlaceRowKey, NavSub & { holds: boolean }>> = {};
+  for (const kind of Object.keys(PLACE_ROW) as PlaceRowKey[]) {
     const list = all[kind].map((p) => ({ p, x: named(p) })).filter((r): r is { p: Place<Thread>; x: NonNullable<ReturnType<typeof named>> } => !!r.x);
     if (!list.length) continue;
     const shutAll = !!folded[PLACE_ROW[kind]];
@@ -409,9 +403,9 @@ function usePlacesNav(folded: Folded, fold: (key: string) => void): Partial<Reco
             const agents = new Set(p.threads.map((s) => s.agent).filter(Boolean)).size;
             const says = [p.live ? `${plural(p.live, "thread")} running` : "", p.needs ? `${plural(p.needs, "thread")} waiting on you` : ""].filter(Boolean).join(", ");
             return (
-              <Fragment key={p.id}>
+              <Fragment key={`${p.kind}:${p.id}`}>
                 <li className="has-fold">
-                  <a className={isOn(p) ? "is-on" : undefined} href={x.href} title={`${x.name}, a ${x.what}: ${says}${agents ? `, by ${plural(agents, "agent")}` : ""}`}>
+                  <a className={isOn(p) ? "is-on" : undefined} href={x.href} title={`${x.name}, ${x.what === "app" ? "an" : "a"} ${x.what}: ${says}${agents ? `, by ${plural(agents, "agent")}` : ""}`}>
                     {x.face}
                     <span className="ag-name">
                       <b>{x.name}</b>

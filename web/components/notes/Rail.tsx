@@ -17,7 +17,7 @@ import { untrustedIn } from "../thread/Bubble.tsx";
 import { when } from "../groups/groups.ts";
 import { plainMentions, withMentions } from "./html.ts";
 import { boxes, NE, noteAgents, noteDecorate, noteDeselect, noteLayout, noteResolve, noteSend, noteSetActive, noteSettle, noteTyped } from "./editor.tsx";
-import { noteCommentAgent, noteOpen, noteQuestion, noteRo, setNote, useNote } from "./store.ts";
+import { begunByMe, noteCommentAgent, noteOpen, noteQuestion, noteRo, noteSays, setNote, useNote } from "./store.ts";
 import type { NoteComment, NoteFull } from "./store.ts";
 import { threadLabelled, threadName } from "../../lib/agents.ts";
 
@@ -62,7 +62,7 @@ function ThreadsBox({ n }: { n: NoteFull }) {
           )}
         </>
       ) : (
-        <p className="cr-empty">None yet. @ an agent in the text or in a comment, or name this note in a thread, and it shows here.</p>
+        <p className="cr-empty">None yet. @ an agent in the text or in a comment, or name this doc in a thread, and it shows here.</p>
       )}
     </section>
   );
@@ -107,7 +107,7 @@ export function NoteRail({ n }: { n: NoteFull }) {
         ))}
       </div>
     ) : null;
-  const empty = open.length ? null : <p className="cr-empty">{noteRo(n) ? "No comments." : "Select words to comment on them, or @ an agent anywhere in the text."}</p>;
+  const empty = open.length ? null : <p className="cr-empty">{!noteSays(n) ? "No comments." : noteRo(n) ? "Select words to comment on them or suggest others, and @ an agent of yours in a comment to ask it." : "Select words to comment on them, or @ an agent anywhere in the text."}</p>;
   let body;
   if (!beside) {
     const rank = (c: NoteComment) => (c.draft ? -1 : noteQuestion(c) ? 0 : (c.thread && threadRow(c.thread)?.effective) === "working" ? 1 : 2);
@@ -159,7 +159,7 @@ function CommentCard({ n, c, quote = false, res = false }: { n: NoteFull; c: Not
   // One made in the text says its line as its first message, so it isn't quoted over it.
   const q =
     (quote && !c.spot) || gone ? (
-      <div className={`cc-q${gone ? " is-gone" : ""}`}>{!c.quote ? "On the whole note" : gone ? "No longer in the note" : `“${c.quote}”`}</div>
+      <div className={`cc-q${gone ? " is-gone" : ""}`}>{!c.quote ? "On the whole doc" : gone ? "No longer in the doc" : `“${c.quote}”`}</div>
     ) : null;
   let msgs = c.msgs;
   let fold = null;
@@ -174,7 +174,9 @@ function CommentCard({ n, c, quote = false, res = false }: { n: NoteFull; c: Not
     msgs = msgs.filter(shown);
   }
   const ph = c.draft ? "Comment, or @ an agent to ask it" : agent ? `Reply to ${agentOf(agent).name}, or @ another agent` : "Reply, or @ an agent to ask it";
-  const ro = noteRo(n);
+  // Someone who can only comment answers any, and resolves the ones they began.
+  const says = noteSays(n);
+  const settles = says && (!noteRo(n) || begunByMe(c));
   const cls = ["cc", on ? "is-on" : "", ask ? "is-sun" : "", res ? "is-res" : ""].filter(Boolean).join(" ");
   // A click on the card (not on a link, a chip or a button) opens it, its words scrolled to.
   const click = (e: MouseEvent) => {
@@ -184,7 +186,7 @@ function CommentCard({ n, c, quote = false, res = false }: { n: NoteFull; c: Not
   return (
     <div className={cls} data-cc={c.id} style={agent ? hueVars(agent) : undefined} onClick={click}>
       {q}
-      {!c.draft && !ro && (
+      {!c.draft && settles && (
         <div className="cc-acts">
           {res ? (
             <button className="icon-btn" type="button" title="Open it again" onClick={() => noteResolve(c.id, false)}>
@@ -204,7 +206,7 @@ function CommentCard({ n, c, quote = false, res = false }: { n: NoteFull; c: Not
         </Fragment>
       ))}
       {res ? null : <NoteLive c={c} />}
-      {!ro && !res && (on || ask) ? <NBox id={c.id} ph={ph} /> : null}
+      {says && !res && (on || ask) ? <NBox id={c.id} ph={ph} send={noteSend} away={noteDeselect} /> : null}
     </div>
   );
 }
@@ -217,16 +219,18 @@ function noteSaid(text: string) {
   return html.replace(/\n/g, "<br>");
 }
 // A message in a comment: who said it (a person, or an agent and its thread), when, its words, and its suggestion.
-function NoteMsg({ n, m, listed }: { n: NoteFull; m: NoteComment["msgs"][number]; listed: boolean }) {
+export function NoteMsg({ n = null, m, listed = false }: { n?: NoteFull | null; m: NoteComment["msgs"][number]; listed?: boolean }) {
   const me = useApp((s) => s.me?.username);
   const by = m.by || ({} as NoteComment["msgs"][number]["by"]);
   const s = by.post ? threadRow(by.post) : null;
   return (
     <div className="cc-m">
-      {by.user ? <PersonAvatar who={by.user} size="av--xs" /> : <Avatar agent={by.agent} size="av--xs" />}
+      {m.name ? <span className="av av--xs cc-from">{m.name[0]?.toUpperCase()}</span> : by.user ? <PersonAvatar who={by.user} size="av--xs" /> : <Avatar agent={by.agent} size="av--xs" />}
       <div>
         <div className="cc-who">
-          {by.user ? (
+          {m.name ? (
+            <b title="Said where the doc was brought in from">{m.name}</b>
+          ) : by.user ? (
             <b>{by.user === me ? "You" : `@${by.user}`}</b>
           ) : (
             <>
@@ -241,7 +245,7 @@ function NoteMsg({ n, m, listed }: { n: NoteFull; m: NoteComment["msgs"][number]
           <time title={when(m.at)}>{ago(m.at)}</time>
         </div>
         {m.text ? <p className="cc-t" dangerouslySetInnerHTML={{ __html: noteSaid(m.text) }} /> : null}
-        {m.sugg ? <SuggBox n={n} sid={m.sugg} listed={listed} /> : null}
+        {m.sugg && n ? <SuggBox n={n} sid={m.sugg} listed={listed} /> : null}
       </div>
     </div>
   );
@@ -271,7 +275,7 @@ function SuggBox({ n, sid, listed }: { n: NoteFull; sid: string; listed: boolean
         <del>{x.find}</del> <ins>{x.replace}</ins>
       </div>
     ) : null;
-  const says = <span>{gone ? "Its words aren't in the note any more" : "Suggested an edit"}</span>;
+  const says = <span>{gone ? "Its words aren't in the doc any more" : x.met ? "Changed at the same time" : "Suggested an edit"}</span>;
   return (
     <>
       {diff}
@@ -293,7 +297,7 @@ function SuggBox({ n, sid, listed }: { n: NoteFull; sid: string; listed: boolean
     </>
   );
 }
-function NoteLive({ c }: { c: NoteComment }) {
+export function NoteLive({ c }: { c: NoteComment }) {
   const launches = useApp((s) => s.data?.launches);
   const id = c.thread;
   const s = id ? threadRow(id) : null;
@@ -339,7 +343,8 @@ function NoteLive({ c }: { c: NoteComment }) {
 }
 // A comment's box: what's typed in it is kept (by comment) while the rail is drawn again. Enter sends it, Shift-Enter
 // is a new line (on a phone or a tablet, Enter too: enterSends), Esc closes it; @ lists the agents and threads to ask, and what it can name.
-function NBox({ id, ph }: { id: string; ph: string }) {
+// `send` and `away` (Esc) are its page's: a doc's, or a page's side bar (pages/comments.tsx).
+export function NBox({ id, ph, send, away }: { id: string; ph: string; send: (id: string) => void; away: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -354,11 +359,11 @@ function NBox({ id, ph }: { id: string; ph: string }) {
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends(e)) {
       e.preventDefault();
-      return void noteSend(id);
+      return void send(id);
     }
     if (e.key === "Escape") {
       e.currentTarget.blur();
-      noteDeselect();
+      away();
     }
   };
   // Pasted, it's plain text.
@@ -371,7 +376,7 @@ function NBox({ id, ph }: { id: string; ph: string }) {
   return (
     <div className="cc-box">
       <div ref={ref} className="nbox" contentEditable suppressContentEditableWarning role="textbox" aria-label={ph} data-nbox={id} data-ph={ph} onInput={input} onKeyDown={key} onPaste={paste} />
-      <button className="icon-btn" type="button" title="Send (Enter)" aria-label="Send" onClick={() => noteSend(id)}>
+      <button className="icon-btn" type="button" title="Send (Enter)" aria-label="Send" onClick={() => send(id)}>
         <Icon name="send" />
       </button>
     </div>

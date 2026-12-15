@@ -4,7 +4,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { ComponentType, FormEvent, ReactNode } from "react";
 import { post } from "../../lib/api.ts";
-import { agoText, clock, hue, hueVars, webUrl } from "../../lib/format.ts";
+import { agoText, clock, hue, hueVars } from "../../lib/format.ts";
+import { useKept } from "../../lib/frame-store.ts";
+import { answerFrame, heightOf, liveFrame, liveFrames, tellFrame, tellStates, themed } from "../../lib/live-frames.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import { pagePics } from "../../lib/markdown.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
@@ -12,6 +14,7 @@ import { toast } from "../../lib/toast.ts";
 import type { PageEdit, PageLive, PageRow, Route } from "../../lib/types.ts";
 import type { By, Text, Widget, WidgetData, WidgetWidth } from "../../../plugin/shared/types.ts";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
+import { TalkBtn } from "./comments.tsx";
 import { Icon } from "../Icon.tsx";
 import { PageTasks } from "../tasks/Lists.tsx";
 import { barHref, byName, dateOf, filterOf, keeperOf, narrowTo, onPageMachine, periodLabel, periodStart, routineEvery, routineName, WIDTH_COLS, WIDTH_NAMES } from "./pages.ts";
@@ -190,27 +193,63 @@ function LiveChip({ p, w, got }: { p: PageRec; w: Widget; got: ReturnType<typeof
 
 /* ---------- a widget of its own: an html widget, in a sandboxed frame ---------- */
 
-// How tall each frame said it is, by "<page>/<widget>", so a redraw keeps it.
-const frameHeights: Record<string, number> = {};
-// The frames on the page now, and the key of what each was last told.
-const frames = new Map<HTMLIFrameElement, () => void>();
+// What each frame on the page now was last told of it.
 const told = new WeakMap<HTMLIFrameElement, string>();
-// The frame: it loads the widget's code from the page's own address, and only runs scripts.
-function WFrame({ p, w }: { p: PageRec; w: Widget }) {
-  const key = `${p.id}/${w.id}`;
-  const [gone, setGone] = useState(false);
-  const ref = useRef<HTMLIFrameElement>(null);
-  useEffect(() => {
-    const f = ref.current;
-    if (!f) return;
-    frames.set(f, () => setGone(true));
-    return () => void frames.delete(f);
-  }, [gone]);
-  // Its document went away while it's on the page: its code opened something else in its place.
-  if (gone) return <p className="muted">This widget tried to open another page in its place, so it was stopped.</p>;
-  const src = `/api/pages/${encodeURIComponent(p.id)}/frame/${encodeURIComponent(w.id)}${w.v ? `?v=${w.v}` : ""}`;
-  return <iframe ref={ref} className="wg-frame" sandbox="allow-scripts" data-frame={`${key}@${w.v || 0}`} data-page={p.id} data-wid={w.id} src={src} title={w.title || "A widget of its own"} style={{ height: `${frameHeights[key] || (w.data as { height?: number })?.height || 160}px` }} />;
+// A widget of its own, in its frame: it loads the widget's code from the page's own address, and only runs scripts.
+// `latest`: the page as it is, where what you set in it is kept. `self`: its own data, when that isn't the page's to say
+// (a panel's answer).
+interface WFrameProps {
+  p: PageRec;
+  w: Widget;
+  latest?: boolean;
+  self?: unknown;
 }
+export function WFrame(x: WFrameProps) {
+  const { p, w } = x;
+  const key = `${p.id}/${w.id}`;
+  const src = `/api/pages/${encodeURIComponent(p.id)}/frame/${encodeURIComponent(w.id)}${w.v ? `?v=${w.v}` : ""}`;
+  const kept = useKept(key);
+  const [gone, setGone] = useState("");
+  // Its document went away while it's on the page: its code opened something else in its place.
+  if (gone === src) return <p className="muted">This widget tried to open another page in its place, so it was stopped.</p>;
+  if (kept === undefined) return <div className="wg-frame" style={{ height: `${heightOf(key, 160)}px` }} />;
+  return <WIframe key={src} {...x} src={src} name={kept} gone={() => setGone(src)} />;
+}
+// The frame itself, made once for an address, with the theme agentbook had and what it keeps in this browser as they were
+// then: it hears of a change after.
+const owns = new WeakMap<HTMLIFrameElement, () => unknown>();
+function WIframe({ p, w, latest = true, self, src, name, gone }: WFrameProps & { src: string; name: string; gone: () => void }) {
+  const key = `${p.id}/${w.id}`;
+  const ref = useRef<HTMLIFrameElement>(null);
+  const [made] = useState(() => ({ src: themed(src), name, height: heightOf(key, (w.data as { height?: number })?.height || 160) }));
+  const now = useRef(self);
+  now.current = self;
+  useEffect(() => {
+    const f = ref.current!;
+    owns.set(f, () => now.current);
+    return liveFrame(f, {
+      key,
+      stores: latest,
+      state: latest ? () => pageNow(p.id)?.states?.[w.id] : undefined,
+      stateUrl: latest && p.can_edit && !p.archived ? `/api/pages/${encodeURIComponent(p.id)}/state/${encodeURIComponent(w.id)}` : null,
+      hear: (m) => {
+        if (m.type === "ready") return tellFrames(f);
+        if (m.type === "query") return void frameQuery(f, m);
+        if (m.type === "leaving") return gone();
+        if (m.type === "ask") return askPage(p.id, String(m.text || "").trim().slice(0, 4000));
+        const r = getApp().route;
+        const at = pageNow(p.id);
+        if (m.type === "filter" && at && r.name === "page" && r.id === p.id && !editOf(at) && /^[\w-]{1,40}$/.test(String(m.id))) narrowTo(at, String(m.id), m.value == null || m.value === "" ? null : String(m.value).slice(0, 80));
+      },
+    });
+  }, [latest, p.can_edit, p.archived]);
+  // Its own data changed: a panel answered again.
+  useEffect(() => {
+    if (self !== undefined) tellFrames(ref.current);
+  }, [self]);
+  return <iframe ref={ref} className="wg-frame" sandbox="allow-scripts" name={made.name} data-page={p.id} data-wid={w.id} src={made.src} title={w.title || "A widget of its own"} style={{ height: `${made.height}px` }} />;
+}
+const pageNow = (pid: string) => (getApp().data?.pages || []).find((x) => x.id === pid) as unknown as PageRec | undefined;
 // What a widget of its own knows of its page: the filters on it, and its widgets (their data, not their code),
 // as you see them, live ones as they were last got. It's told when it starts and when any of that changes.
 function frameState(pid: string) {
@@ -227,49 +266,25 @@ function frameState(pid: string) {
   const L = ui.live[p.id];
   return { key: `${p.version}|${at ? r.v : ""}|${ed ? "edit" : ""}|${JSON.stringify(filters)}|${L?.key === liveKey(r) && L.routines ? JSON.stringify(L.routines.map((x) => x.at)) : ""}`, filters, ranges, widgets };
 }
-// Tell the frames on the page what's new, or one frame (that just started) all of it.
-export function tellFrames(to: MessageEventSource | null = null) {
-  for (const f of frames.keys()) {
-    if (to && f.contentWindow !== to) continue;
-    const st = frameState(f.dataset.page);
+// Tell the frames on the page what's new, or one frame (that just started) all of it; and each, what was set in it
+// elsewhere.
+export function tellFrames(to: HTMLIFrameElement | null = null) {
+  tellStates();
+  for (const f of liveFrames()) {
+    if ((to && f !== to) || !f.dataset.wid) continue;
+    const st = frameState(f.dataset.page!);
     if (!st || (!to && told.get(f) === st.key)) continue;
     told.set(f, st.key);
-    // Its own data, as a live routine last got it.
-    const self = (st.widgets.find((w) => w.id === f.dataset.wid)?.data as { data?: unknown })?.data;
-    f.contentWindow?.postMessage({ agentbook: 1, type: "page", filters: st.filters, ranges: st.ranges, widgets: st.widgets, self: self ?? null }, "*");
+    // Its own data: a panel's answer, or what a live routine last got.
+    const self = owns.get(f)?.() ?? (st.widgets.find((w) => w.id === f.dataset.wid)?.data as { data?: unknown })?.data;
+    tellFrame(f, { type: "page", filters: st.filters, ranges: st.ranges, widgets: st.widgets, self: self ?? null });
   }
 }
-// What a frame says: it's ready, a query, it's leaving, its size; and, from a click in it, open a link, ask the
-// page's agents, or narrow the page.
-addEventListener("message", (e) => {
-  const m = e.data;
-  if (!m || m.agentbook !== 1 || typeof m.type !== "string") return;
-  const f = [...frames.keys()].find((x) => x.contentWindow === e.source);
-  if (!f) return;
-  if (m.type === "ready") return tellFrames(e.source);
-  if (m.type === "query") return void frameQuery(f, m);
-  if (m.type === "leaving") return frames.get(f)?.();
-  if (m.type === "size") {
-    const h = Math.min(Math.max(Math.round(Number(m.height)) || 0, 24), 1600);
-    frameHeights[f.dataset.frame.replace(/@\d+$/, "")] = h;
-    f.style.height = `${h}px`;
-    return;
-  }
-  if (navigator.userActivation && !navigator.userActivation.isActive) return;
-  if (m.type === "open") {
-    const url = webUrl(m.url);
-    if (url) window.open(url, "_blank", "noopener,noreferrer");
-  }
-  if (m.type === "ask") askPage(f.dataset.page, String(m.text || "").trim().slice(0, 4000));
-  const r = getApp().route;
-  const p = (getApp().data?.pages || []).find((x) => x.id === f.dataset.page);
-  if (m.type === "filter" && p && r.name === "page" && r.id === p.id && !editOf(p) && /^[\w-]{1,40}$/.test(String(m.id))) narrowTo(p, String(m.id), m.value == null || m.value === "" ? null : String(m.value).slice(0, 80));
-});
 // agentbook.query(params) in a widget of its own: the live routine that keeps it runs with those params (and the
 // page's filters), and its answer is the widget's data as it returned it. Only on the page as it is.
 async function frameQuery(f: HTMLIFrameElement, m: { id?: unknown; params?: unknown }) {
   const r = getApp().route;
-  const reply = (x: object) => f.contentWindow?.postMessage({ agentbook: 1, type: "answer", id: m.id, ...x }, "*");
+  const reply = (x: { data?: unknown; error?: string; at?: string }) => answerFrame(f, m, x);
   if (r.name !== "page" || r.id !== f.dataset.page || r.tab !== "page") return reply({ error: "Nothing to ask here." });
   type Got = { routines?: { ok?: boolean; error?: string; at?: string; widgets?: { id: string; data?: { data?: unknown } }[] }[]; error?: string };
   const res: Got | null = await fetch(`/api/pages/${encodeURIComponent(r.id)}/live`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ widget: f.dataset.wid, params: m.params && typeof m.params === "object" ? m.params : {}, filters: r.filters || {} }) })
@@ -283,7 +298,7 @@ async function frameQuery(f: HTMLIFrameElement, m: { id?: unknown; params?: unkn
 // What a widget asks goes in the page's "Ask for a change" box, for you to send (or not).
 export function askPage(pid: string, text: string) {
   const p = (getApp().data?.pages || []).find((x) => x.id === pid);
-  if (!p?.can_edit || p.archived) return void toast("Only the page's owner asks its agents for changes, from the box above it.");
+  if (!p?.can_edit || p.archived) return void toast("Only the people who can edit it ask its agents for changes.");
   if (!text) return;
   setDraft(`page:${pid}`, text);
   // The page's composer's box (MsgBox), by its draft: it shows the text once it draws again.
@@ -397,12 +412,14 @@ export function WidgetCard({ p, w: given, latest = true, edit = null, stacked = 
   const hasLc = !!lc && (p.routines || []).some((x) => x.every?.kind === "live" && x.on && x.live_v && x.keeps.includes(w.id));
   const view = edit ? { data: w.data, tags: [] as ReactNode[], empty: null } : narrowed(p, w, filters);
   const corner = hasLc ? lc : fresh;
+  const talk = latest && !edit ? <TalkBtn p={p} at={w.id} /> : null;
   const head =
     w.type === "doc" && !w.title && !open ? (
-      fresh || view.tags.length ? (
+      fresh || talk || view.tags.length ? (
         <div className="wg-h wg-h--doc">
           {view.tags}
           {corner}
+          {talk}
         </div>
       ) : null
     ) : (
@@ -410,11 +427,12 @@ export function WidgetCard({ p, w: given, latest = true, edit = null, stacked = 
         <h3>{w.title || ""}</h3>
         {view.tags}
         {corner}
+        {talk}
       </header>
     );
   const body =
     w.type === "html" ? (
-      <WFrame p={p} w={w} />
+      <WFrame p={p} w={w} latest={latest && !edit} />
     ) : w.type === "filter" ? (
       <WFilter w={w} filters={edit ? {} : filters} onPick={(v) => narrowTo(p, w.id, v)} />
     ) : view.empty != null ? (

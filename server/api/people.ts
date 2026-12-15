@@ -6,6 +6,7 @@ import { clientAddress } from "../accounts.ts";
 import { prunePictures } from "../avatars.ts";
 import { ACCOUNT, PUBLIC_URL, RELAY_PROVIDERS, SIGNIN_RELAY, TRUST_PROXY } from "../config.ts";
 import { purgeUser } from "../purge.ts";
+import { tidyApps } from "./app-data.ts";
 import type { IncomingMessage } from "node:http";
 import type { User } from "../accounts.ts";
 import type { Prefs, Preset } from "../../plugin/shared/types.ts";
@@ -207,6 +208,7 @@ function deleteAccount(u: User) {
   for (const id of deviceIds) search.dropDevice(id);
   search.rebuildServerScope();
   dashboards.tidyAll(state.pages);
+  tidyApps(u.id);
   prunePictures(allAgents());
   return r;
 }

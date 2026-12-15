@@ -67,6 +67,9 @@ import { createGroupFiles } from "./group-files.ts";
 import { forgetLeftovers } from "./leftovers.ts";
 import { artifactLinks } from "../shared/mentions.ts";
 import { docExports } from "./artifact.ts";
+import { dataOf, dataRead, readsData } from "./claude-data.ts";
+import { docOf, docRead } from "./claude-doc.ts";
+import { refusal } from "./artifact-files.ts";
 import { cleanPath } from "../shared/groups.ts";
 import { ATTACHABLE, cleanData, noteLines } from "../shared/widgets.ts";
 import { localPictures, shapeOf, withDraft } from "../shared/shapes.ts";
@@ -2363,6 +2366,75 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     ok(res, { tabs: text ? docExports(text, url) : [], record: text != null });
   });
 
+  // A Claude Doc brought in as a doc (ab_artifact): what the session read of it with the Docs connector, from its
+  // record (claude-doc.ts), made a doc and sent to the server; or what it has still to read (`need`).
+  route("POST", "/api/procs/:proc/artifact-doc", async (req, res, { params }) => {
+    const b = await readBody(req);
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const url = artifactLinks(String(b.url || ""))[0];
+    if (!url) return fail(res, 400, "url isn't a claude.ai artifact's link");
+    const record = state.sessions[post].transcript;
+    const text = record ? readText(record) : null;
+    if (text == null) return ok(res, { record: false });
+    // A result too big for the conversation is in a file beside the record, and nowhere else.
+    const beside = path.join(String(record).replace(/\.jsonl$/, ""), "tool-results") + path.sep;
+    const opened = (p: string) => (path.resolve(p).startsWith(beside) ? readText(p) : null);
+    const got = docRead(text, url, opened);
+    const data = dataRead(text, url, opened);
+    Object.assign(got.saved, data.saved);
+    Object.assign(got.inline, data.inline);
+    const read = (id: string): Buffer | null => {
+      if (got.inline[id] != null) return Buffer.from(got.inline[id], "utf8");
+      const p = Object.entries(got.saved).find(([k]) => k === id || k.startsWith(`${id}.`))?.[1];
+      try {
+        if (!p || refusal(p) || fs.statSync(p).size > 15 * 1024 * 1024) return null;
+        return fs.readFileSync(p);
+      } catch {
+        return null;
+      }
+    };
+    // A dashboard (claude-data.ts): its database was read, where a doc has none.
+    if (readsData(data) && !got.doc) {
+      const d = dataOf(data, url, read, Array.isArray(b.skip) ? b.skip.map(String) : []);
+      if ("need" in d) return ok(res, { need: d.need, kind: "dashboard" });
+      const files = await noteFilesUp(res, Object.fromEntries(Object.entries(d.files).map(([p, x]) => [p, Buffer.from(x)])));
+      if (!files) return;
+      const agent = state.sessions[post].agent;
+      const made = await ask("POST", "/artifacts/write", { post, agent, write: b.into ? { artifact: str(b.into), summary: "Brought again from claude.ai", files } : { title: str(b.title) || d.title, from: url, files } }, 60e3);
+      if (made.error) return fail(res, made.status && made.status < 500 ? made.status : 502, made.error);
+      const notes = [...d.notes];
+      // Its rows, the person's own under the id they have here.
+      let kept = 0;
+      // Brought again into one that's here: what people put on it here isn't written over.
+      if (d.rows.length && !b.into) {
+        const who = await ask("POST", "/artifacts/data", { post, agent, page: made.id }, 60e3);
+        const rows = d.rows.map((r) => ({ path: r.path.replace(/^data\/users\/me(?=\/)/, `data/users/${who.me}`), data: r.data }));
+        for (let i = 0; i < rows.length && !who.error; i += 1000) {
+          const put = await ask("POST", "/artifacts/data", { post, agent, page: made.id, writes: rows.slice(i, i + 1000) }, 60e3);
+          if (put.error) {
+            notes.push(`${rows.length - kept} of the rows saved on it didn't come: ${put.error}`);
+            break;
+          }
+          kept += put.wrote || 0;
+        }
+        if (who.error) notes.push(`The rows saved on it didn't come: ${who.error}`);
+      }
+      return ok(res, { ...made, kind: "dashboard", rows: kept, notes });
+    }
+    const doc = docOf(got, read);
+    if ("need" in doc) return ok(res, { need: doc.need });
+    const tabs = [];
+    for (const t of doc.tabs) {
+      const files = await noteFilesUp(res, t.files);
+      if (!files) return;
+      tabs.push({ title: t.title, text: t.text, files });
+    }
+    const r = await ask("POST", "/notes/import", { post, agent: state.sessions[post].agent, title: str(b.title) || doc.title, from: url, tabs, comments: doc.comments }, 60e3);
+    if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    ok(res, { ...r, notes: doc.notes });
+  });
+
   // ?wait=N: hold the request up to N seconds until it's answered.
   route("GET", "/api/questions/:id", async (req, res, { params, query }) => {
     const find = () => state.questions.find((x) => x.id === params.id);
@@ -2457,6 +2529,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       write.files = named;
     }
     await askOr(res, "POST", "/artifacts/write", { post, agent: state.sessions[post].agent, write }, 60e3);
+  });
+  // The rows an app keeps (ab_artifact_data).
+  route("POST", "/api/procs/:proc/artifacts/data", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const { artifact, ...b } = await readBody(req);
+    await askOr(res, "POST", "/artifacts/data", { ...b, page: artifact, post, agent: state.sessions[post].agent }, 60e3);
   });
   // A look at one (ab_artifact_check): headless Chrome here opens it as its person will see it (artifact-look.ts), at
   // a link the server gives: at its address as this machine reaches it, or the previews' name, which is the one
@@ -2660,6 +2739,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       fs.appendFileSync(file, `${was && !was.endsWith("\n") ? "\n" : ""}.agentbook/api/\n`);
     } catch {}
   }
+  // A doc's files, sent up first as blobs: { [name]: bytes, or base64 } -> { [name]: { sha } }, or null once it has
+  // answered why not.
+  async function noteFilesUp(res, files: Record<string, unknown>) {
+    const out: Record<string, { sha: string }> = {};
+    for (const [name, b] of Object.entries(files || {})) {
+      const sha = await blobPut(Buffer.isBuffer(b) ? b : Buffer.from(String(b), "base64"));
+      if (!sha) return void fail(res, 502, `Couldn't send ${name} to agentbook's server: try again in a moment.`);
+      out[name] = { sha };
+    }
+    return out;
+  }
   // Notes: its person's, which the server keeps. An agent reads them, writes the ones it made,
   // comments, and suggests edits in the rest.
   route("GET", "/api/procs/:proc/notes", async (req, res, { params }) => {
@@ -2670,12 +2760,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = postOf(res, params.proc);
     if (post) await askOr(res, "POST", "/notes/read", { post, agent: state.sessions[post].agent, note: params.id }, undefined, "note");
   });
-  for (const [path_, what] of [["", "write"], ["/:id/suggest", "suggest"], ["/:id/comment", "comment"]])
+  for (const [path_, what] of [["", "write"], ["/:id/suggest", "suggest"], ["/:id/comment", "comment"], ["/on/:page/comment", "comment"]])
     route("POST", `/api/procs/:proc/notes${path_}`, async (req, res, { params }) => {
       const post = postOf(res, params.proc);
       if (!post) return;
       const b = await readBody(req);
-      await askOr(res, "POST", `/notes/${what}`, { ...b, ...(params.id ? { note: params.id } : {}), post, agent: state.sessions[post].agent });
+      if (b.files) {
+        const files = await noteFilesUp(res, b.files);
+        if (!files) return;
+        b.files = files;
+      }
+      await askOr(res, "POST", `/notes/${what}`, { ...b, ...(params.id ? { note: params.id } : {}), ...(params.page ? { page: params.page } : {}), post, agent: state.sessions[post].agent });
     });
   // Posts on its person's feed (ab_feed_post, ab_feed_read), which the server keeps.
   for (const [path_, what] of [["", "put"], ["/read", "read"]])

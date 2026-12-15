@@ -112,7 +112,7 @@ const picture = obj({ type: oneOf("image/png", "image/jpeg", "image/webp", "imag
 // opened, and sent a piece at a time, as a file is bigger than a message may be. 176 KB a piece is 240 KB of base64,
 // with room in a message for the rest.
 const SHA: Check = (v, at) => (typeof v === "string" && /^[0-9a-f]{64}$/.test(v) ? null : `${at}: a sha256`);
-export const FILE_MAX = 8 * 1024 * 1024;
+export const FILE_MAX = 48 * 1024 * 1024;
 export const PIECE_BYTES = 176 * 1024;
 
 // What each kind's body is. `card` and `ack` are only ever answers.
@@ -120,7 +120,9 @@ export const SHAPES = {
   hello: obj({}),
   card: obj({ handle: HANDLE, name: opt(str(80)), bio: opt(str(500)), picture: opt(picture) }),
   // To be each other's contact, saying `note`; or `space`: to be in something of theirs
-  // (group:<id>, task:<id>, page:<id>, note:<id>), by its `name`.
+  // (group:<id>, task:<id>, page:<id>, note:<id>), by its `name`. A page's or a doc's says what they'd do in it in
+  // `note`, when that's less than changing it: "view" or "comment" (roles.ts). It's there, and not a field of its own,
+  // as a door from before roles closes the line on a field it doesn't know, and only leaves this one unread.
   ask: obj({ note: opt(str(500)), space: opt(ID), name: opt(str(200)) }),
   take_back: obj({ space: opt(ID) }),
   // Yes or no to their ask to be contacts.
@@ -182,8 +184,8 @@ export const WHO: Record<Kind, string[] | "anyone"> = {
 // one is 47 pieces.
 export const LIMITS: { kind: Kind | "*"; n: number; ms: number; except?: Kind[] }[] = [
   { kind: "*", n: 1200, ms: 3600e3, except: ["want_file", "file_piece"] },
-  { kind: "want_file", n: 600, ms: 3600e3 },
-  { kind: "file_piece", n: 2000, ms: 3600e3 },
+  { kind: "want_file", n: 2000, ms: 3600e3 },
+  { kind: "file_piece", n: 4000, ms: 3600e3 },
   { kind: "hello", n: 30, ms: 3600e3 },
   { kind: "ask", n: 5, ms: 86400e3 },
   { kind: "comment", n: 120, ms: 3600e3 },

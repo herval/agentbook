@@ -22,6 +22,8 @@ import { TheirArtifactFrame, TheirWidgetFrame } from "./their-frames.tsx";
 import { ChgSize, DiffView, PathParts } from "../thread/diff-view.tsx";
 import { ThingFace } from "../Avatar.tsx";
 import { threadName } from "../../lib/agents.ts";
+import { ROLE_VERB, atLeast, roleOf } from "../../../plugin/shared/roles.ts";
+import { FROM_HERE } from "./AskedElsewhere.tsx";
 
 const enc = encodeURIComponent;
 // A picture in their text, as a link to it (`![a](u)` and `![a][r]` both).
@@ -374,15 +376,16 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
 }
 const threadRowTitle = (rows: Record<string, { title?: string; label?: string }> | undefined, id: string) => rows?.[id]?.title || rows?.[id]?.label || null;
 
-// A note of theirs you're on: its text, its comments, yours.
+// A note of theirs you're on: its text, its comments, and a box for yours when you may comment on it.
 function NoteOf({ t, things, who, reload }: { t: TheirThing; things: Things; who: Person; reload: () => unknown }) {
   const b = t.body;
+  const role = roleOf(b);
   return (
     <section className="card box their-note">
       <p className="their-crumb">
-        <a href={personHref(who.username)}>@{who.username}</a> · their note, which you're on
+        <a href={personHref(who.username)}>@{who.username}</a> · their doc · {FROM_HERE.note[role]}
       </p>
-      <h2>{b.title || "A note"}</h2>
+      <h2>{b.title || "A doc"}</h2>
       <Text text={b.text} />
       {(b.comments || []).length > 0 && (
         <ul className="their-comments">
@@ -394,13 +397,13 @@ function NoteOf({ t, things, who, reload }: { t: TheirThing; things: Things; who
           ))}
         </ul>
       )}
-      <SendBox to={`/api/people/${enc(who.username)}/spaces/note/${enc(t.id)}/propose`} body={(text) => ({ what: "comment", body: { text } })} label="Comment" placeholder="A comment on the note" sent={reload} />
+      {atLeast(role, "comment") ? <SendBox to={`/api/people/${enc(who.username)}/spaces/note/${enc(t.id)}/propose`} body={(text) => ({ what: "comment", body: { text } })} label="Comment" placeholder="A comment on the doc" sent={reload} /> : null}
     </section>
   );
 }
 
 // The groups, tasks, pages and notes of theirs you're invited into or in: accept or decline, open, leave.
-const KIND_WORD: Record<TheirSpace["kind"], string> = { group: "group", task: "task", page: "page", note: "note" };
+const KIND_WORD: Record<TheirSpace["kind"], string> = { group: "group", task: "task", page: "page", note: "doc" };
 function TheirSpaces({ who, things, reload }: { who: Person; things: Things; reload: () => unknown }) {
   const spaces = useLoad<{ spaces: TheirSpace[] }>(`/api/people/${enc(who.username)}/spaces`);
   const list = spaces.data?.spaces || [];
@@ -412,6 +415,8 @@ function TheirSpaces({ who, things, reload }: { who: Person; things: Things; rel
     spaces.reload();
     reload();
   };
+  // A page or a doc: being on it is to do something there.
+  const onIt = (x: TheirSpace) => x.kind === "page" || x.kind === "note";
   const has = (x: TheirSpace) => [...things.groups, ...things.notes, ...things.pages].some((r) => r.id === x.id);
   return (
     <section className="card box">
@@ -423,7 +428,7 @@ function TheirSpaces({ who, things, reload }: { who: Person; things: Things; rel
               <b>{x.name || `A ${KIND_WORD[x.kind]}`}</b>
               <small>
                 their {KIND_WORD[x.kind]}
-                {x.state === "asked" ? ` · they invited you ${agoText(x.at)}` : " · you're in it"}
+                {x.state === "asked" ? ` · they invited you${onIt(x) ? ` to ${ROLE_VERB[x.role || "edit"]} it` : ""} ${agoText(x.at)}` : onIt(x) ? ` · ${FROM_HERE[x.kind][x.role || "edit"]}` : " · you're in it"}
               </small>
             </span>
             {x.state === "asked" ? (
@@ -462,21 +467,22 @@ function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person
     return (
       <section className="their-page their-artifact">
         <p className="their-crumb">
-          <a href={personHref(who.username)}>@{who.username}</a> · their artifact{b.version ? `, v${b.version}` : ""} <CopyTheirLink t={t} />
+          <a href={personHref(who.username)}>@{who.username}</a> · their {b.files?.some?.((f: { path?: string }) => f.path === "canvas.json") ? "canvas" : b.files?.some?.((f: { path?: string }) => f.path === "dashboard.json") ? "dashboard" : "app"}{b.version ? `, v${b.version}` : ""} <CopyTheirLink t={t} />
         </p>
         <h2>
           {b.emoji ? `${b.emoji} ` : ""}
-          {b.title || "An artifact"}
+          {b.title || "An app"}
         </h2>
         {b.about ? <Text text={b.about} /> : null}
         <Names t={t} />
-        <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "An artifact"} />
+        <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "An app"} />
       </section>
     );
   return (
     <section className="their-page">
       <p className="their-crumb">
-        <a href={personHref(who.username)}>@{who.username}</a> · their page{b.version ? `, v${b.version}` : ""} <CopyTheirLink t={t} />
+        <a href={personHref(who.username)}>@{who.username}</a> · their page{b.version ? `, v${b.version}` : ""}
+        {b.role ? ` · ${FROM_HERE.page[roleOf(b)]}` : ""} <CopyTheirLink t={t} />
       </p>
       <h2>
         {b.emoji ? `${b.emoji} ` : ""}

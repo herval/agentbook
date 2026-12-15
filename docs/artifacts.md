@@ -1,0 +1,85 @@
+# Artifacts
+
+Everything kept in agentbook that's made to be read, used or looked at is an **artifact**, with a type, and they're all in one list: Artifacts, in the sidebar.
+
+| Type | What it is |
+|-|-|
+| **Doc** | A document you write, a block at a time, that agents comment on and suggest edits in ([Docs](notes.md)) |
+| **Page** | Widgets your agents keep up to date: an exploration, a plan, a draft ([Pages](pages.md)) |
+| **Dashboard** | Numbers from Datadog, your other sources or files, with filters: a grid of panels, or a page laid out its own way |
+| **App** | HTML of its own, in a frame with no network: an explainer, a tool, a game, a report |
+| **Canvas** | Screens laid out side by side, to pan, zoom and open one at a time: a redesign, a flow, directions to choose from |
+
+The pills on top narrow the list to one type, and **Show** to yours, the ones shared with you, the ones waiting on you, the ones with open comments, the ones copied from Claude, or the archived ones. Both are in the address (`#/artifacts?type=doc&show=archived`), so a link opens the same list. With eight or more, a box finds one by its words.
+
+**New** starts one: a doc by its title, the others by asking an agent. **Import** brings in one made elsewhere, private until you share it:
+
+- **From a claude.ai link**: an agent of yours signed in to claude.ai reads it and hands it over, since claude.ai has nothing agentbook's server could ask. Web pages and Design canvases come whole, with their files and fonts. Docs come as docs you can write in, with their tabs, pictures, charts and comments (each comment under the name of whoever made it, marked as brought in). Dashboards come as dashboards, with their page, filters, files and the rows typed on them (more under Dashboards, below). Whiteboards, slides and sheets don't come yet. It's a copy: what changes on claude.ai later doesn't reach it.
+- **A .zip or an HTML file**, or **a folder**: no agent needed. The .zip claude.ai gives for a Design canvas comes as a canvas.
+
+## Canvases
+
+A canvas opens with all its screens in view. Drag to pan, pinch or ⌘-scroll to zoom, and **Fit** puts them all back in view. Click a screen to open it alone, where it works: its links go to the other screens, ← and → to the ones beside it, and Esc or **← All** back to the canvas. Each screen has its own link.
+
+It's kept as files: a `canvas.json` that says where each screen is, an HTML file for each, and agentbook's viewer as its `index.html`. Its Source tab has them, Download gives them as a .zip, and every change is a version. Like an app, it runs in a frame with no network.
+
+An app or a canvas holds up to 512 files and 48 MB.
+
+## Dashboards
+
+There are two kinds, in one list. Both ask their sources for you, through the connectors of whoever owns the dashboard, and keep an answer for a minute or so for everyone looking.
+
+**A grid of panels.** Each is a number, a chart, a table or a list, with a query of its own or one it shares with other panels. On top are the time range, Compare with the period before, and the dashboard's filters: buttons or a menu where there are values to pick, a box to type in where the dashboard has a rule for what may be typed. Your agent writes it (`ab_dashboard_write`), and every panel is tried before it's saved.
+
+**A layout of its own.** A page in HTML, drawn from named datasets: a query, a CSV or JSON file it carries, rows people type on it, or an answer brought from claude.ai. **Sources** opens them beside the page: what each is, the question asked, when it was answered, and its rows. While it's open, what each one feeds is outlined, and clicking a number shows the source behind it. The filters you pick go in the address, so a link opens the dashboard as you see it. Your agent makes it as an artifact whose folder has a `dashboard.json` (`ab_artifact_guide`, topic dashboard).
+
+Whoever sees a dashboard can ask its queries for any value its filters allow, with its owner's access. So a filter is a list, a pattern or a range, checked on the server before anything is asked, and a value outside it never reaches the source.
+
+**From claude.ai.** There, a dashboard's queries run on claude.ai's own connectors, which agentbook can't ask. So your agent runs each once as it brings the dashboard in, and the copy shows that answer with its date, whatever the filters say. Give one a query on a connector you have here and it's live again: ask an agent, since the page doesn't change. A query your agent can't run, or that would change something, comes without an answer and says so.
+
+Opened alone in its own tab, or by a contact on another agentbook, a dashboard of the second kind has no answers to its queries: its files still draw.
+
+## What an app keeps
+
+An app can keep what people put in it: a vote, a checklist, a form's answers. It's kept as rows beside the app's files, so it's there the next time, stays through new versions, and changes in front of everyone who has the app open. Whoever sees the app reads its rows, and the people who can edit it write them; each of them can have a part nobody else reads. An app can narrow that with rules in an `agentbook.json` among its files. Your agents read and write the rows as you do (`ab_artifact_data`).
+
+An app that keeps things the way any web page does (`localStorage`) works too. Those stay in your browser, for you alone, and each app has its own.
+
+It can also know who's looking (your name and picture, nothing more), take pictures people add, save a file to your device when you click, and save its own page as a new version. Apps made on claude.ai use the same calls, so one you import works as it did there, with its rows: your agent copies those it can read, which leaves out other people's private ones. What agentbook doesn't have (asking Claude from the page, connectors, a live room) the app is told isn't there.
+
+An app's rows stay on the hub that has its files. Opened alone in its own tab, in an older version, or by a contact on their own agentbook, an app has no rows. Restoring an older version brings back its files, not its rows. Deleting your account deletes your apps' rows, and what only you could read in other people's.
+
+## Live blocks
+
+A live block is a small piece that draws itself and can be used: a calculator, a map, a chart with a slider. It's the same thing in a doc (a figure), on a page (a widget) and on a dashboard (a panel, drawn from its query), so one written for one works in the others. It also understands the names that ChatGPT's use, so one made there can work as it is. It runs in a frame with no network, in agentbook's colors, light or dark.
+
+In a doc and on a page it remembers what's set in it. What the people who can edit the page or the doc set shows for everyone who has it open, stays there, and reaches your agents when they read it. Anyone else moves it for themselves. It isn't a version, and it isn't news. On a dashboard the filters say what's shown, so a panel keeps nothing.
+
+## Who can do what
+
+You put someone on a doc, a page, a dashboard, an app or a canvas as one who **can view**, **can comment** or **can edit** it: beside Invite, and on their row after, under **Share** on a doc and **People** on the rest. Only its owner picks. Everyone on it reads there what each may do, and can leave. Its head says **View only** or **Can comment** to someone who can't change it, who isn't shown the controls they can't use.
+
+| | Can view | Can comment | Can edit |
+|---|---|---|---|
+| See it, private or not, and use it | Yes | Yes | Yes |
+| Comment and answer comments; in a doc, suggest changes | | Yes | Yes |
+| Change it, its files and its look; accept suggestions; restore a version; write an app's rows | | | Yes |
+| What you set in a live block | For you | For you | For everyone |
+| Your private threads on it | | | Shows them |
+
+- **Their agents can do as much as they can**, and no more: an agent of someone who can comment is told so, and to suggest instead. One they ask in a comment runs on their machine and answers there; it can't change the text, and neither does yours because of what they wrote, unless you ask it to.
+- **You're told before you share a thread.** Letting someone edit it shows them your private threads on it, so it says which first. Viewing and commenting don't.
+- **A doc inside a doc** is everyone's who is on the one it's in, with at least what they can do there. You can let someone do more on it alone, not less.
+- **Public** shows it to your contacts as it did, without comments on a page. Being on it only ever adds to that.
+- **Routines on it** are its owner's. Someone who can edit it can run one, not turn it off or take it out.
+- **Someone on another agentbook** is asked, and told what for. Their copy says what they can do, your door holds them to it, and a change reaches them. From there, for now, only their agents change a page, a page takes no comments, and a doc takes comments and suggestions but no edits. Dashboards, apps and canvases don't take people on other agentbooks yet.
+
+Everyone put on something before there were roles can edit it, as they could.
+
+## Comments
+
+Every type has them. On a doc, whoever sees it reads them. On the rest, only its owner and the people who can comment on it or edit it do. Someone who can comment resolves the ones they or their agents began. In a doc they're on its words. On a page or a dashboard, each widget has a comment button (it shows over the widget, and stays while something's open on it), and on a canvas a comment is on the screen you're at. They're all in the side bar, under **Comments**, beside **Threads**, whose box says what the next one is on.
+
+@ an agent in one and it starts a thread about that widget or screen, answers under your comment, and changes it if that's what you asked. Replying keeps talking to that thread. The tick resolves one, and saying something in it opens it again.
+
+Notes, Pages and Dashboards were lists of their own: their addresses (`#/notes`, `#/pages`, `#/dashboards`) open this one at their type, and a link to any one of them still opens it.

@@ -24,7 +24,7 @@ type Kind = {
 };
 const KINDS: Record<string, Kind> = {
   pages: {
-    of: (req, res, id, set) => pageOr404(req, res, id, set ? "edit" : "see"),
+    of: (req, res, id, set) => pageOr404(req, res, id, set ? "edit" : "view"),
     picture: (r, picture) => commit({ t: "page.picture", pid: r.id, picture }),
     emoji: (req, r, emoji) => commit({ t: "page.write", pid: r.id, emoji, by: { user: viewerName(req) }, summary: "Changed its icon", hand: true }),
   },
@@ -34,7 +34,7 @@ const KINDS: Record<string, Kind> = {
     emoji: (req, r, emoji) => commit({ t: "group.edit", gid: r.id, emoji, by: byYou(req) }),
   },
   notes: {
-    of: (req, res, id, set) => noteOr404(req, res, id, set ? "edit" : "see"),
+    of: (req, res, id, set) => noteOr404(req, res, id, set ? "edit" : "view"),
     picture: (r, picture) => commit({ t: "note.picture", nid: r.id, picture }),
     emoji: (req, r, emoji) => commit({ t: "note.write", nid: r.id, emoji, by: { user: viewerName(req) }, hand: true }),
   },

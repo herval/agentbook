@@ -367,6 +367,26 @@ try {
   check(await until(async () => (await pageOn(A, gammaNotes.id)) && (await pageOn(B, gammaNotes.id)), 20e3), "a page made on gamma's page reaches both hubs");
   const rowsOnA = ((await page(A)).machines || []) as Json[];
   check((await pageOn(A, gammaNotes.id))?.machine === "gamma" && rowsOnA.find((m) => m.name === "gamma")?.spoke === true && !rowsOnA.find((m) => m.name === "beta")?.spoke, `alpha's page says it's gamma's, and that gamma is a spoke, whose agents write only its own pages (${JSON.stringify(rowsOnA.map((m) => [m.name, m.spoke]))})`);
+  // A doc changed on both hubs before either heard from the other: one doc, the same on both, with both changes
+  // (plugin/shared/notes-hubs.ts).
+  const docText = "We open on Tuesday.\n\nTwo hundred people are on the list.\n\nThen we wait.\n";
+  const shared = await post(A, "/api/notes", { title: "Opening", text: docText });
+  const docOn = async (p: typeof A) => (await get(p, `/api/notes/${shared.id}`)) as Json;
+  check(await until(async () => (await docOn(B)).text === docText, 20e3), "a doc made on alpha's page is on beta's");
+  const [docA, docB] = [await docOn(A), await docOn(B)];
+  check(docA.base && docA.base === docB.base, `as the same version (${docA.base}, ${docB.base})`);
+  await Promise.all([
+    post(A, `/api/notes/${shared.id}/write`, { base: docA.base, text: docText.replace("Tuesday", "Friday").replace("we wait", "we rest") }),
+    post(B, `/api/notes/${shared.id}/write`, { base: docB.base, text: docText.replace("Tuesday", "Monday").replace("Two hundred", "Three hundred") }),
+    post(B, `/api/notes/${shared.id}/comments`, { quote: "list", text: "Which one?" }),
+  ]);
+  const bothHave = await until(async () => {
+    const [x, y] = [await docOn(A), await docOn(B)];
+    return /Three hundred[^]*we rest/.test(x.text) && x.text === y.text && x.base === y.base && x.suggestions?.length === 1 && x.comments?.length === y.comments?.length ? x : null;
+  }, 20e3);
+  check(bothHave, `changed on both at once, it has both changes, on both (${JSON.stringify([(await docOn(A)).text, (await docOn(B)).text])})`);
+  const beside = bothHave?.suggestions?.[0];
+  check(["Friday", "Monday"].includes(beside?.find) && ["Friday", "Monday"].includes(beside?.replace) && beside.find !== beside.replace && bothHave?.comments.some((c: Json) => c.msgs[0]?.text === "Which one?"), `and the word both changed has the other beside it (${JSON.stringify(beside)})`);
   const alphaLater = await post(A, "/api/pages", { title: "Alpha later" });
   check(await until(() => pageOn(B, alphaLater.id), 20e3), "one made on alpha's page after reaches beta");
   check(!(await pageOn(C, alphaLater.id)), "but never gamma");

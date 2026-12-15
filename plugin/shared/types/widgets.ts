@@ -133,6 +133,8 @@ export interface PanelQuery {
   name?: string;
   sort?: string;
   queries?: Record<string, string>;
+  // The dashboard's dataset it's a copy of (PageDash.datasets): it changes as that does.
+  dataset?: string;
 }
 // How a panel's answer becomes its widget's data; the fields are its type's (dashboards.ts's SHAPES).
 export interface PanelShape {
@@ -154,4 +156,9 @@ export interface PanelShape {
   status?: string;
   label?: string;
   link?: string;
+  // An html panel's code.
+  html?: string;
+  css?: string;
+  js?: string;
+  height?: number;
 }

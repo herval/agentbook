@@ -1,8 +1,8 @@
 // Pages: a page of widgets that agents (and people) keep up to date: a reliability dashboard, a product
 // exploration, a blog post draft. A page lives on the machine where it was made, like a post, and is its
 // owner's (the machine's). It's private (its owner and its contributors) or public (its owner's contacts), and
-// only the people who keep it change it: its owner and the people they added (its contributors), each by hand or
-// with any agent of theirs.
+// only the people who keep it change it: its owner and the contributors whose role is to edit (roles.ts: the others
+// comment on it, or only see it), each by hand or with any agent of theirs.
 //
 // Every change is a version, with who made it (an agent in one of its posts, or a person by hand), what it
 // changed widget by widget, and a copy of the page as it then was. Restoring an older version saves it as a
@@ -11,14 +11,19 @@
 // The store applies the ops (page.create, page.write, page.restore, page.visibility, page.contributor,
 // page.archive) with applyPage(); routes check and shape what goes into them with the helpers here.
 
+import { openIn, replyIn, resolveIn, startComment, threadOf } from "./comments.ts";
+import type { Said, SaidNew } from "./comments.ts";
+import { roleKept, roleOf } from "./roles.ts";
+import type { Role } from "./roles.ts";
 import { levelOf, storedLevel } from "./visibility.ts";
 import { pictureField } from "./picture-field.ts";
 import { routinesOfPage } from "./routines.ts";
 import { BODY_MAX, plural, titled } from "./text.ts";
+import { statesOf, withState } from "./live-state.ts";
 import { WIDGET_MAX, WIDGETS, WIDTHS, cleanData, noteLines } from "./widgets.ts";
 import { isPanel, rangeLabel } from "./dashboards.ts";
 import { mb } from "./artifacts.ts";
-import type { ArtifactFiles, By, Iso, Launch, Page, PagePost, PageChange, PageRowChange, PageColor, PageContributor, PageDash, PageSnapshot, PageVersion, PanelQuery, State, Widget, WidgetData, WidgetType, WidgetWidth } from "./types.ts";
+import type { ArtifactFiles, By, Iso, Launch, NoteComment, Page, PagePost, PageChange, PageRowChange, PageColor, PageContributor, PageDash, PageSnapshot, PageVersion, PanelQuery, State, Widget, WidgetData, WidgetType, WidgetWidth } from "./types.ts";
 
 // A widget as an agent or a person gives it (JSON), before widgetFrom checks it.
 export interface WidgetGiven {
@@ -54,13 +59,21 @@ export type PageOp =
   | { t: "page.create"; pid: string; machine?: string | null; title: string; emoji?: string; color?: PageColor | null; about?: string; visibility?: unknown; by: By; owner?: string | null; contributors?: PageContributor[]; kind?: string; dash?: PageDash; files?: ArtifactFiles; from?: string; widgets?: WidgetWritten[]; summary?: string; hand?: boolean }
   | (PageWrite & { t: "page.write"; pid: string; by: By; summary?: string; hand?: boolean; quiet?: boolean })
   | { t: "page.restore"; pid: string; v: number; by: By }
+  // What a reader set in one of its html widgets (live-state.ts), by its id; null: nothing.
+  | { t: "page.state"; pid: string; wid: string; value: unknown; by?: string | null }
   | { t: "page.visibility"; pid: string; visibility?: unknown; show_work?: unknown }
   | { t: "page.color"; pid: string; color?: unknown }
   // Its picture, or none (null): its emoji again.
   | { t: "page.picture"; pid: string; picture?: unknown }
-  // A person added (`who.user`) or taken off; `who.agent`: an agent listed from before contributors were people, taken off.
-  | { t: "page.contributor"; pid: string; who?: { agent?: string; user?: string } | null; remove?: boolean; by?: string | null }
+  // A person put on it (`who.user`), or what they may do with it changed (`role`; none: as it was, and to edit for
+  // someone new), or taken off; `who.agent`: an agent listed from before contributors were people, taken off.
+  | { t: "page.contributor"; pid: string; who?: { agent?: string; user?: string } | null; role?: Role; remove?: boolean; by?: string | null }
   | { t: "page.archive"; pid: string; archived?: unknown }
+  // What's said on it, by the people who keep it and their agents (comments.ts).
+  | ({ t: "page.comment"; pid: string } & SaidNew)
+  | ({ t: "page.reply"; pid: string; cid: string } & Said)
+  | { t: "page.resolve"; pid: string; cid: string; resolved?: boolean; by: By }
+  | { t: "page.thread"; pid: string; cid: string; launch?: string | null; post?: string | null }
   | { t: "page.post"; pid?: string | null; post: string; was?: string | null; by?: By | null }
   | { t: "page.told"; pid?: undefined; post: string };
 export interface TaskItem {
@@ -325,6 +338,11 @@ export function changesBetween(before: PageShape, after: PageShape): PageChange[
   // A dashboard's variables, and the range it opens on.
   const vars = (d: PageDash | null | undefined) => JSON.stringify(d?.vars || []);
   if (vars(before.dash) !== vars(after.dash)) out.push({ w: "Variables", kind: "changed", text: (after.dash?.vars || []).length ? (after.dash.vars.map((v) => v.label).join(", ")) : "None now" });
+  const named = (d: PageDash | null | undefined) => JSON.stringify(d?.datasets || {});
+  if (named(before.dash) !== named(after.dash)) {
+    const [a, b] = [before.dash?.datasets || {}, after.dash?.datasets || {}];
+    out.push({ w: "Datasets", kind: "changed", text: [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => (b[k] || a[k]).title).join(", ") });
+  }
   if ((before.dash?.range || null) !== (after.dash?.range || null) && after.dash) out.push({ w: "Range", kind: "changed", from: rangeLabel(before.dash?.range), to: rangeLabel(after.dash.range) });
   // An artifact's files, by their path: added, changed (other bytes) or removed.
   if (before.files || after.files) {
@@ -357,8 +375,13 @@ export function changesBetween(before: PageShape, after: PageShape): PageChange[
 
 /* ---------- who sees and changes it ---------- */
 
-// Whether a person (a username) is one of its contributors. Its owner isn't listed.
+// Whether a person (a username) is one of its contributors, whatever their role. Its owner isn't listed.
 export const contributes = (p: Pick<Page, "contributors">, user: string | null | undefined): boolean => !!user && (p.contributors || []).some((c) => c.user === user);
+// What one of them may do with it, or null for someone who isn't on it.
+export const pageRole = (p: Pick<Page, "contributors">, user: string | null | undefined): Role | null => {
+  const c = user ? (p.contributors || []).find((x) => x.user === user) : null;
+  return c ? roleOf(c) : null;
+};
 export const pagePublic = (p: Pick<Page, "visibility"> | null | undefined): boolean => storedLevel(p?.visibility) === "public";
 
 /* ---------- applying the ops (the store calls this) ---------- */
@@ -439,6 +462,10 @@ function written(p: Page, op: PageWrite): PageShape {
 // What a write would change, without making it.
 export const writeChanges = (p: Page, op: PageWrite): PageChange[] => changesBetween(snapshot(p), written(p, op));
 
+// What's set in a widget goes with the widget.
+function keepStates(p: Page): void {
+  if (p.states) p.states = statesOf(p.states, p.widgets.map((w) => w.id));
+}
 export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partial<Pick<State, "page_posts" | "routines">>, op: PageOp, now: Iso): void {
   const p = state.pages[op.pid];
   switch (op.t) {
@@ -461,6 +488,7 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
       const changes = changesBetween(before, after);
       if (!changes.length) break;
       Object.assign(p, { title: after.title, emoji: after.emoji, about: after.about, widgets: after.widgets as Widget[], ...(after.dash ? { dash: after.dash } : {}), ...(after.files ? { files: after.files } : {}) });
+      keepStates(p);
       addVersion(state, p, { at: now, by: op.by, summary: op.summary, changes, hand: !!op.hand, quiet: !!op.quiet });
       break;
     }
@@ -470,7 +498,12 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
       const changes = changesBetween(snapshot(p), v.snapshot);
       if (!changes.length) break;
       Object.assign(p, { title: v.snapshot.title, emoji: v.snapshot.emoji, about: v.snapshot.about, widgets: v.snapshot.widgets.map((w) => ({ ...w })), ...(v.snapshot.dash ? { dash: v.snapshot.dash } : {}), ...(v.snapshot.files ? { files: { ...v.snapshot.files } } : {}) });
+      keepStates(p);
       addVersion(state, p, { at: now, by: op.by, changes, restored: op.v, hand: true });
+      break;
+    }
+    case "page.state": {
+      if (p) p.states = withState(p.states, op.wid, op.value, now, op.by);
       break;
     }
     case "page.visibility": {
@@ -494,13 +527,27 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
       if (op.who.agent) p.contributors = p.contributors.filter((c) => (c as { agent?: string }).agent !== op.who.agent);
       else if (!op.who.user) break;
       else if (op.remove) p.contributors = p.contributors.filter((c) => c.user !== op.who.user);
-      else if (!contributes(p, op.who.user)) p.contributors.push({ user: op.who.user, at: now, by: op.by || null });
+      else if (!contributes(p, op.who.user)) p.contributors.push({ user: op.who.user, ...roleKept(roleOf(op)), at: now, by: op.by || null });
+      else if (op.role) p.contributors = p.contributors.map((c) => (c.user === op.who.user ? { user: c.user, ...roleKept(roleOf(op)), at: c.at, by: c.by } : c));
       break;
     }
     case "page.archive": {
       if (p) p.archived = op.archived ? now : null;
       break;
     }
+    // A comment isn't a version, and doesn't move the page in a list: its page counts the open ones.
+    case "page.comment":
+      if (p) startComment((p.comments ||= []), op, now);
+      break;
+    case "page.reply":
+      if (p) replyIn((p.comments ||= []), op.cid, op, now);
+      break;
+    case "page.resolve":
+      if (p) resolveIn((p.comments ||= []), op.cid, op.resolved !== false, op.by, now);
+      break;
+    case "page.thread":
+      if (p) threadOf((p.comments ||= []), op.cid, op);
+      break;
     case "page.post": {
       // A thread its person put on a page by hand (`pid`), moved from another, or took off (`pid` null, `was` the
       // page it left): where it is from then on, ahead of the page it worked out (postPages). `told`: its agent
@@ -517,8 +564,11 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
   }
 }
 
-// A page for the feed's state: everything but its versions, which load with the page itself.
-export const pageSummary = (p: Page, state: Omit<State, "launches">) => ({ ...p, versions: state.page_versions.reduce((n, v) => n + (v.page === p.id ? 1 : 0), 0), routines: state.routines ? routinesOfPage(state, p.id) : [] });
+// What a list says of a page's comments: how many are open, and a mark of them all that changes with any of it, so the
+// page reads them again.
+export const pageTalk = (p: Page): { open: number; mark: string } | undefined => (p.comments?.length ? { open: openIn(p.comments).length, mark: p.comments.map((c) => `${c.msgs.length}${c.resolved ? "r" : ""}${c.post || c.launch ? "t" : ""}`).join(".") } : undefined);
+// A page for the feed's state: everything but its versions and its comments, which load with the page itself.
+export const pageSummary = (p: Page, state: Omit<State, "launches">) => ({ ...p, comments: undefined as NoteComment[] | undefined, talk: pageTalk(p), versions: state.page_versions.reduce((n, v) => n + (v.page === p.id ? 1 : 0), 0), routines: state.routines ? routinesOfPage(state, p.id) : [] });
 
 // A page in full: its versions (newest first, without their copies of the page), and its threads: the ones
 // that changed it, and the ones started from it, which may only have asked about it.
@@ -538,7 +588,7 @@ export function pageDetail(state: Omit<State, "launches"> & { launches?: PageLau
     x.first = Math.min(x.first, v.v);
   }
   for (const l of Object.values(state.launches || {})) if (l.page === id && l.post) posts[l.post] ||= { post: l.post, agent: l.agent, versions: 0, at: l.at };
-  return { ...pageSummary(p, state), history: versions, posts: Object.values(posts) };
+  return { ...pageSummary(p, state), comments: p.comments || [], history: versions, posts: Object.values(posts) };
 }
 
 // The page each post is on, by post: the one its person put it on by hand (or none, once they took it off it);

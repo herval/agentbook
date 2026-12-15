@@ -4,20 +4,32 @@
 // the head, the rail and the menus (React) draw them.
 import type { ReactNode } from "react";
 import { create } from "zustand";
-import { getJSON } from "../../lib/api.ts";
-import { getApp, takeRows } from "../../lib/store.ts";
+import { getJSON, post } from "../../lib/api.ts";
+import { noteHref } from "../../lib/route.ts";
+import { getApp, takeRows, threadRow } from "../../lib/store.ts";
 import type { AgentRow, NoteCommentView, NoteRow, NoteView, Question, Thread } from "../../lib/types.ts";
+import type { Role } from "../../../plugin/shared/roles.ts";
+import type { NoteMet, NoteVersion } from "../../../plugin/shared/types.ts";
 import type { Named } from "./html.ts";
 
 // A note on its own page: what /api/notes/:id says beyond its summary: the threads tied to it (`ties`), its versions,
-// whether you may write in it, its owner's username and who's on it (one through a note it's inside of, `from`).
+// whether you may write or comment in it, your `role` when its owner put you on it, its owner's username and who's on it
+// (one through a note it's inside of, `from`; `least`: what they may do by those, whatever's said here).
 export type NoteFull = Omit<NoteView, "people"> & {
   ties?: { id: string; how: string; at: string }[];
-  versions?: { v: number }[];
+  versions?: NoteVersionRow[];
+  // The version its text is, and its blocks two changes met in (`left`: the version that has what was left out).
+  base?: string;
+  met?: NoteMet[];
   can_edit?: boolean;
+  can_comment?: boolean;
+  role?: Role | null;
   owner_name?: string;
-  people?: { user: string; at: string; from?: string }[];
+  people?: { user: string; at: string; role?: Role; from?: string; least?: Role }[];
 };
+// One of its versions, without its text. `merged`: two changes put together; `aside`: what someone wrote that was left
+// out of one, never the doc's text; `back`: an older one, put back.
+export type NoteVersionRow = Pick<NoteVersion, "id" | "v" | "at" | "by" | "hand" | "accepted" | "merged" | "aside" | "back">;
 // A comment you're starting: its words, and which of the places they are in the note.
 export type NoteComment = NoteCommentView;
 
@@ -53,11 +65,13 @@ export interface Pop {
   items: PopItem[];
   rect: { left: number; top: number; bottom: number };
 }
-// The selection's toolbar: where the selection is, whether it reaches across blocks, and a link being written.
+// The selection's toolbar: where the selection is, whether it reaches across blocks, and a link being written; or, for
+// someone who can only comment, the words they're suggesting others for (`suggest`).
 export interface Tb {
   rect: { left: number; top: number; width: number };
   cross: boolean;
   link: { range: Range; i: number } | null;
+  suggest?: string | null;
 }
 
 export interface NoteState {
@@ -71,32 +85,46 @@ export interface NoteState {
   draft: (NoteComment & { note: string }) | null;
   // Where each open comment's words are in the note's words (-1: not in it any more).
   pos: Record<string, number>;
-  // The note as its markdown (Markdown), and whether that was changed there.
+  // The note as its markdown (Markdown).
   md: boolean;
-  mdDirty: boolean;
   // Its Share panel open (the note's id); the resolved comments shown; all its threads shown.
   share: string | null;
+  look: boolean; // how it looks, open under its head
+  versions: string | null; // its versions, open there too: the one that's open, or "" for none
   res: boolean;
   threadsAll: boolean;
   pop: Pop | null;
   tb: Tb | null;
 }
-const FRESH = { note: null, title: "", emoji: "", active: null, draft: null, pos: {}, md: false, mdDirty: false, share: null, res: false, threadsAll: false, pop: null, tb: null };
+const FRESH = { note: null, title: "", emoji: "", active: null, draft: null, pos: {}, md: false, share: null, look: false, versions: null, res: false, threadsAll: false, pop: null, tb: null };
 export const useNote = create<NoteState>(() => ({ ...FRESH }));
 export const getNote = useNote.getState;
 export const setNote = useNote.setState;
 export const resetNote = () => setNote({ ...FRESH });
 
 // Which of Notes' pills is picked, while you go between screens.
-export const useNotesPill = create<{ pill: string }>(() => ({ pill: "all" }));
+// A new doc, by its title (and the one it's inside of): it opens.
+// `tab`: as a tab of the doc it's in.
+export async function noteMake(title: string, parent: string | null = null, tab = false) {
+  const r = await post("/api/notes", { title: title || "Untitled", ...(parent ? { parent } : {}), ...(tab ? { tab } : {}) });
+  if (r.ok) location.hash = noteHref(r.data.id);
+}
 
 // Notes Notes lists, as the left column's chrome has them.
 export const noteById = (id: string | null | undefined): NoteRow | undefined => (getApp().data?.notes || []).find((n) => n.id === id);
-// Someone who only sees it (a contact, as it's public) reads it: no typing, no comments, nothing to accept.
+// Someone who can't change it (they can comment on it, or only see it) reads it: no typing, nothing to accept. And
+// whether they may say something in it, and suggest changes.
 export const noteRo = (n: NoteFull | null | undefined) => !!n && n.can_edit === false;
+export const noteSays = (n: NoteFull | null | undefined) => !!n && (n.can_edit !== false || !!n.can_comment);
+// Whether you began a comment, or an agent of yours did: someone who can only comment resolves those.
+export const begunByMe = (c: NoteComment) => {
+  const s = c.by?.post ? threadRow(c.by.post) : null;
+  return c.by?.user ? c.by.user === getApp().me?.username : !!s && s.mine !== false;
+};
 export const noteNames = (n: NoteFull) => (n.people || []).map((p) => p.user);
 export const openSugg = (n: NoteFull | null | undefined) => (n?.suggestions || []).filter((x) => x.state === "open");
-export const suggKey = (n: NoteFull | null | undefined) => openSugg(n).map((x) => x.id).join();
+// What's drawn over its words: what's suggested, and where two changes met.
+export const overKey = (n: NoteFull | null | undefined) => JSON.stringify([openSugg(n).map((x) => [x.id, x.nth]), n?.met]);
 export const noteOpen = (n: NoteFull | null | undefined, draft = getNote().draft): NoteComment[] => [...(draft && draft.note === n?.id ? [draft] : []), ...(n?.comments || []).filter((c) => !c.resolved)];
 // A question its thread asked you since the comment began, which is likely about it (an older one isn't).
 export const noteQuestion = (c: NoteComment, questions: Question[] = getApp().data?.questions || []) => (c.thread ? questions.find((q) => q.post === c.thread && !q.answered && !(q.asked && c.at && q.asked < c.at)) || null : null);

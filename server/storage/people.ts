@@ -60,8 +60,8 @@ export type RemoteCommentRow = {
   kept: string | null;
 };
 export type CommentReplyRow = { id: string; thread: string; user_id: string; comment: string; text: string; at: string };
-export type SpacePersonRow = { space: string; user_id: string; state: "asked" | "in"; at: string };
-export type SpaceInRow = { home: string; space: string; name: string | null; state: "asked" | "in"; at: string };
+export type SpacePersonRow = { space: string; user_id: string; state: "asked" | "in"; at: string; role: string | null };
+export type SpaceInRow = { home: string; space: string; name: string | null; state: "asked" | "in"; at: string; role: string | null };
 
 export class PeopleTables {
   static id = "people";
@@ -92,6 +92,10 @@ export class PeopleTables {
      create index comment_replies_thread on comment_replies (thread);
      insert into comment_replies (id, thread, user_id, comment, text, at) select id || '.a', thread, user_id, id, answer, answer_at from remote_comments where answer is not null and answer_at is not null;
      update remote_comments set kept = coalesce(answer_at, at) where passed is null;`,
+    // What someone may do in a page or a doc they're asked into (plugin/shared/roles.ts): what you picked for them, and
+    // what they picked for you. None: change it, as before there were roles.
+    `alter table space_people add column role text;
+     alter table spaces_in add column role text;`,
   ];
 
   #db: DatabaseSync;
@@ -231,9 +235,10 @@ export class PeopleTables {
     if (o.uid) where.push("user_id = ?"), args.push(o.uid);
     return (this.#db.prepare(`select * from space_people${where.length ? ` where ${where.join(" and ")}` : ""} order by at`).all(...args) as SpacePersonRow[]).map((r) => ({ ...r }));
   }
-  setSpacePerson(space: string, uid: string, state: "asked" | "in" | null, at: string): void {
+  // `role`: what they'd do there (undefined: as it was).
+  setSpacePerson(space: string, uid: string, state: "asked" | "in" | null, at: string, role?: string | null): void {
     if (!state) this.#db.prepare("delete from space_people where space = ? and user_id = ?").run(space, uid);
-    else this.#db.prepare("insert into space_people (space, user_id, state, at) values (?, ?, ?, ?) on conflict (space, user_id) do update set state = excluded.state, at = excluded.at").run(space, uid, state, at);
+    else this.#db.prepare("insert into space_people (space, user_id, state, at, role) values (?, ?, ?, ?, ?) on conflict (space, user_id) do update set state = excluded.state, at = excluded.at, role = case when ? then excluded.role else space_people.role end").run(space, uid, state, at, role ?? null, role === undefined ? 0 : 1);
   }
   spaceIn(home: string, space: string): SpaceInRow | null {
     const r = this.#db.prepare("select * from spaces_in where home = ? and space = ?").get(home, space) as SpaceInRow | undefined;
@@ -243,11 +248,11 @@ export class PeopleTables {
     const rows = (home ? this.#db.prepare("select * from spaces_in where home = ? order by at").all(home) : this.#db.prepare("select * from spaces_in order by at").all()) as SpaceInRow[];
     return rows.map((r) => ({ ...r }));
   }
-  setSpaceIn(home: string, space: string, name: string | null, state: "asked" | "in" | null, at: string): void {
+  setSpaceIn(home: string, space: string, name: string | null, state: "asked" | "in" | null, at: string, role?: string | null): void {
     if (!state) {
       this.#db.prepare("delete from spaces_in where home = ? and space = ?").run(home, space);
       this.#db.prepare("delete from space_threads where home = ? and space = ?").run(home, space);
-    } else this.#db.prepare("insert into spaces_in (home, space, name, state, at) values (?, ?, ?, ?, ?) on conflict (home, space) do update set name = coalesce(excluded.name, spaces_in.name), state = excluded.state, at = excluded.at").run(home, space, name, state, at);
+    } else this.#db.prepare("insert into spaces_in (home, space, name, state, at, role) values (?, ?, ?, ?, ?, ?) on conflict (home, space) do update set name = coalesce(excluded.name, spaces_in.name), state = excluded.state, at = excluded.at, role = case when ? then excluded.role else spaces_in.role end").run(home, space, name, state, at, role ?? null, role === undefined ? 0 : 1);
   }
   spaceThreads(home: string | null = null, space: string | null = null): { home: string; space: string; thread: string; at: string; v: string | null }[] {
     const where: string[] = [];

@@ -2,72 +2,31 @@
 // files it loads, which agentbook shows in a frame with no network. Its files are read here, on the machine the agent
 // works on (`disk`), and go up whole; a small change can be edits instead, which the server makes to the files it has.
 
-import path from "node:path";
 import { tool, text, err } from "./tool.ts";
 import type { Disk } from "./tool.ts";
 import { pathOn } from "./disk.ts";
-import { secretFileRefusal } from "../redact.ts";
-import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, artifactPath, mb } from "../../shared/artifacts.ts";
+import { filesFromDisk } from "../artifact-files.ts";
+import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, mb } from "../../shared/artifacts.ts";
+import { CANVAS_JSON } from "../../shared/canvas.ts";
 
-// Folders a page's files never come from.
-const SKIP_DIRS = new Set(["node_modules", ".git"]);
-
-// An artifact's files from where the agent names: an HTML file (its index.html), or a folder with an index.html,
-// and every file under it. -> { files: { [path]: bytes } } or { error }.
-export async function filesAt(disk: Disk, where: string): Promise<{ files: Record<string, Buffer> } | { error: string }> {
-  const secret = secretFileRefusal(where);
-  if (secret) return { error: secret };
-  const st = await disk.stat(where);
-  if (st) {
-    if (!/\.html?$/i.test(where)) return { error: `${where} isn't an HTML file. Give the HTML file itself, or the folder its index.html is in.` };
-    if (st.size > ARTIFACT_BYTES) return { error: `${where} is ${mb(st.size)}, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.` };
-    return { files: { [ARTIFACT_INDEX]: await disk.read(where) } };
-  }
-  if (!disk.list) return { error: `The files where you work can't be listed from here: give the HTML file's path, or its html.` };
-  const top = await disk.list(where);
-  if (!top) return { error: `Nothing at ${where}.` };
-  const files: Record<string, Buffer> = {};
-  const skipped: string[] = [];
-  let bytes = 0;
-  const walk = async (dir: string, rel: string, entries: { name: string; dir: boolean }[]): Promise<string | null> => {
-    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      const p = rel ? `${rel}/${e.name}` : e.name;
-      const full = path.join(dir, e.name);
-      if (e.name.startsWith(".") || SKIP_DIRS.has(e.name)) {
-        skipped.push(p);
-        continue;
-      }
-      if (e.dir) {
-        const inner = await disk.list!(full);
-        const why = inner ? await walk(full, p, inner) : null;
-        if (why) return why;
-        continue;
-      }
-      if (!artifactPath(p) || secretFileRefusal(full)) {
-        skipped.push(p);
-        continue;
-      }
-      if (Object.keys(files).length >= ARTIFACT_FILES) return `${where} has more than the ${ARTIFACT_FILES} files an artifact may hold.`;
-      const size = (await disk.stat(full))?.size ?? 0;
-      bytes += size;
-      if (bytes > ARTIFACT_BYTES) return `${where}'s files are over the ${mb(ARTIFACT_BYTES)} an artifact may hold.`;
-      files[p] = await disk.read(full);
-    }
-    return null;
-  };
-  const why = await walk(where, "", top);
-  if (why) return { error: why };
-  if (!files[ARTIFACT_INDEX]) return { error: `${where} has no ${ARTIFACT_INDEX}: it's what opens. Give the folder it's in, or the HTML file itself.` };
-  return { files, ...(skipped.length ? { skipped } : {}) };
+// An artifact's files from where the agent names: an HTML file (its index.html), a .zip, or a folder, with an
+// index.html in it, or a canvas's canvas.json (agentbook adds the viewer). -> { files } or { error }.
+export async function filesAt(disk: Disk, where: string): Promise<{ files: Record<string, Buffer>; skipped?: string[] } | { error: string }> {
+  const r = await filesFromDisk(disk, where);
+  if ("error" in r || r.files[ARTIFACT_INDEX] || r.files[CANVAS_JSON]) return r;
+  return { error: `${where} has no ${ARTIFACT_INDEX}: it's what opens. Give the folder it's in, or the HTML file itself.` };
 }
 
 export default tool({
   name: "ab_artifact_write",
   description: `Make or change an artifact: a page that's an HTML document of your own (an interactive explainer, a small app, a visualization, a game), with the files it loads by a relative path (app.js, style.css, data.json, pictures). Read ab_artifact_guide first, once a session: the frame's rules and how to make it look designed rather than generated; once it's written, look at it once with ab_artifact_check and fix what that finds. agentbook shows it in a frame of its own, sandboxed and with no network: its scripts run, but it loads and fetches only its own files. A <script src>, stylesheet, font or picture it links on the web (a CDN, Google Fonts) is taken in when it's written: fetched once and kept as one of its files, which the answer names if it couldn't. A module's import from a URL isn't, so put those in its files. Like any page, it's private until the person shares it, and every write is a version they can see and restore.
 - In it, window.agentbook: agentbook.open(url) opens a web page in a new tab (a link to the web already does), agentbook.ask(text) fills the person's "Ask for a change" box, and agentbook.data, agentbook.on(fn) and await agentbook.query(params) are what its live routine returns: ab_routine_write with page (its id) and schedule "live 30s", code that returns { data }. That's how it shows live numbers without a network of its own.
+- What people do in it can stay: await claude.use("db") keeps rows that everyone who has it open sees change, claude.use("user") says who's looking, and artifact, assets and downloads save its files, uploads and exports. ab_artifact_guide, topic data, says how; ab_artifact_data reads and fills its rows. A tracker, a vote, a form or a checklist needs it: without it, what they enter is gone when they leave.
 - To make one: a title, and path (an HTML file, or the folder with its index.html and the files it loads; up to ${ARTIFACT_FILES} files and ${mb(ARTIFACT_BYTES)}) or html (one self-contained document).
+- A canvas, several screens side by side to pan, zoom and open (a redesign, a flow, directions to choose from): a folder with a canvas.json and an HTML file for each screen, and no index.html, which is agentbook's viewer. ab_artifact_guide, topic canvas, says how.
+- A dashboard with a layout of its own: the folder also has a dashboard.json, which names where its numbers come from (queries on the person's connectors, files, rows) and its filters, and agentbook gives its page dash and d3 to draw them with. ab_artifact_guide, topic dashboard, says how; a plain grid of panels is ab_dashboard_write.
 - To change one: artifact (its id), and path or html (all of its files: the ones you leave out are gone), or edits: [{ file?, find, replace }] (index.html unless file says; each find there exactly once), for a small change. title, emoji and about change on their own too.
-- ab_page_read reads one: its files, and one file's text. A page of widgets is ab_page_write; numbers from a system, ab_dashboard_write.`,
+- ab_page_read reads one: its files, and one file's text. A page of widgets is ab_page_write; numbers from a system on a grid, ab_dashboard_write.`,
   inputSchema: {
     type: "object",
     properties: {
@@ -75,7 +34,7 @@ export default tool({
       title: { type: "string", description: "Its title. Required to make one." },
       emoji: { type: "string", description: "One emoji for it." },
       about: { type: "string", description: "A sentence on what it is." },
-      path: { type: "string", description: "An HTML file, or the folder with its index.html and the files it loads, where you work." },
+      path: { type: "string", description: "An HTML file, the folder with its index.html (or a canvas's canvas.json) and the files it loads, or a .zip of one, where you work." },
       html: { type: "string", description: "The whole document, for one that's a single file." },
       edits: { type: "array", items: { type: "object" }, description: "Changes to its files: [{ file?: 'app.js', find: 'exact text, once in it', replace: 'new text' }]." },
       summary: { type: "string", description: "What this version changed, past tense: 'Added a dark mode'." },

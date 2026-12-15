@@ -1,0 +1,165 @@
+// An agentbook of its own with a headless Chrome on it, for a test that uses a page as a person does: `start` gives the
+// address, a person signed in, a thread of theirs, and tabs to open. A test that has one ends with `end()`.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
+import type { Json } from "./harness-types.ts";
+
+const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : ["google-chrome", "chromium", "chromium-browser"].map((p) => spawnSync("which", [p], { encoding: "utf8" }).stdout.trim()).find(Boolean));
+const SHOT_DIR = process.env.AGENTBOOK_SHOT_DIR || "";
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const until = async <T>(f: () => Promise<T>, ms = 20e3): Promise<T | null> => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await f().catch(() => null);
+    if (v) return v;
+    await sleep(150);
+  }
+  return null;
+};
+let failures = 0;
+export const check = (cond: unknown, label: string, more = "") => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}${!cond && more ? `\n      ${more}` : ""}`);
+  if (!cond) failures++;
+};
+const KEYS: Record<string, number> = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, ArrowDown: 40, ArrowUp: 38 };
+
+// `name`: the test's, for its folders. `port` and `span`: its band of ports (harness-ports.ts).
+export async function start(name: string, port: number, span = 30) {
+  if (!CHROME || !fs.existsSync(CHROME)) {
+    console.log("SKIP  no Chrome here (set CHROME to its path)");
+    process.exit(process.env.GITHUB_ACTIONS ? 1 : 0);
+  }
+  const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `agentbook-${name}-`)));
+  fs.mkdirSync(path.join(HOME, "cli"), { recursive: true });
+  fs.writeFileSync(path.join(HOME, "cli", "gate.json"), JSON.stringify({ folders: [HOME], starts_per_hour: 1000 }));
+  const PORT = testPort(port, span);
+  const URL = `http://127.0.0.1:${PORT}`;
+  const project = path.join(HOME, "dev", "app");
+  fs.mkdirSync(project, { recursive: true });
+  const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.ts"), AGENTBOOK_CLAUDE_ROUTINES: "0" };
+  for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_FILES", "AGENTBOOK_PREVIEW_URL", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL", "CLAUDE_JOB_DIR"]) delete env[k];
+  const server = spawnAgentbook({ env, stdio: "ignore" });
+  const profile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `agentbook-${name}-chrome-`)));
+  const chrome = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+
+  async function req(method: string, p: string, { body, cookie }: { body?: unknown; cookie?: string } = {}): Promise<Json> {
+    const raw = body instanceof Uint8Array;
+    const r = await fetch(URL + p, { method, headers: { ...(body ? { "content-type": raw ? "application/octet-stream" : "application/json" } : {}), ...(cookie ? { cookie } : {}) }, body: body ? (raw ? (body as Uint8Array<ArrayBuffer>) : JSON.stringify(body)) : undefined });
+    const text = await r.text();
+    let data: Json = {};
+    try {
+      data = JSON.parse(text);
+    } catch {}
+    return { status: r.status, cookie: (r.headers.get("set-cookie") || "").split(";")[0], text, headers: r.headers, ...data };
+  }
+  await until(async () => (await fetch(`${URL}/api/health`)).ok);
+  const cookie = (await req("POST", "/api/auth/test-person", { body: { username: "oscar", display_name: "Oscar" } })).cookie as string;
+  const hello = (more: object = {}) => req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project, ...more } });
+  await hello();
+
+  const endpoint = await until(async () => {
+    const [p, ep] = fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n");
+    return p && ep ? `ws://127.0.0.1:${p}${ep}` : null;
+  });
+  if (!endpoint) throw new Error("Headless Chrome didn't start");
+  const ws = new WebSocket(endpoint);
+  await new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve);
+    ws.addEventListener("error", reject);
+  });
+  let seq = 0;
+  const waiting = new Map<number, (r: Json) => void>();
+  const send = (method: string, params: object = {}, sessionId?: string): Promise<Json> =>
+    new Promise((resolve) => {
+      const id = ++seq;
+      waiting.set(id, resolve);
+      ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  const errors: string[] = [];
+  ws.addEventListener("message", (e) => {
+    const m: Json = JSON.parse(String(e.data));
+    if (m.id && waiting.has(m.id)) {
+      waiting.get(m.id)!(m);
+      waiting.delete(m.id);
+    } else if (m.method === "Runtime.exceptionThrown") errors.push(m.params?.exceptionDetails?.exception?.description || m.params?.exceptionDetails?.text || "an error");
+  });
+  // A page's frame that Chrome runs on its own (a sandboxed one), by its address: scripts run in it, and clicks. `not`:
+  // the ids of ones it isn't (another tab's, or one a reload replaced).
+  async function frame(url: RegExp, not: string[] = []) {
+    const t = await until(async () => ((await send("Target.getTargets")).result?.targetInfos || []).find((x: Json) => x.type === "iframe" && url.test(x.url) && !not.includes(x.targetId)), 8000);
+    if (!t) return null;
+    const sid = (await send("Target.attachToTarget", { targetId: t.targetId, flatten: true })).result?.sessionId;
+    const js = async (expression: string) => {
+      const { result } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true }, sid);
+      return result?.exceptionDetails ? `threw: ${result.exceptionDetails.exception?.description || result.exceptionDetails.text}` : result?.result?.value;
+    };
+    const click = async (x: number, y: number) => {
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) }, sid);
+    };
+    return { js, click, id: t.targetId as string, url: t.url as string };
+  }
+  // Each person's tabs are in a browser of their own: tabs share cookies, so one's would sign the other's in as them.
+  const browsers = new Map<string, string>();
+  async function openTab(as = cookie, width = 1280, height = 900) {
+    if (as !== cookie && !browsers.has(as)) browsers.set(as, (await send("Target.createBrowserContext")).result.browserContextId);
+    const browserContextId = browsers.get(as);
+    const targetId = (await send("Target.createTarget", { url: "about:blank", ...(browserContextId ? { browserContextId } : {}) })).result.targetId;
+    const sid = (await send("Target.attachToTarget", { targetId, flatten: true })).result.sessionId;
+    const cdp = (method: string, params: object = {}) => send(method, params, sid);
+    await cdp("Runtime.enable");
+    await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+    const eq = as.indexOf("=");
+    if (eq > 0) await cdp("Network.setCookie", { url: URL, name: as.slice(0, eq), value: as.slice(eq + 1) });
+    const js = async (expression: string) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true })).result?.result?.value;
+    let loads = 0;
+    const go = async (hash: string) => {
+      await cdp("Page.navigate", { url: `${URL}/?load=${++loads}${hash}` });
+      await until(() => js("document.readyState === 'complete' && !!document.querySelector('header.top')"));
+    };
+    const shot = async (file: string) => {
+      if (!SHOT_DIR) return;
+      fs.mkdirSync(SHOT_DIR, { recursive: true });
+      const { result } = await cdp("Page.captureScreenshot", { format: "png" });
+      if (result?.data) fs.writeFileSync(path.join(SHOT_DIR, `${file}.png`), Buffer.from(result.data, "base64"));
+    };
+    const clickAt = async (x: number, y: number) => {
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+    };
+    // A click on what a selector finds, in the middle of it.
+    const click = async (sel: string) => {
+      const at = await until(() => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`), 6000);
+      if (!at) return false;
+      await clickAt(at.x, at.y);
+      await sleep(120);
+      return true;
+    };
+    const type = (text: string) => cdp("Input.insertText", { text });
+    // A key, with Shift (8) or another modifier's bit.
+    const key = async (k: string, modifiers = 0) => {
+      for (const t of ["rawKeyDown", ...(k === "Enter" ? ["char"] : []), "keyUp"]) await cdp("Input.dispatchKeyEvent", { type: t, key: k, code: k, windowsVirtualKeyCode: KEYS[k] || 0, modifiers, ...(t === "char" ? { text: "\r" } : {}) });
+      await sleep(60);
+    };
+    return { js, go, shot, click, clickAt, type, key, cdp };
+  }
+  // How it ends: what it started stopped, its folders gone, and what failed as the exit code.
+  const end = async () => {
+    ws.close();
+    try {
+      process.kill(-chrome.pid!, "SIGTERM");
+    } catch {}
+    try {
+      server.kill("SIGTERM");
+    } catch {}
+    await sleep(300);
+    fs.rmSync(profile, { recursive: true, force: true });
+    fs.rmSync(HOME, { recursive: true, force: true });
+    console.log(failures ? `\n${failures} failed` : "\nAll passed");
+    process.exit(failures ? 1 : 0);
+  };
+  return { HOME, URL, project, cookie, req, hello, openTab, frame, errors, end };
+}

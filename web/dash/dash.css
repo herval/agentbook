@@ -1,0 +1,70 @@
+/* What a dashboard with a layout of its own starts from, in its frame (web/dash/main.ts): the colours, sizes and spaces
+   its page names, in agentbook's look, light and dark. The names are the ones claude.ai's dashboards use, so one made
+   there looks right here; a page made here uses the same. */
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+:root {
+  --color-fg: light-dark(#121821, #e7ecf3);
+  --color-fg-muted: light-dark(#5b6573, #a3afbd);
+  --color-bg: light-dark(#ffffff, #12181f);
+  --color-panel: light-dark(#ffffff, #1a212b);
+  --color-border-line: light-dark(#e2e6eb, #2b3441);
+  --color-ok: light-dark(#1d7a50, #61d3a0);
+  --color-warn: light-dark(#a86400, #f0b53a);
+  --color-bad: light-dark(#c0392b, #ff8170);
+  --font-anthropic-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-anthropic-serif: ui-serif, "New York", Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-anthropic-sans);
+  --font-serif: var(--font-anthropic-serif);
+  --cds-font-size-caption: 12px; --cds-font-size-body: 14px; --cds-font-size-heading: 18px; --cds-font-size-title: 28px;
+  --cds-font-weight-regular: 400; --cds-font-weight-medium: 550; --cds-font-weight-semibold: 620;
+  --cds-gap-xs: 4px; --cds-gap-sm: 8px; --cds-gap-md: 12px; --cds-gap-lg: 20px; --cds-gap-xl: 32px;
+  --cds-pad-xs: 4px; --cds-pad-sm: 8px; --cds-pad-md: 12px; --cds-pad-lg: 18px; --cds-pad-xl: 28px;
+  --cds-radius: 10px;
+  --cds-text-primary: var(--color-fg); --cds-text-secondary: var(--color-fg-muted); --cds-text-tertiary: light-dark(#7a8593, #8d99a8); --cds-text-muted: var(--cds-text-tertiary);
+  --cds-background-primary: var(--color-bg); --cds-background-secondary: light-dark(#f4f6f8, #1a212b);
+  --cds-surface-primary: var(--color-panel); --cds-surface-secondary: var(--cds-background-secondary);
+  --cds-surface-popover: light-dark(#ffffff, #232c37); --cds-border: var(--color-border-line); --cds-border-primary: light-dark(#d3d8de, #3d4959); --cds-border-secondary: var(--color-border-line);
+  --cds-shadow-popover: 0 0 0 1px var(--color-border-line), 0 8px 24px light-dark(#0f172a24, #00000066);
+  --cds-chart-categorical-1: light-dark(#2a78d6, #5b9ef0); --cds-chart-categorical-2: light-dark(#eb6834, #f58a5d); --cds-chart-categorical-3: light-dark(#1baf7a, #3fca98); --cds-chart-categorical-4: light-dark(#d99300, #f0b53a);
+  --cds-chart-categorical-5: light-dark(#e87ba4, #f29bbb); --cds-chart-categorical-6: light-dark(#008300, #54b854); --cds-chart-categorical-7: light-dark(#4a3aa7, #9d90ee); --cds-chart-categorical-8: light-dark(#e34948, #f27877);
+  --cds-chart-muted: light-dark(#c2c8d0, #56616f); --cds-chart-grid: light-dark(#e9edf1, #2b3441); --cds-chart-axis: light-dark(#b6bec8, #4a5665); --cds-chart-reference: light-dark(#5b6573, #a3afbd);
+  --cds-chart-status-good: var(--color-ok); --cds-chart-status-warning: light-dark(#d99300, #f0b53a); --cds-chart-status-serious: light-dark(#eb6834, #f58a5d); --cds-chart-status-critical: var(--color-bad);
+  --cds-dur-slow: 420ms; --cds-ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+*, ::before, ::after { box-sizing: border-box; }
+html { background: var(--color-bg); -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--color-bg); color: var(--color-fg); font: 400 var(--cds-font-size-body)/1.5 var(--font-anthropic-sans); overflow-wrap: break-word; }
+[hidden] { display: none !important; }
+#dash-root { --dash-gutter: clamp(14px, 3vw, 28px); padding: var(--dash-gutter); }
+h1, h2, h3, p { margin: 0 0 var(--cds-gap-sm); text-wrap: pretty; }
+figure { margin: 0; }
+h1 { font-size: var(--cds-font-size-title); line-height: 1.2; font-weight: var(--cds-font-weight-medium); }
+h2 { font-size: var(--cds-font-size-heading); line-height: 1.3; font-weight: var(--cds-font-weight-medium); }
+h3 { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); }
+a { color: light-dark(#1f5fbf, #7db2f7); }
+svg { display: block; max-width: 100%; }
+svg text { font-family: inherit; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 10px; border-bottom: 1px solid var(--color-border-line); text-align: left; vertical-align: top; }
+th { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--cds-chart-categorical-1); outline-offset: 2px; }
+.dash-select { appearance: none; min-height: 34px; max-width: 100%; padding: 5px 30px 5px 11px; border: 1px solid var(--cds-border-primary); border-radius: 8px; background-color: var(--color-panel); background-repeat: no-repeat; background-position: right 10px center; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23808a97' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E"); cursor: pointer; }
+/* What waits for its numbers: a bar where a word will be, or the box filled. Its contents stay put, unseen. */
+.dash-skeleton { position: relative; color: transparent !important; border-radius: 6px; }
+.dash-skeleton > * { visibility: hidden; }
+.dash-skeleton::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: light-dark(#e9edf1, #2b3441); }
+/* A number kept from before, while it's asked again or after that failed. */
+[data-dash-source-state="refreshing"], [data-dash-source-state="stale"] { opacity: 0.62; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-source] { transition: opacity 0.2s; }
+  .dash-skeleton::after { animation: dash-wait 1.4s ease-in-out infinite alternate; }
+  @keyframes dash-wait { to { opacity: 0.45; } }
+}
+/* With Sources open beside it: what came from where can be pointed at. */
+html[data-dash-marks] [data-source] { cursor: pointer; outline: 1px dotted var(--cds-chart-reference); outline-offset: 1px; border-radius: 3px; }
+html[data-dash-marks] [data-source]:hover { outline-style: solid; }
+html[data-dash-marks] [data-source].dash-picked { outline: 2px solid var(--cds-chart-categorical-1); }
+.dash-said { margin: 0; padding: var(--cds-pad-sm) 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }

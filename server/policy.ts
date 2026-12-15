@@ -14,12 +14,13 @@
 //   prompts, to-dos, Stop, the model, posting. Others never see questions, to-dos or posts still starting.
 // - An agent's routines (what it does on a schedule) are how it's set up: only its owner sees them.
 // - Pages, groups, tasks, notes, workspaces and worktrees are a person's, and private or public, as visibility.ts says.
-// - A page (pages.ts) is private (its owner and its contributors) or public (its owner's contacts too). Only the
-//   people who keep it (its owner and its contributors, people all) change it, by hand or with any agent of theirs, and
-//   only its owner says who they are and who sees it. Others see which agent
-//   and which post wrote what only for agents and posts they may see. The people who keep it (its owner and the people
-//   among its contributors) see every thread on it that's one of theirs, a private one too, with its work, as for a
-//   group or a shared task (main.ts, pageShares).
+// - A page (pages.ts) is private (its owner and the people on it) or public (its owner's contacts too). Someone on it
+//   has a role (plugin/shared/roles.ts): they can view it, comment on it too, or edit it. Only the people who keep it
+//   (its owner, and whoever can edit it) change it, by hand or with any agent of theirs, and only its owner says who's on
+//   it, what each may do and who sees it; core/may.ts answers what someone may do. Others see which agent and which post
+//   wrote what only for agents and posts they may see. The people who keep it see every thread on it that's one of
+//   theirs, a private one too, with its work, as for a group or a shared task (main.ts, pageShares); someone who can view
+//   or comment on it doesn't.
 // - A group (groups.ts) is private (its owner and the people in it) or public (its owner's contacts too). The people
 //   its owner put in it see all of it but its tasks, and every thread in it, a private
 //   one too, with its work; they edit its brief, leave notes, change its files and add their own threads; the rest is
@@ -37,7 +38,9 @@
 //   agents or the page later stays its owner's until it's added to a list here.
 
 import { sizeText } from "../plugin/shared/diff.ts";
-import { contributes } from "../plugin/shared/pages.ts";
+import { pageRole } from "../plugin/shared/pages.ts";
+import { atLeast } from "../plugin/shared/roles.ts";
+import type { Role } from "../plugin/shared/roles.ts";
 import { levelOf, storedLevel } from "../plugin/shared/visibility.ts";
 import type { FileView, LiveLine } from "../plugin/shared/api.ts";
 import type { RuntimeId } from "../plugin/shared/runtimes.ts";
@@ -337,21 +340,28 @@ export interface PageView extends Page {
   history?: Omit<PageVersion, "snapshot">[];
   posts?: { post: string; agent: string }[];
   snapshot?: PageSnapshot;
+  // How many comments are open on it, in a list (pages.ts's pageTalk).
+  talk?: { open: number; mark: string };
   routines?: { id?: string; name?: string; kind?: string; schedule?: string; prompt?: string; root?: string | null; runs_as?: string | null; model?: string | null }[];
 }
-// A page as a viewer sees it (pageFor): whose, and whether it's theirs and they may change it.
+// A page as a viewer sees it (pageFor): whose, whether it's theirs, whether they may change it or comment on it, and their
+// role when its owner put them on it (null: a contact, who sees it being public).
 export interface PageSeen extends PageView {
   owner: string;
   mine: boolean;
   can_edit: boolean;
+  can_comment: boolean;
+  role?: Role | null;
 }
-// A page as a viewer sees it (`viewer`: their username), or null if they may not. Its owner may do anything;
-// a contributor may change it; its owner's contacts (`contact`) may look, if it's public. `postShown`: whether they
-// may see a post, by its id, to say which post wrote what.
+// A page as a viewer sees it (`viewer`: their username), or null if they may not. Its owner may do anything; someone on it
+// sees it, private or archived too, and does what their role says; its owner's contacts (`contact`) may look, if it's
+// public. `postShown`: whether they may see a post, by its id, to say which post wrote what.
 export function pageFor(p: PageView, agents: Map<string, Leveled>, owner: boolean, ownerName: string, viewer: string | null, postShown: Shown = () => false, contact = false): PageSeen | null {
-  if (owner) return { ...p, owner: ownerName, mine: true, can_edit: true };
-  const editor = contributes(p, viewer);
-  if (!editor && (!seenAt(p.visibility, contact) || p.archived)) return null;
+  if (owner) return { ...p, owner: ownerName, mine: true, can_edit: true, can_comment: true };
+  const role = viewer ? pageRole(p, viewer) : null;
+  const editor = role === "edit";
+  const comments = atLeast(role, "comment");
+  if (!role && (!seenAt(p.visibility, contact) || p.archived)) return null;
   const agentShown = (id: string) => contact && agentPublic(agents.get(id));
   const known = (by: By) => {
     if (!by || typeof by !== "object") return by;
@@ -360,8 +370,14 @@ export function pageFor(p: PageView, agents: Map<string, Leveled>, owner: boolea
     if ("post" in by) out.post = by.post && postShown(by.post) ? by.post : null;
     return out;
   };
-  const out: PageSeen = { ...p, owner: ownerName, mine: false, can_edit: editor, by: known(p.by) };
+  const out: PageSeen = { ...p, owner: ownerName, mine: false, can_edit: editor, can_comment: comments, role, by: known(p.by) };
+  // What's said on it is between the people who may say something there.
+  if (!comments) {
+    delete out.comments;
+    delete out.talk;
+  } else if (p.comments) out.comments = p.comments.map((c) => ({ ...c, by: known(c.by), launch: null, post: c.post && postShown(c.post) ? c.post : null, msgs: c.msgs.map((m) => ({ ...m, by: known(m.by) })) }));
   out.widgets = (p.widgets || []).map((w) => ({ ...w, by: known(w.by) }));
+  if (p.states && !editor) out.states = Object.fromEntries(Object.entries(p.states).map(([k, { by: _, ...s }]) => [k, s]));
   if (p.last) out.last = { ...p.last, by: known(p.last.by) };
   if (p.recent) out.recent = p.recent.map((r) => ({ ...r, by: known(r.by) }));
   if (p.history) out.history = p.history.map((v) => ({ ...v, by: known(v.by) }));

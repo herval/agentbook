@@ -15,6 +15,7 @@ import type { AgentRow, AgentSeen, GroupRow, Person, Thread, Visibility, Workspa
 import { contactsRe } from "../lib/mentions.tsx";
 import { groupMine, groupPeople } from "./groups/groups.ts";
 import { Icon } from "./Icon.tsx";
+import type { IconName } from "./Icon.tsx";
 import { PersonAvatar } from "./Avatar.tsx";
 
 // The levels (plugin/shared/visibility.ts): only you and the people you put on it, or your
@@ -44,7 +45,7 @@ export function LevelChip({ level, tip }: { level: Visibility | string; tip?: st
   );
 }
 
-// Who can see it, in the top-right corner of its card: its level's icon. Yours opens a menu of the levels (VisPop) that
+// Who can see it, in the top-right corner of its card: its level's icon. Yours opens a menu of the levels (PickMenu) that
 // changes it right there; someone else's only says who sees it. `kind`: thread, talk, page, group, task, note, agent,
 // workspace, or worktree (`id` its workspace's, with `branch`); `words`: what each level means for it (who's on it
 // besides you, while it's private); `cls`: " vis-corner--sm" in a list's row, " vis-corner--float" over a tile,
@@ -77,20 +78,14 @@ export interface VisCornerProps {
 // The one menu open: opening another closes it, as the old page had one.
 let closeOpen: (() => void) | null = null;
 
-export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {}, levels = LEVELS, branch = "", has = "", foot = "", tip = "", cls = "", label = false, keepFocus = false, after = "", onPick, onSet }: VisCornerProps) {
+// A menu a small button opens over the page (a corner's levels, someone's role on the Sharing panel): the only one
+// open, put by its button (under it, or over it with no room below), the row it has ticked focused; scrolling anything
+// else, resizing the window or going elsewhere closes it, as a press outside it does.
+export function usePickMenu<B extends HTMLElement>({ keepFocus = false } = {}) {
   const [open, setOpen] = useState(false);
-  // What you just picked shows at once, until what it's given says it changed (the stream brings the rest).
-  const [picked, setPicked] = useState<{ from: unknown; to: Visibility } | null>(null);
-  const btn = useRef<HTMLSpanElement>(null);
+  const btn = useRef<B>(null);
   const close = useCallback(() => setOpen(false), []);
   const pop = useDismiss<HTMLDivElement>(open, close);
-  const lv = picked && picked.from === level ? picked.to : levelOf(level);
-  const [ic, name] = LEVEL_SHOWN[lv];
-  const all = { ...LEVEL_WORDS, ...words };
-  const says = tip || `${name}: ${mine ? all[lv] : THEIR_LEVEL_WORDS[lv]}`;
-
-  // While it's open: the only one open, put by its corner (under it, or over it with no room below), its level's row
-  // focused; scrolling anything else, resizing the window or going elsewhere closes it.
   useLayoutEffect(() => {
     const el = pop.current;
     const b = btn.current;
@@ -117,6 +112,17 @@ export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {
       window.removeEventListener("hashchange", close);
     };
   }, [open, close, pop]);
+  return { open, setOpen, close, btn, pop };
+}
+
+export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {}, levels = LEVELS, branch = "", has = "", foot = "", tip = "", cls = "", label = false, keepFocus = false, after = "", onPick, onSet }: VisCornerProps) {
+  const { open, setOpen, close, btn, pop } = usePickMenu<HTMLSpanElement>({ keepFocus });
+  // What you just picked shows at once, until what it's given says it changed (the stream brings the rest).
+  const [picked, setPicked] = useState<{ from: unknown; to: Visibility } | null>(null);
+  const lv = picked && picked.from === level ? picked.to : levelOf(level);
+  const [ic, name] = LEVEL_SHOWN[lv];
+  const all = { ...LEVEL_WORDS, ...words };
+  const says = tip || `${name}: ${mine ? all[lv] : THEIR_LEVEL_WORDS[lv]}`;
 
   if (!edit)
     return (
@@ -174,32 +180,39 @@ export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {
       </span>
       {open &&
         createPortal(
-          <VisPop popRef={pop} levels={shown} level={lv} words={all} foot={foot} keepFocus={keepFocus} onPick={pick} onClose={close} />,
+          <PickMenu popRef={pop} title="Who can see it" rows={shown.map((l) => ({ id: l, icon: LEVEL_SHOWN[l][0], name: LEVEL_SHOWN[l][1], words: capFirst(all[l]) }))} on={lv} foot={foot} keepFocus={keepFocus} onPick={pick} onClose={close} />,
           document.body,
         )}
     </>
   );
 }
 
-// The menu a corner opens, over the page (not in its card, which may be a link): the levels, each with what it means
-// here, the one it has ticked. Picking one changes it (setVisOf); a click anywhere else, Escape or scrolling closes it.
-// What happens in it stays in it: the card it's drawn from never hears of its clicks and keys.
-function VisPop({ popRef, levels, level, words, foot, keepFocus = false, onPick, onClose }: { popRef: RefObject<HTMLDivElement | null>; levels: Visibility[]; level: Visibility; words: Record<Visibility, string>; foot: string; keepFocus?: boolean; onPick: (lv: Visibility) => void; onClose: () => void }) {
-  // Up and down move between the levels; Escape closes it.
+// That menu (usePickMenu), over the page and not in its button's card, which may be a link: what can be picked, each with
+// what it means here, the one it has ticked (`off`: one that can't be picked, saying why). A click anywhere else, Escape
+// or scrolling closes it. What happens in it stays in it: the card it's drawn from never hears of its clicks and keys.
+export interface PickRow<T extends string> {
+  id: T;
+  icon: IconName;
+  name: string;
+  words: string;
+  off?: boolean;
+}
+export function PickMenu<T extends string>({ popRef, title, rows, on, foot = "", keepFocus = false, onPick, onClose }: { popRef: RefObject<HTMLDivElement | null>; title: string; rows: PickRow<T>[]; on: T; foot?: string; keepFocus?: boolean; onPick: (id: T) => void; onClose: () => void }) {
+  // Up and down move between the rows; Escape closes it.
   const keys = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     e.stopPropagation();
     if (e.key === "Escape") return onClose();
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(".fb-row")];
-    const i = rows.indexOf(document.activeElement as HTMLElement);
-    rows[(i + (e.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length]?.focus();
+    const list = [...e.currentTarget.querySelectorAll<HTMLElement>(".fb-row:not(:disabled)")];
+    const i = list.indexOf(document.activeElement as HTMLElement);
+    list[(i + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length]?.focus();
     e.preventDefault();
   };
   return (
     <div
       className="fb-menu vis-pop"
       role="menu"
-      aria-label="Who can see it"
+      aria-label={title}
       ref={popRef}
       onClick={(e) => e.stopPropagation()}
       onMouseDown={(e) => {
@@ -208,26 +221,27 @@ function VisPop({ popRef, levels, level, words, foot, keepFocus = false, onPick,
       }}
       onKeyDown={keys}
     >
-      <p className="vis-pop-h">Who can see it</p>
+      <p className="vis-pop-h">{title}</p>
       <div className="fb-list">
-        {levels.map((lv) => (
+        {rows.map((x) => (
           <button
-            key={lv}
-            className={`fb-row fb-row--one${lv === level ? " is-on" : ""}`}
+            key={x.id}
+            className={`fb-row fb-row--one${x.id === on ? " is-on" : ""}`}
             type="button"
             role="menuitemradio"
-            aria-checked={lv === level}
+            aria-checked={x.id === on}
+            disabled={x.off}
             onClick={(e) => {
               e.preventDefault();
-              onPick(lv);
+              onPick(x.id);
             }}
           >
-            <Icon name={LEVEL_SHOWN[lv][0]} />
+            <Icon name={x.icon} />
             <span className="vis-pop-t">
-              <span className="fb-nm">{LEVEL_SHOWN[lv][1]}</span>
-              <span className="fb-n">{capFirst(words[lv])}</span>
+              <span className="fb-nm">{x.name}</span>
+              <span className="fb-n">{x.words}</span>
             </span>
-            <span className="fb-on">{lv === level && <Icon name="check" />}</span>
+            <span className="fb-on">{x.id === on && <Icon name="check" />}</span>
           </button>
         ))}
       </div>
@@ -311,8 +325,8 @@ export function ThreadCorner({ s, cls = "" }: { s: Thread; cls?: string }) {
   if (s.mine === false) return <VisCorner kind="thread" id={s.id} level={s.public ? "public" : "private"} mine={false} cls={cls} tip={s.public ? "Public: you see it as their contact" : "Private: they put you on it"} />;
   return <VisCorner kind="thread" id={s.id} level={postLevel(s, { visibility: has })} cls={cls} has={has} words={{ private: s.people?.length ? "you and the people you put on it" : "only you" }} />;
 }
-// A page: its contributors see it too.
-export const PageCorner = ({ page, cls = "" }: { page: { id: string; visibility?: Visibility | null; mine?: boolean }; cls?: string }) => <VisCorner kind="page" id={page.id} level={page.visibility} mine={!!page.mine} cls={cls} words={{ private: "you and its contributors", public: "you, its contributors and your contacts" }} />;
+// A page: the people on it see it too.
+export const PageCorner = ({ page, cls = "" }: { page: { id: string; visibility?: Visibility | null; mine?: boolean }; cls?: string }) => <VisCorner kind="page" id={page.id} level={page.visibility} mine={!!page.mine} cls={cls} words={{ private: "you and the people on it", public: "you, the people on it and your contacts" }} />;
 // A group: the people in it see it; an archived one's stays as it was.
 export const GroupCorner = ({ g, cls = "" }: { g: GroupRow; cls?: string }) => <VisCorner kind="group" id={g.id} level={g.visibility} mine={groupMine(g)} edit={groupMine(g) && !g.archived} cls={cls} words={{ private: groupPeople(g).length ? "you and the people in it" : "only you", public: `${groupPeople(g).length ? "you, the people in it" : "you"} and your contacts` }} />;
 // A task: the people on it see it. A to-do a thread keeps (a task with `scope`) has none: it's on no one's list to

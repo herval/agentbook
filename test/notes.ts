@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { accept, critic, cutBlocks, inlineHtml, joinBlocks, overlay, parseBlocks, plainText, sliceBlocks } from "../plugin/shared/notes-md.ts";
+import { accept, choicesOf, critic, cutBlocks, inlineHtml, joinBlocks, overlay, parseBlocks, plainText, sliceBlocks, plainMd } from "../plugin/shared/notes-md.ts";
 import { applyNote } from "../plugin/shared/notes.ts";
 import { MENTION, mentionNote } from "../plugin/shared/mentions.ts";
 import type { State } from "../plugin/shared/types.ts";
@@ -31,8 +31,8 @@ const project = path.join(HOME, "dev", "app");
 fs.mkdirSync(project, { recursive: true });
 
 let failures = 0;
-const check = (cond: unknown, label: string): void => {
-  console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
+const check = (cond: unknown, label: string, more = ""): void => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}${!cond && more ? `\n      ${more}` : ""}`);
   if (!cond) failures++;
 };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -77,10 +77,32 @@ async function until(fn, ms = 4000) {
 {
   const md = "## Why now\n\nBefore it's **public**, 10–20 people\nshould use it _two weeks_.\n\n- one\n  - in\n- [x] done\n- [ ] @claude next\n1. first\n2. second\n\n> 💡 A callout.\n\n> a quote\n\n```js\nconst x = 1;\n```\n\n| a | b |\n|---|---|\n\n[📨 Invite](#/notes/invite)\n\n---\n\nLine one  \nline two\n";
   const blocks = parseBlocks(md);
-  check(blocks.map((b) => b.t).join() === "h2,p,ul,ul,todo,todo,ol,ol,callout,quote,code,raw,sub,hr,p", "markdown becomes blocks: headings, paragraphs, lists, to-dos, callouts, quotes, code, tables, notes inside it, dividers");
+  check(blocks.map((b) => b.t).join() === "h2,p,ul,ul,todo,todo,ol,ol,callout,quote,code,table,sub,hr,p", "markdown becomes blocks: headings, paragraphs, lists, to-dos, callouts, quotes, code, tables, notes inside it, dividers");
   check(blocks[3].depth === 1 && blocks[4].done && !blocks[5].done && blocks[1].md.includes("people should") && blocks[14].md === "Line one\nline two", "a list item knows how far in it is, a to-do whether it's done; soft line breaks join, hard ones stay");
   const back = joinBlocks(blocks);
   check(joinBlocks(parseBlocks(back)) === back, "and blocks become the same markdown again");
+  {
+    // What markdown has no words for (design/unified-artifacts.md): each reads back as it was written.
+    const rich = [
+      "| Plan | Price |\n| --- | --: |\n| Pro \\| Team | $20<br>a month |\n| Solo | [[Status: Doing]] |\n{: widths=\"200,120\" fills=\"1,1:green\" spans=\"2,0:2x1\"}",
+      "![The flow](files/flow.svg){width=420 align=center data=files/flow.json}",
+      "- > Why we waited\n  - Legal had to read it\n- and more",
+      "Sent [[2026-12-15]], [[Status: Doing]] at H<sub>2</sub>O, <u>under</u>, <mark data-c=\"green\">good</mark>, <span data-c=\"red\">bad</span>[^1].",
+      "```toc\n```",
+      "[^1]: Per the [memo](https://e.com).",
+      "```choices\nStatus: To do | Doing:blue | Done:green\n```",
+    ].join("\n\n");
+    const b = parseBlocks(rich);
+    check(b.map((x) => x.t).join() === "table,img,ul,ul,ul,p,toc,fn,choices" && joinBlocks(b).trim() === rich, "tables, pictures, toggles, dates, choices, footnotes, colours and a list of headings are blocks and marks of their own, written back as they were", joinBlocks(b));
+    check(b[0].rows[1].join("|") === "Pro | Team|$20\na month" && b[0].align.join() === ",right" && b[0].widths.join() === "200,120" && b[0].fills["1,1"] === "green" && b[0].spans["2,0"].join() === "2,1", "a table's cells hold bars and new lines, and it says how its columns are set, its colours and its spans", JSON.stringify(b[0]));
+    check(b[1].width === 420 && b[1].at === "center" && b[1].data === "files/flow.json" && b[2].toggle && b[3].depth === 1 && !b[4].toggle, "a picture says its size, its place and the numbers behind it; a toggle, what's under it");
+    const tones = choicesOf(b);
+    const html = inlineHtml(b[5].md, { tone: (name, v) => tones[name]?.find((c) => c.text === v)?.color || "" });
+    check(/data-x="\[\[2026-12-15\]\]">Dec 15, 2026</.test(html) && /data-x="\[\[Status: Doing\]\]" data-c="blue" title="Status">Doing</.test(html) && html.includes('<mark data-c="green">good</mark>') && html.includes('<span data-c="red">bad</span>') && /class="fnr"[^>]*>1</.test(html), "a date and a choice are chips, in the choice's colour", html);
+    check(!/<(script|img|u on)/.test(inlineHtml('<script>x</script> <img src=x onerror=y> <u onclick=x>a</u> <span data-c="url(x)">b</span> <mark data-c="green" style="x">c</mark>')), "no other tag, attribute or colour gets through", inlineHtml('<u onclick=x>a</u> <span data-c="url(x)">b</span>'));
+    check(plainText(rich).includes("Sent Dec 15, 2026, Doing at H2O, under, good, bad.") && plainText(rich).includes("Pro | Team $20") && !plainText(rich).includes("To do"), "its plain words have them as words", plainText(rich));
+    check(parseBlocks("| a | b |\nnot a table").map((x) => x.t).join() === "raw,p" && parseBlocks("<u>Title</u> and more")[0].t === "p" && parseBlocks("<details>\n")[0].t === "raw", "what only looks like a table, and other HTML, stays as it's written");
+  }
   {
     // A selection across blocks (the page's noteCrossParts says what it takes in).
     const lines = parseBlocks("## Goals\n\nShip it on **Monday** morning.\n\n- Freeze prices\n- Check the ledger\n\n---\n\nTell support.\n");
@@ -99,6 +121,7 @@ async function until(fn, ms = 4000) {
   check(inlineHtml("a @claude b `@claude` [x](javascript:alert(1)) [y](https://e.com)", { chip: (t) => (t === "claude" ? "<CHIP>" : null) }) === 'a <CHIP> b <code>@claude</code> [x](javascript:alert(1)) <a href="https://e.com">y</a>', "a token is a chip only where it names something, never in code, and only web links are links");
   check(plainText("## A\n\n**b** [c](https://x)").trim() === "A\nb c", "a note's plain words leave its markdown out");
   check(inlineHtml("see @note:soft-launch and @ws:abc1 or @note:", { chip: (t) => (t.includes(":") ? `<${t}>` : null) }) === "see <note:soft-launch> and <ws:abc1> or @note:", "a note or a workspace named in a note's words is a token too");
+  check(plainMd('Ship [[2026-12-15]], [[Status: Doing]], <span data-c="red">now</span>\n\n| A |\n| --- |\n| 1 |\n{: widths="20"}\n\n- > More\n\n![Flow](files/f.html){width=300}\n\n```toc\n```\n\n```js\n[[2026-12-15]]\n```') === "Ship Dec 15, 2026, Doing, now\n\n| A |\n| --- |\n| 1 |\n\n- More\n\n*(Flow: in the doc)*\n\n```js\n[[2026-12-15]]\n```", "a doc goes to someone elsewhere as plain markdown, its code as it is");
   const about = "look at @note:soft-launch, then @note:nope and @soft-launch";
   check(mentionNote(about, {}, 0, {}, { notes: { "soft-launch": { id: "soft-launch", title: "Soft launch", whose: "@alice" } } }) === `Named:\n- @note:soft-launch: the note "Soft launch", @alice's on agentbook (ab_note_read with note "soft-launch" reads it)`, "a note named in a message is told to its agent, whose it is and how to read it; one that isn't there isn't");
   check(![...about.matchAll(MENTION)].some((m) => m[2] === "note"), "and @note:<id> is never a page named note");

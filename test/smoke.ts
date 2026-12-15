@@ -232,7 +232,7 @@ try {
   check(init.result?.capabilities?.experimental?.["claude/channel"] && init.result?.capabilities?.experimental?.["claude/channel/permission"], "MCP declares the channel and permission relay");
   live.notify("notifications/initialized", {});
   const names = (await live.request("tools/list", {})).result.tools.map((t) => t.name);
-  check(names.length === 53 && names.includes("ab_move") && names.includes("ab_shape") && names.includes("ab_when") && names.includes("ab_artifact_write") && names.includes("ab_artifact_guide") && names.includes("ab_artifact_check") && names.includes("ab_api") && names.includes("ab_vault") && names.includes("ab_feed_post") && names.includes("ab_feed_read") && names.includes("ab_keep_off") && names.includes("ab_group_add") && names.includes("ab_thread_archive") && names.includes("ab_profile") && names.includes("ab_artifact") && names.includes("ab_ping") && names.every((n) => n.startsWith("ab_")) && names.includes("ab_search") && names.includes("ab_dashboard_write") && names.includes("ab_source") && names.includes("ab_group_read") && names.includes("ab_group_write") && names.includes("ab_note_suggest") && names.includes("ab_thread_read") && !names.includes("ab_wip_read") && ["ab_verdict", "ab_checks", "ab_suggest", "ab_draft", "ab_cards", "ab_slots", "ab_path", "ab_highlight", "ab_compare", "ab_diagram", "ab_chart"].every((n) => names.includes(n)), `tools/list returns the 51 ab_* tools (ab_api, ab_feed_post, ab_feed_read and ab_vault among them), the dashboard, group, note, thread, ping, when and turn ones, ab_thread_archive and ab_keep_off too, and no WIP one (got ${names.join(", ")})`);
+  check(names.length === 54 && names.includes("ab_artifact_data") && names.includes("ab_move") && names.includes("ab_shape") && names.includes("ab_when") && names.includes("ab_artifact_write") && names.includes("ab_artifact_guide") && names.includes("ab_artifact_check") && names.includes("ab_api") && names.includes("ab_vault") && names.includes("ab_feed_post") && names.includes("ab_feed_read") && names.includes("ab_keep_off") && names.includes("ab_group_add") && names.includes("ab_thread_archive") && names.includes("ab_profile") && names.includes("ab_artifact") && names.includes("ab_ping") && names.every((n) => n.startsWith("ab_")) && names.includes("ab_search") && names.includes("ab_dashboard_write") && names.includes("ab_source") && names.includes("ab_group_read") && names.includes("ab_group_write") && names.includes("ab_note_suggest") && names.includes("ab_thread_read") && !names.includes("ab_wip_read") && ["ab_verdict", "ab_checks", "ab_suggest", "ab_draft", "ab_cards", "ab_slots", "ab_path", "ab_highlight", "ab_compare", "ab_diagram", "ab_chart"].every((n) => names.includes(n)), `tools/list returns the 51 ab_* tools (ab_api, ab_feed_post, ab_feed_read and ab_vault among them), the dashboard, group, note, thread, ping, when and turn ones, ab_thread_archive and ab_keep_off too, and no WIP one (got ${names.join(", ")})`);
 
   const profileUpdate = await live.call("ab_profile", { bio: "I help build agentbook.", emoji: "🦉" });
   check(!profileUpdate.isError && (await get("/api/agents/claude")).agent.bio === "I help build agentbook.", "Claude Code updates its own profile through the stdio MCP bridge");
@@ -258,6 +258,15 @@ try {
   await live.call("ab_post", { title: "Add an embed widget", rename: true });
   check(/\/api\/files\/[\w-]+/.test(p1.attachments.notes.data.text) && !note.isError, "a note's local image is uploaded and linked");
   check(p1.files === 1 && p1.last_messages.some((m) => m.from === "agent" && m.text === "On it.") && s.tasks.some((t) => t.text === "Review PR #1" && t.from === "sess-1" && t.scope === "thread" && t.posts.some((e) => e.post === "sess-1")), "files and replies land on the post, and a to-do on its thread, linked to it");
+  // A doc it writes, with a picture from where it works: the picture goes up as the doc's own file; a secret's doesn't.
+  fs.writeFileSync(path.join(project, "flow.html"), "<!doctype html><title>Flow</title>flow");
+  const docd = await live.call("ab_note_write", { title: "Rollout", text: "Start\n\n![The flow](flow.html)\n\n![The numbers](chart.png){width=300}\n\n```md\n![not one](nowhere.png)\n```" });
+  const docAt = /"([\w-]+)", with 2 files/.exec(docd.content?.[0]?.text || "")?.[1] || "";
+  const doc = docAt ? await get(`/api/notes/${docAt}`) : null;
+  const docPic = docAt ? await call(`${URL}/api/notes/${docAt}/files/chart.png`) : null;
+  check(/!\[The flow\]\(files\/flow\.html\)/.test(doc?.text || "") && /!\[The numbers\]\(files\/chart\.png\)\{width=300\}/.test(doc.text) && /!\[not one\]\(nowhere\.png\)/.test(doc.text) && (await docPic?.text()) === "png-bytes", "ab_note_write sends the pictures in a doc's text with it, and leaves its code alone");
+  const noPic = await live.call("ab_note_write", { title: "Broken", text: "![x](not-here.png)" });
+  check(noPic.isError && /No file at not-here\.png/.test(noPic.content[0].text), "one that isn't there says so, and no doc is made");
   const show = await live.call("ab_show", {});
   check(/You are \w+ osprey,/.test(show.content[0].text) && /Add an embed widget/.test(show.content[0].text), "ab_show describes the post as text");
 
@@ -268,13 +277,13 @@ try {
   fs.writeFileSync(path.join(art, "project", "canvas.json"), JSON.stringify({ v: 3, title: "Checkout redesign", boards: { "Main.dc.html": { x: 0, y: 0, w: 1280, h: 800 } }, order: ["Main.dc.html"] }));
   fs.writeFileSync(path.join(art, "project", "Main.dc.html"), '<!doctype html><html><head><title>Main</title>\n<script src="./support.js"></script>\n</head><body><x-dc><p>{{total}}</p></x-dc></body></html>');
   const ART = "https://claude.ai/artifact/6SDMd2XYgiHNi5sTqK52FY";
-  const early = await live.call("ab_artifact", { url: ART, path: "artifact-files/a1" });
+  const early = await live.call("ab_artifact", { url: ART, path: "artifact-files/a1", board: "Main.dc.html" });
   check(early.isError && /artifact-type\/dc-runtime\.js/.test(early.content[0].text), "ab_artifact says which of the artifact's files it still needs");
   fs.writeFileSync(path.join(art, "artifact-type", "dc-runtime.js"), 'var re=/<!--|<script/;window.booted=1;');
   const notOne = await live.call("ab_artifact", { url: "https://example.com/artifact/6SDMd2XYgiHNi5sTqK52FY", path: "artifact-files/a1" });
-  const shownArt = await live.call("ab_artifact", { url: `${ART}?v=3`, path: "artifact-files/a1" });
+  const shownArt = await live.call("ab_artifact", { url: `${ART}?v=3`, path: "artifact-files/a1", board: "Main.dc.html" });
   const artFile = (await get("/api/sessions/sess-1")).files.find((f) => f.artifact);
-  check(notOne.isError && !shownArt.isError && artFile?.artifact === ART && artFile.name === "Checkout redesign.html" && artFile.title === "Checkout redesign", "ab_artifact puts a claude.ai artifact's page on the thread as a file that names its link, and nothing for another site's link");
+  check(notOne.isError && !shownArt.isError && artFile?.artifact === ART && artFile.name === "Checkout redesign.html" && artFile.title === "Checkout redesign", "ab_artifact puts a screen of a claude.ai canvas on the thread as a file that names its link, and nothing for another site's link");
   const artPage = await call(`${URL}/api/files/${artFile?.id}`);
   const artHtml = await artPage.text();
   check(/^sandbox allow-scripts/.test(artPage.headers.get("content-security-policy")) && artHtml.includes("window.booted=1") && !artHtml.includes("support.js") && artHtml.includes("<\\!--"), "it opens sandboxed, with the Design runtime inside the page");
@@ -283,7 +292,7 @@ try {
   // A Claude Doc: its page is what the session exported with the Docs connector, taken from its conversation's record.
   const DOC = "https://claude.ai/artifact/KYVh2DGJDqcUDGDeM6EXAN";
   const noExport = await live.call("ab_artifact", { url: DOC });
-  check(noExport.isError && /export each of its tabs/.test(noExport.content[0].text), "ab_artifact for a doc with no export yet says how to make one");
+  check(noExport.isError && /Docs connector/.test(noExport.content[0].text) && /- the doc itself/.test(noExport.content[0].text), "ab_artifact for a doc nothing was read of yet says what to read");
   const exported = { verdict: "allow", data: { name: "Launch plan.html", format: "html", bytes_b64: Buffer.from('<h1 id="launch-plan">Launch plan</h1><p>Ship on <time data-atom="date" datetime="2026-12-01">2026-12-01</time>.</p>').toString("base64") }, frame: { slug: "962a3bcd-3497-432d-85bc-ba5a2575826f", url: DOC } };
   fs.appendFileSync(T1, `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "docx1", content: [{ type: "text", text: "A note the connector adds." }, { type: "text", text: JSON.stringify(exported) }] }] } })}\n`);
   const docShown = await live.call("ab_artifact", { url: DOC });

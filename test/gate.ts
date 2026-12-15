@@ -387,6 +387,10 @@ try {
   check(!refused(await ranOk({ ok: agentOkAt("do the check", { machine: machineId, post }) })), "but one for this machine and this thread does");
   check(refused(await startOk(agentOkAt("do the check", { agent: "codex" })), /for another agent/), "a start with an OK for another agent doesn't start");
   check(refused(await startOk(agentOk("do the check"), { root: project }), /folder its owner didn't OK/), "nor one in a folder when its OK names none: only the home folder, as its server sends then");
+  // A doc it keeps: its run works in the doc's own folder here, and only for a doc its OK names.
+  await startOk(agentOkAt("do the check", { docs: [{ id: "price-list", title: "Price list" }] }), { for_note: "price-list" });
+  await startOk(agentOkAt("do the check", { docs: [{ id: "price-list", title: "Price list" }] }), { for_note: "another-doc" });
+  check(fs.existsSync(path.join(HOME, "cli", "notes", "price-list")) && !fs.existsSync(path.join(HOME, "cli", "notes", "another-doc")), "a signed run for a doc works in that doc's own folder, and in no other's");
   // A list of signed kinds saved before post.mode was one gets it, as it signs answering a prompt.
   fs.mkdirSync(path.join(BASE, "old-list", "cli"), { recursive: true });
   fs.writeFileSync(path.join(BASE, "old-list", "cli", "gate.json"), JSON.stringify({ signed: ["post.start", "post.answer"] }));

@@ -12,9 +12,11 @@
 //   a table         { columns: ["resource_name", "p95"], rows: [["GET /cart", 412], …], units?: { p95: "ms" } }
 //   one value       { name, value, unit }
 
-import { STATUS, WIDGETS, WIDTHS, isStatus } from "./widgets.ts";
+import { pins, ruleAllowsText, ruleProblem, ruleText } from "./filter-rules.ts";
+import type { Rule } from "./filter-rules.ts";
+import { STATUS, WIDGET_MAX, WIDGETS, WIDTHS, isStatus } from "./widgets.ts";
 import type { WidgetGiven, WidgetWritten } from "./pages.ts";
-import type { ChartKind, ChartSeries, DashVar, PageDash, PanelQuery, PanelShape, Status, TableCell, Text, WidgetData, WidgetItem, WidgetType } from "./types.ts";
+import type { ChartKind, ChartSeries, DashQuery, DashVar, PageDash, PanelQuery, PanelShape, Status, TableCell, Text, WidgetData, WidgetItem, WidgetType } from "./types.ts";
 
 // A source's answer, a frame (above): a time series, a table, or one value. As a connector sends it.
 export interface Frame {
@@ -44,17 +46,19 @@ export interface Thresholds {
 interface ShapeField {
   t?: "text" | "num" | "bool" | "obj";
   of?: string[];
+  max?: number; // a text's
   say?: string;
 }
 // A panel's answer as its widget's data (shapeAnswer): a number's (`raw`, not enumerable: the number itself), or a
 // chart's (`times` in ms, the thresholds it draws), a table's or a list's.
 export type Answer = WidgetData & { raw?: number | null; times?: number[]; thresholds?: Thresholds };
 
-export const PANEL_TYPES: WidgetType[] = ["metric", "chart", "table", "list"];
+export const PANEL_TYPES: WidgetType[] = ["metric", "chart", "table", "list", "html"];
 // What else a dashboard may hold: words about it, written as on any page.
 export const PLAIN_TYPES: WidgetType[] = ["note", "doc", "link"];
 export const RANGES = ["15m", "1h", "4h", "12h", "24h", "2d", "7d", "30d", "90d"];
 export const DEFAULT_RANGE = "24h";
+export const ROWS_DRAWN = 5000; // the most rows an html panel is given
 export const POINTS = 100; // about how many points a chart draws: 15 min for 24 hours, 2 h for 7 days
 // The steps an interval is rounded up to: 15 s, 1, 5, 15, 30 min, 1, 2, 6, 12 h, a day.
 export const STEPS = [15e3, 60e3, 300e3, 900e3, 1800e3, 3600e3, 7200e3, 21600e3, 43200e3, 86400e3];
@@ -151,16 +155,23 @@ export function varsFrom(list: unknown): DashVar[] {
     if (seen.has(id)) throw new Error(`Two variables are called ${id}.`);
     seen.add(id);
     const values = Array.isArray(v.values) ? [...new Set(v.values.map((x) => str(x, 80).trim()).filter(Boolean))].slice(0, VALUES_MAX) : [];
-    if (!values.length) throw new Error(`Variable "${id}" needs values to pick from.`);
+    const rule = v.rule == null ? null : (v.rule as Rule);
+    const off = rule && (ruleProblem(rule) || (rule.items ? "a list is multi: true, with the rule of each" : !pins(rule) ? "it limits nothing: give a pattern, or type number with minimum and maximum" : null));
+    if (off) throw new Error(`Variable "${id}"'s rule: ${off}.`);
+    if (!values.length && !rule) throw new Error(`Variable "${id}" needs values to pick from, or a rule for what's typed.`);
     const all = v.all !== false;
+    if (!values.length && !all && v.default == null) throw new Error(`Variable "${id}" needs a default: it's typed, and all of them isn't one.`);
     const multi = !!v.multi;
     const given = v.default == null ? (all ? ALL : values[0]) : v.default;
     const dflt = Array.isArray(given) ? given.map((x) => str(x, 80)) : str(given, 80);
-    const fine = (x: string) => values.includes(x) || (all && x === ALL);
-    if (Array.isArray(dflt) ? !multi || !dflt.every(fine) : !fine(dflt)) throw new Error(`Variable "${id}"'s default is one of its values${all ? ' or "*"' : ""}.`);
-    return { id, label: str(v.label, 40).trim() || id[0].toUpperCase() + id.slice(1), values, default: dflt, ...(multi ? { multi } : {}), ...(all ? {} : { all: false }) };
+    const fine = (x: string) => values.includes(x) || (all && x === ALL) || (!!rule && ruleAllowsText(rule, x));
+    if (Array.isArray(dflt) ? !multi || !dflt.every(fine) : !fine(dflt)) throw new Error(`Variable "${id}"'s default is ${rule ? ruleText(rule) : "one of its values"}${all ? ' or "*"' : ""}.`);
+    return { id, label: str(v.label, 40).trim() || id[0].toUpperCase() + id.slice(1), values, ...(rule ? { rule } : {}), default: dflt, ...(multi ? { multi } : {}), ...(all ? {} : { all: false }) };
   });
 }
+
+// Whether a variable may be `x`: one of its values, what its rule lets, or all of them.
+export const varTakes = (v: DashVar, x: string): boolean => v.values.includes(x) || (v.all !== false && x === ALL) || (!!v.rule && x !== ALL && ruleAllowsText(v.rule, x));
 
 // What's picked, as the queries get it: each variable's value(s), from what the view says or its default. A value
 // that isn't one of its values is its default.
@@ -170,7 +181,7 @@ export function picked(vars: DashVar[], asked: Record<string, unknown> = {}): Re
   for (const v of vars) {
     let x: unknown = asked?.[v.id];
     if (typeof x === "string" && v.multi && x.includes(",")) x = x.split(",");
-    const fine = (y: unknown): y is string => typeof y === "string" && (v.values.includes(y) || (v.all !== false && y === ALL));
+    const fine = (y: unknown): y is string => typeof y === "string" && varTakes(v, y);
     if (Array.isArray(x)) {
       x = v.multi ? [...new Set(x.filter(fine))] : x.find(fine);
       if (Array.isArray(x) && (!x.length || x.includes(ALL))) x = x.includes(ALL) ? ALL : null;
@@ -230,11 +241,18 @@ export const SHAPES: Record<string, Record<string, ShapeField>> = {
     link: { t: "text", say: "a column of web addresses" },
     limit: { t: "num", say: "items shown, 20 by default" },
   },
+  // Drawn by code of its own, in a live block (server/live-block.ts), from the answer's rows.
+  html: {
+    html: { t: "text", max: WIDGET_MAX, say: "the inside of the page it draws in, as an html widget's: its answer is agentbook.data = { columns, rows: [{ column: value }], units }, and agentbook.on(fn) hears each new one" },
+    css: { t: "text", max: WIDGET_MAX },
+    js: { t: "text", max: WIDGET_MAX },
+    height: { t: "num", say: "how tall it starts, in px" },
+  },
 };
 // A query, as written: { source, lang, text } and what its language takes besides (a connector says, as `fields`).
 export const QUERY_FIELDS: Record<string, number> = { source: 60, lang: 30, text: QUERY_MAX, formula: 400, compute: 200, by: 200, limit: 10, name: 60, sort: 60 };
 
-function queryFrom(q: unknown, at: string, errors: string[]): PanelQuery | null {
+export function panelQueryFrom(q: unknown, at: string, errors: string[]): PanelQuery | null {
   if (!isObj(q)) {
     errors.push(`${at} is { source, lang, text }: the connector (its id, like "datadog"), its query language, and the query.`);
     return null;
@@ -250,6 +268,7 @@ function queryFrom(q: unknown, at: string, errors: string[]): PanelQuery | null 
   if (!out.lang) errors.push(`${at}.lang is missing: the connector's query language ("metrics", "spans", "monitors", "events" for Datadog).`);
   if (!out.text && !out.queries) errors.push(`${at}.text is missing: the query, in the source's own language.`);
   if (out.limit != null && !(out.limit >= 1 && out.limit <= 1000)) errors.push(`${at}.limit is 1 to 1000.`);
+  if (typeof q.dataset === "string" && q.dataset) out.dataset = str(q.dataset, 40);
   // A query, unless `errors` says what it lacks (and the panel isn't written).
   return out as PanelQuery;
 }
@@ -274,7 +293,7 @@ function shapeFrom(type: string, s: unknown, notes: string[]): PanelShape {
     else if (f.t === "obj") {
       if (!isObj(v)) throw new Error(`shape.${k} is an object: ${f.say}.`);
       out[k] = Object.fromEntries(Object.entries(v).slice(0, 30).map(([a, b]) => [str(a, 80), str(b, 80)]));
-    } else out[k] = str(v, 120);
+    } else out[k] = str(v, f.max || 120);
   }
   if (out.top != null) out.top = Math.min(Math.max(Math.round(out.top), 1), 8);
   if (out.limit != null) out.limit = Math.min(Math.max(Math.round(out.limit), 1), 200);
@@ -308,7 +327,7 @@ export function panelFrom(input: WidgetGiven, prev: WidgetWritten | null = null,
   if (input.data != null && !(isObj(input.data) && !Object.keys(input.data).length)) errors.push("a panel's numbers come from its query; give it one (query), not data.");
   if (input.width != null && !WIDTHS[input.width]) errors.push(`width is one of ${Object.keys(WIDTHS).join(", ")}, not ${JSON.stringify(input.width)}.`);
   const same = prev && prev.type === type;
-  const query = input.query != null ? queryFrom(input.query, "query", errors) : same ? prev.query : (errors.push("it needs a query: { source, lang, text }."), null);
+  const query = input.query != null ? panelQueryFrom(input.query, "query", errors) : same ? prev.query : (errors.push("it needs a query: { source, lang, text }."), null);
   let shape: PanelShape = {};
   let thresholds: Thresholds | null = null;
   let markers: PanelQuery | null = null;
@@ -319,8 +338,9 @@ export function panelFrom(input: WidgetGiven, prev: WidgetWritten | null = null,
   } catch (e) {
     errors.push(e.message);
   }
-  if (input.markers !== undefined) markers = input.markers === null ? null : type === "chart" ? queryFrom(input.markers, "markers", errors) : (errors.push("markers are a chart's."), null);
+  if (input.markers !== undefined) markers = input.markers === null ? null : type === "chart" ? panelQueryFrom(input.markers, "markers", errors) : (errors.push("markers are a chart's."), null);
   else if (same) markers = prev.markers || null;
+  if (type === "html" && !shape.html) errors.push("shape.html is missing: the HTML it draws in.");
   if (errors.length) throw new Error(errors.map((e) => `Panel "${id}": ${e}`).join("\n"));
   notes.push(...local.map((n) => `Panel "${id}": ${n}`));
   const width = WIDTHS[input.width] ? (input.width as WidgetWritten["width"]) : same && prev.width ? prev.width : WIDGETS[type].width;
@@ -331,9 +351,39 @@ export const isPanelType = (t: unknown): t is WidgetType => (PANEL_TYPES as unkn
 const isPlainType = (t: unknown): t is WidgetType => (PLAIN_TYPES as unknown[]).includes(t);
 export const isPanel = (w: { query?: unknown; type?: string } | null | undefined): boolean => !!w?.query && isPanelType(w.type);
 
+// A dashboard's datasets, as written: { <name>: { title, description?, query } }, each added to the ones it has or in
+// place of the one of its name; null takes one off. Throws with what's wrong.
+const DATASETS_MAX = 40;
+function queriesFrom(given: unknown, prev: Record<string, DashQuery> = {}): Record<string, DashQuery> {
+  if (!isObj(given)) throw new Error("datasets is { <name>: { title, query } }.");
+  const out = { ...prev };
+  for (const [id, d] of Object.entries(given)) {
+    if (d === null) {
+      delete out[id];
+      continue;
+    }
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(id)) throw new Error(`datasets: "${id}" can't be a dataset's name: letters, digits, _ and -.`);
+    const errors: string[] = [];
+    const query = isObj(d) ? panelQueryFrom(d.query, `datasets.${id}.query`, errors) : null;
+    if (!query || errors.length) throw new Error(errors.join("\n") || `datasets.${id} is { title, query: { source, lang, text } }.`);
+    const x = d as Record<string, unknown>;
+    out[id] = { title: str(x.title, 120).trim() || id, ...(x.description ? { description: str(x.description, 400) } : {}), query };
+  }
+  if (Object.keys(out).length > DATASETS_MAX) throw new Error(`A dashboard has up to ${DATASETS_MAX} datasets.`);
+  return out;
+}
+// A panel's query as it's kept, where it names a dataset ({ dataset: "signups" }): the dataset's own, marked with its
+// name, so a change to the dataset changes every panel that asks it. Throws when there's no such dataset.
+export function queryOf(query: unknown, datasets: Record<string, DashQuery> = {}): unknown {
+  if (!isObj(query) || typeof query.dataset !== "string" || !query.dataset) return query;
+  if (!Object.hasOwn(datasets, query.dataset)) throw new Error(`There's no dataset "${query.dataset}"${Object.keys(datasets).length ? ` (there's ${Object.keys(datasets).join(", ")})` : ": datasets has none"}.`);
+  return { ...datasets[query.dataset].query, dataset: query.dataset };
+}
+
 // A dashboard's own settings, as written: its variables and the range it opens on.
-export function dashFrom(input: { vars?: unknown; range?: unknown }, prev: PageDash | null = null): PageDash {
-  const out: PageDash = { vars: prev?.vars || [], range: prev?.range || DEFAULT_RANGE };
+export function dashFrom(input: { vars?: unknown; range?: unknown; datasets?: unknown }, prev: PageDash | null = null): PageDash {
+  const out: PageDash = { vars: prev?.vars || [], range: prev?.range || DEFAULT_RANGE, ...(prev?.datasets ? { datasets: prev.datasets } : {}) };
+  if (input.datasets != null) out.datasets = queriesFrom(input.datasets, prev?.datasets);
   if (input.vars !== undefined) out.vars = varsFrom(input.vars);
   if (input.range !== undefined) {
     if (!relative(input.range)) throw new Error(`range is the one it opens on, like ${RANGES.slice(0, 6).join(", ")}.`);
@@ -383,6 +433,33 @@ function summed(frames: Frame[]): Frame {
   return { time: times, values: times.map((t) => (at.some((m) => m.get(t) != null) ? at.reduce((a, m) => a + (m.get(t) ?? 0), 0) : null)), unit: frames[0]?.unit };
 }
 
+// A source's answer as rows, as a page's scripts read them: a table as it is, a series a row for each time, with its
+// labels.
+export type Row = Record<string, TableCell>;
+export function rowsFrom(frames: Frame[]): { columns: string[]; rows: Row[]; units: Record<string, string> } {
+  const columns: string[] = [];
+  const rows: Row[] = [];
+  const units: Record<string, string> = {};
+  const put = (r: Row) => {
+    for (const k of Object.keys(r)) if (!columns.includes(k)) columns.push(k);
+    rows.push(r);
+  };
+  for (const f of frames || []) {
+    if (Array.isArray(f?.columns) && Array.isArray(f.rows)) {
+      for (const c of f.columns) if (!columns.includes(c)) columns.push(c);
+      Object.assign(units, f.units || {});
+      for (const r of f.rows) put(Array.isArray(r) ? Object.fromEntries(f.columns.map((c, i) => [c, r[i] ?? null])) : { ...r });
+    } else if (Array.isArray(f?.time) && Array.isArray(f.values)) {
+      if (f.unit) units.value = f.unit;
+      f.time.forEach((t, i) => put({ time: new Date(t).toISOString(), ...(f.name ? { name: f.name } : {}), ...(f.labels || {}), value: f.values![i] ?? null }));
+    } else if (f && f.value !== undefined) {
+      if (f.unit) units.value = f.unit;
+      put({ ...(f.name ? { name: f.name } : {}), value: f.value as TableCell });
+    }
+  }
+  return { columns, rows, units };
+}
+
 // A panel's answer as its widget's data. `frames`: what its query answered; `before`: the same query for the period
 // before (Compare, a number's change), `shift` ms earlier; `marks`: its markers' answer ([{ time, label }]). A chart's x is its times, as
 // ISO dates (`times` keeps them in ms): the page writes them in its viewer's time. Notes what it left out.
@@ -390,6 +467,11 @@ function summed(frames: Frame[]): Frame {
 export function shapeAnswer(panel: { type: string; shape?: PanelShape; thresholds?: Thresholds | null }, frames: unknown, { before = null, shift = 0, marks = null, notes = [] }: { before?: Frame[] | null; shift?: number; marks?: { time: number; label?: unknown }[] | null; notes?: string[] } = {}): Answer {
   const s = panel.shape || {};
   const list: Frame[] = Array.isArray(frames) ? frames : [];
+  if (panel.type === "html") {
+    const t = rowsFrom(list);
+    if (t.rows.length > ROWS_DRAWN) notes.push(`It has the first ${ROWS_DRAWN} of ${t.rows.length} rows.`);
+    return { columns: t.columns, rows: t.rows.slice(0, ROWS_DRAWN), units: t.units } as unknown as Answer;
+  }
   if (panel.type === "metric") {
     const series = list.filter(isSeries);
     const one = list.find((f) => f && f.value !== undefined && !isSeries(f));
@@ -516,6 +598,7 @@ export function answerRows(type: string, d: WidgetData): unknown[][] {
   const series = d.series as ChartSeries[];
   if (type === "chart") return [["time", ...series.map((s) => s.name)], ...d.x.map((x, i) => [x, ...series.map((s) => s.values[i] ?? "")])];
   if (type === "table") return [d.columns, ...d.rows.map((r) => r.map((c) => (isObj(c) ? ("text" in c ? c.text : undefined) ?? "" : c)))];
+  if (type === "html") return [d.columns || [], ...((d.rows || []) as unknown as Row[]).map((r) => (d.columns || []).map((c) => r[String(c)] ?? ""))];
   if (type === "list") return [["text", "status", "sub"], ...d.items.map((it) => [it.text, it.status || "", it.sub || ""])];
   return [];
 }

@@ -59,7 +59,7 @@ Today a page's records go nowhere. With a machine on each, they travel as thread
 - A record is made on a page (by you, or by an agent asking that page) with its machine.
 - That page sends it to every hub, and to its machine's page if that's another one: a routine you make on your laptop for the VM goes to the VM's page too.
 - Page to page over the iroh link the machines already have, as a second kind of uplink (`records`) with the same ledger, so no change is sent twice or lost.
-- Two pages changing one record: the later change wins; pages and notes keep both versions (decided 2026-11-19).
+- Two pages changing one record: the later change wins; pages keep both versions (decided 2026-11-19). A note is put together (2026-12-15, design/typing-together.md, step 2).
 - **A routine fires on one page only**, or it would fire once per hub: the page of the machine it belongs to, or, for a machine with no page, the first hub its agents ask (`main`). The others keep it and its runs and don't fire it.
 
 This also closes an old gap: today two hubs don't share pages, notes, tasks or routines.

@@ -290,6 +290,28 @@ try {
   const rows = keptRows("c_p95");
   check(rows.length === 4 && rows.filter((r) => r.own).length === 1 && rows.some((r) => r.answer.startsWith("z:")) && rows.every((r) => r.answer.length < 64 * 1024), "a panel keeps an answer for its own view and the 3 others looked at last, a chart's compressed", JSON.stringify(rows.map((r) => ({ own: r.own, bytes: r.answer.length }))));
 
+  // A query several panels draw, named once: changed there, it changes in each. And a variable that's typed, by a rule.
+  const DS = { slow: { title: "Response time", query: { source: "datadog", lang: "metrics", text: "avg:trace.http.request.duration{env:$env, service:$service} by {service}" } } };
+  const TYPED = [{ id: "env", values: ["prod"], default: "prod", all: false }, { id: "service", rule: { pattern: "[a-z-]{2,30}", description: "a service's name" } }, { id: "floor", rule: { type: "integer", minimum: 0, maximum: 500 }, default: 10, all: false }];
+  const noSuch = await claude.post("/dashboards", { title: "Shared", vars: TYPED, datasets: DS, panels: [{ id: "a", type: "chart", query: { dataset: "fast" } }] });
+  check(noSuch.status === 400 && /There's no dataset "fast" \(there's slow\)/.test(noSuch.error || ""), "a panel that asks a dataset there isn't is told which there are", noSuch.error);
+  const loose = await claude.post("/dashboards", { title: "Shared", vars: [{ id: "service", rule: { description: "anything" } }], panels: [] });
+  check(loose.status === 400 && /it limits nothing/.test(loose.error || ""), "a rule that lets anything isn't one", loose.error);
+  const shared = await claude.post("/dashboards", { title: "Shared", vars: TYPED, datasets: DS, panels: [{ id: "a", type: "chart", title: "By service", query: { dataset: "slow" } }, { id: "b", type: "metric", title: "Average", query: { dataset: "slow" }, shape: { reduce: "avg" } }] });
+  check(shared.created && shared.tests.lines.length === 2, "two panels draw one dataset", JSON.stringify(shared));
+  const asks = () => dd.calls.filter((c) => c.path === "/api/v2/query/timeseries").map((c) => c.body.data.attributes.queries[0].query);
+  let n = asks().length;
+  await oscar.post("/api/pages/shared/panels", { range: "1h", vars: { service: "ledger" } });
+  check(asks().slice(n).join() === "avg:trace.http.request.duration{env:prod, service:ledger} by {service}", "its source is asked once for both, with what was typed", asks().slice(n).join(" | "));
+  n = asks().length;
+  const odd = await oscar.post("/api/pages/shared/panels", { range: "1h", vars: { service: "ledger} by {host", floor: "900" } });
+  check(odd.view.vars.service === "*" && odd.view.vars.floor === "10" && asks().slice(n).every((q) => !/host/.test(q)), "something its rule doesn't let is as if it weren't typed", JSON.stringify(odd.view));
+  const moved = await claude.post("/dashboards", { dashboard: "shared", datasets: { slow: { ...DS.slow, query: { ...DS.slow.query, text: "max:trace.http.request.duration{env:$env} by {service}" } } } });
+  const sp = await oscar.get("/api/pages/shared");
+  check(moved.version === 2 && moved.tests.lines.length === 2 && sp.widgets.every((w) => /^max:/.test(w.query.text) && w.query.dataset === "slow" && w.title) && sp.history[0].changes.some((c) => c.w === "Datasets" && c.text === "Response time"), "a dataset changed is changed in each panel that draws it, tried, and said in the version", JSON.stringify([moved, sp.history?.[0]?.changes]).slice(0, 500));
+  const off = await claude.post("/dashboards", { dashboard: "shared", datasets: { slow: null }, remove: ["a"] });
+  check(off.status === 400 && /The panel "b" asks the dataset "slow", which this takes off/.test(off.error || ""), "one that's still drawn isn't taken off", off.error);
+
   // Someone else sees it once it's public, and their looking uses its owner's connector, not theirs.
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   check((await alice.post("/api/pages/checkout-health/panels", {})).status === 404, "a private dashboard isn't someone else's to ask");

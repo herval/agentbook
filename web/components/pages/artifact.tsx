@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { getJSON, post } from "../../lib/api.ts";
-import { plural, webUrl } from "../../lib/format.ts";
+import { fileSize, plural, webUrl } from "../../lib/format.ts";
 import { pageHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
@@ -13,14 +13,19 @@ import { toast } from "../../lib/toast.ts";
 import { Icon } from "../Icon.tsx";
 import { DiffView } from "../thread/diff-view.tsx";
 import { askPage } from "./grid.tsx";
+import { ARTIFACT_BYTES, ARTIFACT_FILES } from "../../../plugin/shared/artifacts.ts";
+import { bringIn } from "../../../plugin/shared/canvas.ts";
+import { unzip } from "../../../plugin/shared/unzip.ts";
 import type { PageRec } from "./pages.ts";
-import { usePageUi } from "./state.ts";
+import { setPageUi, usePageUi } from "./state.ts";
+import { answerUse, readsNoMore } from "./app-use.ts";
+import { keep, useKept } from "../../lib/frame-store.ts";
+import { DashSources, DashStrip, filtersIn, useDash } from "./sources.tsx";
 
 const enc = encodeURIComponent;
-const ARTIFACT_FILES = 64;
-const ARTIFACT_BYTES = 8 * 1024 * 1024;
 export const isArtifact = (p: { kind?: string } | null | undefined) => p?.kind === "artifact";
-export const fileSize = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1).replace(/\.0$/, "")} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} bytes`);
+// A dashboard with a layout of its own: its frame runs agentbook's dashboard code (./sources.tsx).
+export const isDashPage = (p: PageRec) => isArtifact(p) && !!p.files?.["dashboard.json"];
 export const artifactSize = (p: PageRec) => Object.values(p.files || {}).reduce((n, f) => n + f.size, 0);
 
 // Its link for a version (the one it's at, by default), asked for again when it gets a new one, so a frame open on
@@ -42,19 +47,44 @@ function useArtifactLink(p: PageRec, v: number | null): { url: string | null; er
 // The artifact itself, in a frame that fills the view under its head: its scripts run, but in no site's origin and
 // with no network but its own files. It opens in agentbook's theme, at the #name the address has (?in=), and is
 // told of each change of theme; a #name it goes to goes in the address, so a link to the page opens it there.
+// When it saves some of its own files (claude.use("artifact"), app-use.ts) it stays as it is, on the version it loaded:
+// its page has what it saved.
 export function ArtifactFrame({ p, v = null }: { p: PageRec; v?: number | null }) {
-  const { url, error } = useArtifactLink(p, v);
+  const own = useRef({ page: p.id, loaded: p.version, saving: false, saved: 0 });
+  if (own.current.page !== p.id) own.current = { page: p.id, loaded: p.version, saving: false, saved: 0 };
+  const o = own.current;
+  const [, again] = useState(0);
+  if (!v && !o.saving && p.version > Math.max(o.loaded, o.saved)) Object.assign(o, { loaded: p.version, saved: 0 });
+  const { url, error } = useArtifactLink(p, v ?? (o.loaded === p.version ? null : o.loaded));
   const ref = useRef<HTMLIFrameElement>(null);
+  const dash = useDash(ref, p);
   const data = useArtifactData(p, v);
   const part = useApp((s) => (s.route.name === "page" && s.route.id === p.id ? s.route.in || null : null));
-  useBridge(ref, p, v, data);
+  useBridge(ref, p, v, data, {
+    shown: () => own.current.saved || own.current.loaded,
+    saving: (on, stay) => {
+      own.current.saving = on;
+      if (stay) own.current.saved = stay;
+      again((n) => n + 1);
+    },
+    hear: dash.hear,
+  });
   useEffect(() => onThemeChange(() => ref.current?.contentWindow?.postMessage({ agentbook: 1, type: "theme", theme: effectiveTheme() }, "*")), []);
   // Where it opens is fixed when its link comes: a later #name of its own is its frame's, not a new load.
-  const src = useRef<{ url: string; src: string } | null>(null);
-  if (url && src.current?.url !== url) src.current = { url, src: `${url}?theme=${effectiveTheme()}${part ? `#${enc(part)}` : ""}` };
+  const kept = useKept(p.id);
+  const src = useRef<{ url: string; src: string; name: string } | null>(null);
+  if (url && kept !== undefined && src.current?.url !== url) src.current = { url, name: kept, src: `${url}?theme=${effectiveTheme()}${isDashPage(p) ? filtersIn(p) : ""}${part ? `#${enc(part)}` : ""}` };
   if (error) return <p className="muted art-wait">{error}</p>;
   if (!url || !src.current) return <p className="muted art-wait">Opening it…</p>;
-  return <iframe ref={ref} className="art-frame" src={src.current.src} sandbox="allow-scripts" title={p.title} referrerPolicy="no-referrer" />;
+  const frame = <iframe ref={ref} className="art-frame" name={src.current.name} src={src.current.src} sandbox="allow-scripts" title={p.title} referrerPolicy="no-referrer" />;
+  if (!isDashPage(p)) return frame;
+  return (
+    <div className={`ds${dash.d.open ? " is-open" : ""}`}>
+      <DashStrip p={p} dash={dash} />
+      {frame}
+      {dash.d.open ? <DashSources dash={dash} /> : null}
+    </div>
+  );
 }
 // Its #name, in agentbook's address as ?in=<name> (replacing the address, not adding to its history: Back leaves the
 // page, as it does from any other).
@@ -64,6 +94,7 @@ function keepPart(p: PageRec, v: number | null, hash: string) {
   const [path, qs = ""] = location.hash.split("?");
   if (!path.startsWith(`#/pages/${enc(p.id)}`)) return;
   const q = new URLSearchParams(qs);
+  setPageUi({ part: name });
   if ((q.get("in") || "") === name) return;
   if (name) q.set("in", name);
   else q.delete("in");
@@ -85,8 +116,11 @@ function useArtifactData(p: PageRec, v: number | null): { data?: unknown } | und
 }
 
 // What its frame says (server/page-frame.ts, withArtifactBridge): it's ready, a query, and, right after a click in
-// it, a question for its agents or a link to open. What it's told: its data, whenever that changes.
-function useBridge(ref: { current: HTMLIFrameElement | null }, p: PageRec, v: number | null, data: { data?: unknown } | undefined) {
+// it, a question for its agents or a link to open; and what its page asks of claude.use (app-use.ts). What it's told:
+// its data, whenever that changes.
+function useBridge(ref: { current: HTMLIFrameElement | null }, p: PageRec, v: number | null, data: { data?: unknown } | undefined, own: { shown: () => number; saving: (on: boolean, stay?: number) => void; hear: (m: { type?: string } & Record<string, unknown>) => void }) {
+  const hear = useRef(own.hear);
+  hear.current = own.hear;
   const now = useRef({ p, v, data });
   now.current = { p, v, data };
   const tell = () => {
@@ -103,7 +137,10 @@ function useBridge(ref: { current: HTMLIFrameElement | null }, p: PageRec, v: nu
       if (m.type === "ready" || m.type === "hash") keepPart(p, v, String(m.hash ?? ""));
       if (m.type === "hash") return;
       if (m.type === "ready") return tell();
+      if (m.type === "dash" || m.type === "source" || m.type === "rows") return hear.current(m);
       if (m.type === "query") return void query(f, p, v, m);
+      if (m.type === "store") return v && v !== p.version ? undefined : keep(p.id, m);
+      if (m.type === "use") return void answerUse(f, p, m, { old: v && v !== p.version ? v : 0, shown: own.shown(), saving: own.saving });
       if (navigator.userActivation && !navigator.userActivation.isActive) return;
       if (m.type === "open") {
         const url = webUrl(String(m.url || ""));
@@ -112,13 +149,16 @@ function useBridge(ref: { current: HTMLIFrameElement | null }, p: PageRec, v: nu
       if (m.type === "ask" && !v) askPage(p.id, String(m.text || "").trim().slice(0, 4000));
     };
     addEventListener("message", on);
-    return () => removeEventListener("message", on);
+    return () => {
+      removeEventListener("message", on);
+      if (ref.current) readsNoMore(ref.current);
+    };
   }, []);
 }
 // agentbook.query(params): its live routine runs with those params, and its answer is the routine's data.
 async function query(f: HTMLIFrameElement, p: PageRec, v: number | null, m: { id?: unknown; params?: unknown }) {
   const reply = (x: object) => f.contentWindow?.postMessage({ agentbook: 1, type: "answer", id: m.id, ...x }, "*");
-  if (v && v !== p.version) return reply({ error: "Only the artifact as it is asks its routine." });
+  if (v && v !== p.version) return reply({ error: "Only the app as it is asks its routine." });
   type Got = { routines?: { ok?: boolean; error?: string; at?: string; widgets?: { id: string; data?: unknown }[] }[] };
   const res = await post<Got>(`/api/pages/${enc(p.id)}/live`, { widget: ARTIFACT_DATA, params: m.params && typeof m.params === "object" ? m.params : {}, filters: {} }).catch(() => null);
   const x = (res?.ok && res.data.routines) || [];
@@ -136,7 +176,7 @@ export function ArtifactActs({ p }: { p: PageRec }) {
     else toast("It didn't open.");
   };
   const replace = () =>
-    pickArtifact(async (files) => {
+    pickArtifact(async ({ files }) => {
       setBusy(true);
       const res = await post<{ version: number; changed?: boolean }>(`/api/pages/${enc(p.id)}/files`, { files });
       setBusy(false);
@@ -151,7 +191,7 @@ export function ArtifactActs({ p }: { p: PageRec }) {
         <Icon name="download" />
       </a>
       {p.can_edit && !p.archived ? (
-        <button className="btn pg-upload" type="button" disabled={busy} title="Upload new files for it (all of them: an HTML file, or the folder with its index.html), as a new version" onClick={replace}>
+        <button className="btn pg-upload" type="button" disabled={busy} title="Upload new files for it (all of them: an HTML file or a .zip), as a new version" onClick={replace}>
           <Icon name="share" />
           <span className="pg-edit-t">{busy ? "Uploading…" : "Upload"}</span>
         </button>
@@ -168,7 +208,7 @@ type FileShown = { path: string; size: number; type: string; text?: string | nul
 export function SourceTab({ p }: { p: PageRec }) {
   const [path, setPath] = useState("index.html");
   const [got, setGot] = useState<{ key: string; files: FileRow[]; file: FileShown | null } | null>(null);
-  // By hand (its owner and contributors): the file being changed, from the version it was opened at.
+  // By hand (its owner and whoever can edit it): the file being changed, from the version it was opened at.
   // It stays while another file is looked at, and shows again on its own.
   const [edit, setEdit] = useState<{ path: string; text: string; was: string; base: number; isNew?: boolean } | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
@@ -342,53 +382,59 @@ export function FileDiff({ p, v, path }: { p: PageRec; v: number; path: string }
 
 /* ---------- one uploaded by hand ---------- */
 
-// An HTML file, or a folder with its index.html (its files under it, by their path there), read as base64 for the
-// server: null (and a toast) when it can't be one.
-export async function readArtifact(list: File[]): Promise<Record<string, string> | null> {
-  const files = list.filter((f) => !f.name.startsWith("."));
-  const rel = (f: File) => (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
-  const inFolder = files.some((f) => rel(f).includes("/"));
-  // A folder's files are under its name: their paths start after it.
-  const pathOf = (f: File) => (inFolder ? rel(f).split("/").slice(1).join("/") : f.name);
-  const html = files.filter((f) => /\.html?$/i.test(f.name));
-  // One HTML file picked alone (or with others, but none named index.html) is its index.html.
-  const named = new Map<string, File>();
-  if (!inFolder && html.length === 1 && !files.some((f) => f.name === "index.html")) named.set("index.html", html[0]);
-  for (const f of files) if (!(named.get("index.html") === f)) named.set(pathOf(f), f);
-  const paths = [...named.keys()].filter((p) => p && !p.split("/").some((x) => x.startsWith(".") || x === "node_modules"));
-  if (!paths.includes("index.html")) return void toast("An artifact needs an index.html: pick an HTML file, or the folder it's in.");
-  if (paths.length > ARTIFACT_FILES) return void toast(`An artifact holds up to ${ARTIFACT_FILES} files; that's ${paths.length}.`);
-  const bytes = paths.reduce((n, p) => n + named.get(p).size, 0);
-  if (bytes > ARTIFACT_BYTES) return void toast(`That's ${fileSize(bytes)}, over the 8 MB an artifact may hold.`);
+// What was picked or dropped, as an artifact's files, each as base64 for the server: an HTML file, a folder with its
+// index.html or a canvas's canvas.json, or a .zip of one (claude.ai's own, say), however deep it sits in it
+// (plugin/shared/canvas.ts's bringIn). Null, with a toast that says why, when it can't be one.
+export async function readArtifact(list: File[]): Promise<{ files: Record<string, string>; title: string; canvas: boolean } | null> {
+  const given: Record<string, Uint8Array> = {};
+  const zip = list.length === 1 && /\.zip$/i.test(list[0].name) ? list[0] : null;
+  if (zip) {
+    const r = await unzip(new Uint8Array(await zip.arrayBuffer()), inflate, { max: ARTIFACT_BYTES, files: ARTIFACT_FILES });
+    if ("error" in r) return void toast(r.error);
+    Object.assign(given, r.files);
+  } else {
+    // A folder's files are named from the folder itself; its hidden files and node_modules are left out.
+    const rel = (f: File) => (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+    const files = list.filter((f) => !rel(f).split("/").some((x) => x.startsWith(".") || x === "node_modules"));
+    if (files.length > ARTIFACT_FILES) return void toast(`An app holds up to ${ARTIFACT_FILES} files; that's ${files.length}.`);
+    const bytes = files.reduce((n, f) => n + f.size, 0);
+    if (bytes > ARTIFACT_BYTES) return void toast(`That's ${fileSize(bytes)}, over the ${fileSize(ARTIFACT_BYTES)} an app may hold.`);
+    for (const f of files) given[rel(f)] = new Uint8Array(await f.arrayBuffer());
+  }
+  const r = bringIn(given);
+  if ("error" in r) return void toast(`${r.error} Pick an HTML file, a .zip, or the folder it's in.`);
+  if (r.missing.length) return void toast(`Its canvas names ${plural(r.missing.length, "file")} that ${r.missing.length === 1 ? "isn't" : "aren't"} there: ${r.missing.slice(0, 3).join(", ")}${r.missing.length > 3 ? "…" : ""}.`);
   const out: Record<string, string> = {};
-  for (const p of paths) out[p] = await base64(named.get(p));
-  return out;
+  for (const [p, b] of Object.entries(r.files)) out[p] = await base64(b);
+  if (r.uploads.length) toast(`${plural(r.uploads.length, "picture or font", "pictures or fonts")} in it ${r.uploads.length === 1 ? "is" : "are"} kept on claude.ai, so ${r.uploads.length === 1 ? "it won't" : "they won't"} show.`);
+  return { files: out, title: r.title, canvas: r.kind === "canvas" };
 }
-const base64 = (f: File) =>
+const inflate = async (b: Uint8Array) => new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+const base64 = (b: Uint8Array) =>
   new Promise<string>((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ""));
     r.onerror = () => reject(r.error);
-    r.readAsDataURL(f);
+    r.readAsDataURL(new Blob([b as BlobPart]));
   });
-// Pick an HTML file, or (`folder`) a folder, and read it (readArtifact).
-export function pickArtifact(cb: (files: Record<string, string>) => void, folder = false) {
+// Pick an HTML file or a .zip, or (`folder`) a folder, and read it (readArtifact).
+export function pickArtifact(cb: (got: { files: Record<string, string>; title: string; canvas: boolean }) => void, folder = false) {
   const input = document.createElement("input");
   input.type = "file";
   if (folder) input.setAttribute("webkitdirectory", "");
-  else input.accept = ".html,.htm,text/html";
+  else input.accept = ".html,.htm,.zip,text/html,application/zip";
   input.addEventListener("change", async () => {
-    const files = await readArtifact([...(input.files || [])]);
-    if (files) cb(files);
+    const got = await readArtifact([...(input.files || [])]).catch(() => void toast("It didn't open."));
+    if (got) cb(got);
   });
   input.click();
 }
 // Upload one as a new artifact of yours, and open it.
 export async function uploadArtifact(folder = false) {
-  pickArtifact(async (files) => {
-    const res = await post<{ id: string }>("/api/pages/artifact", { files });
+  pickArtifact(async ({ files, title }) => {
+    const res = await post<{ id: string }>("/api/pages/artifact", { files, title });
     if (!res.ok) return;
-    toast(`Uploaded ${plural(Object.keys(files).length, "file")}. It's private until you share it.`);
+    toast(`Imported ${plural(Object.keys(files).length, "file")}. It's private until you share it.`);
     location.hash = pageHref({ id: res.data.id });
   }, folder);
 }

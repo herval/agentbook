@@ -45,7 +45,7 @@ const threadNamed = (o: { label?: string | null; agent?: string | null }) => (o.
 // The page a post is for, so its agent knows it without reading it first, and what it can do with it.
 function pageLines(p, who, now = Date.now()) {
   const where = `${quote(p.title, 80)} (${p.id}${p.url ? `, ${p.url}` : ""})`;
-  // Someone else's page their person contributes to: who sees it and who changes it are its owner's.
+  // Someone else's page their person is on: who sees it and who changes it are its owner's.
   const keeper = p.owner ? { name: `@${p.owner}` } : who;
   const lines = [
     p.made
@@ -63,8 +63,9 @@ function pageLines(p, who, now = Date.now()) {
   if (p.archived) lines.push(`It's archived: nobody can change it until ${keeper.name} brings it back.`);
   else if (p.canEdit)
     lines.push(
-      `${who.cap} keeps it, so you can change it. ab_page_read gives its widgets as data, and its latest versions (who changed what, when). ab_page_write with page: "${p.id}" adds, changes, removes and reorders widgets, and changes its title, emoji and description; each write that changes something is a version ${who.name} can see and restore. Keep it one page: put what you have in the widgets that are there before you add one, say each thing once, and replace a note's text rather than add to it${widgets.length > READS_WELL ? `. It has ${widgets.length} widgets, more than reads well (about 12): fold some together when you change it` : ""}. ${p.owner ? `It's @${p.owner}'s page, which ${who.name} contributes to: who sees it and who contributes are @${p.owner}'s to change.` : `Restoring a version, who sees it and who contributes are ${who.their} to change, on the page.`}`,
+      `${p.owner ? `${who.cap} can edit it` : `${who.cap} keeps it`}, so you can change it. ab_page_read gives its widgets as data, and its latest versions (who changed what, when). ab_page_write with page: "${p.id}" adds, changes, removes and reorders widgets, and changes its title, emoji and description; each write that changes something is a version ${who.name} can see and restore. Keep it one page: put what you have in the widgets that are there before you add one, say each thing once, and replace a note's text rather than add to it${widgets.length > READS_WELL ? `. It has ${widgets.length} widgets, more than reads well (about 12): fold some together when you change it` : ""}. ${p.owner ? `It's @${p.owner}'s page, which ${who.name} contributes to: who sees it and who contributes are @${p.owner}'s to change.` : `Restoring a version, who sees it and who contributes are ${who.their} to change, on the page.`}`,
     );
+  else if (p.canComment) lines.push(`${who.cap} can comment on it, not change it, and so can you: ab_page_read reads it, with what's said on it, and ab_note_comment with page: "${p.id}" comments. If a change is asked for, say in a comment what it would be, for ${keeper.name} to make.`);
   else lines.push(`You can read it with ab_page_read, but not change it: ${keeper.name} adds the people who change it (with their agents) on the page.`);
   return lines;
 }
@@ -85,8 +86,8 @@ export function fromServer(what, text, person = "the person") {
 //   agent_thread_titles: the account lets agents update titles when the topic changes,
 //   task: the text of the task it was sent for, or null,
 //   page: the page it's for: { new: true } for one to make, or the one it was written from (or made, `made`):
-//     { id, title, about, version, url, made, archived, canEdit, owner (its owner's username, when it isn't the person's),
-//       last: { at, by, summary },
+//     { id, title, about, version, url, made, archived, canEdit, canComment, owner (its owner's username, when it isn't
+//       the person's), last: { at, by, summary },
 //       widgets: [{ id, title, what }], others: [{ label, agent, title, working }] }; or null,
 //   now: the time it's told at (Date.now() if not given),
 //   pages: the pages its agent keeps ([{ id, title, version }]), or null when it can't write pages,

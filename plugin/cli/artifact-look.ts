@@ -204,8 +204,9 @@ async function viewOf(cdp: ReturnType<typeof client>, url: string, v: View): Pro
       }
       await sleep(150);
     }
-    // What runs at load (a chart drawn, data set out, a font in), done.
+    // What runs at load (a chart drawn, data set out, a font in), done; a dashboard's queries answered (web/dash/main.ts).
     await sleep(900);
+    for (const until = Date.now() + 20e3; ctx && Date.now() < until; await sleep(250)) if (!(await inFrame("document.documentElement.hasAttribute('data-dash-busy')", ctx).catch(() => false))) break;
     ctx = (await frameCtx().catch(() => null)) ?? ctx;
     if (ctx) {
       const m = await inFrame(MEASURE, ctx).catch(() => null);

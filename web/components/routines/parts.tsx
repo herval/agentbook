@@ -1,6 +1,7 @@
 // The pieces Routines, a routine's page and a page's Routines tab share: a link as a chip, a routine as a row, every
 // routine of yours as a card (Routines', and your profile's Routines tab's), the threads started on one, what its
 // test run did, a change as a diff, and who wrote a version.
+import { noteHref } from "../../lib/route.ts";
 import { useEffect, useState } from "react";
 import { agentName, fromNow, threadName } from "../../lib/agents.ts";
 import { ago, agoText, dayTime, hueVars, plural } from "../../lib/format.ts";
@@ -19,6 +20,7 @@ import type { RoutineListRow } from "./routines.ts";
 // A link, as a chip: an agent (its avatar), a page (its emoji), a thread (its title). `onUnlink`: an x that unlinks it.
 export function LinkChip({ link: l, onUnlink }: { link: { kind: string; id: string }; onUnlink?: () => void }) {
   const page = useApp((s) => (l.kind === "page" ? (s.data?.pages || []).find((x) => x.id === l.id) : null));
+  const doc = useApp((s) => (l.kind === "note" ? (s.data?.notes || []).find((x) => x.id === l.id) : null));
   const s = useApp((st) => (l.kind === "thread" ? st.rows[l.id] || st.more[l.id] : null));
   const name = useApp(() => (l.kind === "agent" ? agentName(l.id) : ""));
   const unlink = onUnlink ? (
@@ -42,6 +44,16 @@ export function LinkChip({ link: l, onUnlink }: { link: { kind: string; id: stri
         <a href={`#/pages/${encodeURIComponent(l.id)}`} title={`Page: ${page?.title || l.id}`}>
           {page?.emoji || page?.picture ? <ThingFace kind="page" of={page} className="rl-emo" inline /> : <Icon name="page" />}
           <span>{page?.title || l.id}</span>
+        </a>
+        {unlink}
+      </span>
+    );
+  if (l.kind === "note")
+    return (
+      <span className="rl-link">
+        <a href={noteHref(l.id)} title={`Doc: ${doc?.title || l.id}`}>
+          {doc ? <ThingFace kind="note" of={doc} className="rl-emo" inline /> : <Icon name="note" />}
+          <span>{doc?.title || l.id}</span>
         </a>
         {unlink}
       </span>
@@ -94,7 +106,7 @@ export function RoutineItem({ x, canAct = true }: { x: RoutineListRow; canAct?: 
         <div className="rl-side">
           <p className="rl-when">{x.when}</p>
           <p className="rl-next" title={dayTime(x.archived.at)}>
-            {x.archived.page ? "Archived with its page" : "Removed"} {agoText(x.archived.at)}
+            {x.archived.page ? "Archived with its page" : x.archived.note ? "Archived with its doc" : "Removed"} {agoText(x.archived.at)}
           </p>
           {canAct ? (
             <div className="rl-acts is-on">

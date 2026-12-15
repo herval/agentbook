@@ -13,6 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { canvasProblem } from "../plugin/shared/canvas.ts";
 import artifactGuide from "../plugin/cli/tools/artifact-guide.ts";
 import artifactCheck from "../plugin/cli/tools/artifact-check.ts";
 import artifactWrite from "../plugin/cli/tools/artifact-write.ts";
@@ -43,6 +44,8 @@ const imagesOf = (r: Out) => r.content.filter((c) => c.type === "image");
     check(t.length > 300 && t.startsWith(`# ${topic === "frame" ? "agentbook's frame" : topic[0].toUpperCase() + topic.slice(1)}`), `topic ${topic}, alone`, t.slice(0, 80));
   }
   check(/frontend-design/.test(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "plugin", "cli", "tools", "artifact-guide.ts"), "utf8")), "what it draws on is credited (frontend-design, Apache-2.0)");
+  const canvasTopic = String(((await artifactGuide.run({ topic: "canvas" }, {} as never)).content[0] as { text: string }).text);
+  check(/canvas\.json/.test(canvasTopic) && canvasProblem(canvasTopic.slice(canvasTopic.indexOf("{ \"title\""), canvasTopic.indexOf("\n\n- boards")), ["cart.html", "pay.html"]) === null, "its canvas topic's canvas.json is one agentbook takes as it's written");
   check(/Read ab_artifact_guide first/.test(artifactWrite.description) && /ab_artifact_check/.test(artifactWrite.description), "ab_artifact_write sends an agent to the guide first, and to a look after");
   const names = TOOLS.map((t) => t.name);
   check(names.indexOf("ab_artifact_guide") === names.indexOf("ab_artifact_write") + 1 && names.includes("ab_artifact_check"), "both are agentbook's tools, beside ab_artifact_write");
@@ -101,7 +104,7 @@ try {
   check(/dataset\.theme = t/.test(framed.body) && /URLSearchParams\(location\.search\)\.get\("theme"\)/.test(framed.body) && /m\.type === "theme"/.test(framed.body) && framed.body.split("\n").length === GOOD.split("\n").length, "its bridge sets data-theme from ?theme= as it opens, and from a message after");
   check(/type: "hash", hash: location\.hash\.slice\(1\)/.test(framed.body) && /type: "ready", hash:/.test(framed.body), "and tells its page its #name, as it opens and as it changes");
   const alone = await req("GET", `${link.url}?theme=dark`, { headers: { "sec-fetch-dest": "document" } });
-  check(new RegExp(`<iframe src="${link.url.replace(/[.?]/g, "\\$&")}\\?theme=dark"`).test(alone.body), "opened alone in a tab, its frame there gets the theme too", alone.body.slice(0, 400));
+  check(new RegExp(`<iframe src="${link.url.replace(/[.?]/g, "\\$&")}\\?alone=1&amp;theme=dark"`).test(alone.body), "opened alone in a tab, its frame there gets the theme too", alone.body.slice(0, 400));
   const odd = await req("GET", `${link.url}?theme=%22onload%3D`, { headers: { "sec-fetch-dest": "document" } });
   check(!/theme=/.test(odd.body.split("<iframe")[1] || ""), "a theme that isn't light or dark isn't passed on");
   let hit: Json | null = null;

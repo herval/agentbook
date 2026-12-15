@@ -2,6 +2,7 @@
 // Browser state belongs in web/lib/types.ts; stored records belong in shared/types.ts.
 import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace } from "./types.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
+import type { Role } from "./roles.ts";
 import type { Term } from "./search.ts";
 
 // What the server answers a POST with (post), whatever the route: why not, what it made, and how something sent to a
@@ -389,7 +390,7 @@ export interface Step {
 // A routine as the page lists it (plugin/shared/routines.ts's routineSummary): its record, how it runs in words, an
 // agent routine's prompt and who runs it, the version waiting for your OK, and how its last run went.
 export type RoutineRow = Pick<Routine, "id" | "kind" | "name" | "about" | "on" | "page" | "keeps" | "live_v" | "code_v" | "last_ok" | "fails" | "agent" | "by" | "created"> & {
-  archived: { at: string; by: By | null; page?: string } | null;
+  archived: { at: string; by: By | null; page?: string; note?: string } | null;
   every: RoutineSchedule;
   when: string;
   links: RoutineLink[];
@@ -540,16 +541,19 @@ export function effortsOf(m: AgentModels | null | undefined, id: string | null |
 // A page, with whether it's yours, you follow it or may change it, and its owner's machine (a dashboard's).
 // `lean`: as the chrome sends it (server/side.ts's leanPage), its widgets without what they show but for its
 // thumbnail; "stale" once the page has filled them in from an older version of it. `oks`: its list's items waiting
-// for an OK.
-export type PageRow = Omit<Page, "machine"> & { mine?: boolean; owner?: string | null; followed?: boolean; can_edit?: boolean; machine?: string | null; face?: unknown; posts?: { post: string }[]; lean?: boolean | "stale"; oks?: number };
+// for an OK. `role`: what its owner lets you do with it, when they put you on it (roles.ts).
+// `talk`: what's said on it, in brief (pages.ts's pageTalk): how many comments are open.
+export type PageRow = Omit<Page, "machine"> & { talk?: { open: number; mark: string }; mine?: boolean; owner?: string | null; followed?: boolean; can_edit?: boolean; can_comment?: boolean; role?: Role | null; machine?: string | null; face?: unknown; posts?: { post: string }[]; lean?: boolean | "stale"; oks?: number };
 
 // A note in brief (the server's noteSummary): how it starts, its words, its open comments and suggestions counted, the
 // threads it's tied to, and who's on it.
 export type NoteRow = Omit<Note, "text" | "comments" | "suggestions" | "people"> & {
   mine?: boolean;
   can_edit?: boolean;
+  can_comment?: boolean;
+  role?: Role | null;
   owner_name?: string;
-  people?: { user: string; at: string; from?: string }[];
+  people?: { user: string; at: string; role?: Role; from?: string }[];
   start?: string;
   words?: number;
   comments?: number;

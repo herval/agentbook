@@ -45,6 +45,11 @@ node test/storage.ts  # the database: importing an old log, surviving a kill, th
 node test/one-storage.ts # storage.db: the databases from before folded in once, each store's own rows, an update's copy
 node test/storage-boundary.ts # only the storage layer (plugin/shared/storage*, server/storage/) writes SQL
 node test/accounts.ts # accounts: the page's person and others, signing in and out, what's gone (passwords, invites)
+node test/docs-ui.ts  # a doc's tables, pictures, figures and tabs, in a real browser
+node test/typing-ui.ts  # two people and an agent in one doc at once, in two real browsers
+node test/doc-blocks.ts # a doc's formulas, diagrams, files, lists in cells, questions, look and instructions, in a real browser
+node test/live-block.ts # a live block on a page, in a doc and on a dashboard: what's set in it kept, shared and read by agents
+node test/frame-store.ts # localStorage in an app's frame: kept for each person and app, in their browser
 node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automations
 node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name
 node test/pictures.ts # pictures from the web in threads and pages: kept on the server, fetched only as named, only from the internet

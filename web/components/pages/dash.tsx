@@ -16,9 +16,12 @@ import { getApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { DashAnswers, DashView, PanelAnswer, Route } from "../../lib/types.ts";
 import type { DashVar, Widget, WidgetData } from "../../../plugin/shared/types.ts";
+import { varTakes } from "../../../plugin/shared/dashboards.ts";
+import { isNumber, ruleText } from "../../../plugin/shared/filter-rules.ts";
 import { Composer } from "../Composer.tsx";
+import { TalkBtn } from "./comments.tsx";
 import { Icon } from "../Icon.tsx";
-import { WidgetCard, WidgetGrid } from "./grid.tsx";
+import { WFrame, WidgetCard, WidgetGrid } from "./grid.tsx";
 import type { CardProps } from "./grid.tsx";
 import { narrowHref, pageById, WIDTH_COLS } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
@@ -26,7 +29,7 @@ import { getPageUi, setPageUi, usePageUi } from "./state.ts";
 import { chartNum, SERIES, WidgetBody } from "./widgets.tsx";
 import type { ChartData, ChartLine } from "./widgets.tsx";
 
-export const DASH_PANELS = ["metric", "chart", "table", "list"];
+export const DASH_PANELS = ["metric", "chart", "table", "list", "html"];
 export const isPanelOf = (w: Pick<Widget, "type" | "query"> | null | undefined) => DASH_PANELS.includes(w?.type) && !!w.query;
 const DASH_RANGES = [["15m", "Last 15 minutes"], ["1h", "Last hour"], ["4h", "Last 4 hours"], ["12h", "Last 12 hours"], ["24h", "Last 24 hours"], ["2d", "Last 2 days"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["90d", "Last 90 days"]];
 // A range's length in ms ("24h"), or null for one that isn't.
@@ -66,7 +69,7 @@ const dashKey = (p: PageRec, r: Route = getApp().route) => keyOf(`${p.version}|$
 // A variable's value now: what's picked, or its default. A multi one's is a list, or "*" for all of them.
 function dashVar(p: PageRec, v: DashVar, r: Route = getApp().route): string | string[] {
   const got = dashView(p, r).vars[v.id];
-  const ok = (x: string) => v.values.includes(x) || (v.all !== false && x === DASH_ALL);
+  const ok = (x: string) => varTakes(v, x);
   if (Array.isArray(got)) {
     const xs = got.filter(ok);
     return xs.length ? (xs.includes(DASH_ALL) ? DASH_ALL : xs) : (v.default ?? DASH_ALL);
@@ -162,6 +165,41 @@ const dashWhen = (t: number) => {
 // For a datetime-local input: the time here, to the minute.
 const localInput = (t: number) => new Date(t - new Date(t).getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
 
+// A variable that's typed (its rule says what it may be), with the values it suggests, if it has some. Left empty, it's
+// all of them, or its default when all isn't one.
+function VarBox({ x, cur, set }: { x: DashVar; cur: string | string[]; set: (to: string | string[] | null) => void }) {
+  const shown = cur === DASH_ALL ? "" : ([] as string[]).concat(cur).join(", ");
+  const begins = JSON.stringify(x.default ?? DASH_ALL);
+  const take = (text: string) => {
+    const list = x.multi ? text.split(",").map((s) => s.trim()).filter(Boolean) : [text.trim()].filter(Boolean);
+    const bad = list.find((v) => !varTakes(x, v));
+    if (bad != null) return toast(`${x.label || x.id} is ${ruleText(x.rule)}, not "${bad}".`);
+    const to = !list.length ? (x.all !== false ? DASH_ALL : null) : list.length > 1 ? list : list[0];
+    set(to == null || JSON.stringify(to) === begins ? null : to);
+  };
+  return (
+    <form
+      className="db-var"
+      onSubmit={(e) => {
+        e.preventDefault();
+        take(String(new FormData(e.currentTarget).get("v") || ""));
+      }}
+    >
+      <label>
+        <span>{x.label || x.id}</span>
+        <input key={shown} name="v" className="db-box" defaultValue={shown} placeholder={x.all !== false ? "All" : ""} inputMode={isNumber(x.rule) && !x.multi ? "decimal" : "text"} list={x.values.length ? `db-${x.id}` : undefined} title={ruleText(x.rule)} autoComplete="off" onBlur={(e) => e.target.value !== shown && take(e.target.value)} />
+        {x.values.length ? (
+          <datalist id={`db-${x.id}`}>
+            {x.values.map((v) => (
+              <option key={v} value={v} />
+            ))}
+          </datalist>
+        ) : null}
+      </label>
+    </form>
+  );
+}
+
 // The bar that stays on top: the range (and every how long a point), ‹ › to move it by its length, Compare, how
 // fresh it is and refresh, then its variables.
 function DashBar({ p }: { p: PageRec }) {
@@ -216,6 +254,8 @@ function DashBar({ p }: { p: PageRec }) {
         {text}
       </button>
     );
+    // One with a rule is typed: what it lets is checked here, and again before a query runs.
+    if (x.rule) return <VarBox key={x.id} x={x} cur={cur} set={(to) => dashSet(p, { [x.id]: to })} />;
     // Many values: a menu, not a row of buttons.
     if (x.values.length > 10)
       return (
@@ -377,7 +417,8 @@ export function DashCard(props: CardProps) {
         <span>{a.notes.join(" ")}</span>
       </p>
     ) : null;
-  const body = data ? <WidgetBody w={{ ...w, data }} onZoom={(from, to) => dashSet(p, { range: null, from, to })} /> : a?.error ? null : <p className="muted pn-wait">Asking {src}…</p>;
+  // One with code of its own stays in its frame while it asks again: it hears each answer.
+  const body = w.type === "html" ? <WFrame p={p} w={w} self={data || undefined} /> : data ? <WidgetBody w={{ ...w, data }} onZoom={(from, to) => dashSet(p, { range: null, from, to })} /> : a?.error ? null : <p className="muted pn-wait">Asking {src}…</p>;
   // Copy its answer as CSV.
   const csv = () => {
     setPageUi({ pnMenu: null });
@@ -414,6 +455,7 @@ export function DashCard(props: CardProps) {
           <span className="pn-nm">{src}</span>
           {a?.at ? <span className={`pn-age${a.stale ? " is-old" : ""}`}>{ago(a.at) === "now" ? "now" : ago(a.at)}</span> : null}
         </span>
+        <TalkBtn p={p} at={w.id} />
         <button className="icon-btn pn-more" type="button" data-pn-menu aria-expanded={menuOpen} aria-label="Its menu" title={`Open it in ${src}, see its query, copy it`} onClick={() => setPageUi({ pnMenu: menuOpen ? null : id, dashPick: false })}>
           <Icon name="dots" />
         </button>
@@ -431,6 +473,7 @@ function PanelQuery({ p, w, L }: { p: PageRec; w: Widget; L: DashAnswers | undef
   const r = useApp((s) => s.route);
   const q = w.query || ({} as Widget["query"]);
   const text = queryText(q);
+  const shares = q.dataset ? (p.widgets || []).filter((x) => x.query?.dataset === q.dataset).length : 0;
   const more = [q.compute && `compute ${q.compute}`, q.by && `by ${q.by}`, q.limit && `limit ${q.limit}`, q.sort && `sort ${q.sort}`].filter(Boolean).join(" · ");
   const vars = (p.dash?.vars || []).filter((v) => text.includes(`$${v.id}`) || text.includes(`\${${v.id}}`));
   const filled = vars.map((v) => {
@@ -451,6 +494,7 @@ function PanelQuery({ p, w, L }: { p: PageRec; w: Widget; L: DashAnswers | undef
     <div className="pn-q">
       <p className="pn-q-h">
         {L?.panels[w.id]?.source?.name || q.source} · {q.lang || ""}
+        {q.dataset && p.dash?.datasets?.[q.dataset] ? ` · ${p.dash.datasets[q.dataset].title}${shares > 1 ? `, which ${shares} panels draw` : ""}` : ""}
       </p>
       <pre>{text}</pre>
       {more ? <p className="pn-q-more">{more}</p> : null}
@@ -481,6 +525,8 @@ function panelCsv(w: Widget, d: WidgetData) {
   const rows: unknown[][] =
     w.type === "chart"
       ? [["time", ...series.map((s) => s.name)], ...(d.x || []).map((x, i) => [x, ...series.map((s) => s.values?.[i])])]
+      : w.type === "html"
+        ? [d.columns || [], ...((d.rows || []) as unknown as Record<string, unknown>[]).map((r) => (d.columns || []).map((c) => r[String(c)]))]
       : w.type === "table"
         ? [d.columns || [], ...(d.rows || [])]
         : w.type === "list"
@@ -558,7 +604,7 @@ export function DashTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
       {!p.widgets.length ? (
         <section className="card empty-card">
           <h2>No panels yet</h2>
-          <p>{p.can_edit ? "Ask an agent above to add some: it finds what your connectors answer, writes a query for each panel and runs it before saving." : "Its contributors haven't added any yet."}</p>
+          <p>{p.can_edit ? "Ask an agent above to add some: it finds what your connectors answer, writes a query for each panel and runs it before saving." : "The people who keep it haven't added any yet."}</p>
         </section>
       ) : (
         <WidgetGrid p={p} widgets={p.widgets} card={DashCard} />

@@ -49,8 +49,8 @@ export interface Routine {
   memo: Record<string, unknown>;
   // The agent last asked to fix it, and the launch that went out.
   fix?: { lid: string; agent: string | null; at: Iso };
-  // `page`: archived with that page, and back when it is (server/api/routines.ts pageRoutinesArchived).
-  archived?: { at: Iso; by: By | null; page?: string };
+  // `page`, `note`: archived with that page or doc, and back when it is (server/api/routines.ts routinesArchivedWith).
+  archived?: { at: Iso; by: By | null; page?: string; note?: string };
   // A watcher's sentence, as its owner wrote it; the parts agentbook guessed (by field, like "agent.model"); and the
   // parts it couldn't place, which it runs without until they're answered.
   said?: string | null;
@@ -95,7 +95,7 @@ export interface WatchPart {
   fixes?: { label: string; set?: Record<string, unknown> }[];
 }
 export interface RoutineLink {
-  kind: "agent" | "page" | "thread";
+  kind: "agent" | "page" | "note" | "thread";
   id: string;
 }
 // When a routine runs: every so often, on a cron, once, only when it's run, or live while its page is open.
@@ -181,6 +181,7 @@ export interface RoutineOkEnvelope {
   check?: string;
   root?: string;
   pages?: { id: string; title: string }[];
+  docs?: { id: string; title: string }[]; // the docs it keeps
   // An agent routine's: where its runs go (its machine, as that signs for itself, and its agent there or its thread).
   machine?: string;
   agent?: string;

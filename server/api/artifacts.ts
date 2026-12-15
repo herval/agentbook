@@ -11,11 +11,17 @@
 //   without one, here. Opened alone in a tab, it's put in a frame of its own first, so it can't take the tab
 //   somewhere else.
 
+import { assetOf, lookCall, lookEnds, lookStarts, rowsSaid } from "./app-data.ts";
+import { pageCommentsForAgent } from "./page-comments.ts";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { ARTIFACT_URL } from "../../plugin/shared/mentions.ts";
 import { diffTexts } from "../../plugin/shared/diff.ts";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, applyEdits, artifactBytes, artifactPath, fileType, filesFrom, isText, linesChanged, mb } from "../../plugin/shared/artifacts.ts";
+import { CANVAS_JSON, canvasProblem, canvasTitle } from "../../plugin/shared/canvas.ts";
+import { DASH_JSON, dashPageProblem } from "../../plugin/shared/dash-page.ts";
+import { canvasViewer, isViewer } from "../../plugin/shared/canvas-viewer.ts";
+import { appProblem } from "../../plugin/shared/app-rows.ts";
 import { pageId } from "../../plugin/shared/pages.ts";
 import type { ArtifactFiles, Page } from "../../plugin/shared/types.ts";
 import type { User } from "../accounts.ts";
@@ -27,6 +33,7 @@ import { PREVIEW_HOST, fail, ok, readBody, route, str } from "../core/http.ts";
 import { viewerName } from "../core/refs.ts";
 import { takeInWeb } from "../artifact-web.ts";
 import { withArtifactBridge } from "../page-frame.ts";
+import { dashAsset, dashDocument } from "../dash-frame.ts";
 import { theirFiles } from "../their-files.ts";
 import type { WebPieces } from "../artifact-web.ts";
 import type { Viewer } from "../core/http.ts";
@@ -54,6 +61,30 @@ async function withWeb(files: ArtifactFiles, before: ArtifactFiles | null, owner
   if (artifactBytes(r.files) > ARTIFACT_BYTES) return { error: `That leaves it ${mb(artifactBytes(r.files))}, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.` };
   return r;
 }
+// A canvas's files (plugin/shared/canvas.ts) with its viewer as their index.html: put there when a write has a
+// canvas.json and no index.html, and the newest one in place of an older one of ours. One of its own stays. `given`:
+// the files as a write names them ({ [path]: { sha } }); `put` keeps the viewer's bytes. Or what's wrong with its
+// canvas.json, with its agentbook.json (what an app is allowed: plugin/shared/app-rows.ts), or with its dashboard.json
+// (where a dashboard's numbers come from: plugin/shared/dash-page.ts).
+function withViewer(given: unknown, put: (buf: Buffer) => string): { error: string } | null {
+  const files = given as Record<string, { sha?: unknown }> | null;
+  const said = files && typeof files === "object" && !Array.isArray(files) ? appProblem(files, textOf) : null;
+  if (said) return { error: said };
+  const dash = files && typeof files === "object" && !Array.isArray(files) && files[DASH_JSON] ? textOf(String(files[DASH_JSON].sha || "")) : null;
+  const off = dash != null ? dashPageProblem(dash, Object.keys(files)) : null;
+  if (off) return { error: off };
+  const at = files && typeof files === "object" && !Array.isArray(files) ? files[CANVAS_JSON] : null;
+  if (!at) return null;
+  const text = textOf(String(at.sha || ""));
+  if (text == null) return null; // its bytes aren't here: filesFrom says so
+  const wrong = canvasProblem(text, Object.keys(files));
+  if (wrong) return { error: wrong };
+  const index = files[ARTIFACT_INDEX] ? textOf(String(files[ARTIFACT_INDEX].sha || "")) : "";
+  if (index && !isViewer(index)) return null;
+  const buf = Buffer.from(canvasViewer(canvasTitle(text)), "utf8");
+  files[ARTIFACT_INDEX] = { ...files[ARTIFACT_INDEX], sha: put(buf), size: buf.length, type: fileType(ARTIFACT_INDEX) } as { sha: string };
+  return null;
+}
 // What a write says of its web pieces: how many it took in, and each it couldn't, with why.
 const webSaid = (w: WebPieces | null) => (w && (w.taken.length || w.missed.length) ? { web: { taken: w.taken.length, missed: w.missed } } : {});
 // A claude.ai artifact's link, as one an artifact was copied from, or null.
@@ -74,7 +105,7 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
   const title = str(b.title, 120).trim();
   if (p && !pageReachable(p, o)) return { error: `No artifact "${id}". ab_page_list lists them.`, status: 404 };
   if (p && !isArtifact(p)) return { error: `"${p.title}" is a ${p.kind === "dashboard" ? "dashboard: ab_dashboard_write" : "page of widgets: ab_page_write"} changes it.`, status: 400 };
-  if (p && !pageKeptBy(p, o)) return notKept(p);
+  if (p && !pageKeptBy(p, o)) return notKept(p, o);
   if (p?.archived) return { error: `"${p.title}" is archived.`, status: 400 };
   if (!p && !title) return { error: id ? `No artifact "${id}". Give a title to make it, or see ab_page_list.` : "A new artifact needs a title.", status: 400 };
   if (b.files != null && b.edits != null) return { error: "Send its files whole, or edits to them, not both.", status: 400 };
@@ -87,6 +118,8 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
     const given = b.files && typeof b.files === "object" ? Object.values(b.files as Record<string, { sha?: unknown }>) : [];
     const notSent = given.map((f) => String(f?.sha || "")).filter((sha) => /^[0-9a-f]{64}$/.test(sha) && !blobOk(D, sha));
     if (notSent.length) return { error: `agentbook doesn't have ${notSent.length === 1 ? "a file's bytes" : `${notSent.length} files' bytes`} from ${D.name}: send them again.`, status: 400 };
+    const wrong = withViewer(b.files, (buf) => blobs.put(buf, o.id, D.id));
+    if (wrong) return { error: `Nothing was saved: ${wrong.error}`, status: 400 };
     const r = filesFrom(b.files, (sha) => blobs.size(sha));
     if ("error" in r) return { error: `Nothing was saved:\n${r.error}`, status: 400 };
     files = r.files;
@@ -98,6 +131,8 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
       const buf = Buffer.from(text, "utf8");
       files[path] = { sha: blobs.put(buf, o.id, D.id), size: buf.length, type: fileType(path) };
     }
+    const wrong = withViewer(files, (buf) => blobs.put(buf, o.id, D.id));
+    if (wrong) return { error: `Nothing was saved: ${wrong.error}`, status: 400 };
     if (artifactBytes(files) > ARTIFACT_BYTES) return { error: `Nothing was saved: that leaves it ${mb(artifactBytes(files))}, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.`, status: 400 };
   }
   // Its web pieces, taken in now: the frame has no network.
@@ -127,7 +162,7 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
     if (id && state.pages[id]) return { error: `Nothing was saved: "${id}" was made while its web pieces were fetched. Write it again.`, status: 409 };
     const pid = pageId(id || title, (x) => !!state.pages[x]);
     const from = claudeLink(b.from);
-    commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: meta.emoji || "🧩", about: meta.about || "", by, owner: o.id, contributors: [], widgets: [], summary: meta.summary || (from ? "Kept a copy of a claude.ai artifact" : "Made the artifact"), ...(from ? { from } : {}) });
+    commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: meta.emoji || (files[CANVAS_JSON] ? "🎨" : files[DASH_JSON] ? "📊" : "🧩"), about: meta.about || "", by, owner: o.id, contributors: [], widgets: [], summary: meta.summary || (from ? "Imported it from Claude" : files[CANVAS_JSON] ? "Made the canvas" : files[DASH_JSON] ? "Made the dashboard" : "Made the app"), ...(from ? { from } : {}) });
     return answer(pid, { created: true });
   }
   const was = p.version;
@@ -145,7 +180,9 @@ export function artifactReadForAgent(o: User, me: Asker, id: string, { file = ""
   const path = artifactPath(file || ARTIFACT_INDEX);
   const f = path ? files[path] : null;
   const list = Object.entries(files).map(([name, x]) => ({ path: name, size: x.size, type: x.type }));
-  const base = { ...pageForAgent(p, o), versions, files: list };
+  const comments = pageCommentsForAgent(p, o, me);
+  const keeps = rowsSaid(p, o);
+  const base = { ...pageForAgent(p, o), versions, files: list, ...(comments.length ? { comments } : {}), ...(keeps ? { keeps } : {}) };
   if (!f) return { ...base, error_file: `It has no file "${file}".` };
   if (!isText(f.type)) return { ...base, file: path, text: null, note: `${path} isn't text (${f.type}, ${mb(f.size)}).` };
   const text = textOf(f.sha);
@@ -163,20 +200,26 @@ export function artifactReadForAgent(o: User, me: Asker, id: string, { file = ""
 // A contact's artifact (`theirs`, ./people-things.ts) has its files as their record said them, kept apart
 // (../their-files.ts), while that record is still the same (`still`).
 type Theirs = { title: string; files: ArtifactFiles; still: () => boolean };
-const links = new Map<string, { page: string; v: number; viewer: Viewer; until: number; theirs?: Theirs }>();
-function linkFor(page: string, v: number, viewer: Viewer): string {
+// One for a look at it (`look`, ab_artifact_check) has a copy of the app's rows to itself (./app-data.ts), gone with it.
+const links = new Map<string, { page: string; v: number; viewer: Viewer; until: number; theirs?: Theirs; look?: boolean }>();
+function drop(t: string) {
+  if (links.get(t)?.look) lookEnds(t);
+  links.delete(t);
+}
+function linkFor(page: string, v: number, viewer: Viewer, look = false): string {
   const now = Date.now();
-  for (const [t, l] of links) if (l.until < now) links.delete(t);
-  for (const [t, l] of links) if (l.page === page && l.v === v && l.viewer.user?.id === viewer.user?.id && l.until - now > 30 * 60e3) return t;
+  for (const [t, l] of links) if (l.until < now) drop(t);
+  if (!look) for (const [t, l] of links) if (!l.look && l.page === page && l.v === v && l.viewer.user?.id === viewer.user?.id && l.until - now > 30 * 60e3) return t;
   const t = crypto.randomBytes(16).toString("hex");
-  links.set(t, { page, v, viewer: { user: viewer.user }, until: now + 60 * 60e3 });
+  links.set(t, { page, v, viewer: { user: viewer.user }, until: now + (look ? 10 : 60) * 60e3, ...(look ? { look } : {}) });
+  if (look) lookStarts(page, t);
   return t;
 }
 export const artifactBase = (token: string) => `/api/artifact/${token}/`;
 // A link to a contact's artifact, for the page's person: where its index.html is.
 export function theirArtifactLink(viewer: Viewer, a: { title: string; files: { path: string; sha: string; size: number; type: string }[]; still: () => boolean }): string {
   const now = Date.now();
-  for (const [t, l] of links) if (l.until < now) links.delete(t);
+  for (const [t, l] of links) if (l.until < now) drop(t);
   const files: ArtifactFiles = {};
   for (const f of a.files) {
     const p = artifactPath(f.path);
@@ -188,8 +231,9 @@ export function theirArtifactLink(viewer: Viewer, a: { title: string; files: { p
 }
 
 // What its files may do, as each is served (`base`: where they are, each as a URL's start, scheme and all). Scripts run, but in a frame that belongs to no site: no cookies, no storage of agentbook's.
-// They load and fetch only its own files and data: and blob: URLs, and nothing from elsewhere; no forms, popups or
-// frames. So it can't send anything anywhere, or tell anyone who's looking.
+// They load and fetch only its own files and data: and blob: URLs, and nothing from elsewhere; no forms or popups. It
+// may frame its own HTML files (a canvas does its screens), each served with these same rules, sandbox and all. So it
+// can't send anything anywhere, or tell anyone who's looking.
 export function artifactCsp(base: string): string {
   return [
     "sandbox allow-scripts",
@@ -201,6 +245,7 @@ export function artifactCsp(base: string): string {
     `media-src data: blob: ${base}`,
     `connect-src ${base}`,
     `worker-src blob: ${base}`,
+    `frame-src ${base}`,
     "form-action 'none'",
     "base-uri 'none'",
   ].join("; ");
@@ -227,13 +272,31 @@ route("GET", "/api/pages/:id/artifact", (req, res, { params, query }) => {
 });
 
 // Its files, under a link's token (no sign-in: the token is it). With a previews' name, only there (main.ts).
-route("GET", "/api/artifact/:token/(?<rest>.*)", (req, res, { params, query }) => {
+route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, query }) => {
   const l = links.get(params.token);
   if (!l || l.until < Date.now()) return fail(res, 404, "This link has run out. Open the artifact again.");
   const p = l.theirs ? null : state.pages[l.page];
   const files = l.theirs ? (l.theirs.still() ? l.theirs.files : null) : p && isArtifact(p) && pageSees(l.viewer, p) ? filesAt(p, l.v) : null;
   if (!files) return fail(res, 404, "No such artifact.");
   const title = l.theirs ? l.theirs.title : p!.title;
+  // A look's page asks for its rows here, and a file an app was given has an address of its own (./app-data.ts).
+  if (l.look && params.rest === "_use") {
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin" });
+    return res.end(JSON.stringify(await lookCall(p!, l.viewer.user as User, params.token, query.get("q") || "", l.v)));
+  }
+  const asset = !l.theirs && String(params.rest).match(/^_blob\/([0-9a-f]{32})$/)?.[1];
+  if (asset) {
+    const a = assetOf(p!.id, asset);
+    if (!a) return fail(res, 404, "No such file.");
+    res.writeHead(200, { "content-type": a.type, "content-length": a.bytes.length, "cache-control": "private, max-age=600", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*", "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'" });
+    return res.end(a.bytes);
+  }
+  // What a dashboard draws with, beside its files (../dash-frame.ts).
+  const runs = files[DASH_JSON] ? await dashAsset(String(params.rest)) : null;
+  if (runs) {
+    res.writeHead(200, { "content-type": runs.type, "content-length": runs.body.length, "cache-control": "private, max-age=600", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" });
+    return res.end(runs.body);
+  }
   const path = artifactPath(params.rest || ARTIFACT_INDEX);
   const f = path ? files[path] : null;
   if (!f) return fail(res, 404, `It has no file "${String(params.rest).slice(0, 200)}".`);
@@ -246,14 +309,20 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", (req, res, { params, query }) =
   const common = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" };
   if (/^text\/html/.test(f.type) && req.headers["sec-fetch-dest"] === "document") {
     const theme = query.get("theme");
-    const w = wrapper(title, `${artifactBase(params.token)}${path}${theme === "light" || theme === "dark" ? `?theme=${theme}` : ""}`, base);
+    const w = wrapper(title, `${artifactBase(params.token)}${path}?alone=1${theme === "light" || theme === "dark" ? `&theme=${theme}` : ""}`, base);
     res.writeHead(200, { ...common, "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": w.csp });
     return res.end(w.html);
   }
-  const kept = l.theirs ? theirFiles.read(f.sha) : blobs.read(f.sha);
+  const read = (sha: string) => (l.theirs ? theirFiles.read(sha) : blobs.read(sha));
+  const kept = read(f.sha);
   if (!kept) return fail(res, 404, `agentbook doesn't have ${path}'s bytes here.`);
   // An HTML file of its talks to its page (agentbook.data, query, ask, open), as an html widget does.
-  const buf = /^text\/html/.test(f.type) ? Buffer.from(withArtifactBridge(kept.toString("utf8")), "utf8") : kept;
+  const page = () => {
+    const html = kept.toString("utf8");
+    const json = path === ARTIFACT_INDEX && files[DASH_JSON] ? read(files[DASH_JSON].sha) : null;
+    return json ? dashDocument(html, json.toString("utf8"), title) : html;
+  };
+  const buf = /^text\/html/.test(f.type) ? Buffer.from(withArtifactBridge(page(), !!l.look), "utf8") : kept;
   res.writeHead(200, { ...common, "content-type": f.type, "content-length": buf.length, "cache-control": "private, max-age=600", "content-security-policy": artifactCsp(base) });
   res.end(buf);
 });
@@ -270,7 +339,7 @@ export function artifactCheckForAgent(o: User, b: { page?: unknown; version?: un
   if (!isArtifact(p)) return { error: `"${p.title}" isn't an artifact: ab_artifact_check looks at one.`, status: 400 };
   const v = Number(b.version) || p.version;
   if (!filesAt(p, v)) return { error: `Version ${v} of it isn't kept.`, status: 404 };
-  const at = `${artifactBase(linkFor(p.id, v, { user: o }))}${ARTIFACT_INDEX}`;
+  const at = `${artifactBase(linkFor(p.id, v, { user: o }, true))}${ARTIFACT_INDEX}`;
   return { title: p.title, version: v, path: at, url: `${PREVIEW_HOST ? PREVIEW_URL : PUBLIC_URL}${at}`, preview: !!PREVIEW_HOST };
 }
 
@@ -438,6 +507,8 @@ async function filesUploaded(req, res, before: ArtifactFiles | null = null): Pro
     if (!artifactPath(path)) continue;
     named[path] = { sha: blobs.put(Buffer.from(b64, "base64"), req.user.id) };
   }
+  const wrong = withViewer(named, (buf) => blobs.put(buf, req.user.id));
+  if (wrong) return void fail(res, 400, wrong.error);
   const r = filesFrom(named, (sha) => blobs.size(sha));
   if ("error" in r) return void fail(res, 400, r.error);
   const w = await withWeb(r.files, before, req.user.id);
@@ -448,11 +519,12 @@ route("POST", "/api/pages/artifact", async (req, res) => {
   const w = await filesUploaded(req, res);
   if (!w) return;
   const files = w.files;
-  const b = (req as { body?: { title?: unknown; emoji?: unknown; about?: unknown } }).body || {};
+  const b = (req as { body?: { title?: unknown; emoji?: unknown; about?: unknown; from?: unknown } }).body || {};
   const index = textOf(files[ARTIFACT_INDEX].sha) || "";
-  const title = str(b.title, 120).trim() || (index.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] || "").trim() || "Untitled artifact";
+  const from = claudeLink(b.from);
+  const title = str(b.title, 120).trim() || (files[CANVAS_JSON] ? canvasTitle(textOf(files[CANVAS_JSON].sha) || "") : "") || (index.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] || "").trim() || (files[CANVAS_JSON] ? "Untitled canvas" : "Untitled app");
   const pid = pageId(title, (x) => !!state.pages[x]);
-  commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: b.emoji ? str(b.emoji, 16).trim() : "🧩", about: str(b.about, 600), by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], summary: "Uploaded it", hand: true });
+  commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: b.emoji ? str(b.emoji, 16).trim() : files[CANVAS_JSON] ? "🎨" : files[DASH_JSON] ? "📊" : "🧩", about: str(b.about, 600), by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], summary: from ? "Imported it from Claude" : "Uploaded it", hand: true, ...(from ? { from } : {}) });
   ok(res, { id: pid, version: state.pages[pid].version, ...webSaid(w) });
 });
 route("POST", "/api/pages/:id/files", async (req, res, { params }) => {
@@ -501,11 +573,20 @@ route("POST", "/api/pages/:id/source", async (req, res, { params }) => {
     if (artifactBytes(files) > ARTIFACT_BYTES) return fail(res, 400, `That leaves it ${mb(artifactBytes(files))}, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.`);
     summary = was ? `Changed ${path} by hand` : `Added ${path} by hand`;
   }
-  const w = await withWeb(files, p.files || null, req.user.id);
-  if ("error" in w) return fail(res, 400, w.error);
-  if (state.pages[p.id]?.version !== v0 || state.pages[p.id]?.archived) return fail(res, 409, `It's at v${state.pages[p.id]?.version} now, changed while it was saved. Open it again to change it.`);
-  for (const f of Object.values(w.files)) blobs.claim(f.sha, pageOwner(p));
-  const before = p.version;
-  commit({ t: "page.write", pid: p.id, by: { user: viewerName(req) }, hand: true, files: w.files, summary });
-  ok(res, { version: state.pages[p.id].version, changed: state.pages[p.id].version !== before, ...webSaid(w) });
+  const r = await saveFiles(p, files, req.user as User, { summary, v0 });
+  if ("error" in r) return fail(res, r.status, r.error);
+  ok(res, r);
 });
+// New files for one, saved by hand or by its own page (./app-data.ts), as a version by `u`: its viewer and web pieces as
+// any write's. Refused when it changed since `v0`, the version they were made from.
+export async function saveFiles(p: Page, files: ArtifactFiles, u: User, { summary, v0 = p.version }: { summary: string; v0?: number }): Promise<{ version: number; changed: boolean } | { error: string; status: number }> {
+  const wrong = withViewer(files, (buf) => blobs.put(buf, u.id));
+  if (wrong) return { error: wrong.error, status: 400 };
+  const w = await withWeb(files, p.files || null, u.id);
+  if ("error" in w) return { error: w.error, status: 400 };
+  const now = state.pages[p.id];
+  if (now?.version !== v0 || now.archived) return { error: `It's at v${now?.version} now, changed while it was saved. Open it again to change it.`, status: 409 };
+  for (const f of Object.values(w.files)) blobs.claim(f.sha, pageOwner(p)!);
+  commit({ t: "page.write", pid: p.id, by: { user: u.username }, hand: true, files: w.files, summary });
+  return { version: state.pages[p.id].version, changed: state.pages[p.id].version !== v0, ...webSaid(w) };
+}

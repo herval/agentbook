@@ -11,7 +11,9 @@
 // - Which kinds a page takes: each page says, as it sends records and as it answers them (an older one doesn't, and
 //   takes the five before workspaces). One that says it takes a kind its cursor didn't cover (it got newer code)
 //   starts over: it gets every record it should have, once.
-// - Two pages changing one record: the later change wins (each record's `changed`); versions are kept from both.
+// - Two pages changing one record: the later change wins (each record's `changed`); versions are kept from both. A note
+//   is put together instead, both changes in it (plugin/shared/notes-hubs.ts): each page does it as the other's copy
+//   arrives, and what comes out goes on to the rest.
 // - An id that's another machine's record on the page it reaches (two pages that each named a page "notes" before
 //   they shared any): kept both, the one that came under a new id, which it's known by there from then on (`alias`).
 // - Over the iroh link the machines already have (server/mesh.ts), page to page: no token, as the connection is the
@@ -43,7 +45,8 @@ import type { PeerRow } from "../plugin/shared/storage/peers.ts";
 import { canonical } from "../plugin/shared/signed.ts";
 import { isTalkId, talkGains } from "../plugin/shared/talks.ts";
 import { mergeMarks } from "../plugin/shared/marks.ts";
-import type { Talk, ThreadMark } from "../plugin/shared/types.ts";
+import { putNote } from "../plugin/shared/notes-hubs.ts";
+import type { Note, NoteVersion, Talk, ThreadMark } from "../plugin/shared/types.ts";
 import { commit, log, state, store } from "./core/state.ts";
 import { idHere, ownMachine, recordMachine, refOf, type Ref } from "./core/machines.ts";
 
@@ -76,12 +79,22 @@ const each = (list: unknown, k: string, f: (id: string) => string) => Array.isAr
 // Who did something (a By): its agent and its thread.
 const by = (b: unknown, f: (id: string) => string) => ["agent", "post"].forEach((k) => at(b, k, f));
 const byEach = (list: unknown, f: (id: string) => string, k = "by") => Array.isArray(list) && list.forEach((x) => by((x as Obj | null)?.[k], f));
+// What's said on it: who said each thing, and the thread each comment talks to.
+const comments = (r: Obj, f: (id: string) => string) => {
+  for (const c of Array.isArray(r.comments) ? (r.comments as Obj[]) : []) {
+    by(c?.by, f);
+    ["launch", "post"].forEach((k) => at(c, k, f));
+    by((c?.resolved as Obj | null)?.by, f);
+    byEach(c?.msgs, f);
+  }
+};
 const IDS: Partial<Record<RecordKind, (r: Obj, f: (id: string) => string) => void>> = {
   pages: (p, f) => {
     by(p.by, f);
     byEach(p.widgets, f);
     by((p.last as Obj | null)?.by, f);
     byEach(p.recent, f);
+    comments(p, f);
   },
   notes: (n, f) => {
     by(n.by, f);
@@ -89,12 +102,7 @@ const IDS: Partial<Record<RecordKind, (r: Obj, f: (id: string) => string) => voi
     const last = n.last as Obj | null;
     by(last?.by, f);
     by((last?.accepted as Obj | null)?.by, f);
-    for (const c of Array.isArray(n.comments) ? (n.comments as Obj[]) : []) {
-      by(c?.by, f);
-      ["launch", "post"].forEach((k) => at(c, k, f));
-      by((c?.resolved as Obj | null)?.by, f);
-      byEach(c?.msgs, f);
-    }
+    comments(n, f);
     for (const s of Array.isArray(n.suggestions) ? (n.suggestions as Obj[]) : []) {
       by(s?.by, f);
       by((s?.settled as Obj | null)?.by, f);
@@ -394,6 +402,13 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
       delete got.alias;
       const record = { ...got, machine: m, ...(id !== t.id ? { alias: t.id } : {}) } as Rec & Obj;
       if (!mine && REMOVED[t.kind] && String(record.changed || "") <= deletedAt(t.kind, id)) continue;
+      if (t.kind === "notes" && mine) {
+        if (takeNote(id, record as unknown as Note, (sentRows.note_versions || []) as unknown as NoteVersion[], from.machine, from.machine === m && m !== self)) {
+          taken?.(t.kind, id);
+          n++;
+        }
+        continue;
+      }
       const newer = !mine || String(record.changed || "") > String(mine.changed || "");
       // As new and not the same: that page's is right only if the record is its machine's (not this one's).
       const same = !newer && from.machine === m && m !== self && String(record.changed || "") === String(mine.changed || "") && differs(t.kind, id, record, mine);
@@ -417,6 +432,16 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
       n++;
     }
     return n;
+  }
+  // A note there's one of here: the two put together, with the versions this page lacks. -> whether that changed anything.
+  function takeNote(id: string, got: Note, rows: NoteVersion[], from: string, exact: boolean): boolean {
+    const here = state.notes[id];
+    const mine = state.note_versions.filter((v) => v.note === id);
+    const put = putNote(here, got, mine, rows, exact);
+    if (!put) return false;
+    if (put.row) log(`records: note ${id}: this page's and ${from}'s page's put together`);
+    commit({ t: "record.put", kind: "notes", id, record: put.note as unknown as Obj | null, rows: { note_versions: put.rows as unknown as Obj[] }, from: put.own ? null : from, ...(exact ? { exact: true } : {}) });
+    return !!put.note;
   }
   // What another page said it takes (answering this one's records, or sending its own): one that takes a kind its
   // cursor didn't cover gets every record again, soon. -> whether it starts over.

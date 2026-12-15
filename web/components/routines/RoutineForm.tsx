@@ -29,6 +29,7 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
   const folders = [...new Set([...(data.folders || []).filter((x) => machineOf(x) === folderMachine).map((x) => x.root), ...workspaces().flatMap((w) => (w.checkouts || []).filter((c) => c.machine === folderMachine).map((c) => c.root))].filter(Boolean))].slice(0, 40);
   const linked = (kind: string, id: string) => f.links.some((l) => l.kind === kind && l.id === id);
   const pages = (data.pages || []).filter((p) => p.mine && !p.archived && !linked("page", p.id));
+  const docs = (data.notes || []).filter((n) => n.can_edit !== false && !n.archived && !linked("note", n.id));
   const threads = Object.values(rows)
     .filter((s) => s.mine !== false && !s.archived && !linked("thread", s.id))
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.pinned_at || "").localeCompare(a.pinned_at || "") || b.started.localeCompare(a.started))
@@ -198,7 +199,7 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
           </option>
         ))}
       </select>
-      <input name="root" value={f.root} list="rtf-folders" placeholder={f.links.some((l) => l.kind === "page") ? "Folder: where its page's threads work" : `Folder: ${shortPath(data.home || "~")}`} aria-label="Folder" spellCheck={false} autoComplete="off" onChange={(e) => setForm({ root: e.target.value })} />
+      <input name="root" value={f.root} list="rtf-folders" placeholder={f.links.some((l) => l.kind === "page") ? "Folder: where its page's threads work" : f.links.some((l) => l.kind === "note") ? "Folder: one of the doc's own" : `Folder: ${shortPath(data.home || "~")}`} aria-label="Folder" spellCheck={false} autoComplete="off" onChange={(e) => setForm({ root: e.target.value })} />
       <datalist id="rtf-folders">
         {folders.map((x) => (
           <option key={x} value={x} />
@@ -207,22 +208,31 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
     </div>
   );
   const adder =
-    pages.length || threads.length ? (
+    pages.length || docs.length || threads.length ? (
       <select
         className="rtf-add"
-        aria-label="Link a page or a thread"
+        aria-label="Link a page, a doc or a thread"
         value=""
         onChange={(e) => {
           const [kind, ...rest] = e.target.value.split(":");
           if (kind) setForm({ links: [...f.links, { kind: kind as RoutineLink["kind"], id: rest.join(":") }] });
         }}
       >
-        <option value="">+ Link a page or thread</option>
+        <option value="">+ Link a page, doc or thread</option>
         {pages.length ? (
           <optgroup label="Pages">
             {pages.map((p) => (
               <option key={p.id} value={`page:${p.id}`}>
                 {`${p.emoji ? `${p.emoji} ` : ""}${p.title}`}
+              </option>
+            ))}
+          </optgroup>
+        ) : null}
+        {docs.length ? (
+          <optgroup label="Docs">
+            {docs.map((n) => (
+              <option key={n.id} value={`note:${n.id}`}>
+                {`${n.emoji ? `${n.emoji} ` : ""}${n.title}`}
               </option>
             ))}
           </optgroup>

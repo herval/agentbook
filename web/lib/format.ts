@@ -76,3 +76,5 @@ export const esc = (s: unknown): string => String(s ?? "").replace(/[&<>"']/g, (
 // A thread of your own, by its id.
 export const isTalkId = (id: unknown): boolean => /^t-[0-9a-f]{12}$/.test(String(id || ""));
 export const tilde = (p: string, home?: string | null): string => (home && p?.startsWith(home) ? `~${p.slice(home.length)}` : p);
+// A file's size, in words.
+export const fileSize = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1).replace(/\.0$/, "")} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} bytes`);

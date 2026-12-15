@@ -10,6 +10,8 @@ import { workspacesOf } from "../feed.ts";
 import { bellLine } from "../news.ts";
 import { notableOf, unreadStateOf } from "../unread.ts";
 import { searchWords } from "../../plugin/shared/search.ts";
+import { pageRole, pageTalk } from "../../plugin/shared/pages.ts";
+import type { Role } from "../../plugin/shared/roles.ts";
 import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { taskMoved } from "../../plugin/shared/task-changes.ts";
 import { routinesOfPage } from "../../plugin/shared/routines.ts";
@@ -62,6 +64,8 @@ interface BellLine {
   by: string | null;
   at: Iso;
   level?: string;
+  // What a page or a doc they put you on lets you do (plugin/shared/roles.ts).
+  role?: Role;
   why?: string | null;
   agent?: string | null;
   label?: string | null;
@@ -234,12 +238,12 @@ export function addedFor(req: Viewer): BellLine[] {
   const since = Math.max(Date.now() - ADDED_DAYS * 864e5, cleared);
   const seenAt = Date.parse(state.bell_seen?.[u.id] || "") || 0;
   const out: BellLine[] = [];
-  const add = (kind: string, id: string, title: string, emoji: string | null, m: { by?: string | null; at?: Iso; level?: string } | undefined) => {
-    if (m?.by && m.by !== u.username && Date.parse(m.at) > since) out.push({ kind, id, title, emoji, by: m.by, at: m.at, ...(m.level ? { level: m.level } : {}) });
+  const add = (kind: string, id: string, title: string, emoji: string | null, m: { by?: string | null; at?: Iso; level?: string } | undefined, role?: Role) => {
+    if (m?.by && m.by !== u.username && Date.parse(m.at) > since) out.push({ kind, id, title, emoji, by: m.by, at: m.at, ...(m.level ? { level: m.level } : {}), ...(role ? { role } : {}) });
   };
   for (const t of Object.values(state.tasks || {})) if (!t.removed && !t.done) add("task", t.id, t.text, null, (t.people || []).find((x) => x.user === u.id));
   for (const g of Object.values(state.groups || {})) if (!g.archived) add("group", g.id, g.name, g.emoji || "👥", (g.members || []).find((m) => m.user === u.username));
-  for (const p of Object.values(state.pages || {})) if (!p.archived) add("page", p.id, p.title, p.emoji || "📄", (p.contributors || []).find((c) => c.user === u.username));
+  for (const p of Object.values(state.pages || {})) if (!p.archived) add("page", p.id, p.title, p.emoji || "📄", (p.contributors || []).find((c) => c.user === u.username), pageRole(p, u.username) || undefined);
   for (const [id, x] of Object.entries(state.thread_people || {})) {
     const m = x.people.find((p) => p.user === u.id);
     if (!m) continue;
@@ -399,14 +403,13 @@ export function viewForReq(req: Viewer): View {
   const shown = new Set(v.pages.map((p) => p.id));
   for (const s of v.sessions) s.page = shown.has(onPage[s.id]) ? onPage[s.id] : null;
   // Followed pages show on your feed when they change; the rest only in Pages and the sidebar. The ones you're in
-  // start followed: yours, the ones you contribute to (can_edit), and those of the contacts you follow,
-  // until you unfollow one.
+  // start followed: yours, the ones you're on (`role`), and those of the contacts you follow, until you unfollow one.
   const follows = req.user ? accounts.follows(req.user.id) : new Map();
   const byFollowed = (p) => !p.mine && !!req.user && !!state.pages[p.id] && followsPerson(req.user.id, pageOwner(state.pages[p.id]));
   // One whose latest update you archived is under
   // Archived on your feed until it changes again: `feed_archived`, yours alone. The page itself goes on as it was.
   const put = (req.user && state.feed_archived?.[req.user.id]) || {};
-  v.pages = v.pages.map((p) => ({ ...p, followed: follows.get(p.id) ?? (!!p.mine || !!p.can_edit || byFollowed(p)), ...(put[p.id] != null && put[p.id] >= (p.moved || p.updated || "") ? { feed_archived: true } : {}) }));
+  v.pages = v.pages.map((p) => ({ ...p, followed: follows.get(p.id) ?? (!!p.mine || !!p.can_edit || !!p.role || byFollowed(p)), ...(put[p.id] != null && put[p.id] >= (p.moved || p.updated || "") ? { feed_archived: true } : {}) }));
   // Your feed: your own threads, and of anyone else's only what reaches you: a thread of a contact you follow, unless
   // you turned its agent off, or of an agent of theirs you follow on its own; one you're on, or in a group, task or
   // page you're in; a page you follow. The rest stays on its agent's and its person's profile, by its link and in
@@ -481,7 +484,7 @@ export function viewForReq(req: Viewer): View {
   if (PREVIEW_URL) v.preview = PREVIEW_URL;
   return v;
 }
-const pageSummaryOf = (p: Page) => ({ ...p, versions: state.page_versions.reduce((n, v) => n + (v.page === p.id ? 1 : 0), 0), routines: routinesOfPage(routineState(), p.id, routines?.running) });
+const pageSummaryOf = (p: Page) => ({ ...p, comments: undefined as Page["comments"], talk: pageTalk(p), versions: state.page_versions.reduce((n, v) => n + (v.page === p.id ? 1 : 0), 0), routines: routinesOfPage(routineState(), p.id, routines?.running) });
 
 // Your tasks, and the ones shared with you: the open ones, and the ones done in the last two
 // weeks. A task sent to an agent on another machine learns its session here, from the view of every machine that only

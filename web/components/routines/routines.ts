@@ -104,7 +104,7 @@ export interface RoutineListRow {
   last: { at: string; ok: boolean; skipped?: boolean } | null;
   links: { kind: string; id: string }[];
   tag: string;
-  archived?: { at: string; by: By | null; page?: string } | null;
+  archived?: { at: string; by: By | null; page?: string; note?: string } | null;
   r?: RoutineRow;
   ext?: boolean;
 }
@@ -250,14 +250,14 @@ export const routineAgents = () =>
     .filter((a) => a.mine !== false && !a.offline && !inactiveAgent(a) && ROUTINE_KINDS.includes(a.kind))
     .sort((a, b) => ROUTINE_KINDS.indexOf(a.kind) - ROUTINE_KINDS.indexOf(b.kind));
 // The form as it stands: new (linked to the thread or page it was opened from) or one being changed.
-export function openRoutineForm(r: (Partial<RoutineRow> & { id: string }) | null, pre: { thread?: string; page?: string; agent?: string } = {}) {
+export function openRoutineForm(r: (Partial<RoutineRow> & { id: string }) | null, pre: { thread?: string; page?: string; note?: string; agent?: string; name?: string; prompt?: string } = {}) {
   const base = { ...formSchedule(r?.every) };
   if (r) {
     const runsAs = routineAgent(r as RoutineRow);
     return setRoutineUi({ err: "", form: { ...base, rid: r.id, name: r.name, prompt: r.prompt || "", agent: r.runs_as || "", root: r.root || "", links: (r.links || []).filter((l) => !(l.kind === "agent" && l.id === runsAs)), into: r.thread || "" } });
   }
-  const links: RoutineLink[] = [...(pre.thread ? [{ kind: "thread" as const, id: pre.thread }] : []), ...(pre.page ? [{ kind: "page" as const, id: pre.page }] : [])];
-  setRoutineUi({ err: "", form: { ...base, kind: "agent", name: "", prompt: "", agent: pre.agent || (pre.thread && threadRow(pre.thread)?.agent) || routineAgents()[0]?.id || "claude", writer: "", root: "", links, into: pre.thread || "" } });
+  const links: RoutineLink[] = [...(pre.thread ? [{ kind: "thread" as const, id: pre.thread }] : []), ...(pre.page ? [{ kind: "page" as const, id: pre.page }] : []), ...(pre.note ? [{ kind: "note" as const, id: pre.note }] : [])];
+  setRoutineUi({ err: "", form: { ...base, kind: "agent", name: pre.name || "", prompt: pre.prompt || "", agent: pre.agent || (pre.thread && threadRow(pre.thread)?.agent) || routineAgents()[0]?.id || "claude", writer: "", root: "", links, into: pre.thread || "" } });
 }
 
 /* ---------- what its buttons do ---------- */

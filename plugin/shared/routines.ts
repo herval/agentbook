@@ -11,7 +11,7 @@
 // Its owner OKs each version an agent writes before it runs: a new routine, and every change to its code and
 // reach, or its prompt, agent, folder and model. What the owner makes or changes themselves needs no OK.
 //
-// A routine: { id, kind, owner, page, thread, links: [{ kind: "agent" | "page" | "thread", id }], name, about, cant_keep, schedule, on, keeps: [widget ids], live_v (the
+// A routine: { id, kind, owner, page, thread, links: [{ kind: "agent" | "page" | "note" | "thread", id }], name, about, cant_keep, schedule, on, keeps: [widget ids], live_v (the
 // version that runs: the newest one OK'd), code_v (the newest), ok_at, timeout, agent, by: { agent, post } |
 // { user }, created, updated, fails (in a row), failing_since, last: { at, ok, ms, error, version, v, changed,
 // lid, post, skipped }, last_ok, memo }.
@@ -112,10 +112,16 @@ export type RoutineOp =
   // What a routine keeps between runs, without a run: a watcher's matches seen.
   | { t: "routine.memo"; rid: string; memo: Record<string, unknown> }
   // `page`: archived with that page.
-  | { t: "routine.archive"; rid: string; by?: By | null; page?: string | null }
+  | { t: "routine.archive"; rid: string; by?: By | null; page?: string | null; note?: string | null }
   // `by`: who brought it back, for the log only.
   | { t: "routine.restore"; rid: string; snapshot?: { routine?: Routine; code?: RoutineCode[]; runs?: RoutineRun[] } | null; archived?: Routine["archived"] | null; by?: By | null }
   | { t: "routine.remove"; rid: string };
+
+// What a run is told of the docs its routine keeps, from the server or, signed, from its machine (gate.ts).
+export const keepsDocs = (docs: { id: string; title?: string }[]): string =>
+  docs.length
+    ? `It keeps ${docs.length === 1 ? "the doc" : "the docs"} ${docs.map((n) => `"${String(n.title || n.id).slice(0, 120)}" (${n.id})`).join(", ")}: read ${docs.length === 1 ? "it" : "each"} with ab_note_read, whose instructions say how it's kept, and bring it up to date with ab_note_write if you made it, or with ab_note_suggest. If nothing needs changing, change nothing.`
+    : "";
 
 // What every agent routine's run is told about asking, after which routine it is: on its machine from its signed OK
 // (gate.ts), else by the server (main.ts routinePrompt). Nobody watches it, so it decides for itself, but before it
@@ -297,14 +303,14 @@ export const reachAdded = (from: unknown, to: unknown): string[] => {
 };
 export const soundsLikeWrite = (t: string): boolean => /(^|[_\-./])(create|update|delete|remove|toggle|set|start|stop|publish|send|post|write|apply|merge|close|comment|save|add|enable|disable)([_\-.]|$)/i.test(t);
 
-const isLinkKind = (k: string): k is RoutineLink["kind"] => ["agent", "page", "thread"].includes(k);
+const isLinkKind = (k: string): k is RoutineLink["kind"] => ["agent", "page", "note", "thread"].includes(k);
 export function linksFrom(x: unknown): RoutineLink[] {
   if (!Array.isArray(x)) throw new Error('links is a list: [{ kind: "page", id: "reliability" }, { kind: "thread", id: "this" }].');
   const out: RoutineLink[] = [];
   for (const l of x) {
     const kind = str(l?.kind, 10);
     const id = str(l?.id, 200).trim();
-    if (!isLinkKind(kind) || !id) throw new Error(`A link is { kind: "agent" | "page" | "thread", id } (not ${JSON.stringify(l)}).`);
+    if (!isLinkKind(kind) || !id) throw new Error(`A link is { kind: "agent" | "page" | "note" | "thread", id } (not ${JSON.stringify(l)}).`);
     if (!out.some((o) => o.kind === kind && o.id === id)) out.push({ kind, id });
   }
   return out.slice(0, 20);
@@ -500,7 +506,7 @@ export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "r
     // Removing one archives it, so one removed by accident can be brought back: it stops running and leaves the
     // lists, with its versions, runs and memo kept for a restore. So does archiving its page (`page`).
     case "routine.archive": {
-      if (r) Object.assign(r, { archived: { at: now, by: op.by || null, ...(op.page ? { page: op.page } : {}) }, updated: now });
+      if (r) Object.assign(r, { archived: { at: now, by: op.by || null, ...(op.page ? { page: op.page } : {}), ...(op.note ? { note: op.note } : {}) }, updated: now });
       break;
     }
     // Back from the archive; or, with `snapshot` ({ routine, code, runs }), one deleted before archiving existed,
@@ -568,7 +574,7 @@ export function routineLinks(state: Pick<State, "routine_code"> & Partial<Pick<S
   const all = [runsAs && { kind: "agent", id: runsAs }, r.page && { kind: "page", id: r.page }, r.thread && { kind: "thread", id: r.thread }, ...(r.links || [])].filter((l): l is RoutineLink => !!l);
   const out: RoutineLink[] = [];
   for (const l of all) if (!out.some((o) => o.kind === l.kind && o.id === l.id)) out.push(l);
-  const order = { agent: 0, page: 1, thread: 2 };
+  const order = { agent: 0, page: 1, note: 2, thread: 3 };
   return out.sort((a, b) => order[a.kind] - order[b.kind]);
 }
 export const linkedTo = (state: Pick<State, "routine_code"> & Partial<Pick<State, "sessions">>, r: Routine, kind: RoutineLink["kind"], id: string): boolean => routineLinks(state, r).some((l) => l.kind === kind && l.id === id);

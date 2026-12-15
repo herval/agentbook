@@ -1,9 +1,10 @@
 // A note's head and foot: where it is (Notes / the notes it's inside of / it), who's in it and when it was last
-// changed, Share or Leave, its markdown, its version, Archive and who sees it; its owner's Share panel; and at its foot,
-// its words and who sees it, in words. Ported from the old page's renderNote, noteTools, noteSharePanel, noteWhoSees.
+// changed, Share or who's on it, its markdown, its version, Archive and who sees it; the panel of who's on it; and at its
+// foot, its words and who sees it, in words. Ported from the old page's renderNote, noteTools, noteSharePanel, noteWhoSees.
 import { Fragment } from "react";
 import { post } from "../../lib/api.ts";
 import { agoText, plural } from "../../lib/format.ts";
+import { artifactsHref } from "../../lib/artifacts.ts";
 import { agentHref, noteHref, personHref } from "../../lib/route.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -14,14 +15,14 @@ import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { LEVEL_SHOWN, levelOf, NoteCorner } from "../Visibility.tsx";
 import { when } from "../groups/groups.ts";
 import { noteMdToggle } from "./editor.tsx";
-import { getNote, loadNote, noteById, noteNames, noteOpen, setNote, useNote } from "./store.ts";
+import { loadNote, noteById, noteNames, noteOpen, setNote, useNote } from "./store.ts";
 import type { NoteFull } from "./store.ts";
-import { Sharing } from "../people/Sharing.tsx";
+import { RoleWord, Sharing } from "../people/Sharing.tsx";
 
 const atNames = (list: string[]) => list.map((u) => `@${u}`).join(", ");
 const capFirst = (t: string) => String(t || "").replace(/^./, (c) => c.toUpperCase());
 
-// Notes / the notes it's inside of (up to five) / it, by its title as you type it.
+// Docs / the docs it's inside of (up to five) / it, by its title as you type it.
 export function NoteCrumbs({ n }: { n: NoteFull }) {
   const title = useNote((s) => s.title);
   useApp((s) => s.data?.notes);
@@ -29,7 +30,7 @@ export function NoteCrumbs({ n }: { n: NoteFull }) {
   for (let p = noteById(n.parent), i = 0; p && i < 5; p = noteById(p.parent), i++) up.unshift(p);
   return (
     <p className="crumbs">
-      <a href="#/notes">Notes</a>
+      <a href={artifactsHref("doc")}>Docs</a>
       {n.mine === false && (
         <>
           <span className="sep">/</span>
@@ -51,12 +52,12 @@ export function NoteCrumbs({ n }: { n: NoteFull }) {
 }
 
 // Who's in it (its owner and the people on it, then each agent that said something in it, breathing while its thread
-// works), when it was last changed, Share (its owner's) or Leave (shared with you), its markdown, its version, and
-// who sees it, in its corner.
+// works), what you may do in it when that isn't everything, when it was last changed, Share (its owner's) or who's on it
+// (shared with you), its markdown, its version, and who sees it, in its corner.
 export function NoteTools({ n }: { n: NoteFull }) {
   const me = useApp((s) => s.me?.username);
   useApp((s) => s.rows);
-  const { share, md, draft } = useNote();
+  const { share, md, draft, look, versions } = useNote();
   const agents: string[] = [];
   for (const c of n.comments || []) for (const m of c.msgs) if (m.by?.agent && !agents.includes(m.by.agent)) agents.push(m.by.agent);
   const working = new Set(
@@ -71,14 +72,8 @@ export function NoteTools({ n }: { n: NoteFull }) {
   const kept = n.versions?.length || n.version;
   const sharing = share === n.id;
   const mine = n.mine !== false;
-  const onIt = (n.people || []).some((p) => p.user === me && !p.from);
-  // Taking yourself off one shared with you: it stops showing to you.
-  const leave = () =>
-    post(`/api/notes/${encodeURIComponent(n.id)}/leave`, {}).then((r) => {
-      if (!r.ok) return;
-      toast(`You're off "${getNote().note?.title || "it"}".`);
-      location.hash = "#/notes";
-    });
+  // On it yourself, here or through the doc it's in.
+  const on = (n.people || []).some((p) => p.user === me);
   return (
     <div className="nh-tools">
       <span className="avs">
@@ -94,31 +89,49 @@ export function NoteTools({ n }: { n: NoteFull }) {
           </a>
         ))}
       </span>
-      <span title={when(n.updated)}>
+      <RoleWord of={n} />
+      <span className="nh-when" title={`Edited ${when(n.updated)}${who}`}>
         Edited {agoText(n.updated)}
         {who}
       </span>
+      {/^https:\/\/claude\.ai\//.test(n.from || "") ? (
+        <a href={n.from} target="_blank" rel="noopener noreferrer" title="A copy of this claude.ai doc, kept here">
+          From claude.ai
+        </a>
+      ) : null}
       <span className="sp"></span>
       {mine ? (
         <button className={`btn btn--sm${sharing ? " is-on" : ""}`} type="button" aria-expanded={sharing} title="Put people on it" onClick={() => setNote({ share: sharing ? null : n.id })}>
           <Icon name="group" />
           <span>Share</span>
         </button>
-      ) : onIt ? (
-        <button className="btn btn--sm" type="button" title="Take yourself off it: it stops showing to you" onClick={leave}>
-          <Icon name="out" />
-          <span>Leave</span>
+      ) : on ? (
+        <button className={`btn btn--sm${sharing ? " is-on" : ""}`} type="button" aria-expanded={sharing} title="Who's on it, and what each can do; or leave it" onClick={() => setNote({ share: sharing ? null : n.id })}>
+          <Icon name="group" />
+          <span>People</span>
+        </button>
+      ) : null}
+      {n.can_edit !== false ? (
+        <button className={`btn btn--sm nh-aa${look ? " is-on" : ""}`} type="button" aria-expanded={look} aria-label="How it looks" title="Its font, and how wide its page is" onClick={() => setNote({ look: !look })}>
+          Aa
         </button>
       ) : null}
       <button className={`btn btn--sm${md ? " is-on" : ""}`} type="button" title="The markdown it's kept as" onClick={noteMdToggle}>
         <Icon name="code" />
         <span>Markdown</span>
       </button>
-      <span className="btn btn--sm is-quiet" title={`${plural(kept, "version")} kept${n.last?.accepted ? ", the latest an accepted suggestion" : ""}`}>
-        <Icon name="history" />
-        <span>v{n.version}</span>
-      </span>
-      {mine && <ArchiveBtn kind="note" id={n.id} archived={!!n.archived} tip="under Archived in Notes, and the people on it still see it" className="btn btn--sm" />}
+      {n.can_edit !== false ? (
+        <button className={`btn btn--sm${versions !== null ? " is-on" : ""}`} type="button" aria-expanded={versions !== null} title="Versions: read one, or put it back" onClick={() => setNote({ versions: versions === null ? "" : null })}>
+          <Icon name="history" />
+          <span>v{n.version}</span>
+        </button>
+      ) : (
+        <span className="btn btn--sm is-quiet" title={`${plural(kept, "version")} kept${n.last?.accepted ? ", the latest an accepted suggestion" : ""}`}>
+          <Icon name="history" />
+          <span>v{n.version}</span>
+        </span>
+      )}
+      {mine && <ArchiveBtn kind="note" id={n.id} archived={!!n.archived} tip="under Archived in Artifacts, and the people on it still see it" className="btn btn--sm" />}
       <NoteCorner n={n} />
     </div>
   );
@@ -129,7 +142,7 @@ export function NoteWhoSees({ n }: { n: NoteFull }) {
   const lv = levelOf(n.visibility);
   const icon = <Icon name={LEVEL_SHOWN[lv][0]} />;
   if (n.mine === false) {
-    const on = n.can_edit || lv !== "public" ? "shared with you" : "public";
+    const on = n.role || n.can_edit || lv !== "public" ? "shared with you" : "public";
     return (
       <>
         {icon}@{n.owner_name}'s, {on}
@@ -146,11 +159,12 @@ export function NoteWhoSees({ n }: { n: NoteFull }) {
   );
 }
 
-// Its owner's, under its head: who's on it, and inviting people (Sharing). They see it, the notes inside it and the
-// threads its comments talk to, and work in it as you do. One on it through a note it's inside of comes off there.
+// Under its head: who's on it and what each may do, and for its owner, inviting people (Sharing). They see it and the
+// docs inside it; who can edit it works in it as its owner does, and sees the threads its comments talk to. One on it
+// through a doc it's inside of comes off there.
 export function NoteSharePanel({ n }: { n: NoteFull }) {
   const me = useApp((s) => s.me?.username);
-  // What someone new on it would see: the notes inside it, however deep, and your private threads their comments and
+  // What someone new on it would see: the docs inside it, however deep, and your private threads their comments and
   // its own talk to.
   const willSee = () => {
     const all = getApp().data?.notes || [];
@@ -162,6 +176,13 @@ export function NoteSharePanel({ n }: { n: NoteFull }) {
     const threads = [...ids].map((id) => (id ? threadRow(id) : null)).filter((s) => s && s.mine !== false && !s.public);
     return { threads: threads.map((s) => threadName(s)), notes: inside.map((x) => x.title || "Untitled") };
   };
+  // Taking yourself off one shared with you: it stops showing to you. Not here when you're on it through the doc it's in.
+  const leave = () =>
+    post(`/api/notes/${encodeURIComponent(n.id)}/leave`, {}).then((r) => {
+      if (!r.ok) return;
+      toast(`You're off "${n.title || "Untitled"}".`);
+      location.hash = artifactsHref("doc");
+    });
   return (
     <div className="tk-share nt-share">
       <Sharing
@@ -169,24 +190,27 @@ export function NoteSharePanel({ n }: { n: NoteFull }) {
         id={n.id}
         name={`"${n.title || "Untitled"}"`}
         title="People"
-        mine
-        owner={{ user: me }}
-        role="Can edit"
+        mine={n.mine !== false}
+        leave={(n.people || []).some((p) => p.user === me && !p.from) ? { tip: "Take yourself off it: it stops showing to you", run: () => void leave() } : undefined}
+        owner={{ user: n.mine === false ? n.owner_name : me }}
         people={(n.people || []).map((p) => {
-          if (!p.from) return { user: p.user, at: p.at };
+          const may = { role: p.role, least: p.least };
+          if (!p.from) return { user: p.user, at: p.at, ...may };
           const from = noteById(p.from);
           return {
             user: p.user,
             fixed: true,
+            ...may,
             says: (
               <>
-                Through <a href={noteHref(p.from)}>{from ? (
-                  <>
+                Through{" "}
+                {from ? (
+                  <a href={noteHref(p.from)}>
                     <ThingFace kind="note" of={from} inline /> {from.title}
-                  </>
+                  </a>
                 ) : (
-                  "the note it's in"
-                )}</a>
+                  "the doc it's in"
+                )}
               </>
             ),
           };

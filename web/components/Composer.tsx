@@ -56,7 +56,8 @@ import { groupStyle, pageStyle } from "../lib/format.ts";
 // what you pick there kept for it alone. In its group, when it's in one of yours.
 // `wip`: a branch's or a pull request's page, for a thread on it (`box`, its placeholder): the agents on the machine
 // that has it, the branch said rather than picked, and the agent you pick there kept for it alone.
-// `dash`: a new page that's a dashboard (Dashboards' own composer); `art`, one that's an artifact (Artifacts').
+// `dash`: a new page that's a dashboard (Dashboards' own composer); `art`, one that's an app, `canvas` a canvas, and
+// `take` one brought in from a claude.ai link (Artifacts' New and Import).
 // `routine`: a routine's page, for a thread on it (routine-threads.ts): an agent's own ("<agent>/<job>", with `agent`
 // its agent), or one of agentbook's (its id), with its agent picked to start with and what you pick there kept for it
 // alone. It starts with no workspace unless you pick one, and goes on your feed.
@@ -73,6 +74,8 @@ export interface ComposerProps {
   box?: string;
   dash?: boolean;
   art?: boolean;
+  canvas?: boolean;
+  take?: boolean;
   routine?: string | null;
   // On phones (<= 560px), collapse behind a bottom-right FAB that opens a full-width bottom sheet; in a page's threads
   // bar (`bar`), behind a box in its place that opens it, since the bar is a sheet itself there and the keyboard
@@ -159,7 +162,7 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   if (agentId && inactiveAgent(data.agents?.find((a) => a.id === agentId))) {
     return { kind: "empty" as const, empty: <Empty><p>{agentName(agentId)} is deactivated. Activate it on its profile to start new threads.</p></Empty> };
   }
-  const { bar = false, dash = false, art = false, box = "" } = props;
+  const { bar = false, dash = false, art = false, canvas = false, take = false, box = "" } = props;
   const task: TaskRow | null = props.task ? taskById(props.task) || ({ id: props.task, text: "" } as TaskRow) : null;
   const wip: Wip | null = props.wip ? wipById(props.wip) : null;
   const routine = props.routine ? routineOf(props.routine, props.agent, data) : null;
@@ -264,7 +267,7 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   const pick = you ? "~you" : agentId || (agents.some((a) => a.id === agentPick) ? agentPick : agents.find((a) => pg && pg !== "new" && a.id === pg.by?.agent)?.id || agents[0]?.id) || "claude";
   const agentGroups = groupAgents(agentId ? data.agents.filter((a) => a.id === agentId) : agents, data.machine);
   const machineGroup = agentGroups.find((g) => g.agents.some((a) => a.id === pick));
-  const draft = task ? `task:${task.id}` : wip ? `wip:${wip.id}` : routine ? `routine:${routine.key}` : page ? (page === "new" && dash ? "dash:new" : page === "new" && art ? "art:new" : `page:${page === "new" ? "new" : page.id}`) : group ? `group:${group.id}` : FEED_DRAFT;
+  const draft = task ? `task:${task.id}` : wip ? `wip:${wip.id}` : routine ? `routine:${routine.key}` : page ? (page === "new" && dash ? "dash:new" : page === "new" && art ? "art:new" : page === "new" && canvas ? "canvas:new" : page === "new" && take ? "take:new" : `page:${page === "new" ? "new" : page.id}`) : group ? `group:${group.id}` : FEED_DRAFT;
   const machine = agentOf(pick).machine || data.machine;
   const folders = !you && !wip && agentOf(pick).folders !== false;
   // An agent that runs in its vendor's cloud has no folder here: it clones one of your repos there, or starts empty.
@@ -319,6 +322,8 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
     bar,
     dash,
     art,
+    canvas,
+    take,
     box,
     task,
     wip,
@@ -365,7 +370,7 @@ type Model = Exclude<ReturnType<typeof composeModel>, { kind: "empty" }>;
 // The composer's form: the box, its buttons (pull from the cloud, attach, who can see it), the line under it naming who
 // or what it brings in, the cloud box, "For task", what's attached, and the options with Start thread.
 function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolean; onStarted?: (lid?: string) => void }) {
-  const { agentId, bar, dash, art, box, task, wip, routine, page, group, canYou, you, places, circles, onto, into, pg, grp, agentGroups, machineGroup, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
+  const { agentId, bar, dash, art, canvas, take, box, task, wip, routine, page, group, canYou, you, places, circles, onto, into, pg, grp, agentGroups, machineGroup, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
   const [text] = useDraft(draft);
   const on = useComposeUi((s) => !!s.sending[draft]);
   const cloudOpen = useComposeUi((s) => s.cloudOpen);
@@ -626,11 +631,17 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
       // A new dashboard or artifact: the agent is told it's one, and how they're made.
       const dashNew = pageId === "new" && dash;
       const artNew = pageId === "new" && art;
+      const canvasNew = pageId === "new" && canvas;
+      const taking = pageId === "new" && take;
       const asked = dashNew
         ? `Make a dashboard (ab_dashboard_write): find what my connectors can answer with ab_source, try each query, then save it. It should show: ${prompt}`
         : artNew
-          ? `Make an artifact (ab_artifact_write): read ab_artifact_guide first, write it in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should be: ${prompt}`
-          : prompt;
+          ? `Make an app, HTML of its own (ab_artifact_write): read ab_artifact_guide first, write it in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should be: ${prompt}`
+          : canvasNew
+            ? `Make a canvas, screens side by side (ab_artifact_write): read ab_artifact_guide first, then its canvas topic, write the canvas.json and a file for each screen in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should show: ${prompt}`
+            : taking
+              ? `Import this claude.ai artifact into agentbook with ab_artifact (its description says which files to read first), with keep: true, so it's mine here. If it's of a kind ab_artifact can't bring in, say which it is and stop. ${prompt}`
+              : prompt;
       const r = await post<{ cloning?: boolean; making?: boolean; branch?: string }>("/api/launch", { prompt: saidWith(asked, staged), root, clone, repo: m.onRepo || undefined, agent: agentIdNow, files, machine, model: modelV, effort: effortV, mode: modeV, visibility, task: taskText, page: pageId, group: groupId, bird, ...onRoutine, ...(clone || groupDir ? {} : branchRequest(pickedBranch)) });
       ok = r.ok;
       if (r.ok) {
@@ -646,7 +657,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
         const who = agentName(agentIdNow) || "Claude";
         const onTasks = tasksNamedIn.length ? `, on ${tasksNamedIn.map((t) => `“${t.text.length > 60 ? `${t.text.slice(0, 59)}…` : t.text}”`).join(" and ")}` : "";
         const route = getApp().route;
-        if (pageId === "new") toast(`Started. ${who} is making the ${dashNew ? "dashboard" : artNew ? "artifact" : "page"}; it shows up here once it's made.`);
+        if (pageId === "new") toast(taking ? `Started. ${who} is bringing it in; it shows up here once it's read.` : `Started. ${who} is making the ${dashNew ? "dashboard" : artNew ? "app" : canvasNew ? "canvas" : "page"}; it shows up here once it's made.`);
         else if (pageId && route.name === "page" && route.id === pageId) location.hash = barHref({ id: pageId }, `launch:${r.data.lid}`);
         else if (own) toast(`Started. ${who} is on it, in a thread beside the page.`);
         // From a routine's page it stays there: the thread shows up under Threads on it, starting.
@@ -900,8 +911,12 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
           ? dash
             ? "What should a dashboard show? “Checkout latency and errors by service, from Datadog”…"
             : art
-              ? "What should an artifact be? “An interactive explainer of how our deploys roll out”…"
-              : "What should a page keep track of? An agent makes it, and keeps it up to date…"
+              ? "What should an app be? “An interactive explainer of how our deploys roll out”…"
+              : canvas
+                ? "What screens should it show? “Three directions for the pricing page”…"
+                : take
+                  ? "Paste its link: https://claude.ai/artifact/…"
+                  : "What should a page keep track of? An agent makes it, and keeps it up to date…"
           : grp
             ? bar
               ? "What should it work on?"

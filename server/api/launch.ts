@@ -119,11 +119,11 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   // The page it's for: one to make ("new"), or one to change.
   const page = b.page === "new" ? "new" : b.page && state.pages[b.page] ? b.page : myRoutine?.page && state.pages[myRoutine.page] ? myRoutine.page : undefined;
   if (page && !writesPages(D.store.state.agents[agent]?.kind)) return fail(res, 400, `${D.store.state.agents[agent]?.name || agent} can't write pages: it doesn't have agentbook's tools.`);
-  // Only the people who keep it (its owner and its contributors) point an agent of theirs at it, which then changes
-  // it. Someone who only sees it, being public, can't yet.
+  // Only the people who keep it (its owner, and whoever is on it to edit) point an agent of theirs at it, which then
+  // changes it. Someone who only sees it, being public, or who's on it to view or comment, can't.
   if (page && page !== "new") {
     const pg = state.pages[page];
-    if (!pageKeptBy(pg, req.user)) return fail(res, 403, `Only the people who keep "${pg.title}" (${pageOwnerName(pg) ? `@${pageOwnerName(pg)}` : "its owner"} and its contributors) can set an agent to work on it.`);
+    if (!pageKeptBy(pg, req.user)) return fail(res, 403, `Only the people who keep "${pg.title}" (${pageOwnerName(pg) ? `@${pageOwnerName(pg)}` : "its owner"} and whoever can edit it) can set an agent to work on it.`);
   }
   // The group it's started in: it joins it when it starts, and can write its folder (with no folder of its own, it
   // starts there). None picked, the first one it names (@group:<id>).

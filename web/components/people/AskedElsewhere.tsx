@@ -8,8 +8,9 @@ import { agoText } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { theirThingHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
+import type { Role } from "../../../plugin/shared/roles.ts";
 
-type Asked = { username: string | null; handle: string | null; name: string | null; state: "asked" | "in"; at: string };
+type Asked = { username: string | null; handle: string | null; name: string | null; state: "asked" | "in"; at: string; role?: Role };
 type Theirs = { key: string; id: string; username: string | null; handle: string | null; title: string; state: string | null; updated: string };
 const useAsks = create<{ n: number }>(() => ({ n: 0 }));
 const enc = encodeURIComponent;
@@ -22,16 +23,22 @@ export function saidAsked(r: { asked?: boolean; user?: string } | null | undefin
   return true;
 }
 
-// The ones asked who haven't answered, and Cancel, for what lists who's on it (Sharing.tsx); none without a `kind`.
+// What someone on another agentbook can't do from there yet, though they may: said on their row, on yours, and on theirs.
+export const FROM_THERE: Record<string, Partial<Record<Role, string>>> = { page: { comment: "On another agentbook, where pages don't take comments yet", edit: "On another agentbook: their agents change it from there" }, note: { edit: "On another agentbook, where they can comment and suggest changes for now" } };
+export const FROM_HERE: Record<string, Record<Role, string>> = { page: { view: "you can view it", comment: "you can comment on it, though not from here yet", edit: "your agents can change it" }, note: { view: "you can view it", comment: "you can comment on it", edit: "you can edit it, though from here only comment for now" } };
+
+// The ones asked who haven't answered, and Cancel, for what lists who's on it (Sharing.tsx), and who of those on it is on
+// another agentbook (`away`); none without a `kind`.
 export function useAsked(kind: "group" | "task" | "page" | "note" | null, id: string) {
   const n = useAsks((s) => s.n);
   const asks = useLoad<{ people: Asked[]; threads: Theirs[] }>(kind && `/api/spaces/${kind}/${enc(id)}/elsewhere`, n);
   const waiting = (asks.data?.people || []).filter((p) => p.state === "asked" && p.username);
+  const away = new Set((asks.data?.people || []).filter((p) => p.state === "in").map((p) => p.username));
   const cancel = async (p: Asked) => {
     if ((await post(`/api/spaces/${kind}/${enc(id)}/elsewhere/${enc(p.username!)}/take-back`, {})).ok) toast(`Canceled your invite to @${p.username || p.handle}.`);
     asks.reload();
   };
-  return { waiting, cancel };
+  return { waiting, away, cancel };
 }
 
 // Their threads in it, for its rail (a group's) or under its threads (a task's).

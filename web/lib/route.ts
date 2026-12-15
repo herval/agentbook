@@ -90,11 +90,14 @@ export function parseRoute(hash: string = location.hash): Route {
   // A group's threads were in a bar beside it, as a page's are: a link to one opens the thread, to the bar the group.
   if ((m = h.match(/^\/groups\/([^/]+)\/threads(?:\/([^/?]+))?\/?$/))) return m[2] && !m[2].startsWith("launch:") ? { name: "session", id: m[2] } : { name: "group", id: m[1], tab: "group", arg: "", v: null };
   if ((m = h.match(/^\/groups\/([^/?]+)(?:\/(files|members|brief))?(?:\/([^?]*))?(?:\?v=(\d+))?\/?$/))) return { name: "group", id: m[1], tab: m[2] || "group", arg: (m[3] || "").replace(/\/$/, ""), v: m[4] || null };
-  if (/^\/notes\/?$/.test(h)) return { name: "notes" };
+  // Artifacts, at a type and narrowed: #/artifacts?type=doc&show=archived. Notes, Pages and Dashboards were lists of
+  // their own: their addresses open it at their type.
+  if (/^\/artifacts\/?(?:\?.*)?$/.test(h)) {
+    const q = new URLSearchParams(qs);
+    return { name: "artifacts", type: q.get("type") || "", show: q.get("show") || "all" };
+  }
+  if ((m = h.match(/^\/(notes|pages|dashboards)\/?$/))) return { name: "artifacts", type: { notes: "doc", pages: "page", dashboards: "dashboard" }[m[1]], show: "all" };
   if ((m = h.match(/^\/notes\/([^/?]+)\/?$/))) return { name: "note", id: m[1] };
-  if (/^\/pages\/?$/.test(h)) return { name: "pages" };
-  if (/^\/dashboards\/?$/.test(h)) return { name: "dashboards" };
-  if (/^\/artifacts\/?$/.test(h)) return { name: "artifacts" };
   // A page with one of its threads open in its threads bar (#/pages/:id/threads/:thread), or one just started there,
   // by its launch, until it has a thread (launch:<id>). #/pages/:id/threads is the page with the bar's list.
   // ?w=<widget>: at one of its widgets, which it scrolls to and flashes (a chip naming it links there). Any other
@@ -110,10 +113,10 @@ export function parseRoute(hash: string = location.hash): Route {
   if (/^\/tasks\/?(?:\?.*)?$/.test(h)) return scoped("tasks");
   if ((m = h.match(/^\/tasks\/([^/?]+)\/?$/))) return { name: "task", id: m[1] };
   if (/^\/routines\/?$/.test(h)) return { name: "routines" };
-  // New routine, opened from a thread or a page: ?thread=<id> or ?page=<id>.
+  // New routine, opened from a thread, a page or a doc: ?thread=<id>, ?page=<id> or ?note=<id>.
   if ((m = h.match(/^\/routines\/new\/?(?:\?(.*))?$/))) {
     const q = new URLSearchParams(m[1] || "");
-    return { name: "routines", form: { thread: q.get("thread") || "", page: q.get("page") || "" } };
+    return { name: "routines", form: { thread: q.get("thread") || "", page: q.get("page") || "", note: q.get("note") || "" } };
   }
   if ((m = h.match(/^\/routines\/([^/?]+)/))) return { name: "myroutine", id: m[1] };
   if (/^\/connectors\/?$/.test(h)) return { name: "connectors" };

@@ -35,7 +35,8 @@ import { SwitchChips } from "../thread/Switch.tsx";
 import { barHref, barSort, barWhen, FILTERS, inFilter, onPageMachine, pageThreadIds, plainMentions, shelf } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
 import { RestoreBtn } from "./tabs.tsx";
-import { getPageUi, setPageUi, usePageDetail, usePageUi } from "./state.ts";
+import { TalkFoot, TalkList } from "./comments.tsx";
+import { getPageUi, setPageUi, usePageDetail, usePageUi, useTalk } from "./state.ts";
 import { Keyed } from "../Keyed.tsx";
 
 // Where a link in the bar goes: one of its threads, or its list (on a phone, its sheet); and the page, the bar
@@ -74,12 +75,33 @@ function BarFoldBtn({ p }: { p: PageRec }) {
     </button>
   );
 }
-const BarHead = ({ p, n }: { p: PageRec; n: number }) => (
-  <header className="bar-h">
-    <h2>Threads{n ? <span className="n">{n}</span> : null}</h2>
-    <BarFoldBtn p={p} />
-  </header>
-);
+// Over its list: its threads, or what's said on it (comments.tsx), which whoever may comment on it sees.
+function BarHead({ p, n }: { p: PageRec; n: number }) {
+  const talk = useTalk(p);
+  const said = p.talk?.open || 0;
+  if (!p.can_comment)
+    return (
+      <header className="bar-h">
+        <h2>Threads{n ? <span className="n">{n}</span> : null}</h2>
+        <BarFoldBtn p={p} />
+      </header>
+    );
+  const tab = (on: boolean, label: string, count: number, to: boolean) => (
+    <button type="button" aria-pressed={on} onClick={() => setPageUi({ talk: to })}>
+      {label}
+      {count ? <span className="n">{count}</span> : null}
+    </button>
+  );
+  return (
+    <header className="bar-h">
+      <h2 className="bar-two">
+        {tab(!talk, "Threads", n, false)}
+        {tab(talk, "Comments", said, true)}
+      </h2>
+      <BarFoldBtn p={p} />
+    </header>
+  );
+}
 
 function BarChips({ p, s }: { p: PageRec; s: Thread }) {
   const detail = usePageDetail(p);
@@ -125,6 +147,12 @@ export function BarDock({ p }: { p: PageRec }) {
     <button className="card bar-dock" type="button" title={`Show its threads${sheet ? "" : " beside it"}`} onClick={fold}>
       <b>Threads</b>
       {open.length ? <span className="n">{open.length}</span> : null}
+      {p.talk?.open ? (
+        <span className="chip" title={plural(p.talk.open, "open comment")}>
+          <Icon name="comment" />
+          {p.talk.open}
+        </span>
+      ) : null}
       {needs ? (
         <span className="chip chip--sun">
           {needs} need{needs === 1 ? "s" : ""} you
@@ -150,6 +178,7 @@ function BarList({ p, href }: { p: PageRec; href: (id?: string) => string }) {
   const launches = useApp((s) => s.data?.launches);
   const st = usePageUi((s) => s.barState[p.id] || "all");
   const pick = usePageUi((s) => s.barFilter);
+  const talk = useTalk(p);
   if (!detail)
     return (
       <>
@@ -162,6 +191,20 @@ function BarList({ p, href }: { p: PageRec; href: (id?: string) => string }) {
       </>
     );
   const every = [...pageThreadIds(p, detail)].map((id) => threadRow(id)).filter(Boolean);
+  if (talk)
+    return (
+      <>
+        <Keyed k="head">
+          <BarHead p={p} n={every.filter((s) => !shelf(s)).length} />
+        </Keyed>
+        <Keyed k="list">
+          <TalkList p={p} />
+        </Keyed>
+        <Keyed k="foot">
+          <TalkFoot p={p} />
+        </Keyed>
+      </>
+    );
   const inState = every.filter((s) => inFilter(s, st));
   const yours = every.filter((s) => s.mine !== false).length;
   const who: [string, string, number][] =
@@ -250,7 +293,7 @@ function BarList({ p, href }: { p: PageRec; href: (id?: string) => string }) {
 function BarFoot({ p }: { p: PageRec }) {
   if (p.archived) return <p className="bar-foot bar-note muted">It's archived: unarchive it to start threads on it.</p>;
   if (!p.can_edit)
-    return <p className="bar-foot bar-note muted">Only the people who keep it (@{p.owner} and its contributors) start threads on it, for now.</p>;
+    return <p className="bar-foot bar-note muted">Only the people who keep it (@{p.owner} and whoever can edit it) start threads on it, for now.{p.can_comment ? " You can ask an agent of yours in a comment." : ""}</p>;
   return (
     <div className="bar-foot">
       <Composer page={p.id} bar sheet />

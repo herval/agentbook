@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // An artifact on its page, in a real browser (web/components/pages/artifact.tsx, design/artifacts.md): its frame runs
-// its scripts and loads its own files, and nothing else (no network, no storage, no cookies); a new version an agent
+// its scripts and loads its own files, and nothing else (no network, and storage and cookies of its own); a new version an agent
 // writes shows in the frame open on it. Its Source tab lists its files and shows each as text; Versions opens what a
 // version did to each file as a diff; Artifacts, a row of its own in the sidebar, lists it as a window, and Pages
 // doesn't; the feed's card says which files changed. Its bridge: agentbook.data and agentbook.query from its live routine, a click that asks filling
@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { zipOf } from "./harness-zip.ts";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
@@ -62,7 +63,7 @@ const INDEX = `<!doctype html><title>Demo</title><link rel="stylesheet" href="cs
 const APP = `const out = { title: document.getElementById("t").textContent, color: getComputedStyle(document.getElementById("t")).color };
 fetch("data.json").then((r) => r.json()).then((d) => (out.rows = d.rows.length), (e) => (out.rows = "failed: " + e));
 fetch("https://example.com/").then(() => (out.net = "reached"), () => (out.net = "blocked"));
-try { localStorage.setItem("x", "1"); out.storage = "allowed"; } catch { out.storage = "blocked"; }
+try { localStorage.setItem("from-art", "1"); out.storage = "allowed"; } catch { out.storage = "blocked"; }
 try { out.cookie = "read: " + document.cookie; } catch { out.cookie = "blocked"; }
 addEventListener("message", (e) => { if (e.data && e.data.artifactGo) location.hash = e.data.artifactGo; });
 setInterval(() => parent.postMessage({ artifactTest: { ...out, theme: document.documentElement.dataset.theme || null, hash: location.hash } }, "*"), 150);
@@ -114,7 +115,7 @@ async function connectChrome() {
       const sid = (await send("Target.attachToTarget", { targetId, flatten: true })).result.sessionId;
       const cdp = (method: string, params: object = {}) => send(method, params, sid);
       await cdp("Runtime.enable");
-      await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: width < 600 });
+      await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
       const eq = cookie.indexOf("=");
       if (eq > 0) await cdp("Network.setCookie", { url: URL, name: cookie.slice(0, eq), value: cookie.slice(eq + 1) });
       const js = async (expression: string) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
@@ -133,13 +134,41 @@ async function connectChrome() {
       };
       // A click where a person would click, which counts as theirs (a frame's ask or link needs one).
       const click = async (x: number, y: number) => {
+        await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
         await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
         await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
       };
       const type = (text: string) => cdp("Input.insertText", { text });
+      const front = () => cdp("Page.bringToFront");
+      // What's picked in the file chooser `open` (a script) brings up, as a person's click would.
+      const pick = async (open: string, files: string[]) => {
+        await cdp("Page.enable");
+        await cdp("Page.setInterceptFileChooserDialog", { enabled: true });
+        const chosen = new Promise<Json>((resolve) => ws!.addEventListener("message", (e) => ((m: Json) => m.method === "Page.fileChooserOpened" && m.sessionId === sid && resolve(m.params))(JSON.parse(String(e.data)))));
+        await cdp("Runtime.evaluate", { expression: open, userGesture: true });
+        const { backendNodeId } = await chosen;
+        await cdp("DOM.setFileInputFiles", { files, backendNodeId });
+        await cdp("Page.setInterceptFileChooserDialog", { enabled: false });
+      };
       // The OS's light or dark, as the page sees it (agentbook's theme follows it on System).
       const media = (scheme: "light" | "dark") => cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
-      return { js, go, shot, click, type, media };
+      return { js, go, shot, click, type, front, media, pick };
+    },
+    // A click in a frame Chrome runs in a process of its own (a sandboxed one, since Chrome 159), at a place in it: the
+    // page's own input doesn't reach it. False when there's no such frame, and the page's does.
+    async clickIn(url: RegExp, x: number, y: number): Promise<boolean> {
+      const t = ((await send("Target.getTargets")).result?.targetInfos || []).find((t: { type: string; url: string }) => t.type === "iframe" && url.test(t.url));
+      if (!t) return false;
+      const sid = (await send("Target.attachToTarget", { targetId: t.targetId, flatten: true })).result?.sessionId;
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) }, sid);
+      return true;
+    },
+    // The frames in such a frame, by their addresses.
+    async framesIn(url: RegExp): Promise<string[]> {
+      const t = ((await send("Target.getTargets")).result?.targetInfos || []).find((t: { type: string; url: string }) => t.type === "iframe" && url.test(t.url));
+      if (!t) return [];
+      const sid = (await send("Target.attachToTarget", { targetId: t.targetId, flatten: true })).result?.sessionId;
+      return ((await send("Page.getFrameTree", {}, sid)).result?.frameTree?.childFrames || []).map((f: { frame: { url: string } }) => f.frame.url);
     },
     targets: async () => ((await send("Target.getTargets")).result?.targetInfos || []).map((t: { url: string }) => t.url),
   };
@@ -164,9 +193,9 @@ try {
   const said = await until(() => tab.js("window.__art && window.__art.rows !== undefined && window.__art.net ? window.__art : null"));
   check(said?.title === "Hello" && said.color === "rgb(0, 128, 128)" && said.rows === 3, "its scripts run, and its stylesheet and data load by their relative paths", JSON.stringify(said));
   check(said?.net === "blocked", "a fetch anywhere else is blocked", JSON.stringify(said));
-  check(said?.storage === "blocked" && said.cookie === "blocked", "it has no storage and no cookies: it belongs to no site", JSON.stringify(said));
+  check(said?.storage === "allowed" && said.cookie === "read: " && (await tab.js("document.cookie + JSON.stringify(localStorage)"))?.includes("from-art") === false, "its storage and cookies are its own, with nothing of agentbook's in them, and agentbook has none of its", JSON.stringify(said));
   const head = await tab.js("({ by: document.querySelector('.pg-by')?.textContent || '', tabs: [...document.querySelectorAll('nav.tabs a')].map((a) => a.textContent.replace(/\\d+$/, '')), edit: !!document.querySelector('.pg-edit'), download: document.querySelector('a[aria-label=\"Download it\"]')?.getAttribute('href'), chip: [...document.querySelectorAll('.prof-now .chip')].map((c) => c.textContent).join(' | ') })");
-  check(/^An artifact by/.test(head?.by) && head.tabs.join() === "Artifact,Source,Versions,Contributors" && !head.edit && head.download === "/api/pages/demo/download" && /4 files, /.test(head.chip), "its head says it's an artifact: its files, Source beside Versions, Download, and no Edit", JSON.stringify(head));
+  check(/^An app by/.test(head?.by) && head.tabs.join() === "App,Source,Versions,People" && !head.edit && head.download === "/api/pages/demo/download" && /4 files, /.test(head.chip), "its head says it's an app: its files, Source beside Versions, Download, and no Edit", JSON.stringify(head));
   await tab.shot("artifact-page");
 
   // ---------- its theme and its #name (phase 5) ----------
@@ -208,26 +237,57 @@ try {
   check(diff?.add.some((l) => l.includes("Hi there")) && diff.del.some((l) => l.includes(">Hello<")), "and opens its diff: the line it took out, and the one it put in", JSON.stringify(diff));
   await tab.shot("artifact-versions");
 
-  // ---------- Artifacts, Pages, and the feed ----------
-  const lit = "(() => { const on = (k) => !!document.querySelector(`[data-nav=${k}] > a.is-on`); return document.querySelector('[data-nav=artifacts] > a') ? { artifacts: on('artifacts'), pages: on('pages'), dashboards: on('dashboards') } : null })()";
+  // ---------- Artifacts: every type in one list ----------
+  // A page, a dashboard and two docs beside the app, one of them archived.
+  await req("POST", "/api/procs/box-1/pages", { body: { title: "Launch plan", widgets: [{ id: "n", type: "note", data: { text: "What's left before Friday" } }] } });
+  await req("POST", "/api/notes", { cookie, body: { title: "Pricing memo", text: "Two plans, billed yearly." } });
+  const old = await req("POST", "/api/notes", { cookie, body: { title: "Old memo" } });
+  await req("POST", `/api/notes/${old.id}/archive`, { cookie, body: { archived: true } });
+  const lit = "(() => { const keys = [...document.querySelectorAll('.nav--top > li[data-nav]')].map((li) => li.dataset.nav); return keys.length ? { keys: keys.join(), on: document.querySelector('[data-nav=artifacts] > a')?.classList.contains('is-on') || false } : null })()";
   await tab.go("#/pages/demo");
   const onIt = await until(() => tab.js(lit));
-  check(onIt?.artifacts && !onIt.pages && !onIt.dashboards, "Artifacts is a row in the sidebar of its own, lit on an artifact, and Pages isn't", JSON.stringify(onIt));
+  check(onIt?.on && !/pages|dashboards|notes/.test(onIt.keys), "the sidebar has one row, Artifacts, for docs, pages, dashboards and apps, lit on an app", JSON.stringify(onIt));
+  const listed = "(() => { const tiles = [...document.querySelectorAll('.pg-tile')].map((t) => `${t.querySelector('.at-type')?.textContent}: ${t.querySelector('.ls-t b')?.textContent}`).sort(); const head = document.querySelector('.ls-page .page-h')?.textContent; return head ? { head, tiles: tiles.join(), pills: [...document.querySelectorAll('.ls-pills button')].map((b) => b.textContent).join(), on: document.querySelector('.ls-pills .is-on')?.dataset.type ?? null } : null })()";
   await tab.go("#/artifacts");
-  const list = await until(() => tab.js("(() => { const tiles = [...document.querySelectorAll('.pg-tile')]; const art = tiles.find((t) => t.querySelector('.vz-pt-art')); return art ? { tiles: tiles.length, tile: art.textContent, head: document.querySelector('.page-h')?.textContent, upload: !!document.querySelector('.row-acts button[title^=\"Upload an HTML file\"]') } : null })()"));
-  check(list?.head === "Artifacts" && list.tiles === 1 && /4 files/.test(list.tile) && (await tab.js(lit))?.artifacts, "its list has the artifact, drawn as a window with its files, and only it", JSON.stringify(list));
-  check(list?.upload, "and an Upload button for one of your own");
+  const list = await until(async () => ((v) => (v?.tiles.includes("Pricing memo") ? v : null))(await tab.js(listed)));
+  check(list?.head === "Artifacts" && list.tiles === "App: Demo,Doc: Pricing memo,Page: Launch plan" && list.pills === "All3,Docs1,Pages1,Apps1" && list.on === "", "Artifacts lists them together, each saying its type, with a pill for each type there is, and none archived", JSON.stringify(list));
+  check(await tab.js("/4 files/.test(document.querySelector('.vz-pt-art')?.textContent || '') && /Two plans/.test(document.querySelector('.at-sheet')?.textContent || '')"), "an app is drawn as a window with its files, a doc as a sheet with how it starts");
   await tab.shot("artifact-list");
-  await tab.js("[...document.querySelectorAll('.row-acts button')].find((b) => b.textContent.includes('New artifact')).click()");
-  const box = await until(() => tab.js("(() => { const b = document.querySelector('.ls-page .compose ab-box'); return b ? { ph: b.getAttribute('data-ph'), focused: document.activeElement === b } : null })()"));
-  if (box) box.focused = !!(await until(() => tab.js("document.activeElement?.matches('.ls-page .compose ab-box') || null")));
-  check(/What should an artifact be/.test(box?.ph || "") && box.focused, "New artifact opens a box that asks an agent for one, with the cursor in it", JSON.stringify(box));
-  await tab.go("#/pages");
-  const pages = await until(() => tab.js("(() => document.querySelector('.ls-list') ? { arts: document.querySelectorAll('.pg-tile .vz-pt-art').length, empty: document.querySelector('.ls-empty b')?.textContent || '', pill: [...document.querySelectorAll('.ls-pills button')].some((b) => b.textContent.startsWith('Artifacts')), upload: !!document.querySelector('button[title^=\"Upload an HTML file\"]') } : null)()"));
-  check(pages && !pages.arts && pages.empty === "No pages yet" && !pages.pill && !pages.upload && (await tab.js(lit))?.pages, "Pages lists the rest: not artifacts, and no filter or Upload for them", JSON.stringify(pages));
+  await tab.js("document.querySelector('.ls-pills [data-type=doc]').click()");
+  const docs = await until(async () => ((v) => (v?.head === "Docs" ? v : null))(await tab.js(listed)));
+  check(docs?.tiles === "Doc: Pricing memo" && (await tab.js("location.hash")) === "#/artifacts?type=doc", "its Docs pill narrows it to docs, in the address", JSON.stringify(docs));
+  await tab.js("document.querySelector('.at-show .menu-btn-x').click()");
+  await until(() => tab.js("document.querySelector('[data-show=archived]') ? true : null"));
+  await tab.js("document.querySelector('[data-show=archived]').click()");
+  const gone = await until(async () => ((v) => (v?.tiles.includes("Old memo") ? v : null))(await tab.js(listed)));
+  check(gone?.tiles === "Doc: Old memo" && (await tab.js("location.hash")) === "#/artifacts?type=doc&show=archived", "and Show has the archived ones", JSON.stringify(gone));
+  for (const [was, head] of [["#/notes", "Docs"], ["#/pages", "Pages"], ["#/dashboards", "Dashboards"]]) {
+    await tab.go(was);
+    const at = await until(() => tab.js(listed));
+    check(at?.head === head, `${was}, its list from before, opens it at ${head}`, JSON.stringify(at));
+  }
+  // New: a doc by its title, the others by asking an agent.
+  const pickNew = async (type: string) => {
+    await until(() => tab.js("document.querySelector('.at-new .menu-btn-x') ? true : null"));
+    await tab.js("document.querySelector('.at-new .menu-btn-x').click()");
+    await until(() => tab.js(`document.querySelector('[data-new=${type}]') ? true : null`));
+    await tab.js(`document.querySelector('[data-new=${type}]').click()`);
+  };
+  await tab.go("#/artifacts");
+  await pickNew("app");
+  const box = await until(() => tab.js("(() => { const b = document.querySelector('.ls-page .compose ab-box'); return b ? { ph: b.getAttribute('data-ph') } : null })()"));
+  const focused = await until(() => tab.js("document.activeElement?.matches('.ls-page .compose ab-box') || null"));
+  check(/What should an app be/.test(box?.ph || "") && !!focused, "New, App opens a box that asks an agent for one, with the cursor in it", JSON.stringify(box));
+  await tab.go("#/artifacts");
+  await pickNew("doc");
+  await until(() => tab.js("document.activeElement?.matches('.at-doc-new input') || null"));
+  await tab.type("Offsite agenda");
+  await tab.js("document.querySelector('.at-doc-new').requestSubmit()");
+  const opened1 = await until(() => tab.js("location.hash.startsWith('#/notes/offsite-agenda') ? location.hash : null"));
+  check(!!opened1, "New, Doc takes its title and opens it", String(opened1));
   await tab.go("#/");
   const card = await until(() => tab.js("(() => { const c = [...document.querySelectorAll('.pg-post')].find((x) => x.textContent.includes('Demo')); return c && c.querySelector('.art-peek') ? { text: c.textContent, undo: !!c.querySelector('.art-peek button') } : null })()"));
-  check(/updated an artifact/.test(card?.text || "") && /index\.html/.test(card?.text || "") && card?.undo, "its feed card says which file changed, with Undo", JSON.stringify(card));
+  check(/updated an app/.test(card?.text || "") && /index\.html/.test(card?.text || "") && card?.undo, "its feed card says which file changed, with Undo", JSON.stringify(card));
 
   // ---------- its bridge: a live routine's data, a query, a question for its agents, a link ----------
   const LIVE = `<!doctype html><html><head><title>Live one</title></head><body style="margin:0">
@@ -248,14 +308,77 @@ setInterval(() => parent.postMessage({ artifactTest: out }, "*"), 150);
   await tab.go("#/pages/live-one");
   const bridged = await until(() => tab.js("window.__art && window.__art.data && window.__art.answer ? window.__art : null"));
   check(bridged?.data?.n === 7 && bridged.answer?.q === "hi" && !bridged.error, "in its frame, agentbook.data is what its live routine returned, and agentbook.query asks it with params", JSON.stringify(bridged));
-  const rect = await tab.js("(() => { const r = document.querySelector('iframe.art-frame').getBoundingClientRect(); return { x: r.left, y: r.top }; })()");
-  await tab.click(rect.x + 60, rect.y + 30);
+  // Where the frame is now, once it stays there: the page around it moves as it fills in, and when its box is asked for.
+  const frameAt = async () => {
+    let was = "";
+    return until(async () => {
+      const r = await tab.js("(() => { const r = document.querySelector('iframe.art-frame').getBoundingClientRect(); return { x: r.left, y: r.top }; })()");
+      const same = JSON.stringify(r) === was;
+      was = JSON.stringify(r);
+      return same ? r : null;
+    });
+  };
+  const clickFrame = async (x: number, y: number) => {
+    const rect = await frameAt();
+    if (!(await chromeApi.clickIn(/\/api\/artifact\/[0-9a-f]{32}\/index\.html/, x, y))) await tab.click(rect.x + x, rect.y + y);
+  };
+  await clickFrame(60, 30);
   const asked = await until(() => tab.js(`(() => { const b = document.querySelector('[data-draft="page:live-one"]'); const t = b ? (b.value ?? b.textContent) : ""; return t.includes("Make it blue") ? t : null })()`));
   check(!!asked, "a click in it that asks fills its page's Ask for a change box, for the person to send", String(asked));
   const before = await chromeApi.targets();
-  await tab.click(rect.x + 60, rect.y + 120);
+  await clickFrame(60, 120);
   const opened = await until(async () => (await chromeApi.targets()).find((u: string) => u.startsWith("https://example.com/from-artifact") && !before.includes(u)) || null, 8000);
   check(!!opened, "a link in it to the web opens in a tab of its own", JSON.stringify(await chromeApi.targets()));
+
+  // ---------- a canvas: its screens side by side, each opening alone ----------
+  // The link above opened a tab over this one, and a browser sizes nothing in a hidden tab.
+  await tab.front();
+  const screen = (name: string, body: string) => b64(`<!doctype html><title>${name}</title><body style="margin:0"><h1 style="margin:0;height:60px">${name}</h1>${body}</body>`);
+  const canvas = await req("POST", "/api/procs/box-1/artifacts", { body: { title: "Checkout", files: { "canvas.json": b64(JSON.stringify({ title: "Checkout", boards: { "cart.html": { x: 0, y: 0, w: 600, h: 400, title: "The cart" }, "pay.html": { x: 680, y: 0, w: 600, h: 400 } }, notes: { t: { kind: "title1", x: 0, y: -200, text: "Two steps", maxW: 1280 } } })), "cart.html": screen("Cart", '<a href="pay.html" style="display:block;width:300px;height:80px">Pay</a><a href="https://example.com/from-canvas" style="display:block;width:300px;height:80px">Help</a>'), "pay.html": screen("Pay", "") } } });
+  check(canvas.status === 200, "an agent made a canvas", JSON.stringify(canvas));
+  await tab.go("#/pages/checkout");
+  const VIEW = /\/api\/artifact\/[0-9a-f]{32}\/index\.html/;
+  const inside = async (has: RegExp[]) => until(async () => ((u) => (has.every((x) => u.some((f) => x.test(f))) ? u : null))(await chromeApi.framesIn(VIEW)));
+  const framed = await inside([/cart\.html/, /pay\.html/]);
+  check(!!framed && /^A canvas by/.test((await tab.js("document.querySelector('.pg-by')?.textContent")) || ""), "a canvas shows each of its screens in a frame of its own", JSON.stringify(framed));
+  await sleep(500);
+  await tab.shot("canvas");
+  const fr = await tab.js("(() => { const r = document.querySelector('iframe.art-frame').getBoundingClientRect(); return { w: r.width, h: r.height }; })()");
+  // Where its first screen is: the viewer fits both side by side, the first in the left half, a little under the middle.
+  await chromeApi.clickIn(VIEW, fr.w * 0.25, fr.h * 0.55);
+  const alone = await until(() => tab.js("location.hash.includes('?in=cart') ? location.hash : null"));
+  check(!!alone, "a click on one opens it alone, and agentbook's address says which", String(await tab.js("location.hash")));
+  await sleep(700);
+  await tab.shot("canvas-screen");
+  // Open alone, it's centred under the viewer's bar (49 px, then 16): its links are 60 and 140 px down it.
+  const left = (fr.w - Math.min(600, fr.w - 32)) / 2;
+  await chromeApi.clickIn(VIEW, left + 40, 65 + 160);
+  const help = await until(async () => (await chromeApi.targets()).find((u: string) => u.startsWith("https://example.com/from-canvas")) || null, 8000);
+  check(!!help, "a link to the web in a screen opens in a tab of its own", JSON.stringify(await chromeApi.targets()));
+  await chromeApi.clickIn(VIEW, left + 40, 65 + 80);
+  const next = await until(() => tab.js("location.hash.includes('?in=pay') ? location.hash : null"));
+  check(!!next, "and a link to another screen goes there, in the address too", String(await tab.js("location.hash")));
+  // Import: a .zip by hand, as claude.ai gives one, and a link, which an agent reads.
+  const zipAt = path.join(HOME, "Landing-project.zip");
+  fs.writeFileSync(zipAt, zipOf({ "canvas.json": JSON.stringify({ artboards: [{ file: "Main.dc.html", x: 0, y: 0, w: 600, h: 400, title: "Home" }], annotations: [] }), "Main.dc.html": "<!doctype html><title>Home</title><h1>Home</h1>", "README.md": "# Landing" }));
+  const menu = async (which: string) => {
+    await tab.go("#/artifacts");
+    await until(() => tab.js("document.querySelector('.at-menu .menu-btn-x[aria-label=Import]') ? true : null"));
+    await tab.js("document.querySelector('.at-menu .menu-btn-x[aria-label=Import]').click()");
+    return until(() => tab.js(`document.querySelector('${which}') ? true : null`));
+  };
+  await menu("[data-import=file]");
+  await tab.pick("document.querySelector('[data-import=file]').click()", [zipAt]);
+  const took = await until(() => tab.js("location.hash.startsWith('#/pages/') ? location.hash : null"));
+  const takenIn = took ? await req("GET", `/api/pages/${String(took).split("/").pop()}`, { cookie }) : {};
+  check(/^A canvas by/.test((await until(() => tab.js("document.querySelector('.pg-by')?.textContent || null"))) || "") && Object.keys(takenIn.files || {}).sort().join() === "Main.dc.html,README.md,canvas.json,index.html", "Import takes a .zip by hand: it's unpacked on the page, and opens as the canvas it is", JSON.stringify([took, Object.keys(takenIn.files || {})]));
+  await menu("[data-import=link]");
+  await tab.js("document.querySelector('[data-import=link]').click()");
+  const linkBox = await until(() => tab.js("document.querySelector('.ls-page .compose ab-box')?.getAttribute('data-ph') || null"));
+  check(/Paste its link/.test(linkBox || ""), "and a claude.ai link, which an agent of yours reads", String(linkBox));
+  await tab.go("#/artifacts?type=canvas");
+  const canvases = await until(async () => ((v) => (v?.tiles ? v : null))(await tab.js(listed)));
+  check(canvases?.head === "Canvases" && /Canvas: Checkout/.test(canvases.tiles), "Artifacts lists it as a canvas", JSON.stringify(canvases));
 
   // ---------- Source, by hand ----------
   await tab.go("#/pages/live-one/source");
@@ -277,6 +400,10 @@ setInterval(() => parent.postMessage({ artifactTest: out }, "*"), 150);
   const wide = await phone.js("({ page: document.documentElement.scrollWidth, screen: innerWidth, frame: document.querySelector('iframe.art-frame')?.getBoundingClientRect().width || 0 })");
   check(wide && wide.page <= wide.screen && wide.frame > 300, "on a phone, its frame fits the screen", JSON.stringify(wide));
   await phone.shot("artifact-phone");
+  await phone.go("#/artifacts");
+  const small = await until(() => phone.js("document.querySelector('.pg-tile') ? { page: document.documentElement.scrollWidth, screen: innerWidth } : null"));
+  check(small && small.page <= small.screen, "and so does Artifacts", JSON.stringify(small));
+  await phone.shot("artifact-list-phone");
   check(!chromeApi.errors.length, "no error on the page", chromeApi.errors.join(" | "));
 } finally {
   ws?.close();

@@ -36,10 +36,14 @@ import { vaultRefusal } from "./vault.ts";
 import { terminals } from "./terminals.ts";
 import { allAgents } from "./agents.ts";
 import { gitGithub, machinePrefs, sleepArchived } from "./archive.ts";
-import { AGENT_TASKS, answersOf, inWorkspace, linkForAgent, onTask, pagePeopleIds, peopleOn, tasksForAgent, tickForAgent, todoForAgent } from "./tasks.ts";
+import { AGENT_TASKS, answersOf, inWorkspace, linkForAgent, onTask, peopleOn, tasksForAgent, tickForAgent, todoForAgent } from "./tasks.ts";
 import { dashboardReadForAgent, dashboardWriteForAgent, pageForAgent, pageKeptBy, pageLink, pagePicturesSent, pageReachable, pageWriteForAgent, postPage, threadPages } from "./pages.ts";
+import { artifactDataForAgent } from "./app-data.ts";
 import { artifactCheckForAgent, artifactReadForAgent, artifactWriteForAgent, isArtifact } from "./artifacts.ts";
-import { noteCommentForAgent, noteLink, noteReadForAgent, noteSeenBy, noteSuggestForAgent, noteWriteForAgent, onNote } from "./notes.ts";
+import { pageCommentForAgent } from "./page-comments.ts";
+import { noteCommentForAgent, noteImportForAgent, noteLink, noteReadForAgent, noteSuggestForAgent, noteWriteForAgent } from "./notes.ts";
+import { noteMay, noteRole, pageKeepers } from "../core/may.ts";
+import { atLeast } from "../../plugin/shared/roles.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
 import { blobOk, groupAsk, groupBlobOf, groupFacts } from "./groups.ts";
 import { guestFacts, handoverAgentFor, handoverAgents, threadPingFor, threadReadFor } from "./guests.ts";
@@ -305,7 +309,7 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // belongs to it (design/hubs-and-spokes.md, core/machines.ts). What it may ask is listed: a kind added later is
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
 // (sources, git, and dashboards/write, which runs the panels it writes), nor a ping to another machine's thread.
-const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read"]);
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
 const ASK_IDS = ["page", "artifact", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
@@ -463,6 +467,10 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     case "artifacts/write":
       if (isElsewhere(b.write?.artifact)) return { error: "An artifact on someone else's agentbook can't be changed from here yet.", status: 400 };
       return artifactWriteForAgent(D, o, me, b.write || {});
+    // The rows an app keeps (ab_artifact_data).
+    case "artifacts/data":
+      if (isElsewhere(b.page)) return { error: "An app on someone else's agentbook keeps its rows there: they can't be reached from here.", status: 400 };
+      return artifactDataForAgent(D, o, me, b as Record<string, unknown>);
     // A look at one, in headless Chrome on this machine (ab_artifact_check).
     case "artifacts/check":
       if (isElsewhere(b.page)) return { error: "An artifact on someone else's agentbook can't be looked at from here.", status: 400 };
@@ -512,21 +520,24 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return r;
     }
     case "notes/list":
-      // Its person's notes, and the ones shared with them (`owner`, and whether it may comment and suggest in it).
+      // Its person's notes, and the ones shared with them: `owner`, their person's `role` when they're on it (null: they
+      // see it being public), and whether it may comment and suggest in it.
       return {
         notes: Object.values(state.notes)
-          .filter((n) => !n.archived && noteSeenBy(o, n))
+          .filter((n) => !n.archived && noteMay(o, n))
           .sort((a, b2) => b2.updated.localeCompare(a.updated))
-          .map((n) => ({ id: n.id, title: n.title, emoji: n.emoji, parent: n.parent, version: n.version, updated: n.updated, comments: openComments(n).length, yours: !!me.agent && n.made === me.agent, url: noteLink(n.id), ...(n.owner !== o.id ? { owner: `@${accounts.byId(n.owner)?.username || "?"}`, can_comment: onNote(n, o.id) } : {}) })),
+          .map((n) => ({ id: n.id, title: n.title, emoji: n.emoji, parent: n.parent, version: n.version, updated: n.updated, comments: openComments(n).length, yours: !!me.agent && n.made === me.agent, url: noteLink(n.id), ...(n.owner !== o.id ? { owner: `@${accounts.byId(n.owner)?.username || "?"}`, role: noteRole(o.id, n), can_comment: atLeast(noteMay(o, n), "comment") } : {}) })),
       };
     case "notes/read":
       return noteReadForAgent(o, me, str(b.note, 120));
     case "notes/write":
-      return noteWriteForAgent(o, me, b);
+      return noteWriteForAgent(o, me, b, (sha) => blobOk(D, sha));
+    case "notes/import":
+      return noteImportForAgent(o, me, b, (sha) => blobOk(D, sha));
     case "notes/suggest":
       return noteSuggestForAgent(o, me, b);
     case "notes/comment":
-      return noteCommentForAgent(o, me, b);
+      return b.page ? pageCommentForAgent(o, me, b) : noteCommentForAgent(o, me, b);
     case "routines/read":
       return routinesReadForAgent(o, me, str(b.page, 120), b.routine ? str(b.routine, 60) : null);
     case "routines/write":
@@ -622,9 +633,9 @@ function sharedFacts(post: string, o: User) {
     }
     out.push(lines.join("\n"));
   }
-  // The page it's on, when other people keep it too: they see this thread.
+  // The page it's on, when other people keep it too (its owner, and whoever can edit it): they see this thread.
   const pg = state.pages[threadPages()[p.id]];
-  const keepers = pg ? pagePeopleIds(pg) : [];
+  const keepers = pg ? pageKeepers(pg) : [];
   if (pg && keepers.length > 1 && keepers.includes(o.id)) {
     const others = keepers.filter((u) => u !== o.id).map((u) => `@${name(u)}`);
     out.push(`This thread is on the page "${aLine(pg.title, 120)}" (${pageLink(pg.id)}), which ${others.join(", ")} ${others.length === 1 ? "keeps" : "keep"} with ${o.username}. ${others.length === 1 ? "They see" : "Each of them sees"} this thread, its steps and changes too: keep secrets out of it.`);

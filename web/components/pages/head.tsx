@@ -3,8 +3,9 @@
 // Folded, it's its emoji, title and buttons on one line; the rest is a click away.
 import { useState } from "react";
 import { agentName } from "../../lib/agents.ts";
-import { ago, agoText, clock, plural } from "../../lib/format.ts";
+import { ago, agoText, clock, fileSize, plural } from "../../lib/format.ts";
 import { usePref } from "../../lib/hooks.ts";
+import { artType, typeOfPage } from "../../lib/artifacts.ts";
 import { NO_SCOPE, pageHref, personHref, scopeHref } from "../../lib/route.ts";
 import { copyShareLink } from "../../lib/links.ts";
 import { useApp } from "../../lib/store.ts";
@@ -16,8 +17,9 @@ import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { FollowBtn } from "../post/PageFeedCard.tsx";
 import { taskPageIds } from "../tasks/tasks.ts";
 import { levelOf, PageCorner } from "../Visibility.tsx";
+import { RoleWord } from "../people/Sharing.tsx";
 import { DashChips } from "./dash.tsx";
-import { ArtifactActs, artifactSize, fileSize, isArtifact } from "./artifact.tsx";
+import { ArtifactActs, artifactSize, isArtifact } from "./artifact.tsx";
 import { ByAvatar, saveEdit, startEdit } from "./grid.tsx";
 import { ThingFacePicker } from "../agents/AvatarPicker.tsx";
 import { byName, contributorCount, isDash, launchForPage, pageWriters, routineEvery, routineFailing, tidyPrompt, todayCount } from "./pages.ts";
@@ -128,6 +130,15 @@ function TidyBtn({ p }: { p: PageRec }) {
   );
 }
 
+// Who sees it and who changes it, from where you stand: yours, or someone else's that you're on or that's public.
+function whoDoes(p: PageRec): string {
+  if (p.archived) return "Archived: off the feed and the sidebar.";
+  const edit = "by hand or with any agent of yours";
+  if (p.mine !== false) return levelOf(p.visibility) === "public" ? "You, the people on it and your contacts can see it. Whoever you let edit it changes it, with any agent of theirs, as you do." : "Only you and the people on it see it. Whoever you let edit it changes it, with any agent of theirs, as you do.";
+  if (p.can_edit) return `You can change it, ${edit}.`;
+  return p.can_comment ? `You can comment on it, ${edit}. @${p.owner} and the people who can edit it change it.` : `You can see it and use it. @${p.owner} and the people who can edit it change it.`;
+}
+
 export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
   const e = useEdit(p);
   const machines = useApp((s) => s.data?.machines);
@@ -136,6 +147,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
   const fold = folded === "1";
   const dash = isDash(p);
   const art = isArtifact(p);
+  const type = typeOfPage(p);
   const nFiles = Object.keys(p.files || {}).length;
   // Edit opens the copy on the Page tab.
   const edit = () => {
@@ -158,7 +170,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
       <PageCorner page={p} cls=" vis-corner--head" />
       <CopyLink p={p} />
       {art ? <ArtifactActs p={p} /> : null}
-      {p.mine ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="off the feed and the sidebar, under Archived in Pages, its versions kept, its routines stopped until it's back" className="icon-btn pg-act" /> : null}
+      {p.mine ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="off the feed and the sidebar, under Archived in Artifacts, its versions kept, its routines stopped until it's back" className="icon-btn pg-act" /> : null}
       {p.can_edit && !p.archived && !dash && !art && p.widgets.length && pageWriters().length ? <TidyBtn p={p} /> : null}
       {p.can_edit && !p.archived && !dash && !art ? (
         <button className="btn btn--dark pg-edit" type="button" aria-label="Edit" title={p.lean ? "It's still opening" : "Edit it"} disabled={!!p.lean} onClick={edit}>
@@ -182,6 +194,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
         <div className="prof-name">
           <div className="pg-title">
             <h1>{p.title}</h1>
+            <RoleWord of={p} />
             <button className="icon-btn pg-fold" type="button" aria-expanded={!fold} aria-label={`${fold ? "Unfold" : "Fold"} its header`} title={`${fold ? "Unfold" : "Fold"} its header`} onClick={() => setFolded(fold ? "0" : "1")}>
               <Icon name={fold ? "down" : "up"} />
             </button>
@@ -189,7 +202,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
           {fold ? null : (
             <>
               <p className="pg-by">
-                A{art ? "n artifact" : dash ? " dashboard" : " page"} by <ByAvatar p={p} by={p.by} />
+                {/^[aeiou]/.test(type) ? "An" : "A"} {type} by <ByAvatar p={p} by={p.by} />
                 <b>{byName(p, p.by)}</b>
                 {p.mine === false ? (
                   <span>
@@ -198,7 +211,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
                 ) : null}
                 <span className="sep">·</span>
                 <PageAvatars p={p} />
-                <a href={pageHref(p, "contributors")}>{plural(contributorCount(p), "contributor")}</a>
+                <a href={pageHref(p, "contributors")}>{contributorCount(p) === 1 ? "1 person" : `${contributorCount(p)} people`}</a>
                 {p.machine && (machines?.length || 0) > 1 ? (
                   <>
                     <span className="sep">·</span>
@@ -207,7 +220,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
                 ) : null}
               </p>
               {p.about ? <p className="pg-about">{p.about}</p> : null}
-              <p className="prof-vis">{p.archived ? "Archived: off the feed and the sidebar." : levelOf(p.visibility) === "public" ? "Your contacts can see it. Only you and its contributors change it, with any agent of yours or theirs." : "Only you and its contributors see it and change it, with any agent of yours or theirs."}</p>
+              <p className="prof-vis">{whoDoes(p)}</p>
               <div className="prof-now">
                 {dash ? <DashChips p={p} /> : null}
                 {art ? (
@@ -240,11 +253,11 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
         <div className="prof-acts">{acts}</div>
       </div>
       <nav className="tabs" aria-label="Page">
-        {tabLink("page", dash ? "Dashboard" : art ? "Artifact" : "Page")}
+        {tabLink("page", artType(type).one)}
         {art ? tabLink("source", "Source", nFiles) : null}
         {(p.routines || []).length || (p.mine && !p.archived && !dash && !art) ? tabLink("routines", "Routines", (p.routines || []).length || null) : null}
         {tabLink("versions", "Versions", p.version)}
-        {tabLink("contributors", "Contributors", contributorCount(p))}
+        {tabLink("contributors", "People", contributorCount(p))}
       </nav>
     </>
   );

@@ -21,6 +21,7 @@ import type { MdContext } from "../lib/markdown.ts";
 import { getApp, useApp } from "../lib/store.ts";
 import { Icon } from "./Icon.tsx";
 import { Mermaid } from "./visual/Mermaid.tsx";
+import { Tex } from "./visual/Tex.tsx";
 
 // Each code block has Copy in its corner. One in a thread's message, in a shell's language or none (not a drawing), can
 // be run in the thread's folder on its machine (▶). A code block wraps its long lines, each wrapped part indented under
@@ -225,6 +226,7 @@ function Md({ text, peek = null, pics = null, from = null, run = null, className
         const lang = String(code?.properties?.className?.[0] || "").replace(/^language-/, "").toLowerCase();
         const text = (code?.children || []).map((c) => (c.type === "text" ? c.value : "")).join("");
         if (lang === "mermaid" && text.trim()) return <Mermaid src={text.trim()} />;
+        if (lang === "math" && text.trim()) return <Tex src={text.trim()} />;
         return <CodeBlock code={text} lang={lang} block={Number(code?.properties?.dataBlock ?? 0)} run={run} />;
       },
       "ab-token": ({ k, children }: { k?: string; children?: ReactNode }) => {

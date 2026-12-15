@@ -9,8 +9,9 @@
 
 import type { ArtifactFile, ArtifactFiles } from "./types.ts";
 
-export const ARTIFACT_BYTES = 8 * 1024 * 1024; // all of its files together
-export const ARTIFACT_FILES = 64;
+// All of its files together, and how many. An upload by hand goes as base64 in one request, which takes up to 80 MB.
+export const ARTIFACT_BYTES = 48 * 1024 * 1024;
+export const ARTIFACT_FILES = 512;
 export const ARTIFACT_INDEX = "index.html";
 // What its live routine keeps (design/artifacts.md): the data its frame gets as agentbook.data, in a routine's
 // `keeps` and its run's `widgets` as if it were a widget of this id. Up to ARTIFACT_DATA_MAX of JSON.
@@ -50,7 +51,11 @@ const TYPES: Record<string, string> = {
   ogg: "audio/ogg",
   mp4: "video/mp4",
   webm: "video/webm",
+  mov: "video/quicktime",
+  m4v: "video/mp4",
+  aac: "audio/aac",
   wasm: "application/wasm",
+  pdf: "application/pdf",
 };
 export const fileType = (p: string): string => TYPES[(String(p).match(/\.([a-z0-9]+)$/i)?.[1] || "").toLowerCase()] || "application/octet-stream";
 // A file an agent can change with an edit (find and replace), and read as text.

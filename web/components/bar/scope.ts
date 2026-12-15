@@ -31,7 +31,7 @@ export const FEED_SORTS = ["started", "activity", "needs", "oldest"] as const;
 export type FeedSort = (typeof FEED_SORTS)[number];
 const HERE_KEYS = ["all", ...FILTERS.map(([k]) => k)];
 // People's: their threads by how they go, then each kind of thing they share (server/feed.ts's people states).
-const PEOPLE_STATES: [string, string][] = [["all", "Everything"], ["working", "Running"], ["needs", "Needs them"], ["idle", "Idle"], ["done", "Done"], ["threads", "Threads"], ["pages", "Pages"], ["tasks", "Tasks"], ["groups", "Groups"], ["notes", "Notes"]];
+const PEOPLE_STATES: [string, string][] = [["all", "Everything"], ["working", "Running"], ["needs", "Needs them"], ["idle", "Idle"], ["done", "Done"], ["threads", "Threads"], ["pages", "Pages"], ["tasks", "Tasks"], ["groups", "Groups"], ["notes", "Docs"]];
 const PEOPLE_KINDS = ["threads", "pages", "tasks", "groups", "notes"];
 
 // What the bar keeps while you're on a screen: the menu open (fbOpen) and what's typed in its find box (fbFind),

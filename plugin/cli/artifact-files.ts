@@ -1,0 +1,73 @@
+// An artifact's files, where the agent works (`disk`): an HTML file, a folder, or a .zip, read whole for a write
+// (ab_artifact_write) or an import (ab_artifact). A folder's hidden files, its node_modules, files that look like
+// secrets and names an artifact can't have are left out, and named (`skipped`).
+
+import path from "node:path";
+import zlib from "node:zlib";
+import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, artifactPath, mb } from "../shared/artifacts.ts";
+import { unzip } from "../shared/unzip.ts";
+import { secretFileRefusal } from "./redact.ts";
+import type { Disk } from "./tools/tool.ts";
+
+// Folders a page's files never come from.
+const SKIP_DIRS = new Set(["node_modules", ".git"]);
+const inflate = (b: Uint8Array, size: number) => zlib.inflateRawSync(b, { maxOutputLength: Math.max(1, size) });
+
+// A file the person attached to a thread: agentbook-cli keeps it in its own folder, which is otherwise all secrets,
+// but this one came from the server it would go to. Its name still has to pass.
+const ATTACHED = /(?:^|\/)\.agentbook\/(?:accounts\/[^/]+\/)?cli\/files\/[^/]+$/;
+export const refusal = (where: string) => secretFileRefusal(ATTACHED.test(where) ? path.basename(where) : where);
+
+export type Read = { files: Record<string, Buffer>; skipped?: string[] } | { error: string };
+
+export async function filesFromDisk(disk: Disk, where: string): Promise<Read> {
+  const secret = refusal(path.resolve(where));
+  if (secret) return { error: secret };
+  const st = await disk.stat(where);
+  if (st) {
+    if (st.size > ARTIFACT_BYTES) return { error: `${where} is ${mb(st.size)}, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.` };
+    if (/\.zip$/i.test(where)) {
+      const r = await unzip(await disk.read(where), inflate, { max: ARTIFACT_BYTES, files: ARTIFACT_FILES });
+      if ("error" in r) return r;
+      const kept = Object.entries(r.files).filter(([p]) => artifactPath(p) && !secretFileRefusal(`/${p}`));
+      const skipped = Object.keys(r.files).filter((p) => !kept.some(([k]) => k === p));
+      return { files: Object.fromEntries(kept.map(([p, b]) => [p, Buffer.from(b)])), ...(skipped.length ? { skipped } : {}) };
+    }
+    if (!/\.html?$/i.test(where)) return { error: `${where} isn't an HTML file or a .zip. Give one of those, or the folder its index.html is in.` };
+    return { files: { [ARTIFACT_INDEX]: await disk.read(where) } };
+  }
+  if (!disk.list) return { error: `The files where you work can't be listed from here: give the HTML file's path, or its html.` };
+  const top = await disk.list(where);
+  if (!top) return { error: `Nothing at ${where}.` };
+  const files: Record<string, Buffer> = {};
+  const skipped: string[] = [];
+  let bytes = 0;
+  const walk = async (dir: string, rel: string, entries: { name: string; dir: boolean }[]): Promise<string | null> => {
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const p = rel ? `${rel}/${e.name}` : e.name;
+      const full = path.join(dir, e.name);
+      if (e.name.startsWith(".") || SKIP_DIRS.has(e.name)) {
+        skipped.push(p);
+        continue;
+      }
+      if (e.dir) {
+        const inner = await disk.list!(full);
+        const why = inner ? await walk(full, p, inner) : null;
+        if (why) return why;
+        continue;
+      }
+      if (!artifactPath(p) || secretFileRefusal(full)) {
+        skipped.push(p);
+        continue;
+      }
+      if (Object.keys(files).length >= ARTIFACT_FILES) return `${where} has more than the ${ARTIFACT_FILES} files an artifact may hold.`;
+      const size = (await disk.stat(full))?.size ?? 0;
+      bytes += size;
+      if (bytes > ARTIFACT_BYTES) return `${where}'s files are over the ${mb(ARTIFACT_BYTES)} an artifact may hold.`;
+      files[p] = await disk.read(full);
+    }
+    return null;
+  };
+  const why = await walk(where, "", top);
+  return why ? { error: why } : { files, ...(skipped.length ? { skipped } : {}) };
+}

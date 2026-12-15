@@ -33,6 +33,7 @@ import dashboardWrite from "./dashboard-write.ts";
 import artifactWrite from "./artifact-write.ts";
 import artifactGuide from "./artifact-guide.ts";
 import artifactCheck from "./artifact-check.ts";
+import artifactData from "./artifact-data.ts";
 import source from "./source.ts";
 import api from "./api.ts";
 import noteList from "./note-list.ts";
@@ -90,6 +91,7 @@ export const TOOLS: Tool[] = [
   artifactWrite,
   artifactGuide,
   artifactCheck,
+  artifactData,
   source,
   api,
   vault,

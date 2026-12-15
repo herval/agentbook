@@ -2,6 +2,7 @@
 // last (this browser keeps that). Goto.tsx is the box they show in.
 import type { CSSProperties, ReactNode } from "react";
 import { agentName, hiddenAgent, postOwner, repoName, threadName, tildeOn, workspaceIds, workspaces } from "../../lib/agents.ts";
+import { artType, typeOfPage } from "../../lib/artifacts.ts";
 import { firstLine, groupStyle, hueVars, pageStyle } from "../../lib/format.ts";
 import { RANK, rankPlaces } from "../../lib/goto.ts";
 import type { Place, Ranked } from "../../lib/goto.ts";
@@ -60,16 +61,14 @@ export function rememberPlace() {
 
 const myTab = (tab: string) => personHref(getApp().me?.username || "", tab);
 // agentbook's own screens: [route, name, icon, href, what else it's called, the line under its name], in the order ⌘K
-// lists its places (goto.ts KIND): threads and routines, pages and groups, tasks, worktrees. Your profile's tabs are
+// lists its places (goto.ts KIND): threads and routines, artifacts and groups, tasks, worktrees. Your profile's tabs are
 // among them, each saying it's on your profile; Routines is its tab there, where it moved from #/routines.
 // Each: its key, its name, its icon, its address, more words it's found by, and the line under its name.
 export const GO_SCREENS: [string, string, IconName, () => string, string, string?][] = [
   ["feed", "Feed", "home", () => scopeHref("feed"), "home threads"],
   ["routines", "Routines", "repeat", () => myTab("routines"), "schedules cron loops", "Your profile"],
-  ["pages", "Pages", "page", () => "#/pages", "dashboards"],
-  ["artifacts", "Artifacts", "code", () => "#/artifacts", "html pages apps explainers uploads"],
+  ["artifacts", "Artifacts", "page", () => "#/artifacts", "pages dashboards docs notes documents apps canvases html explainers uploads import"],
   ["groups", "Groups", "group", () => "#/groups", ""],
-  ["notes", "Notes", "note", () => "#/notes", "documents docs"],
   ["people", "People", "agents", () => "#/people", "everyone following contacts friends feed"],
   ["tasks", "Tasks", "tasks", () => scopeHref("tasks"), "to-dos todo"],
   ["worktrees", "Worktrees", "worktree", () => scopeHref("worktrees"), "branches pull requests prs timeline"],
@@ -133,12 +132,12 @@ export function goPlaces(old: Thread[] = [], s: AppState = getApp()): GoPlace[] 
     const note = t.archived ? ARCHIVED : needs ? NEEDS : live ? PULSE : t.finished ? DONE : "";
     add({ key: `thread:${t.id}`, kind: "Thread", name: t.title || threadName(t) || "A thread", href: threadHref(t.id), face: <Avatar agent={t.agent} size="av--sm" />, sub: [agentName(t.agent, t.title ? t.label : null), ...(ws.length ? ws : [t.repo]), t.mine === false ? `@${postOwner(t)}` : ""].filter(Boolean).join(" · "), more: [t.branch, t.repo].filter(Boolean).join(" "), note, style: hueVars(t.agent), rank: t.archived || t.hidden ? RANK.away : needs || live ? RANK.going : t.finished ? RANK.landed : RANK.open, at: t.updated || t.started });
   }
-  for (const p of data.pages || []) add({ key: `page:${p.id}`, kind: "Page", name: p.title, href: pageHref(p), face: <ThingFace kind="page" of={p} className="pg-ico" style={pageStyle(p)} />, sub: [p.mine === false && p.owner ? `@${p.owner}` : "", firstLine(p.about)].filter(Boolean).join(" · "), note: p.archived ? ARCHIVED : "", rank: p.archived ? RANK.away : RANK.open, at: p.updated });
+  for (const p of data.pages || []) add({ key: `page:${p.id}`, kind: artType(typeOfPage(p)).one, name: p.title, href: pageHref(p), face: <ThingFace kind="page" of={p} className="pg-ico" style={pageStyle(p)} />, sub: [p.mine === false && p.owner ? `@${p.owner}` : "", firstLine(p.about)].filter(Boolean).join(" · "), note: p.archived ? ARCHIVED : "", rank: p.archived ? RANK.away : RANK.open, at: p.updated });
   for (const n of data.notes || []) {
     const asks = noteAsks(n, s).length;
     const working = noteWorking(n, s).length;
     const note = n.archived ? ARCHIVED : asks ? NEEDS : working ? PULSE : "";
-    add({ key: `note:${n.id}`, kind: "Note", name: n.title || "Untitled", href: noteHref(n.id), face: <ThingFace kind="note" of={n} className="goto-ico" />, sub: [(data.notes || []).find((x) => x.id === n.parent)?.title, n.start].filter(Boolean).join(" · "), note, rank: n.archived ? RANK.away : asks || working ? RANK.going : RANK.open, at: n.updated });
+    add({ key: `note:${n.id}`, kind: "Doc", name: n.title || "Untitled", href: noteHref(n.id), face: <ThingFace kind="note" of={n} className="goto-ico" />, sub: [(data.notes || []).find((x) => x.id === n.parent)?.title, n.start].filter(Boolean).join(" · "), note, rank: n.archived ? RANK.away : asks || working ? RANK.going : RANK.open, at: n.updated });
   }
   for (const g of data.groups || []) {
     const needs = groupNeeds(g, rows);

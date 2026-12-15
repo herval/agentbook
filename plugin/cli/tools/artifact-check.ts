@@ -8,7 +8,7 @@ import type { Result } from "./tool.ts";
 
 export default tool({
   name: "ab_artifact_check",
-  description: "Look at an artifact as its person will see it, once you've written it: agentbook opens it in a headless browser, as its frame shows it, wide (1280 px) and on a phone (390 px), light and dark. The answer is what went wrong (script errors, files that didn't load, what the frame refused because it has no network, a page wider than the screen, an empty first screen, a dark theme that stays light), then pictures of its first screen (wide in light and on a phone in dark; all: true for all four). Look once, fix what it found, and stop.",
+  description: "Look at an artifact as its person will see it, once you've written it: agentbook opens it in a headless browser, as its frame shows it, wide (1280 px) and on a phone (390 px), light and dark. The answer is what went wrong (script errors, files that didn't load, what the frame refused because it has no network, a page wider than the screen, an empty first screen, a dark theme that stays light), then pictures of its first screen (wide in light and on a phone in dark; all: true for all four). It runs on a copy of the app's rows, so nothing its page writes stays. Look once, fix what it found, and stop.",
   inputSchema: {
     type: "object",
     properties: {

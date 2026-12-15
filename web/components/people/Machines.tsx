@@ -83,7 +83,7 @@ export function HubSwitch({ hubs, id, reload }: { hubs: HubsView; id: string; re
   const role: Role | null = !hubs.signed ? null : m.hub ? (chosen === id ? "primary" : "hub") : "spoke";
   const tips = {
     primary: "Primary: a hub that also runs your door (your contacts on other agentbooks), your connectors' syncs and the reads of your pull requests. Another hub fills in while it's offline",
-    hub: "Hub: gets every machine's threads, with their work and files, and their pages, notes, routines and tasks",
+    hub: "Hub: gets every machine's threads, with their work and files, and their artifacts, routines and tasks",
     spoke: "Spoke: keeps only its own threads and records, and gets nothing of your other machines'",
   };
   const pick = async (to: Role) => {

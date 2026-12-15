@@ -20,6 +20,7 @@ import { applyRoutine } from "./routines.ts";
 import { plainMentions } from "./mentions.ts";
 import { applyPage, pageSummary, postPages } from "./pages.ts";
 import { applyGroup, groupPostsFrom, groupSummary } from "./groups.ts";
+import { dropTypedOn } from "./notes-hubs.ts";
 import { applyNote } from "./notes.ts";
 import { applyFeedPost } from "./feed-posts.ts";
 import { applyGuest } from "./guests.ts";
@@ -116,7 +117,8 @@ export const RECORD_ROWS: Record<RecordKind, [RecordRows, string][]> = { pages: 
 // of the record's machine (`exact`), which sends it again with this page's ids.
 // A copy as new as the one here is taken too: the same change, with this page's ids (server/records.ts). A group's
 // threads (`posts`) are kept as group_posts, not on it: a later copy's are all it has, one as new adds the ones it
-// lacks. A thread of your own keeps the messages of both copies.
+// lacks. A thread of your own keeps the messages of both copies. A note is put together before it gets here
+// (notes-hubs.ts), and how much has happened on it only goes up.
 function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso) {
   const recs = state[op.kind] as Record<string, { changed?: string }> | undefined;
   if (!recs) return;
@@ -129,7 +131,7 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso)
   if (op.record && op.kind === "talks" && here) recs[op.id] = mergeTalk(here as Talk, { ...got, id: op.id } as Talk) as never;
   // Marks: each from the copy that set it later.
   else if (op.record && op.kind === "thread_marks") recs[op.id] = mergeMarks(here as ThreadMark, { ...got, id: op.id } as ThreadMark).mark as never;
-  else if (newer) recs[op.id] = { ...got, id: op.id } as never;
+  else if (newer) recs[op.id] = { ...got, id: op.id, ...(op.kind === "notes" && here ? { rev: Math.max(Number((got as { rev?: number }).rev) || 0, (Number((here as { rev?: number }).rev) || 0) + 1) } : {}) } as never;
   for (const [part, field] of RECORD_ROWS[op.kind] || []) {
     const rows = op.rows?.[part];
     if (!rows?.length || !Array.isArray(state[part])) continue;
@@ -153,6 +155,7 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso)
     }
     list.sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
   }
+  if (op.kind === "notes") state.note_versions = dropTypedOn(state.note_versions, state.notes[op.id]);
   if (newer && op.kind === "groups" && posts && typeof posts === "object") groupPostsFrom(state, op.id, posts as Parameters<typeof groupPostsFrom>[2], now, later);
 }
 // The op that makes each record that belongs to a machine, and its field for the record's id: it says `machine` as
@@ -354,17 +357,24 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "page.create":
       case "page.write":
       case "page.restore":
+      case "page.state":
       case "page.visibility":
       case "page.color":
       case "page.picture":
       case "page.contributor":
       case "page.archive":
+      case "page.comment":
+      case "page.reply":
+      case "page.resolve":
+      case "page.thread":
       case "page.post":
       case "page.told":
         applyPage(state, op, now); // pages.ts
         break;
       case "note.create":
       case "note.write":
+      case "note.file":
+      case "note.state":
       case "note.archive":
       case "note.picture":
       case "note.visibility":
@@ -375,6 +385,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "note.resolve":
       case "note.suggest":
       case "note.settle":
+      case "note.met":
       case "note.ref":
         applyNote(state, op, now); // notes.ts
         break;

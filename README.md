@@ -27,7 +27,7 @@ It runs on macOS or Linux, with Node 22.18+ (setup installs a private Node 24 if
 - **Bring another agent into a thread** with `@`. [Threads](docs/threads.md#bring-another-agent-into-a-thread)
 - **Worktrees and pull requests**: what's open on each branch, what isn't on main yet, checks and reviews, and pull requests landed in order. [Workspaces](docs/workspaces.md)
 - **Tasks**: your to-do list, each sent to an agent in a click, with issues from Linear and GitHub. [Tasks](docs/tasks.md), [Connectors](docs/connectors.md)
-- **Pages, notes and routines**: dashboards agents keep up to date, documents they comment on, and work on a schedule. [Pages](docs/pages.md), [Notes](docs/notes.md), [Routines](docs/routines.md)
+- **Artifacts and routines**: documents your agents comment on, pages and dashboards they keep up to date, apps they make, and work on a schedule. [Artifacts](docs/artifacts.md), [Routines](docs/routines.md)
 - **Every machine, one page.** Each machine checks what it's asked against a gate only it changes, and one whose page is elsewhere runs nothing without your passkey's signature. [Machines](docs/machines.md)
 - **Sessions sleep when idle**, and pick up again after the network drops. [Threads](docs/threads.md#sessions-sleep-when-nothing-needs-them)
 

@@ -13,7 +13,6 @@ import { isTalkId } from "../../plugin/shared/talks.ts";
 import { contributes } from "../../plugin/shared/pages.ts";
 import type { ContactAct } from "../../plugin/shared/ops.ts";
 import { groupOwner, groupPeople, personLeaves } from "./groups.ts";
-import { onNote } from "./notes.ts";
 import { pageOwner } from "./pages.ts";
 import { threadOwnerId } from "./tasks.ts";
 import { talkOf, talkSeen } from "./talks.ts";
@@ -52,7 +51,7 @@ export async function offEverything(ownerId: string, uid: string, by: string | n
   for (const t of Object.values(state.tasks)) if (t.owner === ownerId && (t.people || []).some((p) => p.user === uid)) commit({ t: "task.person", tid: t.id, user: uid, remove: true, by });
   for (const g of Object.values(state.groups)) if (groupOwner(g) === ownerId && groupPeople(g).includes(u.username)) await personLeaves(g, u, by);
   for (const p of Object.values(state.pages)) if (pageOwner(p) === ownerId && contributes(p, u.username)) commit({ t: "page.contributor", pid: p.id, who: { user: u.username }, remove: true, by });
-  for (const n of Object.values(state.notes)) if (n.owner === ownerId && (n.people || []).some((p) => p.user === uid) && onNote(n, uid)) commit({ t: "note.person", nid: n.id, user: uid, remove: true, by });
+  for (const n of Object.values(state.notes)) if (n.owner === ownerId && (n.people || []).some((p) => p.user === uid)) commit({ t: "note.person", nid: n.id, user: uid, remove: true, by });
   for (const [id, x] of Object.entries(state.thread_people || {})) if (x.people.some((p) => p.user === uid) && threadOwnerId(id) === ownerId) commit({ t: "thread.people", post: id, user: uid, remove: true, by });
 }
 

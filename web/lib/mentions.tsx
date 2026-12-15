@@ -171,7 +171,7 @@ export function GroupChip({ g }: { g: GroupRow }) {
 }
 export function NoteChip({ n }: { n: NoteRow }) {
   return (
-    <a className="mchip mchip--note" data-ref={`note:${n.id}`} title={`The note ${n.title}`} href={noteHref(n.id)}>
+    <a className="mchip mchip--note" data-ref={`note:${n.id}`} title={`The doc ${n.title}`} href={noteHref(n.id)}>
       <ThingFace kind="note" of={n} className="mchip-em" />
       <span className="mchip-t">{n.title}</span>
     </a>
@@ -219,7 +219,7 @@ export function chipHtml(x: NamedPick): string {
   if (x.person) return `<span class="mchip mchip--person" data-ref="${esc(x.person.username)}" title="${escAttr(personChipTip(x.person))}" contenteditable="false">${personFaceHtml(x.person)}<span class="mchip-t">${esc(x.person.display_name || x.person.username)}</span></span>`;
   if (x.thread) return `<span class="mchip mchip--thread" data-ref="thread:${esc(x.thread.id)}"${x.thread.agent ? ` style="${hueCss(x.thread.agent)}"` : ""} title="${escAttr(threadChipTip(x.thread))}" contenteditable="false">${iconHtml("comment")}<span class="mchip-t">${esc(threadChipText(x.thread))}</span></span>`;
   if (x.agent) return `<span class="mchip mchip--agent" data-ref="agent:${esc(x.agent.id)}" style="${hueCss(x.agent.id)}" title="${escAttr(agentChipTip(x.agent))}" contenteditable="false">${iconHtml("bot")}<span class="mchip-t">${esc(agentChipText(x.agent))}</span></span>`;
-  if (x.note) return `<span class="mchip mchip--note" data-ref="note:${esc(x.note.id)}" title="${escAttr(`The note ${x.note.title}`)}" contenteditable="false">${faceHtml("note", x.note, "mchip-em")}<span class="mchip-t">${esc(x.note.title)}</span></span>`;
+  if (x.note) return `<span class="mchip mchip--note" data-ref="note:${esc(x.note.id)}" title="${escAttr(`The doc ${x.note.title}`)}" contenteditable="false">${faceHtml("note", x.note, "mchip-em")}<span class="mchip-t">${esc(x.note.title)}</span></span>`;
   if (x.ws) return `<span class="mchip mchip--ws" data-ref="ws:${esc(x.ws.id)}" title="${escAttr(`The workspace ${x.ws.name}\n${wsWhere(x.ws)}`)}" contenteditable="false">${iconHtml(x.ws.repo ? "repo" : "folder")}<span class="mchip-t">${esc(x.ws.name)}</span></span>`;
   if (x.task) return `<span class="mchip mchip--task${x.task.done ? " is-done" : ""}" data-ref="task:${esc(x.task.id)}" title="${escAttr(`The task ${x.task.text}${x.task.done ? " (done)" : ""}`)}" contenteditable="false">${iconHtml("tasks")}<span class="mchip-t">${esc(x.task.text)}</span></span>`;
   if (x.group) return `<span class="mchip mchip--group" data-ref="group:${esc(x.group.id)}" style="${groupCss(x.group)}" title="${escAttr(`The group ${x.group.name}`)}" contenteditable="false">${faceHtml("group", x.group, "mchip-em")}<span class="mchip-t">${esc(x.group.name)}</span></span>`;

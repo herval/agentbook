@@ -1,7 +1,7 @@
 // What the page's screens keep between their parts: the open page's detail (its versions and threads), a version of it
 // you're looking at, the copy you're editing by hand, how you sorted its tables, which folds are open, and the threads
 // bar's picks. Kept here, not in the components, because several parts read each, and some (a table's sort, the
-// bar's picks, what Pages is narrowed to) last as you go from page to page, as they did on the old page.
+// bar's picks) last as you go from page to page, as they did on the old page.
 import { create } from "zustand";
 import { getJSON } from "../../lib/api.ts";
 import { fullPage } from "../../lib/side.ts";
@@ -25,11 +25,16 @@ export interface PageUi {
   barFilter: string;
   barState: Record<string, string>;
   barSteps: boolean;
-  // Pages: which ones it shows; New page's, New dashboard's and New artifact's composers open.
-  pagesFilter: string;
-  pageNew: boolean;
-  dashNew: boolean;
-  artNew: boolean;
+  // The bar shows its comments instead of its threads, as picked (null: not yet; useTalk); what a new one is on (a
+  // widget's id, a screen's file, "" all of it), the one that's open, and the resolved ones shown.
+  talk: boolean | null;
+  // An artifact's #name open in its frame (a canvas's screen), as it last said.
+  part: string;
+  talkOn: string;
+  talkAt: string | null;
+  talkRes: boolean;
+  // Artifacts: the type being made, from New, or "take" for one being brought in by its link ("" for none).
+  making: "" | "doc" | "page" | "dashboard" | "app" | "canvas" | "take";
   // A dashboard's panels' answers, for the view asked for (loadDash), by page; its range's menu open, and a panel's
   // menu and query open ("<page>/<panel>").
   dash: Record<string, DashAnswers>;
@@ -39,13 +44,20 @@ export interface PageUi {
   // A page's live routines' answers, while it's open (loadLive), by page.
   live: Record<string, PageLive>;
 }
-export const usePageUi = create<PageUi>(() => ({ detail: null, at: null, edit: null, allVersions: false, verOpen: {}, tblSort: {}, barFilter: "all", barState: {}, barSteps: false, pagesFilter: "all", pageNew: false, dashNew: false, artNew: false, dash: {}, dashPick: false, pnMenu: null, pnQuery: null, live: {} }));
+export const usePageUi = create<PageUi>(() => ({ detail: null, at: null, edit: null, allVersions: false, verOpen: {}, tblSort: {}, barFilter: "all", barState: {}, barSteps: false, talk: null, part: "", talkOn: "", talkAt: null, talkRes: false, making: "", dash: {}, dashPick: false, pnMenu: null, pnQuery: null, live: {} }));
 export const setPageUi = (s: Partial<PageUi> | ((s: PageUi) => Partial<PageUi>)) => usePageUi.setState(s);
 export const getPageUi = usePageUi.getState;
 
+// Whether the bar shows what's said on it: for whoever may comment, as they picked; until they do, its threads, and its
+// comments for someone who can't start one.
+export const useTalk = (p: { can_edit?: boolean; can_comment?: boolean }): boolean => {
+  const talk = usePageUi((s) => s.talk);
+  return !!p.can_comment && (talk ?? !p.can_edit);
+};
+
 // Another page, or none: what was the open page's goes.
 export function leavePage() {
-  setPageUi({ detail: null, at: null, edit: null, allVersions: false, barSteps: false });
+  setPageUi({ detail: null, at: null, edit: null, allVersions: false, barSteps: false, talk: null, part: "", talkOn: "", talkAt: null, talkRes: false });
 }
 
 // The page in full: its versions and the threads on it, whose rows the page keeps for its bar and chips. One at a

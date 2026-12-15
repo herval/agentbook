@@ -13,10 +13,11 @@ const FRAME = `# agentbook's frame
 An artifact is index.html and the files it loads by a relative path (app.js, style.css, data.json, pictures): up to ${ARTIFACT_FILES} files and ${mb(ARTIFACT_BYTES)}. Write it in a folder where you work and hand ab_artifact_write the folder; fix it later with edits.
 
 It runs in a frame with no site and no network:
-- It loads and fetches only its own files. A <script src>, stylesheet, Google Font or picture you link on the web is fetched once as you write it and kept as one of its files; the answer names any it couldn't. A module's import from a URL isn't, so put that file in the folder. Load a library as a UMD build pinned to an exact version, before the script that uses it, and only when it does real work.
-- No cookies, localStorage or IndexedDB (they throw: wrap them in try, and work without them). No alert, confirm or prompt: build a dialog into the page. A form never submits: handle submit in script and call preventDefault. No downloads, clipboard or popups: show the text to select instead of a Copy button.
+- It loads, fetches and frames only its own files. A <script src>, stylesheet, Google Font or picture you link on the web is fetched once as you write it and kept as one of its files; the answer names any it couldn't. A module's import from a URL isn't, so put that file in the folder. Load a library as a UMD build pinned to an exact version, before the script that uses it, and only when it does real work.
+- localStorage and sessionStorage work, for this person in this browser only (5 MB): a tab picked, a draft, a theme of its own. What should follow them to another device, or be there for others, is kept with claude.use("db"), topic data. No IndexedDB (it throws), and a cookie lasts as long as the page is open. No alert, confirm or prompt: build a dialog into the page. A form never submits: handle submit in script and call preventDefault. No clipboard or popups: show the text to select instead of a Copy button. A file is saved with claude.use("downloads"), not a download link.
 - A link to the web (<a href>) opens in a new tab, as does window.open; agentbook.open(url) does too, from a click.
 - window.agentbook: agentbook.ask(text) puts a question in the page's "Ask for a change" box, from a click, for the person to send (put what the page shows in it). agentbook.data is what its live routine returned, agentbook.on(fn) hears each new one, and await agentbook.query(params) asks again (ab_routine_write with its page, schedule "live 30s", code returning { data }). It never has a network of its own.
+- window.claude: await claude.use(name) gives it rows it keeps (db), who's looking (user), its own files (artifact), uploads (assets) and saving a file (downloads), as claude.ai's artifacts have: topic data says how. Anything else is null.
 - agentbook sets data-theme="light" or "dark" on <html>, and keeps it in step with its own theme: the page must read well in both, and with neither (then prefers-color-scheme decides).
 - It fills the screen under a thin head, about 700px wide beside its threads, or a phone's 390px: no sideways scroll at either.
 - Give it a <title> (two to four words, the person's own name for it if they gave one), a viewport meta, and right after the title <meta name="agentbook:search" content="...">: two or three plain sentences on what it is, what you do in it and how it looks, which agentbook's search reads.
@@ -61,7 +62,7 @@ Read the design topic first; this adds to it. Here the person wants a point of v
 - Type sets the personality: pair a display face and a body face deliberately, not the families you'd use anywhere, and make the type treatment itself memorable.
 - Motion: one orchestrated moment (a load sequence, a reveal) beats effects scattered everywhere. Motion that answers what someone did (opening, confirming) is welcome. Fade-and-rise on every section reads as generated.
 - Put the boldness in one place and keep everything around it quiet. Match the effort to the direction: maximal needs elaborate execution, minimal needs precise spacing and detail.
-- A game or a long form keeps its state across a new version only if you keep it in the page (there's no storage): say so when it matters.`;
+- A game or a long form keeps its state across visits and new versions in rows (topic data), not in the page.`;
 
 const DIAGRAMS = `# Diagrams
 
@@ -72,24 +73,108 @@ Draw the mechanism, not its name: the path a request takes, which parts talk, wh
 - Label the arrows ("writes", "polls every 30s"); a legend only when one encoding repeats.
 - Inline <svg> with a viewBox sized to the content, scaled by CSS (max-width:100%; height:auto). Strokes and text in currentColor, so it themes; one literal colour for the one element that carries the point. Arrowheads as a <marker>. Text 11 to 13px, a word or three; sentences go in the <figcaption>. Align to a grid. role="img" and an aria-label with the same claim as the caption. No script or style inside the SVG.`;
 
+const CANVAS = `# A canvas (several screens side by side)
+
+For a redesign, a flow, or two or three directions to choose from: screens laid out on one surface, which the person pans and zooms, and opens one at a time to use. Not for one page: that's an ordinary artifact.
+
+Write a folder with a canvas.json and one HTML file for each screen, and no index.html: agentbook adds its viewer. Hand ab_artifact_write the folder.
+
+canvas.json:
+{ "title": "Checkout redesign",
+  "boards": {
+    "cart.html": { "x": 0, "y": 0, "w": 1280, "h": 800, "title": "1. The cart" },
+    "pay.html": { "x": 1360, "y": 0, "w": 1280, "h": 800, "title": "2. Paying", "expand": "fill" } },
+  "order": ["cart.html", "pay.html"],
+  "notes": {
+    "t": { "kind": "title1", "x": 0, "y": -220, "text": "Guests can pay without an account", "maxW": 2640 },
+    "n1": { "x": 0, "y": 880, "w": 420, "text": "Why: 4 in 10 left at the sign-in step." } } }
+
+- boards: each screen's file, where it sits and its size in CSS px, and its title. 80 px between screens in a row, 120 or more between rows. A phone is 390 × 844, a web page 1280 to 1440 wide. "expand": "fill" makes a screen fill the window and scroll when it's opened alone: use it for web pages. Left out, it keeps its size, scaled to fit.
+- notes: a title over a row ("kind": "title1", at least 220 px above it), or a sticky note (no kind; give it w, and fill: yellow, orange, green, blue, purple, pink or gray). A few words of why, beside what they're about.
+- pages: [{ "id": "a", "name": "Direction A" }], with "page": "a" on its boards and notes, for sets that don't belong side by side.
+- "launch": { "view": "focused", "file": "cart.html" } opens it on one screen rather than on all of them.
+
+Each screen is a whole HTML document, by the frame's and the design topic's rules, with real words and data in it. One links to another with a plain <a href="pay.html">, so a flow can be clicked through once it's open. They share files by relative path (style.css, app.js), and each keeps its own state. Directions to choose from differ in an idea, not a colour, and each title says what the idea is.`;
+
+const DATA = `# What an app keeps, and who's looking (claude.use)
+
+\`const db = await claude.use("db")\` in the page's script gives it an ability, or null where there is none: opened alone in a tab, an older version, on a contact's agentbook. So always have the page work, or say plainly what's missing, when it's null. It's claude.ai's contract: a page made there runs here as it is.
+
+db: rows, outside the app's files, so they stay through its versions. Whoever has the app open sees a change at once.
+- A row is a JSON object (256 KB at most) at a path: "tasks/t1" is a row in the collection "tasks". db.doc("tasks/t1"): get(), set(data), update(some fields), delete(), onSnapshot(fn, onError), acquire({ holder, ttlMs }) for one holder at a time. db.collection("tasks"): add(data), doc(), where("done", "==", false), orderBy("at", "desc"), limit(50), get(), onSnapshot(fn, onError).
+- A snapshot: { id, exists, data() }; a collection's: { docs, size, empty, docChanges() }. data() is frozen: copy it before you change it. Draw from onSnapshot, and write; don't keep a second copy in the page.
+- One row a thing (a task, a vote), not one row with a list that two people would overwrite.
+- A write that isn't allowed rejects with an error whose code says why (invalid_argument, resource_exhausted, unavailable): show it.
+
+Who may do what: whoever sees the app reads its rows, and the people who keep it (its owner, and whoever is on it to edit) write them. data/users/<their id>/… is each person's own, which nobody else reads. An agentbook.json beside index.html narrows that, the deepest rule first:
+{ "capabilities": { "db": { "rules": [
+  { "path": "settings", "read": "view", "write": "owner" },
+  { "path": "votes", "read": "view", "write": "owner" }, { "path": "votes/{self}", "write": "interact" } ] } } }
+Levels: view (sees it), interact and admin (keeps it), owner. {self} is the person's own id: above, each writes only their own vote.
+
+user: await user.me() is { id, name, avatarUrl, color, isOwner, canEdit }; user.can("data.write") says whether to show what edits; user.profiles(ids) names the people whose ids your rows hold (keep the id, never the name), and user.search(text) finds one.
+artifact: await artifact.publish(html) saves the page itself as a new version, or publish({ "data/plan.json": text }) some of its files, by someone who keeps it.
+assets: (await assets.upload(blob)).id, shown by src="/_blob/<id>", for pictures people add. null for someone who can't change the app.
+downloads: await downloads.save({ filename: "votes.csv", data }) from a click.
+
+You read and write its rows with ab_artifact_data: fill it with real ones after you write it, rather than sample rows in the page. ab_artifact_check runs it on a copy of its rows, which is thrown away.`;
+
+const DASHBOARD = `# A dashboard with a layout of its own
+
+For numbers that need a page designed around them: a finding said in words, an unusual chart, figures from a CSV beside a live query. When a grid of numbers, charts and tables would do, ab_dashboard_write is quicker, and has time ranges, comparison and thresholds without any code.
+
+It's an artifact's folder with a dashboard.json in it: the file says where the numbers come from, index.html draws them, and agentbook gives the page dash and d3 (v7). Every number, chart and table comes from a dataset, so the person can open Sources and see what's behind it.
+
+dashboard.json:
+{ "params": { "env": "prod", "range": "7d" },
+  "datasets": {
+    "signups": { "title": "Signups by day", "description": "From the product's own events.",
+      "source": { "kind": "query", "source": "datadog", "lang": "metrics", "text": "sum:app.signups{env:$env}.as_count()", "rules": { "env": { "enum": ["prod", "staging"] } } } },
+    "targets": { "title": "Targets", "source": { "kind": "file", "path": "data/targets.csv" }, "updated": { "at": "2026-05-04T10:00:00Z", "by": "Finance" } },
+    "notes": { "title": "Notes", "source": { "kind": "store", "path": "notes" } } } }
+
+- query: a question in its source's language (ab_source lists the person's sources and tries one), which agentbook asks through the connectors of the dashboard's owner, for whoever is looking. $from, $to and $interval are filled in from params.range ("7d", "24h", or two dates with a / between).
+- Each other $name is a filter: its value to begin with is in params, and source.rules says what it may be. Whoever sees the dashboard can ask for any value the rule lets, whatever the page offers, with its owner's access: give the narrowest that works. { "enum": [...] }; { "pattern": "[a-z-]{1,40}" } (the whole value); { "type": "number", "minimum": 1, "maximum": 90 }; a list: { "items": { "enum": [...] }, "maxItems": 5 }. An empty value or list is all of them.
+- file: a CSV, TSV, JSON or text file in the folder. Everyone who sees the dashboard can read all of it. updated says when its data is from.
+- store: rows kept on the dashboard, a collection or one row (topic data): notes, ticks, targets people type.
+
+index.html is a fragment or a whole document, with plain scripts (no modules), in it or beside it:
+<p>Signups reached <b data-draw="met" data-source="pace" data-field="met">—</b> of the target.</p>
+<div id="by-day" data-draw="by-day" data-source="signups"></div>
+<script>
+dash.calc("pace", { inputs: ["signups", "targets"], title: "Signups against target", fn: (signups, targets) => [{ met: Math.round(100 * d3.sum(signups, (r) => r.value) / d3.sum(targets, (r) => +r.target)) }] });
+dash.draw("met", (el) => { const t = dash.data("pace"); el.textContent = t.status === "ok" ? t.data[0].met + "%" : "—"; });
+dash.draw("by-day", (el) => { const { status, data } = dash.data("signups"); if (status !== "ok") return; /* d3, at el.clientWidth */ });
+</script>
+
+- dash.data(id): { status, data, message, truncated }. status is ok, loading, connect (its source isn't connected), error or missing. data is rows, objects by column; a metric's are time, name, its labels and value. A CSV's cells are text: convert them.
+- dash.draw(name, fn): fills each element marked data-draw="name", and again when data, a filter or its width changes, so fn replaces what's there. What waits, and a query that failed, agentbook shows by itself: return early unless status is ok. dash.onData(fn) does the same for anything else.
+- dash.calc(id, { inputs, title, fn }): a value worked out from datasets (a share, a total, a change), read and marked like one. Never work a shown number out on the side: nobody could check it.
+- dash.loader(id, { fn: ({ answer }) => rows }): an answer that isn't rows, into rows.
+- dash.params(), dash.setParams({ env: "staging" }), dash.resetParams(): the filters, kept in the address so a link opens at them. A control: <select class="dash-select"> whose change calls setParams.
+- dash.colors: eight colours for series, in this order, right in both themes. CSS has the rest: --color-fg, --color-fg-muted, --color-bg, --color-panel, --color-border-line, --color-ok, --color-warn, --color-bad, --cds-chart-grid, --cds-chart-axis. Never a colour of your own for a series.
+- Marks: the smallest element with a value has data-source="<dataset or calc>" and data-field="<column>"; a chart or a table has data-source once, on itself. Sources finds what a click is about by them.
+
+Write it with ab_artifact_write (the folder), then ab_artifact_check: it waits for the queries, and says which fail. Design it by the design topic, with the finding as its title.`;
+
 const CHECK = `# Checking it
 
 ab_artifact_check opens it in a headless browser on this machine, as agentbook's frame shows it: wide and on a phone, light and dark. It answers with what went wrong (script errors, files that didn't load, a page wider than the screen, an empty first screen) and pictures of the first screen. Look once, fix what it found and anything that looks plainly off in the pictures, and stop: no loops.`;
 
-const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, check: CHECK };
+const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, check: CHECK, canvas: CANVAS, data: DATA, dashboard: DASHBOARD };
 
 export default tool({
   name: "ab_artifact_guide",
-  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, check.",
+  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), dashboard (numbers from queries and files, in a layout of your own), data (rows the page keeps, who's looking, saving files), check.",
   inputSchema: {
     type: "object",
     properties: {
-      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "check"], description: "One topic. Leave it out for frame and design together." },
+      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "canvas", "data", "dashboard", "check"], description: "One topic. Leave it out for frame and design together." },
     },
   },
   brief: "ab_artifact_guide: read before writing an artifact: the frame's rules and how to design it well.",
   async run(args) {
     const t = typeof args.topic === "string" ? TOPICS[args.topic] : null;
-    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, check.`);
+    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, canvas (several screens side by side), data (what it keeps between visits, who's looking), dashboard (numbers from queries and files, in a layout of your own), check.`);
   },
 });

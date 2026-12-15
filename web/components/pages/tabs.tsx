@@ -2,11 +2,13 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { agoText, PAGE_COLORS, plural } from "../../lib/format.ts";
+import { artifactsHref, typeOfPage } from "../../lib/artifacts.ts";
 import { pageHref, threadHref } from "../../lib/route.ts";
 import { allRows, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { PageVersionRow } from "../../lib/types.ts";
 import type { PageChange } from "../../../plugin/shared/types.ts";
+import { roleOf } from "../../../plugin/shared/roles.ts";
 import { Composer } from "../Composer.tsx";
 import { RowChanges } from "../post/PageFeedCard.tsx";
 import { Icon } from "../Icon.tsx";
@@ -123,7 +125,7 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
   const waiting = !e && p.lean === true;
   const inner = (
     <>
-      {/* The people who keep it (its owner and the people among its contributors) start threads on it, on their own agents. */}
+      {/* The people who keep it (its owner and whoever can edit it) start threads on it, on their own agents. */}
       {!bar && !e && p.can_edit && !p.archived ? <Composer page={p.id} /> : null}
       {e ? (
         <form className="card pe-meta" onSubmit={(x) => x.preventDefault()}>
@@ -138,7 +140,7 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
       {!widgets.length && !e ? (
         <section className="card empty-card">
           <h2>Nothing on it yet</h2>
-          <p>{p.can_edit ? `Ask an agent ${bar ? "in its threads" : "above"} to fill it in, or edit it by hand.` : "Its contributors haven't added anything yet."}</p>
+          <p>{p.can_edit ? `Ask an agent ${bar ? "in its threads" : "above"} to fill it in, or edit it by hand.` : "The people who keep it haven't added anything yet."}</p>
         </section>
       ) : null}
       <NarrowBar p={p} filters={filters} />
@@ -288,7 +290,7 @@ function ChangeItem({ c }: { c: PageChange }) {
 function VersionDetail({ p, cur, history, undone }: { p: PageRec; cur: PageVersionRow; history: PageVersionRow[]; undone: Record<number, number> }) {
   const post = pagePost(p, cur.by);
   const latest = cur.v === p.version;
-  const what = p.kind === "artifact" ? "artifact" : "page";
+  const what = typeOfPage(p);
   const prev = history.find((v) => v.v < cur.v);
   const note = undone[cur.v] ? (
     <p className="ver-note">
@@ -446,7 +448,8 @@ export function RoutinesTab({ p }: { p: PageRec }) {
   );
 }
 
-// Who changes it: its owner and the people they added, each by hand or with any agent of theirs.
+// Who's on it: its owner and the people they put on it, with what each may do (view it, comment on it, or change it, by
+// hand or with any agent of theirs).
 export function ContributorsTab({ p }: { p: PageRec }) {
   const me = useApp((s) => s.me);
   const data = useApp((s) => s.data);
@@ -468,6 +471,11 @@ export function ContributorsTab({ p }: { p: PageRec }) {
       .filter((s) => s && s.mine !== false && !s.public && !s.archived)
       .map((s) => threadName(s));
   const owner = p.mine ? me?.username : p.owner;
+  const leave = async () => {
+    if (!(await post(`/api/pages/${encodeURIComponent(p.id)}/leave`, {})).ok) return;
+    toast(`You're off "${p.title}".`);
+    location.hash = artifactsHref();
+  };
   // Its color (archiving it is in its head, as a note's).
   const colors = Object.keys(PAGE_COLORS);
   return (
@@ -478,13 +486,13 @@ export function ContributorsTab({ p }: { p: PageRec }) {
             kind="page"
             id={p.id}
             name={`"${p.title}"`}
-            title="Contributors"
+            title="People"
             mine={!!p.mine}
             owner={{ user: owner, says: made(owner) }}
-            role="Can edit"
-            people={(p.contributors || []).map((c) => ({ user: c.user, at: c.at, says: made(c.user) }))}
+            people={(p.contributors || []).map((c) => ({ user: c.user, at: c.at, role: roleOf(c), says: roleOf(c) === "edit" ? made(c.user) : null }))}
             willSee={() => ({ threads: threads() })}
             offTip="neither they nor their agents change the page any more. What they wrote stays"
+            leave={{ tip: "Take yourself off it: it stops showing to you while it's private", run: leave }}
           />
         </section>
         {p.mine ? (

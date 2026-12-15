@@ -97,8 +97,8 @@ export function sidebarMachines<T extends MachineThread>(
     .map(({ all: _, ...g }) => g);
 }
 
-// The groups, pages, dashboards, artifacts and notes your agents are working on, for the sidebar to list under Groups,
-// Pages, Dashboards, Artifacts and Notes: each with a thread on it that runs or waits on you (`live`, `needs`), not archived or hidden.
+// The groups and artifacts (docs, pages, dashboards, apps) your agents are working on, for the sidebar to list under
+// Groups and Artifacts: each with a thread on it that runs or waits on you (`live`, `needs`), not archived or hidden.
 // A thread is on the page it started from or last changed (`page`), in its group (`group`), and on the notes it's tied
 // to (a note's `linked`: it made it, named it, edited it last, or commented or suggested in it; reading one isn't
 // working on it). A subthread goes under its parent when that's on the place too. Places with threads running come
@@ -118,7 +118,7 @@ export function sidebarPlaces<T extends PlaceThread>(
   rows: Record<string, T>,
   { pages = [], groups = [], notes = [] }: { pages?: PlaceRow<PageRow, "kind">[]; groups?: PlaceRow<GroupRow>[]; notes?: PlaceRow<NoteRow, "linked">[] },
   { live, needs }: { live: (s: T) => boolean; needs: (s: T) => boolean },
-): Record<PlaceKind, Place<T>[]> {
+): { group: Place<T>[]; artifact: Place<T>[] } {
   const going = Object.values(rows).filter((s) => !s.archived && !s.hidden && !s.finished && (live(s) || needs(s)));
   const byPage = new Map<string, T[]>();
   const byGroup = new Map<string, T[]>();
@@ -141,9 +141,9 @@ export function sidebarPlaces<T extends PlaceThread>(
   const open = <X extends { archived?: unknown }>(list: X[]) => list.filter((x) => !x.archived);
   return {
     group: order(open(groups).map((g) => place("group", g.id, byGroup.get(g.id)))),
-    page: order(open(pages).filter((p) => p.kind !== "dashboard" && p.kind !== "artifact").map((p) => place("page", p.id, byPage.get(p.id)))),
-    dashboard: order(open(pages).filter((p) => p.kind === "dashboard").map((p) => place("dashboard", p.id, byPage.get(p.id)))),
-    artifact: order(open(pages).filter((p) => p.kind === "artifact").map((p) => place("artifact", p.id, byPage.get(p.id)))),
-    note: order(open(notes).map((n) => place("note", n.id, (n.linked || []).map((id) => byId.get(id)).filter((s): s is T => !!s)))),
+    artifact: order([
+      ...open(pages).map((p) => place(p.kind || "page", p.id, byPage.get(p.id))),
+      ...open(notes).map((n) => place("note", n.id, (n.linked || []).map((id) => byId.get(id)).filter((s): s is T => !!s))),
+    ]),
   };
 }

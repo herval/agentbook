@@ -20,7 +20,8 @@ import { connectors } from "../core/services.ts";
 import { partPlace, rowsFor, shipView, taskParts, taskSeenBy, viewForReq } from "./views.ts";
 import { ghFor } from "./prs.ts";
 import { pageOwner, pageSeen, threadPages } from "./pages.ts";
-import { commentThread, notePeopleIds } from "./notes.ts";
+import { commentThread } from "./notes.ts";
+import { noteKeepers, pageKeepers } from "../core/may.ts";
 import { groupOwner, groupPeople, groupSeen, groupUids, myGroup, uidInGroup, whoOf } from "./groups.ts";
 import { talkMine, talkOf, talkSeen } from "./talks.ts";
 import { flagsSoon, putIn, shipPartsOf } from "./task-ship.ts";
@@ -100,14 +101,12 @@ export function groupShares(uid: string) {
   groupSharesMemo.set(uid, out);
   return out;
 }
-// The threads each person sees through the pages they keep with others: a page's people are its owner and the people
-// it has as contributors, and
-// each of them sees every thread on it (threadPages: put there, started from it, or that changed it) that's one of
-// theirs, with its work (true). Made again once
-// anything changes, or a machine's launches do (a thread started from a page is on it).
+// The threads each person sees through the pages they keep with others: a page's keepers are its owner and whoever is
+// on it to edit (core/may.ts), and each of them sees every thread on it (threadPages: put there, started from it, or
+// that changed it) that's one of theirs, with its work (true). Someone who can view or comment on it sees none of them
+// by that. Made again once anything changes, or a machine's launches do (a thread started from a page is on it).
 export const pageSharesMemo = new Map();
 store.onChange(() => pageSharesMemo.clear());
-export const pagePeopleIds = (p: Page) => [pageOwner(p), ...(p.contributors || []).map((c) => accounts.byUsername(c.user)).filter((u) => u && !u.deleted).map((u) => u.id)].filter(Boolean);
 export function pageShares(uid: string) {
   let out = pageSharesMemo.get(uid);
   if (out) return out;
@@ -115,7 +114,7 @@ export function pageShares(uid: string) {
   const people = new Map(); // page id -> the account ids of everyone keeping it, for the pages with people that uid keeps
   for (const p of Object.values(state.pages)) {
     if (!p.contributors?.length) continue;
-    const ids = pagePeopleIds(p);
+    const ids = pageKeepers(p);
     if (ids.length > 1 && ids.includes(uid)) people.set(p.id, new Set(ids));
   }
   if (people.size) {
@@ -127,9 +126,10 @@ export function pageShares(uid: string) {
   pageSharesMemo.set(uid, out);
   return out;
 }
-// The threads each person sees through the notes they're on with others: the threads its comments talk to that are
-// one of theirs (a note's people: its owner and the people on it), each with its work (true). Made again once anything
-// changes, or a machine's launches do (a comment's thread starts as a launch).
+// The threads each person sees through the notes they edit with others: the threads its comments talk to that are
+// one of theirs (its owner and whoever is on it to edit), each with its work (true). Someone who can view or comment on
+// it sees none of them by that, and a commenter's own threads stay theirs. Made again once anything changes, or a
+// machine's launches do (a comment's thread starts as a launch).
 export const noteSharesMemo = new Map();
 store.onChange(() => noteSharesMemo.clear());
 export function noteShares(uid: string) {
@@ -138,7 +138,7 @@ export function noteShares(uid: string) {
   out = new Map();
   for (const n of Object.values(state.notes)) {
     if (!n.comments.length) continue;
-    const ids = notePeopleIds(n);
+    const ids = noteKeepers(n);
     if (ids.length < 2 || !ids.includes(uid)) continue;
     const on = new Set(ids);
     for (const c of n.comments) {

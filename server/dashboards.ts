@@ -170,7 +170,7 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
   }
 
   // One query, as a panel asks it of its connector: filled in its connector's language, and its key.
-  function prepare(uid: string, q: PanelQuery, view: View, range: { from: number; to: number } = view): Prepared {
+  function prepare(uid: string, { dataset: _, ...q }: PanelQuery, view: View, range: { from: number; to: number } = view): Prepared {
     const c = connectors.which(uid, q.source);
     const used = [...new Set([...varsIn(q.text), ...Object.values(q.queries || {}).flatMap(varsIn), ...varsIn(q.formula)])];
     const vars = Object.fromEntries(used.filter((v) => v in view.vars).map((v) => [v, view.vars[v]]));
@@ -387,7 +387,18 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
     return { frames: got.frames, ms: got.ms, notes: got.notes, link: connectors.link(uid, q.source, prep.ask), view: { from: new Date(view.from).toISOString(), to: new Date(view.to).toISOString(), interval: intervalText(view.interval), vars: view.vars } };
   }
 
-  return { run, runPanel, viewOf, tryQuery, face, tidy, tidyAll, dropSource, forget: (pid: string) => (tables.dropPage(pid), faces.delete(pid)), size: () => ({ cache: cache.size, cacheBytes, ...tables.size() }) };
+  // A dataset of a dashboard with a layout of its own (plugin/shared/dash-page.ts), for the range and the variables'
+  // values its page asks for, already checked against its rules: its frames, when they came and how long they're the
+  // answer, shared with whoever asks the same. `connect`: its owner has no such connector here.
+  async function dataset(uid: string, q: PanelQuery, range: { range?: string; from?: string; to?: string }, vars: Record<string, string | string[]>) {
+    const view = { ...viewOf({ dash: { vars: [], range: "7d" } }, range), vars };
+    const prep = prepare(uid, q, view);
+    if (!prep.c) return { connect: q.source };
+    const got = await asked(uid, prep);
+    return { frames: got.frames, at: got.at, fresh_ms: Math.max(0, got.exp - Date.now()), ms: got.ms, notes: got.notes, source: prep.c.name, link: connectors.link(uid, q.source, prep.ask) };
+  }
+
+  return { run, runPanel, viewOf, tryQuery, dataset, face, tidy, tidyAll, dropSource, forget: (pid: string) => (tables.dropPage(pid), faces.delete(pid)), size: () => ({ cache: cache.size, cacheBytes, ...tables.size() }) };
 }
 
 // A panel's answer, small, as a card or a tile draws it.

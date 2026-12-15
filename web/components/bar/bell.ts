@@ -18,6 +18,7 @@ import { agentHref, routineHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { Added, PageData, Question, RoutineRow, Thread } from "../../lib/types.ts";
 import { addedKey } from "../../../plugin/shared/api.ts";
+import type { Role } from "../../../plugin/shared/roles.ts";
 export { addedKey };
 
 // A line under the bell, as the server's addedFor sends it: what someone put you in, or a thread's news (`news`:
@@ -37,6 +38,8 @@ export type BellLine = Added & {
   link?: string | null;
   // An ask into something of theirs: which (group:<id>, task:<id>, page:<id>, note:<id>), to answer it.
   space?: string;
+  // What a page or a doc of theirs lets you do, put on it or asked onto it (plugin/shared/roles.ts).
+  role?: Role;
   // What they wrote: a comment on your thread.
   quote?: string;
 };

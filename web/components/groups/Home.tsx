@@ -6,6 +6,7 @@ import type { FormEvent } from "react";
 import { pickFile, post } from "../../lib/api.ts";
 import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
+import { artifactsHref } from "../../lib/artifacts.ts";
 import { groupHref, NO_SCOPE, noteHref, pageHref, personHref, scopeHref } from "../../lib/route.ts";
 import { allRows, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -558,7 +559,8 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
   useApp((s) => s.rows);
   const [typed, setTyped] = useState("");
   const { list, gone } = groupThings(g, kind);
-  const words = kind === "page" ? "Pages" : "Notes";
+  const words = kind === "page" ? "Pages" : "Docs";
+  const one = kind === "page" ? "page" : "doc";
   const href = (id: string) => (kind === "page" ? pageHref(id) : noteHref(id));
   const out = (id: string, title: string) =>
     g.archived ? null : (
@@ -580,7 +582,7 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
           {list.length ? <span className="n">{list.length}</span> : null}
         </span>
         <span className="rail-acts">
-          <a href={kind === "page" ? "#/pages" : "#/notes"}>All yours</a>
+          <a href={artifactsHref(kind === "page" ? "" : "doc", "mine")}>All yours</a>
         </span>
       </h3>
       {g.archived ? null : (
@@ -588,9 +590,9 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
           kind={kind}
           gid={g.id}
           className="task-add wip-add"
-          placeholder={thingsToAdd(g, kind).length ? `Add a ${kind}, or find one of yours` : `Add a ${kind}`}
-          label={`Put a ${kind} in the group`}
-          listLabel={`Your ${kind}s`}
+          placeholder={thingsToAdd(g, kind).length ? `Add a ${one}, or find one of yours` : `Add a ${one}`}
+          label={`Put a ${one} in the group`}
+          listLabel={`Your ${one}s`}
           value={typed}
           setValue={setTyped}
           onAdd={add}

@@ -81,7 +81,7 @@ check(!s.error && /<title>Main<\/title>/.test(s.html) && !s.html.includes(".leak
 // ---------- a Claude Doc ----------
 const doc = under("/tmp/doc", { "SKILL.md": "the Docs type", "index.html": "<!doctype html>the viewer", "artifact-type/app-core.js": "x" });
 const docRefusal = (await artifactPage(diskOf(doc), "/tmp/doc")).error;
-check(/isn't in its files/.test(docRefusal) && /export each of its tabs/.test(docRefusal), "a Claude Doc has no page in its files: its viewer isn't shown as one, and its agent hears how to get its text");
+check(/isn't in its files/.test(docRefusal) && /read it with the Docs connector \(the doc, then each of its tabs\)/.test(docRefusal), "a Claude Doc has no page in its files: its viewer isn't shown as one, and its agent hears how to get its text");
 // A session's record, as Claude Code writes it: the export tool's call, then its result, a JSON text part.
 const DOCLINK = "https://claude.ai/artifact/KYVh2DGJDqcUDGDeM6EXAN";
 const SLUG = "962a3bcd-3497-432d-85bc-ba5a2575826f";
@@ -111,7 +111,7 @@ check(docExports(record, "https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA").ma
 const dp = docPage(tabs);
 check(dp.kind === "doc" && dp.title === "Launch plan" && dp.html.startsWith("<!doctype html>") && /<meta charset="utf-8">/.test(dp.html) && dp.html.includes("Ship ✓") && dp.html.includes("<hr>") && dp.html.includes('<div class="table"><table>'), "the page is the tabs one after the other, in a document with its encoding said and a table that can scroll sideways");
 check(dp.html.includes(">@someone</span>") && !dp.html.includes(">@u_Ab12Cd34<") && dp.notes.some((n) => /1 of its charts or diagrams isn't in an export/.test(n)) && dp.notes.some((n) => /@someone/.test(n)) && dp.notes.some((n) => /2 tabs/.test(n)), "a person's id doesn't show as their name, and its agent hears what an export leaves out");
-check(/no export of this doc/.test(docPage([]).error) && /export each of its tabs/.test(docPage([]).error), "with no export, it says how to make one");
+check(/no export of this doc/.test(docPage([]).error) && /read it with the Docs connector \(the doc, then each of its tabs\)/.test(docPage([]).error), "with no export, it says how to make one");
 // One too big for the conversation, which Claude Code saved as a file: its path works as a page's does.
 const savedAs = await artifactPage(diskOf({ "/tmp/tool-results/export.json": JSON.stringify([{ type: "text", text: JSON.stringify({ data: { format: "html", bytes_b64: Buffer.from(PLAN).toString("base64") } }) }]) }), "/tmp/tool-results/export.json");
 check(savedAs.kind === "doc" && savedAs.html.includes("Rollout by team") && savedAs.title === "Launch plan", "an export Claude Code saved as a file is read from that file");

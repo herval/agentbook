@@ -213,6 +213,26 @@ try {
   const resent = await send();
   check(resent.some((r) => r.kind === "pages" && r.id === "plan") && resent.some((r) => r.id === "plans"), `one that says it takes every id with refs gets every record again (${resent.length})`);
 
+  // ---------- a doc changed here and there ----------
+  // Beta's page has the doc as it was, and its Claude, "claude" there, changed it; here its person did.
+  commit({ t: "note.create", nid: "doc", title: "Doc", text: "One here.\n\nTwo there.\n", owner: "u1", by: { user: "oscar" }, hand: true, hub: ME } as never);
+  const went = structuredClone((await send()).find((r) => r.id === "doc")!) as Sent & { rows: { note_versions: Record<string, unknown>[] } };
+  const r0 = went.record as Record<string, unknown> & { head: { id: string; clock: Record<string, number> } };
+  check(r0.head?.clock[ME] === 1 && went.rows.note_versions[0].id === r0.head.id, `a doc goes with the version its text is (${JSON.stringify(r0.head)})`);
+  const t1 = new Date(Date.now() + 2000).toISOString();
+  const betas = { id: "doc@2.beta", v: 2, at: t1, started: t1, by: { agent: "claude", post: "post-b" }, hand: false, title: "Doc", emoji: "📄", text: "One here.\n\nTwo there, by beta's Claude.\n", hub: PEER.machine, clock: { [ME]: 1, [PEER.machine]: 1 } };
+  const fromBeta = { ...went, record: { ...r0, text: betas.text, version: 2, changed: t1, updated: t1, last: { v: 2, at: t1, by: betas.by, hand: false }, head: { id: betas.id, at: t1, clock: betas.clock } }, rows: { note_versions: [...went.rows.note_versions, { ...betas, note: "doc" }] }, refs: { claude: { machine: PEER.machine, local: "claude" }, "post-b": { machine: PEER.machine, local: "post-b" } } };
+  commit({ t: "note.write", nid: "doc", by: { user: "oscar" }, hand: true, text: "One here, by oscar.\n\nTwo there.\n" });
+  check(state.notes.doc.head?.clock[ME] === 2, "a change here counts as this machine's, though nothing said so");
+  await send();
+  check(records.take([fromBeta], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && state.notes.doc.text === "One here, by oscar.\n\nTwo there, by beta's Claude.\n", `beta's copy, from before that: the doc has both (${JSON.stringify(state.notes.doc.text)})`);
+  const rowB = state.note_versions.find((v) => v.id === betas.id);
+  check(rowB?.by.agent === "beta~claude" && state.notes.doc.last.merged && state.note_versions.filter((v) => v.note === "doc").length === 4, `with beta's version by its Claude's name here (${JSON.stringify(rowB?.by)})`);
+  const backTo = (await send()).find((r) => r.id === "doc");
+  check((backTo?.record as { text?: string })?.text === state.notes.doc.text && String(backTo?.record?.changed) > t1, "and goes back to beta put together, as a later change");
+  const revWas = state.notes.doc.rev;
+  check(records.take([fromBeta], { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && records.take([structuredClone(backTo)], { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && state.notes.doc.rev === revWas && !(await send()).length, "the same copy again, or this one's own back, changes nothing, and nothing more is sent");
+
   // ---------- which page tells a group what a thread in it did ----------
   // alpha and beta are hubs with pages; gamma, a spoke with a page; delta, a spoke with none.
   storage.use(PeerTables).put({ name: "gamma", machine: "m-gamma", key: "k-gamma", site: "https://gamma.example" });

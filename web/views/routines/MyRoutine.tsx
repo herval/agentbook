@@ -148,8 +148,8 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
     ) : null;
   const dot = r.archived ? "off" : r.running ? "run" : r.waiting ? "wait" : r.live_v && r.fails >= 2 ? "error" : !r.live_v || !r.on ? "off" : r.last?.ok ? "ok" : "none";
   const state = r.archived
-    ? r.archived.page
-      ? `Archived with its page ${agoText(r.archived.at)}: not running, and back when the page is`
+    ? r.archived.page || r.archived.note
+      ? `Archived with its ${r.archived.page ? "page" : "doc"} ${agoText(r.archived.at)}: not running, and back when the ${r.archived.page ? "page" : "doc"} is`
       : `Removed ${agoText(r.archived.at)}${r.archived.by?.agent ? ` by ${agentName(r.archived.by.agent) || "an agent"}` : r.archived.by?.user && r.archived.by.user !== me ? ` by @${r.archived.by.user}` : ""}: archived, not running`
     : r.waiting && !r.live_v
       ? "Waits for your OK"

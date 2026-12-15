@@ -214,7 +214,7 @@ export function mentionsAsTokens(text: string, names: string[], token: (name: st
 export const ARTIFACT_URL = /https:\/\/(?:preview\.)?claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9][A-Za-z0-9_-]{5,200}/g;
 export const artifactLinks = (text: string | null | undefined): string[] => [...new Set(String(text || "").match(ARTIFACT_URL) || [])];
 // What its agent is told about each (mentionNote).
-const ARTIFACT_NOTE = "a claude.ai artifact, which agentbook can't show from its link. If you have Claude Code's Artifact tool, put a copy on this thread with ab_artifact";
+const ARTIFACT_NOTE = "a claude.ai artifact, which agentbook can't show from its link. If you have Claude's artifact tools (Claude Code's Artifact tool, or the claude-artifacts server's), bring it in with ab_artifact";
 
 const widgetOf = (p: Page | null | undefined, id: string): Widget | null => (p?.widgets || []).find((w) => w.id === id) || null;
 

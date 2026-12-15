@@ -25,7 +25,7 @@ import { ListOf, categoryOf, dataOnly, effectiveIssueSync, keyCommand, kindOf, k
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 
 const isDash = (p: PageRow | null | undefined) => p?.kind === "dashboard";
-const DASH_PANELS = ["metric", "chart", "table", "list"];
+const DASH_PANELS = ["metric", "chart", "table", "list", "html"];
 const isPanelOf = (w: Widget | null | undefined) => DASH_PANELS.includes(w?.type) && !!w.query;
 
 export function ConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {

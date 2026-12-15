@@ -4,6 +4,7 @@ import { useState } from "react";
 import { post } from "../../lib/api.ts";
 import { agoText, hueVars, pageStyle, plural } from "../../lib/format.ts";
 import { pagePics } from "../../lib/markdown.ts";
+import { artType, typeOfPage } from "../../lib/artifacts.ts";
 import { agentHref, pageHref, personHref, threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -201,7 +202,7 @@ export const FollowBtn = ({ p, cls = "" }: { p: PageRow; cls?: string }) => (
 // Archived until the page changes again. A page that's archived itself has no such button: it's brought back on its own page.
 export function FeedArchiveBtn({ p }: { p: PageRec }) {
   if (p.archived) return null;
-  const kind = isDash(p) ? "dashboard" : p.kind === "artifact" ? "artifact" : "page";
+  const kind = typeOfPage(p);
   return (
     <PageBtn className={p.feed_archived ? "is-on" : ""} title={p.feed_archived ? "Put it back on your feed" : `Off your feed until the ${kind} changes again. The ${kind} itself stays as it is.`} url="/api/feed/archive" body={{ page: p.id, archived: !p.feed_archived }} said={!p.feed_archived ? "Archived: it's back on your feed when it changes. Until then, pick Archived under Threads to find it." : "It's back on your feed."}>
       <Icon name="archive" />
@@ -268,7 +269,7 @@ export function PageFeedCard({ page }: { page: PageRow }) {
   const by = p.last?.by || p.by;
   const thread = pagePost(p, by);
   const art = p.kind === "artifact";
-  const kind = isDash(p) ? "dashboard" : art ? "artifact" : "page";
+  const kind = typeOfPage(p);
   const a = art ? "an" : "a";
   const verb = p.version === 1 ? `made ${a} ${kind}` : p.last?.restored ? `restored v${p.last.restored} of ${a} ${kind}` : `updated ${a} ${kind}`;
   const agent = by?.agent ? onPageMachine(p, by.agent) : null;
@@ -303,7 +304,7 @@ export function PageFeedCard({ page }: { page: PageRow }) {
           <div className="post-meta">
             <span className="chip chip--page" style={pageStyle(p)}>
               <Icon name={art ? "code" : "page"} />
-              {art ? "Artifact" : "Page"}
+              {artType(kind).one}
             </span>
             {p.mine === false && (
               <a className="on" href={personHref(p.owner)}>
@@ -354,7 +355,7 @@ export function PageFeedCard({ page }: { page: PageRow }) {
       <div className="post-acts">
         <a href={pageHref(p)}>
           <Icon name={art ? "code" : "page"} />
-          Open {art ? "artifact" : "page"}
+          Open {art ? kind : "page"}
         </a>
         <FollowBtn p={page} />
         <FeedArchiveBtn p={p} />

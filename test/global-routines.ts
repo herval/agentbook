@@ -247,6 +247,16 @@ try {
   r = await owner.post(`/api/routines/${inbox}`, { links: [{ kind: "page", id: made.id }] });
   check(r.status === 200 && r.links.filter((l) => l.kind !== "agent").length === 1, "you change what it's linked to");
 
+  // For a doc: its run is told which, and to keep it by its instructions.
+  const doc = (await owner.post("/api/notes", { title: "Price list", text: "Coffee: $3" })).id;
+  r = await owner.post("/api/routines", { name: "Keep the prices", prompt: "Bring the doc up to date.", links: [{ kind: "note", id: doc }], schedule: "manual" });
+  const keeps = r.id;
+  check(r.status === 200 && r.links.some((l) => l.kind === "note" && l.id === doc), "a routine can be for a doc");
+  await owner.post(`/api/routines/${keeps}/run`);
+  const about = (await until(() => starts().flatMap((c) => c.args as string[]).find((a) => a.endsWith("Bring the doc up to date.")))) || "";
+  check(about.includes(`It keeps the doc "Price list" (${doc}): read it with ab_note_read`) && /ab_note_suggest/.test(about), `its run is told which doc, and how to change it (${about.slice(0, 600)})`);
+  await owner.post(`/api/routines/${keeps}/remove`);
+
   // Archiving a page archives the routines it holds, and unarchiving one brings them back. One still linked to a
   // page that isn't archived goes on.
   r = await owner.post("/api/routines", { name: "Both inboxes", prompt: "Tidy both.", links: [{ kind: "page", id: made.id }, { kind: "page", id: other.id }], schedule: "manual" });

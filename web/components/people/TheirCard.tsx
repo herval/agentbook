@@ -60,7 +60,7 @@ function verbOf(c: TheirCard): ReactNode {
   if (c.type === "page") return c.version === 1 ? "made a page" : "updated a page";
   if (c.type === "task") return c.done ? "finished a task" : "has a task";
   if (c.type === "group") return "has a group";
-  if (c.type === "note") return "has a note";
+  if (c.type === "note") return "has a doc";
   if (c.talk || !c.agent?.name) return "has a thread";
   const agent = <b>{c.agent.name}</b>;
   if (c.state === "working" || c.state === "waiting" || c.busy) return <>has {agent} working on a thread</>;
@@ -248,7 +248,7 @@ function PageOf({ c }: { c: TheirCard }) {
         </Fold>
         <a className="their-card-open" href={theirThingHref(c.username, c.rid)}>
           <Icon name="page" />
-          {`Open the artifact${c.version ? `, v${c.version}` : ""}`}
+          {`Open the app${c.version ? `, v${c.version}` : ""}`}
         </a>
       </>
     );

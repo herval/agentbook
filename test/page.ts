@@ -1713,11 +1713,12 @@ if (talkInfo.withGuestId) {
 // opened from far down the Feed starts at its top; Back puts the Feed where it was, not where the thread was scrolled
 // to, nor short of it (the browser put it back while the shorter thread was still drawn); Forward puts the thread
 // where it was; and the Feed opened from a link starts at its top ("Scrolling the thread detail page scrolls the feed").
+// The link it opens is to the thread itself: one to a change of its opens at that change.
 {
   await iphone.load(`${BASE}/`);
   const feedY = await iphone.js<number>(`(scrollTo(0, 1500), Math.round(scrollY))`);
   const href = await iphone.js<string>(`(() => {
-    const a = [...document.querySelectorAll('.posts a[href^="#/threads/"]')].find((x) => { const r = x.getBoundingClientRect(); return r.top > 80 && r.bottom < innerHeight; });
+    const a = [...document.querySelectorAll('.posts a[href^="#/threads/"]:not([href*="?"])')].find((x) => { const r = x.getBoundingClientRect(); return r.top > 80 && r.bottom < innerHeight; });
     return a?.getAttribute('href') || '';
   })()`);
   await iphone.open(href);

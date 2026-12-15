@@ -15,6 +15,8 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isViewer } from "../plugin/shared/canvas-viewer.ts";
+import { zipOf } from "./harness-zip.ts";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, applyEdits, artifactPath, fileType, filesFrom, linesChanged } from "../plugin/shared/artifacts.ts";
 import artifactWrite, { filesAt } from "../plugin/cli/tools/artifact-write.ts";
 import artifactTool from "../plugin/cli/tools/artifact.ts";
@@ -106,8 +108,8 @@ const say = (r: { content?: { type: string; text?: string }[] }) => r.content?.f
   const size = (n: number) => () => n;
   check("error" in filesFrom({ "app.js": { sha } }, size(10)) && /index\.html/.test((filesFrom({ "app.js": { sha } }, size(10)) as { error: string }).error), "an artifact needs an index.html");
   const many = Object.fromEntries(Array.from({ length: ARTIFACT_FILES + 1 }, (_, i) => [i ? `f${i}.js` : "index.html", { sha }]));
-  check(/up to 64 files/.test((filesFrom(many, size(1)) as { error: string }).error || ""), `an artifact holds up to ${ARTIFACT_FILES} files`);
-  check(/over the 8 MB/.test((filesFrom({ "index.html": { sha }, "big.bin": { sha: "b".repeat(64) } }, size(ARTIFACT_BYTES / 2 + 1)) as { error: string }).error || ""), "and up to 8 MB in all, counted from the bytes the server has, not what a write says");
+  check(/up to 512 files/.test((filesFrom(many, size(1)) as { error: string }).error || ""), `an artifact holds up to ${ARTIFACT_FILES} files`);
+  check(/over the 48 MB/.test((filesFrom({ "index.html": { sha }, "big.bin": { sha: "b".repeat(64) } }, size(ARTIFACT_BYTES / 2 + 1)) as { error: string }).error || ""), "and up to 48 MB in all, counted from the bytes the server has, not what a write says");
   check(/doesn't have its bytes/.test((filesFrom({ "index.html": { sha } }, () => null) as { error: string }).error || "") && /isn't a sha256/.test((filesFrom({ "index.html": { sha: "nope" } }, size(1)) as { error: string }).error || ""), "a file whose bytes the server lacks, or with no sha256, is refused");
   const files = { "index.html": { sha: "1", size: 1, type: fileType("index.html") }, "app.js": { sha: "2", size: 1, type: fileType("app.js") }, "logo.png": { sha: "3", size: 1, type: "image/png" } };
   const texts: Record<string, string> = { "1": "<h1>Hello</h1><h2>Hello</h2>", "2": "let n = 1;\nlet m = 2;" };
@@ -228,12 +230,12 @@ try {
   check(noIndex.status === 400 && /index\.html/.test(noIndex.error), "the server refuses one without an index.html", JSON.stringify(noIndex.error));
   const climbs = await claude.post("/artifacts", { title: "Climb", files: { "index.html": b64("<p>"), "../../etc/x.js": b64("1"), ".env": b64("S=1") } });
   check(climbs.status === 400 && /can't be a file's path/.test(climbs.error) && !(await page("climb")), "or with a path that climbs out or a hidden file", JSON.stringify(climbs.error));
-  const tooMany = await claude.post("/artifacts", { title: "Many", files: Object.fromEntries(Array.from({ length: 65 }, (_, i) => [i ? `f${i}.txt` : "index.html", b64(`file ${i}`)])) });
-  check(tooMany.status === 400 && /up to 64 files/.test(tooMany.error), "or with more than 64 files", JSON.stringify(tooMany.error));
-  const big = await claude.post("/artifacts", { title: "Big", files: { "index.html": b64("<p>"), "a.bin": b64(Buffer.alloc(4.5 * 1024 * 1024, 1)), "b.bin": b64(Buffer.alloc(4 * 1024 * 1024, 2)) } });
-  check(big.status === 400 && /over the 8 MB/.test(big.error) && !(await page("big")), "or past 8 MB in all", JSON.stringify(big.error));
-  const growsPast = await claude.post("/artifacts", { artifact: "demo", edits: [{ file: "css/site.css", find: "teal", replace: "x".repeat(8.5 * 1024 * 1024) }] });
-  check(growsPast.status === 400 && /over the 8 MB/.test(growsPast.error) && (await page()).version === 4, "an edit can't take it past 8 MB either");
+  const tooMany = await claude.post("/artifacts", { title: "Many", files: Object.fromEntries(Array.from({ length: ARTIFACT_FILES + 1 }, (_, i) => [i ? `f${i}.txt` : "index.html", b64(`file ${i}`)])) });
+  check(tooMany.status === 400 && /up to 512 files/.test(tooMany.error), "or with more than 512 files", JSON.stringify(tooMany.error));
+  const big = await claude.post("/artifacts", { title: "Big", files: { "index.html": b64("<p>"), "a.bin": b64(Buffer.alloc(25 * 1024 * 1024, 1)), "b.bin": b64(Buffer.alloc(24 * 1024 * 1024, 2)) } });
+  check(big.status === 400 && /over the 48 MB/.test(big.error) && !(await page("big")), "or past 48 MB in all", JSON.stringify(big.error));
+  const growsPast = await claude.post("/artifacts", { artifact: "demo", edits: [{ file: "css/site.css", find: "teal", replace: "x".repeat(ARTIFACT_BYTES + 1) }] });
+  check(growsPast.status === 400 && /over the 48 MB/.test(growsPast.error) && (await page()).version === 4, "an edit can't take it past 48 MB either");
 
   // ---------- page tools, hand edits and routines don't put widgets on one ----------
   const pageWrite = await claude.post("/pages", { page: "demo", widgets: [{ id: "n", type: "note", data: { text: "hi" } }] });
@@ -287,7 +289,7 @@ try {
   check((await req("GET", `/api/artifact/${"0".repeat(32)}/index.html`)).status === 404 && (await req("GET", "/api/artifact/x/index.html")).status === 404, "a token that isn't one serves nothing");
   const alone = await req("GET", link.url, { headers: { "sec-fetch-dest": "document" } });
   const aloneCsp = alone.headers["content-security-policy"] || "";
-  check(alone.status === 200 && /<iframe src="\/api\/artifact\/[0-9a-f]{32}\/index\.html" sandbox="allow-scripts"/.test(alone.body) && aloneCsp.includes(`frame-src ${base}`) && /default-src 'none'/.test(aloneCsp) && !/script-src/.test(aloneCsp), "opened alone in a tab, it's put in a frame of its own first, so its code can't take the tab elsewhere", alone.body.slice(0, 200));
+  check(alone.status === 200 && /<iframe src="\/api\/artifact\/[0-9a-f]{32}\/index\.html\?alone=1" sandbox="allow-scripts"/.test(alone.body) && aloneCsp.includes(`frame-src ${base}`) && /default-src 'none'/.test(aloneCsp) && !/script-src/.test(aloneCsp), "opened alone in a tab, it's put in a frame of its own first, so its code can't take the tab elsewhere", alone.body.slice(0, 200));
   const old = await oscar.get("/api/pages/demo/artifact?v=2");
   const oldJs = await req("GET", old.url.replace("index.html", "app.js"));
   check(old.status === 200 && old.url !== link.url && oldJs.body.includes("Hi from app.js") && (await oscar.get("/api/pages/demo/artifact?v=99")).status === 404, "an older version has a link of its own, to its files as they were then");
@@ -322,7 +324,7 @@ try {
   const hand = await page("hand-made");
   check(up.status === 200 && up.id === "hand-made" && hand?.kind === "artifact" && Object.keys(hand.files).sort().join() === "img/dot.png,index.html" && hand.by?.user === "oscar" && hand.visibility === "private", "one uploaded by hand: titled from its <title>, its hidden files left out, its person's, private", JSON.stringify(up));
   check((await versions("hand-made"))[0]?.hand === true && (await versions("hand-made"))[0]?.summary === "Uploaded it", "its first version says it was uploaded, by hand");
-  check((await oscar.post("/api/pages/artifact", { files: { "app.js": b64("1") } })).status === 400 && (await oscar.post("/api/pages/artifact", { files: { "index.html": b64("<p>"), "big.bin": b64(Buffer.alloc(8.5 * 1024 * 1024)) } })).status === 400 && (await oscar.post("/api/pages/artifact", { files: Object.fromEntries(Array.from({ length: 65 }, (_, i) => [i ? `${i}.txt` : "index.html", b64("x")])) })).status === 400, "by hand too: an index.html, up to 64 files and 8 MB");
+  check((await oscar.post("/api/pages/artifact", { files: { "app.js": b64("1") } })).status === 400 && (await oscar.post("/api/pages/artifact", { files: { "index.html": b64("<p>"), "big.bin": b64(Buffer.alloc(ARTIFACT_BYTES + 10240)) } })).status === 400 && (await oscar.post("/api/pages/artifact", { files: Object.fromEntries(Array.from({ length: ARTIFACT_FILES + 1 }, (_, i) => [i ? `${i}.txt` : "index.html", b64("x")])) })).status === 400, "by hand too: an index.html, up to 512 files and 48 MB");
   const replaced = await oscar.post("/api/pages/hand-made/files", { files: { "index.html": b64("<p>v2</p>") } });
   const handV2 = (await versions("hand-made")).at(-1);
   check(replaced.status === 200 && replaced.version === 2 && Object.keys((await page("hand-made")).files).join() === "index.html" && handV2.changes.some((c) => c.file === "img/dot.png" && c.kind === "removed") && handV2.changes.some((c) => c.file === "index.html" && c.kind === "changed"), "new files uploaded are all of its files, as a version saying what went", JSON.stringify(handV2?.changes));
@@ -333,9 +335,72 @@ try {
   // ab_artifact keep: a claude.ai artifact kept as one of the person's, with its link back.
   const kept = await artifactTool.run({ url: "https://claude.ai/artifact/abc123-def", path: path.join(demo, "index.html"), keep: true, title: "From Claude" }, { call, disk: localDisk, where: project } as never);
   const fromClaude = await page("from-claude");
-  check(!kept.isError && /Kept it as the artifact "from-claude"/.test(say(kept)) && fromClaude?.kind === "artifact" && fromClaude.from === "https://claude.ai/artifact/abc123-def" && (await versions("from-claude"))[0]?.summary === "Kept a copy of a claude.ai artifact", "ab_artifact keep makes a claude.ai artifact one of theirs, with its link back", say(kept));
+  check(!kept.isError && /Imported it as the app "from-claude"/.test(say(kept)) && fromClaude?.kind === "artifact" && fromClaude.from === "https://claude.ai/artifact/abc123-def" && (await versions("from-claude"))[0]?.summary === "Imported it from Claude", "ab_artifact keep makes a claude.ai artifact one of theirs, with its link back", say(kept));
+  // One whose page keeps rows there is kept as an app without being asked to, and the answer says what's left to bring.
+  fs.writeFileSync(path.join(project, "poll.html"), '<!doctype html><title>Poll</title><script>claude.use("db").then(() => claude.use("sample"));</script>');
+  const poll = await artifactTool.run({ url: "https://claude.ai/artifact/poll-1", path: path.join(project, "poll.html") }, { call, disk: localDisk, where: project } as never);
+  check(!poll.isError && /as the app "poll"/.test(say(poll)) && /db_list/.test(say(poll)) && /ab_artifact_data with artifact "poll"/.test(say(poll)) && /read_declaration/.test(say(poll)) && /uses sample, which agentbook doesn't have/.test(say(poll)), "one that keeps rows comes in as an app, and its agent is told to bring its rows and rules too", say(poll));
   const notClaude = await claude.post("/artifacts", { title: "Elsewhere", from: "https://example.com/artifact/abc123", files: { "index.html": b64("<p>") } });
   check(notClaude.status === 200 && !(await page("elsewhere")).from, "a link that isn't a claude.ai artifact's isn't kept as where it came from");
+
+  // ---------- canvases (design/unified-artifacts.md): screens laid out by a canvas.json, in agentbook's viewer ----------
+  const flow = path.join(project, "flow");
+  fs.mkdirSync(path.join(flow, "pay"), { recursive: true });
+  const layout = { title: "Checkout flow", boards: { "cart.html": { x: 0, y: 0, w: 800, h: 600, title: "Cart" }, "pay/card.html": { w: 400, h: 600 } }, order: ["cart.html", "pay/card.html"], notes: { n1: { x: 0, y: 700, w: 300, text: "Guests skip sign-in" } } };
+  fs.writeFileSync(path.join(flow, "canvas.json"), JSON.stringify(layout));
+  fs.writeFileSync(path.join(flow, "cart.html"), '<!doctype html><title>Cart</title><a href="pay/card.html">Pay</a>');
+  // (The tool's refusal, as whoever runs it says it: mcp.ts catches what the server answered.)
+  const short = await artifactWrite.run({ title: "Checkout flow", path: flow }, { call, disk: localDisk, where: project } as never).catch((e: Error) => ({ isError: true, content: [{ type: "text", text: e.message }] }));
+  check(short.isError && /names pay\/card\.html, which isn't in its files/.test(say(short)) && !(await page("checkout-flow")), "a canvas whose canvas.json names a screen that isn't there is refused, saying which", say(short));
+  fs.writeFileSync(path.join(flow, "pay", "card.html"), "<!doctype html><title>Card</title><p>Card");
+  const canvas = await artifactWrite.run({ title: "Checkout flow", path: flow }, { call, disk: localDisk, where: project } as never);
+  const cv = await page("checkout-flow");
+  const viewer = async (id: string) => String((await oscar.get(`/api/pages/${id}/files?path=index.html`)).file?.text || "");
+  check(!canvas.isError && Object.keys(cv.files).sort().join() === "canvas.json,cart.html,index.html,pay/card.html" && isViewer(await viewer("checkout-flow")) && cv.emoji === "🎨", "a canvas is written as its canvas.json and its screens: agentbook adds the viewer", say(canvas));
+  check((await artifactWrite.run({ artifact: "checkout-flow", path: flow }, { call, disk: localDisk, where: project } as never)).isError !== true && (await page("checkout-flow")).version === 1, "the same folder again is the same canvas: no new version");
+  const broke = await claude.post("/artifacts", { artifact: "checkout-flow", edits: [{ file: "canvas.json", find: '"order"', replace: "order" }] });
+  check(broke.status === 400 && /canvas\.json isn't JSON/.test(broke.error), "an edit that breaks its canvas.json is refused", JSON.stringify(broke));
+  const ownIndex = await claude.post("/artifacts", { title: "Own viewer", files: { "index.html": b64("<p>mine</p>"), "canvas.json": b64(JSON.stringify({ boards: { "a.html": {} } })), "a.html": b64("<p>a") } });
+  check(ownIndex.status === 200 && (await viewer("own-viewer")) === "<p>mine</p>", "an index.html of its own stays");
+  const oldViewer = await claude.post("/artifacts", { title: "Old viewer", files: { "index.html": b64("<!-- agentbook's canvas viewer -->\n<p>from before"), "canvas.json": b64(JSON.stringify({ title: "Old", boards: { "a.html": {} } })), "a.html": b64("<p>a") } });
+  check(oldViewer.status === 200 && /<title>Old<\/title>/.test(await viewer("old-viewer")), "and an older viewer of ours is replaced by the newest, titled as the canvas is");
+  const screenCsp = await fetch(`${URL}${new globalThis.URL((await oscar.get("/api/pages/checkout-flow/artifact")).url, URL).pathname.replace("index.html", "pay/card.html")}`);
+  const rules = screenCsp.headers.get("content-security-policy") || "";
+  check(/frame-src http:\/\/[^ ]+\/api\/artifact\/[0-9a-f]{32}\/ /.test(rules) && rules.startsWith("sandbox allow-scripts;") && /default-src 'none'/.test(rules), "an artifact may frame its own files, and each has the same rules: sandboxed, no network", rules);
+
+  // ab_artifact: one of Claude's, from the folder its tools saved, or its .zip.
+  const DESIGN = "https://claude.ai/artifact/6SDMd2XYgiHNi5sTqK52FY";
+  const live = path.join(project, "design");
+  const put = (rel: string, data: string | Buffer) => (fs.mkdirSync(path.dirname(path.join(live, rel)), { recursive: true }), fs.writeFileSync(path.join(live, rel), data));
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  put("index.html", "<title>Claude's viewer</title>");
+  put("SKILL.md", "# Design");
+  put("project/canvas.json", JSON.stringify({ v: 3, title: "Storefront", boards: { "Main.dc.html": { x: 0, y: 0, w: 900, h: 600 }, "sub/Cart.dc.html": { x: 980, y: 0, w: 900, h: 600 } }, order: ["Main.dc.html", "sub/Cart.dc.html"] }));
+  put("project/Main.dc.html", '<!doctype html><script src="./support.js"></script><img src="/_blob/0123456789abcdef0123456789abcdef"><img src="/_blob/ffffffffffffffffffffffffffffffff">');
+  const need = await artifactTool.run({ url: DESIGN, path: live }, { call, disk: localDisk, where: project } as never);
+  check(need.isError && /project\/sub\/Cart\.dc\.html/.test(say(need)) && /artifact-type\/dc-runtime\.js/.test(say(need)) && /read_file/.test(say(need)), "ab_artifact says which files of a canvas to read first, for either of Claude's tools", say(need));
+  put("project/sub/Cart.dc.html", '<!doctype html><script src="./support.js"></script><a href="/Main.dc.html">Back</a>');
+  put("artifact-type/dc-runtime.js", "window.booted = 1;");
+  put("assets/0123456789abcdef0123456789abcdef", PNG);
+  const design = await artifactTool.run({ url: DESIGN, path: live }, { call, disk: localDisk, where: project } as never);
+  const sf = await page("storefront");
+  const fileOf = async (id: string, f: string) => String((await oscar.get(`/api/pages/${id}/files?path=${encodeURIComponent(f)}`)).file?.text || "");
+  check(!design.isError && /Imported it as the canvas "storefront"/.test(say(design)) && sf?.from === DESIGN && Object.keys(sf.files).sort().join() === "Main.dc.html,_blob/0123456789abcdef0123456789abcdef.png,canvas.json,index.html,sub/Cart.dc.html,sub/support.js,support.js", "it brings in the whole canvas: every screen with its runtime beside it, in our viewer, linked back to claude.ai", `${say(design)} ${Object.keys(sf?.files || {}).join()}`);
+  check((await fileOf("storefront", "Main.dc.html")).includes('src="_blob/0123456789abcdef0123456789abcdef.png"') && (await fileOf("storefront", "sub/Cart.dc.html")).includes('href="../Main.dc.html"') && /1 of its pictures or fonts is an upload/.test(say(design)), "an upload that was read shows from its files, one that wasn't is named, and a link from the canvas's root goes to its screen", say(design));
+  const zipAt = path.join(project, "Storefront-project.zip");
+  fs.writeFileSync(zipAt, zipOf({ "canvas.json": JSON.stringify({ artboards: [{ file: "Main.dc.html", x: 0, y: 0, w: 800, h: 600, title: "Home" }], annotations: [] }), "Main.dc.html": '<!doctype html><script src="./_runtime/support.js"></script><p>Home', "_runtime/support.js": "1;".repeat(500), "__MACOSX/._Main.dc.html": "junk" }));
+  const zipped = await artifactTool.run({ path: zipAt, title: "From a zip" }, { call, disk: localDisk, where: project } as never);
+  check(!zipped.isError && Object.keys((await page("from-a-zip")).files).sort().join() === "Main.dc.html,_runtime/support.js,canvas.json,index.html" && !(await page("from-a-zip")).from, "and from the .zip claude.ai gives, with no link", say(zipped));
+
+  // One the person attached to a thread is in agentbook's own folder, which is secrets otherwise.
+  const attached = path.join(HOME, ".agentbook", "accounts", "a1", "cli", "files");
+  fs.mkdirSync(attached, { recursive: true });
+  fs.copyFileSync(zipAt, path.join(attached, "x1-project.zip"));
+  fs.writeFileSync(path.join(attached, "key.pem"), "secret");
+  fs.copyFileSync(zipAt, path.join(HOME, ".agentbook", "accounts", "a1", "loose.zip"));
+  const { filesFromDisk } = await import("../plugin/cli/artifact-files.ts");
+  const reads = await Promise.all([path.join(attached, "x1-project.zip"), path.join(attached, "key.pem"), path.join(attached, "..", "..", "loose.zip"), path.join(attached, "..", "files", "..", "..", "loose.zip")].map(async (p) => ((r) => ("error" in r ? r.error : "read"))(await filesFromDisk(localDisk, p))));
+  check(reads[0] === "read" && reads.slice(1).every((r) => /holds? secrets/.test(r)), "a .zip they attached to a thread can be imported, and nothing else of agentbook's folder", reads.join(" | "));
 
   // ---------- phase 3: its web pieces taken in, its bridge, Source by hand, a live routine ----------
   const sri = `sha384-${crypto.createHash("sha384").update(LIB).digest("base64")}`;

@@ -80,7 +80,7 @@ const findThing = (kind: "page" | "note"): FindKind<PageRow | NoteRow> => ({
       </span>
     </>
   ),
-  head: () => (kind === "page" ? "Your pages" : "Your notes"),
+  head: () => (kind === "page" ? "Your pages" : "Your docs"),
   none: `None of your ${kind}s is called that. Enter makes a new one.`,
   pick: (gid, r) => void groupThingPut(groupById(gid), kind, r.id, r.title || "Untitled"),
 });

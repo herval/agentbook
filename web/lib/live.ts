@@ -113,7 +113,7 @@ function openEventStream() {
     if (who && !who.user) signedOut();
     else if (who?.user) setApp({ auth: who, me: who.user });
   };
-  for (const name of ["hello", "side", "feed", "put", "del", "messages", "live", "runs", "steps", "changes", "panel"]) es.addEventListener(name, (e) => heard(name, JSON.parse((e as MessageEvent).data)));
+  for (const name of ["hello", "side", "feed", "put", "del", "messages", "live", "runs", "steps", "changes", "panel", "app"]) es.addEventListener(name, (e) => heard(name, JSON.parse((e as MessageEvent).data)));
 }
 export function closeLive() {
   stream?.close();
@@ -132,6 +132,6 @@ function heard(name: string, d: unknown) {
     for (const fn of hellos) fn();
   } else if (name === "side") heardSide(d as SideDelta);
   else if (name === "feed") heardFeed(d as FeedDelta);
-  else if (name === "panel") for (const fn of listeners.get("panel") || []) fn(d);
+  else if (name === "panel" || name === "app") for (const fn of listeners.get(name) || []) fn(d);
   else heardLive(name, d as LiveDelta);
 }

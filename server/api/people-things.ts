@@ -28,7 +28,7 @@ import { bellSources } from "../core/bell.ts";
 import { clean, fileOfPage, keyOf, recordsFor, type Rec } from "../publish.ts";
 import { PIECE_BYTES } from "../../plugin/shared/door/wire.ts";
 import { askFor, sweep, takePiece, theirFiles, waitFor } from "../their-files.ts";
-import { WIDGET_HEADERS, codeFrom, widgetDocument } from "../page-frame.ts";
+import { WIDGET_HEADERS, codeFrom, widgetDocument } from "../live-block.ts";
 import { theirArtifactLink } from "./artifacts.ts";
 import { PREVIEW_URL } from "../config.ts";
 import { PREVIEW_HOST } from "../core/http.ts";

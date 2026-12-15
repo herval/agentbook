@@ -11,6 +11,7 @@ export type { Added, FPostRow, AgentFollowState, AgentModels, AgentRoutines, Age
 export type { FileView as FileRecord } from "../../plugin/shared/api.ts";
 export type { Question, Task, Page, Widget, Routine, Group, Note, Workspace, Visibility, Launch } from "../../plugin/shared/types.ts";
 import type { ApiInfo } from "../../plugin/shared/apis.ts";
+import type { Role } from "../../plugin/shared/roles.ts";
 
 // What a request still on its way, or one that failed, leaves where its answer goes.
 export interface Asking {
@@ -101,6 +102,8 @@ export interface TheirSpace {
   state: "asked" | "in";
   at: string;
   threads: string[];
+  // What you may do in a page or a note of theirs, as they say.
+  role?: Role;
 }
 // Your door (server/door.ts): up on this machine (`invite`: your invite link), elsewhere (another of yours runs it),
 // starting, or off.
@@ -151,7 +154,10 @@ export interface Route {
   code?: string;
   cloud?: string;
   old?: boolean;
-  form?: { thread: string; page: string };
+  form?: { thread: string; page: string; note: string };
+  // Artifacts' type and what it's narrowed to (lib/artifacts.ts).
+  type?: string;
+  show?: string;
   scope?: Scope;
   status?: string | null;
   sort?: string | null;
@@ -810,13 +816,18 @@ export interface BranchList {
   branches?: { name: string; at?: string }[];
 }
 // A page on its own page (/api/pages/:id): its record, its versions, and the threads on it.
-export type PageView = Page & {
+export type PageView = Omit<Page, "comments"> & {
   mine?: boolean;
   can_edit?: boolean;
+  can_comment?: boolean;
+  role?: Role | null;
   history?: PageVersionRow[];
   // The threads that worked on it: how many versions each made, its first and last.
   posts?: { post: string; agent: string; versions: number; first?: number; last?: number; at: string }[];
   threads?: Thread[];
+  // What's said on it, for whoever may say something there, and a canvas's screens, which a comment can be on.
+  comments?: NoteCommentView[];
+  screens?: { file: string; title: string }[];
 };
 // One of its versions, as History lists it.
 export type PageVersionRow = Omit<PageVersion, "id" | "page" | "snapshot">;

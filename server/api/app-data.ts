@@ -1,0 +1,493 @@
+// What an app's page asks agentbook for (design/unified-artifacts.md, "App"): its page calls `await claude.use(name)`
+// in its frame (server/page-frame.ts), agentbook's page passes that on (web/components/pages/app-use.ts), and here it's
+// answered, as whoever is looking:
+//
+// - db: the rows the app keeps (server/storage/app-rows.ts), by the rules it sets (plugin/shared/app-rows.ts). Whoever
+//   has it open hears of a change at once, on their page's stream (`app` event: which collections changed).
+// - user: who's looking, and the people its rows name: an id of their own for each person, the same in every app.
+// - artifact: its page saves itself as a new version, for the people who change it.
+// - assets: files its page is given, kept as blobs, for the people who change it.
+// - downloads: agentbook's page saves the file itself; nothing of it comes here.
+//
+// Agents read and write the same rows with ab_artifact_data, as their person: what the rules let them, they do.
+// The rows stay when the app gets a new version, and when an older one is restored. They're kept where the app's files
+// are: another agentbook of yours that shows the app has neither.
+
+import crypto from "node:crypto";
+import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, artifactBytes, artifactPath, fileType, mb } from "../../plugin/shared/artifacts.ts";
+import { APP_JSON, ROWS_BYTES, ROWS_MAX, RowsError, appSays, idOf, isRowPath, levelsAt, mayRead, mayWrite, merged, parentOf, pathProblem, queryFrom, rowText, runQuery } from "../../plugin/shared/app-rows.ts";
+import type { AppSays, RowsWho } from "../../plugin/shared/app-rows.ts";
+import { DASH_JSON, dashSays, datasetAsk, rowsFrom } from "../../plugin/shared/dash-page.ts";
+import type { DashSays } from "../../plugin/shared/dash-page.ts";
+import type { Page } from "../../plugin/shared/types.ts";
+import type { User } from "../accounts.ts";
+import type { Device } from "../relay.ts";
+import { pictureBytes } from "../avatars.ts";
+import { accounts, blobs, commit, state, storage } from "../core/state.ts";
+import { contactsOf } from "../core/follows.ts";
+import { fail, ok, readBody, route, str } from "../core/http.ts";
+import type { Viewer } from "../core/http.ts";
+import { viewerName } from "../core/refs.ts";
+import { dashboards, live } from "../core/services.ts";
+import type { Asker, Reply } from "../core/types.ts";
+import { AppTables } from "../storage/app-rows.ts";
+import { filesAt, isArtifact, saveFiles } from "./artifacts.ts";
+import { typeOf } from "./page-comments.ts";
+import { pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees } from "./pages.ts";
+
+const tables = storage.use(AppTables);
+const ASSET_BYTES = 32 * 1024 * 1024;
+const ASSETS_BYTES = 256 * 1024 * 1024; // all of an app's
+const ASSETS_MAX = 1000;
+const ASSET_TYPES = /^(image\/(png|jpeg|gif|webp|svg\+xml)|video\/(mp4|webm)|application\/(pdf|json)|font\/(woff2|woff|ttf|otf)|text\/(csv|markdown|plain|css|javascript))$/;
+const bad = (message: string) => new RowsError("invalid_argument", message);
+
+/* ---------- who ---------- */
+
+// A person as an app knows them: an id that's the same for them in every app here, and says nothing of who they are.
+export const appUserId = (uid: string) => `u_${crypto.createHash("sha256").update(`agentbook app user ${uid}`).digest("base64url").replace(/[-_]/g, "x").slice(0, 22)}`;
+const levelOf = (p: Page, u: Pick<User, "id" | "username">): RowsWho["level"] => (pageOwner(p) === u.id ? "owner" : pageKeptBy(p, u) ? "admin" : "view");
+const whoOf = (p: Page, u: Pick<User, "id" | "username">): RowsWho => ({ level: levelOf(p, u), self: appUserId(u.id) });
+
+const COLORS = ["#2a78d6", "#c2410c", "#15803d", "#a16207", "#be185d", "#0f766e", "#4a3aa7", "#b91c1c"];
+const colorOf = (id: string) => COLORS[crypto.createHash("sha256").update(id).digest()[0] % COLORS.length];
+const drawn = (color: string, letter: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="20" fill="${color}"/><text x="20" y="26" font-family="system-ui,sans-serif" font-size="17" font-weight="600" fill="#fff" text-anchor="middle">${letter}</text></svg>`)}`;
+const AVATAR_MAX = 256 * 1024;
+interface Profile {
+  id: string;
+  name: string;
+  avatarUrl: string;
+  color: string;
+  email: null;
+  isMe: boolean;
+  guest: boolean;
+  roles: null;
+}
+const nobody = (id: string): Profile => ({ id, name: "", avatarUrl: drawn("#8a93a0", ""), color: colorOf(id), email: null, isMe: false, guest: false, roles: null });
+function profileOf(u: User, me: string): Profile {
+  const id = appUserId(u.id);
+  const pic = pictureBytes(u.avatar);
+  const name = u.display_name || u.username;
+  const letter = (name.match(/[\p{L}\p{N}]/u)?.[0] || "").toUpperCase();
+  const type = u.avatar?.type || "";
+  return { ...nobody(id), name, avatarUrl: pic && pic.length <= AVATAR_MAX && /^image\/(png|jpeg|webp|gif)$/.test(type) ? `data:${type};base64,${pic.toString("base64")}` : drawn(colorOf(id), letter), isMe: u.id === me };
+}
+// The people an app may name to someone: them, who keeps it, and their own contacts.
+function peopleFor(p: Page, uid: string): User[] {
+  const ids = new Set([uid, pageOwner(p), ...(p.contributors || []).map((c) => accounts.byUsername(c.user)?.id), ...contactsOf(uid)].filter(Boolean) as string[]);
+  return [...ids].map((id) => accounts.byId(id)).filter((u): u is User => !!u && !u.deleted && !u.disabled);
+}
+
+/* ---------- what its agentbook.json says ---------- */
+
+const said = new Map<string, AppSays>();
+function saysOf(p: Page): AppSays {
+  const f = p.files?.[APP_JSON];
+  if (!f) return { rules: [], publish: true };
+  let s = said.get(f.sha);
+  if (!s) {
+    // One that's wrong can't be saved, so this is one whose bytes aren't here: nobody but its owner writes till they are.
+    const r = appSays(blobs.read(f.sha)?.toString("utf8") ?? "");
+    s = "error" in r ? { rules: [{ path: "", read: "owner", write: "owner" }], publish: false } : r;
+    if (said.size > 500) said.clear();
+    if (!("error" in r)) said.set(f.sha, s);
+  }
+  return s;
+}
+const here = (p: Page) => !!p.files?.[ARTIFACT_INDEX] && blobs.has(p.files[ARTIFACT_INDEX].sha);
+
+/* ---------- its rows ---------- */
+
+// An app's rows, by the rules, for one person. `key` is whose rows: the app's, or a look's own copy of them.
+interface Rows {
+  key: string;
+  page: Page;
+  who: RowsWho;
+  by: string;
+}
+const rowsOf = (p: Page, u: Pick<User, "id" | "username">, by: object, key = p.id): Rows => ({ key, page: p, who: whoOf(p, u), by: JSON.stringify(by) });
+type Data = Record<string, unknown>;
+type Row = { id: string; rev: number; data: Data };
+const need = (path: unknown, rows: boolean): string => {
+  const wrong = pathProblem(path, rows);
+  if (wrong) throw bad(wrong);
+  return path as string;
+};
+function getRow(R: Rows, path: string): Row | null {
+  if (!mayRead(saysOf(R.page).rules, path, R.who)) return null;
+  const r = tables.row(R.key, path);
+  return r && { id: idOf(path), rev: r.rev, data: JSON.parse(r.body) as Data };
+}
+function getRows(R: Rows, path: string, query: unknown): Row[] {
+  const q = queryFrom(query);
+  const { rules } = saysOf(R.page);
+  const all = tables.rows(R.key, path).filter((r) => mayRead(rules, r.path, R.who));
+  return runQuery(all.map((r) => ({ id: idOf(r.path), rev: r.rev, data: JSON.parse(r.body) as Data })), q);
+}
+type Write = { path: string; data?: unknown; how: "set" | "update" | "delete" };
+// Its writes, all of them or none. A row someone may not write is refused as claude.ai refuses it.
+function writeRows(R: Rows, writes: Write[]): void {
+  const { rules } = saysOf(R.page);
+  const now = new Date().toISOString();
+  const touched = tables.together(() => {
+    const paths: string[] = [];
+    let { rows, bytes } = tables.size(R.key);
+    for (const w of writes) {
+      const path = need(w.path, true);
+      if (!mayWrite(rules, path, R.who)) throw bad(`You can't write "${path}" in this app.`);
+      const was = tables.row(R.key, path);
+      if (w.how === "delete") {
+        if (was && tables.remove(R.key, path)) {
+          rows--;
+          bytes -= Buffer.byteLength(was.body);
+          paths.push(path);
+        }
+        continue;
+      }
+      if (w.how === "update" && !was) throw bad(`There's no "${path}" to update.`);
+      // Merged before it's checked, so what comes out fits too.
+      const body = rowText(w.how === "update" ? merged(JSON.parse(was!.body) as Data, JSON.parse(rowText(w.data)) as Data) : w.data);
+      if (was?.body === body) continue;
+      if (!was && ++rows > ROWS_MAX) throw new RowsError("quota_exceeded", `This app has its ${ROWS_MAX} rows: delete some, or keep several things in one.`);
+      bytes += Buffer.byteLength(body) - (was ? Buffer.byteLength(was.body) : 0);
+      if (bytes > ROWS_BYTES && Buffer.byteLength(body) > (was ? Buffer.byteLength(was.body) : 0)) throw new RowsError("quota_exceeded", `This app's rows are at their ${mb(ROWS_BYTES)}: delete some, or make them smaller.`);
+      tables.put(R.key, path, body, now, R.by);
+      paths.push(path);
+    }
+    return paths;
+  });
+  if (touched.length) changed(R.key, touched);
+}
+
+// A row held for a moment, by one of those who ask (acquire): one editor at a time, a seat claimed once. Kept in memory:
+// each ends on its own within ten minutes.
+const leases = new Map<string, { holder: string; until: number }>();
+function acquire(R: Rows, b: Data): unknown {
+  const path = need(b.path, true);
+  const holder = typeof b.holder === "string" ? b.holder.slice(0, 200) : "";
+  if (!holder) throw bad("acquire takes { holder }: who's asking.");
+  if (!mayWrite(saysOf(R.page).rules, path, R.who)) throw bad(`You can't write "${path}" in this app.`);
+  const now = Date.now();
+  for (const [k, l] of leases) if (l.until <= now) leases.delete(k);
+  const key = `${R.key}\0${path}`;
+  const held = leases.get(key);
+  const iso = (ms: number) => new Date(ms).toISOString();
+  if (held && held.holder !== holder) return { acquired: false, expiresAt: iso(held.until) };
+  if (!held && leases.size >= 5000) throw new RowsError("resource_exhausted", "Too many rows are held at once.");
+  const ms = Math.min(600e3, Math.max(1000, Number(b.ttlMs) || 30e3));
+  if (b.data != null) writeRows(R, [{ path, data: b.data, how: tables.row(R.key, path) ? "update" : "set" }]);
+  leases.set(key, { holder, until: now + ms });
+  return { acquired: true, holder, version: tables.row(R.key, path)?.rev ?? 0, expiresAt: iso(now + ms) };
+}
+
+/* ---------- who has it open ---------- */
+
+// The pages with an app open that read its rows: each is told, on its stream, which collections changed, of those with
+// a row in them it may read. What changed it asks for again.
+const watching = new Map<string, Map<string, Viewer>>();
+function changed(key: string, paths: string[]): void {
+  const on = watching.get(key);
+  const p = state.pages[key];
+  if (!on || !p) return;
+  const { rules } = saysOf(p);
+  for (const [liveId, viewer] of on) {
+    const who = viewer.user && pageSees(viewer, p) ? whoOf(p, viewer.user) : null;
+    const at = who ? [...new Set(paths.filter((x) => mayRead(rules, x, who)).map(parentOf))] : [];
+    if (!who || (at.length && !live.tell(viewer as Parameters<typeof live.tell>[0], liveId, "app", { page: key, at }))) on.delete(liveId);
+  }
+  if (!on.size) watching.delete(key);
+}
+
+/* ---------- what its page asks ---------- */
+
+// Calls one person's pages make of one app: past this, a page that's looping waits.
+const CALLS = 400;
+const CALLS_MS = 10e3;
+const calls = new Map<string, { n: number; until: number }>();
+function paced(key: string): void {
+  const now = Date.now();
+  if (calls.size > 2000) for (const [k, c] of calls) if (c.until < now) calls.delete(k);
+  const c = calls.get(key);
+  if (!c || c.until < now) return void calls.set(key, { n: 1, until: now + CALLS_MS });
+  if (++c.n > CALLS) throw new RowsError("resource_exhausted", "That's too many calls at once: ask for less, or less often.");
+}
+const obj = (v: unknown): Data => (v && typeof v === "object" && !Array.isArray(v) ? (v as Data) : {});
+
+// What a page may have, and what it starts with: null for what agentbook hasn't (the page is told to expect that).
+function use(p: Page, u: User, name: string, look = false): unknown {
+  const who = whoOf(p, u);
+  const edits = who.level !== "view";
+  if (name === "db" || name === "artifact" || name === "downloads") return look && name === "downloads" ? null : {};
+  if (name === "assets") return edits && !look ? {} : null;
+  if (name !== "user") return null;
+  const writes = levelsAt(saysOf(p).rules, "", who.self)!.write;
+  const shared = writes !== "self" && mayWrite(saysOf(p).rules, "", who);
+  return { me: { ...profileOf(u, u.id), isOwner: who.level === "owner", canEdit: edits }, can: { "data.write": shared, "files.write": edits, "assets.write": edits, "people.add": false }, nobody: nobody("") };
+}
+function rowsCall(R: Rows, op: string, a: Data): unknown {
+  if (op === "db.get") return getRow(R, need(a.path, true));
+  if (op === "db.query") return { rows: getRows(R, need(a.path, false), a) };
+  if (op === "db.set" || op === "db.update" || op === "db.delete") return void writeRows(R, [{ path: String(a.path ?? ""), data: a.data, how: op.slice(3) as Write["how"] }]);
+  if (op === "db.acquire") return acquire(R, a);
+  throw new RowsError("capability_removed", `agentbook has no "${op}".`);
+}
+function peopleCall(p: Page, u: User, op: string, a: Data): unknown {
+  if (op === "user.profiles") {
+    const ids = Array.isArray(a.ids) ? a.ids.slice(0, 500).map((x) => str(x, 200)) : [];
+    const known = new Map(peopleFor(p, u.id).map((x) => [appUserId(x.id), x]));
+    return Object.fromEntries(ids.map((id) => [id, known.has(id) ? profileOf(known.get(id)!, u.id) : nobody(id)]));
+  }
+  const q = str(a.q, 100).trim().toLowerCase().replace(/^@/, "");
+  return peopleFor(p, u.id).filter((x) => !q || x.username.toLowerCase().includes(q) || (x.display_name || "").toLowerCase().includes(q)).slice(0, 8).map((x) => profileOf(x, u.id));
+}
+// Other things of agentbook's a page names, by a link or an id: their titles now, for whoever's looking.
+function titlesCall(viewer: Viewer, a: Data): unknown {
+  const refs = Array.isArray(a.refs) ? a.refs.slice(0, 200).map((x) => str(x, 400)) : [];
+  return Object.fromEntries(
+    refs.map((ref) => {
+      const id = ref.match(/#\/pages\/([^/?#]+)/)?.[1];
+      const q = state.pages[id ? decodeURIComponent(id) : ref] || Object.values(state.pages).find((x) => x.from && x.from === ref.split(/[?#]/)[0]);
+      return [ref, q && pageSees(viewer, q) ? { id: q.id, title: q.title, type: typeOf(q) } : { id: "", title: "", type: null }];
+    }),
+  );
+}
+
+// Its page saves itself: the whole of it (`html`), or some of its files ({ path: { b64 } | null, ifMatch? }). `base` is
+// the version it was running: a change made since is a conflict, unless every file says which copy of it it replaces.
+const SAVES = 30;
+const SAVES_MS = 5 * 60e3;
+const saves = new Map<string, number[]>();
+async function publish(p: Page, u: User, a: Data): Promise<unknown> {
+  const refuse = (code: string, message: string, extra: Data = {}) => Object.assign(new RowsError(code, message), { extra });
+  if (levelOf(p, u) === "view") throw refuse("not_writer", "Only the people who keep this app change it.");
+  if (!saysOf(p).publish) throw refuse("not_granted", "This app doesn't save itself.");
+  if (p.archived) throw refuse("not_granted", "It's archived.");
+  const now = Date.now();
+  const lately = (saves.get(p.id) || []).filter((t) => t > now - SAVES_MS);
+  if (lately.length >= SAVES) throw refuse("rate_limited", `It saved itself ${SAVES} times in five minutes. Save less often, several changes at once.`);
+  const files = { ...(p.files || {}) };
+  const whole = typeof a.html === "string";
+  const given = whole ? { [ARTIFACT_INDEX]: { b64: Buffer.from(a.html as string, "utf8").toString("base64") } } : obj(a.files);
+  const named = Object.entries(given) as [string, Data | null][];
+  if (!named.length) throw refuse("invalid_content", "There's nothing to save.");
+  if (whole && !/^\s*<!doctype html/i.test(a.html as string)) throw refuse("invalid_content", "A page starts with <!doctype html>.");
+  const live = String(p.version);
+  const careful = !whole && named.every(([, f]) => f && Object.hasOwn(f, "ifMatch"));
+  if (!careful && Number(a.base) !== p.version) throw refuse("conflict", `It's at v${p.version} now.`, { live });
+  if (careful) {
+    const paths = named.filter(([path, f]) => (files[path]?.sha ?? null) !== (f!.ifMatch ?? null)).map(([path, f]) => ({ path, expected: f!.ifMatch ?? null, actual: files[path]?.sha ?? null }));
+    if (paths.length) throw refuse("conflict", `${paths.map((x) => x.path).join(", ")} changed since.`, { live, paths });
+  }
+  const shas: Record<string, string> = {};
+  for (const [name, f] of named) {
+    const path = artifactPath(name);
+    if (!path) throw refuse("invalid_content", `"${str(name, 200)}" can't be a file's path.`);
+    if (!f || f.delete) {
+      if (path === ARTIFACT_INDEX) throw refuse("invalid_content", `An app needs its ${ARTIFACT_INDEX}.`);
+      delete files[path];
+      continue;
+    }
+    if (typeof f.b64 !== "string") throw refuse("invalid_content", `${path}: its content is text or a Blob.`);
+    const buf = Buffer.from(f.b64, "base64");
+    files[path] = { sha: blobs.put(buf, u.id), size: buf.length, type: fileType(path) };
+    shas[path] = files[path].sha;
+  }
+  if (Object.keys(files).length > ARTIFACT_FILES) throw refuse("invalid_content", `An app holds up to ${ARTIFACT_FILES} files.`, { limit: { kind: "files", max: ARTIFACT_FILES } });
+  if (artifactBytes(files) > ARTIFACT_BYTES) throw refuse("too_large", `That leaves it ${mb(artifactBytes(files))}, over the ${mb(ARTIFACT_BYTES)} an app may hold.`);
+  const at = p.version;
+  const r = await saveFiles(p, files, u, { summary: "Saved from its own page" });
+  if ("error" in r) throw refuse(r.status === 409 ? "conflict" : "invalid_content", r.error, r.status === 409 ? { live: String(state.pages[p.id]?.version) } : {});
+  saves.set(p.id, [...lately, now]);
+  // Whether this view has what's now saved: not when others saved between.
+  return { version: String(r.version), ...(careful ? { shas } : {}), alone: Number(a.base) === at };
+}
+
+async function assetsCall(p: Page, u: User, op: string, a: Data): Promise<unknown> {
+  if (levelOf(p, u) === "view") throw new RowsError("not_granted", "Only the people who keep this app add files to it.");
+  const said = (x: { id: string; type: string; size: number; at: string }) => ({ id: x.id, contentType: x.type, sizeBytes: x.size, createdAt: x.at });
+  const all = tables.assets(p.id);
+  const used = all.reduce((n, x) => n + x.size, 0);
+  if (op === "assets.list") return { assets: all.map(said), usage: { files: all.length, bytes: used, maxFiles: ASSETS_MAX, maxBytes: ASSETS_BYTES } };
+  if (op === "assets.delete") return { deleted: tables.removeAsset(p.id, str(a.id, 200).split("/").pop() || "") };
+  const type = str(a.type, 100);
+  if (!ASSET_TYPES.test(type)) throw new RowsError("unsupported_type", `${type || "A file with no type"} can't be kept here: pictures, videos, PDFs, fonts, and CSV, Markdown, JSON or plain text can.`);
+  if (typeof a.b64 !== "string" || !a.b64) throw new RowsError("invalid_request", "upload takes a Blob or a File with something in it.");
+  const buf = Buffer.from(a.b64, "base64");
+  if (buf.length > ASSET_BYTES) throw new RowsError("too_large", `A file is ${mb(ASSET_BYTES)} at most.`);
+  if (all.length >= ASSETS_MAX || used + buf.length > ASSETS_BYTES) throw new RowsError("quota_or_state", `This app's files are at their limit (${ASSETS_MAX}, ${mb(ASSETS_BYTES)}).`);
+  const x = { id: crypto.randomBytes(16).toString("hex"), sha: blobs.put(buf, u.id), type, size: buf.length, at: new Date().toISOString(), by: JSON.stringify({ user: u.username }) };
+  const owner = pageOwner(p);
+  if (owner) blobs.claim(x.sha, owner);
+  tables.addAsset(p.id, x);
+  return said(x);
+}
+// A file its page was given, as its frame asks for it (/api/artifact/:token/_blob/:id).
+export function assetOf(page: string, id: string): { type: string; bytes: Buffer } | null {
+  const a = tables.asset(page, id);
+  const bytes = a && blobs.read(a.sha);
+  if (!a || !bytes) return null;
+  return { type: /^text\//.test(a.type) ? `${a.type}; charset=utf-8` : a.type, bytes };
+}
+
+/* ---------- a dashboard's queries ---------- */
+
+// A dataset of a dashboard with a layout of its own, as its page asks for it ({ id, params }): only one its dashboard.json
+// names, with filters its rules allow, asked through its owner's connectors as a panel's query is. An older version asks
+// what it asked then (`v`). What's wrong comes back as { error }, which the page shows where the numbers would be.
+const dashes = new Map<string, DashSays>();
+async function datasetCall(p: Page, a: Data, v: number | null = null): Promise<unknown> {
+  const f = (v ? filesAt(p, v) : p.files)?.[DASH_JSON];
+  if (!f) throw bad("It isn't a dashboard.");
+  let says = dashes.get(f.sha);
+  if (!says) {
+    const r = dashSays(blobs.read(f.sha)?.toString("utf8") ?? "");
+    if ("error" in r) return { error: r.error };
+    says = r;
+    if (dashes.size > 500) dashes.clear();
+    dashes.set(f.sha, says);
+  }
+  const id = str(a.id, 64);
+  try {
+    const { query, vars, view } = datasetAsk(says, id, obj(a.params));
+    const uid = pageOwner(p);
+    const r = uid ? await dashboards.dataset(uid, query, view, vars) : { connect: query.source };
+    if ("connect" in r) return { connect: r.connect };
+    const { frames, ...rest } = r;
+    const t = rowsFrom(frames);
+    const cut = t.rows.length > DATASET_ROWS;
+    return { ...rest, columns: t.columns, rows: cut ? t.rows.slice(0, DATASET_ROWS) : t.rows, units: t.units, truncated: cut };
+  } catch (e) {
+    return { error: (e as Error).message || "It couldn't ask." };
+  }
+}
+const DATASET_ROWS = 20_000;
+
+const saidError = (e: unknown): { error: Data } => {
+  const x = e as RowsError & { extra?: Data };
+  if (!(e instanceof RowsError)) throw e;
+  return { error: { code: x.code, message: x.message, ...(x.extra || {}) } };
+};
+// A call from its page: { op, args } -> { value } or { error: { code, message } }, which its page gets as it is.
+route("POST", "/api/pages/:id/use", async (req, res, { params }) => {
+  const p = pageOr404(req, res, params.id);
+  if (!p) return;
+  if (!isArtifact(p)) return fail(res, 404, "It isn't an app.");
+  if (!here(p)) return ok(res, { value: null });
+  const b = await readBody<{ op?: unknown; args?: unknown; live?: unknown; v?: unknown }>(req);
+  const op = str(b.op, 40);
+  const a = obj(b.args);
+  const u = req.user as User;
+  try {
+    paced(`${u.id} ${p.id}`);
+    if (op === "use") return ok(res, { value: use(p, u, str(a.name, 40)) });
+    if (op === "db.watch") {
+      const id = str(b.live, 64);
+      if (!id || !live.pageOf(req, id)) return ok(res, { value: false });
+      if (!watching.has(p.id)) watching.set(p.id, new Map());
+      watching.get(p.id)!.set(id, req);
+      return ok(res, { value: true });
+    }
+    if (op === "dash.query") return ok(res, { value: await datasetCall(p, a, Number(b.v) || null) });
+    const value = op.startsWith("db.") ? rowsCall(rowsOf(p, u, { user: viewerName(req) }), op, a) : op === "user.profiles" || op === "user.search" ? peopleCall(p, u, op, a) : op === "artifact.metadata" ? titlesCall(req, a) : op === "artifact.publish" ? await publish(p, u, a) : op === "assets.upload" || op === "assets.list" || op === "assets.delete" ? await assetsCall(p, u, op, a) : rowsCall(rowsOf(p, u, {}), op, a);
+    ok(res, { value: value ?? null });
+  } catch (e) {
+    ok(res, saidError(e));
+  }
+});
+
+/* ---------- a look at it (ab_artifact_check) ---------- */
+
+// An agent's look at an app tries it with a copy of its rows, which goes with the look's link: what its page writes then
+// changes nothing. It's asked through the link itself, as no page of agentbook's is around the frame to answer.
+const LOOK = "look:";
+tables.forgetAll(LOOK);
+export function lookStarts(page: string, token: string): void {
+  if (tables.size(page).bytes <= 8 * 1024 * 1024) tables.copy(page, `${LOOK}${token}`);
+}
+export const lookEnds = (token: string): void => tables.forget(`${LOOK}${token}`);
+export async function lookCall(p: Page, u: User, token: string, q: string, v: number): Promise<unknown> {
+  let b: Data = {};
+  try {
+    b = obj(JSON.parse(q));
+  } catch {}
+  const op = str(b.op, 40);
+  const a = obj(b.args);
+  try {
+    if (op === "use") return { value: use(p, u, str(a.name, 40), true) };
+    if (op === "db.watch") return { value: true };
+    if (op.startsWith("db.")) return { value: rowsCall(rowsOf(p, u, {}, `${LOOK}${token}`), op, a) ?? null };
+    if (op.startsWith("user.")) return { value: peopleCall(p, u, op, a) };
+    if (op === "artifact.metadata") return { value: titlesCall({ user: u }, a) };
+    if (op === "dash.query") return { value: await datasetCall(p, a, v) };
+    throw new RowsError("not_granted", "This is only a look at it: nothing is saved.");
+  } catch (e) {
+    return saidError(e);
+  }
+}
+
+/* ---------- agents (ab_artifact_data) ---------- */
+
+// Whether an app keeps anything, as ab_page_read says it.
+export function rowsSaid(p: Page, o: User): { rows: number; collections: string[] } | null {
+  const { rules } = saysOf(p);
+  const who = whoOf(p, o);
+  const paths = tables.paths(p.id).filter((r) => mayRead(rules, r.path, who));
+  return paths.length ? { rows: paths.length, collections: [...new Set(paths.map((r) => parentOf(r.path)))].slice(0, 50) } : null;
+}
+const WRITES_MAX = 2000;
+const READ_CHARS = 60_000;
+// `b`: { page, path?, where?, order?, limit?, writes? }. Nothing but the app: what it keeps and by which rules. A
+// row's path: that row. A collection's: its rows. `writes`: [{ path, data, merge? } | { path, delete: true }].
+export function artifactDataForAgent(_D: Device, o: User, me: Asker, b: Data): Reply {
+  const id = str(b.page, 60).trim();
+  const p = id ? state.pages[id] : null;
+  if (!p || !pageReachable(p, o)) return { error: `No artifact "${id}". ab_page_list lists them.`, status: 404 };
+  if (!isArtifact(p)) return { error: `"${p.title}" isn't an app: only an app keeps rows.`, status: 400 };
+  if (!here(p)) return { error: `"${p.title}" is kept on another of your person's agentbooks: its files and rows are there.`, status: 409 };
+  const R = rowsOf(p, o, { agent: me.agent, post: me.post });
+  const says = saysOf(p);
+  const base = { id: p.id, title: p.title, url: pageLink(p.id), me: R.who.self, level: R.who.level };
+  try {
+    if (b.writes != null) {
+      if (!Array.isArray(b.writes) || !b.writes.length) return { error: "writes is a list: [{ path, data }].", status: 400 };
+      if (b.writes.length > WRITES_MAX) return { error: `Up to ${WRITES_MAX} writes at once; that's ${b.writes.length}.`, status: 400 };
+      if (p.archived) return { error: `"${p.title}" is archived.`, status: 400 };
+      const writes = b.writes.map((x): Write => {
+        const w = obj(x);
+        return { path: String(w.path ?? ""), data: w.data, how: w.delete === true ? "delete" : w.merge === true ? "update" : "set" };
+      });
+      writeRows(R, writes);
+      return { ...base, wrote: writes.filter((w) => w.how !== "delete").length, deleted: writes.filter((w) => w.how === "delete").length, rows: tables.size(p.id).rows };
+    }
+    const path = b.path ? str(b.path, 1000).trim().replace(/^\/|\/$/g, "") : "";
+    if (!path) {
+      const readable = tables.paths(p.id).filter((r) => mayRead(says.rules, r.path, R.who));
+      const by = new Map<string, number>();
+      for (const r of readable) by.set(parentOf(r.path), (by.get(parentOf(r.path)) || 0) + 1);
+      return { ...base, rules: says.rules, publish: says.publish, rows: readable.length, collections: [...by].slice(0, 200).map(([path, rows]) => ({ path, rows })) };
+    }
+    const wrong = pathProblem(path);
+    if (wrong) return { error: wrong, status: 400 };
+    if (isRowPath(path)) return { ...base, path, row: getRow(R, path)?.data ?? null };
+    const rows = getRows(R, path, { where: b.where, order: b.order, limit: b.limit ?? undefined });
+    // As many as fit in an answer, and how many there are.
+    const out: { path: string; data: Data }[] = [];
+    let n = 0;
+    for (const r of rows) {
+      n += JSON.stringify(r.data).length + path.length + r.id.length;
+      if (out.length && n > READ_CHARS) break;
+      out.push({ path: `${path}/${r.id}`, data: r.data });
+    }
+    return { ...base, path, total: rows.length, rows: out };
+  } catch (e) {
+    if (!(e instanceof RowsError)) throw e;
+    return { error: e.message, status: 400 };
+  }
+}
+// What apps that are gone kept goes too: their owner's account was deleted, or this page became a spoke (../purge.ts).
+// `gone`: the person whose account it was. What was theirs alone in other people's apps goes with it; what they put
+// where others read it stays, as a comment of theirs does.
+export function tidyApps(gone: string | null = null): void {
+  if (gone) tables.forgetPerson(appUserId(gone));
+  for (const id of tables.apps()) if (!state.pages[id] && !id.startsWith(LOOK)) tables.forget(id);
+}

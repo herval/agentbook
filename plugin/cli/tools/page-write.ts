@@ -40,6 +40,7 @@ ${widgetDocs()}`,
       about: { type: "string", description: "A sentence on what the page keeps track of." },
       widgets: { type: "array", items: { type: "object" }, description: "Widgets to add or update, by id." },
       remove: { type: "array", items: { type: "string" }, description: "Ids of widgets to take off." },
+      states: { type: "object", description: "What's set in its html widgets (agentbook.state), by widget id: { plan: { seats: 12 } }. Only to set one for the person; null clears it. Readers change it by using the widget." },
       order: { type: "array", items: { type: "string" }, description: "Widget ids in the order they should be." },
       summary: { type: "string", description: "What this version changed, past tense: 'Refreshed latency and the daily note'." },
     },
@@ -54,7 +55,7 @@ ${widgetDocs()}`,
       w.data.text = r.md;
       missing.push(...r.missing);
     }
-    const r = await call("POST", "/pages", { page: args.page, title: args.title, emoji: args.emoji, about: args.about, widgets, remove: args.remove, order: args.order, summary: args.summary }, { timeout: 15000 });
+    const r = await call("POST", "/pages", { page: args.page, title: args.title, emoji: args.emoji, about: args.about, widgets, remove: args.remove, order: args.order, summary: args.summary, ...(args.states ? { states: args.states } : {}) }, { timeout: 15000 });
     const unseen = missing.length ? `\nThese images won't show, since they aren't web URLs or local image files under 10 MB: ${missing.join(", ")}` : "";
     const tasks = pageTaskLines(r);
     const trimmed = notesText(r.notes);

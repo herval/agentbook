@@ -8,11 +8,10 @@ import { TaskPage } from "./tasks/TaskPage.tsx";
 import { Connectors } from "./tasks/Connectors.tsx";
 import { Worktrees } from "./worktrees/Worktrees.tsx";
 import { WorktreePage } from "./worktrees/WorktreePage.tsx";
-import { Pages } from "./pages/Pages.tsx";
+import { Artifacts } from "./artifacts/Artifacts.tsx";
 import { PageView } from "./pages/PageView.tsx";
 import { RoutinesMoved } from "./routines/RoutinesMoved.tsx";
 import { MyRoutine } from "./routines/MyRoutine.tsx";
-import { Notes } from "./notes/Notes.tsx";
 import { NotePage } from "./notes/NotePage.tsx";
 import { Groups } from "./groups/Groups.tsx";
 import { GroupPage } from "./groups/GroupPage.tsx";
@@ -40,13 +39,10 @@ export const VIEWS: Record<string, ComponentType> = {
   connectors: Connectors,
   worktrees: Worktrees,
   worktree: WorktreePage,
-  pages: Pages,
-  dashboards: Pages,
-  artifacts: Pages,
+  artifacts: Artifacts,
   page: PageView,
   routines: RoutinesMoved,
   myroutine: MyRoutine,
-  notes: Notes,
   note: NotePage,
   groups: Groups,
   group: GroupPage,

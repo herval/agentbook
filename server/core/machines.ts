@@ -157,6 +157,9 @@ export function stamp<T extends Op>(op: T): T {
     const w = state.workspaces?.[(op as Extract<Op, { t: "workspace.remove" }>).wid];
     return w ? { ...op, machine: recordMachine(w) } : op;
   }
+  // A doc's new text says which machine's page it's written on, so two that were apart know what of each other's they have
+  // (plugin/shared/notes-hubs.ts).
+  if (op.t === "note.create" || op.t === "note.write" || op.t === "note.settle") op = { hub: own().id, ...op };
   if (!MADE[op.t] || "machine" in op) return op;
   if (op.t === "workspace.add") return { ...op, machine: workspaceMachine((op as Extract<Op, { t: "workspace.add" }>).folders) };
   if (op.t === "talk.create") return { ...op, machine: own().id };

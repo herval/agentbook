@@ -8,6 +8,7 @@ import { HOME } from "../../plugin/shared/home.ts";
 import { accounts, blobs, commit, log, relay, state, storage, store } from "../core/state.ts";
 import { idHere, ownMachine, recordHere, recordRef, refOf, sayHubs, sayOwnMachine, sayPrimary, upgrade } from "../core/machines.ts";
 import { purgeRecords } from "../purge.ts";
+import { tidyApps } from "./app-data.ts";
 import { createRecords, RECORDS_PATH } from "../records.ts";
 import { CONNECTORS_PATH, createHubConnectors } from "../hub-connectors.ts";
 import { PRESETS_PATH, createHubPresets } from "../hub-presets.ts";
@@ -266,6 +267,7 @@ function dropOthers(): number {
   const keys = ACCOUNT?.person && vault.ready ? vault.dropShared(ACCOUNT.person, self) : 0;
   search.rebuildServerScope();
   dashboards.tidyAll(store.state.pages);
+  tidyApps();
   const what = [gone.length && `${gone.length} other machine${gone.length === 1 ? "" : "s"}' threads`, bytes && `${bytes} file${bytes === 1 ? "" : "s"} only they sent`, shared && `${shared} connector${shared === 1 ? "" : "s"} your hubs sent`, keys && `${keys} Vault key${keys === 1 ? "" : "s"} your hubs sent`, ...Object.entries(records).filter(([, n]) => n).map(([k, n]) => `${n} of their ${k}`)].filter(Boolean);
   if (what.length) log(`mesh: this page's machine is a spoke now, so it dropped ${what.join(", ")}`);
   pushLive();

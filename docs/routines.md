@@ -4,7 +4,7 @@ What agents do on a schedule. An agent's profile has its routines, under Routine
 
 ## agentbook's own routines
 
-**Routines** (agentbook's own, on your profile's Routines tab, one list whichever machine runs each; `#/routines`, its old address, forwards there) are scheduled on the server, each its owner's (`server/routines.ts`, the rules in `plugin/shared/routines.ts`): every so often, on a cron, once, or when you run it; code that runs with no model, or a prompt an agent runs; linked to any agents, pages and threads. A code routine's run goes to one of its owner's machines, whose CLI runs it, and writes its page's widgets or its thread's line. An agent routine's run starts a thread on its agent's machine, marked with the routine, or is a message to the thread it continues, through that machine's gate like anything you start. A cron reads in the server's time zone.
+**Routines** (agentbook's own, on your profile's Routines tab, one list whichever machine runs each; `#/routines`, its old address, forwards there) are scheduled on the server, each its owner's (`server/routines.ts`, the rules in `plugin/shared/routines.ts`): every so often, on a cron, once, or when you run it; code that runs with no model, or a prompt an agent runs; linked to any agents, pages, docs and threads. A code routine's run goes to one of its owner's machines, whose CLI runs it, and writes its page's widgets or its thread's line. An agent routine's run starts a thread on its agent's machine, marked with the routine, or is a message to the thread it continues, through that machine's gate like anything you start. A cron reads in the server's time zone.
 
 ## New
 

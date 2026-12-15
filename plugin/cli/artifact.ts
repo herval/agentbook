@@ -105,7 +105,7 @@ const sized = (r) => (Buffer.byteLength(r.html) > ARTIFACT_MAX ? { error: `That 
 
 /* ---------- a Claude Doc ---------- */
 
-export const DOC_HOW = "export each of its tabs with the Docs connector (read the doc for its tabs' ids, then its export tool with format \"html\"), and call this again with the link and no path: agentbook takes the export from your conversation's record.";
+export const DOC_HOW = "read it with the Docs connector (the doc, then each of its tabs), and call this again with the link and no path: agentbook takes it from your conversation's record, and says what's still to read.";
 
 // The doc a link names: its id, the last part of its path (after a title, if it has one).
 const idOf = (url) => String(url || "").split(/[?#]/)[0].split("/").pop();

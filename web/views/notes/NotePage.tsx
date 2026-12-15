@@ -12,12 +12,16 @@ import { useSided } from "../../components/Shell.tsx";
 import { NE, noteDocDraw, noteEmojiPick, noteFocus, noteFresh, noteListen, noteReanchor, noteSave, noteTitleTyped } from "../../components/notes/editor.tsx";
 import { NoteCrumbs, NoteSharePanel, NoteTools, NoteWhoSees } from "../../components/notes/Head.tsx";
 import { NotePop, NoteToolbar } from "../../components/notes/Pop.tsx";
+import { NoteKeep, NoteLookPanel } from "../../components/notes/Keep.tsx";
+import { NoteVersions } from "../../components/notes/Versions.tsx";
+import { NoteTabs } from "../../components/notes/Tabs.tsx";
 import { NoteRail } from "../../components/notes/Rail.tsx";
 import { getNote, loadNote, noteOpen, noteRo, resetNote, useNote } from "../../components/notes/store.ts";
 import type { NoteFull } from "../../components/notes/store.ts";
 import { MENU, useMedia } from "../../lib/chrome.ts";
 import { plural } from "../../lib/format.ts";
 import { onHello } from "../../lib/live.ts";
+import { artifactsHref } from "../../lib/artifacts.ts";
 import { useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { PageData } from "../../lib/types.ts";
@@ -26,6 +30,8 @@ export function NotePage() {
   const id = useRoute().id;
   const n = useNote((s) => s.note);
   const share = useNote((s) => s.share);
+  const look = useNote((s) => s.look);
+  const versions = useNote((s) => s.versions);
   const emoji = useNote((s) => s.emoji);
   const data = useApp((s) => s.data);
   const sided = !useMedia(MENU);
@@ -39,7 +45,7 @@ export function NotePage() {
     const off = onHello(() => void loadNote());
     return () => {
       off();
-      noteSave();
+      noteSave({ leaving: true });
       resetNote();
     };
   }, [id]);
@@ -59,22 +65,26 @@ export function NotePage() {
   if (!n || n.missing || n.id !== id)
     return (
       <div className="shell-msg">
-        <p>{n?.missing && n.id === id ? "No note here, or it isn't shared with you." : "Loading…"}</p>
-        <a className="btn" href="#/notes">
-          Every note
+        <p>{n?.missing && n.id === id ? "No doc here, or it isn't shared with you." : "Loading…"}</p>
+        <a className="btn" href={artifactsHref("doc")}>
+          Every doc
         </a>
       </div>
     );
-  // Someone who only sees it (a contact, as it's public) reads it: no typing, no comments, nothing to accept.
+  // Someone who can't change it (on it to comment or to view, or a contact, as it's public) reads it: no typing, nothing to
+  // accept. Who can comment does it on the words they select, and in the comments (Pop.tsx, Rail.tsx).
   const ro = noteRo(n);
   return (
-    <div className={`shell note-shell${ro ? " is-ro" : ""}`}>
+    <div className={`shell note-shell${ro ? " is-ro" : ""}`} data-width={n.look?.width}>
       <aside className="col-side">{sided && <LeftNav />}</aside>
       <main className="note-main">
         <NoteCrumbs n={n} />
-        <article className="card note-card">
+        <NoteTabs n={n} ro={ro} />
+        <article className="card note-card" data-font={n.look?.font}>
           <NoteTools n={n} />
-          <div data-note-sharing>{share === n.id && n.mine !== false ? <NoteSharePanel n={n} /> : null}</div>
+          <div data-note-sharing>{share === n.id ? <NoteSharePanel n={n} /> : null}</div>
+          {look && !ro ? <NoteLookPanel n={n} /> : null}
+          {versions !== null && !ro ? <NoteVersions n={n} at={versions} /> : null}
           {ro ? (
             <span className="nh-emoji">
               <ThingFace kind="note" of={{ ...n, emoji }} className="nh-face" />
@@ -116,6 +126,7 @@ export function NotePage() {
             </span>
           </div>
         </article>
+        {ro ? null : <NoteKeep n={n} />}
       </main>
       <NoteRail n={n} />
       <NotePop />

@@ -21,7 +21,9 @@
 //     a group of alice's with bob and carol in it once each says yes (bob's thread reaches carol signed by bob, a copy
 //     alice's door changed is refused, bob's note reaches alice's thread as his, a proposal from outside it or a file
 //     named ../x is refused, leaving takes his thread back); a page bob's agent writes from his machine (a version
-//     by "@bob's Claude", no html, alice restores the one before); a task and a note carol is on.
+//     by "@bob's Claude", no html, alice restores the one before); a task and a note carol is on; and what each may do
+//     on a page or a note of alice's (view, comment, edit): the ask says it, their copy carries it, her door holds them to
+//     it.
 // Run: node test/people.ts
 
 import { spawnSync } from "node:child_process";
@@ -689,6 +691,50 @@ try {
   await until(async () => (await get(bob, "/api/people/alice/spaces")).spaces?.some((x: Json) => x.space === `note:${nid}`));
   const tookBack = await post(alice, `/api/spaces/note/${nid}/elsewhere/bob/take-back`, {});
   check(tookBack.taken_back === true && (await until(async () => !(await get(bob, "/api/people/alice/spaces")).spaces?.some((x: Json) => x.space === `note:${nid}`))), "she takes it back before he says yes: his page hears so");
+
+  // ---------- what someone may do there ----------
+  // alice asks bob onto a page to comment, and carol onto a doc to view: each hears which, their copies carry it, and her
+  // door refuses the rest.
+  const rp = (await post(alice, "/api/pages", { title: "PAGE-roles" })).id;
+  await post(alice, `/api/pages/${rp}/write`, { widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "hers alone" } }] });
+  const askR = await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "comment" });
+  const line = await until(async () => (await bell(bob)).find((x) => x.kind === "space" && x.space === `page:${rp}`));
+  check(askR.asked === true && line?.role === "comment" && /invited you to comment on their page "PAGE-roles"/.test(line.text || ""), `alice asks bob onto a page, to comment: his bell says so (${JSON.stringify(line)} ${JSON.stringify(askR)})`);
+  const roleThere = async (w: Who, space: string) => (await get(w, "/api/people/alice/spaces")).spaces?.find((x: Json) => x.space === space)?.role;
+  check((await roleThere(bob, `page:${rp}`)) === "comment" && (await get(alice, `/api/spaces/page/${rp}/elsewhere`)).people?.find((x: Json) => x.username === "bob")?.role === "comment", "both pages say what he's asked to do");
+  await post(bob, `/api/people/alice/spaces/page/${rp}`, { yes: true });
+  const onPage = () => get(alice, `/api/pages/${rp}`).then((p) => p.contributors?.find((c: Json) => c.user === "bob"));
+  check(await until(async () => (await onPage())?.role === "comment"), "he says yes: on it, to comment");
+  const copyRole = (w: Who, id: string, role: string) => until(async () => (await get(w, `/api/people/alice/things/${id}`)).thing?.body?.role === role, 30e3);
+  check(await copyRole(bob, rp, "comment"), "his copy of it carries that");
+  const inList = JSON.stringify(await until(async () => {
+    const l = await tool("ab_page_list", {});
+    return JSON.stringify(l).includes(`@alice/${rp}`) ? l : null;
+  }));
+  const noWrite = await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "by bob's agent" } }] });
+  check(inList.includes("comment") && noWrite?.isError && /can comment on/.test(JSON.stringify(noWrite)), `his agent is told, and can't write it (${JSON.stringify(noWrite)?.slice(0, 300)})`);
+  const past = (id: string, text: string) => doorDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `page:${rp}`, id, what: "page", body: { widgets: [{ id: "w1", type: "note", title: "Plan", data: { text } }], agent: "Claude" } }), null);
+  past("proposal-role-1", "past his page");
+  check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: You can comment on it, not change it.`))) && (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "hers alone", "one sent past his page is refused by her door");
+  await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "edit" });
+  check((await copyRole(bob, rp, "edit")) && !(await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "let edit" } }] }))?.isError && (await until(async () => (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "let edit")), "she lets him edit it: his page hears so, and his agent writes it");
+  await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "view" });
+  check((await copyRole(bob, rp, "view")) && (await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "no more" } }] }))?.isError, "and only view it: his agent doesn't write it any more");
+  past("proposal-role-2", "past it again");
+  check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: You can view it, not change it.`))) && (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "let edit", "nor does her door take it");
+  await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", remove: true });
+  check(await until(async () => (await get(bob, `/api/people/alice/things/${rp}`)).status === 404, 30e3), "taken off it, his copy of it goes");
+  const onDash = await post(alice, "/api/hello", { proc: "alice-box", agent: "Claude", session_id: "alice-2", cwd: project }).then(() => post(alice, "/api/procs/alice-box/dashboards", { title: "DASH-roles", panels: [{ id: "n", type: "note", title: "What", data: { text: "x" } }] }));
+  const noDash = await post(alice, `/api/pages/${onDash.id}/contributors`, { user: "bob", role: "view" });
+  check(!!onDash.id && noDash.status === 400 && /not on a dashboard yet/.test(noDash.error || ""), `a dashboard doesn't take someone on another agentbook, and says so (${noDash.status} ${noDash.error})`);
+  // carol, on alice's doc to edit (no role said), then only to view it.
+  check((await roleThere(carol, `note:${nid}`)) === "edit", "carol was put on the doc with no role said: to edit it, as before there were roles");
+  await post(alice, `/api/notes/${nid}/people`, { user: "carol", role: "view" });
+  check(await copyRole(carol, nid, "view"), "let only view it, her copy says so");
+  const had = (await get(alice, `/api/notes/${nid}`)).comments.length;
+  const quiet = await post(carol, `/api/people/alice/spaces/note/${nid}/propose`, { what: "comment", body: { text: "COMMENT-no" } });
+  doorDb(carol).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `note:${nid}`, id: "proposal-role-3", what: "suggestion", body: { find: "CSV", replace: "nothing" } }), null);
+  check(quiet.status === 403 && (await until(() => new RegExp(`for note:${nid} was refused: `).test(fs.readFileSync(logFile(alice), "utf8")))) && (await get(alice, `/api/notes/${nid}`)).comments.length === had, `her page doesn't send a comment of hers, and alice's door refuses one sent past it (${quiet.status} ${quiet.error})`);
 
   // carol's own "Ledger import", with alice in it, has the id of alice's, which carol is in: alice leaving carol's
   // takes alice out of carol's and leaves carol in alice's.

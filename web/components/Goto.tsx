@@ -107,7 +107,7 @@ const SECTION_LABEL: Record<PaletteItem["group"], string> = {
 };
 
 function kindLabel(k: SearchHit["kind"]): string {
-  return k === "thread" ? "Thread" : k === "note" ? "Note" : k === "page" ? "Page" : k === "task" ? "Task" : k === "group" ? "Group" : "Message";
+  return k === "thread" ? "Thread" : k === "note" ? "Doc" : k === "page" ? "Page" : k === "task" ? "Task" : k === "group" ? "Group" : "Message";
 }
 
 function GotoBox() {
@@ -262,7 +262,7 @@ function GotoBox() {
         <input
           ref={input}
           value={text}
-          placeholder="Search threads, messages, notes, pages…"
+          placeholder="Search threads, messages, docs, pages…"
           role="combobox"
           aria-expanded="true"
           aria-controls="goto-list"
