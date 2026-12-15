@@ -28,8 +28,8 @@ function guestInText(host: Thread | null): string {
   return `guest in ${host.label ? threadName(host) : "a thread"}`;
 }
 // A thread as a row: its agent, its title, who and where, its status, and when. `boxed`: what it needs is in a box under
-// it (views/feed/CompactThread.tsx), which says Needs you for it.
-export function ThreadRow({ thread: s, repo = true, agent = true, boxed = false }: { thread: Thread; boxed?: boolean } & RowOpts) {
+// it (views/feed/CompactThread.tsx), which says Needs you for it. `idle`: whether one that's idle says so.
+export function ThreadRow({ thread: s, repo = true, agent = true, boxed = false, idle = true }: { thread: Thread; boxed?: boolean; idle?: boolean } & RowOpts) {
   const hostId = guestHostId(s);
   const host = useApp((st) => (hostId ? threadRow(hostId, st) : null));
   const live = useApp((st) => showsAsLive(s, st));
@@ -90,7 +90,7 @@ export function ThreadRow({ thread: s, repo = true, agent = true, boxed = false 
         </b>
         <small>{where}</small>
       </span>
-      {boxed && !s.offline ? null : <StatusChip thread={s} />}
+      {boxed && !s.offline ? null : <StatusChip thread={s} idle={idle} />}
       <time>{ago(s.updated || s.started)}</time>
     </a>
   );

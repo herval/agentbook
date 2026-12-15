@@ -39,7 +39,8 @@ export function MachineChip({ thread: s }: { thread: Pick<Thread, "agent" | "mac
   );
 }
 
-export function StatusChip({ thread: s }: { thread: Thread }) {
+// `idle`: whether one that's idle says so. Where most rows are, the chip is only noise (a compact feed).
+export function StatusChip({ thread: s, idle = true }: { thread: Thread; idle?: boolean }) {
   const sub = useApp((st) => statusSubOf(s, st));
   if (s.offline && s.effective !== "done" && !s.finished)
     return (
@@ -74,6 +75,7 @@ export function StatusChip({ thread: s }: { thread: Thread }) {
         Done
       </span>
     );
+  if (!idle) return null;
   // One that's asleep or ended is idle too: writing to it wakes it, or picks it back up.
   if (s.effective === "done")
     return (

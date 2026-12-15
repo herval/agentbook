@@ -2199,8 +2199,10 @@ svg.rs-price .low { fill: var(--green); }
 .ask-row-acts:empty { display: none; }
 /* The replies it suggests are its answers here, so they're buttons as a question's are. */
 .ask-row-acts .quick-row { display: contents; }
-.ask-row-acts .quick { min-height: 0; padding: 5px 11px; border-radius: 9px; line-height: inherit; background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.07)); color: var(--ink); font-weight: 550; box-shadow: none; }
+.ask-row-acts .quick { background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.07)); color: var(--ink); font-weight: 550; box-shadow: none; }
 .ask-row-acts .quick--first { background: var(--ink); color: var(--on-ink); }
+/* As big as the buttons on a connector's card (.cl-acts): a row's, not a form's. A reply it suggests can take two lines. */
+.ask-row-acts .btn, .ask-row-acts .quick, .row-box > .ask > .ask-acts .btn--sm, .row-box > .err-box .btn--sm { min-height: 1.8125rem; padding: 4px 11px; border-radius: 8px; font-size: 0.78125rem; line-height: 1.35; }
 .ask-row-acts .muted { font-size: 0.78125rem; }
 .ask--row > .ask-form, .ask-row-more { flex: 1 0 100%; min-width: 0; margin: 0; }
 @media (max-width: 600px) { .row-box { margin-left: 0; } }

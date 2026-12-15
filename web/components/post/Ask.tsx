@@ -145,7 +145,7 @@ export function AskBlock({ q }: { q: Question }) {
             <button className="poll-opt" type="button" key={o.label} onClick={() => answer(o.label)}>
               <b>{o.label}</b>
               {o.detail && <small>{o.detail}</small>}
-              {q.default === o.label && <span className="pick">Its pick</span>}
+              {q.default === o.label && <span className="pick">Default</span>}
             </button>
           ))}
         </div>

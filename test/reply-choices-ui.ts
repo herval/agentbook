@@ -175,6 +175,9 @@ try {
   const ready = await until(() => tab.js('!!document.querySelector("[data-choices-bar]") && document.querySelectorAll(".rs-card").length === 2 && document.querySelectorAll(".vz-opt").length === 2'));
   check(ready, "multi-choice reply renders both drafts, both cover options, and one confirmation bar");
 
+  const marked = await tab.js('[...document.querySelectorAll(".vz-opt")].map((o) => o.querySelector(".vz-its")?.textContent || "").join("|")');
+  check(marked === "Recommended|", `the picture its agent would go with says Recommended (${marked})`);
+
   const initialBar = (await tab.js(`(() => {
     const bar = document.querySelector("[data-choices-bar]");
     const btn = bar?.querySelector("button.btn");

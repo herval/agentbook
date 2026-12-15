@@ -712,7 +712,7 @@ export function CompareBlock({ cx, c }: { cx: ReplyCx; c: Compare }) {
                 </>,
               )}
               <div className="vz-opt-b">
-                {p.pick && <span className="vz-its">Its pick</span>}
+                {p.pick && <span className="vz-its">Recommended</span>}
                 <b>{p.label || `Option ${letter(i)}`}</b>
                 {p.text && <small>{p.text}</small>}
                 {pick(p, i)}

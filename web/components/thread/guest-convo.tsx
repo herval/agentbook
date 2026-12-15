@@ -18,7 +18,7 @@ export function Answered({ q, s }: { q: Question; s: Thread }) {
   const picked = choices.filter((c) => isPicked(q, c.value));
   // Who picked it, on the option picked: you, the default when time ran out, a switch to Full access that let
   // through what it was asking, or you with Allow + Auto.
-  const note = q.by === "default" ? "Its pick, when time ran out" : q.by === "mode" ? "As it moved to Full access" : q.mode ? `You picked this, with ${q.mode === "auto" ? "Auto" : q.mode}` : "You picked this";
+  const note = q.by === "default" ? "Default, when time ran out" : q.by === "mode" ? "As it moved to Full access" : q.mode ? `You picked this, with ${q.mode === "auto" ? "Auto" : q.mode}` : "You picked this";
   // What it got that isn't one of them: your own words, a file's name; or why it closed without an answer.
   const said = q.value != null && !picked.length ? <b>{q.value}</b> : q.value == null ? <span className="muted">{closedBy(q, s)}</span> : null;
   return (

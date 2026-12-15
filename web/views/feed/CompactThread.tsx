@@ -1,8 +1,9 @@
 // A thread in a compact feed (agentbook.feedView "compact"; mocked in mockups/compact-asks): its row, and when it needs
 // you, what it needs in a yellow box under it, answered there without opening the thread. The box says it, so the row
-// has no Needs you. What fits is lib/row-ask.ts's to say; what doesn't opens in the box as the thread itself has it:
-// its question (AskBlock), or the reply that asks, with the box to write to it. An expired login, a usage limit and a
-// prompt in a terminal are the thread's own boxes too (WaitingElsewhere). One whose subthread needs you has that one's.
+// has no Needs you; one that's idle, as most are, has no chip at all. What fits is lib/row-ask.ts's to say; what
+// doesn't opens in the box as the thread itself has it: its question (AskBlock), or the reply that asks, with the box
+// to write to it. An expired login, a usage limit and a prompt in a terminal are the thread's own boxes too
+// (WaitingElsewhere). One whose subthread needs you has that one's.
 import { useEffect, useState } from "react";
 import { threadName } from "../../lib/agents.ts";
 import { pickFile, post, upload } from "../../lib/api.ts";
@@ -45,7 +46,7 @@ export function CompactThread({ thread: s }: { thread: Thread }) {
   else if (seen(t).asking) box = <AskingBox key={seen(t).asking.at} t={t} on={s} />;
   return (
     <>
-      <ThreadRow thread={s} boxed={!!box} />
+      <ThreadRow thread={s} boxed={!!box} idle={false} />
       {box && (
         <div className="row-box" data-row-ask={s.id}>
           {box}

@@ -135,6 +135,7 @@ try {
   await ask("wren", "Move the log sinks", { kind: "permission", title: "Allow Bash?", tool_name: "Bash", detail: "Apply the plan", preview: "terraform apply -target=module.sinks", request_id: "r1" });
   await ask("kite", "Clean the build", { kind: "permission", title: "Allow Bash?", tool_name: "Bash", preview: "cd /srv/app\nrm -rf build\nmake all", request_id: "r2" });
   await ask("heron", "Ship the queue", { title: "Merge the queue change now?", options: ["Merge now", "Merge after the next release", "Not yet"] });
+  await ask("finch", "Build the menubar", { title: "Which icon?", options: ["Outline|matches the system icons", "Filled"], default: "Outline", until: "23:45" });
   await ask("plover", "Forecast the bill", { kind: "text", title: "What growth should it assume?" });
   await ends("dunlin", "What's in the renewal", "3 clauses matter", "The rest is the same as last year's.", ["Renew it", "Not now"]);
   await ends("tern", "Book the venue", "Three things to check first", "1. The date still works.\n2. The deposit is fine.\n3. Forty chairs are enough.");
@@ -151,7 +152,7 @@ try {
     await until(() => tab.js("!!document.querySelector('[data-thread], .act-row, .compose')"));
     await tab.js("localStorage.setItem('agentbook.feedView', 'compact')");
     await tab.cdp("Page.reload");
-    await until(() => tab.js("document.querySelectorAll('[data-row-ask]').length === 8"));
+    await until(() => tab.js("document.querySelectorAll('[data-row-ask]').length === 9"));
     return tab;
   };
   const said = (tab: Tab, name: string): Promise<string> => tab.js(`${boxOf(name)}?.innerText.replace(/\\s+/g, " ").trim() ?? null`);
@@ -160,8 +161,9 @@ try {
   const row = (tab: Tab, name: string): Promise<string> => tab.js(`(() => { const a = document.querySelector('.feed-rows a.act-row[href*="${name}-0001"]'); return a ? a.innerText.replace(/\\s+/g, " ") : null; })()`);
 
   const tab = await open(1280, 1600, false);
-  check((await tab.js("document.querySelectorAll('[data-row-ask]').length")) === 8, "every thread that needs you has a box under its row, and the idle one has none");
+  check((await tab.js("document.querySelectorAll('[data-row-ask]').length")) === 9, "every thread that needs you has a box under its row, and the idle one has none");
   check((await tab.js("document.querySelectorAll('.feed-rows .act-row .chip--sun').length")) === 0, "no row says Needs you over a box that says it");
+  check((await tab.js("[...document.querySelectorAll('.feed-rows .act-row .chip')].filter((c) => c.textContent.trim() === 'Idle').length")) === 0 && /Dinner on Friday/.test(await row(tab, "lark")), `an idle thread's row doesn't say Idle (${await row(tab, "lark")})`);
   check((await said(tab, "wren"))?.startsWith("Wants to use Bash terraform apply -target=module.sinks Apply the plan") && (await buttons(tab, "wren")) === "Allow|Deny", `a command, whole, with Allow and Deny (${await said(tab, "wren")})`);
   check((await buttons(tab, "kite")) === "See it all" && (await said(tab, "kite")) === "Wants to use Bash cd /srv/app… See it all", `a command of several lines says how it starts, with no Allow until it's read (${await said(tab, "kite")})`);
   check((await buttons(tab, "heron")) === "Merge now|Merge after the next release|Not yet", "a choice, as its buttons");
@@ -180,6 +182,9 @@ try {
   check(/rm -rf build/.test(await said(tab, "kite")) && /Allow/.test(await buttons(tab, "kite")), "read whole, it can be allowed");
   await press(tab, "kite", "Show less");
   check((await until(async () => (await buttons(tab, "kite")) === "See it all")) === true, "and it folds back");
+  await press(tab, "finch", "Compare");
+  const marked = await until(() => tab.js(`[...${boxOf("finch")}.querySelectorAll(".poll-opt")].map((o) => o.innerText.replace(/\\s+/g, " ").trim()).join("|")`));
+  check(marked === "Outline matches the system icons Default|Filled", `Compare says what each option means, and which is the default (${marked})`);
   await press(tab, "tern", "Read it");
   check(!!(await until(async () => /Forty chairs are enough/.test(await said(tab, "tern")))), "its reply is read in the box");
   check(await tab.js(`!!${boxOf("tern")}.querySelector('[data-draft="c:tern-0001"]')`), "with the box to write to it");
