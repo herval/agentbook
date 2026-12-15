@@ -53,7 +53,15 @@ export function modeWaits(s: Thread) {
   return !!s.mode_pick && (caps?.switchesMode !== "now" || (caps.fullApart && (s.mode_pick === "full") !== (s.mode === "full")));
 }
 
-const modeShown = (m: Mode) => (m === "full" ? "Full access · never asks" : MODE_ROWS[m].text);
+// Full access says what it means, where there's room (.opt-more).
+const modeShown = (m: Mode) =>
+  m === "full" ? (
+    <>
+      Full access<span className="opt-more"> · never asks</span>
+    </>
+  ) : (
+    MODE_ROWS[m].text
+  );
 
 export function SwitchChips({ s }: { s: Thread }) {
   const models = useAgent(s.agent).models;
@@ -73,7 +81,7 @@ export function SwitchChips({ s }: { s: Thread }) {
 
   if (!here) {
     // What it runs, as far as agentbook knows, and where it's switched.
-    const parts = [s.model && { icon: "chip", text: modelName(s.agent, s.model) }, s.effort && { icon: "gauge", text: effortName(s.effort).toLowerCase() }, s.mode && { icon: "hand", text: modeShown(s.mode) }].filter(Boolean) as { icon: "chip" | "gauge" | "hand"; text: string }[];
+    const parts = [s.model && { icon: "chip", text: modelName(s.agent, s.model) }, s.effort && { icon: "gauge", text: effortName(s.effort).toLowerCase() }, s.mode && { icon: "hand", text: modeShown(s.mode) }].filter(Boolean) as { icon: "chip" | "gauge" | "hand"; text: React.ReactNode }[];
     if (!parts.length) return null;
     const where = typedIn(s);
     return (

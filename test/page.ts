@@ -626,6 +626,15 @@ for (const width of [320, 390]) {
   replyOverflow.push(...seen.errors);
 }
 check(!replyOverflow.length && await iphone.js<boolean>(`!!document.querySelector('${RF} .q-split [data-send-menu]') && !document.querySelector('${RF} .reply-recipient')`), `the dark send button with recipient menu fits 320px and 390px phone screens${replyOverflow.length ? `: ${replyOverflow.join('; ')}` : ""}`);
+// Where the words and a button that names its agent don't both fit, the buttons go under the words, which keep the box's
+// width: beside them, a page's threads bar had 52px for what you write.
+const boxRoom = (t: typeof desktop) => t.js<{ words: number; box: number; under: boolean }>(`(() => { const r = (q) => document.querySelector('${RF} ' + q).getBoundingClientRect(); const w = r('.text-box [contenteditable]'), b = r('.q-split'); return { words: Math.round(w.width), box: Math.round(r('.text-box').width), under: b.top >= w.bottom }; })()`);
+const onPhone = await boxRoom(iphone);
+const onDesktop = await boxRoom(desktop);
+await desktop.open(`#/pages/reliability-platform/threads/${QUAIL}`);
+const inBar = await boxRoom(desktop);
+await desktop.open(`#/threads/${QUAIL}?messages=all`);
+check([inBar, onPhone].every((x) => x.under && x.words > x.box - 12) && !onDesktop.under, `the send buttons sit under the words in a page's threads bar and on a phone, and beside them on a thread's page (${JSON.stringify({ inBar, onPhone, onDesktop })})`);
 await iphone.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
 await sleep(500);
 await desktop.type(QBOX, "Keep this draft for Codex");

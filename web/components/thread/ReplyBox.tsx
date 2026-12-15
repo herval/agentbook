@@ -677,34 +677,37 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
           <YouAvatar />
           <div className="text-box">
             <MsgBox draft={key} placeholder={placeholder} label={showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => (addressing(s.id, before) ? guestRows(s.id, words, true) : [])} onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} />
-            <button className="icon-btn" type="button" aria-label="Attach files" disabled={gone} onClick={() => pickFile((files) => stage(key, files), true)}>
-              <Icon name="clip" />
-            </button>
-            {q || sideTo || canPickRecipient ? (
-              <SendSplit
-                off={off}
-                caretOff={canPickRecipient ? busy : off}
-                queueing={q}
-                when={between ? "once it's done with what it has going" : "when this turn ends"}
-                side={sideTo}
-                recipient={showRecipient ? recipient : undefined}
-                showRecipient={showRecipient}
-                selectedId={selected?.id ?? null}
-                recipients={recipientRows}
-                mentioned={hasMentions}
-                onHow={(h) => (how.current = h)}
-                onPick={(h) => go(h)}
-                onRecipient={(rid) => {
-                  setReplyTo(s.id, rid);
-                  if (!phone) requestAnimationFrame(() => document.querySelector<HTMLElement>(`form[data-comment="${CSS.escape(s.id)}"] .text-box [contenteditable], form[data-comment="${CSS.escape(s.id)}"] .text-box textarea`)?.focus());
-                }}
-              />
-            ) : (
-              <button className={`btn btn--dark reply-send${showRecipient ? " send-to-agent" : ""}`} type="submit" aria-label={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} title={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} disabled={off}>
-                <Icon name="arrowUp" />
-                {showRecipient && <span>Send to {recipient || "…"}</span>}
+            {/* One item of the box, so they go under the words together where there isn't room for both (.text-acts). */}
+            <div className="text-acts">
+              <button className="icon-btn" type="button" aria-label="Attach files" disabled={gone} onClick={() => pickFile((files) => stage(key, files), true)}>
+                <Icon name="clip" />
               </button>
-            )}
+              {q || sideTo || canPickRecipient ? (
+                <SendSplit
+                  off={off}
+                  caretOff={canPickRecipient ? busy : off}
+                  queueing={q}
+                  when={between ? "once it's done with what it has going" : "when this turn ends"}
+                  side={sideTo}
+                  recipient={showRecipient ? recipient : undefined}
+                  showRecipient={showRecipient}
+                  selectedId={selected?.id ?? null}
+                  recipients={recipientRows}
+                  mentioned={hasMentions}
+                  onHow={(h) => (how.current = h)}
+                  onPick={(h) => go(h)}
+                  onRecipient={(rid) => {
+                    setReplyTo(s.id, rid);
+                    if (!phone) requestAnimationFrame(() => document.querySelector<HTMLElement>(`form[data-comment="${CSS.escape(s.id)}"] .text-box [contenteditable], form[data-comment="${CSS.escape(s.id)}"] .text-box textarea`)?.focus());
+                  }}
+                />
+              ) : (
+                <button className={`btn btn--dark reply-send${showRecipient ? " send-to-agent" : ""}`} type="submit" aria-label={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} title={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} disabled={off}>
+                  <Icon name="arrowUp" />
+                  {showRecipient && <span>Send to {recipient || "…"}</span>}
+                </button>
+              )}
+            </div>
           </div>
         </div>
         {/* A key each: sharing receiver.id, React lost the list on every key typed and left it on the page for good. */}
