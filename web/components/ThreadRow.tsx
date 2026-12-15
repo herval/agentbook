@@ -27,8 +27,9 @@ function guestInText(host: Thread | null): string {
   }
   return `guest in ${host.label ? threadName(host) : "a thread"}`;
 }
-// A thread as a row: its agent, its title, who and where, its status, and when.
-export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Thread } & RowOpts) {
+// A thread as a row: its agent, its title, who and where, its status, and when. `boxed`: what it needs is in a box under
+// it (views/feed/CompactThread.tsx), which says Needs you for it.
+export function ThreadRow({ thread: s, repo = true, agent = true, boxed = false }: { thread: Thread; boxed?: boolean } & RowOpts) {
   const hostId = guestHostId(s);
   const host = useApp((st) => (hostId ? threadRow(hostId, st) : null));
   const live = useApp((st) => showsAsLive(s, st));
@@ -58,7 +59,7 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
           </b>
           <small>{where}</small>
         </span>
-        {s.effective === "needs" ? (
+        {boxed ? null : s.effective === "needs" ? (
           <span className="chip chip--sun">Needs you</span>
         ) : s.effective === "working" ? (
           <span className="chip chip--live">
@@ -89,7 +90,7 @@ export function ThreadRow({ thread: s, repo = true, agent = true }: { thread: Th
         </b>
         <small>{where}</small>
       </span>
-      <StatusChip thread={s} />
+      {boxed && !s.offline ? null : <StatusChip thread={s} />}
       <time>{ago(s.updated || s.started)}</time>
     </a>
   );

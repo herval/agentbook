@@ -140,9 +140,9 @@ function latestNotableMessage(s: Thread): Message | null {
   return msgs.at(-1) || null;
 }
 
-// Flat, full-width reply body for Inbox cards (no duplicate avatar or chat bubble chrome).
+// Flat, full-width reply body for Inbox cards, and a compact row's box (no duplicate avatar or chat bubble chrome).
 // Shaped turns render their verdict/summary headline first; a long plain reply folds as a shaped one does (reply-split.ts).
-function InboxReplyBody({ m, s, quick, back }: { m: Message; s: Thread; quick: boolean; back: boolean }) {
+export function InboxReplyBody({ m, s, quick, back }: { m: Message; s: Thread; quick: boolean; back: boolean }) {
   const open = useMsgOpen(m.id);
   const text = String(m.text || "").trim();
   const canAct = !back && s.mine !== false;

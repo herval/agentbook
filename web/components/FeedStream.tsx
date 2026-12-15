@@ -21,11 +21,12 @@ import { Icon } from "./Icon.tsx";
 import { Keyed } from "./Keyed.tsx";
 import { ScopeBar, useBarSet } from "./ScopeBar.tsx";
 import { FeedCards, FeedMore } from "./ThreadCard.tsx";
-import { LaunchRow, PageRowLine, ThreadRow } from "./ThreadRow.tsx";
+import { LaunchRow, PageRowLine } from "./ThreadRow.tsx";
 import { feedSort, feedViewOf, hereSort, useStreamAsk } from "./bar/scope.ts";
 import type { FeedSort, HereName } from "./bar/scope.ts";
 import { FeedBoard } from "../views/feed/Board.tsx";
 import { Chat } from "../views/feed/Chat.tsx";
+import { CompactThread } from "../views/feed/CompactThread.tsx";
 import { InboxDeck } from "../views/feed/InboxDeck.tsx";
 import { WbGroupBy, Workbench } from "../views/feed/Workbench.tsx";
 import { TheirRowLine } from "./people/TheirCard.tsx";
@@ -148,7 +149,7 @@ function galleryTiles(F: FeedList | null, sort: FeedSort): ReactNode[] {
 }
 
 // The feed, compact: one row each, in one card, in the server's sorted order (q/feed: 100 at a time when compact,
-// more as it scrolls).
+// more as it scrolls). What a thread needs from you is in a box under its row.
 function compactRows(F: FeedList | null): ReactNode[] {
   const recs = (F?.list || []).map((k) => [k, F.records[k]] as const).filter(([, r]) => r);
   const rows = recs
@@ -158,7 +159,7 @@ function compactRows(F: FeedList | null): ReactNode[] {
       if (k.startsWith("their:")) return { key: k, el: <TheirRowLine card={rec as TheirCard} /> };
       if (k.startsWith("task:")) return { key: k, el: <TaskRowLine task={rec as TaskRow} /> };
       if (k.startsWith("fpost:")) return { key: k, el: <PostRowLine fpost={rec as FPostRow} /> };
-      return { key: k, el: <ThreadRow thread={rec as Thread} /> };
+      return { key: k, el: <CompactThread thread={rec as Thread} /> };
     });
   // Each in a box of its own (Keyed), as the stylesheet rules a line between them.
   return [

@@ -1,0 +1,45 @@
+/* The mock's own: everything else is web/agentbook.css. */
+body { padding: 0 0 80px; }
+.mk { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: #121821; color: #fff; font-size: 0.8125rem; }
+.mk > span { color: #ffd23f; font-weight: 600; white-space: nowrap; }
+.mk-seg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.1); }
+.mk-seg button { min-height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: #d5dce5; font-size: 0.8125rem; font-weight: 550; }
+.mk-seg button[aria-pressed="true"] { background: #fff; color: #121821; }
+.mk-reset { margin-left: auto; border: 0; background: none; color: #a9b4c2; font-size: 0.8125rem; text-decoration: underline; text-underline-offset: 3px; }
+.mk-feed { width: min(680px, 100% - 24px); margin: 16px auto 0; }
+.mk-feed .list-head.is-sticky { top: 46px; }
+
+/* ---------- what would go in agentbook.css ---------- */
+
+/* A thread's question under its row, in the box it gets in the thread (.ask). Its buttons go beside it when they fit. */
+.row-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 12px 40px; padding: 10px 12px; border-radius: 12px; font-size: 0.875rem; }
+.row-box .row-q { flex: 1 1 260px; display: -webkit-box; overflow: hidden; margin: 0; color: var(--ink); line-height: 1.42; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.row-box code { padding: 1px 5px; border-radius: 5px; background: light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.08)); font-size: 0.8125em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.row-box .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.row-box .btn--sm { min-height: 30px; }
+.row-box .note { color: var(--ink-2); font-size: 0.78125rem; }
+.row-box .more { flex: 1 0 100%; }
+.row-box .more p { margin: 0; line-height: 1.42; }
+.row-box ol { display: grid; gap: 6px; margin: 0; padding-left: 20px; line-height: 1.42; }
+.row-box .say { flex: 1 0 100%; display: flex; gap: 6px; }
+.row-box .say input { flex: 1; min-width: 0; height: 34px; padding: 0 11px; border: 1px solid var(--sun-edge); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; }
+.row-box .say input:focus { outline: none; border-color: var(--ink); }
+.row-box .poll { margin: 0; gap: 5px; }
+.row-box .poll-opt { padding: 8px 12px; font-size: 0.875rem; }
+.row-box .poll-opt > span { display: grid; }
+.row-box .poll-opt small { color: var(--ink-2); font-size: 0.78125rem; }
+.row-box .mail { padding: 10px 12px; border-radius: 10px; background: var(--card); font-size: 0.8125rem; }
+.row-box .mail b { display: block; font-size: 0.84375rem; }
+.row-box .mail p { margin-top: 6px; color: var(--ink-2); white-space: pre-line; }
+.row-box .mail small { color: var(--ink-3); }
+
+.said { color: var(--green); }
+@media (max-width: 640px) {
+  .row-box { margin-left: 0; }
+  .row-box .btn--sm { min-height: 34px; padding: 5px 13px; }
+  .row-box .say input { height: 38px; font-size: 1rem; }
+  .mk { flex-wrap: wrap; gap: 6px 10px; } .mk > span { flex-basis: 100%; }
+  .mk-feed .list-head.is-sticky { top: 76px; }
+}
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+#rows > div + div { border-top: 1px solid var(--line); }

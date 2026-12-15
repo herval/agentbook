@@ -1,0 +1,224 @@
+#!/usr/bin/env node
+// What needs you, answered from a compact feed, in a real browser (web/views/feed/CompactThread.tsx): a yellow box under
+// each row that needs you, with what it asks and its buttons; what doesn't fit opens in the box first; answered, the
+// row is an ordinary one again.
+// Run: node test/compact-asks-ui.ts
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
+import type { Json } from "./harness-types.ts";
+
+const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : ["google-chrome", "chromium", "chromium-browser"].map((p) => spawnSync("which", [p], { encoding: "utf8" }).stdout.trim()).find(Boolean));
+if (!CHROME || !fs.existsSync(CHROME)) {
+  console.log("SKIP  no Chrome here (set CHROME to its path)");
+  process.exit(process.env.GITHUB_ACTIONS ? 1 : 0);
+}
+
+const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-compact-asks-ui-")));
+const PORT = testPort(7860, 30);
+const URL = `http://127.0.0.1:${PORT}`;
+const SHOT_DIR = process.env.AGENTBOOK_SHOT_DIR || "";
+
+let failures = 0;
+const check = (cond: unknown, label: string) => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
+  if (!cond) failures++;
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async <T>(f: () => Promise<T>, ms = 20e3): Promise<T | null> => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await f().catch(() => null);
+    if (v) return v;
+    await sleep(120);
+  }
+  return null;
+};
+
+async function req(method: string, p: string, { body, cookie }: { body?: unknown; cookie?: string } = {}): Promise<Json> {
+  const r = await fetch(URL + p, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text();
+  let data: Json = {};
+  try {
+    data = JSON.parse(text);
+  } catch {}
+  return { status: r.status, cookie: (r.headers.get("set-cookie") || "").split(";")[0], ...data };
+}
+
+const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false" };
+for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_FILES"]) delete env[k];
+
+const server = spawnAgentbook({ env, stdio: "ignore" });
+const chromeProfile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-ca-chrome-")));
+const chrome = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+let ws: WebSocket | null = null;
+
+async function connectChrome() {
+  const endpoint = await until(async () => {
+    try {
+      const [p, ep] = fs.readFileSync(path.join(chromeProfile, "DevToolsActivePort"), "utf8").split("\n");
+      return p && ep ? `ws://127.0.0.1:${p}${ep}` : null;
+    } catch {
+      return null;
+    }
+  });
+  if (!endpoint) throw new Error("Headless Chrome didn't start");
+  ws = new WebSocket(endpoint);
+  await new Promise((resolve, reject) => {
+    ws!.addEventListener("open", resolve);
+    ws!.addEventListener("error", reject);
+  });
+  let seq = 0;
+  const waiting = new Map<number, (r: Json) => void>();
+  ws.addEventListener("message", (e) => {
+    const m: Json = JSON.parse(String(e.data));
+    if (m.id && waiting.has(m.id)) {
+      waiting.get(m.id)!(m);
+      waiting.delete(m.id);
+    }
+  });
+  const send = (method: string, params: object = {}, sessionId?: string): Promise<Json> =>
+    new Promise((resolve) => {
+      const id = ++seq;
+      waiting.set(id, resolve);
+      ws!.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  return {
+    async openTab(url: string, cookie: string, width = 1280, height = 960, mobile = false) {
+      const targetId = (await send("Target.createTarget", { url: "about:blank" })).result.targetId;
+      const sid = (await send("Target.attachToTarget", { targetId, flatten: true })).result.sessionId;
+      const cdp = (method: string, params: object = {}) => send(method, params, sid);
+      await cdp("Runtime.enable");
+      await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile });
+      const eq = cookie.indexOf("=");
+      if (eq > 0) await cdp("Network.setCookie", { url: URL, name: cookie.slice(0, eq), value: cookie.slice(eq + 1) });
+      await cdp("Page.navigate", { url });
+      const js = async (expression: string) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
+      const shot = async (name: string) => {
+        if (!SHOT_DIR) return;
+        fs.mkdirSync(SHOT_DIR, { recursive: true });
+        const { result } = await cdp("Page.captureScreenshot", { format: "png" });
+        if (result?.data) fs.writeFileSync(path.join(SHOT_DIR, `${name}.png`), Buffer.from(result.data, "base64"));
+      };
+      return { cdp, js, shot };
+    },
+  };
+}
+
+try {
+  await until(async () => (await fetch(`${URL}/api/health`)).ok);
+  const cookie = (await req("POST", "/api/auth/test-person", { body: { username: "oscar", display_name: "Oscar" } })).cookie as string;
+
+  // A thread each, and what it needs.
+  const thread = async (name: string, title: string) => {
+    await req("POST", "/api/hello", { body: { proc: `p-${name}`, label: name, agent: "Claude", session_id: `${name}-0001`, cwd: HOME } });
+    await req("POST", `/api/procs/p-${name}/post`, { body: { title } });
+  };
+  const ask = async (name: string, title: string, body: object) => {
+    await thread(name, title);
+    await req("POST", `/api/procs/p-${name}/questions`, { body });
+  };
+  const ends = async (name: string, title: string, line: string, text: string, replies: string[] = []) => {
+    await thread(name, title);
+    await req("POST", `/api/procs/p-${name}/shape`, { body: { verdict: "needs_you", line } });
+    if (replies.length) await req("POST", `/api/procs/p-${name}/shape`, { body: { replies } });
+    await req("POST", `/api/procs/p-${name}/messages`, { body: { from: "agent", text } });
+    await req("POST", `/api/procs/p-${name}/status`, { body: { state: "idle", turn: "end" } });
+  };
+  const fails = async (name: string, title: string, failed: string, text: string) => {
+    await thread(name, title);
+    await req("POST", `/api/procs/p-${name}/status`, { body: { state: "idle", turn: "end", failed, text } });
+  };
+  await ask("wren", "Move the log sinks", { kind: "permission", title: "Allow Bash?", tool_name: "Bash", detail: "Apply the plan", preview: "terraform apply -target=module.sinks", request_id: "r1" });
+  await ask("kite", "Clean the build", { kind: "permission", title: "Allow Bash?", tool_name: "Bash", preview: "cd /srv/app\nrm -rf build\nmake all", request_id: "r2" });
+  await ask("heron", "Ship the queue", { title: "Merge the queue change now?", options: ["Merge now", "Merge after the next release", "Not yet"] });
+  await ask("plover", "Forecast the bill", { kind: "text", title: "What growth should it assume?" });
+  await ends("dunlin", "What's in the renewal", "3 clauses matter", "The rest is the same as last year's.", ["Renew it", "Not now"]);
+  await ends("tern", "Book the venue", "Three things to check first", "1. The date still works.\n2. The deposit is fine.\n3. Forty chairs are enough.");
+  await fails("egret", "Speed up the importer", "rate_limit", "You've hit your limit, which resets at 14:00");
+  await fails("osprey", "Hello world", "authentication_failed", "Not logged in");
+  await thread("lark", "Dinner on Friday");
+  await req("POST", "/api/procs/p-lark/status", { body: { state: "idle", turn: "end" } });
+
+  const browser = await connectChrome();
+  const boxOf = (name: string) => `document.querySelector('[data-row-ask="${name}-0001"]')`;
+  type Tab = Awaited<ReturnType<typeof browser.openTab>>;
+  const open = async (width: number, height: number, mobile: boolean) => {
+    const tab = await browser.openTab(`${URL}/`, cookie, width, height, mobile);
+    await until(() => tab.js("!!document.querySelector('[data-thread], .act-row, .compose')"));
+    await tab.js("localStorage.setItem('agentbook.feedView', 'compact')");
+    await tab.cdp("Page.reload");
+    await until(() => tab.js("document.querySelectorAll('[data-row-ask]').length === 8"));
+    return tab;
+  };
+  const said = (tab: Tab, name: string): Promise<string> => tab.js(`${boxOf(name)}?.innerText.replace(/\\s+/g, " ").trim() ?? null`);
+  const buttons = (tab: Tab, name: string): Promise<string> => tab.js(`[...(${boxOf(name)}?.querySelectorAll("button, a.btn") || [])].map((b) => b.textContent.trim()).filter(Boolean).join("|")`);
+  const press = (tab: Tab, name: string, label: string) => tab.js(`[...${boxOf(name)}.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
+  const row = (tab: Tab, name: string): Promise<string> => tab.js(`(() => { const a = document.querySelector('.feed-rows a.act-row[href*="${name}-0001"]'); return a ? a.innerText.replace(/\\s+/g, " ") : null; })()`);
+
+  const tab = await open(1280, 1600, false);
+  check((await tab.js("document.querySelectorAll('[data-row-ask]').length")) === 8, "every thread that needs you has a box under its row, and the idle one has none");
+  check((await tab.js("document.querySelectorAll('.feed-rows .act-row .chip--sun').length")) === 0, "no row says Needs you over a box that says it");
+  check((await said(tab, "wren"))?.startsWith("Wants to use Bash terraform apply -target=module.sinks Apply the plan") && (await buttons(tab, "wren")) === "Allow|Deny", `a command, whole, with Allow and Deny (${await said(tab, "wren")})`);
+  check((await buttons(tab, "kite")) === "See it all" && (await said(tab, "kite")) === "Wants to use Bash cd /srv/app… See it all", `a command of several lines says how it starts, with no Allow until it's read (${await said(tab, "kite")})`);
+  check((await buttons(tab, "heron")) === "Merge now|Merge after the next release|Not yet", "a choice, as its buttons");
+  check((await said(tab, "dunlin"))?.startsWith("3 clauses matter") && (await buttons(tab, "dunlin")) === "Renew it|Not now|Read it", `one that asks in its reply: its line, the replies it suggests, and the reply to read (${await buttons(tab, "dunlin")})`);
+  check((await buttons(tab, "tern")) === "Read it|Reply", "with none to suggest, its reply to read, and Reply");
+  check(/resets at 14:00/.test(await said(tab, "egret")), `a usage limit says when it resets (${await said(tab, "egret")})`);
+  check(/expired/i.test(await said(tab, "osprey")), `an expired login says so (${await said(tab, "osprey")})`);
+  const yellow = (name: string) => tab.js(`getComputedStyle(${boxOf(name)}.firstElementChild).backgroundColor`);
+  const colors = new Set(await Promise.all(["wren", "dunlin", "egret", "osprey"].map(yellow)));
+  check(colors.size === 1, `all in the same yellow (${[...colors].join(", ")})`);
+  await tab.shot("compact-asks-desktop");
+
+  // Opened in place, and shut again.
+  await press(tab, "kite", "See it all");
+  await until(async () => /rm -rf build/.test(await said(tab, "kite")));
+  check(/rm -rf build/.test(await said(tab, "kite")) && /Allow/.test(await buttons(tab, "kite")), "read whole, it can be allowed");
+  await press(tab, "kite", "Show less");
+  check((await until(async () => (await buttons(tab, "kite")) === "See it all")) === true, "and it folds back");
+  await press(tab, "tern", "Read it");
+  check(!!(await until(async () => /Forty chairs are enough/.test(await said(tab, "tern")))), "its reply is read in the box");
+  check(await tab.js(`!!${boxOf("tern")}.querySelector('[data-draft="c:tern-0001"]')`), "with the box to write to it");
+  await tab.shot("compact-asks-open");
+  await press(tab, "tern", "Show less");
+  await press(tab, "tern", "Reply");
+  check(!!(await until(() => tab.js(`document.activeElement?.matches('[data-draft="c:tern-0001"]')`))), "Reply is ready to type in");
+
+  // Answered on the row: it goes to the agent, and the row is an ordinary one again.
+  const answered = (name: string) => until(async () => ((await req("GET", `/api/sessions/${name}-0001`, { cookie })).questions || []).find((x: Json) => x.answered));
+  await press(tab, "wren", "Allow");
+  check((await answered("wren"))?.value === "allow", "Allow allows it");
+  await press(tab, "heron", "Not yet");
+  check((await answered("heron"))?.value === "Not yet", "a choice is sent as it's written");
+  await tab.js(`(() => { const f = ${boxOf("plover")}.querySelector("form"); f.querySelector("input").value = "12%"; f.requestSubmit(); })()`);
+  check((await answered("plover"))?.value === "12%", "so are your own words");
+  check(!!(await until(() => tab.js(`!${boxOf("wren")} && !${boxOf("heron")} && !${boxOf("plover")}`))), "their boxes go");
+  check(!/Needs you/.test((await row(tab, "wren")) || "Needs you"), `and the row is an ordinary one (${await row(tab, "wren")})`);
+  await press(tab, "dunlin", "Renew it");
+  const sent = await until(async () => (await req("GET", `/api/sessions/dunlin-0001`, { cookie })).messages?.find((m: Json) => m.from === "human"));
+  check(sent?.text === "Renew it", "a reply it suggests goes as your message");
+
+  const phone = await browser.openTab(`${URL}/`, cookie, 390, 844, true);
+  await until(() => phone.js("document.querySelectorAll('[data-row-ask]').length >= 4"));
+  const fits = (await phone.js(`(() => { const b = ${boxOf("kite")}.getBoundingClientRect(); const r = document.querySelector('.feed-rows a.act-row[href*="kite-0001"] .av').getBoundingClientRect(); return { wide: document.documentElement.scrollWidth, left: Math.abs(b.left - r.left), right: b.right }; })()`)) as Json;
+  check(fits.wide <= 390 && fits.left < 2 && fits.right <= 390, `on a phone the box is as wide as the row, and the page no wider than the screen (${JSON.stringify(fits)})`);
+  await phone.shot("compact-asks-phone");
+} finally {
+  ws?.close();
+  try {
+    process.kill(-chrome.pid!, "SIGTERM");
+  } catch {}
+  try {
+    server.kill("SIGTERM");
+  } catch {}
+  await sleep(300);
+  fs.rmSync(chromeProfile, { recursive: true, force: true });
+  fs.rmSync(HOME, { recursive: true, force: true });
+}
+
+console.log(failures ? `\n${failures} failed` : "\nAll passed");
+process.exit(failures ? 1 : 0);

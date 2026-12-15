@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compact with asks</title>
+<meta name="agentbook:search" content="A clickable mock of agentbook's Compact feed where a thread that needs you has a yellow box under its row with what it needs and the buttons to answer it there. Switch between that and today's rows. Its threads are the demo's.">
+<link rel="stylesheet" href="../../web/agentbook.css">
+<link rel="stylesheet" href="mock.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-bot" viewBox="0 0 24 24"><path d="M4.5 19.5v-6a7.5 7.5 0 0 1 15 0v6a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"/><path d="M12 6V3.5M9.5 13v1.5M14.5 13v1.5M9.5 17.5h5"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></symbol><symbol id="i-status" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></symbol><symbol id="i-sort" viewBox="0 0 24 24"><path d="M7.5 18.5v-13M4.5 8.5l3-3 3 3M16.5 5.5v13M13.5 15.5l3 3 3-3"/></symbol><symbol id="i-steps" viewBox="0 0 24 24"><path d="M4 6h3M4 12h3M4 18h3M10 6h10M10 12h10M10 18h7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol></svg>
+<div class="mk"><span>Mock, sample threads</span><div class="mk-seg" role="group" aria-label="Which rows"><button type="button" data-look="today">Today</button><button type="button" data-look="box">Yellow boxes</button></div><button class="mk-reset" type="button" data-reset>Reset</button></div>
+<main class="mk-feed"><section class="card feed-rows" aria-label="Threads">
+<div class="list-head is-sticky" role="group" aria-label="Filters"><div class="lh-title"><div class="fb-f fb-title"><button class="fb-opt" type="button"><span>Feed</span></button></div></div><div class="fb-f "><button class="fb-opt" type="button" aria-label="Agent"><svg class="i"><use href="#i-bot"></use></svg><span>Agent</span></button></div><div class="fb-f "><button class="fb-opt" type="button" aria-label="Workspace"><svg class="i"><use href="#i-folder"></use></svg><span>Workspace</span></button></div><div class="fb-f "><button class="fb-opt" type="button" aria-label="Status"><svg class="i"><use href="#i-status"></use></svg><span>Status</span></button></div><div class="fb-f fb-sort is-set"><button class="fb-opt" type="button" aria-label="Needs you"><svg class="i"><use href="#i-sort"></use></svg><span class="fb-v">Needs you</span></button></div><div class="fb-f fb-show"><button class="fb-opt" type="button" aria-label="Compact"><svg class="i"><use href="#i-steps"></use></svg></button></div></div>
+<div id="rows"></div>
+</section></main>
+<script src="mock.js"></script>
+</body>
+</html>
