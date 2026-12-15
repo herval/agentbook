@@ -208,8 +208,8 @@ a.chip:hover, button.chip:hover { text-decoration: none; filter: brightness(0.97
 .search-k:hover kbd { color: var(--ink); }
 .search:has(input:focus, input:not(:placeholder-shown)) .search-k { display: none; } /* not :focus-within: pressing it would hide it */
 /* your machines, under Machines in the sidebar, each with its threads going: a thread is its agent's face, with a dot in
-   its corner while it needs you or runs, and its title. All agents and Add a machine end it, quietly */
-.nav .nav--machines > li.has-fold > a, .nav .nav--places > li.has-fold > a { padding-right: 40px; } /* its running count clear of its chevron */
+   its corner while it needs you or runs, and its title. Add a machine ends it, quietly */
+.nav .nav--machines > li.has-fold > a, .nav .nav--agents > li.has-fold > a, .nav .nav--places > li.has-fold > a { padding-right: 40px; } /* its running count clear of its chevron */
 .nav--machines .nav-foot { margin-top: 4px; }
 .m-ico { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--card); box-shadow: var(--shadow); color: var(--ink-2); }
 .m-ico svg.i { width: 15px; height: 15px; }
@@ -222,6 +222,10 @@ a.chip:hover, button.chip:hover { text-decoration: none; filter: brightness(0.97
 .nav--machines .wip-nav .av .on { right: -2px; bottom: -2px; box-shadow: 0 0 0 2px var(--bg); }
 .nav--machines .wip-nav a:hover .av .on { box-shadow: 0 0 0 2px var(--hover); }
 .nav--machines .wip-nav a.is-on .av .on { box-shadow: 0 0 0 2px var(--card); }
+/* your agents, under Agents in the sidebar: Choose which to show and Add agents end it, quietly */
+.nav--agents > li > a, .nav--agents .nav-pick { gap: 10px; }
+.nav--agents .nav-foot { display: flex; flex-wrap: wrap; gap: 0 2px; margin-top: 2px; }
+.nav--agents .nav-foot .nav-more[aria-pressed="true"] { color: var(--ink); font-weight: 600; } /* Done, while you pick which agents to show */
 /* the groups, pages, dashboards and notes your agents are working on, under their rows in the sidebar: each by its
    emoji, as big as a machine's icon; one whose threads only wait on you counts them by a yellow dot */
 .nav--places .pg-ico, .nav--places .gr-ico { width: 24px; height: 24px; font-size: 13px; }
@@ -264,8 +268,10 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .nav a.is-on .ico { background: var(--ink); color: var(--on-ink); }
 .nav .n { margin-left: auto; color: var(--ink-3); font-size: 0.8125rem; }
 .nav .n.badge { color: var(--on-sun); box-shadow: none; }
-.nav a > .side-n:last-child { margin-left: auto; } /* a machine's or a place's running threads, at its row's end */
+.nav a > .side-n:last-child { margin-left: auto; } /* a machine's, an agent's or a place's running threads, at its row's end */
 .nav a > .n + .side-n { margin-left: 8px; }
+.nav a.is-off .av { background: rgba(18, 24, 33, 0.05); color: var(--ink-3); filter: grayscale(1); }
+.nav a.is-off .av > :not(.on) { opacity: 0.45; }
 .nav a.is-off .ag-name { color: var(--ink-2); }
 /* The sidebar's own rows: an icon without a disc, 34px each. One with a list has a chevron at its end that folds the
    list open under it, indented, its rows smaller; the list ends with a quiet line to make another or see the rest. */
@@ -2470,6 +2476,15 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 /* ---------- workspaces ---------- */
 .side-n { display: inline-flex; flex: none; align-items: center; gap: 5px; margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); color: var(--ink-2); font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
 .side-n::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.nav-pick { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; font-size: 0.90625rem; font-weight: 500; cursor: pointer; }
+.nav-pick:hover { background: var(--hover); }
+.nav-pick.is-off .av, .nav-pick.is-off .ag-name { opacity: 0.45; }
+.nav-pick input { position: absolute; opacity: 0; pointer-events: none; }
+.nav-pick .track { position: relative; flex: none; width: 30px; height: 18px; margin-left: auto; border-radius: 999px; background: var(--line-2); transition: background 0.15s; }
+.nav-pick .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(18, 24, 33, 0.2); transition: transform 0.15s; }
+.nav-pick input:checked + .track { background: var(--ink); }
+.nav-pick input:checked + .track::after { transform: translateX(12px); }
+.nav-pick input:focus-visible + .track { outline: 2px solid var(--ink); outline-offset: 2px; }
 .nav-more { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 10px; background: none; color: var(--ink-3); font: inherit; font-size: 0.8125rem; text-align: left; cursor: pointer; }
 .nav-more:hover { background: var(--hover); color: var(--ink); }
 .chip--sync .pulse { background: var(--ink-3); }

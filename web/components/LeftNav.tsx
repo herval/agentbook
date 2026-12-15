@@ -1,16 +1,19 @@
 // The left column, and the menu below 1180px (the old page's leftNav): Feed; People, Groups, Pages, Dashboards and
-// Notes, each but People folding the ones your agents are working on; and Machines, which folds your machines, each
-// folding its threads going.
+// Notes, each but People folding the ones your agents are working on; Machines, which folds your machines, each folding
+// its threads going; and Agents, which folds your agents, each folding its open threads.
 import { showsAsLive, showsAsNeeds } from "../lib/sub-status.ts";
 import { nestsUnder } from "../lib/subs.ts";
+import { AddAgentButton } from "./agents/AddAgentDialog.tsx";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
-import { sortAgents, threadName } from "../lib/agents.ts";
+import { create } from "zustand";
+import { agentName, connecting, hiddenAgent, offlineWhy, presence, sortAgents, threadName } from "../lib/agents.ts";
+import { hideAgent } from "./Visibility.tsx";
 import { ago, hueVars, plural } from "../lib/format.ts";
 import { usePref } from "../lib/hooks.ts";
 import { openInbox, useUnreadCounts } from "../lib/read.ts";
-import { groupHref, machineHref, NO_SCOPE, noteHref, pageHref, personHref, scopeHref, setupHref, threadHref, useRoute } from "../lib/route.ts";
-import { sidebarMachines, sidebarPlaces } from "../lib/sidebar.ts";
+import { agentHref, groupHref, machineHref, NO_SCOPE, noteHref, pageHref, personHref, scopeHref, setupHref, threadHref, useRoute } from "../lib/route.ts";
+import { sidebarAgents, sidebarMachines, sidebarPlaces } from "../lib/sidebar.ts";
 import type { MachineThreads, Place, PlaceKind } from "../lib/sidebar.ts";
 import { threadRow, useApp } from "../lib/store.ts";
 import type { AgentRow, PageData, Route, Scope, Thread } from "../lib/types.ts";
@@ -21,24 +24,27 @@ import { cleanScope, hasScope } from "./bar/scope.ts";
 import { InstallSidebarLink } from "./InstallApp.tsx";
 import { GrIco, PgIco } from "./tasks/Chips.tsx";
 
-// Which sections you've folded stays in this browser ("agentbook.sideFolded": `machines`, and `machine:<name>` for a
-// machine's threads; `groups`, `pages`, `dashboards`, `artifacts` and `notes` for the ones being worked on, and
-// `place-open:<id>` for a place's threads, which start folded, so theirs says which you've opened).
+// Which sections you've folded stays in this browser ("agentbook.sideFolded": `machines` and `agents`, with
+// `machine:<name>` for a machine's threads and `agent:<id>` for an agent's; `groups`, `pages`, `dashboards`, `artifacts`
+// and `notes` for the ones being worked on, and `place-open:<id>` for a place's threads, which start folded, so theirs
+// says which you've opened).
 type Folded = Record<string, boolean>;
 const useFolded = (): [Folded, (key: string) => void] => {
   const [folded, setFolded] = usePref<Folded>("sideFolded", {});
   return [folded, (key) => setFolded({ ...folded, [key]: !folded[key] })];
 };
+// The sidebar's agents as switches, to pick which to show. It stays as you go from page to page.
+const useAgentsEdit = create<{ on: boolean }>(() => ({ on: false }));
 
 // What the Feed, Tasks and Worktrees were last narrowed to (the old page's S.scope): Feed opens narrowed to it, as
 // the filter bar left it.
 let lastScope: Scope = NO_SCOPE;
 const SCOPED = ["feed", "tasks", "worktrees"];
 
-// One of the sidebar's rows: its name opens its page. One with a list under it (your machines) has a chevron at its
-// end that folds the list away (`fold`, its key in the folded sections), and folded, `signal` says what in it wants
-// you or is running. `sub` is that list, and `on` whether the row is lit: on its own page, or on one of its list's that
-// the list doesn't show. One with no page (no `href`) folds its list from its name too.
+// One of the sidebar's rows: its name opens its page. One with a list under it (your machines, your agents) has a
+// chevron at its end that folds the list away (`fold`, its key in the folded sections), and folded, `signal` says what
+// in it wants you or is running. `sub` is that list, and `on` whether the row is lit: on its own page, or on one of its
+// list's that the list doesn't show. One with no page (no `href`) folds its list from its name too.
 interface NavSub {
   list: ReactNode;
   signal: ReactNode;
@@ -93,7 +99,8 @@ export function agentsByUse(list: AgentRow[]): AgentRow[] {
 const kindOf = (data: PageData | null, id: string | undefined) => (data?.pages || []).find((p) => p.id === id)?.kind || "";
 // People, Groups, Pages, Dashboards, Artifacts and Notes, rows in the sidebar under Feed, each lit on its page and the
 // pages it lists.
-// People is lit on its feed and on someone else's profile; your own is yours, Machines your Machines tab.
+// People is lit on its feed and on someone else's profile; your own is yours, Machines your Machines tab and Agents your
+// Agents tab.
 // `place`: the kind of place it folds out, the ones of it your agents are working on (usePlacesNav).
 const NAV_TABS: { key: string; href: string; ico: IconName; label: string; place?: PlaceKind; on: (r: Route, me: string, data: PageData | null) => boolean }[] = [
   { key: "people", href: "#/people", ico: "agents", label: "People", on: (r, me) => r.name === "people" || (r.name === "person" && r.id !== me) },
@@ -105,11 +112,12 @@ const NAV_TABS: { key: string; href: string; ico: IconName; label: string; place
   { key: "notes", href: "#/notes", ico: "note", label: "Notes", place: "note", on: (r) => ["notes", "note"].includes(r.name) },
 ];
 
-// The sidebar: Feed, and Machines, which folds your machines, each folding its threads going. Agents, Routines and
-// Workspaces are tabs on your profile; Tasks and WIP, cards on top of the feed's right column; People, Groups, Pages,
-// Dashboards, Artifacts and Notes, rows between Feed and Machines (NAV_TABS), the last five folding the ones your agents
-// are working on (usePlacesNav). Machines has a "!" while this page's machine isn't syncing your others (the relay
-// doesn't answer it, or a link stopped trying).
+// The sidebar: Feed; Machines, which folds your machines, each folding its threads going; and Agents, which folds your
+// agents, each folding its open threads, idle ones too (up to 5, with a link to the rest). Routines and Workspaces are
+// tabs on your profile; Tasks and WIP, cards on top of the feed's right column; People, Groups, Pages, Dashboards,
+// Artifacts and Notes, rows between Feed and Machines (NAV_TABS), the last five folding the ones your agents are working
+// on (usePlacesNav). Machines has a "!" while this page's machine isn't syncing your others (the relay doesn't answer
+// it, or a link stopped trying).
 export function LeftNav() {
   const route = useRoute();
   const me = useApp((s) => s.me?.username || "");
@@ -122,6 +130,7 @@ export function LeftNav() {
   if (SCOPED.includes(route.name) && route.scope) lastScope = route.scope;
   const feedHrefScope = hasScope(lastScope) ? lastScope : cleanScope(feedScopePref);
   const machines = useMachinesNav(folded, fold);
+  const agents = useAgentsNav(folded, fold);
   const places = usePlacesNav(folded, fold);
   const r = route.name;
   const trouble = me ? data?.mesh_trouble : null;
@@ -146,6 +155,7 @@ export function LeftNav() {
         return <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me, data) && !sub?.holds} fold={sub ? t.key : ""} sub={sub} folded={folded} onFold={fold} />;
       })}
       <NavRow k="machines" href={personHref(me, "machines")} ico="laptop" label="Machines" title={trouble ? `Not syncing: ${trouble}` : "Your machines, each with its threads that are running or need you"} n={trouble ? <span className="nav-unread-pill nav-unread-pill--sun">!</span> : null} on={r === "machine" || (r === "person" && route.tab === "machines" && route.id === me)} fold="machines" sub={machines} folded={folded} onFold={fold} />
+      <NavRow k="agents" href={personHref(me, "agents")} ico="bot" label="Agents" title="Your agents, each with its open threads" on={(r === "person" && route.tab === "agents" && route.id === me) || (["agent", "skill", "routine"].includes(r) && !agents.holds)} fold="agents" sub={agents} folded={folded} onFold={fold} />
       <InstallSidebarLink />
     </ul>
   );
@@ -211,9 +221,6 @@ function useMachinesNav(folded: Folded, fold: (key: string) => void): NavSub {
           {shutAll || !me ? null : (
             <NavFoot>
               {[
-                <a className="nav-more" href={personHref(me, "agents")} title="Your agents, on every machine" key="agents">
-                  All agents
-                </a>,
                 <a className="nav-more" href={setupHref(me, "machine")} key="add">
                   Add a machine
                 </a>,
@@ -247,6 +254,118 @@ function MachineThread({ s, on, first }: { s: Thread; on: boolean; first: boolea
       </a>
     </li>
   );
+}
+
+// An agent's name on one line, where it runs after it in grey; its row says all of it ("Coinpurse @ tower via
+// laptop") on hover.
+const AgentNavName = ({ a }: { a: AgentRow }) => (
+  <span className="ag-name">
+    <b>{a.name}</b>
+    {a.host || a.machine ? <small>{a.host || a.machine}</small> : null}
+  </span>
+);
+
+// Agents' list: yours, the one a thread last worked with first, each with its open threads under it (AgentThreads),
+// folded open or away from its own chevron (`agent:<id>` in the folded sections). Only agents with non-archived
+// threads (or the agent whose profile or thread you're on) show here; agents you've hidden stay off it unless you're
+// picking which to show, where all of yours appear as switches. Folded, it keeps just the agent whose profile or
+// thread you're on, and the row counts the agents you'd see a solid green dot on.
+function useAgentsNav(folded: Folded, fold: (key: string) => void): NavSub & { holds: boolean } {
+  const route = useRoute();
+  const all = (useApp((s) => s.data?.agents) || []) as AgentRow[];
+  const launches = useApp((s) => s.data?.launches) || [];
+  const rows = useApp((s) => s.rows);
+  const here = useApp((s) => (route.name === "session" ? threadRow(route.id, s) : null)) || null;
+  const edit = useAgentsEdit((e) => e.on);
+  const syncing = new Set(all.filter((a) => a.syncing).map((a) => a.id));
+  const hidden = all.filter(hiddenAgent).length;
+  const shutAll = !!folded.agents;
+  const mine = all.some((a) => a.mine !== false);
+  const editing = !shutAll && edit && mine;
+  // Each opens its profile, as a workspace and a page open theirs; the filter bar is what narrows the Feed.
+  const on = (a: AgentRow) => ["agent", "skill", "routine"].includes(route.name) && route.id === a.id;
+  const has = (a: AgentRow) => on(a) || (!!here && here.agent === a.id);
+  const link = (a: AgentRow) =>
+    a.offline ? (
+      <a className={[connecting(a) ? "" : "is-off", on(a) ? "is-on" : ""].join(" ").trim() || undefined} href={agentHref(a.id)} title={`${agentName(a.id)}. ${offlineWhy(a)}`}>
+        <Avatar agent={a.id} size="av--sm" on="offline" />
+        <AgentNavName a={a} />
+        {connecting(a) ? <span className="n">connecting</span> : null}
+      </a>
+    ) : (
+      <a className={on(a) ? "is-on" : undefined} href={agentHref(a.id)} title={`${agentName(a.id)}${a.link ? ", connected to OpenClaw" : ""}`}>
+        <Avatar agent={a.id} size="av--sm" on={presence(a)} />
+        <AgentNavName a={a} />
+        {a.working ? (
+          <span className="side-n" title={`${plural(a.working, "thread")} running`}>
+            {a.working}
+          </span>
+        ) : syncing.has(a.id) ? (
+          <span className="n">syncing</span>
+        ) : null}
+      </a>
+    );
+  const row = (a: AgentRow) => {
+    if (editing && a.mine !== false)
+      return (
+        <li key={a.id}>
+          <label className={`nav-pick${a.hidden ? " is-off" : ""}`} title={agentName(a.id)}>
+            <Avatar agent={a.id} size="av--sm" />
+            <AgentNavName a={a} />
+            <input type="checkbox" role="switch" key={String(!!a.hidden)} defaultChecked={!a.hidden} aria-label={`Activate ${agentName(a.id)}`} title="Active agents can start new threads. Deactivated agents keep their existing threads." onChange={(e) => hideAgent(a.id, !e.target.checked, true)} />
+            <span className="track" aria-hidden="true" />
+          </label>
+        </li>
+      );
+    const key = `agent:${a.id}`;
+    const open = agentOpenThreads(a, rows);
+    const shut = shutAll || !!folded[key];
+    return (
+      <Fragment key={a.id}>
+        <li className={open.length ? "has-fold" : undefined}>
+          {link(a)}
+          {open.length ? (
+            <button className="row-fold" type="button" aria-expanded={!shut} aria-label={`${shut ? "Show" : "Fold"} ${a.name}'s threads`} title={`${shut ? "Show" : "Fold"} its threads`} onClick={() => fold(key)}>
+              <Icon name="down" />
+            </button>
+          ) : null}
+        </li>
+        <NavThreads label={`${a.name}'s threads`} open={open} shut={shut} here={here} keep={here?.agent === a.id} all={{ href: agentHref(a.id), title: `All of ${a.name}'s threads, on its profile` }} />
+      </Fragment>
+    );
+  };
+  const shown = sidebarAgents(agentsByUse(all), rows, { launches, editing, shutAll, has });
+  const pick = mine ? (
+    <button className="nav-more" type="button" aria-pressed={editing} key="pick" onClick={() => useAgentsEdit.setState({ on: !edit })}>
+      {editing ? "Done" : hidden ? plural(hidden, "hidden agent") : "Choose which to show"}
+    </button>
+  ) : null;
+  const foot = shutAll ? null : (
+    <NavFoot>
+      {[
+        pick,
+        <AddAgentButton className="nav-more" title="Claude Code, Codex, Hermes, OpenClaw, or another machine's" key="add">
+          Add agents
+        </AddAgentButton>,
+      ]}
+    </NavFoot>
+  );
+  const live = all.filter((a) => !hiddenAgent(a) && presence(a) === "active").length;
+  return {
+    list:
+      shown.length || foot ? (
+        <ul className={`nav nav--agents${editing ? " nav--pick" : ""}`} aria-label="Your agents">
+          {shown.map(row)}
+          {foot}
+        </ul>
+      ) : null,
+    signal: live ? (
+      <span className="side-n" title={`${plural(live, "agent")} with threads running`}>
+        {live}
+      </span>
+    ) : null,
+    holds: shown.some(has),
+  };
 }
 
 // Under Groups, Pages, Dashboards, Artifacts and Notes, the ones your agents are working on (sidebarPlaces), for the row of their
@@ -305,7 +424,7 @@ function usePlacesNav(folded: Folded, fold: (key: string) => void): Partial<Reco
                     </button>
                   )}
                 </li>
-                <NavThreads label={`Threads on ${x.name}`} open={p.threads} shut={shut} all={{ href: x.href, title: `${x.name}, with all of its threads` }} />
+                <NavThreads label={`Threads on ${x.name}`} open={p.threads} shut={shut} here={null} keep={false} all={{ href: x.href, title: `${x.name}, with all of its threads` }} />
               </Fragment>
             );
           })}
@@ -326,12 +445,23 @@ function usePlacesNav(folded: Folded, fold: (key: string) => void): Partial<Reco
   return out;
 }
 
-// Under a place in the sidebar, its threads, 5 at most, each opening its thread, and Show all with how many (`all`: the
-// place's page) when there are more; none while it's folded (`shut`). Each dot in its agent's colour.
+// An agent's open threads, for its list in the sidebar: not ended, archived or hidden; the ones that need you first,
+// then the live ones (a subthread needing you or working makes its parent so), then the latest to move.
+const agentFirst = (s: Thread) => (showsAsNeeds(s) ? 0 : showsAsLive(s) ? 1 : 2);
+// A subthread goes under its parent's row (its page has it), when that's listed too.
+const agentOpenThreads = (a: AgentRow, rows: Record<string, Thread>) =>
+  Object.values(rows)
+    .filter((s) => s.agent === a.id && !s.archived && !s.hidden && s.effective !== "done" && !s.finished)
+    .filter((s, _, all) => !nestsUnder(s, (id) => all.some((p) => p.id === id)))
+    .sort((x, y) => agentFirst(x) - agentFirst(y) || String(y.updated || y.started).localeCompare(String(x.updated || x.started)));
+// Under an agent or a place in the sidebar, its threads, 5 at most, each opening its thread, and Show all with how
+// many (`all`: its profile, or the place's page) when there are more. With `keep`, the thread you're on shows too, and
+// is lit; folded (`shut`), only that one. Each dot in its agent's colour.
 // (Rows of their own, not ThreadRow's: a dot, the name and a word, small enough for the sidebar.)
-const PLACE_THREADS = 5;
-function NavThreads({ label, open, shut, all: more }: { label: string; open: Thread[]; shut: boolean; all: { href: string; title: string } }) {
-  const rows = shut ? [] : open.slice(0, PLACE_THREADS);
+const AGENT_THREADS = 5;
+function NavThreads({ label, open, shut, here, keep, all: more }: { label: string; open: Thread[]; shut: boolean; here: Thread | null; keep: boolean; all: { href: string; title: string } }) {
+  const rows = shut ? [] : open.slice(0, AGENT_THREADS);
+  if (keep && here && !rows.some((s) => s.id === here.id)) rows.push(here);
   const dot = (s: Thread) => (showsAsNeeds(s) ? "needs" : s.unread ? "unread" : showsAsLive(s) ? "live" : s.finished ? "done" : s.effective === "done" || s.archived ? "stale" : "open");
   const note = (s: Thread) => (showsAsNeeds(s) ? "needs you" : showsAsLive(s) ? "live" : s.finished ? "done" : ago(s.updated || s.started));
   const all = !shut && open.length > rows.length;
@@ -341,7 +471,7 @@ function NavThreads({ label, open, shut, all: more }: { label: string; open: Thr
       <ul className="wip-nav" aria-label={label}>
         {rows.map((s) => (
           <li key={s.id}>
-            <a className={s.unread ? "is-unread" : undefined} href={threadHref(s.id)} title={s.title ? `${threadName(s)}: ${s.title}` : threadName(s)} style={hueVars(s.agent)}>
+            <a className={[here?.id === s.id ? "is-on" : "", s.unread ? "is-unread" : ""].filter(Boolean).join(" ") || undefined} href={threadHref(s.id)} title={s.title ? `${threadName(s)}: ${s.title}` : threadName(s)} style={hueVars(s.agent)}>
               <span className="wip-dot">
                 <i className={`dot dot--${dot(s)}`} />
               </span>

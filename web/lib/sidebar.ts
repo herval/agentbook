@@ -1,5 +1,44 @@
 import { nestsUnder } from "./subs.ts";
-import type { AgentRow, GroupRow, MachineRow, NoteRow, PageRow, Thread } from "./types.ts";
+import type { AgentRow, GroupRow, LaunchRow, MachineRow, NoteRow, PageRow, Thread } from "./types.ts";
+
+// Agents to list under Agents in the sidebar: active ones that have at least one non-archived, non-hidden thread
+// (or a thread currently launching), plus whichever agent's profile or thread is currently open. While picking which
+// agents are active (`editing`), all of your own agents show as switches regardless of threads.
+export function sidebarAgents(
+  ordered: AgentRow[],
+  rows: Record<string, Pick<Thread, "agent" | "archived" | "hidden">>,
+  {
+    launches = [],
+    editing = false,
+    shutAll = false,
+    has = () => false,
+  }: {
+    launches?: Pick<LaunchRow, "agent" | "post" | "error">[];
+    editing?: boolean;
+    shutAll?: boolean;
+    has?: (a: AgentRow) => boolean;
+  } = {},
+): AgentRow[] {
+  const active = new Set<string>();
+  for (const s of Object.values(rows)) {
+    if (s.agent && !s.archived && !s.hidden) active.add(s.agent);
+  }
+  for (const l of launches) {
+    if (l.agent && !l.post && !l.error) active.add(l.agent);
+  }
+  const hidden = (a: AgentRow) => a.mine !== false && !!a.hidden;
+  return ordered.filter((a) => {
+    if (shutAll) return !hidden(a) && has(a);
+    // A machine logged out (Disconnect, Unlink) keeps its threads, but its agents take nothing more, so they stay off
+    // the list as they do off the Agents tab, unless you're on one's profile or thread. A machine that logs in again
+    // with a new store comes back as a new machine of the same name, and its agents would show twice. So does one its
+    // runtime no longer has (deleted from OpenClaw).
+    if (a.machine_gone || a.gone) return !editing && has(a);
+    if (editing && a.mine !== false) return true;
+    if (hidden(a)) return false;
+    return active.has(a.id) || !!a.working || has(a);
+  });
+}
 
 // Your machines, for the sidebar to list under Machines, each with its threads going: the ones that run or wait on you
 // (`live`, `needs`), not archived or hidden, and the one you're on (`here`) whatever it's doing, so it doesn't go from
