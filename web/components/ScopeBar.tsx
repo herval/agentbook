@@ -438,7 +438,7 @@ function FeedSortMenu({ sort, onPick }: { sort: FeedSort; onPick: (s: FeedSort) 
 }
 
 // How the feed shows, at the bar's end: one button, the icon of the view it shows, with no label, and a menu of the
-// views: a row of buttons was distracting. Board, Inbox and Workbench are the Feed's alone (`inbox`). The board shows
+// views: a row of buttons was distracting. Board, Inbox, Workbench and Chat are the Feed's alone (`inbox`). The board shows
 // every status as a column, so picking it drops a status picked (`status`, `setStatus`), as the Tasks board does.
 const FEED_VIEWS: [FeedView, IconName, string][] = [
   ["cards", "cards", "Cards"],
@@ -447,8 +447,9 @@ const FEED_VIEWS: [FeedView, IconName, string][] = [
   ["inbox", "inbox", "Inbox"],
   ["pictures", "image", "Pictures"],
   ["workbench", "split", "Workbench"],
+  ["chat", "comment", "Chat"],
 ];
-const FEED_ONLY: FeedView[] = ["board", "inbox", "workbench"];
+const FEED_ONLY: FeedView[] = ["board", "inbox", "workbench", "chat"];
 function FeedViewMenu({ F, inbox, status, setStatus }: { F: FeedList | null; inbox: boolean; status: string; setStatus: (f: string) => void }) {
   const [kept, setView] = usePref("feedView", "cards");
   const on = feedViewOf(kept, inbox, status);
@@ -461,12 +462,12 @@ function FeedViewMenu({ F, inbox, status, setStatus }: { F: FeedList | null; inb
     setView(k);
     close();
     if (k === "board" && status !== "all") setStatus("all");
-    // Compact, Board, Pictures and Workbench show more at a time: the rest of their first hundred come.
+    // Compact, Board, Pictures, Workbench and Chat show more at a time: the rest of their first hundred come.
     if (k !== "cards" && k !== "inbox" && F?.ask && F.next && F.list.length < 100) loadFeed(F.ask, { more: true, n: 100 - F.list.length });
   };
   return (
     <div className="fb-f fb-show" ref={ref}>
-      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Show as ${label}`} title={`${label}: show the feed as cards, compact rows, a board, inbox, pictures or a workbench`} onClick={() => setBar({ open: open ? null : "view", find: "" })}>
+      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Show as ${label}`} title={`${label}: show the feed as cards, compact rows, a board, inbox, pictures, a workbench or a chat`} onClick={() => setBar({ open: open ? null : "view", find: "" })}>
         <Icon name={ico} />
       </button>
       {open && (
@@ -514,18 +515,10 @@ function fbCount(name: ScopeName, lens: Lens, scope: Scope, f: string): string {
   return [prs ? plural(prs, "pull request") : "", branches ? plural(branches, "branch") : ""].filter(Boolean).join(", ") || "None";
 }
 
-// The bar, as the head of the list it narrows: the list's title and how many it shows on the left, its menus on the
-// right, in the composer's order (who, which folder, then status), then how it shows. On the Feed the page menu is the
-// title ("Feed", or the page's or group's name); on Tasks and Worktrees it's a menu like the others. On an agent's, a
-// workspace's or a group's page: its menus (HERE). `acts`: Tasks' Connectors and List / Board, Worktrees' List /
-// Timeline, a group's Add a thread, the Workbench's Group by. `bare`: on the page's background, above a list of cards, rather than inside the one
-// card that is the list. `sticky`: stays under the top bar as the list scrolls. `after`: what hangs under it (the
-// Feed's "N new"). `feed`: the list it narrows, where it isn't the page's (q/feed's, in the store). `untitled`: the
-// Feed's bar with no title, its page menu a ⌂ before the others (the Workbench's, in the top bar).
-export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky, after, empty, untitled }: { name: ScopeName; acts?: ReactNode; feed?: FeedList | null; title?: string; h1?: boolean; bare?: boolean; sticky?: boolean; after?: ReactNode; empty?: boolean; untitled?: boolean }) {
-  const b = useBarState(name, feed);
+// What keeps the address, what this browser kept and the composer saying the same as a bar (`b`), wherever its menus are:
+// the bar itself, or the chat's head on a phone, which has only the view menu (FeedViewOnly).
+function useScopeSync(name: ScopeName, b: BarState) {
   const data = useApp((s) => s.data);
-  const q = useChrome((c) => c.q);
   const { scope, route } = b;
   // The scope as text: the effects below run again when it says something else, not each time it is a new object.
   const scopeKey = JSON.stringify(scope);
@@ -548,6 +541,29 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
   }, [name, routeScopeKey, route.status, route.sort, b.status, b.sort, scopeKey]);
   // Its menus close when you leave.
   useEffect(() => () => setBar({ open: null, find: "" }), []);
+}
+// How the feed shows, alone: the chat's head on a phone, where there's no room for the bar.
+export function FeedViewOnly({ feed }: { feed: FeedList | null }) {
+  const b = useBarState("feed", feed);
+  useScopeSync("feed", b);
+  return <FeedViewMenu F={b.F} inbox status={b.status} setStatus={b.setStatus} />;
+}
+
+// The bar, as the head of the list it narrows: the list's title and how many it shows on the left, its menus on the
+// right, in the composer's order (who, which folder, then status), then how it shows. On the Feed the page menu is the
+// title ("Feed", or the page's or group's name); on Tasks and Worktrees it's a menu like the others. On an agent's, a
+// workspace's or a group's page: its menus (HERE). `acts`: Tasks' Connectors and List / Board, Worktrees' List /
+// Timeline, a group's Add a thread, the Workbench's Group by. `bare`: on the page's background, above a list of cards, rather than inside the one
+// card that is the list. `sticky`: stays under the top bar as the list scrolls. `after`: what hangs under it (the
+// Feed's "N new"). `feed`: the list it narrows, where it isn't the page's (q/feed's, in the store). `untitled`: the
+// Feed's bar with no title, its page menu a ⌂ before the others (the Workbench's, in the top bar). `unsorted`: no Sort (the
+// chat's, which has one order).
+export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky, after, empty, untitled, unsorted }: { name: ScopeName; acts?: ReactNode; feed?: FeedList | null; title?: string; h1?: boolean; bare?: boolean; sticky?: boolean; after?: ReactNode; empty?: boolean; untitled?: boolean; unsorted?: boolean }) {
+  const b = useBarState(name, feed);
+  const data = useApp((s) => s.data);
+  const q = useChrome((c) => c.q);
+  const { scope, route } = b;
+  useScopeSync(name, b);
   const agents = data?.agents || [];
   const pages = data?.pages || [];
   const groups = data?.groups || [];
@@ -578,7 +594,7 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
       {acts}
       {feedHead || H ? (
         <>
-          <FeedSortMenu sort={b.sort} onPick={b.setSort} />
+          {!unsorted && <FeedSortMenu sort={b.sort} onPick={b.setSort} />}
           <FeedViewMenu F={b.F} inbox={feedHead} status={b.status} setStatus={b.setStatus} />
         </>
       ) : null}

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Chat mode</title>
+<meta name="agentbook:search" content="A clickable mock of agentbook's feed as a Discord-like chat. Machines are the rail of servers, workspaces and groups are channels, agents with no workspace are direct messages, and each thread is one message in its channel. Open a message to get its conversation beside the chat, answer what needs you with its buttons, or write in the box to start a new thread.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap">
+<link rel="stylesheet" href="chat.css">
+</head>
+<body>
+<div class="mock" role="group" aria-label="What the mock can show another way">
+  <b>Mock</b>
+  <button type="button" data-flip="look"></button>
+  <button type="button" data-flip="lead"></button>
+  <button type="button" data-flip="order"></button>
+</div>
+<div class="app" id="app">
+  <div class="veil" data-act="drawer-shut"></div>
+  <div class="places">
+    <nav class="rail" id="rail" aria-label="Machines"></nav>
+    <aside class="side">
+      <header class="side-h"><h1 id="place"></h1></header>
+      <nav class="chans" id="chans" aria-label="Channels"></nav>
+      <footer class="me"><span class="av av--32 you">Y<i class="on"></i></span><span><b>You</b><small id="mine"></small></span></footer>
+    </aside>
+  </div>
+  <main class="chat">
+    <header class="bar" id="bar"></header>
+    <div class="stream" id="stream" tabindex="-1"></div>
+    <div class="foot" id="foot">
+      <div class="pop" id="pop" hidden></div>
+      <form class="box" id="box">
+        <button class="ib" type="button" data-act="at" title="Pick an agent" aria-label="Pick an agent">@</button>
+        <textarea id="say" rows="1" aria-label="Start a thread"></textarea>
+        <button class="who" type="button" data-act="at" id="who"></button>
+        <button class="ib send" type="submit" title="Start the thread" aria-label="Start the thread"></button>
+      </form>
+      <p class="typing" id="typing" aria-live="polite"></p>
+    </div>
+  </main>
+  <aside class="members" id="members" aria-label="Agents"></aside>
+  <section class="thread" id="thread" aria-label="Thread" hidden>
+    <header class="bar" id="t-bar"></header>
+    <div class="stream" id="t-stream" tabindex="-1"></div>
+    <div class="foot">
+      <div class="pop" id="t-pop" hidden></div>
+      <form class="box" id="t-box">
+        <button class="ib" type="button" data-act="t-at" title="Bring an agent into this thread" aria-label="Bring an agent into this thread">@</button>
+        <textarea id="t-say" rows="1" aria-label="Write in the thread"></textarea>
+        <button class="ib send" type="submit" title="Send" aria-label="Send"></button>
+      </form>
+      <p class="typing" id="t-typing"></p>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="data.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

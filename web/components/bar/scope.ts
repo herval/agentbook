@@ -64,11 +64,11 @@ export function hereAsk(name: HereName, id: string, here: Scope = NO_SCOPE, filt
   return p.toString();
 }
 // How a feed shows (agentbook.feedView), on every page with one: cards, compact rows, pictures, or (the Feed's alone)
-// the board (views/feed/Board.tsx), the inbox and the workbench (views/feed/Workbench.tsx). The board's columns are
+// the board (views/feed/Board.tsx), the inbox, the workbench (views/feed/Workbench.tsx) and the chat (Chat.tsx). The board's columns are
 // the statuses, so with one status picked (`status`) it shows as cards, as the Tasks board turns back into its list.
-export type FeedView = "cards" | "compact" | "board" | "inbox" | "pictures" | "workbench";
+export type FeedView = "cards" | "compact" | "board" | "inbox" | "pictures" | "workbench" | "chat";
 export const feedViewOf = (v: string, feed = true, status = "all"): FeedView =>
-  v === "compact" || v === "pictures" || (feed && (v === "inbox" || v === "workbench")) ? v : feed && v === "board" && status === "all" ? "board" : "cards";
+  v === "compact" || v === "pictures" || (feed && (v === "inbox" || v === "workbench" || v === "chat")) ? v : feed && v === "board" && status === "all" ? "board" : "cards";
 // A here page's sort: the one this browser kept for feeds (agentbook.feedSort); only the Feed's address says one.
 export const hereSort = (kept: string): FeedSort => ((FEED_SORTS as readonly string[]).includes(kept) ? (kept as FeedSort) : "started");
 // The ask of a feed's list (FeedStream.tsx), as its bar has it: the Feed's (its address's scope, status and sort, else
@@ -85,7 +85,8 @@ export function useStreamAsk(name: "feed" | HereName, id: string, view: FeedView
   const status = feedStatus(route, kept);
   const sort = feedSort(route, sortKept);
   // Inbox respects a Status picked; with none, it's what's unread.
-  return view === "inbox" ? feedAsk(scope, status !== "all" ? status : "unread", q, sort, "inbox") : feedAsk(scope, status, q, sort);
+  // The chat is always by latest activity, the newest last.
+  return view === "inbox" ? feedAsk(scope, status !== "all" ? status : "unread", q, sort, "inbox") : feedAsk(scope, status, q, view === "chat" ? "activity" : sort);
 }
 // The feed's ask: of others' threads, what you follow and are in (feed.ts), narrowed and sorted as its bar says.
 export function feedAsk(scope: Scope, status: string, q: string, sort: FeedSort = "started", order = ""): string {
@@ -187,7 +188,7 @@ export function scopePicks(sc: Scope) {
 // link keeps it).
 export function narrowTo(name: "feed" | "tasks" | "worktrees", sc: Scope, status: string | null, sort: string | null = null) {
   scopePicks(sc);
-  // The Workbench's open thread stays in the Feed's address.
+  // The thread open in the Workbench or the chat stays in the Feed's address.
   const href = scopeHref(name, sc, status, sort, name === "feed" ? getApp().route?.open || null : null);
   if (location.hash !== href) {
     replaceHash(href);

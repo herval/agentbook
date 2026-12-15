@@ -96,6 +96,8 @@ async function setFlag(id: string, flag: string, on: boolean, undo = false): Pro
 }
 // Archive it or put it back, as its Archive button does: the Workbench's rail rows and the Board's cards have one too.
 export const archiveThread = (id: string, on: boolean, undo = false) => setFlag(id, "archived", on, undo);
+// Pin it or unpin it, as its Pin does: the chat's messages have one.
+export const pinThread = (id: string, on: boolean) => setFlag(id, "pinned", on);
 // Whether it has Archive (its owner's alone; one you stopped following comes back by following it again).
 export const archivable = (s: Thread) => s.mine !== false && !s.off;
 // Stop following it, or follow it again: its machine keeps its session off agentbook, and

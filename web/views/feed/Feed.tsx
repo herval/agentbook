@@ -116,6 +116,13 @@ export function Feed() {
         <FeedStream name="feed" always empty={(_F, status) => <EmptyFeed status={status} />} />
       </Shell>
     );
+  // So is the chat, which has its own columns.
+  if (view === "chat")
+    return (
+      <Shell left={false} className="shell feed-shell feed-shell--wb feed-shell--chat">
+        <FeedStream name="feed" always empty={(_F, status) => <EmptyFeed status={status} />} />
+      </Shell>
+    );
   // The Board takes the right column's room too, as the Tasks board does (agentbook.css hides it beside the board;
   // a phone still has it behind ▥): Needs you is its first column.
   return (

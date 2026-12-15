@@ -1361,6 +1361,79 @@ await sleep(500);
 const wsStayed = await desktop.js<{ hash: string; wb: boolean; box: string }>(`({ hash: location.hash, wb: !!document.querySelector('.feed-shell--wb'), box: document.querySelector('[data-launch] [contenteditable]')?.textContent || '' })`);
 check(!!wsHref && wsStayed.hash === wsHref && !wsStayed.wb && !wsStayed.box, `a thread started on a workspace's page stays there, not the Workbench (${JSON.stringify({ wsHref, ...wsStayed })})`);
 await desktop.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen'); localStorage.removeItem('agentbook.wbSide'); localStorage.removeItem('agentbook.wbTab');`);
+// Chat, from the view menu: the feed's threads as messages, the one that moved last at the bottom; the channels are the
+// feed's filters, so picking one narrows the address; a message opens its thread beside the chat, as a thread's address
+// does, and Esc shuts it.
+const chatSeen = (t: typeof desktop) =>
+  t.js<{ view: string | null; hash: string; title: string; places: string[]; on: string; msgs: string[]; times: string[]; box: boolean; thread: string; chat: boolean; scrolls: boolean; end: boolean; drawer: boolean; shut: boolean }>(`({
+  view: localStorage.getItem('agentbook.feedView'),
+  hash: location.hash,
+  title: document.querySelector('.cm-chat .cm-title')?.textContent?.trim() || '',
+  places: [...document.querySelectorAll('[data-chat-place]')].map((el) => el.getAttribute('data-chat-place') || ''),
+  on: document.querySelector('[data-chat-place][aria-current]')?.getAttribute('data-chat-place') || '',
+  msgs: [...document.querySelectorAll('[data-chat-thread]')].map((el) => el.getAttribute('data-chat-thread') || ''),
+  times: [...document.querySelectorAll('[data-chat-thread] .cm-body > header > time')].map((el) => el.getAttribute('datetime') || ''),
+  box: !!document.querySelector('.cm-foot [data-launch], .cm-foot [data-compose-open]'),
+  thread: document.querySelector('.cm-thread .cm-title')?.textContent?.trim() || '',
+  chat: !!document.querySelector('.cm-chat'),
+  scrolls: document.documentElement.scrollHeight > innerHeight + 1,
+  end: (() => { const el = document.querySelector('.cm-stream'); return !!el && el.scrollHeight - el.scrollTop - el.clientHeight < 60; })(),
+  drawer: !!document.querySelector('.cm-places.is-open'),
+  shut: !!document.querySelector('.cm-places')?.inert,
+})`);
+const chatWait = async (t: typeof desktop, ok: (v: Awaited<ReturnType<typeof chatSeen>>) => boolean) => {
+  let v = await chatSeen(t);
+  for (let i = 0; i < 50 && !ok(v); i++) {
+    await sleep(100);
+    v = await chatSeen(t);
+  }
+  return v;
+};
+const chatSaid = (v: Awaited<ReturnType<typeof chatSeen>>) => JSON.stringify({ ...v, msgs: v.msgs.length, times: v.times.length });
+await desktop.load(`${BASE}/#/`);
+await desktop.click(".fb-show .fb-opt");
+const chatPicked = await desktop.click(".fb-show .fb-row:nth-child(7)");
+const chat0 = await chatWait(desktop, (v) => v.msgs.length > 1 && v.end && !v.scrolls);
+check(chatPicked && chat0.view === "chat" && chat0.msgs.length > 1 && chat0.on === "all:" && chat0.box && !chat0.thread && !chat0.scrolls && chat0.end, `Chat, picked from the view menu, shows the feed's threads as messages, at the last one, with the box at the foot (${chatSaid(chat0)})`);
+check(chat0.times.join() === [...chat0.times].sort().join(), `its messages are by when each thread last moved, the newest last (${chat0.times.join()})`);
+const chatWs = chat0.places.find((p) => p.startsWith("ws:")) || "";
+await desktop.click(`[data-chat-place="${chatWs}"]`);
+const chat1 = await chatWait(desktop, (v) => v.on === chatWs && v.msgs.length > 0);
+check(!!chatWs && chat1.on === chatWs && chat1.hash === `#/?workspace=${chatWs.slice(3)}` && chat1.msgs.length > 0 && chat1.msgs.length <= chat0.msgs.length, `a workspace's channel is the feed narrowed to it (${chatSaid(chat1)})`);
+const chatOpen = chat1.msgs.at(-1) || "";
+await desktop.click(`[data-chat-thread="${chatOpen}"] .cm-box`);
+const chat2 = await chatWait(desktop, (v) => !!v.thread && v.thread !== "Thread");
+check(chat2.hash === `#/?workspace=${chatWs.slice(3)}&open=${encodeURIComponent(chatOpen)}` && !!chat2.thread && chat2.chat, `a message opens its thread beside the chat (${chatSaid(chat2)})`);
+await desktop.js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+const chat3 = await chatWait(desktop, (v) => !v.thread);
+check(!chat3.thread && chat3.hash === `#/?workspace=${chatWs.slice(3)}`, `Esc shuts it, and the channel stays (${chatSaid(chat3)})`);
+await desktop.js(`location.hash = '#/threads/${encodeURIComponent(chat0.msgs[0])}'`);
+const chat4 = await chatWait(desktop, (v) => !!v.thread && v.thread !== "Thread");
+check(chat4.chat && chat4.hash.includes(`open=${encodeURIComponent(chat0.msgs[0])}`), `a thread's address opens it in the chat (${chatSaid(chat4)})`);
+await desktop.click('[data-chat-place="needs:"]');
+const chat5 = await chatWait(desktop, (v) => v.on === "needs:" && !v.thread);
+check(chat5.hash === "#/?status=needs" && !chat5.box && !chat5.thread, `Needs you is that status, with no box and nothing open (${chatSaid(chat5)})`);
+await desktop.click('[data-chat-place="all:"]');
+const chat6 = await chatWait(desktop, (v) => v.on === "all:" && v.msgs.length === chat0.msgs.length);
+check(chat6.hash === "#/" && chat6.msgs.length === chat0.msgs.length, `All threads is the feed with no filter (${chatSaid(chat6)})`);
+// On a phone the channels are a drawer, and an open thread takes the chat's place.
+await iphone.js(`localStorage.setItem('agentbook.feedView', 'chat'); localStorage.removeItem('agentbook.feedScope'); localStorage.removeItem('agentbook.feedFilter');`);
+await iphone.load(`${BASE}/#/`);
+const chatP0 = await chatWait(iphone, (v) => v.msgs.length > 1);
+check(chatP0.msgs.length > 1 && chatP0.shut && !chatP0.drawer && chatP0.box && !!(await iphone.js(`!!document.querySelector('.cm-head .fb-show')`)), `a phone with Chat picked shows its messages, the channels a shut drawer, the view menu in its head (${chatSaid(chatP0)})`);
+await iphone.click(".cm-menu");
+const chatP1 = await chatWait(iphone, (v) => v.drawer);
+await sleep(300); // it slides in
+await iphone.click(`[data-chat-place="${chatWs}"]`);
+const chatP2 = await chatWait(iphone, (v) => !v.drawer && v.on === chatWs && v.msgs.length > 0);
+check(chatP1.drawer && !chatP1.shut && !chatP2.drawer && chatP2.on === chatWs, `its button opens the channels, and picking one shuts them and goes there (${chatSaid(chatP2)})`);
+await iphone.js(`document.querySelector('[data-chat-thread] .cm-box').click()`);
+const chatP3 = await chatWait(iphone, (v) => !!v.thread && v.thread !== "Thread");
+await iphone.click("[data-chat-close]");
+const chatP4 = await chatWait(iphone, (v) => v.chat && !v.thread);
+check(!!chatP3.thread && !chatP3.chat && chatP4.chat && !chatP4.thread && !chatP3.scrolls, `there a thread opens in the chat's place, and its × goes back (${chatSaid(chatP3)})`);
+for (const t of [desktop, iphone]) await t.js(`for (const k of ['feedView', 'feedScope', 'feedFilter', 'chatAgents']) localStorage.removeItem('agentbook.' + k)`);
+
 // Workbench on a phone: the open thread's conversation, the rail and the right pane each a drawer. The rail's button
 // opens the rail, picking a thread there shuts it and opens the thread; ▥ opens the right pane, a tap beside it shuts it.
 await iphone.js(`localStorage.setItem('agentbook.feedView', 'workbench'); localStorage.removeItem('agentbook.wbOpen');`);

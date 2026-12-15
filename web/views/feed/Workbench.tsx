@@ -697,6 +697,40 @@ function WbOpen({ id, start, grip }: { id: string; start: Launch | null; grip: R
 function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null }) {
   const [side, setSide] = useWbSide();
   const steps = useApp((st) => (st.open?.id === detail.id ? st.open.steps : null));
+  const t = { ...detail, files: detail.files || [] } as unknown as ThreadX;
+  // Until its session has your first message, the one you started it with shows in its place.
+  const first = start && !(detail.messages || []).length ? start : null;
+  return (
+    <div className="wb-mid" style={hueVars(detail.agent)}>
+      <header className="wb-head">
+        <RailButton />
+        <h2 className="wb-title" title={first ? startTitle(first) : detail.title || detail.label}>
+          {first ? startTitle(first) : <Hl text={detail.title || detail.label} />}
+        </h2>
+        <p className="wb-sub">
+          <StatusChip thread={t} />
+          <PrMark t={t} />
+        </p>
+        <span className="wb-acts">
+          <ConvoOpts s={{ ...detail, messages: (detail.messages || []).filter((m) => !m.queued), files: detail.files || [] }} steps={steps?.steps || []} />
+          <ArchiveIcon s={t} />
+          <a className="icon-btn" href={threadHref(detail.id)} title="Open its page" aria-label="Open its page" onClick={(e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && toPage()}>
+            <Icon name="maximize" />
+          </a>
+          <button className={`icon-btn${side ? " is-on" : ""}`} type="button" aria-pressed={side} title={side ? "Hide the right pane" : "Show its changes, terminal and preview"} aria-label="Right pane" onClick={() => setSide(!side)}>
+            <Icon name="panel" />
+          </button>
+        </span>
+      </header>
+      <OpenConvo detail={detail} first={first} />
+    </div>
+  );
+}
+// The open thread's conversation, scrolled to its end and kept there as it goes on, and under it the box to write to
+// it: the Workbench's middle, and the chat's open thread (Chat.tsx), which dresses it as its own messages (`look`).
+// `first`: the start it shows until its session has your first message.
+export function OpenConvo({ detail, first = null, look = "wb-chat" }: { detail: ThreadDetail; first?: Launch | null; look?: string }) {
+  const steps = useApp((st) => (st.open?.id === detail.id ? st.open.steps : null));
   const questions = useApp((st) => st.data?.questions);
   const said = detail.messages || [];
   const s: ThreadDetail = { ...detail, messages: said.filter((m) => !m.queued), files: detail.files || [] };
@@ -708,8 +742,6 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
   const allSteps = steps?.steps || [];
   const canWrite = writable(t, !!gone);
   const waiting = !openQs.length && waitsElsewhere(t);
-  // Until its session has your first message, the one you started it with shows in its place.
-  const first = start && !said.length ? start : null;
   // Scrolled to its end when it opens, and kept there as it goes on while you're at the end.
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
@@ -718,29 +750,9 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
     if (el && atEnd.current) el.scrollTop = el.scrollHeight;
   });
   return (
-    <div className="wb-mid" style={hueVars(s.agent)}>
-      <header className="wb-head">
-        <RailButton />
-        <h2 className="wb-title" title={first ? startTitle(first) : s.title || s.label}>
-          {first ? startTitle(first) : <Hl text={s.title || s.label} />}
-        </h2>
-        <p className="wb-sub">
-          <StatusChip thread={t} />
-          <PrMark t={t} />
-        </p>
-        <span className="wb-acts">
-          <ConvoOpts s={s} steps={allSteps} />
-          <ArchiveIcon s={t} />
-          <a className="icon-btn" href={threadHref(s.id)} title="Open its page" aria-label="Open its page" onClick={(e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && toPage()}>
-            <Icon name="maximize" />
-          </a>
-          <button className={`icon-btn${side ? " is-on" : ""}`} type="button" aria-pressed={side} title={side ? "Hide the right pane" : "Show its changes, terminal and preview"} aria-label="Right pane" onClick={() => setSide(!side)}>
-            <Icon name="panel" />
-          </button>
-        </span>
-      </header>
+    <>
       <div
-        className="wb-chat"
+        className={look}
         ref={scroller}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -785,7 +797,7 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
           <SwitchChips s={t} />
         </div>
       </div>
-    </div>
+    </>
   );
 }
 

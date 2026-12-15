@@ -1,7 +1,7 @@
 // A feed (q/feed), as every page with one shows it: the Feed, People, and an agent's, a workspace's and a group's
 // page. Its filter bar (ScopeBar.tsx: its Status menu, and the other menus the page has, its sort and how it shows)
 // with "N new" in it as more comes in; then the list as cards, compact rows in one card, or pictures (agentbook.feedView,
-// one for every feed; the Feed has its board, inbox and workbench too); more as you scroll. The Workbench's bar is in
+// one for every feed; the Feed has its board, inbox, workbench and chat too); more as you scroll. The Workbench's and the chat's bar is in
 // the top bar's middle, so the window has one bar above its rail, and with no title there ("Feed" by the wordmark says
 // nothing: its page menu is a ⌂ among the others); a phone's top bar has no room, and it's a row under it. `empty`:
 // what it says with nothing in it, which is each page's to say. `always`: the bar shows with nothing listed too; else
@@ -25,6 +25,7 @@ import { LaunchRow, PageRowLine, ThreadRow } from "./ThreadRow.tsx";
 import { feedSort, feedViewOf, hereSort, useStreamAsk } from "./bar/scope.ts";
 import type { FeedSort, HereName } from "./bar/scope.ts";
 import { FeedBoard } from "../views/feed/Board.tsx";
+import { Chat } from "../views/feed/Chat.tsx";
 import { InboxDeck } from "../views/feed/InboxDeck.tsx";
 import { WbGroupBy, Workbench } from "../views/feed/Workbench.tsx";
 import { TheirRowLine } from "./people/TheirCard.tsx";
@@ -190,7 +191,7 @@ export function FeedStream({ name, id = "", title, acts, empty, always = false }
   const view = feedViewOf(viewKept, name === "feed", bar.status);
   const sort: FeedSort = name === "feed" ? feedSort(route, sortKept) : hereSort(sortKept);
   const ask = useStreamAsk(name, id, view, q);
-  // Compact, Board, Pictures, Inbox and Workbench ask for 100 at a time, Cards 20.
+  // Compact, Board, Pictures, Inbox, Workbench and Chat ask for 100 at a time, Cards 20.
   const nAt = useRef<{ ask: string; n: number } | null>(null);
   if (nAt.current?.ask !== ask) nAt.current = { ask, n: view !== "cards" ? 100 : FEED_N };
   const n = nAt.current.n;
@@ -220,6 +221,16 @@ export function FeedStream({ name, id = "", title, acts, empty, always = false }
         <Workbench feed={F} none={none} />
       </>
     );
+  // The chat's head has the view menu where the top bar has no room for the filters: its channels are the filters there.
+  if (view === "chat") {
+    const wide = !!topMid && !narrow;
+    return (
+      <>
+        {wide && showBar ? createPortal(<ScopeBar name={name} feed={F} bare untitled unsorted after={fresh} />, topMid) : null}
+        <Chat feed={F} none={none} barless={!wide} />
+      </>
+    );
+  }
   if (view === "board")
     return (
       <>

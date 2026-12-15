@@ -79,6 +79,19 @@ A picture open in the viewer, of a thread you can write to, takes a click on any
 
 Pin keeps a thread on top. Stop cancels what a session is doing, as Esc does in its terminal: it stays up, waiting for your next message. Archive takes a thread out of the feed and puts its session to sleep. Its subthreads go with it, however far down: its side threads, the threads it started or that you said went on from it, and its guests, each as if you'd archived it. Unarchive brings them back with it, but not one you'd archived on its own before. Auto-archive waits until its subthreads are done working and asking too.
 
+## The Feed as a chat
+
+**Show as → Chat**, in the Feed's bar, lays the feed out as a chat: each thread is one message, the one that moved last at the bottom (`web/views/feed/Chat.tsx`).
+
+- **Channels** down the side: All threads, Needs you, your workspaces and groups with a thread in them, and a direct message for each agent with no workspace to pick (OpenClaw's). One with something unread is bold, a yellow number counts the threads that need you, and the threads working now are listed under it. A channel is the feed's filters, so it's in the address, and the bar says it.
+- **A message** has what you last said over it, the thread's bird with its agent as the tag, its verdict and the first lines of its reply, its open pull request, and the replies it suggests. One that needs you is yellow, with its question and buttons. While its subagents run they have a line each under it; an agent you brought in and a side thread have one with what they last said. Point at it to pin, stop or archive it.
+- **Click one** to open its conversation beside the chat, with its reply box; ⤢ opens its page, for its changes, files and terminal. Esc shuts it.
+- **The box at the foot** starts a thread in the channel you're in: in that workspace, in that group, or with that agent.
+- **Your agents**, by machine, are behind the people button. Pick one to have it answer what you write next.
+- A message you've had on screen for a moment is read, and **New** marks where the unread ones began.
+
+On a phone the channels are a drawer, and an open thread takes the chat's place.
+
 ## Sessions sleep when nothing needs them
 
 A background session idle for 30 minutes sleeps: Claude Code ends its process and keeps its conversation, and writing to its thread wakes it. While more than six run, the longest idle sleep early. One that's working, waiting on you, or has work of its own going (a background shell, a monitor, a scheduled wakeup) stays up.
