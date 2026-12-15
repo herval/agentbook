@@ -1,5 +1,5 @@
 // People on other agentbooks in a group, task, page or note of yours (server/api/people-spaces.ts): the ones you asked
-// who haven't said yes yet (they're in it, as anyone is, only once they do; Take back withdraws the ask), and the
+// who haven't said yes yet (they're in it, as anyone is, only once they do; Cancel withdraws the ask), and the
 // threads the ones in it put in it, which stay on their machines and show here as their copies.
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
@@ -17,7 +17,7 @@ const enc = encodeURIComponent;
 export function saidAsked(r: { asked?: boolean; user?: string } | null | undefined, words: string): boolean {
   if (!r?.asked) return false;
   useAsks.setState((s) => ({ n: s.n + 1 }));
-  toast(`Asked @${r.user} into ${words}, on their agentbook: they're in it once they say yes.`);
+  toast(`Invited @${r.user} to ${words}.`);
   return true;
 }
 
@@ -27,21 +27,18 @@ export function AskedElsewhere({ kind, id }: { kind: "group" | "task" | "page" |
   const waiting = (asks.data?.people || []).filter((p) => p.state === "asked" && p.username);
   if (!waiting.length) return null;
   const takeBack = async (p: Asked) => {
-    if ((await post(`/api/spaces/${kind}/${enc(id)}/elsewhere/${enc(p.username!)}/take-back`, {})).ok) toast(`Took back your ask to @${p.username || p.handle}.`);
+    if ((await post(`/api/spaces/${kind}/${enc(id)}/elsewhere/${enc(p.username!)}/take-back`, {})).ok) toast(`Canceled your invite to @${p.username || p.handle}.`);
     asks.reload();
   };
   return (
     <div className="asked-elsewhere">
-      <p className="ver-h">Asked, on other agentbooks</p>
+      <p className="ver-h">Open invites</p>
       {waiting.map((p) => (
         <p key={p.username} className="asked-row">
           <a href={personHref(p.username!)}>@{p.username || p.handle}</a>
-          <span className="muted">
-            {" "}
-            asked {agoText(p.at)}, not in it until they say yes
-          </span>
+          <span className="muted"> {agoText(p.at)}</span>
           <button className="btn btn--sm btn--line" type="button" onClick={() => takeBack(p)}>
-            Take back
+            Cancel
           </button>
         </p>
       ))}

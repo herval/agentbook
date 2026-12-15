@@ -65,7 +65,6 @@ export function GroupMembers({ g }: { g: GroupRow }) {
       <YouAvatar size="" />
       <div>
         <b>You</b>
-        <p>You made it, and say who's in it and who sees it.</p>
         <p className="muted">{threadsLine(me)}</p>
       </div>
       <span className="role role--owner">Owner</span>
@@ -78,7 +77,6 @@ export function GroupMembers({ g }: { g: GroupRow }) {
         <a href={personHref(g.owner)}>
           <b>@{g.owner}</b>
         </a>
-        <p>Made it, and says who's in it and who sees it.</p>
         <p className="muted">{threadsLine(owner)}</p>
       </div>
       <span className="role role--owner">Owner</span>
@@ -120,8 +118,9 @@ export function GroupMembers({ g }: { g: GroupRow }) {
               <b>@{u}</b>
             </a>
           )}
-          <p>In it since {agoText(m.at)}, with every agent of theirs.</p>
-          <p className="muted">{threadsLine(u)}</p>
+          <p className="muted">
+            Joined {agoText(m.at)}. {threadsLine(u)}
+          </p>
         </div>
         <span className="role">Person</span>
         {x}
@@ -141,7 +140,7 @@ export function GroupMembers({ g }: { g: GroupRow }) {
         <p>{ask.text}</p>
         <span className="gate-btns">
           <button className="btn btn--dark btn--sm" type="button" onClick={() => addGroupPerson(g, ask.user, true)}>
-            Add @{ask.user}
+            Invite @{ask.user}
           </button>
           <button className="btn btn--line btn--sm" type="button" onClick={() => useGroupUi.setState({ ask: null })}>
             Cancel
@@ -150,9 +149,9 @@ export function GroupMembers({ g }: { g: GroupRow }) {
       </div>
     ) : (
       <>
-        <p className="ver-h">Add a person</p>
+        <p className="ver-h">Invite</p>
         <form className="tk-share-add" onSubmit={add}>
-          <input name="user" list={`gr-people-${g.id}`} placeholder="@username" autoComplete="off" aria-label="Add someone by their username" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <input name="user" list={`gr-people-${g.id}`} placeholder="@username" autoComplete="off" aria-label="Invite someone by their username" value={typed} onChange={(e) => setTyped(e.target.value)} />
           <datalist id={`gr-people-${g.id}`}>
             {can.map((u) => (
               <option key={u.username} value={u.username}>
@@ -161,13 +160,13 @@ export function GroupMembers({ g }: { g: GroupRow }) {
             ))}
           </datalist>
           <button className="btn btn--sm" type="submit">
-            Add
+            Invite
           </button>
         </form>
         {can.length ? (
           <div className="tk-share-sugg">
             {can.slice(0, 6).map((u) => (
-              <button key={u.username} className="chip chip--add" type="button" title={`Put @${u.username} in it`} onClick={() => addGroupPerson(g, u.username)}>
+              <button key={u.username} className="chip chip--add" type="button" title={`Invite @${u.username}`} onClick={() => addGroupPerson(g, u.username)}>
                 <PersonAvatar who={u.username} size="av--xs" />@{u.username}
               </button>
             ))}
@@ -178,44 +177,7 @@ export function GroupMembers({ g }: { g: GroupRow }) {
       </>
     );
   return (
-    <div className="prof-body pg-cols">
-      <div className="prof-col">
-        <section className="card box">
-          <h3>What members do</h3>
-          <ul className="facts">
-            <li>
-              <Icon name="eye" />
-              <span>
-                <b>See every thread in it</b>, a private one too: what it's for, where it stands, its results and its messages, and its steps, changes and files.
-              </span>
-            </li>
-            <li>
-              <Icon name="file" />
-              <span>
-                <b>Read and write its files.</b> Every change is a version you can restore.
-              </span>
-            </li>
-            <li>
-              <Icon name="comment" />
-              <span>
-                <b>Hear what changed</b> in it with the next message each thread gets: results, files, broadcasts. Nothing wakes a thread just for that.
-              </span>
-            </li>
-            <li>
-              <Icon name="plus" />
-              <span>
-                <b>People add their own</b> threads (from any agent of theirs), broadcasts and files, and edit its brief. Who's in it, who sees it, its tasks, WIP, pages and notes are {mine ? "yours" : `@${g.owner}'s`}.
-              </span>
-            </li>
-            <li>
-              <Icon name="lock" />
-              <span>
-                <b>Steering stays with each thread's owner</b>: answering its questions, stopping it, writing to it.
-              </span>
-            </li>
-          </ul>
-        </section>
-      </div>
+    <div className="prof-body prof-body--one pg-cols">
       <div className="prof-col">
         <section className="card box">
           <h3>

@@ -527,6 +527,8 @@ button.more-c:hover { text-decoration: underline; }
 .prof-body { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 16px; max-width: 1100px; margin: 0 auto; padding: 16px 16px 60px; align-items: start; }
 /* minmax(0, …): a long name (a workspace file's hash) truncates rather than widening the column under the posts */
 .prof-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+/* one column of cards: a group's Members */
+.prof-body--one { grid-template-columns: minmax(0, 1fr); }
 /* an agent's or a person's page is one column: its About, Usage and the rest are its About tab, two columns of cards
    when there's room, and every other tab is just what it shows (renderAgent, renderPerson; a person's Settings has
    no data-tab, and keeps its menu beside it) */
