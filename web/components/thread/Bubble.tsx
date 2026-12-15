@@ -28,6 +28,7 @@ import { knownFiles, namedFiles } from "./msg-pics.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView, MarkedPic, MarksQuoteView } from "./Quotes.tsx";
 import { ShapedBody, QuickRow, hasShape, linesOf } from "./ReplyShape.tsx";
+import { hasNextCard } from "./reply-choices.ts";
 import { toggleMsgOpen, useMsgOpen } from "./reply-state.ts";
 import { getDraft } from "../../lib/hooks.ts";
 import { hasReplyPicker, replyMentions, replyPeople, setReplyTo } from "./guest-rows.ts";
@@ -477,7 +478,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
         <SaidText text={text} s={t} />
       )
     ) : shaped ? (
-      <ShapedBody m={m} s={t} text={text} runs={runs} act={canAct} card={card} pics={picsNode} />
+      <ShapedBody m={m} s={t} text={text} runs={runs} act={canAct} replies={m.shape.replies} card={card} pics={picsNode} />
     ) : text ? (
       <Markdown text={text} peek={peekOf(t)} pics={postPics(s)} from={s.id} run={runs} />
     ) : raw && !failure && hasShape(m) ? (
@@ -504,7 +505,8 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
   const long = !card && !failure && !shaped && !pics.length && folds(m, last);
   const isOpen = long && open;
   const retry = failure && canAct && s.state === "idle" && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
-  const picks = raw ? [] : (m.shape?.replies || []).filter((r) => !failure || r !== "Retry");
+  // What it suggests you say, under it, unless they're lines of its card (NextCard).
+  const picks = raw || (shaped && !failure && hasNextCard(m.shape)) ? [] : (m.shape?.replies || []).filter((r) => !failure || r !== "Retry");
   return (
     <div data-msg={m.id} className={`cmt ${you ? "" : "cmt-agent"} ${m.command && !you ? "cmt-cmd" : ""} ${shaped ? "cmt-shaped" : ""} ${framed ? "cmt-framed" : ""} ${pictured ? "cmt-pics" : ""} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={g ? hueVars(aid) : undefined}>
       {you ? sender ? <PersonAvatar who={sender} /> : <YouAvatar /> : <Avatar agent={aid} size="av--sm" />}

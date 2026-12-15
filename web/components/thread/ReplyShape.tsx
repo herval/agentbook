@@ -1,6 +1,7 @@
 // How a turn went, on its reply: what its agent said of the turn
 // with ab_verdict, ab_checks and ab_suggest, kept on the reply that ends it (m.shape): the verdict, a chip and a line;
-// what it made for you; what failed or it didn't check; and the replies it suggests, as buttons under it.
+// what it made for you; what failed or it didn't check; and the replies it suggests, as buttons under it, or as lines of
+// its card when it has one (NextCard).
 import { useLayoutEffect, useMemo } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { codeBlockCount } from "../../lib/commands.ts";
@@ -23,8 +24,8 @@ import { fileData, isPicFile, openOnClick } from "./FileChip.tsx";
 import { linked } from "./Plain.tsx";
 import { Attachment } from "./Results.tsx";
 import { foldLabel, splitReply } from "./reply-split.ts";
-import { planReplyChoices } from "./reply-choices.ts";
-import { CallsBlock, CasesBlock, ClipBlock, FlowBlock, MoveBlock, OpenBlock, PartsBlock, WordingBlock } from "./reply-shapes.tsx";
+import { hasNextCard, planReplyChoices } from "./reply-choices.ts";
+import { CasesBlock, ClipBlock, FlowBlock, MoveBlock, NextCard, PartsBlock, WordingBlock } from "./reply-shapes.tsx";
 import { AheadLine, CardsBlock, ChoicesBar, CompareBlock, DraftCard, GoBtn, HandoverCard, SlotsBlock, whenText } from "./reply-made.tsx";
 import type { ReplyCx } from "./reply-made.tsx";
 import { markQuickSent, pickTodo, quickSentNow, toggleMsgOpen, toggleOpenKey, useMsgOpen, useQuickSent, useReply, useReplyPicks } from "./reply-state.ts";
@@ -413,13 +414,13 @@ export function verdictPin(msgs: Message[]): { pin: ReactNode; pinOf: string } |
 // do: the steps only you can do (ab_move), what it made for you (pictures, cards, times, drafts; how something flows,
 // its cases, a whole in parts, wording that changed, a clip with cues; a chart, a diagram; with their buttons when
 // `act`: it's the thread's latest and it takes a message), how far the work got, what the turn made as chips from the
-// thread's own data, the calls it made and what's still open, the to-dos it left you with their answers, the path it
-// took and what it read for you, and the checks, last and small. A gist from an
-// older plugin isn't drawn: the text is there.
+// thread's own data, the to-dos it left you with their answers, the card of what it decided and what's next (with the
+// replies it suggests, `replies`), the path it took and what it read for you, and the checks, last and small. A gist
+// from an older plugin isn't drawn: the text is there.
 // On a card (`card`) its text isn't folded in it: the card's conversation folds as a whole, to its newest (Fold).
 // `pics`: the pictures its agent sent in its turn (msg-pics.ts), under its words, first of what its turn made.
-export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }: { m: Message; s: Thread; text: string; runs: MdRun | null; act: boolean; card?: boolean; pics?: ReactNode }) {
-  const sh: TurnShape = m.shape || {};
+export function ShapedBody({ m, s, text, runs, act, replies = null, card = false, pics = null }: { m: Message; s: Thread; text: string; runs: MdRun | null; act: boolean; replies?: string[] | null; card?: boolean; pics?: ReactNode }) {
+  const sh: TurnShape = { ...m.shape, replies: replies || [] };
   const v = sh.verdict;
   const open = useMsgOpen(m.id);
   const acted = useReply((st) => st.acted);
@@ -452,7 +453,7 @@ export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }:
     </div>
   ) : null;
   const insideYours = plan.anchor === "todos" && plan.kind === "todos";
-  const bar = plan.batch ? <ChoicesBar cx={cx} plan={plan} inside={insideYours} /> : null;
+  const bar = plan.batch ? <ChoicesBar cx={cx} plan={plan} inside={insideYours ? "todos" : plan.anchor === "next" ? "next" : null} /> : null;
   const after = (
     <>
       {pics}
@@ -483,12 +484,9 @@ export function ShapedBody({ m, s, text, runs, act, card = false, pics = null }:
         </div>
       )}
       <ThingsRow s={s} t={t} mid={m.id} />
-      {v?.calls?.length > 0 && <CallsBlock cx={cx} calls={v.calls} />}
-      {plan.anchor === "calls" && bar}
-      {v?.open?.length > 0 && <OpenBlock cx={cx} open={v.open} />}
-      {plan.anchor === "open" && bar}
       <YoursBlock cx={cx} yours={yours} footer={insideYours ? bar : null} />
       {plan.anchor === "todos" && !insideYours && bar}
+      {hasNextCard(sh) && <NextCard cx={cx} calls={v.calls || []} open={v.open || []} replies={sh.replies} bar={plan.anchor === "next" ? bar : null} />}
       {(sh.path || sh.excerpts) && (
         <div className="md">
           {sh.path && <PathBlock path={sh.path} />}

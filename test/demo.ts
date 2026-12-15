@@ -761,7 +761,7 @@ await post(`${sandpiper}/messages`, {
 await post(`${sandpiper}/status`, { state: "idle", turn: "end" });
 
 // barbet, pipit, tui: what agents would otherwise write as prose, drawn on their replies (reply-shapes.tsx). barbet:
-// how a ping goes (ab_shape flow), then the calls it made and what's still open (ab_verdict). pipit: a recording with
+// how a ping goes (ab_shape flow), then what it decided and what's next (ab_verdict). pipit: a recording with
 // its cues (ab_shape clip), the words it changed (wording), and your move (ab_move), its latest reply, so its Done
 // button is live. tui: what a sync does in each case (cases), and a folder in its parts (parts).
 const barbet = await session({
@@ -790,12 +790,13 @@ await post(`${barbet}/shape`, {
   verdict: "done",
   line: "Merged into main; all 222 tests pass",
   calls: [
-    { what: "Two threads with the name you said", chose: "pings the newest, and says which in its reply.", other: { label: "Ask me instead", says: "When two threads share the name, ask me which one" } },
+    { what: "Two threads with the name you said", chose: "pings the newest, and says which in its reply.", other: [{ label: "Ask me instead", says: "When two threads share the name, ask me which one" }, { label: "Ping them all" }] },
     { what: "A ping while the other thread works", chose: "waits for its turn to end, as a message of yours would.", other: { label: "Interrupt it instead", says: "Let a ping interrupt the thread it goes to" } },
   ],
   open: [
     { text: "Your teammates' machines need agentbook-cli 0.4.2 to take pings; theirs to update.", whose: "you" },
-    { text: "The threads doc still says threads can't talk to each other.", whose: "me", do: { label: "Fix the doc", says: "Fix the threads doc" } },
+    { text: "Fix the threads doc, which still says threads can't talk to each other", whose: "me" },
+    { text: "Let a routine ping a thread", whose: "me", do: [{ label: "Only the thread that made it" }, { label: "Any thread you named" }] },
   ],
 });
 await post(`${barbet}/shape`, { replies: ["Push and restart", "Not now"] });

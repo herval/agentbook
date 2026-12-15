@@ -1,9 +1,11 @@
 // Batched choices on one reply: when a reply puts more than one decision in front of you (drafts to approve, cards to
-// pick, a time slot, picture options, the other way of a call it made, what's still open, or to-dos with answers),
+// pick, a time slot, picture options, another way for something it decided, what's next, or to-dos with answers),
 // clicking a button only picks it and one confirmation bar sends every pick together in one message, instead of the
-// first click sending immediately and dropping the rest. Two or more of its calls and open items picked can go "in
-// parallel": the same message, with a line asking its agent to do them at once.
-import type { Card, Compare, Draft, DraftKind, Slots, TurnShape } from "../../../plugin/shared/types.ts";
+// first click sending immediately and dropping the rest. What it decided and what's next are one card (NextCard,
+// reply-shapes.tsx), last on the reply, with its suggested replies among what's next and that bar at its foot: there
+// even a lone line is ticked, then sent. Two or more picked in it can go "in parallel": the same message, with a line
+// asking its agent to do them at once.
+import type { Card, Compare, Draft, DraftKind, OpenItem, ShapeAct, Slots, TurnCall, TurnShape } from "../../../plugin/shared/types.ts";
 
 export interface ChoiceTodo {
   id: string;
@@ -24,9 +26,11 @@ export interface ReplyPicks {
   compare?: number;
   // To-do id -> answer index.
   todos: Record<string, number>;
-  // Its verdict's calls whose other way is picked, and its open items whose button is, by index.
-  calls?: Record<number, boolean>;
-  open?: Record<number, boolean>;
+  // Another way picked for something it decided, and a way for something that's next, by index: which of its ways.
+  calls?: Record<number, number>;
+  open?: Record<number, number>;
+  // Its suggested replies ticked in its card, by index.
+  replies?: Record<number, boolean>;
 }
 
 export const EMPTY_PICKS: ReplyPicks = { drafts: {}, cards: {}, todos: {} };
@@ -73,8 +77,30 @@ export const todoSays = (t: Pick<ChoiceTodo, "text">, a: { label: string; says?:
   return `${q}${/[?!.:]$/.test(q) ? " " : ": "}${a.says || a.label}`;
 };
 
+/* ---------- what it decided, and what's next ---------- */
+
+// Whether a reply has that card: its suggested replies are lines in it then, and not buttons under the reply.
+export const hasNextCard = (sh: TurnShape | null | undefined): boolean => !!(sh?.verdict?.calls?.length || sh?.verdict?.open?.length);
+
+// Whether a button's label says only what the line it's on does: "Push and update the laptop" beside "Push main to
+// GitHub (4 commits), then update the laptop". Small words don't count.
+const SMALL = new Set(["a", "an", "and", "at", "by", "for", "from", "in", "it", "now", "of", "on", "or", "the", "them", "then", "this", "to", "too", "with"]);
+const wordsOf = (s: string): string[] => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter((w) => !SMALL.has(w));
+export function repeats(label: string, line: string): boolean {
+  const has = new Set(wordsOf(line));
+  const said = wordsOf(label);
+  return said.length > 0 && said.every((w) => has.has(w));
+}
+
+// The ways a line can go, but the one a call took: none for a call it can't take back, or for what's yours to do. What's
+// next for its agent with no way of its own is done by saying it.
+export const callWays = (c: TurnCall): ShapeAct[] => (c.other ? [c.other, ...(c.more || [])] : []);
+export const openWays = (o: OpenItem): ShapeAct[] => (o.whose === "you" ? [] : o.do ? [o.do, ...(o.more || [])] : [{ label: o.text, says: o.text }]);
+// What a way picked sends: what it says; one that's only its label ("Agents first"), after what it's about.
+const waySays = (about: string, a: ShapeAct): string => (a.says !== a.label || repeats(a.label, about) ? a.says : todoSays({ text: about }, a));
+
 // Which choice block sits last on the reply, so the confirmation bar renders right beneath it.
-export type ChoiceAnchor = "drafts" | "cards" | "slots" | "compare" | "calls" | "open" | "todos";
+export type ChoiceAnchor = "drafts" | "cards" | "slots" | "compare" | "todos" | "next";
 export type ChoiceKind = "cards" | "todos" | "mixed";
 
 export interface ReplyChoicePlan {
@@ -88,7 +114,9 @@ export interface ReplyChoicePlan {
   anchor: ChoiceAnchor | null;
   // Drives copy: pure cards ("Continue with N"), pure to-dos ("Send N answers"), or mixed ("Send N choices").
   kind: ChoiceKind;
-  // Selected items in display order; `work`, a call's other way or an open item: something for its agent to do.
+  // Every decision is in its card: its bar waits for a pick to show, as nothing elsewhere on the reply needs it.
+  nextOnly: boolean;
+  // Selected items in display order; `work`, one picked in its card: something for its agent to do.
   picked: { keys: string[]; line: string; hasSlot?: boolean; work?: boolean }[];
   // Acted keys to mark on send (relative to message id).
   keys: string[];
@@ -170,29 +198,6 @@ export function planReplyChoices(
     }
   }
 
-  // Its verdict's calls with the other way, then what's still open with a button: each one decision, any number picked.
-  const v = sh.verdict;
-  let callUnits = 0;
-  let callRem = 0;
-  (v?.calls || []).forEach((c, i) => {
-    if (!c.other) return;
-    callUnits++;
-    anchor = "calls";
-    if (gone(`call:${i}`)) return;
-    callRem++;
-    if (picks.calls?.[i]) picked.push({ keys: [`call:${i}`], line: c.other.says, work: true });
-  });
-  let openUnits = 0;
-  let openRem = 0;
-  (v?.open || []).forEach((o, i) => {
-    if (!o.do) return;
-    openUnits++;
-    anchor = "open";
-    if (gone(`open:${i}`)) return;
-    openRem++;
-    if (picks.open?.[i]) picked.push({ keys: [`open:${i}`], line: o.do.says, work: true });
-  });
-
   const openTodos = todos.filter((x) => !x.done && !!x.answers?.length);
   const todoUnits = openTodos.length;
   let todoRem = 0;
@@ -205,17 +210,31 @@ export function planReplyChoices(
     if (k != null && x.answers[k]) picked.push({ keys: [key], line: todoSays(x, x.answers[k]) });
   }
 
-  const total = draftUnits + cardUnits + slotUnits + compareUnits + callUnits + openUnits + todoUnits;
-  const remaining = draftRem + cardRem + slotRem + compareRem + callRem + openRem + todoRem;
-  const batch = act && total > 1 && remaining > 0;
-  const kind: ChoiceKind =
-    cardUnits > 0 && !cardsOne && !draftUnits && !slotUnits && !compareUnits && !callUnits && !openUnits && !todoUnits
-      ? "cards"
-      : todoUnits > 0 && !draftUnits && !cardUnits && !slotUnits && !compareUnits && !callUnits && !openUnits
-        ? "todos"
-        : "mixed";
+  // Its card, last: what it decided with another way to go, what's next for it, and its suggested replies. Each line is
+  // one decision, any number picked.
+  let nextUnits = 0;
+  let nextRem = 0;
+  const line = (key: string, says: string | null | undefined) => {
+    nextUnits++;
+    anchor = "next";
+    if (gone(key)) return;
+    nextRem++;
+    if (says) picked.push({ keys: [key], line: says, work: true });
+  };
+  const way = (about: string, ways: ShapeAct[], k: number | undefined) => (k != null && ways[k] ? waySays(about, ways[k]) : null);
+  if (hasNextCard(sh)) {
+    (sh.verdict.calls || []).forEach((c, i) => callWays(c).length && line(`call:${i}`, way(c.what, callWays(c), picks.calls?.[i])));
+    (sh.verdict.open || []).forEach((o, i) => openWays(o).length && line(`open:${i}`, way(o.text, openWays(o), picks.open?.[i])));
+    (sh.replies || []).forEach((r, i) => line(`reply:${i}`, picks.replies?.[i] ? r : null));
+  }
+
+  const elsewhere = draftUnits + cardUnits + slotUnits + compareUnits + todoUnits;
+  const total = elsewhere + nextUnits;
+  const remaining = draftRem + cardRem + slotRem + compareRem + todoRem + nextRem;
+  const batch = act && (total > 1 || nextUnits > 0) && remaining > 0;
+  const kind: ChoiceKind = cardUnits === total && cardUnits > 0 && !cardsOne ? "cards" : todoUnits === total && todoUnits > 0 ? "todos" : "mixed";
   const keys = picked.flatMap((p) => p.keys);
   const text = picked.length > 1 ? picked.map((p) => `- ${p.line}`).join("\n") : picked[0]?.line || "";
   const parallel = picked.filter((p) => p.work).length > 1 ? `${text}\n\n${PARALLEL_SAYS}` : null;
-  return { total, remaining, batch, anchor: batch ? anchor : null, kind, picked, keys, text, pickedSlot: picked.some((p) => p.hasSlot), parallel };
+  return { total, remaining, batch, anchor: batch ? anchor : null, kind, nextOnly: elsewhere === 0, picked, keys, text, pickedSlot: picked.some((p) => p.hasSlot), parallel };
 }

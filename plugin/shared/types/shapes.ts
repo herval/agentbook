@@ -40,7 +40,7 @@ export interface Verdict {
   gist?: string[];
   next?: string[];
   sections?: { heading: string; lead: string; body: string; number?: string; yours?: boolean }[];
-  // What its agent decided on its own, each with the other way.
+  // What its agent decided on its own, each with the other ways it could go.
   calls?: TurnCall[];
   // What's left once the turn ends: the person's, or its agent's once they say.
   open?: OpenItem[];
@@ -50,16 +50,20 @@ export interface ShapeAct {
   label: string;
   says: string;
 }
-// A call its agent made: in what case (`what`), what it chose, and the other way, a click away.
+// A call its agent made: in what case (`what`), what it chose, and the other ways: `other`, then `more` when there are
+// several (apart, so a page from before there could be several still shows the first).
 export interface TurnCall {
   what: string;
   chose: string;
   other?: ShapeAct;
+  more?: ShapeAct[];
 }
+// What's left: the person's (nothing to pick), or its agent's once they say, by `do`, or one of `do` and `more`.
 export interface OpenItem {
   text: string;
   whose: "you" | "me";
   do?: ShapeAct;
+  more?: ShapeAct[];
 }
 // Steps only the person can do, where (`where`), each with what to copy or where to go; `then`, what its agent does
 // after; one button for when they're done.

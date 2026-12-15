@@ -1658,16 +1658,21 @@ button.rc-thing { border: 0; }
 .sh-move.is-done li { color: var(--ink-2); }
 .sh-move-f { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--sun-edge); font-size: 0.8125rem; }
 .sh-move-f .muted { flex: 1 1 220px; color: var(--ink-2); }
-/* calls I made, still open: rows with the other way on the right */
-.sh-calls li, .sh-open li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 10px; padding: 6px 0; }
-.sh-calls li:first-child, .sh-open li:first-child { padding-top: 0; }
-.sh-calls li:last-child, .sh-open li:last-child { padding-bottom: 0; }
-.sh-calls li + li, .sh-open li + li { border-top: 1px solid var(--line); }
-.sh-calls li > span { flex: 1 1 260px; min-width: 0; }
-.sh-open li > span:not(.sh-own) { flex: 1 1 200px; min-width: 0; }
-.sh-calls li b { font-weight: 650; }
-.sh-own { flex: none; margin-top: 1px; padding: 0 7px; border-radius: 6px; background: var(--well); color: var(--ink-2); font-size: 0.71875rem; font-weight: 700; line-height: 1.5rem; }
-.sh-own.is-you { background: var(--sun); color: var(--on-sun); }
+/* what it decided, and what's next: one card, a line to pick each, and its Send at the foot */
+.sh-next section + section, .sh-next-go { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
+.sh-next h4 { margin-bottom: 3px; }
+.sh-next li:has(> b) + li, .sh-next li + li:has(> b) { margin-top: 6px; }
+.sh-next b { font-weight: 650; }
+.sh-pick { display: flex; align-items: flex-start; gap: 8px; margin: 0 -6px; padding: 3px 6px; border-radius: 7px; }
+label.sh-pick { cursor: pointer; }
+label.sh-pick:hover { background: var(--well); }
+.sh-pick > span { flex: 1; min-width: 0; }
+.sh-pick input { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--hue, var(--ink)); cursor: inherit; }
+.sh-pick.is-you svg.i { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--sun-ink); }
+.sh-next-go { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.sh-next-go .muted { font-size: 0.75rem; }
+.sh-next-go .rs-ghost { margin-left: auto; }
+.sh-next-go .btn:disabled { opacity: 0.45; cursor: default; }
 /* wording: old over new */
 .sh-words-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 2px 8px; padding: 4px 0; }
 .sh-words-row.no-label { grid-template-columns: minmax(0, 1fr); }

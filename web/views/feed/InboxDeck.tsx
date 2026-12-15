@@ -23,6 +23,7 @@ import { dismiss, useBellLists } from "../../components/bar/bell.ts";
 import type { AskingThread, BellLine, Failing } from "../../components/bar/bell.ts";
 import { InviteActs, dismissInvite, inviteHref, inviteNote, inviteWhat, isAsk } from "../../components/bar/invites.tsx";
 import { peekOf } from "../../components/thread/Bubble.tsx";
+import { hasNextCard } from "../../components/thread/reply-choices.ts";
 import { hasShape, QuickRow, ShapedBody } from "../../components/thread/ReplyShape.tsx";
 import { foldLabel, splitReply } from "../../components/thread/reply-split.ts";
 import { toggleMsgOpen, useMsgOpen } from "../../components/thread/reply-state.ts";
@@ -150,8 +151,8 @@ function InboxReplyBody({ m, s, quick, back }: { m: Message; s: Thread; quick: b
   if (hasShape(m)) {
     return (
       <div className="inbox-body">
-        <ShapedBody m={m} s={s} text={text} runs={null} act={canAct} />
-        {picks ? <QuickRow s={s} m={m} picks={picks} /> : null}
+        <ShapedBody m={m} s={s} text={text} runs={null} act={canAct} replies={picks} />
+        {picks && !hasNextCard(m.shape) ? <QuickRow s={s} m={m} picks={picks} /> : null}
       </div>
     );
   }

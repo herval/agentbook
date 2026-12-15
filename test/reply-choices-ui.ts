@@ -2,7 +2,7 @@
 // Batched choices on a reply in a real browser: when a reply has several decisions (two drafts + a cover picker),
 // clicking each choice selects it locally and updates one confirmation bar without sending, and clicking the
 // confirmation button sends every picked choice together in one message. A reply with only one decision keeps its
-// one-click send with no confirmation bar.
+// one-click send with no confirmation bar. What it decided and what's next are one card, its suggested replies in it.
 // Run: node test/reply-choices-ui.ts
 
 import fs from "node:fs";
@@ -281,6 +281,51 @@ try {
     return d.messages.length === 2 ? d.messages[1] : null;
   });
   check(!!sentSingle && sentSingle.text === "Go with cover A", `single-choice click still sends immediately (${JSON.stringify(sentSingle?.text)})`);
+
+  // Thread 3: what it decided and what's next, one card with its suggested replies in it.
+  const cardId = "next-card-0001";
+  await req("POST", "/api/hello", { body: { proc: "p-card", label: "jay 32", agent: "Claude", session_id: cardId, cwd: HOME } });
+  await req("POST", "/api/procs/p-card/post", { body: { title: "The sidebar's sections" } });
+  await req("POST", "/api/procs/p-card/shape", {
+    body: {
+      verdict: "done",
+      line: "The sidebar keeps Agents too, under Machines",
+      calls: [
+        { what: "Threads under Agents", chose: "Up to 5 per agent, idle ones too", other: [{ label: "Only agents, no threads" }, { label: "Only idle ones" }] },
+        { what: "Which section comes first", chose: "Machines, since it has what needs you", other: { label: "Agents first" } },
+      ],
+      open: [
+        { text: "Push main to GitHub (4 commits), then update the laptop", whose: "me", do: { label: "Push and update the laptop" } },
+        { text: "Log in again on the laptop", whose: "you" },
+      ],
+    },
+  });
+  await req("POST", "/api/procs/p-card/shape", { body: { replies: ["Use the faces under Agents too", "Not now"] } });
+  await req("POST", "/api/procs/p-card/messages", { body: { from: "agent", text: "Agents is back under Machines." } });
+  const tab3 = await browser.openTab(`${URL}/#/threads/${cardId}`, cookie, 1280, 960, false);
+  const look = `(() => {
+    const card = document.querySelector(".sh-next");
+    return { cards: document.querySelectorAll(".sh-next").length, heads: [...card.querySelectorAll("h4")].map((h) => h.textContent).join("|"), radios: card.querySelectorAll("input[type=radio]").length, boxes: card.querySelectorAll("input[type=checkbox]").length, on: [...card.querySelectorAll("input:checked")].map((i) => i.closest("label").textContent.trim()).join("|"), twice: card.textContent.includes("Push and update the laptop"), quick: !!document.querySelector("#convo .quick-row"), send: card.querySelector("[data-choices-bar] .btn")?.textContent || "" };
+  })()`;
+  await until(() => tab3.js('!!document.querySelector(".sh-next")'));
+  const card = (await tab3.js(look)) as Json;
+  check(card.cards === 1 && card.heads === "What I decided|What's next" && card.radios === 5 && card.boxes === 3 && !card.quick && !card.twice, `one card: every way of each decision, and what's next with the suggested replies in it (${JSON.stringify(card)})`);
+  check(card.on === "Up to 5 per agent, idle ones too|Machines, since it has what needs you" && !card.send, "what it chose is picked, and there's no Send until you change something");
+  const tick = (text: string) => tab3.js(`[...document.querySelectorAll(".sh-next label")].find((l) => l.textContent.includes(${JSON.stringify(text)})).click()`);
+  for (const t of ["Only agents, no threads", "Only idle ones", "Agents first", "Machines, since", "Push main", "Use the faces"]) await tick(t);
+  await sleep(150);
+  const picked = (await tab3.js(look)) as Json;
+  check(picked.on === "Only idle ones|Machines, since it has what needs you|Push main to GitHub (4 commits), then update the laptop|Use the faces under Agents too" && picked.send === "Send 3 choices", `one way a decision, back to its own is no change, and any number of what's next (${JSON.stringify(picked)})`);
+  await tab3.shot("next-card");
+  await tab3.js('document.querySelector(".sh-next [data-choices-bar] .btn").click()');
+  const sentCard = await until(async () => {
+    const d = await req("GET", `/api/sessions/${cardId}`, { cookie });
+    return d.messages.length === 2 ? d.messages[1] : null;
+  });
+  check(sentCard?.text === "- Threads under Agents: Only idle ones\n- Push and update the laptop\n- Use the faces under Agents too", `they go in one message (${JSON.stringify(sentCard?.text)})`);
+  const still = await until(() => tab3.js('!document.querySelector(".sh-next input") && document.querySelector(".sh-next")?.textContent'));
+  check(/Which section comes first Machines, since/.test(String(still)) && !/Agents first|Use the faces|Not now/.test(String(still)), `answered, it keeps what it decided and what was next, with nothing to pick (${JSON.stringify(still)})`);
+  await tab3.shot("next-card-after");
 } finally {
   ws?.close();
   try {

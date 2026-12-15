@@ -65,12 +65,15 @@ export const AheadLine = ({ what }: { what: string }) => (
 );
 
 // One confirmation bar for a reply with multiple decisions: sends every pick in one message instead of the first click
-// ending the turn before the rest can be picked. With two or more of its calls and open items picked, "In parallel"
-// sends the same with a line asking its agent to do them at once (PARALLEL_SAYS).
-export function ChoicesBar({ cx, plan, inside = false }: { cx: ReplyCx; plan: ReplyChoicePlan; inside?: boolean }) {
+// ending the turn before the rest can be picked. With two or more picked in its card, "In parallel" sends the same with
+// a line asking its agent to do them at once (PARALLEL_SAYS). `inside`: at the foot of its to-dos, or of its card, where
+// it waits for a pick when there's nothing to pick elsewhere.
+export function ChoicesBar({ cx, plan, inside = null }: { cx: ReplyCx; plan: ReplyChoicePlan; inside?: "todos" | "next" | null }) {
   if (!plan.batch) return null;
   const { s, m } = cx;
   const n = plan.picked.length;
+  const quiet = inside === "next" && plan.nextOnly;
+  if (quiet && !n) return null;
   const label =
     plan.kind === "cards"
       ? n
@@ -98,7 +101,7 @@ export function ChoicesBar({ cx, plan, inside = false }: { cx: ReplyCx; plan: Re
       () => clearReplyPicks(m.id, { keepSlot: plan.pickedSlot }),
     );
   return (
-    <div className={inside ? "rc-ans-go" : `rs-confirm${n > 0 ? " is-ready" : ""}`} data-choices-bar={m.id}>
+    <div className={inside === "todos" ? "rc-ans-go" : inside === "next" ? "sh-next-go" : `rs-confirm${n > 0 ? " is-ready" : ""}`} data-choices-bar={m.id}>
       <button className="btn btn--dark btn--sm" type="button" disabled={!n} onClick={() => send(plan.text)}>
         {label}
       </button>
@@ -107,7 +110,7 @@ export function ChoicesBar({ cx, plan, inside = false }: { cx: ReplyCx; plan: Re
           In parallel
         </button>
       )}
-      <span className="muted">{hint}</span>
+      {!quiet && <span className="muted">{hint}</span>}
       {n > 0 && (
         <button className="rs-ghost" type="button" onClick={() => clearReplyPicks(m.id)}>
           Clear

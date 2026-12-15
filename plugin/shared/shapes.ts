@@ -107,7 +107,7 @@ export const DRAFTS: DraftKind[] = ["email", "pull_request", "invite", "message"
 // How its cards are picked: several (they can go together, the default): their buttons pick, and Continue sends what
 // you picked as one message; one (they're alternatives): a button sends at once.
 export const PICKS: TurnShape["cardsPick"][] = ["several", "one"];
-export const LIMITS = { line: 200, bell: 80, gist: 3, checks: 12, label: 80, detail: 600, do: 100, replies: 6, reply: 100, drafts: 3, body: 6000, cards: 6, series: 90, slots: 60, stages: 12, items: 8, passage: 1200, numbers: 6, calls: 5, open: 6, moves: 8, flow: 10, cases: 8, fixes: 3, parts: 8, words: 6, cues: 10, row: 300 };
+export const LIMITS = { line: 200, bell: 80, gist: 3, checks: 12, label: 80, detail: 600, do: 100, replies: 6, reply: 100, drafts: 3, body: 6000, cards: 6, series: 90, slots: 60, stages: 12, items: 8, passage: 1200, numbers: 6, calls: 5, open: 6, ways: 3, moves: 8, flow: 10, cases: 8, fixes: 3, parts: 8, words: 6, cues: 10, row: 300 };
 // What a flow's step can be: the one that matters (on), done, or only in some cases (if).
 export const FLOW_STATES: Flow["steps"][number]["state"][] = ["on", "done", "if"];
 // A case that goes well, or badly.
@@ -300,6 +300,16 @@ function actOf(v: unknown): ShapeAct | null {
   const label = text(a?.label, 40);
   return label ? { label, says: text(a.says, LIMITS.do * 3) || label } : null;
 }
+// The ways a row can go, one or a list: the first apart from the rest (types/shapes.ts, TurnCall).
+function waysOf(v: unknown): [first: ShapeAct | null, more: ShapeAct[]] {
+  const acts: ShapeAct[] = [];
+  for (const x of Array.isArray(v) ? v : [v]) {
+    const a = actOf(x);
+    if (a && !acts.some((b) => b.label === a.label)) acts.push(a);
+  }
+  const [first = null, ...more] = acts.slice(0, LIMITS.ways);
+  return [first, more];
+}
 // Rows an agent sent: a list, each checked by `one` (null: it's turned away, saying `need`).
 function rowsOf<T>(v: unknown, most: number, need: string, one: (x: any) => T | null): { error?: string; rows?: T[] } {
   if (!Array.isArray(v) || !v.length) return fail(need);
@@ -312,19 +322,19 @@ function rowsOf<T>(v: unknown, most: number, need: string, one: (x: any) => T | 
   return { rows };
 }
 const callsOf = (v: unknown) =>
-  rowsOf<TurnCall>(v, LIMITS.calls, "calls must be a list of { what, chose, other? }: in what case, what you chose, and the other way as { label, says }", (x) => {
+  rowsOf<TurnCall>(v, LIMITS.calls, "calls must be a list of { what, chose, other? }: in what case, what you chose, and the other ways as [{ label, says }]", (x) => {
     const what = text(x.what, 120);
     const chose = text(x.chose, LIMITS.row);
     if (!what || !chose) return null;
-    const other = actOf(x.other);
-    return { what, chose, ...(other ? { other } : {}) };
+    const [other, more] = waysOf(x.other);
+    return { what, chose, ...(other ? { other } : {}), ...(more.length ? { more } : {}) };
   });
 const openOf = (v: unknown) =>
   rowsOf<OpenItem>(v, LIMITS.open, 'open must be a list of { text, whose: "you" or "me", do? }', (x) => {
     const t = text(x.text, LIMITS.row);
     if (!t || !oneOf(WHOSE, x.whose)) return null;
-    const act = x.whose === "me" ? actOf(x.do) : null;
-    return { text: t, whose: x.whose, ...(act ? { do: act } : {}) };
+    const [act, more] = x.whose === "me" ? waysOf(x.do) : [null, []];
+    return { text: t, whose: x.whose, ...(act ? { do: act } : {}), ...(more.length ? { more } : {}) };
   });
 function moveOf(m: ShapeGiven["move"]): { error?: string; move?: Move } {
   if (!m || typeof m !== "object") return fail("move must be { where?, steps, then? }");
@@ -515,12 +525,13 @@ export function shapeOf(b: ShapeGiven): ShapeResult {
 }
 
 // A draft added to the turn's others: one like it (the same kind and subject or title) replaced, three at most.
-// A turn's shape with its suggested replies but those a button of its verdict sends already (a call's other way, or
-// what's left that its agent does once they say), which says why: each choice is offered once.
+// A turn's shape with its suggested replies but those its verdict offers already (a call's other ways, or what's left
+// that its agent does once they say), which says why: each choice is offered once.
 export function oneOfEach(shape: TurnShape): TurnShape {
   const same = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/[.!\s]+$/, "");
-  const acts = [...(shape.verdict?.calls || []).map((c) => c.other), ...(shape.verdict?.open || []).map((o) => o.do)].filter(Boolean);
-  const sent = new Set(acts.flatMap((a) => [same(a.says), same(a.label)]));
+  const open = (shape.verdict?.open || []).filter((o) => o.whose === "me");
+  const acts = [...(shape.verdict?.calls || []).flatMap((c) => [c.other, ...(c.more || [])]), ...open.flatMap((o) => [o.do, ...(o.more || [])])].filter(Boolean);
+  const sent = new Set([...acts.flatMap((a) => [same(a.says), same(a.label)]), ...open.map((o) => same(o.text))]);
   if (!shape.replies?.length || !sent.size) return shape;
   const { replies, ...rest } = shape;
   const kept = replies.filter((r) => !sent.has(same(r)));

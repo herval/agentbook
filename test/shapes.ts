@@ -11,8 +11,8 @@ import type { Draft, TurnShape } from "../plugin/shared/types.ts";
 import { createStore, publicState, sessionDetail } from "../plugin/shared/store.ts";
 import { contextText } from "../plugin/cli/context.ts";
 import { QUIET_MS, SHOWN_MAX, renderText } from "../server/show.ts";
-import { EMPTY_PICKS, PARALLEL_SAYS, planReplyChoices } from "../web/components/thread/reply-choices.ts";
-import { clearReplyPicks, pickCard, pickCompare, pickSlot, pickTodo, toggleDraftPick, toggleWorkPick, useReply } from "../web/components/thread/reply-state.ts";
+import { EMPTY_PICKS, PARALLEL_SAYS, hasNextCard, planReplyChoices, repeats } from "../web/components/thread/reply-choices.ts";
+import { clearReplyPicks, pickCard, pickCompare, pickSlot, pickTodo, pickWay, toggleDraftPick, toggleReplyPick, useReply } from "../web/components/thread/reply-state.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -34,6 +34,9 @@ check(/verdict must be one of/.test(shapeOf({ verdict: "great", line: "x" }).err
   check(!("stands" in v), "stands, from an agent told of them before they went, are let go: nothing draws them");
   check(v.calls[0].other.says === "Refuse it instead" && v.calls[0].chose === "makes a new playlist", "calls: what it chose, and the other way as a button");
   check(!v.open[0].do && v.open[1].do.label === "Do it", "open: yours has no button (it's out of agentbook); its agent's has one");
+  const ways = shapeOf({ verdict: "done", line: "x", calls: [{ what: "Order", chose: "Machines first", other: [{ label: "Agents first" }, "By name", { label: "By name" }, { label: "By date", says: "Order them by date" }, { label: "A fourth" }] }], open: [{ text: "Push", whose: "me", do: [{ label: "To main" }, { label: "As a PR" }] }, { text: "Log in", whose: "you", do: [{ label: "a" }, { label: "b" }] }, { text: "Fix the doc", whose: "me", do: [] }] }).shape.verdict;
+  check(ways.calls[0].other.label === "Agents first" && ways.calls[0].more.map((a) => a.says).join() === "By name,Order them by date", "a call's other ways: a list, three at most, each once, the first apart from the rest");
+  check(ways.open[0].do.label === "To main" && ways.open[0].more.length === 1 && !ways.open[1].do && !ways.open[1].more && !ways.open[2].do && !("more" in v.calls[0]), "open: several ways to do one; none for yours, or for an empty list");
   check(!shapeOf({ verdict: "done", line: "x", stands: [{ ok: true }] }).error && /calls must be/.test(shapeOf({ verdict: "done", line: "x", calls: [{ what: "x" }] }).error) && /open must be/.test(shapeOf({ verdict: "done", line: "x", open: [{ text: "x", whose: "them" }] }).error), "a call without what it chose, or an open end without whose, is turned away");
 
   const mv = shapeOf({ move: { where: "In the Chrome tab", steps: ["Type the tax ID", { text: "Click Next", copy: " 12.345 ", link: "http://x.test" }], then: "I fill in the rest" } }).shape.move;
@@ -153,6 +156,9 @@ check(JSON.stringify(last().shape?.replies) === '["Show me the diff"]' && last()
 store.commit({ t: "session.shape", post: "s1", shape: { verdict: { kind: "done", line: "Built it", open: [{ text: "Push main", whose: "me", do: { label: "Push main", says: "Push main" } }] }, replies: ["Push main"] } });
 store.commit({ t: "message.add", post: "s1", from: "agent", via: "dash", text: "Built again." });
 check(last().shape && !("replies" in last().shape), "and with none left, it has none");
+store.commit({ t: "session.shape", post: "s1", shape: { verdict: { kind: "done", line: "Built it", calls: [{ what: "Order", chose: "Machines", other: { label: "Agents", says: "Agents" }, more: [{ label: "By name", says: "By name" }] }], open: [{ text: "Push main", whose: "me" }, { text: "Log in again", whose: "you" }] }, replies: ["By name", "Push main", "Log in again"] } });
+store.commit({ t: "message.add", post: "s1", from: "agent", via: "dash", text: "Built once more." });
+check(JSON.stringify(last().shape?.replies) === '["Log in again"]', "nor one that's another of a call's ways, or a line of what's next for its agent");
 
 store.commit({ t: "session.shape", post: "s1", shape: { verdict: { kind: "blocked", line: "No access" } } });
 store.commit({ t: "message.add", post: "s1", from: "human", via: "dash", text: "Try again" });
@@ -307,33 +313,44 @@ check(!planOf({}, [{ ...twoTodos[0], done: true }, twoTodos[1]]).batch, "ticking
 const mixedTodo = planOf({ drafts: [ytDraft] }, [twoTodos[0]], { ...EMPTY_PICKS, drafts: { 0: true }, todos: { t1: 0 } });
 check(mixedTodo.batch && mixedTodo.kind === "mixed" && mixedTodo.anchor === "todos" && mixedTodo.picked.length === 2, "a single draft plus a single to-do batch together under the to-dos");
 
-// A verdict's calls (with the other way) and open items (with a button) are decisions too: several of them batch, any
-// number picked, and two or more picked can go in parallel.
-const verdictOf = (calls: TurnShape["verdict"]["calls"], open: TurnShape["verdict"]["open"] = []): TurnShape => ({ verdict: { kind: "done", line: "Done", calls, open } });
+// What it decided and what's next (NextCard): a line each, one way picked a line, any number of lines, sent together from
+// the card's foot, even a lone one; its suggested replies are lines there too.
+const verdictOf = (calls: TurnShape["verdict"]["calls"], open: TurnShape["verdict"]["open"] = [], replies?: string[]): TurnShape => ({ verdict: { kind: "done", line: "Done", calls, open }, ...(replies ? { replies } : {}) });
 const threeCalls = [
-  { what: "Upsert", chose: "replaces fields", other: { label: "Merge keys instead", says: "Merge keys instead of replacing" } },
+  { what: "Upsert", chose: "replaces fields", other: { label: "Merge keys instead", says: "Merge keys instead of replacing" }, more: [{ label: "Refuse it", says: "Refuse it" }] },
   { what: "Ids", chose: "opaque strings", other: { label: "Use datalayer refs", says: "Use datalayer refs for the ids" } },
   { what: "Context", chose: "created on upsert" },
 ];
 const workOpen = [
   { text: "Review the PR", whose: "you" as const },
   { text: "Wire the extension", whose: "me" as const, do: { label: "Start the extension PR", says: "Start the extension PR" } },
+  { text: "Push main to GitHub (4 commits)", whose: "me" as const },
 ];
-check(!planOf(verdictOf([threeCalls[0], threeCalls[2]])).batch && planOf(verdictOf([threeCalls[0], threeCalls[2]])).total === 1, "a single call with the other way stays one-click; a call without one isn't a decision");
+const lone = planOf(verdictOf([threeCalls[1], threeCalls[2]]));
+check(lone.batch && lone.total === 1 && lone.anchor === "next" && lone.nextOnly, "a lone call with another way is picked, then sent; a call without one isn't a decision");
+check(!planOf(verdictOf([threeCalls[2]], [workOpen[0]])).batch, "with nothing to pick in it, the card has no Send");
 const work = planOf(verdictOf(threeCalls, workOpen));
-check(work.batch && work.total === 3 && work.anchor === "open" && work.kind === "mixed" && work.parallel === null, "two calls and an open item batch into 3 decisions, the bar under what's still open");
-check(planOf(verdictOf(threeCalls)).anchor === "calls", "with no open item to act on, the bar sits under the calls");
-const twoWork = planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 1: true }, open: { 1: true } });
-check(twoWork.keys.join() === "call:1,open:1" && twoWork.text === "- Use datalayer refs for the ids\n- Start the extension PR" && twoWork.parallel === `${twoWork.text}\n\n${PARALLEL_SAYS}`, "picking a call and an open item sends both, and offers them in parallel");
-const oneWork = planOf({ drafts: [ytDraft], ...verdictOf(threeCalls) }, [], { ...EMPTY_PICKS, drafts: { 0: true }, calls: { 0: true } });
-check(oneWork.picked.length === 2 && oneWork.parallel === null, "one piece of work beside a draft has nothing to run in parallel");
-check(planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 0: true } }, { gone: (k) => k === "call:0" }).keys.join() === "", "a call that went already isn't sent again");
-toggleWorkPick("m2", "calls", 0);
-toggleWorkPick("m2", "calls", 1);
-toggleWorkPick("m2", "open", 1);
-toggleWorkPick("m2", "calls", 0);
+check(work.batch && work.total === 4 && work.anchor === "next" && work.kind === "mixed" && work.parallel === null, "two calls and two things next for its agent are 4 decisions (yours isn't one), sent from the card's foot");
+const twoWork = planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 1: 0 }, open: { 2: 0 } });
+check(twoWork.keys.join() === "call:1,open:2" && twoWork.text === "- Use datalayer refs for the ids\n- Push main to GitHub (4 commits)" && twoWork.parallel === `${twoWork.text}\n\n${PARALLEL_SAYS}`, "picking another way and something next sends both, one without a button by its words, and offers them in parallel");
+check(planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 0: 1 }, open: { 1: 0 } }).text === "- Upsert: Refuse it\n- Wire the extension: Start the extension PR", "a way that's only its label goes after what it's about");
+check(repeats("Push and update hervalm5", "Push main to GitHub (4 commits), then update hervalm5") && !repeats("Do it", "A second channel on reconnect") && !repeats("Fix the doc", "The threads doc is old"), "a label that says only what its line does is told from one that says what to do");
+const suggested = verdictOf([threeCalls[2]], [], ["Open the PR", "Not now"]);
+check(hasNextCard(suggested) && planOf(suggested, [], { ...EMPTY_PICKS, replies: { 0: true } }).text === "Open the PR" && planOf(suggested).total === 2, "its suggested replies are lines of the card, sent as they are");
+check(!hasNextCard({ replies: ["Open the PR"] }) && planOf({ replies: ["Open the PR"] }).total === 0 && !planOf({ drafts: [ytDraft], replies: ["Open the PR"] }).batch, "without a card they stay buttons, and no decision of the reply's");
+const oneWork = planOf({ drafts: [ytDraft], ...verdictOf(threeCalls) }, [twoTodos[0]], { ...EMPTY_PICKS, drafts: { 0: true }, calls: { 0: 0 } });
+check(oneWork.picked.length === 2 && oneWork.parallel === null && oneWork.anchor === "next" && !oneWork.nextOnly, "one piece of work beside a draft has nothing to run in parallel; the card, last, sends the to-dos and drafts over it too");
+check(planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 0: 0 } }, { gone: (k) => k === "call:0" }).keys.join() === "", "a call that went already isn't sent again");
+pickWay("m2", "calls", 0, 0);
+pickWay("m2", "calls", 1, 0);
+pickWay("m2", "open", 1, 0);
+pickWay("m2", "calls", 1, 1);
+pickWay("m2", "calls", 0, null);
+toggleReplyPick("m2", 0);
+toggleReplyPick("m2", 1);
+toggleReplyPick("m2", 0);
 const st2 = useReply.getState().picks.m2;
-check(!st2.calls[0] && st2.calls[1] && st2.open[1], "calls and open items toggle on and off, any number at once");
+check(!(0 in st2.calls) && st2.calls[1] === 1 && st2.open[1] === 0 && !st2.replies[0] && st2.replies[1], "one way a line, changed or let go, any number of lines at once");
 clearReplyPicks("m2");
 
 // reply-state.ts toggle / mutually-exclusive / clear behavior

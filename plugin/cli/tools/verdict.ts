@@ -4,6 +4,9 @@ import { LIMITS, STAGES, VERDICTS, WHOSE } from "../../shared/shapes.ts";
 // A button on the reply: its label, and what a click sends you (its label when it doesn't say).
 export const ACT = { type: "object", properties: { label: { type: "string" }, says: { type: "string" } }, required: ["label"] } as const;
 
+// The ways a row can go, for them to pick one.
+const WAYS = { type: "array", maxItems: LIMITS.ways, items: ACT } as const;
+
 export default shape({
   name: "ab_verdict",
   description: "How this turn went, in one line: a colored chip and a headline over the reply that ends your turn, which is shown as written under it. The reply doesn't repeat the line. Call it right before that reply; calling it again replaces it.",
@@ -16,14 +19,22 @@ export default shape({
       calls: {
         type: "array",
         maxItems: LIMITS.calls,
-        description: "Calls you made on your own that they might want the other way, each with that way as a button. Instead of asking with ab_todo, or \"say if you'd rather\" in your reply.",
-        items: { type: "object", properties: { what: { type: "string", description: 'In what case: "A title no playlist has".' }, chose: { type: "string", description: 'What you chose: "makes a new playlist, as visible as the video".' }, other: ACT }, required: ["what", "chose"] },
+        description: "What you decided on your own that they might want another way: a line each, with the other ways to pick beside yours. Instead of asking with ab_todo, or \"say if you'd rather\" in your reply.",
+        items: { type: "object", properties: { what: { type: "string", description: 'In what case: "A title no playlist has".' }, chose: { type: "string", description: 'What you chose: "makes a new playlist, as visible as the video".' }, other: { ...WAYS, description: "The other ways it could go, 1 to 3, shortest first. Not yours again: it's there, picked." } }, required: ["what", "chose"] },
       },
       open: {
         type: "array",
         maxItems: LIMITS.open,
-        description: "What's still open once this turn ends, and whose: you (theirs, outside agentbook) or me (yours once they say; do is its button).",
-        items: { type: "object", properties: { text: { type: "string" }, whose: { type: "string", enum: WHOSE }, do: ACT }, required: ["text", "whose"] },
+        description: "What's next once this turn ends, and whose: you (theirs, outside agentbook) or me (yours once they say: a line they tick). ab_suggest's replies show under these, as more to tick: say each thing in one of the two.",
+        items: {
+          type: "object",
+          properties: {
+            text: { type: "string", description: 'For me, what you\'d do, as they\'d tell you to, with what it takes: "Push main to GitHub (4 commits), then update the laptop". Ticking it sends you that.' },
+            whose: { type: "string", enum: WHOSE },
+            do: { ...WAYS, description: "Only when text alone doesn't say what to do: 2 or 3 ways to do it, to pick one; or one, when text says what's wrong and not what you'd do (\"Fix the doc\"). Never text again in fewer words." },
+          },
+          required: ["text", "whose"],
+        },
       },
     },
     required: ["verdict", "line"],

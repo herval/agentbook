@@ -1,11 +1,11 @@
 // What an agent would otherwise write as prose, drawn on the reply that ends its turn (plugin/shared/shapes.ts): on its
-// verdict, how far the work got (a line of stops), the calls it made on its own (each with the other way) and what's
-// still open (whose); ab_move, the steps only you can do (yellow, as what needs you is); ab_shape, how something works
-// (numbered steps with who does each), what happens in each case (the bad ones red), a whole in its parts (a bar),
-// words that changed (old over new) and a recording with the moments to check (a tap plays from just before one).
-// Their buttons send what they say, on the thread's latest reply only (`cx.act`); a call's and an open item's only
-// pick it when the reply has more than one decision (`cx.batch`), for its one Send bar.
-import { useRef, useState } from "react";
+// verdict, one card of what it decided on its own (each with the other ways) and what's next (whose); ab_move, the
+// steps only you can do (yellow, as what needs you is); ab_shape, how something works (numbered steps with who does
+// each), what happens in each case (the bad ones red), a whole in its parts (a bar), words that changed (old over new)
+// and a recording with the moments to check (a tap plays from just before one).
+// Their buttons send what they say, on the thread's latest reply only (`cx.act`); the card's lines are picked, for the
+// reply's one Send bar (reply-choices.ts).
+import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "../../lib/toast.ts";
 import type { Cases, Clip, Flow, Move, OpenItem, Parts, ShapeAct, TurnCall, Wording } from "../../../plugin/shared/types.ts";
@@ -14,24 +14,17 @@ import { InlineMd } from "../worktrees/PageText.tsx";
 import { peekOf } from "./Bubble.tsx";
 import { AheadLine, GoBtn, priceText } from "./reply-made.tsx";
 import type { ReplyCx } from "./reply-made.tsx";
-import { toggleWorkPick, useReplyPicks } from "./reply-state.ts";
+import { callWays, openWays, repeats } from "./reply-choices.ts";
+import { pickWay, toggleReplyPick, useReplyPicks } from "./reply-state.ts";
 
 // A line of the agent's, its `code`, **bold** and links drawn.
 const Md = ({ cx, text }: { cx: ReplyCx; text: string }) => <InlineMd text={text} peek={peekOf(cx.s)} from={cx.s.id} />;
 
-// A button that sends what it says, once; then a line that it went. With other decisions on the reply (`cx.batch`) and
-// a `pick` (a call's, an open item's), it only picks it, for the reply's Send bar.
-function Act({ cx, k, a, dark = false, pick }: { cx: ReplyCx; k: string; a: ShapeAct | null | undefined; dark?: boolean; pick?: { on: boolean; flip: () => void } }) {
+// A button that sends what it says, once; then a line that it went.
+function Act({ cx, k, a }: { cx: ReplyCx; k: string; a: ShapeAct | null | undefined }) {
   if (!a || !cx.act) return null;
   if (cx.gone(k)) return <AheadLine what={`Told ${cx.s.label || "it"}`} />;
-  if (cx.batch && pick)
-    return (
-      <button className={`btn ${pick.on ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={pick.on} onClick={pick.flip}>
-        {pick.on && <Icon name="check" />}
-        {a.label}
-      </button>
-    );
-  return <GoBtn cx={cx} k={k} label={a.label} says={a.says} dark={dark} />;
+  return <GoBtn cx={cx} k={k} label={a.label} says={a.says} dark={false} />;
 }
 
 // Something to type, with a button that copies it.
@@ -65,46 +58,128 @@ const Head = ({ icon, title, n, children }: { icon?: "hand" | "path"; title: str
 
 /* ---------- on its verdict ---------- */
 
-// The calls it made on its own, each with the other way a click away.
-export function CallsBlock({ cx, calls }: { cx: ReplyCx; calls: TurnCall[] }) {
-  const on = useReplyPicks(cx.m.id).calls || {};
+// One line to pick: a circle where it's one of several ways, a box where it's on its own. Picking a circle that's
+// already on lets it go (`off`), for a line that can have none.
+function Pick({ group, on, pick, off, children }: { group?: string; on: boolean; pick: () => void; off?: () => void; children: ReactNode }) {
   return (
-    <div className="sh sh-calls">
-      <Head title="Calls I made" n={calls.length > 1 ? calls.length : null} />
-      <ul>
-        {calls.map((c, i) => (
-          <li key={i}>
-            <span>
-              <b>
-                <Md cx={cx} text={c.what} />
-              </b>{" "}
-              <Md cx={cx} text={c.chose} />
-            </span>
-            <Act cx={cx} k={`call:${i}`} a={c.other} pick={{ on: !!on[i], flip: () => toggleWorkPick(cx.m.id, "calls", i) }} />
-          </li>
-        ))}
-      </ul>
-    </div>
+    <label className={`sh-pick${on ? " is-on" : ""}`}>
+      {group ? <input type="radio" name={group} checked={on} onChange={pick} onClick={on ? off : undefined} /> : <input type="checkbox" checked={on} onChange={pick} />}
+      <span>{children}</span>
+    </label>
   );
 }
 
-// What's still open, and whose: yours (out of agentbook, no button), or its agent's once you say.
-export function OpenBlock({ cx, open }: { cx: ReplyCx; open: OpenItem[] }) {
-  const on = useReplyPicks(cx.m.id).open || {};
+// What it decided and what's next, one card: a line each. Something it decided has what it chose, picked, over the other
+// ways it could go; what's next is ticked, or one of its ways picked, with its suggested replies (ab_suggest) after it;
+// what's yours to do (outside agentbook) only says so. Picks go together, from the card's foot (`bar`). On an older
+// reply, or someone else's, it's what it decided and what was left, with nothing to pick.
+export function NextCard({ cx, calls, open, replies, bar }: { cx: ReplyCx; calls: TurnCall[]; open: OpenItem[]; replies: string[]; bar: ReactNode }) {
+  const { m, act } = cx;
+  const on = useReplyPicks(m.id);
+  const id = useId();
+  const told = <AheadLine what={`Told ${cx.s.label || "it"}`} />;
+  const next = act ? replies : [];
   return (
-    <div className="sh sh-open">
-      <Head title="Still open" n={open.length > 1 ? open.length : null} />
-      <ul>
-        {open.map((o, i) => (
-          <li key={i}>
-            <span className={`sh-own${o.whose === "you" ? " is-you" : ""}`}>{o.whose === "you" ? "Yours" : "Mine"}</span>
-            <span>
-              <Md cx={cx} text={o.text} />
-            </span>
-            <Act cx={cx} k={`open:${i}`} a={o.do} pick={{ on: !!on[i], flip: () => toggleWorkPick(cx.m.id, "open", i) }} />
-          </li>
-        ))}
-      </ul>
+    <div className="sh sh-next">
+      {calls.length > 0 && (
+        <section>
+          <Head title="What I decided" />
+          <ul>
+            {calls.map((c, i) => {
+              const ways = act ? callWays(c) : [];
+              const gone = cx.gone(`call:${i}`);
+              const at = on.calls?.[i];
+              if (!ways.length || gone)
+                return (
+                  <li key={i}>
+                    <b>
+                      <Md cx={cx} text={c.what} />
+                    </b>{" "}
+                    <Md cx={cx} text={c.chose} /> {gone && act && told}
+                  </li>
+                );
+              return (
+                <li key={i} role="radiogroup" aria-label={c.what}>
+                  <b>
+                    <Md cx={cx} text={c.what} />
+                  </b>
+                  <Pick group={`${id}c${i}`} on={at == null} pick={() => pickWay(m.id, "calls", i, null)}>
+                    <Md cx={cx} text={c.chose} />
+                  </Pick>
+                  {ways.map((a, k) => (
+                    <Pick group={`${id}c${i}`} on={at === k} pick={() => pickWay(m.id, "calls", i, k)} key={k}>
+                      {a.label}
+                    </Pick>
+                  ))}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {(open.length > 0 || next.length > 0) && (
+        <section>
+          <Head title="What's next" />
+          <ul>
+            {open.map((o, i) => {
+              const text = <Md cx={cx} text={o.text} />;
+              const ways = act ? openWays(o) : [];
+              const at = on.open?.[i];
+              if (o.whose === "you")
+                return (
+                  <li className="sh-pick is-you" key={i}>
+                    <Icon name="hand" />
+                    <span>
+                      <b>Yours</b> {text}
+                    </span>
+                  </li>
+                );
+              if (!ways.length || cx.gone(`open:${i}`))
+                return (
+                  <li className="sh-pick is-said" key={i}>
+                    <span>
+                      {text} {act && told}
+                    </span>
+                  </li>
+                );
+              if (ways.length === 1)
+                return (
+                  <li key={i}>
+                    <Pick on={at === 0} pick={() => pickWay(m.id, "open", i, at === 0 ? null : 0)}>
+                      {!repeats(ways[0].label, o.text) && <b>{ways[0].label}</b>} {text}
+                    </Pick>
+                  </li>
+                );
+              return (
+                <li key={i} role="radiogroup" aria-label={o.text}>
+                  <b>{text}</b>
+                  {ways.map((a, k) => (
+                    <Pick group={`${id}o${i}`} on={at === k} pick={() => pickWay(m.id, "open", i, k)} off={() => pickWay(m.id, "open", i, null)} key={k}>
+                      {a.label}
+                    </Pick>
+                  ))}
+                </li>
+              );
+            })}
+            {next.map((r, i) =>
+              cx.gone(`reply:${i}`) ? (
+                <li className="sh-pick is-said" key={`r${i}`}>
+                  <span>
+                    {r} {told}
+                  </span>
+                </li>
+              ) : (
+                <li key={`r${i}`}>
+                  <Pick on={!!on.replies?.[i]} pick={() => toggleReplyPick(m.id, i)}>
+                    {r}
+                  </Pick>
+                </li>
+              ),
+            )}
+          </ul>
+        </section>
+      )}
+      {bar}
     </div>
   );
 }

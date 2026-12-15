@@ -1,6 +1,6 @@
 // What a reply's card keeps while you're on the page (the old S.acted, S.quickSent, S.cardPick, S.slotPick,
 // S.msgOpen, S.open, S.baAt): which of its buttons went ahead, whether a suggested reply went, the choices you picked
-// before confirming (drafts, cards, time slot, compare option, calls and open items, to-do answers), what's open, and where a
+// before confirming (drafts, cards, time slot, compare option, lines of its card, to-do answers), what's open, and where a
 // before-and-after's handle is. Gone when you reload, as before.
 import { create } from "zustand";
 import { EMPTY_PICKS } from "./reply-choices.ts";
@@ -96,13 +96,23 @@ export function pickTodo(mid: string, id: string, k: number) {
     return { ...cur, todos };
   });
 }
-// A call's other way, or an open item's button, picked or not: any number of each.
-export function toggleWorkPick(mid: string, kind: "calls" | "open", i: number) {
+// A way for a line of its card (something it decided, something that's next): one a line, any number of lines; null for
+// none, which for something it decided is what it chose.
+export function pickWay(mid: string, kind: "calls" | "open", i: number, k: number | null) {
   updatePicks(mid, (cur) => {
     const on = { ...(cur[kind] || {}) };
+    if (k == null) delete on[i];
+    else on[i] = k;
+    return { ...cur, [kind]: on };
+  });
+}
+// A suggested reply ticked in its card, or not.
+export function toggleReplyPick(mid: string, i: number) {
+  updatePicks(mid, (cur) => {
+    const on = { ...(cur.replies || {}) };
     if (on[i]) delete on[i];
     else on[i] = true;
-    return { ...cur, [kind]: on };
+    return { ...cur, replies: on };
   });
 }
 export function clearReplyPicks(mid: string, { keepSlot = false }: { keepSlot?: boolean } = {}) {
