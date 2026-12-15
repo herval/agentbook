@@ -7304,9 +7304,12 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .cm-ref::before { content: ""; position: absolute; top: 50%; left: -34px; width: 29px; height: 12px; border: solid var(--line-2); border-width: 2px 0 0 2px; border-top-left-radius: 7px; }
 .cm-ref b { flex: none; color: var(--ink-2); font-weight: 600; }
 .cm-ref > svg.i { width: 15px; height: 15px; }
-.cm-body > header { display: flex; flex-wrap: wrap; align-items: center; column-gap: 7px; }
-.cm-body > header > svg.i { width: 13px; height: 13px; color: var(--ink-3); }
-.cm-body > header > b { font-weight: 650; }
+.cm-body > header, .cm-by { display: flex; flex-wrap: wrap; align-items: center; column-gap: 7px; min-width: 0; }
+.cm-by > svg.i { width: 13px; height: 13px; color: var(--ink-3); }
+.cm-body > header b { font-weight: 650; }
+.cm-name + .cm-by > b { font-size: 0.8125rem; font-weight: 600; }
+/* its title, which tells it from the rest; whose it is and when go after it, or under a long one */
+.cm-name { display: -webkit-box; max-width: 100%; margin: 0; overflow: hidden; font-size: 1rem; font-weight: 700; line-height: 1.35; letter-spacing: -0.005em; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .cm-tag { flex: none; max-width: 12em; padding: 1px 5px; overflow: hidden; border-radius: 5px; background: var(--ink); color: var(--on-ink); font-size: 0.6875rem; font-weight: 600; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .cm-body time, .cm-in-place, .cm-of { color: var(--ink-3); font-size: 0.75rem !important; }
 .cm-in-place { padding: 0; border: 0; background: none; }
@@ -7352,11 +7355,9 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .cm-kf.is-on { background: light-dark(hsl(var(--h) 62% 90%), hsl(var(--h) 32% 27%)); color: light-dark(hsl(var(--h) 58% 34%), hsl(var(--h) 62% 76%)); }
 .cm-kf.is-bad { color: var(--red); }
 .cm-kid-ask { margin: 0 0 8px 24px; }
-.cm-box { display: grid; gap: 1px; width: fit-content; max-width: min(100%, 520px); margin-top: 8px; padding: 6px 12px 7px; border-radius: 9px; background: var(--well); font-size: 0.84375rem; }
+.cm-box { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: min(100%, 520px); margin-top: 8px; padding: 4px 11px 5px; border-radius: 9px; background: var(--well); font-size: 0.8125rem; }
 .cm-box:hover { background: var(--hover); text-decoration: none; }
 .is-needs .cm-box, .is-needs .cm-embed { background: color-mix(in srgb, var(--card) 70%, transparent); }
-.cm-box > span { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.cm-box b { font-weight: 600; }
 .cm-box em { flex: none; color: light-dark(var(--unread), #8ab4ff); font-style: normal; font-weight: 600; }
 .cm-box small { color: var(--ink-3); font-size: 0.78125rem; }
 .cm-faces { display: inline-flex; flex: none; }
@@ -7393,17 +7394,54 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .cm-mem > span:last-child { display: grid; min-width: 0; }
 .cm-mem b { font-size: 0.875rem; font-weight: 550; }
 .cm-mem small { color: var(--ink-3); font-size: 0.75rem; }
-/* the open thread: its conversation as the same messages, with no bubbles */
+/* the open thread: a plain chat of who said what, as the channel's messages look, a little smaller */
 .cm-thread { flex: 0 0 clamp(380px, 36%, 560px); border-left: 1px solid var(--line); }
 .cm-thread .cm-head > .chip { flex: none; }
-.cm-convo { flex: 1; min-height: 0; padding: 4px 14px 12px; overflow-y: auto; overscroll-behavior: contain; }
-.cm-convo .wb-post { max-width: none; }
-.cm-convo .comments { gap: 14px; }
-.cm-convo .cmt > div, .cm-convo .cmt > .cmt-wide { max-width: 100%; }
-.cm-convo .cmt-bub { width: auto; padding: 0; border-radius: 0; background: none; }
-.cm-convo .cmt-agent .cmt-bub .file, .cm-convo .cmt-agent .cmt-bub > .att-note, .cm-convo .cmt-agent .md code { background: var(--well); }
-.cm-convo .cmt-queued .cmt-bub { padding: 6.5px 10.5px; }
-.cm-convo .cmt-meta { margin-left: 0; }
+.cm-convo { flex: 1; min-height: 0; padding: 4px 0 10px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
+.cm-convo .cm-more { display: block; margin: 8px auto 4px; }
+.cm-none { margin: 0; padding: 22px 16px; color: var(--ink-3); font-size: 0.875rem; }
+.cm-say { display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 11px; padding: 9px 16px 2px 14px; font-size: 0.90625rem; line-height: 1.5; }
+.cm-say.is-more { padding-top: 4px; }
+.cm-say > .av { width: 34px; height: 34px; margin-top: 2px; font-size: 14px; }
+.cm-say > time { padding-top: 4px; opacity: 0; color: var(--ink-3); font-size: 0.65625rem; text-align: right; white-space: nowrap; }
+@media (hover: hover) { .cm-say:hover { background: var(--cm-hover); } .cm-say:hover > time { opacity: 1; } }
+.cm-say .cm-by { margin: 0; }
+.cm-via { color: var(--ink-3); font-size: 0.75rem; }
+.cm-words, .cm-words .md { font-size: inherit; line-height: inherit; }
+.cm-words { min-width: 0; overflow-wrap: anywhere; }
+.cm-words.plain, .cm-words .plain { margin: 0; }
+.cm-words .plain + .plain { margin-top: 4px; }
+.cm-words > .cm-line { margin: 0 0 4px; }
+.cm-words .file, .cm-words .att-note { max-width: 420px; background: var(--well); }
+.cm-words .md code { background: var(--well); }
+.cm-words .cmt-failed { margin-top: 4px; }
+.cm-aside { margin: 2px 0 0; color: var(--ink-3); font-size: 0.8125rem; }
+.cm-drawn { display: inline-block; margin-top: 3px; color: var(--ink-3); font-size: 0.8125rem; }
+.cm-drawn:hover { color: var(--ink); }
+.cm-say .ask { max-width: 620px; margin: 6px 0 4px; box-shadow: none; }
+/* what isn't anyone's words: a subagent, a thread started from it, a routine's run */
+.cm-note { display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 11px; margin: 0; padding: 5px 16px 3px 14px; color: var(--ink-3); font-size: 0.8125rem; line-height: 1.45; overflow-wrap: anywhere; }
+.cm-note > svg.i { justify-self: center; width: 15px; height: 15px; margin-top: 2px; }
+.cm-note > span:not(.av) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.cm-note a, .cm-note b { color: var(--ink-2); font-weight: 550; }
+.cm-note--thread:hover { background: var(--cm-hover); color: var(--ink-2); text-decoration: none; }
+.cm-note--thread > .av { justify-self: center; margin-top: -1px; }
+.cm-note b.cm-nm { color: light-dark(hsl(var(--h) 58% 34%), hsl(var(--h) 62% 76%)); font-weight: 650; }
+.cm-note .cm-tag { display: inline-block; vertical-align: text-bottom; }
+.cm-note em { color: var(--green); font-style: normal; font-weight: 600; }
+.cm-note.is-needs em { color: var(--ink); }
+.cm-note.is-needs { background: var(--sun-card); color: var(--ink-2); }
+.cm-trays { margin-top: 8px; padding: 0 14px; }
+.cm-trays .cmt-queued .cmt-bub { padding: 6.5px 10.5px; }
+/* what it's doing, over the box, as someone typing is */
+.cm-now { display: flex; flex: none; align-items: center; gap: 7px; min-height: 26px; margin: 0; padding: 2px 16px 4px; color: var(--ink-3); font-size: 0.78125rem; }
+.cm-stop { flex: none; margin-left: auto; padding: 2px 8px; border: 0; border-radius: 7px; background: none; color: var(--ink-2); font-size: inherit; font-weight: 600; }
+.cm-stop:hover { background: var(--well); color: var(--ink); }
+/* the replies it suggests, over the box: one row, which scrolls sideways when they don't fit */
+.cm-thread .quick-row { flex: none; flex-wrap: nowrap; align-items: center; margin: 0; padding: 2px 14px 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.cm-thread .quick { flex: none; max-width: 280px; min-height: 32px; padding: 5px 13px; border-radius: 16px; background: var(--well); color: var(--ink); font-size: 0.84375rem; font-weight: 550; box-shadow: none; }
+.cm-thread .quick:hover:not(:disabled) { background: var(--line-2); filter: none; }
+@media (pointer: fine) { .cm-thread .quick-row { scrollbar-width: thin; } }
 .cm-thread .wb-reply { padding: 0 12px 12px; }
 @media (max-width: 1100px) {
   .cm-thread { flex: 1; border-left: 0; }

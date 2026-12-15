@@ -10,6 +10,7 @@ import { post } from "../../lib/api.ts";
 import { waits } from "../../lib/agents.ts";
 import { ago, clock, hueVars } from "../../lib/format.ts";
 import { isImage, postPics } from "../../lib/markdown.ts";
+import { plainMentions } from "../../lib/mentions.tsx";
 import { routineHref } from "../../lib/route.ts";
 import { MARKS_HEAD, dvQuote, marksQuote } from "../../lib/said.ts";
 import { agentOf, allRows, getApp, threadRow, useApp } from "../../lib/store.ts";
@@ -273,11 +274,28 @@ export function SaidText({ text, s }: { text: string; s: Thread }) {
 // Where in the thread a peeked file opens from: its own thread, while you may see its files.
 export const peekOf = (s: Thread) => (s.mine !== false && s.rt?.kind !== "cloud" ? s.id : null);
 
+// Where a message was written, when that isn't agentbook.
+export const sentVia = (m: Message, s: Pick<Thread, "agent">) => (m.via === "terminal" ? `in ${typedIn(s)}` : m.via && m.via !== "dash" && m.via !== "side" ? `on ${VIA[m.via] || m.via}` : "");
+// Who wrote one: the thread that started this one (`by`: its first prompt), else you or its agent, or a guest (`g`: its,
+// or yours to it). `sender`: someone else of yours' (`m.user`, from when an agent's owner could let others operate it),
+// or its owner on a thread that isn't yours.
+export function writerOf(m: SaidMsg, s: Thread | ThreadDetail, me: string | null | undefined) {
+  const t = s as Thread;
+  const by = m.from === "human" && !m.guest && !s.side_at && isPrompt(m, t) ? startedFrom(t) : null;
+  const you = m.from === "human" && !by;
+  const g = m.guest ? (s.guests || []).find((x) => x.id === m.guest) || { id: m.guest, agent: m.agent, label: null } : null;
+  const aid = g ? m.agent || g.agent : by ? by.agent : s.agent;
+  const sender = you ? (m.user ? (m.user === me ? null : m.user) : s.mine === false ? postOwner(s) : null) : null;
+  return { by, you, g, aid, sender };
+}
+
 // `quick`: it's the latest message of its thread as shown, so a reply of its agent's gets the replies it suggests.
 // `raw`: a reply of its agent's as it wrote it, without what agentbook draws for it (its turn's shape, link cards,
 // suggested replies): Raw output, over a thread's conversation. `frames`: a claude.ai artifact's copy shows as its
-// page (a thread's own page), not a chip.
-export function Bubble({ m: msg, s, last = false, quick = false, raw = false, frames = false, card = false }: { m: Message; s: Thread | ThreadDetail; last?: boolean; quick?: boolean; raw?: boolean; frames?: boolean; card?: boolean }) {
+// page (a thread's own page), not a chip. `chat`: what it says alone, raw and never folded, with the line of its verdict
+// over it as words: the chat's open thread (views/feed/ChatConvo.tsx) draws who said it, and when.
+export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten = false, frames = false, card = false, chat = false }: { m: Message; s: Thread | ThreadDetail; last?: boolean; quick?: boolean; raw?: boolean; frames?: boolean; card?: boolean; chat?: boolean }) {
+  const raw = asWritten || chat;
   const m = msg as SaidMsg;
   const t = s as Thread;
   const me = useApp((st) => st.me);
@@ -377,19 +395,14 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
       </div>
     );
   }
-  // The first prompt of a thread another one started (a Claude Desktop task): that thread wrote it, not you.
-  const by = m.from === "human" && !m.guest && !s.side_at && isPrompt(m, t) ? startedFrom(t) : null;
-  const you = m.from === "human" && !by;
-  // A guest's, or yours to it: as its agent's, saying so, its thread a click away.
-  const g = m.guest ? (s.guests || []).find((x) => x.id === m.guest) || { id: m.guest, agent: m.agent, label: null } : null;
-  const aid = g ? m.agent || g.agent : by ? by.agent : s.agent;
+  // The first prompt of a thread another one started (a Claude Desktop task): that thread wrote it, not you. A guest's,
+  // or yours to it: as its agent's, saying so, its thread a click away.
+  const { by, you, g, aid, sender } = writerOf(m, s, me?.username);
   const toG = g ? (
     <a href={`#/threads/${encodeURIComponent(g.id)}`} title="Open its thread">
       its thread ↗
     </a>
   ) : null;
-  // Someone else wrote it (`m.user`, from when an agent's owner could let others operate it): them, not its owner.
-  const sender = you ? (m.user ? (m.user === me?.username ? null : m.user) : s.mine === false ? postOwner(s) : null) : null;
   const who = you ? (
     sender ? (
       `@${sender}`
@@ -418,10 +431,8 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
     <span className="via">
       <code>/{m.command}</code> printed
     </span>
-  ) : m.via === "terminal" ? (
-    <span className="via">in {typedIn(s)}</span>
-  ) : m.via && m.via !== "dash" ? (
-    <span className="via">on {VIA[m.via] || m.via}</span>
+  ) : sentVia(m, t) ? (
+    <span className="via">{sentVia(m, t)}</span>
   ) : null;
   const failure = antigravityError(m, t);
   const canAct = quick && quickOk(m, t);
@@ -465,7 +476,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
     shaped = !you && !raw && hasShape(m);
     const q = you ? dvQuote(text) : null;
     const mq = you && !q ? marksQuote(text) : null;
-    const runs = g ? null : runsOf(t, m);
+    const runs = g || chat ? null : runsOf(t, m);
     body = you ? (
       q ? (
         <>
@@ -481,7 +492,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
       <ShapedBody m={m} s={t} text={text} runs={runs} act={canAct} replies={m.shape.replies} card={card} pics={picsNode} />
     ) : text ? (
       <Markdown text={text} peek={peekOf(t)} pics={postPics(s)} from={s.id} run={runs} />
-    ) : raw && !failure && hasShape(m) ? (
+    ) : raw && !chat && !failure && hasShape(m) ? (
       <p className="muted">It wrote nothing, only what agentbook draws.</p>
     ) : null;
   }
@@ -500,11 +511,23 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
       )}
     </>
   ) : null;
+  const retry = failure && canAct && s.state === "idle" && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
+  const failed = failure ? <TurnRetryBox title={failure.title} text={failure.text} onRetry={retry ? () => sayToThread(s.id, "Retry", { toastIt: false }) : undefined} /> : null;
+  if (chat)
+    return (
+      <div data-msg={m.id} className="cm-words">
+        {failed}
+        {!you && !failure && m.shape?.verdict?.line ? <p className="cm-line">{plainMentions(m.shape.verdict.line)}</p> : null}
+        {marked && files}
+        {body}
+        {!marked && files}
+        <Undelivered m={m} s={t} />
+      </div>
+    );
   // One with its turn's shape folds in it (ShapedBody), so what it made stays in view; a long one without, as before,
   // unless it has pictures, which its fold would hide.
   const long = !card && !failure && !shaped && !pics.length && folds(m, last);
   const isOpen = long && open;
-  const retry = failure && canAct && s.state === "idle" && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
   // What it suggests you say, under it, unless they're lines of its card (NextCard).
   const picks = raw || (shaped && !failure && hasNextCard(m.shape)) ? [] : (m.shape?.replies || []).filter((r) => !failure || r !== "Retry");
   return (
@@ -512,9 +535,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw = false, fr
       {you ? sender ? <PersonAvatar who={sender} /> : <YouAvatar /> : <Avatar agent={aid} size="av--sm" />}
       <div className="cmt-wide">
         <div className={failure ? undefined : "cmt-bub"}>
-          {failure ? (
-            <TurnRetryBox title={failure.title} text={failure.text} onRetry={retry ? () => sayToThread(s.id, "Retry", { toastIt: false }) : undefined} />
-          ) : (
+          {failed || (
             <b>{who} {via}</b>
           )}
           {marked && files}

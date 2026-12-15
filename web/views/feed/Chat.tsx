@@ -3,23 +3,23 @@
 // channel's threads, each one message, the one that moved last at the bottom; and on the right the thread you opened,
 // or your agents by machine. The box at the foot starts a thread in the channel.
 //
-// A message is a thread: what you last said to it over it, its bird for a name with its agent as the tag, the verdict
-// and the first of its reply, its pull request, what it asks you with its buttons, what it's doing, and the replies it
+// A message is a thread: what you last said to it over it, its title for a name with its bird and its agent after it,
+// the verdict and the first of its reply, its pull request, what it asks you with its buttons, what it's doing, and the replies it
 // suggests. Its subagents have a line each under it while they run; an agent you brought into it and a side thread,
-// one with what they last said. One that needs you is yellow, as a mention is. Opened, its conversation is the
-// Workbench's (OpenConvo), beside the chat, or in its place where there's no room for both.
+// one with what they last said. One that needs you is yellow, as a mention is. Opened, it's a chat of
+// its own (ChatConvo.tsx): plain words, with no cards, beside this one or in its place where there's no room for both.
 //
 // A channel is the Feed's filters (lib/chat.ts), so it's in the address, the filter bar says it, and the composer
 // starts threads there. What's open is in the address too (&open=<thread>), and while the chat shows, a thread's
 // address opens it here (route.ts followHash). A message you've had on screen a moment is read, and New marks where
 // the unread ones began when you came in. This browser keeps whether the agents show (chatAgents).
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { agentName, hiddenAgent, offlineWhy, presence, pingFrom, startable, threadName, whereWords, workspaces } from "../../lib/agents.ts";
-import { birdHue, chatMachines, chatRows, countIn, exchangeOf, filtersOf, helpersOf, latestOf, meanwhile, placeOf, samePlace, saysOf, speakersOf } from "../../lib/chat.ts";
+import { askIsTitle, chatMachines, chatRows, countIn, exchangeOf, filtersOf, helpersOf, latestOf, meanwhile, placeOf, samePlace, saysOf, speakersOf } from "../../lib/chat.ts";
 import type { ChatCount, ChatPlace } from "../../lib/chat.ts";
 import { NARROW, PHONE, useMedia } from "../../lib/chrome.ts";
-import { feedMore, feedMoreBusy, nowOf } from "../../lib/feed.ts";
+import { feedMore, feedMoreBusy } from "../../lib/feed.ts";
 import { clock, hueVars, plural } from "../../lib/format.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
@@ -50,15 +50,14 @@ import { archivable, ArchiveIcon, archiveThread, pinThread } from "../../compone
 import { peekOf, quickOk, routineOfMsg } from "../../components/thread/Bubble.tsx";
 import { fileData, isPicFile, openOnClick } from "../../components/thread/FileChip.tsx";
 import { showsLive, stoppable, StopButton } from "../../components/thread/Live.tsx";
-import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
 import { QuickRow } from "../../components/thread/ReplyShape.tsx";
 import { prsOf } from "../../components/thread/Results.tsx";
-import { StepWords } from "../../components/thread/StepName.tsx";
 import { KIND_ICON, useSubs } from "../../components/thread/Subs.tsx";
 import type { SaidMsg, ThreadX } from "../../components/thread/types.ts";
 import { CheckDots } from "../../components/visual/CheckDots.tsx";
 import { postPics } from "../../lib/markdown.ts";
-import { OpenConvo } from "./Workbench.tsx";
+import { DoingNow, Dots, Face, Tag, dayName, dayOf, hueOf, useKeptAtEnd } from "./chat-parts.tsx";
+import { ChatConvo } from "./ChatConvo.tsx";
 
 // Below this the open thread is in the chat's place, not beside it.
 const ONE_PANE = "(max-width: 1100px)";
@@ -344,15 +343,6 @@ function Agents({ c, to }: { c: ChatAt; to: (p: ChatPlace) => void }) {
 
 /* ---------- the messages ---------- */
 
-const dayOf = (iso: string) => new Date(iso).toDateString();
-function dayName(iso: string): string {
-  const now = new Date();
-  if (dayOf(iso) === now.toDateString()) return "Today";
-  if (dayOf(iso) === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toDateString()) return "Yesterday";
-  const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
-}
-
 function Stream({ c, feed: F, none, open }: { c: ChatAt; feed: FeedList | null; none: ReactNode; open: string }) {
   const threads = threadsOf(F).sort((a, b) => latestOf(a).localeCompare(latestOf(b)));
   const starting = startingOf(F).sort((a, b) => String(a.at).localeCompare(String(b.at)));
@@ -366,37 +356,11 @@ function Stream({ c, feed: F, none, open }: { c: ChatAt; feed: FeedList | null; 
   }
   const { since } = mark.current;
 
-  // At its end when you come in, and kept there as it goes on while you're at it; what comes in above (older ones) moves
-  // nothing you're reading.
-  const scroller = useRef<HTMLDivElement>(null);
-  const inner = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
-  const was = useRef({ key: "", first: "", height: 0 });
   const firstId = threads[0]?.id || "";
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    if (was.current.key !== key) atEnd.current = true;
-    if (atEnd.current) el.scrollTop = el.scrollHeight;
-    else if (was.current.first && was.current.first !== firstId) el.scrollTop += el.scrollHeight - was.current.height;
-    was.current = { key, first: firstId, height: el.scrollHeight };
-  });
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el || !inner.current) return;
-    // A picture that loads, or a fold that opens, at the end.
-    const ro = new ResizeObserver(() => {
-      if (atEnd.current) el.scrollTop = el.scrollHeight;
-      was.current.height = el.scrollHeight;
-    });
-    ro.observe(inner.current);
-    return () => ro.disconnect();
-  }, []);
-  const onScroll = () => {
-    const el = scroller.current;
-    if (!el) return;
-    atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-    if (el.scrollTop < 500 && F?.next && !feedMoreBusy()) feedMore();
+  const { scroller, inner, onScroll } = useKeptAtEnd(key, firstId);
+  const onStream = () => {
+    onScroll();
+    if (scroller.current && scroller.current.scrollTop < 500 && F?.next && !feedMoreBusy()) feedMore();
   };
 
   // Where each is, said on it where the channel doesn't say.
@@ -427,7 +391,7 @@ function Stream({ c, feed: F, none, open }: { c: ChatAt; feed: FeedList | null; 
   const live = threads.filter((t) => showsAsLive(t) && t.label).map((t) => t.label!);
   return (
     <>
-      <div className="cm-stream" ref={scroller} onScroll={onScroll} tabIndex={-1} aria-label={`Threads in ${nameOf(c.place, c)}`}>
+      <div className="cm-stream" ref={scroller} onScroll={onStream} tabIndex={-1} aria-label={`Threads in ${nameOf(c.place, c)}`}>
         <div className="cm-in" ref={inner}>
           {F ? (
             F.next ? (
@@ -453,11 +417,7 @@ function Stream({ c, feed: F, none, open }: { c: ChatAt; feed: FeedList | null; 
       <p className="cm-typing" aria-live="off">
         {live.length ? (
           <>
-            <span className="cm-dots" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
+            <Dots />
             <span className="cm-cut">{live.length > 3 ? `${live.length} agents are working` : `${live.length < 3 ? live.join(" and ") : `${live.slice(0, 2).join(", ")} and ${live[2]}`} ${live.length === 1 ? "is" : "are"} working`}</span>
           </>
         ) : null}
@@ -476,28 +436,6 @@ function Hello({ c, empty = false }: { c: ChatAt; empty?: boolean }) {
     </div>
   );
 }
-
-// Who a thread is in the chat: its bird in a colour of its own, so a channel of one agent's threads is told apart; an
-// agent with direct messages by its own face; a thread of a person's own, that person.
-function Face({ t, size = "" }: { t: Pick<Thread, "agent" | "label" | "talk" | "mine" | "owner">; size?: string }) {
-  const plain = useApp((s) => !t.label || (!!t.agent && fixedAgent(agentOf(t.agent, s.data))));
-  if (t.talk) return t.mine !== false ? <YouAvatar size={size} /> : <PersonAvatar who={t.owner} size={size} />;
-  if (plain) return <Avatar agent={t.agent} size={size} />;
-  return (
-    <span className={`av cm-bird ${size}`} style={{ "--h": birdHue(t.label) } as React.CSSProperties} aria-hidden="true">
-      {t.label![0].toUpperCase()}
-    </span>
-  );
-}
-const hueOf = (t: Pick<Thread, "label">) => ({ "--h": birdHue(t.label) }) as React.CSSProperties;
-const Tag = ({ agent }: { agent: string | null | undefined }) => {
-  const a = useApp((s) => agentOf(agent, s.data));
-  return (
-    <span className="cm-tag" title={agent ? agentName(agent) : undefined}>
-      {a.name}
-    </span>
-  );
-};
 
 // Memoized, as the feed's cards are: an update of the page changes a thread or two, and only those draw again.
 const ThreadMessage = memo(function ThreadMessage({ t, on, placed }: { t: Thread; on: boolean; placed: boolean }) {
@@ -522,7 +460,7 @@ const ThreadMessage = memo(function ThreadMessage({ t, on, placed }: { t: Thread
   const pics = (t.last_pictures || []).filter((f) => isPicFile(f) && String(f.at || "") >= since).slice(-2);
   const picks = reply && quickOk(reply as SaidMsg, t) ? (reply.shape?.replies || []).slice(0, 3) : [];
   const name = t.talk ? (t.mine !== false ? "You" : t.owner_name || t.owner || "Someone") : t.label || agentOf(t.agent).name;
-  const asked = plainMentions((ask?.text || t.prompt || (t.talk ? t.text : "") || t.title || "").split("\n").find((l) => l.trim()) || "");
+  const asked = plainMentions((ask?.text || t.prompt || "").split("\n").find((l) => l.trim()) || "");
   const where = placed ? placeIn(t) : null;
   const openIt = (e: MouseEvent) => {
     if ((e.target as HTMLElement).closest("a, button, input, textarea, label, summary, details, form, video, audio, [role=button], .ask") || String(getSelection())) return;
@@ -531,20 +469,29 @@ const ThreadMessage = memo(function ThreadMessage({ t, on, placed }: { t: Thread
   const waitsFor = helpers.on.filter((x) => x.kind === "subagent" && x.state !== "done" && x.state !== "failed" && x.state !== "stopped").length;
   return (
     <article ref={box} className={`cm-msg${needs ? " is-needs" : ""}${t.unread ? " is-unread" : ""}${on ? " is-open" : ""}`} data-chat-thread={t.id} style={hueVars(t.agent)} onClick={openIt}>
-      <AskedLine t={t} m={ask} said={asked} />
+      <AskedLine t={t} m={ask} said={askIsTitle(asked, t.title) ? "" : asked} />
       <Face t={t} />
       <div className="cm-body" style={hueOf(t)}>
         <header>
-          <b className={t.label && !t.talk ? "cm-nm" : undefined}>{name}</b>
-          {t.talk ? null : <Tag agent={t.agent} />}
-          {at ? (
-            <time dateTime={at} title={new Date(at).toLocaleString()}>
-              {clock(at)}
-            </time>
+          {t.title ? (
+            <h2 className="cm-name">
+              <a href={threadHref(t.id)}>
+                <Hl text={t.title} />
+              </a>
+            </h2>
           ) : null}
-          {where ? <InPlace p={where} /> : null}
-          {t.pinned ? <Icon name="pin" /> : null}
-          {t.mine === false && !t.talk ? <span className="cm-of">@{t.owner}</span> : null}
+          <span className="cm-by">
+            <b className={t.label && !t.talk ? "cm-nm" : undefined}>{name}</b>
+            {t.talk ? null : <Tag agent={t.agent} />}
+            {at ? (
+              <time dateTime={at} title={new Date(at).toLocaleString()}>
+                {clock(at)}
+              </time>
+            ) : null}
+            {where ? <InPlace p={where} /> : null}
+            {t.pinned ? <Icon name="pin" /> : null}
+            {t.mine === false && !t.talk ? <span className="cm-of">@{t.owner}</span> : null}
+          </span>
         </header>
         {line ? <p className="cm-line">{plainMentions(line)}</p> : null}
         {text ? <Markdown text={text} peek={peekOf(t)} pics={postPics(t)} from={t.id} className="cm-text md" /> : null}
@@ -627,7 +574,7 @@ function AskedLine({ t, m, said }: { t: Thread; m: Message | null; said: string 
       <p className="cm-ref">
         <Icon name={by[0]} />
         <b>{by[1]}</b>
-        <span className="cm-cut">{by[2]}</span>
+        {askIsTitle(by[2], t.title) ? null : <span className="cm-cut">{by[2]}</span>}
       </p>
     );
   if (!said) return null;
@@ -674,17 +621,11 @@ function PrEmbed({ t }: { t: Thread }) {
   );
 }
 
-// What it's doing now: its step, and since when. What it's saying is over it already once it has a reply (`said`): then
-// it waits for its subagents, or just works.
 function WorkingLine({ t, said, subagents }: { t: Thread; said: boolean; subagents: number }) {
-  const live = useApp(() => nowOf(t.id));
-  const st = live?.step;
-  const began = st && !st.done ? st.at : (t as ThreadX & { turn_started?: string }).turn_started;
   return (
     <p className="cm-working">
       <i className="pulse" />
-      <span className="cm-cut">{!st || (st.kind === "say" && (said || subagents)) ? subagents ? `Waiting for ${plural(subagents, "subagent")}` : "Working" : st.kind === "say" ? plainMentions((st.text || "").split("\n")[0]) : <StepWords thread={t.id} st={st} plain />}</span>
-      {began ? <Since since={began} /> : null}
+      <DoingNow t={t} said={said} subagents={subagents} />
     </p>
   );
 }
@@ -734,7 +675,7 @@ function SpeakerLine({ t, x, qs }: { t: Thread; x: Sub; qs: Question[] }) {
   );
 }
 
-// The thread itself, under its message: its title and how long it is, its branch and how many files it changed.
+// The thread itself, under its message: how long it is, who else speaks in it, its branch and how many files it changed.
 function ThreadBox({ t, speakers }: { t: Thread; speakers: Sub[] }) {
   const n = typeof t.messages === "number" ? t.messages : (t.messages || []).length;
   const pr = prOf(t);
@@ -742,22 +683,18 @@ function ThreadBox({ t, speakers }: { t: Thread; speakers: Sub[] }) {
   const size = t.stats?.files ? plural(t.stats.files, "file") : "";
   const done = pr && !pr.open ? `#${pr.g?.number || ""} ${pr.g?.state || "closed"}` : "";
   const small = [branch, size, done].filter(Boolean).join(", ");
+  if (!n && !small && !speakers.length) return null;
   return (
     <a className="cm-box" href={threadHref(t.id)}>
-      <span>
-        <b className="cm-cut">
-          <Hl text={t.title || t.label || "Untitled thread"} />
-        </b>
-        {n ? <em>{plural(n, "message")}</em> : null}
-        {speakers.length ? (
-          <span className="cm-faces">
-            <Face t={t} size="av--xs" />
-            {speakers.slice(0, 3).map((x) => (
-              <Face key={x.id} t={x.thread!} size="av--xs" />
-            ))}
-          </span>
-        ) : null}
-      </span>
+      {speakers.length ? (
+        <span className="cm-faces">
+          <Face t={t} size="av--xs" />
+          {speakers.slice(0, 3).map((x) => (
+            <Face key={x.id} t={x.thread!} size="av--xs" />
+          ))}
+        </span>
+      ) : null}
+      {n ? <em>{plural(n, "message")}</em> : null}
       {small ? <small className="cm-cut">{small}</small> : null}
     </a>
   );
@@ -812,11 +749,6 @@ function ChatThread({ id, close }: { id: string; close: () => void }) {
   const detail = o?.detail || null;
   const rowUnread = useApp((s) => !!(s.rows[id]?.unread || s.more[id]?.unread));
   useReadInView(id, !!(detail?.unread || rowUnread));
-  // Its whole conversation, not its last three.
-  useLayoutEffect(() => {
-    setThreadUi({ convoAll: true });
-    return () => resetThreadUi();
-  }, [id]);
   const t = detail as unknown as ThreadX | null;
   const shut = (
     <button className="icon-btn" type="button" title="Close the thread" aria-label="Close the thread" data-chat-close onClick={close}>
@@ -855,7 +787,7 @@ function ChatThread({ id, close }: { id: string; close: () => void }) {
           </a>
         </p>
       ) : (
-        <OpenConvo detail={detail} look="cm-convo" />
+        <ChatConvo key={id} detail={detail} />
       )}
     </section>
   );

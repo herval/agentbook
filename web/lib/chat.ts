@@ -5,10 +5,10 @@
 // A channel is the Feed's own filters, said another way, so the address, the filter bar and the composer follow it as
 // they follow any filter: a workspace's is the Feed narrowed to that workspace, a group's to the group, a direct
 // message's to an agent that has no workspace to pick, "needs you" is that status, and "all threads" is none of them.
-import { inCards, nestsUnder } from "./subs.ts";
+import { inCards, nestsUnder, runs } from "./subs.ts";
 import type { Sub } from "./subs.ts";
 import { splitReply } from "../components/thread/reply-split.ts";
-import type { AgentRow, MachineRow, Message, Scope, Thread } from "./types.ts";
+import type { AgentRow, MachineRow, Message, Question, Scope, Step, Thread } from "./types.ts";
 
 // "mixed": filters no one channel is (two workspaces, two agents, a workspace's running threads), picked in the bar.
 export interface ChatPlace {
@@ -101,6 +101,14 @@ export function saysOf(m: Message | null): { line: string; text: string } {
   return { line, text: (splitReply(text)?.lead ?? text).trim() };
 }
 
+// A thread nobody has named goes by the first line of what you asked, cut (store.ts titleOf): said once then, as its
+// title and not over it too.
+export const askIsTitle = (said: string, title: string | null | undefined): boolean => {
+  const a = said.trim();
+  const b = (title || "").trim();
+  return !!b && (a === b || (b.length > 100 && a.startsWith(b)));
+};
+
 // With no reply to show yet: the latest result it posted since you wrote, or in its first turn what it says it's about.
 export function meanwhile(t: Thread, x: Exchange): string {
   const since = x.ask?.at || "";
@@ -128,4 +136,76 @@ export function birdHue(label: string | null | undefined): number {
   let h = 0;
   for (const c of String(label || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return HUES[h % HUES.length];
+}
+
+// The open thread as a chat (views/feed/ChatConvo.tsx): everything said in it, in the order it was said, each a line
+// in full. What isn't said in it is a note, one line: a subthread, where it last had a message, a command still running,
+// a routine's run. Its edits, its steps and what agentbook draws for a reply are on its page.
+export interface ChatLine {
+  key: string;
+  at: string;
+  // Who says it: its agent (""), you ("you"), someone else (a key of theirs). A note is no one's (null).
+  who: string | null;
+  // It goes on from the line above: the same one speaking, a moment later, with its face and name there already.
+  more: boolean;
+  // The first of its day.
+  day: boolean;
+  m?: Message;
+  // What its agent said while it worked.
+  say?: Step;
+  // A question, and what you answered it (`reply`), a line of yours.
+  q?: Question;
+  reply?: boolean;
+  subs?: Sub[];
+}
+const GOES_ON = 7 * 60e3;
+// The subthreads worth a note: its subagents and the threads in it, whatever became of them; a command, a monitor or a
+// process while it runs.
+const noted = (x: Sub) => !!x.started && (runs(x) || !["command", "monitor", "process"].includes(x.kind));
+const overAgents = (x?: Sub[]) => !!x?.every((y) => y.kind === "subagent" && !runs(y));
+// Whether what you answered is words of yours: not a permission's, nor one that closed or answered itself.
+export const answeredByYou = (q: Question) => q.kind !== "permission" && q.value != null && q.by !== "default" && q.by !== "mode";
+// `id`: the thread's. `at`: where a question goes (askSpot, components/post/Ask.tsx). `whoOf`: who wrote a message.
+export function chatLines({ id, messages, says = [], questions = [], subs = [], at, whoOf }: { id: string; messages: Message[]; says?: Step[]; questions?: Question[]; subs?: Sub[]; at: (q: Question) => string; whoOf: (m: Message) => string | null }): ChatLine[] {
+  const raw: Omit<ChatLine, "more" | "day">[] = [
+    ...messages.map((m) => ({ key: m.id, at: m.at, who: whoOf(m), m })),
+    ...says.map((say) => ({ key: `say:${say.id}`, at: say.at, who: "", say })),
+    ...questions.map((q) => ({ key: `q:${q.id}`, at: at(q), who: q.kind === "permission" && q.answered ? null : q.post === id ? "" : q.post, q })),
+    ...questions.filter((q) => q.answered && answeredByYou(q)).map((q) => ({ key: `a:${q.id}`, at: q.answered! > at(q) ? q.answered! : at(q), who: "you", q, reply: true })),
+    ...subs.filter(noted).map((x) => ({ key: `sub:${x.id}`, at: x.at || x.started, who: null, subs: [x] })),
+  ];
+  const out: ChatLine[] = [];
+  for (const l of raw.sort((a, b) => a.at.localeCompare(b.at))) {
+    const prev = out.at(-1);
+    // Subagents one after another that have all ended are one note.
+    if (prev?.subs && l.subs && overAgents(prev.subs) && overAgents(l.subs)) {
+      prev.subs.push(...l.subs);
+      continue;
+    }
+    const day = !prev || new Date(prev.at).toDateString() !== new Date(l.at).toDateString();
+    out.push({ ...l, day, more: !day && l.who !== null && prev.who === l.who && Date.parse(l.at) - Date.parse(prev.at) < GOES_ON });
+  }
+  return out;
+}
+
+// What agentbook draws for a reply that its words don't say, named: the chat has only the words, and says what its page
+// has besides. Not its line, which the chat shows, nor the replies it suggests.
+export function drawnFor(m: Pick<Message, "shape">): string[] {
+  const s = m.shape;
+  if (!s) return [];
+  const some = (x: unknown) => Array.isArray(x) && x.length > 0;
+  const has: [boolean, string][] = [
+    [!!s.move, "steps for you"],
+    [some(s.verdict?.calls), "what it decided"],
+    [some(s.verdict?.open), "what's next"],
+    [some(s.drafts), s.drafts?.length === 1 ? "a draft" : "drafts"],
+    [some(s.cards) || !!s.slots, "options to pick"],
+    [some(s.checks?.filter((c) => c.status !== "passed")), "checks"],
+    [!!s.diagram || !!s.flow || !!s.path, "a diagram"],
+    [!!s.chart || !!s.parts, "a chart"],
+    [!!s.compare || !!s.cases || !!s.wording, "a comparison"],
+    [!!s.excerpts, "excerpts"],
+    [!!s.clip, "a recording"],
+  ];
+  return has.filter(([on]) => on).map(([, word]) => word);
 }

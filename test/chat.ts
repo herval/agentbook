@@ -4,10 +4,10 @@
 // Run: node test/chat.ts
 
 import assert from "node:assert/strict";
-import { birdHue, chatMachines, chatRows, countIn, exchangeOf, filtersOf, helpersOf, meanwhile, placeOf, saysOf, speakersOf } from "../web/lib/chat.ts";
+import { askIsTitle, birdHue, chatLines, chatMachines, chatRows, countIn, drawnFor, exchangeOf, filtersOf, helpersOf, meanwhile, placeOf, saysOf, speakersOf } from "../web/lib/chat.ts";
 import type { ChatPlace } from "../web/lib/chat.ts";
 import type { Sub } from "../web/lib/subs.ts";
-import type { AgentRow, MachineRow, Message, Scope, Thread } from "../web/lib/types.ts";
+import type { AgentRow, MachineRow, Message, Question, Scope, Step, Thread } from "../web/lib/types.ts";
 
 const agent = (id: string, machine: string, extra: Partial<AgentRow> = {}): AgentRow => ({ id, name: id, kind: "claude-code", machine, mine: true, ...extra }) as AgentRow;
 const box = (name: string, extra: Partial<MachineRow> = {}): MachineRow => ({ name, mine: true, online: true, ...extra });
@@ -88,6 +88,14 @@ assert.deepEqual(saysOf(msg("1", "agent", "All of it.\n\n---\n\nThe evidence.", 
 assert.deepEqual(saysOf(msg("1", "agent", "")), { line: "", text: "" });
 assert.deepEqual(saysOf(null), { line: "", text: "" });
 
+// What you asked, over it, unless its title is that.
+assert.equal(askIsTitle("Say hi", "Say hi"), true);
+const long = "Make the trip video ".repeat(9).trim();
+assert.equal(askIsTitle(long, long.slice(0, 120)), true, "a title cut from what you asked");
+assert.equal(askIsTitle("Fix the login bug and its test", "Fix the login bug"), false, "a short title that only starts as it does");
+assert.equal(askIsTitle("", ""), false);
+assert.equal(askIsTitle("Say hi", null), false);
+
 // With no reply yet.
 const mean = (extra: Partial<Thread>) => {
   const t = thread("t", extra);
@@ -115,6 +123,34 @@ assert.deepEqual(
   ["asks", "new", "spoke"],
   "threads of their own that want you, have something new, or spoke since you wrote",
 );
+
+// The open thread, as a chat: everything said in it in order, each line by who said it.
+const noon = (min: number, day = 1) => `2026-12-0${day}T12:${String(min).padStart(2, "0")}:00Z`;
+const line = (id: string, from: Message["from"], when: string, extra: object = {}): Message => ({ ...msg("1", from, id), id, at: when, ...extra }) as Message;
+const ask = (id: string, when: string, extra: Partial<Question> = {}) => ({ id, post: "t", kind: "choice", title: id, options: [], asked: when, answered: null, value: null, by: null, ...extra }) as unknown as Question;
+const chat = (x: Partial<Parameters<typeof chatLines>[0]>) => chatLines({ id: "t", messages: [], at: (q) => q.asked, whoOf: (m) => (m.routine ? null : m.from === "human" ? "you" : ""), ...x });
+const drawn = (x: Partial<Parameters<typeof chatLines>[0]>) => chat(x).map((l) => `${l.day ? "| " : ""}${l.more ? "+" : ""}${l.who === null ? "-" : l.who || "it"} ${l.key}`);
+assert.deepEqual(
+  drawn({ messages: [line("b", "agent", noon(2)), line("a", "human", noon(1)), line("c", "agent", noon(20)), line("d", "agent", noon(1, 2))], says: [{ id: "s", at: noon(3), text: "Looking" } as unknown as Step] }),
+  ["| you a", "it b", "+it say:s", "it c", "| it d"],
+  "by when it was said, what it said while it worked too; under one name while the same one goes on, until a while has passed or the day has",
+);
+assert.deepEqual(
+  drawn({
+    messages: [line("a", "human", noon(1)), line("z", "agent", noon(9))],
+    questions: [ask("open", noon(8)), ask("picked", noon(2), { answered: noon(3), value: "Batch it", by: "human" }), ask("late", noon(4), { answered: noon(5), value: "200", by: "default" }), ask("may", noon(6), { kind: "permission", answered: noon(7), value: "allow", by: "human" }), ask("guest", noon(8), { post: "g" })],
+  }),
+  ["| you a", "it q:picked", "you a:picked", "it q:late", "- q:may", "it q:open", "g q:guest", "it z"],
+  "what you answered is a line of yours; one that answered itself has none, and a permission is a note",
+);
+assert.deepEqual(
+  chat({ messages: [line("a", "human", noon(1)), line("r", "human", noon(6), { routine: { id: "r", name: "Daily" } }), line("b", "agent", noon(7))], subs: [sub("one", "subagent", "done", noon(2)), sub("two", "subagent", "failed", noon(3)), sub("three", "subagent", "running", noon(4)), sub("ran", "command", "done", noon(5)), sub("server", "command", "running", noon(5)), sub("wren", "guest", "idle", noon(2), { at: noon(8) })] }).map((l) => (l.subs ? l.subs.map((x) => x.id).join("+") : `${l.who === null ? "-" : ""}${l.key}`)),
+  ["a", "one+two", "three", "server", "-r", "b", "wren"],
+  "subagents that ended are one note, a command has one while it runs, and a thread of its own is where it last spoke",
+);
+assert.deepEqual(drawnFor({}), []);
+assert.deepEqual(drawnFor({ shape: { verdict: { kind: "done", line: "Fixed" }, replies: ["Merge it"], checks: [{ status: "passed", label: "tests" }] } }), [], "its line is in the chat, and what it suggests or what passed isn't worth a link");
+assert.deepEqual(drawnFor({ shape: { verdict: { kind: "found", line: "x", open: [{ text: "Merge", whose: "you" }] }, checks: [{ status: "failed", label: "lint" }], cards: [{ title: "a" }] } }), ["what's next", "options to pick", "checks"]);
 
 assert.equal(birdHue("finch"), birdHue("finch"));
 assert.ok(new Set(["finch", "egret", "heron", "quail", "osprey", "wren", "kite", "tern"].map(birdHue)).size > 3, "birds of a channel are told apart");
