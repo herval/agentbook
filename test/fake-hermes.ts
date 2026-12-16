@@ -12,7 +12,11 @@
 //                                database; /retry says the last prompt again, as a turn. Its modes are Hermes's ACP
 //                                modes (default, accept_edits, dont_ask), switched with session/set_mode while a session
 //                                is idle only. A prompt that "waits" holds its turn until /steer guides it, and then says
-//                                "Steered: <guidance>"; /steer with no turn running is a prompt.
+//                                "Steered: <guidance>"; /steer with no turn running is a prompt. Three fail as Hermes
+//                                1.0's do, the prompt's error only "Internal error" with the code admitted_turn_failed:
+//                                "Fail: signed out" says why over ACP alone, "Fail: key refused" says a reply first and
+//                                keeps that the request wasn't processed (display_kind "failed_turn"), and "Fail: cut
+//                                off" breaks off its reply, kept, with no reason given.
 //   hermes chat --resume <id> …  the prompt on stdin continues that session: it replies "Resumed: <prompt>".
 //   hermes cron <action> <job>   pause and resume change $HERMES_HOME/cron/jobs.json; run fires it then and there, as
 //                                Hermes does: a row in cron/executions.db, and a session of its own (source "cron",
@@ -49,6 +53,7 @@ interface AcpMessage {
 }
 // More of a message in the database: the tool calls it made, or the call it answers.
 interface Extra {
+  display_kind?: string;
   tool_calls?: object[];
   tool_call_id?: string;
   tool_name?: string;
@@ -60,7 +65,7 @@ const db = new DatabaseSync(path.join(process.env.HERMES_HOME, "state.db"));
 db.exec("PRAGMA busy_timeout = 5000");
 const now = () => Date.now() / 1000;
 const say = (sid: string, role: string, content: string, extra: Extra = {}) =>
-  db.prepare("INSERT INTO messages (session_id, role, content, tool_calls, tool_call_id, tool_name, timestamp, active) VALUES (?, ?, ?, ?, ?, ?, ?, 1)").run(sid, role, content, extra.tool_calls ? JSON.stringify(extra.tool_calls) : null, extra.tool_call_id || null, extra.tool_name || null, now());
+  db.prepare("INSERT INTO messages (session_id, role, content, tool_calls, tool_call_id, tool_name, display_kind, timestamp, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)").run(sid, role, content, extra.tool_calls ? JSON.stringify(extra.tool_calls) : null, extra.tool_call_id || null, extra.tool_name || null, extra.display_kind || null, now());
 const lease = (sid: string, on: boolean) => (on ? db.prepare("INSERT INTO session_turn_leases (conversation_id, holder, expires_at) VALUES (?, ?, ?)").run(sid, `pid=${process.pid}:fake`, now() + 300) : db.prepare("DELETE FROM session_turn_leases WHERE conversation_id = ?").run(sid));
 const ranCommand = (sid: string, cmd: string) => {
   const id = `call_${crypto.randomUUID().slice(0, 8)}`;
@@ -166,7 +171,25 @@ if (args[0] === "config") {
     { name: "version", description: "Show Hermes version" },
   ];
   const listCommands = (sid: string) => setTimeout(() => send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "available_commands_update", availableCommands: COMMANDS } } }), 10);
-  const chunk = (sid: string, text: string) => send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } } });
+  const chunk = (sid: string, text: string, messageId?: string) => send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", ...(messageId ? { messageId } : {}), content: { type: "text", text } } } });
+  const NOT_PROCESSED = "Your request was not processed. Send it again if you still want me to carry it out.";
+  // A turn that fails, as Hermes 1.0.4 was seen to: what it says and keeps of it, before the prompt's error.
+  function fail(sid: string, how: string) {
+    if (how === "signed out") return chunk(sid, `⚠️ No Anthropic credentials found. Run 'hermes auth add anthropic' to sign in.\n\n${NOT_PROCESSED}`, crypto.randomUUID());
+    say(sid, "user", `Fail: ${how}`);
+    if (how === "key refused") {
+      chunk(sid, "Looking at the logs.", crypto.randomUUID());
+      say(sid, "assistant", "Looking at the logs.", { tool_calls: [{ id: `call_${crypto.randomUUID().slice(0, 8)}`, type: "function", function: { name: "terminal", arguments: JSON.stringify({ command: "ls logs" }) } }] });
+      const id = crypto.randomUUID();
+      chunk(sid, "custom rejected your API key, so the model can't be reached.\n\n", id);
+      chunk(sid, `Provider said: HTTP 401\n\n${NOT_PROCESSED}`, id);
+      say(sid, "assistant", NOT_PROCESSED, { display_kind: "failed_turn" });
+    } else {
+      const id = crypto.randomUUID();
+      for (const part of ["Half of ", "a reply "]) chunk(sid, part, id);
+      say(sid, "assistant", "Half of a reply");
+    }
+  }
   // One it answers itself: what it says goes only over ACP.
   const ANSWERS: Record<string, string> = {
     help: "Available commands:\n\n  /help        List available commands\n  /version     Show Hermes version\n",
@@ -262,8 +285,14 @@ if (args[0] === "config") {
         modes.set(p.sessionId, p.modeId);
         return send({ id: m.id, result: {} });
       }
-      case "session/prompt":
+      case "session/prompt": {
+        const fails = /^Fail: (.+)/.exec(p.prompt[0].text)?.[1];
+        if (fails) {
+          fail(p.sessionId, fails);
+          return send({ id: m.id, error: { code: -32603, message: "Internal error", data: { details: "admitted_turn_failed" } } });
+        }
         return send({ id: m.id, result: await prompt(p.sessionId, p.prompt.map((c) => c.text).join("\n")) });
+      }
       case "session/cancel":
         return cancels.get(p.sessionId)?.();
       default:

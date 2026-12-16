@@ -18,8 +18,8 @@ export interface RpcOpts {
   name: string;
   // A request or notification from it. A request it returns nothing for is refused.
   onMessage?(m: RpcMessage, rpc: Rpc): unknown;
-  // How its errors read ("Internal error: …" to what went wrong).
-  errorText?(message: string): string;
+  // How its errors read ("Internal error: …" to what went wrong), from an error's message and its data.
+  errorText?(message: string, data?: unknown): string;
   // Its messages go without `"jsonrpc": "2.0"`, as Codex's app-server speaks it (JSON-RPC "lite").
   lite?: boolean;
   // How a message goes on the wire, when that isn't JSON-RPC's own (OpenClaw's gateway: { type: "req", id, method,
@@ -70,7 +70,7 @@ export function createRpc(o: RpcOpts): Rpc {
         waiting.delete(m.id as number);
         if (w.timer) clearTimeout(w.timer);
         // What it said went wrong, with its code and data, for a runtime that reads them (a file that's too big).
-        if (m.error) return w.reject(Object.assign(new Error(o.errorText ? o.errorText(String(m.error.message || "")) : String(m.error.message || `${o.name} refused`)), { code: m.error.code, data: m.error.data }));
+        if (m.error) return w.reject(Object.assign(new Error(o.errorText ? o.errorText(String(m.error.message || ""), m.error.data) : String(m.error.message || `${o.name} refused`)), { code: m.error.code, data: m.error.data }));
         return w.resolve(m.result);
       }
       if (!m.method) return;

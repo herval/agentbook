@@ -122,8 +122,8 @@ export interface AcpOpts {
   onReadFile?(params: AcpReadFileParams): Promise<{ content: string }> | { content: string };
   onWriteFile?(params: AcpWriteFileParams): Promise<Record<string, unknown>> | Record<string, unknown>;
   onTerminalCreate?(params: AcpTerminalCreateParams): Promise<{ allow: boolean; reason?: string; cwd?: string } | void> | { allow: boolean; reason?: string; cwd?: string } | void;
-  // Its errors' prefixes, to drop ("Internal error: <what went wrong>").
-  errorText?(message: string): string;
+  // How its errors read: their prefixes, to drop ("Internal error: <what went wrong>"), or what their data says.
+  errorText?(message: string, data?: unknown): string;
   // A session/update notification.
   onUpdate?(params: Record<string, unknown>): void;
   // Another notification, one of its own (Grok's `_x.ai/session/update`).

@@ -300,6 +300,25 @@ try {
   await sleep(500);
   check(retried && !(await detail(sid)).messages.some((m) => m.from === "agent" && m.command === "retry"), "one that becomes a turn shows as its turn does, once");
 
+  // ---------- a turn that fails ----------
+  const NOT_PROCESSED = "Your request was not processed. Send it again if you still want me to carry it out.";
+  const failing = async (text: string) => {
+    const from = (await detail(sid)).messages.length;
+    await post(`/api/sessions/${sid}/messages`, { text });
+    const since = async () => (await detail(sid)).messages.slice(from).filter((m) => m.from === "agent").map((m) => m.text);
+    await until(async () => (await since()).some((t) => t.startsWith("Hermes stopped: ")));
+    await sleep(500);
+    return since();
+  };
+  const signedOut = await failing("Fail: signed out");
+  check(signedOut.length === 1 && signedOut[0] === `Hermes stopped: No Anthropic credentials found. Run 'hermes auth add anthropic' to sign in.\n\n${NOT_PROCESSED}`, `a turn that fails says why in Hermes's words, which come over ACP only (${JSON.stringify(signedOut)})`);
+  const refused = await failing("Fail: key refused");
+  check(refused.length === 1 && refused[0] === `Hermes stopped: custom rejected your API key, so the model can't be reached.\n\nProvider said: HTTP 401\n\n${NOT_PROCESSED}`, `its last message only, whole, and once: not again as the line Hermes keeps of it (${JSON.stringify(refused)})`);
+  const cutOff = await failing("Fail: cut off");
+  check(cutOff.length === 2 && cutOff[0] === "Half of a reply" && cutOff[1] === "Hermes stopped: the turn failed, and Hermes gave no reason.", `a reply that broke off is a reply, not the reason (${JSON.stringify(cutOff)})`);
+  await post(`/api/sessions/${sid}/messages`, { text: "Carry on" });
+  check(await until(async () => (await detail(sid)).messages?.some((m) => m.from === "agent" && m.text === "Done: Carry on")), "and the thread goes on after one");
+
   const given = made?.params.mcpServers?.[0];
   check(given?.type === "http" && given.name === "agentbook" && new globalThis.URL(given.url).searchParams.get("proc") === `launch:${launched.lid}`, "it has agentbook's tools, at their address, writing to the launch until its post exists");
   await post(`/api/sessions/${sid}/messages`, { text: "Headline: Write the README" });

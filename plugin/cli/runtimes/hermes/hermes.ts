@@ -17,6 +17,8 @@
 // - An ACP thread takes Hermes's slash commands: those it lists as a session opens (available_commands_update), sent
 //   as a prompt between turns. What one it answers itself says comes only over ACP, never into its database, so
 //   agentbook puts it on the thread as what the command printed.
+// - Why an ACP turn failed, Hermes says as the turn's last message, over ACP only: the prompt's own error is "Internal
+//   error" with a code. agentbook says that message as why it stopped (whyStopped).
 // - Hermes 1.0 keeps a session an ACP client started as source "local", created_source "acp" (earlier ones as "acp"):
 //   both are ACP threads, so writing on one loads it over ACP again after agentbook restarts.
 // - Each of Hermes's profiles (profile.ts) is an agent of its own: the Hermes whose root they're in tells agentbook-cli
@@ -86,6 +88,21 @@ const printed = (text: string) => {
   const fence = t.includes("```") ? "````" : "```";
   return `${fence}text\n${t}\n${fence}`;
 };
+// What an ACP error of Hermes's keeps beside its message, which is often only "Internal error": a sentence saying what
+// went wrong, or a code of its own ("not_found").
+const detailsOf = (data: unknown) => {
+  const d = (data as { details?: unknown } | null)?.details;
+  return typeof d === "string" ? d.trim() : "";
+};
+const isSentence = (s: string) => /\s/.test(s);
+const errorText = (message: string, data?: unknown) => {
+  const said = message || "Hermes refused";
+  const details = detailsOf(data);
+  if (!details || said.includes(details)) return said;
+  return isSentence(details) ? details : `${said} (${details})`;
+};
+// The code of a turn that failed: why is in what Hermes said last, when it said.
+const TURN_FAILED = "admitted_turn_failed";
 const BOOT = Date.now() / 1000; // sessions that started since are new; older ones' messages are history
 
 const textOf = (content) => {
@@ -119,6 +136,8 @@ interface Conv {
   sessions: Set<string>;
   // How many message rows of it were read: a command that became a turn wrote some.
   rows: number;
+  // The last thing Hermes said in it that its database has, since its last prompt over ACP.
+  replied: string;
 }
 
 export function createHermes(): Runtime {
@@ -138,6 +157,7 @@ export function createHermes(): Runtime {
   let commands: SlashCommands | null = null;
   const commandsHeard = new Set<() => void>(); // what waits for Hermes to list them
   const said = new Map<string, { text: string }>(); // session id -> what Hermes said over ACP to a command running in it
+  const lastSaid = new Map<string, { id: string; text: string }>(); // session id -> the last message Hermes said over ACP in the turn running in it
   const loading = new Map<string, Promise<unknown>>(); // session id -> its session/load
   // Its slash commands as this Hermes (this profile: skills differ) last listed them, for a thread whose session isn't
   // open over ACP yet.
@@ -158,7 +178,7 @@ export function createHermes(): Runtime {
 
   const post = (id) => ctx.state.sessions[id];
   const conv = (id: string): Conv => {
-    if (!posts.has(id)) posts.set(id, { last: new Map(), digest: blank(), busy: false, source: null, sessions: new Set([id]), rows: 0 });
+    if (!posts.has(id)) posts.set(id, { last: new Map(), digest: blank(), busy: false, source: null, sessions: new Set([id]), rows: 0, replied: "" });
     return posts.get(id);
   };
 
@@ -211,8 +231,12 @@ export function createHermes(): Runtime {
       if (m.role === "user") {
         if (live && text) ctx.emit({ e: "message", thread: id, from: "human", via: c.source && c.source !== "acp" ? c.source : "terminal", text });
       }
+      if (m.role !== "assistant" || !text) continue;
+      // All Hermes keeps of a turn that failed is that it wasn't processed. Over ACP it said why too (whyStopped).
+      const failed = m.display_kind === "failed_turn";
+      if (!failed) c.replied = text;
       // A reply with no tools to run ends the turn: it's what Hermes says on the thread.
-      else if (m.role === "assistant" && live && text && !calls.length) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text });
+      if (live && !calls.length && !(failed && acpTurns.has(id))) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text });
     }
   }
   // A message row on a digest: a turn begun, what it said and the tools it called, or how one of them went.
@@ -361,6 +385,7 @@ export function createHermes(): Runtime {
     args: () => ["acp", ...hermesProfileArgs()],
     env: () => ({ ...runtimeProviders.env("hermes"), HERMES_ACP_SKIP_CONFIGURED_MCP: "1" }),
     missing: "Hermes isn't installed here.",
+    errorText,
     onPermission: (p, key) => {
       const id = rootOf.get(p.sessionId) || p.sessionId;
       if (!post(id)) return null;
@@ -369,16 +394,36 @@ export function createHermes(): Runtime {
       ctx.emit({ e: "ask", thread: id, kind: "permission", request_id: key, title: "Allow this?", tool_name: tc.kind === "execute" ? "Terminal" : String(tc.title || NAME), detail: String(tc.title || "Hermes wants to go ahead with this."), preview: input.command || input.path || "" });
       return id;
     },
-    // What it says over ACP is in its database too, but its slash commands (as a session opens) and what a command
-    // it answers itself printed.
+    // What it says over ACP is in its database too, but its slash commands (as a session opens), what a command it
+    // answers itself printed, and why a turn failed.
     onUpdate: (p) => {
       const u = p.update as Record<string, any>;
       if (u?.sessionUpdate === "available_commands_update") return noteCommands(u.availableCommands);
-      const heard = said.get(String(p.sessionId));
-      if (heard && u?.sessionUpdate === "agent_message_chunk" && u.content?.type === "text") heard.text += String(u.content.text || "");
+      if (u?.sessionUpdate !== "agent_message_chunk" || u.content?.type !== "text") return;
+      const session = String(p.sessionId);
+      const text = String(u.content.text || "");
+      const heard = said.get(session);
+      if (heard) heard.text += text;
+      // A message comes in chunks with one id.
+      const last = lastSaid.get(session);
+      const mid = String(u.messageId || "");
+      if (last) lastSaid.set(session, { id: mid, text: last.id === mid ? last.text + text : text });
     },
     onExit: () => (acpTurns.clear(), modeOf.clear()),
   });
+
+  // Why a prompt failed, in Hermes's words: what its error says, else the last thing it said over ACP that its
+  // database doesn't have. A reply that broke off is in the database, so it's no reason, and Hermes gave none.
+  function whyStopped(id: string, sessionId: string, e: Error & { code?: unknown; data?: unknown }) {
+    const heard = lastSaid.get(sessionId)?.text.trim() || "";
+    if (lastSaid.has(sessionId)) lastSaid.set(sessionId, { id: "", text: "" }); // said once
+    const details = detailsOf(e.data);
+    // Not an error Hermes answered with (it exited), or one that says what went wrong.
+    if (typeof e.code !== "number" || isSentence(details)) return e.message;
+    const kept = conv(id).replied;
+    const why = (kept && heard.startsWith(kept) ? heard.slice(kept.length) : heard).trim().replace(/^\u26a0\ufe0f?\s*/, "");
+    return why || (details === TURN_FAILED ? "the turn failed, and Hermes gave no reason." : e.message);
+  }
 
   function noteCommands(list: unknown) {
     const next = commandsOf(list);
@@ -469,16 +514,26 @@ export function createHermes(): Runtime {
     const steers = !command && acpTurns.has(id);
     if (!steers) await modeFor(a, id, sessionId);
     acpTurns.set(id, (acpTurns.get(id) || 0) + 1);
-    if (!steers) setBusy(id, true);
+    if (!steers) {
+      setBusy(id, true);
+      conv(id).replied = "";
+      lastSaid.set(sessionId, { id: "", text: "" });
+    }
     const rows = conv(id).rows;
     if (command) said.set(sessionId, { text: "" });
     a.rpc
       .call("session/prompt", { sessionId, prompt: [{ type: "text", text: steers ? `/steer ${text}` : text }] }, 0)
-      .catch((e) => ctx.emit({ e: "failed", thread: id, why: e.message }))
+      .catch((e) => {
+        sync(); // what its database has of the turn, first
+        ctx.emit({ e: "failed", thread: id, why: whyStopped(id, sessionId, e) });
+      })
       .finally(() => {
         const left = (acpTurns.get(id) || 1) - 1;
         if (left) acpTurns.set(id, left);
-        else acpTurns.delete(id);
+        else {
+          acpTurns.delete(id);
+          lastSaid.delete(sessionId);
+        }
         sync();
         const heard = command ? said.get(sessionId) : null;
         if (command) said.delete(sessionId);
