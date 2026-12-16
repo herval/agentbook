@@ -6,9 +6,11 @@
 // linked through the relay is test/mesh.ts's, and the page's dialog test/unlink-vm-ui.ts's.
 // Run: node test/unlink-vm.ts
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { whereHere } from "../plugin/shared/where.ts";
 import { cloudByHome } from "../plugin/shared/clouds.ts";
 import { startExe } from "./fake-exe.ts";
@@ -39,6 +41,14 @@ check(here({ env: { BOAT_ID: "bx_5shgkzgn" } }) === '{"kind":"boat","sandbox":"b
 const key = (p: string) => p.endsWith("/.config/ascii/boat/config.json");
 check(here({ home: "/home/user", exists: key }) === '{"kind":"boat"}' && here({ exists: key }) === "null" && here({ home: "/home/user" }) === "null", "or is known by its user and the key boat leaves there, which a box with boat's command isn't");
 check(cloudByHome("/home/sprite") === "sprites" && cloudByHome("/home/exedev/") === "exe" && cloudByHome("/home/user") === null && cloudByHome("/Users/oscar") === null, "an older one goes by its home folder, where that's a provider's alone");
+
+// agentbook-server as its own process may read only its code and data (bin/agentbook-server): looking for the rest
+// mustn't throw there, or no machine could be deleted from a page on Linux. The launcher looks, and tells it.
+const WHERE = fileURLToPath(new URL("../plugin/shared/where.ts", import.meta.url));
+const kept = spawnSync(process.execPath, ["--permission", `--allow-fs-read=${path.dirname(WHERE)}/*`, "--input-type=module", "-e", `import { whereHere } from ${JSON.stringify(pathToFileURL(WHERE).href)}; console.log(JSON.stringify([whereHere({ platform: "linux", env: {}, home: "/home/user", hostname: "box" }), whereHere({ platform: "linux", env: { AGENTBOOK_VM: "sprites" } })]));`], { encoding: "utf8" });
+check(kept.stdout.trim() === '[null,{"kind":"sprites"}]', `kept from looking, it says what it was told, and doesn't fail (${kept.stdout.trim() || kept.stderr.split("\n").find((l) => /rror/.test(l))})`);
+const saysVm = (env: NodeJS.ProcessEnv) => spawnSync(process.execPath, [WHERE], { encoding: "utf8", env: { ...process.env, AGENTBOOK_VM: "", ...env } }).stdout.trim();
+check(saysVm({ AGENTBOOK_VM: "exe/ab-1" }) === "exe/ab-1" && saysVm({ AGENTBOOK_VM: "boat" }) === "boat", "and run by the launcher, it says it as AGENTBOOK_VM has it");
 
 // ---------- a page with machines of oscar's that joined by hand ----------
 const BASE = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-unlink-vm-"));

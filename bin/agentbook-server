@@ -71,6 +71,10 @@ case "$1" in
     # (plugin/shared/secret-key.ts), made the first time: under the permission model the server can't read it there.
     own_key="$("$node_bin" ${env_file:+"--env-file=$env_file"} "$here/plugin/shared/secret-key.ts")" || exit 1
     [ -z "$own_key" ] || export AGENTBOOK_SECRET_KEY="$own_key"
+    # Which cloud VM this machine is, if one (plugin/shared/where.ts): the server never deletes that one, and can't look
+    # for itself.
+    vm="$("$node_bin" ${env_file:+"--env-file=$env_file"} "$here/plugin/shared/where.ts")" || vm=""
+    [ -z "$vm" ] || export AGENTBOOK_VM="$vm"
     allow_net=""
     if "$node_bin" --permission --allow-net -e "" >/dev/null 2>&1; then
       allow_net="--allow-net"
