@@ -1,7 +1,7 @@
 // A thread's subthreads on the page (lib/subs.ts has what they are): one row for every kind (SubRow), a card under
-// the conversation that opens in place (SubMarks, SideMark, SubCard.tsx), the Subthreads dock by the reply box for
-// those with no card (SubDock), the line on a card (SubsLine), and the side column's list (SubsCard). A row opens its
-// card when the conversation shows it, else the subthread's page: a thread of its own opens its page, a subagent, a
+// the conversation, or among its messages once a subagent ended, that opens in place (SubMarks, SideMark, SubCard.tsx),
+// the Subthreads dock by the reply box for those with no card (SubDock), the line on a card (SubsLine), and the side
+// column's list (SubsCard). A row opens its card when the conversation shows it, else the subthread's page: a thread of its own opens its page, a subagent, a
 // command or a process its page under its parent (SubPage).
 import { useMemo, useState } from "react";
 import { threadLabelled, threadName, waits } from "../../lib/agents.ts";

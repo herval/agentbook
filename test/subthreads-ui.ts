@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Subthreads opening in place, in a real browser, on the demo (test/demo.ts): each is a card under the conversation,
-// whenever it started, and the Subthreads dock leaves it out. egret's running subagent starts closed, with Stop on
+// whenever it started, but a subagent's that ended, which stays among the messages where it ended, and the Subthreads
+// dock leaves them out. egret's running subagent starts closed, with Stop on
 // its line; open, what it said on its own with the tool steps between folded, and a box to egret about it; one that
 // ended is a line with how it ended, and opens on a click; a row in the side column opens its card instead of its
 // page. quail's side thread ibis and egret's guest piper are threads of their own: their cards start open, with their
@@ -146,6 +147,15 @@ const EGRET = "egret-0000-4000-8000-demo-egret";
 check(await load(`/threads/${EGRET}`, `document.querySelectorAll('#convo [data-sub-card]').length === 3`), "egret's three subagents are a card each");
 check(!(await open("w:ea1")) && (await js(`!!document.querySelector('[data-sub-card="w:ea1"] .subx-h [data-sub-stop="w:ea1"]')`)), "the one running starts closed, with Stop on its line");
 check(await js(`!document.querySelector('[data-subs]')`), "no Subthreads dock: each has its card, so none shows twice");
+// The two that ended stay where they did, over what egret says after; the one running is under it.
+const at = (ago: number) => new Date(Date.now() - ago * 1000).toISOString();
+const api = (p: string, body: unknown) => fetch(BASE + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+await api("/api/procs/demo-egret/messages", { from: "agent", text: "The browser profile failed on an API error." });
+// The conversation in order: its messages by how they start, its cards by their subthreads.
+const rows = () => js<string>(`[...document.querySelectorAll('#convo > .cmt')].map((c) => c.matches('.cmt-marks') ? [...c.querySelectorAll('[data-sub-card]')].map((x) => x.dataset.subCard).join('+') : (c.querySelector('.md, .plain')?.innerText || '').trim().slice(0, 19)).join(' | ')`);
+check(await until(`[...document.querySelectorAll('#convo [data-msg]')].some((m) => m.innerText.includes('The browser profile failed'))`), "egret says something after two of them ended");
+check((await rows()) === "w:ea3+w:ea2 | The browser profile | w:ea1", `those that ended stay where they ended, and the one running is under it all (${await rows()})`);
+if (process.env.SHOT_ENDED) fs.writeFileSync(process.env.SHOT_ENDED, Buffer.from((await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: await js(`(() => { const r = document.querySelector('#convo').getBoundingClientRect(); return { x: r.left - 10, y: r.top + scrollY - 10, width: r.width + 20, height: r.height + 20, scale: 2 }; })()`) })).result.data, "base64"));
 await click('[data-sub-card="w:ea1"] [data-sub-toggle]');
 check(await open("w:ea1"), "a click opens it");
 check(await until(`!!document.querySelector('[data-sub-card="w:ea1"] li.said')`), "it reads its steps when it opens");
@@ -217,7 +227,6 @@ check(await js(`![...document.querySelectorAll('[data-sub-card], [data-sub]')].s
 check(await js(`!document.querySelector('[data-subs]')`), "and no Subthreads dock: its card is in the conversation");
 
 // It's up: its session says hello, with a turn in its transcript (what it said, between tool steps).
-const at = (ago: number) => new Date(Date.now() - ago * 1000).toISOString();
 const turn = [
   { type: "user", timestamp: at(60), message: { content: ASKED } },
   { type: "assistant", timestamp: at(55), message: { content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "db/migrate/0042_orders_index.sql" } }] } },
@@ -230,7 +239,6 @@ const turn = [
 ];
 const tfile = path.join(HOME, "piper.jsonl");
 fs.writeFileSync(tfile, turn.map((e) => JSON.stringify(e)).join("\n") + "\n");
-const api = (p: string, body: unknown) => fetch(BASE + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
 const platform = path.join(HOME, "dev", "platform");
 await api("/api/hello", { proc: "demo-piper", label: "piper", agent: "Claude", session_id: PIPER, transcript: tfile, cwd: platform, root: platform, host: "orchard", pid: 1010 });
 await api("/api/procs/demo-piper/messages", { from: "human", via: "terminal", text: ASKED, at: at(60) });
@@ -245,7 +253,7 @@ check(await js(`!!document.querySelector('[data-sub-card="${PIPER}"] .subx-now')
 await api("/api/procs/demo-egret/messages", { from: "agent", text: "The ledger audit is still going.", at: at(30) });
 check(await until(`[...document.querySelectorAll('#convo [data-msg]')].some((m) => m.innerText.includes('The ledger audit is still going'))`), "egret says something after");
 const cardLast = `(() => { const all = [...document.querySelectorAll('#convo > .cmt')]; return all.at(-1)?.querySelector('[data-sub-card="${PIPER}"]') != null; })()`;
-check((await js(cardLast)) && (await cardsLast("#convo")), "and piper's card stays under it, as the subagents' do, which started before");
+check((await rows()) === `w:ea3+w:ea2 | The browser profile | The ledger audit is | w:ea1 | ${PIPER}`, `and piper's card stays under it, as the running subagent's does, while those that ended stay where they were (${await rows()})`);
 await api("/api/procs/demo-piper/messages", { from: "agent", text: "It builds the index without CONCURRENTLY, so it locks writes. Split it out.", at: at(5) });
 await api("/api/procs/demo-piper/status", { state: "idle", turn: "end" });
 check(await until(`[...document.querySelectorAll('[data-sub-card="${PIPER}"] [data-sub-msg]')].some((m) => m.innerText.includes('without CONCURRENTLY'))`), "piper's reply shows in its card");
@@ -274,7 +282,7 @@ await api("/api/procs/demo-egret/messages", { from: "agent", text: "The ledger a
 check(await until(`[...document.querySelectorAll('#convo [data-msg]')].some((m) => m.innerText.includes('The ledger audit is done'))`), "egret has the last word");
 check((await open(PIPER)) && (await js(cardLast)), "piper's card stays open, under it, while you're on the page");
 check((await load(`/threads/${EGRET}`, `!!document.querySelector('#convo [data-sub-card="${PIPER}"]')`)) && !(await open(PIPER)), "opened again, piper's card starts as a line");
-check((await text(`[data-sub-card="${PIPER}"] .subx-res`)).includes("in 0043") && (await cardsLast("#convo")), "with its latest reply, still under egret's conversation");
+check((await text(`[data-sub-card="${PIPER}"] .subx-res`)).includes("in 0043") && (await js(cardLast)), "with its latest reply, still under egret's conversation");
 
 // On the feed, egret's card has piper's, closed, with its latest reply under its line, and none of piper's messages
 // among egret's own.
@@ -306,6 +314,26 @@ check(await load(`/pages/reliability-platform/threads/${EGRET}`, `!!document.que
 check(!(await open(PIPER)) && (await text(`${BAR} [data-sub-card="${PIPER}"] .subx-res`)).includes("in 0043"), "closed, with its latest reply under its line");
 check(await js(`[...document.querySelectorAll('${BAR} [data-msg]')].every((m) => !/CONCURRENTLY|orders index migration|Split it into its own migration/.test(m.innerText))`), "and none of piper's messages among egret's");
 if (process.env.SHOT_BAR) fs.writeFileSync(process.env.SHOT_BAR, Buffer.from((await cdp("Page.captureScreenshot", { format: "png", clip: await js(`(() => { const r = document.querySelector('.pg-bar').getBoundingClientRect(); return { x: r.left, y: r.top + scrollY, width: r.width, height: r.height, scale: 1 }; })()`) })).result.data, "base64"));
+
+/* ---------- a subagent that ends while you're on its thread ---------- */
+
+// Its card doesn't move as it ends, and keeps what you're writing in its box; what egret says after goes below it, and
+// piper's card, a guest's, stays under that.
+const abox = '[data-sub-card="w:ea1"] [data-sub-ask] textarea';
+check(await load(`/threads/${EGRET}`, `[...document.querySelectorAll('#convo [data-msg]')].some((m) => m.innerText.includes('The ledger audit is done'))`), "egret's page, with one subagent running");
+check((await rows()).endsWith(`| The ledger audit is | w:ea1 | ${PIPER}`), `its card is under what egret last said (${await rows()})`);
+if (!(await open("w:ea1"))) await click('[data-sub-card="w:ea1"] [data-sub-toggle]');
+await click(abox);
+await cdp("Input.insertText", { text: "Check the invoices too" });
+fs.appendFileSync(path.join(HOME, "egret.jsonl"), `${JSON.stringify({ type: "user", timestamp: at(0), message: { content: '<task-notification>\n<task-id>a7c1</task-id>\n<tool-use-id>ea1</tool-use-id>\n<status>completed</status>\n<summary>Agent "Find N+1 queries in core-api" finished</summary>\n</task-notification>' } })}\n`);
+check(await until(`document.querySelector('[data-sub-card="w:ea1"] .subx-t')?.innerText.includes('Done')`, 20e3), "it ends");
+check((await rows()).endsWith(`| The ledger audit is | w:ea1 | ${PIPER}`), `its card is where it was (${await rows()})`);
+check((await open("w:ea1")) && (await js<string>(`document.querySelector(${JSON.stringify(abox)})?.value`)) === "Check the invoices too", "still open, with what you were writing");
+await sleep(1100);
+await api("/api/procs/demo-egret/messages", { from: "agent", text: "One query per order: fixed." });
+check(await until(`[...document.querySelectorAll('#convo [data-msg]')].some((m) => m.innerText.includes('One query per order'))`), "egret says what came of it");
+check((await rows()).endsWith(`| w:ea1 | One query per order | ${PIPER}`), `under its card (${await rows()})`);
+if (process.env.SHOT_DONE) fs.writeFileSync(process.env.SHOT_DONE, Buffer.from((await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: await js(`(() => { const r = document.querySelector('#convo').getBoundingClientRect(); return { x: r.left - 10, y: r.top + scrollY - 10, width: r.width + 20, height: r.height + 20, scale: 2 }; })()`) })).result.data, "base64"));
 
 /* ---------- a reply box: Enter sends on a computer, and is a new line on a phone ---------- */
 

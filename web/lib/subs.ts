@@ -42,7 +42,8 @@ export interface Sub {
   // The message it started under (what you sent on the side).
   from?: string | null;
   // When it last had a message (what it said, what you said to it), else when it started: on its parent's page its card
-  // is under the conversation, the latest last; on a feed card, at that time in it.
+  // is under the conversation, the latest last (a subagent's only until it ends: settledAt); on a feed card, at that
+  // time in it.
   at: string;
   // A guest's messages, as its parent's conversation has them: what it said there and what you said to it. A person's:
   // what you sent on to its agent of theirs, and its agent's answers. They show in its card, not among its parent's own.
@@ -268,6 +269,11 @@ export const fullName = (x: Sub) => (x.title && x.title !== x.name ? `${x.name}:
 // It has a card in the conversation (SubMarks; SideMark under what you sent on the side while it starts): all but one
 // with no start to place it by. What has a card isn't in the dock.
 export const hasCard = (x: Sub) => !!x.started;
+
+// Where the card of a subagent that ended stays in its parent's conversation: when it ended. It's under the conversation
+// while it runs, so it stays where it was as it ends, and what's said after goes below it. Null for one still under the
+// conversation: a subagent that runs, and every other kind, which can still be written to.
+export const settledAt = (x: Sub): string | null => (x.kind === "subagent" && !runs(x) ? x.ended || x.started : null);
 
 // Its parent's messages that are a subthread's, which show in its card and not among its parent's own: a guest's
 // (what it said, what you said to it), and what you sent on the side once that's a thread of its own (it starts it).

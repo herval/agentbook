@@ -37,7 +37,8 @@ import { threadName, threadLabelled, pingFrom } from "../../lib/agents.ts";
 
 // Which cards you opened or closed (the rest are as they start), and what was read of each thread of its own: its
 // latest messages, and its record in full (`rec`), which its box and its model and effort chips read (its row has only
-// what lists read: no rt, effort or picks).
+// what lists read: no rt, effort or picks). And what you're writing in each bare box, by its subthread, so a card that
+// moves as its subagent ends (settledAt) keeps it.
 interface SideRead {
   v?: string;
   rec?: Thread;
@@ -46,7 +47,7 @@ interface SideRead {
   live?: LiveLine | null;
   error?: string | null;
 }
-const useCards = create<{ open: Record<string, boolean>; side: Record<string, SideRead> }>(() => ({ open: {}, side: {} }));
+const useCards = create<{ open: Record<string, boolean>; side: Record<string, SideRead>; drafts: Record<string, string> }>(() => ({ open: {}, side: {}, drafts: {} }));
 const cards = useCards.getState;
 const setOpen = (id: string, on: boolean) => useCards.setState((s) => ({ open: { ...s.open, [id]: on } }));
 
@@ -548,7 +549,9 @@ export function SubAsk({ t, x, compact = false }: { t: Thread; x: Sub; compact?:
 
 // `queue`: whether it waits for the thread's turn to end; by default, while it works.
 export function SubBox({ to, label, id, wrap = (said) => said, queue, placeholder, note = null, compact = false }: { to: Thread; label: string; id?: string; wrap?: (said: string) => string; queue?: boolean; placeholder: string; note?: string | null; compact?: boolean }) {
-  const [text, setText] = useState("");
+  const key = id || to.id;
+  const text = useCards((s) => s.drafts[key]) || "";
+  const setText = (v: string) => useCards.setState((s) => ({ drafts: { ...s.drafts, [key]: v } }));
   const [sending, setSending] = useState(false);
   const send = async () => {
     const said = text.trim();
@@ -561,7 +564,7 @@ export function SubBox({ to, label, id, wrap = (said) => said, queue, placeholde
   return (
     <form
       className={`cmt-form sub-ask${compact ? " subx-box" : ""}`}
-      data-sub-ask={id || to.id}
+      data-sub-ask={key}
       onSubmit={(e) => {
         e.preventDefault();
         void send();
