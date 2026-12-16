@@ -14,8 +14,8 @@ export function scopeOf(qs: string): Scope {
 }
 export const NO_SCOPE: Scope = { agent: [], workspace: [], page: [], group: [] };
 // The Feed's, Tasks' or Worktrees' address, narrowed to `scope`, with a status (and on Feed, sort) when picked, and
-// on the Feed the thread the Workbench or the chat has open (`open`: a thread's id, or in the Workbench launch:<id> while
-// it starts, or new).
+// on the Feed the thread the Workbench or the chat has open (`open`: a thread's id, launch:<id> while it starts, or
+// new).
 const SCOPED = { feed: "#/", tasks: "#/tasks", worktrees: "#/worktrees" };
 export function scopeHref(name: "feed" | "tasks" | "worktrees", scope: Scope = NO_SCOPE, status: string | null = null, sort: string | null = null, open: string | null = null): string {
   const q = SCOPE_KEYS.filter((k) => scope[k]?.length).map((k) => `${k}=${scope[k].map(encodeURIComponent).join(",")}`);
@@ -187,7 +187,7 @@ export function replaceHash(href: string) {
   followHash();
 }
 // A step Back can undo, as go() is, but with the route there at once: for what changes the address and something kept in
-// this browser together (the chat's channels), which would otherwise draw once with the old address.
+// this browser together (the chat's chips), which would otherwise draw once with the old address.
 export function pushHash(href: string) {
   if (location.hash === href || (href === "#/" && !location.hash)) return;
   history.pushState(null, "", href);

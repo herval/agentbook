@@ -1,29 +1,15 @@
 #!/usr/bin/env node
-// The Feed as a chat, worked out (web/lib/chat.ts): which channel the Feed's filters are and back, what each
-// channel counts, your agents by machine, what a thread says as one message, and which of its subthreads show under it.
+// The Feed as a chat, worked out (web/lib/chat.ts): which chip the Feed's filters are and back, the last thing said in
+// each thread and the list's order, and the open thread as who said what, with how a question in it is answered.
 // Run: node test/chat.ts
 
 import assert from "node:assert/strict";
-import { askIsTitle, birdHue, chatLines, chatMachines, chatRows, countIn, drawnFor, exchangeOf, filtersOf, helpersOf, meanwhile, placeOf, saysOf, speakersOf } from "../web/lib/chat.ts";
-import type { ChatPlace } from "../web/lib/chat.ts";
+import { answersBy, birdHue, chatLines, drawnFor, exchangeOf, filtersOf, firstOpen, inOrder, lastLine, placeOf, plainLine, saysOf } from "../web/lib/chat.ts";
+import type { ChatPlace, LastLine } from "../web/lib/chat.ts";
 import type { Sub } from "../web/lib/subs.ts";
-import type { AgentRow, MachineRow, Message, Question, Scope, Step, Thread } from "../web/lib/types.ts";
+import type { Message, Question, Scope, Thread } from "../web/lib/types.ts";
 
-const agent = (id: string, machine: string, extra: Partial<AgentRow> = {}): AgentRow => ({ id, name: id, kind: "claude-code", machine, mine: true, ...extra }) as AgentRow;
-const box = (name: string, extra: Partial<MachineRow> = {}): MachineRow => ({ name, mine: true, online: true, ...extra });
-const agents = [agent("claude", "laptop"), agent("codex", "laptop"), agent("tower~claude", "tower"), agent("pato", "laptop", { host: "tower" }), agent("solo", "attic"), agent("shy", "laptop", { hidden: true }), agent("ana~claude", "ana", { mine: false })];
-const machines = chatMachines(agents, [box("tower"), box("attic", { online: false }), box("laptop"), box("empty"), box("ana", { mine: false })], "laptop");
-assert.deepEqual(
-  machines,
-  [
-    { name: "laptop", off: false, agents: ["claude", "codex"] },
-    { name: "attic", off: true, agents: ["solo"] },
-    { name: "tower", off: false, agents: ["tower~claude", "pato"] },
-  ],
-  "this page's machine first, then by name, each with your agents on it: an OpenClaw one on its gateway's, none hidden, none of someone else's, no machine with none",
-);
-
-// A channel is the Feed's filters, there and back.
+// A chip is the Feed's filters, there and back.
 const dms = new Set(["pato", "solo"]);
 const at = (scope: Partial<Scope>, status = "all") => placeOf({ agent: [], workspace: [], page: [], group: [], ...scope }, status, dms);
 const places: ChatPlace[] = [{ kind: "all", id: "" }, { kind: "needs", id: "" }, { kind: "ws", id: "w1" }, { kind: "group", id: "g1" }, { kind: "dm", id: "pato" }];
@@ -42,38 +28,11 @@ for (const [why, scope, status] of [
   ["every running thread", {}, "working"],
   ["a direct message in a workspace", { agent: ["pato"], workspace: ["w1"] }, "all"],
 ] as [string, Partial<Scope>, string][])
-  assert.equal(at(scope, status).kind, "mixed", `${why}: no one channel`);
+  assert.equal(at(scope, status).kind, "mixed", `${why}: no one chip`);
 
-// What the channels count.
 const thread = (id: string, extra: Partial<Thread> = {}): Thread => ({ id, agent: "claude", effective: "idle", updated: "2026-12-01T00:00:00Z", workspaces: ["w1"], mine: true, ...extra }) as Thread;
-const rows = Object.fromEntries(
-  [
-    thread("idle", { unread: true }),
-    thread("runs", { effective: "working", updated: "2026-12-02T00:00:00Z" }),
-    thread("runs-later", { effective: "working", updated: "2026-12-03T00:00:00Z", group: "g1" }),
-    thread("asks", { effective: "needs", unread: true, workspaces: ["w2"] }),
-    thread("side", { started_from: "idle", effective: "working" }),
-    thread("orphan", { started_from: "gone", workspaces: ["w2"] }),
-    thread("tower", { agent: "tower~claude", effective: "working" }),
-    thread("duck", { agent: "pato", workspaces: [] }),
-    thread("put away", { archived: true, unread: true }),
-    thread("hidden", { hidden: true, unread: true }),
-    thread("theirs", { mine: false, unread: true }),
-  ].map((t) => [t.id, t]),
-);
-const ids = (list: Thread[]) => list.map((t) => t.id).sort();
-const is = { live: (t: Thread) => t.effective === "working", needs: (t: Thread) => t.effective === "needs" };
-assert.deepEqual(ids(chatRows(rows)), ["asks", "duck", "idle", "orphan", "runs", "runs-later", "tower"], "yours, not archived or hidden, and no subthread where its parent is there");
-const count = (p: ChatPlace) => {
-  const c = countIn(chatRows(rows), p, is);
-  return { n: c.n, needs: c.needs, unread: c.unread, live: c.live.map((t) => t.id) };
-};
-assert.deepEqual(count({ kind: "ws", id: "w1" }), { n: 4, needs: 0, unread: true, live: ["runs-later", "runs", "tower"] }, "a workspace's: the latest working first");
-assert.deepEqual(count({ kind: "ws", id: "w2" }), { n: 2, needs: 1, unread: false, live: [] }, "what needs you is counted, not bold too");
-assert.deepEqual(count({ kind: "dm", id: "pato" }), { n: 1, needs: 0, unread: false, live: [] }, "an agent's");
-assert.equal(count({ kind: "all", id: "" }).n, 7);
 
-// A thread as one message.
+// A thread's latest exchange.
 const msg = (id: string, from: string, text: string, extra: object = {}): Message => ({ id, from, text, at: `2026-12-01T10:00:0${id}Z`, ...extra }) as unknown as Message;
 const says = (msgs: Message[], subs: Sub[] = []) => {
   const x = exchangeOf(thread("t", { last_messages: msgs }), subs);
@@ -88,71 +47,66 @@ assert.deepEqual(saysOf(msg("1", "agent", "All of it.\n\n---\n\nThe evidence.", 
 assert.deepEqual(saysOf(msg("1", "agent", "")), { line: "", text: "" });
 assert.deepEqual(saysOf(null), { line: "", text: "" });
 
-// What you asked, over it, unless its title is that.
-assert.equal(askIsTitle("Say hi", "Say hi"), true);
-const long = "Make the trip video ".repeat(9).trim();
-assert.equal(askIsTitle(long, long.slice(0, 120)), true, "a title cut from what you asked");
-assert.equal(askIsTitle("Fix the login bug and its test", "Fix the login bug"), false, "a short title that only starts as it does");
-assert.equal(askIsTitle("", ""), false);
-assert.equal(askIsTitle("Say hi", null), false);
-
-// With no reply yet.
-const mean = (extra: Partial<Thread>) => {
-  const t = thread("t", extra);
-  return meanwhile(t, exchangeOf(t));
+// The last thing said, for its row.
+const ask = (id: string, when: string, extra: Partial<Question> = {}) => ({ id, post: "t", kind: "choice", title: id, options: [], asked: when, answered: null, value: null, by: null, ...extra }) as unknown as Question;
+const last = (msgs: Message[], open: Question | null = null, extra: Partial<Thread> = {}) => {
+  const l = lastLine(thread("t", { last_messages: msgs, ...extra }), open);
+  return `${l.who || "-"} ${l.text}`;
 };
-const update = (text: string, at: string, extra: object = {}) => ({ text, at, ...extra }) as unknown as NonNullable<Thread["updates"]>[number];
-assert.equal(mean({ text: "What it's about", last_messages: [msg("1", "human", "go")] }), "What it's about", "in its first turn, what it says it's about");
-assert.equal(mean({ text: "About", last_messages: [msg("5", "human", "go")], updates: [update("Before", "2026-12-01T10:00:01Z"), update("Opened the PR", "2026-12-01T10:00:06Z"), update("Changed 3 files", "2026-12-01T10:00:07Z", { changes: {} })] }), "Opened the PR", "the latest result since you wrote, not the files it changed");
-assert.equal(mean({ text: "About", last_messages: [msg("1", "agent", "old"), msg("5", "human", "go")] }), "", "in a later turn, nothing");
+const asked = msg("1", "human", "fix it");
+const told = msg("2", "agent", "## It's **fixed**: see [the PR](https://x.y/1)\n\nMore.");
+assert.equal(last([asked, told]), "agent It's fixed: see the PR", "its reply's first line, as plain words");
+assert.equal(last([asked, msg("2", "agent", "All of it.", { shape: { verdict: { line: "Fixed" } } })]), "agent Fixed", "the line of its reply, where it has one");
+assert.equal(last([told, msg("3", "human", "and the test?")]), "you and the test?", "what you said, while it waits for an answer");
+assert.equal(last([asked, told], ask("Which one?", "2026-12-01T11:00:00Z")), "agent Which one?", "what it asks you, while that's open");
+assert.equal(last([], ask("x", "2026-12-01T11:00:00Z", { kind: "permission", tool_name: "Bash" })), "agent Allow Bash?");
+assert.equal(last([msg("1", "human", "Run the digest", { routine: { id: "r" } })]), "- Run the digest", "a routine's run isn't you");
+assert.equal(last([msg("1", "human", 'This is a run of the routine "Digest" on agentbook (http://x). It is 8:00.\n\nWrite it.')]), "- Digest ran", "nor is the header its agent gets");
+assert.equal(last([], null, { prompt: "Add a health check" }), "you Add a health check", "before its messages are here, what it was started with");
+assert.equal(plainLine("\n```ts\nconst x = 1\n```"), "const x = 1");
+assert.equal(plainLine(""), "");
 
-// Its subthreads, under it.
+// The list: pinned ones, then the latest said on top.
+const row = (id: string, at: string, pinned = false) => ({ t: thread(id, { pinned }), last: { who: "you", text: "", at } as LastLine });
+assert.deepEqual(inOrder([row("old", "2026-12-01"), row("new", "2026-12-03"), row("pin", "2026-11-01", true), row("mid", "2026-12-02")]).map((r) => r.t.id), ["pin", "new", "mid", "old"]);
+
+// The open thread: everything said in it in order, each by who said it.
 const sub = (id: string, kind: Sub["kind"], state: Sub["state"], started: string, extra: Partial<Sub> = {}): Sub => ({ id, kind, name: id, title: id, state, started, at: started, can: { open: null, stop: false, say: null, back: false }, ...extra });
-const turn = "2026-12-01T10:00:00Z";
-const before = "2026-12-01T09:00:00Z";
-const now = "2026-12-01T10:00:05Z";
-const helpers = (subs: Sub[]) => {
-  const h = helpersOf(subs, turn);
-  return { on: h.on.map((x) => x.id), over: h.over };
-};
-assert.deepEqual(helpers([sub("old", "subagent", "done", before), sub("ended", "subagent", "done", now), sub("runs", "subagent", "running", now), sub("server", "command", "running", before)]), { on: ["server", "runs", "ended"], over: 0 }, "while one runs, this turn's and any still going, the running first");
-assert.deepEqual(helpers([sub("old", "subagent", "done", before), sub("a", "subagent", "done", now), sub("b", "subagent", "failed", now), sub("c", "command", "done", now)]), { on: [], over: 2 }, "once they've all ended, how many subagents this turn had");
-const of = (id: string, extra: Partial<Thread> = {}) => ({ thread: thread(id, extra) });
-assert.deepEqual(
-  speakersOf([sub("quiet", "guest", "idle", before, of("quiet")), sub("spoke", "guest", "idle", now, of("spoke")), sub("asks", "side", "needs", before, of("asks")), sub("new", "task", "idle", before, of("new", { unread: true })), sub("starting", "guest", "starting", now), sub("helper", "subagent", "running", now)], turn).map((x) => x.id),
-  ["asks", "new", "spoke"],
-  "threads of their own that want you, have something new, or spoke since you wrote",
-);
-
-// The open thread, as a chat: everything said in it in order, each line by who said it.
 const noon = (min: number, day = 1) => `2026-12-0${day}T12:${String(min).padStart(2, "0")}:00Z`;
 const line = (id: string, from: Message["from"], when: string, extra: object = {}): Message => ({ ...msg("1", from, id), id, at: when, ...extra }) as Message;
-const ask = (id: string, when: string, extra: Partial<Question> = {}) => ({ id, post: "t", kind: "choice", title: id, options: [], asked: when, answered: null, value: null, by: null, ...extra }) as unknown as Question;
 const chat = (x: Partial<Parameters<typeof chatLines>[0]>) => chatLines({ id: "t", messages: [], at: (q) => q.asked, whoOf: (m) => (m.routine ? null : m.from === "human" ? "you" : ""), ...x });
-const drawn = (x: Partial<Parameters<typeof chatLines>[0]>) => chat(x).map((l) => `${l.day ? "| " : ""}${l.more ? "+" : ""}${l.who === null ? "-" : l.who || "it"} ${l.key}`);
+const drawn = (x: Partial<Parameters<typeof chatLines>[0]>) => chat(x).map((l) => `${l.when ? "| " : ""}${l.more ? "+" : ""}${l.who === null ? "-" : l.who || "it"} ${l.key}`);
 assert.deepEqual(
-  drawn({ messages: [line("b", "agent", noon(2)), line("a", "human", noon(1)), line("c", "agent", noon(20)), line("d", "agent", noon(1, 2))], says: [{ id: "s", at: noon(3), text: "Looking" } as unknown as Step] }),
-  ["| you a", "it b", "+it say:s", "it c", "| it d"],
-  "by when it was said, what it said while it worked too; under one name while the same one goes on, until a while has passed or the day has",
+  drawn({ messages: [line("b", "agent", noon(2)), line("a", "human", noon(1)), line("b2", "agent", noon(3)), line("c", "agent", noon(20)), line("d", "agent", noon(1, 2))] }),
+  ["| you a", "it b", "+it b2", "| it c", "| it d"],
+  "by when it was said, the same one's together, and when over the first after a while or of its day",
 );
 assert.deepEqual(
   drawn({
     messages: [line("a", "human", noon(1)), line("z", "agent", noon(9))],
-    questions: [ask("open", noon(8)), ask("picked", noon(2), { answered: noon(3), value: "Batch it", by: "human" }), ask("late", noon(4), { answered: noon(5), value: "200", by: "default" }), ask("may", noon(6), { kind: "permission", answered: noon(7), value: "allow", by: "human" }), ask("guest", noon(8), { post: "g" })],
+    questions: [ask("open", noon(8)), ask("later", noon(9)), ask("picked", noon(2), { answered: noon(3), value: "Batch it", by: "human" }), ask("late", noon(4), { answered: noon(5), value: "200", by: "default" }), ask("may", noon(6), { kind: "permission", answered: noon(7), value: "allow", by: "human" })],
   }),
-  ["| you a", "it q:picked", "you a:picked", "it q:late", "- q:may", "it q:open", "g q:guest", "it z"],
-  "what you answered is a line of yours; one that answered itself has none, and a permission is a note",
+  ["| you a", "it q:picked", "you a:picked", "it q:late", "+it z", "+it q:open"],
+  "what you answered is yours; one that answered itself has no answer of yours, a permission you gave is gone, and of those open the first one shows, last",
 );
+assert.deepEqual(drawn({ questions: [ask("guest", noon(8), { post: "g" })] }), ["| g q:guest"], "a guest's question is the guest's");
 assert.deepEqual(
-  chat({ messages: [line("a", "human", noon(1)), line("r", "human", noon(6), { routine: { id: "r", name: "Daily" } }), line("b", "agent", noon(7))], subs: [sub("one", "subagent", "done", noon(2)), sub("two", "subagent", "failed", noon(3)), sub("three", "subagent", "running", noon(4)), sub("ran", "command", "done", noon(5)), sub("server", "command", "running", noon(5)), sub("wren", "guest", "idle", noon(2), { at: noon(8) })] }).map((l) => (l.subs ? l.subs.map((x) => x.id).join("+") : `${l.who === null ? "-" : ""}${l.key}`)),
-  ["a", "one+two", "three", "server", "-r", "b", "wren"],
-  "subagents that ended are one note, a command has one while it runs, and a thread of its own is where it last spoke",
+  chat({ messages: [line("a", "human", noon(1)), line("r", "human", noon(6), { routine: { id: "r", name: "Daily" } })], subs: [sub("one", "subagent", "done", noon(2)), sub("two", "subagent", "running", noon(3)), sub("server", "command", "running", noon(5)), sub("wren", "guest", "idle", noon(2), { at: noon(8), thread: thread("wren") }), sub("ana", "person", "idle", noon(4))] }).map((l) => `${l.who === null ? "-" : ""}${l.key}`),
+  ["a", "-sub:ana", "-r", "-sub:wren"],
+  "other threads and people are in it, where they last spoke; its subagents and what it runs aren't",
 );
+
+// How a question is answered.
+assert.equal(firstOpen([ask("b", noon(3)), ask("a", noon(2)), ask("done", noon(1), { answered: noon(2) })])?.id, "a");
+assert.equal(firstOpen([]), null);
+const by = (kind: Question["kind"], other = false) => Object.entries(answersBy({ kind, other } as Question)).filter(([, on]) => on).map(([k]) => k).join();
+assert.deepEqual([by("permission"), by("approve"), by("choice"), by("choice", true), by("text"), by("multi"), by("file"), by("secret")], ["picks", "picks", "picks", "picks,words", "words", "", "", ""], "with a press, in the box, or on a card of its own");
+
 assert.deepEqual(drawnFor({}), []);
 assert.deepEqual(drawnFor({ shape: { verdict: { kind: "done", line: "Fixed" }, replies: ["Merge it"], checks: [{ status: "passed", label: "tests" }] } }), [], "its line is in the chat, and what it suggests or what passed isn't worth a link");
 assert.deepEqual(drawnFor({ shape: { verdict: { kind: "found", line: "x", open: [{ text: "Merge", whose: "you" }] }, checks: [{ status: "failed", label: "lint" }], cards: [{ title: "a" }] } }), ["what's next", "options to pick", "checks"]);
 
 assert.equal(birdHue("finch"), birdHue("finch"));
-assert.ok(new Set(["finch", "egret", "heron", "quail", "osprey", "wren", "kite", "tern"].map(birdHue)).size > 3, "birds of a channel are told apart");
+assert.ok(new Set(["finch", "egret", "heron", "quail", "osprey", "wren", "kite", "tern"].map(birdHue)).size > 3, "birds in a list are told apart");
 
-console.log("ok  the chat: its channels are the Feed's filters, a thread is one message, and its subthreads are under it");
+console.log("ok  the chat: its chips are the Feed's filters, its list is by what was last said, and an open thread is who said what");

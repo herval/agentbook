@@ -222,16 +222,8 @@ export function FeedStream({ name, id = "", title, acts, empty, always = false }
         <Workbench feed={F} none={none} />
       </>
     );
-  // The chat's head has the view menu where the top bar has no room for the filters: its channels are the filters there.
-  if (view === "chat") {
-    const wide = !!topMid && !narrow;
-    return (
-      <>
-        {wide && showBar ? createPortal(<ScopeBar name={name} feed={F} bare untitled unsorted after={fresh} />, topMid) : null}
-        <Chat feed={F} none={none} barless={!wide} />
-      </>
-    );
-  }
+  // The chat has no bar: its chips are the filters, and its head has the view menu.
+  if (view === "chat") return <Chat feed={F} />;
   if (view === "board")
     return (
       <>

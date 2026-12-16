@@ -54,33 +54,6 @@ export function useReadInView(id: string | null, unread: boolean) {
   }, [id]);
 }
 
-// A thread's message in the chat: read once it's been on screen a moment (most of it, or most of the screen full of
-// it), unless you marked it unread yourself.
-export function useReadOnScreen(ref: React.RefObject<HTMLElement | null>, id: string, unread: boolean) {
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !unread || wasManuallyKept(id)) return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const io = new IntersectionObserver(
-      ([e]) => {
-        const seen = e.isIntersecting && (e.intersectionRatio >= 0.6 || (!!e.rootBounds && e.intersectionRect.height > e.rootBounds.height * 0.5));
-        if (!seen && timer) timer = void clearTimeout(timer) as unknown as null;
-        else if (seen && !timer)
-          timer = setTimeout(() => {
-            timer = null;
-            if (document.visibilityState === "visible" && !wasManuallyKept(id)) void markRead(id, { silent: true });
-          }, 1200);
-      },
-      { threshold: [0, 0.3, 0.6, 1] },
-    );
-    io.observe(el);
-    return () => {
-      io.disconnect();
-      if (timer) clearTimeout(timer);
-    };
-  }, [id, unread]);
-}
-
 function patchUnread(ids: string[], unread: boolean) {
   if (!ids.length) return;
   const idSet = new Set(ids);

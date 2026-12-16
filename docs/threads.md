@@ -81,16 +81,17 @@ Pin keeps a thread on top. Stop cancels what a session is doing, as Esc does in 
 
 ## The Feed as a chat
 
-**Show as → Chat**, in the Feed's bar, lays the feed out as a chat: each thread is one message, the one that moved last at the bottom (`web/views/feed/Chat.tsx`).
+**Show as → Chat**, in the Feed's view menu, shows your threads as a messages app does: a list of them, and one conversation beside it (`web/views/feed/Chat.tsx`). Chat is for what was said. What a thread did (its branch, pull request, changes, steps and terminal) is in the Workbench.
 
-- **Channels** down the side: All threads, Needs you, your workspaces and groups with a thread in them, and a direct message for each agent with no workspace to pick (OpenClaw's). One with something unread is bold, a yellow number counts the threads that need you, and the threads working now are listed under it. A channel is the feed's filters, so it's in the address, and the bar says it.
-- **A message** starts with its thread's title, then its bird with its agent as the tag. What you last said is over it, unless the title is that. Under it are its verdict and the first lines of its reply, its open pull request, and the replies it suggests. One that needs you is yellow, with its question and buttons. While its subagents run they have a line each under it; an agent you brought in and a side thread have one with what they last said. Point at it to pin, stop or archive it.
-- **Click one** to open its conversation beside the chat, as a chat too (`web/views/feed/ChatConvo.tsx`): who said what and when, each reply whole and as its agent wrote it, with nothing folded and no cards, whatever Raw output says. A subagent, a routine's run or a permission you gave is one quiet line. So is an agent you brought in, a side thread or a thread it started, and a click on it opens that one here. A question still open keeps its buttons. The replies its agent suggests are in a row over the box, and go once you've answered. Under a reply that agentbook draws more for, a link says what (checks, a chart, options to pick) and opens the thread's page; ⤢ opens it too, for its changes, files and terminal. Esc shuts it.
-- **The box at the foot** starts a thread in the channel you're in: in that workspace, in that group, or with that agent.
-- **Your agents**, by machine, are behind the people button. Pick one to have it answer what you write next.
-- A message you've had on screen for a moment is read, and **New** marks where the unread ones began.
+- **The list** has each thread's title with the last thing said in it, the latest on top, under the ones you pinned. Three dots and a few words say what one is doing now, a yellow number counts what it asks you, and a blue dot marks one you haven't read. Opening it reads it.
+- **The chips** over the list narrow it: what needs you, a workspace, a group, or an agent with no workspace to pick (OpenClaw's). They're the Feed's filters, so they're in the address, and a new thread starts in the one that's on.
+- **A conversation** (`web/views/feed/ChatConvo.tsx`) has what you said on the right and what its agent said on the left, whole and as it wrote it. A long reply is two bubbles, cut where it would fold elsewhere. An agent you brought in, a side thread or a thread it started is one line, and a click on it opens that one.
+- **The box** under it writes to its agent, and while it works, what you write waits for the turn to end. The replies it suggests are over the box.
+- **A question** is a bubble with a yellow edge, and its answers are buttons over the box. One to answer in your own words, you answer in the box. One that takes several, a file or a key keeps its card. If it asks more than one, the next comes once you've answered the first.
+- **Open in Workbench**, in a conversation's head, shows the thread there, and Back returns to the chat. Under a reply that agentbook draws more for, a link says what (checks, a chart, options to pick) and opens it there too.
+- **The pencil** starts a thread: pick the agent and the workspace under the box. It goes with the model, effort and mode you last picked for that agent. With no thread open, that box is what's beside the list.
 
-On a phone the channels are a drawer, and an open thread takes the chat's place.
+Esc shuts the open thread. On a phone there's the list, and then the conversation in its place.
 
 ## Sessions sleep when nothing needs them
 

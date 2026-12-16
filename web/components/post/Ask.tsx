@@ -67,6 +67,13 @@ export const choicesOf = (q: Question): { label: string; value: string; detail?:
       ? [q.options[0]?.label || "Approve", q.options[1]?.label || "Reject"].map((x) => ({ label: x, value: x }))
       : (q.options || []).map((o) => ({ label: o.label, value: o.label, detail: o.detail }));
 
+// Whether a permission can be allowed with Auto: on a thread in Ask that can be switched to Auto, so the prompts it would
+// ask next, it doesn't.
+export function useAllowAuto(q: Question | null): boolean {
+  const full = useThreadRecord(q?.post || "");
+  return q?.kind === "permission" && !!full && full.mode === "ask" && switchesHere(full) && modesOf(full).includes("auto");
+}
+
 export function AskBlock({ q }: { q: Question }) {
   const s = useThreadRow(q.post);
   const picked = useMulti((m) => m[q.id]) || [];
@@ -77,9 +84,7 @@ export function AskBlock({ q }: { q: Question }) {
     setSending(true);
     answerQ(q.id, { value, ...(mode ? { mode } : {}) });
   };
-  // Allow + Auto, on a thread in Ask that can be switched to Auto: the prompts it would ask next, it doesn't.
-  const full = useThreadRecord(q.post);
-  const toAuto = q.kind === "permission" && !!full && full.mode === "ask" && switchesHere(full) && modesOf(full).includes("auto");
+  const toAuto = useAllowAuto(q);
   // Your own words, in a box.
   const textForm = (other: boolean) => (
     <form

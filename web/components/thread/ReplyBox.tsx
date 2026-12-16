@@ -588,8 +588,10 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[]) {
   }
 }
 
-// `wide`: a box with room to say which does what (a thread's own page, on a wide screen).
-export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
+// `wide`: a box with room to say which does what (a thread's own page, on a wide screen). `plain`: a chat's box
+// (views/feed/ChatConvo.tsx), which says who it writes to and has one way to send. `onWords`: what's written answers the
+// question that's open, and goes there.
+export function ReplyBox({ s, wide = false, plain = false, onWords }: { s: Thread; wide?: boolean; plain?: boolean; onWords?: (text: string) => void }) {
   const key = `c:${s.id}`;
   const busy = useSending((x) => !!x[key]);
   const phone = useMedia("(max-width: 600px)");
@@ -642,17 +644,22 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
   const q = receivers.some(queues);
   const gone = (done || receiver.asleep) && !!gone_;
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
-  const placeholder = !targets ? "Choose who receives this draft" : gone ? "Put its folder back to write to it" : q ? (wide && !phone ? `Enter queues it for ${between ? "when it's done" : "after this turn"} · ${NOW_KEY}Enter sends it now` : between ? "Waits until it's done…" : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write to it (it answers on claude.ai)…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : runsCommands(receiver) ? "Reply to this thread, or / for commands…" : "Reply to this thread…";
+  const placeholder = !targets ? "Choose who receives this draft" : gone ? "Put its folder back to write to it" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues it for ${between ? "when it's done" : "after this turn"} · ${NOW_KEY}Enter sends it now` : between ? "Waits until it's done…" : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write to it (it answers on claude.ai)…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : runsCommands(receiver) ? "Reply to this thread, or / for commands…" : "Reply to this thread…";
   const off = busy || gone || !targets || !!unavailable;
   const sideTo = receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
   const go = (h: "queue" | "now" | "side", text?: string) => {
     how.current = "queue";
+    const words = (text ?? getDraft(key)).trim();
+    if (onWords && words && !stagedOf(key).length) {
+      setDraft(key, "");
+      return onWords(words);
+    }
     sendFrom(s, h, text);
   };
   return (
     <>
-      {!unavailable && (done || receiver.asleep || untrustedResume) && <ResumeNote s={receiver} />}
-      <NextBar thread={s} />
+      {!unavailable && ((plain ? !!gone_ && (done || receiver.asleep) : done || receiver.asleep) || untrustedResume) && <ResumeNote s={receiver} />}
+      {!plain && <NextBar thread={s} />}
       <ShareAsk thread={s} />
       <form
         className={`cmt-form${q ? " is-queueing" : ""}${sideTo ? " has-side" : ""}${gone ? " is-off" : ""}`}
@@ -682,7 +689,7 @@ export function ReplyBox({ s, wide = false }: { s: Thread; wide?: boolean }) {
               <button className="icon-btn" type="button" aria-label="Attach files" disabled={gone} onClick={() => pickFile((files) => stage(key, files), true)}>
                 <Icon name="clip" />
               </button>
-              {q || sideTo || canPickRecipient ? (
+              {(!plain && (q || sideTo)) || canPickRecipient ? (
                 <SendSplit
                   off={off}
                   caretOff={canPickRecipient ? busy : off}

@@ -1361,105 +1361,155 @@ await sleep(500);
 const wsStayed = await desktop.js<{ hash: string; wb: boolean; box: string }>(`({ hash: location.hash, wb: !!document.querySelector('.feed-shell--wb'), box: document.querySelector('[data-launch] [contenteditable]')?.textContent || '' })`);
 check(!!wsHref && wsStayed.hash === wsHref && !wsStayed.wb && !wsStayed.box, `a thread started on a workspace's page stays there, not the Workbench (${JSON.stringify({ wsHref, ...wsStayed })})`);
 await desktop.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen'); localStorage.removeItem('agentbook.wbSide'); localStorage.removeItem('agentbook.wbTab');`);
-// Chat, from the view menu: the feed's threads as messages, the one that moved last at the bottom; the channels are the
-// feed's filters, so picking one narrows the address; a message opens its thread beside the chat, as a thread's address
-// does, and Esc shuts it.
+// Chat, from the view menu: the feed's threads in a list by what was last said in each, and one conversation beside it,
+// with one box. The chips are the feed's filters, so picking one narrows the address; a thread's address opens it
+// there, and Esc shuts it.
 const chatSeen = (t: typeof desktop) =>
-  t.js<{ view: string | null; hash: string; title: string; places: string[]; on: string; msgs: string[]; names: string[]; times: string[]; box: boolean; thread: string; chat: boolean; scrolls: boolean; end: boolean; drawer: boolean; shut: boolean }>(`({
+  t.js<{ view: string | null; hash: string; chips: string[]; on: string; rows: string[]; names: string[]; says: string[]; times: string[]; list: boolean; thread: string; where: string; fresh: boolean; boxes: number; work: string[]; scrolls: boolean }>(`({
   view: localStorage.getItem('agentbook.feedView'),
   hash: location.hash,
-  title: document.querySelector('.cm-chat .cm-title')?.textContent?.trim() || '',
-  places: [...document.querySelectorAll('[data-chat-place]')].map((el) => el.getAttribute('data-chat-place') || ''),
-  on: document.querySelector('[data-chat-place][aria-current]')?.getAttribute('data-chat-place') || '',
-  msgs: [...document.querySelectorAll('[data-chat-thread]')].map((el) => el.getAttribute('data-chat-thread') || ''),
-  names: [...document.querySelectorAll('[data-chat-thread]')].map((el) => el.querySelector('.cm-body > header > .cm-name:first-child')?.textContent?.trim() || ''),
-  times: [...document.querySelectorAll('[data-chat-thread] .cm-by > time')].map((el) => el.getAttribute('datetime') || ''),
-  box: !!document.querySelector('.cm-foot [data-launch], .cm-foot [data-compose-open]'),
-  thread: document.querySelector('.cm-thread .cm-title')?.textContent?.trim() || '',
-  chat: !!document.querySelector('.cm-chat'),
-  scrolls: document.documentElement.scrollHeight > innerHeight + 1,
-  end: (() => { const el = document.querySelector('.cm-stream'); return !!el && el.scrollHeight - el.scrollTop - el.clientHeight < 60; })(),
-  drawer: !!document.querySelector('.cm-places.is-open'),
-  shut: !!document.querySelector('.cm-places')?.inert,
+  chips: [...document.querySelectorAll('[data-chat-place]')].map((el) => el.getAttribute('data-chat-place') || ''),
+  on: document.querySelector('[data-chat-place][aria-pressed=true]')?.getAttribute('data-chat-place') || '',
+  rows: [...document.querySelectorAll('[data-chat-thread]')].map((el) => el.getAttribute('data-chat-thread') || ''),
+  names: [...document.querySelectorAll('[data-chat-thread] b')].map((el) => el.textContent?.trim() || ''),
+  says: [...document.querySelectorAll('[data-chat-thread] small')].map((el) => el.textContent?.trim() || ''),
+  times: [...document.querySelectorAll('[data-chat-thread]')].filter((el) => !el.querySelector('.cm-row-r svg')).map((el) => el.getAttribute('data-chat-at') || ''),
+  list: !!document.querySelector('.cm-list'),
+  thread: document.querySelector('.cm-thread .cm-title h2')?.textContent?.trim() || '',
+  where: document.querySelector('.cm-thread .cm-title p')?.textContent?.trim() || '',
+  fresh: !!document.querySelector('.cm-new [data-launch]'),
+  boxes: document.querySelectorAll('.cm form[data-launch], .cm form[data-comment]').length,
+  work: [...document.querySelectorAll('.cm :is(.wb-pr, .branch, .cmt, .changes, .steps, .xterm, .pk--full, [id$=":model"], [id$=":mode"], [id$=":effort"])')].map((el) => el.className),
+  scrolls: document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth,
 })`);
 const chatWait = async (t: typeof desktop, ok: (v: Awaited<ReturnType<typeof chatSeen>>) => boolean) => {
   let v = await chatSeen(t);
-  for (let i = 0; i < 50 && !ok(v); i++) {
+  for (let i = 0; i < 60 && !ok(v); i++) {
     await sleep(100);
     v = await chatSeen(t);
   }
   return v;
 };
-const chatSaid = (v: Awaited<ReturnType<typeof chatSeen>>) => JSON.stringify({ ...v, msgs: v.msgs.length, names: v.names.length, times: v.times.length });
+const chatSaid = (v: Awaited<ReturnType<typeof chatSeen>>) => JSON.stringify({ ...v, rows: v.rows.length, names: v.names.length, says: v.says.length, times: v.times.length });
 await desktop.load(`${BASE}/#/`);
 await desktop.click(".fb-show .fb-opt");
 const chatPicked = await desktop.click(".fb-show .fb-row:nth-child(7)");
-const chat0 = await chatWait(desktop, (v) => v.msgs.length > 1 && v.end && !v.scrolls);
-check(chatPicked && chat0.view === "chat" && chat0.msgs.length > 1 && chat0.on === "all:" && chat0.box && !chat0.thread && !chat0.scrolls && chat0.end, `Chat, picked from the view menu, shows the feed's threads as messages, at the last one, with the box at the foot (${chatSaid(chat0)})`);
-check(chat0.times.join() === [...chat0.times].sort().join(), `its messages are by when each thread last moved, the newest last (${chat0.times.join()})`);
-check(chat0.names.length === chat0.msgs.length && chat0.names.every(Boolean), `each starts with its thread's title (${chat0.names.join(" | ")})`);
-const chatWs = chat0.places.find((p) => p.startsWith("ws:")) || "";
+const chat0 = await chatWait(desktop, (v) => v.rows.length > 1 && v.fresh && !v.scrolls);
+check(chatPicked && chat0.view === "chat" && chat0.rows.length > 1 && chat0.on === "all:" && chat0.fresh && chat0.boxes === 1 && !chat0.thread && !chat0.scrolls, `Chat, picked from the view menu, lists the feed's threads beside a new one's box (${chatSaid(chat0)})`);
+check(chat0.times.join() === [...chat0.times].sort().reverse().join(), `the list is by when something was last said, the latest on top (${chat0.times.join()})`);
+check(chat0.names.length === chat0.rows.length && chat0.names.every(Boolean) && chat0.says.length === chat0.rows.length && chat0.says.every(Boolean), `each is its title and what was last said (${chat0.names.map((n, i) => `${n}: ${chat0.says[i]}`).join(" | ")})`);
+const chatWs = chat0.chips.find((p) => p.startsWith("ws:")) || "";
 await desktop.click(`[data-chat-place="${chatWs}"]`);
-const chat1 = await chatWait(desktop, (v) => v.on === chatWs && v.msgs.length > 0);
-check(!!chatWs && chat1.on === chatWs && chat1.hash === `#/?workspace=${chatWs.slice(3)}` && chat1.msgs.length > 0 && chat1.msgs.length <= chat0.msgs.length, `a workspace's channel is the feed narrowed to it (${chatSaid(chat1)})`);
-const chatOpen = chat1.msgs.at(-1) || "";
-await desktop.click(`[data-chat-thread="${chatOpen}"] .cm-name a`);
-const chat2 = await chatWait(desktop, (v) => !!v.thread && v.thread !== "Thread");
-check(chat2.hash === `#/?workspace=${chatWs.slice(3)}&open=${encodeURIComponent(chatOpen)}` && !!chat2.thread && chat2.thread === chat1.names.at(-1) && chat2.chat, `a message's title opens its thread beside the chat (${chatSaid(chat2)})`);
+const chat1 = await chatWait(desktop, (v) => v.on === chatWs && v.rows.length > 0);
+check(!!chatWs && chat1.on === chatWs && chat1.hash === `#/?workspace=${chatWs.slice(3)}` && chat1.rows.length > 0 && chat1.rows.length <= chat0.rows.length, `a workspace's chip is the feed narrowed to it (${chatSaid(chat1)})`);
+const chatOpen = chat1.rows[0] || "";
+await desktop.click(`[data-chat-thread="${chatOpen}"]`);
+const chat2 = await chatWait(desktop, (v) => !!v.thread && v.thread !== "Loading…");
+check(chat2.hash === `#/?workspace=${chatWs.slice(3)}&open=${encodeURIComponent(chatOpen)}` && chat2.thread === chat1.names[0] && chat2.list && chat2.boxes === 1 && !chat2.work.length, `a row opens its thread beside the list, with one box and nothing about the work (${chatSaid(chat2)})`);
 await desktop.js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 const chat3 = await chatWait(desktop, (v) => !v.thread);
-check(!chat3.thread && chat3.hash === `#/?workspace=${chatWs.slice(3)}`, `Esc shuts it, and the channel stays (${chatSaid(chat3)})`);
-await desktop.js(`location.hash = '#/threads/${encodeURIComponent(chat0.msgs[0])}'`);
-const chat4 = await chatWait(desktop, (v) => !!v.thread && v.thread !== "Thread");
-check(chat4.chat && chat4.hash.includes(`open=${encodeURIComponent(chat0.msgs[0])}`), `a thread's address opens it in the chat (${chatSaid(chat4)})`);
-// The open thread is a chat too: who said what, with no card, no fold and no button but a question's. What its agent
-// suggests you say is over the box, out of what scrolls.
-const chatTalk = (id: string) => desktop.js<{ who: string[]; folds: number; under: string[]; drawn: string[]; words: string; picks: string[]; row: boolean }>(`(async () => {
+check(!chat3.thread && chat3.fresh && chat3.hash === `#/?workspace=${chatWs.slice(3)}`, `Esc shuts it, and the chip stays (${chatSaid(chat3)})`);
+// The open thread: yours on one side and its agent's on the other, with no card or fold. What its agent suggests you
+// say is over the box, out of what scrolls.
+const chatTalk = (id: string, to = desktop) => to.js<{ you: string[]; said: string[]; side: boolean; folds: number; under: string[]; drawn: string[]; picks: string[]; asks: string; row: boolean; box: string }>(`(async () => {
   location.hash = '#/?open=${id}';
   const q = (sel) => [...document.querySelectorAll('.cm-convo ' + sel)];
-  for (let i = 0; i < 50 && !(location.hash.includes('${id}') && q('.cm-say').length); i++) await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < 60 && !(location.hash.includes('${id}') && q('[data-chat-said]').length); i++) await new Promise((r) => setTimeout(r, 100));
   await new Promise((r) => setTimeout(r, 300));
-  return { who: q('.cm-say > .cm-body > .cm-by > b').map((el) => el.textContent), folds: q(':is(button, summary, .cmt)').filter((el) => !el.closest('.ask, .cm-trays, .md')).length, under: q('[data-chat-under]').map((el) => el.getAttribute('data-chat-under')), drawn: q('.cm-drawn').map((el) => el.textContent), words: q('.cm-words').map((el) => el.textContent).join(' '), picks: [...document.querySelectorAll('.cm-thread .quick')].map((el) => el.textContent), row: !!document.querySelector('.cm-convo ~ .quick-row + .wb-reply') };
+  const text = (el) => el.textContent.trim();
+  const mine = q('.cm-say.is-you > .cm-bub'), theirs = q('.cm-say:not(.is-you) > .cm-bub');
+  return {
+    you: mine.map(text),
+    said: theirs.map(text),
+    side: !!mine.length && !!theirs.length && mine[0].getBoundingClientRect().right > theirs[0].getBoundingClientRect().right,
+    folds: q(':is(button, summary, .cmt)').filter((el) => !el.closest('.ask, .cm-trays, .md, .cm-typing')).length,
+    under: q('[data-chat-under]').map((el) => el.getAttribute('data-chat-under')),
+    drawn: q('.cm-drawn').map(text),
+    picks: [...document.querySelectorAll('.cm-thread > .quick-row .quick')].map(text),
+    asks: document.querySelector('[data-chat-answers]')?.getAttribute('data-chat-answers') || '',
+    row: !!document.querySelector('.cm-convo + .quick-row + .cm-reply'),
+    box: document.querySelector('.cm-reply [data-draft]')?.getAttribute('placeholder') || document.querySelector('.cm-reply [data-placeholder]')?.getAttribute('data-placeholder') || '',
+  };
 })()`);
 const DUNLIN = "dunlin-0000-4000-8000-demo-dunlin";
 const SANDPIPER = "sandpiper-0000-4000-8000-demo-sandpiper";
+const HERON = "heron-0000-4000-8000-demo-heron";
 const chatGuest = `fetch('/api/sessions/${DUNLIN}/guests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(%) }).then((r) => r.status)`;
 const chatBrought = await desktop.js<number>(chatGuest.replace("%", JSON.stringify({ thread: "th-live", text: "Is the notice period in there too?" })));
 const talk1 = await chatTalk(DUNLIN);
-// (What the one you brought in still asks you is there too, after those.)
-check(talk1.who.slice(0, 2).join() === "You,dunlin" && !talk1.folds && talk1.drawn.length === 1 && talk1.drawn[0].startsWith("See "), `the open thread is who said what, with no card or fold, and a link to what its page draws for a reply (${JSON.stringify(talk1)})`);
-check(chatBrought === 200 && talk1.under.includes("th-live") && !talk1.words.includes("notice period"), `an agent you brought in has a line there, its words in its own thread (${JSON.stringify(talk1)})`);
+check(talk1.you[0]?.startsWith("before i renew ledgerly") && talk1.said.length > 0 && talk1.side && !talk1.folds && talk1.drawn.length === 1 && talk1.drawn[0].startsWith("See "), `the open thread has yours on the right and its agent's on the left, with no card or fold, and a link to what the Workbench draws for a reply (${JSON.stringify(talk1)})`);
+check(chatBrought === 200 && talk1.under.includes("th-live") && ![...talk1.you, ...talk1.said].join(" ").includes("notice period"), `an agent you brought in has a line there, its words in its own thread (${JSON.stringify(talk1)})`);
 await desktop.js(chatGuest.replace("%", JSON.stringify({ remove: "th-live" })));
 const talk2 = await chatTalk(SANDPIPER);
-check(!talk2.folds && talk2.words.includes("What else has the loop"), `a reply is whole there, with what its agent put under its line (${JSON.stringify({ ...talk2, words: talk2.words.length })})`);
-check(talk2.row && talk2.picks.length > 1, `the replies it suggests are in a row over the box (${talk2.picks.join(" | ")})`);
+check(!talk2.folds && talk2.said.some((x) => x.includes("What else has the loop")), `a reply is whole there, in two bubbles where its agent would fold it (${JSON.stringify({ ...talk2, said: talk2.said.length })})`);
+check(talk2.row && !talk2.asks && talk2.picks.length > 1, `the replies it suggests are in a row over the box (${talk2.picks.join(" | ")})`);
 await desktop.click(".cm-thread .quick:last-child");
 let talk3 = await chatTalk(SANDPIPER);
 for (let i = 0; i < 30 && talk3.picks.length; i++) talk3 = await chatTalk(SANDPIPER);
-check(!talk3.picks.length && talk3.words.endsWith(talk2.picks.at(-1) || "?"), `a click sends one as your message, and the row goes (${JSON.stringify({ ...talk3, words: talk3.words.slice(-40) })})`);
+check(!talk3.picks.length && talk3.you.at(-1) === talk2.picks.at(-1), `a click sends one as your message, and the row goes (${JSON.stringify({ picks: talk3.picks, you: talk3.you })})`);
+// A question: its answers are over the box too, and a press answers it.
+const talk4 = await chatTalk(HERON);
+check(!!talk4.asks && talk4.row && talk4.picks.includes("Outline") && talk4.said.some((x) => x.includes("Which menubar icon")), `a question is a bubble, with its answers over the box (${JSON.stringify(talk4)})`);
+await desktop.click("[data-chat-answers] .quick:nth-child(2)");
+let talk5 = await chatTalk(HERON);
+for (let i = 0; i < 30 && talk5.asks; i++) talk5 = await chatTalk(HERON);
+check(!talk5.asks && talk5.you.includes(talk4.picks[1]), `a press answers it, as a message of yours (${JSON.stringify(talk5)})`);
+// The Workbench has the work: a button opens the thread there, and Back shows the chat again.
+await desktop.click("[data-chat-workbench]");
+const wbFrom = await desktop.js<{ view: string | null; wb: boolean; hash: string }>(`(async () => { for (let i = 0; i < 40 && !document.querySelector('.wb-mid .wb-title'); i++) await new Promise((r) => setTimeout(r, 100)); return { view: localStorage.getItem('agentbook.feedView'), wb: !!document.querySelector('.wb-mid .wb-title'), hash: location.hash }; })()`);
+await desktop.js(`history.back()`);
+const chat4 = await chatWait(desktop, (v) => v.view === "chat" && !!v.thread && v.thread !== "Loading…");
+check(wbFrom.view === "workbench" && wbFrom.wb && wbFrom.hash.includes(encodeURIComponent(HERON)) && chat4.view === "chat" && chat4.list && chat4.hash.includes(encodeURIComponent(HERON)), `its button opens the thread in the Workbench, and Back is the chat with the thread open (${JSON.stringify(wbFrom)} ${chatSaid(chat4)})`);
+await desktop.js(`location.hash = '#/threads/${encodeURIComponent(chat0.rows.at(-1) || "")}'`);
+const chat5 = await chatWait(desktop, (v) => v.thread === chat0.names.at(-1));
+check(chat5.list && chat5.hash.includes(`open=${encodeURIComponent(chat0.rows.at(-1) || "")}`), `a thread's address opens it in the chat (${chatSaid(chat5)})`);
+// The pencil: a new thread's box, in the open one's place. What starts from it opens there.
+await desktop.click("[data-chat-new]");
+const chat6 = await chatWait(desktop, (v) => v.fresh && !v.thread);
+check(chat6.hash.endsWith("open=new") && chat6.boxes === 1 && !chat6.work.length, `the pencil opens a new thread's box, with no model, effort or mode to pick (${chatSaid(chat6)})`);
+// One started there shows what you said and that it's starting, then is its thread, in the same place.
+{
+  const demoHome = demoLog.match(/to stop; data in (\S+?)\)/)?.[1] || "";
+  const sid = "chatnew0-0000-4000-8000-000000000001";
+  fs.writeFileSync(path.join(demoHome, "fake-claude", "next.txt"), sid);
+  const prompt = "Say who the dashy README is for";
+  const dashy = path.join(demoHome, "dev", "dashy");
+  const launched = await desktop.js<Json>(`fetch('/api/launch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: 'claude', prompt: ${JSON.stringify(prompt)}, root: ${JSON.stringify(dashy)} }) }).then((r) => r.json())`);
+  await desktop.js(`location.hash = '#/?open=launch:' + ${JSON.stringify(String(launched.lid || ""))}`);
+  const seen = () => desktop.js<{ hash: string; title: string; you: string[]; typing: boolean; box: boolean }>(`({ hash: location.hash, title: document.querySelector('.cm-thread .cm-title h2')?.textContent?.trim() || '', you: [...document.querySelectorAll('.cm-say.is-you > .cm-bub')].map((el) => el.textContent.trim()), typing: !!document.querySelector('.cm-typing'), box: !!document.querySelector('.cm-reply form[data-comment]') })`);
+  let at = await seen();
+  for (let i = 0; i < 60 && !at.you.length; i++) await sleep(100).then(async () => (at = await seen()));
+  const said = (p: string, body: unknown) => fetch(BASE + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json() as Promise<Json>);
+  const hello = await said("/api/hello", { proc: "page-chatnew", label: "dotterel", agent: "Claude", kind: "claude-code", session_id: sid, cwd: dashy, root: dashy, host: "workstation01", pid: 4344, launch: String(launched.lid || "").split("~").pop() });
+  await said("/api/procs/page-chatnew/status", { state: "working" });
+  let on = await seen();
+  for (let i = 0; i < 80 && !(on.hash.includes(`open=${hello.post}`) && on.box); i++) await sleep(100).then(async () => (on = await seen()));
+  check(at.you.join() === prompt && at.typing && at.title === prompt && !at.box, `a thread starting in the chat shows what you said, and that it's starting (${JSON.stringify(at)})`);
+  check(on.hash.includes(`open=${hello.post}`) && on.box && on.you.join() === prompt && on.title === prompt, `and its thread opens in its place, with what you said and the box to write to it (${JSON.stringify(on)})`);
+  await said("/api/procs/page-chatnew/status", { state: "idle", turn: "end" });
+  await desktop.click("[data-chat-new]");
+  await chatWait(desktop, (v) => v.fresh);
+}
 await desktop.click('[data-chat-place="needs:"]');
-const chat5 = await chatWait(desktop, (v) => v.on === "needs:" && !v.thread);
-check(chat5.hash === "#/?status=needs" && !chat5.box && !chat5.thread, `Needs you is that status, with no box and nothing open (${chatSaid(chat5)})`);
+const chat7 = await chatWait(desktop, (v) => v.on === "needs:" && v.rows.length > 0 && v.rows.length < chat0.rows.length);
+check(chat7.hash === "#/?status=needs&open=new" && chat7.rows.length > 0, `Needs you is that status (${chatSaid(chat7)})`);
 await desktop.click('[data-chat-place="all:"]');
-const chat6 = await chatWait(desktop, (v) => v.on === "all:" && v.msgs.length === chat0.msgs.length);
-check(chat6.hash === "#/" && chat6.msgs.length === chat0.msgs.length, `All threads is the feed with no filter (${chatSaid(chat6)})`);
-// On a phone the channels are a drawer, and an open thread takes the chat's place.
+const chat8 = await chatWait(desktop, (v) => v.on === "all:" && v.rows.length > chat0.rows.length);
+check(chat8.rows.length === chat0.rows.length + 1, `All is the feed with no filter (${chatSaid(chat8)})`);
+// On a phone there's the list, and then the thread in its place, with the way back.
 await iphone.js(`localStorage.setItem('agentbook.feedView', 'chat'); localStorage.removeItem('agentbook.feedScope'); localStorage.removeItem('agentbook.feedFilter');`);
 await iphone.load(`${BASE}/#/`);
-const chatP0 = await chatWait(iphone, (v) => v.msgs.length > 1);
-check(chatP0.msgs.length > 1 && chatP0.shut && !chatP0.drawer && chatP0.box && !!(await iphone.js(`!!document.querySelector('.cm-head .fb-show')`)), `a phone with Chat picked shows its messages, the channels a shut drawer, the view menu in its head (${chatSaid(chatP0)})`);
-await iphone.click(".cm-menu");
-const chatP1 = await chatWait(iphone, (v) => v.drawer);
-await sleep(300); // it slides in
-await iphone.click(`[data-chat-place="${chatWs}"]`);
-const chatP2 = await chatWait(iphone, (v) => !v.drawer && v.on === chatWs && v.msgs.length > 0);
-check(chatP1.drawer && !chatP1.shut && !chatP2.drawer && chatP2.on === chatWs, `its button opens the channels, and picking one shuts them and goes there (${chatSaid(chatP2)})`);
-await iphone.js(`document.querySelector('[data-chat-thread] .cm-name a').click()`);
-const chatP3 = await chatWait(iphone, (v) => !!v.thread && v.thread !== "Thread");
+const chatP0 = await chatWait(iphone, (v) => v.rows.length > 1);
+check(chatP0.rows.length > 1 && chatP0.list && !chatP0.fresh && !chatP0.scrolls && !!(await iphone.js(`!!document.querySelector('.cm-list .fb-show')`)), `a phone with Chat picked shows the list alone, with the view menu in its head (${chatSaid(chatP0)})`);
+await iphone.click(`[data-chat-thread="${chatP0.rows[1]}"]`);
+const chatP1 = await chatWait(iphone, (v) => !!v.thread && v.thread !== "Loading…");
+check(chatP1.thread === chatP0.names[1] && !chatP1.list && chatP1.boxes === 1 && !chatP1.scrolls, `a row opens its thread in the list's place (${chatSaid(chatP1)})`);
 await iphone.click("[data-chat-close]");
-const chatP4 = await chatWait(iphone, (v) => v.chat && !v.thread);
-check(!!chatP3.thread && !chatP3.chat && chatP4.chat && !chatP4.thread && !chatP3.scrolls, `there a thread opens in the chat's place, and its × goes back (${chatSaid(chatP3)})`);
-for (const t of [desktop, iphone]) await t.js(`for (const k of ['feedView', 'feedScope', 'feedFilter', 'chatAgents']) localStorage.removeItem('agentbook.' + k)`);
+const chatP2 = await chatWait(iphone, (v) => v.list && !v.thread);
+await iphone.click("[data-chat-new]");
+const chatP3 = await chatWait(iphone, (v) => v.fresh);
+check(chatP2.list && !chatP2.thread && chatP3.fresh && !chatP3.list && !chatP3.scrolls, `its arrow goes back to the list, and the pencil opens a new one's box (${chatSaid(chatP3)})`);
+for (const t of [desktop, iphone]) await t.js(`for (const k of ['feedView', 'feedScope', 'feedFilter']) localStorage.removeItem('agentbook.' + k)`);
 
 // Workbench on a phone: the open thread's conversation, the rail and the right pane each a drawer. The rail's button
 // opens the rail, picking a thread there shuts it and opens the thread; ▥ opens the right pane, a tap beside it shuts it.

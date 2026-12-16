@@ -1,46 +1,23 @@
-// The Feed as a chat (views/feed/Chat.tsx), worked out: which channel the Feed's filters are, what each channel
-// counts, your agents by machine, and what a thread says as one message. Nothing here draws or asks for anything:
-// test/chat.ts runs it.
+// The Feed as a chat (views/feed/Chat.tsx), worked out: what the chips over its list narrow to, the last thing said in
+// each thread and the order that gives them, and the open thread as who said what. Nothing here draws or asks for
+// anything: test/chat.ts runs it.
 //
-// A channel is the Feed's own filters, said another way, so the address, the filter bar and the composer follow it as
-// they follow any filter: a workspace's is the Feed narrowed to that workspace, a group's to the group, a direct
-// message's to an agent that has no workspace to pick, "needs you" is that status, and "all threads" is none of them.
-import { inCards, nestsUnder, runs } from "./subs.ts";
+// A chip is the Feed's own filters, said another way, so the address and the composer follow it as they follow any
+// filter: a workspace's is the Feed narrowed to that workspace, a group's to the group, an agent's to one that has no
+// workspace to pick, "needs you" is that status, and "all" is none of them.
+import { inCards, runs } from "./subs.ts";
 import type { Sub } from "./subs.ts";
 import { splitReply } from "../components/thread/reply-split.ts";
-import type { AgentRow, MachineRow, Message, Question, Scope, Step, Thread } from "./types.ts";
+import type { Message, Question, Scope, Thread } from "./types.ts";
 
-// "mixed": filters no one channel is (two workspaces, two agents, a workspace's running threads), picked in the bar.
+// "mixed": filters no one chip is (two workspaces, two agents, a workspace's running threads), picked in another view.
 export interface ChatPlace {
   kind: "all" | "needs" | "ws" | "group" | "dm" | "mixed";
   id: string;
 }
 export const samePlace = (a: ChatPlace, b: ChatPlace) => a.kind === b.kind && a.id === b.id;
 
-// The machines, this page's first and then by name, each with the agents you have on it: an OpenClaw agent is on its
-// gateway's machine when that's one of yours (as the sidebar has it).
-export interface ChatMachine {
-  name: string;
-  off: boolean;
-  agents: string[];
-}
-type AgentAt = Pick<AgentRow, "id" | "machine" | "host" | "mine"> & { hidden?: boolean; gone?: boolean; machine_gone?: boolean };
-export function chatMachines(agents: AgentAt[], machines: Pick<MachineRow, "name" | "mine" | "online">[], here: string | null = null): ChatMachine[] {
-  const mine = machines.filter((m) => m.mine);
-  const names = new Set(mine.map((m) => m.name));
-  const on = new Map<string, string[]>();
-  for (const a of agents) {
-    if (a.mine === false || a.hidden || a.gone || a.machine_gone) continue;
-    const at = a.host && names.has(a.host) ? a.host : a.machine || here || "";
-    if (at) on.set(at, [...(on.get(at) || []), a.id]);
-  }
-  return mine
-    .filter((m) => on.has(m.name))
-    .map((m) => ({ name: m.name, off: m.name !== here && !m.online, agents: on.get(m.name)! }))
-    .sort((a, b) => Number(b.name === here) - Number(a.name === here) || a.name.localeCompare(b.name));
-}
-
-// The channel the filters are.
+// The chip the filters are.
 export function placeOf(scope: Scope, status: string, dms: Set<string>): ChatPlace {
   const mixed: ChatPlace = { kind: "mixed", id: "" };
   const picked = [...scope.agent.map((id) => ["dm", id]), ...scope.workspace.map((id) => ["ws", id]), ...scope.group.map((id) => ["group", id])] as [ChatPlace["kind"], string][];
@@ -49,39 +26,15 @@ export function placeOf(scope: Scope, status: string, dms: Set<string>): ChatPla
   const [kind, id] = picked[0];
   return status !== "all" || (kind === "dm" && !dms.has(id)) ? mixed : { kind, id };
 }
-// The filters a channel is.
+// The filters a chip is.
 export function filtersOf(p: ChatPlace): { scope: Scope; status: string } {
   const only = (kind: ChatPlace["kind"]) => (p.kind === kind ? [p.id] : []);
   return { scope: { agent: only("dm"), workspace: only("ws"), page: [], group: only("group") }, status: p.kind === "needs" ? "needs" : "all" };
 }
 
-// The threads the channels count, from the page's rows: yours, neither archived nor hidden, and no subthread where its
-// parent is there too (it's on its parent's message).
-type Row = Pick<Thread, "id" | "agent" | "archived" | "hidden" | "mine" | "workspaces" | "group" | "unread" | "effective" | "open_questions" | "started_from" | "guest_of" | "updated" | "started" | "notable_at" | "talk">;
-export function chatRows<T extends Row>(rows: Record<string, T>): T[] {
-  const open = Object.values(rows).filter((r) => r.mine !== false && !r.archived && !r.hidden);
-  const ids = new Set(open.map((r) => r.id));
-  return open.filter((r) => !nestsUnder(r as unknown as Thread, (p) => ids.has(p)));
-}
-export const inPlace = (r: Row, p: ChatPlace): boolean => (p.kind === "ws" ? (r.workspaces || []).includes(p.id) : p.kind === "group" ? r.group === p.id : p.kind === "dm" ? r.agent === p.id : p.kind !== "mixed");
-export interface ChatCount<T> {
-  needs: number;
-  unread: boolean;
-  n: number;
-  // Those working now, the latest first, for the channel to list under it.
-  live: T[];
-}
-export function countIn<T extends Row>(rows: T[], p: ChatPlace, { live, needs }: { live: (r: T) => boolean; needs: (r: T) => boolean }): ChatCount<T> {
-  const list = rows.filter((r) => inPlace(r, p));
-  return { n: list.length, needs: list.filter(needs).length, unread: list.some((r) => !!r.unread && !needs(r)), live: list.filter((r) => live(r) && !needs(r)).sort((a, b) => latestOf(b).localeCompare(latestOf(a))) };
-}
-
-// When a thread last said something worth reading: where its message is in the chat.
-export const latestOf = (t: Pick<Thread, "notable_at" | "updated" | "started">): string => t.notable_at || t.updated || t.started || "";
-
-// A thread as one message: what you said (`ask`, over it), and what its agent said back (`reply`). While your latest
-// waits for its answer there's no reply: the one before answered something else. What its subthreads said is on their
-// own lines, and a command's output or a file isn't a reply.
+// A thread's latest exchange: what you said (`ask`), and what its agent said back (`reply`). While your latest waits for
+// its answer there's no reply: the one before answered something else. What its subthreads said is in their own
+// threads, and a command's output or a file isn't a reply.
 export interface Exchange {
   ask: Message | null;
   reply: Message | null;
@@ -101,36 +54,39 @@ export function saysOf(m: Message | null): { line: string; text: string } {
   return { line, text: (splitReply(text)?.lead ?? text).trim() };
 }
 
-// A thread nobody has named goes by the first line of what you asked, cut (store.ts titleOf): said once then, as its
-// title and not over it too.
-export const askIsTitle = (said: string, title: string | null | undefined): boolean => {
-  const a = said.trim();
-  const b = (title || "").trim();
-  return !!b && (a === b || (b.length > 100 && a.startsWith(b)));
-};
 
-// With no reply to show yet: the latest result it posted since you wrote, or in its first turn what it says it's about.
-export function meanwhile(t: Thread, x: Exchange): string {
-  const since = x.ask?.at || "";
-  const u = (t.updates || []).filter((y) => y.text && !y.changes && String(y.at || "") >= since).at(-1);
-  return u?.text || ((t.last_messages || []).some((m) => m.from !== "human") ? "" : t.text || "");
+// The last thing said in a thread, as its row says it: what it asks you while that's open, else the line of its reply,
+// else what you said. `at` is when, and the list's order. "Said" by no one: what woke it (a routine, a hook, another
+// thread), or a thread with nothing said in it yet.
+export interface LastLine {
+  who: "you" | "agent" | "";
+  text: string;
+  at: string;
 }
-
-// Its subagents, commands and monitors, for a line each under it while any runs: those of the turn it's on (started
-// since you last wrote), the running first. Once they've all ended, only how many (`over`).
-export function helpersOf(subs: Sub[], since: string): { on: Sub[]; over: number } {
-  const mine = subs.filter((x) => x.kind === "subagent" || x.kind === "command" || x.kind === "monitor");
-  const turn = mine.filter((x) => x.state === "running" || x.state === "starting" || x.started >= since);
-  const running = turn.some((x) => x.state === "running" || x.state === "starting");
-  const rank = (x: Sub) => (x.state === "running" || x.state === "starting" ? 0 : 1);
-  return running ? { on: [...turn].sort((a, b) => rank(a) - rank(b) || a.started.localeCompare(b.started)), over: 0 } : { on: [], over: turn.filter((x) => x.kind === "subagent").length };
+// A line of Markdown as plain words.
+export const plainLine = (text: string): string =>
+  (text.split("\n").find((l) => l.trim() && !/^\s*(```|~~~|---+\s*$)/.test(l)) || "")
+    .replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|__|`/g, "")
+    .trim();
+// What a question says in the chat: a permission's is what it would do.
+export const askWords = (q: Pick<Question, "kind" | "title" | "tool_name">): string => (q.kind === "permission" ? `Allow ${q.tool_name || "a tool"}?` : q.title);
+// The routine a message is a run of, by the header agentbook gives its agent (server/api/routines.ts).
+export const routineRun = (text: string | null | undefined): string => /^This is a run of the routine "([^"]*)" on agentbook/.exec(text || "")?.[1] || "";
+export function lastLine(t: Thread, open: Question | null = null, subs: Sub[] = []): LastLine {
+  if (open) return { who: "agent", text: plainLine(askWords(open)), at: open.asked };
+  const { ask, reply } = exchangeOf(t, subs);
+  if (reply) return { who: "agent", text: plainLine(saysOf(reply).line || saysOf(reply).text), at: reply.at };
+  const ran = routineRun(ask ? ask.text : t.prompt);
+  if (ran) return { who: "", text: `${ran} ran`, at: ask?.at || t.started || t.updated || "" };
+  if (ask) return { who: ask.routine || ask.ping || ask.hook ? "" : "you", text: plainLine(ask.text || ""), at: ask.at };
+  return { who: t.prompt ? "you" : "", text: plainLine(t.prompt || t.text || ""), at: t.started || t.updated || "" };
 }
-// The threads of their own on it (agents you brought in, side threads, threads it started): those that want something
-// of you, work, have something new, or spoke since you last wrote.
-export const speakersOf = (subs: Sub[], since: string): Sub[] =>
-  subs.filter((x) => !!x.thread && (x.kind === "guest" || x.kind === "side" || x.kind === "task") && (x.state === "needs" || x.state === "running" || x.state === "starting" || !!x.thread.unread || x.at >= since)).sort((a, b) => a.at.localeCompare(b.at));
+// The list: pinned ones first, then by when each last had something said in it, the latest on top.
+export const inOrder = <T extends { t: Pick<Thread, "id" | "pinned">; last: LastLine }>(rows: T[]): T[] => [...rows].sort((a, b) => Number(!!b.t.pinned) - Number(!!a.t.pinned) || b.last.at.localeCompare(a.last.at) || a.t.id.localeCompare(b.t.id));
 
-// A thread's colour, from its bird: a chat full of Claudes is told apart by it.
+// A thread's colour, from its bird: a list full of Claudes is told apart by it.
 const HUES = [252, 205, 165, 130, 28, 345, 300, 95, 12, 185, 225, 50];
 export function birdHue(label: string | null | undefined): number {
   let h = 0;
@@ -138,58 +94,59 @@ export function birdHue(label: string | null | undefined): number {
   return HUES[h % HUES.length];
 }
 
-// The open thread as a chat (views/feed/ChatConvo.tsx): everything said in it, in the order it was said, each a line
-// in full. What isn't said in it is a note, one line: a subthread, where it last had a message, a command still running,
-// a routine's run. Its edits, its steps and what agentbook draws for a reply are on its page.
+// The open thread as a chat (views/feed/ChatConvo.tsx): everything said in it, in the order it was said, each a bubble.
+// What isn't said in it but is someone's is a note, one line: another thread under it (an agent you brought in, a side
+// thread, one it started), where it last had a message, and a routine's run. Its steps, its subagents, what it ran and
+// what you let it run are the Workbench's.
 export interface ChatLine {
   key: string;
   at: string;
   // Who says it: its agent (""), you ("you"), someone else (a key of theirs). A note is no one's (null).
   who: string | null;
-  // It goes on from the line above: the same one speaking, a moment later, with its face and name there already.
+  // It goes on from the line above: the same one speaking.
   more: boolean;
-  // The first of its day.
-  day: boolean;
+  // When, said over it: the first of its day, or the first after a while.
+  when: boolean;
   m?: Message;
-  // What its agent said while it worked.
-  say?: Step;
   // A question, and what you answered it (`reply`), a line of yours.
   q?: Question;
   reply?: boolean;
-  subs?: Sub[];
+  sub?: Sub;
 }
-const GOES_ON = 7 * 60e3;
-// The subthreads worth a note: its subagents and the threads in it, whatever became of them; a command, a monitor or a
-// process while it runs.
-const noted = (x: Sub) => !!x.started && (runs(x) || !["command", "monitor", "process"].includes(x.kind));
-const overAgents = (x?: Sub[]) => !!x?.every((y) => y.kind === "subagent" && !runs(y));
+const A_WHILE = 15 * 60e3;
+const noted = (x: Sub) => !!x.started && (!!x.thread || x.kind === "person" || (!!x.launch && runs(x)) || (!!x.launch && x.state === "failed"));
 // Whether what you answered is words of yours: not a permission's, nor one that closed or answered itself.
 export const answeredByYou = (q: Question) => q.kind !== "permission" && q.value != null && q.by !== "default" && q.by !== "mode";
-// `id`: the thread's. `at`: where a question goes (askSpot, components/post/Ask.tsx). `whoOf`: who wrote a message.
-export function chatLines({ id, messages, says = [], questions = [], subs = [], at, whoOf }: { id: string; messages: Message[]; says?: Step[]; questions?: Question[]; subs?: Sub[]; at: (q: Question) => string; whoOf: (m: Message) => string | null }): ChatLine[] {
-  const raw: Omit<ChatLine, "more" | "day">[] = [
+// `id`: the thread's. `at`: where a question goes (askSpot, components/post/Ask.tsx). `whoOf`: who wrote a message. Of
+// its open questions the first one shows, last, wherever it was asked: its answers are right under it. The next comes
+// once that's answered.
+export function chatLines({ id, messages, questions = [], subs = [], at, whoOf }: { id: string; messages: Message[]; questions?: Question[]; subs?: Sub[]; at: (q: Question) => string; whoOf: (m: Message) => string | null }): ChatLine[] {
+  const first = firstOpen(questions);
+  const shown = questions.filter((q) => q.answered && q.kind !== "permission");
+  const raw: Omit<ChatLine, "more" | "when">[] = [
     ...messages.map((m) => ({ key: m.id, at: m.at, who: whoOf(m), m })),
-    ...says.map((say) => ({ key: `say:${say.id}`, at: say.at, who: "", say })),
-    ...questions.map((q) => ({ key: `q:${q.id}`, at: at(q), who: q.kind === "permission" && q.answered ? null : q.post === id ? "" : q.post, q })),
-    ...questions.filter((q) => q.answered && answeredByYou(q)).map((q) => ({ key: `a:${q.id}`, at: q.answered! > at(q) ? q.answered! : at(q), who: "you", q, reply: true })),
-    ...subs.filter(noted).map((x) => ({ key: `sub:${x.id}`, at: x.at || x.started, who: null, subs: [x] })),
+    ...shown.map((q) => ({ key: `q:${q.id}`, at: at(q), who: q.post === id ? "" : q.post, q })),
+    ...shown.filter(answeredByYou).map((q) => ({ key: `a:${q.id}`, at: q.answered! > at(q) ? q.answered! : at(q), who: "you", q, reply: true })),
+    ...subs.filter(noted).map((x) => ({ key: `sub:${x.id}`, at: x.at || x.started, who: null, sub: x })),
   ];
+  raw.sort((a, b) => a.at.localeCompare(b.at));
+  if (first) raw.push({ key: `q:${first.id}`, at: [first.asked, raw.at(-1)?.at || ""].sort()[1], who: first.post === id ? "" : first.post, q: first });
   const out: ChatLine[] = [];
-  for (const l of raw.sort((a, b) => a.at.localeCompare(b.at))) {
+  for (const l of raw) {
     const prev = out.at(-1);
-    // Subagents one after another that have all ended are one note.
-    if (prev?.subs && l.subs && overAgents(prev.subs) && overAgents(l.subs)) {
-      prev.subs.push(...l.subs);
-      continue;
-    }
-    const day = !prev || new Date(prev.at).toDateString() !== new Date(l.at).toDateString();
-    out.push({ ...l, day, more: !day && l.who !== null && prev.who === l.who && Date.parse(l.at) - Date.parse(prev.at) < GOES_ON });
+    const when = !prev || new Date(prev.at).toDateString() !== new Date(l.at).toDateString() || Date.parse(l.at) - Date.parse(prev.at) > A_WHILE;
+    out.push({ ...l, when, more: !when && l.who !== null && prev.who === l.who });
   }
   return out;
 }
+// The question to answer now: the first one still open.
+export const firstOpen = (qs: Question[]): Question | null => qs.filter((q) => !q.answered).sort((a, b) => a.asked.localeCompare(b.asked))[0] || null;
+// How it's answered in the chat: with a press over the box (`picks`), in the box itself (`words`), or neither: one that
+// takes several, a file or a key has a card of its own.
+export const answersBy = (q: Pick<Question, "kind" | "other">): { picks: boolean; words: boolean } => ({ picks: ["permission", "approve", "choice"].includes(q.kind), words: q.kind === "text" || (q.kind === "choice" && !!q.other) });
 
-// What agentbook draws for a reply that its words don't say, named: the chat has only the words, and says what its page
-// has besides. Not its line, which the chat shows, nor the replies it suggests.
+// What agentbook draws for a reply that its words don't say, named: the chat has only the words, and says what the
+// Workbench has besides. Not its line, which the chat shows, nor the replies it suggests.
 export function drawnFor(m: Pick<Message, "shape">): string[] {
   const s = m.shape;
   if (!s) return [];

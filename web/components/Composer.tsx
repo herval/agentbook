@@ -82,6 +82,9 @@ export interface ComposerProps {
   // bar (`bar`), behind a box in its place that opens it, since the bar is a sheet itself there and the keyboard
   // pushes a box inside it off screen.
   sheet?: boolean;
+  // The chat's new thread (views/feed/Chat.tsx): only who and which workspace are picked there. Where it goes and its
+  // branch show once they're picked elsewhere, since it would start there.
+  chat?: boolean;
   onStarted?: (lid?: string) => void;
 }
 
@@ -153,7 +156,7 @@ export function Composer(props: ComposerProps) {
   if (!data) return null;
   const m = composeModel(props, data, route, picks, lists);
   if (m.kind === "empty") return <>{m.empty}</>;
-  return <ComposeForm key={m.draft} m={m} sheet={!!props.sheet} onStarted={props.onStarted} />;
+  return <ComposeForm key={m.draft} m={m} sheet={!!props.sheet} chat={!!props.chat} onStarted={props.onStarted} />;
 }
 
 // Everything the composer shows, and what starting a thread from it sends: a port of the old composer(), with what
@@ -371,7 +374,7 @@ type Model = Exclude<ReturnType<typeof composeModel>, { kind: "empty" }>;
 
 // The composer's form: the box, its buttons (pull from the cloud, attach, who can see it), the line under it naming who
 // or what it brings in, the cloud box, "For task", what's attached, and the options with Start thread.
-function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolean; onStarted?: (lid?: string) => void }) {
+function ComposeForm({ m, sheet = false, chat = false, onStarted }: { m: Model; sheet?: boolean; chat?: boolean; onStarted?: (lid?: string) => void }) {
   const { agentId, bar, dash, art, canvas, slides, take, box, task, wip, routine, page, group, canYou, you, places, circles, onto, into, pg, grp, agentGroups, machineGroup, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
   const [text] = useDraft(draft);
   const on = useComposeUi((s) => !!s.sending[draft]);
@@ -850,7 +853,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
         onPick={(v) => picked("ws", v)}
       />
     ),
-    branch && (
+    branch && (!chat || branch.pick.value !== "") && (
       <MenuPick
         key="branch"
         id={`${draft}:branch`}
@@ -896,7 +899,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
     <MenuPick key="page" id={`${draft}:page`} label="Where it goes" what="page or group" title={whereTitle} face={whereFace("opt-v")} rows={whereRows} set={!!onto || !!into} keepFocus={asSheet} onPick={(v) => picked("page", v)} />
   ) : null;
 
-  const line: ReactNode[] = [agentChip, modelPair, modeChip, wsPair, onWip, whereChip, saveChip].filter(Boolean);
+  const line: ReactNode[] = (chat ? [agentChip, wsPair, onto || into ? whereChip : null] : [agentChip, modelPair, modeChip, wsPair, onWip, whereChip, saveChip]).filter(Boolean);
   // On a phone the agent and where it goes sit above the box, the rest under it on one line.
   const sheetLine: ReactNode[] = [modelPair, modeChip, wsPair, onWip, saveChip].filter(Boolean);
 
@@ -968,7 +971,7 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
   };
 
   const cloudBtn =
-    !page && plain ? (
+    !page && plain && !chat ? (
       <button
         className={`icon-btn${cloudOpen ? " is-on" : ""}`}
         type="button"

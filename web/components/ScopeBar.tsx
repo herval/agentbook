@@ -516,7 +516,7 @@ function fbCount(name: ScopeName, lens: Lens, scope: Scope, f: string): string {
 }
 
 // What keeps the address, what this browser kept and the composer saying the same as a bar (`b`), wherever its menus are:
-// the bar itself, or the chat's head on a phone, which has only the view menu (FeedViewOnly).
+// the bar itself, or the chat's head, which has only the view menu (FeedViewOnly).
 function useScopeSync(name: ScopeName, b: BarState) {
   const data = useApp((s) => s.data);
   const { scope, route } = b;
@@ -542,7 +542,7 @@ function useScopeSync(name: ScopeName, b: BarState) {
   // Its menus close when you leave.
   useEffect(() => () => setBar({ open: null, find: "" }), []);
 }
-// How the feed shows, alone: the chat's head on a phone, where there's no room for the bar.
+// How the feed shows, alone: the chat's, whose own chips are its filters.
 export function FeedViewOnly({ feed }: { feed: FeedList | null }) {
   const b = useBarState("feed", feed);
   useScopeSync("feed", b);
@@ -556,9 +556,8 @@ export function FeedViewOnly({ feed }: { feed: FeedList | null }) {
 // Timeline, a group's Add a thread, the Workbench's Group by. `bare`: on the page's background, above a list of cards, rather than inside the one
 // card that is the list. `sticky`: stays under the top bar as the list scrolls. `after`: what hangs under it (the
 // Feed's "N new"). `feed`: the list it narrows, where it isn't the page's (q/feed's, in the store). `untitled`: the
-// Feed's bar with no title, its page menu a ⌂ before the others (the Workbench's, in the top bar). `unsorted`: no Sort (the
-// chat's, which has one order).
-export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky, after, empty, untitled, unsorted }: { name: ScopeName; acts?: ReactNode; feed?: FeedList | null; title?: string; h1?: boolean; bare?: boolean; sticky?: boolean; after?: ReactNode; empty?: boolean; untitled?: boolean; unsorted?: boolean }) {
+// Feed's bar with no title, its page menu a ⌂ before the others (the Workbench's, in the top bar).
+export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky, after, empty, untitled }: { name: ScopeName; acts?: ReactNode; feed?: FeedList | null; title?: string; h1?: boolean; bare?: boolean; sticky?: boolean; after?: ReactNode; empty?: boolean; untitled?: boolean }) {
   const b = useBarState(name, feed);
   const data = useApp((s) => s.data);
   const q = useChrome((c) => c.q);
@@ -594,7 +593,7 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
       {acts}
       {feedHead || H ? (
         <>
-          {!unsorted && <FeedSortMenu sort={b.sort} onPick={b.setSort} />}
+          <FeedSortMenu sort={b.sort} onPick={b.setSort} />
           <FeedViewMenu F={b.F} inbox={feedHead} status={b.status} setStatus={b.setStatus} />
         </>
       ) : null}
