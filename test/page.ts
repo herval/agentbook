@@ -717,7 +717,7 @@ check(pickedFull && fullNow === "Full" && fullAfter === "Full", `Full picked in 
 
 /* ---------- presets in the feed composer's Agent menu (bar/presets.tsx) ---------- */
 // The demo's presets come first in the Agent menu, then the agents. One picked sets every field to what it keeps and
-// turns the bookmark after the row on, with its bird. Change a field and the bookmark follows: off when no preset
+// turns the bookmark, first in the row, on, with its bird. Change a field and the bookmark follows: off when no preset
 // matches, on with the other bird when one does. Off, it keeps what's picked as a new preset; on, it takes that one
 // out, the fields left as they are. × in the menu takes one out too.
 const presetChip = `[data-launch] [data-pk$=":agent"] > button`;
@@ -737,7 +737,7 @@ await desktop.click(presetChip);
 const menuRows = await desktop.js<string[]>(`[...document.querySelectorAll('.pk-menu [data-pk-value]')].map((e) => e.getAttribute('data-pk-value'))`);
 const gannetSub = await desktop.js<string>(`document.querySelector('.pk-menu [data-pk-value="preset:gannet"] .fb-sub')?.textContent || ''`);
 check(/^Claude @ \S+ · platform\b.* · Auto · Opus high\b/.test(gannetSub), `a preset's line names its agent and machine, then its repo, then its mode, then the rest, so the repo shows on a phone (${gannetSub})`);
-check(rowBefore.at(-1) === "save" && !markBefore.on && rowBefore.includes("model") && rowBefore.includes("page") && menuRows[0] === "preset:gannet" && menuRows.includes("~save") && menuRows.indexOf("~save") < menuRows.indexOf("~you") && menuRows.includes("claude"), `the Agent menu lists the presets, last used first, then Save these as a preset, then the agents; the row ends with the bookmark, off (row: ${rowBefore.join(", ")}; menu: ${menuRows.join(", ")})`);
+check(rowBefore[0] === "save" && rowBefore[1] === "agent" && !markBefore.on && rowBefore.includes("model") && rowBefore.includes("page") && menuRows[0] === "preset:gannet" && menuRows.includes("~save") && menuRows.indexOf("~save") < menuRows.indexOf("~you") && menuRows.includes("claude"), `the Agent menu lists the presets, last used first, then Save these as a preset, then the agents; the row starts with the bookmark, off, then the agent (row: ${rowBefore.join(", ")}; menu: ${menuRows.join(", ")})`);
 await desktop.click('.pk-menu [data-pk-value="preset:gannet"]');
 await sleep(150);
 const gannetRow = await barNow();
@@ -745,7 +745,7 @@ const gannetMark = await bookmarkNow();
 const gannetMode = await modeShown();
 const gannetAgent = await desktop.js<string>(`document.querySelector(${JSON.stringify(presetChip)}).getAttribute('aria-label')`);
 const markInView = await desktop.js<boolean>(`(() => { const b = document.querySelector(${JSON.stringify(bookmark)}).getBoundingClientRect(); const r = document.querySelector('[data-launch] .launch-opts').getBoundingClientRect(); return b.left >= r.left && b.right <= r.right + 1; })()`);
-check(["agent", "model", "mode", "page", "save"].every((k) => gannetRow.includes(k)) && gannetMark.on && gannetMark.bird === "gannet" && gannetMode === "Auto" && gannetAgent === "Agent: Claude" && markInView, `picking gannet sets every field to it, the row all still there and the agent's chip the agent's, and turns the bookmark on with its bird, in view at the row's end however wide the row (inView: ${markInView}; row: ${gannetRow.join(", ")}; bookmark: ${JSON.stringify(gannetMark)}; mode: ${gannetMode}; ${gannetAgent})`);
+check(["agent", "model", "mode", "page", "save"].every((k) => gannetRow.includes(k)) && gannetMark.on && gannetMark.bird === "gannet" && gannetMode === "Auto" && gannetAgent === "Agent: Claude" && markInView, `picking gannet sets every field to it, the row all still there and the agent's chip the agent's, and turns the bookmark on with its bird, in view at the row's start (inView: ${markInView}; row: ${gannetRow.join(", ")}; bookmark: ${JSON.stringify(gannetMark)}; mode: ${gannetMode}; ${gannetAgent})`);
 await pickMode("plan");
 const planMark = await bookmarkNow();
 check(!planMark.on && !planMark.bird, `Plan in place of gannet's Auto matches no preset: the bookmark goes off (${JSON.stringify(planMark)})`);
@@ -930,7 +930,7 @@ check(mobileFabState.fab && !mobileFabState.inline && mobileFabState.gapBelowHea
 const feedAt = await iphone.js<number>(`(scrollTo(0, 240), scrollY)`);
 await iphone.click("[data-compose-fab]");
 await sleep(150);
-const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth: number; whereTop: boolean; modeBottom: boolean; oneLine: boolean; apronCovers: boolean }>(`(() => {
+const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth: number; whereTop: boolean; markFirst: boolean; modeBottom: boolean; oneLine: boolean; apronCovers: boolean }>(`(() => {
   const sheet = document.querySelector('.compose--sheet[role="dialog"]');
   const apron = document.querySelector('.compose-sheet-apron');
   const sr = sheet?.getBoundingClientRect();
@@ -940,12 +940,13 @@ const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth:
     focused: document.activeElement === document.querySelector('.compose--sheet ab-box'),
     boxWidth: Math.round(document.querySelector('.compose--sheet ab-box')?.getBoundingClientRect().width ?? 0),
     whereTop: !!document.querySelector('.compose--sheet .compose-sheet-head [data-pk$=":agent"]') && !!document.querySelector('.compose--sheet .compose-sheet-head [data-pk$=":page"]'),
+    markFirst: !!document.querySelector('.compose--sheet .compose-sheet-picks > [data-save-preset]:first-child + [data-pk$=":agent"]') && !document.querySelector('.compose--sheet .launch-opts [data-save-preset]'),
     modeBottom: !!document.querySelector('.compose--sheet .launch-opts [data-pk$=":mode"]') && document.querySelector('.compose--sheet [data-pk$=":model"]').getBoundingClientRect().top > document.querySelector('.compose--sheet ab-box').getBoundingClientRect().bottom,
     oneLine: (() => { const row = document.querySelector('.compose--sheet .launch-opts'); const tops = new Set([...row.children].map((c) => Math.round(c.getBoundingClientRect().top))); return tops.size === 1 && getComputedStyle(row).overflowX === 'auto'; })(),
     apronCovers: !!sr && !!ar && getComputedStyle(apron).position === 'absolute' && ar.top > sr.top && ar.top < sr.bottom && ar.bottom >= sr.bottom + 100,
   };
 })()`);
-check(sheetOpened.open && sheetOpened.focused && sheetOpened.boxWidth > 300 && sheetOpened.whereTop && sheetOpened.modeBottom && sheetOpened.oneLine && sheetOpened.apronCovers, `tapping the FAB opens and focuses a full-width bottom sheet with the agent (and its presets) and where it goes on top, the model, mode and the rest under the box on one line that scrolls sideways, and a document-layer apron below it (open: ${sheetOpened.open}, focused: ${sheetOpened.focused}, width: ${sheetOpened.boxWidth}px, agentAndWhereTop: ${sheetOpened.whereTop}, modelBelowBox: ${sheetOpened.modeBottom}, oneLine: ${sheetOpened.oneLine}, apronCovers: ${sheetOpened.apronCovers})`);
+check(sheetOpened.open && sheetOpened.focused && sheetOpened.boxWidth > 300 && sheetOpened.whereTop && sheetOpened.markFirst && sheetOpened.modeBottom && sheetOpened.oneLine && sheetOpened.apronCovers, `tapping the FAB opens and focuses a full-width bottom sheet with the bookmark, the agent (and its presets) and where it goes on top, in that order, the model, mode and the rest under the box on one line that scrolls sideways, and a document-layer apron below it (open: ${sheetOpened.open}, focused: ${sheetOpened.focused}, width: ${sheetOpened.boxWidth}px, agentAndWhereTop: ${sheetOpened.whereTop}, bookmarkFirst: ${sheetOpened.markFirst}, modelBelowBox: ${sheetOpened.modeBottom}, oneLine: ${sheetOpened.oneLine}, apronCovers: ${sheetOpened.apronCovers})`);
 // The Agent menu has Back at its head in the sheet: it closes the menu and leaves the box as it was.
 await iphone.click('.compose--sheet [data-pk$=":agent"] > button');
 const backThere = await iphone.js<boolean>(`!!document.querySelector('.compose--sheet .pk-menu [data-pk-back]') && !!document.querySelector('.compose--sheet .pk-menu [data-pk-value="preset:gannet"]')`);

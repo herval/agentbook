@@ -1,5 +1,5 @@
 // The feed composer's presets (plugin/shared/presets.ts): its Agent menu lists them first, and one picked stands in
-// for the whole row of settings, its name on the bookmark. A save icon after the row keeps what's picked as one.
+// for the whole row of settings, its name on the bookmark. A save icon before the row keeps what's picked as one.
 // Kept with your account (/api/me/presets), so your phone and your Mac have the same ones. Composer.tsx draws them; a
 // thread's @ list (thread/guest-rows.ts) brings them in. Agents that start the same way every time (an OpenClaw agent:
 // its folder and model are OpenClaw's) are presets under their own names there.

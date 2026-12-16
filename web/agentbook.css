@@ -1047,16 +1047,17 @@ body.compose-sheet-open { overflow: hidden; }
 .ps-amber { color: var(--sun-ink); font-weight: 600; }
 .ps-full { display: inline-flex; align-self: center; color: var(--sun-ink); }
 .ps-full svg.i { width: 14px; height: 14px; }
-/* after the row: save what's picked as a preset; on, with its bird, when it's one of yours already */
-/* pinned to the row's right edge, so it's in view however far the row scrolls; the card's colour fades what's behind it */
-.compose--rail .launch-opts .opt.ps-save { position: sticky; right: 0; z-index: 1; flex: none; justify-content: center; width: 1.8125rem; padding: 0; border: 0; background: var(--card); color: var(--ink-3); font: inherit; box-shadow: inset 0 0 0 1px var(--line), -12px 0 8px -4px var(--card); }
-.compose--rail .launch-opts .opt.ps-save:hover { background: var(--well); color: var(--ink); }
-.compose--rail .launch-opts .opt.ps-save svg.i { width: 15px; height: 15px; }
-.compose--rail .launch-opts .opt.ps-save.is-on { width: auto; gap: 5px; padding: 0 10px 0 8px; background: var(--ink); color: var(--on-ink); box-shadow: -12px 0 8px -4px var(--card); }
-.compose--rail .launch-opts .opt.ps-save.is-on:hover { background: var(--ink-2); color: var(--on-ink); }
-.compose--rail .launch-opts .opt.ps-save.is-on svg.i { color: inherit; }
-.compose--rail .launch-opts .opt.ps-save.is-on .opt-v { color: inherit; font-weight: 650; }
-@media (max-width: 560px) { .compose--rail .launch-opts .opt.ps-save { width: 1.75rem; } }
+/* first in the row, left of the agent (on a phone's sheet, in the top row): save what's picked as a preset; on, with its
+   bird, when it's one of yours already */
+.compose--rail .opt.ps-save { justify-content: center; width: 1.8125rem; padding: 0; }
+.compose--rail .opt.ps-save.is-on { width: auto; padding: 0 10px 0 8px; background: var(--ink); color: var(--on-ink); }
+.compose--rail .opt.ps-save.is-on:hover { background: var(--ink-2); color: var(--on-ink); }
+.compose--rail .opt.ps-save.is-on svg.i { color: inherit; }
+.compose--rail .opt.ps-save.is-on .opt-v { font-weight: 650; }
+@media (max-width: 560px) { .compose--rail .opt.ps-save:not(.is-on) { width: 1.75rem; } }
+/* the sheet's top row doesn't scroll: a long preset name gives way to the agent's */
+.compose--sheet .compose-sheet-picks .ps-save { flex: none; }
+.compose--sheet .compose-sheet-picks .ps-save.is-on { flex: 0 99999 auto; min-width: 2.375rem; }
 /* the agent menu's presets: a name, what it sets under it, a pencil to rename it and × to take it out */
 .fb-menu:has(.fb-nm--two) { width: 360px; }
 .pk-menu .fb-list > .pk-div:first-child { margin-top: 0; padding-top: 4px; border-top: 0; }

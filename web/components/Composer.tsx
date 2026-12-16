@@ -479,7 +479,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted }: { m: Model; 
 
   // The feed's composer has presets (bar/presets.tsx): what's picked now, as a preset would keep it, and the one you
   // saved that's the same, if any, however you got there (the preset picked, or each setting changed to match it). The
-  // bookmark at the end of the row shows it. An agent that starts the same way every time (OpenClaw), or You, has no
+  // bookmark, first in the row, shows it. An agent that starts the same way every time (OpenClaw), or You, has no
   // preset of its own here.
   const presetsOn = canYou;
   const current: PresetPicks = { agent: pick, model: model?.pick || "", effort: effort?.pick || "", mode: mode && mode.pick !== mode.def ? mode.pick : "", ws: m.wsValue || "", branch: m.branchValue, where: pageValue || "", vis: visToSend(pick, vis) || "" };
@@ -727,7 +727,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted }: { m: Model; 
   ];
   const ws_ = ws;
   // In the feed's composer the Agent menu has your presets first, then the agents. A preset picked sets every field to
-  // what it keeps, and the bookmark after the row turns on with its bird. Change a field and it follows: off when no
+  // what it keeps, and the bookmark beside the menu turns on with its bird. Change a field and it follows: off when no
   // preset matches (click it to keep these as a new one), on with the other bird when one does. Clicking it while it's on
   // takes that preset out of your presets, the fields left as they are.
   const presetRows = presetsOn ? presetMenuRows(presets.list, presetItems(presets, m.agents, false), savedNow?.bird || null, canSave && !savedNow ? newBird : null) : [];
@@ -903,9 +903,9 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted }: { m: Model; 
     <MenuPick key="page" id={`${draft}:page`} label="Where it goes" what="page or group" title={whereTitle} face={whereFace("opt-v")} rows={whereRows} set={!!onto || !!into} keepFocus={asSheet} onPick={(v) => picked("page", v)} />
   ) : null;
 
-  const line: ReactNode[] = (chat ? [agentChip, wsPair, onto || into ? whereChip : null] : [agentChip, modelPair, modeChip, wsPair, onWip, whereChip, saveChip]).filter(Boolean);
-  // On a phone the agent and where it goes sit above the box, the rest under it on one line.
-  const sheetLine: ReactNode[] = [modelPair, modeChip, wsPair, onWip, saveChip].filter(Boolean);
+  const line: ReactNode[] = (chat ? [agentChip, wsPair, onto || into ? whereChip : null] : [saveChip, agentChip, modelPair, modeChip, wsPair, onWip, whereChip]).filter(Boolean);
+  // On a phone the bookmark, the agent and where it goes sit above the box, the rest under it on one line.
+  const sheetLine: ReactNode[] = [modelPair, modeChip, wsPair, onWip].filter(Boolean);
 
   // Who can see the new post, as the corner of its box (visButton): kept per agent like its other picks. A thread of
   // yours is no agent's: there's no private agent to keep out of it.
@@ -1049,6 +1049,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted }: { m: Model; 
               <div className="compose-sheet-grab" aria-hidden="true" />
               <div className="compose-sheet-head">
                 <div className="compose-sheet-picks">
+                  {saveChip}
                   {agentChip}
                   {whereChip}
                 </div>
