@@ -131,6 +131,17 @@ try {
   await until(() => phone.js(`!!document.querySelector(".nb-table")`));
   const wide = await phone.js("({ page: document.documentElement.scrollWidth, screen: innerWidth })");
   check(wide && wide.page <= wide.screen, "on a phone it isn't wider than the screen", JSON.stringify(wide));
+  // Its head: a copy of a Claude Doc an agent changed, with the most in it. "Edited … by …" had no room there, and went
+  // down the page a letter a line, with the doc under it.
+  for (const width of [390, 320]) {
+    await phone.cdp("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
+    await phone.go(`#/notes/${brought.id}`);
+    await until(() => phone.js(`!!document.querySelector(".nh-tools .nh-from") && document.querySelectorAll(".blk").length > 0`));
+    const head = await phone.js(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { tall: r(".nh-tools").height, when: [r(".nh-when").width, r(".nh-when").height], right: Math.max(...[...document.querySelectorAll(".nh-tools > *")].map((e) => e.getBoundingClientRect().right)), card: r(".note-card").right, page: document.documentElement.scrollWidth }; })()`);
+    check(head && head.tall < 100 && head.when[0] > 60 && head.when[1] < 30 && head.right <= head.card && head.page <= width, `its head is two lines at ${width}, all of it in the card`, JSON.stringify(head));
+    await phone.js(`document.querySelector(".nh-aa").click()`);
+    check(await until(() => phone.js(`(() => { const l = document.querySelector(".nt-look"); return !!l && l.getBoundingClientRect().right < document.querySelector(".note-card").getBoundingClientRect().right; })()`), 4000), `and so is how it looks, at ${width}`);
+  }
   check(!t.errors.length, "no error on the page", t.errors.join(" | "));
 } finally {
   await t.end();

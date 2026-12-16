@@ -5549,11 +5549,20 @@ body:has(.term-dock.is-max:not(.is-min)) { overflow: hidden; }
 .nh-tools .btn--sm.is-on { background: var(--ink); color: var(--on-ink); }
 .nh-tools .btn--sm.is-quiet:hover { background: none; }
 .nh-tools svg.i { width: 15px; height: 15px; }
-@media (max-width: 640px) { .nh-tools { margin: 0 -8px 8px -6px; } .nh-tools .btn--sm span, .nh-tools .role ~ .nh-when { display: none; } .nh-tools .nh-when { white-space: normal; } }
+/* on a phone, two lines: who's in it and when it changed, then its buttons, which leave no room beside them for words */
+@media (max-width: 640px) {
+  .nh-tools { flex-wrap: wrap; gap: 4px 2px; margin: 0 -8px 8px -6px; }
+  .nh-tools .nh-when { flex: 1 1 0; }
+  .nh-tools .sp { flex: none; width: 100%; height: 0; }
+  .nh-tools .btn--sm { justify-content: center; min-width: 36px; padding: 8px 9px; }
+  .nh-tools .sp + .btn--sm { margin-left: -6px; }
+  .nh-tools .btn--sm span { display: none; }
+}
 .nh-emoji { display: block; margin: 2px 0 4px -6px; padding: 2px 6px; border: 0; border-radius: 12px; background: none; font-size: 2.75rem; line-height: 1.15; }
 .nh-emoji:hover { background: var(--well); }
 /* who sees it, at the end of its tools (the card's top-right corner); its Share panel under them; and a note you only read */
 .nh-tools > .vis-corner { margin-left: 2px; }
+@media (max-width: 640px) { .nh-tools > .vis-corner { margin-left: auto; } }
 .nt-share { margin: -4px 0 18px; padding: 0 0 14px; border-top: 0; border-bottom: 1px solid var(--line); }
 .note-shell.is-ro .blk-g { display: none; }
 .note-shell.is-ro .nh-emoji { pointer-events: none; }
@@ -5580,7 +5589,7 @@ body:has(.term-dock.is-max:not(.is-min)) { overflow: hidden; }
 .nt-ver-b h4 { margin: 0 0 8px; font-size: 1rem; }
 .nt-ver-b > div > .md > :first-child { margin-top: 0; }
 .nt-ver-b > .is-gone { margin: 6px 0 6px -10px; padding-left: 10px; box-shadow: inset 2.5px 0 0 var(--sun-ink); }
-@media (max-width: 860px) { .nt-vers { margin-right: 0; } }
+@media (max-width: 860px) { .nt-vers, .nt-look { margin-right: 0; } }
 .note-card[data-font="serif"] { --doc: "Iowan Old Style", "Charter", "Source Serif 4", Georgia, serif; }
 .note-card[data-font="mono"] { --doc: var(--mono); }
 .note-card[data-font] :is(.doc-b, .nh-title) { font-family: var(--doc); }
@@ -5646,6 +5655,8 @@ body:has(.term-dock.is-max:not(.is-min)) { overflow: hidden; }
 .blk--code pre.bt { margin: 6px 0; padding: 12px 14px; border-radius: 10px; background: var(--well); font: 0.84375rem/1.6 var(--mono); tab-size: 2; }
 .blk--code .lang { position: absolute; top: 9px; right: 10px; width: 90px; padding: 2px 6px; border: 0; border-radius: 6px; outline: none; background: none; color: var(--ink-3); font: 500 0.71875rem var(--mono); text-align: right; }
 .blk--code .lang:focus { background: var(--card); color: var(--ink); }
+/* a phone's lines reach the language in the corner: they start under it */
+@media (max-width: 640px) { .blk--code:not(.blk--drawn) pre.bt { padding-top: 32px; } }
 .blk--hr hr { margin: 14px 2px; border: 0; border-top: 1px solid var(--line-2); }
 .blk--hr > .blk-g { top: 2px; }
 .nb-sub { display: flex; align-items: center; gap: 8px; margin: 1px 0; padding: 4px 6px; border-radius: 8px; font-weight: 600; }
@@ -5739,6 +5750,11 @@ body:has(.term-dock.is-max:not(.is-min)) { overflow: hidden; }
 .nb-table th[data-c], .nb-table td[data-c] { background: color-mix(in srgb, var(--c) 14%, transparent); }
 .nb-table .tc { min-height: 1.5em; padding: 7px 10px; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 .nb-table .tc:focus { box-shadow: inset 0 0 0 1.5px var(--ink); }
+/* on a phone a column is as wide as its words, up to half the doc, and the rest scrolls: squeezed in, words broke mid-letter */
+@media (max-width: 640px) {
+  .nb-table table:not(.is-set) { width: max-content; min-width: 100%; }
+  .nb-table table:not(.is-set) :is(th, td) { max-width: 44vw; }
+}
 /* the lines in a cell: lists, to-dos, code */
 .nb-table .cl { position: relative; min-height: 1.5em; padding-left: calc(var(--depth, 0) * 18px); }
 .nb-table .cl[data-l] { padding-left: calc(20px + var(--depth, 0) * 18px); }
@@ -5790,18 +5806,19 @@ body:has(.term-dock.is-max:not(.is-min)) { overflow: hidden; }
 .nt-tab--add svg.i { width: 15px; height: 15px; }
 .nt-tabmenu { position: relative; flex: none; }
 .nt-menu { right: 0; left: auto; width: 210px; }
-@media (max-width: 640px) { .nt-menu { right: auto; left: 0; } .nt-tab { padding: 8px 11px; } .tb-add--c { right: -14px; width: 12px; } .nb-size { display: none; } }
+@media (max-width: 640px) { .nt-tabs { margin-left: 0; } .nt-menu { right: auto; left: 0; } .nt-tab { padding: 8px 11px; } .tb-add--c { right: -14px; width: 12px; } .nb-size { display: none; } }
 
 /* who said a comment brought in with a doc, by the first letter of their name there */
 .cc-from { display: grid; place-items: center; background: var(--well); color: var(--ink-2); font-weight: 700; }
 .nb-tb .f-u { text-decoration: underline; } .nb-tb .f-h span { padding: 0 3px; border-radius: 3px; background: rgba(255, 210, 63, 0.5); }
 .nb-tb .f-cs { display: inline-flex; } .nb-tb .f-dot { min-width: 24px; padding: 0 5px; }
 @media (max-width: 640px) { .nb-tb { max-width: calc(100vw - 16px); overflow-x: auto; } }
-@media (hover: none) { .tb-add { opacity: 0.8; } }
+@media (hover: none) { .tb-add { opacity: 0.8; } .nb-table:has(> .tb-add--r) { margin-bottom: 26px; } }
 .md-src { display: block; width: 100%; min-height: 560px; margin: 0; padding: 14px 16px; border: 0; border-radius: 12px; outline: none; background: var(--well); color: var(--ink); font: 0.84375rem/1.65 var(--mono); resize: vertical; tab-size: 2; }
 .md-src:focus { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .md-hint { margin: 8px 2px 0; color: var(--ink-3); font-size: 0.78125rem; }
 .note-foot { display: flex; align-items: center; gap: 10px; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 0.78125rem; }
+.note-foot > :first-child { flex: none; }
 .note-foot .sp { flex: 1; }
 .note-foot svg.i { width: 12px; height: 12px; margin: 0 3px -1px 0; }
 
