@@ -14,6 +14,10 @@ function writesIn(json: unknown): Write[] | null {
   return json && typeof json === "object" ? Object.entries(json).map(([path, data]) => ({ path, data })) : null;
 }
 
+// What's in a filter: the field and the operator, then a value of any plain kind, or a list of them (in, not-in).
+const VALUE = { anyOf: [{ type: "string" }, { type: "number" }, { type: "boolean" }] } as const;
+const FILTER_PART = { anyOf: [...VALUE.anyOf, { type: "array", items: VALUE }] } as const;
+
 export default tool({
   name: "ab_artifact_data",
   description: `Read or write the rows an app keeps: what its page stores with \`await claude.use("db")\`, outside its files, so they stay through its versions (ab_artifact_guide, topic data). Use it to read what people put in an app (votes, a checklist, a form's answers), to fill one you made, or to bring over an app's rows from claude.ai. Whoever has the app open sees a change at once.
@@ -26,7 +30,7 @@ You read and write as your person does: what the app's rules keep from them, and
     properties: {
       artifact: { type: "string", description: "The app's id." },
       path: { type: "string", description: "A row's path or a collection's, to read it." },
-      where: { type: "array", items: { type: "array" }, description: 'Filters on a collection: [field, op, value].' },
+      where: { type: "array", items: { type: "array", items: FILTER_PART }, description: 'Filters on a collection: [field, op, value].' },
       order: { type: "array", items: { type: "string" }, description: '[field, "asc" or "desc"].' },
       limit: { type: "number" },
       writes: { type: "array", items: { type: "object" }, description: "[{ path, data, merge? } or { path, delete: true }]." },

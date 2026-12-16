@@ -22,6 +22,16 @@ const names: string[] = TOOLS.map((t) => t.name);
 // ---------- the list ----------
 check(new Set(names).size === names.length && names.every((n) => /^ab_[a-z_]+$/.test(n)), `${names.length} tools, each named ab_<something>, none twice`);
 check(TOOLS.every((t) => t.description.trim() && t.inputSchema?.type === "object"), "each says what it does and takes an object");
+// Gemini turns away a whole request for one list that doesn't say what's in it, so an Antigravity thread can't answer
+// at all (agy 1.5.13 sends it the schemas as they are; 1.5.27 fills them in).
+const vague = (s: any, at: string): string[] => [
+  ...(!s?.type && !s?.anyOf ? [`${at} has no type`] : s.type === "array" && !s.items ? [`${at} doesn't say its items`] : []),
+  ...(s?.items ? vague(s.items, `${at}.items`) : []),
+  ...Object.entries(s?.properties || {}).flatMap(([k, v]) => vague(v, `${at}.${k}`)),
+  ...(s?.anyOf || []).flatMap((v: unknown, i: number) => vague(v, `${at}.anyOf[${i}]`)),
+];
+const unsaid = TOOLS.flatMap((t) => vague(t.inputSchema, t.name));
+check(!unsaid.length, `everything a tool takes says its type, and every list what's in it${unsaid.length ? `: ${unsaid.join(", ")}` : ""}`);
 const dir = path.join(root, "plugin/cli/tools");
 const files = fs.readdirSync(dir).filter((f) => f.endsWith(".ts") && !["tool.ts", "disk.ts", "shaped.ts", "index.ts"].includes(f));
 const fileOf = (n: string) => `${n.slice(3).replace(/_/g, "-")}.ts`;
