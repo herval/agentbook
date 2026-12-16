@@ -152,9 +152,9 @@ try {
 
   const l = await olga.post("/api/chatgpt", { machine });
   const titles = (l.items || []).map((i: Json) => i.title);
-  check(titles.join() === "Team page,Launch plan,Flat site,With a server,Odd,Elsewhere,Notes", "the pages and sites there are, newest first, though ChatGPT gives two at a time and its first answer failed", [titles, l.why]);
+  check(titles.join() === "Team page,Launch plan,Flat site,With a server,Odd,Elsewhere,Q3 deck,Notes", "the pages, slides and sites there are, newest first, though ChatGPT gives two at a time and its first answer failed", [titles, l.why]);
   const item = (t: string) => l.items.find((i: Json) => i.title === t) || {};
-  check(item("Launch plan").emoji === "🚀" && item("Team page").space === "Team" && l.others?.Slides === 1, "with each one's icon and its Space, and how many of a kind that can't come", l);
+  check(item("Launch plan").emoji === "🚀" && item("Team page").space === "Team" && item("Q3 deck").kind === "slides" && !l.others, "with each one's icon and its Space, and slides among them", l);
   check(item("Flat site").ready && item("Flat site").folder === path.join(sites, "flat") && item("With a server").folder === path.join(sites, "server") && !item("With a server").ready && !item("Odd").ready && !item("Elsewhere").folder, "a site says where its code is, and whether it's only files", l.items.filter((i: Json) => i.kind === "site"));
   check((await ben.post("/api/chatgpt", { machine })).status === 403 && (await ben.post("/api/chatgpt/import", { machine, page: id(1) })).status === 403 && (await req("POST", "/api/chatgpt", { body: { machine } })).status >= 400, "nobody but the machine's owner may ask");
 
@@ -171,19 +171,19 @@ try {
   check(/getElementById\('a'\)/.test(fig.raw) && doc.states?.["savings.html"]?.v?.years === 12, "a figure comes whole, though it was read in two parts, with what was set in it", [fig.status, doc.states]);
   const c = doc.comments?.[0];
   check(doc.comments.length === 1 && c.quote === "Tuesday" && c.msgs.map((m: Json) => `${m.name}: ${m.text}`).join(" | ") === "Maya: Sure? | ChatGPT: Yes" && c.msgs[0].at === "2026-12-09T10:00:00.000Z", "and what was said on it, by whom and when", doc.comments);
-  check(r.notes.some((n: string) => /Demo\.mp4.*still there/.test(n)) && r.notes.some((n: string) => /Deck inside.*slides/.test(n)) && r.notes.some((n: string) => /comments/.test(n)) && r.notes.length === 3, "it says what didn't come", r.notes);
+  check(r.notes.some((n: string) => /Demo\.mp4.*left in ChatGPT/.test(n)) && r.notes.some((n: string) => /Deck inside.*slides/.test(n)) && r.notes.some((n: string) => /comments/.test(n)) && r.notes.length === 3, "it says what didn't come", r.notes);
 
   const libs = await olga.post("/api/chatgpt/import", { machine, page: id(8) });
   const drawn = await olga.get(`/api/notes/${String(libs.href).split("/").pop()}/files/chart.html`);
   check(/window\.lib = \(\) => '<\\\/script>';<\/script>/.test(drawn.raw) && /<style>\.b\{color:red\}\.a\{background:url\("data:image\/png;base64,/.test(drawn.raw) && !drawn.raw.includes(WEB), "a figure's library and styles from the web are in the figure, whose frame loads nothing", drawn.raw.slice(-900));
-  check(libs.notes.length === 1 && /chart\.html loads esm\.sh as it runs/.test(libs.notes[0]), "and what its code would load as it runs is said", libs.notes);
+  check(libs.notes.length === 1 && /chart\.html loads esm\.sh from the web/.test(libs.notes[0]), "and what its code would load as it runs is said", libs.notes);
 
   const s = await olga.post("/api/chatgpt/import", { machine, page: `${link(9)}?ref=1` });
   check(s.status === 200 && s.docs === 1 && !s.notes.length, "one that's shared comes by its link", s);
   const none = await olga.post("/api/chatgpt/import", { machine, page: link(77) });
   const deck = await olga.post("/api/chatgpt/import", { machine, page: id(6) });
   const odd = await olga.post("/api/chatgpt/import", { machine, page: "https://example.com/page_1" });
-  check(none.status === 502 && /Page not found/.test(none.error) && deck.status === 502 && /slides.*can't be imported/.test(deck.error) && /isn't the link/.test(odd.error), "one that isn't there, a deck, or another link says why", [none.error, deck.error, odd.error]);
+  check(none.status === 502 && /Page not found/.test(none.error) && deck.status === 502 && /slide deck\. Download the deck as PowerPoint/.test(deck.error) && /isn't the link/.test(odd.error), "one that isn't there, a deck, or another link says why", [none.error, deck.error, odd.error]);
   const before = ((await state()).notes || []).length;
   const [x, y] = await Promise.all([olga.post("/api/chatgpt/import", { machine, page: id(7) }), olga.post("/api/chatgpt/import", { machine, page: id(7) })]);
   check(x.href && x.href === y.href && ((await state()).notes || []).length === before + 1, "two clicks on one bring it once");

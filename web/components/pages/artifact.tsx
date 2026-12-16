@@ -12,6 +12,7 @@ import { useApp } from "../../lib/store.ts";
 import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
 import { toast } from "../../lib/toast.ts";
 import { useChrome } from "../../lib/chrome.ts";
+import { isFull, setFull } from "../../lib/full.ts";
 import { Icon } from "../Icon.tsx";
 import { DiffView } from "../thread/diff-view.tsx";
 import { askPage } from "./grid.tsx";
@@ -28,6 +29,8 @@ const enc = encodeURIComponent;
 export const isArtifact = (p: { kind?: string } | null | undefined) => p?.kind === "artifact";
 // A dashboard with a layout of its own: its frame runs agentbook's dashboard code (./sources.tsx).
 export const isDashPage = (p: PageRec) => isArtifact(p) && !!p.files?.["dashboard.json"];
+// Slides: its frame runs agentbook's viewer (web/deck/), which prints and takes the whole screen.
+const isDeck = (p: PageRec) => isArtifact(p) && !!p.files?.["deck.json"] && !p.files["canvas.json"];
 export const artifactSize = (p: PageRec) => Object.values(p.files || {}).reduce((n, f) => n + f.size, 0);
 
 // Its link for a version (the one it's at, by default), asked for again when it gets a new one, so a frame open on
@@ -50,13 +53,13 @@ function useArtifactLink(p: PageRec, v: number | null): { url: string | null; er
 // with no network but its own files. It opens in agentbook's theme, at the #name the address has (?in=), and is
 // told of each change of theme; a #name it goes to goes in the address, so a link to the page opens it there.
 // When it saves some of its own files (claude.use("artifact"), app-use.ts) it stays as it is, on the version it loaded:
-// its page has what it saved.
+// its page has what it saved. So it does while it says there's something in it not saved yet (a deck being changed).
 export function ArtifactFrame({ p, v = null }: { p: PageRec; v?: number | null }) {
-  const own = useRef({ page: p.id, loaded: p.version, saving: false, saved: 0 });
-  if (own.current.page !== p.id) own.current = { page: p.id, loaded: p.version, saving: false, saved: 0 };
+  const own = useRef({ page: p.id, loaded: p.version, saving: false, held: false, saved: 0 });
+  if (own.current.page !== p.id) own.current = { page: p.id, loaded: p.version, saving: false, held: false, saved: 0 };
   const o = own.current;
   const [, again] = useState(0);
-  if (!v && !o.saving && p.version > Math.max(o.loaded, o.saved)) Object.assign(o, { loaded: p.version, saved: 0 });
+  if (!v && !o.saving && !o.held && p.version > Math.max(o.loaded, o.saved)) Object.assign(o, { loaded: p.version, saved: 0 });
   const { url, error } = useArtifactLink(p, v ?? (o.loaded === p.version ? null : o.loaded));
   const ref = useRef<HTMLIFrameElement>(null);
   const end = useChrome((s) => s.fullEnd);
@@ -70,6 +73,11 @@ export function ArtifactFrame({ p, v = null }: { p: PageRec; v?: number | null }
       if (stay) own.current.saved = stay;
       again((n) => n + 1);
     },
+    // Someone's typing in it: a new version waits until that's saved.
+    hold: (on) => {
+      own.current.held = on;
+      if (!on) again((n) => n + 1);
+    },
     hear: dash.hear,
   });
   useEffect(() => onThemeChange(() => ref.current?.contentWindow?.postMessage({ agentbook: 1, type: "theme", theme: effectiveTheme() }, "*")), []);
@@ -79,7 +87,7 @@ export function ArtifactFrame({ p, v = null }: { p: PageRec; v?: number | null }
   if (url && kept !== undefined && src.current?.url !== url) src.current = { url, name: kept, src: `${url}?theme=${effectiveTheme()}${isDashPage(p) ? filtersIn(p) : ""}${part ? `#${enc(part)}` : ""}` };
   if (error) return <p className="muted art-wait">{error}</p>;
   if (!url || !src.current) return <p className="muted art-wait">Opening it…</p>;
-  const frame = <iframe ref={ref} className="art-frame" name={src.current.name} src={src.current.src} sandbox="allow-scripts" title={p.title} referrerPolicy="no-referrer" />;
+  const frame = <iframe ref={ref} className="art-frame" name={src.current.name} src={src.current.src} sandbox={isDeck(p) ? "allow-scripts allow-modals" : "allow-scripts"} allow={isDeck(p) ? "fullscreen" : undefined} title={p.title} referrerPolicy="no-referrer" />;
   if (!isDashPage(p)) return frame;
   return (
     <div className={`ds${dash.d.open ? " is-open" : ""}`}>
@@ -121,11 +129,12 @@ function useArtifactData(p: PageRec, v: number | null): { data?: unknown } | und
 // What its frame says (server/page-frame.ts, withArtifactBridge): it's ready, a query, and, right after a click in
 // it, a question for its agents or a link to open; and what its page asks of claude.use (app-use.ts). What it's told:
 // its data, whenever that changes.
-function useBridge(ref: { current: HTMLIFrameElement | null }, p: PageRec, v: number | null, data: { data?: unknown } | undefined, own: { shown: () => number; saving: (on: boolean, stay?: number) => void; hear: (m: { type?: string } & Record<string, unknown>) => void }) {
+function useBridge(ref: { current: HTMLIFrameElement | null }, p: PageRec, v: number | null, data: { data?: unknown } | undefined, own: { shown: () => number; saving: (on: boolean, stay?: number) => void; hold: (on: boolean) => void; hear: (m: { type?: string } & Record<string, unknown>) => void }) {
   const hear = useRef(own.hear);
   hear.current = own.hear;
   const now = useRef({ p, v, data });
   now.current = { p, v, data };
+  const was = useRef(true); // full screen before it asked for it
   const tell = () => {
     const d = now.current.data;
     if (d) ref.current?.contentWindow?.postMessage({ agentbook: 1, type: "data", data: d.data ?? null }, "*");
@@ -144,7 +153,18 @@ function useBridge(ref: { current: HTMLIFrameElement | null }, p: PageRec, v: nu
       if (m.type === "query") return void query(f, p, v, m);
       if (m.type === "store") return v && v !== p.version ? undefined : keep(p.id, m);
       if (m.type === "use") return void answerUse(f, p, m, { old: v && v !== p.version ? v : 0, shown: own.shown(), saving: own.saving });
+      if (m.type === "hold") return own.hold(!!m.on);
+      // Presented where the browser gives a frame no full screen of its own: agentbook's, until it ends.
+      if (m.type === "full" && !m.on) {
+        if (!was.current) setFull(false);
+        was.current = true;
+        return;
+      }
       if (navigator.userActivation && !navigator.userActivation.isActive) return;
+      if (m.type === "full") {
+        was.current = isFull();
+        setFull(true);
+      }
       if (m.type === "open") {
         const url = webUrl(String(m.url || ""));
         if (url) window.open(url, "_blank", "noopener,noreferrer");
@@ -176,25 +196,25 @@ export function ArtifactActs({ p }: { p: PageRec }) {
   const open = async () => {
     const r = await getJSON<{ url: string }>(`/api/pages/${enc(p.id)}/artifact`);
     if (r?.url) window.open(r.url, "_blank", "noopener,noreferrer");
-    else toast("It didn't open.");
+    else toast(`Couldn't open ${p.title}.`);
   };
   const replace = () =>
-    pickArtifact(async ({ files }) => {
+    pickArtifact(async ({ files, notes }) => {
       setBusy(true);
       const res = await post<{ version: number; changed?: boolean }>(`/api/pages/${enc(p.id)}/files`, { files });
       setBusy(false);
-      if (res.ok) toast(res.data.changed ? `Saved as v${res.data.version}.` : "Those are the files it has: nothing changed.");
+      if (res.ok) toast([res.data.changed ? `Saved as v${res.data.version}.` : "No changes.", ...notes].join(" "));
     });
   return (
     <>
-      <button className="icon-btn pg-act" type="button" aria-label="Open it alone" title="Open it alone, in a tab of its own" onClick={open}>
+      <button className="icon-btn pg-act" type="button" aria-label="Open in a new tab" title="Open in a new tab" onClick={open}>
         <Icon name="external" />
       </button>
-      <a className="icon-btn pg-act" href={`/api/pages/${enc(p.id)}/download`} aria-label="Download it" title={Object.keys(p.files || {}).length > 1 ? "Download its files, as a .zip" : "Download it, as an .html file"}>
+      <a className="icon-btn pg-act" href={`/api/pages/${enc(p.id)}/download`} aria-label="Download" title="Download">
         <Icon name="download" />
       </a>
       {p.can_edit && !p.archived ? (
-        <button className="btn pg-upload" type="button" disabled={busy} title="Upload new files for it (all of them: an HTML file or a .zip), as a new version" onClick={replace}>
+        <button className="btn pg-upload" type="button" disabled={busy} onClick={replace}>
           <Icon name="share" />
           <span className="pg-edit-t">{busy ? "Uploading…" : "Upload"}</span>
         </button>
@@ -385,13 +405,27 @@ export function FileDiff({ p, v, path }: { p: PageRec; v: number; path: string }
 
 /* ---------- one uploaded by hand ---------- */
 
+// By its path, so esbuild leaves it out of app.js (as KaTeX is).
+const PPTX_JS = "/pptx/pptx.js";
 // What was picked or dropped, as an artifact's files, each as base64 for the server: an HTML file, a folder with its
-// index.html or a canvas's canvas.json, or a .zip of one (claude.ai's own, say), however deep it sits in it
-// (plugin/shared/canvas.ts's bringIn). Null, with a toast that says why, when it can't be one.
-export async function readArtifact(list: File[]): Promise<{ files: Record<string, string>; title: string; canvas: boolean } | null> {
-  const given: Record<string, Uint8Array> = {};
+// index.html, a canvas's canvas.json or a deck's deck.json, a .zip of one (claude.ai's own, say), however deep it sits in
+// it (plugin/shared/canvas.ts's bringIn), or a PowerPoint file, which becomes slides (plugin/shared/pptx.ts). Null, with
+// a toast that says why, when it can't be one.
+export async function readArtifact(list: File[]): Promise<{ files: Record<string, string>; title: string; notes: string[] } | null> {
+  let given: Record<string, Uint8Array> = {};
+  let notes: string[] = [];
   const zip = list.length === 1 && /\.zip$/i.test(list[0].name) ? list[0] : null;
-  if (zip) {
+  const ppt = list.length === 1 && /\.pptx$/i.test(list[0].name) ? list[0] : null;
+  if (ppt) {
+    const reader = await (import(PPTX_JS) as Promise<typeof import("../../lib/pptx.ts")>).catch(() => null);
+    if (!reader) return void toast("Couldn't read the PowerPoint file: agentbook can't be reached.");
+    const { PPTX_LIMITS, pptxDeck } = reader;
+    const r = await unzip(new Uint8Array(await ppt.arrayBuffer()), inflate, PPTX_LIMITS);
+    const deck = "error" in r ? r : pptxDeck(r.files, ppt.name.replace(/\.pptx$/i, ""));
+    if ("error" in deck) return void toast(deck.error);
+    given = deck.files;
+    notes = deck.notes;
+  } else if (zip) {
     const r = await unzip(new Uint8Array(await zip.arrayBuffer()), inflate, { max: ARTIFACT_BYTES, files: ARTIFACT_FILES });
     if ("error" in r) return void toast(r.error);
     Object.assign(given, r.files);
@@ -399,18 +433,18 @@ export async function readArtifact(list: File[]): Promise<{ files: Record<string
     // A folder's files are named from the folder itself; its hidden files and node_modules are left out.
     const rel = (f: File) => (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
     const files = list.filter((f) => !rel(f).split("/").some((x) => x.startsWith(".") || x === "node_modules"));
-    if (files.length > ARTIFACT_FILES) return void toast(`An app holds up to ${ARTIFACT_FILES} files; that's ${files.length}.`);
+    if (files.length > ARTIFACT_FILES) return void toast(`${files.length} files, over the limit of ${ARTIFACT_FILES}.`);
     const bytes = files.reduce((n, f) => n + f.size, 0);
-    if (bytes > ARTIFACT_BYTES) return void toast(`That's ${fileSize(bytes)}, over the ${fileSize(ARTIFACT_BYTES)} an app may hold.`);
+    if (bytes > ARTIFACT_BYTES) return void toast(`${fileSize(bytes)}, over the limit of ${fileSize(ARTIFACT_BYTES)}.`);
     for (const f of files) given[rel(f)] = new Uint8Array(await f.arrayBuffer());
   }
   const r = bringIn(given);
-  if ("error" in r) return void toast(`${r.error} Pick an HTML file, a .zip, or the folder it's in.`);
-  if (r.missing.length) return void toast(`The canvas names ${plural(r.missing.length, "file")} that ${r.missing.length === 1 ? "isn't" : "aren't"} there: ${r.missing.slice(0, 3).join(", ")}${r.missing.length > 3 ? "…" : ""}.`);
+  if ("error" in r) return void toast(r.error);
+  if (r.missing.length) return void toast(`${plural(r.missing.length, "file")} missing: ${r.missing.slice(0, 3).join(", ")}${r.missing.length > 3 ? "…" : ""}.`);
   const out: Record<string, string> = {};
   for (const [p, b] of Object.entries(r.files)) out[p] = await base64(b);
-  if (r.uploads.length) toast(`${plural(r.uploads.length, "picture or font", "pictures or fonts")} in it ${r.uploads.length === 1 ? "is" : "are"} kept on claude.ai, so ${r.uploads.length === 1 ? "it won't" : "they won't"} show.`);
-  return { files: out, title: r.title, canvas: r.kind === "canvas" };
+  if (r.uploads.length) notes.push(`${plural(r.uploads.length, "picture or font", "pictures or fonts")} left on claude.ai.`);
+  return { files: out, title: r.title, notes };
 }
 const inflate = async (b: Uint8Array) => new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
 const base64 = (b: Uint8Array) =>
@@ -420,24 +454,26 @@ const base64 = (b: Uint8Array) =>
     r.onerror = () => reject(r.error);
     r.readAsDataURL(new Blob([b as BlobPart]));
   });
-// Pick an HTML file or a .zip, or (`folder`) a folder, and read it (readArtifact).
-export function pickArtifact(cb: (got: { files: Record<string, string>; title: string; canvas: boolean }) => void, folder = false) {
+// Pick an HTML file, a .zip or a .pptx, or (`folder`) a folder, or (`accept`) only a file of that kind, and read it
+// (readArtifact).
+export function pickArtifact(cb: (got: { files: Record<string, string>; title: string; notes: string[] }) => void, folder = false, accept = ".html,.htm,.zip,.pptx,text/html,application/zip,application/vnd.openxmlformats-officedocument.presentationml.presentation") {
   const input = document.createElement("input");
   input.type = "file";
   if (folder) input.setAttribute("webkitdirectory", "");
-  else input.accept = ".html,.htm,.zip,text/html,application/zip";
+  else input.accept = accept;
   input.addEventListener("change", async () => {
-    const got = await readArtifact([...(input.files || [])]).catch(() => void toast("It didn't open."));
+    const got = await readArtifact([...(input.files || [])]).catch(() => void toast("Couldn't read that file."));
     if (got) cb(got);
   });
   input.click();
 }
 // Upload one as a new artifact of yours, and open it.
 export async function uploadArtifact(folder = false) {
-  pickArtifact(async ({ files, title }) => {
+  pickArtifact(async ({ files, title, notes }) => {
     const res = await post<{ id: string }>("/api/pages/artifact", { files, title });
     if (!res.ok) return;
-    toast(`Imported ${plural(Object.keys(files).length, "file")}. It's private until you share it.`);
+    const slides = files["deck.json"] ? Object.keys(files).filter((f) => /^slides\/[^/]+\.html$/.test(f)).length : 0;
+    toast([`Imported ${slides ? plural(slides, "slide") : plural(Object.keys(files).length, "file")}.`, ...notes].join(" "));
     location.hash = pageHref({ id: res.data.id });
   }, folder);
 }

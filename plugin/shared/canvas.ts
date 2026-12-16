@@ -10,6 +10,7 @@
 // This runs on the page as well (a .zip uploaded by hand), so it's plain bytes and text: no Node here.
 
 import { artifactPath } from "./artifacts.ts";
+import { DECK_JSON, deckSays, slideFile } from "./deck.ts";
 
 export const CANVAS_JSON = "canvas.json";
 type Files = Record<string, Uint8Array>;
@@ -95,12 +96,15 @@ export function extOf(b: Uint8Array): string {
   if (head.startsWith("wOFF")) return "woff";
   if (head.startsWith("%PDF")) return "pdf";
   if (head.slice(4, 8) === "ftyp") return "mp4";
+  if (head.startsWith("\x1a\x45\xdf\xa3")) return "webm";
+  if (head.startsWith("OTTO")) return "otf";
+  if (head.startsWith("\x00\x01\x00\x00") || head.startsWith("true")) return "ttf";
   return /^\s*<(\?xml|svg)/.test(head) ? "svg" : "";
 }
 
 export interface BroughtIn {
   files: Files;
-  kind: "canvas" | "app";
+  kind: "canvas" | "slides" | "app";
   title: string;
   // What it names that isn't in what was given: its screens, and uploads kept on claude.ai.
   missing: string[];
@@ -112,9 +116,12 @@ export interface BroughtIn {
 // - Claude's .zip of a Design canvas: canvas.json, its screens and _runtime/ beside them. As it is.
 // - A Design canvas's own files, as Claude's tools read them: project/… and artifact-type/dc-runtime.js, which each
 //   screen loads as ./support.js. Its project folder becomes the root, with the runtime by each screen.
+// - Claude's Slides (project/deck.json, deck.css, slides/), or a deck downloaded from here: deck.ts.
 // - Anything else with an index.html: as it is.
 export function bringIn(given: Files): BroughtIn | { error: string } {
   const paths = Object.keys(given);
+  const deckAt = paths.filter((p) => /(^|\/)deck\.json$/.test(p)).sort((a, b) => a.split("/").length - b.split("/").length)[0];
+  if (deckAt && paths.some((p) => p.startsWith(`${deckAt.slice(0, -DECK_JSON.length)}slides/`))) return deckIn(given, deckAt.slice(0, -DECK_JSON.length));
   // Where it starts: the folder of its canvas.json or index.html that's nearest the top.
   const roots = paths.filter((p) => /(^|\/)(canvas\.json|index\.html)$/i.test(p)).sort((a, b) => a.split("/").length - b.split("/").length || (/canvas\.json$/.test(a) ? -1 : 1));
   const canvasAt = paths.filter((p) => /(^|\/)canvas\.json$/.test(p)).sort((a, b) => a.split("/").length - b.split("/").length)[0];
@@ -122,7 +129,7 @@ export function bringIn(given: Files): BroughtIn | { error: string } {
   let root = canvasAt ?? roots[0];
   // One HTML file by itself is its index.html, whatever its name.
   const alone = !root && html.length === 1 ? html[0] : null;
-  if (!root && !alone) return { error: "It has no index.html or canvas.json: one of those is what opens." };
+  if (!root && !alone) return { error: "No index.html, canvas.json or deck.json there." };
   root = (alone || root).split("/").slice(0, -1).join("/");
   const under = root ? `${root}/` : "";
   const files: Files = {};
@@ -143,7 +150,7 @@ export function bringIn(given: Files): BroughtIn | { error: string } {
     try {
       canvas = JSON.parse(text);
     } catch {
-      return { error: "Its canvas.json isn't JSON." };
+      return { error: "canvas.json isn't JSON." };
     }
     const boards = boardsOf(canvas);
     if (!boards?.length) return { error: "This canvas has no screens yet." };
@@ -164,10 +171,20 @@ export function bringIn(given: Files): BroughtIn | { error: string } {
       if (linked !== page) files[b.file] = bytes.encode((page = linked));
     }
   }
-  // Uploads: each one given (its file is named by its id, wherever it was saved) goes in _blob/, and what names it is
-  // pointed there from where it sits.
+  const uploads = uploadsIn(files, given, under, (p) => "../".repeat(p.split("/").length - 1));
+  const index = files["index.html"] ? utf8.decode(files["index.html"]) : "";
+  const title = canvas ? String((canvas as { title?: unknown }).title || "").trim() : (/<title[^>]*>([^<]{1,200})<\/title>/i.exec(index)?.[1] || "").replace(/\s+/g, " ").trim();
+  return { files, kind: canvas ? "canvas" : "app", title, missing, uploads };
+}
+
+
+// Uploads: each one given (its file is named by its id, wherever it was saved) goes in _blob/, and what names it is
+// pointed there (`from`: what goes before that path, from each file). -> those named and not given.
+function uploadsIn(files: Files, given: Files, under: string, from: (path: string) => string): string[] {
+  const utf8 = new TextDecoder();
+  const bytes = new TextEncoder();
   const saved = new Map<string, string>();
-  for (const p of paths) {
+  for (const p of Object.keys(given)) {
     const m = /(?:^|\/)([A-Za-z0-9]{16,64})(?:\.[a-z0-9]{2,5})?$/.exec(p);
     if (m) saved.set(m[1], p);
   }
@@ -176,7 +193,6 @@ export function bringIn(given: Files): BroughtIn | { error: string } {
     if (!isText(p)) continue;
     const text = utf8.decode(b);
     if (!text.includes("_blob/")) continue;
-    const up = "../".repeat(p.split("/").length - 1);
     const now = text.replace(BLOB, (was, id) => {
       const at = saved.get(id);
       if (!at) return uploads.add(id), was;
@@ -184,11 +200,37 @@ export function bringIn(given: Files): BroughtIn | { error: string } {
       const to = `_blob/${id}${ext ? `.${ext}` : ""}`;
       files[to] = given[at];
       if (at !== `${under}${to}`) delete files[at.slice(under.length)];
-      return `${up}${to}`;
+      return `${from(p)}${to}`;
     });
     if (now !== text) files[p] = bytes.encode(now);
   }
-  const index = files["index.html"] ? utf8.decode(files["index.html"]) : "";
-  const title = canvas ? String((canvas as { title?: unknown }).title || "").trim() : (/<title[^>]*>([^<]{1,200})<\/title>/i.exec(index)?.[1] || "").replace(/\s+/g, " ").trim();
-  return { files, kind: canvas ? "canvas" : "app", title, missing, uploads: [...uploads] };
+  return [...uploads];
+}
+
+// A deck's files, from the folder its deck.json is in (`under`, "project/" in claude.ai's). Its slides name a file from
+// the deck's root; what they name under project/ is named without. A slide its order names that isn't there is said,
+// and left out of the order.
+function deckIn(given: Files, under: string): BroughtIn | { error: string } {
+  const utf8 = new TextDecoder();
+  const bytes = new TextEncoder();
+  const files: Files = {};
+  for (const p of Object.keys(given)) {
+    const to = p.startsWith(under) ? artifactPath(p.slice(under.length)) : null;
+    if (to && to !== "index.html" && !/^(SKILL\.md|artifact-type\/)/.test(to)) files[to] = given[p];
+  }
+  for (const [p, b] of Object.entries(files)) {
+    if (!isText(p)) continue;
+    const text = utf8.decode(b);
+    const now = text.replace(/(["'(=\s])\/?project\/(?=(ds|slides|_blob)\/|deck\.css)/g, "$1");
+    if (now !== text) files[p] = bytes.encode(now);
+  }
+  const uploads = uploadsIn(files, given, under, () => "");
+  const text = utf8.decode(files[DECK_JSON]);
+  const says = deckSays(text, Object.keys(files));
+  if ("error" in says) return says;
+  if (!says.slides.length) return { error: "This deck has no slides yet." };
+  const deck = JSON.parse(text) as { order?: unknown };
+  const missing = (Array.isArray(deck.order) ? deck.order.map(String) : []).filter((id) => !says.slides.includes(id)).map(slideFile);
+  if (missing.length) files[DECK_JSON] = bytes.encode(`${JSON.stringify({ ...deck, order: says.slides }, null, 2)}\n`);
+  return { files, kind: "slides", title: says.title, missing, uploads };
 }

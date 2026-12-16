@@ -1,6 +1,6 @@
 # Imports from ChatGPT
 
-Status: pages and sites are built (December 15, 2026); dashboards, slides, sheets and whiteboards aren't. What follows "As built" is the research it was built from. It follows design/unified-artifacts.md, which brought in claude.ai's.
+Status: pages and sites are built (December 15, 2026), and slides through their PowerPoint file; dashboards, sheets and whiteboards aren't. What follows "As built" is the research it was built from. It follows design/unified-artifacts.md, which brought in claude.ai's.
 
 ## As built
 
@@ -10,6 +10,7 @@ Status: pages and sites are built (December 15, 2026); dashboards, slides, sheet
 | A page as a doc | plugin/cli/chatgpt-page.ts | test/chatgpt-page.ts |
 | Making what's picked theirs | server/api/chatgpt.ts, `docsMade` in server/api/notes.ts, `appMade` in server/api/artifacts.ts | test/chatgpt.ts |
 | The list to pick from | web/components/artifacts/FromChatGPT.tsx | test/chatgpt-ui.ts |
+| Slides, by their PowerPoint file | plugin/shared/pptx.ts; their rows in the list | test/slides.ts, test/chatgpt-ui.ts |
 | A build's addresses made relative | plugin/shared/artifact-roots.ts, on every app's write | test/chatgpt.ts |
 | How an agent brings a site with a server | topic site of ab_artifact_guide | Followed by hand on one real site |
 
@@ -23,6 +24,7 @@ How the two open decisions went, and where it differs from the plan:
 - **The pages inside a page** come as docs inside it, up to 60, with the links between them pointing here.
 - **A prompt** is a question with an Ask button, and **what a page tells its agent** is the doc's instructions. Both had no place here when this was planned.
 - **A figure's libraries** from a CDN are put in the figure's own file, since a doc's figure loads nothing. Code it imports as it runs isn't, and the row says so.
+- **Slides come as a PowerPoint file, picked by hand.** The list names each deck, but both tools that read one (`inspect_artifact`, `execute_artifact_code`) answered "The artifact service could not prepare this" for a deck made to try it, from the app server and from a Codex thread alike. ChatGPT exports a deck as .pptx on the web, which holds its text, pictures, charts and notes, and the same reader takes a deck made in PowerPoint, Keynote or Google Slides. A reader of the deck itself waits until one can be opened to check it against.
 - **Not brought**: a picture's crop (it comes whole), reactions on comments, which headings were folded, and wide or full-width blocks.
 
 ChatGPT keeps what it makes in two places: **Space** (pages, slides, and soon sheets) and **Sites** (websites). Both can be read through Codex's app server, with no agent and no model. agentbook already has a connection to that server on any machine with Codex, so an import can be a pick from a list, done in seconds. claude.ai has no such way in.
@@ -37,7 +39,7 @@ ChatGPT keeps what it makes in two places: **Space** (pages, slides, and soon sh
 | **Site**, front end only | App | Yes, once built | One real Site built, opened and played here |
 | **Site** with a server or a database | App | Only in part | From the tools' definitions |
 | **Dashboard** (a kind of page) | Dashboard | Not yet | Codex's guide names `read_dashboard`; this account's connector has no such tool |
-| **Slides** | none | Later | `inspect_artifact` reads them; they also export to .pptx and PDF |
+| **Slides** | Slides | Yes, as a .pptx | `inspect_artifact` is for them and failed on the one tried; they export to .pptx and PDF |
 | Sheets, whiteboards | none | Later | OpenAI says sheets are "coming soon" |
 | Canvas, the old one | Doc or App | By file | Reported gone from the current models since May 2026; OpenAI's help page for it is now a 404 |
 
@@ -107,7 +109,7 @@ What doesn't come, and Import should say before it starts:
 3. **Sites**, by an agent: source, build, the two fixes, and a check that says what won't work without its server.
 4. **Dashboards**, once the connector in this account can read one.
 
-Later, with Claude's: slides, sheets, whiteboards.
+Later, with Claude's: sheets, whiteboards. Slides are built.
 
 ## To decide
 

@@ -23,6 +23,7 @@ import { gptLink } from "../../plugin/shared/chatgpt.ts";
 import { CANVAS_JSON, canvasProblem, canvasTitle } from "../../plugin/shared/canvas.ts";
 import { DASH_JSON, dashPageProblem } from "../../plugin/shared/dash-page.ts";
 import { canvasViewer, isViewer } from "../../plugin/shared/canvas-viewer.ts";
+import { DECK_JSON, deckProblem, deckSays, deckShell, slideFile, slideWords } from "../../plugin/shared/deck.ts";
 import { appProblem } from "../../plugin/shared/app-rows.ts";
 import { pageId } from "../../plugin/shared/pages.ts";
 import type { ArtifactFiles, Page } from "../../plugin/shared/types.ts";
@@ -36,6 +37,7 @@ import { viewerName } from "../core/refs.ts";
 import { takeInWeb } from "../artifact-web.ts";
 import { withArtifactBridge } from "../page-frame.ts";
 import { dashAsset, dashDocument } from "../dash-frame.ts";
+import { deckAlone, deckAsset, deckDocument } from "../deck-frame.ts";
 import { theirFiles } from "../their-files.ts";
 import type { WebPieces } from "../artifact-web.ts";
 import type { Viewer } from "../core/http.ts";
@@ -71,11 +73,14 @@ async function withWeb(given: ArtifactFiles, before: ArtifactFiles | null, owner
   if (artifactBytes(r.files) > ARTIFACT_BYTES) return { error: `That leaves it ${mb(artifactBytes(r.files))}, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.` };
   return r;
 }
+// What its files make it, where nobody said: its emoji, what its first version says, and its name.
+const madeOf = (files: ArtifactFiles) => (files[CANVAS_JSON] ? { emoji: "🎨", said: "Made the canvas", name: "Untitled canvas" } : files[DECK_JSON] ? { emoji: "📽️", said: "Made the slides", name: "Untitled slides" } : files[DASH_JSON] ? { emoji: "📊", said: "Made the dashboard", name: "Untitled dashboard" } : { emoji: "🧩", said: "Made the app", name: "Untitled app" });
 // A canvas's files (plugin/shared/canvas.ts) with its viewer as their index.html: put there when a write has a
-// canvas.json and no index.html, and the newest one in place of an older one of ours. One of its own stays. `given`:
-// the files as a write names them ({ [path]: { sha } }); `put` keeps the viewer's bytes. Or what's wrong with its
-// canvas.json, with its agentbook.json (what an app is allowed: plugin/shared/app-rows.ts), or with its dashboard.json
-// (where a dashboard's numbers come from: plugin/shared/dash-page.ts).
+// canvas.json and no index.html, and the newest one in place of an older one of ours. One of its own stays. A deck's
+// (plugin/shared/deck.ts) is always ours. `given`: the files as a write names them ({ [path]: { sha } }); `put` keeps
+// the viewer's bytes. Or what's wrong with its canvas.json or its slides, with its agentbook.json (what an app is
+// allowed: plugin/shared/app-rows.ts), or with its dashboard.json (where a dashboard's numbers come from:
+// plugin/shared/dash-page.ts).
 function withViewer(given: unknown, put: (buf: Buffer) => string): { error: string } | null {
   const files = given as Record<string, { sha?: unknown }> | null;
   const said = files && typeof files === "object" && !Array.isArray(files) ? appProblem(files, textOf) : null;
@@ -84,16 +89,25 @@ function withViewer(given: unknown, put: (buf: Buffer) => string): { error: stri
   const off = dash != null ? dashPageProblem(dash, Object.keys(files)) : null;
   if (off) return { error: off };
   const at = files && typeof files === "object" && !Array.isArray(files) ? files[CANVAS_JSON] : null;
+  const index = files && files[ARTIFACT_INDEX] ? textOf(String(files[ARTIFACT_INDEX].sha || "")) : "";
+  const view = (html: string) => {
+    const buf = Buffer.from(html, "utf8");
+    files![ARTIFACT_INDEX] = { ...files![ARTIFACT_INDEX], sha: put(buf), size: buf.length, type: fileType(ARTIFACT_INDEX) } as { sha: string };
+    return null;
+  };
+  const deck = !at && files && typeof files === "object" && !Array.isArray(files) && files[DECK_JSON] ? textOf(String(files[DECK_JSON].sha || "")) : null;
+  if (deck != null) {
+    const paths = Object.keys(files!);
+    const wrong = deckProblem(deck, paths, (path) => textOf(String(files![path].sha || "")));
+    const says = deckSays(deck, paths);
+    return wrong || "error" in says ? { error: wrong || (says as { error: string }).error } : view(deckShell(says, index || ""));
+  }
   if (!at) return null;
   const text = textOf(String(at.sha || ""));
   if (text == null) return null; // its bytes aren't here: filesFrom says so
   const wrong = canvasProblem(text, Object.keys(files));
   if (wrong) return { error: wrong };
-  const index = files[ARTIFACT_INDEX] ? textOf(String(files[ARTIFACT_INDEX].sha || "")) : "";
-  if (index && !isViewer(index)) return null;
-  const buf = Buffer.from(canvasViewer(canvasTitle(text)), "utf8");
-  files[ARTIFACT_INDEX] = { ...files[ARTIFACT_INDEX], sha: put(buf), size: buf.length, type: fileType(ARTIFACT_INDEX) } as { sha: string };
-  return null;
+  return index && !isViewer(index) ? null : view(canvasViewer(canvasTitle(text)));
 }
 // What a write says of its web pieces: how many it took in, and each it couldn't, with why.
 const webSaid = (w: WebPieces | null) => (w && (w.taken.length || w.missed.length) ? { web: { taken: w.taken.length, missed: w.missed } } : {});
@@ -105,7 +119,7 @@ const claudeLink = (v: unknown): string | null => {
 
 // Where one says it was copied from: claude.ai, or ChatGPT.
 const cameFrom = (v: unknown): string | null => claudeLink(v) || gptLink(v);
-const broughtIn = (from: string) => `Imported it from ${claudeLink(from) ? "Claude" : "ChatGPT"}`;
+const broughtIn = (from: string) => `Imported from ${claudeLink(from) ? "Claude" : "ChatGPT"}`;
 // An app its person brought in by hand, from files that are theirs: its page, made.
 export async function appMade(u: User, named: Record<string, { sha: string }>, { title, about = "", from = null, emoji = "" }: { title: string; about?: string; from?: string | null; emoji?: string }): Promise<{ id: string; web: WebPieces } | { error: string }> {
   const wrong = withViewer(named, (buf) => blobs.put(buf, u.id));
@@ -117,7 +131,7 @@ export async function appMade(u: User, named: Record<string, { sha: string }>, {
   for (const f of Object.values(w.files)) blobs.claim(f.sha, u.id);
   const link = cameFrom(from);
   const pid = pageId(title, (x) => !!state.pages[x]);
-  commit({ t: "page.create", pid, kind: "artifact", files: w.files, title, emoji: emoji || (w.files[CANVAS_JSON] ? "🎨" : w.files[DASH_JSON] ? "📊" : "🧩"), about: str(about, 600), by: { user: u.username }, owner: u.id, contributors: [], widgets: [], summary: link ? broughtIn(link) : "Uploaded it", hand: true, ...(link ? { from: link } : {}) });
+  commit({ t: "page.create", pid, kind: "artifact", files: w.files, title, emoji: emoji || madeOf(w.files).emoji, about: str(about, 600), by: { user: u.username }, owner: u.id, contributors: [], widgets: [], summary: link ? broughtIn(link) : "Uploaded", hand: true, ...(link ? { from: link } : {}) });
   return { id: pid, web: w };
 }
 
@@ -190,7 +204,7 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
     if (id && state.pages[id]) return { error: `Nothing was saved: "${id}" was made while its web pieces were fetched. Write it again.`, status: 409 };
     const pid = pageId(id || title, (x) => !!state.pages[x]);
     const from = cameFrom(b.from);
-    commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: meta.emoji || (files[CANVAS_JSON] ? "🎨" : files[DASH_JSON] ? "📊" : "🧩"), about: meta.about || "", by, owner: o.id, contributors: [], widgets: [], summary: meta.summary || (from ? broughtIn(from) : files[CANVAS_JSON] ? "Made the canvas" : files[DASH_JSON] ? "Made the dashboard" : "Made the app"), ...(from ? { from } : {}) });
+    commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: meta.emoji || madeOf(files).emoji, about: meta.about || "", by, owner: o.id, contributors: [], widgets: [], summary: meta.summary || (from ? broughtIn(from) : madeOf(files).said), ...(from ? { from } : {}) });
     return answer(pid, { created: true });
   }
   const was = p.version;
@@ -262,9 +276,10 @@ export function theirArtifactLink(viewer: Viewer, a: { title: string; files: { p
 // They load and fetch only its own files and data: and blob: URLs, and nothing from elsewhere; no forms or popups. It
 // may frame its own HTML files (a canvas does its screens), each served with these same rules, sandbox and all. So it
 // can't send anything anywhere, or tell anyone who's looking.
-export function artifactCsp(base: string): string {
+// `deck`: the page is a deck's viewer, which prints (allow-modals): its code is ours, and its slides run none.
+export function artifactCsp(base: string, deck = false): string {
   return [
-    "sandbox allow-scripts",
+    `sandbox allow-scripts${deck ? " allow-modals" : ""}`,
     "default-src 'none'",
     `script-src 'unsafe-inline' 'unsafe-eval' blob: ${base}`,
     `style-src 'unsafe-inline' ${base}`,
@@ -281,8 +296,8 @@ export function artifactCsp(base: string): string {
 const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 // Opened alone in a tab, an artifact is put in a frame of this page of its own: framed, its code can't take the tab
 // to another site (the frame may show only its own files, as agentbook's page lets it show only them).
-function wrapper(title: string, src: string, base: string): { html: string; csp: string } {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><style>html,body{margin:0;height:100%;background:#fff}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe src="${escapeHtml(src)}" sandbox="allow-scripts" title="${escapeHtml(title)}"></iframe></body></html>`;
+function wrapper(title: string, src: string, base: string, deck = false): { html: string; csp: string } {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><style>html,body{margin:0;height:100%;background:#fff}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe src="${escapeHtml(src)}" sandbox="allow-scripts${deck ? " allow-modals" : ""}"${deck ? ' allow="fullscreen"' : ""} title="${escapeHtml(title)}"></iframe></body></html>`;
   return { html, csp: ["default-src 'none'", "style-src 'unsafe-inline'", `frame-src ${base}`, "form-action 'none'", "base-uri 'none'"].join("; ") };
 }
 
@@ -319,8 +334,8 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
     res.writeHead(200, { "content-type": a.type, "content-length": a.bytes.length, "cache-control": "private, max-age=600", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*", "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'" });
     return res.end(a.bytes);
   }
-  // What a dashboard draws with, beside its files (../dash-frame.ts).
-  const runs = files[DASH_JSON] ? await dashAsset(String(params.rest)) : null;
+  // What a dashboard draws with, beside its files (../dash-frame.ts), and a deck's viewer (../deck-frame.ts).
+  const runs = files[DECK_JSON] ? await deckAsset(String(params.rest)) : files[DASH_JSON] ? await dashAsset(String(params.rest)) : null;
   if (runs) {
     res.writeHead(200, { "content-type": runs.type, "content-length": runs.body.length, "cache-control": "private, max-age=600", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" });
     return res.end(runs.body);
@@ -335,9 +350,10 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
   // The frame has no origin (sandboxed), so its own loads and fetches are cross-origin ones: its files are anyone's
   // who has the link (the token is all that guards them), as a fetch from it sees them.
   const common = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" };
+  const deck = path === ARTIFACT_INDEX && !!files[DECK_JSON] && !files[CANVAS_JSON];
   if (/^text\/html/.test(f.type) && req.headers["sec-fetch-dest"] === "document") {
     const theme = query.get("theme");
-    const w = wrapper(title, `${artifactBase(params.token)}${path}?alone=1${theme === "light" || theme === "dark" ? `&theme=${theme}` : ""}`, base);
+    const w = wrapper(title, `${artifactBase(params.token)}${path}?alone=1${theme === "light" || theme === "dark" ? `&theme=${theme}` : ""}`, base, deck);
     res.writeHead(200, { ...common, "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": w.csp });
     return res.end(w.html);
   }
@@ -347,11 +363,12 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
   // An HTML file of its talks to its page (agentbook.data, query, ask, open), as an html widget does.
   const page = () => {
     const html = kept.toString("utf8");
+    if (deck) return deckDocument(html, files, (x) => read(files[x].sha));
     const json = path === ARTIFACT_INDEX && files[DASH_JSON] ? read(files[DASH_JSON].sha) : null;
     return json ? dashDocument(html, json.toString("utf8"), title) : html;
   };
   const buf = /^text\/html/.test(f.type) ? Buffer.from(withArtifactBridge(page(), !!l.look), "utf8") : kept;
-  res.writeHead(200, { ...common, "content-type": f.type, "content-length": buf.length, "cache-control": "private, max-age=600", "content-security-policy": artifactCsp(base) });
+  res.writeHead(200, { ...common, "content-type": f.type, "content-length": buf.length, "cache-control": "private, max-age=600", "content-security-policy": artifactCsp(base, deck) });
   res.end(buf);
 });
 
@@ -368,11 +385,24 @@ export function artifactCheckForAgent(o: User, b: { page?: unknown; version?: un
   const v = Number(b.version) || p.version;
   if (!filesAt(p, v)) return { error: `Version ${v} of it isn't kept.`, status: 404 };
   const at = `${artifactBase(linkFor(p.id, v, { user: o }, true))}${ARTIFACT_INDEX}`;
-  return { title: p.title, version: v, path: at, url: `${PREVIEW_HOST ? PREVIEW_URL : PUBLIC_URL}${at}`, preview: !!PREVIEW_HOST };
+  const files = filesAt(p, v)!;
+  return { title: p.title, version: v, deck: !!files[DECK_JSON] && !files[CANVAS_JSON], path: at, url: `${PREVIEW_HOST ? PREVIEW_URL : PUBLIC_URL}${at}`, preview: !!PREVIEW_HOST };
 }
 
 // What search finds an artifact by, besides its title and about: its <title>, and the words its index.html gives
-// search (<meta name="agentbook:search" content="…">, or a description). By its index.html's sha, read once.
+// search (<meta name="agentbook:search" content="…">, or a description). By its index.html's sha, read once. A deck's
+// are its slides', by its files.
+const DECK_WORDS = 20_000;
+const deckWords = new WeakMap<ArtifactFiles, string>();
+function deckSearchText(files: ArtifactFiles): string {
+  let w = deckWords.get(files);
+  if (w == null) {
+    const says = deckSays(textOf(files[DECK_JSON].sha) || "", Object.keys(files));
+    w = "error" in says ? "" : says.slides.map((id) => slideWords(textOf(files[slideFile(id)].sha) || "")).join("\n").slice(0, DECK_WORDS);
+    deckWords.set(files, w);
+  }
+  return w;
+}
 const searchWords = new Map<string, string>();
 const unescape = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|apos);/g, (_, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'" })[e as "amp"]);
 export function artifactSearchText(html: string): string {
@@ -383,6 +413,7 @@ export function artifactSearchText(html: string): string {
 searchArtifactsBy((p) => {
   const f = p.files?.[ARTIFACT_INDEX];
   if (!f) return "";
+  if (p.files![DECK_JSON]) return deckSearchText(p.files!);
   let w = searchWords.get(f.sha);
   if (w == null) {
     w = artifactSearchText(textOf(f.sha)?.slice(0, 64 * 1024) || "");
@@ -445,8 +476,9 @@ route("GET", "/api/pages/:id/diff", (req, res, { params, query }) => {
 });
 
 // Its files to keep: one .html when it's only that, else a .zip of them all (stored, not compressed: most of what's
-// in one is small, and pictures are compressed already). As an attachment, never shown here.
-route("GET", "/api/pages/:id/download", (req, res, { params, query }) => {
+// in one is small, and pictures are compressed already). A deck is one .html too, which presents from a disk
+// (../deck-frame.ts), or its files with ?files=1. As an attachment, never shown here.
+route("GET", "/api/pages/:id/download", async (req, res, { params, query }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
   if (!isArtifact(p)) return fail(res, 404, "It isn't an artifact.");
@@ -460,8 +492,10 @@ route("GET", "/api/pages/:id/download", (req, res, { params, query }) => {
     if (!buf) return fail(res, 404, `agentbook doesn't have ${path}'s bytes here.`);
     entries.push([path, buf]);
   }
-  const one = entries.length === 1;
-  const body = one ? entries[0][1] : zipOf(entries);
+  const deck = files[DECK_JSON] && !files[CANVAS_JSON] && !query.get("files");
+  const one = deck || entries.length === 1;
+  const has = new Map(entries);
+  const body = deck ? Buffer.from(await deckAlone(has.get(ARTIFACT_INDEX)!.toString("utf8"), files, (x) => has.get(x) || null), "utf8") : one ? entries[0][1] : zipOf(entries);
   res.writeHead(200, {
     "content-type": "application/octet-stream",
     "content-disposition": `attachment; filename="${name}.${one ? "html" : "zip"}"`,
@@ -550,9 +584,9 @@ route("POST", "/api/pages/artifact", async (req, res) => {
   const b = (req as { body?: { title?: unknown; emoji?: unknown; about?: unknown; from?: unknown } }).body || {};
   const index = textOf(files[ARTIFACT_INDEX].sha) || "";
   const from = cameFrom(b.from);
-  const title = str(b.title, 120).trim() || (files[CANVAS_JSON] ? canvasTitle(textOf(files[CANVAS_JSON].sha) || "") : "") || (index.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] || "").trim() || (files[CANVAS_JSON] ? "Untitled canvas" : "Untitled app");
+  const title = str(b.title, 120).trim() || canvasTitle(textOf((files[CANVAS_JSON] || files[DECK_JSON])?.sha) || "") || (files[DECK_JSON] ? "" : (index.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] || "").trim()) || madeOf(files).name;
   const pid = pageId(title, (x) => !!state.pages[x]);
-  commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: b.emoji ? str(b.emoji, 16).trim() : files[CANVAS_JSON] ? "🎨" : files[DASH_JSON] ? "📊" : "🧩", about: str(b.about, 600), by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], summary: from ? broughtIn(from) : "Uploaded it", hand: true, ...(from ? { from } : {}) });
+  commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: b.emoji ? str(b.emoji, 16).trim() : madeOf(files).emoji, about: str(b.about, 600), by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], summary: from ? broughtIn(from) : "Uploaded", hand: true, ...(from ? { from } : {}) });
   ok(res, { id: pid, version: state.pages[pid].version, ...webSaid(w) });
 });
 route("POST", "/api/pages/:id/files", async (req, res, { params }) => {

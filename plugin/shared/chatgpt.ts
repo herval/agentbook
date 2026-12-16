@@ -5,7 +5,8 @@
 
 export interface GptItem {
   id: string;
-  kind: "page" | "site";
+  // Slides are listed, and come in as the PowerPoint file ChatGPT exports (pptx.ts): no tool that Codex has opens one.
+  kind: "page" | "site" | "slides";
   title: string;
   emoji?: string;
   url: string | null;
@@ -21,7 +22,7 @@ export interface GptList {
   // Codex isn't signed in with ChatGPT there, or what went wrong; and then no items.
   why?: string;
   items: GptItem[];
-  // Kinds there are but nothing here takes yet: { Slides: 2 }.
+  // Kinds there are but nothing here takes yet: { Sheets: 2 }.
   others?: Record<string, number>;
 }
 // A page brought over, as a doc: the first is the one picked, the rest are the pages inside it. A link from one to
@@ -55,7 +56,7 @@ export const GPT_LINK = "#/chatgpt/";
 // The most pages one import brings: the one picked and those inside it.
 export const GPT_PAGES_MAX = 60;
 
-// The page a link names (https://chatgpt.com/space/page_…), or null.
+// The page (or the slides) a link names (https://chatgpt.com/space/page_…), or null.
 export const gptPageOf = (s: unknown): string | null => /^(?:https:\/\/chatgpt\.com)?\/space\/(page_[0-9a-f]{16,64})\/?(?:[?#].*)?$/i.exec(String(s || "").trim())?.[1] || null;
 // Where something was copied from, when it's ChatGPT's: a page's link, or a site's (https://<name>.chatgpt.site).
 export function gptLink(v: unknown): string | null {

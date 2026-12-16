@@ -65,7 +65,7 @@ check(refsOf(blocks as GptBlock[]).join() === [...refs.keys()].join(), "the file
 const f = page(blocks, { refs });
 is(f.text.trimEnd(), `![Savings](files/savings.html){width=400 align=center}\n\n![Old](files/old.html)\n\n![The harbour](files/the-harbour.png){width=320 align=right}\n\nWords and [the list](files/the-list.csv) after\n\n![small](files/small.png)\n\n[list.csv](files/the-list.csv)\n\n[Demo.mp4](${URL_}) (a video on ChatGPT)\n\n[Q3.pdf](${URL_}) (a file on ChatGPT)`, "figures, pictures and files are the doc's own, and what ChatGPT doesn't hand over is a link back");
 check(Object.keys(f.files).length === 5 && f.states["savings.html"] && !f.states["old.html"], "what was set in a figure comes with it, but not what was set in another file", [Object.keys(f.files), f.states]);
-check(f.notes.length === 2 && /cropped/.test(f.notes[0]) && /Demo\.mp4.*Q3\.pdf.*still there/.test(f.notes[1]), "and it says what didn't come", f.notes);
+check(f.notes.length === 2 && /cropped/.test(f.notes[0]) && /Demo\.mp4.*Q3\.pdf.*left in ChatGPT/.test(f.notes[1]), "and it says what didn't come", f.notes);
 check(joinBlocks(parseBlocks(f.text)) === f.text, "it's a doc as ours are: read and written again, it's the same");
 
 /* ---------- pages inside it ---------- */

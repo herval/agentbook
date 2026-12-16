@@ -203,7 +203,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
           {fold ? null : (
             <>
               <p className="pg-by">
-                {/^[aeiou]/.test(type) ? "An" : "A"} {type} by <ByAvatar p={p} by={p.by} />
+                {type === "slides" ? "Slides" : `${/^[aeiou]/.test(type) ? "An" : "A"} ${type}`} by <ByAvatar p={p} by={p.by} />
                 <b>{byName(p, p.by)}</b>
                 {p.mine === false ? (
                   <span>

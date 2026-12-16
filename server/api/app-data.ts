@@ -19,7 +19,8 @@ import { APP_JSON, ROWS_BYTES, ROWS_MAX, RowsError, appSays, idOf, isRowPath, le
 import type { AppSays, RowsWho } from "../../plugin/shared/app-rows.ts";
 import { DASH_JSON, dashSays, datasetAsk, rowsFrom } from "../../plugin/shared/dash-page.ts";
 import type { DashSays } from "../../plugin/shared/dash-page.ts";
-import type { Page } from "../../plugin/shared/types.ts";
+import { DECK_JSON, slideId } from "../../plugin/shared/deck.ts";
+import type { ArtifactFiles, Page } from "../../plugin/shared/types.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import { pictureBytes } from "../avatars.ts";
@@ -295,11 +296,21 @@ async function publish(p: Page, u: User, a: Data): Promise<unknown> {
   if (Object.keys(files).length > ARTIFACT_FILES) throw refuse("invalid_content", `An app holds up to ${ARTIFACT_FILES} files.`, { limit: { kind: "files", max: ARTIFACT_FILES } });
   if (artifactBytes(files) > ARTIFACT_BYTES) throw refuse("too_large", `That leaves it ${mb(artifactBytes(files))}, over the ${mb(ARTIFACT_BYTES)} an app may hold.`);
   const at = p.version;
-  const r = await saveFiles(p, files, u, { summary: "Saved from its own page" });
+  const r = await saveFiles(p, files, u, { summary: p.files?.[DECK_JSON] ? slidesSaid(named.map(([path]) => artifactPath(path)!), files, p.files) : "Saved from its own page" });
   if ("error" in r) throw refuse(r.status === 409 ? "conflict" : "invalid_content", r.error, r.status === 409 ? { live: String(state.pages[p.id]?.version) } : {});
   saves.set(p.id, [...lately, now]);
+  // As they were kept: a save may change what one names (its web pieces, taken in).
+  for (const path of Object.keys(shas)) shas[path] = state.pages[p.id]?.files?.[path]?.sha || shas[path];
   // Whether this view has what's now saved: not when others saved between.
   return { version: String(r.version), ...(careful ? { shas } : {}), alone: Number(a.base) === at };
+}
+
+// What a deck's viewer saved, in its versions: the slides someone changed there by hand.
+function slidesSaid(paths: string[], now: ArtifactFiles, was: ArtifactFiles): string {
+  const ids = paths.filter((x) => slideId(x));
+  const some = (n: number, how: string) => (n ? [`${how} ${n === 1 ? "a slide" : `${n} slides`}`] : []);
+  const said = [...some(ids.filter((x) => !was[x]).length, "added"), ...some(ids.filter((x) => was[x] && now[x]).length, "changed"), ...some(ids.filter((x) => !now[x]).length, "removed")].join(", ") || "moved slides";
+  return `${said[0].toUpperCase()}${said.slice(1)} by hand`;
 }
 
 async function assetsCall(p: Page, u: User, op: string, a: Data): Promise<unknown> {

@@ -1,5 +1,5 @@
-// Artifacts (#/artifacts): everything kept here, in one list: docs, pages, dashboards, apps and canvases
-// (lib/artifacts.ts). Its type pills narrow it to one type, Show to yours, what waits on you, archived and the rest,
+// Artifacts (#/artifacts): everything kept here, in one list: docs, pages, dashboards, apps, canvases and
+// slides (lib/artifacts.ts). Its type pills narrow it to one type, Show to yours, what waits on you, archived and the rest,
 // and its box to what you type; the type and Show are in the address (?type=doc&show=archived), so a link or Back keeps
 // them. New makes one of a type: a doc by its title, the others by asking an agent. Import takes a file of yours.
 // #/pages, #/dashboards and #/notes, its lists from before, open it at their type.
@@ -25,63 +25,9 @@ import { connectorsHref, go, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 
 // What an agent makes, from the composer, and its draft's key there.
-const ASKED: Partial<Record<ArtType | "take", string>> = { page: "page:new", dashboard: "dash:new", app: "art:new", canvas: "canvas:new", take: "take:new" };
+const ASKED: Partial<Record<ArtType | "take", string>> = { page: "page:new", dashboard: "dash:new", app: "art:new", canvas: "canvas:new", slides: "slides:new", take: "take:new" };
 // A list this long gets a box to find one by its words.
 const FIND_FROM = 8;
-
-// What each type is for, where there's none yet.
-function None({ type, connected }: { type: ArtType | ""; connected: boolean }) {
-  if (type === "doc")
-    return (
-      <>
-        <b>No docs yet</b>
-        <p>Documents you write here, a block at a time, kept as markdown: a plan, meeting notes, a spec. Select words in one to comment on them, and @ an agent in a comment to ask it: it answers there, and suggests its edits in the text for you to accept.</p>
-      </>
-    );
-  if (type === "page")
-    return (
-      <>
-        <b>No pages yet</b>
-        <p>Ask an agent above for one: an exploration it keeps up to date, a plan, a draft. It makes the page, and every change it makes is a version you can go back to.</p>
-      </>
-    );
-  if (type === "dashboard")
-    return (
-      <>
-        <b>No dashboards yet</b>
-        <p>
-          Ask an agent above for one. It finds what your connectors can answer
-          {connected ? null : (
-            <>
-              {" "}
-              (<a href={connectorsHref()}>add Datadog</a> first)
-            </>
-          )}
-          , writes a query for each panel, runs each one, and saves it once they all draw. The numbers are asked for whenever someone looks, never kept as versions.
-        </p>
-      </>
-    );
-  if (type === "app")
-    return (
-      <>
-        <b>No apps yet</b>
-        <p>Ask an agent above for one: an explainer, a tool, a game, a report to share. It writes the HTML, looks at it in a browser, and every change it makes is a version you can go back to. Or import HTML of your own.</p>
-      </>
-    );
-  if (type === "canvas")
-    return (
-      <>
-        <b>No canvases yet</b>
-        <p>Ask an agent above for one: a redesign, a flow, a few directions to choose from. The screens sit side by side, and each opens on its own to be used. Or import a Design canvas from Claude.</p>
-      </>
-    );
-  return (
-    <>
-      <b>Nothing here yet</b>
-      <p>Docs you write, pages and dashboards your agents keep up to date, and the apps they make are all kept here. New starts one, and Import brings one in.</p>
-    </>
-  );
-}
 
 export function Artifacts() {
   const r = useRoute();
@@ -138,17 +84,13 @@ export function Artifacts() {
     <Shell className="shell ls-shell" mainClass="ls-page">
       <div className="page-head people-head">
         <h1 className="page-h">{t ? t.many : "Artifacts"}</h1>
-        <span className="page-sub">{t ? t.what : "Docs, pages, dashboards, apps and canvases, yours and your agents'"}</span>
         <div className="row-acts">
-          <Menu className="at-menu" label="Import" title="Bring in one made elsewhere: it's private until you share it" button={<span className="btn btn--line"><Icon name="inbox" />Import</span>}>
+          <Menu className="at-menu" label="Import" button={<span className="btn btn--line"><Icon name="inbox" />Import</span>}>
             {(close) => (
               <>
                 <button className="fb-row" type="button" role="menuitem" data-import="link" onClick={() => (close(), start("take"))}>
                   <Icon name="link" />
-                  <span className="fb-nm fb-nm--two">
-                    From a claude.ai link
-                    <span className="fb-n">An agent signed in to claude.ai reads it for you</span>
-                  </span>
+                  <span className="fb-nm">From Claude</span>
                 </button>
                 <button className="fb-row" type="button" role="menuitem" data-import="chatgpt" onClick={() => (close(), setGpt(true))}>
                   <Icon name="inbox" />
@@ -156,11 +98,11 @@ export function Artifacts() {
                 </button>
                 <button className="fb-row" type="button" role="menuitem" data-import="file" onClick={() => (close(), uploadArtifact(false))}>
                   <Icon name="code" />
-                  <span className="fb-nm">A .zip or an HTML file</span>
+                  <span className="fb-nm">PowerPoint, .zip or HTML</span>
                 </button>
                 <button className="fb-row" type="button" role="menuitem" onClick={() => (close(), uploadArtifact(true))}>
                   <Icon name="folder" />
-                  <span className="fb-nm">A folder</span>
+                  <span className="fb-nm">Folder</span>
                 </button>
               </>
             )}
@@ -175,10 +117,7 @@ export function Artifacts() {
                 ART_TYPES.map((x) => (
                   <button key={x.key} className="fb-row" type="button" role="menuitem" data-new={x.key} onClick={() => (close(), start(x.key))}>
                     <Icon name={x.ico} />
-                    <span className="fb-nm fb-nm--two">
-                      {x.one}
-                      <span className="fb-n">{x.what}</span>
-                    </span>
+                    <span className="fb-nm">{x.one}</span>
                   </button>
                 ))
               }
@@ -199,7 +138,7 @@ export function Artifacts() {
           start("take");
         }}
       />
-      {open === "doc" ? <NewDoc /> : open ? <Composer key={open} page="new" dash={open === "dashboard"} art={open === "app"} canvas={open === "canvas"} take={open === "take"} /> : null}
+      {open === "doc" ? <NewDoc /> : open ? <Composer key={open} page="new" dash={open === "dashboard"} art={open === "app"} canvas={open === "canvas"} slides={open === "slides"} take={open === "take"} /> : null}
       <section className="card ls">
         {all.length ? (
           <div className="at-bar">
@@ -255,7 +194,14 @@ export function Artifacts() {
               return <PageTile key={x.key} type={x.type} p={x.type === "dashboard" ? dashFace(p, answers[p.id]) : p} />;
             })
           ) : (
-            <div className="ls-empty">{q.trim() ? <p>Nothing here has “{q.trim()}” in it.</p> : here.length ? <p>None here.</p> : <None type={type} connected={!!(data?.connectors || []).length} />}</div>
+            <div className="ls-empty">
+              <p>{q.trim() ? `No match for “${q.trim()}”.` : `No ${t ? t.many.toLowerCase() : "artifacts"} ${here.length ? "here" : "yet"}.`}</p>
+              {type === "dashboard" && !here.length && !(data?.connectors || []).length ? (
+                <a className="btn btn--line" href={connectorsHref()}>
+                  Add a connector
+                </a>
+              ) : null}
+            </div>
           )}
         </div>
       </section>
@@ -273,9 +219,9 @@ function NewDoc() {
   return (
     <form className="card at-doc-new" onSubmit={make}>
       <Icon name="note" />
-      <input type="text" name="title" placeholder="What's it called? Enter opens it, to write" aria-label="New doc's title" autoComplete="off" value={title} onChange={(e) => setTitle(e.target.value)} />
+      <input type="text" name="title" placeholder="Title" aria-label="Title" autoComplete="off" value={title} onChange={(e) => setTitle(e.target.value)} />
       <button className="btn btn--dark btn--sm" type="submit">
-        Start writing
+        Create
       </button>
     </form>
   );

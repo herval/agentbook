@@ -151,6 +151,25 @@ try {
     check(/In dark \(wide\), it stays light \(its background is rgb\(255, 255, 255\)\)/.test(b), "a dark theme that stays light", b);
     check(!/[0-9a-f]{32}/.test(b), "and no link's token in what it says");
 
+    // A deck: each of its slides, in one picture, and what's wrong with which.
+    const deck = path.join(project, "deck");
+    fs.mkdirSync(path.join(deck, "slides"), { recursive: true });
+    const slides = (o: Record<string, string>) => {
+      for (const [id, html] of Object.entries(o)) fs.writeFileSync(path.join(deck, "slides", `${id}.html`), `<section id="${id}" style="padding:128px;background:#f6efe4;color:#132a33">${html}</section>`);
+      fs.writeFileSync(path.join(deck, "deck.json"), JSON.stringify({ title: "Harbour", order: Object.keys(o) }));
+    };
+    slides({ one: '<h1>Harbour ferry</h1><p style="font-size:40px">Three routes</p>', two: '<h2>Where they go</h2><p style="font-size:32px">The quay, the island and back</p>' });
+    const wrote = await run(artifactWrite as never, { title: "Harbour", path: "deck" });
+    const fine = await run(artifactCheck, { artifact: "harbour" });
+    const f = textOf(fine);
+    keep("deck", fine);
+    check(/Looked at each slide of "Harbour" \(v1\), 2 of them/.test(f) && /Nothing went wrong: every word is inside its slide/.test(f) && imagesOf(fine).length === 1, "a deck: each of its slides looked at, in one picture", `${textOf(wrote)}\n${f}`);
+    slides({ one: '<h1>Harbour ferry</h1><p style="font-size:16px">Too small to read from a chair</p>', two: `<h2>Where they go</h2>${'<p style="font-size:60px">The quay, the island and back</p>'.repeat(14)}`, three: '<h2>The boat</h2><img src="boat.png" alt="" style="width:400px;height:300px">' });
+    await run(artifactWrite as never, { artifact: "harbour", path: "deck" });
+    const off = textOf(await run(artifactCheck, { artifact: "harbour" }));
+    const line = (id: string) => off.split("\n").find((l) => l.includes(`(slides/${id}.html)`)) || "";
+    check(/16 px/.test(line("one")) && /past|below|out/.test(line("two")) && /boat\.png|picture/.test(line("three")), "and words too small, words past a slide's edge and a picture it doesn't have, each by its slide", off);
+
     // Not one it may see; not an artifact.
     const none = await run(artifactCheck, { artifact: "no-such" });
     check(none.isError && /No artifact "no-such"/.test(textOf(none)), "one that isn't there", textOf(none));

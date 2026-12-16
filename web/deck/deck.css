@@ -1,0 +1,75 @@
+/* A deck's page in its frame (main.ts), and Present (show.ts). The slides themselves are drawn in shadow trees of their
+   own (slide.ts), which none of this reaches. */
+:root{color-scheme:light;--bg:#eceef1;--ink:#1c2128;--soft:#59636e;--card:#fff;--line:#d5d9df;--on:#1c2128;--on-ink:#fff;--blue:#2f6feb;--red:#c93c37}
+:root[data-theme=dark]{color-scheme:dark;--bg:#16191d;--ink:#e6e9ed;--soft:#9aa4b0;--card:#22272e;--line:#39414b;--on:#e6e9ed;--on-ink:#16191d;--blue:#6ea0ff;--red:#f47067}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{overflow:hidden;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+button,textarea{font:inherit;color:inherit}
+[hidden]{display:none!important}
+.sl{flex:none;transform:scale(var(--z,1));transform-origin:0 0}
+
+#app{display:grid;grid-template:auto auto minmax(92px,1fr) / 216px minmax(0,1fr);grid-template-areas:"strip bar" "strip main" "strip notes";height:100%}
+#bar{grid-area:bar;display:flex;align-items:center;gap:8px;min-height:52px;padding:6px 16px}
+#at{color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+#said{flex:1;min-width:0;color:var(--soft)}
+#said.is-bad{color:var(--red)}
+#said button{margin-left:8px;padding:0;border:0;background:none;color:var(--blue);font-weight:550;cursor:pointer}
+#acts{position:relative;display:flex;gap:4px}
+#acts>button{display:flex;align-items:center;justify-content:center;gap:6px;min-width:40px;height:40px;padding:0 10px;border:0;border-radius:10px;background:none;font-weight:550;cursor:pointer}
+#acts>button:hover{background:var(--line)}
+#acts>.dark{padding:0 16px 0 12px;background:var(--on);color:var(--on-ink)}
+#acts>.dark:hover{background:var(--on);opacity:.88}
+:is(#acts,.menu,.th,#said) button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.menu{position:absolute;top:44px;right:0;z-index:5;display:grid;min-width:168px;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:0 10px 30px #0003}
+.menu button{padding:9px 12px;border:0;border-radius:8px;background:none;text-align:left;cursor:pointer}
+.menu button:hover:enabled{background:var(--bg)}
+.menu button:disabled{opacity:.4;cursor:default}
+
+#strip{grid-area:strip;position:relative;padding:12px 14px 24px 4px;overflow-y:auto;scrollbar-width:thin;border-right:1px solid var(--line);background:var(--card);overscroll-behavior:contain}
+.th{display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start;padding:5px 0}
+.th-n{padding:2px 8px 0 0;color:var(--soft);font-size:12px;font-variant-numeric:tabular-nums;text-align:right}
+.th-b{display:block;width:100%;padding:0;border:0;border-radius:6px;background:none;outline:1px solid var(--line);cursor:pointer;touch-action:pan-y}
+.th-s{display:block;width:100%;aspect-ratio:var(--ratio);overflow:hidden;border-radius:6px;background:var(--bg);pointer-events:none}
+.th.is-on .th-b{outline:3px solid var(--blue)}
+.th.is-off .th-s{opacity:.38}
+.th.is-moving{opacity:.6}
+.th.is-moving .th-b{cursor:grabbing}
+
+#main{grid-area:main;display:grid;place-items:start center;min-height:0;padding:4px 0 16px;overflow:hidden}
+#stage{overflow:hidden;background:var(--card);box-shadow:0 0 0 1px var(--line),0 8px 30px #0000001c}
+#notes{grid-area:notes;display:block;height:calc(100% - 16px);max-height:260px;margin:0 16px 16px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);resize:none}
+#notes:focus{border-color:var(--blue);outline:0}
+#notes::placeholder{color:var(--soft)}
+
+/* A phone: the slides are the page, and a tap presents. */
+@media (max-width:720px){
+  #app{display:flex;flex-direction:column}
+  #strip{flex:1;order:1;min-height:0;padding:4px 12px 24px;border:0;background:none}
+  .th{display:block;position:relative;padding:6px 0}
+  .th-n{position:absolute;right:8px;bottom:14px;z-index:1;padding:1px 8px;border-radius:99px;background:#000a;color:#fff}
+  .th-b,.th-s{border-radius:10px}
+  .th.is-on .th-b{outline:1px solid var(--line)}
+  #main,#notes,#acts>.wide{display:none}
+}
+
+/* Present. */
+.show{position:fixed;inset:0;z-index:10;overflow:hidden;background:#000;cursor:none;touch-action:pan-x pan-y;user-select:none;-webkit-user-select:none}
+.show.is-awake{cursor:default}
+.show-s{position:absolute;top:50%;left:50%;overflow:hidden;transform-origin:50% 50%}
+.show-s .sl{position:absolute;inset:0;transform:none}
+.show-b{position:absolute;right:16px;bottom:16px;display:flex;align-items:center;gap:2px;padding:4px;border-radius:12px;background:#1c2128e0;color:#fff;opacity:0;transition:opacity .25s}
+.show.is-awake .show-b,.show-b:focus-within{opacity:1}
+.show-b button{width:40px;height:40px;border:0;border-radius:8px;background:none;color:inherit;font-size:20px;cursor:pointer}
+.show-b button:hover{background:#fff2}
+.show-n{padding:0 6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.show-t{position:absolute;right:0;bottom:0;left:0;max-height:38%;margin:0;padding:20px 24px 76px;overflow:auto;background:#1c2128f2;color:#fff;font-size:20px;white-space:pre-wrap}
+
+#pages{display:none}
+@media print{
+  html,body{height:auto;overflow:visible;background:none}
+  #app,.show{display:none!important}
+  #pages{display:block}
+  #pages .sl{transform:none;break-after:page;break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  #pages .sl:last-child{break-after:auto}
+}

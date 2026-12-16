@@ -127,10 +127,10 @@ export function createChatGpt({ machine, folders, log }: { machine: string; fold
       try {
         const o = await open();
         if (!READS.includes(tool) || !o.tools.has(tool)) throw new Why(`ChatGPT's ${tool.startsWith("sites.") ? "sites" : "pages"} aren't among the connectors Codex has on ${machine}.`);
-        if (!o.tools.get(tool)) throw new Why(`Codex no longer says that ${tool} only reads, so agentbook doesn't call it.`);
+        if (!o.tools.get(tool)) throw new Why(`Codex no longer marks ${tool} as read-only, so agentbook didn't call the tool.`);
         const r = await o.rpc.call<{ isError?: boolean; structuredContent?: Obj; content?: Obj[] }>("mcpServer/tool/call", { threadId: o.thread, server: "codex_apps", tool, arguments: args }, CALL_MS);
         const data = r?.structuredContent || {};
-        const said = data.error?.message || (r?.isError ? (r.content || []).map((c) => c.text || "").join(" ") || "it failed" : "");
+        const said = data.error?.message || (r?.isError ? (r.content || []).map((c) => c.text || "").join(" ") || "no reason given" : "");
         if (said) throw new Error(said);
         return { data, content: r?.content || [] };
       } catch (e) {
@@ -162,6 +162,7 @@ export function createChatGpt({ machine, folders, log }: { machine: string; fold
 
   /* ---------- what there is ---------- */
 
+  const SLIDES = "granola_presentation";
   const OTHERS: Record<string, string> = { granola_presentation: "Slides", granola_workbook: "Sheets", granola_whiteboard: "Whiteboards" };
   const emojiOf = (symbol: Obj | null | undefined) => (symbol?.kind === "emoji" && typeof symbol.value === "string" ? symbol.value.slice(0, 16) : undefined);
   async function list(): Promise<GptList> {
@@ -174,9 +175,10 @@ export function createChatGpt({ machine, folders, log }: { machine: string; fold
         for (const p of pages) {
           if (!p?.page_id || seen.has(p.page_id) || p.deleted_at || p.access?.can_read === false) continue;
           seen.add(p.page_id);
-          const other = p.document_type && p.document_type !== "page" && p.document_type !== "granola_document" ? OTHERS[p.document_type] || "Other kinds" : "";
+          const slides = p.document_type === SLIDES;
+          const other = p.document_type && !slides && p.document_type !== "page" && p.document_type !== "granola_document" ? OTHERS[p.document_type] || "Other kinds" : "";
           if (other) others[other] = (others[other] || 0) + 1;
-          else items.push({ id: p.page_id, kind: "page", title: String(p.title || "").trim() || "Untitled", ...(emojiOf(p.symbol) ? { emoji: emojiOf(p.symbol) } : {}), url: p.url || `https://chatgpt.com/space/${p.page_id}`, updated: p.updated_at || null, ...(space ? { space } : {}) });
+          else items.push({ id: p.page_id, kind: slides ? "slides" : "page", title: String(p.title || "").trim() || "Untitled", ...(emojiOf(p.symbol) ? { emoji: emojiOf(p.symbol) } : {}), url: p.url || `https://chatgpt.com/space/${p.page_id}`, updated: p.updated_at || null, ...(space ? { space } : {}) });
         }
       };
       const wrong: unknown[] = [];
@@ -210,13 +212,13 @@ export function createChatGpt({ machine, folders, log }: { machine: string; fold
         const type = String(data.mime_type || "");
         const pic = content.find((c) => c.type === "image" && typeof c.data === "string");
         if (pic) return { buf: Buffer.from(pic.data, "base64"), type: pic.mimeType || type };
-        if (typeof data.text !== "string") return { why: "ChatGPT didn't hand it over" };
+        if (typeof data.text !== "string") return { why: "ChatGPT didn't send the file" };
         if (data.text_representation === "extracted") return { buf: Buffer.from(data.text), type, extracted: true };
         text += data.text;
         cursor = data.next_cursor || null;
         if (!cursor) return { buf: Buffer.from(text), type };
       }
-      return { why: "it's too big" };
+      return { why: "the file is too big" };
     } catch (e) {
       return { why: why(e) };
     }
@@ -252,7 +254,7 @@ export function createChatGpt({ machine, folders, log }: { machine: string; fold
         }
         level = next;
       }
-      if (left.length) note(`Inside it, ${left.slice(0, 5).map((x) => `"${x}"`).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""} didn't come: ${coming.size >= GPT_PAGES_MAX ? `one import brings up to ${GPT_PAGES_MAX} pages` : "slides, sheets and whiteboards aren't imported yet"}.`);
+      if (left.length) note(`Left in ChatGPT: ${left.slice(0, 5).map((x) => `"${x}"`).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""}. ${coming.size >= GPT_PAGES_MAX ? `One import brings up to ${GPT_PAGES_MAX} pages.` : "A page comes without the slides, sheets and whiteboards inside."}`);
       const docs = await each([...coming.keys()], async (pid): Promise<PageRead | null> => {
         const got = await read("chatgpt_space.read_page", { page_id: pid }).catch((e) => {
           // One too big for a read as it's edited comes in the other view.
@@ -260,22 +262,23 @@ export function createChatGpt({ machine, folders, log }: { machine: string; fold
           throw e;
         }).catch((e) => {
           if (pid === id) throw e;
-          note(`"${coming.get(pid)}", inside it, couldn't be read.`);
+          note(`Couldn't read "${coming.get(pid)}", a page inside.`);
           return null;
         });
         if (!got) return null;
         const meta: Obj = got.data.metadata || {};
         const content: Obj = got.data.content || {};
-        if (OTHERS[meta.document_type]) throw new Why(`That's ${OTHERS[meta.document_type].toLowerCase()}, which can't be imported yet.`);
+        if (meta.document_type === SLIDES) throw new Why("That link is a slide deck. Download the deck as PowerPoint in ChatGPT, then import the file.");
+        if (OTHERS[meta.document_type]) throw new Why(`No import for ${OTHERS[meta.document_type].toLowerCase()} yet.`);
         const blocks = (Array.isArray(content.blocks) ? content.blocks : []) as GptBlock[];
         const title = String(content.title || meta.title || "").trim() || "Untitled";
         const named = refsOf(blocks);
-        if (named.length > REFS_MAX) note(`It has more than ${REFS_MAX} files, and the first ${REFS_MAX} came.`);
+        if (named.length > REFS_MAX) note(`The first ${REFS_MAX} files came, of ${named.length}.`);
         const [files, said] = await Promise.all([
           each(named.slice(0, REFS_MAX), (r) => ref(pid, r)),
-          read("chatgpt_space.list_page_comments", { page_id: pid, limit: 100 }).then((r) => r.data, () => (note("What was said on it didn't come: ChatGPT didn't hand its comments over."), {} as Obj)),
+          read("chatgpt_space.list_page_comments", { page_id: pid, limit: 100 }).then((r) => r.data, () => (note("No comments came: ChatGPT didn't send them."), {} as Obj)),
         ]);
-        if (said.truncated) note("It has more than 100 comments, and the first 100 came.");
+        if (said.truncated) note("The first 100 comments came.");
         const url = `https://chatgpt.com/space/${pid}`;
         const doc = docOfPage({ id: pid, title, url, blocks, refs: new Map(named.slice(0, REFS_MAX).map((r, i) => [r, files[i]])), threads: Array.isArray(said.threads) ? said.threads : [], coming, inside: inside.get(pid) || [] });
         for (const n of doc.notes) note(n);
@@ -339,7 +342,7 @@ export function createChatGpt({ machine, folders, log }: { machine: string; fold
       // Looked for with the others, as the list did: one may be beside another's code.
       const at = (await foldersOf(every)).get(id);
       if (!at) throw new Why(`The code of "${s.title}" isn't on ${machine}.`);
-      if (!at.built) throw new Why(`"${s.title}" has to be built first: ask an agent to import it.`);
+      if (!at.built) throw new Why(`"${s.title}" has to be built first: ask an agent to import the site.`);
       return { title: String(s.title || s.slug || "Untitled"), about: String(s.description || ""), url: s.current_live_url || null, folder: at.built };
     });
   }

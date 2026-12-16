@@ -1,5 +1,5 @@
 // A tile each for what Artifacts lists (views/artifacts/Artifacts.tsx): a page or a dashboard drawn from its first
-// widgets, an app or a canvas as a window with its files, a doc as how it starts. Under it, its type and title, what
+// widgets, an app, a canvas or slides as a window with its files, a doc as how it starts. Under it, its type and title, what
 // it is, what's going on with it, and when it last changed.
 import { agentOf, threadRow, useApp } from "../../lib/store.ts";
 import { ago, fileSize, hueVars, pageStyle, plural } from "../../lib/format.ts";

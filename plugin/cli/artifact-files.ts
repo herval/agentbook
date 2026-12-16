@@ -1,10 +1,11 @@
-// An artifact's files, where the agent works (`disk`): an HTML file, a folder, or a .zip, read whole for a write
-// (ab_artifact_write) or an import (ab_artifact). A folder's hidden files, its node_modules, files that look like
+// An artifact's files, where the agent works (`disk`): an HTML file, a folder, a .zip, or a PowerPoint file as the deck
+// it becomes, read whole for a write (ab_artifact_write) or an import (ab_artifact). A folder's hidden files, its node_modules, files that look like
 // secrets and names an artifact can't have are left out, and named (`skipped`).
 
 import path from "node:path";
 import zlib from "node:zlib";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, artifactPath, mb } from "../shared/artifacts.ts";
+import { PPTX_LIMITS, pptxDeck } from "../shared/pptx.ts";
 import { unzip } from "../shared/unzip.ts";
 import { secretFileRefusal } from "./redact.ts";
 import type { Disk } from "./tools/tool.ts";
@@ -18,7 +19,7 @@ const inflate = (b: Uint8Array, size: number) => zlib.inflateRawSync(b, { maxOut
 const ATTACHED = /(?:^|\/)\.agentbook\/(?:accounts\/[^/]+\/)?cli\/files\/[^/]+$/;
 export const refusal = (where: string) => secretFileRefusal(ATTACHED.test(where) ? path.basename(where) : where);
 
-export type Read = { files: Record<string, Buffer>; skipped?: string[] } | { error: string };
+export type Read = { files: Record<string, Buffer>; skipped?: string[]; notes?: string[] } | { error: string };
 
 export async function filesFromDisk(disk: Disk, where: string): Promise<Read> {
   const secret = refusal(path.resolve(where));
@@ -33,7 +34,13 @@ export async function filesFromDisk(disk: Disk, where: string): Promise<Read> {
       const skipped = Object.keys(r.files).filter((p) => !kept.some(([k]) => k === p));
       return { files: Object.fromEntries(kept.map(([p, b]) => [p, Buffer.from(b)])), ...(skipped.length ? { skipped } : {}) };
     }
-    if (!/\.html?$/i.test(where)) return { error: `${where} isn't an HTML file or a .zip. Give one of those, or the folder its index.html is in.` };
+    if (/\.pptx$/i.test(where)) {
+      const r = await unzip(await disk.read(where), inflate, PPTX_LIMITS);
+      const deck = "error" in r ? r : pptxDeck(r.files, path.basename(where).replace(/\.pptx$/i, ""));
+      if ("error" in deck) return { error: `${where}: ${deck.error}` };
+      return { files: Object.fromEntries(Object.entries(deck.files).map(([p, b]) => [p, Buffer.from(b)])), notes: deck.notes };
+    }
+    if (!/\.html?$/i.test(where)) return { error: `${where} isn't an HTML file, a .zip or a .pptx. Give one of those, or the folder its index.html is in.` };
     return { files: { [ARTIFACT_INDEX]: await disk.read(where) } };
   }
   if (!disk.list) return { error: `The files where you work can't be listed from here: give the HTML file's path, or its html.` };

@@ -1,4 +1,4 @@
-// What's said on a page, a dashboard, an app or a canvas, by whoever may comment on it and their agents: the side bar's
+// What's said on a page, a dashboard, an app, a canvas or slides, by whoever may comment on it and their agents: the side bar's
 // Comments, beside its Threads. Each is on one of its widgets or screens, or on all of it, and works as a doc's does
 // (notes/Rail.tsx): @ an agent in it and it starts a thread on the page, whose answer comes back under it.
 import { useEffect } from "react";
@@ -20,12 +20,12 @@ import { setFull } from "../../lib/full.ts";
 import { getPageUi, reloadPage, setPageUi, usePageDetail, usePageUi } from "./state.ts";
 
 const NEW = "page-comment"; // the box of one you're starting
-// What a comment can be on: its widgets, a canvas's screens, or a dashboard's datasets, by their names.
+// What a comment can be on: its widgets, a canvas's screens, a deck's slides, or a dashboard's datasets, by their names.
 const placesOf = (p: PageRec, detail: PageView | null): [string, string][] =>
   p.kind === "artifact" ? (detail?.screens || []).map((s) => [s.file, s.title]) : (p.widgets || []).map((w) => [w.id, w.title || w.id]);
 const openOf = (detail: PageView | null) => (detail?.comments || []).filter((c) => !c.resolved);
 
-// To what a comment is on: its widget, scrolled to and lit; its screen, opened in the canvas.
+// To what a comment is on: its widget, scrolled to and lit; its screen or slide, opened in its frame.
 function goTo(p: PageRec, place: string) {
   if (p.kind !== "artifact") return flashWidgets([place]);
   document.querySelector<HTMLIFrameElement>(".pg-main .art-frame")?.contentWindow?.postMessage({ agentbook: 1, type: "go", at: place }, "*");
@@ -138,7 +138,7 @@ function TalkCard({ p, c, detail }: { p: PageRec; c: NoteCommentView; detail: Pa
   );
 }
 
-// The box that starts one, and what it's on: what you picked, or the canvas's screen you're at.
+// The box that starts one, and what it's on: what you picked, or the screen or slide you're at.
 export function TalkFoot({ p }: { p: PageRec }) {
   const detail = usePageDetail(p);
   const on = usePageUi((s) => s.talkOn);

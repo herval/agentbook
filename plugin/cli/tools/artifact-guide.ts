@@ -96,6 +96,43 @@ canvas.json:
 
 Each screen is a whole HTML document, by the frame's and the design topic's rules, with real words and data in it. One links to another with a plain <a href="pay.html">, so a flow can be clicked through once it's open. They share files by relative path (style.css, app.js), and each keeps its own state. Directions to choose from differ in an idea, not a colour, and each title says what the idea is.`;
 
+const SLIDES = `# Slides (a deck to present)
+
+For something to be shown and talked through: a pitch, results, a plan for a room. Something to be read alone is a doc or an artifact instead.
+
+Write a folder with no index.html, which is agentbook's viewer (it pages through, presents full screen, shows the notes and prints to PDF), and hand ab_artifact_write the folder:
+- deck.json: { "title": "Q3 results", "order": ["cover", "growth"], "size": "16:9", "faces": { "inter": { "family": "Inter", "href": "https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" } }, "format": { "v": 1, "shared": ["deck.css"] } }. size is 16:9 or 4:3. A font of your own has files instead of href: [{ "src": "fonts/x.woff2", "weight": "400" }].
+- slides/<id>.html for each: one <section id="<id>">, the same id, and nothing around it. Not a whole document, no script in it.
+- deck.css: what the slides share. Colours and sizes as variables on :root, the type, and a few layouts as classes on the section. Keep a slide's own style for what only it has.
+- Pictures and other files beside them, by their path from the folder's top (media/boat.jpg), whatever file names them.
+The person changes words, notes, the order and which slides there are by hand, and each is a version like yours: read a slide again (ab_page_read) before you change it, and change it with edits.
+
+A slide is a canvas of 1920 × 1080 px (1440 × 1080 for 4:3), drawn scaled to whatever screen there is. So:
+- Everything in px of that canvas. No vw, no media query, no scrolling: what doesn't fit is cut off. One slide looks the same on a phone, so never smaller words for one.
+- Body 32 to 44 px, titles 64 to 96, a cover's up to 160, nothing under 24. Margins of 128 px or so on each side.
+- Real text, in h1 to h3, p, ul, ol and table, so it can be changed by hand, searched and commented on. A slide's first heading is its name.
+- Lay out with flex and grid. Pin with position: absolute only what's a drawing.
+- data-theme doesn't change a deck: it's one look, light or dark.
+
+In a slide:
+- Notes: an <aside> last in the section, up to 4000 characters, as the speaker would say it.
+- Steps: class="fragment" on what comes in at a click, data-fragment-index="1" for an order of their own (the same number comes together). In deck.css, .fragment is how it looks before, .fragment.visible after.
+- data-transition="fade", "push" or "magic" on a section says how it gives way to the next. magic moves what has the same id on both from one place to the other.
+- hidden on a section keeps it in the deck and out of the show. <a href="#growth"> goes to a slide.
+- A page number: section { counter-increment: page } and section::after { content: counter(page) }.
+- <x-icon name="Check"> (Activity, Book, Chart, Chat, Check, CheckCircle, Clock, Cloud, Code, Database, Globe, GraduationCap, Home, Key, Lightbulb, Lightning, Link, Lock, PaperPlane, Play, Search, Settings, Star, ThumbsUp, Tool, Trust, Users, Verified, Warning, Wrench), <x-shape kind="diamond"> (rounded, ellipse, diamond, line, arrow-right, arrow-left, arrow-up, arrow-down; coloured by background), <x-connector x1="0" y1="40" x2="400" y2="40"> with an arrow, inside a positioned box (route="hv", "vh" or "hvh" bends it). Anything else is an inline <svg>.
+- <x-embed style="width:600px;height:400px">a small page, with its <style> and <script></x-embed> for something live. Not for what a picture or a table says.
+- A chart is an inline <svg> with its numbers on it, drawn from the real ones. Say what it shows in the title.
+
+What makes it good:
+- One thing a slide, said in its title as a sentence ("Guests pay twice as often since June", not "Results"). Read alone, the titles tell the story.
+- Few words: what the room looks at. The rest is in the notes.
+- Not a title and three bullets every time. Let what it says choose: one number, filling the slide; two things side by side; a picture to the edges with a line over it; a table; a drawing of how it works.
+- One idea of how it looks, from its subject, held through: two type sizes and a colour that means something. The cover and the close are its strongest slides. The design topic's advice holds here too.
+- As many as the time asks for: about one a minute.
+
+A PowerPoint file (.pptx) as path becomes a deck like this one, each box where it was. Then ab_artifact_check opens every slide: it says which words are cut off or too small, and shows them all.`;
+
 const DATA = `# What an app keeps, and who's looking (claude.use)
 
 \`const db = await claude.use("db")\` in the page's script gives it an ability, or null where there is none: opened alone in a tab, an older version, on a contact's agentbook. So always have the page work, or say plainly what's missing, when it's null. It's claude.ai's contract: a page made there runs here as it is.
@@ -174,20 +211,20 @@ A site made in ChatGPT is a project: plain files, or a page rendered by a small 
 
 At the end tell the person, in a few lines, what works, and each thing that doesn't and why.`;
 
-const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, check: CHECK, canvas: CANVAS, data: DATA, dashboard: DASHBOARD, site: SITE };
+const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, check: CHECK, canvas: CANVAS, slides: SLIDES, data: DATA, dashboard: DASHBOARD, site: SITE };
 
 export default tool({
   name: "ab_artifact_guide",
-  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), dashboard (numbers from queries and files, in a layout of your own), data (rows the page keeps, who's looking, saving files), site (one made in ChatGPT, brought over as an app), check.",
+  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), slides (a deck to present), dashboard (numbers from queries and files, in a layout of your own), data (rows the page keeps, who's looking, saving files), site (one made in ChatGPT, brought over as an app), check.",
   inputSchema: {
     type: "object",
     properties: {
-      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "canvas", "data", "dashboard", "site", "check"], description: "One topic. Leave it out for frame and design together." },
+      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "canvas", "slides", "data", "dashboard", "site", "check"], description: "One topic. Leave it out for frame and design together." },
     },
   },
   brief: "ab_artifact_guide: read before writing an artifact: the frame's rules and how to design it well.",
   async run(args) {
     const t = typeof args.topic === "string" ? TOPICS[args.topic] : null;
-    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, canvas (several screens side by side), data (what it keeps between visits, who's looking), dashboard (numbers from queries and files, in a layout of your own), site (one made in ChatGPT, brought over), check.`);
+    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, canvas (several screens side by side), slides (a deck to present), data (what it keeps between visits, who's looking), dashboard (numbers from queries and files, in a layout of your own), site (one made in ChatGPT, brought over), check.`);
   },
 });

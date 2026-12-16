@@ -323,7 +323,7 @@ try {
   const up = await oscar.post("/api/pages/artifact", { files: { "index.html": b64("<title>Hand made</title><img src=img/dot.png>"), "img/dot.png": b64(dot), ".DS_Store": b64("x") } });
   const hand = await page("hand-made");
   check(up.status === 200 && up.id === "hand-made" && hand?.kind === "artifact" && Object.keys(hand.files).sort().join() === "img/dot.png,index.html" && hand.by?.user === "oscar" && hand.visibility === "private", "one uploaded by hand: titled from its <title>, its hidden files left out, its person's, private", JSON.stringify(up));
-  check((await versions("hand-made"))[0]?.hand === true && (await versions("hand-made"))[0]?.summary === "Uploaded it", "its first version says it was uploaded, by hand");
+  check((await versions("hand-made"))[0]?.hand === true && (await versions("hand-made"))[0]?.summary === "Uploaded", "its first version says it was uploaded, by hand");
   check((await oscar.post("/api/pages/artifact", { files: { "app.js": b64("1") } })).status === 400 && (await oscar.post("/api/pages/artifact", { files: { "index.html": b64("<p>"), "big.bin": b64(Buffer.alloc(ARTIFACT_BYTES + 10240)) } })).status === 400 && (await oscar.post("/api/pages/artifact", { files: Object.fromEntries(Array.from({ length: ARTIFACT_FILES + 1 }, (_, i) => [i ? `${i}.txt` : "index.html", b64("x")])) })).status === 400, "by hand too: an index.html, up to 512 files and 48 MB");
   const replaced = await oscar.post("/api/pages/hand-made/files", { files: { "index.html": b64("<p>v2</p>") } });
   const handV2 = (await versions("hand-made")).at(-1);
@@ -335,7 +335,7 @@ try {
   // ab_artifact keep: a claude.ai artifact kept as one of the person's, with its link back.
   const kept = await artifactTool.run({ url: "https://claude.ai/artifact/abc123-def", path: path.join(demo, "index.html"), keep: true, title: "From Claude" }, { call, disk: localDisk, where: project } as never);
   const fromClaude = await page("from-claude");
-  check(!kept.isError && /Imported it as the app "from-claude"/.test(say(kept)) && fromClaude?.kind === "artifact" && fromClaude.from === "https://claude.ai/artifact/abc123-def" && (await versions("from-claude"))[0]?.summary === "Imported it from Claude", "ab_artifact keep makes a claude.ai artifact one of theirs, with its link back", say(kept));
+  check(!kept.isError && /Imported it as the app "from-claude"/.test(say(kept)) && fromClaude?.kind === "artifact" && fromClaude.from === "https://claude.ai/artifact/abc123-def" && (await versions("from-claude"))[0]?.summary === "Imported from Claude", "ab_artifact keep makes a claude.ai artifact one of theirs, with its link back", say(kept));
   // One whose page keeps rows there is kept as an app without being asked to, and the answer says what's left to bring.
   fs.writeFileSync(path.join(project, "poll.html"), '<!doctype html><title>Poll</title><script>claude.use("db").then(() => claude.use("sample"));</script>');
   const poll = await artifactTool.run({ url: "https://claude.ai/artifact/poll-1", path: path.join(project, "poll.html") }, { call, disk: localDisk, where: project } as never);

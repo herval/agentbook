@@ -57,7 +57,7 @@ The roles are in the one sharing component every type has (web/components/people
 |---|---|---|---|
 | **Whiteboard** | Yes | Named in its tools, not offered in this account | The Canvas viewer, which pans and zooms |
 | **Sheet** | Yes | "Coming soon" | The doc's table, plus formulas |
-| **Slides** | Yes | Yes | Canvas screens in order, plus a way to present |
+| **Slides** (built) | Yes | Yes | Canvas screens in order, plus a way to present |
 
 They come last: all three are rare next to docs, web pages and canvases.
 
@@ -71,7 +71,7 @@ Claude's docs save as Word and PDF, and both products' slides as PowerPoint and 
 2. The live block.
 3. The doc's blocks: formulas, Mermaid, files and media, rich cells, ask button, then instructions with a schedule.
 4. Roles, with the sharing thread.
-5. Whiteboard, then slides, then sheets.
+5. Slides (built), then whiteboard, then sheets.
 6. Ask a model, then connectors, once MCP connectors are built.
 7. Typing together: merging is built (section 4). Who has a doc open, and letters as they're typed, are left.
 8. Word and PDF.
@@ -122,3 +122,11 @@ Also left out until something needs them: `dictation`, `tts`, `desktop`, `files`
 - An app has no level between reading its rows and writing them, so view and comment both read.
 - Someone elsewhere: the ask says the role (in `note`, a field an older agentbook's door already takes), the record carries it after, and the home's door checks it again on what they send.
 - A person can suggest a change by hand now (`POST /api/notes/:id/suggestions`), for words on one line that the doc has once.
+
+**Slides** (plugin/shared/deck.ts the format, plugin/shared/deck-draw.ts its shapes, icons and connectors, web/deck/ the viewer, server/deck-frame.ts its frame). A deck is an app with a `deck.json`, as a canvas is one with a `canvas.json`, so versions, sharing, comments, search and limits needed nothing new.
+
+- **The format is Claude's**, without its `project/` folder: a slide is one `<section>` on a canvas of 1920 by 1080 px, styled by `deck.css`, with its notes in an `<aside>`. Ours only adds that its files can be named by plain paths. So an import changes paths and nothing else, and an agent that knows one knows the other.
+- **A slide can't run code.** Each is drawn in a shadow root from HTML that's been through a list of what may stay, with the few live parts (`x-embed`) in a frame of their own with no origin. The `index.html` is always agentbook's, rebuilt as it's served, so a deck from someone else can't bring a viewer of its own.
+- **Edits are to the file, not to what's drawn.** A change in the words is put at the same place in the slide's own HTML, so what the viewer added never reaches the file. Each slide is saved against the version it was read at, so two people on different slides don't meet.
+- **PowerPoint is read in the browser**, or by the agent's CLI: the same code, with no package. Every text box, picture and shape is put where PowerPoint had it, with its theme's colours and fonts worked out; charts are drawn again from the numbers the file keeps.
+- **Not done**: saving as PowerPoint, a presenter's own window, comments from Claude's decks, and Claude's live artifact inside a slide, which shows its cover.

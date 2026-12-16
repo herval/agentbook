@@ -5,6 +5,9 @@
 // that didn't load or that the frame refused, a page wider than the screen, a first screen with nothing on it, a dark
 // theme that stays light. And a picture of each first screen.
 //
+// A deck (plugin/shared/deck.ts) is the same in any of those, so it's opened once, and each of its slides looked at:
+// words past its edge or cut off, words too small to read across a room, and all of them together in its pictures.
+//
 // Chrome is found where it usually is (AGENTBOOK_CHROME names another). One look at a time: each starts its own
 // Chrome, with a profile of its own that's gone after, and stops it.
 
@@ -39,6 +42,9 @@ export interface Seen {
   scheme: string;
   picture: string | null; // a JPEG, base64
   timedOut: boolean;
+  // A deck's slides, with what's wrong in each, and pictures of them together.
+  slides?: { id: string; name: string; hidden: boolean; says: string[] }[];
+  sheets?: string[];
 }
 
 export function chromePath(): string | null {
@@ -212,15 +218,29 @@ async function viewOf(cdp: ReturnType<typeof client>, url: string, v: View): Pro
       const m = await inFrame(MEASURE, ctx).catch(() => null);
       if (m) Object.assign(seen, { width: m.width, wide: m.wide, words: m.words, pictures: m.pictures, background: m.background, scheme: String(m.scheme || "") });
     }
+    if (ctx && v.name === "wide" && v.theme === "light") {
+      const slides = await inFrame(SLIDES, ctx).catch(() => null);
+      if (Array.isArray(slides)) {
+        seen.slides = slides;
+        seen.sheets = [];
+        // Nine to a picture, four pictures at most.
+        for (let i = 0; i < slides.length && i < 36; i += 9) {
+          await inFrame(`document.querySelector("#deck-sheet")?.remove(); document.head.insertAdjacentHTML("beforeend", ${JSON.stringify(SHEET)}); const t = [...document.querySelectorAll("#strip .th")]; t.forEach((x, i) => (x.style.display = i >= ${i} && i < ${i + 9} ? "" : "none")); document.querySelector("#strip").scrollTop = 0; new Promise((r) => setTimeout(r, 500))`, ctx).catch(() => null);
+          const sheet = await s("Page.captureScreenshot", { format: "jpeg", quality: 78 }, 20e3).catch(() => null);
+          if (sheet?.data) seen.sheets.push(sheet.data);
+        }
+        return seen;
+      }
+    }
     const shot = await s("Page.captureScreenshot", { format: "jpeg", quality: 72 }, 20e3).catch(() => null);
     seen.picture = shot?.data || null;
   } finally {
     cdp.hears.delete(hear);
     await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
+    seen.errors = [...new Set(seen.errors)];
+    seen.failed = [...new Set(seen.failed)];
+    seen.refused = [...new Set(seen.refused)];
   }
-  seen.errors = [...new Set(seen.errors)];
-  seen.failed = [...new Set(seen.failed)];
-  seen.refused = [...new Set(seen.refused)];
   return seen;
 }
 
@@ -256,6 +276,49 @@ const MEASURE = `(() => {
   return { width: Math.max(d.scrollWidth, document.body ? document.body.scrollWidth : 0), wide: wide.slice(0, 3).map(([r, n]) => n + " (to " + r + " px)"), words, pictures, background: bg || null, scheme: getComputedStyle(d).colorScheme };
 })()`;
 
+// In a deck's frame (web/deck/main.ts): each slide opened in turn, and what's wrong with its words and pictures. Null when
+// it isn't a deck's.
+const SLIDES = `(async () => {
+  const rows = [...document.querySelectorAll("#strip .th")];
+  if (!rows.length) return null;
+  const out = [];
+  for (const row of rows) {
+    row.querySelector("button").click();
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 60)));
+    const host = document.querySelector("#stage .sl"), section = host && host.shadowRoot.querySelector("section");
+    if (!section) continue;
+    const R = host.getBoundingClientRect(), z = R.width / host.offsetWidth || 1, says = [];
+    const word = (e) => '"' + e.textContent.trim().replace(/\\s+/g, " ").slice(0, 40) + '"';
+    const small = new Map();
+    for (const e of section.querySelectorAll("*")) {
+      if (e.closest("aside, svg, x-embed, x-icon")) continue;
+      const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+      const cs = getComputedStyle(e), r = e.getBoundingClientRect();
+      if (e.tagName === "IMG" && e.complete && !e.naturalWidth) says.push("a picture that doesn't load (" + (e.getAttribute("data-ab-src") || e.getAttribute("src") || "") + ")");
+      if (!own || cs.visibility === "hidden" || !r.width) continue;
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      const t = range.getBoundingClientRect();
+      const past = [[R.left - t.left, "left"], [t.right - R.right, "right"], [R.top - t.top, "top"], [t.bottom - R.bottom, "bottom"]].filter(([d]) => d > 2 * z).map(([d, s]) => Math.round(d / z) + " px past the " + s);
+      if (past.length) says.push(word(e) + " runs " + past.join(" and "));
+      else {
+        for (let p = e; p && p !== section; p = p.parentElement) {
+          const c = getComputedStyle(p), b = p.getBoundingClientRect();
+          const box = c.backgroundColor !== "rgba(0, 0, 0, 0)" || c.borderTopStyle !== "none" || c.overflow !== "visible";
+          if (box && c.display !== "inline" && (t.bottom - b.bottom > 4 * z || t.right - b.right > 4 * z)) { says.push(word(e) + " runs out of its box"); break; }
+        }
+      }
+      const px = Math.round(parseFloat(cs.fontSize));
+      if (px < 24) small.set(px, word(e));
+    }
+    if (small.size) says.push("text at " + [...small].sort((a, b) => a[0] - b[0]).slice(0, 3).map(([px, w]) => px + " px " + w).join(", "));
+    out.push({ id: row.dataset.id, name: (row.querySelector("button").getAttribute("aria-label") || "").replace(/^[^:]*: /, ""), hidden: row.classList.contains("is-off"), says: [...new Set(says)].slice(0, 6) });
+  }
+  return out;
+})()`;
+// Its strip over the whole page, three to a row.
+const SHEET = `<style id="deck-sheet">#app{display:block!important}#bar,#main,#notes{display:none!important}#strip{position:fixed;inset:0;display:grid!important;grid-template-columns:repeat(3,1fr);align-content:start;gap:8px;padding:10px 16px!important;overflow:hidden!important}.th.is-on .th-b{outline:1px solid #0003!important}</style>`;
+
 // How light a CSS colour is, 0 to 1, or null when it can't tell.
 export function lightness(c: string | null): number | null {
   const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/.exec(c || "");
@@ -284,6 +347,7 @@ function grouped(seen: Seen[], of: (s: Seen) => string[]): string[] {
   });
 }
 export function lookReport(title: string, v: number, seen: Seen[], shown: Seen[]): string {
+  if (seen[0]?.slides) return deckReport(title, v, seen[0]);
   const out: string[] = [`Looked at "${title}" (v${v}) as agentbook shows it, in headless Chrome: wide (1280 px) and on a phone (390 px), each light and dark.`];
   const errors = grouped(seen, (s) => s.errors);
   if (errors.length) out.push(`Script errors: each one can blank everything drawn after it.\n${errors.join("\n")}`);
@@ -308,3 +372,17 @@ export function lookReport(title: string, v: number, seen: Seen[], shown: Seen[]
   return out.join("\n\n");
 }
 
+
+function deckReport(title: string, v: number, seen: Seen): string {
+  const slides = seen.slides || [];
+  const out = [`Looked at each slide of "${title}" (v${v}), ${slides.length} of them, in headless Chrome.`];
+  const bad = slides.map((s, i) => [s, i] as const).filter(([s]) => s.says.length);
+  if (bad.length) out.push(`To fix (a slide is as big as its canvas, and nothing on it scrolls: cut words, make them smaller or give them more room; nothing under 24 px):\n${bad.slice(0, 30).map(([s, i]) => `- ${i + 1}. ${s.name} (slides/${s.id}.html): ${s.says.join("; ")}`).join("\n")}`);
+  const list = (what: string[], says: string) => what.length && out.push(`${says}\n${what.slice(0, 8).map((x) => `- ${x}`).join("\n")}`);
+  list(seen.errors, "Script errors:");
+  list(seen.failed, "Didn't load: is each in its files, by its path from the deck's root?");
+  list(seen.refused, "Its frame refused these: it has no network, and loads only its own files.");
+  if (out.length === 1) out.push("Nothing went wrong: every word is inside its slide and big enough to read, and every file loaded.");
+  if (seen.sheets?.length) out.push(`Its slides follow, nine to a picture${slides.length > 36 ? " (the first 36)" : ""}. Fix what's above and anything plainly off in them, then stop: one look is enough.`);
+  return out.join("\n\n");
+}

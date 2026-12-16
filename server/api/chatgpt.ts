@@ -42,7 +42,7 @@ async function asking(req: Req, res: Res, D: Device, kind: string, args: Record<
 route("POST", "/api/chatgpt", async (req, res) => {
   const b = await readBody<{ machine?: string }>(req);
   const D = deviceFor(req, b.machine);
-  if (!D) return fail(res, 403, "Only a machine's owner can see what's in their ChatGPT from it.");
+  if (!D) return fail(res, 403, "Only a machine's owner can read their ChatGPT through that machine.");
   const ask = await asking(req, res, D, "chatgpt.list", {}, LIST_MS);
   if (!ask) return;
   const r = await ask<GptList>();
@@ -55,7 +55,7 @@ const going = new Map<string, Promise<object>>();
 route("POST", "/api/chatgpt/import", async (req, res) => {
   const b = await readBody<{ machine?: string; page?: unknown; site?: unknown }>(req);
   const D = deviceFor(req, b.machine);
-  if (!D) return fail(res, 403, "Only a machine's owner can bring in what's in their ChatGPT from it.");
+  if (!D) return fail(res, 403, "Only a machine's owner can import from their ChatGPT through that machine.");
   const page = str(b.page, 300).trim();
   const site = str(b.site, 200).trim();
   if (!page === !site) return fail(res, 400, "Pick a page or a site.");
@@ -72,7 +72,7 @@ route("POST", "/api/chatgpt/import", async (req, res) => {
 
 async function pageIn(D: Device, u: User, got: GptPage): Promise<object> {
   const given = (Array.isArray(got.docs) ? got.docs : []).slice(0, 60);
-  if (!given.length) return { error: "That page has nothing in it to bring in.", status: 502 };
+  if (!given.length) return { error: "That page is empty.", status: 502 };
   const notes = (Array.isArray(got.notes) ? got.notes : []).map((n) => str(n, 400)).slice(0, 12);
   const docs: DocIn[] = [];
   const at = new Map(given.map((d, i) => [String(d.id), i]));
@@ -87,7 +87,7 @@ async function pageIn(D: Device, u: User, got: GptPage): Promise<object> {
       const html = blobs.read(f.sha)?.toString("utf8") || "";
       if (!/https?:\/\//.test(html)) continue;
       const r = await inlineWeb(html, HOSTS);
-      if (r.missed.length) notes.push(`The figure ${name} loads ${r.missed.slice(0, 3).map((x) => new URL(x.url).host).filter((x, j, all) => all.indexOf(x) === j).join(", ")} as it runs, and a figure here has no network: part of it may not draw.`);
+      if (r.missed.length) notes.push(`The figure ${name} loads ${r.missed.slice(0, 3).map((x) => new URL(x.url).host).filter((x, j, all) => all.indexOf(x) === j).join(", ")} from the web as the figure runs. Figures here have no network, so that part stays blank.`);
       if (r.html !== html) one.files[name] = { ...f, ...((buf) => ({ sha: blobs.put(buf, u.id), size: buf.length }))(Buffer.from(r.html, "utf8")) };
     }
     const up = d.parent != null ? at.get(String(d.parent)) : undefined;
@@ -107,5 +107,5 @@ async function siteIn(D: Device, u: User, got: GptSite): Promise<object> {
   const made = await appMade(u, files, { title: str(got.title, 120).trim() || "Untitled site", about: str(got.about, 600), from: gptLink(got.url) });
   if ("error" in made) return { error: made.error, status: 400 };
   const missed = made.web.missed.map((m) => m.url);
-  return { href: `#/pages/${made.id}`, docs: 1, comments: 0, notes: [...(Array.isArray(got.notes) ? got.notes : []).map((n) => str(n, 400)), ...(missed.length ? [`It loads ${missed.slice(0, 3).join(", ")}${missed.length > 3 ? ` and ${missed.length - 3} more` : ""} from the web, which couldn't be taken in.`] : [])] };
+  return { href: `#/pages/${made.id}`, docs: 1, comments: 0, notes: [...(Array.isArray(got.notes) ? got.notes : []).map((n) => str(n, 400)), ...(missed.length ? [`Couldn't copy ${missed.slice(0, 3).join(", ")}${missed.length > 3 ? ` and ${missed.length - 3} more` : ""}, which the site loads from the web.`] : [])] };
 }

@@ -75,19 +75,22 @@ export async function start(name: string, port: number, span = 30, more: (home: 
     ws.addEventListener("error", reject);
   });
   let seq = 0;
-  const waiting = new Map<number, (r: Json) => void>();
+  const waiting = new Map<number, { done: (r: Json) => void; sid?: string }>();
   const send = (method: string, params: object = {}, sessionId?: string): Promise<Json> =>
     new Promise((resolve) => {
       const id = ++seq;
-      waiting.set(id, resolve);
+      waiting.set(id, { done: resolve, sid: sessionId });
       ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
   const errors: string[] = [];
   ws.addEventListener("message", (e) => {
     const m: Json = JSON.parse(String(e.data));
     if (m.id && waiting.has(m.id)) {
-      waiting.get(m.id)!(m);
+      waiting.get(m.id)!.done(m);
       waiting.delete(m.id);
+    } else if (m.method === "Target.detachedFromTarget") {
+      // A frame that went (the click that reloads it, say) answers nothing more: what was asked of it ends here.
+      for (const [id, w] of waiting) if (w.sid === m.params?.sessionId) waiting.delete(id), w.done({});
     } else if (m.method === "Runtime.exceptionThrown") errors.push(m.params?.exceptionDetails?.exception?.description || m.params?.exceptionDetails?.text || "an error");
   });
   // A page's frame that Chrome runs on its own (a sandboxed one), by its address: scripts run in it, and clicks. `not`:

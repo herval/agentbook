@@ -8,12 +8,13 @@ import { pathOn } from "./disk.ts";
 import { filesFromDisk } from "../artifact-files.ts";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, mb } from "../../shared/artifacts.ts";
 import { CANVAS_JSON } from "../../shared/canvas.ts";
+import { DECK_JSON } from "../../shared/deck.ts";
 
 // An artifact's files from where the agent names: an HTML file (its index.html), a .zip, or a folder, with an
-// index.html in it, or a canvas's canvas.json (agentbook adds the viewer). -> { files } or { error }.
-export async function filesAt(disk: Disk, where: string): Promise<{ files: Record<string, Buffer>; skipped?: string[] } | { error: string }> {
+// index.html in it, a canvas's canvas.json or a deck's deck.json (agentbook adds the viewer), or a PowerPoint file. -> { files } or { error }.
+export async function filesAt(disk: Disk, where: string): Promise<{ files: Record<string, Buffer>; skipped?: string[]; notes?: string[] } | { error: string }> {
   const r = await filesFromDisk(disk, where);
-  if ("error" in r || r.files[ARTIFACT_INDEX] || r.files[CANVAS_JSON]) return r;
+  if ("error" in r || r.files[ARTIFACT_INDEX] || r.files[CANVAS_JSON] || r.files[DECK_JSON]) return r;
   return { error: `${where} has no ${ARTIFACT_INDEX}: it's what opens. Give the folder it's in, or the HTML file itself.` };
 }
 
@@ -24,6 +25,7 @@ export default tool({
 - What people do in it can stay: await claude.use("db") keeps rows that everyone who has it open sees change, claude.use("user") says who's looking, and artifact, assets and downloads save its files, uploads and exports. ab_artifact_guide, topic data, says how; ab_artifact_data reads and fills its rows. A tracker, a vote, a form or a checklist needs it: without it, what they enter is gone when they leave.
 - To make one: a title, and path (an HTML file, or the folder with its index.html and the files it loads; up to ${ARTIFACT_FILES} files and ${mb(ARTIFACT_BYTES)}) or html (one self-contained document).
 - A canvas, several screens side by side to pan, zoom and open (a redesign, a flow, directions to choose from): a folder with a canvas.json and an HTML file for each screen, and no index.html, which is agentbook's viewer. ab_artifact_guide, topic canvas, says how.
+- Slides, a deck to page through, present and change by hand: a folder with a deck.json, a deck.css and slides/<id>.html for each slide, and no index.html. ab_artifact_guide, topic slides, says how. A PowerPoint file (.pptx) as path becomes one.
 - A dashboard with a layout of its own: the folder also has a dashboard.json, which names where its numbers come from (queries on the person's connectors, files, rows) and its filters, and agentbook gives its page dash and d3 to draw them with. ab_artifact_guide, topic dashboard, says how; a plain grid of panels is ab_dashboard_write.
 - To change one: artifact (its id), and path or html (all of its files: the ones you leave out are gone), or edits: [{ file?, find, replace }] (index.html unless file says; each find there exactly once), for a small change. title, emoji and about change on their own too.
 - ab_page_read reads one: its files, and one file's text. A page of widgets is ab_page_write; numbers from a system on a grid, ab_dashboard_write.`,
@@ -34,7 +36,7 @@ export default tool({
       title: { type: "string", description: "Its title. Required to make one." },
       emoji: { type: "string", description: "One emoji for it." },
       about: { type: "string", description: "A sentence on what it is." },
-      path: { type: "string", description: "An HTML file, the folder with its index.html (or a canvas's canvas.json) and the files it loads, or a .zip of one, where you work." },
+      path: { type: "string", description: "An HTML file, the folder with its index.html (or a canvas's canvas.json, a deck's deck.json) and the files it loads, a .zip of one, or a .pptx, where you work." },
       html: { type: "string", description: "The whole document, for one that's a single file." },
       edits: { type: "array", items: { type: "object" }, description: "Changes to its files: [{ file?: 'app.js', find: 'exact text, once in it', replace: 'new text' }]." },
       from: { type: "string", description: "To make one copied from somewhere: its link there (a ChatGPT site's, https://….chatgpt.site), which it then shows." },
@@ -49,11 +51,13 @@ export default tool({
     if (!args.artifact && !given) return err("A new artifact needs its files: path (an HTML file, or the folder with its index.html) or html.");
     let files: Record<string, Buffer> | null = null;
     let skipped: string[] = [];
+    let notes: string[] = [];
     if (args.path) {
       const r = await filesAt(disk, pathOn(disk, where, String(args.path)));
       if ("error" in r) return err(r.error);
       files = r.files;
       skipped = (r as { skipped?: string[] }).skipped || [];
+      notes = r.notes || [];
     } else if (typeof args.html === "string" && args.html) {
       if (Buffer.byteLength(args.html) > ARTIFACT_BYTES) return err(`That's over the ${mb(ARTIFACT_BYTES)} an artifact may hold.`);
       files = { [ARTIFACT_INDEX]: Buffer.from(args.html, "utf8") };
@@ -74,7 +78,7 @@ export default tool({
     const missed: { url: string; why: string }[] = r.web?.missed || [];
     const web = `${r.web?.taken ? `\nTook in ${r.web.taken} piece${r.web.taken === 1 ? "" : "s"} from the web, as its own files.` : ""}${missed.length ? `\nCouldn't take in ${missed.length === 1 ? "a piece" : `${missed.length} pieces`} from the web, so ${missed.length === 1 ? "it doesn't" : "they don't"} load in its frame: ${missed.slice(0, 6).map((m) => `${m.url} (${m.why})`).join("; ")}${missed.length > 6 ? `, and ${missed.length - 6} more` : ""}. Put ${missed.length === 1 ? "it" : "them"} in its files instead.` : ""}`;
     const left = skipped.length ? `\nLeft out (hidden, or a name an artifact can't have): ${skipped.slice(0, 10).join(", ")}${skipped.length > 10 ? `, and ${skipped.length - 10} more` : ""}.` : "";
-    if (r.created) return text(`Made the artifact "${r.id}" (v1, ${what}): ${r.url}\nIt's private until the person shares it. Change it with artifact: "${r.id}" (edits for a small change); look at it with ab_artifact_check.${left}${web}`);
-    return text(`${r.changed ? `Saved v${r.version} of "${r.id}" (${what})` : `Nothing changed on "${r.id}", so no new version (it's still v${r.version})`}: ${r.url}${left}${web}`);
+    if (r.created) return text(`Made the artifact "${r.id}" (v1, ${what}): ${r.url}\nIt's private until the person shares it. Change it with artifact: "${r.id}" (edits for a small change); look at it with ab_artifact_check.${left}${web}${notes.map((n) => `\n${n}`).join("")}`);
+    return text(`${r.changed ? `Saved v${r.version} of "${r.id}" (${what})` : `Nothing changed on "${r.id}", so no new version (it's still v${r.version})`}: ${r.url}${left}${web}${notes.map((n) => `\n${n}`).join("")}`);
   },
 });

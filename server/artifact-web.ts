@@ -237,6 +237,6 @@ export async function inlineWeb(html: string, hosts: Set<string> = new Set()): P
     .replace(STYLE, (_, open, text, close) => `${open}${css(text, "index.html")}${close}`);
   const missed = [...r.missed];
   // Code a module asks the web for as it runs.
-  for (const m of out.matchAll(/\b(?:import\s*\(?|from)\s*["'](https?:\/\/[^"'\s]+)["']/g)) if (!missed.some((x) => x.url === m[1])) missed.push({ url: m[1], why: "It's asked for by code as it runs, and a figure has no network." });
+  for (const m of out.matchAll(/\b(?:import\s*\(?|from)\s*["'](https?:\/\/[^"'\s]+)["']/g)) if (!missed.some((x) => x.url === m[1])) missed.push({ url: m[1], why: "loaded by code as the figure runs, and a figure has no network" });
   return { html: out, missed };
 }

@@ -467,7 +467,7 @@ function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person
     return (
       <section className="their-page their-artifact">
         <p className="their-crumb">
-          <a href={personHref(who.username)}>@{who.username}</a> · their {b.files?.some?.((f: { path?: string }) => f.path === "canvas.json") ? "canvas" : b.files?.some?.((f: { path?: string }) => f.path === "dashboard.json") ? "dashboard" : "app"}{b.version ? `, v${b.version}` : ""} <CopyTheirLink t={t} />
+          <a href={personHref(who.username)}>@{who.username}</a> · their {b.files?.some?.((f: { path?: string }) => f.path === "canvas.json") ? "canvas" : b.files?.some?.((f: { path?: string }) => f.path === "deck.json") ? "slides" : b.files?.some?.((f: { path?: string }) => f.path === "dashboard.json") ? "dashboard" : "app"}{b.version ? `, v${b.version}` : ""} <CopyTheirLink t={t} />
         </p>
         <h2>
           {b.emoji ? `${b.emoji} ` : ""}

@@ -1,5 +1,5 @@
-// What's said on a page, a dashboard, an app or a canvas: comments by the people who keep it, those on it to comment, and
-// their agents, each on one of its widgets or screens (`place`) or on all of it (plugin/shared/comments.ts). They work as
+// What's said on a page, a dashboard, an app, a canvas or slides: comments by the people who keep it, those on it to comment, and
+// their agents, each on one of its widgets, screens or slides (`place`) or on all of it (plugin/shared/comments.ts). They work as
 // a note's do (notes.ts): one that names an agent starts a thread for it, on the page, and what's said under it goes to
 // that thread. Only an agent of whoever says it can be named, and it may do what they may: someone who can only comment
 // gets no change made by asking for one here.
@@ -8,6 +8,7 @@ import { openIn } from "../../plugin/shared/comments.ts";
 import { COMMENT_MAX } from "../../plugin/shared/notes.ts";
 import { boardsOf, CANVAS_JSON, screenName } from "../../plugin/shared/canvas.ts";
 import { DASH_JSON, dashSays } from "../../plugin/shared/dash-page.ts";
+import { DECK_JSON, deckSays, slideFile, slideName } from "../../plugin/shared/deck.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
 import type { NoteComment, Page } from "../../plugin/shared/types.ts";
 import type { User } from "../accounts.ts";
@@ -22,12 +23,18 @@ import { pageMay } from "../core/may.ts";
 import { pageLink, pageOr404, pageOwner, pageReachable, pageRoot } from "./pages.ts";
 
 const OPEN_MAX = 200; // open comments on one page
-export const typeOf = (p: Page): string => (p.kind === "dashboard" ? "dashboard" : p.kind !== "artifact" ? "page" : p.files?.[CANVAS_JSON] ? "canvas" : p.files?.[DASH_JSON] ? "dashboard" : "app");
+export const typeOf = (p: Page): string => (p.kind === "dashboard" ? "dashboard" : p.kind !== "artifact" ? "page" : p.files?.[CANVAS_JSON] ? "canvas" : p.files?.[DECK_JSON] ? "slides" : p.files?.[DASH_JSON] ? "dashboard" : "app");
 
-// A canvas's screens, by their files, or the datasets of a dashboard with a layout of its own, by their ids; none for
+// A canvas's screens, by their files, a deck's slides, by their ids, or the datasets of a dashboard with a layout of its own, by their ids; none for
 // any other type.
 export function screensOf(p: Page): { file: string; title: string }[] {
   const f = p.files?.[CANVAS_JSON];
+  const deck = f ? null : p.files?.[DECK_JSON];
+  if (deck) {
+    const text = (sha: string | undefined) => (sha && blobs.read(sha)?.toString("utf8")) || "";
+    const says = deckSays(text(deck.sha), Object.keys(p.files || {}));
+    return "error" in says ? [] : says.slides.map((id, i) => ({ file: id, title: `${i + 1}. ${slideName(text(p.files?.[slideFile(id)]?.sha), i + 1)}`.replace(/^(\d+)\. Slide \1$/, "Slide $1") }));
+  }
   const d = f ? null : p.files?.[DASH_JSON];
   if (d) {
     const says = dashSays(blobs.read(d.sha)?.toString("utf8") || "");
@@ -40,7 +47,7 @@ export function screensOf(p: Page): { file: string; title: string }[] {
     return [];
   }
 }
-// What on it a comment can be on, by its id in it: a widget's id, a screen's file, or a dataset's id. -> its name, or null when it has none.
+// What on it a comment can be on, by its id in it: a widget's id, a screen's file, a slide's id, or a dataset's id. -> its name, or null when it has none.
 function placeName(p: Page, place: string): string | null {
   const w = p.widgets.find((x) => x.id === place);
   if (w) return w.title || w.id;
@@ -51,7 +58,7 @@ function placeName(p: Page, place: string): string | null {
 function brief(p: Page, c: NoteComment, o: User, { reply = false } = {}): string {
   const who = o.display_name || o.username;
   const type = typeOf(p);
-  const on = c.place ? `on its ${type === "canvas" ? "screen" : p.kind === "dashboard" ? "panel" : type === "dashboard" ? "dataset" : "widget"} "${c.quote}" (${c.place})` : "on all of it";
+  const on = c.place ? `on its ${type === "canvas" ? "screen" : type === "slides" ? "slide" : p.kind === "dashboard" ? "panel" : type === "dashboard" ? "dataset" : "widget"} "${c.quote}" (${c.place})` : "on all of it";
   const answer = `Answer in the comment with ab_note_comment (page "${p.id}", comment "${c.id}"), briefly: it shows beside the ${type}.`;
   if (reply) return `[A reply in comment ${c.id} on the ${type} "${p.title}" (${p.id}), ${on}. ${answer}]`;
   // Its person can only comment on it, and so can it.

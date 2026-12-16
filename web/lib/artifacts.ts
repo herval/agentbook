@@ -1,24 +1,25 @@
 // Artifacts: everything kept here that's made to be read, used or looked at, under one name with a type
-// (design/unified-artifacts.md): a doc (a note), a page of widgets, a dashboard, an app (HTML of its own) or a canvas
-// (an app laid out as screens). What each type is called, its icon, and the rows Artifacts lists, from the notes and
+// (design/unified-artifacts.md): a doc (a note), a page of widgets, a dashboard, an app (HTML of its own), a canvas
+// (an app laid out as screens) or slides (a deck). What each type is called, its icon, and the rows Artifacts lists, from the notes and
 // pages the chrome has. A note and a page are still two records, so a row says which (`rec`).
 import { noteHref, pageHref } from "./route.ts";
 import type { IconName } from "../components/Icon.tsx";
 import type { NoteRow, PageRow } from "./types.ts";
 
-export type ArtType = "doc" | "page" | "dashboard" | "app" | "canvas";
-// Each type: its name, how several are called, its icon, what it is in a line, and what's asked of an agent for one.
-export const ART_TYPES: { key: ArtType; one: string; many: string; ico: IconName; what: string }[] = [
-  { key: "doc", one: "Doc", many: "Docs", ico: "note", what: "A document you write, that agents comment on and suggest edits in" },
-  { key: "page", one: "Page", many: "Pages", ico: "page", what: "Widgets your agents keep up to date: an exploration, a plan, a draft" },
-  { key: "dashboard", one: "Dashboard", many: "Dashboards", ico: "gauge", what: "Numbers from Datadog, your other sources or files, with filters, and where each one comes from" },
-  { key: "app", one: "App", many: "Apps", ico: "code", what: "HTML of its own, in a frame with no network: an explainer, a tool, a report" },
-  { key: "canvas", one: "Canvas", many: "Canvases", ico: "board", what: "Screens laid out side by side, to pan, zoom and open" },
+export type ArtType = "doc" | "page" | "dashboard" | "app" | "canvas" | "slides";
+// Each type: its name, how several are called, and its icon.
+export const ART_TYPES: { key: ArtType; one: string; many: string; ico: IconName }[] = [
+  { key: "doc", one: "Doc", many: "Docs", ico: "note" },
+  { key: "page", one: "Page", many: "Pages", ico: "page" },
+  { key: "dashboard", one: "Dashboard", many: "Dashboards", ico: "gauge" },
+  { key: "app", one: "App", many: "Apps", ico: "code" },
+  { key: "canvas", one: "Canvas", many: "Canvases", ico: "board" },
+  { key: "slides", one: "Slides", many: "Slides", ico: "slides" },
 ];
 export const artType = (key: string | null | undefined) => ART_TYPES.find((t) => t.key === key) || null;
-// A page record's type: a canvas is an app whose files lay out screens (canvas.json), and a dashboard with a layout of
-// its own one whose files name its datasets (dashboard.json).
-export const typeOfPage = (p: { kind?: string; files?: Record<string, unknown> } | null | undefined): ArtType => (p?.kind === "dashboard" ? "dashboard" : p?.kind === "artifact" ? (p.files?.["canvas.json"] ? "canvas" : p.files?.["dashboard.json"] ? "dashboard" : "app") : "page");
+// A page record's type: a canvas is an app whose files lay out screens (canvas.json), slides one whose files are a deck
+// (deck.json), and a dashboard with a layout of its own one whose files name its datasets (dashboard.json).
+export const typeOfPage = (p: { kind?: string; files?: Record<string, unknown> } | null | undefined): ArtType => (p?.kind === "dashboard" ? "dashboard" : p?.kind === "artifact" ? (p.files?.["canvas.json"] ? "canvas" : p.files?.["deck.json"] ? "slides" : p.files?.["dashboard.json"] ? "dashboard" : "app") : "page");
 
 // The address of the list, at a type and narrowed ("mine", "archived", …).
 export const artifactsHref = (type: ArtType | "" = "", show = "") => {

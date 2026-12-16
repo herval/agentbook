@@ -206,7 +206,7 @@ export function docOfPage(p: PageIn): PageOut {
       continue;
     }
     if (!isWords(b)) {
-      note("Notes ChatGPT keeps beside the page for itself aren't in it.");
+      note("Left out: ChatGPT's own notes beside the page.");
       continue;
     }
     start.set(b.id, blocks.length);
@@ -244,7 +244,7 @@ export function docOfPage(p: PageIn): PageOut {
   }
   // The pages inside it that its words don't name: a link to each, at its end.
   for (const id of p.inside) if (!linked.has(id) && p.coming.has(id)) blocks.push({ t: "p", md: `[${words(p.coming.get(id)!) || "Untitled"}](${GPT_LINK}${id})` });
-  if (gone.length) note(`${[...new Set(gone)].slice(0, 5).map((x) => `"${x}"`).join(", ")}${new Set(gone).size > 5 ? ` and ${new Set(gone).size - 5} more` : ""}: ChatGPT doesn't hand ${new Set(gone).size === 1 ? "that file" : "those files"} over, so ${new Set(gone).size === 1 ? "it's" : "they're"} still there.`);
+  if (gone.length) note(`${[...new Set(gone)].slice(0, 5).map((x) => `"${x}"`).join(", ")}${new Set(gone).size > 5 ? ` and ${new Set(gone).size - 5} more` : ""}: left in ChatGPT, which doesn't send ${new Set(gone).size === 1 ? "that file" : "those files"}.`);
   out.text = joinBlocks(blocks);
 
   /* ---------- what was said on it ---------- */

@@ -1,6 +1,7 @@
 // Import from ChatGPT, on Artifacts: the pages and sites there are, to pick from, read by your machines with Codex on
 // them as they're signed in to ChatGPT (server/api/chatgpt.ts). A page comes in as a doc and a site that's only files as
-// an app, right here; a site that has to be built goes to an agent on the machine its code is on (`ask`).
+// an app, right here; a site that has to be built goes to an agent on the machine its code is on (`ask`). Slides come in
+// as the PowerPoint file ChatGPT exports, which is picked here.
 import { useEffect, useMemo, useState } from "react";
 import { gptPageOf } from "../../../plugin/shared/chatgpt.ts";
 import type { GptItem, GptList } from "../../../plugin/shared/chatgpt.ts";
@@ -11,11 +12,12 @@ import { noteHref, pageHref, setupHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
+import { pickArtifact } from "../pages/artifact.tsx";
 import { MODAL_FORM, ModalHead } from "../ModalForm.tsx";
 
 type Item = GptItem & { machine: string };
 // How one that was picked stands: being read, here (with what didn't come), or why not.
-type Went = { going?: true; href?: string; docs?: number; notes?: string[]; error?: string };
+type Went = { going?: true; file?: true; href?: string; docs?: number; notes?: string[]; error?: string };
 
 export function FromChatGPT({ open, onClose, ask }: { open: boolean; onClose: () => void; ask: (text: string, machine: string) => void }) {
   return (
@@ -26,7 +28,8 @@ export function FromChatGPT({ open, onClose, ask }: { open: boolean; onClose: ()
 }
 
 // The kinds there are that don't come yet, one of each.
-const OTHERS: Record<string, string> = { Slides: "slide deck", Sheets: "sheet", Whiteboards: "whiteboard" };
+const OTHERS: Record<string, string> = { Sheets: "sheet", Whiteboards: "whiteboard" };
+const KIND = { page: ["Page", "note"], site: ["Site", "code"], slides: ["Slides", "slides"] } as const;
 // Your machines that run Codex.
 const withCodex = (data: ReturnType<typeof useApp.getState>["data"]): { name: string; off: boolean }[] => {
   const out = new Map<string, boolean>();
@@ -69,9 +72,21 @@ function Picker({ onClose, ask }: { onClose: () => void; ask: (text: string, mac
   const rows: Item[] = linked && !shown.length && on.length ? [{ id: linked, kind: "page", title: "The page at that link", url: `https://chatgpt.com/space/${linked}`, updated: null, machine: on[0] }] : shown;
 
   const bring = async (i: Item) => {
+    // Slides: where to get the file, then the file.
+    if (i.kind === "slides" && !went[i.id]?.file) return setWent((s) => ({ ...s, [i.id]: { file: true } }));
+    if (i.kind === "slides")
+      return pickArtifact(
+        async ({ files, notes }) => {
+          setWent((s) => ({ ...s, [i.id]: { going: true } }));
+          const r = await post<{ id: string }>("/api/pages/artifact", { files, title: i.title, from: i.url }, { quiet: true });
+          setWent((s) => ({ ...s, [i.id]: r.ok ? { href: pageHref({ id: r.data.id }), notes } : { file: true, error: r.data.error || `${location.host} didn't answer.` } }));
+        },
+        false,
+        ".pptx",
+      );
     setWent((s) => ({ ...s, [i.id]: { going: true } }));
     const r = await post<{ href?: string; docs?: number; notes?: string[] }>("/api/chatgpt/import", { machine: i.machine, [i.kind]: i.id }, { quiet: true });
-    setWent((s) => ({ ...s, [i.id]: r.ok ? { href: r.data.href, docs: r.data.docs, notes: r.data.notes || [] } : { error: r.data.error || "That didn't work. Try again." } }));
+    setWent((s) => ({ ...s, [i.id]: r.ok ? { href: r.data.href, docs: r.data.docs, notes: r.data.notes || [] } : { error: r.data.error || `${i.machine} didn't answer.` } }));
   };
   // One that was brought in before, by where it came from.
   const had = (i: Item): string | null => {
@@ -86,7 +101,7 @@ function Picker({ onClose, ask }: { onClose: () => void; ask: (text: string, mac
       <div className="gpt">
         {!machines.length ? (
           <p className="gpt-none">
-            Your ChatGPT is read through Codex, and none of your machines has it. <a href={setupHref(me, "codex")} onClick={onClose}>Add Codex</a>, and sign in to it with ChatGPT.
+            No machine of yours has Codex signed in with ChatGPT. <a href={setupHref(me, "codex")} onClick={onClose}>Add Codex</a>
           </p>
         ) : !on.length ? (
           <p className="gpt-none">{listText(machines.map((m) => m.name))} {machines.length === 1 ? "is" : "are"} off.</p>
@@ -94,7 +109,7 @@ function Picker({ onClose, ask }: { onClose: () => void; ask: (text: string, mac
           <>
             <label className="at-find gpt-find">
               <Icon name="search" />
-              <input type="search" placeholder="Find one, or paste its link" aria-label="Find one, or paste its link" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input type="search" placeholder="Search, or paste a link" aria-label="Search, or paste a link" value={q} onChange={(e) => setQ(e.target.value)} />
             </label>
             <ul className="gpt-list" aria-busy={reading}>
               {rows.map((i) => (
@@ -106,7 +121,7 @@ function Picker({ onClose, ask }: { onClose: () => void; ask: (text: string, mac
                 Reading your ChatGPT…
               </p>
             ) : !rows.length && (items.length || !wrong.length) ? (
-              <p className="gpt-none">{items.length ? "None by that name." : "No pages or sites in your ChatGPT yet."}</p>
+              <p className="gpt-none">{items.length ? `No match for “${q.trim()}”.` : "Nothing in your ChatGPT yet."}</p>
             ) : null}
             {wrong.map(([name, l]) => (
               <p key={name} className="gpt-none">
@@ -116,7 +131,7 @@ function Picker({ onClose, ask }: { onClose: () => void; ask: (text: string, mac
                 </button>
               </p>
             ))}
-            {others.length && !q ? <p className="gpt-none">{listText(others.map(([k, n]) => plural(n, OTHERS[k] || "other file")))} can't be imported yet.</p> : null}
+            {others.length && !q ? <p className="gpt-none">{listText(others.map(([k, n]) => plural(n, OTHERS[k] || "other file")))}: no import yet.</p> : null}
           </>
         )}
       </div>
@@ -128,13 +143,13 @@ function Row({ i, went, had, bring, ask, onClose, many }: { i: Item; went?: Went
   const site = i.kind === "site";
   const href = went?.href || had;
   const agent = site && !i.ready && !!i.folder;
-  const where = [site ? "Site" : "Page", i.space, i.updated ? `Edited ${agoText(i.updated)}` : "", many && i.folder ? i.machine : ""].filter(Boolean).join(" · ");
+  const where = [KIND[i.kind][0], i.space, i.updated ? `Edited ${agoText(i.updated)}` : "", many && i.folder ? i.machine : ""].filter(Boolean).join(" · ");
   return (
     <li className="gpt-row" data-gpt={i.id}>
-      <span className="gpt-ico">{i.emoji || <Icon name={site ? "code" : "note"} />}</span>
+      <span className="gpt-ico">{i.emoji || <Icon name={KIND[i.kind][1]} />}</span>
       <span className="gpt-t">
         {i.url ? (
-          <a href={i.url} target="_blank" rel="noopener noreferrer" title="Open on ChatGPT">
+          <a href={i.url} target="_blank" rel="noopener noreferrer" title="Open in ChatGPT">
             {i.title}
           </a>
         ) : (
@@ -151,9 +166,17 @@ function Row({ i, went, had, bring, ask, onClose, many }: { i: Item; went?: Went
             </>
           ) : null}
         </span>
-        {site && !i.folder ? <span className="fb-n">Code isn't on your machines</span> : null}
+        {site && !i.folder ? <span className="fb-n">No code on your machines</span> : null}
+        {went?.file ? (
+          <span className="fb-n">
+            <a href={i.url || "https://chatgpt.com"} target="_blank" rel="noopener noreferrer">
+              Download the deck as PowerPoint
+            </a>{" "}
+            in ChatGPT, then choose the file.
+          </span>
+        ) : null}
         {went?.error ? <span className="gpt-err">{went.error}</span> : null}
-        {went?.href && (went.docs || 1) > 1 ? <span className="fb-n">{plural(went.docs! - 1, "page")} inside it came too</span> : null}
+        {went?.href && (went.docs || 1) > 1 ? <span className="fb-n">With {plural(went.docs! - 1, "page")} inside</span> : null}
         {went?.notes?.length ? (
           <ul className="gpt-notes">
             {went.notes.map((n) => (
@@ -171,12 +194,12 @@ function Row({ i, went, had, bring, ask, onClose, many }: { i: Item; went?: Went
           Open
         </a>
       ) : agent ? (
-        <button className="btn btn--line btn--sm" type="button" title={`It has to be built: an agent does it on ${i.machine}`} onClick={() => ask(`My ChatGPT site “${i.title}”${i.url ? ` (${i.url})` : ""}. Its code is in ${i.folder} on ${i.machine}.`, i.machine)}>
+        <button className="btn btn--line btn--sm" type="button" title={`An agent on ${i.machine} builds the site`} onClick={() => ask(`My ChatGPT site “${i.title}”${i.url ? ` (${i.url})` : ""}. Its code is in ${i.folder} on ${i.machine}.`, i.machine)}>
           Ask an agent
         </button>
       ) : site && !i.folder ? null : (
         <button className="btn btn--dark btn--sm" type="button" onClick={bring}>
-          {went?.error ? "Try again" : "Import"}
+          {went?.file ? "Choose file" : went?.error ? "Try again" : "Import"}
         </button>
       )}
     </li>

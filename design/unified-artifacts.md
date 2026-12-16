@@ -14,7 +14,8 @@ Pages, dashboards, notes and artifacts become one thing, an **artifact**, with a
 | (one screen of one, through `ab_artifact`) | **Canvas** | Design | Yes |
 | Page of widgets | **Page** | None | Nothing to import |
 | none | | Whiteboard | Later |
-| none | | Slides, Sheets, Design System | Later |
+| none | **Slides** | Slides | Yes |
+| none | | Sheets, Design System | Later |
 
 "Artifact" becomes the name of all of them, so today's freeform HTML artifact needs a name of its own. "App" is the proposal.
 
@@ -153,7 +154,7 @@ Claude has no page of widgets that agents keep current, so there's nothing to im
 4. **What an App keeps** (built): `db`, `user`, `artifact` and `downloads` behind `claude.use`.
 5. **Dashboards** (built). Datasets, the free layout, filters with rules, then the importer, with saved rows first.
 
-Later: whiteboards (both boards read cleanly, and the Canvas viewer already pans and zooms), then design systems, slides and sheets.
+Later: whiteboards (both boards read cleanly, and the Canvas viewer already pans and zooms), then design systems and sheets. Slides are built (design/artifact-primitives.md).
 
 ## To decide
 
@@ -183,4 +184,4 @@ A rule is the few words of JSON Schema that limit a value (plugin/shared/filter-
 
 **Importing again** (`ab_artifact` with `into`) makes the next version of an app, a canvas or a dashboard, and leaves the rows kept here alone. A doc comes as a new one.
 
-**Not done**: a Page showing a doc's figure or a dashboard's dataset; whiteboards, design systems, slides and sheets; claude.ai connectors that agentbook doesn't have, whose datasets stay at the answer saved.
+**Not done**: a Page showing a doc's figure or a dashboard's dataset; whiteboards, design systems and sheets; claude.ai connectors that agentbook doesn't have, whose datasets stay at the answer saved.

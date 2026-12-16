@@ -9,6 +9,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, sleep, start, until } from "./harness-chrome.ts";
 import { spawnTied } from "./harness.ts";
+import { zipOf } from "./harness-zip.ts";
+import { pptxParts } from "./pptx-sample.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const id = (n: number) => `page_${String(n).padStart(32, "0")}`;
@@ -31,7 +33,8 @@ const t = await start("chatgpt-ui", 5310, 10, (HOME) => {
       { id: id(1), title: "Savings guide", symbol: { kind: "emoji", value: "💰" }, updated: new Date(Date.now() - 3 * 3600e3).toISOString(), blocks: [md("## The idea"), md("> [!CALLOUT] ⚠️\n>\n> Rates move every month.\n>\n> - Check them first"), md("![How it grows](visualize:file_f)", { visualization_state: { file_id: "file_f", state: { years: 12 } } }), md("| Plan | Rate |\n| - | -: |\n| Basic | 2% |\n| Plus | 4% |", { tableWidths: [[220, 120]] }), md("```codex-prompt\nCheck the rates again\n```"), md('![](video:library-file:fde1_v "Walkthrough.mp4")')], refs: { "visualize:file_f": { type: "text/html", text: FIGURE } }, threads: [{ id: "c", state: "open", createdAt: "2026-12-09T10:00:00Z", selectionContext: { status: "attached", text: "Rates move" }, messages: [{ id: "m", author: { displayName: "Maya" }, body: "Since when?", createdAt: "2026-12-09T10:00:00Z" }] }] },
       { id: id(2), parent: id(1), title: "Rates", blocks: [md("2% and 4%.")] },
       { id: id(3), title: "Berth plan", space: "sp", updated: new Date(Date.now() - 2 * 86400e3).toISOString(), blocks: [md("Six berths.")] },
-      { id: id(4), title: "Q3 deck", type: "granola_presentation" },
+      { id: id(4), title: "Q3 deck", type: "granola_presentation", updated: new Date(Date.now() - 30 * 86400e3).toISOString() },
+      { id: id(6), title: "Budget", type: "granola_workbook" },
       { id: id(5), title: "Shared", shared: true, blocks: [md("By its link.")] },
     ],
     sites: [
@@ -59,14 +62,14 @@ try {
   await until(async () => ((await req("GET", "/api/q/side", { cookie })).order?.agent || []).some((k: string) => /codex/.test(k)));
   const a = await t.openTab();
   const list = await pick(a);
-  check(list?.length === 5 && /^💰 ?Savings guide Page · Edited 3h ago Import$/.test(list[0]) && /Berth plan Page · Harbour team · Edited 2d ago Import/.test(list[1]), "Import lists what's in ChatGPT, newest first, with each one's Space", JSON.stringify(list));
-  check(/Tide table Site .* Import$/.test(list?.[2]) && /Guest book Site .* Ask an agent$/.test(list?.[3]) && /Old landing page Site .*Code isn't on your machines$/.test(list?.[4]), "a site that's only files can be imported, one with a server goes to an agent, and one whose code isn't here says so", JSON.stringify(list));
-  check(await a.js(`/1 slide deck can't be imported yet/.test(document.querySelector(".gpt").innerText)`), "and it says what there is that can't come");
+  check(list?.length === 6 && /^💰 ?Savings guide Page · Edited 3h ago Import$/.test(list[0]) && /Berth plan Page · Harbour team · Edited 2d ago Import/.test(list[1]), "Import lists what's in ChatGPT, newest first, with each one's Space", JSON.stringify(list));
+  check(/Tide table Site .* Import$/.test(list?.[2]) && /Guest book Site .* Ask an agent$/.test(list?.[3]) && /Old landing page Site .*No code on your machines$/.test(list?.[5]), "a site that's only files can be imported, one with a server goes to an agent, and one whose code isn't here says so", JSON.stringify(list));
+  check(/^Q3 deck Slides · Edited .* Import$/.test(list?.[4]) && (await a.js(`/1 sheet: no import yet/.test(document.querySelector(".gpt").innerText)`)), "slides are there too, and it says what there is that can't come", JSON.stringify(list));
   await a.shot("list");
 
   await a.click(`[data-gpt="${id(1)}"] .btn`);
   const done = await until(async () => ((x) => (/Open$/.test(x) ? x : null))((await rows(a))[0]), 15e3);
-  check(/1 page inside it came too/.test(done) && /Walkthrough\.mp4.*still there/.test(done), "a page that's picked comes in where it is, and says what came with it and what didn't", done);
+  check(/With 1 page inside/.test(done) && /Walkthrough\.mp4.*left in ChatGPT/.test(done), "a page that's picked comes in where it is, and says what came with it and what didn't", done);
   await a.shot("imported");
   await a.click(`[data-gpt="${id(1)}"] .btn`);
   const doc = await until(() => a.js(`(() => { const d = document.querySelector("[data-note-doc]"); return d && d.querySelectorAll(".blk").length > 5 && !document.querySelector("dialog[open]") ? { text: d.innerText, kinds: [...d.querySelectorAll(".blk")].map((b) => b.className.match(/blk--(\\w+)/)?.[1]).join(), head: document.querySelector(".nh, .note-head, header.nh-top")?.innerText || document.body.innerText.slice(0, 600), rail: document.querySelector(".note-rail")?.innerText } : null; })()`), 10e3);
@@ -93,6 +96,33 @@ try {
   check((await until(async () => ((r) => (r.length === 1 && /at that link/.test(r[0]) ? r : null))(await rows(a)))), "and one that isn't in it by its link");
   await a.click(".gpt-row .btn");
   check(await until(async () => /Open$/.test((await rows(a))[0])), "which comes in too");
+
+  // Slides: where to get the PowerPoint file, then that file.
+  await pick(a);
+  await a.click(`[data-gpt="${id(4)}"] .btn`);
+  check(/Download the deck as PowerPoint in ChatGPT, then choose the file\. Choose file$/.test((await rows(a))[4]), "slides ask for the PowerPoint file ChatGPT exports", (await rows(a))[4]);
+  await a.shot("slides");
+  await a.js(`(() => {
+    const made = document.createElement.bind(document);
+    document.createElement = (tag, ...more) => {
+      const e = made(tag, ...more);
+      if (tag === "input") e.click = () => {
+        const all = new DataTransfer();
+        all.items.add(new File([Uint8Array.from(atob(${JSON.stringify(zipOf(pptxParts()).toString("base64"))}), (c) => c.charCodeAt(0))], "deck.pptx"));
+        e.files = all.files;
+        window.accepts = e.accept;
+        e.dispatchEvent(new Event("change"));
+      };
+      return e;
+    };
+  })()`);
+  await a.click(`[data-gpt="${id(4)}"] .btn`);
+  const went = await until(async () => ((x) => (/Open$/.test(x) ? x : null))((await rows(a))[4]), 10e3);
+  check(/1 picture left out/.test(went || "") && (await a.js("window.accepts")) === ".pptx", "which comes in with what didn't said", String(went || (await rows(a))[4]));
+  await a.click(`[data-gpt="${id(4)}"] .btn`);
+  await until(() => a.js(`/^#\\/pages\\/q3-deck/.test(location.hash)`));
+  const deck = await req("GET", `/api/pages/${await a.js(`location.hash.split("/")[2].split("?")[0]`)}`, { cookie });
+  check(deck.title === "Q3 deck" && deck.from === `https://chatgpt.com/space/${id(4)}` && deck.screens?.length === 3, "as slides, by the name they have there and with where they're from", JSON.stringify([deck.title, deck.from, deck.screens]));
 
   // A site: only files, then one for an agent.
   await pick(a);
