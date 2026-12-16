@@ -5,6 +5,7 @@
 import { createMesh, type MeshStatus, type Unlinked } from "../mesh.ts";
 import { ACCOUNT, PUBLIC_URL } from "../config.ts";
 import { HOME } from "../../plugin/shared/home.ts";
+import { machineName } from "../../plugin/shared/ids.ts";
 import { accounts, blobs, commit, log, relay, state, storage, store } from "../core/state.ts";
 import { idHere, ownMachine, recordHere, recordRef, refOf, sayHubs, sayOwnMachine, sayPrimary, upgrade } from "../core/machines.ts";
 import { purgeRecords } from "../purge.ts";
@@ -86,6 +87,8 @@ export function linkedOf(req: Viewer, name: string): { url: string | null; takes
 }
 // Your account's machines this page isn't linked with yet, and why, for Machines.
 export const notLinked = (): Unlinked[] => mesh.others();
+// The names of the machines on your account, this one's too, as this page has them.
+export const accountNames = (): Set<string> => new Set(mesh.machines().map((m) => machineName(m.name)));
 // Why this machine isn't on iroh, when it should be (not installed), for Machines.
 export const irohWhyHere = (): string | null => mesh.irohWhy();
 // How this page's machine links your machines (the relay, iroh, and what wants a look), for Machines and the nav.
@@ -735,6 +738,14 @@ route("POST", "/api/mesh/:name/unlink", async (req, res, { params }) => {
   const b = await readBody<{ sure?: boolean }>(req).catch((): { sure?: boolean } => ({}));
   const r = await unlinkSent(D, D.name, viewerName(req), !!b.sure);
   if (r && "short" in r) return fail(res, 409, r.short, { sure: true, sent: r.sent });
+  ok(res, r);
+});
+// Remove, on a machine this page isn't linked with (Machines, Not linked): the relay takes it off your account. By its
+// id there, as several may have one name.
+route("POST", "/api/mesh/not-linked/:id/remove", async (req, res, { params }) => {
+  if (!req.user || req.user.id !== ACCOUNT?.person) return fail(res, 403, "Only this page's own person takes its machines off.");
+  const r = await mesh.remove(params.id);
+  if ("error" in r) return fail(res, r.status, r.error);
   ok(res, r);
 });
 // The other page unlinks this machine, with its token here: this page does the same, and asks the relay, which has

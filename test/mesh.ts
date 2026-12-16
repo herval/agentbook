@@ -431,6 +431,29 @@ try {
     return { status: r.status, ...((await r.json().catch(() => ({}))) as Json) };
   });
   check(asDelta.status === 403, `over iroh, a machine on the account that isn't linked gets nothing, whatever token it sends (${asDelta.status} ${asDelta.error})`);
+  // delta, on the account and never linked to beta, is on its Machines as Not linked: Remove takes it off the account by
+  // its id, and not one that's linked, another account's, or beta itself.
+  const deltaId = loginOf("delta").machine;
+  const notLinkedOn = async (base: string) => ((await get(base, "/api/people/oscar")).not_linked || []).map((m: Json) => m.id) as string[];
+  const onAccountNow = (id: string) => !relay.machines(relay.person.acct).find((m) => m.id === id)?.revoked;
+  check(await until(async () => (await notLinkedOn(B)).includes(deltaId)), "delta, which never ran, is on beta's Machines as not linked");
+  const removeOn = (base: string, id: string) => post(base, `/api/mesh/not-linked/${id}/remove`, {});
+  const noCookie = await fetch(`${B}/api/mesh/not-linked/${deltaId}/remove`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  check(noCookie.status >= 400 && onAccountNow(deltaId), `nobody signed out takes it off (${noCookie.status})`);
+  const linkedOne = await removeOn(B, loginOf("gamma").machine);
+  check(linkedOne.status === 409 && onAccountNow(loginOf("gamma").machine), `gamma, linked, isn't taken off that way: it has Unlink (${linkedOne.status} ${linkedOne.error})`);
+  const notOurs = [await removeOn(B, stranger.machine), await removeOn(B, loginOf("beta").machine), await removeOn(B, "nope")];
+  check(notOurs.every((r) => r.status === 404) && onAccountNow(loginOf("beta").machine), `nor a stranger's, beta itself, or one that isn't there (${notOurs.map((r) => r.status)})`);
+  const removed = await removeOn(B, deltaId);
+  check(removed.status === 200 && removed.removed === "delta" && !onAccountNow(deltaId), `Remove takes delta off the account, though it's off (${removed.status} ${removed.error || removed.removed})`);
+  check(!(await notLinkedOn(B)).includes(deltaId), "and off beta's Machines");
+  check((await removeOn(B, deltaId)).status === 404, "a second time, it isn't there");
+  // A workspace with a folder on a machine that's no more, and one on gamma: only the first is named as gone, so it has
+  // no card on Machines.
+  for (const machine of ["old-mac", "gamma"]) await post(B, "/api/workspaces", { name: machine, folder: { machine, path: `/srv/${machine}` } });
+  const withOld = await page(B);
+  const folderOn = (m: string) => (withOld.workspaces || []).some((w: Json) => w.folders?.some((f: Json) => f.machine === m));
+  check(folderOn("old-mac") && withOld.machines_gone?.includes("old-mac") && !withOld.machines_gone?.includes("gamma"), `a machine only a workspace's folder still names is gone, one that's linked isn't (${JSON.stringify(withOld.machines_gone)})`);
   // beta loses gamma (its row gone, as if it never linked): gamma's next thread is refused there, so gamma asks the
   // relay, links again, and sends it.
   sql(path.join(BASE, "beta", "storage.db")).prepare("delete from peers where name = ?").run("gamma");

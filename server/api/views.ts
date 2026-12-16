@@ -36,7 +36,7 @@ import { ghFor, workspaceView } from "./prs.ts";
 import { titleOf } from "./cli.ts";
 import { cookieToken } from "./people.ts";
 import { boxOf, boxesFor } from "./machines.ts";
-import { meshStatus } from "./mesh.ts";
+import { accountNames, meshStatus } from "./mesh.ts";
 import { messagesSeen, searchMessages } from "./queries.ts";
 import { feedMessageHits } from "./search.ts";
 import { namesFor, titleNamed } from "./workspaces.ts";
@@ -367,7 +367,13 @@ export function viewForReq(req: Viewer): View {
   }
   for (const m of v.machines) m.here = m.name === v.machine;
   // Your machines logged out, by name, for the page to leave their agents and checkouts off your Machines, Agents and
-  // Workspaces tabs. Not one whose name a machine of yours has again.
+  // Workspaces tabs. Not one whose name a machine of yours has again. A machine one of your workspaces has a folder
+  // on counts as gone too when it's neither on your account nor logged in here (one from before this page was set up
+  // again, which left no login to go by).
+  if (req.user && req.user.id === ACCOUNT?.person) {
+    const known = accountNames();
+    if (known.size) for (const w of Object.values(state.workspaces)) if (w.owner === req.user.id) for (const f of w.folders) if (!known.has(f.machine)) goneNames.add(f.machine);
+  }
   v.machines_gone = [...goneNames].filter((n) => !v.machines.some((m) => m.mine && m.name === n) && !accounts.deviceNamed(n));
   // Pages: every page they may see.
   const agents = agentsById();

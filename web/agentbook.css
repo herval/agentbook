@@ -6683,7 +6683,7 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 /* The Machines tab (people/MachinesTab.tsx): a card per machine, two to a row, and its sheet from the right
    (machines/MachineSheet.tsx). */
 .mc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.mc-card.machine-card { display: grid; gap: 12px; padding: 16px 18px 8px; overflow: visible; }
+.mc-card.machine-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px 18px 8px; overflow: visible; }
 .mc-top, .mc-sheet-h { display: flex; align-items: center; gap: 12px; }
 .mc-ico { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--well); color: var(--ink-2); }
 .mc-ico svg.i { width: 21px; height: 21px; }
@@ -6695,8 +6695,11 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .mc-dot--off { background: var(--ink-3); }
 .mc-dot--bad { background: var(--red); }
 .mc-top .seg { flex: none; }
-/* Primary, Hub and Spoke side by side leave the machine's name room on a phone. */
-@media (max-width: 480px) { .mc-top .seg button { padding: 3px 7px; } }
+/* Primary, Hub and Spoke side by side leave the machine's name room on a phone, where a long one takes two lines. */
+@media (max-width: 480px) {
+  .mc-top .seg button { padding: 3px 7px; }
+  .mc-top .mc-name > b { overflow-wrap: anywhere; white-space: normal; }
+}
 .mc-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .mc-stat { display: grid; padding: 8px 12px 9px; border-radius: 12px; background: var(--well); color: inherit; }
 a.mc-stat:hover { background: var(--hover); text-decoration: none; }

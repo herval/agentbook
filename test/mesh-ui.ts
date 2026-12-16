@@ -2,7 +2,8 @@
 // Whether this page's machine syncs your others, on the Machines tab, in a real browser (web/components/people/
 // MachineAgents.tsx's MachineDetails, MeshLine and RetryLinks in Machines.tsx). While it isn't syncing, the tab says
 // why and since when, with Retry; the left nav's Machines "!" leads there. A machine that isn't linked says when it
-// last linked and whether agentbook stopped trying, with Retry. While it syncs, a quiet line says the relay answers.
+// last linked and whether agentbook stopped trying, with Retry, and Remove, which takes it off your agentbook. While it
+// syncs, a quiet line says the relay answers. On a phone a long name doesn't push a card's menu off it.
 // What the page is answered about your machines is the browser's (Fetch); server/mesh.ts's status is the server's.
 // Run: node test/mesh-ui.ts
 
@@ -141,8 +142,9 @@ try {
   const at = ago(0);
   const devices = [{ id: "d1", name: "orchard", created: at, online: true }];
   let mesh: Json = { relay: { ok: ago(90), error: "fetch failed", since: ago(42) }, iroh: null, trouble: "agentbook's relay isn't answering this machine." };
+  let hubs: Json | undefined;
   let notLinked: Json[] = [{ id: "m3", name: "tower-2-oscar", platform: "darwin", seen: ago(30), why: "connect ECONNREFUSED 192.0.2.3:4311", linked_at: ago(180), gave_up: true }];
-  fakes.set("GET /api/people/oscar", () => ({ json: { ...real, status: undefined, cookie: undefined, devices, mesh, not_linked: notLinked } }));
+  fakes.set("GET /api/people/oscar", () => ({ json: { ...real, status: undefined, cookie: undefined, devices, mesh, not_linked: notLinked, ...(hubs ? { hubs } : {}) } }));
   const retries: number[] = [];
   fakes.set("POST /api/mesh/retry", () => {
     retries.push(Date.now());
@@ -178,6 +180,44 @@ try {
   check(await until(async () => !(await tab.js(BAD)) && /Syncing through agentbook's relay/.test(String(await tab.js(QUIET)))), `then the tab says it syncs (${await tab.js(QUIET)})`);
   check(!(await tab.js(NOT_LINKED)), "and the machine that wasn't linked is off the Not linked list");
   await tab.shot("mesh-syncing");
+
+  // ---------- Remove: three of one name, each by its id, after a second press ----------
+  const row = (i: number) => `document.querySelectorAll('[data-not-linked] li')[${i}]`;
+  const remove = (i: number) => `[...(${row(i)}?.querySelectorAll('button') || [])].find((b) => /Remove/.test(b.textContent))`;
+  const rowsNow = async () => Number(await phone.js("document.querySelectorAll('[data-not-linked] li').length"));
+  const why = "This machine can't reach harbor-runtime over iroh (it didn't answer in 10 s: is it on, with iroh?).";
+  notLinked = ["r1", "r2", "r3"].map((id) => ({ id, name: "harbor-runtime", platform: "linux", seen: ago(60), why, linked_at: null, gave_up: false }));
+  const removed: string[] = [];
+  for (const id of ["r1", "r2", "r3"])
+    fakes.set(`POST /api/mesh/not-linked/${id}/remove`, () => {
+      removed.push(id);
+      notLinked = notLinked.filter((m) => m.id !== id);
+      return { json: { removed: "harbor-runtime" } };
+    });
+  // With a linked machine whose name is long, off, and your hubs' roles beside it.
+  const long = "harbor-bot-vm-16067601";
+  devices.push({ id: "d2", name: long, created: at, online: false, linked: { url: null, takes: false, signs: true, iroh: true, path: null, linked_at: null } } as Json as (typeof devices)[number]);
+  hubs = { signed: true, can: true, here: "hub", primary: null, machines: [{ id: "m1", name: "orchard", hub: true }, { id: "m2", name: long, hub: false }] };
+  await phone.go("#/people/oscar/machines");
+  check(await until(async () => (await rowsNow()) === 3), `three machines of one name aren't linked (${await rowsNow()})`);
+  const within = await phone.js(`(() => {
+    const card = document.querySelector('.machine-card[aria-label="${long}"]');
+    const r = card.getBoundingClientRect();
+    return [...card.querySelectorAll('.mc-name, .seg, .mc-stat, .mc-more-menu')].every((x) => x.getBoundingClientRect().right <= r.right) && !!card.querySelector('.mc-more-menu') && document.documentElement.scrollWidth <= 390;
+  })()`);
+  check(within === true, "on a phone, a long name leaves its card's roles and menu on the card");
+  await phone.js(`document.querySelector('.machine-card[aria-label="${long}"]').scrollIntoView({ block: "center" })`);
+  await phone.shot("mesh-phone-long-name");
+  check((await phone.js(`(${remove(1)}?.getBoundingClientRect().right || 999) <= 390`)) === true, "and Remove fits beside Retry");
+  await phone.js("document.querySelector('[data-not-linked]').scrollIntoView()");
+  await phone.shot("mesh-phone-remove");
+  await phone.js(`${remove(1)}.click()`);
+  check(await until(async () => (await phone.js(`${remove(1)}?.textContent`)) === "Remove it?"), "Remove asks first");
+  check(!removed.length, "and takes nothing off yet");
+  await phone.js(`${remove(1)}.click()`);
+  check(await until(async () => removed.join() === "r2" && (await rowsNow()) === 2), `a second press takes off that one alone (${removed})`);
+  check(/harbor-runtime is off your agentbook now/.test(String(await phone.js(TOAST))), `and says so (${await phone.js(TOAST)})`);
+  check((await phone.js(`${remove(1)}?.textContent`)) === "Remove", "the next one's Remove asks again");
 } finally {
   ws?.close();
   try {

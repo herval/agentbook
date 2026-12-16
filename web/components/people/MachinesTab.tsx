@@ -24,7 +24,7 @@ import type { SheetTab } from "../machines/MachineSheet.tsx";
 import { AddMachineDialog } from "../machines/AddMachineDialog.tsx";
 import { kindWords, osWords } from "../machines/words.ts";
 import { WakeButton, machineNames } from "./MachineAgents.tsx";
-import { Disconnect, HubSwitch, MeshLine, RetryLinks, Unlink } from "./Machines.tsx";
+import { Disconnect, HubSwitch, MeshLine, RemoveMachine, RetryLinks, Unlink } from "./Machines.tsx";
 
 const enc = encodeURIComponent;
 const num = (n: number) => n.toLocaleString("en-US");
@@ -138,7 +138,12 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
                     {m.gave_up ? " agentbook stopped trying: Retry tries again." : ""}
                   </small>
                 </span>
-                {person.mesh && <RetryLinks reload={reload} />}
+                {person.mesh && (
+                  <div className="row-acts">
+                    <RetryLinks reload={reload} />
+                    <RemoveMachine m={m} reload={reload} />
+                  </div>
+                )}
               </li>
             ))}
           </ul>

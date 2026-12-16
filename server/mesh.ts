@@ -391,7 +391,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     if (await acct.machinesNow()) reconcile();
   }
   // Takes `row`'s machine off your account on the relay, as unlinking it does: all your machines drop it.
-  async function takeOff(row: PeerRow): Promise<void> {
+  async function takeOff(row: Pick<PeerRow, "name" | "machine">): Promise<void> {
     if (!row.machine || !acct) return;
     const login = acct.login();
     const r = await relayCall<{ revoked?: string }>(login.relay, "DELETE", `/machines/${encodeURIComponent(row.machine)}`, { login }).catch((e) => {
@@ -400,6 +400,25 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     if (r.status !== 200 && r.status !== 404) throw Object.assign(new Error(`The relay wouldn't take ${row.name} off your agentbook (${r.body.error || `HTTP ${r.status}`}).`), { status: 502 });
     const m = acct.machines().find((x) => x.id === row.machine);
     if (m) m.revoked = r.body.revoked || new Date().toISOString();
+  }
+  // Takes one of your account's machines this page isn't linked with (others) off your account, by its id: several may
+  // have one name. One that links as it's taken off is dropped.
+  async function remove(id: string): Promise<{ removed: string } | Failed> {
+    const m = acct && !off() ? acct.machines().find((x) => x.id === id && x.id !== acct.login().machine && !x.revoked) : null;
+    if (!m) return { error: "That machine isn't on your agentbook.", status: 404 };
+    if (peers().byMachine(id)) return { error: `${m.name} is linked to this machine now: unlink it from its own card.`, status: 409 };
+    await takeOff({ name: m.name, machine: id });
+    const late = () => {
+      const row = peers().byMachine(id);
+      if (row) dropped(row.name);
+    };
+    void linking.get(id)?.then(late);
+    late();
+    why.delete(id);
+    gaveUp.delete(id);
+    log(`mesh: took ${JSON.stringify(m.name)}, which wasn't linked to this machine, off your agentbook`);
+    meshChanged.emit("status");
+    return { removed: m.name };
   }
   // As the page starts (once its machine says its name): this machine on iroh, a fresh certificate and the account's
   // machines, then a link to each; again every day.
@@ -543,6 +562,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     machines: (): { id: string; name: string; platform: string }[] => (acct ? acct.machines().filter((m) => !m.revoked).map((m) => ({ id: m.id, name: m.name, platform: m.platform })) : []),
     self: (): string | null => acct?.login().machine || null,
     takeOff,
+    remove,
     others,
     site,
     siteOf,

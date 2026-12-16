@@ -5,7 +5,7 @@ import { useState } from "react";
 import { post } from "../../lib/api.ts";
 import { getApp, setApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { DeviceRow, HubsView, MeshStatus, Person, PersonView } from "../../lib/types.ts";
+import type { DeviceRow, HubsView, MeshStatus, NotLinkedRow, Person, PersonView } from "../../lib/types.ts";
 import { day } from "../agents/words.ts";
 import { SureButton } from "./Settings.tsx";
 import { agoText } from "../../lib/format.ts";
@@ -44,6 +44,23 @@ export function Unlink({ d, reload, className }: { d: DeviceRow; reload: () => u
       }}
     >
       Unlink
+    </SureButton>
+  );
+}
+// Remove one of your account's machines this page isn't linked with (Not linked): it's taken off your agentbook, by its
+// id, as several may have one name.
+export function RemoveMachine({ m, reload }: { m: NotLinkedRow; reload: () => unknown }) {
+  return (
+    <SureButton
+      className="btn btn--line btn--sm"
+      ask="Remove it?"
+      run={async () => {
+        const r = await post<{ removed?: string }>(`/api/mesh/not-linked/${encodeURIComponent(m.id)}/remove`, {});
+        if (r.ok) toast(`${m.name} is off your agentbook now.`);
+        reload();
+      }}
+    >
+      Remove
     </SureButton>
   );
 }
