@@ -207,7 +207,7 @@ export type MachineView = Partial<MachineRow> & {
   cli?: string | null;
   clone_dir?: string | null;
   gate?: MachineGate | null;
-  // Its owner's connectors that run machines (boat, exe.dev), to say which one it runs in.
+  // Its owner's connectors that run machines (boat, exe.dev, Fly.io), to say which one it runs in.
   boat?: BoatChoice[];
   os?: string;
   posts?: number;
@@ -245,6 +245,8 @@ export interface MachineUsage {
   usage?: { seconds: number; size?: string | null; dollars: number } | null;
   // Your boat plan (server/integrations/connectors/boat.ts's wallet): its hours left, until when, and your balance.
   wallet?: { can_start: boolean; plan_dollars: number | null; hours: number | null; hours_left: number | null; period_end: string | null; balance: number | null; hour_dollars: number | null; max_stop_seconds: number | null } | null;
+  // What it cost this month on Fly.io, and the most it may, in dollars (`spent` null: not counted yet).
+  spend?: { spent: number | null; limit: number | null; reached: boolean } | null;
 }
 export interface MachineBoxes {
   name: string;

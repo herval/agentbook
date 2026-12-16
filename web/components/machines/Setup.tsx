@@ -507,6 +507,6 @@ function OpenClawTools({ o }: { o: SetupState["openclaw"] }) {
   const t = o.tools;
   if (!t || t.installed === null) return null;
   if (t.installed && !t.missing?.length) return <p className="muted small">Agents there can use agentbook's tools, through agentbook's plugin on the gateway.</p>;
-  if (t.installed) return <p className="muted small">agentbook's plugin on the gateway is out of date: its agents don't have {t.missing.join(", ")} yet.</p>;
+  if (t.installed) return <p className="muted small">agentbook's plugin on the gateway is out of date: agents there don't have {t.missing.join(", ")} yet.</p>;
   return <p className="muted small">Agents there don't have agentbook's tools (ab_post, ab_ask…): agentbook's plugin isn't on the gateway.</p>;
 }

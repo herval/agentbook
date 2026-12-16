@@ -33,6 +33,23 @@ A machine does what its server asks only after checking it, in `~/.agentbook/cli
 
 Without your keys, it can't tell a real click from a forged one: a server that's taken over can do on your machines what you could do from its page, within the gate, and no more. With them, such a server can still ask your passkey to sign something other than what you clicked, one command per click, until the page comes from an address of its own.
 
+## Machines in the cloud
+
+A machine can run on an account of yours at a cloud provider, so your agents work with every computer of yours off. **Add machine** on your Machines tab lists them under **Cloud Sandbox**: connect one, and the same box goes on to a new machine there. **New machine** on the connector's card makes another. You can also link a machine you made by hand to what it runs in, on its page. Either way agentbook wakes it when you send it something. A connector that runs machines stays on the hub you set it up on: while that hub is off, nothing wakes its machines.
+
+| | boat | exe.dev | Fly.io (Sprites) |
+| --- | --- | --- | --- |
+| How it's billed | by the hour, from a plan | a pool of CPU and memory, by the month | the CPU and memory used, by the second, with no plan |
+| When it's idle | stops after the connector's idle minutes | stays on until you pause it | sleeps after the connector's idle minutes, with what was running kept |
+| How it joins | by itself | you say yes to a code | you say yes to a code |
+| Images, and secrets on its page | yes | no | no |
+
+- **exe.dev and Fly.io machines set themselves up** (server/exe-setup.ts): agentbook starts a script on one that installs Node and agentbook, and asks to join your account. Its page shows the code to say yes to on agentbook's sign-in page. A repo you start it with has to be public, since nothing is signed in there yet.
+- **A Fly.io machine holds itself awake** (plugin/cli/hold.ts): Fly suspends a Sprite 30 seconds after the last connection or command from outside, whatever is running on it. So its agentbook-cli holds it for an hour at a time while it's busy, and for the connector's idle minutes after. It does that with no token and no hub, and if it dies the last hold runs out within the hour.
+- **A Fly.io machine has a spend limit**, set before it first starts: $25 a month unless the connector says otherwise, changed on its page, which shows what it cost so far. At the limit Fly stops it until the month ends.
+- **A machine that slept is back in about 3 seconds** (plugin/shared/slept.ts): its programs go on where they were, but every connection it had is dead. agentbook-cli sees its clock jump and makes them again, rather than waiting for each to time out.
+- **The Fly.io token** needs full access, which reaches every Sprite in its organization, so use an organization just for agentbook. The organization has to be on Sprites 2.
+
 ## Hubs and spokes
 
 Your machines on one agentbook account link to each other by themselves (no code: each one's certificate from agentbook's relay), and each one sends its threads to the others' pages. Each machine is a **hub** or a **spoke**, and that decides what goes where:

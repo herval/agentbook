@@ -94,9 +94,9 @@ route("POST", "/api/connectors/:id/sync", async (req, res, { params }) => {
 });
 route("POST", "/api/connectors/:id/delete", async (req, res, { params }) => {
   if (!connectorsMine(req, res)) return;
-  // A boat or exe.dev connector with machines: what becomes of them is its person's to say.
+  // A connector with machines (boat, exe.dev, Fly.io): what becomes of them is its person's to say.
   // `machines: "delete"`: the ones agentbook made are deleted there, with
-  // their boat environments, and an exe.dev one is taken off your account too; "leave": they stay there, and agentbook
+  // their boat environments, and an exe.dev or Fly.io one is taken off your account too; "leave": they stay there, and agentbook
   // stops managing them. Either way the ones only linked are unlinked.
   const b = await readBody<SignedBody & { machines?: string }>(req);
   const mine = [...relay.devices.values()].filter((D) => isOwner(req, D) && state.machine_cloud?.[D.id]?.connector === params.id);
@@ -115,8 +115,8 @@ route("POST", "/api/connectors/:id/delete", async (req, res, { params }) => {
         return fail(res, 502, `${p.name} didn't delete ${D.name}'s sandbox, so nothing more was removed: ${e.message}`);
       }
       if (link.env && c.kind === "boat") await boat.dropEnvironment(c.key, link.env).catch(() => {});
-      // An exe.dev machine joined your account through the relay: it comes off it, as Unlink does.
-      if (link.kind === "exe") await unlink(D.name, req.user.username).catch((e) => log(`machine: ${D.name}: not unlinked: ${e.message}`));
+      // One that joined your account through the relay (exe.dev's, Fly.io's) comes off it, as Unlink does.
+      if (p.setup) await unlink(D.name, req.user.username).catch((e) => log(`machine: ${D.name}: not unlinked: ${e.message}`));
       accounts.revokeDevice(D.id, req.user.id);
       relay.forget(D);
       terminals.forget(D.id);

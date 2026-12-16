@@ -21,13 +21,14 @@ export type ConnectorCategory = "tasks" | "data" | "cloud" | "apis";
 export const CATEGORY_LABELS: Record<ConnectorCategory, string> = { tasks: "Tasks & code", data: "Data", cloud: "Cloud", apis: "APIs" };
 export const CATEGORY_TAG: Record<ConnectorCategory, string> = { tasks: "Tasks", data: "Data", cloud: "Cloud", apis: "APIs" };
 
-export const KIND_NAMES: Record<string, string> = { linear: "Linear", github: "GitHub", datadog: "Datadog", boat: "boat", exe: "exe.dev", openai: "OpenAI", gemini: "Gemini", jev: "Jev" };
+export const KIND_NAMES: Record<string, string> = { linear: "Linear", github: "GitHub", datadog: "Datadog", boat: "boat", exe: "exe.dev", sprites: "Fly.io", openai: "OpenAI", gemini: "Gemini", jev: "Jev" };
 export const KIND_ABOUT: Record<string, string> = {
   datadog: "Metrics, traces, monitors and events",
   linear: "Issues assigned to you",
   github: "Issues, reviews and pull requests",
   boat: "Sandboxes that sleep when idle, billed while on",
   exe: "VMs that stay on, billed by the month",
+  sprites: "Sandboxes that sleep when idle, billed by use",
   openai: "Text, images, speech and embeddings",
   gemini: "Text, images, video, speech and embeddings",
   jev: "Yes/no, choice and score answers",
@@ -79,6 +80,12 @@ const BRAND_SVG: Record<string, ReactNode> = {
   jev: (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" d="M12 4v16M7 20h10M5 7h14M5 7l-2.5 6a3 3 0 0 0 5 0L5 7Zm14 0-2.5 6a3 3 0 0 0 5 0L19 7Z" />
+    </svg>
+  ),
+  // Not Fly.io's own mark: a moon, for a machine that sleeps.
+  sprites: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7Z" />
     </svg>
   ),
   boat: (
@@ -197,8 +204,8 @@ export async function syncConnector(id: string) {
   if (rt.name === "connectors" || (rt.name === "person" && rt.tab === "settings" && rt.sub === "connectors")) reloadConnectors();
 }
 
-// Remove, from a connector's menu, asks in a modal; from that modal, removes it. A boat or exe.dev connector's machines are deleted with it
-// there (`machines: "delete"`) or left there, unmanaged ("leave"). `where`: boat or exe.dev.
+// Remove, from a connector's menu, asks in a modal; from that modal, removes it. A cloud connector's machines are deleted with it
+// there (`machines: "delete"`) or left there, unmanaged ("leave"). `where`: boat, exe.dev or Fly.io.
 export async function removeConnector(id: string, machines?: "delete" | "leave", where = "boat") {
   if (useConnUi.getState().removing !== id) return setConnUi({ removing: id });
   setConnUi({ removing: null });

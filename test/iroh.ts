@@ -3,7 +3,7 @@
 // (AGENTBOOK_IROH=local): HTTP over a stream of its own for each call, into a page's own HTTP server, which knows which
 // machine is calling from the connection; a machine off the account is closed before its first stream; a call that
 // goes unanswered leaves the connection usable, and a few of them make it again; an endpoint that stops on its own
-// (inside iroh) is bound again, with its key, and its machine is reached again.
+// (inside iroh) is bound again, with its key, and its machine is reached again; and so is one whose machine slept.
 // Run: node test/iroh.ts
 
 import crypto from "node:crypto";
@@ -67,7 +67,10 @@ try {
   const a = await makeIroh({ key: ka, admit: async () => true, log, how, serve: (s) => s.destroy() });
   let bEndpoint: Endpoint | null = null;
   let bRestarted = 0;
-  const b = await makeIroh({ key: kb, admit: async (k) => onAccount.has(k), log, how, serve: (s) => page.emit("connection", s), bound: (e) => (bEndpoint = e), restarted: () => bRestarted++ });
+  // beta's clocks: the wall one runs ahead of the other by what it slept.
+  let sleptFor = 0;
+  const clocks = { wall: () => Date.now() + sleptFor, mono: () => performance.now() };
+  const b = await makeIroh({ clocks, key: kb, admit: async (k) => onAccount.has(k), log, how, serve: (s) => page.emit("connection", s), bound: (e) => (bEndpoint = e), restarted: () => bRestarted++ });
   const c = await makeIroh({ key: kc, admit: async () => true, log, how, serve: (s) => s.destroy() });
   nodes.push(a, b, c);
   check(a.key === ka.x && b.key === kb.x, "each endpoint is its machine's login key");
@@ -134,6 +137,19 @@ try {
   check(bEndpoint !== first && b.key === kb.x && bRestarted === 1, "with the machine's key, in the same node, and its mesh is told");
   const back = await until(() => a.fetch(b.key, "/back").then((r) => r.json() as Promise<Json>, () => null), 15e3);
   check(back?.path === "/back" && back.from === a.key, `alpha's calls reach beta's page again, over the new endpoint (${JSON.stringify(back)})`);
+
+  // beta's machine sleeps, and wakes: its endpoint is made again at once, with nothing having failed yet.
+  const second = bEndpoint;
+  const fromWake = lines.length;
+  sleptFor += 3e3; // the clock set right, and no sleep
+  await sleep(1500);
+  check(bEndpoint === second, "a clock set right by a few seconds isn't a sleep");
+  sleptFor += 67e3;
+  const t4 = Date.now();
+  const woke = await until(() => lines.slice(fromWake).some((l) => /on iroh again/.test(l)), 10e3);
+  check(woke && bEndpoint !== second && bRestarted === 2 && lines.slice(fromWake).some((l) => /this machine slept for 67 s, so its connections are made again/.test(l)), `a machine that slept makes its endpoint again (in ${Date.now() - t4} ms)`);
+  const awake = await until(() => a.fetch(b.key, "/awake").then((r) => r.json() as Promise<Json>, () => null), 15e3);
+  check(awake?.path === "/awake" && awake.from === a.key, "and it's reached again");
 
   // A machine that isn't up.
   const t3 = Date.now();

@@ -104,16 +104,16 @@ export interface NewsItem {
   pr?: { url: string; number: number | null; kind: PrLineKind };
   link?: string | null;
 }
-// The cloud sandbox a machine runs in: which connector of its owner's wakes it (boat's, or exe.dev's), and which
-// sandbox. One agentbook made on boat (`made`) has the image it came from and the boat environment for its secrets
+// The cloud sandbox a machine runs in: which connector of its owner's wakes it (boat's, exe.dev's or Fly.io's), and
+// which sandbox. One agentbook made on boat (`made`) has the image it came from and the boat environment for its secrets
 // (their names only).
 export interface MachineCloud {
   connector: string;
   sandbox: string;
   at: Iso;
-  // Which provider it runs on, by its connector's kind: "exe" (exe.dev), or boat when it has none.
+  // Which provider it runs on, by its connector's kind: "exe" (exe.dev), "sprites" (Fly.io), or boat when it has none.
   kind?: string;
-  // An exe.dev machine agentbook made, waiting for its person to say yes to its code on the relay's page (`code`,
+  // An exe.dev or Fly.io machine agentbook made, waiting for its person to say yes to its code on the relay's page (`code`,
   // `url`), as `agentbook login` printed it there.
   login?: { code: string; url: string; at: Iso } | null;
   // Whether git there signs in to GitHub as its owner (on unless turned off).

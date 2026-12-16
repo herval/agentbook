@@ -77,6 +77,7 @@ import { localPictures, shapeOf, withDraft } from "../shared/shapes.ts";
 import { reachOf } from "./reach.ts";
 import { createWork } from "./work.ts";
 import { createHistory, outOf } from "./history.ts";
+import { createHold, IDLE_MIN, onSprite } from "./hold.ts";
 import { installClaudePlugin } from "./claude-plugin.ts";
 import * as mcp from "./mcp.ts";
 import { contextText, fromServer } from "./context.ts";
@@ -811,6 +812,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     infoKept = { seq: state.seq, at: Date.now(), v: publicState(state) };
     return infoKept.v;
   }
+  // On a Fly.io Sprite, this machine holds itself awake while it's busy, and a while after (hold.ts).
+  const hold = onSprite() ? createHold({ busy: () => machineBusy() || cloudSetup()?.state === "running", idle: () => prefs.hold || IDLE_MIN, log: (line) => log(`hold: ${line}`), changed: () => uplink?.infoChanged() }) : null;
   function info(sending?: { peer: string; upTo: number }) {
     const out: Info = {};
     const clones = cloneDir();
@@ -819,7 +822,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // And how its image's script went, when it ran one here (an Update).
     if (prefs.cloud) {
       const setup = cloudSetup();
-      out.pace = { busy: machineBusy() || setup?.state === "running", started: STARTED_AT, ...(setup ? { setup } : {}) };
+      const kept = hold?.held();
+      out.pace = { busy: machineBusy() || setup?.state === "running", started: STARTED_AT, ...(setup ? { setup } : {}), ...(kept && !kept.busy ? { until: new Date(kept.until).toISOString() } : {}) };
     }
     const v = infoState();
     out.folders = { folders: knownFolders(v.folders, clones), cloning: [...cloning.values()].map(({ repo, dir, error }) => ({ repo, dir, error })) };
@@ -5591,7 +5595,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     },
     // Its owner's settings, as the server says with each poll.
     setPrefs(p) {
-      const next = { private_terminals: !!p?.private_terminals, agent_thread_titles: !!p?.agent_thread_titles, git_github: !!p?.git_github, cloud: !!p?.cloud, vault: typeof p?.vault === "string" ? p.vault : "" };
+      const next = { private_terminals: !!p?.private_terminals, agent_thread_titles: !!p?.agent_thread_titles, git_github: !!p?.git_github, cloud: !!p?.cloud, vault: typeof p?.vault === "string" ? p.vault : "", hold: Number(p?.hold) || 0 };
       // Its person's Vault changed (a key added, replaced or removed): what was held goes, so the next command asks.
       const vaulted = next.vault !== (prefs.vault || "");
       if (vaulted) vaultHeld.clear();
@@ -5602,6 +5606,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const git = next.git_github !== !!prefs.git_github;
       // In a cloud sandbox, or not any more: it says whether it's busy from now on (info's `pace`), or stops saying.
       const paced = next.cloud !== !!prefs.cloud;
+      const held = next.hold !== (prefs.hold || 0);
       // git on a cloud machine signs in to GitHub as its owner (git-credential.ts): set up, or taken away, as the
       // server says. Looked at once at each start too, since the plugin's folder may have moved.
       if (git || (next.git_github && !gitHelperSet)) {
@@ -5610,7 +5615,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         setGitHelper(next.git_github);
         setGhShim(next.git_github);
       }
-      if (!terminals && !titles && !git && !paced && !vaulted) return;
+      if (!terminals && !titles && !git && !paced && !vaulted && !held) return;
       prefs = next;
       if (paced) uplink?.infoChanged();
       if (terminals) {

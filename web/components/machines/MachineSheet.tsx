@@ -8,6 +8,7 @@ import { post } from "../../lib/api.ts";
 import { tildeOn } from "../../lib/agents.ts";
 import { agoText, plural } from "../../lib/format.ts";
 import { threadHref } from "../../lib/route.ts";
+import { cloudOf } from "../../lib/images.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { AuditLine } from "../../lib/types.ts";
@@ -49,7 +50,7 @@ function SheetBody({ m, tab, onTab, reload }: { m: MachineFull; tab: SheetTab; o
     ["access", "Access"],
     ["activity", "Activity", m.audit?.length || 0],
     ...(m.waiting?.length ? [["waiting", "Waiting", m.waiting.length] as [SheetTab, string, number]] : []),
-    ...(sandbox ? [["sandbox", m.cloud?.kind === "exe" ? "VM" : "Sandbox"] as [SheetTab, string]] : []),
+    ...(sandbox ? [["sandbox", m.cloud ? cloudOf(m.cloud.kind).tab : "Sandbox"] as [SheetTab, string]] : []),
     ...(hasPeople(m) ? [["people", m.cloud?.shared ? "Your seat" : "People"] as [SheetTab, string]] : []),
   ];
   const on = tabs.some(([t]) => t === tab) ? tab : "access";
@@ -98,7 +99,7 @@ function Access({ m, reload }: { m: MachineFull; reload: Reload }) {
   const me = useApp((s) => s.me?.username);
   const [all, setAll] = useState(false);
   const g = m.gate;
-  if (!g) return <p className="mc-sum">{m.name} hasn't said yet: its agentbook-cli tells this page once it's connected.</p>;
+  if (!g) return <p className="mc-sum">{m.name} hasn't said yet: agentbook-cli there tells this page once it's connected.</p>;
   const roots = folderRoots(g.shared, m.home);
   const home = roots.some((r) => r.root === "~");
   const others = roots.reduce((n, r) => n + r.covers, 0);
@@ -106,11 +107,11 @@ function Access({ m, reload }: { m: MachineFull; reload: Reload }) {
   return (
     <>
       <p className="mc-sum">
-        {m.name} decides what this page may do on it, in its own <code>gate.json</code>. Change it there with <code>agentbook-cli allow</code>, <code>deny</code> and <code>gate</code>.
+        {m.name} decides what this page may do on it, in <code>gate.json</code> there. Change it there with <code>agentbook-cli allow</code>, <code>deny</code> and <code>gate</code>.
       </p>
       <dl className="mc-kv">
         <dt>Steered by</dt>
-        <dd>{g.owner ? (g.owner === me ? "you only" : `@${g.owner} only`) : "its owner"}</dd>
+        <dd>{g.owner ? (g.owner === me ? "you only" : `@${g.owner} only`) : "the owner"}</dd>
         <dt>New threads</dt>
         <dd>at most {g.starts_per_hour} an hour</dd>
         <dt>Turned off</dt>

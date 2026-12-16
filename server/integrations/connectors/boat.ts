@@ -169,6 +169,8 @@ export interface Sandbox {
   name: string | null;
   state: string;
   gone: boolean;
+  // What keeps it from being woken, when its provider says something does (a spend limit it reached).
+  why?: string;
 }
 // `setup`: how its setup script is going ("pending", "running", "done", "failed"; null when it has none).
 const sandboxOf = (s: BoatSandbox): Sandbox => ({ setup: s.setupStatus || null, setup_error: s.setupError ? String(s.setupError).slice(0, 2000) : null, size: s.type || null, labels: s.labels || {}, id: String(s.id), name: s.name ? String(s.name).slice(0, 80) : null, state: ON.has(s.state) ? "on" : STARTING.has(s.state) ? "starting" : s.state === "archived" || s.state === "archiving" ? "stopped" : String(s.state || "unknown"), gone: !!s.dataExpiredAt });

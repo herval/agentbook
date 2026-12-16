@@ -1,4 +1,4 @@
-// New machine on boat or exe.dev, in a modal: from its connector's card, and a step of Add machine. Made, it opens on
+// New machine on a cloud of yours (boat, exe.dev, Fly.io), in a modal: from its connector's card, and a step of Add machine. Made, it opens on
 // that machine.
 import type { ModalStep } from "../ModalForm.tsx";
 import { useGhRepos } from "../workspaces/addws.ts";

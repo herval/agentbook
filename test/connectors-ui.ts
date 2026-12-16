@@ -163,7 +163,7 @@ try {
   const MACHINES = "#/people/oscar/machines?open=machine";
   await tab.go(MACHINES);
   check(await tab.sees(`${TITLE} === 'Add machine' && ${DLG}.querySelector('.connect-card pre')?.textContent === 'agentbook login'`), "it still joins a machine of yours with a command");
-  check((await tab.js(`[...${DLG}.querySelectorAll('.sbx-row')].map((r) => r.querySelector('b').textContent + ':' + (r.querySelector('.sbx-st')?.textContent || '') + ':' + r.querySelector('button').textContent).join()`)) === "exe.dev::Connect,boat::Connect", "Cloud Sandbox lists exe.dev and boat before either has a key");
+  check((await tab.js(`[...${DLG}.querySelectorAll('.sbx-row')].map((r) => r.querySelector('b').textContent + ':' + (r.querySelector('.sbx-st')?.textContent || '') + ':' + r.querySelector('button').textContent).join()`)) === "exe.dev::Connect,boat::Connect,Fly.io::Connect", "Cloud Sandbox lists exe.dev, boat and Fly.io before any has a key");
   await tab.shot("machine-none");
 
   await tab.js(click(row("exe.dev"), "Connect exe.dev"));
@@ -206,7 +206,7 @@ try {
   console.log("\n-- Connectors");
   const SETTINGS = "#/people/oscar/settings/connectors";
   await tab.go(SETTINGS);
-  check(await tab.sees(`!!${card("exe.dev")} && document.querySelectorAll('.cl-av').length === 8`), "your connectors are cards, and every kind there is has a row");
+  check(await tab.sees(`!!${card("exe.dev")} && document.querySelectorAll('.cl-av').length === 9`), "your connectors are cards, and every kind there is has a row");
   check((await tab.js("[...document.querySelectorAll('.cl-av')].at(-1).querySelector('b').textContent")) === "exe.dev", "the ones you don't have come first");
   await tab.js(click(row("boat"), "Connect boat"));
   check(await tab.sees(`${TITLE} === 'Connect boat' && /^boat api-key create agentbook --actions /.test(${DLG}.querySelector('.cmd code')?.textContent) && !!${DLG}.querySelector('[name="setting:idle"]')`), "Connect opens a modal with what boat asks");

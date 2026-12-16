@@ -199,6 +199,8 @@ export type FolderWip = {
 export type PaceInfo = {
   busy?: boolean;
   started?: Iso;
+  // When it lets itself be put to sleep, on a machine that holds itself awake (plugin/cli/hold.ts) and is idle.
+  until?: Iso;
   // How its setup script went (plugin/cli/daemon.ts's cloudSetup): the version it set up, and running, ok or failed.
   setup?: { v?: number; state?: string; error?: string; step?: string | null } | null;
 };

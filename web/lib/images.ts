@@ -59,13 +59,13 @@ export interface ImageView {
   tried: number | null;
   builds: BuildView[];
 }
-// A connector of yours that runs machines (boat's, or exe.dev's), as the forms read it.
+// A connector of yours that runs machines (boat's, exe.dev's or Fly.io's), as the forms read it.
 export interface BoatChoice {
   id: string;
   kind?: string;
   name: string;
   off?: boolean;
-  settings?: { size?: string; idle?: string; org?: string };
+  settings?: { size?: string; idle?: string; org?: string; limit?: string };
 }
 export interface MachineSeen {
   name: string;
@@ -172,15 +172,72 @@ export const summaryState = (i: ImageSummary): string => (i.state === "building"
 
 // The secrets a machine made from `img` asks for: its own, and Claude Code's token when it signs in with one.
 export const askedOf = (img: ImageView | null): string[] => (img ? [...new Set([...(img.def.secrets || []), ...(img.def.claude === "token" ? ["CLAUDE_CODE_OAUTH_TOKEN"] : [])])] : []);
-// The kinds of connector that run machines (server/integrations/connectors/machines.ts), and each one's name.
-export const CLOUD_KINDS = ["boat", "exe"];
-export const cloudName = (kind?: string | null): string => (kind === "exe" ? "exe.dev" : "boat");
-// The name a new machine gets when none is typed: boat-<its repo's name> (exe-<…> on exe.dev).
+// What the page says of each kind of connector that runs machines (server/integrations/connectors/machines.ts), and
+// what each can do: one place for it, so no page asks "is it exe.dev?" and takes the rest for boat. In the order Add
+// machine lists them.
+export interface CloudWords {
+  name: string;
+  // One of its machines, several, and the plain word for one.
+  one: string;
+  them: string;
+  tab: string;
+  // The start of a new machine's name.
+  prefix: string;
+  // How one sleeps and wakes, on its machine's page.
+  runs: string;
+  // A wallet pays for it, and images make it (boat's).
+  wallet?: boolean;
+  images?: boolean;
+  // It installs agentbook and signs in by itself, with a code to say yes to (exe-setup.ts): how you get a shell on one,
+  // the sizes it comes in, what it bills, and whether Claude Code there can go through the provider's own gateway.
+  setup?: { shell: (id: string) => string; bills?: string; sizes?: Record<string, string>; gateway?: boolean };
+}
+export const CLOUDS: Record<string, CloudWords> = {
+  exe: {
+    name: "exe.dev",
+    one: "an exe.dev VM",
+    them: "exe.dev VMs",
+    tab: "VM",
+    prefix: "exe",
+    runs: "Stays on until it's paused there, and resumes when you send it something",
+    setup: { shell: (id) => `ssh ${id}.exe.xyz`, gateway: true },
+  },
+  boat: {
+    name: "boat",
+    one: "a boat sandbox",
+    them: "boat sandboxes",
+    tab: "Sandbox",
+    prefix: "boat",
+    runs: "Stops when idle, and wakes when you send it something",
+    wallet: true,
+    images: true,
+  },
+  sprites: {
+    name: "Fly.io",
+    one: "a Fly.io Sprite",
+    them: "Fly.io Sprites",
+    tab: "Sprite",
+    prefix: "sprite",
+    runs: "Sleeps when idle, and wakes when you send it something",
+    setup: {
+      shell: (id) => `fly sprites console -s ${id}`,
+      bills: "Bills your Fly.io account while it's awake.",
+      // At Fly.io's list price, with all its CPU and memory in use the whole hour.
+      sizes: { small: "2 vCPU, 4 GB · up to $0.16 an hour", default: "4 vCPU, 8 GB · up to $0.33 an hour", large: "8 vCPU, 16 GB · up to $0.66 an hour" },
+    },
+  },
+};
+export const CLOUD_KINDS = Object.keys(CLOUDS);
+// A machine linked before there was more than boat has no kind: it's boat's.
+export const cloudOf = (kind?: string | null): CloudWords => CLOUDS[kind || "boat"] || { name: kind, one: `a ${kind} machine`, them: `${kind} machines`, tab: "Machine", prefix: kind, runs: "Wakes when you send it something" };
+export const cloudName = (kind?: string | null): string => cloudOf(kind).name;
+// The name a new machine gets when none is typed: boat-<its repo's name> (exe-<…> on exe.dev, sprite-<…> on Fly.io).
 export const cloudNameOf = (repo: string, kind = "boat"): string => {
   const name = String(repo || "")
     .trim()
     .split("/")
     .pop()
     .replace(/\.git$/, "");
-  return name ? `${kind}-${name.toLowerCase()}` : `${kind}-machine`;
+  const { prefix } = cloudOf(kind);
+  return name ? `${prefix}-${name.toLowerCase()}` : `${prefix}-machine`;
 };

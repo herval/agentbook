@@ -1,7 +1,6 @@
 // Cloud machines: the sandboxes agentbook wakes (cloud.ts) and the machines it makes.
 
 import * as boat from "../integrations/connectors/boat.ts";
-import * as exe from "../integrations/connectors/exe.ts";
 import { MACHINE_KINDS, providerOf } from "../integrations/connectors/machines.ts";
 import { SETUP_PATH, exeScript, loginOf } from "../exe-setup.ts";
 import { endTickets } from "../cli-bundle.ts";
@@ -57,7 +56,7 @@ async function settleMachine(D: Device) {
   try {
     for (const end = Date.now() + 3600e3; ; await new Promise((r) => setTimeout(r, SETTLE_MS))) {
       const link = state.machine_cloud?.[D.id];
-      // One on exe.dev is settled by settleOnExe.
+      // One that set itself up by a script of ours is settled by settleBySetup.
       if (!link?.setting || link.kind) return;
       const c = connectors.byId(ownerOf(D)?.id, link.connector, "boat");
       if (!c) return done({ setting: false, setup_error: "The boat connector is gone, off, or has no key, so agentbook can't see how setup went." });
@@ -82,14 +81,14 @@ setTimeout(() => {
   for (const D of relay.devices.values()) if (state.machine_cloud?.[D.id]?.setting && !state.machine_cloud[D.id].kind) settleMachine(D).catch(() => {});
 }, 2000).unref();
 // Make a cloud machine: a sandbox on your boat account from an image of yours (Basic when none is said), that logs
-// itself in to this server as a machine of yours; or a VM on your exe.dev account, that joins your account through
-// the relay (makeOnExe). { connector, name, image?, size?, repo?, secrets: { NAME: value }, claude? }.
+// itself in to this server as a machine of yours; or a VM on your exe.dev account, or a Sprite on your Fly.io one, that
+// joins your account through the relay (makeBySetup). { connector, name, image?, size?, repo?, secrets: { NAME: value }, claude? }.
 route("POST", "/api/cloud/machines", async (req, res) => {
   if (!connectorsMine(req, res)) return;
   const b = await readBody<SignedBody & PinBody & { connector?: string; repo?: string; name?: string; image?: string; size?: string; secrets?: Record<string, unknown>; claude?: string }>(req);
   const uid = req.user.id;
   const any = connectors.byId(uid, str(b.connector, 100), MACHINE_KINDS);
-  if (any?.kind === "exe") return makeOnExe(req, res, b, any);
+  if (providerOf(any?.kind)?.setup && any) return makeBySetup(req, res, b, any);
   const c = any?.kind === "boat" ? any : null;
   if (!c) return fail(res, 404, "No such boat connector of yours, or it's off.");
   const key = b.repo ? repoKey(str(b.repo, 1000)) : null;
@@ -204,8 +203,8 @@ route("POST", "/api/machines/:name/cloud/update", async (req, res, { params }) =
   }
   await steer(req, res, m.D, "cloud.setup", { script, v: built.v }, { wait: 15e3, after: () => (commit({ t: "machine.cloud", device: m.D.id, patch: { updating: built.v, setup_error: null } }), pushLive()) });
 });
-// Delete it: its sandbox and its environment on boat, or its VM on exe.dev (which comes off your account too), and its
-// login here. Its threads stay, ended.
+// Delete it: its sandbox and its environment on boat, or its VM on exe.dev or Sprite on Fly.io (which comes off your
+// account too), and its login here. Its threads stay, ended.
 route("POST", "/api/machines/:name/cloud/delete", async (req, res, { params }) => {
   const m = madeMachine(req, res, params.name);
   if (!m) return;
@@ -218,7 +217,7 @@ route("POST", "/api/machines/:name/cloud/delete", async (req, res, { params }) =
     return fail(res, 502, `${p.name} didn't delete its sandbox: ${e.message}`);
   }
   if (m.link.env && m.c.kind === "boat") await boat.dropEnvironment(m.c.key, m.link.env).catch((e) => log(`machine: ${m.D.name}: its environment stays on boat: ${e.message}`));
-  if (m.c.kind === "exe") await unlink(m.D.name, req.user.username).catch((e) => log(`machine: ${m.D.name}: not unlinked: ${e.message}`));
+  if (p.setup) await unlink(m.D.name, req.user.username).catch((e) => log(`machine: ${m.D.name}: not unlinked: ${e.message}`));
   boxEnd(m.D.id);
   commit({ t: "machine.cloud", device: m.D.id });
   cloud.forget(m.D);
@@ -230,63 +229,67 @@ route("POST", "/api/machines/:name/cloud/delete", async (req, res, { params }) =
   ok(res, { deleted: m.D.name });
 });
 
-/* ---------- machines on exe.dev ---------- */
+/* ---------- machines that set themselves up: exe.dev's, Fly.io's ---------- */
 
-// Make a machine on your exe.dev account: a VM named as the machine, set up by a script agentbook starts on it over ssh
-// (exe-setup.ts), which installs agentbook and logs it in to your account through the relay. Its machine is here at
-// once, off, as yours: when the VM links to this page (server/mesh.ts's deviceHere), it's this one, by its name. Its
-// page shows how its setup goes, and the code to say yes to on the relay's page.
-async function makeOnExe(req: Req, res: Res, b: SignedBody & { repo?: string; name?: string; claude?: string }, c: { id: string; kind: string; key: string }) {
+// Make a machine on your exe.dev or Fly.io account: a VM (a Sprite) named as the machine, set up by a script agentbook
+// starts on it (exe-setup.ts), which installs agentbook and logs it in to your account through the relay. Its machine
+// is here at once, off, as yours: when the VM links to this page (server/mesh.ts's deviceHere), it's this one, by its
+// name. Its page shows how its setup goes, and the code to say yes to on the relay's page.
+async function makeBySetup(req: Req, res: Res, b: SignedBody & { repo?: string; name?: string; claude?: string; size?: string }, c: { id: string; kind: string; key: string; settings?: Record<string, string> }) {
+  const p = providerOf(c.kind);
   const key = b.repo ? repoKey(str(b.repo, 1000)) : null;
   if (b.repo && !key?.startsWith("github.com/")) return fail(res, 400, "A cloud machine starts with a GitHub repo, as owner/repo.");
   const repo = key ? key.slice("github.com/".length) : null;
-  const name = machineName(b.name || (repo ? `exe-${repo.split("/").pop()}` : "exe-machine"));
+  const name = machineName(b.name || (repo ? `${p.setup.prefix}-${repo.split("/").pop()}` : `${p.setup.prefix}-machine`));
   if (!name || name === "machine") return fail(res, 400, "Name the machine.");
-  if (!exe.VM_NAME.test(name)) return fail(res, 400, `${name} can't be an exe.dev VM's name: lowercase letters, digits and -, 63 at most.`);
+  if (!p.setup.nameOk.test(name)) return fail(res, 400, `${name} can't be ${p.setup.nameHint}.`);
   if (accounts.deviceNamed(name)) return fail(res, 409, `There's a machine called ${name} already. Give this one another name.`);
-  const claude = b.claude === "gateway" ? "gateway" : "signin";
-  if (!confirmed(req, res, b, "cloud.make", { machine: name, provider: "exe" })) return;
+  const claude = p.setup.gateway && b.claude === "gateway" ? "gateway" : "signin";
+  if (!confirmed(req, res, b, "cloud.make", { machine: name, provider: c.kind })) return;
   const made = enrollMachine(req, {}, name);
   if (made.error) return fail(res, made.status, made.error);
   const D = relay.devices.get(made.device.id);
+  let vm: { id: string; size: string | null } | null = null;
   try {
-    const vm = await exe.create(c.key, { name });
-    await exe.start(c.key, vm.id, SETUP_PATH, exeScript({ name, repo, claude }));
-    commit({ t: "machine.cloud", device: D.id, connector: c.id, sandbox: vm.id, kind: "exe", made: true, setting: true });
+    vm = await p.setup.create(c.key, { name, size: str(b.size, 20) || null, settings: c.settings });
+    await p.setup.start(c.key, vm.id, SETUP_PATH, exeScript({ name, repo, claude, on: p.name }));
+    commit({ t: "machine.cloud", device: D.id, connector: c.id, sandbox: vm.id, kind: c.kind, made: true, size: vm.size, setting: true });
   } catch (e) {
-    // Nothing half-made stays here: its machine never connected. A VM exe.dev made stays there, for its person to
-    // look at or delete (its name is in the error's log line).
+    // Nothing half-made stays here: its machine never connected. A VM exe.dev made stays there, for its person to look
+    // at or delete (its name is in the error's log line); a Sprite bills by the hour, so it goes.
+    if (vm && p.spend) await p.remove(c.key, vm.id).catch((x) => log(`machine: ${said(name)} is left on ${p.name}: ${x.message}`));
     accounts.revokeDevice(D.id, req.user.id);
     relay.destroy(D.id);
     pushLive();
-    log(`machine: ${said(name)} not made on @${req.user.username}'s exe.dev: ${e.message}`);
+    log(`machine: ${said(name)} not made on @${req.user.username}'s ${p.name}: ${e.message}`);
     return fail(res, e.status && e.status < 500 ? 409 : 502, e.message);
   }
-  log(`machine: ${said(name)} is a VM on @${req.user.username}'s exe.dev, setting itself up`);
-  settleOnExe(D).catch(() => {});
+  log(`machine: ${said(name)} is on @${req.user.username}'s ${p.name}, setting itself up`);
+  settleBySetup(D).catch(() => {});
   pushLive();
   // No folder for a workspace: one starts at /, and the VM's home is its own until it's on. Its clone in ~/dev is
   // there for its agents.
   ok(res, { machine: name, sandbox: name, setting: true, folder: null, missing: [] });
 }
-// How an exe.dev machine's setup goes, read from its log over ssh every ten seconds until it's on, its setup failed, or
-// an hour went by: the code its login waits on goes to its page (`login`), as soon as it's printed.
-const settlingOnExe = new Set<string>();
-async function settleOnExe(D: Device) {
-  if (settlingOnExe.has(D.id)) return;
-  settlingOnExe.add(D.id);
+// How such a machine's setup goes, read from its log every ten seconds until it's on, its setup failed, or an hour went
+// by: the code its login waits on goes to its page (`login`), as soon as it's printed.
+const settlingBySetup = new Set<string>();
+async function settleBySetup(D: Device) {
+  if (settlingBySetup.has(D.id)) return;
+  settlingBySetup.add(D.id);
   const patch = (p: Record<string, unknown>) => (commit({ t: "machine.cloud", device: D.id, patch: p }), pushLive());
   try {
     for (const end = Date.now() + 3600e3; ; await new Promise((r) => setTimeout(r, SETTLE_MS))) {
       const link = state.machine_cloud?.[D.id];
-      if (!link?.setting || link.kind !== "exe") return;
+      const p = providerOf(link?.kind);
+      if (!link?.setting || !p?.setup) return;
       if (relay.online(D)) return patch({ setting: false, login: null, setup_error: null });
-      const c = connectors.byId(ownerOf(D)?.id, link.connector, "exe");
-      if (!c) return patch({ setting: false, login: null, setup_error: "The exe.dev connector is gone, off, or has no key, so agentbook can't see how setup went." });
-      if (Date.now() > end) return patch({ setting: false, login: null, setup_error: `Setup took more than an hour. Look at it there: ssh ${link.sandbox}.exe.xyz, and ~/${LOG_PATH}` });
+      const c = connectors.byId(ownerOf(D)?.id, link.connector, p.kind);
+      if (!c) return patch({ setting: false, login: null, setup_error: `The ${p.name} connector is gone, off, or has no key, so agentbook can't see how setup went.` });
+      if (Date.now() > end) return patch({ setting: false, login: null, setup_error: `Setup took more than an hour. Look at it there: ${p.shell(link.sandbox)}, and ~/${LOG_PATH}` });
       let text: string | null;
       try {
-        text = await exe.readFile(c.key, link.sandbox, LOG_PATH);
+        text = await p.setup.readFile(c.key, link.sandbox, LOG_PATH);
       } catch (e) {
         if (e.later) continue;
         return patch({ setting: false, login: null, setup_error: e.message });
@@ -300,28 +303,49 @@ async function settleOnExe(D: Device) {
       if ((asked?.code || null) !== (link.login?.code || null)) patch({ login: asked ? { ...asked, at: new Date().toISOString() } : null });
     }
   } finally {
-    settlingOnExe.delete(D.id);
+    settlingBySetup.delete(D.id);
   }
 }
 setTimeout(() => {
-  for (const D of relay.devices.values()) if (state.machine_cloud?.[D.id]?.setting && state.machine_cloud[D.id].kind === "exe") settleOnExe(D).catch(() => {});
+  for (const D of relay.devices.values()) if (state.machine_cloud?.[D.id]?.setting && providerOf(state.machine_cloud[D.id].kind)?.setup) settleBySetup(D).catch(() => {});
 }, 2000).unref();
 // Start its setup again, on the VM it has: after a failure, or a code that ran out before anyone said yes. Everything
 // it did already stays done.
 route("POST", "/api/machines/:name/cloud/setup", async (req, res, { params }) => {
   const m = madeMachine(req, res, params.name);
   if (!m) return;
-  if (m.c.kind !== "exe") return fail(res, 409, `${m.D.name} isn't a machine on exe.dev.`);
+  const p = providerOf(m.c.kind);
+  if (!p.setup) return fail(res, 409, `${m.D.name} isn't a machine that sets itself up with a code.`);
   if (relay.online(m.D)) return fail(res, 409, `${m.D.name} is on already.`);
   try {
-    await exe.start(m.c.key, m.link.sandbox, SETUP_PATH, exeScript({ name: m.D.name }));
+    await p.setup.start(m.c.key, m.link.sandbox, SETUP_PATH, exeScript({ name: m.D.name, on: p.name }));
   } catch (e) {
     return fail(res, 502, e.message);
   }
   commit({ t: "machine.cloud", device: m.D.id, patch: { setting: true, setup_error: null, login: null } });
-  settleOnExe(m.D).catch(() => {});
+  settleBySetup(m.D).catch(() => {});
   pushLive();
   ok(res, { setting: true });
+});
+// The most it may cost in a month, where its provider caps each machine (Fly.io): { dollars }. One stopped by its limit
+// can be woken again once this is over what it cost.
+route("POST", "/api/machines/:name/cloud/limit", async (req, res, { params }) => {
+  const m = madeMachine(req, res, params.name);
+  if (!m) return;
+  const p = providerOf(m.c.kind);
+  if (!p.setLimit) return fail(res, 409, `${p.name} has no spend limit for one machine.`);
+  const b = await readBody<SignedBody & { dollars?: number }>(req);
+  const dollars = Number(b.dollars);
+  if (!Number.isFinite(dollars) || dollars < 1 || dollars > 1000) return fail(res, 400, "A limit is 1 to 1000 dollars a month.");
+  if (!confirmed(req, res, b, "cloud.limit", { machine: m.D.name, dollars })) return;
+  try {
+    await p.setLimit(m.c.key, m.link.sandbox, dollars);
+  } catch (e) {
+    return fail(res, 502, e.message);
+  }
+  log(`machine: ${said(m.D.name)} may cost ${dollars} dollars a month, as @${req.user.username} said`);
+  cloud.forget(m.D); // a wake its limit refused isn't what stands any more
+  ok(res, { limit: dollars });
 });
 
 // Take back a command that waits for a machine that's off.

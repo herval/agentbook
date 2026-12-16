@@ -102,6 +102,7 @@ const out = (href: string, words: string) => (
 const KEY_FROM: Record<string, ReactNode> = {
   github: <>From {out("https://github.com/settings/personal-access-tokens", "GitHub › Developer settings › Personal access tokens")}, with access to contents, pull requests, checks, statuses and issues</>,
   datadog: "From Datadog › Organization Settings › API Keys",
+  sprites: <>From {out("https://fly.io/dashboard", "Fly.io › your organization › Sprites")}, with full access</>,
   openai: <>From {out("https://platform.openai.com/api-keys", "platform.openai.com › API keys")}</>,
   gemini: <>From {out("https://aistudio.google.com/apikey", "Google AI Studio › Get API key")}</>,
   jev: "From TypeSafe's console",
@@ -278,8 +279,8 @@ function Setting({ name, f, value }: { name: string; f: ConnectorKind["fields"][
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-// A Data connector's form (Datadog), or a machines one's (boat, exe.dev): its key and secrets, and its settings. A
-// new machines one's key comes from a command, so that's its first step.
+// A Data connector's form (Datadog), or a machines one's (boat, exe.dev, Fly.io): its key and secrets, and its settings. A
+// new boat or exe.dev one's key comes from a command, so that's its first step.
 function DataConnectorForm(props: FormProps & { k: ConnectorKind }) {
   const { c, k } = props;
   const { err, busy, onSubmit } = useSubmit(props);

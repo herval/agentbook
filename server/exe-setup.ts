@@ -1,5 +1,5 @@
-// What makes an exe.dev VM a machine of yours: a script agentbook starts on it
-// over ssh, once exe.dev has made it. It installs agentbook as INSTALL.md does on any machine (Node 22.18 or newer, a
+// What makes an exe.dev VM, or a Fly.io Sprite, a machine of yours: a script agentbook starts on it
+// (over ssh, or with Sprites' exec), once its provider has made it. It installs agentbook as INSTALL.md does on any machine (Node 22.18 or newer, a
 // clone of agentbook's release repo, its packages), then logs the machine in to your account through the relay, as
 // `agentbook login` does: that prints a code for you to say yes to on the relay's page, which agentbook reads from
 // its log (loginOf) and shows on the machine's page. Once you say yes, systemd runs agentbook-cli there, then and
@@ -29,8 +29,10 @@ export interface ExeSetup {
   repo?: string | null;
   // How Claude Code there signs in: as you, with its own login (the page's Sign in card), or through exe.dev's gateway.
   claude?: "signin" | "gateway";
+  // Where it runs, as its comments say it.
+  on?: string;
 }
-export function exeScript({ name, repo = null, claude = "signin" }: ExeSetup): string {
+export function exeScript({ name, repo = null, claude = "signin", on = "exe.dev" }: ExeSetup): string {
   const parts: [string, string][] = [];
   parts.push([
     "Node",
@@ -91,7 +93,7 @@ cd "${DIR}"
     `
 SUDO=""; [ "$(id -u)" = 0 ] || SUDO=sudo
 $SUDO tee /etc/systemd/system/agentbook.service >/dev/null <<AGENTBOOK_EOF
-# agentbook-cli on this exe.dev VM, written by agentbook as it made the machine.
+# agentbook-cli on this machine on ${on}, written by agentbook as it made it.
 [Unit]
 Description=agentbook-cli: this machine's agents, on your agentbook
 After=network-online.target
@@ -116,7 +118,7 @@ $SUDO systemctl daemon-reload
 $SUDO systemctl enable agentbook.service
 $SUDO systemctl restart agentbook.service`,
   ]);
-  return scriptOf(parts, { title: `${name}, on exe.dev`, restart: false });
+  return scriptOf(parts, { title: `${name}, on ${on}`, restart: false });
 }
 
 // The code `agentbook login` printed in its log, while it waits for you to say yes: { code, url }, or null.

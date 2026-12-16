@@ -9,7 +9,7 @@ import { inactiveAgent, tildeOn, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { cloudName } from "../../lib/images.ts";
+import { cloudName, cloudOf } from "../../lib/images.ts";
 import { go, personHref, setupHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -210,7 +210,7 @@ function MachineCard({ name, machine, device, here, local, spaces, door, hubs, h
           {cloud && (
             <>
               <span className="sep">·</span>
-              <span title={`Runs in ${cloud.kind === "exe" ? "an exe.dev VM" : "a boat sandbox"}${cloud.made ? " agentbook made" : ""}`}>{cloudName(cloud.kind)}</span>
+              <span title={`Runs in ${cloudOf(cloud.kind).one}${cloud.made ? " agentbook made" : ""}`}>{cloudName(cloud.kind)}</span>
             </>
           )}
         </div>
@@ -249,7 +249,7 @@ function MachineCard({ name, machine, device, here, local, spaces, door, hubs, h
       key: "drivers",
       sun: true,
       icon: "alert",
-      title: hit.length === 1 ? `${hit[0].name} can't start a thread` : `${hit.length} of its agents can't start a thread`,
+      title: hit.length === 1 ? `${hit[0].name} can't start a thread` : `${hit.length} agents can't start a thread`,
       // "Claude Agent refused the key: …" says whose already; "Codex isn't installed here" too.
       small: broken
         .map(([id, h]) => {
@@ -429,7 +429,7 @@ function MachineCard({ name, machine, device, here, local, spaces, door, hubs, h
               {(cloud || hasPeople(m)) && (
                 <button type="button" className="mc-link" onClick={() => open(cloud ? "sandbox" : "people")}>
                   <Icon name={cloud ? "cloud" : "group"} />
-                  {cloud ? (cloud.kind === "exe" ? "VM" : "Sandbox") : m.cloud?.shared ? "Your seat" : "People"}
+                  {cloud ? cloudOf(cloud.kind).tab : m.cloud?.shared ? "Your seat" : "People"}
                 </button>
               )}
             </>
@@ -480,7 +480,7 @@ function UpdateCli({ name, reload, label }: { name: string; reload: () => unknow
       run={async () => {
         const r = await post<{ started?: boolean }>(`/api/machines/${enc(name)}/update`, {});
         if (!r.ok && !r.data.passkey) toast(r.data.error || "Couldn't start the update.");
-        if (r.ok) toast(r.data.started === false ? `${name} has the newest agentbook-cli already.` : `${name} is updating its agentbook-cli. It's back in a moment.`);
+        if (r.ok) toast(r.data.started === false ? `${name} has the newest agentbook-cli already.` : `${name} is updating agentbook-cli. It's back in a moment.`);
         reload();
       }}
     >

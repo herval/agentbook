@@ -57,6 +57,7 @@ import { refresh as refreshLinear } from "./linear-app.ts";
 import * as datadog from "./connectors/datadog.ts";
 import * as boat from "./connectors/boat.ts";
 import * as exe from "./connectors/exe.ts";
+import * as sprites from "./connectors/sprites.ts";
 import * as openai from "./connectors/openai.ts";
 import * as gemini from "./connectors/gemini.ts";
 import * as jev from "./connectors/jev.ts";
@@ -179,7 +180,7 @@ export interface ConnectorKind {
   FIELDS?: Record<string, KindField>;
   SCOPES?: string[];
   ABOUT?: string;
-  // It runs machines (boat, exe.dev), rather than filling Tasks.
+  // It runs machines (boat, exe.dev, Fly.io Sprites), rather than filling Tasks.
   machines?: boolean;
   scopes?(list: string[]): string[];
   // Who the key signs in as, in words; what it can't be seen to do.
@@ -204,7 +205,7 @@ export interface ConnectorKind {
 // or offer APIs (OpenAI, Gemini, Jev: `APIS`, api-connectors.md).
 // One that needs more than a key says so: SECRETS (another sealed field, like Datadog's application key) and FIELDS
 // (settings, like its site).
-export const KINDS: Record<string, ConnectorKind> = { linear, github, datadog, boat, exe, openai, gemini, jev };
+export const KINDS: Record<string, ConnectorKind> = { linear, github, datadog, boat, exe, sprites, openai, gemini, jev };
 // Where they were kept before the database.
 const FILE = () => path.join(SERVER_HOME, "connectors.json");
 // A connector's secrets, each sealed on its own, for that connector and field: its key, a sign-in's refresh token, and
@@ -966,7 +967,7 @@ export function createConnectors(host: ConnectorsHost) {
     list: (uid: string, { owner }: { owner?: boolean } = {}) => ({ connectors: mine(uid).map(view), error: cantKeep(owner) }),
     cantKeep,
     // The ones filling this person's Tasks, briefly, for the page's state.
-    summary: (uid: string) => mine(uid).map((c) => ({ id: c.id, kind: c.kind, name: c.name, off: c.off, close: c.close, states: c.states, teams: c.teams, ...(({ syncing, synced, count }) => ({ syncing, synced, count }))(shown(c)), error: lockedWhy(c) || shown(c).error, runs_on: runsOn(c) })),
+    summary: (uid: string) => mine(uid).map((c) => ({ id: c.id, kind: c.kind, name: c.name, off: c.off, close: c.close, states: c.states, teams: c.teams, ...(KINDS[c.kind]?.machines ? { settings: { size: c.settings?.size || KINDS[c.kind].FIELDS?.size?.default || "" } } : {}), ...(({ syncing, synced, count }) => ({ syncing, synced, count }))(shown(c)), error: lockedWhy(c) || shown(c).error, runs_on: runsOn(c) })),
     // Add one of your own (it's `by`'s, a username), or change one of yours (`id`). A new API key is tried before
     // it's kept. A key named from agentbook's environment ("$LINEAR_API_KEY") is the machine owner's to use (`env`):
     // anyone else would be using whoever's key that is.

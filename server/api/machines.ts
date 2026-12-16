@@ -70,7 +70,7 @@ route("GET", "/api/machines/:name", (req, res, { params }) => {
     waiting: relay.waiting(D).map((c) => ({ cid: c.cid, kind: c.kind, at: c.at, expires: c.expires, post: typeof c.args.post === "string" && c.args.post ? relay.idOf(D, c.args.post) : null, text: c.args.text || c.args.prompt || null })),
     audit: relay.audits(D, 100),
     // The cloud sandbox it runs in, if its owner said (cloud.ts), and their connectors that run machines (boat,
-    // exe.dev), to link one with.
+    // exe.dev, Fly.io), to link one with.
     cloud: cloudView(D) && { ...cloudView(D), github: cloudLink(D).github !== false, github_connected: !!connectors.keyFor(req.user.id, "github") },
     boat: connectors.ofKind(req.user.id, MACHINE_KINDS),
     // A shared machine: whether it's set up to be (its agentbook-cli runs in a seat, with the helper), and its people.
@@ -106,7 +106,7 @@ route("POST", "/api/machines/:name/update", async (req, res, { params }) => {
   const b = await readBody<{ auto?: boolean }>(req);
   await steer(req, res, D, "cli.update", { to, ...(main && typeof said.head === "string" ? { commit: said.head } : {}), ...(b?.auto === true ? { auto: true } : {}) }, { wait: 15e3 });
 });
-// A boat or exe.dev connector's sandboxes (VMs), to pick the one a machine of yours runs in.
+// A connector's sandboxes (boat's, exe.dev's VMs, Fly.io's Sprites), to pick the one a machine of yours runs in.
 route("GET", "/api/machines/:name/cloud/sandboxes", async (req, res, { params, query }) => {
   if (!connectorsMine(req, res)) return;
   const D = deviceFor(req, params.name);
@@ -120,15 +120,26 @@ route("GET", "/api/machines/:name/cloud/sandboxes", async (req, res, { params, q
   }
 });
 // What a cloud machine of yours used this month, at boat's list price, and what's left in the wallet that pays for
-// it. Asked of boat when its page is opened, never kept.
+// it; or what it cost on Fly.io, and its limit. Asked of its provider when its page is opened, never kept.
 route("GET", "/api/machines/:name/cloud/usage", async (req, res, { params }) => {
   if (!connectorsMine(req, res)) return;
   const D = deviceFor(req, params.name);
   if (!D) return fail(res, 404, "No such machine of yours.");
   const link = state.machine_cloud?.[D.id];
   if (!link) return fail(res, 409, `${D.name} isn't linked to a sandbox.`);
-  // exe.dev bills a pool of CPU and memory by the month, not machines by the hour: it has nothing to show here.
-  if (link.kind && link.kind !== "boat") return ok(res, { usage: null, wallet: null });
+  // Fly.io counts each machine's month itself, against its limit. exe.dev bills a pool of CPU and memory by the month,
+  // not machines by the hour: it has nothing to show here.
+  const p = providerOf(link.kind);
+  if (p && p.kind !== "boat") {
+    if (!p.spend) return ok(res, { usage: null, wallet: null });
+    const k = connectors.byId(req.user.id, link.connector, p.kind);
+    if (!k) return fail(res, 404, `The ${p.name} connector is gone, off, or has no key.`);
+    try {
+      return ok(res, { usage: null, wallet: null, spend: await p.spend(k.key, link.sandbox) });
+    } catch (e) {
+      return fail(res, 502, e.message);
+    }
+  }
   const c = connectors.byId(req.user.id, link.connector, "boat");
   if (!c) return fail(res, 404, "The boat connector is gone, off, or has no key.");
   const now = new Date();

@@ -24,6 +24,8 @@ import path from "node:path";
 import { Duplex, Readable } from "node:stream";
 import type { BiStream, Connection, Endpoint } from "@number0/iroh";
 
+import { onWake, type Clocks } from "./slept.ts";
+
 type Iroh = typeof import("@number0/iroh");
 const IROH_PACKAGE: string = "@number0/iroh";
 
@@ -41,6 +43,8 @@ const DIAL_MS = Number(process.env.AGENTBOOK_IROH_DIAL_MS || 10e3);
 const UNANSWERED_MAX = 3;
 // How often an endpoint is looked at, in case it stopped with nothing else saying so (makeIroh).
 const WATCH_MS = 10e3;
+// How long an endpoint being replaced has to close.
+const CLOSE_MS = 1e3;
 
 export type IrohHow = { mode: "off" } | { mode: "local"; dir: string } | { mode: "relay"; relay: string };
 // `relay`: the sign-in relay this machine logged in through, whose address is its iroh relay's too.
@@ -129,9 +133,10 @@ export function startIroh(o: { key: { x: string; d: string }; admit: (key: strin
 
 // An endpoint, as startIroh makes this process's (a test makes several). `serve`: what takes the streams other
 // machines open (the page's HTTP server, as irohServe said, unless given). `restarted`: told once an endpoint that
-// stopped on its own is up again. `bound`: each endpoint as it's bound (a test stops one, as iroh can). Throws why it
+// stopped on its own is up again. `bound`: each endpoint as it's bound (a test stops one, as iroh can). `clocks`: a
+// test's, to say this machine slept. Throws why it
 // can't.
-export async function makeIroh({ key, admit, log, serve, how, restarted, bound }: { key: { x: string; d: string }; admit: (key: string) => Promise<boolean>; log: (line: string) => void; serve?: (s: IrohSocket) => void; how: IrohHow; restarted?: () => void; bound?: (ep: Endpoint) => void }): Promise<IrohNode> {
+export async function makeIroh({ key, admit, log, serve, how, restarted, bound, clocks }: { key: { x: string; d: string }; admit: (key: string) => Promise<boolean>; log: (line: string) => void; serve?: (s: IrohSocket) => void; how: IrohHow; restarted?: () => void; bound?: (ep: Endpoint) => void; clocks?: Clocks }): Promise<IrohNode> {
   if (how.mode === "off") throw new Error("iroh is off here (AGENTBOOK_IROH=0)");
   let iroh: Iroh;
   try {
@@ -292,9 +297,10 @@ export async function makeIroh({ key, admit, log, serve, how, restarted, bound }
     }
     if (closed || STOPPED.test(why)) died(why);
   }
-  function died(why: string) {
+  const died = (why: string) => startAgain(`this machine's endpoint stopped (${why.split("\n")[0].slice(0, 160)}), though nothing here closed it: starting it again`);
+  function startAgain(why: string) {
     restarting = (async () => {
-      log(`iroh: this machine's endpoint stopped (${why.split("\n")[0].slice(0, 160)}), though nothing here closed it: starting it again`);
+      log(`iroh: ${why}`);
       if (how.mode === "local") fs.rmSync(addrFile(self), { force: true });
       const old = ep;
       for (const c of conns.values()) {
@@ -304,7 +310,8 @@ export async function makeIroh({ key, admit, log, serve, how, restarted, bound }
       }
       conns.clear();
       dialing.clear();
-      await old.close().catch(() => {});
+      // Not waited for long: after a sleep there's nobody at the other end of what it closes.
+      await Promise.race([old.close().catch(() => {}), new Promise((r) => setTimeout(r, CLOSE_MS).unref())]);
       for (let wait = 1000, tries = 1; !closing; wait = Math.min(wait * 2, 60e3), tries++) {
         try {
           const e = await bind();
@@ -326,7 +333,9 @@ export async function makeIroh({ key, admit, log, serve, how, restarted, bound }
   // One can stop with nothing else to say so: looked at now and then.
   const watch = setInterval(() => stopped(ep, ""), WATCH_MS);
   watch.unref();
-
+  // This machine slept (a cloud sandbox suspended with its memory): its connections, and the one to the relay, are dead
+  // at the other end, and iroh takes 15 to 20 seconds to find out. A new endpoint is through in one or two.
+  const awake = onWake((ms) => !closing && !restarting && startAgain(`this machine slept for ${Math.round(ms / 1000)} s, so its connections are made again`), { clocks });
   // ---------- calls ----------
   const unreachable = (e: Error) => Object.assign(new TypeError("fetch failed"), { cause: { code: "IROH_UNREACHABLE", message: e.message } });
   const reset = (e: Error) => Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET", message: e.message } });
@@ -411,6 +420,7 @@ export async function makeIroh({ key, admit, log, serve, how, restarted, bound }
     async close() {
       closing = true;
       clearInterval(watch);
+      awake();
       if (held.node === node) held.node = null;
       if (how.mode === "local") fs.rmSync(addrFile(self), { force: true });
       await ep.close();

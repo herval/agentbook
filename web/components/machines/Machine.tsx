@@ -10,11 +10,13 @@ import { untilText, signMachine } from "../../lib/passkeys.ts";
 import { connectorsHref, go } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
+import { cloudOf } from "../../lib/images.ts";
 import type { CloudView, ImageSummary } from "../../lib/images.ts";
 import type { BoxRow, MachineBoxes, MachineUsage, MachineView, Linked } from "../../lib/types.ts";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import { UpdateButton } from "./Image.tsx";
+import { Opt } from "./Opt.tsx";
 import { boatDollars, day, machineTime } from "./words.ts";
 
 const enc = encodeURIComponent;
@@ -138,7 +140,7 @@ export function MachineUpdate({ m, reload }: { m: MachineFull; reload: Reload })
   const update = async () => {
     const r = await post<{ started?: boolean }>(`/api/machines/${enc(m.name)}/update`, {});
     if (!r.ok && !r.data.passkey) toast(r.data.error || "Couldn't start the update.");
-    if (r.ok) toast(r.data.started === false ? `${m.name} has the newest agentbook-cli already.` : `${m.name} is updating its agentbook-cli. It's back in a moment.`);
+    if (r.ok) toast(r.data.started === false ? `${m.name} has the newest agentbook-cli already.` : `${m.name} is updating agentbook-cli. It's back in a moment.`);
     reload();
   };
   const button = (label: string) =>
@@ -193,17 +195,24 @@ export function MachineUpdate({ m, reload }: { m: MachineFull; reload: Reload })
 function MachineSleep({ m }: { m: MachineFull }) {
   const s = m.online ? m.cloud?.sleep : null;
   if (!s) return null;
-  if (s.error) return <ErrorBox className="err-box--compact" title="Auto-stop schedule unavailable" text={`agentbook couldn't say when its sandbox stops, so boat's own auto-stop stands. ${s.error}`} />;
-  if (!s.until) return null;
+  if (s.error) return <ErrorBox className="err-box--compact" title="Auto-stop schedule unavailable" text={`agentbook couldn't set when the sandbox stops, so boat's own auto-stop stands. ${s.error}`} />;
+  // One that holds itself awake says when it lets go, and only once it's idle (plugin/cli/hold.ts).
+  if (!s.until) return s.busy && m.cloud?.kind === "sprites" ? <p className="muted">Busy, so it stays awake</p> : null;
+  if (m.cloud?.kind === "sprites")
+    return (
+      <p className="muted">
+        Idle, sleeps at <b>{untilText(s.until)}</b>
+      </p>
+    );
   return (
     <p className="muted">
       {s.busy ? (
         <>
-          It's busy, so its sandbox stays up: until <b>{untilText(s.until)}</b> at the latest{s.capped ? ", the most boat's free trial allows" : ""}.
+          Busy, stays up until <b>{untilText(s.until)}</b> at the latest{s.capped ? ", the most boat's free trial allows" : ""}.
         </>
       ) : (
         <>
-          Nothing's running on it: its sandbox stops at <b>{untilText(s.until)}</b> unless something starts.
+          Idle, stops at <b>{untilText(s.until)}</b>
         </>
       )}
     </p>
@@ -211,13 +220,47 @@ function MachineSleep({ m }: { m: MachineFull }) {
 }
 function MachineUsageLine({ u }: { u: MachineUsage | null }) {
   if (!u || (!u.usage && !u.error)) return null;
-  if (u.error) return <p className="muted">Couldn't read its usage. {u.error}</p>;
+  if (u.error) return <p className="muted">Couldn't read usage. {u.error}</p>;
   const w = u.wallet;
   const left = !w ? "" : w.hours_left != null ? ` Your plan has ${machineTime(w.hours_left * 3600)} left${w.period_end ? ` until ${day(w.period_end)}` : ""}${w.balance != null ? `, and ${boatDollars(w.balance)} in the wallet` : ""}.` : w.balance != null ? ` ${boatDollars(w.balance)} in the wallet.` : "";
   return (
     <p className="muted">
       This month it ran <b>{machineTime(u.usage.seconds)}</b> of {u.usage.size || "default"} machine time, {boatDollars(u.usage.dollars)} at boat's price.{left}
       {w && !w.can_start ? " boat won't start a machine now: the plan's hours and the wallet are used up." : ""}
+    </p>
+  );
+}
+
+// What one on Fly.io cost this month by Fly's own count, and the most it may: at that limit Fly stops it until the month
+// ends, so the limit is raised here.
+const SPEND_LIMITS = [10, 25, 50, 100];
+function MachineSpend({ m, u, reload }: { m: MachineFull; u: MachineUsage | null; reload: Reload }) {
+  const [set, setSet] = useState<number | null>(null);
+  const s = u?.spend;
+  if (!s) return null;
+  const limit = set ?? s.limit;
+  const choices = [...new Set([...SPEND_LIMITS, ...(limit ? [limit] : [])])].sort((a, b) => a - b);
+  const pick = async (v: string) => {
+    const r = await post<{ limit: number }>(`/api/machines/${enc(m.name)}/cloud/limit`, { dollars: Number(v) });
+    if (!r.ok) return void (r.data.passkey || toast(r.data.error || "Couldn't change the limit."));
+    setSet(r.data.limit);
+    toast(`${m.name} can cost ${boatDollars(r.data.limit)} a month at most.`);
+    reload();
+  };
+  return (
+    <p className="muted cloud-spend">
+      {s.spent == null ? (
+        "Not counted yet this month"
+      ) : (
+        <>
+          <b>{boatDollars(s.spent)}</b> this month
+        </>
+      )}{" "}
+      {m.cloud?.made ? (
+        <Opt className="cloud-opt" name="limit" label="most it can cost" face={limit ? `up to $${limit} a month` : "no limit"} value={String(limit ?? "")} options={choices.map((n) => ({ value: String(n), text: `$${n} a month` }))} onChange={pick} />
+      ) : limit ? (
+        `up to $${limit} a month`
+      ) : null}
     </p>
   );
 }
@@ -260,32 +303,31 @@ export function MachineCloud({ m, usage, boxes, images, deleting, setDeleting, r
       <section className="card box">
         <h3>Sandbox</h3>
         <p className="muted">
-          It runs in @{c.shared.owner || "its owner"}'s boat sandbox, with {c.shared.machine || "their machine"}. agentbook wakes it when you send it something, on their boat account.
+          On @{c.shared.owner || "the owner"}'s boat account, with {c.shared.machine || "their machine"}. Stops when idle, and wakes when you send it something.
         </p>
         {state(c)}
         <MachineSleep m={m} />
         {m.online || c.waking || wakeErr ? null : <div className="row-acts">{wake()}</div>}
       </section>
     );
+  const words = cloudOf(c?.kind);
   if (c)
     return (
       <>
         <section className="card box">
-          <h3>{c.kind === "exe" ? "VM" : "Sandbox"}</h3>
+          <h3>{words.tab}</h3>
           <p className="muted">
-            {c.kind === "exe" ? (
+            {c.sandbox === m.name ? null : (
               <>
-                {m.name} runs in exe.dev VM <code>{c.sandbox}</code>, which stays on until it's paused there. agentbook resumes it when you send it something.
-              </>
-            ) : (
-              <>
-                {m.name} runs in boat sandbox <code>{c.sandbox}</code>, which stops itself when it's been on a while. agentbook wakes it when you send it something.
+                <code>{c.sandbox}</code> ·{" "}
               </>
             )}
+            {words.runs}
           </p>
           {state(c)}
           <MachineSleep m={m} />
           <MachineUsageLine u={usage} />
+          <MachineSpend m={m} u={usage} reload={reload} />
           <div className="row-acts">
             {m.online || c.waking || wakeErr ? null : wake()}
             {!c.made && (
@@ -305,7 +347,7 @@ export function MachineCloud({ m, usage, boxes, images, deleting, setDeleting, r
                   {!c.github ? (
                     "Off: git on it has no GitHub sign-in from agentbook, so it clones only public repos."
                   ) : c.github_connected ? (
-                    "With your GitHub connector's sign-in, asked for one git command at a time and never kept on its disk. Your agents there can clone what that connector reads."
+                    "With your GitHub connector's sign-in, asked for one git command at a time and never kept on disk. Agents there can clone what that connector reads."
                   ) : (
                     <>
                       On, but you have no GitHub connector: <a href={connectorsHref()}>connect GitHub</a> and git there can clone your private repos.
@@ -321,12 +363,12 @@ export function MachineCloud({ m, usage, boxes, images, deleting, setDeleting, r
       </>
     );
   const on = (m.boat || []).find((x) => x.id === boxes?.connector);
-  // Your boat or exe.dev account has none: nothing to say which.
+  // Your account there has none: nothing to say which.
   if (!on || !boxes || boxes.list?.length === 0) return null;
-  const where = on.kind === "exe" ? { one: "an exe.dev VM", them: "exe.dev VMs" } : { one: "a boat sandbox", them: "boat sandboxes" };
+  const where = cloudOf(on.kind);
   return (
     <section className="card box">
-      <h3>{on.kind === "exe" ? "VM" : "Sandbox"}</h3>
+      <h3>{where.tab}</h3>
       <p className="muted">If {m.name} runs in {where.one}, say which one: agentbook then wakes it when you send it something, instead of waiting for it.</p>
       {boxes.error ? (
         <p className="auth-err">{boxes.error}</p>
@@ -361,7 +403,7 @@ export function MachineCloud({ m, usage, boxes, images, deleting, setDeleting, r
 export function MadeMachine({ m, img, deleting, setDeleting, reload }: { m: MachineFull; img: ImageSummary | null; deleting: boolean; setDeleting: (v: boolean) => void; reload: Reload }) {
   const c = m.cloud;
   if (!c?.made) return null;
-  if (c.kind === "exe") return <MadeOnExe m={m} deleting={deleting} setDeleting={setDeleting} reload={reload} />;
+  if (cloudOf(c.kind).setup) return <MadeBySetup m={m} deleting={deleting} setDeleting={setDeleting} reload={reload} />;
   const behind = img?.built && c.v != null && c.v < img.built;
   const setSecret = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -369,7 +411,7 @@ export function MadeMachine({ m, img, deleting, setDeleting, reload }: { m: Mach
     const fd = new FormData(form);
     const r = await post(`/api/machines/${enc(m.name)}/cloud/secrets`, { name: String(fd.get("name") || "").trim(), value: String(fd.get("value") || "") });
     if (!r.ok) return void toast(r.data.error || "Couldn't set it.");
-    toast(`Set on boat. ${m.name}'s new sessions get it once its agentbook-cli starts again.`);
+    toast(`Set on boat. New sessions on ${m.name} get it once agentbook-cli starts again.`);
     form.reset();
     reload();
   };
@@ -378,7 +420,7 @@ export function MadeMachine({ m, img, deleting, setDeleting, reload }: { m: Mach
     setDeleting(false);
     const r = await post(`/api/machines/${enc(m.name)}/cloud/delete`, {});
     if (!r.ok) return void (r.data.passkey || toast(r.data.error || "Couldn't delete it."));
-    toast(`Deleted ${m.name}, with its sandbox on boat.`);
+    toast(`Deleted ${m.name}, and the sandbox on boat.`);
     go(connectorsHref());
   };
   return (
@@ -392,13 +434,13 @@ export function MadeMachine({ m, img, deleting, setDeleting, reload }: { m: Mach
         <div className="live live--step">
           <i className="pulse" />
           <b>Updating to v{c.updating}</b>
-          <span className="live-n">its image's script is running on it</span>
+          <span className="live-n">running the image's script</span>
         </div>
       ) : c.setting ? (
         <div className="live live--step">
           <i className="pulse" />
           <b>Setting itself up</b>
-          <span className="live-n">installing what its image has; threads can start once it's On</span>
+          <span className="live-n">installing what the image has</span>
         </div>
       ) : c.setup_error ? (
         <ErrorBox title="Setup failed" text={c.setup_error} />
@@ -409,7 +451,7 @@ export function MadeMachine({ m, img, deleting, setDeleting, reload }: { m: Mach
             <UpdateButton className="btn btn--sm btn--dark" name={m.name} disabled={!m.online || !!c.updating} label={`Update to v${img.built}`} onDone={reload} />
           </div>
           <p className="muted im-note">
-            Update installs what's new in v{img.built} on its disk, and its work stays.{m.online ? "" : " It has to be on: wake it first."}
+            Update installs what's new in v{img.built}, and keeps the work there.{m.online ? "" : " Wake it first."}
           </p>
         </>
       )}
@@ -443,7 +485,7 @@ export function MadeMachine({ m, img, deleting, setDeleting, reload }: { m: Mach
         <p className="muted">None set.</p>
       )}
       <SecretForm onSubmit={setSecret} />
-      <p className="muted im-note">New sessions on it get a secret once its agentbook-cli starts again: at its next wake, or sooner if you restart it there.</p>
+      <p className="muted im-note">New sessions get a secret once agentbook-cli starts again, at the next wake or sooner.</p>
       <div className="set-row made-del">
         <p>{deleting ? `Delete ${m.name}? The sandbox, disk and secrets are deleted from boat. Work that isn't pushed is lost. Threads stay here, ended.` : "Delete this machine: the sandbox and secrets on boat, and the login here."}</p>
         <button className={`btn btn--sm${deleting ? " btn--dark" : ""}`} type="button" onClick={del}>
@@ -453,23 +495,24 @@ export function MadeMachine({ m, img, deleting, setDeleting, reload }: { m: Mach
     </section>
   );
 }
-// One agentbook made on exe.dev: how its setup is going, the code its login waits on (said yes to on the relay's page,
-// where it shows the same code), Try again when it stopped, and Delete.
-function MadeOnExe({ m, deleting, setDeleting, reload }: { m: MachineFull; deleting: boolean; setDeleting: (v: boolean) => void; reload: Reload }) {
+// One agentbook made that set itself up (exe.dev's, Fly.io's): how that is going, the code its login waits on (said yes
+// to on the relay's page, where it shows the same code), Try again when it stopped, and Delete.
+function MadeBySetup({ m, deleting, setDeleting, reload }: { m: MachineFull; deleting: boolean; setDeleting: (v: boolean) => void; reload: Reload }) {
   const c = m.cloud;
+  const words = cloudOf(c.kind);
   const del = async () => {
     if (!deleting) return setDeleting(true);
     setDeleting(false);
     const r = await post(`/api/machines/${enc(m.name)}/cloud/delete`, {});
     if (!r.ok) return void (r.data.passkey || toast(r.data.error || "Couldn't delete it."));
-    toast(`Deleted ${m.name}, with its VM on exe.dev.`);
+    toast(`Deleted ${m.name}, and the ${words.tab} on ${words.name}.`);
     go(connectorsHref());
   };
   return (
     <section className="card box">
       <h3>Made by agentbook</h3>
       <p className="muted">
-        A VM on your exe.dev account, with agentbook installed. <code>ssh {c.sandbox}.exe.xyz</code> gets you a shell there.
+        Get a shell with <code>{words.setup.shell(c.sandbox)}</code>
       </p>
       {m.online ? null : c.login ? (
         <div className="live live--step">
@@ -477,13 +520,13 @@ function MadeOnExe({ m, deleting, setDeleting, reload }: { m: MachineFull; delet
           <a href={c.login.url} target="_blank" rel="noreferrer">
             <b>Say yes to {c.login.code}</b>
           </a>
-          <span className="live-n">on the sign-in page, which shows the same code, and {m.name} is On a moment later</span>
+          <span className="live-n">on agentbook's sign-in page</span>
         </div>
       ) : c.setting ? (
         <div className="live live--step">
           <i className="pulse" />
           <b>Setting itself up</b>
-          <span className="live-n">installing agentbook; the code to say yes to shows here in a few minutes</span>
+          <span className="live-n">a code to say yes to comes next</span>
         </div>
       ) : c.setup_error ? (
         <ErrorBox
@@ -505,7 +548,7 @@ function MadeOnExe({ m, deleting, setDeleting, reload }: { m: MachineFull; delet
         />
       ) : null}
       <div className="set-row made-del">
-        <p>{deleting ? `Delete ${m.name}? The VM and disk are deleted from exe.dev. Work that isn't pushed is lost. Threads stay here, ended.` : "Delete this machine: the VM on exe.dev, and the login here."}</p>
+        <p>{deleting ? `Delete ${m.name}? The ${words.tab} and disk are deleted from ${words.name}. Work that isn't pushed is lost. Threads stay here, ended.` : `Delete this machine: the ${words.tab} on ${words.name}, and the login here.`}</p>
         <button className={`btn btn--sm${deleting ? " btn--dark" : ""}`} type="button" onClick={del}>
           {deleting ? "Delete it" : "Delete"}
         </button>

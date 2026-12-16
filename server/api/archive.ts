@@ -5,6 +5,7 @@ import type { Answer, PostRef } from "../core/types.ts";
 import { allPosts, isOwner, markAll, ownerOf, postRef } from "../core/refs.ts";
 import { needsKeys, toSign } from "../core/commands.ts";
 import { connectors, pushLive } from "../core/services.ts";
+import { providerOf } from "../integrations/connectors/machines.ts";
 import { postSeen } from "./feed-posts.ts";
 import { viewForReq } from "./views.ts";
 import { NOT_HEADS } from "./prs.ts";
@@ -164,10 +165,16 @@ export function prefsOf(uid: string) {
 // What a machine's poll carries of its person's thread settings.
 // And, on a machine in a cloud sandbox, that git signs in to GitHub as them (gitGithub).
 // `cloud`: it's linked to a sandbox, so it says whether it's busy (cloud.ts, "sleeping").
+// `hold`: on a machine that holds itself awake (Fly.io's, plugin/cli/hold.ts), its connector's idle minutes.
 // `vault`: what changes with its person's Vault (api/vault.ts), so agentbook-cli drops the keys it held.
 export function machinePrefs(D: Device) {
   const { private_terminals, agent_thread_titles } = prefsOf(ownerOf(D)?.id);
-  return { private_terminals, agent_thread_titles, git_github: !!gitGithub(D), cloud: !!cloudLink(D), vault: vaultStamp(D) };
+  return { private_terminals, agent_thread_titles, git_github: !!gitGithub(D), cloud: !!cloudLink(D), vault: vaultStamp(D), ...idleHold(D) };
+}
+function idleHold(D: Device) {
+  const link = cloudLink(D);
+  if (!link || !providerOf(link.kind)?.holds) return {};
+  return { hold: Number(connectors.byId(ownerOf(D)?.id, link.connector, link.kind)?.settings?.idle) || 15 };
 }
 // git on a cloud machine signs in to GitHub as its owner: the machine
 // has no sign-in of its own, so its git asks agentbook-cli, which asks here, for the token of its owner's GitHub

@@ -3161,6 +3161,7 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
 .cn-brand--datadog { background: #f2ecfb; color: #632ca6; }
 .cn-brand--boat { background: #e6f3f5; color: #0f6b7d; }
 .cn-brand--exe { background: #edf5ea; color: #2f6b2a; }
+.cn-brand--sprites { background: #f0ebfb; color: #5b3fa8; }
 
 .cn-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
 .cn-dot--ok { background: var(--green); }
@@ -6733,6 +6734,9 @@ a.mc-stat:hover { background: var(--hover); text-decoration: none; }
 .mc-sheet::backdrop { background: rgba(18, 24, 33, 0.32); }
 .mc-sheet-h { padding: 16px 14px 0 18px; }
 .mc-sheet-h .mc-name > b { font-size: 1.125rem; }
+/* What it waits on says all of it there, under its name when they don't both fit. */
+.mc-sheet .live--step { flex-wrap: wrap; row-gap: 2px; }
+.mc-sheet .live--step .live-n { flex: 0 1 auto; min-width: 0; white-space: normal; }
 .mc-sheet-tabs { display: flex; flex: none; gap: 2px; padding: 10px 12px 0; overflow-x: auto; border-bottom: 1px solid var(--line); }
 .mc-sheet-tabs button { position: relative; padding: 9px 10px 11px; border: 0; background: none; color: var(--ink-2); font-size: 0.875rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .mc-sheet-tabs button:hover { color: var(--ink); }

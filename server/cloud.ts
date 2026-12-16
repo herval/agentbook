@@ -1,6 +1,6 @@
-// Waking a machine that runs in a cloud sandbox: a boat sandbox, or an
-// exe.dev VM. A boat sandbox stops itself after a while, an exe.dev VM when someone pauses it,
-// and neither can wake itself. What's sent to its machine meanwhile waits in the relay (relay.ts). Its owner links the
+// Waking a machine that runs in a cloud sandbox: a boat sandbox, an exe.dev VM, or a Fly.io Sprite. A boat sandbox
+// stops itself after a while, an exe.dev VM when someone pauses it, a Sprite once its agentbook-cli stops holding it
+// awake (plugin/cli/hold.ts), and none can wake itself. What's sent to its machine meanwhile waits in the relay (relay.ts). Its owner links the
 // machine to its sandbox on the machine's page (machine.cloud), with a connector of theirs that runs machines
 // (connectors/machines.ts), or agentbook made it there. Then, when something starts waiting for it, the server
 // resumes the sandbox with that connector's key, and the page says "Waking" instead of "starts when it's back", or
@@ -36,7 +36,7 @@ interface MachinesConn {
 }
 export interface CloudHost {
   relay: Pick<Relay, "online" | "infoOf" | "waiting">;
-  providerOf: (kind: string | null | undefined) => Pick<Provider, "name" | "sandbox" | "resume" | "stopIn" | "sandboxes" | "keepDays" | "shell"> | null;
+  providerOf: (kind: string | null | undefined) => Pick<Provider, "name" | "sandbox" | "resume" | "stopIn" | "sandboxes" | "keepDays" | "holds" | "shell"> | null;
   linkOf: (D: Device) => MachineCloud | null;
   connOf: (D: Device, connector: string) => MachinesConn | null;
   linked?: (uid: string, connector: string) => Device[];
@@ -102,6 +102,7 @@ export function createCloud({ relay, providerOf, linkOf, connOf, linked = () => 
     try {
       const s = await p.sandbox(key, link.sandbox);
       if (s.gone) throw new Error(`${p.name} deleted this sandbox's disk: it was stopped for more than ${p.keepDays || 14} days. It can't come back.`);
+      if (s.why) throw new Error(s.why);
       if (s.state === "stopped") await p.resume(key, link.sandbox);
       else if (s.state !== "on" && s.state !== "starting") throw new Error(`${p.name} says its sandbox is ${s.state}, which it can't wake from.`);
       if (relay.online(D)) return (set(D, null), { on: true });
@@ -158,7 +159,8 @@ export function createCloud({ relay, providerOf, linkOf, connOf, linked = () => 
     if (!force && was && was.busy === now.busy && was.started === now.started) return;
     const c = connOf(D, link.connector);
     const p = c && providerOf(c.kind);
-    // A provider with no auto-stop (exe.dev) keeps a machine on until someone pauses it: nothing to move.
+    // A provider with no auto-stop keeps a machine on until someone pauses it (exe.dev), or until the machine lets go
+    // (Fly.io): nothing to move.
     if (!p?.stopIn) return;
     const seconds = now.busy ? Math.max(1, Number(c.settings?.busy) || 8) * 3600 : Math.max(1, Number(c.settings?.idle) || 15) * 60;
     const mine: Paced = { ...now, at: Date.now(), until: null, error: null };
@@ -207,7 +209,7 @@ export function createCloud({ relay, providerOf, linkOf, connOf, linked = () => 
         changed();
       }
       const seen = seenOf(D);
-      // Only where a stopped disk is kept a while (boat): exe.dev keeps a paused VM's disk.
+      // Only where a stopped disk is kept a while (boat): exe.dev and Fly.io keep one for good.
       if (p.keepDays && !gone && s.state === "stopped" && seen && Date.now() - seen > KEEP_MS && !relay.online(D)) {
         log(`${D.name}: asleep for ${Math.round((Date.now() - seen) / 86400e3)} days, so it's woken for a few minutes: ${p.name} keeps a stopped disk ${p.keepDays}`);
         wake(D, { force: true }).catch((e) => log(`${D.name}: wake: ${e.message}`));
@@ -230,16 +232,18 @@ export function createCloud({ relay, providerOf, linkOf, connOf, linked = () => 
     // Its link changed or went: what was said of the old one goes.
     forget: (D: Device) => (paced.delete(linkOf(D)?.sandbox), set(D, null)),
     // For the page: null (not linked), or { kind, sandbox, connector, waking, error, sleep }, and for one agentbook made,
-    // its image, version, size and secrets' names, and how its setup or update is going (on exe.dev, the code its
-    // login waits on: `login`). `sleep`, while it's on and says whether it's busy: { busy, until (when boat stops it
-    // unless that changes), error (why its auto-stop couldn't be moved), capped }.
+    // its image, version, size and secrets' names, and how its setup or update is going (on exe.dev and Fly.io, the
+    // code its login waits on: `login`). `sleep`, while it's on and says whether it's busy: { busy, until (when it's
+    // stopped unless that changes), error (why boat's auto-stop couldn't be moved), capped }.
     view(D: Device) {
       const link = linkOf(D);
       if (!link) return null;
       const on = relay.online(D);
       const w = on ? null : waking.get(D.id);
-      const s = on ? paced.get(link.sandbox) : null;
-      return { kind: link.kind || "boat", sandbox: link.sandbox, connector: link.connector, waking: !!w && w.phase !== "failed", error: w?.error || (link.gone ? `${providerOf(link.kind)?.name || "The provider"} no longer has its sandbox: it was deleted there${link.kind === "exe" ? "" : ", or stopped for more than 14 days"}. It can't come back.` : null), ...(link.gone ? { gone: true } : {}), ...(link.made ? { made: true, image: link.image, v: link.v ?? null, size: link.size || null, secrets: link.secrets || [], ...(link.setting ? { setting: true } : {}), ...(link.updating ? { updating: link.updating } : {}), ...(link.setup_error ? { setup_error: link.setup_error } : {}), ...(link.login && !on ? { login: link.login } : {}) } : {}), ...(s ? { sleep: { busy: s.busy, until: s.until, error: s.error, ...(s.capped ? { capped: s.capped } : {}) } } : {}) };
+      // One that holds itself awake says itself when it lets go.
+      const own = on && providerOf(link.kind)?.holds ? relay.infoOf(D)?.pace : null;
+      const s: Pick<Paced, "busy" | "until" | "error" | "capped"> | null = typeof own?.busy === "boolean" ? { busy: own.busy, until: own.until || null, error: null } : on ? paced.get(link.sandbox) : null;
+      return { kind: link.kind || "boat", sandbox: link.sandbox, connector: link.connector, waking: !!w && w.phase !== "failed", error: w?.error || (link.gone ? `${providerOf(link.kind)?.name || "The provider"} no longer has its sandbox: it was deleted there${providerOf(link.kind)?.keepDays ? `, or stopped for more than ${providerOf(link.kind).keepDays} days` : ""}. It can't come back.` : null), ...(link.gone ? { gone: true } : {}), ...(link.made ? { made: true, image: link.image, v: link.v ?? null, size: link.size || null, secrets: link.secrets || [], ...(link.setting ? { setting: true } : {}), ...(link.updating ? { updating: link.updating } : {}), ...(link.setup_error ? { setup_error: link.setup_error } : {}), ...(link.login && !on ? { login: link.login } : {}) } : {}), ...(s ? { sleep: { busy: s.busy, until: s.until, error: s.error, ...(s.capped ? { capped: s.capped } : {}) } } : {}) };
     },
   };
 }

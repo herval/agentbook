@@ -1,12 +1,13 @@
 // A machine in the cloud: a sandbox on your boat account, from an image of yours, with a repo to start in; or a VM on
-// your exe.dev account, which installs agentbook and joins your account through the relay (ExeForm). On Add a
+// your exe.dev account or a Sprite on your Fly.io one, which installs agentbook and joins your account through the relay
+// (SetupForm). On Add a
 // workspace it's under In the cloud; on a connector's card and in Add machine it's a modal of its own (`step`).
 // What's typed so far stays in this tab's memory (secrets' values too) until the machine is made, wherever it shows.
 import type { FormEvent, ReactNode } from "react";
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { askedOf, cloudName, cloudNameOf, sizeFace } from "../../lib/images.ts";
+import { CLOUDS, askedOf, cloudName, cloudNameOf, cloudOf, sizeFace } from "../../lib/images.ts";
 import type { BoatChoice, CloudFormState } from "../../lib/images.ts";
 import { connectorsHref, go } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
@@ -41,9 +42,10 @@ export function CloudForm({ kind, connector, image = "", repos = [], step, onMad
   const d = L.data;
   const failed = L.error && !d ? L.error : null;
   const boat: BoatChoice[] = d?.boat || (data?.connectors || []).filter((c) => c.kind === "boat").map((c) => ({ id: c.id, name: c.name, off: c.off, settings: {} }));
-  const exe: BoatChoice[] = (data?.connectors || []).filter((c) => c.kind === "exe").map((c) => ({ id: c.id, kind: "exe", name: c.name, off: c.off, settings: {} }));
+  // Those whose machines set themselves up, with nothing of /api/images (exe.dev, Fly.io).
+  const others: BoatChoice[] = (data?.connectors || []).filter((c) => CLOUDS[c.kind]?.setup).map((c) => ({ id: c.id, kind: c.kind, name: c.name, off: c.off, settings: { size: c.settings?.size } }));
   const images = failed ? [] : d?.images || null;
-  const conns = [...boat, ...exe].filter((c) => !c.off && (!kind || (c.kind || "boat") === kind) && (!connector || c.id === connector));
+  const conns = [...boat, ...others].filter((c) => !c.off && (!kind || (c.kind || "boat") === kind) && (!connector || c.id === connector));
   // In a modal, what it says while it has no form to show is under the same head.
   const say = (words: ReactNode) =>
     step ? (
@@ -62,12 +64,12 @@ export function CloudForm({ kind, connector, image = "", repos = [], step, onMad
       ? say(<p className="muted">Reading your {cloudName(kind)} account…</p>)
       : say(
           <p className="muted">
-            <a href={connectorsHref()}>Connect boat or exe.dev</a> first.
+            <a href={connectorsHref()}>Connect exe.dev, boat or Fly.io</a> first.
           </p>,
         );
   const conn = conns.find((c) => c.id === f.connector) || conns[0];
   const pick = conns.length > 1 && <Pick step={step} name="connector" label="connector" at="Account" face={conn.name} value={conn.id} options={conns.map((c) => ({ value: c.id, text: kind ? c.name : `${c.name} · ${cloudName(c.kind)}` }))} onChange={(v) => setForm({ connector: v, image: "", size: "" })} />;
-  if (conn.kind === "exe") return <ExeForm conn={conn} pick={pick} repos={repos} step={step} onMade={onMade} />;
+  if (cloudOf(conn.kind).setup) return <SetupForm conn={conn} pick={pick} repos={repos} step={step} onMade={onMade} />;
   if (!images) return say(<p className="muted">Reading your images…</p>);
   const unreachable = d?.unreachable || failed;
   if (unreachable) return say(<p className="auth-err">{unreachable}</p>);
@@ -227,29 +229,37 @@ function RepoField({ f, repos, label, onChange }: { f: CloudFormState; repos: st
   );
 }
 
-// A machine on exe.dev: a VM named as the machine, which installs agentbook (Node, its release repo, systemd) and
-// joins your account through the relay. Its page then shows the code to say yes to (Machine.tsx's MadeMachine).
-// There are no images or sizes there: exe.dev bills a pool of VMs by the month, and every VM is the same.
-function ExeForm({ conn, pick, repos, step, onMade }: { conn: BoatChoice; pick: ReactNode; repos: string[]; step?: ModalStep; onMade?: () => void }) {
+// A machine on exe.dev or Fly.io: a VM (a Sprite) named as the machine, which installs agentbook (Node, its release repo,
+// systemd) and joins your account through the relay. Its page then shows the code to say yes to (Machine.tsx's
+// MadeMachine). There are no images there. exe.dev bills a pool of VMs by the month, and every VM is the same, so only
+// Fly.io's have a size.
+function SetupForm({ conn, pick, repos, step, onMade }: { conn: BoatChoice; pick: ReactNode; repos: string[]; step?: ModalStep; onMade?: () => void }) {
   const f = useCloudForm((s) => s.form) || blank("");
   const setForm = (x: Partial<CloudFormState>) => useCloudForm.setState((s) => ({ form: { ...(s.form || f), ...x } }));
-  const claude = f.claude === "gateway" ? "gateway" : "signin";
+  const { name, setup } = cloudOf(conn.kind);
+  const size = setup.sizes?.[f.size] ? f.size : setup.sizes?.[conn.settings?.size] ? conn.settings.size : "default";
+  const claude = setup.gateway && f.claude === "gateway" ? "gateway" : "signin";
   const make = async (e: FormEvent) => {
     e.preventDefault();
     if (f.busy) return;
     const repo = f.repo.trim();
     setForm({ busy: true, error: null });
-    const r = await post<{ machine: string }>("/api/cloud/machines", { connector: conn.id, ...(repo ? { repo } : {}), ...(f.name.trim() ? { name: f.name.trim() } : {}), claude });
+    const r = await post<{ machine: string }>("/api/cloud/machines", { connector: conn.id, ...(repo ? { repo } : {}), ...(f.name.trim() ? { name: f.name.trim() } : {}), ...(setup.sizes ? { size } : {}), claude });
     if (!r.ok) return setForm({ busy: false, error: r.data.passkey ? null : r.data.error || "Couldn't make it." });
     useCloudForm.setState({ form: null });
-    toast(`${r.data.machine} is on exe.dev, setting itself up. In a few minutes this page shows a code to say yes to.`);
+    toast(`${r.data.machine} is on ${name}, setting itself up. In a few minutes this page shows a code to say yes to.`);
     if (onMade) onMade();
     else go(`#/machines/${encodeURIComponent(r.data.machine)}`);
   };
-  const how = <Pick step={step} name="claude" label="Claude Code" at="Claude Code" face={claude === "gateway" ? "Claude Code through exe.dev's gateway" : "Claude Code signs in as you"} value={claude} options={[{ value: "signin", text: "Signs in as you · your Claude plan" }, { value: "gateway", text: "exe.dev's gateway · billed by exe.dev" }]} onChange={(v) => setForm({ claude: v })} />;
+  const how = setup.gateway ? (
+    <Pick step={step} name="claude" label="Claude Code" at="Claude Code" face={claude === "gateway" ? "Claude Code through exe.dev's gateway" : "Claude Code signs in as you"} value={claude} options={[{ value: "signin", text: "Signs in as you · your Claude plan" }, { value: "gateway", text: "exe.dev's gateway · billed by exe.dev" }]} onChange={(v) => setForm({ claude: v })} />
+  ) : setup.sizes ? (
+    <Pick step={step} name="size" label="size" at="Size" face={sizeFace(size, setup.sizes)} value={size} options={Object.entries(setup.sizes).map(([k, v]) => ({ value: k, text: `${k} · ${v}` }))} onChange={(v) => setForm({ size: v })} />
+  ) : null;
   return (
     <Frame
-      kind="exe"
+      kind={conn.kind}
+      note={setup.bills}
       step={step}
       f={f}
       onSubmit={make}
@@ -266,7 +276,7 @@ function ExeForm({ conn, pick, repos, step, onMade }: { conn: BoatChoice; pick: 
       )}
       <label className="field">
         <span>Name</span>
-        <input name="name" value={f.name} onChange={(e) => setForm({ name: e.target.value })} placeholder={cloudNameOf(f.repo, "exe")} maxLength={60} autoCapitalize="off" autoComplete="off" spellCheck={false} />
+        <input name="name" value={f.name} onChange={(e) => setForm({ name: e.target.value })} placeholder={cloudNameOf(f.repo, conn.kind)} maxLength={60} autoCapitalize="off" autoComplete="off" spellCheck={false} />
       </label>
     </Frame>
   );

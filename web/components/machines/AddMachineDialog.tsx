@@ -61,7 +61,7 @@ function Sandboxes({ go }: { go: (s: Step) => void }) {
         </span>
       </div>
       <div className="sbx">
-        {[...CLOUD_KINDS].reverse().map((kind) => {
+        {CLOUD_KINDS.map((kind) => {
           const mine = (connectors || []).filter((c) => c.kind === kind && !c.off);
           const bad = mine.length > 0 && mine.every((c) => c.error);
           return (

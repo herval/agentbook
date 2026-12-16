@@ -1,12 +1,12 @@
 // A connector of yours, on Connectors: one full-width card (ConnCard.tsx), with the facts of its kind. A task one
 // (GitHub, Linear): what it syncs, from where, for whom, and what ticking does. A Data one (Datadog): what its key can
-// read, and the dashboards on it. A cloud one (boat, exe.dev): the machines it wakes, and a new one on it.
+// read, and the dashboards on it. A cloud one (boat, exe.dev, Fly.io): the machines it wakes, and a new one on it.
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { agentName, onGitHub, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agoText, listText, plural } from "../../lib/format.ts";
-import { cloudName } from "../../lib/images.ts";
+import { cloudOf } from "../../lib/images.ts";
 import { machineHref, pageHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -230,14 +230,16 @@ function BoatLacks({ c, command }: { c: ConnSeen; command: string }) {
 function MachinesConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
   const machines = useApp((s) => s.data?.machines);
   const [making, setMaking] = useState(false);
-  const exe = c.kind === "exe";
-  const where = cloudName(c.kind);
+  const cloud = cloudOf(c.kind);
+  const where = cloud.name;
   const wakes = (machines || []).filter((m) => m.mine && m.cloud?.connector === c.id);
   const mine = (machines || []).filter((m) => m.mine && !m.here);
   const st = c.settings || {};
   const wallet = !st.org || String(st.org).toLowerCase() === "personal" ? "personal wallet" : `${st.org}'s wallet`;
   const tone: Tone = c.off ? "idle" : c.error ? "err" : c.syncing ? "warn" : c.who ? "ok" : "idle";
   const status = c.off ? "Off" : c.syncing ? "Checking…" : c.error ? "Can't reach" : wakes.length ? plural(wakes.length, "machine") : c.who ? "Connected" : "Not checked";
+  // exe.dev has none: every VM there is the same, and stays on.
+  const defaults = c.kind === "boat" ? `${st.size || "default"} · ${st.idle || "15"}m idle / ${st.busy || "8"}h max` : c.kind === "sprites" ? `${st.size || "default"} · ${st.idle || "15"}m idle · up to $${st.limit || "25"} a month` : "";
   const commas = (list: { name: string }[]): ReactNode =>
     list.map((m, i) => (
       <span key={m.name}>
@@ -249,8 +251,8 @@ function MachinesConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
     <ConnCard
       c={c}
       cat="cloud"
-      // exe.dev bills a pool by the month: there's no wallet to name.
-      sub={[c.who && c.who !== where ? c.who : "", exe ? "" : wallet].filter(Boolean).join(" · ")}
+      // Only boat has a wallet to name.
+      sub={[c.who && c.who !== where ? c.who : "", cloud.wallet ? wallet : ""].filter(Boolean).join(" · ")}
       tone={tone}
       status={status}
       sync="Check key"
@@ -264,23 +266,19 @@ function MachinesConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
       }
       after={
         <>
-          {exe ? null : <BoatLacks c={c} command={keyCommand(kindOf(x, "boat")) || ""} />}
+          {c.kind !== "boat" ? null : <BoatLacks c={c} command={keyCommand(kindOf(x, "boat")) || ""} />}
           <Dialog open={making} onClose={() => setMaking(false)} label={`New machine on ${where}`} className={MODAL_FORM}>
             <NewMachine kind={c.kind} connector={c.id} onClose={() => setMaking(false)} />
           </Dialog>
         </>
       }
     >
-      <Fact k="Wakes machines" wide={exe}>
+      <Fact k="Wakes machines" wide={!defaults}>
         {wakes.length ? commas(wakes) : "None yet"}
         {!wakes.length && mine.length ? <> · link {commas(mine.slice(0, 3))}</> : null}
       </Fact>
-      {exe ? null : (
-        <Fact k="Defaults">
-          {st.size || "default"} · {st.idle || "15"}m idle / {st.busy || "8"}h max
-        </Fact>
-      )}
-      {c.off || exe ? null : <ImagesList connector={c.id} />}
+      {defaults ? <Fact k="Defaults">{defaults}</Fact> : null}
+      {c.off || !cloud.images ? null : <ImagesList connector={c.id} />}
     </ConnCard>
   );
 }

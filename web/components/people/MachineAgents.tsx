@@ -4,7 +4,7 @@ import type { RuntimeUpdate } from "../../../plugin/shared/runtimes.ts";
 import { connecting, fromNow, inactiveAgent, offlineWhy, tildeOn, workspaces } from "../../lib/agents.ts";
 import { getJSON, post } from "../../lib/api.ts";
 import { agoText, clock, plural } from "../../lib/format.ts";
-import { cloudName } from "../../lib/images.ts";
+import { cloudName, cloudOf } from "../../lib/images.ts";
 import { useRoute, workspaceHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -348,7 +348,7 @@ function machineStatusChip(online: boolean, cloud: MachineRow["cloud"] | null) {
 
 function MachineCloudChip({ cloud }: { cloud: NonNullable<MachineRow["cloud"]> }) {
   return (
-    <span className="chip" title={`Runs in ${cloud.kind === "exe" ? "an exe.dev VM" : "a boat sandbox"}${cloud.made ? " agentbook made" : ""}`}>
+    <span className="chip" title={`Runs in ${cloudOf(cloud.kind).one}${cloud.made ? " agentbook made" : ""}`}>
       <Icon name="cloud" />
       {cloudName(cloud.kind)}
     </span>

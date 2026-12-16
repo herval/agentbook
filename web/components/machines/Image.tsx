@@ -23,7 +23,7 @@ const enc = encodeURIComponent;
 export async function cloudUpdate(name: string): Promise<boolean> {
   const r = await post(`/api/machines/${enc(name)}/cloud/update`, {});
   if (!r.ok && !r.data.passkey) toast(r.data.error || "Couldn't start the update.");
-  if (r.ok) toast(`${name} is updating: its image's script is running there.`);
+  if (r.ok) toast(`${name} is updating: the image's script is running there.`);
   return r.ok;
 }
 
@@ -125,7 +125,7 @@ function BuildLive({ build: b }: { build: BuildView }) {
           </li>
         ),
       )}
-      {b.state === "saving" ? now("Saving its disk on boat") : !b.steps.length ? now("Starting its builder on boat") : null}
+      {b.state === "saving" ? now("Saving the disk on boat") : !b.steps.length ? now("Starting a builder on boat") : null}
     </ul>
   );
 }
@@ -154,7 +154,7 @@ export function ImageMachines({ img, machines }: { img: ImageView; machines: Mac
           </li>
         ))}
       </ul>
-      {anyBehind && <p className="muted im-note">Update installs what's new in v{img.built.v} on a machine's disk, and its work stays. The machine has to be on.</p>}
+      {anyBehind && <p className="muted im-note">Update installs what's new in v{img.built.v} on a machine, and keeps the work there. The machine has to be on.</p>}
     </section>
   );
 }
@@ -324,7 +324,7 @@ export function ImageRepos({ img, github, save }: { img: ImageView; github: bool
             <input
               key={r.install || ""}
               defaultValue={r.install || ""}
-              placeholder="what its lockfile says"
+              placeholder="from the lockfile"
               aria-label={`What installs ${r.repo}'s dependencies`}
               autoComplete="off"
               autoCapitalize="off"
@@ -350,7 +350,7 @@ export function ImageRepos({ img, github, save }: { img: ImageView; github: bool
         }}
       >
         <input name="repo" placeholder="acme/platform" aria-label="A GitHub repo, as owner/name" autoComplete="off" autoCapitalize="off" spellCheck={false} required />
-        <input name="branch" placeholder="branch (its default)" aria-label="Branch" autoComplete="off" autoCapitalize="off" spellCheck={false} />
+        <input name="branch" placeholder="branch (default)" aria-label="Branch" autoComplete="off" autoCapitalize="off" spellCheck={false} />
         <button className="btn btn--sm" type="submit">
           <Icon name="plus" />
           Add a repo
@@ -433,7 +433,7 @@ export function ImageSettings({ img, save }: { img: ImageView; save: ImageSave }
           (def) => void delete def.env[k],
         ),
       )}
-      {(img.def.secrets || []).map((k) => kv(k, k, "Secret", "Asked for when you make a machine. Only its name is here.", (def) => void (def.secrets = def.secrets.filter((x) => x !== k))))}
+      {(img.def.secrets || []).map((k) => kv(k, k, "Secret", "Asked for when you make a machine. Only the name is here.", (def) => void (def.secrets = def.secrets.filter((x) => x !== k))))}
       <form
         className="im-add"
         onSubmit={(e) => {
@@ -447,7 +447,7 @@ export function ImageSettings({ img, save }: { img: ImageView; save: ImageSave }
         }}
       >
         <input name="name" placeholder="NAME" aria-label="Name" autoComplete="off" autoCapitalize="characters" spellCheck={false} required />
-        <input name="value" placeholder="its value, for a setting" aria-label="Value, for a setting" autoComplete="off" spellCheck={false} />
+        <input name="value" placeholder="value, for a setting" aria-label="Value, for a setting" autoComplete="off" spellCheck={false} />
         <button className="btn btn--sm" type="submit" name="as" value="env">
           <Icon name="plus" />
           Setting
