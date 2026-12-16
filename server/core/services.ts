@@ -19,6 +19,7 @@ import { PUBLIC_URL, SERVER_HOME } from "../config.ts";
 import { accounts, blobs, commit, firstAdmin, log, relay, state, storage, store } from "./state.ts";
 import { keptOff, ownerOf } from "./refs.ts";
 import { feedSeen, sideOnce, signedInNow, threadSeen } from "../api/views.ts";
+import { postSeenBy } from "../api/feed-posts.ts";
 import { boxMates, cloudLink, cloudPayer } from "../api/machines.ts";
 import { pageOwner } from "../api/pages.ts";
 
@@ -69,7 +70,7 @@ store.onChange((op) => {
 });
 
 // Each open page's own stream of what changed in what it shows.
-export const live = createLive({ threadOf: threadSeen, deviceOf: (id) => relay.resolve(id)?.D.id || null, feedOf: feedSeen, sideOf: sideOnce, whoIs: signedInNow });
+export const live = createLive({ threadOf: threadSeen, deviceOf: (id) => relay.resolve(id)?.D.id || null, feedOf: feedSeen, sideOf: sideOnce, postOf: postSeenBy, whoIs: signedInNow });
 
 // Connectors (Linear, …) fill their owner's Tasks. Each is one person's own, with their own API key, and everyone's
 // are kept in the database, their keys sealed with AGENTBOOK_SECRET_KEY; see connectors.ts and secrets.ts.

@@ -35,10 +35,11 @@ import { TYPES } from "./static.ts";
 route("GET", "/api/live", (req, res, { query }) => {
   live.connect(req, res, { id: query.get("live"), last: req.headers["last-event-id"] ?? query.get("last") });
 });
-// A page stops showing something it asked for (`drop`: "open", the thread on its own page).
+// A page stops showing something it asked for (`drop`: "open", the thread on its own page; "post", a
+// feed post on its own).
 route("POST", "/api/live/watch", async (req, res) => {
   const b = await readBody<LiveWatchRequest>(req).catch((): LiveWatchRequest => ({}));
-  if (!["open", "feed"].includes(b.drop)) return fail(res, 400, "Nothing to drop by that name.");
+  if (!["open", "feed", "post"].includes(b.drop)) return fail(res, 400, "Nothing to drop by that name.");
   if (!live.unwatch(req, b.live, b.drop, Number.isSafeInteger(b.v) ? b.v : null)) return fail(res, 404, "No such page of yours.");
   ok(res);
 });

@@ -11,7 +11,7 @@ import type { User } from "../accounts.ts";
 import type { Viewer } from "../core/http.ts";
 import { accounts, commit, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
-import { pushLive } from "../core/services.ts";
+import { live, pushLive } from "../core/services.ts";
 import { bellSources } from "../core/bell.ts";
 import { agentRef, isOwner, postRef } from "../core/refs.ts";
 import { steer } from "../core/commands.ts";
@@ -237,10 +237,19 @@ const postOr404 = (req: Viewer, res, id: string) => {
   if (!p || !postSeen(req.user?.id, p)) return void fail(res, 404, "No such post");
   return p;
 };
-// One post, as the person's page shows it (#/feed/posts/:id).
-route("GET", "/api/posts/:id", (req, res, { params }) => {
+// One post, as the person's page shows it, or null: no such post, or not theirs to see.
+export const postSeenBy = (req: Viewer, id: string): PostRow | null => {
+  const p = state.feed_posts?.[id];
+  return p && req.user && postSeen(req.user.id, p) ? postRow(p, req.user.id, state.feed_archived?.[req.user.id] || {}) : null;
+};
+// The same, for its own page (#/feed/posts/:id). With `live` (its page's stream id), the page hears of each change to
+// it from now on (live.ts's `post`), what's said under it included, until it drops it (`watching`).
+route("GET", "/api/posts/:id", (req, res, { params, query }) => {
   const p = postOr404(req, res, params.id);
-  if (p) ok(res, { post: postRow(p, req.user.id, state.feed_archived?.[req.user.id] || {}) });
+  if (!p) return;
+  const post = postSeenBy(req, p.id);
+  const watching = !!query.get("live") && live.watchPost(req, query.get("live"), p.id, post);
+  ok(res, { post, ...(watching ? { watching } : {}) });
 });
 route("POST", "/api/posts/:id/pick", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id);

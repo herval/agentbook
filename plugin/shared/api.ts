@@ -863,7 +863,7 @@ export type QueryResponse<P extends QueryPath> = QueryContracts[P]["response"];
 // A page leaving a screen drops only the watch it was showing (v), not a newer one.
 export interface LiveWatchRequest {
   live?: string;
-  drop?: "open" | "feed";
+  drop?: "open" | "feed" | "post";
   v?: number;
 }
 

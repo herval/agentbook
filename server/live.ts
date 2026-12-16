@@ -37,6 +37,8 @@
 //             above where it has got to (it shows "N new", and
 //             asks again for them); records, the cards it shows that changed; live, what its threads are doing this
 //             moment, by thread (null: nothing); counts and menus, as q/feed says them
+//   post      { id, post }                                  the feed post it shows on a page of its own (posts/:id), changed
+//             (null: gone, or not its person's to see any more)
 //   panel     { page, key, panel }                          a dashboard's panel, answered after its page asked for it
 //             (POST /api/pages/:id/panels, `key` the view it asked for)
 
@@ -87,6 +89,7 @@ export interface LiveOptions<R extends LiveReq, C extends object> {
   deviceOf?: (id: string) => string | null;
   feedOf?: ((req: R, params: FeedParams, ctx: C) => LiveFeed) | null;
   sideOf?: ((req: R, ctx: C) => Side) | null;
+  postOf?: ((req: R, id: string) => unknown) | null;
   whoIs?: ((req: R, ctx: C) => R["user"] | null) | null;
 }
 // How a page's events go to it: an event stream, or a WebSocket.
@@ -101,7 +104,7 @@ interface LiveSocket {
   close(code: number, reason: string): void;
   onClose?: () => void;
 }
-// What a page shows and hears about: the thread open on it, the feed and the chrome. Each says which asking it was
+// What a page shows and hears about: the thread open on it, a feed post open on it, the feed and the chrome. Each says which asking it was
 // (`v`), and what the page has of it, as JSON.
 interface ThreadSlot {
   kind: "thread";
@@ -134,8 +137,15 @@ interface SideSlot {
   order: string;
   data: string;
 }
+interface PostSlot {
+  kind: "post";
+  v: number;
+  id: string;
+  sent: string;
+}
 interface SlotKinds {
   open: ThreadSlot;
+  post: PostSlot;
   feed: FeedSlot;
   side: SideSlot;
 }
@@ -195,9 +205,9 @@ interface FeedShown {
 // `deviceOf(id)`: the id of the machine a thread is on, or null. `feedOf(req, params, ctx)`: the feed as req's person
 // sees it, { list: [{ key, kind, sort }], counts, menus, record(key), live(id) } (`ctx`: what flush was given, the same
 // for every page of one push). `sideOf(req, ctx)`: the chrome as req's person sees it ({ records, order, data },
-// side.ts). `whoIs(req, ctx)`: the person req's sign-in is now, or null when it isn't any more.
+// side.ts). `postOf(req, id)`: a feed post as req's person sees it, or null. `whoIs(req, ctx)`: the person req's sign-in is now, or null when it isn't any more.
 export type Live = ReturnType<typeof createLive>;
-export function createLive<R extends LiveReq, C extends object = object>({ threadOf, deviceOf = () => null, feedOf = null, sideOf = null, whoIs = null }: LiveOptions<R, C>) {
+export function createLive<R extends LiveReq, C extends object = object>({ threadOf, deviceOf = () => null, feedOf = null, sideOf = null, postOf = null, whoIs = null }: LiveOptions<R, C>) {
   const pages = new Map<string, LivePage<R>>(); // live id -> { id, uid, req, out, seq, buffer, slots, gone }
   let asked = 0; // each time a page asks for a feed, so it can tell what's about which
   let dirty = fresh();
@@ -338,6 +348,14 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
     p.slots.set("side", s);
     return s.v;
   }
+  // A page shows one feed post by itself (`post`, as it got it): from now on it hears of each change to it.
+  function watchPost(req: R, liveId: string, id: string, post: unknown): number | false {
+    const p = pageOf(req, liveId);
+    if (!p) return false;
+    const v = ++asked;
+    p.slots.set("post", { kind: "post", v, id, sent: JSON.stringify(post) });
+    return v;
+  }
   // It got more of the same feed, from where it had got to: its `v`, or false when it watches another.
   function moreFeed(req: R, liveId: string, { key, shown, next, records, live }: FeedShown): number | false {
     const s = pageOf(req, liveId)?.slots.get("feed");
@@ -392,6 +410,7 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
     for (const p of pages.values()) {
       if (d.view && p.slots.has("side") && sideOf) flushSide(p, p.slots.get("side"), ctx, json);
       if (d.view && p.slots.has("feed") && feedOf) flushFeed(p, p.slots.get("feed"), ctx, json);
+      if (d.view && p.slots.has("post") && postOf) flushPost(p, p.slots.get("post"), json);
       const s = p.slots.get("open");
       if (!s || !(d.all || d.threads.has(s.id) || d.devices.has(deviceOf(s.id)))) continue;
       const t = threadOf(p.req, s.id);
@@ -434,6 +453,15 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
       for (const op of d.steps.get(s.id) || []) send(p, "steps", { thread: s.id, from: op.from ?? 0, steps: op.steps || [], total: op.total ?? null, plan: op.plan ?? null, turn: op.turn ?? 0 });
       for (const scope of d.changes.get(s.id) || []) send(p, "changes", { thread: s.id, scope });
     }
+  }
+
+  // The post a page shows, made again: sent whole when it's different from what the page has.
+  function flushPost(p: LivePage<R>, s: PostSlot, json: (r: unknown) => string) {
+    const post = postOf(p.req, s.id) ?? null;
+    if (!post) p.slots.delete("post");
+    else if (json(post) === s.sent) return;
+    else s.sent = json(post);
+    send(p, "post", { id: s.id, post });
   }
 
   // The chrome a page shows, made again: what's different from what it has.
@@ -526,6 +554,7 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
     watchFeed,
     moreFeed,
     watchSide,
+    watchPost,
     unwatch,
     mark,
     flush,

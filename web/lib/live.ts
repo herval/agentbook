@@ -24,7 +24,7 @@ let failed = 0;
 // A socket not open by then, or a sign-in check not answered by then, has failed: a network that swallows what's sent
 // (a phone waking while its VPN comes back) never says so, and the page would wait on it, reconnecting, for good.
 const ANSWER_MS = 10e3;
-// Others that want to hear the stream (a dashboard's panels): event name -> handlers.
+// Others that want to hear the stream (a dashboard's panels, a post on its own page): event name -> handlers.
 const listeners = new Map<string, Set<(d: unknown) => void>>();
 export function onStream(event: string, fn: (d: unknown) => void): () => void {
   if (!listeners.has(event)) listeners.set(event, new Set());
@@ -113,7 +113,7 @@ function openEventStream() {
     if (who && !who.user) signedOut();
     else if (who?.user) setApp({ auth: who, me: who.user });
   };
-  for (const name of ["hello", "side", "feed", "put", "del", "messages", "live", "runs", "steps", "changes", "panel", "app"]) es.addEventListener(name, (e) => heard(name, JSON.parse((e as MessageEvent).data)));
+  for (const name of ["hello", "side", "feed", "put", "del", "messages", "live", "runs", "steps", "changes", "post", "panel", "app"]) es.addEventListener(name, (e) => heard(name, JSON.parse((e as MessageEvent).data)));
 }
 export function closeLive() {
   stream?.close();
@@ -132,6 +132,6 @@ function heard(name: string, d: unknown) {
     for (const fn of hellos) fn();
   } else if (name === "side") heardSide(d as SideDelta);
   else if (name === "feed") heardFeed(d as FeedDelta);
-  else if (name === "panel" || name === "app") for (const fn of listeners.get(name) || []) fn(d);
+  else if (name === "post" || name === "panel" || name === "app") for (const fn of listeners.get(name) || []) fn(d);
   else heardLive(name, d as LiveDelta);
 }

@@ -1,22 +1,50 @@
-// A post's page (#/feed/posts/:id): its card by itself, where a bell line or a poster's link goes. It loads again
-// each time the page hears of a change, so a post that updates in place updates here too.
+// A post's page (#/feed/posts/:id): its card by itself, where a bell line or a poster's link goes. Once it has the post it
+// hears of each change to it on the page's stream, so what's said under it, and what its poster changes, shows as it
+// comes.
 import { useEffect } from "react";
+import { dropWatch, getJSON } from "../../lib/api.ts";
 import { useLoad } from "../../lib/hooks.ts";
+import { onHello, onStream } from "../../lib/live.ts";
 import { useRoute } from "../../lib/route.ts";
-import { useApp } from "../../lib/store.ts";
+import { getApp } from "../../lib/store.ts";
 import type { FPostRow } from "../../lib/types.ts";
 import { Shell, ShellMsg } from "../../components/Shell.tsx";
 import { FeedPostCard } from "../../components/post/FeedPostCard.tsx";
 
+// What the page has of it: null once it's gone, or isn't theirs to see any more.
+interface Got {
+  post: FPostRow | null;
+}
+
 export function PostPage() {
   const route = useRoute();
-  const data = useApp((s) => s.data);
   const id = route.id || "";
-  const got = useLoad<{ post: FPostRow }>(id ? `/api/posts/${encodeURIComponent(id)}` : null);
-  // The page's data is new on each push from the server: the post may have changed with it.
-  const { reload } = got;
-  useEffect(() => void reload(), [data, reload]);
-  if (got.missing) return <ShellMsg>No such post, or it isn't shared with you.</ShellMsg>;
+  const url = id ? `/api/posts/${encodeURIComponent(id)}` : null;
+  const got = useLoad<Got>(url);
+  const { set } = got;
+  const loaded = !!got.data;
+  useEffect(() => {
+    if (!url || !loaded) return;
+    let here = true;
+    let watching: { live: string; v: number } | null = null;
+    const drop = () => watching && dropWatch({ ...watching, drop: "post" });
+    const watch = async () => {
+      const live = getApp().liveId;
+      const now = live ? await getJSON<Got & { watching?: number }>(`${url}?live=${encodeURIComponent(live)}`).catch(() => null) : null;
+      if (!now) return;
+      if (now.watching) watching = { live, v: now.watching };
+      if (here) set(() => ({ post: now.post }));
+      else drop();
+    };
+    void watch();
+    const off = [onHello(() => void watch()), onStream("post", (d) => (d as Got & { id: string }).id === id && set(() => ({ post: (d as Got).post })))];
+    return () => {
+      here = false;
+      for (const fn of off) fn();
+      drop();
+    };
+  }, [url, id, loaded, set]);
+  if (got.missing || (got.data && !got.data.post)) return <ShellMsg>No such post, or it isn't shared with you.</ShellMsg>;
   if (!got.data) return <ShellMsg back={false}>{got.error || "Loading…"}</ShellMsg>;
   return (
     <Shell>
