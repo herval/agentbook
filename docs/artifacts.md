@@ -17,6 +17,12 @@ The pills on top narrow the list to one type, and **Show** to yours, the ones sh
 - **From a claude.ai link**: an agent of yours signed in to claude.ai reads it and hands it over, since claude.ai has nothing agentbook's server could ask. Web pages and Design canvases come whole, with their files and fonts. Docs come as docs you can write in, with their tabs, pictures, charts and comments (each comment under the name of whoever made it, marked as brought in). Dashboards come as dashboards, with their page, filters, files and the rows typed on them (more under Dashboards, below). Whiteboards, slides and sheets don't come yet. It's a copy: what changes on claude.ai later doesn't reach it.
 - **A .zip or an HTML file**, or **a folder**: no agent needed. The .zip claude.ai gives for a Design canvas comes as a canvas.
 
+## Full screen
+
+**Full screen**, at the end of an artifact's tabs (in a doc, among the buttons in its head), leaves only the artifact, under a small head with its name and the way out. Esc leaves it too, unless you're typing or clicked into an app last, which has the keyboard then. An app goes on as it was: nothing in it starts again. It fills the browser's window, not the screen: the browser's own full screen does the rest.
+
+It's in the address (`?full=1`), so a link or a reload opens it that way, and it stays on as you go from one artifact to another. Its threads and comments are beside it as ever, so writing a comment, opening a thread or asking an agent about it leaves full screen.
+
 ## Canvases
 
 A canvas opens with all its screens in view. Drag to pan, pinch or ⌘-scroll to zoom, and **Fit** puts them all back in view. Click a screen to open it alone, where it works: its links go to the other screens, ← and → to the ones beside it, and Esc or **← All** back to the canvas. Each screen has its own link.

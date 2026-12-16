@@ -2,6 +2,7 @@
 // (the toast, ⌘K). Signed out, the sign-in page instead.
 import { useEffect } from "react";
 import { FileViewer } from "./components/FileViewer.tsx";
+import { FullHead } from "./components/Full.tsx";
 import { Goto } from "./components/Goto.tsx";
 import { Icon, IconSprite } from "./components/Icon.tsx";
 import { InstallBanner, InstallDialog } from "./components/InstallApp.tsx";
@@ -14,6 +15,7 @@ import { UpdateBanner } from "./components/machines/UpdateBanner.tsx";
 import { Onboarding, isOnboarding } from "./components/welcome/WelcomeCard.tsx";
 import { AddWsDialog } from "./components/workspaces/AddWs.tsx";
 import { closeDrawer, useChrome } from "./lib/chrome.ts";
+import { useFull } from "./lib/full.ts";
 import { viewKey } from "./lib/route.ts";
 import { useApp } from "./lib/store.ts";
 import { SignIn } from "./views/auth/SignIn.tsx";
@@ -46,6 +48,7 @@ function SignedIn() {
   const onboarding = isOnboarding(machines);
   const { drawer, sided, searching } = useChrome();
   const View = VIEWS[route.name] || VIEWS.feed;
+  const full = useFull(route);
   // The drawers and the search box are classes on <body>, as agentbook.css has them.
   useEffect(() => {
     const b = document.body.classList;
@@ -75,6 +78,7 @@ function SignedIn() {
       <TopBar />
       <UpdateBanner />
       <InstallBanner />
+      {full ? <FullHead r={route} /> : null}
       <div data-view>
         <View key={viewKey(route)} />
       </div>

@@ -12,6 +12,7 @@ import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { PageRow, TaskRow } from "../../lib/types.ts";
 import { PersonAvatar, ThingFace } from "../Avatar.tsx";
+import { FullBtn } from "../Full.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { FollowBtn } from "../post/PageFeedCard.tsx";
@@ -258,6 +259,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
         {(p.routines || []).length || (p.mine && !p.archived && !dash && !art) ? tabLink("routines", "Routines", (p.routines || []).length || null) : null}
         {tabLink("versions", "Versions", p.version)}
         {tabLink("contributors", "People", contributorCount(p))}
+        {tab === "page" && !e ? <FullBtn className="btn btn--sm tab-end pg-full" /> : null}
       </nav>
     </>
   );

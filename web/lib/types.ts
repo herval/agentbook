@@ -143,6 +143,8 @@ export interface Route {
   thread?: string | null;
   bar?: boolean;
   w?: string | null;
+  // An artifact in full screen (lib/full.ts), as ?full=1.
+  full?: boolean;
   // An artifact's own place in it (its #name), as ?in=<name> after the page's address.
   in?: string | null;
   filters?: Record<string, string>;

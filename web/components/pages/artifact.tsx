@@ -3,6 +3,7 @@
 // network but its own files); its Source tab, its files as text; Versions, what each version changed file by file,
 // with a diff for each. Open shows it alone in a tab, Download gives its files, and its keepers upload new ones.
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { FormEvent, KeyboardEvent } from "react";
 import { getJSON, post } from "../../lib/api.ts";
 import { fileSize, plural, webUrl } from "../../lib/format.ts";
@@ -10,6 +11,7 @@ import { pageHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
 import { toast } from "../../lib/toast.ts";
+import { useChrome } from "../../lib/chrome.ts";
 import { Icon } from "../Icon.tsx";
 import { DiffView } from "../thread/diff-view.tsx";
 import { askPage } from "./grid.tsx";
@@ -57,6 +59,7 @@ export function ArtifactFrame({ p, v = null }: { p: PageRec; v?: number | null }
   if (!v && !o.saving && p.version > Math.max(o.loaded, o.saved)) Object.assign(o, { loaded: p.version, saved: 0 });
   const { url, error } = useArtifactLink(p, v ?? (o.loaded === p.version ? null : o.loaded));
   const ref = useRef<HTMLIFrameElement>(null);
+  const end = useChrome((s) => s.fullEnd);
   const dash = useDash(ref, p);
   const data = useArtifactData(p, v);
   const part = useApp((s) => (s.route.name === "page" && s.route.id === p.id ? s.route.in || null : null));
@@ -80,7 +83,7 @@ export function ArtifactFrame({ p, v = null }: { p: PageRec; v?: number | null }
   if (!isDashPage(p)) return frame;
   return (
     <div className={`ds${dash.d.open ? " is-open" : ""}`}>
-      <DashStrip p={p} dash={dash} />
+      {end ? createPortal(<DashStrip p={p} dash={dash} />, end) : <DashStrip p={p} dash={dash} />}
       {frame}
       {dash.d.open ? <DashSources dash={dash} /> : null}
     </div>

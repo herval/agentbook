@@ -22,6 +22,7 @@ import { MENU, useMedia } from "../../lib/chrome.ts";
 import { plural } from "../../lib/format.ts";
 import { onHello } from "../../lib/live.ts";
 import { artifactsHref } from "../../lib/artifacts.ts";
+import { setFull } from "../../lib/full.ts";
 import { useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { PageData } from "../../lib/types.ts";
@@ -34,6 +35,11 @@ export function NotePage() {
   const versions = useNote((s) => s.versions);
   const emoji = useNote((s) => s.emoji);
   const data = useApp((s) => s.data);
+  const draft = useNote((s) => s.draft);
+  // A comment being written is beside its words, which full screen hides.
+  useEffect(() => {
+    if (draft) setFull(false);
+  }, [draft]);
   const sided = !useMedia(MENU);
   useSided(sided);
 

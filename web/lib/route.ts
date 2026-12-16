@@ -97,7 +97,9 @@ export function parseRoute(hash: string = location.hash): Route {
     return { name: "artifacts", type: q.get("type") || "", show: q.get("show") || "all" };
   }
   if ((m = h.match(/^\/(notes|pages|dashboards)\/?$/))) return { name: "artifacts", type: { notes: "doc", pages: "page", dashboards: "dashboard" }[m[1]], show: "all" };
-  if ((m = h.match(/^\/notes\/([^/?]+)\/?$/))) return { name: "note", id: m[1] };
+  // ?full=1, on a doc or a page: in full screen (lib/full.ts).
+  const full = new URLSearchParams(qs).get("full") === "1";
+  if ((m = h.match(/^\/notes\/([^/?]+)\/?(?:\?.*)?$/))) return { name: "note", id: m[1], full };
   // A page with one of its threads open in its threads bar (#/pages/:id/threads/:thread), or one just started there,
   // by its launch, until it has a thread (launch:<id>). #/pages/:id/threads is the page with the bar's list.
   // ?w=<widget>: at one of its widgets, which it scrolls to and flashes (a chip naming it links there). Any other
@@ -105,9 +107,9 @@ export function parseRoute(hash: string = location.hash): Route {
   // ?in=<name>: an artifact, at its own #name (its frame and the address keep it in step, pages/artifact.tsx).
   const w = new URLSearchParams(qs).get("w") || null;
   const inPart = (new URLSearchParams(qs).get("in") || "").slice(0, 200) || null;
-  const filters = Object.fromEntries([...new URLSearchParams(qs)].filter(([k, v]) => k !== "w" && k !== "in" && /^[\w-]{1,40}$/.test(k) && v));
-  if ((m = h.match(/^\/pages\/([^/?]+)\/(?:threads|posts)(?:\/([^/?]+))?\/?(?:\?.*)?$/))) return { name: "page", id: m[1], tab: "page", thread: m[2] || null, bar: true, w, filters };
-  if ((m = h.match(/^\/pages\/([^/?]+)(?:\/(versions|contributors|routines|source|at)(?:\/(\d+))?)?\/?(?:\?.*)?$/))) return { name: "page", id: m[1], tab: m[2] || "page", v: m[3] || null, w, in: inPart, filters };
+  const filters = Object.fromEntries([...new URLSearchParams(qs)].filter(([k, v]) => k !== "w" && k !== "in" && k !== "full" && /^[\w-]{1,40}$/.test(k) && v));
+  if ((m = h.match(/^\/pages\/([^/?]+)\/(?:threads|posts)(?:\/([^/?]+))?\/?(?:\?.*)?$/))) return { name: "page", id: m[1], tab: "page", thread: m[2] || null, bar: true, w, full, filters };
+  if ((m = h.match(/^\/pages\/([^/?]+)(?:\/(versions|contributors|routines|source|at)(?:\/(\d+))?)?\/?(?:\?.*)?$/))) return { name: "page", id: m[1], tab: m[2] || "page", v: m[3] || null, w, in: inPart, full, filters };
   // A post on the feed (ab_feed_post, or a source's key): #/posts/<id> is a thread's old address, so it's under the feed.
   if ((m = h.match(/^\/feed\/posts\/([^/?]+)\/?$/))) return { name: "fpost", id: decodeURIComponent(m[1]) };
   if (/^\/tasks\/?(?:\?.*)?$/.test(h)) return scoped("tasks");

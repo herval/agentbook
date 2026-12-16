@@ -45,6 +45,7 @@ node test/storage.ts  # the database: importing an old log, surviving a kill, th
 node test/one-storage.ts # storage.db: the databases from before folded in once, each store's own rows, an update's copy
 node test/storage-boundary.ts # only the storage layer (plugin/shared/storage*, server/storage/) writes SQL
 node test/accounts.ts # accounts: the page's person and others, signing in and out, what's gone (passwords, invites)
+node test/full-ui.ts  # an artifact in full screen, in a real browser
 node test/docs-ui.ts  # a doc's tables, pictures, figures and tabs, in a real browser
 node test/typing-ui.ts  # two people and an agent in one doc at once, in two real browsers
 node test/doc-blocks.ts # a doc's formulas, diagrams, files, lists in cells, questions, look and instructions, in a real browser

@@ -75,7 +75,7 @@ function keepFilters(p: PageRec, params: Params, begins: Params) {
   if (!path.startsWith(`#/pages/${enc(p.id)}`)) return;
   const q = new URLSearchParams(qs);
   for (const [k, v] of Object.entries(params)) {
-    if (k === "w" || k === "in") continue;
+    if (k === "w" || k === "in" || k === "full") continue;
     if (JSON.stringify(v) === JSON.stringify(begins[k] ?? null)) q.delete(k);
     else q.set(k, inAddress(v));
   }

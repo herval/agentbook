@@ -16,6 +16,7 @@ import { NBox, NoteLive, NoteMsg } from "../notes/Rail.tsx";
 import { begunByMe, noteCommentAgent, noteQuestion } from "../notes/store.ts";
 import { barLinks, flashWidgets, useBarFold } from "./bar.tsx";
 import type { PageRec } from "./pages.ts";
+import { setFull } from "../../lib/full.ts";
 import { getPageUi, reloadPage, setPageUi, usePageDetail, usePageUi } from "./state.ts";
 
 const NEW = "page-comment"; // the box of one you're starting
@@ -179,6 +180,7 @@ export function TalkBtn({ p, at }: { p: PageRec; at: string }) {
   if (!here.length && p.archived) return null;
   const needs = here.some((c) => noteQuestion(c) || (c.thread && threadRow(c.thread)?.effective === "needs"));
   const open = () => {
+    setFull(false); // they're beside it, which full screen hides
     setPageUi({ talk: true, talkOn: at, talkAt: here.at(-1)?.id || null });
     if (sheet ? !r.bar : folded) fold();
     else if (r.thread) location.hash = sheet ? barLinks(p, r, sheet).href() : barLinks(p, r, sheet).base;

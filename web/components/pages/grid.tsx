@@ -7,6 +7,7 @@ import { post } from "../../lib/api.ts";
 import { agoText, clock, hue, hueVars } from "../../lib/format.ts";
 import { useKept } from "../../lib/frame-store.ts";
 import { answerFrame, heightOf, liveFrame, liveFrames, tellFrame, tellStates, themed } from "../../lib/live-frames.ts";
+import { setFull } from "../../lib/full.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import { pagePics } from "../../lib/markdown.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
@@ -300,6 +301,8 @@ export function askPage(pid: string, text: string) {
   const p = (getApp().data?.pages || []).find((x) => x.id === pid);
   if (!p?.can_edit || p.archived) return void toast("Only the people who can edit it ask its agents for changes.");
   if (!text) return;
+  // The box is beside it, which full screen hides.
+  setFull(false);
   setDraft(`page:${pid}`, text);
   // The page's composer's box (MsgBox), by its draft: it shows the text once it draws again.
   requestAnimationFrame(() => {

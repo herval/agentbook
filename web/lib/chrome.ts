@@ -36,8 +36,11 @@ export interface Chrome {
   panel: { title: string; n?: number; needs?: boolean } | null;
   // The top bar's middle, empty unless a screen puts its own bar there (the Workbench's filters: FeedStream.tsx).
   topMid: HTMLElement | null;
+  // An artifact is in full screen (lib/full.ts), and the end of its head there, for what the artifact adds to it.
+  full: boolean;
+  fullEnd: HTMLElement | null;
 }
-export const useChrome = create<Chrome>(() => ({ drawer: null, sided: false, searching: false, q: "", bellOpen: false, gotoOpen: false, gotoInitial: "", panel: null, topMid: null }));
+export const useChrome = create<Chrome>(() => ({ drawer: null, sided: false, searching: false, q: "", bellOpen: false, gotoOpen: false, gotoInitial: "", panel: null, topMid: null, full: false, fullEnd: null }));
 export const setChrome = (c: Partial<Chrome>) => useChrome.setState(c);
 export const openDrawer = (side: "left" | "right") => setChrome({ drawer: useChrome.getState().drawer === side ? null : side });
 export const closeDrawer = () => setChrome({ drawer: null });

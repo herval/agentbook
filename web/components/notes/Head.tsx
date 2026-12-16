@@ -10,6 +10,7 @@ import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { agentName, threadLabelled, threadName } from "../../lib/agents.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
+import { FullBtn } from "../Full.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { LEVEL_SHOWN, levelOf, NoteCorner } from "../Visibility.tsx";
@@ -131,6 +132,7 @@ export function NoteTools({ n }: { n: NoteFull }) {
           <span>v{n.version}</span>
         </span>
       )}
+      <FullBtn words={false} />
       {mine && <ArchiveBtn kind="note" id={n.id} archived={!!n.archived} tip="under Archived in Artifacts, and the people on it still see it" className="btn btn--sm" />}
       <NoteCorner n={n} />
     </div>
