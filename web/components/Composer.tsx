@@ -4,7 +4,7 @@
 // bar/compose-state.ts; its picks, kept in this browser, bar/compose.ts.
 import { AddAgentButton } from "./agents/AddAgentDialog.tsx";
 import { useCallback, useEffect, useRef } from "react";
-import type { ReactNode, TouchEvent as ReactTouchEvent } from "react";
+import type { ComponentProps, ReactNode, TouchEvent as ReactTouchEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { groupAgents } from "../lib/agent-groups.ts";
 import { agentName, gitHubOf, inactiveAgent, offlineWhy, repoName, startable, hiddenAgent, tildeOn, waits, workspaces, wsWhere } from "../lib/agents.ts";
@@ -146,6 +146,21 @@ function pair(key: string, sep: ReactNode, ...xs: ReactNode[]): ReactNode {
 // A box saying why no thread can start here, with the way to add agents where that's the fix.
 function Empty({ children }: { children: ReactNode }) {
   return <section className="card compose compose--empty">{children}</section>;
+}
+
+// The round pencil at a phone's bottom right that starts a thread (the Feed's, and the chat's list), with a dot while
+// there's a draft in the box it opens.
+export function ComposeFab({ draft = FEED_DRAFT, ...rest }: { draft?: string } & ComponentProps<"button">) {
+  const [text] = useDraft(draft);
+  const files = useStaged("launch").length > 0;
+  const hasDraft = !!text.trim() || files;
+  const name = hasDraft ? "Resume draft thread" : "New thread";
+  return (
+    <button {...rest} className={`compose-fab${hasDraft ? " has-draft" : ""}`} type="button" aria-label={name} title={name}>
+      <Icon name="pencil" />
+      {hasDraft ? <span className="compose-fab-dot" aria-hidden="true" /> : null}
+    </button>
+  );
 }
 
 export function Composer(props: ComposerProps) {
@@ -1104,20 +1119,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted }: { m: Model; 
     }
     return createPortal(
       popup || (
-        <button
-          ref={fabRef}
-          className={`compose-fab${hasDraft ? " has-draft" : ""}`}
-          type="button"
-          data-compose-fab=""
-          aria-label={hasDraft ? "Resume draft thread" : "New thread"}
-          aria-haspopup="dialog"
-          aria-expanded={false}
-          title={hasDraft ? "Resume draft thread" : "New thread"}
-          onClick={openSheet}
-        >
-          <Icon name="pencil" />
-          {hasDraft ? <span className="compose-fab-dot" aria-hidden="true" /> : null}
-        </button>
+        <ComposeFab ref={fabRef} draft={draft} data-compose-fab="" aria-haspopup="dialog" aria-expanded={false} onClick={openSheet} />
       ),
       document.body,
     );

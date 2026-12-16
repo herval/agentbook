@@ -7739,6 +7739,7 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .cm-reply .compose--rail .compose-bar { margin: 0; padding: 0 8px; border: 0; }
 /* a phone: the list, or a conversation */
 .cm--one .cm-list { flex: 1; width: 100%; border: 0; background: var(--card); }
+.cm--one .cm-rows { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); } /* the last row clears the round pencil */
 .cm--one .cm-head { gap: 10px; padding: 8px 8px 8px 14px; }
 .cm--one .cm-convo { padding: 10px 12px 6px; }
 .cm--one .cm-bub { max-width: 90%; }

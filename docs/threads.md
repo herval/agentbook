@@ -89,7 +89,7 @@ Pin keeps a thread on top. Stop cancels what a session is doing, as Esc does in 
 - **The box** under it writes to its agent, and while it works, what you write waits for the turn to end. The replies it suggests are over the box.
 - **A question** is a bubble with a yellow edge, and its answers are buttons over the box. One to answer in your own words, you answer in the box. One that takes several, a file or a key keeps its card. If it asks more than one, the next comes once you've answered the first.
 - **Open in Workbench**, in a conversation's head, shows the thread there, and Back returns to the chat. Under a reply that agentbook draws more for, a link says what (checks, a chart, options to pick) and opens it there too.
-- **The pencil** starts a thread: pick the agent and the workspace under the box. It goes with the model, effort and mode you last picked for that agent. With no thread open, that box is what's beside the list.
+- **The pencil** starts a thread: pick the agent and the workspace under the box. It goes with the model, effort and mode you last picked for that agent. With no thread open, that box is what's beside the list. On a phone the pencil is a round button at the bottom right, as the Feed's is, with a dot while the box has a draft in it.
 
 Esc shuts the open thread. On a phone there's the list, and then the conversation in its place.
 

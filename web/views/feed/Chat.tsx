@@ -1,7 +1,8 @@
 // The Feed as a chat (agentbook.feedView "chat", mocked in mockups/chat-threads), as a messages app has one: your
 // threads down the side, each by its title with the last thing said in it, the latest on top; and beside them one
 // conversation (ChatConvo.tsx), whose box writes to it. With none open that side is a new thread's, as the pencil's is.
-// On a phone there's the list, and then the conversation in its place.
+// On a phone there's the list, its pencil a round button over the bottom right as the Feed's is, and then the
+// conversation in its place.
 //
 // Chat is for what was said. What a thread did (its branch, pull request, changes, steps, terminal) is in the Workbench,
 // which shows the same threads by workspace and how they're going: the button in a conversation's head opens it there.
@@ -28,7 +29,7 @@ import { subsOf } from "../../lib/subs.ts";
 import { useOpenThread } from "../../lib/thread.ts";
 import type { AgentRow, FeedList, LaunchRow as Launch, Question, Scope, Thread } from "../../lib/types.ts";
 import { Avatar, ThingFace } from "../../components/Avatar.tsx";
-import { Composer } from "../../components/Composer.tsx";
+import { ComposeFab, Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { FeedViewOnly, useBarSet } from "../../components/ScopeBar.tsx";
 import { LaunchState } from "../../components/ThreadCard.tsx";
@@ -87,7 +88,7 @@ export function Chat({ feed: F }: { feed: FeedList | null }) {
   }, [open]);
   return (
     <div className={`cm${narrow ? " cm--one" : ""}`}>
-      {narrow && open ? null : <List feed={F} open={open} />}
+      {narrow && open ? null : <List feed={F} open={open} narrow={narrow} />}
       {thread ? <ChatThread key={thread} id={thread} /> : launch ? <ChatLaunch key={launch} id={launch} feed={F} /> : narrow && !open ? null : <NewThread asked={open === "new"} />}
     </div>
   );
@@ -95,7 +96,7 @@ export function Chat({ feed: F }: { feed: FeedList | null }) {
 
 /* ---------- the list ---------- */
 
-function List({ feed: F, open }: { feed: FeedList | null; open: string }) {
+function List({ feed: F, open, narrow }: { feed: FeedList | null; open: string; narrow: boolean }) {
   const all = useApp((s) => s.data?.questions) || NONE;
   const threads = threadsOf(F);
   // A subthread's state shows on its parent (sub-status.ts).
@@ -127,9 +128,11 @@ function List({ feed: F, open }: { feed: FeedList | null; open: string }) {
       <header className="cm-list-h">
         <h1>Chat</h1>
         <FeedViewOnly feed={F} />
-        <button className="icon-btn" type="button" title="New thread" aria-label="New thread" data-chat-new="" onClick={() => openHere("new")}>
-          <Icon name="pencil" />
-        </button>
+        {narrow ? null : (
+          <button className="icon-btn" type="button" title="New thread" aria-label="New thread" data-chat-new="" onClick={() => openHere("new")}>
+            <Icon name="pencil" />
+          </button>
+        )}
       </header>
       <Chips />
       <div className="cm-rows" ref={box} onScroll={onScroll}>
@@ -146,6 +149,7 @@ function List({ feed: F, open }: { feed: FeedList | null; open: string }) {
           </button>
         ) : null}
       </div>
+      {narrow ? <ComposeFab data-chat-new="" onClick={() => openHere("new")} /> : null}
     </aside>
   );
 }

@@ -1505,6 +1505,7 @@ check(chat5.list && chat5.hash.includes(`open=${encodeURIComponent(chat0.rows.at
 // The pencil: a new thread's box, in the open one's place. What starts from it opens there.
 await desktop.click("[data-chat-new]");
 const chat6 = await chatWait(desktop, (v) => v.fresh && !v.thread);
+check(await desktop.js<boolean>(`!!document.querySelector('.cm-list-h [data-chat-new]') && !document.querySelector('.compose-fab')`), "a computer's pencil is in the list's head");
 check(chat6.hash.endsWith("open=new") && chat6.boxes === 1 && !chat6.work.length, `the pencil opens a new thread's box, with no model, effort or mode to pick (${chatSaid(chat6)})`);
 // One started there shows what you said and that it's starting, then is its thread, in the same place.
 {
@@ -1545,6 +1546,23 @@ const chatP1 = await chatWait(iphone, (v) => !!v.thread && v.thread !== "Loading
 check(chatP1.thread === chatP0.names[1] && !chatP1.list && chatP1.boxes === 1 && !chatP1.scrolls, `a row opens its thread in the list's place (${chatSaid(chatP1)})`);
 await iphone.click("[data-chat-close]");
 const chatP2 = await chatWait(iphone, (v) => v.list && !v.thread);
+// The pencil is a round button over the list's bottom right there, and not in its head; the last row scrolls clear of it.
+const chatFab = await iphone.js<{ pencils: number; inHead: boolean; right: number; bottom: number; clear: boolean; onTop: boolean }>(`(() => {
+  const fab = document.querySelector('.compose-fab[data-chat-new]');
+  const r = fab?.getBoundingClientRect();
+  const rows = document.querySelector('.cm-rows');
+  if (rows) rows.scrollTop = rows.scrollHeight;
+  const last = [...document.querySelectorAll('[data-chat-thread]')].at(-1)?.getBoundingClientRect();
+  return {
+    pencils: document.querySelectorAll('[data-chat-new]').length,
+    inHead: !!document.querySelector('.cm-list-h [data-chat-new]'),
+    right: r ? Math.round(innerWidth - r.right) : -1,
+    bottom: r ? Math.round(innerHeight - r.bottom) : -1,
+    clear: !!r && !!last && last.bottom <= r.top,
+    onTop: !!r && !!fab?.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+  };
+})()`);
+check(chatFab.pencils === 1 && !chatFab.inHead && chatFab.right === 16 && chatFab.bottom === 20 && chatFab.clear && chatFab.onTop, `a phone's pencil is a round button at the list's bottom right, which the last row scrolls clear of (${JSON.stringify(chatFab)})`);
 await iphone.click("[data-chat-new]");
 const chatP3 = await chatWait(iphone, (v) => v.fresh);
 check(chatP2.list && !chatP2.thread && chatP3.fresh && !chatP3.list && !chatP3.scrolls, `its arrow goes back to the list, and the pencil opens a new one's box (${chatSaid(chatP3)})`);
