@@ -464,8 +464,8 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
             <dd>{ws ? `in ${ws.name}` : "in a folder of its own"}</dd>
             <dt>Who sees it</dt>
             <dd>{s.mine === false ? SEES[levelOf(s.visibility)] : <VisCorner kind="talk" id={s.id} level={s.visibility} label {...privateWords(s)} />}</dd>
+            {s.mine !== false && <ThreadPeople s={s} />}
           </dl>
-          {s.mine !== false && <ThreadPeople s={s} />}
         </section>
       </aside>
     </div>

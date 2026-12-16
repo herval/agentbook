@@ -1,14 +1,14 @@
 // Who's on something of yours, the same everywhere: a group's Members, a page's (a dashboard's, an artifact's)
 // People, a task's and a doc's Share, a thread's About. Its owner, then the people on it (× takes one off),
-// the invites still open to people on other agentbooks (Cancel), and Invite, by @username or a contact's chip. When
-// inviting someone would show them private threads of yours, or the docs inside a doc, it says which first. Who else
-// sees it is its corner's to say (Visibility.tsx's VisCorner), as everywhere.
+// the invites still open to people on other agentbooks (Cancel), and Invite, a menu of your contacts: only a contact
+// can be put on anything of yours. When inviting someone would show them private threads of yours, or the docs inside
+// a doc, it says which first. Who else sees it is its corner's to say (Visibility.tsx's VisCorner), as everywhere.
 //
 // On a page and a doc each of them may do something (plugin/shared/roles.ts): view it, comment on it, or edit it. Its
 // owner picks it, as they invite someone and on their row after; everyone else reads it there. Only those who can edit it
 // see your private threads on it, so it says which when you let someone, and not before.
 import { Fragment, useEffect, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ROLES, ROLE_HEAD, ROLE_VERB, ROLE_WORDS, atLeast } from "../../../plugin/shared/roles.ts";
 import type { Role } from "../../../plugin/shared/roles.ts";
@@ -22,6 +22,7 @@ import type { Thread } from "../../lib/types.ts";
 import { PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
+import { MenuPick } from "../MenuPick.tsx";
 import { PickMenu, contactsOf, putPerson, usePickMenu } from "../Visibility.tsx";
 import { FROM_THERE, saidAsked, useAsked } from "./AskedElsewhere.tsx";
 import { ThroughWords } from "./Sees.tsx";
@@ -163,13 +164,47 @@ export interface SharingProps extends Shared {
   small?: boolean;
 }
 
-// Another thing's starts afresh: nothing typed, nothing asked.
+// Invite: a menu of your contacts who aren't on it (`on`: whoever is, and who's asked already). With no contacts yet,
+// the way to your Contacts, where you add one. `face`: how the button looks around its word; `beside`: what goes with it
+// in its row. Nothing at all once every contact is on it.
+function InvitePick({ id, on, face, btnClass = "opt", beside = null, onPick }: { id: string; on: (string | null | undefined)[]; face: (word: string) => ReactNode; btnClass?: string; beside?: ReactNode; onPick: (user: string) => void }) {
+  const me = useApp((s) => s.me?.username);
+  const everyone = useApp((s) => s.people);
+  useEffect(() => {
+    if (!everyone) loadPeople();
+  }, [everyone]);
+  const contacts = contactsOf(everyone);
+  const can = contacts.filter((u) => !on.includes(u.username));
+  if (everyone && me && !contacts.length)
+    return (
+      <a className={btnClass} href={personHref(me)}>
+        {face("Add contact")}
+      </a>
+    );
+  if (everyone && !can.length) return null;
+  return (
+    <>
+      <MenuPick
+        id={id}
+        label="Invite"
+        title=""
+        what="contact"
+        none
+        btnClass={btnClass}
+        face={face("Invite")}
+        rows={can.map((u) => ({ value: u.username, text: u.display_name || `@${u.username}`, note: u.display_name ? `@${u.username}` : "", find: `${u.display_name || ""} @${u.username}`, face: <PersonAvatar who={u.username} size="av--xs" /> }))}
+        onPick={onPick}
+      />
+      {beside}
+    </>
+  );
+}
+
+// Another thing's starts afresh: nothing asked.
 export const Sharing = (p: SharingProps) => <SharingOf key={`${p.kind}:${p.id}`} {...p} />;
 
 function SharingOf({ kind, id, name, title, mine, people, owner = null, closed = false, willSee, offTip = "", leave, onChange, small = false }: SharingProps) {
   const me = useApp((s) => s.me?.username);
-  const everyone = useApp((s) => s.people);
-  const [typed, setTyped] = useState("");
   // What whoever is invited next may do: what Invite did before there were roles.
   const [role, setRole] = useState<Role>("edit");
   // What to say before it's done: someone to invite, or (`from`) someone on it to let edit it.
@@ -177,9 +212,6 @@ function SharingOf({ kind, id, name, title, mine, people, owner = null, closed =
   const asking = useRef<HTMLDivElement>(null);
   const { waiting, away, cancel } = useAsked(mine && kind !== "thread" ? kind : null, id);
   const inviting = mine && !closed;
-  useEffect(() => {
-    if (inviting && !everyone) loadPeople();
-  }, [inviting, everyone]);
   // Asked of whoever picked it, from the keyboard too.
   useEffect(() => {
     if (ask) asking.current?.focus({ preventScroll: true });
@@ -187,21 +219,13 @@ function SharingOf({ kind, id, name, title, mine, people, owner = null, closed =
   const it: Shared = { kind, id, name };
   const roles = hasRoles(kind) ? (kind as "page" | "note") : null;
 
-  const invite = async (who: string, sure = false) => {
-    const user = who.trim().replace(/^@/, "");
-    if (!user) return;
-    // Someone on it already: what they may do there, changed.
-    const here = roles ? people.find((p) => p.user === user.toLowerCase()) : null;
-    if (here) {
-      setTyped("");
-      return void ((here.role || "edit") === role ? toast(`@${here.user} is on ${name} already.`) : change(here, role));
-    }
+  const invite = async (user: string, sure = false) => {
     // Your private threads on it show only to who can edit it; the docs inside it, to anyone on it.
     const see = sure || !willSee ? {} : willSee();
     const text = willSeeText(user, kind, roles && role !== "edit" ? { notes: see.notes } : see);
     if (text) return setAsk({ user, text });
     setAsk(null);
-    if (await share(it, user, false, onChange, roles ? { role } : {})) setTyped("");
+    await share(it, user, false, onChange, roles ? { role } : {});
   };
   // Someone on it, let do more or less. By an entry of their own here, unless they're on it only through the doc it's in.
   const change = async (p: OnIt, to: Role, sure = false) => {
@@ -261,11 +285,6 @@ function SharingOf({ kind, id, name, title, mine, people, owner = null, closed =
     );
   };
 
-  // The contacts who could be on it: not on it, nor asked already; narrowed by what's typed.
-  const on = new Set([me, owner?.user, ...people.map((p) => p.user), ...waiting.map((p) => p.username)]);
-  const can = contactsOf(everyone).filter((u) => !on.has(u.username));
-  const q = typed.trim().replace(/^@/, "").toLowerCase();
-  const shown = can.filter((u) => !q || u.username.toLowerCase().includes(q) || (u.display_name || "").toLowerCase().includes(q)).slice(0, 6);
   const n = people.length + (owner ? 1 : 0);
   return (
     <section className={`sharing${small ? " sharing--sm" : ""}`} aria-label={title}>
@@ -281,52 +300,49 @@ function SharingOf({ kind, id, name, title, mine, people, owner = null, closed =
           {ask?.from?.user === p.user ? askBox : null}
         </Fragment>
       ))}
-      {waiting.length ? (
-        <div className="sharing-open">
-          <p className="ver-h">Open invites</p>
-          {waiting.map((p) => (
-            <p key={p.username} className="asked-row">
-              <a href={personHref(p.username!)}>@{p.username}</a>
-              <span className="muted">
-                {" "}
-                {p.role ? `${ROLE_WORDS[p.role]} · ` : ""}
-                {agoText(p.at)}
-              </span>
-              <button className="btn btn--sm btn--line" type="button" onClick={() => void cancel(p)}>
-                Cancel
-              </button>
+      {waiting.map((p) => (
+        <div className="ctb ctb--asked" key={`asked:${p.username}`}>
+          <PersonAvatar who={p.username!} size={size} letter={p.username![0]?.toUpperCase()} />
+          <div>
+            <a href={personHref(p.username!)}>
+              <b>@{p.username}</b>
+            </a>
+            <p className="muted">
+              Invited {agoText(p.at)}
+              {p.role ? ` · ${ROLE_WORDS[p.role]}` : ""}
             </p>
-          ))}
+          </div>
+          <button className="btn btn--sm btn--line" type="button" onClick={() => void cancel(p)}>
+            Cancel
+          </button>
         </div>
-      ) : null}
+      ))}
       {!inviting ? null : ask && !ask.from ? (
         askBox
       ) : (
-        <div className="sharing-new">
-          <p className="ver-h">Invite</p>
-          <form
-            onSubmit={(e: FormEvent) => {
-              e.preventDefault();
-              void invite(typed);
-            }}
-          >
-            <input name="user" placeholder="@username" autoComplete="off" autoCapitalize="off" spellCheck={false} aria-label="Invite someone by their username" value={typed} onChange={(e) => setTyped(e.target.value)} />
-            {roles ? <RolePick kind={roles} role={role} onPick={setRole} /> : null}
-            <button className="btn btn--sm" type="submit">
-              Invite
-            </button>
-          </form>
-          {shown.length ? (
-            <div className="sharing-sugg">
-              {shown.map((u) => (
-                <button key={u.username} className="chip chip--add" type="button" title={`Invite @${u.username}${roles ? ` to ${ROLE_VERB[role]} it` : ""}`} onClick={() => void invite(u.username)}>
-                  <PersonAvatar who={u.username} size="av--xs" />@{u.username}
-                </button>
-              ))}
-            </div>
-          ) : everyone && !can.length ? (
-            <p className="muted sharing-none">No contacts to invite.</p>
-          ) : null}
+        <div className="ctb ctb--new">
+          <InvitePick
+            id={`invite:${kind}:${id}`}
+            on={[me, owner?.user, ...people.map((p) => p.user), ...waiting.map((p) => p.username)]}
+            btnClass="ctb-add"
+            face={(word) => (
+              <>
+                <span className={`av ${size}`}>
+                  <Icon name="plus" />
+                </span>
+                {word}
+              </>
+            )}
+            beside={
+              roles ? (
+                <>
+                  <RolePick kind={roles} role={role} onPick={setRole} />
+                  {acts ? <span className="icon-gap" /> : null}
+                </>
+              ) : null
+            }
+            onPick={(user) => void invite(user)}
+          />
         </div>
       )}
     </section>
@@ -344,12 +360,48 @@ export function RoleWord({ of }: { of: { mine?: boolean; can_edit?: boolean; can
   );
 }
 
-// The people you put on a thread of yours: each sees it while it's private, with its steps and changes. Whose it is,
-// what's around it says.
-// Someone who sees the thread through what it's in is listed too, with what: they come off there, not here.
-export function ThreadPeople({ s }: { s: Pick<Thread, "id" | "people" | "through"> & { title?: string } }) {
-  const by = new Map((s.through || []).map((x) => [x.user, x.by]));
-  const on = (s.people || []).map((p) => ({ ...p, says: by.has(p.user) ? <ThroughWords by={by.get(p.user)!} /> : null }));
-  const others = (s.through || []).filter((x) => !on.some((p) => p.user === x.user)).map((x) => ({ user: x.user, fixed: true, says: <ThroughWords by={x.by} more={x.more} /> }));
-  return <Sharing kind="thread" id={s.id} name="the thread" title="People" mine people={[...on, ...others]} small />;
+// The people you put on a thread of yours, a row of its About: each sees it while it's private, with its steps and
+// changes. Someone who sees the thread through what it's in is listed too, with what: they come off there, not here.
+export function ThreadPeople({ s }: { s: Pick<Thread, "id" | "people" | "through"> }) {
+  const by = new Map((s.through || []).map((x) => [x.user, x]));
+  const on = [...new Set([...(s.people || []), ...(s.through || [])].map((x) => x.user))];
+  const it: Shared = { kind: "thread", id: s.id, name: "the thread" };
+  return (
+    <>
+      <dt>People</dt>
+      <dd className="kv-people">
+        {on.map((user) => {
+          const through = by.get(user);
+          const put = !!s.people?.some((p) => p.user === user);
+          return (
+            <div className="kv-person" key={user}>
+              <PersonAvatar who={user} size="av--xs" />
+              <a href={personHref(user)}>@{user}</a>
+              {put ? (
+                <button className="icon-btn" type="button" aria-label={`Remove @${user}`} title={`Remove @${user}`} onClick={() => void share(it, user, true)}>
+                  <Icon name="x" />
+                </button>
+              ) : null}
+              {through ? (
+                <small>
+                  <ThroughWords by={through.by} more={put ? 0 : through.more} />
+                </small>
+              ) : null}
+            </div>
+          );
+        })}
+        <InvitePick
+          id={`invite:thread:${s.id}`}
+          on={on}
+          face={(word) => (
+            <>
+              <Icon name="plus" />
+              {word}
+            </>
+          )}
+          onPick={(user) => void share(it, user)}
+        />
+      </dd>
+    </>
+  );
 }

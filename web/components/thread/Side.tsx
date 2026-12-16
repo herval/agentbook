@@ -409,8 +409,8 @@ function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
             <dd>{s.channel ? "Live" : bg ? "Between turns, and wakes it when idle" : "At the end of each turn"}</dd>
           </>
         ) : null}
+        {s.mine !== false && !brief && <ThreadPeople s={s} />}
       </dl>
-      {s.mine !== false && !brief && <ThreadPeople s={s} />}
       {s.mine !== false && (
         <div className="side-acts">
           {!brief && <TermButton s={s} />}

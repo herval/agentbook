@@ -94,7 +94,7 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={none ? label : `${label}: ${pick?.text || ""}`}
-        title={title || label}
+        title={title ?? label}
         onMouseDown={(e) => {
           if (keepFocus) e.preventDefault();
         }}

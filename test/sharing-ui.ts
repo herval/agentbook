@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Who's on something of yours, the same everywhere (web/components/people/Sharing.tsx), in a real browser: a group's
 // Members, a page's (a dashboard's, an artifact's) People, a note's and a task's Share, a thread's About. Each
-// lists its owner and the people on it, invites one by a contact's chip or by @username, takes one off, says with Undo
+// lists its owner and the people on it, invites a contact picked in Invite's menu, takes one off, says with Undo
 // what it did, and lists the invites still open to people on other agentbooks. Inviting someone who'd see private
 // threads of yours on it, or the notes inside a note, says which first, and nobody is on it until you say so. On a page
 // and a doc, what each of them may do is picked too: as they're invited, and on their row after, by mouse or keyboard.
@@ -136,21 +136,23 @@ async function connectChrome() {
   };
 }
 
-const BOX = "document.querySelector('.sharing')";
+const BOX = "document.querySelector('.sharing, .kv-people')"; // a thread's is a row of its About
 const TEXT = `(${BOX}?.innerText || '').replace(/\\s+/g, ' ').trim()`;
-const ON = `[...(${BOX}?.querySelectorAll('.ctb b') || [])].map((b) => b.textContent.trim()).join()`;
+const ON = `[...(${BOX}?.querySelectorAll('.ctb:not(.ctb--asked) b, .kv-person > a') || [])].map((b) => b.textContent.trim()).join()`;
 const ASK = `(${BOX}?.querySelector('.sharing-ask p')?.textContent || '').trim()`;
 const TOASTS = "[...document.querySelectorAll('[class*=toast]')].map((t) => t.innerText.replace(/\\s+/g, ' ')).join(' | ')";
 const button = (scope: string, label: string) => `[...(${scope}?.querySelectorAll('button') || [])].find((b) => b.textContent.trim() === ${JSON.stringify(label)})`;
-const chip = (user: string) => `[...(${BOX}?.querySelectorAll('.sharing-sugg button') || [])].find((b) => b.title === 'Invite @${user}' || b.title.startsWith('Invite @${user} '))`;
-const x = (user: string) => `${BOX}?.querySelector('button[aria-label^="Take @${user} "]')`;
+// Invite, and its menu of contacts: who's in it, and one of them.
+const INVITE = `${BOX}?.querySelector('.pk > button[aria-label="Invite"]')`;
+const CONTACTS = `[...(${BOX}?.querySelectorAll('.pk-menu [data-pk-value]:not([hidden])') || [])]`;
+const x = (user: string) => `${BOX}?.querySelector('button[aria-label^="Take @${user} "], button[aria-label="Remove @${user}"]')`;
 // What someone on it may do: the button on their row (its words, its focus), and the menu it opens.
 const pick = (user: string) => `${BOX}?.querySelector('button[aria-label^="What @${user} can do"]')`;
-const NEW_PICK = `${BOX}?.querySelector('.sharing-new button[aria-label^="What they can do"]')`;
+const NEW_PICK = `${BOX}?.querySelector('.ctb--new button[aria-label^="What they can do"]')`;
 const MENU = "document.querySelector('.vis-pop[role=menu]')";
 const row = (name: string) => `[...(${MENU}?.querySelectorAll('[role=menuitemradio]') || [])].find((b) => b.textContent.trim().startsWith(${JSON.stringify(name)}))`;
 const can = (user: string) => `(${pick(user)}?.textContent || '').trim()`;
-const type = (text: string) => `(() => { const i = ${BOX}.querySelector('input[name=user]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(text)}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`;
+const type = (text: string) => `(() => { const i = ${BOX}.querySelector('.pk-menu [data-pk-q]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(text)}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`;
 
 try {
   await until(async () => (await fetch(`${URL}/api/health`)).ok);
@@ -188,6 +190,17 @@ try {
   const OPEN = { username: "leandro", handle: "leandro", name: null, state: "asked", at: new Date(Date.now() - 5 * 60e3).toISOString() };
   const browser = await connectChrome();
   const tab = await browser.openTab(cookie, 1280, 900);
+  type Tab = typeof tab;
+  // Invite's menu open, and who it has; one of them picked.
+  const offered = async (t: Tab = tab) => {
+    if (!(await t.js(`${CONTACTS}.length`))) await t.js(`${INVITE}?.click()`);
+    await sleep(60);
+    return String(await t.js(`${CONTACTS}.map((r) => r.dataset.pkValue).join()`));
+  };
+  const invite = async (user: string) => {
+    await until(async () => (await offered()).split(",").includes(user));
+    await tab.js(`${CONTACTS}.find((r) => r.dataset.pkValue === '${user}').click()`);
+  };
   // Each: where it is, what opens it, its heading, its name in what's said, and what inviting someone says first.
   const PLACES = [
     { kind: "group", id: group, at: `#/groups/${group}/members`, title: "Members", name: "Ledger import", first: /^@alice will see your thread in it, with its steps and changes: .+\.$/ },
@@ -211,41 +224,40 @@ try {
       await until(async () => await tab.js(`!!${button(`document.querySelector('${p.open}')`, "Share")}`));
       await tab.js(`${button(`document.querySelector('${p.open}')`, "Share")}.click()`);
     }
-    check(await until(async () => await tab.js(`!!${chip("alice")} && !!${chip("maya")}`)), `it offers his contacts (${await tab.js(TEXT)})`);
+    check(await until(async () => await tab.js(`!!${INVITE}`)), `it has Invite (${await tab.js(TEXT)})`);
     check((await tab.js(ON)) === (p.kind === "thread" ? "" : "You"), "only he is on it");
     const roles = p.kind === "page" || p.kind === "note";
     check(roles ? (await tab.js(`(${NEW_PICK}?.textContent || '').trim()`)) === "Can edit" : !(await tab.js(`!!${NEW_PICK}`)), roles ? "whoever he invites can edit it, unless he picks less" : "with nothing to pick of what they may do");
     await tab.shot(`${pic}-alone`);
 
-    // alice, by her chip.
-    await tab.js(`${chip("alice")}.click()`);
+    // alice, from the menu.
+    check(await until(async () => (await offered()) === "alice,maya"), `its menu has his contacts (${await offered()})`);
+    check(await tab.js(`(() => { const r = ${BOX}.querySelector('.pk-menu').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; })()`), "all of it in the window");
+    await tab.shot(`${pic}-menu`);
+    await invite("alice");
     if (p.first) {
       check(await until(async () => p.first.test(String(await tab.js(ASK)))), `inviting alice says what she'll see first (${await tab.js(ASK)})`);
       check(!sent.some((r) => r.at.startsWith("POST ") && r.body.user === "alice" && r.at.includes(p.id)), "and nothing is sent until he says so");
       await tab.shot(`${pic}-ask`);
       await tab.js(`${button(`${BOX}.querySelector('.sharing-ask')`, "Cancel")}.click()`);
-      check(await until(async () => await tab.js(`!${BOX}.querySelector('.sharing-ask') && !!${chip("alice")}`)), "Cancel leaves her off it");
-      await tab.js(`${chip("alice")}.click()`);
+      check(await until(async () => await tab.js(`!${BOX}.querySelector('.sharing-ask') && !!${INVITE}`)) && (await tab.js(ON)) === "You", "Cancel leaves her off it");
+      await invite("alice");
       await until(async () => await tab.js(ASK));
       await tab.js(`${button(`${BOX}.querySelector('.sharing-ask')`, "Invite @alice")}.click()`);
     }
     const you = p.kind === "thread" ? "" : "You,";
     check(await until(async () => (await tab.js(ON)) === `${you}@alice`), `she's on it (${await tab.js(ON)})`);
     check(await until(async () => String(await tab.js(TOASTS)).includes(`@alice is ${p.kind === "group" ? "in" : "on"} ${p.name} now.`)), `and it says so (${await tab.js(TOASTS)})`);
-    check(String(await tab.js(TEXT)).startsWith(`${p.title} ${p.kind === "thread" ? 1 : 2} `) && /Joined just now/.test(String(await tab.js(TEXT))) && !(await tab.js(`!!${chip("alice")}`)), `under ${p.title}, since when, and not offered again (${await tab.js(TEXT)})`);
-
-    // maya, typed: the chips narrow to her.
-    await tab.js(type("cruz"));
-    check(await until(async () => (await tab.js(`[...${BOX}.querySelectorAll('.sharing-sugg button')].map((b) => b.textContent.trim()).join()`)).endsWith("@maya")), "typing narrows his contacts, by name too");
-    await tab.js(type("@maya"));
-    await sleep(60);
-    await tab.js(`${BOX}.querySelector('form').requestSubmit()`);
+    if (p.kind !== "thread") check(String(await tab.js(TEXT)).startsWith(`${p.title} 2 `) && /Joined just now/.test(String(await tab.js(TEXT))), `under ${p.title}, since when (${await tab.js(TEXT)})`);
+    await tab.shot(`${pic}-one`);
+    check(await until(async () => (await offered()) === "maya"), `and not offered again (${await offered()})`);
+    await invite("maya");
     if (p.first) {
       await until(async () => await tab.js(ASK));
       await tab.js(`${button(`${BOX}.querySelector('.sharing-ask')`, "Invite @maya")}.click()`);
     }
-    check(await until(async () => (await tab.js(ON)) === `${you}@alice,@maya`), `maya by @username (${await tab.js(ON)})`);
-    check(/No contacts to invite\./.test(String(await tab.js(TEXT))), "then there's nobody left to offer");
+    check(await until(async () => (await tab.js(ON)) === `${you}@alice,@maya`), `maya too (${await tab.js(ON)})`);
+    check(await until(async () => !(await tab.js(`!!${INVITE}`)) && !(await tab.js(`!!${NEW_PICK}`))), "then there's nobody left to offer, so no Invite");
     await tab.shot(`${pic}`);
 
     // Off, and back with Undo: but out of a group, whose threads left with them.
@@ -260,9 +272,9 @@ try {
 
     // The invite still open on another agentbook.
     if (p.kind !== "thread") {
-      check(/Open invites @leandro 5m ago Cancel Invite/i.test(String(await tab.js(TEXT))), "the invite to someone on another agentbook is open, above Invite");
-      await tab.js(`${button(`${BOX}.querySelector('.sharing-open')`, "Cancel")}.click()`);
-      check(await until(async () => !/Open invites/i.test(String(await tab.js(TEXT))) && String(await tab.js(TOASTS)).includes("Canceled your invite to @leandro.")), "Cancel takes it back");
+      check(/@leandro Invited 5m ago Cancel( Invite)?$/.test(String(await tab.js(TEXT))), "someone on another agentbook, invited and not in yet, is a row under them");
+      await tab.js(`${button(`${BOX}.querySelector('.ctb--asked')`, "Cancel")}.click()`);
+      check(await until(async () => !/leandro/.test(String(await tab.js(TEXT))) && String(await tab.js(TOASTS)).includes("Canceled your invite to @leandro.")), "Cancel takes it back");
       open = [OPEN];
     }
   }
@@ -272,7 +284,7 @@ try {
   check(await until(async () => (await tab.js(ON)) === "@alice,@maya"), `its People has who sees it through them (${await tab.js(ON)})`);
   const through = String(await tab.js(TEXT));
   check(/@alice Through Check the import totals, Ledger import and Launch plan/.test(through) && /@maya Through Check the import totals and Launch plan/.test(through), `each with what lets them (${through})`);
-  check(!(await tab.js(`!!${x("alice")}`)) && (await tab.js(`[...${BOX}.querySelectorAll('.ctb a[href]')].some((a) => a.getAttribute('href').includes('/groups/${group}/members'))`)), "they come off it there, by a link, not here");
+  check(!(await tab.js(`!!${x("alice")}`)) && (await tab.js(`[...${BOX}.querySelectorAll('small a[href]')].some((a) => a.getAttribute('href').includes('/groups/${group}/members'))`)), "they come off it there, by a link, not here");
   await tab.shot("sharing-thread-through");
 
   console.log("\n-- what each may do");
@@ -298,7 +310,7 @@ try {
       await until(async () => await tab.js(`!!${button(`document.querySelector('${p.open}')`, "Share")}`));
       await tab.js(`${button(`document.querySelector('${p.open}')`, "Share")}.click()`);
     }
-    await until(async () => await tab.js(`!!${chip("theo")} && !!${pick("maya")}`));
+    await until(async () => await tab.js(`!!${INVITE} && !!${pick("maya")}`));
     check((await tab.js(can("alice"))) === "Can edit" && (await tab.js(can("maya"))) === "Can edit", "alice and maya, invited as ever, can edit it");
     // maya, let comment: by mouse.
     await tab.js(`${pick("maya")}.click()`);
@@ -320,11 +332,11 @@ try {
     await tab.key("ArrowUp");
     await tab.key("Enter");
     check((await until(async () => (await tab.js(can("maya"))) === "Can comment")) && (await tab.js(`document.activeElement === ${pick("maya")}`)), "and an arrow and Enter pick");
-    // theo, invited to view it: the chips take what's picked, and no thread of his shows, so it isn't said to.
+    // theo, invited to view it: whoever's invited takes what's picked, and no thread of his shows, so it isn't said to.
     await choose(NEW_PICK, "Can view");
-    check(await until(async () => await tab.js(`${chip("theo")}?.title === 'Invite @theo to view it'`)), "Invite, on Can view: his contacts' chips say so");
+    check(await until(async () => (await tab.js(`(${NEW_PICK}?.textContent || '').trim()`)) === "Can view"), "Invite, on Can view");
     await tab.shot(`roles-${what}-invite`);
-    await tab.js(`${chip("theo")}.click()`);
+    await invite("theo");
     if (p.kind === "note") {
       check(await until(async () => p.first!.test(String(await tab.js(ASK)).replace("@theo", "@alice"))), `the doc inside it is said first, to whoever it is (${await tab.js(ASK)})`);
       await tab.js(`${button(`${BOX}.querySelector('.sharing-ask')`, "Invite @theo")}.click()`);
@@ -385,13 +397,43 @@ try {
       await until(async () => await phone.js(`!!${button(`document.querySelector('${p.open}')`, "Share")}`));
       await phone.js(`${button(`document.querySelector('${p.open}')`, "Share")}.click()`);
     }
-    await until(async () => /Open invites/i.test(String(await phone.js(TEXT))));
+    await until(async () => /Invited 5m ago/.test(String(await phone.js(TEXT))));
     const what = p.what || p.kind;
     check(await phone.js(`[...${BOX}.querySelectorAll('*')].every((e) => e.getBoundingClientRect().right <= 390) && document.documentElement.scrollWidth <= 390`), `${/^[aeiou]/.test(what) ? "an" : "a"} ${what}'s fits`);
     await phone.js(`${BOX}.scrollIntoView({ block: 'center' })`);
     await sleep(200);
     await phone.shot(`sharing-phone-${what}`);
   }
+
+  console.log("\n-- with more than ten contacts");
+  for (const [user, name] of ["Ana Reis", "Bo Lind", "Cora Diaz", "Dov Katz", "Eli Moss", "Fay Wong", "Gus Holt", "Hana Ito", "Ivo Berg", "Jun Park", "Kit Vale"].map((n) => [n.split(" ")[0].toLowerCase(), n])) await contact(user, name);
+  for (const [size, w] of [["desk", 1280], ["phone", 390]] as const) {
+    const t = await browser.openTab(cookie, w, w === 390 ? 844 : 900);
+    await t.go(`#/groups/${group}/members`);
+    await until(async () => await t.js(`!!${INVITE}`));
+    check(await until(async () => (await offered(t)).split(",").length === 13), `${size}: the menu has the thirteen who aren't in (${await offered(t)})`);
+    check(await t.js(`(() => { const r = ${BOX}.querySelector('.pk-menu').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth; })()`), "in the window");
+    await t.shot(`sharing-many-${size}`);
+    await t.js(type("katz"));
+    check(await until(async () => (await t.js(`${CONTACTS}.map((r) => r.dataset.pkValue).join()`)) === "dov"), "and a box to find one in, by name");
+    await t.js(type("@hana"));
+    check(await until(async () => (await t.js(`${CONTACTS}.map((r) => r.dataset.pkValue).join()`)) === "hana"), "or by @username");
+  }
+
+  console.log("\n-- with no contacts");
+  const lone = await signIn("zed", "Zed Roy");
+  const doc = (await req("POST", "/api/notes", { cookie: lone, body: { title: "Alone" } })).id;
+  const own = (await req("POST", "/api/talks", { cookie: lone, body: { text: "Where do I start?" } })).id;
+  const t = await browser.openTab(lone, 1280, 900);
+  const add = `${BOX} && [...${BOX}.querySelectorAll('a')].find((a) => a.textContent.trim() === 'Add contact')?.getAttribute('href')`;
+  await t.go(`#/threads/${own}`);
+  check(await until(async () => (await t.js(add)) === "#/people/zed"), `a thread has the way to add one instead (${await t.js(TEXT)})`);
+  await t.shot("sharing-no-contacts-thread");
+  await t.go(`#/notes/${doc}`);
+  await until(async () => await t.js(`!!${button("document.querySelector('.nh-tools')", "Share")}`));
+  await t.js(`${button("document.querySelector('.nh-tools')", "Share")}.click()`);
+  check(await until(async () => (await t.js(add)) === "#/people/zed" && !(await t.js(`!!${NEW_PICK}`))), `and so does a doc (${await t.js(TEXT)})`);
+  await t.shot("sharing-no-contacts");
 } finally {
   ws?.close();
   try {
