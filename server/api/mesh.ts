@@ -509,11 +509,11 @@ route("POST", DOOR_COPY_PATH, async (req, res) => {
   const row = ownPage(req, res);
   if (!row) return;
   const self = ownMachine();
-  if (!self || !isHub(self)) return fail(res, 403, "Only your hubs keep a copy of your door: this machine isn't one.");
-  if (door.status().state === "up") return fail(res, 409, "Your door runs on this machine.");
+  if (!self || !isHub(self)) return fail(res, 403, "Only your hubs keep a copy of your contacts connection: this machine isn't one.");
+  if (door.status().state === "up") return fail(res, 409, "Your contacts connection runs on this machine.");
   if (door.home() !== row.machine) {
     door.checkSoon();
-    return fail(res, 409, `This page hasn't heard that ${row.name} runs your door: it asks the relay now.`);
+    return fail(res, 409, `This page hasn't heard that ${row.name} runs your contacts connection: asking the relay now.`);
   }
   const r = doorCopy.take(await readBody(req).catch(() => null), row.machine!);
   if ("error" in r) return fail(res, r.status, r.error);
@@ -527,9 +527,9 @@ route("POST", HANDOVER_PATH, async (req, res) => {
   if (!row) return;
   if (primary.acting() !== row.machine) {
     primary.announce();
-    return fail(res, 409, `This page doesn't know ${row.name} as your primary: only your primary takes your door.`);
+    return fail(res, 409, `This page doesn't know ${row.name} as your primary: only your primary takes your contacts connection.`);
   }
-  if (door.status().state !== "up") return fail(res, 409, "Your door doesn't run on this machine.");
+  if (door.status().state !== "up") return fail(res, 409, "Your contacts connection doesn't run on this machine.");
   try {
     ok(res, { copy: await doorCopy.handOver() });
   } catch (e) {

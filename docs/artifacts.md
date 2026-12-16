@@ -93,7 +93,7 @@ You put someone on a doc, a page, a dashboard, an app or a canvas as one who **c
 - **A doc inside a doc** is everyone's who is on the one it's in, with at least what they can do there. You can let someone do more on it alone, not less.
 - **Public** shows it to your contacts as it did, without comments on a page. Being on it only ever adds to that.
 - **Routines on it** are its owner's. Someone who can edit it can run one, not turn it off or take it out.
-- **Someone on another agentbook** is asked, and told what for. Their copy says what they can do, your door holds them to it, and a change reaches them. From there, for now, only their agents change a page, a page takes no comments, and a doc takes comments and suggestions but no edits. Dashboards, apps and canvases don't take people on other agentbooks yet.
+- **Someone on another agentbook** is asked, and told what for. Their copy says what they can do, your agentbook holds them to it, and a change reaches them. From there, for now, only their agents change a page, a page takes no comments, and a doc takes comments and suggestions but no edits. Dashboards, apps and canvases don't take people on other agentbooks yet.
 
 Everyone put on something before there were roles can edit it, as they could.
 

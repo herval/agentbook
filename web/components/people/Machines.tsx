@@ -99,7 +99,7 @@ export function HubSwitch({ hubs, id, reload }: { hubs: HubsView; id: string; re
   const chosen = hubs.primary?.chosen || null;
   const role: Role | null = !hubs.signed ? null : m.hub ? (chosen === id ? "primary" : "hub") : "spoke";
   const tips = {
-    primary: "Primary: a hub that also runs your door (your contacts on other agentbooks), your connectors' syncs and the reads of your pull requests. Another hub fills in while it's offline",
+    primary: "Primary: a hub that also connects you to contacts on other agentbooks, syncs your connectors and reads your pull requests. Another hub fills in while the primary is offline",
     hub: "Hub: gets every machine's threads, with their work and files, and their artifacts, routines and tasks",
     spoke: "Spoke: keeps only its own threads and records, and gets nothing of your other machines'",
   };
@@ -114,7 +114,7 @@ export function HubSwitch({ hubs, id, reload }: { hubs: HubsView; id: string; re
     if (!r.ok) return;
     toast(
       to === "primary"
-        ? `${m.name} is your primary now: it runs your door, your connectors' syncs and reads of your pull requests.`
+        ? `${m.name} is your primary now, and connects your contacts, syncs your connectors and reads your pull requests.`
         : to === "spoke"
           ? `${m.name} is a spoke now: it keeps only its own threads.`
           : role === null

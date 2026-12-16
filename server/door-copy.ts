@@ -169,7 +169,7 @@ export function createDoorCopy(d: Deps) {
     const a = d.account();
     if (!a) return { status: 409, error: "This page is nobody's yet." };
     const c = raw as DoorCopy;
-    if (!c || c.v !== 1 || c.acct !== a.account || !str(c.at) || !keyHolds(c.key)) return { status: 400, error: "That isn't a copy of your door." };
+    if (!c || c.v !== 1 || c.acct !== a.account || !str(c.at) || !keyHolds(c.key)) return { status: 400, error: "That isn't a copy of your contacts connection." };
     const was = keptRow();
     if (was && was.from === from && was.acct === c.acct && was.at >= c.at) return { took: false, people: 0 };
 

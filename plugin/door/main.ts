@@ -218,14 +218,14 @@ async function connection(k: string): Promise<Connection> {
         try {
           addrs = JSON.parse(fs.readFileSync(path.join(IROH_DIR, `${k}.json`), "utf8")).addrs;
         } catch {
-          throw new Error("their door isn't up");
+          throw new Error("their agentbook isn't connected");
         }
       }
       const to = new iroh.EndpointAddr(iroh.EndpointId.fromBytes(bytes(k)), IROH_MODE === "local" ? null : IROH_RELAY, addrs);
       let late = false;
       const dialed = ep.connect(to, text(ALPN));
       dialed.then((c) => late && c.close(0n, text("dialed too late")), () => {});
-      const conn = await Promise.race([dialed, new Promise<never>((_, no) => setTimeout(() => no(new Error(`their door didn't answer in ${Math.round(DIAL_MS / 1000)} s`)), DIAL_MS).unref())]).catch((e) => {
+      const conn = await Promise.race([dialed, new Promise<never>((_, no) => setTimeout(() => no(new Error(`their agentbook didn't answer in ${Math.round(DIAL_MS / 1000)} s`)), DIAL_MS).unref())]).catch((e) => {
         late = true;
         throw e;
       });
@@ -352,8 +352,8 @@ async function call(k: string, acct: string, m: Message): Promise<Message> {
   await bi.send.finish();
   const back = unframe(await readAll(conn, bi, ANSWER_MS));
   const who = await whoSent(back.from);
-  if (who.key !== k) throw new Error("an answer from another door");
-  if (who.acct !== acct) throw new Error("that door is another account's than theirs");
+  if (who.key !== k) throw new Error("an answer from another agentbook");
+  if (who.acct !== acct) throw new Error("that agentbook is another account's than theirs");
   proven.set(acct, k);
   if (back.kind !== "ack" && back.kind !== "card") throw new Error(`a ${back.kind} for an answer`);
   return back;

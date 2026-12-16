@@ -70,7 +70,7 @@ export function readInvite(raw: string, relay: string): Invite | { error: string
     at = hash > 0 ? new URL(text) : null;
   } catch {}
   if (hash > 0 && (!at || at.pathname !== "/invite")) return { error: "That isn't an agentbook invite link." };
-  if (at && !sameRelayOrigin(at.origin, relay)) return { error: `That link is for agentbook on another relay (${at.host}): yours is ${new URL(relay).host}, and doors on different relays can't reach each other.` };
+  if (at && !sameRelayOrigin(at.origin, relay)) return { error: `That link is for agentbook on another relay (${at.host}): yours is ${new URL(relay).host}, and agentbooks on different relays can't reach each other.` };
   const m = INVITE.exec(hash >= 0 ? text.slice(hash + 1) : text);
   if (!m) return { error: "That isn't an agentbook invite link, or it's cut short: paste the whole link." };
   let v: { a?: unknown; k?: unknown; h?: unknown };
@@ -154,7 +154,7 @@ export function createDoor(d: DoorDeps) {
   async function start(): Promise<void> {
     if (d.enabled === false || !d.account) return;
     if ((process as { permission?: unknown }).permission) {
-      say({ state: "off", why: "The page runs under Node's permission model here, which can't start the door." });
+      say({ state: "off", why: "The page runs under Node's permission model here, which can't start the contacts connection." });
       return;
     }
     const how = irohHow(d.account.relay);
@@ -174,7 +174,7 @@ export function createDoor(d: DoorDeps) {
     const l = login();
     if (!l || stopping) return;
     const r = await mine();
-    if (r.status !== 200) throw new Error(`The relay said ${r.status} ${r.body.error || ""} for this account's door.`);
+    if (r.status !== 200) throw new Error(`The relay said ${r.status} ${r.body.error || ""} for this account's contacts connection.`);
     const { door } = r.body;
     homeMachine = door?.machine ?? null;
     const other = door && door.machine !== l.machine ? (l.machines || []).find((m) => m.id === door.machine && !m.revoked) || null : null;
@@ -188,7 +188,7 @@ export function createDoor(d: DoorDeps) {
       // With a list of hubs signed, your primary runs it. Another machine that runs it goes on until the primary takes
       // it; the primary takes it from a machine still on your account only with the copy it sent, so it keeps its key.
       if (!takeover.primaryHere()) {
-        if (other) return elsewhere(`Your door runs on ${other.name}.`);
+        if (other) return elsewhere(`Your contacts connection runs on ${other.name}.`);
         // Just handed over to your primary, which has the relay certify it there in a moment: not started again
         // meanwhile, so the two never run with one key. If that never comes, the check handOver set starts it again.
         if (door?.machine === l.machine && Date.now() - handedAt < HANDOVER_MS) return stopProcess();
@@ -197,10 +197,10 @@ export function createDoor(d: DoorDeps) {
           return say({ state: "off", handle: myHandle(), why: door ? "the machine that handled them is gone from your account, and your primary hub takes over" : "your primary hub sets it up" });
         }
       } else if (other) {
-        if (!takeover.kept()) return elsewhere(`Your door runs on ${other.name}: this machine, your primary, takes it once ${other.name} sends it a copy.`);
+        if (!takeover.kept()) return elsewhere(`Your contacts connection runs on ${other.name}: this machine, your primary, takes over once ${other.name} sends a copy.`);
         await takeover.handOverFrom(other.id);
       }
-    } else if (other) return elsewhere(`Your door runs on ${other.name}.`);
+    } else if (other) return elsewhere(`Your contacts connection runs on ${other.name}.`);
     // Taking it (the machine that ran it is gone from your account, or this one is your primary now) with the key the
     // copy has, so it's the same door: the same address and invite link.
     const taking = door?.machine !== l.machine;
@@ -215,7 +215,7 @@ export function createDoor(d: DoorDeps) {
     }
     if (!proc) await spawn();
     const key = await keyOf();
-    if (!key) return say({ state: "off", why: "The door didn't start: see the log." });
+    if (!key) return say({ state: "off", why: "The contacts connection didn't start: see the log." });
     if (kept && key === kept.key.x) {
       for (const o of kept.outbox) {
         const p = people.byAcct(o.to_acct);
@@ -247,9 +247,9 @@ export function createDoor(d: DoorDeps) {
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
     const how = irohHow(d.account!.relay);
     const spawnDoor = doorSpawner();
-    if (!spawnDoor) throw new Error("This page runs without agentbook-cli, which starts doors, so there's no door here.");
+    if (!spawnDoor) throw new Error("This page runs without agentbook-cli, which starts the contacts connection.");
     proc = spawnDoor({ dir: DIR, account: d.account!.account, relay: d.account!.relay, iroh: how.mode === "local" ? { mode: "local", dir: how.dir } : { mode: "relay", relay: (how as { relay: string }).relay }, log: (l) => d.log(l), extra: process.env.AGENTBOOK_DOOR_RETRY_MS ? ["--retry-ms", process.env.AGENTBOOK_DOOR_RETRY_MS] : [] });
-    if (!proc) throw new Error("iroh isn't installed here (npm install), so there's no door.");
+    if (!proc) throw new Error("iroh isn't installed here (npm install), so there's no contacts connection.");
     say({ state: "starting" });
     const p = proc;
     p.exited.then((code) => {
@@ -283,7 +283,7 @@ export function createDoor(d: DoorDeps) {
     const key = db!.self("key");
     const proof = db!.self("proof");
     const r = await relay<{ key: string; certificate: string; expires_at: string }>("POST", "/doors", { key, proof });
-    if (r.status !== 200) throw new Error(`The relay didn't certify the door: ${r.status} ${r.body.error || ""}`);
+    if (r.status !== 200) throw new Error(`The relay didn't certify the contacts connection: ${r.status} ${r.body.error || ""}`);
     db!.setConfig("certificate", r.body.certificate);
     db!.setConfig("expires", r.body.expires_at);
     nudge();
@@ -394,8 +394,8 @@ export function createDoor(d: DoorDeps) {
   // says as it answers, and a door that isn't the link's account gets nothing past a hello (`proven` in
   // plugin/door/main.ts). A row you have already keeps its key: a link can't point someone you know at another door.
   function fromInvite(raw: string): { user: User; remote: RemotePersonRow | null } | { status: number; error: string } {
-    if (!d.account) return { status: 409, error: "This page is nobody's yet, so it has no door." };
-    if (status.state !== "up") return { status: 409, error: status.state === "elsewhere" ? `Following is on ${status.machine}'s page, where your door is.` : "Your door isn't up yet." };
+    if (!d.account) return { status: 409, error: "This page is nobody's yet, so there's no contacts connection." };
+    if (status.state !== "up") return { status: 409, error: status.state === "elsewhere" ? `Following is on ${status.machine}'s page, where your contacts connection runs.` : "Your contacts connection isn't ready yet." };
     const i = readInvite(raw, d.account.relay);
     if ("error" in i) return { status: 400, error: i.error };
     if (i.acct === d.account.account) return { status: 400, error: "That's your own invite link." };
@@ -541,7 +541,7 @@ export function createDoor(d: DoorDeps) {
   // run with one key, and `last` makes the copy the hub takes from what it left. The relay still names this machine
   // until the hub has the door certified, and if that never comes, a check in a minute and a half starts it here again.
   async function handOver<T>(last: () => T): Promise<T> {
-    if (status.state !== "up") throw Object.assign(new Error("Your door doesn't run on this machine."), { status: 409 });
+    if (status.state !== "up") throw Object.assign(new Error("Your contacts connection doesn't run on this machine."), { status: 409 });
     handedAt = Date.now();
     await stopProcess();
     await drain();

@@ -134,7 +134,7 @@ store.onChange((op: Op) => {
 // ---------- routes ----------
 // Your door: where it runs, how it is, and your invite link.
 route("GET", "/api/door", (req, res) => {
-  if (!req.user || req.user.id !== me()?.id) return fail(res, 403, "Only the page's person has a door here.");
+  if (!req.user || req.user.id !== me()?.id) return fail(res, 403, "Only the page's person has a contacts connection here.");
   ok(res, { door: door.status() });
 });
 // Someone to ask to be your contact: by the invite link they gave you (their row here, made the first time, with a hello

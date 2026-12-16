@@ -347,7 +347,7 @@ function MachineCard({ name, machine, device, here, local, spaces, door, hubs, h
   const pv = hubs?.primary;
   const hubName = (mid: string | null) => hubs?.machines.find((x) => x.id === mid)?.name || "another hub";
   if (pv && hubId) {
-    if (pv.acting === hubId && pv.chosen !== hubId) facts.push(<span title="It runs your door, your connectors' syncs and the reads of your pull requests until your primary is back.">acting as your primary while {hubName(pv.chosen)} is away</span>);
+    if (pv.acting === hubId && pv.chosen !== hubId) facts.push(<span title="Connects your contacts, syncs your connectors and reads your pull requests until your primary is back.">acting as your primary while {hubName(pv.chosen)} is away</span>);
     else if (pv.chosen === hubId && pv.acting && pv.acting !== hubId) facts.push(<span title="It takes them back once it has been back for two minutes.">away: {hubName(pv.acting)} acts as your primary</span>);
     else if (pv.chosen === hubId && !pv.picked) facts.push(<span title="Your list of hubs names no primary yet, so this one stands in. Press Primary to keep it.">primary, picked for you</span>);
   }

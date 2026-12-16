@@ -189,7 +189,7 @@ export function createVerifier(options: VerifierOptions) {
   async function verifyDoor(certificate: string, { anyTime = false }: { anyTime?: boolean } = {}): Promise<DoorClaims> {
     const claims = await signed<DoorClaims>(certificate, DOOR_TYP, "a door's certificate", anyTime);
     if (typeof claims.acct !== "string" || claims.sub !== claims.acct || typeof claims.key !== "string") {
-      throw new RelayTokenError("malformed", "That certificate doesn't say whose door it is.");
+      throw new RelayTokenError("malformed", "That certificate doesn't say whose agentbook this is.");
     }
     return claims;
   }

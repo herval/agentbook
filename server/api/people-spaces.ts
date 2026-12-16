@@ -119,8 +119,8 @@ elsewhere.ask = (space, name, uid, remove, role) => {
   if (isIn(space, uid)) return null;
   const sp = parseSpace(space)!;
   if (sp.kind === "page" && state.pages[sp.id]?.kind) return { error: `People on other agentbooks can be on your pages and docs, not on ${state.pages[sp.id].kind === "dashboard" ? "a dashboard" : "an app"} yet.`, status: 400 };
-  if (ownerOfSpace(space) !== me()?.id) return { error: `Only ${me()?.display_name || "this page's person"}'s own things take people from other agentbooks: they come in through that person's door.`, status: 403 };
-  if (door.status().state !== "up") return { error: "Your door isn't up on this page: people on other agentbooks come in through it.", status: 409 };
+  if (ownerOfSpace(space) !== me()?.id) return { error: `Only ${me()?.display_name || "this page's person"}'s own things take people from other agentbooks.`, status: 403 };
+  if (door.status().state !== "up") return { error: "Your contacts connection isn't ready on this page, so people on other agentbooks can't come in.", status: 409 };
   // Decision 5: what they write reaches the threads in it, which mustn't be in Full access then. One who may only view it
   // writes nothing there, but may be let to any time.
   const full =
@@ -527,8 +527,8 @@ route("POST", "/api/people/:username/spaces/:kind/:id/propose", async (req, res,
   // Their door refuses what you may not do; said here first, as it's yours to hear.
   if (params.kind === "note" && !atLeast(roleThere(s.u.id, s.space), "comment")) return fail(res, 403, mayNot("view", "comment"));
   const body = b.body && typeof b.body === "object" ? b.body : {};
-  if (JSON.stringify(body).length > 200e3) return fail(res, 413, "That's more than goes through a door at once (200 KB).");
-  if (!door.send(s.u.id, "propose", { space: s.space, id: mid(), what, body })) return fail(res, 409, "Your door isn't set up yet.");
+  if (JSON.stringify(body).length > 200e3) return fail(res, 413, "Too big to send to another agentbook at once: 200 KB at most.");
+  if (!door.send(s.u.id, "propose", { space: s.space, id: mid(), what, body })) return fail(res, 409, "Your contacts connection isn't set up yet.");
   ok(res, { sent: true, waiting: door.waitingFor(s.u.id) });
 });
 // One of your threads into a group or task of theirs, or out of it.
@@ -633,8 +633,8 @@ elsewhere.writePage = (o, a, b) => {
   const why = theirWrite({ ...pg.page, widgets: pg.page.widgets || [] }, b);
   if (why) return { error: `Nothing was sent: ${why}.`, status: 400 };
   const body = { title: b.title, emoji: b.emoji, about: b.about, widgets: b.widgets, remove: b.remove, order: b.order, summary: b.summary, agent: agentRef(a.agent)?.a?.name || "an agent" };
-  if (JSON.stringify(body).length > 200e3) return { error: "That's more than goes through a door at once (200 KB): write fewer widgets at a time.", status: 413 };
-  if (!door.send(pg.home.user_id, "propose", { space: `page:${pg.pid}`, id: mid(), what: "page", body })) return { error: "This agentbook's door isn't set up yet.", status: 409 };
+  if (JSON.stringify(body).length > 200e3) return { error: "Too big to send to another agentbook at once, 200 KB at most: write fewer widgets at a time.", status: 413 };
+  if (!door.send(pg.home.user_id, "propose", { space: `page:${pg.pid}`, id: mid(), what: "page", body })) return { error: "This agentbook's contacts connection isn't set up yet.", status: 409 };
   return { id: b.page, version: (pg.page.version || 1) + 1, changed: true, url: `(on @${pg.name}'s agentbook)`, notes: [`Sent to @${pg.name}'s agentbook: their page applies it as a new version once it has it${door.waitingFor(pg.home.user_id) > 1 ? " (it's off now, so it waits)" : ""}. Read it again later to see it there.`] };
 };
 

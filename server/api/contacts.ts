@@ -70,7 +70,7 @@ route("POST", "/api/people/:username/contact", async (req, res, { params }) => {
   if (!ACTS.includes(act)) return fail(res, 400, "Ask, take back, yes, no or remove?");
   // Someone elsewhere hears it from your door, so it's said where your door runs: a hub shows its home's copy.
   const s = door.isRemote(u.id) ? door.status() : null;
-  if (s && s.state !== "up") return fail(res, 409, s.state === "elsewhere" ? `Your door runs on ${s.machine}: do this on its page.` : "Your door isn't up on this page yet.");
+  if (s && s.state !== "up") return fail(res, 409, s.state === "elsewhere" ? `Your contacts connection runs on ${s.machine}: do this on ${s.machine}'s page.` : "Your contacts connection isn't ready on this page yet.");
   const c = contactRecord(req.user.id, u.id);
   if (act === "ask") {
     if (c?.at) return fail(res, 409, `@${u.username} is your contact already.`);

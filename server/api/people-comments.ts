@@ -202,7 +202,7 @@ route("POST", "/api/people/:username/things/:id/comments", async (req, res, { pa
   const text = str(b.text, TEXT_MAX).trim();
   if (!text) return fail(res, 400, "Write the comment.");
   const id = `c-${crypto.randomBytes(9).toString("base64url")}`;
-  if (!door.send(u.id, "comment", { thread: r.rid, id, text, at: now() })) return fail(res, 409, "Your door isn't up yet.");
+  if (!door.send(u.id, "comment", { thread: r.rid, id, text, at: now() })) return fail(res, 409, "Your contacts connection isn't ready yet.");
   ok(res, { id, waiting: door.waitingFor(u.id) });
 });
 
