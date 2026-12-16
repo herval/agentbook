@@ -2,8 +2,8 @@
 // said read there without its own page. Open, it has a subagent's own words with the tool steps between them folded,
 // what a command printed, what runs in a process, or a thread of its own's latest messages (a guest's: what it said
 // in the conversation, and what you said to it) with its question still open; and the box, which writes to it when
-// it takes messages, else to its parent about it. A thread of its own's starts open, as does one with a question for
-// you; the rest start closed, a line with its state, Stop while it runs and how it ended, and a click opens them. Its
+// it takes messages, else to its parent about it. A thread of its own's starts open while it's going or has the latest
+// message (startsOpen), as does one with a question for you; the rest start closed, a line with its state, Stop while it runs and how it ended, and a click opens them. Its
 // own page (SubPage, or a thread's) is a link away for all of it. A person's card (someone elsewhere who wrote on the
 // thread) is what they wrote and what you wrote back, each message of theirs held until you send it on to the agent or
 // take it down, and once sent on, the agent's answer; its box replies to them.
@@ -50,8 +50,8 @@ const useCards = create<{ open: Record<string, boolean>; side: Record<string, Si
 const cards = useCards.getState;
 const setOpen = (id: string, on: boolean) => useCards.setState((s) => ({ open: { ...s.open, [id]: on } }));
 
-// From a row in the Subthreads dock or the side column: its card, opened, in view. False when it has none on screen
-// (its conversation is folded past it), for its row to open its page instead.
+// From a row in the Subthreads dock or the side column: its card, opened, in view. False when it has none on screen,
+// for its row to open its page instead.
 export function openSubCard(id: string): boolean {
   const el = document.querySelector<HTMLElement>(`[data-sub-card="${CSS.escape(id)}"]`);
   if (!el) return false;
@@ -78,11 +78,15 @@ function useOpenQs(id: string | undefined): Question[] {
 }
 
 // `skip`: what you sent on the side, shown over it already, which its thread starts with. `start`: whether it starts
-// open (a thread of its own's does, but on a feed card).
+// open (else a thread of its own's does). Started open, it stays open while it's on screen, so its parent's next
+// message doesn't fold what you're reading, or writing in its box.
 export function SubCard({ parent, x, skip, start }: { parent: Thread; x: Sub; skip?: string; start?: boolean }) {
   const asks = useOpenQs(x.thread?.id);
+  const starts = start ?? talks(x);
+  const [began, setBegan] = useState(starts);
+  if (starts && !began) setBegan(true);
   // A person's with a message held for you starts open, even on a card.
-  const open = useCards((s) => s.open[x.id]) ?? (asks.length > 0 || (x.person && x.state === "needs") || (start ?? talks(x)));
+  const open = useCards((s) => s.open[x.id]) ?? (asks.length > 0 || (x.person && x.state === "needs") || starts || began);
   const href = x.can.open ? hrefOf(parent.id, x) : null;
   const toggle = () => setOpen(x.id, !open);
   return (

@@ -1,7 +1,7 @@
 // A thread's conversation on its page: its messages, what its agent said while it worked, its questions, each under
-// the message it goes with (askSpot), one still open answered right there, a card for each subthread, and the edits
-// it made, each with its diff. A subthread's card sits where it last had a message (a new one moves it down), and
-// what's a subthread's shows in its card, not among the thread's own: a guest's words, what you said to it, and its
+// the message it goes with (askSpot), one still open answered right there, and the edits it made, each with its diff.
+// Then, at the end, a card for each subthread, whenever it started, the one that last had a message last. What's a
+// subthread's shows in its card, not among the thread's own: a guest's words, what you said to it, and its
 // questions; a side thread's messages, the first of them what you sent on the side (under which a line says how its
 // start goes, until it's a thread). Over it (on its page, in its actions' row), Thinking, Diffs and Raw output; collapsed to its last three messages unless
 // you ask for all of them.
@@ -10,7 +10,7 @@ import { clock } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { useChrome } from "../../lib/chrome.ts";
 import { loadOlder } from "../../lib/thread.ts";
-import { hasCard, inCards, runs, talks } from "../../lib/subs.ts";
+import { hasCard, inCards, runs, startsOpen, talks } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import type { Message, Question, Step, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
@@ -86,7 +86,6 @@ interface Item {
   i?: number;
   say?: Step;
   q?: Question;
-  subs?: Sub[];
   edits?: Step[];
 }
 
@@ -156,8 +155,8 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
   const t = s as unknown as Thread;
   const workNotes = saidWhileWorking(s, { steps, turn });
   const edits = steps.filter(changedFiles);
-  // Its subthreads: a card each, where it last had a message (else where it started), with what's its in it. What you
-  // sent on the side that isn't a thread yet has a line under it instead (SideMark). Those started together, one block.
+  // Its subthreads: a card each, with what's its in it, under the conversation. What you sent on the side that isn't a
+  // thread yet has a line under it instead (SideMark).
   const subs = useSubs(t);
   const theirs = inCards(subs);
   const own = s.messages.filter((m) => !theirs.has(m.id));
@@ -165,8 +164,6 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
   const marked = subs.filter((x) => hasCard(x) && !(x.kind === "side" && !x.thread && x.from && ids.has(x.from)));
   const guests = new Set(subs.filter((x) => x.kind === "guest" && hasCard(x)).map((x) => x.thread?.id));
   const asks = qs.filter((x) => !guests.has(x.post));
-  // A guest asking you something keeps its card in view when the conversation folds.
-  const asking = new Set(qs.filter((x) => !x.answered).map((x) => x.post));
   // What you sent on the side whose subthread is still starting: its line is under it.
   const going = new Set(subs.filter((x) => x.kind === "side" && !x.thread && runs(x) && x.from).map((x) => x.from));
   // Its agent's pictures in its replies (msg-pics.ts).
@@ -175,24 +172,32 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
     ...said.map((m, i): Item => ({ at: m.at, agent: m.from !== "human", said: true, m, i })),
     ...(thinking ? workNotes : []).map((st): Item => ({ at: st.at, agent: true, say: st })),
     ...asks.map((x): Item => ({ at: askSpot(x, own), agent: true, open: !x.answered, q: x })),
-    ...marked.map((x): Item => ({ at: x.at || x.started, agent: true, subs: [x] })),
     ...(diffs ? edits : []).map((st): Item => ({ at: st.at, agent: true, edits: [st] })),
   ]
     .sort((a, b) => a.at.localeCompare(b.at))
-    // Subthreads its agent started one after another share a line (a thread of its own's is its own), and edits made
-    // one after another a bubble.
+    // Edits made one after another share a bubble.
     .reduce<Item[]>((list, c) => {
       const prev = list.at(-1);
-      if (c.subs && prev?.subs && !talks(c.subs[0]) && !talks(prev.subs[0])) prev.subs.push(...c.subs);
-      else if (c.edits && prev?.edits) prev.edits.push(...c.edits);
+      if (c.edits && prev?.edits) prev.edits.push(...c.edits);
       else list.push(c);
       return list;
     }, []);
+  // The subthreads under it, the latest to have a message last. Those next to each other share a block (a thread of its
+  // own's is its own).
+  const blocks = marked
+    .map((x) => ({ at: x.at || x.started, subs: [x] }))
+    .sort((a, b) => a.at.localeCompare(b.at))
+    .reduce<{ at: string; subs: Sub[] }[]>((list, c) => {
+      const prev = list.at(-1);
+      if (prev && !talks(c.subs[0]) && !talks(prev.subs[0])) prev.subs.push(...c.subs);
+      else list.push(c);
+      return list;
+    }, []);
+  const lastAt = own.at(-1)?.at || "";
   // Collapsed as on the feed: its last three messages under "View all N messages", with what's still waiting wherever
-  // it is: a question still open, a subthread still going (its card, which the Subthreads dock leaves to it). Whole
-  // while you search, so what you searched for shows.
+  // it is: a question still open, a side thread still starting. Whole while you search, so what you searched for shows.
   const cut = all || q || said.length <= 3 ? 0 : convo.indexOf(convo.filter((c) => c.said).at(-3));
-  const shown = cut ? convo.filter((c, i) => i >= cut || c.open || c.m?.failed || c.subs?.some((x) => runs(x) || asking.has(x.thread?.id)) || (c.m && going.has(c.m.id))) : convo;
+  const shown = cut ? convo.filter((c, i) => i >= cut || c.open || c.m?.failed || (c.m && going.has(c.m.id))) : convo;
   const more = cut ? (
     <button className="more-c" type="button" data-convo-all onClick={() => setThreadUi({ convoAll: true })}>
       View all {own.length + (detail.earlier || 0)} messages
@@ -211,7 +216,6 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
         {shown.length ? (
           shown.map((c, i) => {
             const after = shown[i - 1]?.agent;
-            if (c.subs) return <SubMarks key={`sub:${c.subs[0].id}`} parent={t} list={c.subs} more={after} at={c.at} />;
             if (c.say) return <SayBubble key={`say:${c.say.id}`} st={c.say} s={s} more={after} />;
             if (c.edits) return <EditsBubble key={`ed:${c.edits[0].id}`} list={c.edits} s={s} more={after} canWrite={canWrite} />;
             if (c.q) return c.q.answered ? <Answered key={`q:${c.q.id}`} q={c.q} s={askerOf(c.q, t)} /> : (
@@ -221,9 +225,12 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
               );
             return <Bubble key={c.m.id} m={c.m} s={s} last={c.i === last} quick={c.i === last} raw={raw} frames />;
           })
-        ) : (
+        ) : blocks.length ? null : (
           <p className="muted">{s.rt?.syncing ? `Copying its conversation from ${s.rt.name}…` : "No messages yet."}</p>
         )}
+        {blocks.map((b, i) => (
+          <SubMarks key={`sub:${b.subs[0].id}`} parent={t} list={b.subs} more={i > 0 || shown.at(-1)?.agent} at={b.at} start={startsOpen(b.subs[0], lastAt)} />
+        ))}
       </div>
     </>
   );

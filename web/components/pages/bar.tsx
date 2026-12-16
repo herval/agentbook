@@ -507,11 +507,6 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
       key: `m:${m.id}`,
       node: <Bubble m={m} s={s} last={i === own.length - 1} quick={i === own.length - 1} />,
     })),
-    ...carded.map((x) => ({
-      at: x.at || x.started,
-      key: `sub:${x.id}`,
-      node: <SubMarks parent={s as unknown as Thread} list={[x]} at={x.at || x.started} start={false} />,
-    })),
     ...qs.map((q) => ({
       at: askSpot(q, own),
       key: `q:${q.id}`,
@@ -528,6 +523,16 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
       .filter((v) => v.by?.post && onPageMachine(p, v.by.post) === s.id)
       .map((v) => ({ at: v.at, key: `v:${v.v}`, node: <BarChange p={p} v={v} history={history} /> })),
   ].sort((a, b) => a.at.localeCompare(b.at));
+  // Its subthreads' cards under all of it, as on the thread's page.
+  convo.push(
+    ...carded
+      .map((x) => ({
+        at: x.at || x.started,
+        key: `sub:${x.id}`,
+        node: <SubMarks parent={s as unknown as Thread} list={[x]} at={x.at || x.started} start={false} />,
+      }))
+      .sort((a, b) => a.at.localeCompare(b.at)),
+  );
   const tools = (o.steps?.steps || []).filter((x) => x.kind === "tool");
   const waiting = !qs.some((q) => !q.answered) && waitsElsewhere(s);
   const now = showsLive(s) ? (

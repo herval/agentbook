@@ -1,8 +1,8 @@
-// A thread's subthreads on the page (lib/subs.ts has what they are): one row for every kind (SubRow), a card where
-// each started in the conversation that opens in place (SubMarks, SideMark, SubCard.tsx), the Subthreads dock by the
-// reply box for those with no card (SubDock), the line on a card (SubsLine), and the side column's list (SubsCard). A
-// row opens its card when the conversation shows it, else the subthread's page: a thread of its own opens its page, a
-// subagent, a command or a process its page under its parent (SubPage).
+// A thread's subthreads on the page (lib/subs.ts has what they are): one row for every kind (SubRow), a card under
+// the conversation that opens in place (SubMarks, SideMark, SubCard.tsx), the Subthreads dock by the reply box for
+// those with no card (SubDock), the line on a card (SubsLine), and the side column's list (SubsCard). A row opens its
+// card when the conversation shows it, else the subthread's page: a thread of its own opens its page, a subagent, a
+// command or a process its page under its parent (SubPage).
 import { useMemo, useState } from "react";
 import { threadLabelled, threadName, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
@@ -225,8 +225,7 @@ export function SubMark({ parent, x }: { parent: Thread; x: Sub }) {
     </span>
   );
 }
-// Those its agent started together, under its avatar, as its own line in the conversation: a card each. A guest's
-// is under its own agent's. `start`: whether they start open (SubCard).
+// Those its agent started, under its avatar: a card each. A guest's is under its own agent's. `start`: whether they start open (SubCard).
 export function SubMarks({ parent, list, more, at, start }: { parent: Thread; list: Sub[]; more?: boolean; at: string; start?: boolean }) {
   const agent = list[0]?.kind === "guest" ? list[0].thread?.agent || parent.agent : parent.agent;
   // A person's card is theirs: their picture by it, not the agent's.

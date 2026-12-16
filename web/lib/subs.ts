@@ -41,8 +41,8 @@ export interface Sub {
   steps?: number | null;
   // The message it started under (what you sent on the side).
   from?: string | null;
-  // Where its card sits in its parent's conversation: when it last had a message (what it said, what you said to it),
-  // so a new one moves it down; else when it started.
+  // When it last had a message (what it said, what you said to it), else when it started: on its parent's page its card
+  // is under the conversation, the latest last; on a feed card, at that time in it.
   at: string;
   // A guest's messages, as its parent's conversation has them: what it said there and what you said to it. A person's:
   // what you sent on to its agent of theirs, and its agent's answers. They show in its card, not among its parent's own.
@@ -280,9 +280,12 @@ export function inCards(subs: Sub[]): Set<string> {
   }
   return ids;
 }
-// A thread of its own (a side thread, a task, a guest), or a person's, whose card is a conversation: it starts open,
-// with its latest messages and a box, since they're its parent's conversation's too. The rest start closed.
+// A thread of its own (a side thread, a task, a guest), or a person's, whose card is a conversation: its latest messages
+// and a box.
 export const talks = (x: Sub) => (!!x.thread && (x.kind === "guest" || x.kind === "side" || x.kind === "task")) || x.kind === "person";
+// Whether its card starts open on its parent's page: a conversation that's going, or that had a message since its
+// parent's own last one (`lastAt`). The cards are between that message and the reply box, so the rest start as a line.
+export const startsOpen = (x: Sub, lastAt: string) => talks(x) && (runs(x) || x.at >= lastAt);
 
 // The dock's order: running first, oldest first; then the ended, newest first.
 export function dockOrder(list: Sub[]): Sub[] {
