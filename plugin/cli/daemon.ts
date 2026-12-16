@@ -46,6 +46,7 @@ import { capped, createChanges, parseUnified, sizeOf, sizeText, totals } from ".
 import { loginChangedAt, watchLogin } from "./claude-login.ts";
 import { createSignin } from "./claude-signin.ts";
 import { createRuntimeInstaller } from "./runtime-install.ts";
+import { onPath } from "./runtimes/kit/spawn.ts";
 import { createRuntimeUpdater } from "./runtime-update.ts";
 import { runtimeProviders } from "./runtime-providers.ts";
 import { createGoogleSignin } from "./google-signin.ts";
@@ -217,6 +218,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // The one to a linked machine's page, by that machine's name: where a command from that page came down.
   let peerUplinkOf: (name: string) => PeerUplink | null = () => null;
   const runtimeInstalls = createRuntimeInstaller({ cliHome: CLI_HOME, changed: () => pageChanged(), log, installed: (kind) => {
+    const rt = byId(kind);
+    if (rt?.installed) return rt.installed();
     if (!state.agents[kind]) commit({ t: "agent.hello", agent: kind, agent_name: kind === "dsh" ? "DeepSeek" : RUNTIMES[kind].name, kind });
   } });
   process.once("exit", () => runtimeInstalls.close());
@@ -4208,6 +4211,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const envOff = (k) => process.env[k] === "0";
   const claudeRow = () => {
     const claudeOk = claude.listedAt() > 0;
+    if (!claudeOk && !envOff("AGENTBOOK_CLAUDE_CODE") && onPath(process.env.AGENTBOOK_CLAUDE || "claude")) return { agent: "claude", ok: false, status: "Can't reach it", detail: "Claude Code is here, but hasn't listed its sessions for agentbook yet." };
     return { agent: "claude", ok: claudeOk, status: claudeOk ? "Ready" : envOff("AGENTBOOK_CLAUDE_CODE") ? "Off" : "Not found", detail: claudeOk ? "Threads you start from agentbook run in the background, under Claude Code's own supervisor." : envOff("AGENTBOOK_CLAUDE_CODE") ? "AGENTBOOK_CLAUDE_CODE=0 leaves it off." : "Install Claude Code here (the claude command), then restart agentbook." };
   };
   const driverHealth = () => Object.fromEntries(runtimes.filter((r, i) => r.id !== "claude-code" && !r.id.endsWith("-cloud") && runtimes.findIndex(x => x.id === r.id) === i).map((r) => [r.id, r.health()]));

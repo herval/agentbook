@@ -14,6 +14,7 @@ import { needsSignature } from "../plugin/shared/signed.ts";
 const base = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-runtime-install-"));
 const oldPath = process.env.PATH;
 const oldFetch = globalThis.fetch;
+const oldEnv = { ...process.env };
 const until = async (fn: () => boolean) => {
   for (let n = 0; n < 200; n++) { if (fn()) return; await new Promise((r) => setTimeout(r, 10)); }
   throw new Error("Timed out waiting for installation");
@@ -26,8 +27,7 @@ const binary = (dir: string, name = "fake") => {
   return file;
 };
 try {
-  assert.equal(checkCommand({ cid: "install", kind: "runtime.install", args: { kind: "hermes" } }), null);
-  assert.equal(checkCommand({ cid: "install", kind: "runtime.install", args: { kind: "grok" } }), null);
+  for (const kind of ["claude-code", "codex", "hermes", "grok"]) assert.equal(checkCommand({ cid: "install", kind: "runtime.install", args: { kind } }), null);
   for (const args of [{ kind: "bash" }, { kind: "hermes", script: "echo nope" }, { kind: "dsh", url: "https://elsewhere.example" }]) assert(checkCommand({ cid: "install", kind: "runtime.install", args }));
   assert(needsSignature({ kind: "runtime.install", args: { kind: "hermes" } }));
   const gateHome = path.join(base, "gate");
@@ -199,8 +199,74 @@ echo "Grok fixture installed to $GROK_BIN_DIR/grok"
   assert.equal(grokFrom, "https://x.ai/cli/install.sh");
   assert.equal(spawnSync(path.join(base, "grok", "runtimes", "bin", "grok"), [], { encoding: "utf8" }).stdout, "grok fixture\n");
   pass("the Grok recipe runs x.ai's official script into ~/.grok/bin, where `grok update` updates it, and launches it from there");
+
+  // Claude Code, whose script takes no options, then agentbook's plugin put in by the claude it installed.
+  reset();
+  for (const k of ["AGENTBOOK_CLAUDE", "AGENTBOOK_CODEX_BIN", "AGENTBOOK_PLUGIN_DIR"]) delete process.env[k];
+  process.env.CLAUDE_CONFIG_DIR = path.join(base, "claude-config");
+  const claudeUser = path.join(base, "claude-user");
+  const claudeCalls = path.join(base, "claude-calls");
+  let from = "";
+  let pluginFails = true;
+  const vendor = (script: string) => (globalThis.fetch = async (input) => ((from = String(input)), new Response(script)));
+  const claudeScript = () => `#!/bin/bash
+test -z "$1" || exit 1
+mkdir -p '${claudeUser}/.local/bin'
+printf '#!/bin/sh\\necho "$*" >> "${claudeCalls}"\\n${pluginFails ? "exit 1" : ""}\\n' > '${claudeUser}/.local/bin/claude'
+chmod 700 '${claudeUser}/.local/bin/claude'
+`;
+  let reached: () => void;
+  const answers = new Promise<void>((r) => (reached = r));
+  const claude = createRuntimeInstaller({ cliHome: path.join(base, "claude"), userHome: claudeUser, platform: "linux", arch: "arm64", installed: () => answers });
+  vendor(claudeScript());
+  claude.start("claude-code"); await until(() => !claude.busy());
+  assert.equal(claude.info("claude-code").state, "failed");
+  assert.match(claude.info("claude-code").error, /claude exited 1/);
+  pluginFails = false;
+  fs.rmSync(claudeCalls);
+  vendor(claudeScript());
+  claude.start("claude-code");
+  await until(() => fs.existsSync(path.join(base, "claude", "runtimes", "bin", "claude")));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(claude.info("claude-code").state, "installing");
+  reached(); await until(() => !claude.busy());
+  assert.equal(claude.info("claude-code").state, "installed", claude.info("claude-code").error);
+  assert.equal(from, "https://claude.ai/install.sh");
+  assert.deepEqual(fs.readFileSync(claudeCalls, "utf8").trim().split("\n"), [`plugin marketplace add ${path.resolve(import.meta.dirname, "..")}`, "plugin install agentbook@agentbook"]);
+  pass("the Claude Code recipe runs its official script, then adds agentbook's plugin, without which its sessions are no threads; it's installed once agentbook has reached it, and failing at the plugin can be retried");
+
+  reset();
+  const codexUser = path.join(base, "codex-user");
+  vendor(`#!/bin/sh
+test -z "$1" && test "$CODEX_NON_INTERACTIVE" = 1 && test "$CODEX_INSTALL_DIR" = '${codexUser}/.local/bin' || exit 1
+mkdir -p "$CODEX_INSTALL_DIR"
+printf '#!/bin/sh\\necho "codex fixture"\\n' > "$CODEX_INSTALL_DIR/codex"
+chmod 700 "$CODEX_INSTALL_DIR/codex"
+`);
+  const codex = createRuntimeInstaller({ cliHome: path.join(base, "codex"), userHome: codexUser, platform: "linux", arch: "x64", installed: () => Promise.reject(new Error("Its daemon didn't start")) });
+  codex.start("codex"); await until(() => !codex.busy());
+  assert.equal(codex.info("codex").state, "installed", codex.info("codex").error);
+  assert.match(codex.info("codex").output, /Its daemon didn't start/);
+  assert.equal(from, "https://chatgpt.com/codex/install.sh");
+  assert.equal(spawnSync(path.join(base, "codex", "runtimes", "bin", "codex"), [], { encoding: "utf8" }).stdout, "codex fixture\n");
+  pass("the Codex recipe runs its official script without prompts, and one whose daemon doesn't start is installed all the same, saying so");
+
+  // A codex that wasn't there when agentbook started is found once it is, with no restart.
+  process.env.AGENTBOOK_CODEX_BIN = path.join(base, "later", "codex");
+  process.env.AGENTBOOK_CODEX_SOCK = path.join(base, "no-daemon.sock");
+  const { createCodex } = await import("../plugin/cli/runtimes/codex/codex.ts");
+  const rt = createCodex();
+  await assert.rejects(rt.installed(), /isn't installed here/);
+  assert.equal(rt.row().status, "Not found");
+  assert.deepEqual([rt.health().enabled, rt.health().installed], [true, false]);
+  fs.mkdirSync(path.join(base, "later"));
+  binary(path.join(base, "later"), "codex");
+  assert.equal(rt.row().status, "Can't reach it");
+  await assert.rejects(rt.installed(), (e: Error) => !/isn't installed/.test(e.message));
+  assert.equal(rt.health().installed, true);
+  pass("a Codex installed while agentbook runs is found at its next look, and one that's missing isn't said to be off");
 } finally {
-  process.env.PATH = oldPath;
+  process.env = { ...oldEnv, PATH: oldPath };
   globalThis.fetch = oldFetch;
   fs.rmSync(base, { recursive: true, force: true });
 }

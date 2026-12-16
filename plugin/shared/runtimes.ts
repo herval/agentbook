@@ -213,7 +213,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     // Claude Code auto-backgrounds MCP tool calls at 120 s (telling the agent it can keep working and later waking
     // a second turn when the poll ends), while agentbook already wakes idle sessions when an answer arrives. So
     // ab_ask returns at once by default and caps explicit wait_seconds at 90 s.
-    caps: { ...LOCAL, delivery: { midTurn: "steer", idle: "wake" }, askWait: 0, askWaitMax: 90, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", forceStop: true, sleeps: true, keepsFolder: true, limits: "own", resumes: true, updates: true, mcps: "connected" },
+    caps: { ...LOCAL, delivery: { midTurn: "steer", idle: "wake" }, askWait: 0, askWaitMax: 90, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", forceStop: true, sleeps: true, keepsFolder: true, limits: "own", resumes: true, updates: true, installs: true, mcps: "connected" },
     about: "Coding agent in Claude Code",
     scheduler: "claude.ai",
     told: { shows: "Shows there on its own: your steps, plan (TodoWrite), pull requests, edits and screenshots, from your transcript." },
@@ -223,7 +223,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     name: "Codex",
     procs: ["codex"],
     // Codex's MCP client drops tool calls after 60 s, so ab_ask returns at once by default and caps explicit waits at 45 s.
-    caps: { ...LOCAL, askWaitMax: 45, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", limits: "own", updates: true, mcps: "connected" },
+    caps: { ...LOCAL, askWaitMax: 45, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", limits: "own", updates: true, installs: true, mcps: "connected" },
     about: "Coding agent in Codex",
     scheduler: "Codex app",
     told: {

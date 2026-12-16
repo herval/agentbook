@@ -41,7 +41,7 @@ function CreateAgentForm({ runtime, machine, done }: { runtime: RuntimeRow; mach
   </form>;
 }
 
-// The agent a setup in this box just made (installing Hermes, DeepSeek or Antigravity makes one, named for its
+// The agent a setup in this box just made (installing Claude Code, Codex or Hermes makes one, named for its
 // runtime), named before the box closes.
 function NameMadeAgent({ agent, done }: { agent: AgentRow; done: () => void }) {
   const [name, setName] = useState(agent.name);

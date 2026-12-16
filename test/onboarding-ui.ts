@@ -236,7 +236,7 @@ const secondMachine = `(() => {
     const hermes = reads < 0 ? { ...missing, install: recipe } : reads < 3 ? { ...missing, install: { ...recipe, state: "installing", output: "Downloading" } } : { install: { ...recipe, state: "installed" }, provider: { configured: false } };
     return json({ machine: "${NEW_MACHINE}", runtimes: [
       row("claude-code", "claude", "Claude Code", { detail: "Threads you start from agentbook run in the background." }),
-      row("codex", "codex", "Codex", { detail: "Through Codex's own daemon." }),
+      row("codex", "codex", "Codex", { ...missing, status: "Not found", install: recipe }),
       row("hermes", "hermes", "Hermes", hermes),
       row("dsh", "dsh", "DeepSeek Harness", { ...missing, install: recipe }),
       row("grok", "grok", "Grok", { ...missing, status: "Off", install: recipe }),
@@ -345,12 +345,12 @@ try {
   check(card.title === `Configure ${NEW_MACHINE}`, `it's titled for what it's for (${card.title})`);
   check(card.captions === 0, "with no caption under the title, and no note under the agents");
   check(card.heads.join() === `Agents on ${NEW_MACHINE}` && card.numbers === 0 && !/past/i.test(card.text), `with nothing to import, it has no import step, and no step numbers (${card.heads.join()})`);
-  check(card.follows.join() === "Claude Code,Codex" && card.installs.join() === "Hermes: Install,DeepSeek Harness: Install", `each agent it can install has its own Install, and one turned off there isn't listed (${card.installs.join()})`);
+  check(card.follows.join() === "Claude Code" && card.installs.join() === "Codex: Install,Hermes: Install,DeepSeek Harness: Install", `each agent it can install has its own Install, and one turned off there isn't listed (${card.installs.join()})`);
   check(!/cloud|Devin/i.test(card.text), "no cloud agents: they don't install on a machine");
   check(card.over <= 0, "nothing is wider than the card on a phone");
   await tab4.shot("new-machine-phone");
-  const press = (label: string) => tab4.js(`(() => { const b = [...${CARD}.querySelectorAll(".setup-row button")].find((x) => x.textContent === ${JSON.stringify(label)}); return b ? (b.click(), true) : null; })()`);
-  await press("Install");
+  const press = (label: string, on = "") => tab4.js(`(() => { const b = [...${CARD}.querySelectorAll(".setup-row button")].find((x) => x.textContent === ${JSON.stringify(label)} && x.closest(".setup-row").textContent.includes(${JSON.stringify(on)})); return b ? (b.click(), true) : null; })()`);
+  await press("Install", "Hermes");
   check(await until(() => press(`Install on ${NEW_MACHINE}`)), "Install opens the same step as in Add agent, in the card");
   check(await until(() => tab4.js(`/Installing…/.test(${CARD}.textContent) || null`)), "the card follows the install");
   await tab4.shot("new-machine-installing");

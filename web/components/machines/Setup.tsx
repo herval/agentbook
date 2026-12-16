@@ -120,7 +120,7 @@ export function SetupAgents({ machine, openKind, kinds, known, onLoaded }: { mac
     if (x.status === "Off" || x.status === "Can't reach it") return x.detail;
     if (x.install?.state === "installing") return `Installing on ${on}. You can leave this page and return for the result.`;
     if (x.install?.state === "failed") return x.install.error || "Installation failed. Open it to see the output and retry.";
-    if (x.install && !x.ok) return `Install ${x.name} on ${on}`;
+    if (x.install && !x.ok && x.install.state !== "installed") return `Install ${x.name} on ${on}`;
     if (x.provider?.configured) return `${x.provider.provider}${x.provider.model ? ` · ${x.provider.model}` : ""} on ${on}`;
     if (x.kind === "openclaw") {
       const o = st.openclaw;
@@ -166,7 +166,7 @@ export function SetupAgents({ machine, openKind, kinds, known, onLoaded }: { mac
                   </span>
                   {can && (
                     <button className={`btn btn--sm${x.ok || isOpen ? " btn--line" : " btn--dark"}`} type="button" aria-expanded={isOpen}>
-                      {isOpen ? "Close" : x.install?.state === "installing" ? "Progress" : x.provider && x.ok ? x.provider.configured ? "Change" : "Set up" : x.install ? x.ok ? "Details" : "Install" : x.ok || x.status === "Can't reach it" ? "Change" : "Connect"}
+                      {isOpen ? "Close" : x.install?.state === "installing" ? "Progress" : x.provider && x.ok ? x.provider.configured ? "Change" : "Set up" : x.install ? x.ok || x.install.state === "installed" ? "Details" : "Install" : x.ok || x.status === "Can't reach it" ? "Change" : "Connect"}
                     </button>
                   )}
                 </div>

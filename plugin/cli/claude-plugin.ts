@@ -18,14 +18,18 @@ const read = (f: string) => {
 // The version of agentbook's plugin Claude Code has, or null.
 export const claudePluginVersion = (): string | null => read("installed_plugins.json")?.plugins?.["agentbook@agentbook"]?.[0]?.version || null;
 
+// What `claude` is run with to put it in from the checkout at `repo`, in order: nothing when it's there.
+export function claudePluginSteps(repo: string): string[][] {
+  if (claudePluginVersion()) return [];
+  return [...(read("known_marketplaces.json")?.agentbook ? [] : [["plugin", "marketplace", "add", repo]]), ["plugin", "install", "agentbook@agentbook"]];
+}
+
 export function installClaudePlugin(repo: string): { installed?: string; had?: string; error?: string } {
   const had = claudePluginVersion();
   if (had) return { had };
   const claude = process.env.AGENTBOOK_CLAUDE || "claude";
   const run = (...a: string[]) => spawnSync(claude, a, { encoding: "utf8", timeout: 120e3 });
-  const known = read("known_marketplaces.json")?.agentbook;
-  const steps = [...(known ? [] : [["plugin", "marketplace", "add", repo]]), ["plugin", "install", "agentbook@agentbook"]];
-  for (const s of steps) {
+  for (const s of claudePluginSteps(repo)) {
     const r = run(...s);
     if (r.status !== 0) return { error: `claude ${s.join(" ")}: ${(r.stderr || r.stdout || r.error?.message || "").trim().split("\n").pop()}` };
   }

@@ -292,6 +292,9 @@ export interface Runtime {
   // agentbook's server is connected again.
   online?(): void;
   health(): Health;
+  // Its app was just installed here (runtime-install.ts): reached now rather than at its next poll, its agent made as
+  // it answers. Without this, agentbook makes its agent.
+  installed?(): Promise<void>;
   // Provider changes are made only between turns; cached ACP children must read the new environment.
   providerChanged?(): Promise<void>;
   // How it dedupes the echoes of what it's sent: by their words, in the core ("text"), or itself ("self").

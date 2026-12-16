@@ -46,7 +46,7 @@ import type { WsConnection } from "../kit/ws.ts";
 import { createRpc } from "../kit/rpc.ts";
 import type { RpcMessage } from "../kit/rpc.ts";
 import { poll } from "../kit/poll.ts";
-import { startFolder } from "../kit/spawn.ts";
+import { onPath, startFolder } from "../kit/spawn.ts";
 import { blank as blankDigest, KEEP, liveOf, short, summaryOf } from "../kit/steps.ts";
 import { countMcp, mcpKey, mcpSorted } from "../../../shared/mcps.ts";
 import type { Digest, Step } from "../kit/steps.ts";
@@ -121,7 +121,11 @@ export function createCodex(): Runtime {
   const requests = new Map<string, Request>(); // request key (on the question) -> what it answers
   let conn: WsConnection | null = null;
   let ready: Promise<WsConnection> | null = null;
-  let enabled = process.env.AGENTBOOK_CODEX !== "0";
+  const enabled = process.env.AGENTBOOK_CODEX !== "0";
+  const bin = () => process.env.AGENTBOOK_CODEX_BIN || "codex";
+  // There was no codex command to start its daemon with. Looked for again at each sync, so one installed since is found.
+  let missing = false;
+  const isMissing = () => (missing &&= !onPath(bin()));
   let retry = 2000;
   let lastError = null;
   let version = null; // its daemon's, from initialize
@@ -159,9 +163,9 @@ export function createCodex(): Runtime {
 
   function startDaemon() {
     return new Promise<void>((resolve) =>
-      execFile(process.env.AGENTBOOK_CODEX_BIN || "codex", ["app-server", "daemon", "start"], { timeout: 30000, env: agentEnvironment() }, (err: NodeJS.ErrnoException) => {
+      execFile(bin(), ["app-server", "daemon", "start"], { timeout: 30000, env: agentEnvironment() }, (err: NodeJS.ErrnoException) => {
         if (err?.code === "ENOENT") {
-          enabled = false;
+          missing = true;
           log("codex: not installed");
         } else if (err) log(`codex: couldn't start its daemon: ${err.message}`);
         resolve();
@@ -170,10 +174,10 @@ export function createCodex(): Runtime {
   }
 
   function connect(): Promise<WsConnection> {
-    if (!enabled) return Promise.reject(new Error("Codex isn't installed here."));
+    if (!enabled || isMissing()) return Promise.reject(new Error("Codex isn't installed here."));
     ready ||= (async () => {
       if (!fs.existsSync(SOCK)) await startDaemon();
-      if (!enabled) throw new Error("Codex isn't installed here.");
+      if (missing) throw new Error("Codex isn't installed here.");
       conn = await connectWs(SOCK, { onMessage: (text) => rpc.line(text), onClose });
       // Its daemon's version is in the user agent it answers with: "agentbook/0.160.0 (Mac OS …)".
       const hi = await call<{ userAgent?: string }>("initialize", { clientInfo: { name: "agentbook", title: "agentbook", version: "2.0" } });
@@ -456,7 +460,7 @@ export function createCodex(): Runtime {
   // page at a time. Those picked come in as the sync brings in its recent ones: a thread each, ended.
   const listed = new Map<string, CodexThread>();
   async function pastList(): Promise<PastSession[]> {
-    if (!enabled) return [];
+    if (!enabled || missing) return [];
     await connect();
     const out: PastSession[] = [];
     let cursor: string | null = null;
@@ -847,7 +851,7 @@ export function createCodex(): Runtime {
     return { name: m.name, key: mcpKey(m.name), tools: state === "on" ? tools : 0, state, ...(state === "failed" ? { error: short(why || "It couldn't connect.", 300) } : {}) };
   }
   async function mcps(id: string): Promise<McpServerSeen[] | null> {
-    if (!enabled) return null;
+    if (!enabled || missing) return null;
     await connect();
     const loaded = !!threads.get(id)?.subscribed;
     if (!loaded && mcpListed && Date.now() - mcpListed.at < 60e3) return mcpListed.list;
@@ -912,7 +916,6 @@ export function createCodex(): Runtime {
   // agentbook's threads run in keeps a copy of its own, which updates by itself only now and then, so
   // `codex app-server daemon update` catches it up, restarting it. agentbook reconnects as it does whenever the
   // daemon goes, and reads its version then.
-  const bin = () => process.env.AGENTBOOK_CODEX_BIN || "codex";
   const daemonVersions = () =>
     new Promise<{ cliVersion?: string; appServerVersion?: string }>((resolve) =>
       execFile(bin(), ["app-server", "daemon", "version"], { timeout: 30000, env: agentEnvironment() }, (err, stdout) => {
@@ -946,7 +949,8 @@ export function createCodex(): Runtime {
       setInterval(() => skills().catch(() => {}), 30 * 60e3).unref();
       setInterval(() => loadModels().catch(() => {}), 30 * 60e3).unref();
     },
-    health: () => ({ enabled, connected: !!conn, error: lastError }),
+    health: () => ({ enabled, installed: !missing, connected: !!conn, error: missing ? null : lastError }),
+    installed: () => sync(),
     start,
     send: (id, text) => sendTurn(id, text),
     answer: (id, e) => (e.type === "permission" ? answerPermission(e) : answerInput(e)),
@@ -966,7 +970,7 @@ export function createCodex(): Runtime {
     // outside): followup_task delivers it at the agent's next message boundary, by its task name or its id.
     workers: { list: workersOf, steps: workerStepsOf, stop: stopWorker, reach: (_thread, w) => `followup_task with target: "${w.agent || w.id}"` },
     routines,
-    limits: { read: (agent) => (agent === AGENT && enabled ? limits() : null) },
+    limits: { read: (agent) => (agent === AGENT && enabled && !missing ? limits() : null) },
     threadOf: postOf,
     update: {
       pkg: "@openai/codex",
@@ -976,8 +980,7 @@ export function createCodex(): Runtime {
     },
     // Its row on Add agents.
     row() {
-      const off = process.env.AGENTBOOK_CODEX === "0";
-      return { ok: !!conn, status: conn ? "Connected" : off ? "Off" : !enabled ? "Not found" : "Can't reach it", detail: conn ? "Through Codex's own daemon, the one the Codex apps use." : !enabled ? "Install Codex here (the codex command), then restart agentbook." : lastError || "Starting Codex's daemon…" };
+      return { ok: !!conn, status: conn ? "Connected" : !enabled ? "Off" : isMissing() ? "Not found" : "Can't reach it", detail: conn ? "Through Codex's own daemon, the one the Codex apps use." : !enabled ? "AGENTBOOK_CODEX=0 leaves it off." : missing ? "Install Codex here (the codex command), then restart agentbook." : lastError || "Starting Codex's daemon…" };
     },
   };
 }

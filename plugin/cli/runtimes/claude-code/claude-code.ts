@@ -347,6 +347,11 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     },
     limits: { read: (a) => h.routines().limits?.(a) ?? null },
     row: () => h.row(),
+    // A listing asked for before it was there says nothing of it: asked again.
+    installed: async () => {
+      await cc.syncRuntime();
+      if (!claude.listedAt()) await cc.syncRuntime();
+    },
     update: { pkg: "@anthropic-ai/claude-code", tag: claudeChannel, version: () => claude.version(), run: (output, signal) => claude.update(output, signal) },
   };
 }

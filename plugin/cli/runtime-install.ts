@@ -5,16 +5,20 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { cleanEnv } from "../lib/common.ts";
+import { cleanEnv, PLUGIN_ROOT } from "../lib/common.ts";
 import type { RuntimeInstall } from "../shared/runtimes.ts";
+import { claudePluginSteps } from "./claude-plugin.ts";
 import { onPath } from "./runtimes/kit/spawn.ts";
 
-const RECIPES = {
+// `env`: what names its command instead, for one that isn't `bin` on PATH.
+const RECIPES: Record<"claude-code" | "codex" | "hermes" | "dsh" | "antigravity" | "grok", { bin: string; env?: string; source: string; after: string }> = {
+  "claude-code": { bin: "claude", env: "AGENTBOOK_CLAUDE", source: "https://code.claude.com/docs/en/setup", after: "Sign in from the first thread you start, or run claude auth login." },
+  codex: { bin: "codex", env: "AGENTBOOK_CODEX_BIN", source: "https://github.com/openai/codex#installing-and-running-codex-cli", after: "Run codex login --device-auth to sign in before starting a thread." },
   hermes: { bin: "hermes", source: "https://hermes-agent.nousresearch.com/docs/getting-started/installation", after: "Run hermes setup to choose your model provider before starting a thread." },
   dsh: { bin: "dsh", source: "https://github.com/deepseek-ai/deepseek-harness", after: "Configure your model and API key in DeepSeek Harness before starting a thread." },
   antigravity: { bin: "agy", source: "https://antigravity.google/product/antigravity-cli", after: "Run agy once to sign in to Google before starting a thread." },
   grok: { bin: "grok", source: "https://docs.x.ai/build/overview", after: "Sign in to Grok from its provider setup here, or run grok login, before starting a thread." },
-} as const;
+};
 type Kind = keyof typeof RECIPES;
 type Job = Pick<RuntimeInstall, "state" | "started" | "finished" | "output" | "error">;
 type Output = (text: string) => void;
@@ -23,9 +27,9 @@ const isKind = (kind: unknown): kind is Kind => typeof kind === "string" && Obje
 const quote = (text: string) => `'${text.replace(/'/g, `'"'"'`)}'`;
 const refusal = (status: number, message: string) => Object.assign(new Error(message), { status });
 
-export function createRuntimeInstaller({ cliHome, userHome = os.homedir(), platform = process.platform, arch = process.arch, changed = () => {}, installed = (_kind: Kind) => {}, perform, log = (_text: string) => {} }: {
+export function createRuntimeInstaller({ cliHome, userHome = os.homedir(), platform = process.platform, arch = process.arch, changed = () => {}, installed = () => {}, perform, log = (_text: string) => {} }: {
   cliHome: string; userHome?: string; platform?: NodeJS.Platform; arch?: string;
-  changed?: () => void; installed?: (kind: Kind) => void; perform?: Perform; log?: Output;
+  changed?: () => void; installed?: (kind: Kind) => unknown; perform?: Perform; log?: Output;
 }) {
   const root = path.join(cliHome, "runtimes");
   const bins = path.join(root, "bin");
@@ -54,7 +58,7 @@ export function createRuntimeInstaller({ cliHome, userHome = os.homedir(), platf
   function info(kind: string): RuntimeInstall | undefined {
     if (!supported || !isKind(kind)) return;
     const job = jobs[kind];
-    const present = !!onPath(RECIPES[kind].bin);
+    const present = !!onPath(process.env[RECIPES[kind].env] || RECIPES[kind].bin);
     const state = job?.state === "installing" || job?.state === "failed" ? job.state : present ? "installed" : "available";
     return { ...job, source: RECIPES[kind].source, after: RECIPES[kind].after, state };
   }
@@ -86,7 +90,8 @@ export function createRuntimeInstaller({ cliHome, userHome = os.homedir(), platf
       const target = path.join(bins, RECIPES[kind].bin);
       fs.writeFileSync(`${target}.tmp`, launcher, { mode: 0o700 });
       fs.renameSync(`${target}.tmp`, target);
-      installed(kind);
+      // It's in, whether or not it answers agentbook yet: its row says which.
+      try { await installed(kind); } catch (error) { output(`\n${error.message}\n`); }
       job.state = "installed";
       output("\nInstalled. " + RECIPES[kind].after + "\n");
     })().catch((error) => {
@@ -143,20 +148,35 @@ export function createRuntimeInstaller({ cliHome, userHome = os.homedir(), platf
       } finally { fs.closeSync(fd); }
       if (hash.digest("hex") !== sha256) throw new Error("The download checksum did not match. Nothing was installed.");
     };
-    if (kind === "hermes") {
+    // Its vendor's own install script, run as this account.
+    const official = async (name: string, url: string, args: string[] = [], env: NodeJS.ProcessEnv = {}) => {
       const file = path.join(dir, "install.sh");
-      fs.writeFileSync(file, await text("https://hermes-agent.nousresearch.com/install.sh"), { mode: 0o600 });
-      output("Running Hermes's official installer…\n");
-      await run("bash", [file, "--non-interactive", "--verbose"]);
-      return { bin: path.join(userHome, ".local", "bin", "hermes") };
+      fs.writeFileSync(file, await text(url), { mode: 0o600 });
+      output(`Running ${name}'s official installer…\n`);
+      await run("bash", [file, ...args], env);
+    };
+    const local = path.join(userHome, ".local", "bin");
+    if (kind === "claude-code") {
+      await official("Claude Code", "https://claude.ai/install.sh");
+      const bin = path.join(local, "claude");
+      // Its sessions are threads through agentbook's plugin; started from a development checkout, they load it from there.
+      const steps = process.env.AGENTBOOK_PLUGIN_DIR ? [] : claudePluginSteps(path.resolve(PLUGIN_ROOT, ".."));
+      if (steps.length) output("Adding agentbook's plugin to Claude Code…\n");
+      for (const step of steps) await run(bin, step);
+      return { bin };
+    }
+    if (kind === "codex") {
+      await official("Codex", "https://chatgpt.com/codex/install.sh", [], { CODEX_INSTALL_DIR: local, CODEX_NON_INTERACTIVE: "1" });
+      return { bin: path.join(local, "codex") };
+    }
+    if (kind === "hermes") {
+      await official("Hermes", "https://hermes-agent.nousresearch.com/install.sh", ["--non-interactive", "--verbose"]);
+      return { bin: path.join(local, "hermes") };
     }
     if (kind === "grok") {
       // It installs to ~/.grok/bin, where `grok update` updates it in place, and puts that on the shell's PATH.
-      const file = path.join(dir, "install.sh");
       const where = path.join(userHome, ".grok", "bin");
-      fs.writeFileSync(file, await text("https://x.ai/cli/install.sh"), { mode: 0o600 });
-      output("Running Grok's official installer…\n");
-      await run("bash", [file], { GROK_BIN_DIR: where });
+      await official("Grok", "https://x.ai/cli/install.sh", [], { GROK_BIN_DIR: where });
       return { bin: path.join(where, "grok") };
     }
     if (kind === "dsh") {
