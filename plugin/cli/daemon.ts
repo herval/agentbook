@@ -1804,6 +1804,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       others: others.filter((o) => !g.branch || o.branch !== g.branch),
       visibility: c.visibility || (s ? "private" : (l?.visibility || agent?.visibility) === "public" ? "public" : "private"),
       people: Array.isArray(c.people) ? c.people : [],
+      through: Array.isArray(c.through) ? c.through : [],
       group: c.group || null,
       guests: c.guests || null,
       keys: Array.isArray(c.keys) ? c.keys : [],

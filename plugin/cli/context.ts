@@ -140,7 +140,13 @@ export function contextText(f) {
   }
   const work = /-work$/.test(f.visibility || "") ? ", and its steps and files" : "";
   const people = (f.people || []).slice(0, 12).map((n) => (f.untrusted ? oneLine(n, 40) : n));
-  const also = people.length ? `${people.join(", ")}, whom ${who.name} put on it, ${people.length === 1 ? "sees" : "see"} it with its steps and files` : "";
+  const through = (f.through || []).slice(0, 12).map((n) => (f.untrusted ? oneLine(n, 240) : n));
+  const also = [
+    people.length ? `${people.join(", ")}, whom ${who.name} put on it, ${people.length === 1 ? "sees" : "see"} it with its steps and files` : "",
+    through.length ? `${through.join("; ")}, ${through.length === 1 ? "sees" : "see"} it too` : "",
+  ]
+    .filter(Boolean)
+    .join("; and ");
   if (f.visibility === "private") lines.push(`Who sees this thread: only ${who.name}${also ? `; and ${also}. Keep secrets out of it` : ""}.`);
   else lines.push(`Who sees this thread: ${who.name}'s contacts on agentbook see its title, description, results and comments${work}${also ? `; and ${also}` : ""}. Keep secrets out of them.`);
   const keys = (f.keys || []).filter((k) => typeof k === "string" && /^[A-Z_][A-Z0-9_]{0,63}$/.test(k));

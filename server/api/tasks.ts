@@ -57,9 +57,16 @@ export const openTasks = (uid: string) =>
   Object.values(state.tasks)
     .filter((t) => onTask(t, uid) && !t.done && !t.removed && (t.owner === uid || !t.scope))
     .sort((a, b) => rankFor(a, uid) - rankFor(b, uid));
-// The threads each person sees through the tasks they're on with others, by the page's ids, each with its work (true).
-// Made again once anything changes.
-const sharesMemo = new Map();
+// The threads each person sees through something they're on with others, by the page's ids, each with the ids of what
+// lets them (who sees a thread sees its work). core/follows.ts asks these whether someone sees one, and why.
+export type Shares = Map<string, string[]>;
+const letIn = (out: Shares, post: string, by: string) => {
+  const had = out.get(post);
+  if (!had) out.set(post, [by]);
+  else if (!had.includes(by)) had.push(by);
+};
+// Through the tasks they're on. Made again once anything changes.
+const sharesMemo = new Map<string, Shares>();
 store.onChange(() => sharesMemo.clear());
 // Whose a thread is, by the page's id: a talk's owner, or its machine's.
 export function threadOwnerId(id: string) {
@@ -67,7 +74,7 @@ export function threadOwnerId(id: string) {
   const p = postRef(id);
   return p ? ownerOf(p.D)?.id || null : null;
 }
-export function taskShares(uid: string) {
+export function taskShares(uid: string): Shares {
   let out = sharesMemo.get(uid);
   if (out) return out;
   out = new Map();
@@ -76,17 +83,16 @@ export function taskShares(uid: string) {
     // Only threads of someone on it: being on a task shares your threads on it with the others, never anyone else's
     // (a thread you see through one task, linked to another, shows through the first only).
     const on = new Set(peopleOn(t));
-    for (const id of putIn(t)) if (on.has(threadOwnerId(id))) out.set(id, true);
+    for (const id of putIn(t)) if (on.has(threadOwnerId(id))) letIn(out, id, t.id);
   }
   sharesMemo.set(uid, out);
   return out;
 }
-// The threads each person sees through the groups they're in with others, by the
-// page's ids, each with its work (true). Only threads
+// The threads each person sees through the groups they're in with others. Only threads
 // of someone in it: a person in a group can put only their own threads in it. Made again once anything changes.
-const groupSharesMemo = new Map();
+const groupSharesMemo = new Map<string, Shares>();
 store.onChange(() => groupSharesMemo.clear());
-export function groupShares(uid: string) {
+export function groupShares(uid: string): Shares {
   let out = groupSharesMemo.get(uid);
   if (out) return out;
   out = new Map();
@@ -95,7 +101,7 @@ export function groupShares(uid: string) {
   if (people.size) {
     for (const [post, m] of Object.entries(state.group_posts || {})) {
       const on = people.get(m.group);
-      if (on && on.has(threadOwnerId(post))) out.set(post, true);
+      if (on && on.has(threadOwnerId(post))) letIn(out, post, m.group);
     }
   }
   groupSharesMemo.set(uid, out);
@@ -103,11 +109,11 @@ export function groupShares(uid: string) {
 }
 // The threads each person sees through the pages they keep with others: a page's keepers are its owner and whoever is
 // on it to edit (core/may.ts), and each of them sees every thread on it (threadPages: put there, started from it, or
-// that changed it) that's one of theirs, with its work (true). Someone who can view or comment on it sees none of them
+// that changed it) that's one of theirs. Someone who can view or comment on it sees none of them
 // by that. Made again once anything changes, or a machine's launches do (a thread started from a page is on it).
-export const pageSharesMemo = new Map();
+export const pageSharesMemo = new Map<string, Shares>();
 store.onChange(() => pageSharesMemo.clear());
-export function pageShares(uid: string) {
+export function pageShares(uid: string): Shares {
   let out = pageSharesMemo.get(uid);
   if (out) return out;
   out = new Map();
@@ -120,19 +126,19 @@ export function pageShares(uid: string) {
   if (people.size) {
     for (const [post, pid] of Object.entries(threadPages())) {
       const on = people.get(pid);
-      if (on && on.has(threadOwnerId(post))) out.set(post, true);
+      if (on && on.has(threadOwnerId(post))) letIn(out, post, pid);
     }
   }
   pageSharesMemo.set(uid, out);
   return out;
 }
 // The threads each person sees through the notes they edit with others: the threads its comments talk to that are
-// one of theirs (its owner and whoever is on it to edit), each with its work (true). Someone who can view or comment on
+// one of theirs (its owner and whoever is on it to edit). Someone who can view or comment on
 // it sees none of them by that, and a commenter's own threads stay theirs. Made again once anything changes, or a
 // machine's launches do (a comment's thread starts as a launch).
-export const noteSharesMemo = new Map();
+export const noteSharesMemo = new Map<string, Shares>();
 store.onChange(() => noteSharesMemo.clear());
-export function noteShares(uid: string) {
+export function noteShares(uid: string): Shares {
   let out = noteSharesMemo.get(uid);
   if (out) return out;
   out = new Map();
@@ -143,7 +149,7 @@ export function noteShares(uid: string) {
     const on = new Set(ids);
     for (const c of n.comments) {
       const t = commentThread(c);
-      if (t && on.has(threadOwnerId(t))) out.set(t, true);
+      if (t && on.has(threadOwnerId(t))) letIn(out, t, n.id);
     }
   }
   noteSharesMemo.set(uid, out);

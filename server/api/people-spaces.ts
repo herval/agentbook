@@ -35,6 +35,7 @@ import type { Viewer } from "../core/http.ts";
 import type { Asker } from "../core/types.ts";
 import { bellSources } from "../core/bell.ts";
 import { elsewhere } from "../core/elsewhere.ts";
+import { setElsewhere } from "../core/follows.ts";
 import { fullAccessGuards } from "../core/guards.ts";
 import { agentRef, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { keyOf, rec, recordSources, setWhoOf, threadRecord, type Rec, type Someone } from "../publish.ts";
@@ -436,7 +437,29 @@ function feedPuts() {
     if (door.send(st.home, "put", { space: st.space, items: [{ ...r, space: st.space }] })) people().setSpaceThreadV(st.home, st.space, st.thread, r.v);
   }
 }
-function yourThread(m: User, id: string): Rec | null {
+// Those threads, each with what it's in and who sees it there: whose it is, and whoever their copy of it names.
+setElsewhere((uid) => {
+  const m = me();
+  if (!m || uid !== m.id) return [];
+  return people().spaceThreads().flatMap((st) => {
+    const sp = parseSpace(st.space);
+    const there = people().spaceIn(st.home, st.space);
+    const whose = accounts.byId(st.home)?.username;
+    if (!sp || !whose || there?.state !== "in") return [];
+    const copy = people().record(st.home, sp.id);
+    const body = copy?.type === sp.kind ? (JSON.parse(copy.body) as Row) : {};
+    const users = new Set([whose]);
+    let more = 0;
+    for (const x of (sp.kind === "group" ? body.members : body.people) || []) {
+      if (!x?.acct || x.acct === ACCOUNT?.account) continue;
+      const u = accounts.byId(people().byAcct(x.acct)?.user_id || "");
+      if (u) users.add(u.username);
+      else more++;
+    }
+    return [{ thread: st.thread, share: { kind: sp.kind, id: sp.id, name: there.name || WORDS[sp.kind], whose }, users: [...users], more }];
+  });
+});
+export function yourThread(m: User, id: string): Rec | null {
   const p = postRef(id);
   if (!p || ownerOf(p.D)?.id !== m.id) return null;
   const t = threadSeen({ user: m } as Viewer, id);

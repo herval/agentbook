@@ -408,8 +408,23 @@ try {
   check(!bobsView.includes("TALK-public") && !bobsView.includes("AGENT-SAID"), "nor in bob's page's own view, which his agents' ab_search and ab_thread_read draw from");
   check((await get(bob, `/api/q/thread/${encodeURIComponent(T.public)}?n=5`)).status === 404, "nor as a thread of his page's");
 
+  // What her page says someone sees of hers (server/api/sees.ts) is what their page has of hers: the same threads, each
+  // with why.
+  const sees = (user: string) => get(alice, `/api/people/${user}/sees`);
+  const seen = (x: Json): string[] => [...new Set<string>([...x.threads, ...x.on.flatMap((o: Json) => o.threads), ...x.public.filter((o: Json) => o.kind === "thread")].map((o: Json) => o.id))].sort();
+  const came = async (w: Who): Promise<string[]> => ((await get(w, "/api/people/alice/things")).threads || []).map((x: Json) => x.id).sort();
+  const agree = async (w: Who, user: string) => {
+    const same = await until(async () => JSON.stringify(seen(await sees(user))) === JSON.stringify(await came(w)), 30e3);
+    return { same, why: `${JSON.stringify(seen(await sees(user)))} | ${JSON.stringify(await came(w))}` };
+  };
+  const said1 = await sees("bob");
+  const agree1 = await agree(bob, "bob");
+  check(agree1.same && said1.public.some((x: Json) => x.id === T.public) && said1.public.some((x: Json) => x.kind === "page" && x.id === P.public) && said1.public.some((x: Json) => x.kind === "agent") && !said1.on.length && !said1.threads.length, `alice's page lists what bob sees: the threads his has, all public (${agree1.why})`);
+
   // A private one she puts him on comes; taken off it, it goes.
   check((await post(alice, `/api/threads/${T.private}/people`, { user: "bob" })).status === 200 && (await has([T.private], [P.private, K.private])), "alice puts bob on her private thread: it comes to his page, nothing else private does");
+  const agree2 = await agree(bob, "bob");
+  check(agree2.same && (await sees("bob")).threads.map((x: Json) => x.id).join() === T.private, `and is on her list of what he sees, as one he's on (${agree2.why})`);
   await post(alice, `/api/threads/${T.private}/people`, { user: "bob", remove: true });
   check(await has([T.public], [T.private]), "she takes him off it: it's taken back from his page");
   await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/visibility`, { visibility: "private" });
@@ -570,6 +585,10 @@ try {
   const theirGroup = (w: Who) => until(async () => (await get(w, "/api/people/alice/things")).groups?.find((g: Json) => g.id === gid));
   const bg = await theirGroup(bob);
   check(bg?.body?.name === "Ledger import" && bg.body.members.some((m: Json) => m.handle === "carol" && !m.username) && bg.body.members.some((m: Json) => m.you) && bg.body.threads.some((t: Json) => t.id === thread?.id && t.by === "alice" && t.username === "alice"), `bob's page has the group, who's in it (carol by her handle: he doesn't know her; and him) and alice's thread in it (${JSON.stringify(bg?.body)?.slice(0, 400)})`);
+  const inGroup = (await sees("bob")).on.find((x: Json) => x.kind === "group" && x.id === gid);
+  check(inGroup?.threads.some((x: Json) => x.id === thread?.id && x.files >= 1), `alice's list of what bob sees has her private thread under the group, and the files he reads the diffs of (${JSON.stringify(inGroup)})`);
+  const herThread = await get(alice, `/api/sessions/${encodeURIComponent(thread?.id)}`);
+  check(JSON.stringify(herThread.through || []).includes(`"user":"bob"`) && JSON.stringify(herThread.through || []).includes("Ledger import"), `and the thread says who sees it through the group (${JSON.stringify(herThread.through)})`);
   const groupCard = await until(async () => {
     const f = await get(bob, "/api/q/feed?people=1&sort=activity&n=100&filter=groups");
     const k = theirKey(f.list || [], gid);
@@ -590,6 +609,13 @@ try {
   check(await until(async () => (await theirGroup(carol))?.body?.threads?.some((t: Json) => t.id === bobThread?.id && t.by === "bob" && t.title === "check the ledger totals")), "carol's copy of the group lists it, as bob's, by its title");
   const homeSees = (await get(alice, `/api/spaces/group/${gid}/elsewhere`)).threads || [];
   check(homeSees.some((t: Json) => t.id === bobThread?.id && t.handle === "bob" && t.username === "bob") && (await get(alice, `/api/people/bob/things/${key}`)).thing?.author === "bob", `alice, its home, sees it in her group too, as bob's copy (${JSON.stringify(homeSees)})`);
+  // What bob's page says alice and carol see of his: that thread, through her group.
+  const ofBobs = async (user: string) => (await get(bob, `/api/people/${user}/sees`)) as Json;
+  const [bySeesA, bySeesC] = [await ofBobs("alice"), await ofBobs("carol")];
+  const inHers = (s: Json) => s.on?.find((x: Json) => x.whose === "alice" && x.kind === "group" && x.id === gid);
+  check(inHers(bySeesA)?.threads.map((x: Json) => x.id).join() === bobThread?.id && inHers(bySeesA).name === "Ledger import" && bySeesA.counts.threads === seen(bySeesA).length, `bob's page lists his thread in alice's group among what alice sees (${JSON.stringify(inHers(bySeesA))})`);
+  const bobsThrough: Json[] = (await get(bob, `/api/sessions/${encodeURIComponent(bobThread?.id)}`)).through || [];
+  check(bySeesC.status === 404 ? bobsThrough.find((x) => x.user === "alice")?.more === 1 : !!inHers(bySeesC), `carol, in it too, counts as well, known to bob's page or not (${bySeesC.status} ${JSON.stringify(bobsThrough)})`);
   // A copy alice's door changed: carol's page refuses it.
   const item = recordsCame(carol, alice).filter((r) => r.id === bobThread?.id && r.space === `group:${gid}`).at(-1);
   doorDb(alice).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), carol.acct, "records", JSON.stringify({ items: [{ ...item, body: { ...item.body, title: "FORGED by alice's door" } }] }), null);

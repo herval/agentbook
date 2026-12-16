@@ -7,15 +7,17 @@ import type { ReactNode } from "react";
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
 import { agoText, plural } from "../../lib/format.ts";
+import { useLoad } from "../../lib/hooks.ts";
 import { personHref } from "../../lib/route.ts";
 import { loadPeople } from "../../lib/session.ts";
 import { getApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { ContactState, ContactsList, DoorStatus, Person, RemoteInfo } from "../../lib/types.ts";
+import type { ContactState, ContactsList, DoorStatus, Person, RemoteInfo, SeesCounts } from "../../lib/types.ts";
 import { PersonAvatar } from "../Avatar.tsx";
 import { day } from "../agents/words.ts";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
+import { SeesLink } from "./Sees.tsx";
 
 // The box's own state, kept while you move about the page: the Add box, what's typed in it, and a remove waiting for
 // its second click (the username).
@@ -118,7 +120,7 @@ function rowsOf(d: ContactsList): Row[] {
   const contacts: Row[] = d.contacts.map((c) => ({ ...c, kind: "contact", at: c.since }));
   return [...asks, ...contacts].sort((a, b) => rank[a.kind] - rank[b.kind] || (a.kind === "contact" ? a.display_name.localeCompare(b.display_name) : String(b.at).localeCompare(String(a.at))));
 }
-function ContactRow({ r, reload }: { r: Row; reload: () => unknown }) {
+function ContactRow({ r, sees, reload }: { r: Row; sees?: SeesCounts; reload: () => unknown }) {
   const removing = useCt((s) => s.removing === r.user);
   let body: ReactNode;
   if (r.kind === "asks")
@@ -160,6 +162,7 @@ function ContactRow({ r, reload }: { r: Row; reload: () => unknown }) {
           {r.at && <time title={r.kind === "contact" ? `Contacts since ${day(r.at)}` : undefined}>{r.kind === "contact" ? `since ${day(r.at)}` : agoText(r.at)}</time>}
         </a>
         {r.remote ? <Elsewhere remote={r.remote as RemoteInfo} /> : null}
+        {r.kind === "contact" && !removing ? <SeesLink user={r.user} counts={sees} /> : null}
         {body}
       </div>
     </li>
@@ -283,6 +286,7 @@ function InviteLink({ door }: { door: DoorStatus }) {
 
 export function ContactsBox({ contacts: d, door, reload }: { contacts: ContactsList | null; door?: DoorStatus | null; reload: () => unknown }) {
   useApp((s) => s.people); // names, as everyone's are known
+  const sees = useLoad<{ people: Record<string, SeesCounts> }>("/api/contacts/sees", d?.contacts.map((c) => c.user).join());
   if (!d)
     return (
       <section className="card box fl-box">
@@ -319,7 +323,7 @@ export function ContactsBox({ contacts: d, door, reload }: { contacts: ContactsL
       {rows.length ? (
         <ul className="fl-list">
           {rows.map((r) => (
-            <ContactRow key={`${r.kind}:${r.user}`} r={r} reload={reload} />
+            <ContactRow key={`${r.kind}:${r.user}`} r={r} sees={sees.data?.people[r.user]} reload={reload} />
           ))}
         </ul>
       ) : (

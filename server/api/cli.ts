@@ -27,7 +27,7 @@ import { isSpokePage, linkedHere } from "../core/commands.ts";
 import { recordMachine, spokeAsking } from "../core/machines.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { agentRef, allPosts, markAll, ownerName, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
-import { threadPeople } from "../core/follows.ts";
+import { threadPeople, throughOf } from "../core/follows.ts";
 import { apis, connectors, dashboards, live, vault } from "../core/services.ts";
 import { viewForReq } from "./views.ts";
 import { address } from "./people.ts";
@@ -600,9 +600,11 @@ function contextFacts(D: Device, me: Asker, b: AskBody) {
   const group = [groupFacts(me.post, l?.group || null, { kind, dir: b.groups_dir ? str(b.groups_dir, 1000) : null, o }), shipping, sharedFacts(me.post, o)].filter(Boolean).join("\n\n") || null;
   // The people its person put on it, who see it and its work while it's private too.
   const people = me.post ? threadPeople(me.post).map((id) => accounts.byId(id)?.username).filter(Boolean).map((n) => `@${n}`) : [];
+  // And whoever else sees it through what it's in: "@bob, through the page \"Launch plan\"".
+  const through = me.post && o ? (throughOf(o.id, [me.post]).get(me.post) || []).map((x) => `@${x.user}, through ${x.by.map((w) => `${w.whose ? `@${w.whose}'s` : "the"} ${w.kind === "note" ? "doc" : w.kind} "${aLine(w.name, 80)}"`).join(" and ")}${x.more ? `, with ${x.more} more ${x.more === 1 ? "person" : "people"} in it` : ""}`) : [];
   // The names in its person's Vault it may use, when there are any (`agentbook-cli vault run`).
   const keys = o && !vaultRefusal(D) ? vault.names(o.id).map((k) => k.name) : [];
-  return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility, people, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys };
+  return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility, people, through, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys };
 }
 // A thread's folder as its workspace is named: the repo's, for a worktree inside it.
 const folderName = (root: string | null | undefined): string | null => {

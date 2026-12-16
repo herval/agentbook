@@ -11,7 +11,7 @@ import { agentHref, pageHref, personHref, setupHref, threadHref, useRoute, works
 import { found, haystack } from "../../lib/search.ts";
 import { allRows, getApp, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { ContactsList, Passkeys, Person, PersonView, TheirThings as TheirThingsView, Thread } from "../../lib/types.ts";
+import type { ContactsList, Passkeys, Person, PersonView, Sees, TheirThings as TheirThingsView, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, ThingFace } from "../../components/Avatar.tsx";
 import { StatusChip } from "../../components/Chips.tsx";
 import { Icon } from "../../components/Icon.tsx";
@@ -31,6 +31,7 @@ import { MachineDetails } from "../../components/people/MachinesTab.tsx";
 import { SettingsCards, SettingsNav } from "../../components/people/Settings.tsx";
 import { ConnectorsPanel } from "../tasks/Connectors.tsx";
 import { VaultPanel } from "../../components/people/Vault.tsx";
+import { SeesTab, seesCount } from "../../components/people/Sees.tsx";
 import { TheirTab, TheirThing } from "../../components/people/TheirThings.tsx";
 import { Hl, searchTerms } from "../../components/post/util.tsx";
 
@@ -41,6 +42,8 @@ const PERSON_TABS: [string, string][] = [
   ["agents", "Agents"],
   ["pages", "Pages"],
 ];
+// On a contact's: what they see of yours (Sees.tsx).
+const SEES_TAB: [string, string] = ["sees", "Shared by you"];
 // Only on your own profile: workspaces, agents, routines, machines, and contacts. Your pages are on Pages, not here.
 const MY_TABS: [string, string][] = [
   ["about", "About"],
@@ -107,15 +110,20 @@ export function PersonPage() {
   const [editing, setEditing] = useState(false);
   const [filter, setFilter] = useState("all");
   const [showAll, setShowAll] = useState(false);
+  const shownTab = useRef("");
   // Your Contacts box takes a new ask, or a yes to yours, as the bell hears it, on the page already open.
   const heard = (s.data?.added || []).filter((x) => x.kind === "contact-ask" || x.kind === "contact").map((x) => `${x.kind}:${x.id}:${x.by}:${x.at}`).join("|");
   const person = useLoad<PersonView>(`/api/people/${enc(id)}`, heard);
   // Someone elsewhere: what their door sent you (TheirThings.tsx), in place of what this page has of theirs.
   const remote = !me && !!person.data?.remote;
   const things = useLoad<TheirThingsView>(remote ? `/api/people/${enc(id)}/things` : null, heard);
+  // What they see of yours; asked again as one of your threads starts or stops showing to them.
+  const contact = !me && !!person.data?.contact?.contact;
+  const showing = contact ? allRows(s).filter((x) => x.mine !== false && (x.public || x.people?.some((y) => y.user === id) || x.through?.some((y) => y.user === id))).length : 0;
+  const sees = useLoad<Sees>(contact ? `/api/people/${enc(id)}/sees` : null, showing);
   const keys = useLoad<Passkeys>(me ? "/api/passkeys" : null, heard);
   const contacts = useLoad<ContactsList>(me ? "/api/contacts" : null, heard);
-  const reload = () => Promise.all([person.reload(), keys.reload(), contacts.reload(), things.reload()]);
+  const reload = () => Promise.all([person.reload(), keys.reload(), contacts.reload(), things.reload(), sees.reload()]);
   const p = person.data ? { ...person.data, id } : person.missing ? { id, missing: true } : null;
 
   const u: Person | undefined = me ? s.me : p?.user || s.people?.find((x) => x.username === id);
@@ -133,7 +141,7 @@ export function PersonPage() {
       </div>
     );
 
-  const tab = me ? (route.tab === "pages" ? "threads" : route.tab) : ["settings", "contacts", "workspaces", "routines", "machines"].includes(route.tab) ? "threads" : route.tab;
+  const tab = me ? (["pages", "sees"].includes(route.tab) ? "threads" : route.tab) : route.tab === "sees" && person.data && !contact ? "threads" : ["settings", "contacts", "workspaces", "routines", "machines"].includes(route.tab) ? "threads" : route.tab;
   const agents = sortAgents(agentsOf(id, s)) as AgentRow[];
   // A person's threads: yours, or the ones someone else made public.
   const threads = allRows(s).filter((x) => (me ? x.mine !== false : x.mine === false && postOwner(x) === id) && !shelf(x));
@@ -200,7 +208,9 @@ export function PersonPage() {
   // A routine waiting for your OK says so on its tab, as it did on the sidebar's Routines, and so does an ask to be
   // your contact.
   const n = (k: string) =>
-    k === "about" ? null : k === "routines" && waiting ? (
+    k === "about" || (k === "sees" && !sees.data) ? null : k === "sees" ? (
+      <span className="n">{seesCount(sees.data!.counts)}</span>
+    ) : k === "routines" && waiting ? (
       <span className="n badge" title={`${plural(waiting, "routine")} waiting for your OK`}>
         {waiting}
       </span>
@@ -211,6 +221,14 @@ export function PersonPage() {
     ) : (
       <span className="n">{counts[k]}</span>
     );
+  // The tab you're on, in view where they're wider than the screen (a phone), without moving the page.
+  const tabs = (nav: HTMLElement | null) => {
+    const a = nav?.querySelector<HTMLElement>("a.is-on");
+    if (a && nav && shownTab.current !== `${id}/${tab}`) {
+      shownTab.current = `${id}/${tab}`;
+      nav.scrollLeft = a.offsetLeft + a.offsetWidth / 2 - nav.clientWidth / 2;
+    }
+  };
   const top = (
     <section className="profile-top person-top">
       <div className="profile-in">
@@ -219,8 +237,8 @@ export function PersonPage() {
           <div className="prof-name">{name}</div>
           {acts}
         </div>
-        <nav className="tabs" aria-label="Profile">
-          {(me ? MY_TABS : PERSON_TABS).map(([k, label]) => (
+        <nav className="tabs" aria-label="Profile" ref={tabs}>
+          {(me ? MY_TABS : contact ? [...PERSON_TABS, SEES_TAB] : PERSON_TABS).map(([k, label]) => (
             <a key={k} className={tab === k ? "is-on" : ""} href={href(k)}>
               {label}
               {n(k)}
@@ -236,6 +254,19 @@ export function PersonPage() {
       </div>
     </section>
   );
+
+  if (tab === "sees")
+    return (
+      <>
+        {top}
+        <div className="prof-body person-top" data-tab="sees">
+          <div className="prof-col" />
+          <div className="prof-col">
+            <SeesTab who={u} sees={sees.data} offline={!!p?.remote?.reach && !p.remote.reach.ok} reload={sees.reload} />
+          </div>
+        </div>
+      </>
+    );
 
   // Someone elsewhere: theirs as their door sent it, read only.
   if (remote)

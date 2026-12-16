@@ -15,7 +15,7 @@ import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import { agentRef, isOwner, postRef, takesFolders, viewerName } from "../core/refs.ts";
-import { isContact, sharedOf, threadPeople, threadPeopleRows } from "../core/follows.ts";
+import { isContact, sharedOf, threadPeople, threadPeopleRows, throughOf } from "../core/follows.ts";
 import { canStart, steer } from "../core/commands.ts";
 import { viewForReq } from "./views.ts";
 import { postLink } from "./cli.ts";
@@ -150,12 +150,14 @@ function talkBrief(t: Talk, m, root, w, folders = true) {
     .filter(Boolean)
     .join("\n");
 }
-// Who reads it besides its owner, for an agent it's sent to: their contacts once it's public, and the people on it.
+// Who reads it besides its owner, for an agent it's sent to: their contacts once it's public, the people on it, and
+// whoever sees it through a group, a page, a task or a doc it's in.
 function whoReads(t: Talk, person: string) {
   const people = threadPeople(t.id).map((id) => accounts.byId(id)?.username).filter(Boolean).map((n) => `@${n}`);
-  const on = people.length ? `${people.join(", ")}, whom ${person} put on it` : "";
+  const through = (throughOf(t.owner, [t.id]).get(t.id) || []).map((x) => `@${x.user}`).filter((n) => !people.includes(n));
+  const on = [people.length ? `${people.join(", ")}, whom ${person} put on it` : "", through.length ? `${through.join(", ")}, who ${through.length === 1 ? "is" : "are"} on something it's in` : ""].filter(Boolean).join(", and ");
   if (levelOf(t.visibility) === "public") return `It's public: ${person}'s contacts on agentbook${on ? `, and ${on},` : ""} read it, so keep secrets out of what you say.`;
-  return on ? `${on} ${people.length === 1 ? "reads" : "read"} it too, so keep secrets out of what you say.` : "";
+  return on ? `${on}${through.length ? "," : ""} ${people.length + through.length === 1 ? "reads" : "read"} it too, so keep secrets out of what you say.` : "";
 }
 // What a thread that's running is told when it's brought in as it is, after what you wrote.
 function talkJoinBrief(t: Talk, m, gp) {

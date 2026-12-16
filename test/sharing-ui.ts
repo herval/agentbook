@@ -170,6 +170,9 @@ try {
   fs.mkdirSync(cwd, { recursive: true });
   await req("POST", "/api/hello", { body: { proc: "box-1", label: "wren", agent: "Claude", session_id: "h1", cwd } });
   await req("POST", "/api/procs/box-1/post", { body: { title: "Import the ledger" } });
+  // And another, on nothing.
+  await req("POST", "/api/hello", { body: { proc: "box-2", label: "robin", agent: "Claude", session_id: "h2", cwd } });
+  await req("POST", "/api/procs/box-2/post", { body: { title: "Tidy the docs" } });
   const group = (await mine("/api/groups", { name: "Ledger import", emoji: "📒", brief: "" })).id;
   const page = (await mine("/api/pages", { title: "Launch plan" })).id;
   const task = (await mine("/api/tasks", { text: "Check the import totals" })).id;
@@ -193,8 +196,8 @@ try {
     { kind: "page", what: "artifact", id: artifact, at: `#/pages/${artifact}/contributors`, title: "People", name: '"Demo"', first: /^@alice will see your thread on it, with its steps and changes: .+\.$/ },
     { kind: "task", id: task, at: `#/tasks/${task}`, open: ".tk-acts", title: "People", name: "the task", first: /^@alice will see your thread on it, with its steps and changes: .+\.$/ },
     { kind: "note", id: note, at: `#/notes/${note}`, open: ".nh-tools", title: "People", name: '"Plans"', first: /^@alice will see the doc inside it: Pricing\.$/ },
-    { kind: "thread", id: talk, at: `#/threads/${talk}`, title: "People", name: "it", first: null },
-    { kind: "thread", what: "thread of an agent's", id: "h1", at: "#/threads/h1", title: "People", name: "it", first: null },
+    { kind: "thread", id: talk, at: `#/threads/${talk}`, title: "People", name: "the thread", first: null },
+    { kind: "thread", what: "thread of an agent's", id: "h2", at: "#/threads/h2", title: "People", name: "the thread", first: null },
   ];
   for (const p of PLACES) {
     const what = p.what || p.kind;
@@ -263,6 +266,14 @@ try {
       open = [OPEN];
     }
   }
+
+  console.log("\n-- a thread on things with people on them");
+  await tab.go("#/threads/h1");
+  check(await until(async () => (await tab.js(ON)) === "@alice,@maya"), `its People has who sees it through them (${await tab.js(ON)})`);
+  const through = String(await tab.js(TEXT));
+  check(/@alice Through Check the import totals, Ledger import and Launch plan/.test(through) && /@maya Through Check the import totals and Launch plan/.test(through), `each with what lets them (${through})`);
+  check(!(await tab.js(`!!${x("alice")}`)) && (await tab.js(`[...${BOX}.querySelectorAll('.ctb a[href]')].some((a) => a.getAttribute('href').includes('/groups/${group}/members'))`)), "they come off it there, by a link, not here");
+  await tab.shot("sharing-thread-through");
 
   console.log("\n-- what each may do");
   await contact("theo", "Theo Park");

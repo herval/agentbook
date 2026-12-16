@@ -18,7 +18,7 @@ import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { MsgBox } from "../../components/MsgBox.tsx";
 import { useSided } from "../../components/Shell.tsx";
-import { ShareAsk, VisCorner, levelOf } from "../../components/Visibility.tsx";
+import { ShareAsk, VisCorner, levelOf, privateWords } from "../../components/Visibility.tsx";
 import { ThreadPeople } from "../../components/people/Sharing.tsx";
 import { WsChip } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
@@ -42,8 +42,6 @@ import { replyTalk, talkOut, useTalkSending } from "./talk.ts";
 
 // Who sees a thread of yours, said of one that isn't.
 const SEES = { public: "The owner's contacts", private: "The owner and the people they put on it" };
-// While it's private: you, and the people you put on it.
-const privateWords = (s: Thread) => ({ private: s.people?.length ? "you and the people you put on it" : "only you" });
 
 export function TalkSentTo({ m, s }: { m: Message; s: Thread }) {
   const to = (m as SaidMsg).to || [];
@@ -125,7 +123,7 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
               <Icon name="link" />
             </button>
           )}
-          <VisCorner kind="talk" id={s.id} level={s.visibility} mine={s.mine !== false} words={privateWords(s)} />
+          <VisCorner kind="talk" id={s.id} level={s.visibility} mine={s.mine !== false} {...privateWords(s)} />
         </div>
         {others ? (
           <a href={personHref(s.owner)}>
@@ -465,7 +463,7 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
             <dt>Agents work</dt>
             <dd>{ws ? `in ${ws.name}` : "in a folder of its own"}</dd>
             <dt>Who sees it</dt>
-            <dd>{s.mine === false ? SEES[levelOf(s.visibility)] : <VisCorner kind="talk" id={s.id} level={s.visibility} label words={privateWords(s)} />}</dd>
+            <dd>{s.mine === false ? SEES[levelOf(s.visibility)] : <VisCorner kind="talk" id={s.id} level={s.visibility} label {...privateWords(s)} />}</dd>
           </dl>
           {s.mine !== false && <ThreadPeople s={s} />}
         </section>

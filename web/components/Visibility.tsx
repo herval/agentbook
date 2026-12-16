@@ -6,7 +6,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { getJSON, post } from "../lib/api.ts";
-import { plural } from "../lib/format.ts";
+import { listText, plural } from "../lib/format.ts";
 import { useDismiss } from "../lib/hooks.ts";
 import { onScreen, putFixed } from "../lib/screen.ts";
 import { agentOf, getApp, setApp, useApp } from "../lib/store.ts";
@@ -71,6 +71,8 @@ export interface VisCornerProps {
   label?: boolean;
   keepFocus?: boolean;
   after?: string;
+  // Private, and someone besides you sees it: people in place of the lock.
+  shared?: boolean;
   onPick?: (level: Visibility) => void;
   onSet?: (level: Visibility | null) => void;
 }
@@ -115,12 +117,13 @@ export function usePickMenu<B extends HTMLElement>({ keepFocus = false } = {}) {
   return { open, setOpen, close, btn, pop };
 }
 
-export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {}, levels = LEVELS, branch = "", has = "", foot = "", tip = "", cls = "", label = false, keepFocus = false, after = "", onPick, onSet }: VisCornerProps) {
+export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {}, levels = LEVELS, branch = "", has = "", foot = "", tip = "", cls = "", label = false, keepFocus = false, after = "", shared = false, onPick, onSet }: VisCornerProps) {
   const { open, setOpen, close, btn, pop } = usePickMenu<HTMLSpanElement>({ keepFocus });
   // What you just picked shows at once, until what it's given says it changed (the stream brings the rest).
   const [picked, setPicked] = useState<{ from: unknown; to: Visibility } | null>(null);
   const lv = picked && picked.from === level ? picked.to : levelOf(level);
-  const [ic, name] = LEVEL_SHOWN[lv];
+  const [levelIcon, name] = LEVEL_SHOWN[lv];
+  const ic = shared && lv === "private" ? "group" : levelIcon;
   const all = { ...LEVEL_WORDS, ...words };
   const says = tip || `${name}: ${mine ? all[lv] : THEIR_LEVEL_WORDS[lv]}`;
 
@@ -317,13 +320,24 @@ async function setVisOf(d: VisWrite, visibility: Visibility): Promise<Visibility
   return set;
 }
 
+// Who sees a thread of yours while it's private, by name: the people you put on it, and whoever sees it through a group, a
+// page, a task or a doc it's in.
+const alsoSee = (s: Pick<Thread, "people" | "through">): string[] => [...new Set([...(s.people || []), ...(s.through || [])].map((x) => x.user))];
+export function privateWords(s: Pick<Thread, "people" | "through">): { shared: boolean; words: { private: string } } {
+  const names = alsoSee(s).map((u) => `@${u}`);
+  const more = (s.through || []).reduce((n, x) => n + (x.more || 0), 0);
+  const named = names.length + more > 4 ? names.slice(0, 3) : names;
+  const others = names.length - named.length + more;
+  const shown = others ? [...named, others === 1 ? "1 other" : `${others} others`] : named;
+  return { shared: names.length > 0, words: { private: names.length ? listText(["you", ...shown]) : "only you" } };
+}
 // Each kind's corner. A thread of an agent's: yours, its level (its own, else its agent's), and the people you put on
 // it see it while it's private; someone else's, how you see it.
 export function ThreadCorner({ s, cls = "" }: { s: Thread; cls?: string }) {
   // Only its agent's level: its record changes on each of its threads' turns, which drew every card's corner again.
   const has = useApp((st) => (agentOf(s.agent, st.data).visibility === "public" ? "public" : "private"));
   if (s.mine === false) return <VisCorner kind="thread" id={s.id} level={s.public ? "public" : "private"} mine={false} cls={cls} tip={s.public ? "Public: you see it as their contact" : "Private: they put you on it"} />;
-  return <VisCorner kind="thread" id={s.id} level={postLevel(s, { visibility: has })} cls={cls} has={has} words={{ private: s.people?.length ? "you and the people you put on it" : "only you" }} />;
+  return <VisCorner kind="thread" id={s.id} level={postLevel(s, { visibility: has })} cls={cls} has={has} {...privateWords(s)} />;
 }
 // A page: the people on it see it too.
 export const PageCorner = ({ page, cls = "" }: { page: { id: string; visibility?: Visibility | null; mine?: boolean }; cls?: string }) => <VisCorner kind="page" id={page.id} level={page.visibility} mine={!!page.mine} cls={cls} words={{ private: "you and the people on it", public: "you, the people on it and your contacts" }} />;
@@ -396,8 +410,8 @@ export async function putPerson(id: string, user: string, remove = false): Promi
   const r = await post<{ people: NonNullable<Thread["people"]> }>(`/api/threads/${encodeURIComponent(id)}/people`, { user, ...(remove ? { remove: true } : {}) });
   if (!r.ok) return null;
   patchPeople(id, r.data.people);
-  if (remove) toast(`@${user} is off it.`, { label: "Undo", run: () => void putPerson(id, user) });
-  else toast(`@${user} is on it now.`, { label: "Undo", run: () => void putPerson(id, user, true) });
+  if (remove) toast(`@${user} is off the thread.`, { label: "Undo", run: () => void putPerson(id, user) });
+  else toast(`@${user} is on the thread now.`, { label: "Undo", run: () => void putPerson(id, user, true) });
   return r.data.people;
 }
 

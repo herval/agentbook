@@ -328,7 +328,8 @@ export const recordSources: Source[] = [];
 // Everything `viewer` (someone elsewhere, their row here) may see of `me`'s, as records: your card; your agents and
 // threads they may see (an agent they follow, a public one); your own threads (talks), pages and tasks by their
 // visibility and their level. `named`: whom each @handle names (people your page knows: nobody else can be named).
-export function recordsFor(viewer: User, me: User, handle: string, named: Named): Rec[] {
+// `work`: false leaves out the threads' work, for what only counts them (./api/sees.ts).
+export function recordsFor(viewer: User, me: User, handle: string, named: Named, { work = true } = {}): Rec[] {
   const req = { user: viewer };
   const v = viewForReq(req);
   const out: Rec[] = [personRecord(me, handle)];
@@ -345,7 +346,7 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named)
     if (!t) continue;
     threads.add(s.id);
     out.push(threadRecord({ ...s, ...t.record, id: s.id, agent: s.agent ?? null }, t.messages as Row[], named));
-    out.push(...workRecords(s.id));
+    if (work) out.push(...workRecords(s.id));
   }
   for (const p of v.pages as Row[]) if (!p.archived && (!p.kind || p.kind === "artifact") && (p.owner == null || p.owner === me.username)) out.push(pageRecord(state.pages[p.id] || p, named, pageRole(state.pages[p.id] || (p as Page), viewer.username)));
   // Your tasks: a public one to a contact, as your threads go; one they're on (people-spaces.ts put them on it) whatever

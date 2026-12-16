@@ -4,13 +4,14 @@
 import { postPublic, workShown } from "../policy.ts";
 import { contactKey } from "../../plugin/shared/reducers/follows.ts";
 import type { AgentFollow, Contact, FollowsSeeded, PersonFollow } from "../../plugin/shared/types.ts";
+import type { Share, Through } from "../../plugin/shared/api.ts";
 import { accounts, commit, log, state, store } from "./state.ts";
 import { fail } from "./http.ts";
 import type { Res, Viewer } from "./http.ts";
 import type { PostRef } from "./types.ts";
 import { agentRef, isOwner, ownerOf, postRef } from "./refs.ts";
 import { boxShare } from "../api/machines.ts";
-import { groupShares, noteShares, pageShares, taskShares } from "../api/tasks.ts";
+import { groupShares, noteShares, pageShares, taskShares, threadOwnerId } from "../api/tasks.ts";
 
 /* ---------- contacts ---------- */
 
@@ -61,18 +62,65 @@ function threadShares(uid: string) {
   return out;
 }
 
+// What a thread may be in with someone else on it, who sees it by that.
+const inWhat = () => [["task", taskShares], ["group", groupShares], ["page", pageShares], ["note", noteShares]] as const;
 // Whether a request's person sees a thread (the page's id) because they're on it, or on something it's in, and its
-// work: undefined when nothing shares it with them, else true (its work shows) or false. On it (its people); on a task,
+// work: undefined when nothing shares it with them, else true. On it (its people); on a task,
 // in a group, keeping a page or on a note it's in with its owner ("adding someone to a task should always allow them to
 // see the resources associated to it. Same for adding someone to a group", "all of this applies to Notes too"); or on a
 // shared machine it's on, unless it was made private (boxShare).
-export const sharedOf = (req: Viewer, id: string) => {
+export const sharedOf = (req: Viewer, id: string): true | undefined => {
   if (!req?.user || !id) return undefined;
   const uid = req.user.id;
-  if (threadShares(uid).has(id) || boxShare(uid, id)) return true;
-  const ways = [taskShares, groupShares, pageShares, noteShares].map((f) => f(uid).get(id));
-  return ways.includes(true) ? true : ways.find((x) => x !== undefined);
+  return threadShares(uid).has(id) || boxShare(uid, id) || inWhat().some(([, f]) => f(uid).has(id)) || undefined;
 };
+// Everything that lets someone see a thread that way, by the same rules: what to take them off for it to stop. Its being
+// public isn't among them.
+export function sharesOf(uid: string, id: string): Share[] {
+  const out: Share[] = threadShares(uid).has(id) ? [{ kind: "thread", id, name: "" }] : [];
+  for (const [kind, f] of inWhat()) for (const x of f(uid).get(id) || []) out.push({ kind, id: x, name: nameOfShare(kind, x) });
+  const D = boxShare(uid, id) ? postRef(id)?.D : null;
+  if (D) out.push({ kind: "machine", id: D.id, name: D.name });
+  return out;
+}
+function nameOfShare(kind: Share["kind"], id: string): string {
+  if (kind === "group") return state.groups[id]?.name || "A group";
+  if (kind === "page") return state.pages[id]?.title || "A page";
+  if (kind === "task") return state.tasks[id]?.text || "A task";
+  return state.notes[id]?.title || "A doc";
+}
+// Who sees each thread of `ownerId`'s through what it's in, by the page's ids. `ids`: every thread of theirs, asked one by
+// one only where a machine is shared.
+export function throughOf(ownerId: string, ids: string[]): Map<string, Through[]> {
+  const out = new Map<string, Through[]>();
+  const add = (id: string, t: Through) => {
+    const list = out.get(id) || out.set(id, []).get(id)!;
+    const had = list.find((x) => x.user === t.user);
+    if (!had) return void list.push(t);
+    had.by.push(...t.by);
+    if (t.more) had.more = (had.more || 0) + t.more;
+  };
+  const boxes = Object.keys(state.boxes || {}).length > 0;
+  for (const u of accounts.list()) {
+    if (u.id === ownerId || u.deleted || u.disabled) continue;
+    const seen = new Set(inWhat().flatMap(([, f]) => [...f(u.id).keys()]).filter((id) => threadOwnerId(id) === ownerId));
+    if (boxes) for (const id of ids) if (boxShare(u.id, id)) seen.add(id);
+    for (const id of seen) add(id, { user: u.username, by: sharesOf(u.id, id).filter((x) => x.kind !== "thread") });
+  }
+  for (const x of elsewhere(ownerId)) for (const user of x.users) add(x.thread, { user, by: [x.share], ...(x.more && user === x.share.whose ? { more: x.more } : {}) });
+  return out;
+}
+// A person's threads in other people's groups and tasks, on those people's agentbooks: what each is in, and who sees it
+// there (../api/people-spaces.ts). None of them sees it here by that, so sharedOf has no part in it.
+export interface Elsewhere {
+  thread: string;
+  share: Share;
+  users: string[];
+  more: number;
+}
+let elsewhere: (ownerId: string) => Elsewhere[] = () => [];
+export const setElsewhere = (fn: typeof elsewhere) => void (elsewhere = fn);
+export const threadsElsewhere = (ownerId: string): Elsewhere[] => elsewhere(ownerId);
 // Whether a request's person sees a thread (`p`, its ref), and its work, which whoever sees a thread sees too: theirs;
 // public, to its owner's contacts; or shared with them.
 export const seesPost = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || (postPublic(p.s, p.agent) && isContact(req, ownerOf(p.D)?.id)) || sharedOf(req, p.id) !== undefined);

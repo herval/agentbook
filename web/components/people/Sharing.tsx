@@ -24,6 +24,7 @@ import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
 import { PickMenu, contactsOf, putPerson, usePickMenu } from "../Visibility.tsx";
 import { FROM_THERE, saidAsked, useAsked } from "./AskedElsewhere.tsx";
+import { ThroughWords } from "./Sees.tsx";
 
 export type ShareKind = "group" | "page" | "task" | "note" | "thread";
 // What's shared: its kind, its id, and its name, as what's said of it names it.
@@ -84,12 +85,13 @@ export async function share(t: Shared, user: string, remove = false, done?: () =
 const ROLE_ICON: Record<Role, IconName> = { view: "eye", comment: "comment", edit: "pencil" };
 // What each lets them do with it, in the menu.
 const ROLE_SAYS: Record<"page" | "note", Record<Role, string>> = {
-  page: { view: "Sees it and uses it", comment: "Sees it and comments on it", edit: "Changes it, by hand or with an agent" },
-  note: { view: "Reads it", comment: "Comments and suggests changes", edit: "Writes in it" },
+  page: { view: "Sees the page", comment: "Sees the page and comments", edit: "Changes the page and sees your threads there" },
+  note: { view: "Reads the doc", comment: "Comments and suggests changes", edit: "Writes in the doc and sees your threads there" },
 };
 // What someone may do with it, picked: a button that says it, and its menu. `who`: whose it is; without one, whoever is
-// invited next's. `least`: the ones under it are theirs anyway.
-function RolePick({ kind, role, who = "", least, onPick }: { kind: "page" | "note"; role: Role; who?: string; least?: Role; onPick: (role: Role) => void }) {
+// invited next's. `least`: the ones under it are theirs anyway. `most`: none over it, where letting them do more isn't said
+// first (Sees.tsx).
+export function RolePick({ kind, role, who = "", least, most = "edit", onPick }: { kind: "page" | "note"; role: Role; who?: string; least?: Role; most?: Role; onPick: (role: Role) => void }) {
   const { open, setOpen, close, btn, pop } = usePickMenu<HTMLButtonElement>();
   const back = () => {
     close();
@@ -104,7 +106,7 @@ function RolePick({ kind, role, who = "", least, onPick }: { kind: "page" | "not
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`What ${who ? `@${who}` : "they"} can do: ${ROLE_WORDS[role]}`}
-        title={who ? `What @${who} can do with it` : "What they can do with it"}
+        title={who ? `What @${who} can do` : "What they can do"}
         onMouseDown={(e) => open && e.stopPropagation()}
         onClick={() => setOpen(!open)}
       >
@@ -116,7 +118,7 @@ function RolePick({ kind, role, who = "", least, onPick }: { kind: "page" | "not
           <PickMenu
             popRef={pop}
             title={who ? `What @${who} can do` : "What they can do"}
-            rows={ROLES.map((r) => ({ id: r, icon: ROLE_ICON[r], name: ROLE_WORDS[r], words: ROLE_SAYS[kind][r], off: !!least && !atLeast(r, least) }))}
+            rows={ROLES.filter((r) => atLeast(most, r)).map((r) => ({ id: r, icon: ROLE_ICON[r], name: ROLE_WORDS[r], words: ROLE_SAYS[kind][r], off: !!least && !atLeast(r, least) }))}
             on={role}
             foot={least && least !== "view" ? `The doc it's in lets them ${least === "edit" ? "edit" : "comment on"} it already: change that there.` : "Their agents can do as much, and no more."}
             onPick={(r) => {
@@ -344,4 +346,10 @@ export function RoleWord({ of }: { of: { mine?: boolean; can_edit?: boolean; can
 
 // The people you put on a thread of yours: each sees it while it's private, with its steps and changes. Whose it is,
 // what's around it says.
-export const ThreadPeople = ({ s }: { s: Pick<Thread, "id" | "people"> & { title?: string } }) => <Sharing kind="thread" id={s.id} name="it" title="People" mine people={s.people || []} offTip="it stops showing to them while it's private" small />;
+// Someone who sees the thread through what it's in is listed too, with what: they come off there, not here.
+export function ThreadPeople({ s }: { s: Pick<Thread, "id" | "people" | "through"> & { title?: string } }) {
+  const by = new Map((s.through || []).map((x) => [x.user, x.by]));
+  const on = (s.people || []).map((p) => ({ ...p, says: by.has(p.user) ? <ThroughWords by={by.get(p.user)!} /> : null }));
+  const others = (s.through || []).filter((x) => !on.some((p) => p.user === x.user)).map((x) => ({ user: x.user, fixed: true, says: <ThroughWords by={x.by} more={x.more} /> }));
+  return <Sharing kind="thread" id={s.id} name="the thread" title="People" mine people={[...on, ...others]} small />;
+}

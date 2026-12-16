@@ -19,7 +19,7 @@ import { bookOf } from "../../plugin/shared/presets.ts";
 import { sessionDetail } from "../../plugin/shared/store.ts";
 import { COMMANDS } from "../../plugin/shared/protocol.ts";
 import { ACCOUNT, PREVIEW_URL } from "../config.ts";
-import type { FeedQ, LiveLine, PageData, TheirCard, Thread, ThreadCard, ThreadSnapshot } from "../../plugin/shared/api.ts";
+import type { FeedQ, LiveLine, PageData, TheirCard, Thread, ThreadCard, ThreadSnapshot, Through } from "../../plugin/shared/api.ts";
 import type { User } from "../accounts.ts";
 import type { Device, QueuedCommand } from "../relay.ts";
 import type { StartArgs } from "../storage/relay.ts";
@@ -28,7 +28,7 @@ import type { CodeRun, Iso, NewsItem, Page, Question, Task, VerdictKind } from "
 import { accounts, commit, relay, state } from "../core/state.ts";
 import type { Req, Viewer } from "../core/http.ts";
 import { agentsById, firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, viewerName } from "../core/refs.ts";
-import { agentOnFeed, followsPerson, isContact, liveAccount, seesPost, seesWork, sharedOf, threadPeopleRows } from "../core/follows.ts";
+import { agentOnFeed, followsPerson, isContact, liveAccount, seesPost, seesWork, sharedOf, threadPeopleRows, throughOf } from "../core/follows.ts";
 import { signingOf } from "../core/commands.ts";
 import { spokeAsking } from "../core/machines.ts";
 import { cloud, connectors, dashboards, images, imagesOf, live } from "../core/services.ts";
@@ -95,6 +95,8 @@ type ThreadRow = MachineQ["sessions"][number] & {
   pinned_at?: Iso | null;
   // The people you put on it (yours only): threadPeopleRows.
   people?: ReturnType<typeof threadPeopleRows>;
+  // Who else sees it through what it's in (yours only): throughOf.
+  through?: Through[];
   // A thread's row is no talk (talkRecord's rows are), so it has none of a talk's agents.
   talk?: false;
 };
@@ -387,6 +389,9 @@ export function viewForReq(req: Viewer): View {
   for (const s of v.sessions) Object.assign(s, { pinned: pins.has(s.id), pinned_at: pins.get(s.id) || null });
   // The people you put on a thread of yours, on its row too: its card's + menu ticks them, and its corner says so.
   for (const s of v.sessions) if (s.mine !== false && state.thread_people?.[s.id]) s.people = threadPeopleRows(s.id);
+  // And who sees one of yours through a group, a page, a task or a doc it's in, which its corner says too.
+  const through = req.user ? throughOf(req.user.id, v.sessions.filter((s) => s.mine !== false).map((s) => s.id)) : null;
+  if (through?.size) for (const s of v.sessions) if (s.mine !== false && through.has(s.id)) s.through = through.get(s.id);
   // The groups they see (theirs, and others' public ones), and the group each thread they see is in. Others' count
   // only the threads in them they see.
   v.groups = groupsOf(req);
@@ -394,7 +399,7 @@ export function viewForReq(req: Viewer): View {
   for (const s of v.sessions) if (seenGroups.has(state.group_posts[s.id]?.group)) s.group = state.group_posts[s.id].group;
   for (const g of v.groups) if (!g.mine) g.posts = v.sessions.filter((s) => s.group === g.id).length;
   // Threads people started themselves: theirs, and others' public ones, shaped as threads.
-  v.talks = req.user ? Object.values(state.talks || {}).filter((t) => talkSeen(req, t)).map((t) => ({ ...talkRecord(req, t), pinned: pins.has(t.id), pinned_at: pins.get(t.id) || null })) : [];
+  v.talks = req.user ? Object.values(state.talks || {}).filter((t) => talkSeen(req, t)).map((t) => ({ ...talkRecord(req, t), pinned: pins.has(t.id), pinned_at: pins.get(t.id) || null, ...(t.owner === req.user.id && through?.has(t.id) ? { through: through.get(t.id) } : {}) })) : [];
   for (const fn of viewSources) fn(req, v);
   // A thread that's a guest in another (guests.ts): link its card back to its host when the viewer may see that host.
   const seenHosts = new Set([...v.sessions.map((x) => x.id), ...v.talks.map((t) => t.id)]);
@@ -681,7 +686,7 @@ export function threadDetail(req: Viewer, id: string) {
   const pinnedAt = req.user ? accounts.pins(req.user.id).get(p.id) || null : null;
   const names = namesFor(req, [d]);
   if (names) d.title = titleNamed(d.title, ...names);
-  const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { people: threadPeopleRows(p.id) } : {}), ...moreOf(req, p.id) };
+  const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { people: threadPeopleRows(p.id), through: throughOf(req.user?.id || ownerOf(p.D)?.id, [p.id]).get(p.id) } : {}), ...moreOf(req, p.id) };
   return { p, mine, detail };
 }
 // The code blocks of a thread's messages that were run (post.run), each as its latest run went: as its machine kept
@@ -725,7 +730,7 @@ export function threadSeen(req: Viewer, id: string): ThreadSnapshot | null {
     const questions = talkQuestions(req, tk);
     const messages = talkConversation(req, tk);
     const unread = unreadForThread(req, { ...record, last_messages: messages.slice(-6) }, questions);
-    return { record: { ...record, ...(unread || {}), pinned: !!pinnedAt, pinned_at: pinnedAt, questions, files: guestFiles(req, messages), ...moreOf(req, tk.id) }, messages, live: null, runs: null, work: false };
+    return { record: { ...record, ...(unread || {}), ...(record.mine ? { through: throughOf(tk.owner, [tk.id]).get(tk.id) } : {}), pinned: !!pinnedAt, pinned_at: pinnedAt, questions, files: guestFiles(req, messages), ...moreOf(req, tk.id) }, messages, live: null, runs: null, work: false };
   }
   const t = threadDetail(req, id);
   if (!t) return null;
