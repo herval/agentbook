@@ -2,7 +2,7 @@
 // The composer's presets on every hub (plugin/shared/presets.ts, server/hub-presets.ts): two hubs, alpha and beta,
 // each its own store in one process, and each with its own names for the other's agents. One saved on alpha is on beta,
 // naming the same agent, workspace and group there; one taken out on beta goes from alpha, and a copy sent before
-// doesn't bring it back; the last used is first on both. Saved apart, two with one bird both stay, the later one under
+// doesn't bring it back; one renamed on either is renamed on both; the last used is first on both. Saved apart, two with one bird both stay, the later one under
 // another bird on both hubs, and the same settings saved on both are one. Ones from before presets had ids go too. The
 // sender sends once, again only once something changed or the other page said hello again, and never to a spoke.
 // Run: node test/presets-hubs.ts
@@ -125,12 +125,34 @@ e.save({ bird: "kite", agent: "alpha~claude", mode: "plan" });
 both(c, e);
 check(c.list().length === 1 && e.list().length === 1 && c.list()[0].bird === "heron" && agree(c, e), `the same settings saved on both are one preset, the first made (${c.list().map((p) => p.bird)}, ${e.list().map((p) => p.bird)})`);
 
+// ---------- renamed ----------
+const [r, s] = [makeHub("alpha", ["m-beta"]), makeHub("beta", ["m-alpha"])];
+r.save({ bird: "gannet", agent: "claude" });
+r.save({ bird: "heron", agent: "claude", mode: "plan" });
+both(r, s);
+const stale = wire(r.presets.share());
+r.commit({ t: "preset.rename", user: ME, bird: "gannet", to: "Code reviewer" });
+check(r.presets.take(stale, "beta")?.took === false && !!byBird(r, "Code reviewer"), "a copy from before a rename, arriving late, doesn't undo it");
+both(r, s);
+check(agree(r, s) && s.list().length === 2 && byBird(s, "Code reviewer")?.agent === "alpha~claude" && !byBird(s, "gannet") && !s.used().gannet && !!s.used()["Code reviewer"], `one renamed on alpha is renamed on beta, still one preset (${s.list().map((p) => p.bird)})`);
+s.commit({ t: "preset.rename", user: ME, bird: "Code reviewer", to: "Critic" });
+both(r, s);
+check(agree(r, s) && !!byBird(r, "Critic") && r.list().length === 2, "and renamed again on beta, on alpha");
+r.commit({ t: "preset.rename", user: ME, bird: "Critic", to: "HERON" });
+check(!!byBird(r, "Critic"), "another preset's name isn't given, in any case");
+r.commit({ t: "preset.rename", user: ME, bird: "Critic", to: "Scout" });
+s.commit({ t: "preset.rename", user: ME, bird: "heron", to: "scout" });
+both(r, s);
+check(agree(r, s) && r.list().length === 2 && r.list()[0].bird === "Scout" && BIRDS.includes(r.list()[1].bird), `two given one name apart both stay, the later made under a bird (${r.list().map((p) => p.bird)})`);
+
 // ---------- three hubs, all saved apart, heard in any order ----------
 let apart = 0;
 for (let round = 0; round < 200; round++) {
   const all = ["alpha", "beta", "delta"].map((x) => makeHub(x, ["m-alpha", "m-beta", "m-delta"].filter((m) => m !== `m-${x}`)));
   for (const h of all) for (let i = 0; i < 3; i++) h.save({ bird: BIRDS[40 + Math.floor(Math.random() * 4)], agent: "claude", model: `m${Math.floor(Math.random() * 99)}` });
   const late = all.map((h) => wire(h.presets.share()));
+  // Some renamed, a few to the same name.
+  for (const h of all) if (Math.random() < 0.5) h.commit({ t: "preset.rename", user: ME, bird: h.list()[0].bird, to: `Name ${Math.floor(Math.random() * 2)}` });
   for (let i = 0; i < 12; i++) {
     const [x, y] = [Math.floor(Math.random() * 3), Math.floor(Math.random() * 3)];
     if (x !== y) send(all[x], all[y], Math.random() < 0.3 ? late[x] : undefined);
@@ -151,6 +173,13 @@ check(g.list().length === 3 && agree(f, g) && byBird(g, "jay")?.agent === "alpha
 f.commit({ t: "preset.remove", user: ME, bird: "pelican" });
 both(f, g);
 check(!byBird(g, "pelican") && !byBird(f, "pelican"), "and one of them taken out goes from both");
+const [o, q] = [makeHub("alpha", ["m-beta"]), makeHub("beta", ["m-alpha"])];
+o.state.prefs[ME] = { presets: [{ bird: "jay", agent: "claude", made: "2026-12-13T20:34:30.393Z" }] };
+const old = wire(o.presets.share());
+o.commit({ t: "preset.rename", user: ME, bird: "jay", to: "Old timer" });
+send(o, q, old);
+both(o, q);
+check(agree(o, q) && q.list().map((p) => p.bird).join() === "Old timer", `one of them renamed is still that preset on both (${q.list().map((p) => p.bird)})`);
 
 // ---------- how many are kept ----------
 const full = (from: number, count: number): PresetBook => ({ list: Array.from({ length: count }, (_, i) => ({ id: `f${from + i}`, bird: BIRDS[from + i], agent: "claude", model: `m${from + i}`, made: new Date(1e12 + (from + i) * 1000).toISOString() })), used: {}, gone: {} });
@@ -162,8 +191,8 @@ check(Object.keys(many).length === 400 && !many.g0 && !!many.g499, "and only the
 
 // ---------- what isn't taken ----------
 const was = canonical(alpha.list());
-const bad = alpha.presets.take({ presets: [{ id: "x", bird: "dragon", agent: { machine: "m-beta", local: "claude" }, made: tick() }, { id: "x", bird: "wren", agent: "claude", made: tick() }, { id: "x", bird: "wren", agent: { machine: "m-beta", local: "claude" } }, null], gone: { y: "never" }, agents: "no", you: 3 }, "beta");
-check(bad && !bad.took && canonical(alpha.list()) === was && !alpha.presets.take(null, "beta")?.took && !alpha.presets.take("nonsense", "beta")?.took, "a bird that isn't one, an agent with no machine, no time, or no body: nothing changes");
+const bad = alpha.presets.take({ presets: [{ id: "x", bird: "dra/gon", agent: { machine: "m-beta", local: "claude" }, made: tick() }, { id: "x", bird: "wren", agent: "claude", made: tick() }, { id: "x", bird: "wren", agent: { machine: "m-beta", local: "claude" } }, null], gone: { y: "never" }, agents: "no", you: 3 }, "beta");
+check(bad && !bad.took && canonical(alpha.list()) === was && !alpha.presets.take(null, "beta")?.took && !alpha.presets.take("nonsense", "beta")?.took, "a name that isn't one, an agent with no machine, no time, or no body: nothing changes");
 const far = alpha.presets.take({ presets: [{ id: "far", bird: "wren", agent: { machine: "m-omega", local: "claude" }, made: tick() }] }, "beta");
 check(far?.missed === 1 && !byBird(alpha, "wren"), "one whose agent is on a machine this page doesn't know is left, and the sender told");
 alpha.save({ bird: "owl", agent: "stranger~claude" });

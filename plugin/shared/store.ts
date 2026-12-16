@@ -468,6 +468,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "preset.save":
       case "preset.merge":
       case "preset.remove":
+      case "preset.rename":
       case "preset.used":
       case "machine.cloud":
       case "box.member":
@@ -646,7 +647,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
     if (op.t === "session.hello" && op.label && !op.named) return { ...op, label: helloName(op), named: true };
     return op;
   };
-  // A new thread's name (freeName); one started from a preset (its launch's `bird`), the bird and the next number no
+  // A new thread's name (freeName); one started from a preset (its launch's `bird`), its name and the next number no
   // thread of its person's has had with it, here or on another machine of theirs ("gannet 9"). One that's here already
   // keeps its own.
   const helloName = (op: OpOf<"session.hello">): string => {

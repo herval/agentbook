@@ -26,6 +26,8 @@ export interface MenuRow {
   // the menu's onRemove hears.
   sub?: string;
   remove?: string;
+  // A pencil that puts a box where its name is, which takes this many letters: the menu's onRename hears the new one.
+  rename?: number;
   // Ticked, as what's picked matches it (a preset the picks add up to), but not the chip's own pick.
   match?: boolean;
 }
@@ -51,6 +53,8 @@ export interface MenuPickProps {
   cls?: string;
   // A row's × (one with `remove`) heard.
   onRemove?: (value: string) => void;
+  // A row's new name (one with `rename`) heard. -> why it can't be called that, or null once it is.
+  onRename?: (value: string, name: string) => Promise<string | null>;
   // In the phone's sheet, a head over its rows with Back and its label, which closes it and goes back to the box.
   back?: boolean;
 }
@@ -64,7 +68,7 @@ export interface MenuPickProps {
 // value is then its own plus ":" and what you typed. With `of` ("group"), only a row of that kind (its value
 // "group|…") with that very name hides it, where the menu has several kinds. A row with `later` shows only when what
 // you type finds it, and { hint } is a line that shows until you type ("12 more: type to find one").
-export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, cls = "", onRemove, back = false }: MenuPickProps) {
+export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, cls = "", onRemove, onRename, back = false }: MenuPickProps) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const close = useCallback((refocus?: boolean) => {
@@ -120,16 +124,63 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
       >
         {face}
       </button>
-      {open && <PkMenu label={label} rows={rows} findAlways={find} what={what} menuClass={menuClass} unpick={unpick} keepFocus={keepFocus} back={back && keepFocus} onRemove={onRemove} onChoose={choose} onClose={() => { close(true); if (keepFocus) restoreEditor(); }} />}
+      {open && <PkMenu label={label} rows={rows} findAlways={find} what={what} menuClass={menuClass} unpick={unpick} keepFocus={keepFocus} back={back && keepFocus} onRemove={onRemove} onRename={onRename} onChoose={choose} onClose={() => { close(true); if (keepFocus) restoreEditor(); }} />}
     </span>
   );
 }
 
+// A row being renamed: its name in a box. Enter or ✓ saves, Esc leaves the name as it was; what's wrong with the new one
+// shows under it. The menu's own keys (the arrows, Esc) are the box's while it's open. Not a form: the menu can be in one
+// already (the composer's, which Enter would send).
+function RenameRow({ r, onSave, onDone }: { r: MenuRow; onSave: (name: string) => Promise<string | null>; onDone: () => void }) {
+  const [name, setName] = useState(r.text || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    const next = name.trim();
+    if (busy || !next) return;
+    if (next === r.text) return onDone();
+    setBusy(true);
+    const why = await onSave(next).catch(() => "Couldn't reach agentbook.");
+    setBusy(false);
+    if (!why) return onDone();
+    setError(why);
+  };
+  return (
+    <div
+      className="fb-row pk-rename"
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") onDone();
+        else if (e.key === "Enter" && (e.target as HTMLElement).matches("input") && !e.nativeEvent.isComposing) void save();
+        else return;
+        e.preventDefault();
+      }}
+    >
+      {r.face}
+      <span className="pk-rename-box">
+        <input data-pk-name autoFocus value={name} maxLength={r.rename} aria-label="Name" placeholder="Name" autoComplete="off" spellCheck={false} onFocus={(e) => e.target.select()} onChange={(e) => (setName(e.target.value), setError(""))} />
+        {error && <small className="auth-err" role="alert">{error}</small>}
+      </span>
+      <button className="icon-btn fb-x" type="button" aria-label="Save" title="Save" disabled={busy || !name.trim()} onClick={() => void save()}>
+        <Icon name="check" />
+      </button>
+    </div>
+  );
+}
+
 // The menu itself: its find box when it's long (or always, with `find`), its rows, and "No … called that".
-export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", unpick = false, keepFocus = false, back = false, onRemove, onChoose, onClose }: { label: string; rows: MenuRow[]; findAlways?: boolean; what?: string; menuClass?: string; unpick?: boolean; keepFocus?: boolean; back?: boolean; onRemove?: (value: string) => void; onChoose: (r: MenuRow, byKey: boolean) => void; onClose: () => void }) {
+export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", unpick = false, keepFocus = false, back = false, onRemove, onRename, onChoose, onClose }: { label: string; rows: MenuRow[]; findAlways?: boolean; what?: string; menuClass?: string; unpick?: boolean; keepFocus?: boolean; back?: boolean; onRemove?: (value: string) => void; onRename?: MenuPickProps["onRename"]; onChoose: (r: MenuRow, byKey: boolean) => void; onClose: () => void }) {
   what ||= label.toLowerCase();
   const [typed, setTyped] = useState("");
   const menu = useRef<HTMLDivElement>(null);
+  // The row being renamed, by its value.
+  const [naming, setNaming] = useState<string | null>(null);
+  // Drawn within the tap, so the box takes the focus there (iOS opens the keyboard only then); done, its row has it.
+  const rename = (value: string | null, i: number) => {
+    flushSync(() => setNaming(value));
+    if (value === null) (menu.current?.querySelector(".fb-list")?.children[i] as HTMLElement | undefined)?.focus({ preventScroll: true });
+  };
   const words = typed.trim().toLowerCase();
   const hasFind = findAlways || rows.filter((r) => "value" in r).length > 10;
   // A row that makes one stays, named after what's typed, unless a row (of its kind, with `of`) has that very name.
@@ -224,6 +275,8 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
             <p className="pk-more" key={i} hidden={hidden}>
               {r.hint}
             </p>
+          ) : onRename && r.rename && naming === r.value ? (
+            <RenameRow key={i} r={r} onSave={(name) => onRename(String(r.value), name)} onDone={() => rename(null, i)} />
           ) : (
             <button
               key={i}
@@ -247,6 +300,22 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
                 <span className="fb-nm">{r.make && typed.trim() ? `${r.make} “${typed.trim()}”` : r.text}</span>
               )}
               {r.note && <span className="fb-n">{r.note}</span>}
+              {r.rename && onRename ? (
+                <span
+                  className="icon-btn fb-x"
+                  role="button"
+                  tabIndex={-1}
+                  title="Rename"
+                  aria-label="Rename"
+                  data-pk-rename=""
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    rename(String(r.value), i);
+                  }}
+                >
+                  <Icon name="pencil" />
+                </span>
+              ) : null}
               {r.remove && onRemove ? (
                 <span
                   className="icon-btn fb-x"

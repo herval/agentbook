@@ -1,7 +1,7 @@
 // Server-only store state reducer: bell, feed archive, prefs, cloud sandboxes, shared boxes, images, news (store.ts).
 
 import type { ServerOp } from "../ops.ts";
-import { bookOf, MAX_PRESETS, mergePresets, presetGone, presetId, samePreset } from "../presets.ts";
+import { bookOf, MAX_PRESETS, mergePresets, presetGone, presetId, samePreset, samePresetName } from "../presets.ts";
 import type { ImageDef, Iso, State } from "../types.ts";
 
 export function applyServer(state: State, op: ServerOp, now: Iso): void {
@@ -114,8 +114,12 @@ export function applyServer(state: State, op: ServerOp, now: Iso): void {
         used[same.bird] = now;
         break;
       }
-      const at = list.findIndex((x) => x.bird === op.preset.bird);
-      if (at >= 0) presetGone(gone, presetId(list.splice(at, 1)[0]), now);
+      const at = list.findIndex((x) => samePresetName(x.bird, op.preset.bird));
+      if (at >= 0) {
+        const [was] = list.splice(at, 1);
+        presetGone(gone, presetId(was), now);
+        delete used[was.bird];
+      }
       list.push({ ...op.preset, made: op.preset.made || now });
       used[op.preset.bird] = now;
       // Past the most kept: the one used longest ago goes.
@@ -133,6 +137,19 @@ export function applyServer(state: State, op: ServerOp, now: Iso): void {
       for (const x of p.presets) if (x.bird === op.bird) presetGone((p.preset_gone ||= {}), presetId(x), now);
       p.presets = p.presets.filter((x) => x.bird !== op.bird);
       if (p.preset_used) delete p.preset_used[op.bird];
+      break;
+    }
+    case "preset.rename": {
+      // Another name, unless another of them has it. Its id goes on it first (one from before they had ids is known by
+      // the bird it had), and when it was last used goes with the name.
+      const p = op.user && state.prefs?.[op.user];
+      const x = p?.presets?.find((y) => y.bird === op.bird);
+      if (!x || !op.to || x.bird === op.to || p.presets.some((y) => y !== x && samePresetName(y.bird, op.to))) break;
+      const used = (p.preset_used ||= {});
+      const at = used[x.bird] || x.made;
+      delete used[x.bird];
+      used[op.to] = at;
+      Object.assign(x, { id: presetId(x), bird: op.to, rebirds: (x.rebirds || 0) + 1 });
       break;
     }
     case "preset.merge": {

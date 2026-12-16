@@ -1,5 +1,6 @@
-// The composer's presets (Prefs.presets, types/server.ts): the picks a thread starts with, each under a bird's name,
-// which the threads it starts take with a number ("gannet 9": presetName). Kept with the person's account,
+// The composer's presets (Prefs.presets, types/server.ts): the picks a thread starts with, each under a name (`bird`):
+// a bird's until its person gives it another (preset.rename), which the threads it starts take with a number
+// ("gannet 9", "Reviewer 2": presetName). Kept with the person's account,
 // so their phone and their Mac have the same ones, on every hub of theirs (mergePresets, server/hub-presets.ts).
 import { BIRDS } from "./ids.ts";
 import type { Iso, Prefs, Preset } from "./types.ts";
@@ -13,10 +14,22 @@ export const MAX_PRESETS = 40;
 export const agentPresetKey = (agent: string): string => `agent:${agent}`;
 export const YOU_PRESET = "~you";
 
+// A preset's name as it's kept (`v`: what someone typed, or another page sent), or null when it can't be one: up to 32
+// letters, numbers, spaces, "-", "." and "_", a letter or number at both ends, so a message can name it, or a thread it
+// started, with an @ or in a sentence. Not one every object has ("constructor"): `preset_used` is keyed by it.
+export const PRESET_NAME_MAX = 32;
+export function presetNameFrom(v: unknown): string | null {
+  if (typeof v !== "string" || v.length > 200) return null;
+  const name = v.normalize("NFC").trim().replace(/ {2,}/g, " ");
+  return name.length <= PRESET_NAME_MAX && /^[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} ._-]*[\p{L}\p{M}\p{N}])?$/u.test(name) && !(name in {}) ? name : null;
+}
+// Two presets' names are one in any case, as an @ reads them.
+export const samePresetName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
 // A bird for a new preset: one no other preset has, nor an open thread (`taken`, their names), so "gannet" in a
 // thread's name means one preset. From the birds threads are named after, starting at a random one.
 export function presetBird(presets: Pick<Preset, "bird">[], taken: Iterable<string> = [], start = Math.floor(Math.random() * BIRDS.length)): string {
-  const used = new Set([...presets.map((p) => p.bird), ...[...taken].map((t) => String(t).split(" ")[0])]);
+  const used = new Set([...presets.map((p) => p.bird.toLowerCase()), ...[...taken].map((t) => String(t).split(" ")[0])]);
   for (let i = 0; i < BIRDS.length; i++) {
     const b = BIRDS[(start + i) % BIRDS.length];
     if (!used.has(b)) return b;
@@ -24,12 +37,12 @@ export function presetBird(presets: Pick<Preset, "bird">[], taken: Iterable<stri
   return BIRDS[start % BIRDS.length];
 }
 
-// A thread started from a preset: its bird and the next number no thread of these (`labels`) has had with it.
+// A thread started from a preset: its name and the next number no thread of these (`labels`) has had with it.
 export function presetName(bird: string, labels: Iterable<string>): string {
   let n = 0;
   for (const l of labels) {
-    const m = String(l || "").match(/^(\S+) (\d+)$/);
-    if (m && m[1] === bird) n = Math.max(n, Number(m[2]));
+    const m = String(l || "").match(/^(.+) (\d+)$/);
+    if (m && samePresetName(m[1], bird)) n = Math.max(n, Number(m[2]));
   }
   return `${bird} ${n + 1}`;
 }
@@ -56,7 +69,7 @@ export function presetGone(gone: Record<string, Iso>, id: string, at: Iso): void
 const later = (a: Iso | undefined, b: Iso | undefined): Iso => ((a || "") >= (b || "") ? a || "" : b || "");
 
 // Two hubs' presets as one, the same whichever hub works it out: each either has, but those gone on one. The same
-// settings saved on both are one, the first made. Two with one bird (a first preset is offered the same bird on every
+// settings saved on both are one, the first made. Two with one name (a first preset is offered the same bird on every
 // hub) keep both, the one made later under another bird. Past the most kept, the ones used longest ago go.
 export function mergePresets(mine: PresetBook, theirs: PresetBook, now: Iso): PresetBook {
   const gone = { ...mine.gone };
@@ -70,7 +83,7 @@ export function mergePresets(mine: PresetBook, theirs: PresetBook, now: Iso): Pr
       const had = byId.get(id);
       if (!had) byId.set(id, { p: { ...x, id }, used });
       else {
-        // Given another bird on one of them: the one given last.
+        // Given another name on one of them (renamed, or another bird below): the one given last.
         const [a, b] = [had.p.rebirds || 0, x.rebirds || 0];
         if (b > a || (b === a && x.bird < had.p.bird)) had.p = { ...had.p, bird: x.bird, ...(b ? { rebirds: b } : {}) };
         had.used = later(had.used, used);
@@ -92,8 +105,8 @@ export function mergePresets(mine: PresetBook, theirs: PresetBook, now: Iso): Pr
   }
   const birds = new Set<string>();
   for (const x of kept) {
-    if (birds.has(x.p.bird)) x.p = { ...x.p, bird: presetBird(kept.map((k) => k.p), [], BIRDS.indexOf(x.p.bird) + 1), rebirds: (x.p.rebirds || 0) + 1 };
-    birds.add(x.p.bird);
+    if (birds.has(x.p.bird.toLowerCase())) x.p = { ...x.p, bird: presetBird(kept.map((k) => k.p), [], BIRDS.indexOf(x.p.bird) + 1), rebirds: (x.p.rebirds || 0) + 1 };
+    birds.add(x.p.bird.toLowerCase());
   }
   const used: Record<string, Iso> = {};
   for (const from of [mine, theirs]) for (const [k, at] of Object.entries(from.used)) if (k === YOU_PRESET || k.startsWith("agent:")) used[k] = later(used[k], at);

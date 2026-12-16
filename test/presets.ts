@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The composer's presets (plugin/shared/presets.ts): kept with your account (/api/me/presets, and /api/auth/me says
-// them), one the same as another kept once, each under a bird; and a thread started from one named its bird and the
-// next number ("gannet 1", "gannet 2"), while one started without keeps a bird of its own. Claude is a stand-in.
+// them), one the same as another kept once, each under a bird, or the name you give it; and a thread started from one
+// named its name and the next number ("gannet 1", "gannet 2"), while one started without keeps a bird of its own. Claude is a stand-in.
 // Run: node test/presets.ts
 
 import { spawnSync } from "node:child_process";
@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BIRDS } from "../plugin/shared/ids.ts";
-import { presetBird, presetName, samePreset } from "../plugin/shared/presets.ts";
+import { presetBird, presetName, presetNameFrom, samePreset } from "../plugin/shared/presets.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
@@ -24,6 +24,10 @@ const check = (cond: unknown, label: string): void => {
 // ---------- names ----------
 check(presetName("gannet", []) === "gannet 1", "a preset's first thread is its bird and 1");
 check(presetName("gannet", ["gannet 1", "gannet 4", "falcon 9", "gannet", "heron 2"]) === "gannet 5", "the next is past the highest number its bird has had, whatever other birds have");
+check(presetName("GPT 6", ["GPT 6 2", "gpt 6 3", "GPT 9"]) === "GPT 6 4" && presetName("GPT", ["GPT 6 2"]) === "GPT 1", "one with spaces and numbers in its name counts its own threads only, in any case");
+check(presetNameFrom("  Code   reviewer ") === "Code reviewer" && presetNameFrom("Revisão 5.5") === "Revisão 5.5" && presetNameFrom("x") === "x", "a preset's name is letters, numbers, spaces, dots and dashes, trimmed");
+const badNames = ["", " ", "a/b", "agent:x", "@me", "~you", "two\nlines", "-x", "x.", "constructor", "x".repeat(33), null, 3, {}].filter((v) => presetNameFrom(v) !== null);
+check(!badNames.length, `and nothing an @ or a sentence couldn't hold (${JSON.stringify(badNames)})`);
 const bird = presetBird([{ bird: "gannet" }], ["falcon 2", "heron"], BIRDS.indexOf("gannet"));
 check(!["gannet", "falcon", "heron"].includes(bird) && BIRDS.includes(bird), "a new preset's bird is one no preset and no open thread has");
 check(samePreset({ agent: "claude", model: "", ws: "w1" }, { agent: "claude", ws: "w1" }) && !samePreset({ agent: "claude", mode: "full" }, { agent: "claude" }), "two presets with the same settings are the same, whatever their birds");
@@ -102,22 +106,44 @@ try {
   check(again.saved === "gannet" && again.presets.list.length === 1, "one the same as it is kept once, under the bird it had");
   await post("/api/me/presets", { save: { ...gannet, bird: "falcon", effort: "max" } });
   check((await get("/api/auth/me")).presets.list.map((p: Json) => p.bird).join() === "gannet,falcon", "and one that differs is another, which /api/auth/me says");
-  check((await post("/api/me/presets", { save: { ...gannet, bird: "not-a-bird", effort: "low" } })).status === 400, "a name that isn't one of the birds is refused");
+  check((await post("/api/me/presets", { save: { ...gannet, bird: "not/a:name", effort: "low" } })).status === 400, "a name a preset can't have is refused");
   check((await post("/api/me/presets", { save: { bird: "kite" } })).status === 400, "and one with no agent");
   const used = await post("/api/me/presets", { used: "agent:pato" });
   check(!!used.presets.used["agent:pato"], "a thread started from an agent that starts the same way every time is noted, by the agent");
   const removed = await post("/api/me/presets", { remove: "falcon" });
   check(removed.presets.list.map((p: Json) => p.bird).join() === "gannet" && !removed.presets.used.falcon, "a preset removed goes, and when it was used with it");
 
+  // ---------- another name ----------
+  await post("/api/me/presets", { save: { ...gannet, bird: "heron", effort: "low" } });
+  const when = (await get("/api/auth/me")).presets.used.heron;
+  const renamed = await post("/api/me/presets", { rename: "heron", to: " Code  reviewer " });
+  const reviewer = renamed.presets?.list.find((p: Json) => p.bird === "Code reviewer");
+  check(renamed.status === 200 && renamed.presets.list.length === 2 && reviewer?.effort === "low" && !!when && renamed.presets.used["Code reviewer"] === when && !renamed.presets.used.heron, "a preset renamed keeps its settings and when it was last used");
+  const cased = await post("/api/me/presets", { rename: "Code reviewer", to: "code reviewer" });
+  check(cased.presets?.list.some((p: Json) => p.bird === "code reviewer"), "its letters' case can change");
+  await post("/api/me/presets", { rename: "code reviewer", to: "Code reviewer" });
+  const refused = [
+    await post("/api/me/presets", { rename: "Code reviewer", to: "GANNET" }),
+    await post("/api/me/presets", { rename: "Code reviewer", to: "a/b" }),
+    await post("/api/me/presets", { rename: "Code reviewer" }),
+    await post("/api/me/presets", { rename: "heron", to: "Other" }),
+  ];
+  check(refused.map((r) => r.status).join() === "409,400,400,404" && (await get("/api/auth/me")).presets.list.map((p: Json) => p.bird).join() === "gannet,Code reviewer", `another preset's name, one that isn't a name, none, and a preset that isn't there are refused (${refused.map((r) => `${r.status} ${r.error}`).join("; ")})`);
+
   // ---------- its threads' names ----------
   const first = await start("sess-g1", 930001, { prompt: "Tidy the logs", bird: "gannet" });
   check(first === "gannet 1", `a thread started from gannet is named gannet 1 (${first})`);
   const second = await start("sess-g2", 930002, { prompt: "Bump the deps", bird: "gannet" });
   check(second === "gannet 2", `the next one gannet 2 (${second})`);
+  const named = await start("sess-r1", 930006, { prompt: "Review the diff", bird: "Code reviewer" });
+  const named2 = await start("sess-r2", 930007, { prompt: "Review it again", bird: "Code reviewer" });
+  check(named === "Code reviewer 1" && named2 === "Code reviewer 2", `threads started from a renamed one take its new name (${named}, ${named2})`);
+  const agents = await post("/api/me/presets", { rename: "Code reviewer", to: "claude" });
+  check(agents.status === 409 && /Claude/.test(agents.error), `an agent's name is refused, as an @ would mean either (${agents.status} ${agents.error})`);
   const plain = await start("sess-p", 930003, { prompt: "Read the README" });
   check(!!plain && !/^gannet/.test(plain) && BIRDS.includes(plain.split(" ")[0]), `one started without a preset gets a bird of its own (${plain})`);
-  const odd = await start("sess-o", 930004, { prompt: "Odd one", bird: "dragon" });
-  check(!!odd && !/^dragon/.test(odd), "a bird that isn't one isn't passed on");
+  const odd = await start("sess-o", 930004, { prompt: "Odd one", bird: "dra/gon" });
+  check(!!odd && !/^dra/.test(odd), "a name that isn't one isn't passed on");
 
   // ---------- brought into a thread from a reply's @ ----------
   // A preset named in a thread's box: a guest with its model, effort and mode, its name its bird and a number.

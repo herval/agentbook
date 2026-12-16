@@ -1,5 +1,5 @@
-// Your composer's presets on every one of your hubs (plugin/shared/presets.ts, design/hubs-and-spokes.md): one saved or
-// taken out on one hub's page is on, or off, the others, and the last used is first on all of them.
+// Your composer's presets on every one of your hubs (plugin/shared/presets.ts, design/hubs-and-spokes.md): one saved,
+// renamed or taken out on one hub's page is on, renamed or off the others, and the last used is first on all of them.
 //
 // - What goes: this page's person's presets, when each was last used, and the ones gone lately (so a hub that still
 //   has one doesn't bring it back). Every page names another machine's agents its own way ("claude" on one is
@@ -12,8 +12,7 @@
 //   reached gets them a minute later, three times, then as it's next heard from. Never to a spoke, whose page has its
 //   own machine's agents only.
 
-import { BIRDS } from "../plugin/shared/ids.ts";
-import { agentPresetKey, mergePresets, presetId, YOU_PRESET } from "../plugin/shared/presets.ts";
+import { agentPresetKey, mergePresets, presetId, presetNameFrom, YOU_PRESET } from "../plugin/shared/presets.ts";
 import type { PresetBook } from "../plugin/shared/presets.ts";
 import { canonical } from "../plugin/shared/signed.ts";
 import { isLevel } from "../plugin/shared/visibility.ts";
@@ -101,7 +100,7 @@ export function createHubPresets(d: Deps) {
     let missed = 0;
     for (const x of Array.isArray(b.presets) ? (b.presets as Partial<Going>[]) : []) {
       const ref = refFrom(x?.agent);
-      if (!ref || !isText(x.id, 100) || !BIRDS.includes(x.bird) || !isTime(x.made)) continue;
+      if (!ref || !isText(x.id, 100) || !x.bird || presetNameFrom(x.bird) !== x.bird || !isTime(x.made)) continue;
       const agent = idHere(ref);
       if (!agent) {
         missed++;

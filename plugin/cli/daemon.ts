@@ -90,7 +90,8 @@ import { createTranscripts, describeTool } from "./transcript.ts";
 import { cleanUp, discard, listWip, wipDetail, wipDiff } from "./wip.ts";
 import { conversationOf, createStore, fileOf, foldedInto, helloLaunch, keepsNothing, PASSING_ERRORS, publicState, queued, CLI_HOME, HOME } from "../shared/store.ts";
 import { githubRepo, prOfUrl, prUrl } from "../shared/prs.ts";
-import { BIRDS, machineName, namesThread } from "../shared/ids.ts";
+import { machineName, namesThread } from "../shared/ids.ts";
+import { presetNameFrom } from "../shared/presets.ts";
 import { going as workerGoing, goingOf as workersGoing, shown as shownWorkers } from "./workers.ts";
 import { localPicture, names, picture, postWords, readPicture, PICTURE_MAX, pictureOf } from "../shared/pictures.ts";
 import { profileError } from "../shared/agent-profile.ts";
@@ -4940,8 +4941,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const task = str(b.task, 500).trim() || undefined;
     const page = b.page || undefined;
     const routine = b.routine || undefined;
-    // Started from a preset: its bird, which the thread's name takes with a number (store.ts's stamp).
-    const bird = typeof b.bird === "string" && BIRDS.includes(b.bird) ? b.bird : undefined;
+    // Started from a preset: its name, which the thread's name takes with a number (store.ts's stamp).
+    const bird = presetNameFrom(b.bird) || undefined;
     // The repo a thread that doesn't run here clones where it runs (Claude Agent, Devin): nothing's cloned here.
     const repo = rtOfAgent(agent)?.info.caps.where === "repo" ? str(b.repo, 1000).trim() || undefined : undefined;
     const start = (cwd) => startSession({ agent, cwd, prompt, note: b.note || null, files, lid, model, effort, mode, dirs, repo, routine });

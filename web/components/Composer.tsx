@@ -28,7 +28,7 @@ import { Icon } from "./Icon.tsx";
 import { MenuPick } from "./MenuPick.tsx";
 import type { MenuRow } from "./MenuPick.tsx";
 import { MsgBox } from "./MsgBox.tsx";
-import { applyPreset, fixedAgent, nextBird, PRESET, presetAsPicked, presetItems, presetMenuRows, presetUsed, removePreset, SAVE_AS, savePreset, usePresets } from "./bar/presets.tsx";
+import { applyPreset, fixedAgent, nextBird, PRESET, presetAsPicked, presetItems, presetMenuRows, presetUsed, removePreset, renamePreset, SAVE_AS, savePreset, usePresets } from "./bar/presets.tsx";
 import type { PresetPicks } from "./bar/presets.tsx";
 import { samePreset } from "../../plugin/shared/presets.ts";
 import type { AbBox } from "./MsgBox.tsx";
@@ -622,7 +622,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted }: { m: Model; 
     // A post for a task (not from a page's own composer, or a routine's): its agent is told which task it's for.
     const forTask = onTask ? onTask.id : own || onRoutine ? null : useSendTask.getState().forTask;
     const taskText = (forTask && taskById(forTask)?.text) || undefined;
-    // From a preset: its bird, which the thread's name takes with a number ("gannet 9").
+    // From a preset: its name, which the thread's name takes with a number ("gannet 9").
     const bird = savedNow ? savedNow.bird : undefined;
     // It's on its way: the box is empty for the next one.
     const staged = takeStaged("launch");
@@ -757,6 +757,10 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted }: { m: Model; 
       keepFocus={asSheet}
       back
       onRemove={(v) => v.startsWith(PRESET) && void removePreset(v.slice(PRESET.length))}
+      onRename={async (v, name) => {
+        const r = await renamePreset(v.slice(PRESET.length), name);
+        return r.ok ? null : r.data.error || "Couldn't rename the preset.";
+      }}
       onPick={pickAgent}
     />
   );

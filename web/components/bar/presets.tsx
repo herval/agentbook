@@ -1,12 +1,12 @@
 // The feed composer's presets (plugin/shared/presets.ts): its Agent menu lists them first, and one picked stands in
-// for the whole row of settings, its bird on the agent's chip. A save icon after the row keeps what's picked as one.
+// for the whole row of settings, its name on the bookmark. A save icon after the row keeps what's picked as one.
 // Kept with your account (/api/me/presets), so your phone and your Mac have the same ones. Composer.tsx draws them; a
 // thread's @ list (thread/guest-rows.ts) brings them in. Agents that start the same way every time (an OpenClaw agent:
 // its folder and model are OpenClaw's) are presets under their own names there.
 import type { ReactNode } from "react";
 import { effortsOf } from "../../../plugin/shared/api.ts";
 import { BIRDS } from "../../../plugin/shared/ids.ts";
-import { agentPresetKey, presetBird, YOU_PRESET } from "../../../plugin/shared/presets.ts";
+import { agentPresetKey, presetBird, PRESET_NAME_MAX, YOU_PRESET } from "../../../plugin/shared/presets.ts";
 import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
 import { agentWhere, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
@@ -43,9 +43,10 @@ async function send(body: object) {
   if (r.ok && r.data.presets) setApp({ auth: { ...getApp().auth, presets: r.data.presets } });
   return r;
 }
-// Save one (one the same as it is kept instead), take one out, or say a thread started from one.
+// Save one (one the same as it is kept instead), take one out, give one another name, or say a thread started from one.
 export const savePreset = (bird: string, picks: PresetPicks) => send({ save: { bird, ...picks } });
 export const removePreset = (bird: string) => send({ remove: bird });
+export const renamePreset = (bird: string, to: string) => send({ rename: bird, to });
 export const presetUsed = (key: string) => send({ used: key });
 
 // A preset picked: the composer's picks become its own. An agent that starts the same way every time goes on your
@@ -157,17 +158,17 @@ function whereWords(where: string | undefined): string {
 // what happens then). A thread of your own has no agent, so no dot.
 export const PresetFace = ({ agent, size = "av--xs" }: { agent: string | null; size?: string }) => (agent ? <AgentFace agent={agent} size={size} /> : <YouAvatar size={size} />);
 
-// The Agent menu's Presets (Composer.tsx): yours, last used first, each by its bird with what it sets underneath; the
-// one that matches what's picked ticked, and × takes one out. At their foot, when none matches, Save these as a preset
-// (`saveAs`, the bird it gets).
+// The Agent menu's Presets (Composer.tsx): yours, last used first, each by its name with what it sets underneath; the
+// one that matches what's picked ticked, the pencil gives one another name, and × takes one out. At their foot, when
+// none matches, Save these as a preset (`saveAs`, the bird it gets).
 export function presetMenuRows(list: Preset[], used: PresetItem[], matching: string | null, saveAs: string | null): MenuRow[] {
   const birds = new Set(list.map((p) => p.bird));
   const rows: MenuRow[] = used
     .filter((x) => x.kind === "saved" && birds.has(x.key))
-    .map((x) => ({ value: `${PRESET}${x.key}`, text: x.name, sub: picksWords(presetAsPicked(x.preset), false).join(" · "), face: <PresetFace agent={x.agent} />, match: x.key === matching, remove: `Take ${x.name} out of your presets` }));
+    .map((x) => ({ value: `${PRESET}${x.key}`, text: x.name, sub: picksWords(presetAsPicked(x.preset), false).join(" · "), face: <PresetFace agent={x.agent} />, match: x.key === matching, rename: PRESET_NAME_MAX, remove: "Remove" }));
   if (saveAs) rows.push({ value: SAVE_AS, text: "Save these as a preset", sub: `Keep what's picked as ${saveAs}, to pick in one go`, face: <Icon name="bookmarkAdd" /> });
   return rows.length ? [{ divider: "Presets" }, ...rows] : [];
 }
-// The values of the Agent menu's rows that aren't an agent: a preset (its bird after it), and Save.
+// The values of the Agent menu's rows that aren't an agent: a preset (its name after it), and Save.
 export const PRESET = "preset:";
 export const SAVE_AS = "~save";

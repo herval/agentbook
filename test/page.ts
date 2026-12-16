@@ -778,6 +778,44 @@ await sleep(150);
 const offMark = await bookmarkNow();
 const stillPlan = await modeShown();
 check(againMark.on && againMark.bird === savedBird && presetGone && !offMark.on && stillPlan === "Plan", `Plan again is ${savedBird}; the bookmark on takes ${savedBird} out of the presets, then it's off with Plan still picked (before: ${JSON.stringify(againMark)}; gone: ${presetGone}; after: ${JSON.stringify(offMark)}; mode: ${stillPlan})`);
+// The pencil in the Agent menu puts a box where the name is: another preset's name is refused under it, Esc leaves the
+// name, and Enter saves the new one, with the menu still open and nothing sent.
+const penOn = async (bird: string) => {
+  const at = await desktop.js<{ x: number; y: number }>(`(() => { const r = document.querySelector('.pk-menu [data-pk-value="preset:${bird}"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  await desktop.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+  await desktop.click(`.pk-menu [data-pk-value="preset:${bird}"] [data-pk-rename]`);
+};
+const enter = () => desktop.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+const waitFor = async (js: string) => {
+  for (let i = 0; i < 30; i++) {
+    if (await desktop.js<boolean>(js)) return true;
+    await sleep(100);
+  }
+  return false;
+};
+const launchesBefore = await desktop.js<number>(`window.__posts.filter((p) => p.url.endsWith('/api/launch')).length`);
+await desktop.click(presetChip);
+await penOn("gannet");
+const penBox = await desktop.js<{ value: string; focused: boolean }>(`(() => { const i = document.querySelector('.pk-menu [data-pk-name]'); return { value: i?.value || '', focused: document.activeElement === i }; })()`);
+await desktop.cdp("Input.insertText", { text: "falcon" });
+await enter();
+const penNo = await waitFor(`document.querySelector('.pk-rename [role="alert"]')?.textContent === 'Another preset is called falcon.'`);
+await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
+const penLeft = await desktop.js<boolean>(`!document.querySelector('.pk-rename') && !!document.querySelector('.pk-menu [data-pk-value="preset:gannet"]')`);
+await penOn("gannet");
+await desktop.cdp("Input.insertText", { text: "Code reviewer" });
+await enter();
+const penSaved = await waitFor(`document.querySelector('.pk-menu [data-pk-value="preset:Code reviewer"] .fb-nm-t')?.textContent === 'Code reviewer' && !document.querySelector('.pk-rename')`);
+const penKept = await birdsNow();
+await desktop.click('.pk-menu [data-pk-value="preset:Code reviewer"]');
+await sleep(150);
+const penMark = await bookmarkNow();
+const launchesAfter = await desktop.js<number>(`window.__posts.filter((p) => p.url.endsWith('/api/launch')).length`);
+check(penBox.value === "gannet" && penBox.focused && penNo && penLeft, `the pencil on a preset opens a box with the name in it; another preset's name is refused, and Esc leaves the name and the menu (${JSON.stringify(penBox)}; refused: ${penNo}; left: ${penLeft})`);
+check(penSaved && penKept.includes("Code reviewer") && !penKept.includes("gannet") && penMark.on && penMark.bird === "Code reviewer" && launchesAfter === launchesBefore, `Enter renames gannet, which the menu and the bookmark then say, and starts nothing (${penKept.join(", ")}; ${JSON.stringify(penMark)})`);
+await desktop.js(`fetch('/api/me/presets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rename: 'Code reviewer', to: 'gannet' }) }).then((r) => r.ok)`);
+await desktop.load(`${BASE}/`);
+await pickMode("plan");
 // × in the Agent menu: on the row under the mouse.
 const birdsThen = await birdsNow();
 await desktop.click(bookmark);

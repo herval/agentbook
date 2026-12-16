@@ -16,7 +16,7 @@ import type { Device } from "../relay.ts";
 import type { Agent, Iso, Message as StoredMessage, PingRef, Question, ThreadGuest } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, modelName, ok, readBody, route, str } from "../core/http.ts";
-import { BIRDS } from "../../plugin/shared/ids.ts";
+import { presetNameFrom } from "../../plugin/shared/presets.ts";
 import type { Viewer } from "../core/http.ts";
 import type { AgentRef, Answer, Asker, PostRef, ReadAnswer, StepsAnswer } from "../core/types.ts";
 import { agentRef, isOwner, namedAgentRef, ownerOf, pingName, postRef, takesFolders, threadNameOf, viewerName } from "../core/refs.ts";
@@ -432,8 +432,8 @@ export async function threadReadFor(D: Device, o: User, me: Asker, b) {
 
 // Bring an agent into thread `:id` (`agent`, with what you wrote, `text`, and `files`): a thread of its own, started
 // where the thread works, as its guest, with a note on the thread it's in. Or take one out (`remove`, its thread).
-// From one of your presets: its `model`, `effort` and `mode`, its `bird`, which the guest's name takes ("gannet 3"), and
-// the folder of its workspace (`root` with `worktree` and `branch`, or `clone`: presetPlace), where it works.
+// From one of your presets: its `model`, `effort` and `mode`, its name (`bird`), which the guest's name takes
+// ("gannet 3"), and the folder of its workspace (`root` with `worktree` and `branch`, or `clone`: presetPlace), where it works.
 route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;
@@ -475,7 +475,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   if (b.model && !model) return fail(res, 400, "That isn't a model name.");
   const effort = b.effort ? str(b.effort, 20).trim() : undefined;
   if (effort && !/^[a-z]+$/.test(effort)) return fail(res, 400, "That isn't an effort level.");
-  const bird = typeof b.bird === "string" && BIRDS.includes(b.bird) ? b.bird : undefined;
+  const bird = presetNameFrom(b.bird) || undefined;
   const place = presetPlace(p, known, b) || guestPlace(req, p, known);
   const seen = pagesSeenBy(req.user);
   const text = agentsByMachine(req.user, expandMentions(str(b.text, 12000), null).trim());

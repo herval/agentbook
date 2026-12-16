@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { isLevel } from "../../plugin/shared/visibility.ts";
-import { BIRDS } from "../../plugin/shared/ids.ts";
+import { presetNameFrom } from "../../plugin/shared/presets.ts";
 import { expandMentions, groupsIn, mentionNote, tasksIn } from "../../plugin/shared/mentions.ts";
 import { routineDetail } from "../../plugin/shared/routines.ts";
 import { agentRoutineNote, myRoutineNote, threadKey } from "../../plugin/shared/routine-threads.ts";
@@ -48,7 +48,7 @@ interface LaunchBody {
   clone?: string;
   repo?: string;
   wip?: unknown;
-  // Started from a preset: its bird, which the thread's name takes with a number ("gannet 9").
+  // Started from a preset: its name, which the thread's name takes with a number ("gannet 9").
   bird?: string;
 }
 // The page started a session for the task: `launch` is what /api/launch answered (with its machine's prefix
@@ -161,7 +161,8 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   }
   if (isLevel(b.visibility)) args.visibility = b.visibility;
   if (group) args.group = group.id;
-  if (typeof b.bird === "string" && BIRDS.includes(b.bird)) args.bird = b.bird;
+  const bird = presetNameFrom(b.bird);
+  if (bird) args.bird = bird;
   // What the pages and widgets it names showed, for its agent with its first prompt; the tasks it's on and the group
   // it's in, of those it names.
   const here = (xs) => Object.fromEntries(xs.map((x) => [x.id, { ...x, here: true }]));

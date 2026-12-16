@@ -10,8 +10,8 @@ import { tidyApps } from "./app-data.ts";
 import type { IncomingMessage } from "node:http";
 import type { User } from "../accounts.ts";
 import type { Prefs, Preset } from "../../plugin/shared/types.ts";
-import { BIRDS, machineName } from "../../plugin/shared/ids.ts";
-import { bookOf, samePreset } from "../../plugin/shared/presets.ts";
+import { machineName } from "../../plugin/shared/ids.ts";
+import { bookOf, presetNameFrom, samePreset, samePresetName } from "../../plugin/shared/presets.ts";
 import { isLevel } from "../../plugin/shared/visibility.ts";
 import { accounts, blobs, commit, log, relay, state, store } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
@@ -111,39 +111,62 @@ route("POST", "/api/me/prefs", async (req, res) => {
   ok(res, { prefs: prefsOf(req.user.id) });
 });
 // The composer's presets (plugin/shared/presets.ts), the order they were saved in, and when a thread last started from
-// each: a saved one by its bird, an agent that starts the same way every time by `agent:<id>`, a thread of yours "~you".
+// each: a saved one by its name (`bird`), an agent that starts the same way every time by `agent:<id>`, a thread of yours
+// "~you".
 export function presetsOf(uid: string): { list: Preset[]; used: Record<string, string> } {
   const { list, used } = bookOf(uid ? state.prefs?.[uid] : null);
   return { list, used };
 }
-// A preset as it's saved: its bird one of those threads are named after, each pick a short string as the composer
+// A preset as it's saved: its name one a preset can have (presetNameFrom), each pick a short string as the composer
 // keeps it, who sees it a level. Null when it isn't one.
 function presetFrom(b: unknown): Preset | null {
   if (!b || typeof b !== "object") return null;
   const x = b as Record<string, unknown>;
-  const bird = str(x.bird, 40);
+  const bird = presetNameFrom(x.bird);
   const agent = str(x.agent, 200).trim();
-  if (!BIRDS.includes(bird) || !agent) return null;
+  if (!bird || !agent) return null;
   const out: Preset = { id: crypto.randomUUID(), bird, agent, made: new Date().toISOString() };
   for (const k of ["model", "effort", "mode", "ws", "where"] as const) if (x[k]) out[k] = str(x[k], 200);
   if (x.branch) out.branch = str(x.branch, 300);
   if (isLevel(x.vis)) out.vis = x.vis;
   return out;
 }
-// Save one (`save`; one the same as it is kept instead, and moves to the top), remove one (`remove`, its bird), or say
-// a thread started from one (`used`: its bird, `agent:<id>` or "~you"). -> the presets, and the bird of the one saved.
+// Why one of `uid`'s presets (`bird`) can't be called `to`, or null: no such preset, not a name, another preset's, or
+// an agent's of theirs, which an @ in a thread's box would take for that agent.
+function whyNotCalled(uid: string, bird: string, to: string | null): [number, string] | null {
+  const { list } = presetsOf(uid);
+  if (!list.some((x) => x.bird === bird)) return [404, `No preset called ${bird}.`];
+  if (!to) return [400, "Names are 1 to 32 letters, numbers, spaces, dots and dashes."];
+  const other = list.find((x) => x.bird !== bird && samePresetName(x.bird, to));
+  if (other) return [409, `Another preset is called ${other.bird}.`];
+  for (const D of relay.devices.values()) {
+    if (ownerOf(D)?.id !== uid) continue;
+    const agent = Object.values(D.store.state.agents).find((a) => samePresetName(a.name || "", to));
+    if (agent) return [409, `An agent is called ${agent.name}.`];
+  }
+  return null;
+}
+// Save one (`save`; one the same as it is kept instead, and moves to the top), remove one (`remove`, its name), give
+// one another name (`rename`, its name, and `to`), or say a thread started from one (`used`: its name, `agent:<id>` or
+// "~you"). -> the presets, and the name of the one saved.
 route("POST", "/api/me/presets", async (req, res) => {
   if (!req.user) return fail(res, 403, "A person keeps their presets, not a machine.");
-  const b = await readBody<{ save?: unknown; remove?: unknown; used?: unknown }>(req);
+  const b = await readBody<{ save?: unknown; remove?: unknown; rename?: unknown; to?: unknown; used?: unknown }>(req);
   let saved: string | null = null;
   if (b.save !== undefined) {
     const preset = presetFrom(b.save);
-    if (!preset) return fail(res, 400, "A preset needs an agent and a bird threads are named after.");
+    if (!preset) return fail(res, 400, "A preset needs an agent and a name.");
     commit({ t: "preset.save", user: req.user.id, preset });
     saved = presetsOf(req.user.id).list.find((x) => samePreset(x, preset))?.bird || null;
   } else if (typeof b.remove === "string" && b.remove) commit({ t: "preset.remove", user: req.user.id, bird: str(b.remove, 40) });
-  else if (typeof b.used === "string" && b.used) commit({ t: "preset.used", user: req.user.id, key: str(b.used, 240) });
-  else return fail(res, 400, "Say which preset to save, remove, or mark used.");
+  else if (typeof b.rename === "string" && b.rename) {
+    const bird = str(b.rename, 40);
+    const to = presetNameFrom(b.to);
+    const no = whyNotCalled(req.user.id, bird, to);
+    if (no) return fail(res, ...no);
+    commit({ t: "preset.rename", user: req.user.id, bird, to });
+  } else if (typeof b.used === "string" && b.used) commit({ t: "preset.used", user: req.user.id, key: str(b.used, 240) });
+  else return fail(res, 400, "Say which preset to save, remove, rename or mark used.");
   ok(res, { presets: presetsOf(req.user.id), ...(saved ? { saved } : {}) });
 });
 route("POST", "/api/me/signout-everywhere", (req, res) => {
