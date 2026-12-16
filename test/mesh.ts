@@ -25,6 +25,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, halves, spawnAgentbook, spawnTied } from "./harness.ts";
 import { fakeRelay } from "./fake-relay.ts";
+import { startExe } from "./fake-exe.ts";
 import { linkInput } from "../plugin/shared/mesh-link.ts";
 import { machineKey, type MachineLogin } from "../plugin/shared/machine-login.ts";
 import { N0_IROH_RELAY, makeIroh, type IrohHow } from "../plugin/shared/iroh.ts";
@@ -64,8 +65,10 @@ const machineEnv = (name: string, port: number): NodeJS.ProcessEnv => {
   // Its page's address is at localhost, where passkeys sign (not at an IP address).
   return { ...common, AGENTBOOK_PORT: String(port), AGENTBOOK_HOME: home, AGENTBOOK_MACHINE: name, AGENTBOOK_CLONE_DIR: path.join(home, "clones"), AGENTBOOK_URL: `http://localhost:${port}` };
 };
-const envA = machineEnv("alpha", A_PORT);
-const envB = machineEnv("beta", B_PORT);
+// Both in an exe.dev VM, as each says of itself, for what unlinking does with the VM.
+const exe = await startExe({ vms: [{ vm_name: "alpha-vm", status: "running" }, { vm_name: "beta-vm", status: "running" }] });
+const envA: NodeJS.ProcessEnv = { ...machineEnv("alpha", A_PORT), AGENTBOOK_VM: "exe/alpha-vm" };
+const envB: NodeJS.ProcessEnv = { ...machineEnv("beta", B_PORT), AGENTBOOK_VM: "exe/beta-vm", AGENTBOOK_EXE_API_URL: exe.url };
 const envC = machineEnv("gamma", C_PORT);
 const loginOf = (name: string): MachineLogin => JSON.parse(fs.readFileSync(path.join(BASE, name, "machine.json"), "utf8"));
 // `agentbook login` on a machine, said yes to on the relay's page (for `acct`, oscar's unless another).
@@ -372,6 +375,17 @@ try {
   check(off.status === 200 && off.steps?.length, `and the work of the one it never opened: alpha sent it, as beta is a hub (${off.status} ${off.error || off.steps?.length})`);
 
   // ---------- unlinking ----------
+  // Deleting a machine's VM with it, from beta's page: alpha says which it's in, though it's off. Never beta's own.
+  // The VM stays where it's only unlinked.
+  const cid = (await post(B, "/api/connectors", { kind: "exe", api_key: exe.token })).connector?.id;
+  const alphaRow = (await page(B)).machines?.find((m: Json) => m.name === "alpha");
+  check(alphaRow?.runs_on?.kind === "exe" && alphaRow.runs_on.sandbox === "alpha-vm", `beta's page says alpha runs on exe.dev (${JSON.stringify(alphaRow?.runs_on)})`);
+  const ownVm = await post(B, "/api/machines/beta/cloud/delete", { connector: cid, sandbox: "beta-vm", sure: true });
+  check(ownVm.status === 409 && /This page runs on beta/.test(ownVm.error || ""), `beta's page won't delete the VM it runs in (${ownVm.status} ${ownVm.error})`);
+  const otherOwn = await post(B, "/api/machines/alpha/cloud/delete", { connector: cid, sandbox: "beta-vm", sure: true });
+  check(otherOwn.status === 409 && /beta-vm/.test(otherOwn.error || ""), `nor as alpha's (${otherOwn.status} ${otherOwn.error})`);
+  const link = await post(B, "/api/machines/alpha/cloud", { connector: cid, sandbox: "alpha-vm" });
+  check(link.status === 200 && exe.vms.size === 2, `both VMs are still there, and alpha is linked to its own (${link.status} ${link.error || ""})`);
   // With alpha off, from beta's page: the relay takes alpha off the account; alpha's page doesn't hear.
   // One whose last word was that a hub lacked some of it is unlinked on a second press (`sure`), as Machines does.
   const firstPress = await post(B, "/api/mesh/alpha/unlink", {});
@@ -382,6 +396,8 @@ try {
   check(!(await linkedOn(B, "alpha")) && !rows("beta").includes("alpha"), "alpha's gone from beta's machines, and beta sends it nothing more");
   check(await until(async () => !(await sitesOf(B, "beta")).includes(onA.origin)), "and beta takes nothing signed on alpha's page now");
   check(await threadOn(B, "alpha-1"), "what alpha sent stays on beta's page, as it was");
+  check(exe.vms.has("alpha-vm") && !exe.calls.some((c) => c.command.startsWith("rm ")), "alpha's VM stays on exe.dev: Unlink alone deletes nothing there");
+  check(await until(() => !sql(path.join(BASE, "beta", "storage.db")).prepare("select * from machine_cloud").all().length), "and beta's page no longer has it as alpha's, to wake or stop");
   // But alpha's no machine of oscar's now: off beta's machines (Machines, Agents and Workspaces leave it off), its
   // agents there only for its threads.
   const unlinked = await page(B);
@@ -482,6 +498,7 @@ try {
   gamma?.kill();
   await sleep(500);
   await relay.close();
+  await exe.close();
 }
 
 if (failures) console.log(`\n${failures} failed (logs in ${BASE})`);

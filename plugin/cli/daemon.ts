@@ -77,7 +77,9 @@ import { localPictures, shapeOf, withDraft } from "../shared/shapes.ts";
 import { reachOf } from "./reach.ts";
 import { createWork } from "./work.ts";
 import { createHistory, outOf } from "./history.ts";
-import { createHold, IDLE_MIN, onSprite } from "./hold.ts";
+import { createHold, IDLE_MIN } from "./hold.ts";
+import { onSprite, whereHere } from "../shared/where.ts";
+import type { RunsOn } from "../shared/clouds.ts";
 import { installClaudePlugin } from "./claude-plugin.ts";
 import * as mcp from "./mcp.ts";
 import { contextText, fromServer } from "./context.ts";
@@ -759,6 +761,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     gate: ReturnType<typeof gate.summary>;
     // What each of your hubs' pages hasn't taken of it yet (sentNow).
     sent?: Record<string, { behind: number; all_at: string | null }>;
+    // The cloud provider's VM it is, when it's one (where.ts).
+    runs_on?: RunsOn;
     // Its agents' past, for the welcome card (history.ts).
     history?: ReturnType<typeof history.standing>;
     // A seat's: its name, whether it shares the machine's code, its secrets' names, and the machine's seats.
@@ -814,10 +818,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   // On a Fly.io Sprite, this machine holds itself awake while it's busy, and a while after (hold.ts).
   const hold = onSprite() ? createHold({ busy: () => machineBusy() || cloudSetup()?.state === "running", idle: () => prefs.hold || IDLE_MIN, log: (line) => log(`hold: ${line}`), changed: () => uplink?.infoChanged() }) : null;
+  const WHERE = whereHere();
   function info(sending?: { peer: string; upTo: number }) {
     const out: Info = {};
     const clones = cloneDir();
-    out.machine = { name: MACHINE, os: `${os.platform()} ${os.release()}`, home: os.homedir(), clone_dir: clones, drivers: driverHealth(), cli: VERSION || "unknown", update: updateInfo({ latest, install: INSTALL }), gate: gate.summary(), sent: sentNow(sending), history: history.standing(), ...(SEAT ? { seat: SEAT.name, shares: sharesHere(SEAT.name), secrets: Object.keys(seatSecrets()).sort(), ...(sharesHere(SEAT.name) ? { seats: Object.keys(seatsIn()?.seats || {}).sort() } : {}) } : {}) };
+    out.machine = { name: MACHINE, os: `${os.platform()} ${os.release()}`, home: os.homedir(), clone_dir: clones, drivers: driverHealth(), cli: VERSION || "unknown", update: updateInfo({ latest, install: INSTALL }), gate: gate.summary(), sent: sentNow(sending), history: history.standing(), ...(WHERE && !SEAT ? { runs_on: WHERE } : {}), ...(SEAT ? { seat: SEAT.name, shares: sharesHere(SEAT.name), secrets: Object.keys(seatSecrets()).sort(), ...(sharesHere(SEAT.name) ? { seats: Object.keys(seatsIn()?.seats || {}).sort() } : {}) } : {}) };
     // In a cloud sandbox (its server says so): whether stopping it now would cut something off.
     // And how its image's script went, when it ran one here (an Update).
     if (prefs.cloud) {

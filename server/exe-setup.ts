@@ -29,10 +29,12 @@ export interface ExeSetup {
   repo?: string | null;
   // How Claude Code there signs in: as you, with its own login (the page's Sign in card), or through exe.dev's gateway.
   claude?: "signin" | "gateway";
-  // Where it runs, as its comments say it.
+  // Where it runs, as its comments say it, and which VM that is ("exe/ab-1"), which its agentbook-cli tells every hub
+  // of yours (plugin/shared/where.ts).
   on?: string;
+  vm?: string;
 }
-export function exeScript({ name, repo = null, claude = "signin", on = "exe.dev" }: ExeSetup): string {
+export function exeScript({ name, repo = null, claude = "signin", on = "exe.dev", vm = `exe/${name}` }: ExeSetup): string {
   const parts: [string, string][] = [];
   parts.push([
     "Node",
@@ -105,6 +107,7 @@ WorkingDirectory=$HOME
 Environment=HOME=$HOME
 Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=AGENTBOOK_MACHINE=${name}
+Environment=AGENTBOOK_VM=${vm}
 Environment=AGENTBOOK_SUPERVISED=1
 ExecStart=$(command -v node) ${DIR}/plugin/cli/main.mjs run
 Restart=always

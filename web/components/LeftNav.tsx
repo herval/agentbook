@@ -179,7 +179,7 @@ function useMachinesNav(folded: Folded, fold: (key: string) => void): NavSub {
         <li className={m.threads.length ? "has-fold" : undefined}>
           <a className={off ? "is-off" : undefined} href={m.owner ? personHref(m.owner) : machineHref(m.name)} title={`${m.name}${m.owner ? `, @${m.owner}'s` : ""}${off ? ` is ${off}: what you send its agents waits for it` : `: ${says}`}`}>
             <span className="m-ico">
-              <Icon name={m.machine?.cloud ? "cloud" : "laptop"} />
+              <Icon name={m.machine?.cloud || m.machine?.runs_on ? "cloud" : "laptop"} />
             </span>
             <span className="ag-name">
               <b>{m.name}</b>

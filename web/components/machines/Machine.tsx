@@ -415,14 +415,7 @@ export function MadeMachine({ m, img, deleting, setDeleting, reload }: { m: Mach
     form.reset();
     reload();
   };
-  const del = async () => {
-    if (!deleting) return setDeleting(true);
-    setDeleting(false);
-    const r = await post(`/api/machines/${enc(m.name)}/cloud/delete`, {});
-    if (!r.ok) return void (r.data.passkey || toast(r.data.error || "Couldn't delete it."));
-    toast(`Deleted ${m.name}, and the sandbox on boat.`);
-    go(connectorsHref());
-  };
+  const { lack, del } = useDelete(m, deleting, setDeleting, `Deleted ${m.name}, and the sandbox on boat.`);
   return (
     <section className="card box">
       <h3>Made by agentbook</h3>
@@ -487,27 +480,35 @@ export function MadeMachine({ m, img, deleting, setDeleting, reload }: { m: Mach
       <SecretForm onSubmit={setSecret} />
       <p className="muted im-note">New sessions get a secret once agentbook-cli starts again, at the next wake or sooner.</p>
       <div className="set-row made-del">
-        <p>{deleting ? `Delete ${m.name}? The sandbox, disk and secrets are deleted from boat. Work that isn't pushed is lost. Threads stay here, ended.` : "Delete this machine: the sandbox and secrets on boat, and the login here."}</p>
+        <p>{lack || (deleting ? `Delete ${m.name}? The sandbox, disk and secrets are deleted from boat. Work that isn't pushed is lost. Threads stay here, ended.` : "Delete this machine: the sandbox and secrets on boat, and the login here.")}</p>
         <button className={`btn btn--sm${deleting ? " btn--dark" : ""}`} type="button" onClick={del}>
-          {deleting ? "Delete it" : "Delete"}
+          {lack ? "Delete anyway" : deleting ? `Delete ${m.name}` : "Delete"}
         </button>
       </div>
     </section>
   );
+}
+// Delete, on a second press; and on a third when your hubs lack some of what it did, which the server says (`lack`).
+function useDelete(m: MachineFull, deleting: boolean, setDeleting: (v: boolean) => void, done: string) {
+  const [lack, setLack] = useState<string | null>(null);
+  const del = async () => {
+    if (!deleting) return setDeleting(true);
+    const r = await post<{ sure?: boolean }>(`/api/machines/${enc(m.name)}/cloud/delete`, lack ? { sure: true } : {}, { quiet: true });
+    if (!r.ok && r.data.sure) return setLack(r.data.error);
+    setDeleting(false);
+    setLack(null);
+    if (!r.ok) return void (r.data.passkey || toast(r.data.error || `Couldn't delete ${m.name}.`));
+    toast(done);
+    go(connectorsHref());
+  };
+  return { lack, del };
 }
 // One agentbook made that set itself up (exe.dev's, Fly.io's): how that is going, the code its login waits on (said yes
 // to on the relay's page, where it shows the same code), Try again when it stopped, and Delete.
 function MadeBySetup({ m, deleting, setDeleting, reload }: { m: MachineFull; deleting: boolean; setDeleting: (v: boolean) => void; reload: Reload }) {
   const c = m.cloud;
   const words = cloudOf(c.kind);
-  const del = async () => {
-    if (!deleting) return setDeleting(true);
-    setDeleting(false);
-    const r = await post(`/api/machines/${enc(m.name)}/cloud/delete`, {});
-    if (!r.ok) return void (r.data.passkey || toast(r.data.error || "Couldn't delete it."));
-    toast(`Deleted ${m.name}, and the ${words.tab} on ${words.name}.`);
-    go(connectorsHref());
-  };
+  const { lack, del } = useDelete(m, deleting, setDeleting, `Deleted ${m.name}, and the ${words.tab} on ${words.name}.`);
   return (
     <section className="card box">
       <h3>Made by agentbook</h3>
@@ -548,9 +549,9 @@ function MadeBySetup({ m, deleting, setDeleting, reload }: { m: MachineFull; del
         />
       ) : null}
       <div className="set-row made-del">
-        <p>{deleting ? `Delete ${m.name}? The ${words.tab} and disk are deleted from ${words.name}. Work that isn't pushed is lost. Threads stay here, ended.` : `Delete this machine: the ${words.tab} on ${words.name}, and the login here.`}</p>
+        <p>{lack || (deleting ? `Delete ${m.name}? The ${words.tab} and disk are deleted from ${words.name}. Work that isn't pushed is lost. Threads stay here, ended.` : `Delete this machine: the ${words.tab} on ${words.name}, and the login here.`)}</p>
         <button className={`btn btn--sm${deleting ? " btn--dark" : ""}`} type="button" onClick={del}>
-          {deleting ? "Delete it" : "Delete"}
+          {lack ? "Delete anyway" : deleting ? `Delete ${m.name}` : "Delete"}
         </button>
       </div>
     </section>
@@ -788,7 +789,9 @@ export function useUsage(m: MachineFull | null): MachineUsage | null {
 
 export function useBoxes(m: MachineFull | null): [MachineBoxes | null, () => void] {
   const [boxes, setBoxes] = useState<MachineBoxes | null>(null);
-  const c = m && !m.cloud ? (m.boat || []).find((x) => !x.off) : null;
+  // One that says whose VM it is asks that provider's connector, not whichever comes first.
+  const kind = m?.runs_on?.kind;
+  const c = m && !m.cloud ? (m.boat || []).find((x) => !x.off && (!kind || (x.kind || "boat") === kind)) : null;
   const name = m?.name;
   useEffect(() => {
     if (!c || boxes) return;

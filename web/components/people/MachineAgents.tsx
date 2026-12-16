@@ -346,7 +346,8 @@ function machineStatusChip(online: boolean, cloud: MachineRow["cloud"] | null) {
   );
 }
 
-function MachineCloudChip({ cloud }: { cloud: NonNullable<MachineRow["cloud"]> }) {
+// Whose VM it runs in: its sandbox as known here, or what the machine says (`runs_on`).
+function MachineCloudChip({ cloud }: { cloud: { kind: string; made?: boolean } }) {
   return (
     <span className="chip" title={`Runs in ${cloudOf(cloud.kind).one}${cloud.made ? " agentbook made" : ""}`}>
       <Icon name="cloud" />
@@ -404,6 +405,7 @@ export function MachineWorkspaces({ agents, person }: { agents: AgentRow[]; pers
         const device = person?.devices?.find((d) => d.name === name);
         const online = !!(machine?.online ?? device?.online);
         const cloud = machine?.cloud || null;
+        const where = cloud || machine?.runs_on || null;
         const spaces = spacesOn(name);
         const trees = worktreesOn(groups, spaces, name);
 
@@ -411,14 +413,14 @@ export function MachineWorkspaces({ agents, person }: { agents: AgentRow[]; pers
           <section className={`card machine-card${folded[name] ? " is-folded" : ""}`} key={name} aria-label={name}>
             <header className="machine-card-head">
               <span className="machine-card-ico">
-                <Icon name={cloud ? "cloud" : "laptop"} />
+                <Icon name={where ? "cloud" : "laptop"} />
               </span>
               <div className="machine-card-title">
                 <h3>
                   <span>{name}</span>
                   {machineStatusChip(online, cloud)}
                   {name === data?.machine && <span className="chip">This machine</span>}
-                  {cloud && <MachineCloudChip cloud={cloud} />}
+                  {where && <MachineCloudChip cloud={where} />}
                 </h3>
                 <div className="machine-meta">
                   <span className="machine-meta-item">{plural(spaces.length, "workspace")}</span>
@@ -487,6 +489,7 @@ export function MachineAgents({ agents, person }: { agents: AgentRow[]; person: 
         const device = person?.devices?.find((d) => d.name === name);
         const online = !!(machine?.online ?? device?.online);
         const cloud = machine?.cloud || null;
+        const where = cloud || machine?.runs_on || null;
         const cloudAsleep = !!cloud && !online;
         const local = agents.filter((a) => a.machine === name);
         const running = online ? local.reduce((n, a) => n + (a.offline ? 0 : a.working || 0), 0) : 0;
@@ -499,14 +502,14 @@ export function MachineAgents({ agents, person }: { agents: AgentRow[]; person: 
           <section className={`card machine-card${folded[name] ? " is-folded" : ""}`} key={name} aria-label={name}>
             <header className="machine-card-head">
               <span className="machine-card-ico">
-                <Icon name={cloud ? "cloud" : "laptop"} />
+                <Icon name={where ? "cloud" : "laptop"} />
               </span>
               <div className="machine-card-title">
                 <h3>
                   <span>{name}</span>
                   {machineStatusChip(online, cloud)}
                   {name === data?.machine && <span className="chip">This machine</span>}
-                  {cloud && <MachineCloudChip cloud={cloud} />}
+                  {where && <MachineCloudChip cloud={where} />}
                 </h3>
                 <div className="machine-counters">
                   {running > 0 && (

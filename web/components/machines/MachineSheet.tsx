@@ -50,7 +50,7 @@ function SheetBody({ m, tab, onTab, reload }: { m: MachineFull; tab: SheetTab; o
     ["access", "Access"],
     ["activity", "Activity", m.audit?.length || 0],
     ...(m.waiting?.length ? [["waiting", "Waiting", m.waiting.length] as [SheetTab, string, number]] : []),
-    ...(sandbox ? [["sandbox", m.cloud ? cloudOf(m.cloud.kind).tab : "Sandbox"] as [SheetTab, string]] : []),
+    ...(sandbox ? [["sandbox", m.cloud || m.runs_on ? cloudOf((m.cloud || m.runs_on).kind).tab : "Sandbox"] as [SheetTab, string]] : []),
     ...(hasPeople(m) ? [["people", m.cloud?.shared ? "Your seat" : "People"] as [SheetTab, string]] : []),
   ];
   const on = tabs.some(([t]) => t === tab) ? tab : "access";

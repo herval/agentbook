@@ -190,17 +190,17 @@ try {
   check(await tab.sees("/shop-exe/.test(location.hash) && !document.querySelector('dialog[open] .modal-form')"), `Make the machine makes it, and opens on it (${await tab.js("location.hash")})`);
   check([...exe.vms.keys()].includes("shop-exe"), "on exe.dev");
   // Delete asks first: pressed once, it says what goes, in as few words as that takes.
-  const DEL = "[...document.querySelectorAll('.set-row')].find((r) => [...r.querySelectorAll('button')].some((b) => /^Delete( it)?$/.test(b.textContent.trim())))";
-  const asks = async (named: string, says: RegExp) => {
+  const DEL = "[...document.querySelectorAll('.set-row')].find((r) => [...r.querySelectorAll('button')].some((b) => /^Delete( it| shop-exe)?$/.test(b.textContent.trim())))";
+  const asks = async (named: string, sure: string, says: RegExp) => {
     await tab.sees(`!!${DEL}`);
     const before = await tab.js(text(DEL));
     await tab.js(click(DEL, "Delete"));
-    await tab.sees(`!!${button(DEL, "Delete it")}`);
+    await tab.sees(`!!${button(DEL, sure)}`);
     const said = await tab.js(text(DEL));
     check(says.test(said) && !/\bits\b/i.test(`${before} ${said}`), `${named}'s Delete asks first, with no "its" (${said})`);
   };
   await tab.go("#/people/oscar/machines?machine=shop-exe&open=sandbox");
-  await asks("a machine on exe.dev", /^Delete shop-exe\? The VM and disk are deleted from exe\.dev\./);
+  await asks("a machine on exe.dev", "Delete shop-exe", /^Delete shop-exe\? The VM and disk are deleted from exe\.dev\./);
   await tab.shot("machine-delete");
 
   console.log("\n-- Connectors");
@@ -328,7 +328,7 @@ try {
   await tab.js(type("name", "node-and-postgres"));
   await tab.js(click(DLG, "Create"));
   check(await tab.sees("/^#\\/images\\//.test(location.hash)"), `which goes to its page (${await tab.js("location.hash")})`);
-  await asks("an image", /^Delete node-and-postgres\? The saved snapshots are deleted from boat\./);
+  await asks("an image", "Delete it", /^Delete node-and-postgres\? The saved snapshots are deleted from boat\./);
   await tab.js(`${DEL}.scrollIntoView({ block: 'center' })`);
   await tab.shot("image-delete");
   await tab.go(SETTINGS);

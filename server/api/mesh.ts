@@ -16,7 +16,7 @@ import { PRESETS_PATH, createHubPresets } from "../hub-presets.ts";
 import { VAULT_PATH, createHubVault } from "../hub-vault.ts";
 import { createDoorCopy, DOOR_CHECK_PATH, DOOR_COPY_PATH, HANDOVER_PATH } from "../door-copy.ts";
 import { createPrimary, PRIMARY_PATH, type PrimaryView } from "../primary.ts";
-import { connectors, dashboards, search, secrets, vault } from "../core/services.ts";
+import { cloud, connectors, dashboards, search, secrets, vault } from "../core/services.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import { byName, deviceFor, ownerOf, viewerName } from "../core/refs.ts";
@@ -690,8 +690,14 @@ function unlinkHere(name: string): boolean {
   if (d) {
     accounts.revokeDevice(d.id, d.user_id);
     const D = relay.devices.get(d.id);
+    // The cloud VM it runs in is no longer this server's to wake or stop: it stays there, as it was.
+    if (state.machine_cloud?.[d.id]) {
+      commit({ t: "machine.cloud", device: d.id });
+      if (D) cloud.forget(D);
+    }
     if (D) relay.forget(D);
     terminals.forget(d.id);
+    pushLive();
   }
   return true;
 }
@@ -717,20 +723,28 @@ async function sentOf(D: Device, wait: boolean): Promise<{ sent: Sent | null; as
   }
   return { sent: (relay.infoOf(D)?.machine?.sent as Sent | undefined) || null, asked: false };
 }
+// What your hubs lack of a machine linked to this one, once it has had a minute to send it (while it's on), in words;
+// or null, when they have everything.
+export async function lackOf(D: Device): Promise<{ short: string; sent: Sent } | null> {
+  if (!mesh.get(D.name)) return null;
+  const { sent, asked } = await sentOf(D, true);
+  const short = Object.entries(sent || {}).filter(([, x]) => x.behind > 0);
+  if (!short.length) return null;
+  const said = short.map(([hub, x]) => `${hub} lacks ${x.behind} change${x.behind === 1 ? "" : "s"}${x.all_at ? ` since ${x.all_at.slice(0, 16).replace("T", " ")} UTC` : ""}`).join("; ");
+  return { short: `${asked ? `${D.name} hasn't sent everything to your hubs yet` : `${D.name} is off, and hadn't sent everything to your hubs`}: ${said}.`, sent };
+}
 // Unlinks a machine once your hubs have everything it sends them, so its threads, work and files stay on each of them:
 // first it sends what it hasn't yet, while it's on. One that still lacks some (it's off, or didn't finish in a minute)
 // is unlinked only when you say so again (`sure`), as what it kept back goes with it.
 async function unlinkSent(D: Device | null, name: string, by: string, sure: boolean): Promise<{ unlinked: string; told: boolean } | { short: string; sent: Sent }> {
-  if (!sure && D) {
-    const { sent, asked } = await sentOf(D, true);
-    const short = Object.entries(sent || {}).filter(([, x]) => x.behind > 0);
-    if (short.length) {
-      const said = short.map(([hub, x]) => `${hub} lacks ${x.behind} change${x.behind === 1 ? "" : "s"}${x.all_at ? ` since ${x.all_at.slice(0, 16).replace("T", " ")} UTC` : ""}`).join("; ");
-      return { short: `${asked ? `${name} hasn't sent everything to your hubs yet` : `${name} is off, and hadn't sent everything to your hubs`}: ${said}. Unlink it anyway, and that stays on ${name} only?`, sent };
-    }
-  }
+  const lack = !sure && D ? await lackOf(D) : null;
+  if (lack) return { short: `${lack.short} Unlinked now, ${name} keeps the only copy.`, sent: lack.sent };
   return unlink(name, by);
 }
+// Whether a machine is the one this page runs on; and whether this page knows which is (a server started apart from its
+// agentbook-cli doesn't).
+export const isOwn = (D: Device): boolean => ownDevice()?.id === D.id;
+export const knowsOwn = (): boolean => !!mesh.machine();
 // Unlink, from a linked machine's row in Machines.
 route("POST", "/api/mesh/:name/unlink", async (req, res, { params }) => {
   const D = deviceFor(req, params.name);
@@ -777,6 +791,6 @@ export async function unlinkMesh(name: string, sure = false) {
   if (!row) throw Object.assign(new Error(`${name} isn't linked to this machine.`), { status: 404 });
   const d = accounts.deviceNamed(row.name);
   const r = await unlinkSent((d && relay.devices.get(d.id)) || null, row.name, "this machine's owner", sure);
-  if (r && "short" in r) throw Object.assign(new Error(`${r.short} Run agentbook unlink ${row.name} --yes for that.`), { status: 409 });
+  if (r && "short" in r) throw Object.assign(new Error(`${r.short} agentbook unlink ${row.name} --yes goes on anyway.`), { status: 409 });
   return r || Promise.reject(Object.assign(new Error(`${name} isn't linked to this machine.`), { status: 404 }));
 }

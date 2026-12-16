@@ -35,7 +35,7 @@ import { cloud, connectors, dashboards, images, imagesOf, live } from "../core/s
 import { ghFor, workspaceView } from "./prs.ts";
 import { titleOf } from "./cli.ts";
 import { cookieToken } from "./people.ts";
-import { boxOf, boxesFor } from "./machines.ts";
+import { boxOf, boxesFor, runsOn } from "./machines.ts";
 import { accountNames, meshStatus } from "./mesh.ts";
 import { messagesSeen, searchMessages } from "./queries.ts";
 import { feedMessageHits } from "./search.ts";
@@ -345,7 +345,7 @@ export function viewForReq(req: Viewer): View {
             ...(minfo?.history ? { history: minfo.history } : {}),
             waiting: held.length,
             signs: !!signingOf(D),
-            ...(cloudView(D) ? { cloud: cloudView(D) } : {}),
+            ...(cloudView(D) ? { cloud: cloudView(D) } : runsOn(D) ? { runs_on: runsOn(D) } : {}),
             ...(state.boxes?.[D.id] ? { people: Object.keys(state.boxes[D.id].members).length } : {}),
           }
         : {}),

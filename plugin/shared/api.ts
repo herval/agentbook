@@ -1,6 +1,7 @@
 // JSON contracts and query URLs shared by agentbook-server and its browser. No server or DOM imports.
 // Browser state belongs in web/lib/types.ts; stored records belong in shared/types.ts.
 import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace } from "./types.ts";
+import type { RunsOn } from "./clouds.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
 import type { Role } from "./roles.ts";
 import type { Term } from "./search.ts";
@@ -608,6 +609,8 @@ export interface MachineRow {
   waiting?: number;
   signs?: boolean;
   cloud?: CloudView | null;
+  // With no `cloud` (no sandbox of it is known here): the provider's VM it says it is.
+  runs_on?: RunsOn | null;
   people?: number;
   running?: number;
   // Its agents' past (shared/history.ts): waiting for its person to pick how much comes in, coming in, came in

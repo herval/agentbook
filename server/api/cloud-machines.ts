@@ -19,11 +19,12 @@ import { cloud, connectors, images, pushLive } from "../core/services.ts";
 import { said } from "./cli.ts";
 import { enrollMachine } from "./people.ts";
 import { pinFor } from "./passkeys.ts";
-import { boxEnd } from "./machines.ts";
+import { alsoIn, boxEnd, runsOn } from "./machines.ts";
+import { whereHere } from "../../plugin/shared/where.ts";
 import { confirmed } from "./images.ts";
 import { terminals } from "./terminals.ts";
 import { connectorsMine } from "./connectors.ts";
-import { unlink } from "./mesh.ts";
+import { isOwn, knowsOwn, lackOf, unlink } from "./mesh.ts";
 
 
 export const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -203,30 +204,64 @@ route("POST", "/api/machines/:name/cloud/update", async (req, res, { params }) =
   }
   await steer(req, res, m.D, "cloud.setup", { script, v: built.v }, { wait: 15e3, after: () => (commit({ t: "machine.cloud", device: m.D.id, patch: { updating: built.v, setup_error: null } }), pushLive()) });
 });
-// Delete it: its sandbox and its environment on boat, or its VM on exe.dev or Sprite on Fly.io (which comes off your
-// account too), and its login here. Its threads stay, ended.
-route("POST", "/api/machines/:name/cloud/delete", async (req, res, { params }) => {
-  const m = madeMachine(req, res, params.name);
-  if (!m) return;
-  const b = await readBody<SignedBody>(req);
-  if (!confirmed(req, res, b, "cloud.delete", { machine: m.D.name })) return;
-  const p = providerOf(m.c.kind);
-  try {
-    await p.remove(m.c.key, m.link.sandbox);
-  } catch (e) {
-    return fail(res, 502, `${p.name} didn't delete its sandbox: ${e.message}`);
+// The VM a machine of yours runs in, to delete with it: the one agentbook made or you linked it to, or, for one that
+// only says which provider's it is (runsOn), the one you picked of that provider's ({ connector, sandbox }). -> { D,
+// link, p, key, sandbox }, or it has answered.
+async function vmOf(req: Req, res: Res, name: string, b: { connector?: string; sandbox?: string }) {
+  if (!connectorsMine(req, res)) return null;
+  const D = deviceFor(req, name);
+  if (!D) return void fail(res, 404, "No such machine of yours.");
+  if (isOwn(D)) return void fail(res, 409, `This page runs on ${D.name}.`);
+  const link = state.machine_cloud?.[D.id] || null;
+  const p = providerOf(link ? link.kind : runsOn(D)?.kind || "none");
+  if (!p) return void fail(res, 409, `agentbook can't tell which VM ${D.name} runs in.`);
+  if (!link && !b.sandbox) return void fail(res, 400, `Say which VM on ${p.name} ${D.name} runs in.`);
+  const c = connectors.byId(req.user.id, link ? link.connector : str(b.connector, 100), p.kind);
+  if (!c) return void fail(res, 409, link ? `The ${p.name} connector is gone, off, or has no key.` : `Connect ${p.name} first.`);
+  const sandbox = link ? link.sandbox : str(b.sandbox, 64).trim();
+  if (!link) {
+    if (!p.idOk(sandbox)) return void fail(res, 400, p.idHint);
+    try {
+      await p.sandbox(c.key, sandbox);
+    } catch (e) {
+      return void fail(res, e.status === 404 ? 404 : 502, e.message);
+    }
   }
-  if (m.link.env && m.c.kind === "boat") await boat.dropEnvironment(m.c.key, m.link.env).catch((e) => log(`machine: ${m.D.name}: its environment stays on boat: ${e.message}`));
-  if (p.setup) await unlink(m.D.name, req.user.username).catch((e) => log(`machine: ${m.D.name}: not unlinked: ${e.message}`));
-  boxEnd(m.D.id);
-  commit({ t: "machine.cloud", device: m.D.id });
-  cloud.forget(m.D);
-  accounts.revokeDevice(m.D.id, req.user.id);
-  relay.forget(m.D);
-  terminals.forget(m.D.id);
-  log(`machine: ${said(m.D.name)} deleted by @${req.user.username}, with its sandbox ${m.link.sandbox}`);
+  // Never the VM this page runs in. On one that can't say which of its provider's it is, only a machine known to be
+  // another: one agentbook made, or one linked to its VM while this page knows which machine is its own.
+  const at = whereHere();
+  if (at?.kind === p.kind && (at.sandbox ? at.sandbox === sandbox : !(link?.made || (link && knowsOwn())))) return void fail(res, 409, at.sandbox ? `This page runs in ${sandbox}.` : `This page runs on ${p.name} too, maybe in ${sandbox}. Delete ${sandbox} on ${p.name}.`);
+  const other = alsoIn(req, D, p.kind, sandbox);
+  if (other) return void fail(res, 409, `${other.name} runs in ${sandbox} too. Unlink ${other.name} first.`);
+  return { D, link, p, key: c.key, sandbox };
+}
+// Delete it: its sandbox and its environment on boat, or its VM on exe.dev or Sprite on Fly.io, and its login here (a
+// linked one comes off your account too). Its threads stay, ended. One whose hubs lack some of what it did is deleted
+// only when you say so again (`sure`), as that goes with its disk.
+route("POST", "/api/machines/:name/cloud/delete", async (req, res, { params }) => {
+  const b = await readBody<SignedBody & { connector?: string; sandbox?: string; sure?: boolean }>(req);
+  const m = await vmOf(req, res, params.name, b);
+  if (!m) return;
+  const { D, link, p, key, sandbox } = m;
+  const lack = b.sure ? null : await lackOf(D);
+  if (lack) return fail(res, 409, `${lack.short} Deleting ${D.name} loses those changes.`, { sure: true });
+  if (!confirmed(req, res, b, "cloud.delete", { machine: D.name, provider: p.kind, sandbox })) return;
+  try {
+    await p.remove(key, sandbox);
+  } catch (e) {
+    return fail(res, 502, `${p.name} didn't delete ${sandbox}: ${e.message}`);
+  }
+  if (link?.env && p.kind === "boat") await boat.dropEnvironment(key, link.env).catch((e) => log(`machine: ${D.name}: its environment stays on boat: ${e.message}`));
+  await unlink(D.name, req.user.username).catch((e) => log(`machine: ${D.name}: not unlinked: ${e.message}`));
+  boxEnd(D.id);
+  commit({ t: "machine.cloud", device: D.id });
+  cloud.forget(D);
+  accounts.revokeDevice(D.id, req.user.id);
+  relay.forget(D);
+  terminals.forget(D.id);
+  log(`machine: ${said(D.name)} deleted by @${req.user.username}, with ${sandbox} on ${p.name}`);
   pushLive();
-  ok(res, { deleted: m.D.name });
+  ok(res, { deleted: D.name });
 });
 
 /* ---------- machines that set themselves up: exe.dev's, Fly.io's ---------- */
@@ -252,7 +287,7 @@ async function makeBySetup(req: Req, res: Res, b: SignedBody & { repo?: string; 
   let vm: { id: string; size: string | null } | null = null;
   try {
     vm = await p.setup.create(c.key, { name, size: str(b.size, 20) || null, settings: c.settings });
-    await p.setup.start(c.key, vm.id, SETUP_PATH, exeScript({ name, repo, claude, on: p.name }));
+    await p.setup.start(c.key, vm.id, SETUP_PATH, exeScript({ name, repo, claude, on: p.name, vm: `${p.kind}/${vm.id}` }));
     commit({ t: "machine.cloud", device: D.id, connector: c.id, sandbox: vm.id, kind: c.kind, made: true, size: vm.size, setting: true });
   } catch (e) {
     // Nothing half-made stays here: its machine never connected. A VM exe.dev made stays there, for its person to look
@@ -318,7 +353,7 @@ route("POST", "/api/machines/:name/cloud/setup", async (req, res, { params }) =>
   if (!p.setup) return fail(res, 409, `${m.D.name} isn't a machine that sets itself up with a code.`);
   if (relay.online(m.D)) return fail(res, 409, `${m.D.name} is on already.`);
   try {
-    await p.setup.start(m.c.key, m.link.sandbox, SETUP_PATH, exeScript({ name: m.D.name, on: p.name }));
+    await p.setup.start(m.c.key, m.link.sandbox, SETUP_PATH, exeScript({ name: m.D.name, on: p.name, vm: `${p.kind}/${m.link.sandbox}` }));
   } catch (e) {
     return fail(res, 502, e.message);
   }
@@ -370,5 +405,6 @@ route("POST", "/api/devices/:id/revoke", async (req, res, { params }) => {
   }
   if (D) relay.forget(D);
   terminals.forget(params.id);
+  pushLive();
   ok(res);
 });

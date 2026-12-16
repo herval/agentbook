@@ -9,10 +9,9 @@
 // start again, the last hold runs out within the hour, so a broken machine doesn't stay on and cost money.
 
 import { execFile } from "node:child_process";
-import fs from "node:fs";
 import { onWake, type Clocks } from "../shared/slept.ts";
+import { SPRITE_ENV } from "../shared/where.ts";
 
-const SPRITE_ENV = () => process.env.AGENTBOOK_SPRITE_ENV || "/.sprite/bin/sprite-env";
 const BUSY_MIN = 60;
 const RENEW_MS = 40 * 60e3; // a busy machine's hold is taken again with this much left
 const LOOK_MS = Number(process.env.AGENTBOOK_HOLD_MS || 5e3);
@@ -23,9 +22,6 @@ const AGAIN_MS = 1e3;
 const AGAIN_MAX_MS = 30e3;
 const SAY_AFTER = 3;
 export const IDLE_MIN = 15; // when its hub hasn't said
-
-// Whether this machine is a Sprite.
-export const onSprite = (): boolean => fs.existsSync(SPRITE_ENV());
 
 export interface Held {
   busy: boolean;

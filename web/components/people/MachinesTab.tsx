@@ -2,7 +2,7 @@
 // how many agents, workspaces and threads it has, each opening that tab at it; what needs you there (a yellow row)
 // and what's under way (a grey one); and one line of facts. What it lets this page do, what it did, what waits for it
 // and its sandbox open in a sheet (machines/MachineSheet.tsx), as ?machine=<name>&open=<tab>.
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { RUNTIMES, isRuntimeId } from "../../../plugin/shared/runtimes.ts";
 import { inactiveAgent, tildeOn, workspaces } from "../../lib/agents.ts";
@@ -22,6 +22,7 @@ import type { MachineFull } from "../machines/Machine.tsx";
 import { MachineSheet, TakeBack, hasPeople, isSheetTab } from "../machines/MachineSheet.tsx";
 import type { SheetTab } from "../machines/MachineSheet.tsx";
 import { AddMachineDialog } from "../machines/AddMachineDialog.tsx";
+import { UnlinkMachine } from "../machines/UnlinkMachine.tsx";
 import { kindWords, osWords } from "../machines/words.ts";
 import { WakeButton, machineNames } from "./MachineAgents.tsx";
 import { Disconnect, HubSwitch, MeshLine, RemoveMachine, RetryLinks, Unlink } from "./Machines.tsx";
@@ -185,6 +186,9 @@ function MachineCard({ name, machine, device, here, local, spaces, door, hubs, h
     void L.reload();
   };
   const cloud = machine?.cloud || null;
+  // Whose VM it is, when it's a cloud provider's: the sandbox known here, or what the machine says.
+  const where = cloud || machine?.runs_on || null;
+  const [leaving, setLeaving] = useState(false);
   const seen = machine?.seen || device?.last_seen;
   const linked = device?.linked;
   const u = m?.update || machine?.update;
@@ -195,7 +199,7 @@ function MachineCard({ name, machine, device, here, local, spaces, door, hubs, h
   const head = (
     <>
       <span className="mc-ico">
-        <Icon name={cloud ? "cloud" : "laptop"} />
+        <Icon name={where ? "cloud" : "laptop"} />
       </span>
       <div className="mc-name">
         <b>{name}</b>
@@ -207,10 +211,12 @@ function MachineCard({ name, machine, device, here, local, spaces, door, hubs, h
               <span className="sep">·</span>This machine
             </>
           )}
-          {cloud && (
+          {where && (
             <>
               <span className="sep">·</span>
-              <span title={`Runs in ${cloudOf(cloud.kind).one}${cloud.made ? " agentbook made" : ""}`}>{cloudName(cloud.kind)}</span>
+              <span data-cloud={where.kind} title={`Runs in ${cloudOf(where.kind).one}${cloud?.made ? " agentbook made" : ""}`}>
+                {cloudName(where.kind)}
+              </span>
             </>
           )}
         </div>
@@ -371,6 +377,9 @@ function MachineCard({ name, machine, device, here, local, spaces, door, hubs, h
   const refused = audit.filter((l) => l.outcome === "refused").length;
   const wake = cloud && !online && !cloud.waking && !cloud.error;
   const more = device || wake;
+  // One whose VM you could delete as it goes: not this page's own machine, your seat on someone else's, or one whose VM
+  // is gone already.
+  const vm = !!m && !!where && !here && !cloud?.shared && !cloud?.gone;
 
   return (
     <section className="card machine-card mc-card" aria-label={name}>
@@ -452,13 +461,27 @@ function MachineCard({ name, machine, device, here, local, spaces, door, hubs, h
                       Wake it now
                     </button>
                   )}
-                  {device && (device.linked ? <Unlink d={device} reload={again} className="fb-row fb-row--warn" /> : <Disconnect d={device} reload={again} className="fb-row fb-row--warn" />)}
+                  {device && vm ? (
+                    <button
+                      type="button"
+                      className="fb-row fb-row--warn"
+                      onClick={() => {
+                        close();
+                        setLeaving(true);
+                      }}
+                    >
+                      {device.linked ? "Unlink" : "Disconnect"}
+                    </button>
+                  ) : device ? (
+                    device.linked ? <Unlink d={device} reload={again} className="fb-row fb-row--warn" /> : <Disconnect d={device} reload={again} className="fb-row fb-row--warn" />
+                  ) : null}
                 </>
               )}
             </Menu>
           )}
         </div>
       )}
+      {device && vm && <UnlinkMachine open={leaving} d={device} m={m} cloud={cloud} runsOn={machine?.runs_on} reload={again} onClose={() => setLeaving(false)} />}
       {m && (
         <MachineSheet
           m={m}

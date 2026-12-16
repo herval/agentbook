@@ -2,6 +2,7 @@
 
 import * as boat from "../integrations/connectors/boat.ts";
 import { MACHINE_KINDS, providerOf } from "../integrations/connectors/machines.ts";
+import { cloudByHome, type RunsOn } from "../../plugin/shared/clouds.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import { cliLatest } from "../config.ts";
 import { isVersion, newestOf } from "../../plugin/shared/versions.ts";
@@ -72,6 +73,7 @@ route("GET", "/api/machines/:name", (req, res, { params }) => {
     // The cloud sandbox it runs in, if its owner said (cloud.ts), and their connectors that run machines (boat,
     // exe.dev, Fly.io), to link one with.
     cloud: cloudView(D) && { ...cloudView(D), github: cloudLink(D).github !== false, github_connected: !!connectors.keyFor(req.user.id, "github") },
+    runs_on: runsOn(D),
     boat: connectors.ofKind(req.user.id, MACHINE_KINDS),
     // A shared machine: whether it's set up to be (its agentbook-cli runs in a seat, with the helper), and its people.
     seat: m.seat || null,
@@ -106,7 +108,29 @@ route("POST", "/api/machines/:name/update", async (req, res, { params }) => {
   const b = await readBody<{ auto?: boolean }>(req);
   await steer(req, res, D, "cli.update", { to, ...(main && typeof said.head === "string" ? { commit: said.head } : {}), ...(b?.auto === true ? { auto: true } : {}) }, { wait: 15e3 });
 });
-// A connector's sandboxes (boat's, exe.dev's VMs, Fly.io's Sprites), to pick the one a machine of yours runs in.
+// The provider's VM a machine says it is, for one with no sandbox known here: it joined by hand, or was made on another
+// hub of yours. One whose agentbook-cli is too old to say goes by its home folder. It's the machine's own word, so it
+// labels the machine and narrows what's offered, and you still say which VM is deleted.
+export function runsOn(D: Device): RunsOn | null {
+  if (cloudLink(D)) return null;
+  const m = relay.infoOf(D)?.machine;
+  if (!m) return null;
+  const said = m.runs_on;
+  const kind = typeof said?.kind === "string" && MACHINE_KINDS.includes(said.kind) ? said.kind : !m.seat && cloudByHome(m.home);
+  if (!kind) return null;
+  const sandbox = kind === said?.kind && typeof said.sandbox === "string" && providerOf(kind).idOk(said.sandbox) ? said.sandbox : null;
+  return { kind, ...(sandbox ? { sandbox } : {}) };
+}
+// Another machine of the same person's in a provider's VM, by its link or its own word: that VM isn't `D`'s to delete.
+export function alsoIn(req: Viewer, D: Device, kind: string, sandbox: string): Device | null {
+  const inIt = (x: Device) => {
+    const link = state.machine_cloud?.[x.id];
+    return link ? (link.kind || "boat") === kind && link.sandbox === sandbox : runsOn(x)?.kind === kind && runsOn(x).sandbox === sandbox;
+  };
+  return [...relay.devices.values()].find((x) => x.id !== D.id && isOwner(req, x) && !accounts.deviceById(x.id)?.revoked && inIt(x)) || null;
+}
+// A connector's sandboxes (boat's, exe.dev's VMs, Fly.io's Sprites), to pick the one a machine of yours runs in: each
+// with another machine of yours that's in it already (`machine`).
 route("GET", "/api/machines/:name/cloud/sandboxes", async (req, res, { params, query }) => {
   if (!connectorsMine(req, res)) return;
   const D = deviceFor(req, params.name);
@@ -114,7 +138,8 @@ route("GET", "/api/machines/:name/cloud/sandboxes", async (req, res, { params, q
   const c = connectors.byId(req.user.id, query.get("connector") || "", MACHINE_KINDS);
   if (!c) return fail(res, 404, "No such connector of yours that runs machines, or it's off.");
   try {
-    ok(res, { sandboxes: await providerOf(c.kind).sandboxes(c.key) });
+    const all = await providerOf(c.kind).sandboxes(c.key);
+    ok(res, { sandboxes: all.map((s) => ({ ...s, machine: alsoIn(req, D, c.kind, s.id)?.name || null })) });
   } catch (e) {
     fail(res, 502, e.message);
   }

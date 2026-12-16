@@ -128,6 +128,8 @@ export type MachineInfo = {
   gate?: GateSummary;
   // What each page it sends to (your hubs', by name) hasn't taken of it yet, and when it last had all of it.
   sent?: Record<string, { behind: number; all_at: string | null }>;
+  // The cloud provider's VM it says it is (plugin/shared/where.ts).
+  runs_on?: { kind?: unknown; sandbox?: unknown };
   // Its agents' past, for the welcome card (plugin/cli/history.ts).
   history?: "pending" | "importing" | "imported" | "picked";
   seat?: string;
@@ -425,7 +427,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
   const safe = (id: string) => String(id).replace(/[^\w.-]/g, "_");
 
   const ownerOf = (D: Device): U | null => accounts.byId(D.user_id) || null;
-  const online = (D: Device): boolean => Date.now() - D.seen < ONLINE_MS && (D.polls > 0 || Date.now() - D.polled < 5000);
+  const online = (D: Device): boolean => !D.revoked && Date.now() - D.seen < ONLINE_MS && (D.polls > 0 || Date.now() - D.polled < 5000);
 
   // Machines that sent something before, opened at start.
   function load() {
