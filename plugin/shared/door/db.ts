@@ -64,8 +64,19 @@ class DoorDb {
   protected db: DatabaseSync;
   constructor(file: string) {
     this.db = new DatabaseSync(file);
-    this.db.exec("pragma journal_mode = wal");
     this.db.exec("pragma busy_timeout = 5000");
+    // The door and its page may open a new file at the same moment. Turning on WAL fails at once then, whatever the
+    // busy_timeout: it's tried again for as long.
+    for (const end = Date.now() + 5000; ; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)) {
+      try {
+        this.db.exec("pragma journal_mode = wal");
+        break;
+      } catch (e) {
+        if (Date.now() < end && /database is locked/.test((e as Error).message)) continue;
+        this.db.close();
+        throw e;
+      }
+    }
     for (const s of SCHEMA) this.db.exec(s);
   }
   close() {

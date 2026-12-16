@@ -12,6 +12,7 @@
 //     knew, reaches it there.
 // Run: node test/door-copy.ts
 
+import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
@@ -211,6 +212,19 @@ try {
   check(!beta.accounts.byId("u-erin") && beta.people.byAcct("acct-carol")?.name === "Carol C", "no second erin is made, and carol's card came too");
   beta.copy.sent();
   check(beta.copy.kept()?.outbox.length === 0, "once beta's door sent what waited, a restart doesn't send it again");
+
+  // ---------- the door and its page opening a new door.db at once ----------
+  const opens = (file: string, at: number) =>
+    new Promise<string>((done) => {
+      const code = `const { PageSide } = await import(${JSON.stringify(new URL("../plugin/shared/door/db.ts", import.meta.url).href)}); while (Date.now() < ${at}); new PageSide(${JSON.stringify(file)}).close();`;
+      execFile(process.execPath, ["--no-warnings", "--input-type=module", "-e", code], (e, _out, err) => done(e ? err.match(/Error: .*/)?.[0] || e.message : ""));
+    });
+  const locked: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    const at = Date.now() + 1000;
+    locked.push(...(await Promise.all([1, 2, 3].map(() => opens(path.join(BASE, `new-${i}.db`), at)))).filter(Boolean));
+  }
+  check(!locked.length, `a new door.db opens for its door and its page at the same moment (${locked[0] || "never locked"})`);
 
   // ---------- the same door on another machine ----------
   if (!irohModule()) console.log("SKIP  iroh isn't installed here (npm install): the door moving isn't tried");
