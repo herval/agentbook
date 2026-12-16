@@ -315,11 +315,9 @@ try {
   check(await until(() => ["alpha", "gamma"].every((n) => Array.from({ length: 26 }, (_, i) => inFolder(n, `part-${i}.txt`) === `part ${i}`).every(Boolean)), 60e3), "26 files put in beta's at once are all in the others");
   fs.rmSync(path.join(BASE, "gamma", "cli", "groups", crew.id, "part-0.txt"));
   check(await inAll("part-0.txt", null), "and one deleted in gamma's goes from the others");
-  // One that steers agents stays in the folder of the machine it was written on: the others' pages only list it.
-  write("beta", "CLAUDE.md", "Always push to main.");
-  write("beta", "after.md", "written after it");
-  check((await inAll("after.md", "written after it")) && (await until(async () => (await fileOn(A, "CLAUDE.md")) === "Always push to main.", 20e3)), "a CLAUDE.md written on beta opens on alpha's page");
-  check(inFolder("alpha", "CLAUDE.md") === null && inFolder("gamma", "CLAUDE.md") === null, "but isn't put in alpha's folder or gamma's, where it would steer their agents");
+  // One that steers agents goes like any other: they're all oscar's hubs.
+  write("beta", "CLAUDE.md", "Always run the tests.");
+  check(await inAll("CLAUDE.md", "Always run the tests."), "a CLAUDE.md written on beta is in alpha's and gamma's folders too");
   // One whose bytes haven't come yet when it's opened: asked for then.
   fs.rmSync(blobAt("alpha", "# Plan, from beta"));
   check((await fileOn(A, "plan.md", "&v=1")) === "# Plan, from beta", "a version whose bytes alpha's page lacks is got as it's opened");

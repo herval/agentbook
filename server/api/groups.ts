@@ -15,7 +15,7 @@ import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { Asker, PostRef, ReadAnswer, StepsAnswer, WipBody } from "../core/types.ts";
 import { agentRef, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
-import { machineOfDevice, ownMachine, tellsHere } from "../core/machines.ts";
+import { machineOfDevice, tellsHere } from "../core/machines.ts";
 import { isContact, notContact, seesPost } from "../core/follows.ts";
 import { rowsFor } from "./views.ts";
 import { SELF_URL, titleOf } from "./cli.ts";
@@ -113,22 +113,17 @@ function groupNewsFor(post: string) {
   return n.text;
 }
 
-// This page's own machine here, when it's one of your account's.
-const ownDevice = (): Device | null => [...relay.devices.values()].find((D) => !!ownMachine() && machineOfDevice(D) === ownMachine()) || null;
 // The highest number a path's versions have: the latest's, but for two pages that each wrote one before hearing of the
 // other's (both v2, or the later one the lower). The next version, and what the folders are told, go by it.
 const topVersion = (versions: { v: number }[]) => versions.reduce((n, x) => Math.max(n, x.v), 0);
 // A group's files as they stand, for its owner's machines' folders: each path's latest version. One that steers agents
-// (STEERS) goes in only when this page's own machine wrote it, or its owner put it there on this page: another machine's
-// comes with the group's record, with nobody here to say so (plugin/cli/group-files.ts).
+// (STEERS) too, whichever of your hubs it was written on: each takes one only from the group's owner.
 function groupFileList(gid: string) {
   const paths = new Map<string, GroupFile[]>();
   for (const v of state.group_files) if (v.group === gid) paths.set(v.path, [...(paths.get(v.path) || []), v]);
-  const own = ownDevice();
-  return [...paths.values()].flatMap((versions) => {
+  return [...paths.values()].map((versions) => {
     const v = versions.at(-1);
-    if (own && !v.deleted && STEERS.test(v.path) && !blobs.sentBy(v.sha, `device:${own.id}`)) return [];
-    return [{ path: v.path, v: topVersion(versions), sha: v.deleted ? null : v.sha, size: v.size || 0, ...(v.deleted ? { deleted: true } : {}) }];
+    return { path: v.path, v: topVersion(versions), sha: v.deleted ? null : v.sha, size: v.size || 0, ...(v.deleted ? { deleted: true } : {}) };
   });
 }
 // The machines of everyone in it that are on, told how its files stand: each makes its folder the same. `wait`: how
@@ -173,7 +168,7 @@ export function groupWrite(gid: string, p, buf, by, opts = {}) {
   const rel = cleanPath(p);
   if (!rel) throw new Error("That isn't a path inside the group's folder.");
   if (buf.length > FILE_MAX) throw new Error("A group's file can be up to 10 MB.");
-  return groupRecord(gid, rel, { sha: blobs.put(buf, groupOwner(state.groups[gid]), ownDevice()?.id || null), size: buf.length }, by, opts);
+  return groupRecord(gid, rel, { sha: blobs.put(buf, groupOwner(state.groups[gid])), size: buf.length }, by, opts);
 }
 // A file's content: its latest version, or version `v`, got from another page of yours if this one lacks it. Null when
 // there's no such file or version; no `buf`, and why, when its bytes can't be had now.
