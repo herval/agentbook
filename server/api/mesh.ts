@@ -11,6 +11,7 @@ import { idHere, ownMachine, recordHere, recordRef, refOf, sayHubs, sayOwnMachin
 import { purgeRecords } from "../purge.ts";
 import { tidyApps } from "./app-data.ts";
 import { createRecords, RECORDS_PATH } from "../records.ts";
+import { bytesFor, startPageBytes } from "../page-bytes.ts";
 import { CONNECTORS_PATH, createHubConnectors } from "../hub-connectors.ts";
 import { PRESETS_PATH, createHubPresets } from "../hub-presets.ts";
 import { VAULT_PATH, createHubVault } from "../hub-vault.ts";
@@ -23,10 +24,11 @@ import { byName, deviceFor, ownerOf, viewerName } from "../core/refs.ts";
 import { keysOf, sayIfSpoke } from "../core/commands.ts";
 import type { Answer, SignedBody } from "../core/types.ts";
 import { deviceOf, logRefused } from "./cli.ts";
+import { groupCame } from "./groups.ts";
 import { firstAccountMade } from "./people.ts";
 import { terminals } from "./terminals.ts";
 import { meshChanged, PeerTables, type PeerRow } from "../../plugin/shared/storage/peers.ts";
-import { HUBS_PATH } from "../../plugin/shared/mesh-link.ts";
+import { BYTES_PATH, HUBS_PATH } from "../../plugin/shared/mesh-link.ts";
 import { bookOf } from "../../plugin/shared/presets.ts";
 import { canonical, hubsEnvelope, isHubsEnvelope, type HubList } from "../../plugin/shared/signed.ts";
 import type { Device } from "../relay.ts";
@@ -620,6 +622,21 @@ export async function pictureFromPages(pic: Avatar): Promise<Buffer | null> {
   }
   return null;
 }
+
+// ---------- an artifact's files, a doc's and a group's, page to page (server/page-bytes.ts) ----------
+startPageBytes({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub, online: (name) => ((D) => !!D && relay.online(D))(byName(relay.devices.values(), name)), came: (kind, id) => (kind === "groups" ? groupCame(id) : search.hearServer(kind === "pages" ? { t: "page.bytes", pid: id } : { t: "note.bytes", nid: id })) });
+route("POST", BYTES_PATH, async (req, res) => {
+  const D = deviceOf(req, res);
+  if (!D) return;
+  const machine = mesh.get(D.name)?.machine;
+  if (!machine) return fail(res, 403, "Only your own linked machines get files.");
+  if (!ACCOUNT?.person || ownerOf(D)?.id !== ACCOUNT.person) return fail(res, 403, "That machine isn't this page's person's.");
+  const b = await readBody<{ sha?: unknown }>(req).catch((): { sha?: unknown } => ({}));
+  const buf = bytesFor(machine, String(b.sha || ""));
+  if (!buf) return fail(res, 404, "This page doesn't have that file.", { lacks: true });
+  res.writeHead(200, { "content-type": "application/octet-stream", "content-length": buf.length, "cache-control": "no-store" });
+  res.end(buf);
+});
 
 // Another machine of yours hands this page your hubs, over iroh: this page's machine takes them if they're newer and
 // you signed them, and tells the rest.

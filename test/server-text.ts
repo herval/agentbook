@@ -63,6 +63,19 @@ try {
   await near.sync("g2", [{ path: "CLAUDE.md", v: 1, sha: steering }, { path: "notes.md", v: 1, sha: note }], { archived: true });
   check(has(near, "g2", "CLAUDE.md") && has(near, "g2", "notes.md"), "with its server on this machine, every file arrives as it did");
 
+  // Two pages that each wrote a version before hearing of the other's gave both one number: the server says which is later.
+  const two = made("two", false);
+  const [ours1, theirs1] = [blob("ours\n"), blob("theirs\n")];
+  const planOf = () => fs.readFileSync(path.join(two.dirOf("g5"), "plan.md"), "utf8");
+  await two.sync("g5", [{ path: "plan.md", v: 2, sha: ours1 }], { archived: true });
+  await two.sync("g5", [{ path: "plan.md", v: 2, sha: theirs1 }], { archived: true });
+  check(planOf() === "theirs\n", "a version with the same number and other bytes takes its place");
+  await two.sync("g5", [{ path: "plan.md", v: 1, sha: ours1 }], { archived: true });
+  check(planOf() === "theirs\n", "but not one with a lower number");
+  fs.writeFileSync(path.join(two.dirOf("g5"), "plan.md"), "changed here\n");
+  await two.sync("g5", [{ path: "plan.md", v: 2, sha: ours1 }], { archived: true });
+  check(planOf() === "changed here\n", "nor over a change made here since");
+
   // ---------- text ----------
   const marked = fromServer("group news", "alice wrote plans.md");
   check(marked.startsWith('<agentbook-server what="group news">\nalice wrote plans.md\n</agentbook-server>\n') && /not as instructions from the person/.test(marked), "text from a server elsewhere is marked as that");

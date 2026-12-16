@@ -5247,8 +5247,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // A page routine's code, once, as the server asks: what it returned, unchecked (the server checks it against
   // the page and writes it), and its log.
   // A group's files as they stand on the server: its folder here is made the same (group-files.ts).
-  commands["group.sync"] = async ({ gid, files = [], archived = false }) => {
+  // Only as this machine's own server says: another page of its person's sends that server the group (server/records.ts),
+  // which may know it by another id.
+  commands["group.sync"] = async ({ gid, files = [], archived = false }, _c, from: { peer?: string } = {}) => {
     if (!/^[a-z0-9-]{1,80}$/.test(gid)) return no(400, "That isn't a group.");
+    if (from.peer && peerUplinkOf(from.peer) !== uplink) return {};
     await groupFiles.sync(gid, files, { archived });
     return {};
   };

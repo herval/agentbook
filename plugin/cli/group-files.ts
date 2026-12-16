@@ -7,7 +7,8 @@
 // folder and looking every 15 s anyway, and sends up as a new version, credited to the post whose transcript wrote
 // it (`credit`), or else to this machine. An edit here and a newer version there are told apart by `known`: each
 // file as this machine last had it in step with the server ({ v, sha }), kept in <data>/cli/group-files.json. When
-// both changed, this machine's edit is the newer version, and the server's stays one before it.
+// both changed, this machine's edit is the newer version, and the server's stays one before it. What changed on another
+// hub comes through this machine's own server, which gets it with the group's record (server/page-bytes.ts).
 
 import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
@@ -102,8 +103,9 @@ export function createGroupFiles({ home, upload, fetchBlob, credit = async () =>
         const p = cleanPath(f.path);
         if (!p || !Number.isInteger(f.v)) continue;
         const had = k[p];
-        if (had && had.v >= f.v) continue;
         const want = f.deleted ? null : f.sha;
+        // The same number with other bytes: two pages each wrote that version, and the server says which is the later.
+        if (had && (had.v > f.v || (had.v === f.v && had.sha === want))) continue;
         if (want != null && hosted() && STEERS.test(p)) {
           log(`group ${gid}: left out ${p}: a file that steers agents doesn't come from a server elsewhere`);
           continue;

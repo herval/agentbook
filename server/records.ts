@@ -37,10 +37,11 @@
 //   So are its rows this page has, made at the same time, with other ids.
 //   Your own thread keeps both copies' messages, from any page.
 //
-// Not here: the bytes of a picture on a page, or a group's file (blobs); a page opens one it lacks as missing.
+// Not here: the bytes of an artifact's files, a doc's and a group's, which the page that takes the record asks for
+// (./page-bytes.ts).
 
 import type { Logged, RecordKind } from "../plugin/shared/ops.ts";
-import { RECORD_ROWS, recordsOfOp } from "../plugin/shared/store.ts";
+import { RECORD_ROWS, recordsOfOp, sameRow } from "../plugin/shared/store.ts";
 import type { PeerRow } from "../plugin/shared/storage/peers.ts";
 import { canonical } from "../plugin/shared/signed.ts";
 import { isTalkId, talkGains } from "../plugin/shared/talks.ts";
@@ -210,7 +211,10 @@ function travelling(kind: RecordKind, id: string): Travelling | null {
   const rows: Travelling["rows"] = {};
   for (const [part, field] of RECORD_ROWS[kind]) {
     const mine = ((state[part] || []) as unknown as Record<string, unknown>[]).filter((x) => x[field] === id);
-    if (mine.length) rows[part] = structuredClone(mine.slice(-RECENT_ROWS));
+    const goes = new Set(mine.slice(-RECENT_ROWS));
+    // Each of a group's files as it stands too, however long ago it changed: a folder may have more than that.
+    if (part === "group_files") for (const v of new Map(mine.map((x) => [x.path, x])).values()) goes.add(v);
+    if (mine.length) rows[part] = structuredClone(mine.filter((x) => goes.has(x)));
   }
   const record = structuredClone({ ...r, machine: recordMachine(r) }) as Obj;
   if (kind === "groups") record.posts = postsOf(id);
@@ -421,7 +425,10 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
         const have = new Map(((state[part] || []) as unknown as Record<string, unknown>[]).map((r) => [String(r.id), r]));
         const take = (sentRows[part] || []).filter((r) => {
           const h = have.get(String(r.id));
-          if (h?.at === r.at) return exact && h[field] === id && canonical({ ...r, [field]: id }) !== canonical(h);
+          if (h && sameRow(h, r)) return exact && h[field] === id && canonical({ ...r, [field]: id }) !== canonical(h);
+          // This page's own, which that one keeps under an id told apart by when.
+          const own = have.get(String(r.id).replace(/~\d+$/, ""));
+          if (own && own !== h && sameRow(own, r)) return false;
           return !have.has(`${r.id}~${Date.parse(String(r.at)) || 0}`);
         });
         if (take.length) rows[part] = take;

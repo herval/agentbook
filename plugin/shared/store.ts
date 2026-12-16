@@ -111,6 +111,9 @@ export function recordsOfOp(op: { t: string }): [RecordKind, string][] {
 }
 // The rows that hang off each kind of record, by the field that names it.
 export const RECORD_ROWS: Record<RecordKind, [RecordRows, string][]> = { pages: [["page_versions", "page"]], notes: [["note_versions", "note"]], routines: [["routine_code", "routine"], ["routine_runs", "routine"]], groups: [["group_notes", "group"], ["group_files", "group"], ["group_events", "group"]], tasks: [], workspaces: [], talks: [], thread_guests: [], thread_marks: [], feed_posts: [], feed_sources: [] };
+// Whether two rows with one id are the same row: made at the same time, with the same bytes (a file's two versions made on
+// two pages in the same millisecond aren't).
+export const sameRow = (a: Record<string, unknown>, b: Record<string, unknown>): boolean => a.at === b.at && (a.sha ?? null) === (b.sha ?? null);
 // A record from another page (record.put): the later change wins, and its rows are kept with the ones here. A row
 // with the same id as one here but made at another time (a version two pages each made) is kept too, its id told
 // apart by when. One made at the same time is the same row: it takes the place of the one here only from the page
@@ -139,7 +142,7 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso)
     const at = new Map(list.map((r) => [String(r.id), r]));
     for (const r of rows) {
       const mine = at.get(String(r.id));
-      if (mine && mine.at === r.at) {
+      if (mine && sameRow(mine, r)) {
         // In place, keeping its place in the list (and its table's), and written again.
         if (op.exact && mine[field] === op.id) {
           const id = mine.id;
@@ -153,7 +156,9 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso)
       list.push(row);
       at.set(String(row.id), row);
     }
-    list.sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
+    // A file's versions made in the same millisecond: in the same order on every page, so one is the latest on all.
+    const tie = (a: Record<string, unknown>, b: Record<string, unknown>) => (part === "group_files" ? String(a.path).localeCompare(String(b.path)) || Number(a.v) - Number(b.v) || String(a.sha || "").localeCompare(String(b.sha || "")) : 0);
+    list.sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")) || tie(a, b));
   }
   if (op.kind === "notes") state.note_versions = dropTypedOn(state.note_versions, state.notes[op.id]);
   if (newer && op.kind === "groups" && posts && typeof posts === "object") groupPostsFrom(state, op.id, posts as Parameters<typeof groupPostsFrom>[2], now, later);

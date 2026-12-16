@@ -7,7 +7,7 @@ import { capsOf } from "../../plugin/shared/runtimes.ts";
 import { namesThread, uuidv7, wholeName } from "../../plugin/shared/ids.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
-import type { Group, Question } from "../../plugin/shared/types.ts";
+import type { Group, GroupFile, Question } from "../../plugin/shared/types.ts";
 import { accounts, blobs, commit, firstAdmin, log, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { noFullAccess } from "../core/guards.ts";
@@ -15,12 +15,13 @@ import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { Asker, PostRef, ReadAnswer, StepsAnswer, WipBody } from "../core/types.ts";
 import { agentRef, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
-import { machineOfDevice, tellsHere } from "../core/machines.ts";
+import { machineOfDevice, ownMachine, tellsHere } from "../core/machines.ts";
 import { isContact, notContact, seesPost } from "../core/follows.ts";
 import { rowsFor } from "./views.ts";
 import { SELF_URL, titleOf } from "./cli.ts";
 import { fileHeaders } from "./files.ts";
 import { pageMine, pageNewsFor } from "./pages.ts";
+import { bring } from "../page-bytes.ts";
 import { threadOf } from "./routines.ts";
 import { threadNewsFor } from "./guests.ts";
 import { taskNewsFor } from "./task-ship.ts";
@@ -112,11 +113,23 @@ function groupNewsFor(post: string) {
   return n.text;
 }
 
-// A group's files as they stand, for its owner's machines' folders: each path's latest version.
+// This page's own machine here, when it's one of your account's.
+const ownDevice = (): Device | null => [...relay.devices.values()].find((D) => !!ownMachine() && machineOfDevice(D) === ownMachine()) || null;
+// The highest number a path's versions have: the latest's, but for two pages that each wrote one before hearing of the
+// other's (both v2, or the later one the lower). The next version, and what the folders are told, go by it.
+const topVersion = (versions: { v: number }[]) => versions.reduce((n, x) => Math.max(n, x.v), 0);
+// A group's files as they stand, for its owner's machines' folders: each path's latest version. One that steers agents
+// (STEERS) goes in only when this page's own machine wrote it, or its owner put it there on this page: another machine's
+// comes with the group's record, with nobody here to say so (plugin/cli/group-files.ts).
 function groupFileList(gid: string) {
-  const latest = new Map();
-  for (const v of state.group_files) if (v.group === gid) latest.set(v.path, v);
-  return [...latest.values()].map((v) => ({ path: v.path, v: v.v, sha: v.deleted ? null : v.sha, size: v.size || 0, ...(v.deleted ? { deleted: true } : {}) }));
+  const paths = new Map<string, GroupFile[]>();
+  for (const v of state.group_files) if (v.group === gid) paths.set(v.path, [...(paths.get(v.path) || []), v]);
+  const own = ownDevice();
+  return [...paths.values()].flatMap((versions) => {
+    const v = versions.at(-1);
+    if (own && !v.deleted && STEERS.test(v.path) && !blobs.sentBy(v.sha, `device:${own.id}`)) return [];
+    return [{ path: v.path, v: topVersion(versions), sha: v.deleted ? null : v.sha, size: v.size || 0, ...(v.deleted ? { deleted: true } : {}) }];
+  });
 }
 // The machines of everyone in it that are on, told how its files stand: each makes its folder the same. `wait`: how
 // long to wait for them (a person's change shows in the folder before they hear back). A machine that's off asks
@@ -129,15 +142,28 @@ export async function syncGroup(gid: string, { wait = 0, except = null } = {}) {
   const machines = [...relay.devices.values()].filter((D) => D !== except && uids.has(ownerOf(D)?.id) && relay.online(D));
   await Promise.all(machines.map((D) => relay.command(D, "group.sync", { gid, files, archived: !!g.archived }, { by: ownerOf(D)?.username || null, wait }).catch(() => null)));
 }
+// A group's record came from another page of yours, or the bytes of its files did (server/page-bytes.ts): the folders are
+// told how its files stand, once for each way they do.
+const stood = new Map<string, string>();
+export function groupCame(gid: string): void {
+  const g = state.groups[gid];
+  if (!g) return;
+  const now = JSON.stringify([!!g.archived, groupFileList(gid).map((f) => [f.path, f.v, f.sha, !f.sha || blobs.has(f.sha)])]);
+  if (stood.get(gid) === now) return;
+  stood.set(gid, now);
+  syncGroup(gid).catch(() => {});
+}
 // A version of one of a group's files: its bytes kept here by their sha256, or that it was deleted (`content`
 // null). Nothing new when it's what the latest version says already. -> the latest version.
 function groupRecord(gid: string, p, content, by, { restored = null } = {}) {
-  const last = fileVersions(state, gid, p).at(-1) || null;
+  const versions = fileVersions(state, gid, p);
+  const last = versions.at(-1) || null;
+  const next = topVersion(versions) + 1;
   if (!content) {
-    if (last && !last.deleted) commit({ t: "group.file", gid, path: p, v: last.v + 1, by, deleted: true, who: by?.post ? whoIn(by.post, gid) : undefined });
+    if (last && !last.deleted) commit({ t: "group.file", gid, path: p, v: next, by, deleted: true, who: by?.post ? whoIn(by.post, gid) : undefined });
   } else if (!last || last.deleted || last.sha !== content.sha) {
     const replaced = last && !last.deleted && last.by?.post && last.by.post !== by?.post && Date.now() - Date.parse(last.at) < REPLACED_MS ? last.by.post : null;
-    commit({ t: "group.file", gid, path: p, v: (last?.v || 0) + 1, by, size: content.size, sha: content.sha, restored, replaced, replaced_label: replaced ? postRef(replaced)?.s.label : undefined, who: by?.post ? whoIn(by.post, gid) : undefined });
+    commit({ t: "group.file", gid, path: p, v: next, by, size: content.size, sha: content.sha, restored, replaced, replaced_label: replaced ? postRef(replaced)?.s.label : undefined, who: by?.post ? whoIn(by.post, gid) : undefined });
   }
   return fileVersions(state, gid, p).at(-1) || null;
 }
@@ -147,15 +173,18 @@ export function groupWrite(gid: string, p, buf, by, opts = {}) {
   const rel = cleanPath(p);
   if (!rel) throw new Error("That isn't a path inside the group's folder.");
   if (buf.length > FILE_MAX) throw new Error("A group's file can be up to 10 MB.");
-  return groupRecord(gid, rel, { sha: blobs.put(buf, groupOwner(state.groups[gid])), size: buf.length }, by, opts);
+  return groupRecord(gid, rel, { sha: blobs.put(buf, groupOwner(state.groups[gid]), ownDevice()?.id || null), size: buf.length }, by, opts);
 }
-// A file's content: its latest version, or version `v`. Null when there's no such file or version.
-function groupRead(gid: string, p, v = null) {
+// A file's content: its latest version, or version `v`, got from another page of yours if this one lacks it. Null when
+// there's no such file or version; no `buf`, and why, when its bytes can't be had now.
+async function groupRead(gid: string, p, v = null): Promise<{ version: GroupFile; buf: Buffer | null; why: string | null } | null> {
   const rel = cleanPath(p);
   const versions = rel ? fileVersions(state, gid, rel) : [];
   const ver = v ? versions.find((x) => x.v === Number(v)) : versions.at(-1);
-  const buf = ver && !ver.deleted ? blobs.read(ver.sha) : null;
-  return buf ? { version: ver, buf } : null;
+  if (!ver || ver.deleted) return null;
+  const why = await bring(state.groups[gid], [ver]);
+  const buf = blobs.read(ver.sha);
+  return { version: ver, buf, why: buf ? null : `Couldn't open ${path.basename(ver.path)}: ${why || "a file is missing."}` };
 }
 // Whether bytes by this sha256 are a version of a file in a group this person is in (a machine of theirs fetches them).
 export const groupBlobOf = (sha, uid: string) => state.group_files.some((v) => v.sha === sha && uidInGroup(state.groups[v.group], uid));
@@ -412,11 +441,12 @@ route("POST", "/api/groups/:id/notes/:nid/delete", (req, res, { params }) => {
   if (n) commit({ t: "group.note.remove", nid: params.nid });
   ok(res);
 });
-route("GET", "/api/groups/:id/file", (req, res, { params, query }) => {
+route("GET", "/api/groups/:id/file", async (req, res, { params, query }) => {
   const g = groupOr404(req, res, params.id, "see");
   if (!g) return;
-  const r = groupRead(g.id, query.get("path"), query.get("v"));
+  const r = await groupRead(g.id, query.get("path"), query.get("v"));
   if (!r) return fail(res, 404, "No such file, or that version isn't kept any more.");
+  if (!r.buf) return fail(res, 503, r.why);
   res.writeHead(200, { ...fileHeaders({ name: path.basename(r.version.path) }, query.get("download") !== "1"), "content-length": r.buf.length });
   res.end(r.buf);
 });
@@ -431,7 +461,7 @@ route("GET", "/api/groups/:id/versions", (req, res, { params, query }) => {
 async function groupChange(req: Viewer, res: Res, g: Group, change) {
   let version;
   try {
-    version = change();
+    version = await change();
   } catch (e) {
     return fail(res, 400, e.message);
   }
@@ -450,9 +480,10 @@ route("POST", "/api/groups/:id/files/restore", async (req, res, { params }) => {
   if (!g) return;
   const b = await readBody<{ path?: string; v?: number }>(req);
   if (STEERS.test(cleanPath(b.path) || "") && !myGroup(req, g)) return fail(res, 403, OWNER_STEERS);
-  await groupChange(req, res, g, () => {
-    const r = groupRead(g.id, b.path, b.v);
+  await groupChange(req, res, g, async () => {
+    const r = await groupRead(g.id, b.path, b.v);
     if (!r) throw new Error("That version isn't kept any more.");
+    if (!r.buf) throw new Error(r.why);
     return groupWrite(g.id, b.path, r.buf, byYou(req), { restored: Number(b.v) });
   });
 });
@@ -508,8 +539,9 @@ export async function groupAsk(D: Device, o: User, me: Asker, what, b) {
     return { text: postForGroup(groupState({ messagesOf: s.id }), s, { person: s.owner && s.owner !== o.username ? s.owner : person, steps }) };
   }
   if (b.file) {
-    const r = groupRead(g.id, b.file, b.v);
+    const r = await groupRead(g.id, b.file, b.v);
     if (!r) return { error: `No file "${b.file}" in ${g.name}${b.v ? `, or no v${b.v} of it` : ""}. ab_group_read() lists them.`, status: 404 };
+    if (!r.buf) return { error: r.why, status: 503 };
     const v = r.version;
     const binary = r.buf.subarray(0, 8000).includes(0);
     const head = `${v.path}, v${v.v}, ${v.size} bytes, by ${byName(groupState(), v.by)}`;

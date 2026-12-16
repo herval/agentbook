@@ -404,6 +404,29 @@ setInterval(() => parent.postMessage({ artifactTest: out }, "*"), 150);
   const small = await until(() => phone.js("document.querySelector('.pg-tile') ? { page: document.documentElement.scrollWidth, screen: innerWidth } : null"));
   check(small && small.page <= small.screen, "and so does Artifacts", JSON.stringify(small));
   await phone.shot("artifact-list-phone");
+  // Its index.html isn't here (made on another page of yours, not come yet): the page says so, not the frame, and
+  // Retry opens it once it is.
+  const at = path.join(HOME, "server", "blobs", (await req("GET", "/api/pages/live-one", { cookie })).files["index.html"].sha);
+  fs.renameSync(at, `${at}.away`);
+  await phone.go("#/pages/live-one");
+  const lacks = await until(() => phone.js("(() => { const e = document.querySelector('.art-wait[role=alert]'); return e ? { text: e.textContent, frame: !!document.querySelector('iframe.art-frame'), wide: document.documentElement.scrollWidth <= innerWidth } : null })()"));
+  check(/^Couldn't open .+: a file is missing( on [\w-]+)?\. Retry$/.test(lacks?.text || "") && !lacks.frame && lacks.wide, "one whose files aren't here says so, with Retry, not a frame of JSON", JSON.stringify(lacks));
+  await phone.shot("artifact-lacks-phone");
+  fs.renameSync(`${at}.away`, at);
+  await phone.js("document.querySelector('.art-wait button').click()");
+  check(await until(() => phone.js("document.querySelector('iframe.art-frame')?.getAttribute('src') || null")), "and Retry opens it once they are");
+  // A file in a group's folder the same.
+  const kit = await req("POST", "/api/groups", { cookie, body: { name: "Kit" } });
+  await req("POST", `/api/groups/${kit.id}/files`, { cookie, body: { path: "plan.txt", text: "The plan of the kit" } });
+  const kept = path.join(HOME, "server", "blobs", (await req("GET", `/api/groups/${kit.id}`, { cookie })).file_list[0].sha);
+  fs.renameSync(kept, `${kept}.away`);
+  await phone.go(`#/groups/${kit.id}/files/plan.txt`);
+  const noFile = await until(() => phone.js("(() => { const e = document.querySelector('.gf-doc [role=alert]'); return e ? { text: e.textContent, wide: document.documentElement.scrollWidth <= innerWidth } : null })()"));
+  check(/^Couldn't open plan\.txt: a file is missing( on [\w-]+)?\. Retry$/.test(noFile?.text || "") && noFile.wide, "a group's file that isn't here says so, with Retry", JSON.stringify(noFile));
+  await phone.shot("group-file-lacks-phone");
+  fs.renameSync(`${kept}.away`, kept);
+  await phone.js("document.querySelector('.gf-doc [role=alert] button').click()");
+  check(await until(() => phone.js("/The plan of the kit/.test(document.querySelector('.gf-pre')?.textContent || '') || null")), "and Retry opens it once it is");
   check(!chromeApi.errors.length, "no error on the page", chromeApi.errors.join(" | "));
 } finally {
   ws?.close();

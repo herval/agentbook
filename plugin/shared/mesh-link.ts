@@ -13,6 +13,8 @@ export const SITE_PATH = "/api/cli/mesh/site";
 export const UNLINK_PATH = "/api/cli/mesh/unlink";
 // Your hubs, signed (shared/signed.ts, HubList), as one machine of yours hands them to another (design/hubs-and-spokes.md).
 export const HUBS_PATH = "/api/cli/mesh/hubs";
+// A file of an artifact, a doc or a group, by its sha256, as one page asks another for it (server/page-bytes.ts).
+export const BYTES_PATH = "/api/cli/mesh/bytes";
 // How long the relay's list of the account's machines is taken as it is, for one that links or connects here.
 const LIST_MS = 5 * 60e3;
 

@@ -24,7 +24,7 @@ import { CANVAS_JSON, canvasProblem, canvasTitle } from "../../plugin/shared/can
 import { DASH_JSON, dashPageProblem } from "../../plugin/shared/dash-page.ts";
 import { canvasViewer, isViewer } from "../../plugin/shared/canvas-viewer.ts";
 import { DECK_JSON, deckProblem, deckSays, deckShell, slideFile, slideWords } from "../../plugin/shared/deck.ts";
-import { appProblem } from "../../plugin/shared/app-rows.ts";
+import { APP_JSON, appProblem } from "../../plugin/shared/app-rows.ts";
 import { pageId } from "../../plugin/shared/pages.ts";
 import type { ArtifactFiles, Page } from "../../plugin/shared/types.ts";
 import type { User } from "../accounts.ts";
@@ -39,6 +39,7 @@ import { withArtifactBridge } from "../page-frame.ts";
 import { dashAsset, dashDocument } from "../dash-frame.ts";
 import { deckAlone, deckAsset, deckDocument } from "../deck-frame.ts";
 import { theirFiles } from "../their-files.ts";
+import { bring } from "../page-bytes.ts";
 import type { WebPieces } from "../artifact-web.ts";
 import type { Viewer } from "../core/http.ts";
 import type { Asker, Reply } from "../core/types.ts";
@@ -143,6 +144,9 @@ export async function appMade(u: User, named: Record<string, { sha: string }>, {
 export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Record<string, unknown>): Promise<Reply> {
   const by = { agent: me.agent, post: me.post };
   const id = b.artifact ? str(b.artifact, 60).trim() : null;
+  // Edits are to its files as they are: here first, when it was written on another page of yours.
+  const at = b.edits != null && id ? state.pages[id] : null;
+  if (at && isArtifact(at) && pageKeptBy(at, o)) await bring(at, Object.values(at.files || {}));
   const p = id ? state.pages[id] : null;
   const title = str(b.title, 120).trim();
   if (p && !pageReachable(p, o)) return { error: `No artifact "${id}". ab_page_list lists them.`, status: 404 };
@@ -214,7 +218,7 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
 
 // An artifact as an agent reads it: what a page says of itself, its latest versions, its files, and one file's text
 // (index.html unless it names another), READ_PART characters from `offset`, with where the next part starts.
-export function artifactReadForAgent(o: User, me: Asker, id: string, { file = "", offset = 0 }: { file?: string; offset?: number } = {}): Reply {
+export async function artifactReadForAgent(o: User, me: Asker, id: string, { file = "", offset = 0 }: { file?: string; offset?: number } = {}): Promise<Reply> {
   const p = state.pages[id];
   if (!p || !pageReachable(p, o) || !isArtifact(p)) return { error: `No artifact "${id}". ab_page_list lists them.`, status: 404 };
   const files = p.files || {};
@@ -227,8 +231,9 @@ export function artifactReadForAgent(o: User, me: Asker, id: string, { file = ""
   const base = { ...pageForAgent(p, o), versions, files: list, ...(comments.length ? { comments } : {}), ...(keeps ? { keeps } : {}) };
   if (!f) return { ...base, error_file: `It has no file "${file}".` };
   if (!isText(f.type)) return { ...base, file: path, text: null, note: `${path} isn't text (${f.type}, ${mb(f.size)}).` };
+  const why = await bring(p, [f]);
   const text = textOf(f.sha);
-  if (text == null) return { ...base, file: path, text: null, note: `agentbook doesn't have ${path}'s bytes here.` };
+  if (text == null) return { ...base, file: path, text: null, note: `agentbook doesn't have ${path}'s bytes here${why ? `: ${why}` : "."}` };
   const from = Math.max(0, Math.floor(Number(offset) || 0));
   const part = text.slice(from, from + READ_PART);
   const next = from + part.length < text.length ? from + part.length : null;
@@ -303,12 +308,19 @@ function wrapper(title: string, src: string, base: string, deck = false): { html
 
 // Its link, for the page to frame: one version of it (`v`, or the one it's at), under the previews' name when there
 // is one. Whoever may see the page gets one.
-route("GET", "/api/pages/:id/artifact", (req, res, { params, query }) => {
+// Written on another page of yours, its files may not have come here yet: what it opens with is waited for, and the
+// rest are on their way as its frame asks for them.
+const OPENS_WITH = [ARTIFACT_INDEX, APP_JSON, DASH_JSON, DECK_JSON, CANVAS_JSON];
+route("GET", "/api/pages/:id/artifact", async (req, res, { params, query }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
   if (!isArtifact(p)) return fail(res, 404, "It isn't an artifact.");
   const v = Number(query.get("v")) || p.version;
-  if (!filesAt(p, v)) return fail(res, 404, `Version ${v} of it isn't kept.`);
+  const files = filesAt(p, v);
+  if (!files) return fail(res, 404, `Version ${v} isn't kept.`);
+  const why = await bring(p, OPENS_WITH.filter((x) => files[x]).map((x) => files[x]));
+  if (why) return fail(res, 503, `Couldn't open ${p.title}: ${why}`);
+  bring(p, Object.values(files)).catch(() => {}); // said as its frame asks for each
   const token = linkFor(p.id, v, req);
   const at = `${artifactBase(token)}${ARTIFACT_INDEX}`;
   ok(res, { url: PREVIEW_HOST ? `${PREVIEW_URL}${at}` : at, version: v, until: new Date(links.get(token).until).toISOString() });
@@ -358,6 +370,8 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
     return res.end(w.html);
   }
   const read = (sha: string) => (l.theirs ? theirFiles.read(sha) : blobs.read(sha));
+  // A deck and a dashboard are drawn with other files of theirs in them.
+  if (p) await bring(p, deck ? Object.values(files) : [f, ...(path === ARTIFACT_INDEX && files[DASH_JSON] ? [files[DASH_JSON]] : [])]);
   const kept = read(f.sha);
   if (!kept) return fail(res, 404, `agentbook doesn't have ${path}'s bytes here.`);
   // An HTML file of its talks to its page (agentbook.data, query, ask, open), as an html widget does.
@@ -397,6 +411,7 @@ const deckWords = new WeakMap<ArtifactFiles, string>();
 function deckSearchText(files: ArtifactFiles): string {
   let w = deckWords.get(files);
   if (w == null) {
+    if ([DECK_JSON, ...Object.keys(files).filter((x) => x.startsWith("slides/"))].some((x) => !blobs.has(files[x].sha))) return ""; // on their way (../page-bytes.ts)
     const says = deckSays(textOf(files[DECK_JSON].sha) || "", Object.keys(files));
     w = "error" in says ? "" : says.slides.map((id) => slideWords(textOf(files[slideFile(id)].sha) || "")).join("\n").slice(0, DECK_WORDS);
     deckWords.set(files, w);
@@ -416,7 +431,9 @@ searchArtifactsBy((p) => {
   if (p.files![DECK_JSON]) return deckSearchText(p.files!);
   let w = searchWords.get(f.sha);
   if (w == null) {
-    w = artifactSearchText(textOf(f.sha)?.slice(0, 64 * 1024) || "");
+    const html = textOf(f.sha);
+    if (html == null) return ""; // on their way (../page-bytes.ts): looked at again once they're here
+    w = artifactSearchText(html.slice(0, 64 * 1024));
     if (searchWords.size > 2000) searchWords.delete(searchWords.keys().next().value!);
     searchWords.set(f.sha, w);
   }
@@ -429,7 +446,7 @@ const SHOW_MAX = 2 * 1024 * 1024; // a text file this big or smaller shows as te
 const DIFF_LINES = 4000; // the lines of one file's diff the page gets
 
 // Its files at a version, and one of them (`path`) as text, for its Source tab.
-route("GET", "/api/pages/:id/files", (req, res, { params, query }) => {
+route("GET", "/api/pages/:id/files", async (req, res, { params, query }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
   if (!isArtifact(p)) return fail(res, 404, "It isn't an artifact.");
@@ -443,11 +460,13 @@ route("GET", "/api/pages/:id/files", (req, res, { params, query }) => {
   const file = { path, size: f.size, type: f.type };
   if (!isText(f.type)) return ok(res, { version: v, files: list, file: { ...file, binary: true } });
   if (f.size > SHOW_MAX) return ok(res, { version: v, files: list, file: { ...file, big: true } });
+  const why = await bring(p, [f]);
+  if (why) return fail(res, 503, `Couldn't open ${path}: ${why}`);
   ok(res, { version: v, files: list, file: { ...file, text: textOf(f.sha) } });
 });
 
 // What a version changed in one of its files (`path`), against the version kept before it: its lines as hunks.
-route("GET", "/api/pages/:id/diff", (req, res, { params, query }) => {
+route("GET", "/api/pages/:id/diff", async (req, res, { params, query }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
   if (!isArtifact(p)) return fail(res, 404, "It isn't an artifact.");
@@ -463,6 +482,8 @@ route("GET", "/api/pages/:id/diff", (req, res, { params, query }) => {
   const base = { path, v, from: prev?.v ?? null, added: !a, removed: !b };
   if ([a, b].some((f) => f && !isText(f.type))) return ok(res, { ...base, binary: true });
   if ([a, b].some((f) => f && f.size > SHOW_MAX)) return ok(res, { ...base, nodiff: true });
+  const why = await bring(p, [a, b].filter((f) => !!f));
+  if (why) return fail(res, 503, `Couldn't open ${path}: ${why}`);
   const hunks = a?.sha === b?.sha ? [] : diffTexts(a ? textOf(a.sha) : null, b ? textOf(b.sha) : null);
   let n = 0;
   const kept = [];
@@ -486,6 +507,8 @@ route("GET", "/api/pages/:id/download", async (req, res, { params, query }) => {
   const files = filesAt(p, v);
   if (!files) return fail(res, 404, `Version ${v} of it isn't kept.`);
   const name = (p.title.replace(/[^\w.\- ]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || p.id) + (v !== p.version ? ` v${v}` : "");
+  const why = await bring(p, Object.values(files));
+  if (why) return fail(res, 503, `Couldn't download ${p.title}: ${why}`);
   const entries: [string, Buffer][] = [];
   for (const [path, f] of Object.entries(files)) {
     const buf = blobs.read(f.sha);

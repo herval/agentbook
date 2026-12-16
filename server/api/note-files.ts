@@ -12,6 +12,7 @@ import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { sendWebPicture } from "./queries.ts";
 import { noteOr404 } from "./notes.ts";
 import { WIDGET_HEADERS, figureDocument } from "../live-block.ts";
+import { bring } from "../page-bytes.ts";
 
 const EXT: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/svg+xml": ".svg" };
 const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
@@ -52,12 +53,13 @@ route("POST", "/api/notes/:id/files", async (req, res, { params, query }) => {
 });
 
 // One of them. An SVG runs nothing and loads nothing, shown or opened by its address.
-route("GET", "/api/notes/:id/files/:name", (req, res, { params, query }) => {
+route("GET", "/api/notes/:id/files/:name", async (req, res, { params, query }) => {
   const n = noteOr404(req, res, params.id);
   if (!n) return;
   const f = n.files?.[params.name];
+  const why = f ? await bring(n, [f]) : "";
   const buf = f && blobs.read(f.sha);
-  if (!buf) return fail(res, 404, f ? "agentbook doesn't have its bytes here." : "The doc has no such file.");
+  if (!buf) return fail(res, f ? 503 : 404, f ? `Couldn't open ${params.name}: ${why}` : "The doc has no such file.");
   // A figure that draws itself: in the doc's frame, sandboxed and with no network (live-block.ts), never as a page of its
   // own at agentbook's address.
   if (/^text\/html/.test(f.type) && query.get("download") !== "1") {

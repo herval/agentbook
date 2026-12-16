@@ -172,16 +172,24 @@ export function GroupFiles({ g, d, arg, v }: { g: GroupRow; d: GroupView | null;
   );
 }
 
-// The text of the file that's open, fetched again each time the group is (it changed, or a version came in): text,
-// or that it isn't text.
-function useFileText(g: GroupRow, d: GroupView, f: GroupFile) {
-  const [t, setT] = useState<{ path: string; binary: boolean; text: string } | null>(null);
+// Why a file didn't open, as the page answered (its bytes are on another machine that's off).
+const whyNot = async (res: Response, f: GroupFile): Promise<string> => ((await res.json().catch(() => null)) as { error?: string } | null)?.error || `Couldn't open ${fileBase(f.path)}.`;
+
+// The text of the file that's open, fetched again each time the group is (it changed, or a version came in), or on
+// Retry: text, that it isn't text, or why it didn't open.
+function useFileText(g: GroupRow, d: GroupView, f: GroupFile, tries: number) {
+  const [t, setT] = useState<{ path: string; binary: boolean; text: string; why?: string } | null>(null);
   useEffect(() => {
     if (isImage(f.path)) return;
     let on = true;
     fetch(fileUrl(g, f.path))
       .then(async (res) => {
-        if (!res.ok || !on) return;
+        if (!on) return;
+        if (!res.ok) {
+          const why = await whyNot(res, f);
+          if (on) setT({ path: f.path, binary: false, text: "", why });
+          return;
+        }
         const buf = new Uint8Array(await res.arrayBuffer());
         const binary = buf.slice(0, 8000).includes(0);
         if (on) setT({ path: f.path, binary, text: binary ? "" : new TextDecoder().decode(buf.slice(0, 400000)) });
@@ -190,21 +198,50 @@ function useFileText(g: GroupRow, d: GroupView, f: GroupFile) {
     return () => {
       on = false;
     };
-  }, [g.id, f.path, f.v, d]);
+  }, [g.id, f.path, f.v, d, tries]);
   return t?.path === f.path ? t : null;
 }
 
 // One file open: what it is, its versions, Download, Copy its path, Delete; it (a picture, markdown, text, or a word
 // that it isn't text); and its history, each version with Restore and Download.
 function GroupFileView({ g, d, f, v }: { g: GroupRow; d: GroupView; f: GroupFile; v: string | null }) {
-  const t = useFileText(g, d, f);
+  const [tries, setTries] = useState(0);
+  const t = useFileText(g, d, f, tries);
+  const [noPic, setNoPic] = useState<{ url: string; why: string } | null>(null);
+  const pic = fileUrl(g, f.path, v);
+  const why = isImage(f.path) ? (noPic?.url === pic ? noPic.why : null) : t?.why;
   const L = useLoad<{ versions: (GroupFileVersion & GroupFile)[] }>(`/api/groups/${encodeURIComponent(g.id)}/versions?${new URLSearchParams({ path: f.path })}`, [f.v, f.at]);
   const versions = L.data?.versions || null;
   const [restoring, setRestoring] = useState<number | null>(null);
   const isIn = groupIn(g);
-  const body = isImage(f.path) ? (
+  const body = why ? (
+    <div className="gf-doc">
+      <p className="muted" role="alert">
+        {why}{" "}
+        <button
+          className="btn btn--line btn--sm"
+          type="button"
+          onClick={() => {
+            setNoPic(null);
+            setTries((n) => n + 1);
+          }}
+        >
+          Retry
+        </button>
+      </p>
+    </div>
+  ) : isImage(f.path) ? (
     <div className="gf-pic">
-      <img src={fileUrl(g, f.path, v)} alt={fileBase(f.path)} />
+      <img
+        src={pic}
+        alt={fileBase(f.path)}
+        onError={() =>
+          void fetch(pic)
+            .then((res) => (res.ok ? `Couldn't show ${fileBase(f.path)}.` : whyNot(res, f)))
+            .catch(() => `Couldn't open ${fileBase(f.path)}.`)
+            .then((why) => setNoPic({ url: pic, why }))
+        }
+      />
     </div>
   ) : !t ? (
     <div className="gf-doc">
@@ -270,7 +307,7 @@ function GroupFileView({ g, d, f, v }: { g: GroupRow; d: GroupView; f: GroupFile
         {versions ? (
           <ul className="vers">
             {versions.map((x, i) => (
-              <li key={x.v}>
+              <li key={x.id}>
                 <ByFace by={x.by} />
                 <span>
                   <b>v{x.v}</b> {x.deleted ? "Deleted" : x.restored ? `Restored v${x.restored}` : x.v === 1 ? "Added" : "Changed"}

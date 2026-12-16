@@ -35,18 +35,20 @@ export const artifactSize = (p: PageRec) => Object.values(p.files || {}).reduce(
 
 // Its link for a version (the one it's at, by default), asked for again when it gets a new one, so a frame open on
 // it shows what an agent just wrote.
-function useArtifactLink(p: PageRec, v: number | null): { url: string | null; error: string | null } {
+function useArtifactLink(p: PageRec, v: number | null): { url: string | null; error: string | null; retry: () => void } {
+  const [tries, setTries] = useState(0);
+  const retry = () => setTries((n) => n + 1);
   const [got, setGot] = useState<{ key: string; url: string | null; error: string | null }>({ key: "", url: null, error: null });
-  const key = `${p.id}@${v || p.version}`;
+  const key = `${p.id}@${v || p.version}#${tries}`;
   useEffect(() => {
     let off = false;
     fetch(`/api/pages/${enc(p.id)}/artifact${v ? `?v=${v}` : ""}`)
       .then(async (r) => ({ ok: r.ok, body: await r.json().catch(() => ({})) }))
-      .then(({ ok, body }) => !off && setGot({ key, url: ok ? body.url : null, error: ok ? null : body.error || "It didn't open." }))
-      .catch(() => !off && setGot({ key, url: null, error: "It didn't open." }));
+      .then(({ ok, body }) => !off && setGot({ key, url: ok ? body.url : null, error: ok ? null : body.error || `Couldn't open ${p.title}.` }))
+      .catch(() => !off && setGot({ key, url: null, error: `Couldn't open ${p.title}: agentbook isn't answering.` }));
     return () => void (off = true);
   }, [key]);
-  return got.key === key ? got : { url: null, error: null };
+  return got.key === key ? { ...got, retry } : { url: null, error: null, retry };
 }
 
 // The artifact itself, in a frame that fills the view under its head: its scripts run, but in no site's origin and
@@ -60,7 +62,7 @@ export function ArtifactFrame({ p, v = null }: { p: PageRec; v?: number | null }
   const o = own.current;
   const [, again] = useState(0);
   if (!v && !o.saving && !o.held && p.version > Math.max(o.loaded, o.saved)) Object.assign(o, { loaded: p.version, saved: 0 });
-  const { url, error } = useArtifactLink(p, v ?? (o.loaded === p.version ? null : o.loaded));
+  const { url, error, retry } = useArtifactLink(p, v ?? (o.loaded === p.version ? null : o.loaded));
   const ref = useRef<HTMLIFrameElement>(null);
   const end = useChrome((s) => s.fullEnd);
   const dash = useDash(ref, p);
@@ -85,8 +87,16 @@ export function ArtifactFrame({ p, v = null }: { p: PageRec; v?: number | null }
   const kept = useKept(p.id);
   const src = useRef<{ url: string; src: string; name: string } | null>(null);
   if (url && kept !== undefined && src.current?.url !== url) src.current = { url, name: kept, src: `${url}?theme=${effectiveTheme()}${isDashPage(p) ? filtersIn(p) : ""}${part ? `#${enc(part)}` : ""}` };
-  if (error) return <p className="muted art-wait">{error}</p>;
-  if (!url || !src.current) return <p className="muted art-wait">Opening it…</p>;
+  if (error)
+    return (
+      <p className="muted art-wait" role="alert">
+        {error}{" "}
+        <button className="btn btn--line btn--sm" type="button" onClick={retry}>
+          Retry
+        </button>
+      </p>
+    );
+  if (!url || !src.current) return <p className="muted art-wait">Opening…</p>;
   const frame = <iframe ref={ref} className="art-frame" name={src.current.name} src={src.current.src} sandbox={isDeck(p) ? "allow-scripts allow-modals" : "allow-scripts"} allow={isDeck(p) ? "fullscreen" : undefined} title={p.title} referrerPolicy="no-referrer" />;
   if (!isDashPage(p)) return frame;
   return (

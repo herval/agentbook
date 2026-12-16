@@ -7,7 +7,7 @@
 // the one here that isn't the same (a group's threads, from before they went) is taken. A page names the agents and
 // threads in it (who made it and wrote each version) by their machines, and one taken before it did is put right,
 // its versions too, once its machine's page sends it again. And one page of the hubs tells a group what a thread in it
-// did. A task another page changed is heard as taken, once, so its issue closes from the page with its connector.
+// did. A group goes with every file in its folder, and keeps both versions of one two pages wrote at once. A task another page changed is heard as taken, once, so its issue closes from the page with its connector.
 // Run: node test/records-kinds.ts
 
 import fs from "node:fs";
@@ -139,6 +139,20 @@ try {
   check(records.take([crewAsBeta], { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && state.group_posts["post-4"]?.group === "crew" && !state.groups.crew.members.some((m) => m.user === "someone-else"), "a copy of this machine's group as new as this one changes nothing in it");
   const emptied = { ...bandAgain, record: { ...bandAgain.record, posts: {}, changed: new Date(Date.now() + 120e3).toISOString() } };
   check(records.take([emptied], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && !state.group_posts["post-2"], "a later one without the thread takes it out");
+
+  // ---------- a group's files ----------
+  // Its folder has 30 files: each one's latest version goes, though a record takes along only its latest 20 rows.
+  commit({ t: "group.create", gid: "kit", name: "Kit", owner: "u1", members: [] });
+  for (let i = 0; i < 30; i++) commit({ t: "group.file", gid: "kit", path: `f${i}.md`, v: 1, by: { user: "oscar" }, size: 1, sha: String(i).padStart(64, "0") } as never);
+  const kit = (await send()).find((r) => r.kind === "groups" && r.id === "kit") as Sent & { rows?: Record<string, Record<string, unknown>[]> };
+  check(new Set(kit?.rows?.group_files?.map((v) => v.path)).size === 30, `a group goes with every file in its folder (${kit?.rows?.group_files?.length})`);
+  // The same file written on both pages, in the same millisecond: both versions stay, the same one latest on each page.
+  const filed = (path: string) => state.group_files.filter((v) => v.group === "kit" && v.path === path).map((v) => v.sha.slice(0, 2)).join();
+  const f3 = state.group_files.find((v) => v.group === "kit" && v.path === "f3.md");
+  const kitFrom = (rows: object[]) => [{ kind: "groups", id: "kit", record: { ...structuredClone(state.groups.kit), machine: ME }, rows: { group_files: rows } }];
+  const theirF3 = { ...structuredClone(f3), sha: "f".repeat(64), by: { machine: "beta" } };
+  check(records.take(kitFrom([theirF3]), { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && filed("f3.md") === "00,ff", `two versions of a file made in the same millisecond on two pages are both kept (${filed("f3.md")})`);
+  check(records.take(kitFrom([theirF3, { ...structuredClone(f3), id: `${f3.id}~${Date.parse(f3.at)}` }]), { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && filed("f3.md") === "00,ff", "and the same two, as the other page names them, change nothing here");
 
   // ---------- ids each page has of its own ----------
   // Both machines have a "claude": here alpha's is "claude" and beta's "beta~claude"; beta's page has it the other way.

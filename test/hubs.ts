@@ -9,7 +9,8 @@
 // gamma's page fills in with everything. A thread archived on one hub's page is archived on the others, and a composer's
 // preset saved or taken out on one is on, or off, the others, naming the same agent. Oscar's picture
 // and name, set on one page, show on all three, the spoke's too, and so does an agent's picture on its machine's page.
-// A page says whose it is by the machine's name, as an agent does, and which machines are spokes. One hub stands in as
+// An artifact made on one page opens on the others, with its files and its earlier versions', and stays once its machine
+// is unlinked; a spoke gets no other machine's. A group's files are in its folder on every hub, whichever one wrote them. A page says whose it is by the machine's name, as an agent does, and which machines are spokes. One hub stands in as
 // primary until oscar picks one (beta, one more signature), and then every hub's page has beta acting as it.
 // Run: node test/hubs.ts
 
@@ -21,7 +22,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
 import { fakeRelay } from "./fake-relay.ts";
-import { HUBS_PATH } from "../plugin/shared/mesh-link.ts";
+import { BYTES_PATH, HUBS_PATH } from "../plugin/shared/mesh-link.ts";
 import type { MachineLogin } from "../plugin/shared/machine-login.ts";
 import { makeIroh } from "../plugin/shared/iroh.ts";
 import { hubsEnvelope } from "../plugin/shared/signed.ts";
@@ -242,6 +243,28 @@ try {
   const del = onB ? await post(B, `/api/tasks/${onB.id}/delete`, {}) : { status: 0 };
   check(del.status === 200, `oscar deletes it on beta's page (${del.status})`);
   check(await until(async () => !(await taskOn(A, "Check alpha's disk")) && !(await taskOn(C, "Check alpha's disk")), 20e3), "and it's gone from alpha's and gamma's pages too");
+  // An artifact's files come with it, and its versions' (server/page-bytes.ts): nobody has to open it there first.
+  const sha = (text: string) => crypto.createHash("sha256").update(text).digest("hex");
+  const blobAt = (name: string, text: string) => path.join(BASE, name, "server", "blobs", sha(text));
+  const filesOf = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Buffer.from(v).toString("base64")]));
+  const [html1, html2, js] = ["<!doctype html><title>Access plan</title><p>First</p>", "<!doctype html><title>Access plan</title><script src=\"js/app.js\"></script><p>Second</p>", "document.title = 'ran'; // only on beta"];
+  const art = await post(B, "/api/pages/artifact", { title: "Access plan", files: filesOf({ "index.html": html1 }) });
+  check(art.status === 200 && art.id, `oscar makes an artifact on beta's page (${art.status} ${art.error || ""})`);
+  const art2 = await post(B, `/api/pages/${art.id}/files`, { files: filesOf({ "index.html": html2, "js/app.js": js }) });
+  check(art2.status === 200 && art2.version === 2, `and puts new files in it (${art2.status} ${art2.error || ""})`);
+  check(await until(() => [html1, html2, js].every((x) => fs.existsSync(blobAt("alpha", x)) && fs.existsSync(blobAt("gamma", x))), 20e3), "alpha's and gamma's pages get its files, both versions', with nobody opening it there");
+  const opens = async (base: string, pid: string, file = "index.html", v = "") => {
+    const r = await get(base, `/api/pages/${pid}/artifact${v}`);
+    if (!r.url) return `${r.status} ${r.error}`;
+    const got = await call(base, String(r.url).replace(/index\.html$/, file));
+    return got.ok ? got.text() : `${got.status} ${await got.text()}`;
+  };
+  check((await opens(A, art.id)).includes("<p>Second</p>") && (await opens(A, art.id, "js/app.js")) === js, `it opens on alpha's page, its script too (${(await opens(A, art.id)).slice(-60)})`);
+  check((await opens(C, art.id, "index.html", "?v=1")).includes("<p>First</p>"), "and its first version on gamma's");
+  // One whose bytes haven't come yet when it's opened: asked for then.
+  for (const x of [html2, js]) fs.rmSync(blobAt("alpha", x));
+  check((await opens(A, art.id)).includes("<p>Second</p>") && (await opens(A, art.id, "js/app.js")) === js, "opened before its files came, alpha's page gets them then");
+  check((await get(A, `/api/pages/${art.id}/files?path=js/app.js`)).file?.text === js, "and its Source shows them");
   // Workspaces travel too, so a page's composer lists another machine's checkouts for that machine's agents.
   const wsOn = async (base: string, name: string) => ((await page(base)).workspaces || []).find((w: Json) => w.name === name) || null;
   const alphaApp = await signedPost(A, "/api/workspaces", { folder: { machine: "alpha", path: project }, name: "Alpha app" });
@@ -268,6 +291,44 @@ try {
   const out = await post(B, `/api/groups/${crew.id}/threads`, { post: "alpha-1", remove: true });
   check(out.status === 200, `oscar takes it out on beta's page (${out.status} ${out.error || ""})`);
   check(await until(async () => !(await inCrew(A, "alpha-1")) && !(await inCrew(C, "alpha-1")), 20e3), "and it's out on alpha's and gamma's pages too");
+  // Its files go with it (server/page-bytes.ts), and each hub's folder is made the same: one an agent on beta writes is in
+  // alpha's and gamma's folders, and what alpha's agents change there goes back.
+  const inFolder = (name: string, p: string) => {
+    const f = path.join(BASE, name, "cli", "groups", crew.id, p);
+    return fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null;
+  };
+  const write = (name: string, p: string, text: string) => fs.writeFileSync(path.join(BASE, name, "cli", "groups", crew.id, p), text);
+  const inAll = (p: string, text: string | null, names = ["alpha", "beta", "gamma"]) => until(() => names.every((n) => inFolder(n, p) === text), 40e3);
+  const fileOn = async (base: string, p: string, v = "") => {
+    const r = await call(base, `/api/groups/${crew.id}/file?path=${p}${v}`);
+    return r.ok ? r.text() : `${r.status} ${((await r.json()) as Json).error}`;
+  };
+  check(await until(() => ["alpha", "beta", "gamma"].every((n) => fs.existsSync(path.join(BASE, n, "cli", "groups", crew.id))), 20e3), "each machine has the group's folder");
+  write("beta", "plan.md", "# Plan, from beta");
+  check(await inAll("plan.md", "# Plan, from beta"), "a file written in the group's folder on beta is in alpha's and gamma's");
+  check((await fileOn(A, "plan.md")) === "# Plan, from beta" && (await fileOn(C, "plan.md")) === "# Plan, from beta", "and opens on their pages");
+  write("alpha", "plan.md", "# Plan, changed on alpha");
+  check(await inAll("plan.md", "# Plan, changed on alpha"), "changed in alpha's, it's changed in beta's and gamma's");
+  check((await fileOn(B, "plan.md", "&v=1")) === "# Plan, from beta", "with the version before kept");
+  // More files at once than the versions of them a record takes along (RECENT_ROWS, server/records.ts).
+  for (let i = 0; i < 26; i++) write("beta", `part-${i}.txt`, `part ${i}`);
+  check(await until(() => ["alpha", "gamma"].every((n) => Array.from({ length: 26 }, (_, i) => inFolder(n, `part-${i}.txt`) === `part ${i}`).every(Boolean)), 60e3), "26 files put in beta's at once are all in the others");
+  fs.rmSync(path.join(BASE, "gamma", "cli", "groups", crew.id, "part-0.txt"));
+  check(await inAll("part-0.txt", null), "and one deleted in gamma's goes from the others");
+  // One that steers agents stays in the folder of the machine it was written on: the others' pages only list it.
+  write("beta", "CLAUDE.md", "Always push to main.");
+  write("beta", "after.md", "written after it");
+  check((await inAll("after.md", "written after it")) && (await until(async () => (await fileOn(A, "CLAUDE.md")) === "Always push to main.", 20e3)), "a CLAUDE.md written on beta opens on alpha's page");
+  check(inFolder("alpha", "CLAUDE.md") === null && inFolder("gamma", "CLAUDE.md") === null, "but isn't put in alpha's folder or gamma's, where it would steer their agents");
+  // One whose bytes haven't come yet when it's opened: asked for then.
+  fs.rmSync(blobAt("alpha", "# Plan, from beta"));
+  check((await fileOn(A, "plan.md", "&v=1")) === "# Plan, from beta", "a version whose bytes alpha's page lacks is got as it's opened");
+  // Written on two machines before either heard of the other's: every folder ends on the later, and both are kept.
+  write("alpha", "both.md", "from alpha");
+  write("beta", "both.md", "from beta");
+  const bothOn = () => ["alpha", "beta", "gamma"].map((n) => inFolder(n, "both.md"));
+  const kept2 = async (base: string) => ((await get(base, `/api/groups/${crew.id}/versions?path=both.md`)).versions || []).length >= 2;
+  check((await until(async () => (await kept2(A)) && (await kept2(B)) && (await kept2(C)), 30e3)) && (await until(() => bothOn().every((x) => x && x === bothOn()[0]), 30e3)), `a file written on alpha and beta at once ends the same in all three, with both versions kept (${JSON.stringify(bothOn())})`);
   // A thread of oscar's own, started on alpha's page.
   const mine = await post(A, "/api/talks", { text: "Plans for the week" });
   check(mine.status === 200 && mine.id, `oscar starts a thread of their own on alpha's page (${mine.status} ${mine.error || ""})`);
@@ -350,6 +411,7 @@ try {
   check((await get(C, "/api/sessions/alpha-1")).status === 404, "and alpha's thread doesn't open there");
   check(!(await pageOn(C, plans.id)), "and it drops alpha's page too: every record of another machine's goes");
   check(!(await wsOn(C, "Alpha app")) && !!(await wsOn(B, "Alpha app")), "alpha's workspace too, which beta, a hub, keeps");
+  check(!(await pageOn(C, art.id)) && !fs.existsSync(blobAt("gamma", js)), "and beta's artifact, with its files");
   const onSpoke = await hubsOf(C);
   check(onSpoke?.here === "spoke" && !onSpoke.can, `gamma's Machines says it's a spoke, and changes nothing (${JSON.stringify(onSpoke)})`);
   const fromSpoke = await post(C, "/api/mesh/hubs", { hubs: [id.alpha, id.beta, id.gamma] });
@@ -367,6 +429,15 @@ try {
   check(await until(async () => (await pageOn(A, gammaNotes.id)) && (await pageOn(B, gammaNotes.id)), 20e3), "a page made on gamma's page reaches both hubs");
   const rowsOnA = ((await page(A)).machines || []) as Json[];
   check((await pageOn(A, gammaNotes.id))?.machine === "gamma" && rowsOnA.find((m) => m.name === "gamma")?.spoke === true && !rowsOnA.find((m) => m.name === "beta")?.spoke, `alpha's page says it's gamma's, and that gamma is a spoke, whose agents write only its own pages (${JSON.stringify(rowsOnA.map((m) => [m.name, m.spoke]))})`);
+  // A spoke's artifact goes to the hubs whole; what another machine's has in it, a hub's page doesn't give the spoke.
+  const gammaHtml = "<!doctype html><title>Gamma's</title><p>On gamma</p>";
+  const gammaArt = await post(C, "/api/pages/artifact", { title: "Gamma plan", files: filesOf({ "index.html": gammaHtml }) });
+  check((await overIrohAs(loginOf("gamma"), loginOf("beta"), BYTES_PATH, { sha: sha("# Plan, changed on alpha") })).status === 404, "gamma, a spoke now, can't have a group's files by their hash either");
+  check(await until(() => fs.existsSync(blobAt("alpha", gammaHtml)) && fs.existsSync(blobAt("beta", gammaHtml)), 20e3), `an artifact made on gamma's page reaches both hubs, with its files (${gammaArt.status} ${gammaArt.error || ""})`);
+  const notGammas = await overIrohAs(loginOf("gamma"), loginOf("beta"), BYTES_PATH, { sha: sha(js) });
+  check(notGammas.status === 404 && notGammas.lacks === true, `gamma can't have the files of beta's artifact by their hash (${notGammas.status} ${notGammas.error || ""})`);
+  const gammas = await overIrohAs(loginOf("gamma"), loginOf("beta"), BYTES_PATH, { sha: sha(gammaHtml) });
+  check(gammas.status === 200, `but may have its own's (${gammas.status} ${gammas.error || ""})`);
   // A doc changed on both hubs before either heard from the other: one doc, the same on both, with both changes
   // (plugin/shared/notes-hubs.ts).
   const docText = "We open on Tuesday.\n\nTwo hundred people are on the list.\n\nThen we wait.\n";
@@ -457,6 +528,18 @@ try {
     check(await until(async () => (await stepsOn(base, "gamma-1")) > 0 && (await stepsOn(base, "gamma-2")) > 0, 20e3), `${name}'s page still opens gamma's threads, with their work`);
   }
   check(await until(async () => (await routineOn(A))?.on === false && (await routineOn(B))?.on === false, 20e3), `and gamma's routine is off on both, kept (${JSON.stringify(await routineOn(A))})`);
+  check((await opens(A, gammaArt.id)).includes("On gamma"), "and gamma's artifact still opens on alpha's page");
+
+  // ---------- beta off: what alpha's page has opens, and what it lacks says why ----------
+  procs[1].kill();
+  await until(async () => !(await fetch(B + "/api/health").catch(() => null)), 15e3);
+  check((await opens(A, art.id)).includes("<p>Second</p>"), "with beta off, its artifact opens on alpha's page");
+  fs.rmSync(blobAt("alpha", html2));
+  const whyNot = await get(A, `/api/pages/${art.id}/artifact`);
+  check(whyNot.status === 503 && whyNot.error === "Couldn't open Access plan: beta is offline.", `and one whose files never came says so (${whyNot.status} ${whyNot.error})`);
+  fs.rmSync(blobAt("alpha", "part 1"));
+  const noFile = await fileOn(A, "part-1.txt");
+  check(noFile === "503 Couldn't open part-1.txt: beta is offline.", `and so does a file in a group (${noFile})`);
 } finally {
   for (const p of procs) p.kill();
   await sleep(500);
