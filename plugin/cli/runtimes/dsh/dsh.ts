@@ -977,7 +977,7 @@ export function createDsh(): Runtime {
     if (!ds.enabled) return { ok: false, status: "Off", detail: "AGENTBOOK_DSH=0 leaves it off." };
     if (!found) return { ok: false, status: "Not found", detail: "Install DeepSeek Harness here (the dsh command, on Node 24), then restart agentbook." };
     const starts = ds.startsIn ? `Threads you start from agentbook run in ${appOf(ds.startsIn)}, on its models and keys${ds.installed ? ", and in dsh's ACP server while it's closed" : ""}.` : ds.installed ? "Threads you start from agentbook run in dsh's ACP server, with the DeepSeek key you gave dsh." : "agentbook can't start threads in it: it doesn't find the dsh command.";
-    const apps = ds.plugin.length ? `Its sessions in ${[...new Set(ds.plugin.map((p) => p.profile))].join(" and ")} are threads too (agentbook's plugin ${ds.plugin[0].version || ""}).` : `For the sessions you start in dsh's own apps too: dsh plugin --profile web add file:${path.join(PLUGIN_ROOT, "dsh")}, then restart dsh.`;
+    const apps = ds.plugin.length ? `Sessions in ${[...new Set(ds.plugin.map((p) => p.profile))].join(" and ")} are threads too (agentbook's plugin ${ds.plugin[0].version || ""}).` : `For the sessions you start in dsh's own apps too: dsh plugin --profile web add file:${path.join(PLUGIN_ROOT, "dsh")}, then restart dsh.`;
     return { ok: true, status: "Ready", detail: `${starts} ${apps}${ds.error ? ` Last time: ${ds.error}` : ""}` };
   }
 

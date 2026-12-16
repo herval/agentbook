@@ -129,7 +129,7 @@ export function GroupFiles({ g, d, arg, v }: { g: GroupRow; d: GroupView | null;
                 In <code>{d.dir}</code> on {groupMine(g) ? machine : "each machine of everyone in it"}. Every agent in the group reads and writes them; every change is kept.
               </>
             ) : (
-              "Its agents read and write them; every change is kept. Only the people in it change them here."
+              "Agents in the group read and write them; every change is kept. Only people in it change them here."
             )}
           </p>
           {files.length ? <ul className="gf-items">{list}</ul> : <p className="muted">{groupIn(g) ? "Nothing in it yet. Add files here, or ask a thread in the group to write one." : "Nothing in it yet."}</p>}
@@ -233,7 +233,7 @@ function GroupFileView({ g, d, f, v }: { g: GroupRow; d: GroupView; f: GroupFile
   const del = async () => {
     const res = await post(`/api/groups/${encodeURIComponent(g.id)}/files/delete`, { path: f.path });
     if (res.ok) {
-      toast(`Deleted ${f.path}. Its versions are kept.`);
+      toast(`Deleted ${f.path}. Every version is kept.`);
       location.hash = groupHref(g, "files");
     }
     loadGroup();

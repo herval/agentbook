@@ -78,7 +78,7 @@ function PageRoutineChip({ p }: { p: PageRec }) {
     return (
       <a className="chip chip--rt-off" href={href}>
         <Icon name="pause" />
-        Its routines are off
+        Routines are off
       </a>
     );
   return null;
@@ -120,7 +120,7 @@ function TidyBtn({ p }: { p: PageRec }) {
     const use = writers.find((a) => a.id === p.last?.by?.agent)?.id || writers[0]?.id;
     if (!use) return void toast("No agent that writes pages is online.");
     setBusy(true);
-    if (!(await launchForPage(p, use, tidyPrompt(p), `Asked ${agentName(use)} to tidy it. Its thread is beside the page, and every old version stays.`))) setBusy(false);
+    if (!(await launchForPage(p, use, tidyPrompt(p), `Asked ${agentName(use)} to tidy it. The thread is beside the page, and every old version stays.`))) setBusy(false);
   };
   return (
     <button className="btn pg-tidy" type="button" disabled={busy} title="Tidy: ask an agent to fold what repeats into one place and take off what's done, as one version you can restore" aria-label="Tidy" onClick={tidy}>
@@ -224,7 +224,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
               <div className="prof-now">
                 {dash ? <DashChips p={p} /> : null}
                 {art ? (
-                  <a className="chip" href={pageHref(p, "source")} title="Its files">
+                  <a className="chip" href={pageHref(p, "source")} title="Files">
                     <Icon name="code" />
                     {plural(nFiles, "file")}, {fileSize(artifactSize(p))}
                   </a>

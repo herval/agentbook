@@ -403,7 +403,7 @@ export async function readArtifact(list: File[]): Promise<{ files: Record<string
   }
   const r = bringIn(given);
   if ("error" in r) return void toast(`${r.error} Pick an HTML file, a .zip, or the folder it's in.`);
-  if (r.missing.length) return void toast(`Its canvas names ${plural(r.missing.length, "file")} that ${r.missing.length === 1 ? "isn't" : "aren't"} there: ${r.missing.slice(0, 3).join(", ")}${r.missing.length > 3 ? "…" : ""}.`);
+  if (r.missing.length) return void toast(`The canvas names ${plural(r.missing.length, "file")} that ${r.missing.length === 1 ? "isn't" : "aren't"} there: ${r.missing.slice(0, 3).join(", ")}${r.missing.length > 3 ? "…" : ""}.`);
   const out: Record<string, string> = {};
   for (const [p, b] of Object.entries(r.files)) out[p] = await base64(b);
   if (r.uploads.length) toast(`${plural(r.uploads.length, "picture or font", "pictures or fonts")} in it ${r.uploads.length === 1 ? "is" : "are"} kept on claude.ai, so ${r.uploads.length === 1 ? "it won't" : "they won't"} show.`);

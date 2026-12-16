@@ -64,7 +64,7 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
           <section className="card empty-card">
             <p>v{at} isn't kept any more: a page keeps its newest 300 versions.</p>
             <a className="btn" href={pageHref(p, "versions")}>
-              Its versions
+              Versions
             </a>
           </section>
         </div>
@@ -73,7 +73,7 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
       <div className="ver-banner">
         <Icon name="history" />
         <p>
-          You're looking at <b>v{v.v}</b>, from {when(v.at)}, by {byName(p, v.by)}.{isDash(p) ? " Its panels as they asked then: their answers are only ever for now." : ""}
+          You're looking at <b>v{v.v}</b>, from {when(v.at)}, by {byName(p, v.by)}.{isDash(p) ? " The panels ask what they asked then, and the answers are from now." : ""}
         </p>
         {p.can_edit ? (
           <RestoreBtn p={p} v={v.v} className="btn btn--dark btn--sm">
@@ -130,9 +130,9 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
       {e ? (
         <form className="card pe-meta" onSubmit={(x) => x.preventDefault()}>
           <span className="pe-emoji">
-            <input value={e.emoji} aria-label="Its emoji" title="Its emoji" onChange={(x) => changeEdit(() => ({ emoji: x.target.value }))} />
+            <input value={e.emoji} aria-label="Emoji" title="Emoji" onChange={(x) => changeEdit(() => ({ emoji: x.target.value }))} />
           </span>
-          <input className="pe-title" value={e.title} aria-label="Its title" onChange={(x) => changeEdit(() => ({ title: x.target.value }))} />
+          <input className="pe-title" value={e.title} aria-label="Title" onChange={(x) => changeEdit(() => ({ title: x.target.value }))} />
           <input className="pe-about" value={e.about} placeholder="What it keeps track of" aria-label="What it keeps track of" onChange={(x) => changeEdit(() => ({ about: x.target.value }))} />
           <p className="muted">Editing by hand. Saving makes it v{p.version + 1}; what an agent writes meanwhile stays, except on the widgets you change.</p>
         </form>
@@ -499,12 +499,12 @@ export function ContributorsTab({ p }: { p: PageRec }) {
           <section className="card box">
             <h3>This page</h3>
             <div className="pg-settings">
-              <label className="opt is-set" title="Its color">
+              <label className="opt is-set" title="Color">
                 <Icon name="spark" />
-                <span className="opt-v">{p.color ? p.color[0].toUpperCase() + p.color.slice(1) : "Its maker's color"}</span>
+                <span className="opt-v">{p.color ? p.color[0].toUpperCase() + p.color.slice(1) : "Maker's color"}</span>
                 <Icon name="down" className="caret" />
-                <select aria-label="Its color" value={p.color || ""} onChange={(e) => void post(`/api/pages/${encodeURIComponent(p.id)}/color`, { color: e.target.value || null })}>
-                  <option value="">Its maker's color</option>
+                <select aria-label="Color" value={p.color || ""} onChange={(e) => void post(`/api/pages/${encodeURIComponent(p.id)}/color`, { color: e.target.value || null })}>
+                  <option value="">Maker's color</option>
                   {colors.map((c) => (
                     <option key={c} value={c}>
                       {c[0].toUpperCase() + c.slice(1)}

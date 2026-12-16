@@ -43,7 +43,7 @@ async function copy(text: string) {
 export function TermButton({ s }: { s: Thread }) {
   const [busy, setBusy] = useState<"" | "wait" | "opening">("");
   if (s.mine === false || s.rt?.kind === "cloud" || !(s.cwd || s.root)) return null;
-  const title = s.offline ? `${s.machine || "Its machine"} is off` : `A shell in ${tildeOn(s.machine, s.cwd || s.root)}, on ${s.machine || "its machine"}`;
+  const title = s.offline ? `${s.machine || "The machine"} is off` : `A shell in ${tildeOn(s.machine, s.cwd || s.root)}, on ${s.machine || "its machine"}`;
   return (
     <button
       className="btn btn--line"
@@ -103,7 +103,7 @@ export function ModelRow({ s }: { s: Thread }) {
             });
           }}
         >
-          {!ran && <option value="">{now || "Its default"}</option>}
+          {!ran && <option value="">{now || "Default"}</option>}
           {m.list.map((x) => (
             <option key={x.id} value={x.id}>
               {x.id === ran ? now : x.name}

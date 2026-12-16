@@ -41,7 +41,7 @@ export function DiffView({ f }: { f: Shown | { error: string } | null }) {
   if (!f) return <p className="dv-wait">Loading the diff…</p>;
   if ("error" in f && f.error) return <p className="dv-wait">{f.error}</p>;
   const d = f as Shown;
-  if (d.secret) return <p className="dv-wait">Its lines stayed on the machine: {d.secret}.</p>;
+  if (d.secret) return <p className="dv-wait">The lines stayed on the machine: {d.secret}.</p>;
   if (d.nodiff) return <p className="dv-wait">{d.by === "command" ? "The command that changed it didn't say how, so there's no diff." : "No diff to show for this one."}</p>;
   if (d.binary) return <p className="dv-wait">A binary file.</p>;
   if (!d.hunks?.length) return <p className="dv-wait">No lines changed.</p>;

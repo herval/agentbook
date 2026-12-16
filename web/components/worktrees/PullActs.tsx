@@ -104,7 +104,7 @@ function tellText(x: Wip, d: PullRead | null, it: PrIt, text: string, about = tr
     lines.push(`${head}${it.kind === "review" ? `@${it.c.who}'s review (${REVIEW_VERB[it.c.state] || "reviewed it"})` : `@${it.c.who}'s comment`}${it.c.url ? ` (${it.c.url})` : ""}.`, SAID, quoted(it.c));
     how = pr ? `To answer on GitHub: gh pr comment ${x.number} --body '…'` : "";
     fallback = "Address it: change the code if it should, push, and answer on the pull request with what you did, or why not.";
-  } else if (it.kind === "file") lines.push(`${head}Its changes to ${it.path}.`);
+  } else if (it.kind === "file") lines.push(`${head}The changes to ${it.path}.`);
   return [...lines, "", `What I want: ${text || fallback}`, ...(how ? ["", how] : [])].join("\n");
 }
 async function prTell(x: Wip, d: PullRead | null, it: PrIt, text: string): Promise<Reply> {
@@ -177,7 +177,7 @@ export function PrActs({ cx, o }: { cx: PullCx; o: ActsOpts }) {
           You told <b>{told.to}</b> {agoText(told.at)}
           {told.text ? `: “${told.text.length > 140 ? `${told.text.slice(0, 139)}…` : told.text}”` : ", to address it"}
         </span>
-        {by ? <a href={threadHref(by.id)}>Its thread</a> : null}
+        {by ? <a href={threadHref(by.id)}>Thread</a> : null}
       </p>
     ) : null;
   const btn = (m: string, ico: IconName, label: string, title: string) => (

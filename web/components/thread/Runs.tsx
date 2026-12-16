@@ -143,7 +143,7 @@ function CodePlay({ at }: { at: CodeRunAt }) {
   if (!at.play) return null;
   const mode = asked ? "wait" : r?.state === "running" ? "stop" : "run";
   const off = !!t?.offline;
-  const title = off ? `${t.machine || "Its machine"} is off` : mode === "stop" ? "Stop it" : mode === "wait" ? (asked === "stop" ? "Stopping…" : "Starting…") : r ? "Run it again" : "Run it in the thread's folder";
+  const title = off ? `${t.machine || "The machine"} is off` : mode === "stop" ? "Stop it" : mode === "wait" ? (asked === "stop" ? "Stopping…" : "Starting…") : r ? "Run it again" : "Run it in the thread's folder";
   return (
     <button className="md-code-btn" type="button" data-code-run data-mode={mode} title={title} aria-label={title} disabled={off || mode === "wait"} onClick={() => runCode(at)}>
       <Icon name={mode === "stop" ? "stop" : "play"} />

@@ -202,7 +202,7 @@ try {
   check(!!agent, `the plugin in a real dsh (on Node ${found.version}, ${added ? "added with dsh plugin add" : "added by path"}) connects to agentbook`);
   const row = (await get("/api/runtimes")).runtimes?.find((x) => x.kind === "dsh");
   const version = JSON.parse(fs.readFileSync(path.join(path.dirname(PLUGIN), "package.json"), "utf8")).version;
-  check(row?.detail?.includes(`sessions in acp are threads too (agentbook's plugin ${version})`), "it says which profile it's in");
+  check(row?.detail?.includes(`Sessions in acp are threads too (agentbook's plugin ${version})`), "it says which profile it's in");
 
   const { sessionId: sid } = await rpc("session/new", { cwd: project, mcpServers: [] });
   await sleep(800);

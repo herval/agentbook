@@ -290,7 +290,7 @@ export function WsSettings({ w, open, onClose, onRemoved }: { w: WsFull; open: b
         <section className="modal-sec modal-row">
           <span>
             <b>Remove from your workspaces</b>
-            <small>Its folders and threads stay as they are.</small>
+            <small>Folders and threads stay as they are.</small>
           </span>
           <span className="modal-acts">
             {removing ? (

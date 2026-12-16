@@ -130,7 +130,7 @@ route("GET", "/api/machines/:name/cloud/usage", async (req, res, { params }) => 
   // exe.dev bills a pool of CPU and memory by the month, not machines by the hour: it has nothing to show here.
   if (link.kind && link.kind !== "boat") return ok(res, { usage: null, wallet: null });
   const c = connectors.byId(req.user.id, link.connector, "boat");
-  if (!c) return fail(res, 404, "Its boat connector is gone, off, or has no key.");
+  if (!c) return fail(res, 404, "The boat connector is gone, off, or has no key.");
   const now = new Date();
   const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
   try {

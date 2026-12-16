@@ -60,7 +60,7 @@ export function PreviewPane({ s }: { s: Thread }) {
   if (!got)
     return (
       <div className="pv-none">
-        <p className="wb-note">{s.machine || "Its machine"} didn't say what it has running.</p>
+        <p className="wb-note">{s.machine || "The machine"} didn't say what it has running.</p>
         <button type="button" className="btn btn--line btn--sm" onClick={() => ask((n) => n + 1)}>
           Look again
         </button>
@@ -90,7 +90,7 @@ export function PreviewPane({ s }: { s: Thread }) {
     <section className="pv" aria-label="Preview">
       <header className="pv-bar">
         {ports.length > 1 && (
-          <span className="pv-ports" role="tablist" aria-label="Its servers">
+          <span className="pv-ports" role="tablist" aria-label="Servers">
             {ports.map((p) => (
               <button
                 key={p.port}
@@ -119,7 +119,7 @@ export function PreviewPane({ s }: { s: Thread }) {
             go();
           }}
         >
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Its address" spellCheck={false} title={`${at.command}, process ${at.pid}, on ${s.machine || "its machine"}`} />
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Address" spellCheck={false} title={`${at.command}, process ${at.pid}, on ${s.machine || "its machine"}`} />
         </form>
         <a className="term-btn" href={url} target="_blank" rel="noreferrer" title="Open in a new tab" aria-label="Open in a new tab">
           <Icon name="external" />

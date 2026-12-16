@@ -44,7 +44,7 @@ export function StatusChip({ thread: s, idle = true }: { thread: Thread; idle?: 
   const sub = useApp((st) => statusSubOf(s, st));
   if (s.offline && s.effective !== "done" && !s.finished)
     return (
-      <span className="chip chip--off" title={`${s.machine || "Its machine"} is off: what it's doing now shows once it's back`}>
+      <span className="chip chip--off" title={`${s.machine || "The machine"} is off: what it's doing now shows once it's back`}>
         Off
       </span>
     );
@@ -79,7 +79,7 @@ export function StatusChip({ thread: s, idle = true }: { thread: Thread; idle?: 
   // One that's asleep or ended is idle too: writing to it wakes it, or picks it back up.
   if (s.effective === "done")
     return (
-      <span className="chip" title={s.asleep ? `${s.sleep_reason ? `${s.sleep_reason}, so its process stopped` : "Its process stopped"}. Its conversation is kept: writing to it wakes it.` : undefined}>
+      <span className="chip" title={s.asleep ? `${s.sleep_reason ? `${s.sleep_reason}, so the process stopped` : "The process stopped"}. The conversation is kept: writing to it wakes it.` : undefined}>
         Idle
       </span>
     );

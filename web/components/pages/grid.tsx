@@ -528,7 +528,7 @@ function WidgetTools({ w, edit }: { w: EditW; edit: PageEdit }) {
       <button className="icon-btn" type="button" aria-label="Move it later" title="Move it later" disabled={i === edit.widgets.length - 1} onClick={() => move(1)}>
         <Icon name="next" />
       </button>
-      <label className="wg-width" title="Its width">
+      <label className="wg-width" title="Width">
         <select aria-label="Width" value={w.width || "half"} onChange={(e) => changeEdit((x) => ({ widgets: x.widgets.map((y) => (y.id === w.id ? { ...y, width: e.target.value as WidgetWidth } : y)) }))}>
           {WIDTH_NAMES.map(([k, l]) => (
             <option key={k} value={k}>
@@ -588,13 +588,13 @@ function WidgetEditor({ w }: { w: EditW }) {
         <p className="muted pe-hint">For what needs doing, add Tasks instead: they're on your Tasks list too.</p>
       </>
     );
-  else if (w.type === "tasks") body = <p className="muted pe-hint">Its tasks are yours, on your Tasks list: add, tick and edit them on the page.</p>;
+  else if (w.type === "tasks") body = <p className="muted pe-hint">These tasks are yours, on your Tasks list: add, tick and edit them on the page.</p>;
   else if (w.type === "link")
     body = (
       <>
         <div className="pe-row">
           {field("url", "Address", d.url, "https://…", true)}
-          {field("title", "Its name", d.title)}
+          {field("title", "Name", d.title)}
         </div>
         {field("text", "A line about it", d.text)}
       </>
@@ -603,7 +603,7 @@ function WidgetEditor({ w }: { w: EditW }) {
     body = (
       <>
         <textarea className="pe-text pe-text--code" name="json" data-pe="json" autoFocus spellCheck={false} defaultValue={JSON.stringify(d, null, 2)} />
-        <p className="muted pe-hint">Its data, as the agent wrote it. Or ask an agent to change it.</p>
+        <p className="muted pe-hint">The data, as the agent wrote it. Or ask an agent to change it.</p>
       </>
     );
   // Done: what's in it goes on the copy being edited.

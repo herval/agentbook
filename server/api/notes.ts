@@ -469,7 +469,7 @@ route("POST", "/api/notes/:id/suggestions/:sid", async (req, res, { params }) =>
   if (!s) return fail(res, 404, "No such suggestion");
   if (s.state !== "open") return fail(res, 409, s.state === "kept" ? "It's in the note already." : "It was rejected.");
   const b = await readBody<{ keep?: boolean }>(req);
-  if (b.keep && acceptIn(n.text, s) == null) return fail(res, 409, "Its words aren't in the note any more, so it can't go in.");
+  if (b.keep && acceptIn(n.text, s) == null) return fail(res, 409, "The text it changes isn't in the doc any more, so it can't go in.");
   // A comment made in the text moves onto the first words its suggestion put in that line, as they read on the page.
   const spot = n.comments.find((c) => c.id === s.comment)?.spot;
   const onSpot = b.keep && spot && (s.find.includes(spot) || spot.includes(s.find));

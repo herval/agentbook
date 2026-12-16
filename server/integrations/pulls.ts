@@ -456,7 +456,7 @@ export async function pullDetail(key: string, number: number | string, { host, t
 // Writing on a pull request as someone (their `token`), the way they would on GitHub: answering a review thread,
 // resolving it or opening it again, and commenting on the pull request itself. GitHub says whether they may. A
 // sign-in with GitHub whose app may only read pull requests is told what to change, in words.
-export const CANT_WRITE = "GitHub won't let agentbook write here as you: agentbook's GitHub App only asks to read pull requests. Its owner gives it Pull requests: Read and write (on GitHub, the app's Permissions), and whoever installed it accepts that; or connect GitHub with a personal access token that has the repo scope, on Connectors.";
+export const CANT_WRITE = "GitHub won't let agentbook write here as you: agentbook's GitHub App only asks to read pull requests. The app's owner gives it Pull requests: Read and write (on GitHub, the app's Permissions), and whoever installed it accepts that; or connect GitHub with a personal access token that has the repo scope, on Connectors.";
 // What the mutations below answer with: what each made, under the mutation's name.
 interface Mutated {
   addPullRequestReviewThreadReply?: { comment?: { id: string; url: string } };

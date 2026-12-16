@@ -16,7 +16,7 @@ export function PageTasks({ p }: { p: PageRow }) {
   useTasksUi((s) => s.justDone);
   const key = `page-task-${p.id}`;
   const [text, setText] = useDraft(key);
-  if (!p.mine) return <p className="muted">Its tasks are on {p.owner ? `@${p.owner}'s` : "its owner's"} Tasks list.</p>;
+  if (!p.mine) return <p className="muted">The tasks are on {p.owner ? `@${p.owner}'s` : "its owner's"} Tasks list.</p>;
   const on = ((data?.tasks || []) as TaskRow[]).filter((t) => taskPageIds(t).includes(p.id));
   const open = on.filter(ticked).sort((a, b) => a.rank - b.rank);
   const done = on.filter((t) => !ticked(t)).sort((a, b) => b.done_at.localeCompare(a.done_at));

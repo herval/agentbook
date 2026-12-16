@@ -186,6 +186,6 @@ fetch("canvas.json").then((r) => r.json()).then((c) => {
   read(c); draw(); fit();
   if (!location.hash && c.launch && c.launch.view === "focused" && c.launch.file) history.replaceState(null, "", "#" + encodeURIComponent(nameOf({ file: c.launch.file })));
   show();
-}).catch(() => ($("wrong").textContent = "Its canvas.json didn't load."));
+}).catch(() => ($("wrong").textContent = "canvas.json didn't load."));
 }</script></body></html>
 `;

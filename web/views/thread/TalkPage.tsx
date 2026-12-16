@@ -41,7 +41,7 @@ import type { SaidMsg } from "../../components/thread/types.ts";
 import { replyTalk, talkOut, useTalkSending } from "./talk.ts";
 
 // Who sees a thread of yours, said of one that isn't.
-const SEES = { public: "Its owner's contacts", private: "Its owner and the people they put on it" };
+const SEES = { public: "The owner's contacts", private: "The owner and the people they put on it" };
 // While it's private: you, and the people you put on it.
 const privateWords = (s: Thread) => ({ private: s.people?.length ? "you and the people you put on it" : "only you" });
 

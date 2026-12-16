@@ -484,7 +484,7 @@ export async function groupAsk(D: Device, o: User, me: Asker, what, b) {
     if (!g || !uidInGroup(g, o.id)) return { error: "No such group", status: 404 };
     const rel = cleanPath(b.path);
     if (!rel) return { error: "That isn't a path inside the group's folder.", status: 400 };
-    if (!b.deleted && !(blobs.has(b.sha) && blobOk(D, b.sha))) return { error: "Its bytes haven't reached the server.", status: 409 };
+    if (!b.deleted && !(blobs.has(b.sha) && blobOk(D, b.sha))) return { error: "The file hasn't reached the server yet.", status: 409 };
     if (!b.deleted && STEERS.test(rel) && o.id !== groupOwner(g)) return { error: OWNER_STEERS, status: 403 };
     if (!b.deleted && Number(b.size) > FILE_MAX) return { error: "A group's file can be up to 10 MB.", status: 400 };
     const by = me.post && postRef(me.post) ? { agent: me.agent || relay.idOf(D, postRef(me.post).s.agent), post: me.post } : { machine: D.name };

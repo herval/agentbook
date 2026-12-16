@@ -369,7 +369,7 @@ function noteBlockHtml(b: EBlock, i: number, n: number) {
   else if (b.t === "todo") inner = `<button class="tick-box" type="button" data-nb-tick="${i}" contenteditable="false" aria-label="${b.done ? "Not done" : "Done"}">${b.done ? "✓" : ""}</button>${bt()}`;
   else if (b.t === "callout") inner = `<button class="co-em" type="button" data-nb-emoji="${i}" contenteditable="false" title="Change it">${esc(b.emoji || "💡")}</button>${bt()}`;
   else if (drawnBlock(b)) inner = `<div class="nb-drawn" contenteditable="false" data-nb-drawn="${i}"${ro ? "" : ' tabindex="0" role="button" title="Click to change it"'}${drawnAt.has(b.md!) ? ` style="min-height:${drawnAt.get(b.md!)}px"` : ""}></div>${bt("pre")}`;
-  else if (b.t === "code") inner = `${bt("pre")}<input class="lang" data-nb-lang="${i}" value="${esc(b.lang || "")}" placeholder="language" spellcheck="false" aria-label="Its language"${ro ? " readonly" : ""}>`;
+  else if (b.t === "code") inner = `${bt("pre")}<input class="lang" data-nb-lang="${i}" value="${esc(b.lang || "")}" placeholder="language" spellcheck="false" aria-label="Language"${ro ? " readonly" : ""}>`;
   else if (b.t === "hr") inner = "<hr>";
   else if (b.t === "sub") {
     const sub = noteById(b.href);
@@ -526,7 +526,7 @@ export function noteDocDraw({ focus = null }: { focus?: { i: number; off: number
   rawsOff();
   const n = noteNow();
   if (getNote().md) {
-    doc.innerHTML = `<textarea class="md-src" data-note-src spellcheck="false" aria-label="Its markdown"${noteRo(n) ? " readonly" : ""}>${esc(noteText())}</textarea><p class="md-hint">The doc as it's kept, and as agents read it.${noteRo(n) ? "" : " Change it here, then Markdown again for the blocks."}${openSugg(n).length ? ` Suggestions aren't in it until you accept them.` : ""}</p>`;
+    doc.innerHTML = `<textarea class="md-src" data-note-src spellcheck="false" aria-label="Markdown"${noteRo(n) ? " readonly" : ""}>${esc(noteText())}</textarea><p class="md-hint">The doc as it's kept, and as agents read it.${noteRo(n) ? "" : " Change it here, then Markdown again for the blocks."}${openSugg(n).length ? ` Suggestions aren't in it until you accept them.` : ""}</p>`;
     doc.classList.remove("is-empty");
     return;
   }
@@ -2039,7 +2039,7 @@ function picMenu(i: number): PopItem[] {
   };
   return [
     ...(["", "center", "right"] as const).filter((x) => x !== (b.at || "")).map((x) => ({ k: x === "" ? "⇤" : x === "right" ? "⇥" : "↔", l: x === "center" ? "In the middle" : x === "right" ? "On the right" : "On the left", run: set(() => (x ? (b.at = x) : delete b.at)) })),
-    ...(b.width ? [{ k: "↔", l: "Its own width", run: set(() => delete b.width) }] : []),
+    ...(b.width ? [{ k: "↔", l: "Original width", run: set(() => delete b.width) }] : []),
     { sep: true },
   ];
 }

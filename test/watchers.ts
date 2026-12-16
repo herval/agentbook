@@ -366,7 +366,7 @@ try {
   const disk = await agent.post("/routines", { name: "Low disk", thread: "this", schedule: "watch", watch: diskWatch, code: diskCode });
   check(disk.status === 200 && disk.waiting === 1, "an agent writes a check watcher, which waits for your OK", disk.error || disk);
   const asked = ((await stateOf(me.get)).questions || []).find((q) => q.routine?.rid === disk.id && !q.answered);
-  check(asked && asked.preview.includes(checkCode) && /It watches disk under 20 GB \(a check on hub, every second\)/.test(asked.detail) && /Its check is code that runs every second on hub, with no model, and runs cat\./.test(asked.detail), "its OK shows the check's code and what it runs, as it shows the routine's", asked && { detail: asked.detail });
+  check(asked && asked.preview.includes(checkCode) && /It watches disk under 20 GB \(a check on hub, every second\)/.test(asked.detail) && /The check is code that runs every second on hub, with no model, and runs cat\./.test(asked.detail), "its OK shows the check's code and what it runs, as it shows the routine's", asked && { detail: asked.detail });
   await me.post(`/api/routines/${disk.id}/ok`, { v: 1, use: true });
   await until(async () => (await me.get(`/api/routines/${disk.id}`)).watching?.at);
   fs.writeFileSync(FREE, "12\n");

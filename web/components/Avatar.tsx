@@ -92,7 +92,7 @@ export function AgentFace({ agent, size = "av--xs" }: { agent: string; size?: st
     return !!(a.offline || a.machine_off);
   });
   const a = agentOf(agent);
-  const why = !off ? "Online" : a.machine_off ? `${a.machine || "Its machine"} is offline: a thread starts when it's back` : offlineWhy(a);
+  const why = !off ? "Online" : a.machine_off ? `${a.machine || "The machine"} is offline: a thread starts when it's back` : offlineWhy(a);
   return <Avatar agent={agent} size={size} on={off ? "offline" : true} onTitle={why} />;
 }
 

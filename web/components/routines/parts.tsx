@@ -348,7 +348,7 @@ export function TestLine({ t }: { t: { ok?: boolean; error?: string | null; chan
     return (
       <p className="tested tested--bad">
         <span className="rt-dot rt-dot--error" />
-        Its test run failed: {(t.error || "").split("\n")[0]}
+        The test run failed: {(t.error || "").split("\n")[0]}
       </p>
     );
   const ch = (t.changes || []).filter((c) => c.id);
@@ -356,7 +356,7 @@ export function TestLine({ t }: { t: { ok?: boolean; error?: string | null; chan
   return (
     <p className="tested">
       <span className="rt-dot rt-dot--ok" />
-      Its test run worked: {runTime(t.ms)}. {what}
+      The test run worked: {runTime(t.ms)}. {what}
     </p>
   );
 }

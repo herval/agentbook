@@ -85,7 +85,7 @@ export function postPages(agentId: string | undefined): { page: PageRow; why: st
     .sort((a, b) => at(b).localeCompare(at(a)))
     .map((p) => {
       const can = agents.filter((a) => writesPage(a, p));
-      return { page: p, why: can.some((a) => !a.offline) ? "" : can.length ? `${can.length > 1 ? `Its agents are` : `${agentName(can[0].id)} is`} offline` : `No agent on ${p.machine} can write it` };
+      return { page: p, why: can.some((a) => !a.offline) ? "" : can.length ? `${can.length > 1 ? `The agents that can write it are` : `${agentName(can[0].id)} is`} offline` : `No agent on ${p.machine} can write it` };
     });
 }
 // The groups a thread can go in from the composer: yours, and the ones you're in, not archived, the latest busy

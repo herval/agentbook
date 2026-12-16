@@ -368,7 +368,7 @@ async function keptPicture(D: Device, post: string, url) {
     const why = r.data?.error ? r.data : r;
     if (!k) throw Object.assign(new Error(why.error || `${D.name} hasn't sent that picture.`), { status: why.status || 404 });
   }
-  if (!k.sha) throw Object.assign(new Error(k.error || "Its machine couldn't read that picture."), { status: k.status || 404 });
+  if (!k.sha) throw Object.assign(new Error(k.error || "The machine couldn't read that picture."), { status: k.status || 404 });
   const buf = blobs.read(k.sha);
   if (!buf) throw Object.assign(new Error("That picture isn't kept any more."), { status: 404 });
   return picture(buf, path.basename(url));

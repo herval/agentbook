@@ -930,9 +930,9 @@ export function createConnectors(host: ConnectorsHost) {
     !c.locked
       ? null
       : c.locked === "none"
-        ? `Its key is kept encrypted, and agentbook-server has no secret key to read it with (${KEY_ENV} isn't set, or isn't a key): its admin starts it with the one it was saved with.`
-        : `${c.locked === "other" ? "Its key was saved with another secret key than the one agentbook-server has now" : "Its key can't be read here"}: ${c.via === "app" ? `sign in with ${kindName(c)} again` : "paste it again"}, or ask its admin to start agentbook-server with the ${KEY_ENV} it was saved with.`;
-  const errorOf = (c: Connector, st = statusOf(c.id)) => lockedWhy(c) || st.error || st.renew_error || (expired(c) ? `Its sign-in with ${kindName(c)} ran out. Sign in again.` : null);
+        ? `The key is kept encrypted, and agentbook-server has no secret key to read it with (${KEY_ENV} isn't set, or isn't a key): its admin starts it with the one it was saved with.`
+        : `${c.locked === "other" ? "The key was saved with another secret key than the one agentbook-server has now" : "The key can't be read here"}: ${c.via === "app" ? `sign in with ${kindName(c)} again` : "paste it again"}, or ask its admin to start agentbook-server with the ${KEY_ENV} it was saved with.`;
+  const errorOf = (c: Connector, st = statusOf(c.id)) => lockedWhy(c) || st.error || st.renew_error || (expired(c) ? `The sign-in with ${kindName(c)} ran out. Sign in again.` : null);
 
   // A connector for the page: everything but its key, and how it's doing.
   const HIDDEN: { api_key: undefined; refresh_token: undefined; app_key: undefined; sealed: undefined; ord: undefined } = { api_key: undefined, refresh_token: undefined, app_key: undefined, sealed: undefined, ord: undefined };

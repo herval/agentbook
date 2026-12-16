@@ -724,7 +724,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
       case "post.images":
         return { ...op, images: (op.images || []).filter((i) => ok(i?.sha)) };
       case "post.picture":
-        return ok(op.sha) ? op : { t: op.t, post: op.post, url: op.url, status: 404, error: "Its machine didn't send that picture." };
+        return ok(op.sha) ? op : { t: op.t, post: op.post, url: op.url, status: 404, error: "The machine didn't send that picture." };
       default:
         return op;
     }

@@ -710,7 +710,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const out = text.slice(0, text.search(/^::failed /m)).trim().split("\n").filter((l) => l && !l.startsWith("::")).at(-1) || "";
       return { v: mark.v, state: "failed", error: `It stopped at ${failed || steps.at(-1) || "its start"}${out ? `: ${out.slice(0, 300)}` : ""}` };
     }
-    if (Date.now() - mark.started > 3600e3) return { v: mark.v, state: "failed", error: "Its script didn't finish in an hour." };
+    if (Date.now() - mark.started > 3600e3) return { v: mark.v, state: "failed", error: "The script didn't finish in an hour." };
     return { v: mark.v, state: "running", step: steps.at(-1) || null };
   }
   // `openTerminals: false` for an update, which an open terminal doesn't hold back: terminals live in a holder that
@@ -3081,7 +3081,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     const stop = rtOf(s)?.workers?.stop;
-    if (!stop) return no(409, "Its runtime can't stop one of its subagents from here. Ask its agent to stop it.");
+    if (!stop) return no(409, "The runtime can't stop a subagent from here. Ask the agent to stop it.");
     const r = await stop(post, String(id));
     if ("error" in r) return no(409, r.error);
     const title = String(r.title || "A subagent").slice(0, 200);
@@ -4887,7 +4887,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // How much it may do without asking: one of the modes its runtime offers, or none for its agent's own default.
     const mode = b.mode || undefined;
     const startModes = rtOfAgent(agent)?.modes?.() ?? capsOf(state.agents[agent]?.kind).modes;
-    if (mode && !(isMode(mode) && startModes.includes(mode))) return no(400, "Its agent can't start in that mode.");
+    if (mode && !(isMode(mode) && startModes.includes(mode))) return no(400, "The agent can't start in that mode.");
     const task = str(b.task, 500).trim() || undefined;
     const page = b.page || undefined;
     const routine = b.routine || undefined;

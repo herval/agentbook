@@ -379,12 +379,12 @@ function GoneNote({ s, g }: { s: Thread; g: GoneFolder }) {
       {label}
     </button>
   );
-  const deleted = <>Its folder, {where(g.path)}, was deleted.</>;
-  let head: React.ReactNode = "Its folder is gone";
+  const deleted = <>The folder, {where(g.path)}, was deleted.</>;
+  let head: React.ReactNode = "The folder is gone";
   let sub: React.ReactNode = <>{deleted} It can go on in an empty one, without its files.</>;
   let acts: React.ReactNode = btn("empty", "Make an empty folder there", "folder");
   if (g.repo === false && g.root !== g.path) {
-    head = "Its repo is gone too";
+    head = "The repo is gone too";
     sub = (
       <>
         {g.root ? (
@@ -401,7 +401,7 @@ function GoneNote({ s, g }: { s: Thread; g: GoneFolder }) {
     sub = (
       <>
         {deleted}
-        {g.remote ? " Its branch is on origin only now." : ""}
+        {g.remote ? " The branch is on origin only now." : ""}
       </>
     );
     acts = btn("checkout", `Check out ${g.branch} there`, "branch");

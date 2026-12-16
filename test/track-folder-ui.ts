@@ -167,7 +167,7 @@ await shot("track-folder-menu");
 
 const before = await js<string>("location.hash");
 await click(".track-menu .fb-row");
-check(await until(`(document.querySelector('.toast')?.innerText || '').startsWith('Added tinyshop. Its threads show there.')`, 4e3), `Add it as a workspace says it's added (${await text(".toast")})`);
+check(await until(`(document.querySelector('.toast')?.innerText || '').startsWith('Added tinyshop. Threads in it show there.')`, 4e3), `Add it as a workspace says it's added (${await text(".toast")})`);
 check(await until(`!!document.querySelector(${JSON.stringify(WS_LINK)})`, 3e3), "and makes its chip a link at once, without asking for the thread again");
 const href = await js<string>(`document.querySelector(${JSON.stringify(WS_LINK)})?.getAttribute('href') || ''`);
 check(/^#\/workspaces\/w/.test(href), `to the new workspace (${href})`);

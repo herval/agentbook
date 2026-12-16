@@ -96,7 +96,7 @@ export function createCloud({ relay, providerOf, linkOf, connOf, linked = () => 
     if (w?.phase === "failed" && !force && !tries && Date.now() - w.at < AGAIN_MS) return { error: w.error };
     const c = connOf(D, link.connector);
     const p = c && providerOf(c.kind);
-    if (!c || !p) return (failed(D, "Its connector is gone, off, or has no key. Link it again on its page."), { error: waking.get(D.id).error });
+    if (!c || !p) return (failed(D, "The connector is gone, off, or has no key. Link it again on the machine's page."), { error: waking.get(D.id).error });
     const key = c.key;
     set(D, { at: Date.now(), phase: "asking", tries });
     try {
@@ -239,7 +239,7 @@ export function createCloud({ relay, providerOf, linkOf, connOf, linked = () => 
       const on = relay.online(D);
       const w = on ? null : waking.get(D.id);
       const s = on ? paced.get(link.sandbox) : null;
-      return { kind: link.kind || "boat", sandbox: link.sandbox, connector: link.connector, waking: !!w && w.phase !== "failed", error: w?.error || (link.gone ? `${providerOf(link.kind)?.name || "Its provider"} no longer has its sandbox: it was deleted there${link.kind === "exe" ? "" : ", or stopped for more than 14 days"}. It can't come back.` : null), ...(link.gone ? { gone: true } : {}), ...(link.made ? { made: true, image: link.image, v: link.v ?? null, size: link.size || null, secrets: link.secrets || [], ...(link.setting ? { setting: true } : {}), ...(link.updating ? { updating: link.updating } : {}), ...(link.setup_error ? { setup_error: link.setup_error } : {}), ...(link.login && !on ? { login: link.login } : {}) } : {}), ...(s ? { sleep: { busy: s.busy, until: s.until, error: s.error, ...(s.capped ? { capped: s.capped } : {}) } } : {}) };
+      return { kind: link.kind || "boat", sandbox: link.sandbox, connector: link.connector, waking: !!w && w.phase !== "failed", error: w?.error || (link.gone ? `${providerOf(link.kind)?.name || "The provider"} no longer has its sandbox: it was deleted there${link.kind === "exe" ? "" : ", or stopped for more than 14 days"}. It can't come back.` : null), ...(link.gone ? { gone: true } : {}), ...(link.made ? { made: true, image: link.image, v: link.v ?? null, size: link.size || null, secrets: link.secrets || [], ...(link.setting ? { setting: true } : {}), ...(link.updating ? { updating: link.updating } : {}), ...(link.setup_error ? { setup_error: link.setup_error } : {}), ...(link.login && !on ? { login: link.login } : {}) } : {}), ...(s ? { sleep: { busy: s.busy, until: s.until, error: s.error, ...(s.capped ? { capped: s.capped } : {}) } } : {}) };
     },
   };
 }

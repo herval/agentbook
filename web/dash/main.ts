@@ -178,7 +178,7 @@ async function answer(s: Source): Promise<void> {
     const r = await bridge.call("dash.query", { id: s.id, params: filtersOf(s.def) }, 60000).catch((e) => {
       throw ["not_granted", "revoked"].includes(e.code) ? new Off("connect", e.message) : e;
     });
-    if (r.connect) throw new Off("connect", r.error || `Its owner has no ${r.connect} connector here.`);
+    if (r.connect) throw new Off("connect", r.error || `The owner has no ${r.connect} connector here.`);
     if (r.error) throw new Error(r.error);
     s.about = { name: r.source, link: r.link, notes: r.notes };
     s.at = r.at;
@@ -236,7 +236,7 @@ function load(s: Source, again = false) {
       s.next = Date.now() + 60e3;
       set(s, { ...s.now, refreshing: false, message });
     } else set(s, { status, data: [], message });
-    if (status === "error" && bridge.look) reportError(new Error(`Its dataset "${s.id}" failed: ${message}`));
+    if (status === "error" && bridge.look) reportError(new Error(`The dataset "${s.id}" failed: ${message}`));
   });
 }
 

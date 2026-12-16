@@ -38,7 +38,7 @@ export function adopt(state: State, l: Launch, key: string): void {
   const s = state.sessions[key];
   if (l.teleport && s && !s.attachments.cloud) {
     const url = `https://claude.ai/code/${l.teleport}`;
-    s.attachments.cloud = { key: "cloud", type: "link", title: "Teleported from claude.ai", data: { url, title: "Teleported from claude.ai", text: "Its conversation came from this cloud session. What it does from here stays on this machine." }, created: s.updated || l.at, updated: s.updated || l.at };
+    s.attachments.cloud = { key: "cloud", type: "link", title: "Teleported from claude.ai", data: { url, title: "Teleported from claude.ai", text: "The conversation came from this cloud session. What it does from here stays on this machine." }, created: s.updated || l.at, updated: s.updated || l.at };
   }
 }
 

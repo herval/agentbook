@@ -116,7 +116,7 @@ export function createRuns({ state, commit, changed = () => {}, machine = "this 
     const found = codeBlocks(m.text).find((b) => sameCode(b.code, code));
     if (!found || !found.code.trim()) return no(409, "That code isn't in the message. Load the thread again.");
     const cwd = folderOf(s);
-    if (!cwd) return no(409, s.cwd || s.root ? `Its folder isn't on ${machine} any more.` : `This thread has no folder on ${machine} to run it in.`);
+    if (!cwd) return no(409, s.cwd || s.root ? `The folder isn't on ${machine} any more.` : `This thread has no folder on ${machine} to run it in.`);
     const why = await refused(cwd, post);
     if (why) return no((typeof why !== "string" && why.status) || 403, `agentbook-cli refused it: ${(typeof why !== "string" && why.error) || why}`);
     const k = keyOf(post, mid, block);

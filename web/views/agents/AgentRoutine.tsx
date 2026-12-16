@@ -141,7 +141,7 @@ function Routine({
     failing = (
       <div className="rtc-last rtc-last--bad myrt-fail">
         <span className="rt-dot rt-dot--error" />
-        <b>Failing{since ? ` since ${dayTime(since)}` : ""}.</b> {n > 1 ? `Its last ${n} runs failed` : "Its last run failed"}
+        <b>Failing{since ? ` since ${dayTime(since)}` : ""}.</b> {n > 1 ? `The last ${n} runs failed` : "The last run failed"}
         {why ? (
           <>
             : <code>{why}</code>
@@ -215,7 +215,7 @@ function Routine({
           ) : data.error ? (
             <p className="muted">Runs couldn't be read right now.</p>
           ) : (
-            <p className="muted">It hasn't run yet.{r.next ? ` Its first run is ${fromNow(r.next)}.` : ""}</p>
+            <p className="muted">It hasn't run yet.{r.next ? ` The first run is ${fromNow(r.next)}.` : ""}</p>
           )}
           {more ? (
             <button className="btn btn--line btn--sm runs-more" type="button" onClick={onOlder}>
@@ -362,7 +362,7 @@ function About({ id, job, r, reload }: { id: string; job: string; r: AgentCron; 
       : target
         ? postLink(target)
         : r.target === "main"
-          ? "Its main session"
+          ? "The main session"
           : r.target === "current"
             ? "The session it was made in"
             : "A session of its own, each time";
@@ -443,7 +443,7 @@ function About({ id, job, r, reload }: { id: string; job: string; r: AgentCron; 
     if (res.ok)
       toast(
         what === "run"
-          ? "It's running. Its run shows here when it's done."
+          ? "It's running, and shows here when it's done."
           : what === "pause"
             ? "Paused. It won't run until you resume it."
             : what === "stop"

@@ -211,7 +211,7 @@ try {
   await tab.go("#/");
   check(await until(async () => (await tab.js(DECK_KIND)) === "comment"), `then the comment (${await tab.js(DECK_KIND)})`);
   const comText = String(await tab.js(DECK_TEXT));
-  check(/Rotate the keys/.test(comText) && /@dave wrote on your thread/.test(comText) && /did you try the staging vault\?/.test(comText) && /Its agent doesn't see it until you send it on\. Reply or send it on in their card on the thread/.test(comText), `it says what he wrote, and where to answer it (${comText.slice(0, 260)})`);
+  check(/Rotate the keys/.test(comText) && /@dave wrote on your thread/.test(comText) && /did you try the staging vault\?/.test(comText) && /The agent doesn't see it until you send it on\. Reply or send it on in their card on the thread/.test(comText), `it says what he wrote, and where to answer it (${comText.slice(0, 260)})`);
   check(await tab.js(`${button(DECK, "Open")}?.getAttribute('href') === '#/threads/t-7'`), "Open goes to your thread, where their card is");
   await tab.shot("invites-inbox-comment");
 

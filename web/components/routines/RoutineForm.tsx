@@ -134,7 +134,7 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
       const schedule = scheduleOfForm(f);
       const prompt = `Keep the page "${page.title}" up to date ${formScheduleWords(f)} with a routine (schedule: "${schedule}"). Read it with ab_page_read. Write a routine with ab_routine_write for everything a program can fetch (numbers, series, tables, statuses), calling the same tools you'd use yourself, and test it with test: true until the numbers it returns are right. Then save it once: I OK it on the page before it runs. Say in cant_keep which widgets code can't keep, and why.`;
       setBusy(true);
-      if (await launchForPage(page, writer, prompt, `Asked ${agentName(writer)} to write it. Its routine waits for your OK on the page's Routines tab.`)) setRoutineUi({ form: null });
+      if (await launchForPage(page, writer, prompt, `Asked ${agentName(writer)} to write it. The routine waits for your OK on the page's Routines tab.`)) setRoutineUi({ form: null });
       setBusy(false);
     };
     return (
@@ -170,7 +170,7 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
           </dl>
           {errLine}
           <div className="rtf-foot">
-            <small>Its code runs on {data.machine || "this machine"}, while agentbook runs there.</small>
+            <small>The code runs on {data.machine || "this machine"}, while agentbook runs there.</small>
             <button className="btn btn--line" type="button" onClick={cancel}>
               Cancel
             </button>
@@ -187,7 +187,7 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
     <p className="rtf-fixed">
       <Avatar agent={runsAs} size="av--xs" />
       <span>
-        <b>{agentName(runsAs) || "Its agent"}</b>, in that thread
+        <b>{agentName(runsAs) || "The agent"}</b>, in that thread
       </span>
     </p>
   ) : (
@@ -263,7 +263,7 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
     setBusy(false);
     if (!ok) return setRoutineUi({ err: out.passkey ? "" : out.error || "Something went wrong." });
     setRoutineUi({ form: null, err: "" });
-    toast(f.rid ? "Saved. Its next run uses it." : `Made ${out.name}. ${out.next ? `Its first run is ${fromNow(out.next)}.` : "It runs when you press Run."}`);
+    toast(f.rid ? "Saved. The next run uses it." : `Made ${out.name}. ${out.next ? `The first run is ${fromNow(out.next)}.` : "It runs when you press Run."}`);
     if (f.rid || route.name === "page") bumpRoutines();
     else go(`#/routines/${encodeURIComponent(out.id)}`);
   };

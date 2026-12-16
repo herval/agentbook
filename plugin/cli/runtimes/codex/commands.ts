@@ -201,7 +201,7 @@ export function createCommands(h: CommandsHost) {
           const m = models.find((x) => x.id.toLowerCase() === args.toLowerCase() || x.name.toLowerCase() === args.toLowerCase());
           if (!m) return reply(`Pick one of its models: ${models.map((x) => `\`/model ${x.id}\``).join(", ") || "Codex listed none"}.`);
           h.ctx().emit({ e: "fact", op: { t: "session.model", post: id, model: m.id } });
-          return reply(`Its next turn is on ${m.name}.`);
+          return reply(`The next turn is on ${m.name}.`);
         }
       }
       // A skill: its name as Codex's app writes it ($name), with what you wrote after it, and the skill itself.

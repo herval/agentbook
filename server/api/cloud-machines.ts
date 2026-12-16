@@ -37,7 +37,7 @@ export function setupHeard(D: Device) {
   const link = state.machine_cloud?.[D.id];
   const s = relay.infoOf(D)?.pace?.setup;
   if (!link?.updating || !s || s.v !== link.updating || s.state === "running") return;
-  commit({ t: "machine.cloud", device: D.id, patch: s.state === "ok" ? { v: s.v, updating: null, setup_error: null } : { updating: null, setup_error: String(s.error || "Its update failed.").slice(0, 600) } });
+  commit({ t: "machine.cloud", device: D.id, patch: s.state === "ok" ? { v: s.v, updating: null, setup_error: null } : { updating: null, setup_error: String(s.error || "The update failed.").slice(0, 600) } });
   endTickets(`machine ${D.id}`);
   log(`machine: ${D.name}'s update to v${s.v} ${s.state === "ok" ? "is done" : `failed: ${s.error}`}`);
 }
@@ -60,15 +60,15 @@ async function settleMachine(D: Device) {
       // One on exe.dev is settled by settleOnExe.
       if (!link?.setting || link.kind) return;
       const c = connectors.byId(ownerOf(D)?.id, link.connector, "boat");
-      if (!c) return done({ setting: false, setup_error: "Its boat connector is gone, off, or has no key, so agentbook can't see how its setup went." });
-      if (Date.now() > end) return done({ setting: false, setup_error: "Its setup took more than an hour. Look at it there: its log is ~/.agentbook-build.log." });
+      if (!c) return done({ setting: false, setup_error: "The boat connector is gone, off, or has no key, so agentbook can't see how setup went." });
+      if (Date.now() > end) return done({ setting: false, setup_error: "Setup took more than an hour. Look at it there: the log is ~/.agentbook-build.log." });
       try {
         const s = await boat.sandbox(c.key, link.sandbox);
         if (s.setup === "done" || (!s.setup && s.state === "on")) return done({ setting: false, setup_error: null });
         if (s.setup === "failed") {
           const parts = stepsOf(await boat.readFile(c.key, link.sandbox, LOG_PATH).catch(() => null));
           const at = parts.steps.find((x) => x.state === "failed") || parts.steps.at(-1);
-          return done({ setting: false, setup_error: at ? `Its setup stopped at ${at.label}${at.out ? `: ${at.out.split("\n").at(-1).slice(0, 300)}` : ""}` : s.setup_error || "Its setup script failed before it wrote anything." });
+          return done({ setting: false, setup_error: at ? `Setup stopped at ${at.label}${at.out ? `: ${at.out.split("\n").at(-1).slice(0, 300)}` : ""}` : s.setup_error || "The setup script failed before it wrote anything." });
         }
       } catch (e) {
         if (!e.later) return done({ setting: false, setup_error: e.message });
@@ -162,7 +162,7 @@ function madeMachine(req: Req, res: Res, name: string) {
   const link = state.machine_cloud?.[D.id];
   if (!link?.made) return void fail(res, 409, `${D.name} isn't a machine agentbook made.`);
   const c = connectors.byId(req.user.id, link.connector, MACHINE_KINDS);
-  if (!c) return void fail(res, 409, `Its ${providerOf(link.kind)?.name || "boat"} connector is gone, off, or has no key.`);
+  if (!c) return void fail(res, 409, `The ${providerOf(link.kind)?.name || "boat"} connector is gone, off, or has no key.`);
   return { D, link, c };
 }
 // What only a machine made on boat has (secrets on its environment, an image to update to).
@@ -192,7 +192,7 @@ route("POST", "/api/machines/:name/cloud/update", async (req, res, { params }) =
   if (!m || !boatOnly(res, m)) return;
   const img = images.get(req.user.id, m.link.image);
   const built = img && images.newest(img.id);
-  if (!built) return fail(res, 409, "Its image has no built version to update to.");
+  if (!built) return fail(res, 409, "The image has no built version to update to.");
   if (m.link.v != null && m.link.v >= built.v) return fail(res, 409, `${m.D.name} is on v${m.link.v} already, the newest that's built.`);
   if (!relay.online(m.D)) return fail(res, 409, `${m.D.name} is off. Wake it first: an update runs on the machine.`);
   // (Signed, it's the script that was signed that goes: steer sends what the envelope holds.)
@@ -282,8 +282,8 @@ async function settleOnExe(D: Device) {
       if (!link?.setting || link.kind !== "exe") return;
       if (relay.online(D)) return patch({ setting: false, login: null, setup_error: null });
       const c = connectors.byId(ownerOf(D)?.id, link.connector, "exe");
-      if (!c) return patch({ setting: false, login: null, setup_error: "Its exe.dev connector is gone, off, or has no key, so agentbook can't see how its setup went." });
-      if (Date.now() > end) return patch({ setting: false, login: null, setup_error: `Its setup took more than an hour. Look at it there: ssh ${link.sandbox}.exe.xyz, and ~/${LOG_PATH}` });
+      if (!c) return patch({ setting: false, login: null, setup_error: "The exe.dev connector is gone, off, or has no key, so agentbook can't see how setup went." });
+      if (Date.now() > end) return patch({ setting: false, login: null, setup_error: `Setup took more than an hour. Look at it there: ssh ${link.sandbox}.exe.xyz, and ~/${LOG_PATH}` });
       let text: string | null;
       try {
         text = await exe.readFile(c.key, link.sandbox, LOG_PATH);
@@ -294,7 +294,7 @@ async function settleOnExe(D: Device) {
       const parts = stepsOf(text);
       if (parts.ended === "failed") {
         const at = parts.steps.find((x) => x.state === "failed") || parts.steps.at(-1);
-        return patch({ setting: false, login: null, setup_error: at ? `Its setup stopped at ${at.label}${at.out ? `: ${at.out.split("\n").at(-1).slice(0, 300)}` : ""}` : "Its setup failed before it wrote anything." });
+        return patch({ setting: false, login: null, setup_error: at ? `Setup stopped at ${at.label}${at.out ? `: ${at.out.split("\n").at(-1).slice(0, 300)}` : ""}` : "Setup failed before it wrote anything." });
       }
       const asked = loginOf(text);
       if ((asked?.code || null) !== (link.login?.code || null)) patch({ login: asked ? { ...asked, at: new Date().toISOString() } : null });

@@ -178,7 +178,7 @@ export function connectGateway({ url, token, password, bootstrapToken, identity,
     connected = false;
     calls.fail(new Error("The connection to OpenClaw closed"));
     if (closed) return;
-    if (was || state.state === "connecting") setState({ state: "connecting", error: was ? "The connection to its gateway dropped" : `Its gateway at ${where()} doesn't answer` });
+    if (was || state.state === "connecting") setState({ state: "connecting", error: was ? "The connection to its gateway dropped" : `The gateway at ${where()} doesn't answer` });
     if (!timer) schedule(); // unless the handshake already said when to try again
   }
   const where = () => {

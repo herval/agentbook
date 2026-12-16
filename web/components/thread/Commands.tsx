@@ -311,7 +311,7 @@ export function CmdPop({ threadId, draftKey, onRun }: { threadId: string; draftK
       <>
         {head("Commands")}
         <p className="mp-none">
-          <Icon name="terminal" /> {data.why === "terminal" ? "This session is open in a terminal, so its commands run there." : `${agent?.name || "Its agent"} takes no commands from here.`} What you write here reaches it as text.
+          <Icon name="terminal" /> {data.why === "terminal" ? "This session is open in a terminal, so its commands run there." : `${agent?.name || "The agent"} takes no commands from here.`} What you write here reaches it as text.
         </p>
       </>
     );

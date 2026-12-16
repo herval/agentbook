@@ -307,7 +307,7 @@ export function WorkerSteps({ s, w, got }: { s: Thread; w: Worker; got: StepsRea
   const all_ = useIsOpen(`wa:${w.id}`);
   if (!got?.steps) return <p className="wk-note muted">{got?.error ? got.error : "Reading its steps…"}</p>;
   const all = got.steps;
-  if (!all.length) return <p className="wk-note muted">{got.gone ? "Its history is gone: OpenClaw doesn't keep it anymore." : "No steps yet."}</p>;
+  if (!all.length) return <p className="wk-note muted">{got.gone ? "The history is gone: OpenClaw doesn't keep it anymore." : "No steps yet."}</p>;
   const shown = all_ ? all : all.slice(-WORKER_SHOWN);
   const before = (got.n || 0) - all.filter((x) => x.kind === "tool").length; // its machine keeps its latest only
   const going = workerGoing(w);

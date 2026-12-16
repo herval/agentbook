@@ -85,7 +85,7 @@ export function PathParts({ p }: { p: string }) {
 // What a file's diff is, when it isn't simply before and after.
 export function ChgNotes({ f }: { f: Partial<ChangedFile> }) {
   const notes = [];
-  if (f.exact === false && f.edits > 1) notes.push(`Its ${f.edits} edits, one after another: what the file looked like in between wasn't recorded.`);
+  if (f.exact === false && f.edits > 1) notes.push(`${f.edits} edits, one after another: what the file looked like in between wasn't recorded.`);
   if (f.outside) notes.push("Something besides these edits changed the file between them too, and that's in here.");
   return (
     <>
@@ -147,7 +147,7 @@ export function DiffView({ f, at = null, thread = null, max }: { f: (Asking & Pa
   const tbl = useRef<HTMLTableElement>(null);
   if (!f) return <p className="dv-wait">Loading the diff…</p>;
   if (f.error) return <p className="dv-wait">{f.error}</p>;
-  if (f.secret) return <p className="dv-wait">Its lines stayed on the machine: {f.secret}.</p>;
+  if (f.secret) return <p className="dv-wait">The lines stayed on the machine: {f.secret}.</p>;
   if (f.nodiff) return <p className="dv-wait">{f.by === "command" ? "The command that changed it didn't say how, so there's no diff." : "No diff to show for this one."}</p>;
   if (f.binary) return <p className="dv-wait">A binary file.</p>;
   if (!f.hunks?.length) return <p className="dv-wait">No lines changed.</p>;

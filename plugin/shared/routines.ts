@@ -720,14 +720,14 @@ export function checkRun(raw: unknown, { page, keeps, checkWrite }: { page?: str
   const fail = (error: string): CheckedRun => ({ ok: false, ms, error, log: result.log || "" });
   if (!page) {
     if (list?.length) return fail("It returned widgets, but it isn't for a page. It should return { summary, notable?, ask? }.");
-    if (JSON.stringify(result.memo || {}).length > MEMO_MAX) return fail("Its memo is over 64 KB.");
+    if (JSON.stringify(result.memo || {}).length > MEMO_MAX) return fail("The memo is over 64 KB.");
     return { ok: true, ms, log: result.log || "", widgets: [], changes: [], summary: str(out.summary, 200), notable: str(out.notable, 200), ask: str(out.ask, 500), memo: result.memo };
   }
   if (!list) return fail(forArtifact ? "It returned no data. An artifact's routine returns { data }, what its frame gets as agentbook.data." : 'It returned no widgets. It should return { widgets: [{ id, data }], summary? }.');
   const kept = new Set(keeps || []);
   const strays = list.map((w) => String((w as { id?: unknown } | null)?.id ?? "")).filter((id) => !kept.has(id));
   if (strays.length) return fail(`It wrote ${strays.map((s) => `"${s}"`).join(", ")}, which it doesn't keep. It keeps ${[...kept].join(", ")}.`);
-  if (JSON.stringify(result.memo || {}).length > MEMO_MAX) return fail("Its memo is over 64 KB.");
+  if (JSON.stringify(result.memo || {}).length > MEMO_MAX) return fail("The memo is over 64 KB.");
   let check;
   try {
     check = checkWrite(page, { widgets: list, summary: out.summary });

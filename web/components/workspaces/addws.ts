@@ -174,7 +174,7 @@ export async function addWorkspace(body: { repo?: string; url?: string; folder?:
     closeAddWs();
   }
   const open = stay ? { label: "Open", run: () => go(workspaceHref(r.data.id)) } : undefined;
-  toast(r.data.existing ? `You have ${name} already.${cloning}` : `Added ${name}.${cloning || (origin ? "" : stay ? " Its threads show there." : " Its threads show here.")}`, open);
+  toast(r.data.existing ? `You have ${name} already.${cloning}` : `Added ${name}.${cloning || (origin ? "" : stay ? " Threads in it show there." : " Threads in it show here.")}`, open);
   if (!origin && !stay) {
     setDraft("ws-repo", "");
     go(workspaceHref(r.data.id));

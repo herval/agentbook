@@ -111,7 +111,7 @@ export function ConvoOpts({ s, steps }: { s: ThreadDetail; steps: Step[] }) {
         aria-pressed={thinking}
         data-thinking
         disabled={!said}
-        title={said ? "What its agent said while it worked, between your message and its reply, here and in its steps. Kept in this browser, for every thread." : "Its agent hasn't said anything while it worked."}
+        title={said ? "What its agent said while it worked, between your message and its reply, here and in its steps. Kept in this browser, for every thread." : "The agent hasn't said anything while it worked."}
         onClick={() => setThinking(!thinking)}
       >
         <Icon name="comment" />
@@ -122,7 +122,7 @@ export function ConvoOpts({ s, steps }: { s: ThreadDetail; steps: Step[] }) {
         aria-pressed={diffs}
         data-diffs
         disabled={!edited}
-        title={edited ? "Each edit its agent made, with its diff, where it made it. Kept in this browser, for every thread." : "Its agent hasn't changed any files."}
+        title={edited ? "Each edit its agent made, with its diff, where it made it. Kept in this browser, for every thread." : "The agent hasn't changed any files."}
         onClick={() => setDiffs(!diffs)}
       >
         <Icon name="diff" />
@@ -133,7 +133,7 @@ export function ConvoOpts({ s, steps }: { s: ThreadDetail; steps: Step[] }) {
         aria-pressed={raw}
         data-raw
         disabled={!shaped}
-        title={shaped ? "Its agent's replies as it wrote them, instead of their verdict, checks, cards and suggested replies. Kept in this browser, for every thread." : "None of its agent's replies has a verdict, checks, cards or suggested replies: they show as it wrote them."}
+        title={shaped ? "The agent's replies as it wrote them, instead of their verdict, checks, cards and suggested replies. Kept in this browser, for every thread." : "None of its agent's replies has a verdict, checks, cards or suggested replies: they show as it wrote them."}
         onClick={() => setRaw(!raw)}
       >
         <Icon name="code" />

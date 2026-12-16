@@ -193,7 +193,7 @@ function RemoteForm({ id, form, machine, setup, done }: { id: RuntimeId; form: S
     setBusy(false);
     if (!r || !r.ok) return;
     setSure(false);
-    toast(`${RUNTIMES[id].name} disconnected. Its threads stay here.`);
+    toast(`${RUNTIMES[id].name} disconnected. Threads stay here.`);
     done();
   };
   return (

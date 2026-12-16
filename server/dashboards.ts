@@ -285,7 +285,7 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
       const [got, was, mk]: [Got, Got | null, Marks | null] = await Promise.all([asked(uid, main), before ? asked(uid, before).catch((): null => null) : null, marks ? asked(uid, marks).catch((e): Marks => ({ failed: e.message })) : null]);
       const notes = [...got.notes];
       const markList = mk?.frames ? markersOf(mk.frames) : null;
-      if (mk?.failed) notes.push(`Its markers didn't come: ${mk.failed}`);
+      if (mk?.failed) notes.push(`The markers didn't come: ${mk.failed}`);
       const data = shapeAnswer(w, got.frames, { before: was?.frames || null, shift: view.to - view.from, marks: markList, notes });
       Object.assign(out, { at: got.at, ms: got.ms, data, notes: [...new Set(notes)], cached: !!got.cached });
       if (!got.cached || !kept || kept.at !== got.at) keep(p, w, vk, def, main.c?.id || null, vk === ownKey(p, w, uid), { at: got.at, ms: got.ms, data, notes: out.notes });

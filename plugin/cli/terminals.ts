@@ -445,7 +445,7 @@ export function createTerminals({ home, line = () => null, hosted = () => false,
       }
       child.stdout.destroy();
       child.stderr.destroy();
-      if (r.error.code !== "ENOENT") throw no(500, `Its terminal couldn't start: ${r.error.message}`);
+      if (r.error.code !== "ENOENT") throw no(500, `The terminal couldn't start: ${r.error.message}`);
     }
     throw no(501, `A terminal needs python3 on ${os.hostname().split(".")[0]}, and there's none.`);
   }
@@ -532,7 +532,7 @@ export function createTerminals({ home, line = () => null, hosted = () => false,
     open.delete(T.tid);
     for (const w of T.waiters) w();
     // A run's code that ended its shell (an `exit`) ended its terminal too, as it would pasted in any terminal.
-    if (T.run) T.run.finish(exit.code != null && T.run.phase === "running" ? { exit: exit.code, note: "It ended the terminal's shell, so the terminal closed." } : { exit: null, error: "Its terminal ended while it ran." });
+    if (T.run) T.run.finish(exit.code != null && T.run.phase === "running" ? { exit: exit.code, note: "It ended the terminal's shell, so the terminal closed." } : { exit: null, error: "The terminal ended while it ran." });
     log(`terminal ${T.tid}: ended${exit.code != null ? ` (${exit.code})` : ""}`);
     if (!say({ t: "exit", tid: T.tid, code: exit.code ?? null })) exits.set(T.tid, { code: exit.code ?? null });
     if (!open.size) setTimeout(() => !open.size && ws?.close(), 5000).unref?.();
@@ -736,19 +736,19 @@ export function createTerminals({ home, line = () => null, hosted = () => false,
     if (!T || !T.marks || (T.unmarked && !T.marked)) return null;
     if (T.run) throw no(409, "Another of its code blocks is running in its terminal. Stop it first.");
     if (T.state === "starting" && !(await prompt(T, PROMPT_MS))) {
-      if (T.ended) throw no(410, "Its terminal ended.");
+      if (T.ended) throw no(410, "The terminal ended.");
       // Its shell never marked a command (its own startup files took the marks off): it runs on its own instead.
       if (!T.marked) {
         T.unmarked = true;
         return null;
       }
-      throw no(409, "Its terminal didn't come back to its prompt in time.");
+      throw no(409, "The terminal didn't come back to its prompt in time.");
     }
-    if (T.state === "busy") throw no(409, "Its terminal is running something. Run it once that's done, or stop it there.");
+    if (T.state === "busy") throw no(409, "The terminal is running something. Run it once that's done, or stop it there.");
     // A shell that just showed its prompt says it takes pastes a moment later (zsh, bash 5); one that never says so
     // (bash 3) doesn't.
     if (!T.paste && !T.noPaste && !(await until(T, () => T.paste, 500))) T.noPaste = true;
-    if (T.state !== "idle") throw no(409, "Its terminal is running something. Run it once that's done, or stop it there.");
+    if (T.state !== "idle") throw no(409, "The terminal is running something. Run it once that's done, or stop it there.");
     const body = String(code).replace(/\s+$/, "");
     const R = attachRun(T, hooks);
     // What's half typed at its prompt goes, as Ctrl-U would; then the code, as pasted (bracketed, so the shell takes
@@ -765,7 +765,7 @@ export function createTerminals({ home, line = () => null, hosted = () => false,
       T.state = "starting";
       tell(T, "I", "\x03");
       R.pre = "";
-      R.finish({ exit: null, error: "Its shell didn't start it: it was waiting for more of it (an unclosed quote or bracket?), so agentbook cancelled it." });
+      R.finish({ exit: null, error: "The shell didn't start it: it was waiting for more of it (an unclosed quote or bracket?), so agentbook cancelled it." });
     }, MARK_MS);
     R.timer.unref?.();
     return R;

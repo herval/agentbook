@@ -1095,7 +1095,7 @@ export function createOpenClaw(): Runtime {
     if (post(key)) return { thread: key, who: agentName(keyAgent(key)) };
     for (const [thread, list] of workers) {
       const w = list.find((x) => x.id === key);
-      if (w) return { thread, who: `Its subagent “${w.title}”` };
+      if (w) return { thread, who: `The subagent “${w.title}”` };
     }
     return null;
   };
@@ -1903,7 +1903,7 @@ export function createOpenClaw(): Runtime {
     working: (key) => !!sessions.get(key)?.active,
     // Its history is being read, which its thread shows meanwhile.
     syncing: (key) => waiting.includes(key) || reading.has(key),
-    blocked: (s) => (JOB_KEY.test(s.id) ? "OpenClaw doesn't take messages in a cron job's own session. Its runs add to this thread." : null),
+    blocked: (s) => (JOB_KEY.test(s.id) ? "OpenClaw doesn't take messages in a cron job's own session. The job's runs add to this thread." : null),
     resumeCommand: (s) => (JOB_KEY.test(s.id) ? null : `openclaw tui --session ${s.session_id}`),
     commands: { list: (s) => commands(s) },
     workers: { list: workersOf, steps: workerStepsOf },

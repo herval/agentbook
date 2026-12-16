@@ -127,7 +127,7 @@ export function BranchChip({ thread: s }: { thread: Thread }) {
     return <span className="chip chip--branch">{name}</span>;
   }
   const chip = (cls: string, inner: React.ReactNode) => (
-    <a className={`chip chip--branch${cls}`} href={w.href} title={`Its worktree: ${w.why}`}>
+    <a className={`chip chip--branch${cls}`} href={w.href} title={`Worktree: ${w.why}`}>
       {inner}
     </a>
   );

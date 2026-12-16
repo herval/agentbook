@@ -32,7 +32,7 @@ export function NoteTabs({ n, ro }: { n: NoteFull; ro: boolean }) {
     </a>
   );
   return (
-    <nav className="nt-tabs" aria-label="Its tabs">
+    <nav className="nt-tabs" aria-label="Tabs">
       {tab(root, root.id === n.id)}
       {tabs.map((t) => tab(t, t.id === n.id))}
       {ro ? null : (

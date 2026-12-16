@@ -89,7 +89,7 @@ async function setFlag(id: string, flag: string, on: boolean, undo = false): Pro
   // Its subthreads go with it, and come back with it. Undo only while nothing's worktree is being cleaned away.
   const subs = r.ok && r.data.subs ? (r.data.subs === 1 ? "its subthread" : `its ${r.data.subs} subthreads`) : "";
   const undoable = r.ok && on && undo && !r.data.clean && !r.data.subs_clean?.length;
-  if (r.ok && flag === "archived") toast(on ? `Archived${subs ? `, with ${subs}` : ""}${r.data.slept ? ", and its agent put to sleep" : ""}. ${r.data.cleans ? `Its worktree goes too: everything on ${r.data.cleans} is on main. ` : ""}Pick Archived under Threads to find it.` : `${threadRow(id)?.hidden ? "It's back under Hidden" : "It's back in the feed"}${subs ? `, with ${subs}` : ""}.`, undoable ? { label: "Undo", run: () => void setFlag(id, "archived", false) } : undefined);
+  if (r.ok && flag === "archived") toast(on ? `Archived${subs ? `, with ${subs}` : ""}${r.data.slept ? ", and its agent put to sleep" : ""}. ${r.data.cleans ? `The worktree goes too: everything on ${r.data.cleans} is on main. ` : ""}Pick Archived under Threads to find it.` : `${threadRow(id)?.hidden ? "It's back under Hidden" : "It's back in the feed"}${subs ? `, with ${subs}` : ""}.`, undoable ? { label: "Undo", run: () => void setFlag(id, "archived", false) } : undefined);
   if (r.ok && on) for (const c of [...(r.data.subs_clean || []), ...(r.data.clean ? [r.data.clean] : [])]) await cleanUp(c);
   if (r.ok && flag === "hidden") toast(on ? "Hidden: it keeps going, off the feed. Pick Hidden under Threads to find it." : "It's back in the feed.");
   return r.ok;

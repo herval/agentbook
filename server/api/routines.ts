@@ -90,12 +90,12 @@ export function watching(r: Routine) {
 // A run's widgets, checked as a write is, and what they'd change on the page.
 function routineCheck(pid: string, out) {
   const p = state.pages[pid];
-  if (!p) throw new Error("Its page is gone.");
+  if (!p) throw new Error("The page is gone.");
   // An artifact's live routine: its frame's data, which goes to the screen and is never a version.
   if (p.kind === "artifact") {
     const w = (out.widgets || [])[0] as { id?: unknown; data?: unknown } | undefined;
     if (out.widgets?.length !== 1 || w?.id !== ARTIFACT_DATA) throw new Error("An artifact's routine returns { data }: what its frame gets as agentbook.data.");
-    if (JSON.stringify(w.data ?? null).length > ARTIFACT_DATA_MAX) throw new Error("Its data is over 1 MB.");
+    if (JSON.stringify(w.data ?? null).length > ARTIFACT_DATA_MAX) throw new Error("The data is over 1 MB.");
     return { widgets: [{ id: ARTIFACT_DATA, data: w.data ?? null }], changes: [] };
   }
   const w = pageWrite(p, { widgets: out.widgets });
@@ -184,9 +184,9 @@ async function routineLaunch(r: Routine, c, why) {
   };
   if (r.thread) {
     const p = postRef(r.thread);
-    if (!p) throw new Error("Its thread is gone.");
-    if (ownerOf(p.D)?.id !== routineOwner(r)) throw new Error(`Its thread isn't ${by || "its owner"}'s.`);
-    if (p.s.state === "done" && (!p.s.session_id || !threadCapsOf(p.s).resumes)) throw new Error("Its thread has ended, and agentbook can't resume it.");
+    if (!p) throw new Error("The thread is gone.");
+    if (ownerOf(p.D)?.id !== routineOwner(r)) throw new Error(`The thread isn't ${by || "its owner"}'s.`);
+    if (p.s.state === "done" && (!p.s.session_id || !threadCapsOf(p.s).resumes)) throw new Error("The thread has ended, and agentbook can't resume it.");
     const sr = signedRun(p.D);
     const x = (await relay.command(p.D, "post.deliver", sr ? { post: p.local, text: sr.prompt, routine: sr.routine, ok: sr.ok } : { post: p.local, text: routinePrompt(r, c, why), routine }, { by, wait: 60e3 })) as Answer;
     if (x?.error) throw new Error(x.error);
@@ -387,7 +387,7 @@ function askRoutineOk(rid: string, post: string) {
     const t = reachText(reach);
     return /^runs /.test(t) ? t : `reaches ${t}`;
   };
-  const checkSays = c.watch?.check && (!live || withCheck(live, "") !== withCheck(c, "")) ? `Its check is code that runs every ${everyWords(c.watch.check.every)}${c.watch.check.machine ? ` on ${c.watch.check.machine}` : ""}, with no model, and ${checkReach(c.watch.check.reach)}.` : "";
+  const checkSays = c.watch?.check && (!live || withCheck(live, "") !== withCheck(c, "")) ? `The check is code that runs every ${everyWords(c.watch.check.every)}${c.watch.check.machine ? ` on ${c.watch.check.machine}` : ""}, with no model, and ${checkReach(c.watch.check.reach)}.` : "";
   const ask = (detail, preview) => relay.commitTo(pr.D, { t: "question.ask", post: pr.local, qid: uuidv7(), kind: "approve", title, detail, preview, options: [{ label: yes, detail: null }, { label: no, detail: null }], key: `routine:${rid}`, routine: { rid, v: c.v, yes } });
   if (r.kind === "agent") {
     const who = agentRef(c.agent || r.agent)?.a.name || c.agent || "an agent";
@@ -757,7 +757,7 @@ route("GET", "/api/pages/:id/routines/:rid", (req, res, { params }) => {
 // on a page its person doesn't keep (`kept`) is what they see of it on the page (routineShown), without those.
 function routineForAgent(rid: string, kept = true) {
   const d = routineDetail(routineState(), rid, routines.running, { runs: 10 });
-  if (!kept) return { ...routineShown({ user: null } as Viewer, state.routines[rid], d), versions: undefined, not_shown: "Its prompt or code and what its runs printed: only the people who keep the page see them." };
+  if (!kept) return { ...routineShown({ user: null } as Viewer, state.routines[rid], d), versions: undefined, not_shown: "Only the people who keep the page see the prompt or code, and what the runs printed." };
   const live = d.versions.find((c) => c.live);
   const newest = d.versions[0];
   const runs = d.runs.map(({ log: l, ...x }) => ({ ...x, log: l ? l.slice(-2000) : "" }));

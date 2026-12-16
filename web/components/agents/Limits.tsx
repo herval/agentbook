@@ -34,7 +34,7 @@ export function useLimits(a: AgentRow | undefined): Limits | null {
     const res = await fetch(`/api/agents/${encodeURIComponent(id)}/limits`).catch(() => null);
     if (res?.status === 401) return signedOut();
     const data = res ? await res.json().catch(() => ({})) : {};
-    setL((was) => (res?.ok ? { ...data, read: Date.now() } : res?.status === 404 ? { none: true, read: Date.now() } : { ...(was?.limits ? was : { limits: [] }), error: data.offline ? `${machine || "Its machine"} is off.` : data.error || "Couldn't read them.", read: Date.now() }));
+    setL((was) => (res?.ok ? { ...data, read: Date.now() } : res?.status === 404 ? { none: true, read: Date.now() } : { ...(was?.limits ? was : { limits: [] }), error: data.offline ? `${machine || "The machine"} is off.` : data.error || "Couldn't read them.", read: Date.now() }));
   }, [id, none, machine]);
   useEffect(() => {
     load();
@@ -104,7 +104,7 @@ export function LimitsCard({ agent: a, limits: L }: { agent: AgentRow; limits: L
   if (!list.length && !L.error) return null;
   const many = list.length > 1;
   const plan = (x: { plan?: string }) => (x.plan ? <span className="lim-plan">{x.plan}</span> : null);
-  const shared = kindCaps(a.kind)?.limits === "shared" ? `Its gateway's sign-ins${L.host ? `, on ${L.host}` : ""}: the same for each of its agents. ` : "";
+  const shared = kindCaps(a.kind)?.limits === "shared" ? `The gateway's sign-ins${L.host ? `, on ${L.host}` : ""}: the same for each of its agents. ` : "";
   const when = L.offline && L.as_of ? `As of ${agoText(L.as_of)}, while its machine is off.` : L.at ? `Read ${agoText(L.at)}.` : "";
   return (
     <section className="card box lims-card">

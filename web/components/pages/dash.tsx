@@ -434,7 +434,7 @@ export function DashCard(props: CardProps) {
       ) : null}
       <button className="fb-row" type="button" role="menuitem" onClick={() => setPageUi({ pnQuery: queryOpen ? null : id, pnMenu: null })}>
         <Icon name="code" />
-        <span>{queryOpen ? "Hide its query" : "Its query"}</span>
+        <span>{queryOpen ? "Hide query" : "Show query"}</span>
       </button>
       {data ? (
         <button className="fb-row" type="button" role="menuitem" onClick={csv}>
@@ -456,7 +456,7 @@ export function DashCard(props: CardProps) {
           {a?.at ? <span className={`pn-age${a.stale ? " is-old" : ""}`}>{ago(a.at) === "now" ? "now" : ago(a.at)}</span> : null}
         </span>
         <TalkBtn p={p} at={w.id} />
-        <button className="icon-btn pn-more" type="button" data-pn-menu aria-expanded={menuOpen} aria-label="Its menu" title={`Open it in ${src}, see its query, copy it`} onClick={() => setPageUi({ pnMenu: menuOpen ? null : id, dashPick: false })}>
+        <button className="icon-btn pn-more" type="button" data-pn-menu aria-expanded={menuOpen} aria-label="Menu" title={`Open it in ${src}, see its query, copy it`} onClick={() => setPageUi({ pnMenu: menuOpen ? null : id, dashPick: false })}>
           <Icon name="dots" />
         </button>
         {menu}

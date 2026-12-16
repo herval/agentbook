@@ -55,7 +55,7 @@ function None({ type, connected }: { type: ArtType | ""; connected: boolean }) {
               (<a href={connectorsHref()}>add Datadog</a> first)
             </>
           )}
-          , writes a query for each panel, runs each one, and saves it once they all draw. Its numbers are asked for whenever someone looks, never kept as versions.
+          , writes a query for each panel, runs each one, and saves it once they all draw. The numbers are asked for whenever someone looks, never kept as versions.
         </p>
       </>
     );
@@ -70,7 +70,7 @@ function None({ type, connected }: { type: ArtType | ""; connected: boolean }) {
     return (
       <>
         <b>No canvases yet</b>
-        <p>Ask an agent above for one: a redesign, a flow, a few directions to choose from. Its screens sit side by side, and each opens on its own to be used. Or import a Design canvas from Claude.</p>
+        <p>Ask an agent above for one: a redesign, a flow, a few directions to choose from. The screens sit side by side, and each opens on its own to be used. Or import a Design canvas from Claude.</p>
       </>
     );
   return (

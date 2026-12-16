@@ -155,7 +155,7 @@ export function MachineOff({ s }: { s: Pick<ThreadDetail, "offline" | "machine" 
     <div className="ask ask--off">
       <p className="ask-flag">
         <Icon name="pause" />
-        <b>{s.machine || "Its machine"} is off.</b> This thread shows what it did{s.mine !== false ? "; what you send it waits until it's back." : "."}
+        <b>{s.machine || "The machine"} is off.</b> This thread shows what it did{s.mine !== false ? "; what you send it waits until it's back." : "."}
       </p>
     </div>
   );

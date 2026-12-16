@@ -546,7 +546,7 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
     process.kill(pid, "SIGTERM");
     if (!(await gone(8000))) {
       process.kill(pid, "SIGKILL");
-      if (!(await gone(3000))) throw new Error("Its process didn't end.");
+      if (!(await gone(3000))) throw new Error("The process didn't end.");
     }
     for (const until = Date.now() + watchMs; ; await new Promise((r) => setTimeout(r, 250))) {
       await refresh();

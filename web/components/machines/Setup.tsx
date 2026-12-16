@@ -124,7 +124,7 @@ export function SetupAgents({ machine, openKind, kinds, known, onLoaded }: { mac
     if (x.provider?.configured) return `${x.provider.provider}${x.provider.model ? ` · ${x.provider.model}` : ""} on ${on}`;
     if (x.kind === "openclaw") {
       const o = st.openclaw;
-      if (stale) return `Its plugin is behind: its agents don't have ${stale.join(", ")}`;
+      if (stale) return `The plugin is behind: agents there don't have ${stale.join(", ")}`;
       if (o?.state === "pairing") return "Approve agentbook on the gateway";
       if (o?.admin?.state === "asked") return "Approve admin on the gateway";
       if (o?.mode === "gateway" && o.url && x.ok) return `${plural((data?.agents || []).filter((a) => a.kind === "openclaw" && !a.machine_gone && !a.gone && a.machine === on).length, "agent")} through ${o.url.replace(/^wss?:\/\//, "")}`;
@@ -137,7 +137,7 @@ export function SetupAgents({ machine, openKind, kinds, known, onLoaded }: { mac
   const rows = (r?.runtimes || []).filter((x) => !x.remote && !isCloudRuntime(x.kind) && (!kinds || kinds.includes(x.kind))).sort((a, b) => rank(a) - rank(b));
   return (
     <div className="setup" id="set-agents" ref={section} aria-label={`Agent setup on ${machine}`}>
-      {r === null && host?.online !== false ? <p className="muted">Couldn’t read runtimes on {machine}. <button className="btn btn--sm" type="button" onClick={() => void load()}>Retry</button></p> : r ? <AsOf d={r} machine={machine} /> : <p className="muted">{host?.online === false ? `${machine} is off. Its agents will show here when it reconnects.` : `Reading runtimes on ${machine}…`}</p>}
+      {r === null && host?.online !== false ? <p className="muted">Couldn’t read runtimes on {machine}. <button className="btn btn--sm" type="button" onClick={() => void load()}>Retry</button></p> : r ? <AsOf d={r} machine={machine} /> : <p className="muted">{host?.online === false ? `${machine} is off. Agents will show here when it reconnects.` : `Reading runtimes on ${machine}…`}</p>}
       <div className="setup-rows">
         {rows.map((x) => {
           // One it found is an agent of yours there (OpenClaw's are several): its name opens it.
@@ -372,7 +372,7 @@ function OpenClawBody({ o, machine, using: picked, setUsing, set, load }: { o: S
               agentbook reaches OpenClaw through {machine}'s <code>openclaw</code> command. To use a gateway on another machine instead, connect to it here.
             </>
           ) : (
-            "Connect to an OpenClaw gateway on another machine, like one on your tailnet. Its agents then show up as yours."
+            "Connect to an OpenClaw gateway on another machine, like one on your tailnet. The agents on it then show up as yours."
           )}
         </p>
         {form}
@@ -383,7 +383,7 @@ function OpenClawBody({ o, machine, using: picked, setUsing, set, load }: { o: S
       <>
         <p>
           Connected to {url}
-          {o.server ? `, OpenClaw ${o.server}` : ""}. Its agents are on agentbook as yours.
+          {o.server ? `, OpenClaw ${o.server}` : ""}. The agents on it are on agentbook as yours.
         </p>
         <OpenClawAdmin o={o} at={at} set={set} load={load} />
         <OpenClawTools o={o} />
@@ -506,7 +506,7 @@ function OpenClawAdmin({ o, at, set, load }: { o: SetupState["openclaw"]; at: st
 function OpenClawTools({ o }: { o: SetupState["openclaw"] }) {
   const t = o.tools;
   if (!t || t.installed === null) return null;
-  if (t.installed && !t.missing?.length) return <p className="muted small">Its agents can use agentbook's tools, through agentbook's plugin on the gateway.</p>;
+  if (t.installed && !t.missing?.length) return <p className="muted small">Agents there can use agentbook's tools, through agentbook's plugin on the gateway.</p>;
   if (t.installed) return <p className="muted small">agentbook's plugin on the gateway is out of date: its agents don't have {t.missing.join(", ")} yet.</p>;
-  return <p className="muted small">Its agents don't have agentbook's tools (ab_post, ab_ask…): agentbook's plugin isn't on the gateway.</p>;
+  return <p className="muted small">Agents there don't have agentbook's tools (ab_post, ab_ask…): agentbook's plugin isn't on the gateway.</p>;
 }

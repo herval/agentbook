@@ -163,7 +163,7 @@ export function createImages({ state, commit, boat, connOf, publicUrl, host = "a
     if (!b) throw fail(503, "This agentbook-server has no agentbook-cli to give a machine: it wasn't started by bin/agentbook-server, which packs it.");
     const t = ticket({ about, uid, git });
     const text = scriptFor(def, { version: b.version, bundle: `${publicUrl}/api/cli/bundle?t=${t}`, git: git ? `${publicUrl}/api/cli/git?t=${t}` : null, title, only, seat });
-    if (Buffer.byteLength(text) > 65536) throw fail(400, "Its script is longer than boat takes (64 KB). Shorten your steps.");
+    if (Buffer.byteLength(text) > 65536) throw fail(400, "The script is longer than boat takes (64 KB). Shorten your steps.");
     return { script: text, version: b.version };
   }
 
@@ -201,7 +201,7 @@ export function createImages({ state, commit, boat, connOf, publicUrl, host = "a
         const b = state.image_builds?.[id];
         if (!b || !going(b)) return;
         const c = connOf(b.owner, b.connector);
-        if (!c) return void (await failed(b, null, "Its boat connector is gone, off, or has no key. Its builder may still be on boat: delete it there."));
+        if (!c) return void (await failed(b, null, "The boat connector is gone, off, or has no key. The builder may still be on boat: delete it there."));
         if (Date.now() - Date.parse(b.started) > MAX_MS) return void (await failed(b, c, `It took more than ${Math.round(MAX_MS / 60e3)} minutes, so it was stopped.`));
         try {
           if (b.state === "building") {
@@ -210,7 +210,7 @@ export function createImages({ state, commit, boat, connOf, publicUrl, host = "a
             if (s.setup === "failed") {
               const parts = stepsOf(text);
               const at = parts.steps.find((x) => x.state === "failed") || parts.steps.at(-1);
-              return void (await failed(b, c, at ? `Stopped at ${at.label}${at.out ? `: ${at.out.split("\n").at(-1).slice(0, 300)}` : ""}` : s.setup_error || "Its setup script failed before it wrote anything.", { logText: text || s.setup_error || "" }));
+              return void (await failed(b, c, at ? `Stopped at ${at.label}${at.out ? `: ${at.out.split("\n").at(-1).slice(0, 300)}` : ""}` : s.setup_error || "The setup script failed before it wrote anything.", { logText: text || s.setup_error || "" }));
             }
             if (s.setup === "done") {
               patch(id, { state: "saving", log: (text || "").slice(-LOG_MAX), step: null });
@@ -255,7 +255,7 @@ export function createImages({ state, commit, boat, connOf, publicUrl, host = "a
     if (!img) throw fail(404, "No such image of yours.");
     if (buildsOf(id).some(going)) throw fail(409, `${img.name} is being built already.`);
     const c = connOf(uid, img.connector);
-    if (!c) throw fail(409, "Its boat connector is gone, off, or has no key.");
+    if (!c) throw fail(409, "The boat connector is gone, off, or has no key.");
     const v = (img.v || 0) + 1;
     const bid = `${img.id}-v${v}`;
     const made = script(img.def, { uid, about: bid, title: `${img.name} v${v}`, git: img.def.repos.length > 0 });
@@ -280,7 +280,7 @@ export function createImages({ state, commit, boat, connOf, publicUrl, host = "a
     if (buildsOf(id).some(going)) throw fail(409, `${img.name} is being built. Delete it once that's done.`);
     const c = connOf(uid, img.connector);
     const kept = buildsOf(id).filter((b) => b.state === "ready");
-    if (kept.length && !c) throw fail(409, "Its boat connector is gone or off, so its saved snapshots can't be deleted from boat. Turn the connector on first, or delete them on boat.");
+    if (kept.length && !c) throw fail(409, "The boat connector is gone or off, so the saved snapshots can't be deleted from boat. Turn the connector on first, or delete them on boat.");
     for (const b of kept) {
       try {
         await boat.dropSnapshot(c.key, b.snapshot);

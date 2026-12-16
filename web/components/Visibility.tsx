@@ -337,7 +337,7 @@ export const NoteCorner = ({ n, cls = "" }: { n: { id: string; visibility?: Visi
   <VisCorner kind="note" id={n.id} level={n.visibility} mine={n.mine !== false} edit={n.mine !== false && !n.archived} cls={cls} words={{ private: n.people?.length ? "you and the people on it" : "only you", public: `${n.people?.length ? "you, the people on it" : "you"} and your contacts` }} />
 );
 // A workspace: its worktrees go with it, unless set otherwise.
-export const WsCorner = ({ w, cls = "" }: { w: { id: string; visibility?: Visibility | null }; cls?: string }) => <VisCorner kind="workspace" id={w.id} level={w.visibility} cls={cls} after=" Its worktrees go with it, unless set otherwise." />;
+export const WsCorner = ({ w, cls = "" }: { w: { id: string; visibility?: Visibility | null }; cls?: string }) => <VisCorner kind="workspace" id={w.id} level={w.visibility} cls={cls} after=" Worktrees go with it, unless set otherwise." />;
 // A worktree of yours in a workspace of yours (`ws`, its id): as its workspace, unless it has its own; picking what the
 // workspace has goes back to being as it. Others who may see it read its commits, changes and pull request, never its
 // folder.

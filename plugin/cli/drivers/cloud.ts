@@ -135,7 +135,7 @@ export function createCloud(host) {
   /* ---------- Claude Code cloud sessions ---------- */
 
   // What a post that followed a cloud session (before teleport came here) says about it.
-  const followNote = (url) => ({ url, title: "Runs on claude.ai", text: "Its conversation and steps stay there: Claude Code doesn't let agentbook read them. What you write here goes to it. To continue it on this machine, with everything showing here, teleport it." });
+  const followNote = (url) => ({ url, title: "Runs on claude.ai", text: "The conversation and steps stay there: Claude Code doesn't let agentbook read them. What you write here goes to it. To continue it on this machine, with everything showing here, teleport it." });
 
   // Queue a message into a Claude Code cloud session. It answers on claude.ai.
   async function send(id, text) {

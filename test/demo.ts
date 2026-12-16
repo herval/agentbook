@@ -1593,7 +1593,7 @@ if (OPENCLAW === "1" && !process.env.FAKE_OPENCLAW_DIR) {
     fs.renameSync(`${ocState}.demo`, ocState);
   };
   const dinner = "/api/sessions/agent%3Amain%3Atelegram%3Adirect%3Aoscar";
-  editOc((s) => (s.unreachable = "Its gateway at tower.example-net.ts.net doesn't answer"));
+  editOc((s) => (s.unreachable = "The gateway at tower.example-net.ts.net doesn't answer"));
   await post(`${dinner}/messages`, { text: "Book Pharmacia for 20:30, the terrace if they can" });
   for (let i = 0; i < 80 && !(await call("GET", dinner)).messages?.some((m) => m.failed); i++) await sleep(250);
   editOc((s) => delete s.unreachable);

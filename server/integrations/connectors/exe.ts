@@ -197,5 +197,5 @@ export async function readFile(token: string, vm: string, path: string): Promise
 export async function start(token: string, vm: string, path: string, script: string): Promise<void> {
   await writeFile(token, vm, path, script, { mode: "700" });
   const r = await run(token, vm, `setsid nohup bash ${path} </dev/null >/dev/null 2>&1 & echo started`, { what: "start its setup" });
-  if (!r.out.includes("started")) throw new Error(`Its setup didn't start on ${vm}: ${(r.err || r.out).trim().slice(0, 200) || `exit ${r.code}`}`);
+  if (!r.out.includes("started")) throw new Error(`Setup didn't start on ${vm}: ${(r.err || r.out).trim().slice(0, 200) || `exit ${r.code}`}`);
 }

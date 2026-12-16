@@ -236,7 +236,7 @@ try {
   const agent = await until(async () => (await state()).agents?.find((a) => a.id === "dsh"));
   check(agent?.kind === "dsh" && agent.name === "DeepSeek", "once its plugin connects, DeepSeek is a profile, without dsh on agentbook's PATH");
   const row = (await get("/api/runtimes")).runtimes?.find((x) => x.kind === "dsh");
-  check(row?.ok && row.status === "Ready" && row.detail.includes(`sessions in web are threads too (agentbook's plugin ${VERSION})`) && /Threads you start from agentbook run in DeepSeek's web app, on its models and keys\./.test(row.detail), `Add agents says its sessions in dsh web are threads, and that the threads you start run there (${row?.detail})`);
+  check(row?.ok && row.status === "Ready" && row.detail.includes(`Sessions in web are threads too (agentbook's plugin ${VERSION})`) && /Threads you start from agentbook run in DeepSeek's web app, on its models and keys\./.test(row.detail), `Add agents says its sessions in dsh web are threads, and that the threads you start run there (${row?.detail})`);
 
   // A page can't connect: a browser says which page it is.
   const fromPage = await new Promise((resolve) => {

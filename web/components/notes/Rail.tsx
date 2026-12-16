@@ -34,7 +34,7 @@ function ThreadsBox({ n }: { n: NoteFull }) {
   if (!rows.length && noteRo(n)) return null;
   const shown = all ? rows : rows.slice(0, NOTE_THREADS_SHOWN);
   return (
-    <section className="cr-box ct" aria-label="Its threads">
+    <section className="cr-box ct" aria-label="Threads">
       <div className="cr-h">
         <b>Threads</b>
         {rows.length ? <span>{rows.length}</span> : null}
@@ -141,7 +141,7 @@ export function NoteRail({ n }: { n: NoteFull }) {
       </>
     );
   return (
-    <aside className={`note-rail${beside ? " is-margin" : ""}`} aria-label="Its threads and comments">
+    <aside className={`note-rail${beside ? " is-margin" : ""}`} aria-label="Threads and comments">
       {body}
     </aside>
   );
@@ -275,7 +275,7 @@ function SuggBox({ n, sid, listed }: { n: NoteFull; sid: string; listed: boolean
         <del>{x.find}</del> <ins>{x.replace}</ins>
       </div>
     ) : null;
-  const says = <span>{gone ? "Its words aren't in the doc any more" : x.met ? "Changed at the same time" : "Suggested an edit"}</span>;
+  const says = <span>{gone ? "The text it changes isn't in the doc any more" : x.met ? "Changed at the same time" : "Suggested an edit"}</span>;
   return (
     <>
       {diff}
@@ -306,7 +306,7 @@ export function NoteLive({ c }: { c: NoteComment }) {
     return (
       <div className="cc-live cc-live--ask">
         <span>
-          <b>{threadLabelled(s) || "Its thread"}</b> asks you something
+          <b>{threadLabelled(s) || "A thread"}</b> asks you something
         </span>
         <a className="btn btn--sm btn--dark" href={`#/threads/${encodeURIComponent(id)}?ask=${encodeURIComponent(q.id)}`}>
           Answer

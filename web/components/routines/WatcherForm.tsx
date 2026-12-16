@@ -193,7 +193,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
     const { ok, data } = await post<{ id?: string; name?: string }>(r ? `/api/routines/${encodeURIComponent(r.id)}` : "/api/routines", body(setup), { quiet: true });
     setBusy("");
     if (!ok) return setErr(data.passkey ? "" : data.error || "Something went wrong.");
-    toast(r ? "Saved. Its next check uses it." : routine ? `${data.name || "It"} is on. ${firstRun(setup)}` : `${data.name || "It"} is on. It checks every 2 minutes.`);
+    toast(r ? "Saved. The next check uses it." : routine ? `${data.name || "It"} is on. ${firstRun(setup)}` : `${data.name || "It"} is on. It checks every 2 minutes.`);
     onDone();
     bumpRoutines();
     if (!r && data.id) go(`#/routines/${encodeURIComponent(data.id)}`);
@@ -280,7 +280,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
             {setup.watch.check.machine ? ` on ${setup.watch.check.machine}` : ""}
             {setup.watch.query ? `: ${setup.watch.query}` : ""}.
           </p>
-          <small className="rtf-help">Its code is its agent's to change: ask in its thread.</small>
+          <small className="rtf-help">Only the agent changes the code: ask in its thread.</small>
         </dd>
       ) : (
       <dd>
@@ -331,7 +331,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
       <dt>Where</dt>
       <dd>
         <select className={focus === "agent.workspace" ? "is-on" : ""} value={setup.agent.workspace} onChange={(e) => change("agent.workspace", (s) => ({ ...s, agent: { ...s.agent, workspace: e.target.value, root: "" } }))}>
-          <option value="">{routine ? "Its home folder" : "Pick a workspace…"}</option>
+          <option value="">{routine ? "Home folder" : "Pick a workspace…"}</option>
           {(cat?.workspaces || []).map((w) => (
             <option key={w.id} value={w.id} disabled={!!setup.agent.agent && !w.folders.some((f) => f.machine === agentOf(setup.agent.agent)?.machine)}>
               {w.name}
@@ -447,7 +447,7 @@ export function WatcherForm({ r, onDone }: { r?: RoutineRow | null; onDone: () =
       {confirm && (test || routine) && !blocked ? (
         <div className="wch-confirm">
           <p>
-            <b>Turn it on?</b> {routine ? `${agentOf(setup.agent.agent)?.name || "Its agent"} on ${agentOf(setup.agent.agent)?.machine || "its machine"} runs it ${formScheduleWords(setup.sched as RoutineForm)}, each time in a new thread${rootFor(setup) ? `, in ${rootFor(setup)}` : ""}. ${firstRun(setup)}` : test?.on_turn_on}
+            <b>Turn it on?</b> {routine ? `${agentOf(setup.agent.agent)?.name || "The agent"} on ${agentOf(setup.agent.agent)?.machine || "its machine"} runs it ${formScheduleWords(setup.sched as RoutineForm)}, each time in a new thread${rootFor(setup) ? `, in ${rootFor(setup)}` : ""}. ${firstRun(setup)}` : test?.on_turn_on}
           </p>
         </div>
       ) : null}
@@ -482,7 +482,7 @@ function firstRun(s: Setup | null): string {
     const per = runsPerDay(sc);
     const when = at ? new Date(at).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
     const n = per >= 1 ? Math.round(per) : 0;
-    return `${when ? `Its first run is ${when}` : "It runs on its schedule"}${per ? `, about ${n ? `${n} model run${n === 1 ? "" : "s"} a day` : `${Math.round(per * 7)} model run${Math.round(per * 7) === 1 ? "" : "s"} a week`}` : ""}.`;
+    return `${when ? `The first run is ${when}` : "It runs on its schedule"}${per ? `, about ${n ? `${n} model run${n === 1 ? "" : "s"} a day` : `${Math.round(per * 7)} model run${Math.round(per * 7) === 1 ? "" : "s"} a week`}` : ""}.`;
   } catch {
     return "";
   }

@@ -87,7 +87,7 @@ function ThingsRow({ s, t, mid }: { s: Thread; t: { from: string; to: string } |
       openPeek(s.id, one, "", null, href);
     };
     chips.push(
-      <a className="chip rc-thing" href={href} key={`u${u.at}`} title={one ? `Open ${one}` : u.changes.files === 1 ? u.text : "Its changes, this turn"} onClick={one ? peek : undefined}>
+      <a className="chip rc-thing" href={href} key={`u${u.at}`} title={one ? `Open ${one}` : u.changes.files === 1 ? u.text : "Changes this turn"} onClick={one ? peek : undefined}>
         <Icon name="diff" />
         {/* one file's line names its whole path; its name is enough here, the path in the title */}
         <span>{u.text.replace(/^Changed /, "").replace(/^[^,]*\//, "")}</span>

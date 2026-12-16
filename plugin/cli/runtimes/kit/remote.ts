@@ -105,7 +105,7 @@ export async function* readEvents(body: ReadableStream<Uint8Array>, signal?: Abo
   const next = () => {
     let timer;
     const quiet = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(Object.assign(new Error("Its stream went quiet."), { quiet: true })), quietMs);
+      timer = setTimeout(() => reject(Object.assign(new Error("The stream went quiet."), { quiet: true })), quietMs);
     });
     return Promise.race([reader.read(), quiet]).finally(() => clearTimeout(timer));
   };

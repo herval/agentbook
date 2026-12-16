@@ -199,12 +199,12 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
     try {
       return { result: JSON.parse(json || "null") };
     } catch {
-      return { result: { error: "Its answer is gone; ask again.", status: 410 } };
+      return { result: { error: "The answer is gone; ask again.", status: 410 } };
     }
   };
   const markDone = (c: { cid: string; sig?: unknown }, result: unknown) => {
     const json = JSON.stringify(result ?? null);
-    ledger.markDone(doneKey(c), json.length <= 64 * 1024 ? json : JSON.stringify({ error: "Its answer was too long to keep; ask again.", status: 410 }));
+    ledger.markDone(doneKey(c), json.length <= 64 * 1024 ? json : JSON.stringify({ error: "The answer was too long to keep; ask again.", status: 410 }));
   };
   const waiting = new Set<() => void>(); // flush() promises
 

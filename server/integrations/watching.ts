@@ -146,7 +146,7 @@ export function createWatching({ state, commit, log, mine }: Host) {
       for (const { r } of ws) setStatus(r.id, { at, error: e.message, paused: null, connector: c.id });
       return;
     }
-    for (const { r, v } of ws) await answered(r, v, uid, { source: c.kind, connector: c.id }, answers[r.id] || { error: "Its question wasn't asked." }, at);
+    for (const { r, v } of ws) await answered(r, v, uid, { source: c.kind, connector: c.id }, answers[r.id] || { error: "The question wasn't asked." }, at);
   }
 
   // One watcher's answer, from its connector or its check: what went wrong, or its matches (with its question
@@ -162,7 +162,7 @@ export function createWatching({ state, commit, log, mine }: Host) {
         const { yes } = await decided(r, v, uid, items);
         items = items.filter((i) => yes.has(i.id));
       } catch (e) {
-        const why = e.paused || /decide/i.test(e.message) ? `Paused: its question (“${v.watch.ask}”) needs a decider, and none is on. Switch one on (Jev, OpenAI or Gemini), or drop the question.` : `Its question couldn't be asked: ${e.message}`;
+        const why = e.paused || /decide/i.test(e.message) ? `Paused: its question (“${v.watch.ask}”) needs a decider, and none is on. Switch one on (Jev, OpenAI or Gemini), or drop the question.` : `The question couldn't be asked: ${e.message}`;
         setStatus(r.id, { at, error: null, paused: why, connector: from.connector });
         return;
       }
@@ -258,7 +258,7 @@ export function createWatching({ state, commit, log, mine }: Host) {
       }
       const n = items.length;
       const these = n === 1 ? "the one that matches now" : `the ${n} that match now`;
-      const onTurnOn = `Turning it on runs this check every ${w.check.every >= 60 ? `${Math.round(w.check.every / 60)} min` : `${w.check.every} s`}${(got as { machine?: string }).machine ? ` on ${(got as { machine?: string }).machine}` : ""}, and ${draft.kind === "agent" ? "starts a run for each new match" : "runs its code each time something starts or stops matching"}. ${n ? (w.also_now ? `Its first ${draft.kind === "agent" ? "runs are" : "run is"} for ${these}.` : `It counts ${these} as already there.`) : ""}`.trim();
+      const onTurnOn = `Turning it on runs this check every ${w.check.every >= 60 ? `${Math.round(w.check.every / 60)} min` : `${w.check.every} s`}${(got as { machine?: string }).machine ? ` on ${(got as { machine?: string }).machine}` : ""}, and ${draft.kind === "agent" ? "starts a run for each new match" : "runs its code each time something starts or stops matching"}. ${n ? (w.also_now ? `The first ${draft.kind === "agent" ? "runs are" : "run is"} for ${these}.` : `It counts ${these} as already there.`) : ""}`.trim();
       return { ...base, ok: true, ms: Date.now() - t0, pulled: n, total: n, matches: items.slice(0, 50).map((i) => ({ id: i.id, key: i.key, title: i.title, url: i.url, why: i.state || null })), on_turn_on: onTurnOn, now: n };
     }
     if (!conf || !kind?.query) return { ...base, error: `No ${w.source === "linear" ? "Linear" : w.source === "github" ? "GitHub" : w.source} connector of yours is on to ask.`, part: "watch.source" };
@@ -295,7 +295,7 @@ export function createWatching({ state, commit, log, mine }: Host) {
     const onTurnOn =
       draft.kind === "agent"
         ? `Turning it on starts a run for each new match. ${n ? `${w.also_now ? `It also starts one for ${these}` : `“Also run it on what matches now” would start one for ${these}`}${n > most ? `, ${most} an hour at most` : ""}.` : ""}`.trim()
-        : `Turning it on runs its code each time something starts or stops matching. ${n ? (w.also_now ? `Its first run gets ${these}.` : `It counts ${these} as already there.`) : ""}`.trim();
+        : `Turning it on runs its code each time something starts or stops matching. ${n ? (w.also_now ? `The first run gets ${these}.` : `It counts ${these} as already there.`) : ""}`.trim();
     return { ...base, ok: true, ms: Date.now() - t0, pulled, total: Math.max(a.total ?? pulled, pulled), matches: matches.slice(0, 50), misses: misses.slice(0, 8), missed: Math.max(0, misses.length - 8), asked, ask_note: askNote, on_turn_on: onTurnOn, now: n };
   }
   // Why an item matched a search, in a few words, as far as agentbook can tell.

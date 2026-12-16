@@ -64,7 +64,7 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
         </main>
       </div>
     );
-  const parentWord = x.kind === "subagent" ? "It reports back to" : x.kind === "process" ? "Its agent doesn't hear when it ends:" : "Its agent hears when it ends:";
+  const parentWord = x.kind === "subagent" ? "It reports back to" : x.kind === "process" ? "The agent doesn't hear when it ends:" : "The agent hears when it ends:";
   return (
     <div className="sess-shell">
       <main>
@@ -119,7 +119,7 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
 function SubSteps({ t, x }: { t: Thread; x: Sub }) {
   const w = x.worker;
   const got = useWorkerSteps(t, w, w.n != null);
-  if (w.n == null) return <p className="muted sub-note">Its steps aren't kept where agentbook can read them. {x.now ? `It's on: ${x.now}` : ""}</p>;
+  if (w.n == null) return <p className="muted sub-note">The steps aren't kept where agentbook can read them. {x.now ? `It's on: ${x.now}` : ""}</p>;
   return (
     <div className="sub-steps">
       <WorkerSteps s={t} w={w} got={got} />

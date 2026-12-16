@@ -601,7 +601,7 @@ export function SetChanges({ x }: { x: TaskShip }) {
                     <a
                       className="chg-row"
                       href={wipHref(p.w)}
-                      title={`Its diff, on ${partRef(p)}'s page`}
+                      title={`Diff, on ${partRef(p)}'s page`}
                       onClick={(e) => {
                         e.preventDefault();
                         setGoFile({ id: p.w.id, key: `${f.scope}|${f.path}`, scope: f.scope });

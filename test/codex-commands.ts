@@ -237,7 +237,7 @@ try {
   // ---------- /model ----------
   await idle();
   await run("/model gpt-6-luna");
-  check((await said("model")) === "Its next turn is on GPT-6-Luna." && (await thread()).model_pick === "gpt-6-luna", "/model picks the thread's model, as its picker does");
+  check((await said("model")) === "The next turn is on GPT-6-Luna." && (await thread()).model_pick === "gpt-6-luna", "/model picks the thread's model, as its picker does");
   await run("/model gpt-9");
   check(/^Pick one of its models: `\/model gpt-6\.1-sol`/.test(await said("model", 1)), "one it doesn't have says which it has");
 

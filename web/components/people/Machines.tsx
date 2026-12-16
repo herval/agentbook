@@ -39,7 +39,7 @@ export function Unlink({ d, reload, className }: { d: DeviceRow; reload: () => u
       run={async () => {
         const r = await post<{ unlinked?: string; told?: boolean; sure?: boolean }>(`/api/mesh/${encodeURIComponent(d.name)}/unlink`, anyway ? { sure: true } : {});
         if (!r.ok) return void (r.data?.sure && setAnyway(true));
-        toast(r.data?.told ? `${d.name} is off your agentbook now.` : `${d.name} is off your agentbook now. Its page didn't hear: it hears once it's back.`);
+        toast(r.data?.told ? `${d.name} is off your agentbook now.` : `${d.name} is off your agentbook now. The page there didn't hear: it will once it's back.`);
         reload();
       }}
     >

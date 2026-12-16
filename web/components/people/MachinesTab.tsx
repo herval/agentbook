@@ -277,7 +277,7 @@ function MachineCard({ name, machine, device, here, local, spaces, door, hubs, h
         </Act>
       ),
     });
-  if (m?.gate?.waiting) rows.push({ key: "ok", sun: true, icon: "clock", title: `${plural(m.gate.waiting, "command")} wait for an OK on ${name}`, small: "Its agentbook-cli asks there first for these." });
+  if (m?.gate?.waiting) rows.push({ key: "ok", sun: true, icon: "clock", title: `${plural(m.gate.waiting, "command")} wait for an OK on ${name}`, small: "agentbook-cli asks there first for these." });
   // What's under way.
   const waiting = m?.waiting || [];
   for (const c of waiting.slice(0, waiting.length > 2 ? 1 : 2))

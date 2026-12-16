@@ -158,13 +158,13 @@ export function NewGroupForm({ post: postId = null }: { post?: string | null }) 
       <form onSubmit={make}>
         <h3>New group</h3>
         <div className="gnf-name">
-          <input className="gnf-emoji" name="emoji" defaultValue="👥" maxLength={16} aria-label="Its emoji" title="Its emoji" />
-          <input ref={nameRef} name="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="What's it for? e.g. agentbook 0.5" aria-label="Its name" required />
+          <input className="gnf-emoji" name="emoji" defaultValue="👥" maxLength={16} aria-label="Emoji" title="Emoji" />
+          <input ref={nameRef} name="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="What's it for? e.g. agentbook 0.5" aria-label="Name" required />
         </div>
-        <textarea name="brief" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Its brief: the goal, the ground rules, where things go. Every thread in it is told this, and you can change it any time." aria-label="Its brief" />
+        <textarea name="brief" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="The goal, the ground rules, where things go. Every thread in the group is told this, and you can change it any time." aria-label="Brief" />
         {s ? <input type="hidden" name="post" value={s.id} /> : null}
         <div className="gnf-acts">
-          <p className="muted">{s ? `${threadName(s)} goes in it, and hears about it with its next message.` : "Its files start empty, in a folder of its own that its threads can write."}</p>
+          <p className="muted">{s ? `${threadName(s)} goes in it, and hears about it with its next message.` : "Files start empty, in a folder the group's threads can write."}</p>
           <span className="gnf-vis">
             <VisCorner kind="groupNew" id="" level={vis} label words={{ private: "you and the people you add", public: "you, the people in it and your contacts" }} onPick={(lv: Visibility) => useGroupUi.setState({ groupNewVis: lv })} />
             <input type="hidden" name="visibility" value={levelOf(vis)} />

@@ -84,7 +84,7 @@ export function PostKeysBox() {
               <code>{s.hint}…</code> · {s.posts} {s.posts === 1 ? "post" : "posts"} · {s.used ? `used ${agoText(s.used)}` : "not used yet"} · up to {s.per_hour} an hour
             </small>
           </div>
-          <button className="btn btn--sm" type="button" disabled={busy} onClick={() => void act(`/api/sources/${encodeURIComponent(s.id)}`, { muted: !s.muted }, s.muted ? "Its posts show again." : "Muted: its posts stay off your feed.")}>
+          <button className="btn btn--sm" type="button" disabled={busy} onClick={() => void act(`/api/sources/${encodeURIComponent(s.id)}`, { muted: !s.muted }, s.muted ? "Posts from it show again." : "Muted: its posts stay off your feed.")}>
             {s.muted ? "Unmute" : "Mute"}
           </button>
           <button className="btn btn--sm" type="button" disabled={busy} onClick={() => void act(`/api/sources/${encodeURIComponent(s.id)}`, { remove: true }, "Key removed: it can't post any more.")}>

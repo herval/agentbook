@@ -373,7 +373,7 @@ function pullChecks(d: PullRead | null) {
             {y.required ? <span className="tag">required</span> : null}
             <span className="ck-st">{word(y)}</span>
             {webUrl(y.url) ? (
-              <a className="ck-link" href={webUrl(y.url)} target="_blank" rel="noopener" title="Its details on GitHub">
+              <a className="ck-link" href={webUrl(y.url)} target="_blank" rel="noopener" title="Details on GitHub">
                 <Icon name="external" />
               </a>
             ) : (

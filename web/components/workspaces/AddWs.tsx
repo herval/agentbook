@@ -74,7 +74,7 @@ export function RepoPart({ focus = false, machine }: { focus?: boolean; machine?
   return (
     <>
       <p className="muted">
-        {machine ? `Use an existing checkout or clone the repo ${cloneHereNote(machine)}.` : <>Its checkouts are found on all your machines. If none of them has one, it's cloned {cloneHereNote()} when you add it, and a machine you post to that doesn't have one clones it first.</>}
+        {machine ? `Use an existing checkout or clone the repo ${cloneHereNote(machine)}.` : <>Checkouts are found on all your machines. If none of them has one, it's cloned {cloneHereNote()} when you add it, and a machine you post to that doesn't have one clones it first.</>}
       </p>
       <form className="ws-repo" onSubmit={submit}>
         <input ref={box} name="repo" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Find a repo, or type owner/repo or its URL" autoCapitalize="off" autoComplete="off" spellCheck={false} aria-label="Repo" />

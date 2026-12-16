@@ -199,7 +199,7 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
       if (op.remove) g.members = g.members.filter((m) => m.user !== user);
       else if (!was) g.members.push({ user, at: now, by: op.by || null });
       // A person coming in or going is news for the posts in it: who reads them changed.
-      if (was === !!op.remove) ev(g.id, "member", op.remove ? (op.by === user ? `${user} left the group.` : `${op.by || "Its owner"} took ${user} out of the group.`) : `${op.by || "Its owner"} put ${user} in the group: they see every thread in it.`);
+      if (was === !!op.remove) ev(g.id, "member", op.remove ? (op.by === user ? `${user} left the group.` : `${op.by || "The owner"} took ${user} out of the group.`) : `${op.by || "The owner"} put ${user} in the group: they see every thread in it.`);
       g.updated = now;
       break;
     }

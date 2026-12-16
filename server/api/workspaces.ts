@@ -467,7 +467,7 @@ function wsPull(req: Viewer, res: Res, id: string, query: URLSearchParams) {
   if (!a) return null;
   if (a.x.kind !== "pr") return void fail(res, 400, "That isn't a pull request.");
   const gh = ghFor(a.w.owner);
-  if (!gh) return void fail(res, 403, "Its owner doesn't have GitHub connected now.");
+  if (!gh) return void fail(res, 403, "The owner doesn't have GitHub connected now.");
   return { ...a, number: a.x.gh.number, gh };
 }
 route("GET", "/api/workspaces/:id/pull", async (req, res, { params, query }) => {

@@ -148,7 +148,7 @@ function SubOpen({ parent, x, skip }: { parent: Thread; x: Sub; skip?: string })
 function SubSaid({ t, x }: { t: Thread; x: Sub }) {
   const w = x.worker;
   const got = useWorkerSteps(t, w, w.n != null);
-  if (w.n == null) return <p className="muted sub-note">Its steps aren't kept where agentbook can read them.{x.now ? ` It's on: ${x.now}` : ""}</p>;
+  if (w.n == null) return <p className="muted sub-note">The steps aren't kept where agentbook can read them.{x.now ? ` It's on: ${x.now}` : ""}</p>;
   return <SaidSteps x={x} got={got} going={workerGoing(w)} thread={t.id} />;
 }
 
@@ -158,7 +158,7 @@ function SaidSteps({ x, got, going, thread }: { x: Sub; got: StepsRead | null | 
   const [all, setAll] = useState(false);
   const [unfolded, setUnfolded] = useState<Set<number>>(() => new Set());
   if (!got?.steps) return <p className="wk-note muted">{got?.error || "Reading its steps…"}</p>;
-  if (!got.steps.length) return <p className="wk-note muted">{got.gone ? "Its history is gone: OpenClaw doesn't keep it anymore." : "No steps yet."}</p>;
+  if (!got.steps.length) return <p className="wk-note muted">{got.gone ? "The history is gone: OpenClaw doesn't keep it anymore." : "No steps yet."}</p>;
   const list = saidRuns(got.steps, going);
   const from = all ? 0 : Math.max(0, list.length - RUNS_SHOWN);
   const before = (got.n || 0) - got.steps.filter((st) => st.kind === "tool").length; // its machine keeps its latest only
@@ -207,7 +207,7 @@ export function SubOutput({ t, x }: { t: Thread; x: Sub }) {
   useEffect(() => {
     if (g.out) readGoing(t.id, g.id);
   }, [t.id, g.id, g.out]);
-  if (!g.out) return <p className="muted sub-note">Its machine can't read what it prints.</p>;
+  if (!g.out) return <p className="muted sub-note">The machine can't read what it prints.</p>;
   return <GoingOut s={t} g={g} />;
 }
 

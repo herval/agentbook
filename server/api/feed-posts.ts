@@ -255,7 +255,7 @@ route("POST", "/api/posts/:id/pick", async (req, res, { params }) => {
 route("POST", "/api/posts/:id/reply", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id);
   if (!p) return;
-  if (!p.replies) return fail(res, 403, "Its poster didn't ask for replies.");
+  if (!p.replies) return fail(res, 403, "Whoever posted it didn't ask for replies.");
   const b = await readBody<{ text?: string }>(req);
   const text = str(b.text, REPLY_MAX).trim();
   if (!text) return fail(res, 400, "Say something.");

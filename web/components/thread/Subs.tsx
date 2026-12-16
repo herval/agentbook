@@ -71,13 +71,13 @@ export function SubStop({ parent, x, big = false }: { parent: Thread; x: Sub; bi
       type="button"
       data-sub-stop={x.id}
       disabled={stopping}
-      title={x.thread ? `Stop ${x.name}` : x.left ? "Stop it, and everything it started. Its agent hears you stopped it." : x.worker ? "Stop this subagent after the step it's on. Its agent hears you stopped it." : "Stop it. Its agent hears you stopped it."}
+      title={x.thread ? `Stop ${x.name}` : x.left ? "Stop it, and everything it started. The agent hears you stopped it." : x.worker ? "Stop this subagent after the step it's on. The agent hears you stopped it." : "Stop it. The agent hears you stopped it."}
       aria-label={stopping ? "Stopping" : "Stop"}
       onClick={async (e) => {
         e.preventDefault();
         setStopping(true);
         const r = await post<{ queued?: boolean }>(url, {});
-        if (r.ok) toast(r.data?.queued ? waits(r.data, "it stops") : x.thread ? "Stopped." : x.worker ? "It stops after the step it's on. Its agent hears you stopped it." : "Stopped. Its agent hears you stopped it.");
+        if (r.ok) toast(r.data?.queued ? waits(r.data, "it stops") : x.thread ? "Stopped." : x.worker ? "It stops after the step it's on. The agent hears you stopped it." : "Stopped. The agent hears you stopped it.");
         else setStopping(false);
       }}
     >

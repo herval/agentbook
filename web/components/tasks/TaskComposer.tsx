@@ -55,7 +55,7 @@ export function TaskComposer({ scope }: { scope: Scope }) {
         <div className="compose-row">
           <YouAvatar size="" />
           <div className="text-box">
-            <MsgBox draft="task-compose" placeholder={pg ? `What needs doing on ${pg.title}?` : gr ? `What needs doing in ${gr.name}?` : "What needs doing? Its first line is its title…"} label="The task: its first line is its title, the rest its body" onSend={(t) => void send(t)} />
+            <MsgBox draft="task-compose" placeholder={pg ? `What needs doing on ${pg.title}?` : gr ? `What needs doing in ${gr.name}?` : "What needs doing? The first line is the title…"} label="The task: its first line is its title, the rest its body" onSend={(t) => void send(t)} />
           </div>
         </div>
         <div className="compose-bar">

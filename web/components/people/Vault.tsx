@@ -246,7 +246,7 @@ function KeySettings({ k, changed, close }: { k: Key; changed: (said?: string) =
           <Icon name="x" />
           {sure ? `Yes, remove ${k.name}` : "Remove key"}
         </button>
-        <small>Agents stop getting it within seconds. A command already running with it keeps it until it ends. Its log stays.</small>
+        <small>Agents stop getting it within seconds. A command already running with it keeps it until it ends. The log stays.</small>
       </div>
     </>
   );

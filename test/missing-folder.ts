@@ -118,7 +118,7 @@ try {
 
   // Writing to it says why it can't be resumed, rather than that Claude Code isn't installed.
   const tried = await post("/api/sessions/t-ledger/messages", { text: "where were we?" });
-  check(tried.status >= 400 && /Its folder is gone/.test(tried.error || "") && !/isn't installed/.test(tried.error), "writing to it says its folder is gone");
+  check(tried.status >= 400 && /The folder is gone/.test(tried.error || "") && !/isn't installed/.test(tried.error), "writing to it says its folder is gone");
 
   // ---------- put back: its branch, there again ----------
   const put = await post("/api/sessions/t-ledger/folder", { way: "checkout" });

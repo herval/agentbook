@@ -190,7 +190,7 @@ function StartingRow({ l, on, pick }: { l: Launch; on: boolean; pick: (id: strin
       <span className="wb-main">
         <b>{plainMentions(l.prompt.split("\n")[0])}</b>
         <small>
-          <span className={l.error ? "wb-ask" : undefined}>{l.error ? "Couldn't start" : l.waiting ? `Waits for ${l.waiting}` : `${agentName(l.agent) || "Its agent"} is starting`}</span>
+          <span className={l.error ? "wb-ask" : undefined}>{l.error ? "Couldn't start" : l.waiting ? `Waits for ${l.waiting}` : `${agentName(l.agent) || "The agent"} is starting`}</span>
         </small>
       </span>
       <span className="wb-meta">

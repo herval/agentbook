@@ -223,7 +223,7 @@ try {
   await tab.shot("6-routine-read");
   await tab.js(press("Turn it on"));
   const rtAsk = await until(() => tab.js("document.querySelector('.wch-confirm')?.textContent || ''"));
-  check(/runs it every weekday at 09:00, each time in a new thread/.test(rtAsk || "") && /Its first run is/.test(rtAsk || "") && /about 5 model runs a week/.test(rtAsk || ""), "Turn it on says when it runs, its first run, and what that costs", rtAsk);
+  check(/runs it every weekday at 09:00, each time in a new thread/.test(rtAsk || "") && /The first run is/.test(rtAsk || "") && /about 5 model runs a week/.test(rtAsk || ""), "Turn it on says when it runs, its first run, and what that costs", rtAsk);
   await tab.js(press("Yes, turn it on"));
   const rtPage = await until(async () => ((await tab.js("location.hash")) as string).startsWith("#/routines/") && tab.js("location.hash"));
   const rid = decodeURIComponent(String(rtPage).replace("#/routines/", ""));

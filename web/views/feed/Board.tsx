@@ -285,7 +285,7 @@ function StartingCard({ l }: { l: Launch }) {
     <article className="bcard fcard is-starting" data-launch={l.id} style={hueVars(l.agent)}>
       <div className="fcard-top">
         <Avatar agent={l.agent} size="av--xs" />
-        <b>{agentName(l.agent) || "Its agent"}</b>
+        <b>{agentName(l.agent) || "The agent"}</b>
         {l.at && <time dateTime={l.at}>{ago(l.at)}</time>}
       </div>
       <span className="bcard-t">{plainMentions(l.prompt.split("\n")[0])}</span>

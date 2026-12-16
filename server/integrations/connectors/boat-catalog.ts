@@ -145,7 +145,7 @@ bash -lc 'PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright npx -y playwright install 
 fi`,
     check: () => `aws --version | grep -q 'aws-cli/2'`,
   },
-  { id: "flyctl", label: "flyctl", kind: "tool", about: "Fly.io's CLI. Its login is a secret (FLY_API_TOKEN).", install: () => `curl -fsSL https://fly.io/install.sh | FLYCTL_INSTALL=/usr/local sudo -E sh`, check: () => `/usr/local/bin/flyctl version >/dev/null` },
+  { id: "flyctl", label: "flyctl", kind: "tool", about: "Fly.io's CLI. The login is a secret (FLY_API_TOKEN).", install: () => `curl -fsSL https://fly.io/install.sh | FLYCTL_INSTALL=/usr/local sudo -E sh`, check: () => `/usr/local/bin/flyctl version >/dev/null` },
   { id: "supabase", label: "Supabase CLI", kind: "tool", about: "With Docker, which boat's image has.", install: () => `curl -fsSL "https://github.com/supabase/cli/releases/latest/download/supabase_linux_${ARCH.slice(1, -1)}.deb" -o /tmp/supabase.deb\nsudo dpkg -i /tmp/supabase.deb\nrm -f /tmp/supabase.deb`, check: () => `supabase --version >/dev/null` },
 ];
 

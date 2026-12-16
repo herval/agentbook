@@ -334,7 +334,7 @@ const GrIco = ({ g }: { g: GroupRow }) => (
 async function groupWipPut(g: GroupRow, x: Wip) {
   const was = wipPutIn(x)?.g;
   const wip = wipItemOf(x);
-  if ((await post(`/api/groups/${encodeURIComponent(g.id)}/wips`, { wip })).ok) toast(`In ${g.name}${was && was.id !== g.id ? `, out of ${was.name}` : ""}. Its threads hear about it with their next message.`);
+  if ((await post(`/api/groups/${encodeURIComponent(g.id)}/wips`, { wip })).ok) toast(`In ${g.name}${was && was.id !== g.id ? `, out of ${was.name}` : ""}. The group's threads hear about it with their next message.`);
 }
 // A WIP, into a group from its page, moved, or taken out.
 async function wipGroupTo(x: Wip, v: string) {

@@ -236,8 +236,8 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
           const agent = onPageMachine(page, r.agent);
           const use = agentOf(agent).kind && !agentOf(agent).offline ? agent : pageWriters()[0]?.id;
           if (!use) return toast("No agent that can write pages is online."), false;
-          const prompt = `The routine "${r.name}" (routine "${r.id}") on the page "${page.title}" is failing. Its last run said:\n\n${(r.last?.error || "").slice(0, 1500)}\n\nRead it with ab_routine_read, find why, and fix it with ab_routine_write, testing with test: true until it works. I'll OK the fix on agentbook. If the problem isn't in its code (an expired key, a VPN, a server that's down), don't change it: say so, and leave me a to-do with ab_todo.`;
-          const l = await launchForPage(page, use, prompt, `Asked ${agentName(use)} to fix ${r.name}. Its fix waits for your OK here.`);
+          const prompt = `The routine "${r.name}" (routine "${r.id}") on the page "${page.title}" is failing. The last run said:\n\n${(r.last?.error || "").slice(0, 1500)}\n\nRead it with ab_routine_read, find why, and fix it with ab_routine_write, testing with test: true until it works. I'll OK the fix on agentbook. If the problem isn't in its code (an expired key, a VPN, a server that's down), don't change it: say so, and leave me a to-do with ab_todo.`;
+          const l = await launchForPage(page, use, prompt, `Asked ${agentName(use)} to fix ${r.name}. The fix waits for your OK here.`);
           // The routine keeps which thread that is, so its page shows how it's going, and what stopped it.
           if (!l?.lid) return false;
           await post(`/api/routines/${encodeURIComponent(r.id)}/fix`, { launch: l.lid, agent: use });
@@ -294,7 +294,7 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
         {failing ? (
           <div className="rtc-last rtc-last--bad myrt-fail">
             <span className="rt-dot rt-dot--error" />
-            <b>Failing since {dayTime(r.failing_since || r.last?.at)}.</b> Its last {r.fails} runs failed: <code>{(r.last?.error || "").split("\n")[0].slice(0, 300)}</code>
+            <b>Failing since {dayTime(r.failing_since || r.last?.at)}.</b> The last {r.fails} runs failed: <code>{(r.last?.error || "").split("\n")[0].slice(0, 300)}</code>
             {fixing?.node}
             {askFix}
           </div>
@@ -334,7 +334,7 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
                 "Remove it",
                 "",
                 <>
-                  <p className="muted">{r.kind === "code" && r.page ? "It stops running and goes to Archived on Routines. Its widgets stay as they are, no longer kept up to date. Restore puts it back." : "It stops running and goes to Archived on Routines. Its threads stay. Restore puts it back."}</p>
+                  <p className="muted">{r.kind === "code" && r.page ? "It stops running and goes to Archived on Routines. The page's widgets stay as they are, no longer kept up to date. Restore puts it back." : "It stops running and goes to Archived on Routines. Threads stay. Restore puts it back."}</p>
                   <Act
                     className="btn btn--sm"
                     onAct={async () => {
@@ -394,7 +394,7 @@ function Runs({ r }: { r: Full }) {
   const all = useRoutineUi((s) => !!s.allRuns[r.id]);
   const rows = useApp((s) => s.rows);
   const more = useApp((s) => s.more);
-  if (!r.runs.length) return <p className="muted rt-none">{r.live_v ? (r.next ? `It hasn't run yet. Its first run is ${fromNow(r.next)}, ${dayTime(r.next)}.` : "It hasn't run yet.") : "Nothing runs until you OK it."}</p>;
+  if (!r.runs.length) return <p className="muted rt-none">{r.live_v ? (r.next ? `It hasn't run yet. The first run is ${fromNow(r.next)}, ${dayTime(r.next)}.` : "It hasn't run yet.") : "Nothing runs until you OK it."}</p>;
   const row = (x: Full["runs"][number]) => {
     let what: ReactNode;
     if (x.skipped) what = <span className="muted">Skipped: {x.skipped}</span>;
@@ -621,7 +621,7 @@ function About({ r }: { r: Full }) {
         {r.watch ? (
           <>
             <dt>Checks</dt>
-            {r.watch.check ? <dd title={`Its check, on ${r.watch.check.machine || "its machine"}`}>Every {everyWords(r.watch.check.every)}</dd> : <dd title="With each sync of its connector">Every 2 minutes</dd>}
+            {r.watch.check ? <dd title={`The check, on ${r.watch.check.machine || "its machine"}`}>Every {everyWords(r.watch.check.every)}</dd> : <dd title="With each sync of its connector">Every 2 minutes</dd>}
           </>
         ) : null}
         <dt>Runs on</dt>

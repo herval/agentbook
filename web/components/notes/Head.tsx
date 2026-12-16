@@ -112,7 +112,7 @@ export function NoteTools({ n }: { n: NoteFull }) {
         </button>
       ) : null}
       {n.can_edit !== false ? (
-        <button className={`btn btn--sm nh-aa${look ? " is-on" : ""}`} type="button" aria-expanded={look} aria-label="How it looks" title="Its font, and how wide its page is" onClick={() => setNote({ look: !look })}>
+        <button className={`btn btn--sm nh-aa${look ? " is-on" : ""}`} type="button" aria-expanded={look} aria-label="How it looks" title="Font and page width" onClick={() => setNote({ look: !look })}>
           Aa
         </button>
       ) : null}

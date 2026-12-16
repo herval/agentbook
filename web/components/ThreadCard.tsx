@@ -305,7 +305,7 @@ export function LaunchState({ launch: l }: { launch: Launch }) {
   else if (l.teleport)
     body = (
       <>
-        <p className="post-text">Finish in the terminal. Its thread replaces this one once it starts.</p>
+        <p className="post-text">Finish in the terminal. The new thread replaces this one once it starts.</p>
         <div className="live">
           <i className="pulse" />
           <b>Teleporting</b>

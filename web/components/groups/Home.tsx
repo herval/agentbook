@@ -41,7 +41,7 @@ export function groupUpload(g: GroupRow, dir = "") {
       });
       const p = dir ? `${dir}/${file.name}` : file.name;
       const res = await post(`/api/groups/${encodeURIComponent(g.id)}/files`, { path: p, content_base64 });
-      if (res.ok) toast(`Added ${p} to ${g.name}'s files. Its threads hear about it with their next message.`);
+      if (res.ok) toast(`Added ${p} to ${g.name}'s files. The group's threads hear about it with their next message.`);
     }
     loadGroup();
   }, true);
@@ -181,7 +181,7 @@ function WhoCard({ g }: { g: GroupRow }) {
           <YouAvatar size="av--sm" />
           <span>
             <b>You</b>
-            {doing(threadsOf(me), "Its owner")}
+            {doing(threadsOf(me), "Owner")}
           </span>
         </div>
       ) : (
@@ -191,7 +191,7 @@ function WhoCard({ g }: { g: GroupRow }) {
             <a href={personHref(g.owner)}>
               <b>@{g.owner}</b>
             </a>
-            {doing(threadsOf(owner), "Its owner")}
+            {doing(threadsOf(owner), "Owner")}
           </span>
         </div>
       )}
@@ -225,7 +225,7 @@ function FilesCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
           ))}
         </ul>
       ) : (
-        <p className="muted rail-empty">{d ? (isIn ? "Nothing in it yet. Its threads write here, and you can add files." : "Nothing in it yet.") : "Loading…"}</p>
+        <p className="muted rail-empty">{d ? (isIn ? "Nothing in it yet. Threads in the group write here, and you can add files." : "Nothing in it yet.") : "Loading…"}</p>
       )}
       {isIn && !g.archived ? (
         <button className="btn btn--sm btn--line gr-add-files" type="button" onClick={() => groupUpload(g)}>
@@ -421,7 +421,7 @@ function GroupTasks({ g }: { g: GroupRow }) {
           {open.map(row)}
         </ul>
       ) : (
-        <p className="muted rail-empty">{done.length ? "All done." : "Nothing to do in it yet. Its threads are told its tasks, and tick them off."}</p>
+        <p className="muted rail-empty">{done.length ? "All done." : "Nothing to do in it yet. Threads in the group are told the tasks, and tick them off."}</p>
       )}
       {done.length ? (
         <div className="tasks-foot">

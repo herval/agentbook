@@ -76,7 +76,7 @@ route("POST", "/api/github/app", async (req, res) => {
   const client_id = str(b.client_id, 100).trim();
   const slug = str(b.slug, 100).trim().toLowerCase() || null;
   if (!/^[\w.-]+$/.test(client_id)) return fail(res, 400, "Paste the app's client ID (not its app ID).");
-  if (slug && !/^[a-z0-9-]+$/.test(slug)) return fail(res, 400, "Its slug is the end of its page's address: github.com/apps/<slug>.");
+  if (slug && !/^[a-z0-9-]+$/.test(slug)) return fail(res, 400, "The slug is the end of the app's address: github.com/apps/<slug>.");
   saveApp({ client_id, slug, created_by: req.user.username });
   deviceFlow = null;
   ok(res, { app: appView(appConfig()) });

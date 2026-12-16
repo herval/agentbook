@@ -187,7 +187,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     const here = personHere();
     const q = p as Partial<Person> | null;
     const there = q && typeof q.id === "string" && typeof q.username === "string" && typeof q.created === "string" ? (q as Person) : null;
-    if (here && there && there.id !== here.id) return { error: `Its page has another person on it for you (@${there.username}, and @${here.username} here): they link once one of the two pages has nobody on it.`, status: 409 };
+    if (here && there && there.id !== here.id) return { error: `That page has another person on it for you (@${there.username}, and @${here.username} here): they link once one of the two pages has nobody on it.`, status: 409 };
     if (here) return { id: here.id };
     if (!there || !account) return { error: "Nobody has signed in on this machine's page yet: once you sign in on it, your other machines link to it.", status: 409 };
     if (!people().userById(there.id)) {

@@ -109,7 +109,7 @@ export function SwitchChips({ s }: { s: Thread }) {
 
   const chips = [];
   if (list.length) {
-    const rows: MenuRow[] = [...(ran ? [] : [{ value: "", text: s.model ? modelName(s.agent, s.model) : "Its default", on: !s.model_pick }]), ...list.map((x) => ({ value: x.id === ran ? "" : x.id, text: x.name, note: x.id === ran && s.model_pick ? "now" : "", on: x.id === modelNow })), later];
+    const rows: MenuRow[] = [...(ran ? [] : [{ value: "", text: s.model ? modelName(s.agent, s.model) : "Default", on: !s.model_pick }]), ...list.map((x) => ({ value: x.id === ran ? "" : x.id, text: x.name, note: x.id === ran && s.model_pick ? "now" : "", on: x.id === modelNow })), later];
     chips.push(
       <MenuPick
         key="model"
@@ -118,7 +118,7 @@ export function SwitchChips({ s }: { s: Thread }) {
         face={
           <>
             <Icon name="chip" />
-            <span className="opt-v">{modelNow ? modelName(s.agent, modelNow) : s.model ? modelName(s.agent, s.model) : "Its default"}</span>
+            <span className="opt-v">{modelNow ? modelName(s.agent, modelNow) : s.model ? modelName(s.agent, s.model) : "Default"}</span>
           </>
         }
         rows={rows}

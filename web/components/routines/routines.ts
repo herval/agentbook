@@ -265,7 +265,7 @@ export function openRoutineForm(r: (Partial<RoutineRow> & { id: string }) | null
 const base = (id: string) => `/api/routines/${encodeURIComponent(id)}`;
 export async function runRoutine(r: Pick<RoutineRow, "id" | "kind" | "page">) {
   const res = await post(`${base(r.id)}/run`);
-  if (res.ok) toast(r.kind === "code" ? (r.page ? "Running it now. The page shows what it changes in a few seconds." : "Running it now.") : "Started. Its run shows on the routine, and in its thread.");
+  if (res.ok) toast(r.kind === "code" ? (r.page ? "Running it now. The page shows what it changes in a few seconds." : "Running it now.") : "Started. The run shows on the routine, and in its thread.");
   bumpRoutines();
   return res.ok;
 }

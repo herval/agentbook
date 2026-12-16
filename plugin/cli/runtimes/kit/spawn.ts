@@ -20,7 +20,7 @@ export function folderTrouble(cwd: string | null | undefined) {
     fs.accessSync(cwd, fs.constants.X_OK);
     return null;
   } catch (e) {
-    if (e.code === "ENOENT" || e.code === "ENOTDIR") return new Error(`Its folder is gone (${cwd}).`);
+    if (e.code === "ENOENT" || e.code === "ENOTDIR") return new Error(`The folder is gone (${cwd}).`);
     return new Error(`agentbook-cli here runs as ${whoAmI()}, who can't open its folder (${cwd}).`);
   }
 }

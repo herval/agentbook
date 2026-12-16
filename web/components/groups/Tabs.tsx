@@ -84,8 +84,8 @@ export function GroupBrief({ g, d }: { g: GroupRow; d: GroupView | null }) {
           <form onSubmit={save}>
             <h3>Brief</h3>
             <div className="gnf-name">
-              <input className="gnf-emoji" name="emoji" value={emoji} onChange={(e) => setEmoji(e.target.value)} maxLength={16} aria-label="Its emoji" {...off} />
-              <input name="name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Its name" {...off} />
+              <input className="gnf-emoji" name="emoji" value={emoji} onChange={(e) => setEmoji(e.target.value)} maxLength={16} aria-label="Emoji" {...off} />
+              <input name="name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" {...off} />
             </div>
             <textarea className="brief-edit" name="brief" aria-label="The group's brief" placeholder="The goal, the ground rules, where things go." value={had ? brief : g.brief ?? ""} onChange={(e) => {
                 setHad(true);
@@ -135,7 +135,7 @@ export function GroupBrief({ g, d }: { g: GroupRow; d: GroupView | null }) {
             <p className="ctx-h">Then, with each message it gets: what changed in the group</p>
             <pre className="ctx">{told?.news ? `From the group "${g.name}" since your last turn:\n${told.news}` : "Nothing has happened in it yet."}</pre>
             <p className="muted ctx-note">
-              Results, files, your broadcasts and the brief: never another thread's steps. agentbook never wakes a thread just to tell it this. Its tools: <code>ab_group_read</code> reads the group, a thread in it, or a file; <code>ab_group_write</code> writes a file.
+              Results, files, your broadcasts and the brief: never another thread's steps. agentbook never wakes a thread just to tell it this. The tools: <code>ab_group_read</code> reads the group, a thread in it, or a file; <code>ab_group_write</code> writes a file.
             </p>
           </section>
         ) : (

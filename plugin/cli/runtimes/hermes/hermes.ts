@@ -577,9 +577,9 @@ export function createHermes(): Runtime {
     // Its row on Add agents: found once its database is here.
     row: () =>
       db
-        ? { ok: true, status: "Ready", detail: "Its conversations come from its database as threads, and agentbook steers them through hermes acp." }
+        ? { ok: true, status: "Ready", detail: "Conversations come from its database as threads, and agentbook steers them through hermes acp." }
         : !enabled ? { ok: false, status: "Off", detail: "AGENTBOOK_HERMES=0 leaves it off." }
-        : onPath(bin()) ? { ok: true, status: "Installed", detail: "Run hermes setup to choose your model provider. Its conversations show here once you've used it." }
+        : onPath(bin()) ? { ok: true, status: "Installed", detail: "Run hermes setup to choose your model provider. Conversations show here once you've used it." }
         : { ok: false, status: "Not found", detail: "Install Hermes Agent here. Once you've used it, it shows up as an agent." },
     start,
     send: (id, text, _files, opts) => send(id, text, opts?.command),

@@ -129,7 +129,7 @@ export const wipWhere = (x: Wip) => [wipWsName(x), x.kind === "pr" ? `#${x.numbe
 export async function groupWipPut(g: GroupRow, x: Wip) {
   const was = wipPutIn(x)?.g;
   const wip = wipItemOf(x);
-  if ((await post(`/api/groups/${encodeURIComponent(g.id)}/wips`, { wip })).ok) toast(`In ${g.name}${was && was.id !== g.id ? `, out of ${was.name}` : ""}. Its threads hear about it with their next message.`);
+  if ((await post(`/api/groups/${encodeURIComponent(g.id)}/wips`, { wip })).ok) toast(`In ${g.name}${was && was.id !== g.id ? `, out of ${was.name}` : ""}. The group's threads hear about it with their next message.`);
 }
 // New group, from anywhere (a thread's Group card, a card's + menu, the composer): Groups with its form open, with
 // that thread going in it, named as you typed in the menu's find box (`name`, the form's draft).
@@ -175,7 +175,7 @@ export const thingsToAdd = (g: GroupRow, kind: "page" | "note") => {
 export async function groupThingPut(g: GroupRow, kind: "page" | "note", id: string, title: string, remove = false) {
   const was = !remove && thingIn(kind, id);
   const r = await post(`/api/groups/${encodeURIComponent(g.id)}/items`, { kind, id, ...(remove ? { remove: true } : {}) });
-  if (r.ok) toast(remove ? `Out of ${g.name}.` : `"${title}" is in ${g.name}${was && was.id !== g.id ? `, out of ${was.name}` : ""}. Its threads hear about it with their next message.`);
+  if (r.ok) toast(remove ? `Out of ${g.name}.` : `"${title}" is in ${g.name}${was && was.id !== g.id ? `, out of ${was.name}` : ""}. The group's threads hear about it with their next message.`);
   return r.ok;
 }
 // A new one, by its title, in the group: an empty page, or a note.

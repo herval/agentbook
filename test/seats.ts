@@ -118,7 +118,7 @@ const locked = path.join(TMP, "locked");
 fs.mkdirSync(path.join(locked, "tinyshop"), { recursive: true });
 fs.chmodSync(locked, 0o700);
 check("a folder it can open is no trouble", folderTrouble(path.join(locked, "tinyshop")) === null);
-check("a folder that's gone says so", /Its folder is gone/.test(folderTrouble(path.join(TMP, "gone", "tinyshop"))?.message));
+check("a folder that's gone says so", /The folder is gone/.test(folderTrouble(path.join(TMP, "gone", "tinyshop"))?.message));
 if (process.getuid() !== 0) {
   fs.chmodSync(locked, 0o000);
   check("a folder it can't open says whose it can't be", /runs as .+, who can't open its folder/.test(folderTrouble(path.join(locked, "tinyshop"))?.message || ""));

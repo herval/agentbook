@@ -277,7 +277,7 @@ function BarList({ p, href }: { p: PageRec; href: (id?: string) => string }) {
             <p className="bar-note muted">None here.</p>
           ) : (
             <p className="bar-note">
-              {off.length ? `Its threads are all ${off.join(" or ")}.` : "No threads on it yet."}
+              {off.length ? `The threads on it are all ${off.join(" or ")}.` : "No threads on it yet."}
               {p.mine && !p.archived ? " Ask about it, or for a change, below." : ""}
             </p>
           )}
@@ -390,7 +390,7 @@ function BarThread({ p, id, href }: { p: PageRec; id: string; href: (id?: string
     if (l?.post) location.replace(href(l.post));
   }, [l?.post]);
   const back = (
-    <a className="icon-btn" href={href()} aria-label="Its threads" title="Its threads">
+    <a className="icon-btn" href={href()} aria-label="Threads" title="Threads">
       <Icon name="back" />
     </a>
   );
@@ -651,7 +651,7 @@ export function PageBar({ p }: { p: PageRec }) {
     if (body) at.current.end = body.scrollHeight - body.scrollTop - body.clientHeight < 48;
   };
   return (
-    <aside ref={ref} className="card pg-bar" aria-label="Its threads" onScrollCapture={scrolled}>
+    <aside ref={ref} className="card pg-bar" aria-label="Threads" onScrollCapture={scrolled}>
       {r.thread ? <BarThread key={r.thread} p={p} id={r.thread} href={h.href} /> : <BarList p={p} href={h.href} />}
     </aside>
   );
