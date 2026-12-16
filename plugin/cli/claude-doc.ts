@@ -110,7 +110,7 @@ interface El {
 export function xmlOf(xml: string): El {
   const root: El = { tag: "", at: {}, kids: [] };
   const stack = [root];
-  for (const m of xml.matchAll(/<\/([\w:-]+)\s*>|<([\w:-]+)((?:\s+[\w:-]+\s*=\s*(?:'[^']*'|"[^"]*"))*)\s*(\/?)>|([^<]+)/g)) {
+  for (const m of xml.matchAll(/<\/([\w:-]+)\s*>|<([\w:-]+)((?:\s+[\w:-]+\s*=\s*(?:'[^']*'|"[^"]*"))*)\s*(\/?)>|([^<]+)|<!\[CDATA\[([\s\S]*?)\]\]>/g)) {
     const top = stack[stack.length - 1];
     if (m[1]) {
       const i = stack.map((e) => e.tag).lastIndexOf(m[1]);
@@ -120,6 +120,8 @@ export function xmlOf(xml: string): El {
       top.kids.push(e);
       if (!m[4]) stack.push(e);
     } else if (m[5]) top.kids.push(unentity(m[5]));
+    // Code comes in CDATA: its words as they are, entities and all.
+    else if (m[6]) top.kids.push(m[6]);
   }
   return root;
 }

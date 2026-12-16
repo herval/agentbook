@@ -33,6 +33,10 @@ says(p(`<date id='.3' value='2026-12-15'/>${t(" by ")}<mention id='.4' user='u_1
 says(p(t("<textColor color='red'>hot</textColor>") + t(" ") + t("<highlight color='green'>ok</highlight>") + t("<baseline shift='sub'>2</baseline>")), '<span data-c="red">hot</span> <mark data-c="green">ok</mark><sub>2</sub>', "colours, a highlight and what sits low");
 says(`<list kind='bullet'><listItem toggle='true'>${p(t("More"))}${p(t("inside"))}</listItem><listItem>${p(t("plain"))}<list kind='check'><listItem checked='true'>${p(t("done"))}</listItem></list></listItem></list>`, "- > More\n  - inside\n- plain\n  - [x] done", "a toggle with words in it, and a list in a list");
 says(`<table id='.5'><row><cell header='true' colwidth='[120]'>${p(t("A"))}</cell><cell header='true' colwidth='[80]'>${p(t("B"))}</cell></row><row><cell colspan='2' color='green'>${p(t("wide | one"))}</cell></row></table>`, '| A | B |\n| --- | --- |\n| wide \\| one |  |\n{: widths="120,80" fills="1,0:green" spans="1,0:2x1"}', "a table, its widths, a coloured cell and one across two columns");
+// Code comes in CDATA, a run for each time it was typed in, with each < outside it: what's in one is as it was typed.
+const cd = (s: string) => t(`<![CDATA[${s}]]>`);
+says(`<codeBlock id='.6' language='json'>${cd('{\n  "dom')}${cd('ain": "a.com",')}${cd('\n  "keys": ')}${cd("[")}${t("<![CDATA[\"]]>&lt;<![CDATA[key>\"]]>")}${cd("]")}${cd("\n}")}</codeBlock>`, '```json\n{\n  "domain": "a.com",\n  "keys": ["<key>"]\n}\n```', "code is whole: no CDATA marks, and its < is there");
+says(`<codeBlock id='.6' language='html'>${cd("a &amp;&amp; b")}${cd("")}</codeBlock>`, "```html\na &amp;&amp; b\n```", "an entity typed in code stays as typed");
 says(p(t("claim") + "<footnote footnote='1'/>") + p(t("who said it"), " footnote='1'"), "claim[^1]\n\n[^1]: who said it", "a footnote and its words");
 
 /* ---------- JSX, and a figure that draws itself ---------- */
