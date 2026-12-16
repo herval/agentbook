@@ -70,7 +70,10 @@ import { artifactLinks } from "../shared/mentions.ts";
 import { docExports } from "./artifact.ts";
 import { dataOf, dataRead, readsData } from "./claude-data.ts";
 import { docOf, docRead } from "./claude-doc.ts";
-import { refusal } from "./artifact-files.ts";
+import { createChatGpt, Why } from "./chatgpt.ts";
+import { localDisk } from "./tools/disk.ts";
+import type { GptPage, GptSite } from "../shared/chatgpt.ts";
+import { filesFromDisk, refusal } from "./artifact-files.ts";
 import { cleanPath } from "../shared/groups.ts";
 import { ATTACHABLE, cleanData, noteLines } from "../shared/widgets.ts";
 import { localPictures, shapeOf, withDraft } from "../shared/shapes.ts";
@@ -4075,6 +4078,41 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return { kind: "claude", lid, opened: true, cmd };
     } catch (e) {
       return { kind: "claude", lid, opened: false, cmd, error: e.message };
+    }
+  };
+
+  // What its person keeps in ChatGPT, for Import (chatgpt.ts). The files go up first, to whichever of their pages asks:
+  // all of them get them, as the one that asked makes the doc as soon as this answers.
+  const chatgpt = createChatGpt({ machine: MACHINE, folders: () => [...new Set(Object.values(state.sessions).flatMap((s) => [s.root, s.cwd]).filter((x): x is string => !!x && path.isAbsolute(x)))], log });
+  async function sentUp(files: Record<string, Buffer>): Promise<Record<string, { sha: string }>> {
+    const out: Record<string, { sha: string }> = {};
+    for (const [name, buf] of Object.entries(files)) {
+      const [sha] = await Promise.all([blobPut(buf), ...peerUplinks().map((u) => (u !== uplink && u.blobPut ? u.blobPut(buf).catch(() => null) : null))]);
+      if (!sha) throw new Why("agentbook's server can't be reached to send its files: try again in a moment.");
+      out[name] = { sha };
+    }
+    return out;
+  }
+  commands["chatgpt.list"] = () => chatgpt.list();
+  commands["chatgpt.page"] = async ({ page }): Promise<GptPage | object> => {
+    try {
+      const { docs, notes } = await chatgpt.page(page);
+      const out: GptPage = { docs: [], notes };
+      for (const { notes: _, files, ...d } of docs) out.docs.push({ ...d, files: await sentUp(files) });
+      log(`chatgpt: read "${docs[0]?.title}"${docs.length > 1 ? ` and ${docs.length - 1} inside it` : ""}, to import`);
+      return out;
+    } catch (e) {
+      return no(502, chatgpt.why(e));
+    }
+  };
+  commands["chatgpt.site"] = async ({ site }): Promise<GptSite | object> => {
+    try {
+      const s = await chatgpt.site(site);
+      const r = await filesFromDisk(localDisk, s.folder);
+      if ("error" in r) return no(400, r.error);
+      return { title: s.title, about: s.about, url: s.url, files: await sentUp(r.files), notes: r.skipped?.length ? [`Left out: ${r.skipped.slice(0, 6).join(", ")}${r.skipped.length > 6 ? ` and ${r.skipped.length - 6} more` : ""}.`] : [] };
+    } catch (e) {
+      return no(502, chatgpt.why(e));
     }
   };
 

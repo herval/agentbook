@@ -5530,6 +5530,7 @@ body:has(.term-dock.is-max:not(.is-min)) { overflow: hidden; }
 .nh-tools .avs a.is-live .av { animation: nb-breathe 1.6s ease-in-out infinite; }
 @keyframes nb-breathe { 50% { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px color-mix(in srgb, var(--hue) 35%, transparent); } }
 /* one line, cut short where the card is narrow: all of it on hover */
+.nh-tools .nh-from { flex: none; white-space: nowrap; }
 .nh-tools .nh-when { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nh-tools .role { margin-right: 4px; white-space: nowrap; }
 .nh-tools .sp { flex: 1; }
@@ -6175,6 +6176,24 @@ td.has-bar { background-image: linear-gradient(90deg, color-mix(in srgb, var(--h
 .at-show .fb-nm { flex: 1; }
 .at-type { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-3); font-weight: 600; }
 .at-type svg.i { width: 13px; height: 13px; }
+/* Import from ChatGPT: what there is to pick from (components/artifacts/FromChatGPT.tsx). */
+.gpt { flex: 1 1 auto; min-height: 120px; padding: 14px 20px 18px; overflow-y: auto; overscroll-behavior: contain; }
+.gpt .gpt-find { width: 100%; max-width: none; height: 2.25rem; margin: 0 0 6px; }
+.gpt-find input { font-size: 0.875rem; }
+.gpt-list { margin: 0; padding: 0; list-style: none; }
+.gpt-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 11px 0; }
+.gpt-row + .gpt-row { border-top: 1px solid var(--line); }
+.gpt-ico { display: grid; place-items: center; height: 1.3125rem; color: var(--ink-3); font-size: 0.9375rem; }
+.gpt-ico svg.i { width: 17px; height: 17px; }
+.gpt-t { display: grid; gap: 2px; min-width: 0; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.gpt-t > :is(a, b) { color: var(--ink); font-weight: 600; text-decoration: none; }
+.gpt-t > a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.gpt-t .link-btn { font-size: inherit; }
+.gpt-err { color: var(--red); font-size: 0.8125rem; }
+.gpt-notes { margin: 4px 0 0; padding: 0 0 0 16px; color: var(--ink-2); font-size: 0.8125rem; }
+.gpt-notes li + li { margin-top: 3px; }
+.gpt-go { padding: 5px 0; color: var(--ink-3); font-size: 0.8125rem; }
+.gpt-none { margin: 10px 0 0; color: var(--ink-2); font-size: 0.875rem; }
 /* A doc's thumbnail: a sheet with how it starts. */
 .vz-pt-thumb.at-doc { padding: 14px 22px 0; }
 .at-sheet { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 5px; height: 100%; padding: 12px 14px 0; border-radius: 8px 8px 0 0; background: var(--card); box-shadow: 0 0 0 1px var(--line); color: var(--ink-2); font-size: 0.6875rem; line-height: 1.5; text-align: left; }

@@ -74,6 +74,8 @@ export interface CommandSpec {
   secret?: boolean;
   now?: boolean;
   kept?: boolean;
+  // Its answer is the person's own writing, from elsewhere: the machine doesn't note it down with what it did.
+  unkept?: boolean;
   owner?: boolean;
   keep?: "last" | "forever";
 }
@@ -594,6 +596,12 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // `days` days (0: nothing, null: all of it), less the agents and folders left out; and, for the agents left on,
   // agentbook's plugin in Claude Code and its tools in Codex. It runs on the machine, which counts days in its own time.
   "history.pick": { steer: true, now: true, expires: 600e3, fields: { days: { type: "number", nullable: true }, "out_agents?": ARR(S(40), 20), "out_folders?": ARR(S(4096), 500, 512 * 1024), "codex_tools?": B, "claude_plugin?": B } },
+  // What its person keeps in ChatGPT, for Import (plugin/cli/chatgpt.ts): the pages and sites there are, one page as docs,
+  // and one site that's only files. It only reads, but as whoever is signed in to ChatGPT there, so it's signed as what
+  // can run something is. `now`: it's answered to whoever asked, or nobody.
+  "chatgpt.list": { steer: true, now: true, unkept: true, expires: 90e3, fields: {} },
+  "chatgpt.page": { steer: true, now: true, unkept: true, expires: 300e3, fields: { page: S(300) } },
+  "chatgpt.site": { steer: true, now: true, unkept: true, expires: 300e3, fields: { site: S(200) } },
   // Its person dismissed the card's last word (that its past came in), on any of their pages: the machine stops
   // saying it, on all of them. It waits for a machine that's off as long as the card would say it.
   "history.seen": { steer: true, expires: 86400e3, fields: {} },

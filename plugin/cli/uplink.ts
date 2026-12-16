@@ -14,7 +14,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { BLOB_MAX, sendMs } from "../shared/blob-size.ts";
 import { sha256File } from "../shared/hash.ts";
-import { opTo, OPS, PROTOCOL, takenFields } from "../shared/protocol.ts";
+import { COMMANDS, opTo, OPS, PROTOCOL, takenFields } from "../shared/protocol.ts";
 import { redactDeep } from "./redact.ts";
 import { UplinkTables } from "../shared/storage/uplink.ts";
 import type { TooBig } from "../shared/storage/uplink.ts";
@@ -202,8 +202,8 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
       return { result: { error: "The answer is gone; ask again.", status: 410 } };
     }
   };
-  const markDone = (c: { cid: string; sig?: unknown }, result: unknown) => {
-    const json = JSON.stringify(result ?? null);
+  const markDone = (c: { cid: string; kind?: string; sig?: unknown }, result: unknown) => {
+    const json = JSON.stringify(COMMANDS[c.kind || ""]?.unkept ? { error: "That was answered once; ask again.", status: 410 } : (result ?? null));
     ledger.markDone(doneKey(c), json.length <= 64 * 1024 ? json : JSON.stringify({ error: "The answer was too long to keep; ask again.", status: 410 }));
   };
   const waiting = new Set<() => void>(); // flush() promises

@@ -92,7 +92,7 @@ export function folderRoots(shared: string[], home?: string | null): { root: str
 }
 
 // What its gate turns off, in words: a command's kind, or one of the gate's groups of them.
-const GROUPS: Record<string, string> = { post: "anything on threads", read: "reading its threads", routine: "routines", group: "groups", term: "terminals" };
+const GROUPS: Record<string, string> = { post: "anything on threads", read: "reading its threads", routine: "routines", group: "groups", term: "terminals", chatgpt: "reading ChatGPT" };
 const offWords = (k: string) => GROUPS[k] || kindWords(k);
 
 function Access({ m, reload }: { m: MachineFull; reload: Reload }) {

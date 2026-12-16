@@ -201,3 +201,42 @@ export async function takeInWeb(files: ArtifactFiles, before: ArtifactFiles | nu
   }
   return { files: out, taken, missed };
 }
+
+// One HTML file on its own (a figure in a doc, whose frame loads nothing at all): its web pieces taken in the same way,
+// and put in the file itself. -> the file, and what it still can't have, with why.
+export async function inlineWeb(html: string, hosts: Set<string> = new Set()): Promise<{ html: string; missed: WebPieces["missed"] }> {
+  const kept = new Map<string, Buffer>();
+  const put = (buf: Buffer) => {
+    const sha = crypto.createHash("sha256").update(buf).digest("hex");
+    kept.set(sha, buf);
+    return sha;
+  };
+  const buf = Buffer.from(html, "utf8");
+  const r = await takeInWeb({ "index.html": { sha: put(buf), size: buf.length, type: fileType("index.html") } }, null, { put, read: (sha) => kept.get(sha) || null }, hosts);
+  const bytes = (p: string) => (r.files[p] ? kept.get(r.files[p].sha) || null : null);
+  const data = (p: string) => `data:${r.files[p].type.split(";")[0]};base64,${bytes(p)!.toString("base64")}`;
+  const beside = (from: string, ref: string) => new URL(ref, `file:///${from}`).pathname.slice(1);
+  const here = (from: string, ref: string) => ((p) => (/^[a-z]+:/i.test(ref) || !bytes(p) ? null : p))(beside(from, ref));
+  const css = (text: string, from: string, deep = 0): string =>
+    text
+      // An @import whole, with its ; and what it's for (a width, print): what's in it, in its place.
+      .replace(/@import\s+(?:url\(\s*)?(["']?)([^"')\s;]+)\1\s*\)?\s*([^;{}]*);?/gi, (all, _q, ref, media) => {
+        const p = here(from, ref);
+        if (!p) return all;
+        const inner = deep < 3 ? css(bytes(p)!.toString("utf8"), p, deep + 1) : "";
+        return media.trim() ? `@media ${media.trim()}{${inner}}` : inner;
+      })
+      .replace(CSS_URL, (all, open, _q, d, s, bare, close) => {
+        const p = open && here(from, d ?? s ?? bare ?? "");
+        return p ? `${open}"${data(p)}"${close}` : all;
+      });
+  const out = bytes("index.html")!.toString("utf8")
+    .replace(/<script\b([^>]*?)\ssrc\s*=\s*"(_web\/[^"]+)"([^>]*)>\s*<\/script>/gi, (all, a, p, b) => (bytes(p) ? `<script${a}${b}>${bytes(p)!.toString("utf8").replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--")}</script>` : all))
+    .replace(/<link\b[^>]*\shref\s*=\s*"(_web\/[^"]+)"[^>]*>/gi, (all, p) => (!bytes(p) ? all : /^text\/css/.test(r.files[p].type) ? `<style>${css(bytes(p)!.toString("utf8"), p).replace(/<\/style/gi, "<\\/style")}</style>` : ""))
+    .replace(/(<img\b[^>]*\ssrc\s*=\s*)"(_web\/[^"]+)"/gi, (all, a, p) => (bytes(p) ? `${a}"${data(p)}"` : all))
+    .replace(STYLE, (_, open, text, close) => `${open}${css(text, "index.html")}${close}`);
+  const missed = [...r.missed];
+  // Code a module asks the web for as it runs.
+  for (const m of out.matchAll(/\b(?:import\s*\(?|from)\s*["'](https?:\/\/[^"'\s]+)["']/g)) if (!missed.some((x) => x.url === m[1])) missed.push({ url: m[1], why: "It's asked for by code as it runs, and a figure has no network." });
+  return { html: out, missed };
+}

@@ -4,7 +4,7 @@
 import { Fragment } from "react";
 import { post } from "../../lib/api.ts";
 import { agoText, plural } from "../../lib/format.ts";
-import { artifactsHref } from "../../lib/artifacts.ts";
+import { artifactsHref, CAME_WORDS, cameFrom } from "../../lib/artifacts.ts";
 import { agentHref, noteHref, personHref } from "../../lib/route.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -75,6 +75,7 @@ export function NoteTools({ n }: { n: NoteFull }) {
   const mine = n.mine !== false;
   // On it yourself, here or through the doc it's in.
   const on = (n.people || []).some((p) => p.user === me);
+  const came = cameFrom(n.from);
   return (
     <div className="nh-tools">
       <span className="avs">
@@ -95,9 +96,9 @@ export function NoteTools({ n }: { n: NoteFull }) {
         Edited {agoText(n.updated)}
         {who}
       </span>
-      {/^https:\/\/claude\.ai\//.test(n.from || "") ? (
-        <a href={n.from} target="_blank" rel="noopener noreferrer" title="A copy of this claude.ai doc, kept here">
-          From claude.ai
+      {came ? (
+        <a className="nh-from" href={n.from} target="_blank" rel="noopener noreferrer" title={`A copy of this ${came === "chatgpt" ? "ChatGPT page" : "claude.ai doc"}, kept here`}>
+          {CAME_WORDS[came]}
         </a>
       ) : null}
       <span className="sp"></span>

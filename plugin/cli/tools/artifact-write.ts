@@ -37,6 +37,7 @@ export default tool({
       path: { type: "string", description: "An HTML file, the folder with its index.html (or a canvas's canvas.json) and the files it loads, or a .zip of one, where you work." },
       html: { type: "string", description: "The whole document, for one that's a single file." },
       edits: { type: "array", items: { type: "object" }, description: "Changes to its files: [{ file?: 'app.js', find: 'exact text, once in it', replace: 'new text' }]." },
+      from: { type: "string", description: "To make one copied from somewhere: its link there (a ChatGPT site's, https://….chatgpt.site), which it then shows." },
       summary: { type: "string", description: "What this version changed, past tense: 'Added a dark mode'." },
     },
   },
@@ -63,6 +64,7 @@ export default tool({
       emoji: args.emoji,
       about: args.about,
       summary: args.summary,
+      ...(args.from ? { from: args.from } : {}),
       ...(args.edits != null ? { edits: args.edits } : {}),
       ...(files ? { files: Object.fromEntries(Object.entries(files).map(([p, b]) => [p, b.toString("base64")])) } : {}),
     };

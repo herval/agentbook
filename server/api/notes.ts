@@ -573,50 +573,83 @@ export function noteWriteForAgent(o: User, me: Asker, b, may: (sha: string) => b
   setStates(b.states, { note: state.notes[n.id] }, o.username);
   return { id: n.id, version: state.notes[n.id].version, changed: state.notes[n.id].version !== was, url: noteLink(n.id), ...(put.merged ? { merged: { with: since, beside: put.beside.length, left: (put.op.met || []).filter((m) => m.left).length } } : {}) };
 }
-// A doc from elsewhere (a Claude Doc), brought in by an agent for its person: theirs, its maker the agent. `tabs`: the
-// doc and its other tabs, each a doc inside the first; `comments`: what was said on their words there, by name, some
-// resolved. Either all of it is made, or none.
-export function noteImportForAgent(o: User, me: Asker, b, may: (sha: string) => boolean) {
-  const given: { title?: unknown; text?: unknown; files?: unknown; states?: unknown }[] = Array.isArray(b.tabs) ? b.tabs.slice(0, 60) : [];
-  if (!given.length) return { error: "It has no tabs to bring in.", status: 400 };
-  const tabs: { title: string; text: string; files: Note["files"]; states: unknown }[] = [];
-  for (const t of given) {
-    const text = noteText(t.text);
-    if (text.length > NOTE_MAX) return { error: `"${str(t.title, 120)}" is too long: ${TOO_LONG}`, status: 413 };
-    const got = noteFilesFrom(t.files, null, may);
-    if ("error" in got) return { error: got.error, status: 400 };
-    const off = statesWrong(t.states, { note: { files: got.files } as Note });
-    if (off) return { error: off, status: 400 };
-    tabs.push({ title: str(t.title, 120).trim() || "Untitled", text, files: got.files, states: t.states });
-  }
-  const by = { agent: me.agent, post: me.post };
-  const title = str(b.title, 120).trim() || tabs[0].title;
-  const from = /^https:\/\/claude\.ai\//.test(String(b.from || "")) ? str(b.from, 300) : null;
-  const ids: string[] = [];
-  tabs.forEach((t, i) => {
-    const name = i ? t.title : title;
-    const nid = noteId(name, (x) => !!state.notes[x]);
-    for (const f of Object.values(t.files || {})) blobs.claim(f.sha, o.id);
-    commit({ t: "note.create", nid, title: name, emoji: undefined, parent: i ? ids[0] : null, text: t.text, by, owner: o.id, made: me.agent, ...(Object.keys(t.files || {}).length ? { files: t.files } : {}), ...(from ? { from } : {}), ...(i ? { tab: i } : {}) });
-    setStates(t.states, { note: state.notes[nid] }, o.username);
-    ids.push(nid);
+// Docs from elsewhere (a Claude Doc, a page of ChatGPT's), checked and ready to make: `parent`, which of them each is
+// inside of (by its place in the list), and `tab`, its place among that one's tabs. `may`: whether a file's bytes are
+// the person's own.
+export interface DocIn {
+  title: string;
+  emoji?: string;
+  text: string;
+  files: NonNullable<Note["files"]>;
+  states?: unknown;
+  guide?: string;
+  from?: string | null;
+  parent?: number;
+  tab?: number;
+}
+export function docIn(t: { title?: unknown; text?: unknown; files?: unknown; states?: unknown }, may: (sha: string) => boolean): DocIn | { error: string; status: number } {
+  const text = noteText(t.text);
+  if (text.length > NOTE_MAX) return { error: `"${str(t.title, 120)}" is too long: ${TOO_LONG}`, status: 413 };
+  const got = noteFilesFrom(t.files, null, may);
+  if ("error" in got) return { error: got.error, status: 400 };
+  const off = statesWrong(t.states, { note: { files: got.files } as Note });
+  if (off) return { error: off, status: 400 };
+  return { title: str(t.title, 120).trim() || "Untitled", text, files: got.files, states: t.states };
+}
+// What was said on them there: on which, on what words, and by whom, resolved or not.
+interface SaidIn {
+  tab?: unknown;
+  quote?: unknown;
+  resolved?: unknown;
+  msgs?: unknown;
+}
+// `linked`: each one's text once every one has its id, for the links between them. -> their ids, and how many comments.
+export function docsMade(o: User, by: By, made: string | null, docs: DocIn[], comments: unknown, linked: (text: string, ids: string[]) => string = (t) => t): { ids: string[]; comments: number } {
+  const taken = new Set<string>();
+  const ids = docs.map((d) => {
+    const id = noteId(d.title, (x) => !!state.notes[x] || taken.has(x));
+    taken.add(id);
+    return id;
+  });
+  docs.forEach((d, i) => {
+    for (const f of Object.values(d.files)) blobs.claim(f.sha, o.id);
+    commit({ t: "note.create", nid: ids[i], title: d.title, emoji: d.emoji, parent: d.parent == null ? null : ids[d.parent], text: linked(d.text, ids), by, hand: !made, owner: o.id, made, ...(Object.keys(d.files).length ? { files: d.files } : {}), ...(d.from ? { from: d.from } : {}), ...(d.tab ? { tab: d.tab } : {}) });
+    if (d.guide) commit({ t: "note.write", nid: ids[i], by, guide: cleanText(str(d.guide, GUIDE_MAX)).trim() });
+    setStates(d.states, { note: state.notes[ids[i]] }, o.username);
   });
   let said = 0;
-  for (const c of (Array.isArray(b.comments) ? b.comments : []).slice(0, 200)) {
+  for (const c of (Array.isArray(comments) ? (comments as SaidIn[]) : []).slice(0, 500)) {
     const nid = ids[Math.floor(Number(c?.tab)) || 0];
     const msgs = (Array.isArray(c?.msgs) ? c.msgs : []).slice(0, 100).map((m) => ({ text: str(m?.text, COMMENT_MAX).trim(), name: str(m?.name, 80).trim(), said: Number.isFinite(Date.parse(m?.at)) ? new Date(m.at).toISOString() : undefined })).filter((m) => m.text);
     if (!nid || !msgs.length) continue;
     const cid = noteThingId(null, "c");
     const quote = plainText(str(c.quote, 2000)).replace(/\s+/g, " ").trim();
     msgs.forEach((m, i) => {
-      // Said by the agent that brings it, under the name it was said by there: an agent never speaks as its person.
+      // Said by whoever brings it, under the name it was said by there: an agent never speaks as its person.
       const who = { by, name: m.name || "Someone", ...(m.said ? { said: m.said } : {}) };
       commit(i ? { t: "note.reply", nid, cid, mid: noteThingId(null, "m"), text: m.text, ...who } : { t: "note.comment", nid, cid, mid: noteThingId(null, "m"), quote, text: m.text, ...who });
     });
     if (c.resolved) commit({ t: "note.resolve", nid, cid, resolved: true, by });
     said++;
   }
-  return { id: ids[0], tabs: ids.length, comments: said, files: tabs.reduce((n, t) => n + Object.keys(t.files || {}).length, 0), url: noteLink(ids[0]) };
+  return { ids, comments: said };
+}
+// A doc from elsewhere (a Claude Doc), brought in by an agent for its person: theirs, its maker the agent. `tabs`: the
+// doc and its other tabs, each a doc inside the first; `comments`: what was said on their words there, by name, some
+// resolved. Either all of it is made, or none.
+export function noteImportForAgent(o: User, me: Asker, b, may: (sha: string) => boolean) {
+  const given: { title?: unknown; text?: unknown; files?: unknown; states?: unknown }[] = Array.isArray(b.tabs) ? b.tabs.slice(0, 60) : [];
+  if (!given.length) return { error: "It has no tabs to bring in.", status: 400 };
+  const tabs: DocIn[] = [];
+  for (const [i, t] of given.entries()) {
+    const d = docIn(t, may);
+    if ("error" in d) return d;
+    tabs.push(i ? { ...d, parent: 0, tab: i } : d);
+  }
+  const from = /^https:\/\/claude\.ai\//.test(String(b.from || "")) ? str(b.from, 300) : null;
+  tabs[0].title = str(b.title, 120).trim() || tabs[0].title;
+  const { ids, comments } = docsMade(o, { agent: me.agent, post: me.post }, me.agent, tabs.map((t) => ({ ...t, from })), b.comments);
+  return { id: ids[0], tabs: ids.length, comments, files: tabs.reduce((n, t) => n + Object.keys(t.files).length, 0), url: noteLink(ids[0]) };
 }
 // A note its person may do less in than it asked to (`need`): what it can do there instead.
 function notOnNote(o: User, id: string, need: "comment" | "edit" = "comment") {

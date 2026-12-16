@@ -161,20 +161,33 @@ const CHECK = `# Checking it
 
 ab_artifact_check opens it in a headless browser on this machine, as agentbook's frame shows it: wide and on a phone, light and dark. It answers with what went wrong (script errors, files that didn't load, a page wider than the screen, an empty first screen) and pictures of the first screen. Look once, fix what it found and anything that looks plainly off in the pictures, and stop: no loops.`;
 
-const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, check: CHECK, canvas: CANVAS, data: DATA, dashboard: DASHBOARD };
+const SITE = `# A ChatGPT site, as an app
+
+A site made in ChatGPT is a project: plain files, or a page rendered by a small server on Cloudflare, with a database or not. An app here is files in a frame with no network. So what its browser side does comes over, and what its server does doesn't. The person gives you the folder its code is in.
+
+1. Read its .openai/hosting.json and package.json, then its code: what it shows, and what it asks its server for (fetch of its own /api routes, server actions, sign-in, its database, other services).
+2. Copy the folder, without node_modules and .git, into one of your own to work in. Leave the original as it is. Never publish, push, or ask ChatGPT for write access to its source: you only need to read. If you can't find its code, say so and stop.
+3. Build the copy as its package.json says, after installing what it needs. If hosting.json has static.directory, that folder is the app. Otherwise run what was built on this machine, save the page its server sends for / as index.html, and put it with its browser files (dist/client, or where the build puts them). Save other pages that work without the server as files of their own, and stop what you started.
+4. Hand ab_artifact_write the folder, with the site's link as from. Files a build names from the root of the site (/assets/app.js) are found by themselves; routes of its own aren't, so make links to its other pages relative.
+5. What it kept in its database becomes rows the app keeps: change those calls to claude.use("db") (topic data). If you have the Sites connector, read the rows with read_database_table_rows and put them in with ab_artifact_data; if you don't, say the rows are still there. Put nothing in the app that was secret: environment variables, keys, addresses of private services.
+6. Take out, or say plainly on the page, what can't work here: sign-in, mail, calls to other services. Then look once with ab_artifact_check, click what matters, and fix what that finds.
+
+At the end tell the person, in a few lines, what works, and each thing that doesn't and why.`;
+
+const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, check: CHECK, canvas: CANVAS, data: DATA, dashboard: DASHBOARD, site: SITE };
 
 export default tool({
   name: "ab_artifact_guide",
-  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), dashboard (numbers from queries and files, in a layout of your own), data (rows the page keeps, who's looking, saving files), check.",
+  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), dashboard (numbers from queries and files, in a layout of your own), data (rows the page keeps, who's looking, saving files), site (one made in ChatGPT, brought over as an app), check.",
   inputSchema: {
     type: "object",
     properties: {
-      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "canvas", "data", "dashboard", "check"], description: "One topic. Leave it out for frame and design together." },
+      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "canvas", "data", "dashboard", "site", "check"], description: "One topic. Leave it out for frame and design together." },
     },
   },
   brief: "ab_artifact_guide: read before writing an artifact: the frame's rules and how to design it well.",
   async run(args) {
     const t = typeof args.topic === "string" ? TOPICS[args.topic] : null;
-    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, canvas (several screens side by side), data (what it keeps between visits, who's looking), dashboard (numbers from queries and files, in a layout of your own), check.`);
+    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, canvas (several screens side by side), data (what it keeps between visits, who's looking), dashboard (numbers from queries and files, in a layout of your own), site (one made in ChatGPT, brought over), check.`);
   },
 });

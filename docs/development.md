@@ -47,6 +47,7 @@ node test/storage-boundary.ts # only the storage layer (plugin/shared/storage*, 
 node test/accounts.ts # accounts: the page's person and others, signing in and out, what's gone (passwords, invites)
 node test/full-ui.ts  # an artifact in full screen, in a real browser
 node test/docs-ui.ts  # a doc's tables, pictures, figures and tabs, in a real browser
+node test/chatgpt.ts  # Import from ChatGPT, with a stand-in for Codex that has one in it; chatgpt-page.ts (a page as a doc), chatgpt-ui.ts (in a real browser)
 node test/typing-ui.ts  # two people and an agent in one doc at once, in two real browsers
 node test/doc-blocks.ts # a doc's formulas, diagrams, files, lists in cells, questions, look and instructions, in a real browser
 node test/live-block.ts # a live block on a page, in a doc and on a dashboard: what's set in it kept, shared and read by agents

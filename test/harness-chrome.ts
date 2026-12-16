@@ -28,8 +28,9 @@ export const check = (cond: unknown, label: string, more = "") => {
 };
 const KEYS: Record<string, number> = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, ArrowDown: 40, ArrowUp: 38 };
 
-// `name`: the test's, for its folders. `port` and `span`: its band of ports (harness-ports.ts).
-export async function start(name: string, port: number, span = 30) {
+// `name`: the test's, for its folders. `port` and `span`: its band of ports (harness-ports.ts). `more`: what else its
+// agentbook has in its environment, given its folder, before it starts.
+export async function start(name: string, port: number, span = 30, more: (home: string) => NodeJS.ProcessEnv = () => ({})) {
   if (!CHROME || !fs.existsSync(CHROME)) {
     console.log("SKIP  no Chrome here (set CHROME to its path)");
     process.exit(process.env.GITHUB_ACTIONS ? 1 : 0);
@@ -43,6 +44,7 @@ export async function start(name: string, port: number, span = 30) {
   fs.mkdirSync(project, { recursive: true });
   const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.ts"), AGENTBOOK_CLAUDE_ROUTINES: "0" };
   for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_FILES", "AGENTBOOK_PREVIEW_URL", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL", "CLAUDE_JOB_DIR"]) delete env[k];
+  Object.assign(env, more(HOME));
   const server = spawnAgentbook({ env, stdio: "ignore" });
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `agentbook-${name}-chrome-`)));
   const chrome = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });

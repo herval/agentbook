@@ -639,6 +639,8 @@ function ComposeForm({ m, sheet = false, onStarted }: { m: Model; sheet?: boolea
           ? `Make an app, HTML of its own (ab_artifact_write): read ab_artifact_guide first, write it in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should be: ${prompt}`
           : canvasNew
             ? `Make a canvas, screens side by side (ab_artifact_write): read ab_artifact_guide first, then its canvas topic, write the canvas.json and a file for each screen in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should show: ${prompt}`
+            : taking && /\.chatgpt\.site\b|\bChatGPT site\b/i.test(prompt)
+              ? `Import this site of mine from ChatGPT into agentbook, as an app: read ab_artifact_guide, topic site, and go by it. ${prompt}`
             : taking
               ? `Import this claude.ai artifact into agentbook with ab_artifact (its description says which files to read first), with keep: true, so it's mine here. If it's of a kind ab_artifact can't bring in, say which it is and stop. ${prompt}`
               : prompt;

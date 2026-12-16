@@ -5,7 +5,7 @@ import { useState } from "react";
 import { agentName } from "../../lib/agents.ts";
 import { ago, agoText, clock, fileSize, plural } from "../../lib/format.ts";
 import { usePref } from "../../lib/hooks.ts";
-import { artType, typeOfPage } from "../../lib/artifacts.ts";
+import { artType, CAME_WORDS, cameFrom, typeOfPage } from "../../lib/artifacts.ts";
 import { NO_SCOPE, pageHref, personHref, scopeHref } from "../../lib/route.ts";
 import { copyShareLink } from "../../lib/links.ts";
 import { useApp } from "../../lib/store.ts";
@@ -230,10 +230,10 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
                     {plural(nFiles, "file")}, {fileSize(artifactSize(p))}
                   </a>
                 ) : null}
-                {art && p.from ? (
-                  <a className="chip" href={p.from} target="_blank" rel="noopener noreferrer" title="A copy of this claude.ai artifact, kept here">
+                {art && cameFrom(p.from) ? (
+                  <a className="chip" href={p.from} target="_blank" rel="noopener noreferrer" title={`A copy of this ${cameFrom(p.from) === "chatgpt" ? "ChatGPT site" : "claude.ai artifact"}, kept here`}>
                     <Icon name="external" />
-                    From claude.ai
+                    {CAME_WORDS[cameFrom(p.from) as "claude" | "chatgpt"]}
                   </a>
                 ) : null}
                 <PageRoutineChip p={p} />

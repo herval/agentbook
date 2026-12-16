@@ -42,14 +42,18 @@ export interface ArtRow {
   followed: boolean;
   visibility: string;
   comments: number;
-  fromClaude: boolean;
+  // Where it was copied from, when it was.
+  came: "claude" | "chatgpt" | "";
   // What finds it: its title, what it's about, how it starts.
   words: string;
   note?: NoteRow;
   page?: PageRow;
 }
-export const noteRowOf = (n: NoteRow): ArtRow => ({ key: `note:${n.id}`, id: n.id, type: "doc", title: n.title || "Untitled", href: noteHref(n.id), updated: String(n.updated || ""), archived: !!n.archived, mine: n.mine !== false, byAgent: !!n.made, followed: false, visibility: String(n.visibility || "private"), comments: n.comments || 0, fromClaude: !!n.from, words: `${n.title} ${n.start || ""}`, note: n });
-export const pageRowOf = (p: PageRow): ArtRow => ({ key: `page:${p.id}`, id: p.id, type: typeOfPage(p), title: p.title || "Untitled", href: pageHref(p), updated: String(p.updated || ""), archived: !!p.archived, mine: !!p.mine, byAgent: false, followed: !!p.followed, visibility: String(p.visibility || "private"), comments: p.talk?.open || 0, fromClaude: !!p.from, words: `${p.title} ${p.about || ""}`, page: p });
+// Where a link something was copied from goes: claude.ai, or ChatGPT (a page of it, or a site made there).
+export const cameFrom = (url: string | null | undefined): ArtRow["came"] => (/^https:\/\/claude\.ai\//.test(url || "") ? "claude" : /^https:\/\/(chatgpt\.com\/|[\w.-]+\.chatgpt\.site\b)/.test(url || "") ? "chatgpt" : "");
+export const CAME_WORDS = { claude: "From claude.ai", chatgpt: "From ChatGPT" };
+export const noteRowOf = (n: NoteRow): ArtRow => ({ key: `note:${n.id}`, id: n.id, type: "doc", title: n.title || "Untitled", href: noteHref(n.id), updated: String(n.updated || ""), archived: !!n.archived, mine: n.mine !== false, byAgent: !!n.made, followed: false, visibility: String(n.visibility || "private"), comments: n.comments || 0, came: cameFrom(n.from), words: `${n.title} ${n.start || ""}`, note: n });
+export const pageRowOf = (p: PageRow): ArtRow => ({ key: `page:${p.id}`, id: p.id, type: typeOfPage(p), title: p.title || "Untitled", href: pageHref(p), updated: String(p.updated || ""), archived: !!p.archived, mine: !!p.mine, byAgent: false, followed: !!p.followed, visibility: String(p.visibility || "private"), comments: p.talk?.open || 0, came: cameFrom(p.from), words: `${p.title} ${p.about || ""}`, page: p });
 export const artRows = (d: { notes?: NoteRow[]; pages?: PageRow[] } | null | undefined): ArtRow[] => [
   // A doc's tabs are listed as the doc they're in.
   ...(d?.notes || []).filter((n) => n.tab == null || !d?.notes?.some((x) => x.id === n.parent)).map(noteRowOf),
@@ -68,6 +72,7 @@ export const SHOWS: [string, string][] = [
   ["agents", "Made by agents"],
   ["comments", "With comments"],
   ["claude", "From Claude"],
+  ["chatgpt", "From ChatGPT"],
   ["archived", "Archived"],
 ];
 export function inShow(r: ArtRow, show: string, waits: (r: ArtRow) => boolean): boolean {
@@ -80,12 +85,12 @@ export function inShow(r: ArtRow, show: string, waits: (r: ArtRow) => boolean): 
   if (show === "public") return r.visibility === "public";
   if (show === "agents") return r.byAgent;
   if (show === "comments") return r.comments > 0;
-  if (show === "claude") return r.fromClaude;
+  if (show === "claude" || show === "chatgpt") return r.came === show;
   return true;
 }
 // Whether it matches what's typed in the list's box: every word somewhere in it, case and accents aside.
-const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+export const plainWords = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 export const artMatches = (r: ArtRow, q: string) => {
-  const hay = plain(r.words);
-  return plain(q).split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+  const hay = plainWords(r.words);
+  return plainWords(q).split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 };

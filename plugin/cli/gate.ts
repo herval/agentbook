@@ -222,6 +222,8 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (s.signed.includes("post.deliver") && !s.signed.includes("post.side")) s.signed = [...s.signed, "post.side"];
     // Full access answers every question a thread would have asked, as Allow does: a list saved before it signs it alike.
     if (s.signed.includes("post.answer") && !s.signed.includes("post.mode")) s.signed = [...s.signed, "post.mode"];
+    // Reading its owner's ChatGPT reaches past every folder here: a list saved before it signs it as it does a start.
+    if (s.signed.includes("post.start") && !s.signed.includes("chatgpt.list")) s.signed = [...s.signed, "chatgpt.list", "chatgpt.page", "chatgpt.site"];
     // Its own update changes what runs here, as a cloud machine's does: a list saved before it signs it alike.
     if (s.signed.includes("cloud.setup") && !s.signed.includes("cli.update")) s.signed = [...s.signed, "cli.update"];
     if (s.signed.includes("cli.update") && !s.signed.includes("runtime.install")) s.signed = [...s.signed, "runtime.install"];

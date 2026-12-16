@@ -1,6 +1,29 @@
 # Imports from ChatGPT
 
-Status: research, December 15, 2026. Nothing is built. It follows design/unified-artifacts.md, which brought in claude.ai's.
+Status: pages and sites are built (December 15, 2026); dashboards, slides, sheets and whiteboards aren't. What follows "As built" is the research it was built from. It follows design/unified-artifacts.md, which brought in claude.ai's.
+
+## As built
+
+| | Where | Tests |
+|---|---|---|
+| Reading ChatGPT through Codex | plugin/cli/chatgpt.ts; chatgpt.list, chatgpt.page and chatgpt.site in plugin/shared/protocol.ts | test/chatgpt.ts, with test/fake-codex-cli.ts |
+| A page as a doc | plugin/cli/chatgpt-page.ts | test/chatgpt-page.ts |
+| Making what's picked theirs | server/api/chatgpt.ts, `docsMade` in server/api/notes.ts, `appMade` in server/api/artifacts.ts | test/chatgpt.ts |
+| The list to pick from | web/components/artifacts/FromChatGPT.tsx | test/chatgpt-ui.ts |
+| A build's addresses made relative | plugin/shared/artifact-roots.ts, on every app's write | test/chatgpt.ts |
+| How an agent brings a site with a server | topic site of ab_artifact_guide | Followed by hand on one real site |
+
+How the two open decisions went, and where it differs from the plan:
+
+- **Through Codex's sign-in, when its person picks.** It's an app server of its own over stdio, not the daemon agentbook's threads run in, so nothing about theirs changes. It asks nothing experimental: `mcpServer/tool/call` answers without that being turned on. The first list takes four to seven seconds, and the next two.
+- **Never with a site's write key.** A site comes when its code is on the machine: the folder of the Codex thread that last changed it, the folders agentbook's threads work in, and those inside and beside them. One that only has files (`static.directory` in its .openai/hosting.json) needs no agent.
+- **No fallback to a Codex thread** when the app server fails: the row says why, and Try again asks again.
+- **Signed, like what can run something** (plugin/shared/signed.ts): a machine whose server is elsewhere reads ChatGPT for it only with its owner's passkey, since that reaches far more than the folders its threads work in.
+- **Agents can't start it.** A page in someone's ChatGPT is read only because they picked it.
+- **The pages inside a page** come as docs inside it, up to 60, with the links between them pointing here.
+- **A prompt** is a question with an Ask button, and **what a page tells its agent** is the doc's instructions. Both had no place here when this was planned.
+- **A figure's libraries** from a CDN are put in the figure's own file, since a doc's figure loads nothing. Code it imports as it runs isn't, and the row says so.
+- **Not brought**: a picture's crop (it comes whole), reactions on comments, which headings were folded, and wide or full-width blocks.
 
 ChatGPT keeps what it makes in two places: **Space** (pages, slides, and soon sheets) and **Sites** (websites). Both can be read through Codex's app server, with no agent and no model. agentbook already has a connection to that server on any machine with Codex, so an import can be a pick from a list, done in seconds. claude.ai has no such way in.
 
@@ -67,7 +90,7 @@ A Site is a project with its source in git, built for Cloudflare: plain files, o
 What was tried: one Site (a Next-style project, whose source was already on this machine) was built in a folder of its own. The page its server sends was saved, and it and the built files were written as an app in a test agentbook. Its picture was right at once, but its buttons did nothing until two things changed:
 
 1. **Addresses from the root** (`/assets/…`) made relative, with `./` so that `import()` takes them.
-2. **`localStorage`**, which throws in our frame. It needs a stand-in that lasts as long as the page is open. This isn't only ChatGPT's: an app from Claude that reads `localStorage` without a guard stops in the same way today.
+2. **`localStorage`**, which threw in our frame then (server/frame-store.ts gives it one now). It needed a stand-in that lasts as long as the page is open. This isn't only ChatGPT's: an app from Claude that reads `localStorage` without a guard stops in the same way today.
 
 What doesn't come, and Import should say before it starts:
 

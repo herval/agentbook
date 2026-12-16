@@ -424,6 +424,7 @@ try {
   const awayWhy = async (kind: string, args: Record<string, unknown>) => (await away.check({ cid: `g${++n}`, kind, args, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice" }))?.error || "";
   check(/keeps none yet/.test(await awayWhy("post.deliver", { post, text: "hi" })), "a machine whose server is elsewhere refuses an unsigned message while it keeps no keys");
   check(/keeps none yet/.test(await awayWhy("post.start", { lid: "laway1", agent: "claude", prompt: "hi", root: project })), "and an unsigned start");
+  check(/keeps none yet/.test(await awayWhy("chatgpt.list", {})) && /keeps none yet/.test(await awayWhy("chatgpt.page", { page: "page_1" })), "and reading what its person keeps in ChatGPT, which is past every folder here");
   check(!(await awayWhy("post.stop", { post })), "but takes a stop, which can't run anything");
   const pinWhy = () => awayWhy("keys.pin", { pin: { keys: [passkey.record], origin: site.origin, rp_id: site.rpId } });
   check(/within 24 hours of being logged in/.test(await pinWhy()), "its first keys don't come from its server when it wasn't logged in here at all (a server in its environment)");
@@ -439,6 +440,11 @@ try {
   check(away.summary().server_here === false && away.summary().signed === null, "its summary says its server is elsewhere and it keeps no keys");
   away.importKeys({ keys: [passkey.record], origin: site.origin, rp_id: site.rpId });
   check(/isn't signed/.test(await awayWhy("post.deliver", { post, text: "hi" })), "once it keeps them, an unsigned message is refused as not signed");
+  // A list of what's signed that was kept before there was an Import from ChatGPT.
+  const beforeHome = path.join(BASE, "away-old");
+  fs.mkdirSync(path.join(beforeHome, "cli"), { recursive: true });
+  fs.writeFileSync(path.join(beforeHome, "cli", "gate.json"), JSON.stringify({ signed: ["post.start", "post.deliver"], keys: [passkey.record], origin: site.origin, rp_id: site.rpId }));
+  check(/isn't signed/.test((await createGate({ home: beforeHome, hosted: () => true }).check({ cid: `g${++n}`, kind: "chatgpt.site", args: { site: "s" }, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice" }))?.error || ""), "a machine whose list of what it takes signed is from before takes it signed too");
   // Code that reaches no tool still has the network and this machine's loopback.
   const awayRun = (code: string, extra = {}) => awayWhy("page_routine.run", { rid: "r-away", code, reach: { tools: [], commands: [] }, keeps: [], widgets: {}, ...extra });
   const fromServer = "await fetch('http://127.0.0.1:4320/api/hello')";

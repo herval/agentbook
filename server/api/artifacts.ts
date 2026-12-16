@@ -18,6 +18,8 @@ import zlib from "node:zlib";
 import { ARTIFACT_URL } from "../../plugin/shared/mentions.ts";
 import { diffTexts } from "../../plugin/shared/diff.ts";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, applyEdits, artifactBytes, artifactPath, fileType, filesFrom, isText, linesChanged, mb } from "../../plugin/shared/artifacts.ts";
+import { unrooted } from "../../plugin/shared/artifact-roots.ts";
+import { gptLink } from "../../plugin/shared/chatgpt.ts";
 import { CANVAS_JSON, canvasProblem, canvasTitle } from "../../plugin/shared/canvas.ts";
 import { DASH_JSON, dashPageProblem } from "../../plugin/shared/dash-page.ts";
 import { canvasViewer, isViewer } from "../../plugin/shared/canvas-viewer.ts";
@@ -42,6 +44,7 @@ import { blobOk } from "./groups.ts";
 import { notKept, pageForAgent, pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees, versionBy } from "./pages.ts";
 
 const READ_PART = 100_000; // the characters of a file an agent reads at once
+const ROOTS_MAX = 8 * 1024 * 1024; // a file this big or smaller is looked through for addresses from a site's root
 const LINES_MAX = 1024 * 1024; // a text file this big or smaller gets its lines counted in a write's answer
 
 export const isArtifact = (p: Pick<Page, "kind"> | null | undefined): boolean => p?.kind === "artifact";
@@ -56,7 +59,14 @@ const textOf = (sha: string): string | null => blobs.read(sha)?.toString("utf8")
 const WEB_HOSTS = new Set((process.env.AGENTBOOK_PICTURE_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
 // Its files with their web pieces taken in (../artifact-web.ts), kept as `owner`'s: those of the files that changed
 // since `before`. -> the files and what was and wasn't taken in, or an error when that leaves it too big.
-async function withWeb(files: ArtifactFiles, before: ArtifactFiles | null, owner: string, device?: string): Promise<WebPieces | { error: string }> {
+// First, what a build names from the root of its site is named from where it is (../../plugin/shared/artifact-roots.ts).
+async function withWeb(given: ArtifactFiles, before: ArtifactFiles | null, owner: string, device?: string): Promise<WebPieces | { error: string }> {
+  const files = { ...given };
+  for (const [path, f] of Object.entries(files)) {
+    if (before?.[path]?.sha === f.sha || !/^text\/(html|css|javascript)/.test(f.type) || f.size > ROOTS_MAX) continue;
+    const text = unrooted(textOf(f.sha) || "", path, f.type, (p) => !!files[p]);
+    if (text != null) files[path] = ((buf) => ({ sha: blobs.put(buf, owner, device), size: buf.length, type: f.type }))(Buffer.from(text, "utf8"));
+  }
   const r = await takeInWeb(files, before, { put: (buf) => blobs.put(buf, owner, device), read: (sha) => blobs.read(sha) }, WEB_HOSTS);
   if (artifactBytes(r.files) > ARTIFACT_BYTES) return { error: `That leaves it ${mb(artifactBytes(r.files))}, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.` };
   return r;
@@ -92,6 +102,24 @@ const claudeLink = (v: unknown): string | null => {
   const s = String(v || "").trim().split(/[?#]/)[0];
   return (s.match(new RegExp(ARTIFACT_URL.source)) || [])[0] === s ? s : null;
 };
+
+// Where one says it was copied from: claude.ai, or ChatGPT.
+const cameFrom = (v: unknown): string | null => claudeLink(v) || gptLink(v);
+const broughtIn = (from: string) => `Imported it from ${claudeLink(from) ? "Claude" : "ChatGPT"}`;
+// An app its person brought in by hand, from files that are theirs: its page, made.
+export async function appMade(u: User, named: Record<string, { sha: string }>, { title, about = "", from = null, emoji = "" }: { title: string; about?: string; from?: string | null; emoji?: string }): Promise<{ id: string; web: WebPieces } | { error: string }> {
+  const wrong = withViewer(named, (buf) => blobs.put(buf, u.id));
+  if (wrong) return wrong;
+  const r = filesFrom(named, (sha) => blobs.size(sha));
+  if ("error" in r) return r;
+  const w = await withWeb(r.files, null, u.id);
+  if ("error" in w) return w;
+  for (const f of Object.values(w.files)) blobs.claim(f.sha, u.id);
+  const link = cameFrom(from);
+  const pid = pageId(title, (x) => !!state.pages[x]);
+  commit({ t: "page.create", pid, kind: "artifact", files: w.files, title, emoji: emoji || (w.files[CANVAS_JSON] ? "🎨" : w.files[DASH_JSON] ? "📊" : "🧩"), about: str(about, 600), by: { user: u.username }, owner: u.id, contributors: [], widgets: [], summary: link ? broughtIn(link) : "Uploaded it", hand: true, ...(link ? { from: link } : {}) });
+  return { id: pid, web: w };
+}
 
 /* ---------- agents (ab_artifact_write, ab_page_read) ---------- */
 
@@ -161,8 +189,8 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
   if (!p) {
     if (id && state.pages[id]) return { error: `Nothing was saved: "${id}" was made while its web pieces were fetched. Write it again.`, status: 409 };
     const pid = pageId(id || title, (x) => !!state.pages[x]);
-    const from = claudeLink(b.from);
-    commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: meta.emoji || (files[CANVAS_JSON] ? "🎨" : files[DASH_JSON] ? "📊" : "🧩"), about: meta.about || "", by, owner: o.id, contributors: [], widgets: [], summary: meta.summary || (from ? "Imported it from Claude" : files[CANVAS_JSON] ? "Made the canvas" : files[DASH_JSON] ? "Made the dashboard" : "Made the app"), ...(from ? { from } : {}) });
+    const from = cameFrom(b.from);
+    commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: meta.emoji || (files[CANVAS_JSON] ? "🎨" : files[DASH_JSON] ? "📊" : "🧩"), about: meta.about || "", by, owner: o.id, contributors: [], widgets: [], summary: meta.summary || (from ? broughtIn(from) : files[CANVAS_JSON] ? "Made the canvas" : files[DASH_JSON] ? "Made the dashboard" : "Made the app"), ...(from ? { from } : {}) });
     return answer(pid, { created: true });
   }
   const was = p.version;
@@ -521,10 +549,10 @@ route("POST", "/api/pages/artifact", async (req, res) => {
   const files = w.files;
   const b = (req as { body?: { title?: unknown; emoji?: unknown; about?: unknown; from?: unknown } }).body || {};
   const index = textOf(files[ARTIFACT_INDEX].sha) || "";
-  const from = claudeLink(b.from);
+  const from = cameFrom(b.from);
   const title = str(b.title, 120).trim() || (files[CANVAS_JSON] ? canvasTitle(textOf(files[CANVAS_JSON].sha) || "") : "") || (index.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] || "").trim() || (files[CANVAS_JSON] ? "Untitled canvas" : "Untitled app");
   const pid = pageId(title, (x) => !!state.pages[x]);
-  commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: b.emoji ? str(b.emoji, 16).trim() : files[CANVAS_JSON] ? "🎨" : files[DASH_JSON] ? "📊" : "🧩", about: str(b.about, 600), by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], summary: from ? "Imported it from Claude" : "Uploaded it", hand: true, ...(from ? { from } : {}) });
+  commit({ t: "page.create", pid, kind: "artifact", files, title, emoji: b.emoji ? str(b.emoji, 16).trim() : files[CANVAS_JSON] ? "🎨" : files[DASH_JSON] ? "📊" : "🧩", about: str(b.about, 600), by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], summary: from ? broughtIn(from) : "Uploaded it", hand: true, ...(from ? { from } : {}) });
   ok(res, { id: pid, version: state.pages[pid].version, ...webSaid(w) });
 });
 route("POST", "/api/pages/:id/files", async (req, res, { params }) => {

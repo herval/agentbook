@@ -56,6 +56,7 @@ import "./api/note-files.ts";
 import "./api/page-comments.ts";
 import "./api/app-data.ts";
 import "./api/live-state.ts";
+import "./api/chatgpt.ts";
 import "./api/artifacts.ts";
 import { startFaces } from "./api/faces.ts";
 import "./api/guests.ts";

@@ -253,6 +253,11 @@ export function parseBlocks(md: unknown): Block[] {
   return out;
 }
 
+// A block between fences longer than any in it.
+const fenced = (lang: string, md: string): string => {
+  const f = "`".repeat(Math.max(3, ...[...md.matchAll(/^\s*(`{3,})/gm)].map((m) => m[1].length + 1)));
+  return `${f}${lang}\n${md}\n${f}`;
+};
 // What's set in the middle or on the right, by a line under it.
 const SET = new Set(["p", "h1", "h2", "h3", "quote", "callout"]);
 const blockMd = (b: Block, n: number): string => `${linesOf(b, n)}${b.at && SET.has(b.t) ? `\n{: align=${b.at}}` : ""}`;
@@ -269,8 +274,8 @@ function linesOf(b: Block, n: number): string {
     case "ol": return `${pad}${n}. ${md}`;
     case "todo": return `${pad}- [${b.done ? "x" : " "}] ${md}`;
     case "quote": return String(b.md ?? "").split("\n").map((l) => `> ${l}`).join("\n");
-    case "callout": return `> ${b.emoji || "💡"} ${String(b.md ?? "").replace(/\n/g, " ")}`;
-    case "code": return "```" + (b.lang || "") + "\n" + (b.md ?? "") + "\n```";
+    case "callout": return `> ${b.emoji || "💡"} ${String(b.md ?? "").split("\n").filter((l, i) => !i || l.trim()).map((l) => (EMOJI.test(l) ? `\u2060${l}` : l)).join("\n> ")}`.replace(/^> (\S+) \u2060/, "> $1 ");
+    case "code": return fenced(b.lang || "", b.md ?? "");
     case "hr": return "---";
     case "sub": return `[${b.label || "Untitled"}](#/notes/${b.href})`;
     case "table": return tableMd(b);
@@ -279,7 +284,7 @@ function linesOf(b: Block, n: number): string {
     case "toc": return "```toc\n```";
     case "choices": return "```choices\n" + (b.md ?? "") + "\n```";
     case "file": return `[${String(b.label || "").replace(/[[\]\n]/g, " ").trim() || b.href!.slice("files/".length)}](${b.href})`;
-    case "ask": return "```ask\n" + (b.md ?? "") + "\n```";
+    case "ask": return fenced("ask", b.md ?? "");
     case "raw": return b.md ?? "";
     default: return md;
   }

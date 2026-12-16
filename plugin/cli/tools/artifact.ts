@@ -4,6 +4,7 @@ import type { Disk } from "./tool.ts";
 import { pathOn } from "./disk.ts";
 import { filesFromDisk } from "../artifact-files.ts";
 import { artifactPage, artifactUrl, docPage } from "../artifact.ts";
+import { gptLink } from "../../shared/chatgpt.ts";
 import { ARTIFACT_INDEX, mb } from "../../shared/artifacts.ts";
 import { bringIn } from "../../shared/canvas.ts";
 
@@ -27,6 +28,7 @@ export default tool({
   },
   async run(args, { call, disk, where }) {
     const url = args.url ? artifactUrl(args.url) : null;
+    if (gptLink(args.url)) return err("That's on ChatGPT, which you can't read from here: the person picks it themselves, on Artifacts: Import, From ChatGPT. A site whose code they give you the folder of is ab_artifact_guide, topic site.");
     if (args.url && !url) return err("That isn't a claude.ai artifact's link (https://claude.ai/artifact/...).");
     if (!url && !args.path) return err("Give the artifact's link, or path: a .zip of it, or the folder its files are in.");
     let page;

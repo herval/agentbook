@@ -5,6 +5,8 @@
 // #/pages, #/dashboards and #/notes, its lists from before, open it at their type.
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { setCompose } from "../../components/bar/compose.ts";
+import { FromChatGPT } from "../../components/artifacts/FromChatGPT.tsx";
 import { DocTile, noteAsks, PageTile } from "../../components/artifacts/tiles.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
@@ -89,6 +91,7 @@ export function Artifacts() {
   const answers = usePageUi((s) => s.dash);
   const making = usePageUi((s) => s.making);
   const [q, setQ] = useState("");
+  const [gpt, setGpt] = useState(false);
   const questions = data?.questions || [];
   const waits = (x: ArtRow) => (x.note ? noteAsks(x.note, questions).length > 0 : pageWaits(x.page as unknown as PageRec) > 0);
   const all = artRows(data);
@@ -147,6 +150,10 @@ export function Artifacts() {
                     <span className="fb-n">An agent signed in to claude.ai reads it for you</span>
                   </span>
                 </button>
+                <button className="fb-row" type="button" role="menuitem" data-import="chatgpt" onClick={() => (close(), setGpt(true))}>
+                  <Icon name="inbox" />
+                  <span className="fb-nm">From ChatGPT</span>
+                </button>
                 <button className="fb-row" type="button" role="menuitem" data-import="file" onClick={() => (close(), uploadArtifact(false))}>
                   <Icon name="code" />
                   <span className="fb-nm">A .zip or an HTML file</span>
@@ -179,6 +186,19 @@ export function Artifacts() {
           )}
         </div>
       </div>
+      <FromChatGPT
+        open={gpt}
+        onClose={() => setGpt(false)}
+        ask={(text, machine) => {
+          // To an agent where its code is, Codex first: it has the connector that reads a site's database.
+          const there = (data?.agents || []).filter((a) => a.mine !== false && !a.inactive && !a.hidden && !a.machine_off && (a.machine || data?.machine) === machine);
+          const who = there.find((a) => a.runtime === "codex") || there[0];
+          if (who) setCompose({ agentPick: who.id });
+          setDraft("take:new", text);
+          setGpt(false);
+          start("take");
+        }}
+      />
       {open === "doc" ? <NewDoc /> : open ? <Composer key={open} page="new" dash={open === "dashboard"} art={open === "app"} canvas={open === "canvas"} take={open === "take"} /> : null}
       <section className="card ls">
         {all.length ? (
