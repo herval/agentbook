@@ -1,0 +1,133 @@
+// The thread a card of the board opens (Board.tsx), over the board: who and where, its pull request, its conversation as
+// the Workbench has it, and the box to write to it. Its page, with its changes, files and terminal, is a click away.
+// It's in the address (#/?open=<thread>), so Back shuts it and a reload brings it back; while the board shows, a
+// thread's address (⌘K, the bell, a link in the conversation) opens here too (route.ts followHash). ✕, Esc or a click
+// beside it shuts it, and what you were writing is kept, as any box's is (hooks.ts useDraft).
+// Not a <dialog>: its box's menus, the @ list and the toasts are drawn over the page, and a dialog would cover them.
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { hueVars, isTalkId } from "../../lib/format.ts";
+import { useReadInView } from "../../lib/read.ts";
+import { replaceHash, threadHref, toPage } from "../../lib/route.ts";
+import { getApp, useApp } from "../../lib/store.ts";
+import { useOpenThread } from "../../lib/thread.ts";
+import { StatusChip } from "../../components/Chips.tsx";
+import { Icon } from "../../components/Icon.tsx";
+import { threadQs } from "../../components/post/Ask.tsx";
+import { Hl } from "../../components/post/util.tsx";
+import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
+import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
+import type { ThreadX } from "../../components/thread/types.ts";
+import { BoardPr, whereOf, Who } from "./board-parts.tsx";
+import { OpenConvo } from "./Workbench.tsx";
+
+// What's open over it, which Esc shuts first: a menu, a list to pick from, a picture or ⌘K.
+const OVER = "dialog[open], .fb-menu, .mention-pop, .cmd-pop";
+
+export function BoardThread({ id, close }: { id: string; close: () => void }) {
+  const o = useOpenThread(id);
+  const detail = o?.detail || null;
+  const rowUnread = useApp((s) => !!(s.rows[id]?.unread || s.more[id]?.unread));
+  useReadInView(id, !!(detail?.unread || rowUnread));
+  // Its whole conversation, not its last three.
+  useLayoutEffect(() => {
+    setThreadUi({ convoAll: true });
+    return () => resetThreadUi();
+  }, [id]);
+  // One of yours with several agents has a page of its own kind (TalkPage).
+  const talk = isTalkId(id);
+  useEffect(() => {
+    if (!talk) return;
+    toPage();
+    replaceHash(threadHref(id));
+  }, [talk, id]);
+  // It opens at the end of its conversation, or at what it asks when that's further up.
+  const box = useRef<HTMLElement>(null);
+  const loaded = !!detail;
+  useEffect(() => {
+    if (!loaded) return;
+    const t = getApp().open?.detail;
+    const q = t && threadQs(t, getApp().data?.questions || []).find((x) => !x.answered);
+    const chat = box.current?.querySelector<HTMLElement>(".wb-chat");
+    const ask = q && chat?.querySelector<HTMLElement>(`[data-ask="${CSS.escape(q.id)}"]`);
+    if (!ask) return;
+    const above = ask.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+    if (above < 0) chat.scrollTop += above - 16;
+  }, [loaded, id]);
+  // The keys are the modal's while it's up, and go back to the card they came from.
+  useLayoutEffect(() => {
+    const from = document.activeElement as HTMLElement | null;
+    const under = [...document.querySelectorAll<HTMLElement>("[data-view], .top")];
+    for (const el of under) el.inert = true;
+    document.body.classList.add("has-bmodal");
+    box.current?.focus({ preventScroll: true });
+    return () => {
+      for (const el of under) el.inert = false;
+      document.body.classList.remove("has-bmodal");
+      if (from?.isConnected) from.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
+    // Seen before the page's own handlers shut what's over it, then acted on after them.
+    let over = false;
+    const before = (e: KeyboardEvent) => {
+      if (e.key === "Escape") over = !!document.querySelector(OVER);
+    };
+    const after = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || over) return;
+      // What's written in a reply is kept as it shuts; another box (an answer, a comment on a diff's line) isn't left.
+      const typing = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable], ab-box");
+      if (typing && !typing.closest('[data-draft^="c:"]')) return;
+      close();
+    };
+    window.addEventListener("keydown", before, true);
+    window.addEventListener("keydown", after);
+    return () => {
+      window.removeEventListener("keydown", before, true);
+      window.removeEventListener("keydown", after);
+    };
+  }, [close]);
+  if (talk) return null;
+  const t = detail ? ({ ...detail, files: detail.files || [] } as unknown as ThreadX) : null;
+  const where = t ? whereOf(t) : "";
+  return createPortal(
+    <div className="bmodal-scrim" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <section className="bmodal" role="dialog" aria-modal="true" aria-label={t?.title || "Thread"} tabIndex={-1} ref={box} data-board-open={id} style={t ? hueVars(t.agent) : undefined}>
+        <header className="bmodal-h">
+          <div className="bmodal-t">
+            <h2 title={t?.title || undefined}>{t ? <Hl text={t.title || t.label || "Untitled thread"} /> : null}</h2>
+            {t ? (
+              <div className="bmodal-sub">
+                <Who t={t} />
+                {where && <span className="where">{where}</span>}
+                <StatusChip thread={t} />
+                <BoardPr t={t} />
+              </div>
+            ) : null}
+          </div>
+          {t && archivable(t) ? (
+            <button
+              className="icon-btn"
+              type="button"
+              title={t.archived ? "Unarchive" : "Archive"}
+              aria-label={t.archived ? "Unarchive" : "Archive"}
+              onClick={async () => {
+                if ((await archiveThread(t.id, !t.archived, true)) && !t.archived) close();
+              }}
+            >
+              <Icon name="archive" />
+            </button>
+          ) : null}
+          <a className="icon-btn" href={threadHref(id)} title="Open page" aria-label="Open page" onClick={(e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && toPage()}>
+            <Icon name="maximize" />
+          </a>
+          <button className="icon-btn" type="button" title="Close" aria-label="Close" onClick={close}>
+            <Icon name="x" />
+          </button>
+        </header>
+        {detail ? <OpenConvo key={id} detail={detail} /> : <p className="wb-note muted">{o?.gone ? "Thread not found." : "Loading…"}</p>}
+      </section>
+    </div>,
+    document.body,
+  );
+}

@@ -38,3 +38,10 @@ The demo marks none of its threads as done, so three that ended with their work 
 1. **No dragging at all.** The mock had Idle → Done, Done → Idle and drop-to-archive; herval picked none of it. Archive on the card is the only action besides answering.
 2. **Plain columns only.** The mock had a Rows line in the view menu (None, Workspace, Agent), each workspace a row of the four columns; herval picked plain columns. The Workspace and Agent filters narrow the board instead.
 3. **Build it** as mocked: web/views/feed/Board.tsx, picked as Board in the Feed's view menu. Two things the mock didn't have: a guest thread's question on its host's card names who asks ("wren asks: …"), and Archive's toast has Undo unless archiving deletes the thread's worktree too, which Undo can't bring back.
+
+## Changed (2026-12-16)
+
+1. **Columns:** Idle, Running, Needs you, Done.
+2. **A card opens its thread over the board** (web/views/feed/BoardThread.tsx), a click anywhere on it, rather than leaving for its page; its page is a button in its head.
+3. **A merged or closed pull request** has no check dots, and its state is never cut ("Me…").
+4. **No left column:** the menu is behind ☰, as in the Workbench, and the board has its room.

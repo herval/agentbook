@@ -10,8 +10,8 @@ import { loadFeed } from "../lib/feed.ts";
 import { groupStyle, pageStyle, plural } from "../lib/format.ts";
 import { useDismiss, usePref } from "../lib/hooks.ts";
 import { markAllRead, useUnreadCounts } from "../lib/read.ts";
-import { NO_SCOPE, SCOPE_KEYS, useRoute } from "../lib/route.ts";
-import { useApp } from "../lib/store.ts";
+import { NO_SCOPE, replaceHash, SCOPE_KEYS, scopeHref, useRoute } from "../lib/route.ts";
+import { getApp, useApp } from "../lib/store.ts";
 import type { AgentRow, FeedList, GroupRow, PageRow, Scope, TaskRow } from "../lib/types.ts";
 import { Avatar, ThingFace } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
@@ -459,6 +459,9 @@ function FeedViewMenu({ F, inbox, status, setStatus }: { F: FeedList | null; inb
   const counts = useUnreadCounts();
   const [, ico, label] = FEED_VIEWS.find(([k]) => k === on) || FEED_VIEWS[0];
   const pick = (k: FeedView) => {
+    // The thread another view has open would come up over the board.
+    const r = getApp().route;
+    if (k === "board" && r.name === "feed" && r.open) replaceHash(scopeHref("feed", r.scope || NO_SCOPE, r.status ?? null, r.sort ?? null));
     setView(k);
     close();
     if (k === "board" && status !== "all") setStatus("all");

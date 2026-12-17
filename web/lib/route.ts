@@ -14,8 +14,8 @@ export function scopeOf(qs: string): Scope {
 }
 export const NO_SCOPE: Scope = { agent: [], workspace: [], page: [], group: [] };
 // The Feed's, Tasks' or Worktrees' address, narrowed to `scope`, with a status (and on Feed, sort) when picked, and
-// on the Feed the thread the Workbench or the chat has open (`open`: a thread's id, launch:<id> while it starts, or
-// new).
+// on the Feed the thread the Workbench, the chat or the board has open (`open`: a thread's id, or, not on the board,
+// launch:<id> while it starts, or new).
 const SCOPED = { feed: "#/", tasks: "#/tasks", worktrees: "#/worktrees" };
 export function scopeHref(name: "feed" | "tasks" | "worktrees", scope: Scope = NO_SCOPE, status: string | null = null, sort: string | null = null, open: string | null = null): string {
   const q = SCOPE_KEYS.filter((k) => scope[k]?.length).map((k) => `${k}=${scope[k].map(encodeURIComponent).join(",")}`);
@@ -44,8 +44,8 @@ export function parseRoute(hash: string = location.hash): Route {
     return { name: "session", id: m[1], changes: q.get("changes"), at: q.get("at"), ask: q.get("ask"), msg: q.get("msg"), file: q.get("file"), convo: q.get("messages") === "all" };
   }
   // The Feed, Tasks and Worktrees say what the filter bar narrows them to: ?agent=<ids>&workspace=<ids>&page=<ids>, and
-  // &status=<status> (and on the Feed, &sort=<sort>, and &open=<thread> for the one open in the Workbench
-  // or the chat).
+  // &status=<status> (and on the Feed, &sort=<sort>, and &open=<thread> for the one open in the Workbench,
+  // the chat or over the board).
   const qs = hash.match(/\?(.*)$/)?.[1] || "";
   const scoped = (name: string) => {
     const q = new URLSearchParams(qs);
@@ -159,7 +159,7 @@ export function go(href: string) {
   if (location.hash === href || (href === "#/" && !location.hash)) return;
   location.hash = href;
 }
-// While the Workbench or the chat shows (views/feed/Workbench.tsx and Chat.tsx say so), a thread's address opens the thread in it, from ⌘K,
+// While the Workbench, the chat or the board shows (views/feed/Workbench.tsx, Chat.tsx and Board.tsx say so), a thread's address opens the thread in it, from ⌘K,
 // the bell or a link alike: the address becomes the Feed's with &open=<thread>. Not one that asks for its page
 // (toPage, its ↗), a turn's changes, a file or a step of it, which only its page shows.
 let inWorkbench = false;

@@ -1,0 +1,256 @@
+#!/usr/bin/env node
+// The Feed's board in a real browser (web/views/feed/Board.tsx, BoardThread.tsx): its columns in order, and a card that
+// opens its thread over the board, to read and write to, with the board still there when it shuts.
+// Run: node test/board-ui.ts
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
+import type { Json } from "./harness-types.ts";
+
+const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : ["google-chrome", "chromium", "chromium-browser"].map((p) => spawnSync("which", [p], { encoding: "utf8" }).stdout.trim()).find(Boolean));
+if (!CHROME || !fs.existsSync(CHROME)) {
+  console.log("SKIP  no Chrome here (set CHROME to its path)");
+  process.exit(process.env.GITHUB_ACTIONS ? 1 : 0);
+}
+
+const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-board-ui-")));
+const PORT = testPort(7200, 30);
+const URL = `http://127.0.0.1:${PORT}`;
+const SHOT_DIR = process.env.AGENTBOOK_SHOT_DIR || "";
+
+let failures = 0;
+const check = (cond: unknown, label: string) => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
+  if (!cond) failures++;
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async <T>(f: () => Promise<T>, ms = 15e3): Promise<T | null> => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await f().catch(() => null);
+    if (v) return v;
+    await sleep(100);
+  }
+  return null;
+};
+
+async function req(method: string, p: string, { body, cookie }: { body?: unknown; cookie?: string } = {}): Promise<Json> {
+  const r = await fetch(URL + p, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const data: Json = await r.json().catch(() => ({}));
+  return { status: r.status, cookie: (r.headers.get("set-cookie") || "").split(";")[0], ...data };
+}
+
+const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false" };
+for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_FILES"]) delete env[k];
+
+const server = spawnAgentbook({ env, stdio: "ignore" });
+const chromeProfile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-board-chrome-")));
+const chrome = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+let ws: WebSocket | null = null;
+
+async function connectChrome() {
+  const endpoint = await until(async () => {
+    const [p, ep] = fs.readFileSync(path.join(chromeProfile, "DevToolsActivePort"), "utf8").split("\n");
+    return p && ep ? `ws://127.0.0.1:${p}${ep}` : null;
+  });
+  if (!endpoint) throw new Error("Headless Chrome didn't start");
+  ws = new WebSocket(endpoint);
+  await new Promise((resolve, reject) => {
+    ws!.addEventListener("open", resolve);
+    ws!.addEventListener("error", reject);
+  });
+  let seq = 0;
+  const waiting = new Map<number, (r: Json) => void>();
+  ws.addEventListener("message", (e) => {
+    const m: Json = JSON.parse(String(e.data));
+    if (!m.id || !waiting.has(m.id)) return;
+    waiting.get(m.id)!(m);
+    waiting.delete(m.id);
+  });
+  const send = (method: string, params: object = {}, sessionId?: string): Promise<Json> =>
+    new Promise((resolve) => {
+      const id = ++seq;
+      waiting.set(id, resolve);
+      ws!.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  return async (url: string, cookie: string, width: number, height: number, mobile = false) => {
+    const targetId = (await send("Target.createTarget", { url: "about:blank" })).result.targetId;
+    const sid = (await send("Target.attachToTarget", { targetId, flatten: true })).result.sessionId;
+    const cdp = (method: string, params: object = {}) => send(method, params, sid);
+    await cdp("Runtime.enable");
+    await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile });
+    const eq = cookie.indexOf("=");
+    await cdp("Network.setCookie", { url: URL, name: cookie.slice(0, eq), value: cookie.slice(eq + 1) });
+    await cdp("Page.navigate", { url });
+    const js = async (expression: string) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
+    // A real click, where the pointer would be: what's on top there gets it.
+    const clickAt = async (x: number, y: number) => {
+      for (const type of ["mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+    };
+    const click = async (el: string) => {
+      const at = await js(`(() => { const r = (${el})?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`);
+      if (at) await clickAt(at.x, at.y);
+      return !!at;
+    };
+    const key = async (k: string) => {
+      for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: k === "Escape" ? 27 : 0 });
+    };
+    const type = (text: string) => cdp("Input.insertText", { text });
+    const shot = async (name: string) => {
+      if (!SHOT_DIR) return;
+      fs.mkdirSync(SHOT_DIR, { recursive: true });
+      const { result } = await cdp("Page.captureScreenshot", { format: "png" });
+      if (result?.data) fs.writeFileSync(path.join(SHOT_DIR, `${name}.png`), Buffer.from(result.data, "base64"));
+    };
+    return { cdp, js, clickAt, click, key, type, shot };
+  };
+}
+
+try {
+  await until(async () => (await fetch(`${URL}/api/health`)).ok);
+  const cookie = (await req("POST", "/api/auth/test-person", { body: { username: "oscar", display_name: "Oscar" } })).cookie as string;
+
+  const thread = async (name: string, title: string, says: string, status: object) => {
+    await req("POST", "/api/hello", { body: { proc: `p-${name}`, label: name, agent: "Claude", session_id: `${name}-0001`, cwd: HOME } });
+    await req("POST", `/api/procs/p-${name}/post`, { body: { title } });
+    await req("POST", `/api/procs/p-${name}/messages`, { body: { from: "agent", text: says } });
+    await req("POST", `/api/procs/p-${name}/status`, { body: status });
+  };
+  await thread("lark", "Dinner on Friday", "Tasca do Chico has a table for four at 20:30.", { state: "idle", turn: "end" });
+  await thread("robin", "Speed up the importer", "Reading the importer's slow query.", { state: "working", turn: "start" });
+  await thread("heron", "Ship the queue", "The queue change is ready: tests pass.", { state: "working", turn: "start" });
+  await req("POST", "/api/procs/p-heron/questions", { body: { title: "Merge the queue change now?", options: ["Merge now", "Merge after the next release, on Tuesday", "Not yet"] } });
+
+  // What it asked a while ago: it has gone on talking since, past the window's height.
+  for (let i = 1; i <= 25; i++) await req("POST", "/api/procs/p-heron/messages", { body: { from: "agent", text: `Checked part ${i} of the queue while you decide.\n\nNothing to change there.` } });
+
+  const openTab = await connectChrome();
+  const card = (name: string) => `document.querySelector('.fcard[data-thread="${name}-0001"]')`;
+  const modal = `document.querySelector(".bmodal")`;
+  const board = async (width: number, height: number, mobile = false, hash = "") => {
+    const tab = await openTab(`${URL}/`, cookie, width, height, mobile);
+    await until(() => tab.js("!!document.querySelector('.compose, .compose-fab')"));
+    await tab.js(`localStorage.setItem('agentbook.feedView', 'board'); location.hash = ${JSON.stringify(hash)}`);
+    await tab.cdp("Page.reload");
+    await until(() => tab.js("document.querySelectorAll('.fcard[data-thread]').length === 3"));
+    return tab;
+  };
+  const tab = await board(1720, 900);
+  const opened = (name: string) => until(() => tab.js(`${modal}?.dataset.boardOpen === "${name}-0001" && !!${modal}.querySelector(".wb-reply")`));
+  const shut = () => until(() => tab.js(`!${modal}`));
+
+  const lanes = await tab.js("[...document.querySelectorAll('.fboard .board-h span:nth-child(2)')].map((h) => h.textContent).join()");
+  check(lanes === "Idle,Running,Needs you,Done", `the columns, in order (${lanes})`);
+  const homes = await tab.js(`["lark", "robin", "heron"].map((n) => document.querySelector('.fcard[data-thread="' + n + '-0001"]').closest(".board-col").dataset.boardLane).join()`);
+  check(homes === "idle,running,needs", `each thread in its column (${homes})`);
+  const wide = await tab.js(`(() => { const b = document.querySelector(".fboard").getBoundingClientRect(); return { left: b.left, right: innerWidth - b.right, nav: !!document.querySelector(".shell > .col-side:not(.rail)"), menu: getComputedStyle(document.querySelector(".menu-btn")).display }; })()`);
+  check(wide.left < 24 && wide.right < 24 && !wide.nav && wide.menu !== "none", `the board is the window's width, the menu behind ☰ (${JSON.stringify(wide)})`);
+  await tab.click(`document.querySelector(".menu-btn")`);
+  check(await until(() => tab.js(`document.body.classList.contains("drawer-left") && /Artifacts/.test(document.querySelector(".drawer--left").innerText)`)), "☰ opens the menu over the board");
+  await tab.key("Escape");
+  await until(() => tab.js(`!document.body.classList.contains("drawer-left")`));
+  await sleep(400);
+  await tab.shot("board");
+
+  // Anywhere on the card, not just its title.
+  await tab.click(`${card("lark")}.querySelector(".fcard-say")`);
+  check(await opened("lark"), "a click on a card's text opens its thread over the board");
+  const at = await tab.js(`({ hash: location.hash, cards: document.querySelectorAll('.fcard[data-thread]').length, page: !!document.querySelector('.sess-shell'), said: ${modal}.innerText.includes("Tasca do Chico has a table"), title: ${modal}.querySelector("h2").textContent })`);
+  check(at.hash.includes("open=lark-0001") && at.cards === 3 && !at.page && at.said && at.title === "Dinner on Friday", `with its conversation, the board still under it and the thread in the address (${JSON.stringify(at)})`);
+  check(await tab.js(`${modal}.contains(document.activeElement) && document.querySelector("[data-view]").inert`), "the keys are the modal's while it's up");
+  await tab.shot("board-open");
+
+  // Written to, and what's half written kept as it shuts.
+  await tab.click(`${modal}.querySelector('[data-draft="c:lark-0001"]')`);
+  await tab.type("Book it");
+  await tab.key("Escape");
+  check((await shut()) && !(await tab.js("location.hash")).includes("open="), "Esc shuts it, from its box too");
+  check(await tab.js(`!document.querySelector("[data-view]").inert && document.querySelectorAll('.fcard[data-thread]').length === 3`), "and the board is there, as it was");
+  await tab.click(card("lark"));
+  await opened("lark");
+  const draft = await until(() => tab.js(`(() => { const b = ${modal}.querySelector('[data-draft="c:lark-0001"]'); return b.value || b.textContent; })()`));
+  check(draft === "Book it", `what was half written is still there (${draft})`);
+
+  // The @ list is over it, and Esc shuts that first.
+  await tab.click(`${modal}.querySelector('[data-draft="c:lark-0001"]')`);
+  await tab.type(" @");
+  const pop = await until(() => tab.js(`(() => { const p = document.querySelector(".mention-pop"); if (!p) return null; const r = p.getBoundingClientRect(); return { on: p.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }; })()`));
+  check(pop?.on, "the @ list is drawn over it");
+  await tab.key("Escape");
+  await sleep(300);
+  check(await tab.js(`!!${modal} && !document.querySelector(".mention-pop")`), "Esc shuts the list, and not the thread");
+
+  // Back, the ✕, and beside it.
+  await tab.js("history.back()");
+  check(await shut(), "Back shuts it");
+  await tab.click(card("robin"));
+  await opened("robin");
+  await tab.click(`${modal}.querySelector('[aria-label="Close"]')`);
+  check(await shut(), "so does its ✕");
+  await tab.click(card("robin"));
+  await opened("robin");
+  await tab.clickAt(20, 450);
+  check(await shut(), "and a click beside it");
+
+  // What else is on a card does its own thing.
+  await tab.click(`${card("heron")}.querySelector(".bcard-acts .btn")`);
+  await opened("heron");
+  const asks = await until(() => tab.js(`(() => { const c = ${modal}.querySelector(".wb-chat"), a = c.querySelector("[data-ask]"); if (!a) return null; const r = a.getBoundingClientRect(), b = c.getBoundingClientRect(); return { tall: c.scrollHeight > 2 * c.clientHeight, after: c.scrollHeight - (a.offsetTop + a.offsetHeight), seen: r.top >= b.top && r.bottom <= b.bottom }; })()`));
+  check(asks?.tall && asks.seen, `Answer opens the thread at its question (${JSON.stringify(asks)})`);
+  await tab.shot("board-ask");
+  await tab.cdp("Page.reload");
+  check(await opened("heron"), "a reload brings the open thread back");
+  await tab.js(`location.hash = "#/threads/robin-0001"`);
+  check(await opened("robin"), "another thread's address opens there in its place");
+  await tab.click(`${modal}.querySelector('[aria-label="Open page"]')`);
+  check(await until(() => tab.js(`!${modal} && !!document.querySelector(".sess-shell") && location.hash === "#/threads/robin-0001" && !document.querySelector("[data-view]").inert`)), "Open page leaves for the thread's page");
+  await tab.js(`location.hash = "#/"`);
+  await until(() => tab.js(`!!${card("robin")}`));
+  await tab.click(`${card("lark")}.querySelector(".fcard-x")`);
+  check(await until(() => tab.js(`!${card("lark")} && !${modal} && !!document.querySelector(".toast-act")`)), "Archive on a card archives it, and opens nothing");
+  await tab.click(card("robin"));
+  await opened("robin");
+  await tab.click(`${modal}.querySelector('[aria-label="Archive"]')`);
+  check(await until(() => tab.js(`!${modal} && !${card("robin")} && /Archived/.test(document.querySelector(".toast")?.textContent || "")`)), "Archive in the thread shuts it, and its card goes");
+
+  // Another view's open thread doesn't come up with the board.
+  await tab.js(`localStorage.setItem('agentbook.feedView', 'workbench'); location.hash = "#/?open=heron-0001"`);
+  await tab.cdp("Page.reload");
+  await until(() => tab.js("!!document.querySelector('.wb-chat')"));
+  await tab.click(`document.querySelector(".fb-show .fb-opt")`);
+  await until(() => tab.js("!!document.querySelector('.fb-show .fb-row')"));
+  await tab.click(`[...document.querySelectorAll(".fb-show .fb-row")].find((b) => b.textContent.trim() === "Board")`);
+  await until(() => tab.js(`!!${card("heron")}`));
+  await sleep(300);
+  check(await tab.js(`!${modal} && !location.hash.includes("open=")`), "picking Board from the Workbench shows the board, with nothing open over it");
+  await tab.click(`document.querySelector(".fb-show .fb-opt")`);
+  await until(() => tab.js("!!document.querySelector('.fb-show .fb-row')"));
+  await tab.click(`[...document.querySelectorAll(".fb-show .fb-row")].find((b) => b.textContent.trim() === "Cards")`);
+  check(await until(() => tab.js(`!document.querySelector(".fboard") && !!document.querySelector(".shell > .col-side:first-child .side-nav, .shell > .col-side:first-child a")`)), "Cards has the menu beside the feed again");
+
+  await req("POST", "/api/sessions/lark-0001/flag", { body: { archived: false }, cookie });
+  await req("POST", "/api/sessions/robin-0001/flag", { body: { archived: false }, cookie });
+  const phone = await board(390, 844, true);
+  await phone.js(`${card("lark")}.querySelector("a.bcard-t").click()`);
+  await until(() => phone.js(`!!${modal}?.querySelector(".wb-reply")`));
+  const fits = await phone.js(`(() => { const r = ${modal}.getBoundingClientRect(); const b = ${modal}.querySelector(".wb-replycard").getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: b.right, bottom: b.bottom }; })()`);
+  check(fits.x === 0 && fits.y === 0 && fits.w === 390 && fits.h === 844 && fits.right <= 390 && fits.bottom <= 844, `on a phone it's the whole window, its box in view (${JSON.stringify(fits)})`);
+  await sleep(300);
+  await phone.shot("board-phone-open");
+} finally {
+  ws?.close();
+  try {
+    process.kill(-chrome.pid!, "SIGTERM");
+  } catch {}
+  try {
+    server.kill("SIGTERM");
+  } catch {}
+  await sleep(300);
+  fs.rmSync(chromeProfile, { recursive: true, force: true });
+  fs.rmSync(HOME, { recursive: true, force: true });
+}
+console.log(failures ? `\n${failures} failed` : "\nall passed");
+process.exit(failures ? 1 : 0);

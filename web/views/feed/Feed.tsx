@@ -123,10 +123,11 @@ export function Feed() {
         <FeedStream name="feed" always empty={(_F, status) => <EmptyFeed status={status} />} />
       </Shell>
     );
-  // The Board takes the right column's room too, as the Tasks board does (agentbook.css hides it beside the board;
-  // a phone still has it behind ▥): Needs you is its first column.
+  // The Board takes both columns' room: the menu goes behind ☰, as in the Workbench, and the right column leaves, as on
+  // the Tasks board (agentbook.css hides it beside the board; a phone still has it behind ▥): Needs you is a column of it.
   return (
     <Shell
+      left={view !== "board"}
       className={`shell feed-shell${view === "inbox" ? " feed-shell--inbox" : view === "board" ? " is-board" : ""}`}
       right={
         <>

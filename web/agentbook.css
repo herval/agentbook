@@ -2984,17 +2984,13 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
   .board-col { scroll-snap-align: start; }
 }
 
-/* the Feed's Board (views/feed/Board.tsx): the composer and four columns in the right column's room too, as the Tasks
-   board; a phone scrolls them sideways, a column at a time. A card: who and where, its title, one line on how it's
-   going, and its pull request. No dragging: a card's column is its thread's state. */
-@media (min-width: 1181px) {
-  .feed-shell.is-board { grid-template-columns: 280px minmax(0, 1fr); }
-}
+/* the Feed's Board (views/feed/Board.tsx): the composer and four columns, as wide as the window (to 1920px, where a
+   column is as wide as a card reads well): the menu is behind ☰, as in the Workbench, and the right column leaves. A
+   phone scrolls them sideways, a column at a time. A card: who and where, its title, one line on how it's going, and
+   its pull request. No dragging: a card's column is its thread's state. */
 @media (min-width: 861px) {
+  .feed-shell.is-board { grid-template-columns: minmax(0, 1fr); max-width: 1920px; }
   .feed-shell.is-board > .rail { display: none; }
-}
-@media (min-width: 861px) and (max-width: 1180px) {
-  .feed-shell.is-board { grid-template-columns: minmax(0, 1fr); }
 }
 .fboard { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 4px; }
 .fcard { gap: 6px; padding: 9px 11px 10px; cursor: default; }
@@ -3005,7 +3001,14 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
 .fcard-top .where::before { content: "· "; }
 .fcard-top time { flex: none; margin-left: auto; padding-left: 4px; }
 .fcard .bcard-t { padding-right: 0; color: var(--ink); font-weight: 520; text-decoration: none; -webkit-line-clamp: 2; cursor: pointer; }
-.fcard .bcard-t:hover { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+/* its title's link is the whole card: what else can be pressed on it is over that */
+.fcard .bcard-t:hover { text-decoration: none; }
+.fcard a.bcard-t::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.fcard[data-thread], .fcard[data-thread] a.bcard-t::after { border-radius: 12px; cursor: pointer; }
+.fcard a.bcard-t:focus-visible { outline: none; }
+.fcard a.bcard-t:focus-visible::after { outline: 2px solid var(--ink); outline-offset: 1px; }
+.fcard :is(.bcard-acts > *, .fcard-pr, .fcard-x) { z-index: 1; }
+.fcard :is(.bcard-acts > *, .fcard-pr) { position: relative; }
 .fcard .bcard-t svg.i { width: 12px; height: 12px; margin-right: 4px; color: var(--ink-3); }
 .fcard.is-unread .bcard-t { font-weight: 650; }
 .fcard-say, .fcard-live { display: -webkit-box; margin: 0; overflow: hidden; color: var(--ink-2); font-size: 0.78125rem; line-height: 1.4; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
@@ -3022,15 +3025,14 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
 .fcard .bcard-ask code { font-size: 0.71875rem; overflow-wrap: anywhere; }
 .fcard .bcard-acts { flex-wrap: wrap; }
 .fcard.is-needs .btn:not(.btn--dark) { background: var(--card); box-shadow: inset 0 0 0 1px var(--sun-edge); }
-.fcard-pr { display: flex; align-items: center; gap: 6px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 0.75rem; text-decoration: none; }
+.fcard-pr { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 0.75rem; text-decoration: none; }
 .fcard-pr:hover { color: var(--ink); text-decoration: none; }
 .fcard.is-needs .fcard-pr { border-top-color: var(--sun-edge); }
 .fcard-pr svg.i { flex: none; width: 13px; height: 13px; color: var(--green); }
 .fcard-pr b { color: var(--ink-2); font-weight: 600; }
 .fcard-pr .vz-checks { margin: 0; gap: 2px; }
 .fcard-pr .vz-checks i { width: 6px; height: 6px; }
-.fcard-pr > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fcard-pr.is-red svg.i, .fcard-pr.is-red > span:last-child { color: var(--red-ink); }
+.fcard-pr.is-red svg.i, .fcard-pr.is-red .fcard-pr-st { color: var(--red-ink); }
 .fcard-pr.is-merged svg.i { color: light-dark(#6a3fc4, #c3b0ff); }
 .fcard-pr.is-closed svg.i { color: var(--ink-3); }
 .fcard-x { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: var(--card); color: var(--ink-3); opacity: 0; box-shadow: 0 0 0 1px var(--line); }
@@ -3045,6 +3047,27 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
 }
 @media (max-width: 860px) {
   .fboard { grid-template-columns: repeat(4, minmax(260px, 84%)); }
+}
+
+/* the thread a card opens, over the board (BoardThread.tsx): under the menus and toasts, over the top bar. The whole
+   window on a phone. */
+.bmodal-scrim { position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; background: rgba(18, 24, 33, 0.42); animation: wb-fade 0.16s ease-out; }
+.bmodal { display: flex; flex-direction: column; width: min(880px, calc(100vw - 48px)); height: min(920px, calc(100dvh - 48px)); overflow: hidden; border-radius: 18px; outline: none; background: var(--card); box-shadow: 0 24px 64px rgba(18, 24, 33, 0.28); }
+.bmodal-h { display: flex; flex: none; align-items: flex-start; gap: 2px; padding: 14px 12px 12px 24px; border-bottom: 1px solid var(--line); }
+.bmodal-t { flex: 1; min-width: 0; min-height: 44px; margin-right: 10px; }
+.bmodal-t h2 { margin: 0; overflow: hidden; font-size: 1rem; font-weight: 650; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.bmodal-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 5px; color: var(--ink-3); font-size: 0.78125rem; line-height: 1.3; }
+.bmodal-sub .av { width: 18px; height: 18px; font-size: 9px; }
+.bmodal-sub > b { margin-left: -2px; color: var(--ink-2); font-weight: 600; }
+.bmodal-sub .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bmodal-sub .fcard-pr { padding: 0; border: 0; font-size: inherit; }
+.bmodal .wb-reply { padding-bottom: 20px; }
+body.has-bmodal { overflow: hidden; }
+@media (max-width: 860px) {
+  .bmodal { width: 100vw; height: 100dvh; border-radius: 0; }
+  .bmodal-h { padding: 10px 6px 10px 16px; }
+  .bmodal .wb-chat { padding: 4px 14px 12px; }
+  .bmodal .wb-reply { padding: 0 8px calc(8px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* the composer, when its post is for a task */

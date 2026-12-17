@@ -1,17 +1,18 @@
 // The Feed as a board (agentbook.feedView "board", mocked in mockups/feed-board): its threads in four columns, the
-// Status filter's own: Needs you, Running, Idle and Done. A card says who and where, the thread's title, and one
-// thing more by its column: what it asks you (answered right there when it's a button's worth), what it's doing, what
-// it last said, or what it finished with; and its pull request. In a column the feed's sort decides the order. Idle
+// Status filter's own: Idle, Running, Needs you and Done (herval's order, 2026-12-16). A card says who and where, the
+// thread's title, and one thing more by its column: what it asks you (answered right there when it's a button's worth),
+// what it's doing, what it last said, or what it finished with; and its pull request. In a column the feed's sort decides the order. Idle
 // shows 8 and then Show N more; Done shows the past week and links the older ones. Threads still starting are on top
 // of Running. Only threads: pages, tasks and posts have no status, so they stay in Cards and Compact.
 // No dragging (herval, 2026-12-13): a card's column is its thread's state, set by its agent; you move a thread by
 // answering it, writing to it or archiving it (its corner, on hover).
-import { useState } from "react";
+// A click anywhere on a card opens its thread over the board (BoardThread.tsx), which the address has (&open=<thread>).
+import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { agentName, threadName, workspaces } from "../../lib/agents.ts";
+import { agentName } from "../../lib/agents.ts";
 import { nowOf } from "../../lib/feed.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
-import { go, scopeHref, threadHref } from "../../lib/route.ts";
+import { go, NO_SCOPE, pushHash, scopeHref, threadHref, threadsOpenInWorkbench, useRoute } from "../../lib/route.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import type { AppState } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
@@ -19,8 +20,7 @@ import { plainMentions } from "../../lib/mentions.tsx";
 import { saidShort } from "../../lib/said.ts";
 import { firstPara } from "../../lib/subs.ts";
 import type { FeedList, LaunchRow as Launch, Question, Thread } from "../../lib/types.ts";
-import type { PrCard } from "../../../plugin/shared/types.ts";
-import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
+import { Avatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { useBarSet } from "../../components/ScopeBar.tsx";
 import { FeedMore } from "../../components/ThreadCard.tsx";
@@ -28,14 +28,14 @@ import type { AskingThread } from "../../components/bar/bell.ts";
 import { answerQ, choicesOf, threadQs } from "../../components/post/Ask.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
-import { prsOf } from "../../components/thread/Results.tsx";
-import { CheckDots } from "../../components/visual/CheckDots.tsx";
+import { BoardPr, whereOf, Who } from "./board-parts.tsx";
+import { BoardThread } from "./BoardThread.tsx";
 
 type Lane = "needs" | "running" | "idle" | "done";
 const LANES: [Lane, string, string][] = [
-  ["needs", "Needs you", "Nothing waits for you."],
-  ["running", "Running", "Nothing running."],
   ["idle", "Idle", "Nothing idle."],
+  ["running", "Running", "Nothing running."],
+  ["needs", "Needs you", "Nothing waits for you."],
   ["done", "Done", "Nothing done this week."],
 ];
 const IDLE_SHOWN = 8;
@@ -65,6 +65,19 @@ const plainLine = (text: string) =>
 export function FeedBoard({ feed: F }: { feed: FeedList | null }) {
   const { scope } = useBarSet("feed");
   const [more, setMore] = useState(false);
+  const route = useRoute();
+  const asked = route.name === "feed" ? route.open || "" : "";
+  // A start, or a new thread being written (the Workbench's and the chat's), isn't a thread to open here.
+  const open = asked && asked !== "new" && !asked.startsWith("launch:") ? asked : "";
+  const close = useCallback(() => {
+    const r = getApp().route;
+    pushHash(scopeHref("feed", r.scope || NO_SCOPE, r.status ?? null, r.sort ?? null));
+  }, []);
+  // While it shows, a thread's address (a card, ⌘K, the bell, a link) opens the thread over it (route.ts followHash).
+  useEffect(() => {
+    threadsOpenInWorkbench(true);
+    return () => threadsOpenInWorkbench(false);
+  }, []);
   const threads = threadsOf(F);
   useApp((st) => st.data?.workspaces); // its cards' workspace names
   // A question asked or answered, or a subthread needing you or working, moves a thread between columns, and back.
@@ -112,34 +125,9 @@ export function FeedBoard({ feed: F }: { feed: FeedList | null }) {
     <>
       <div className="board fboard">{LANES.map(([k, name, none]) => col(k, name, none))}</div>
       <FeedMore feed={F} />
+      {open && <BoardThread id={open} close={close} />}
     </>
   );
-}
-
-// Who: the agent (and the thread's name for it), or the person who started a thread of their own.
-function Who({ t }: { t: Thread }) {
-  if (t.talk) {
-    const mine = t.mine !== false;
-    return (
-      <>
-        {mine ? <YouAvatar size="av--xs" /> : <PersonAvatar who={t.owner} size="av--xs" />}
-        <b>{mine ? "You" : t.owner_name || t.owner || "Someone"}</b>
-      </>
-    );
-  }
-  return (
-    <>
-      <Avatar agent={t.agent} size="av--xs" />
-      <b>{threadName(t)}</b>
-    </>
-  );
-}
-// Where: its workspace and its branch (not main's).
-function whereOf(t: Thread): string {
-  const names = new Map(workspaces().map((w) => [w.id, w.name]));
-  const ws = (t.workspaces || []).map((id) => names.get(id)).find(Boolean);
-  const branch = t.branch && t.branch !== "main" && t.branch !== "master" ? t.branch : "";
-  return [ws, branch].filter(Boolean).join(" · ");
 }
 
 function BoardCard({ t, lane }: { t: Thread; lane: Lane }) {
@@ -180,7 +168,7 @@ function BoardCard({ t, lane }: { t: Thread; lane: Lane }) {
       {body}
       <BoardPr t={t} />
       {archivable(t) && (
-        <button className="fcard-x" type="button" title="Archive it" aria-label={`Archive ${t.title || "this thread"}`} onClick={() => void archiveThread(t.id, true, true)}>
+        <button className="fcard-x" type="button" title="Archive" aria-label={`Archive ${t.title || "this thread"}`} onClick={() => void archiveThread(t.id, true, true)}>
           <Icon name="archive" />
         </button>
       )}
@@ -201,7 +189,7 @@ function BoardAsk({ t }: { t: Thread }) {
   if (!q)
     return (
       <div className="bcard-ask">
-        <p>{plainMentions(row?.asking?.line || lastSaid(t) || "It needs you.")}</p>
+        <p>{plainMentions(row?.asking?.line || lastSaid(t) || "Needs you")}</p>
         <div className="bcard-acts">
           <a className="btn btn--dark btn--sm" href={threadHref(t.id)}>
             Reply
@@ -257,25 +245,6 @@ function RunningLine({ t }: { t: Thread }) {
       <i className="pulse" />
       <span>{said ? plainMentions(said) : "Working"}</span>
     </p>
-  );
-}
-
-// Its pull request: its number, a dot a check, and where it stands.
-function BoardPr({ t }: { t: Thread }) {
-  const p = prsOf(t)[0];
-  if (!p) return null;
-  const g = (p.gh || null) as Partial<PrCard> | null;
-  const n = g?.number || p.url.match(/\/pull\/(\d+)/)?.[1] || "";
-  const c = g?.checks;
-  const said = !g ? "Pull request" : g.state === "merged" ? "Merged" : g.state === "closed" ? "Closed" : c?.fail ? `${c.fail} failing` : c?.pending ? "Checks running" : g.state === "draft" ? "Draft" : "Open";
-  const cls = !g ? "" : g.state === "merged" ? " is-merged" : g.state === "closed" ? " is-closed" : c?.fail ? " is-red" : "";
-  return (
-    <a className={`fcard-pr${cls}`} href={p.url} target="_blank" rel="noopener" title={g?.title || p.url}>
-      <Icon name={g?.state === "merged" ? "merge" : "pr"} />
-      <b>{n ? `#${n}` : "PR"}</b>
-      <CheckDots c={c} />
-      <span>{said}</span>
-    </a>
   );
 }
 

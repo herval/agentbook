@@ -727,8 +727,9 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
   );
 }
 // The open thread's conversation, scrolled to its end and kept there as it goes on, and under it the box to write to
-// it. `first`: the start it shows until its session has your first message.
-function OpenConvo({ detail, first = null }: { detail: ThreadDetail; first?: Launch | null }) {
+// it (the board's open thread has it too: BoardThread.tsx). `first`: the start it shows until its session has your first
+// message.
+export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; first?: Launch | null }) {
   const steps = useApp((st) => (st.open?.id === detail.id ? st.open.steps : null));
   const questions = useApp((st) => st.data?.questions);
   const said = detail.messages || [];
