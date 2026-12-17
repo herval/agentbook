@@ -62,10 +62,18 @@
 :root[data-edition] .post-who > b { font-weight: 700; }
 :root[data-edition] .post-acts { border-top: 1px solid var(--line); padding-top: 5px; margin-top: 12px; }
 :root[data-edition] .post-acts :is(a, button) { font-weight: 600; }
+
+/* Original removes the insets in Workbench. Restore them around themed fills and outlines. */
+:root[data-edition] .wb-chat .cmt-agent .cmt-bub { padding: 12px 14px; }
+:root[data-edition] .wb-chat .cmt-agent .cmt-bub ~ .cmt-meta { margin-left: 14px; }
+:root[data-edition] .wb-pane--about { gap: 12px; padding: 12px 12px 28px; background: var(--wb-tint); }
+:root[data-edition] .wb-pane--about > .rail-card { padding: 12px 14px; border-top: 0; background: var(--card); box-shadow: var(--shadow); }
+:root[data-edition] .wb-pane--about .prr-acts .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
+
 /* Each display face has its own rhythm, corners and rules. */
 :root[data-form=stamp] :is(.post-title, .rail-h, .lh-h) { line-height: 1.17; letter-spacing: -.033em; }
 :root[data-form=stamp] .card:not(.post--ask) { box-shadow: 0 0 0 1px var(--line-2), 0 1px 3px rgb(21 30 48 / 5%); }
-:root[data-form=stamp] .list-head--bare { border-bottom: 1px solid var(--ab-rule); padding-left: 1px; }
+:root[data-form=stamp] .list-head--bare:not(.feed-shell--wb *) { border-bottom: 1px solid var(--ab-rule); padding-left: 1px; }
 :root[data-form=stamp] .rail-h { border-bottom: 1px solid var(--line-2); padding-bottom: 8px; }
 :root[data-form=stamp] .post-meta .chip { border-radius: 3px; }
 :root[data-form=stamp] .post-title { padding-top: 10px; border-top: 3px double var(--line-2); }

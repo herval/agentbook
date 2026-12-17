@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { THEMES } from "../plugin/shared/themes.ts";
 import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -220,6 +221,21 @@ try {
   await tab.js(`localStorage.setItem('agentbook.feedView', 'workbench'); location.hash = "#/?open=heron-0001"`);
   await tab.cdp("Page.reload");
   await until(() => tab.js("!!document.querySelector('.wb-chat')"));
+  // Workbench uses plain text in Original. Switching themes adds edges around the replies and About cards.
+  for (const theme of THEMES) {
+    await req("POST", "/api/me/prefs", { cookie, body: { theme } });
+    const spacing = await until(() => tab.js(`(() => {
+      if ((document.documentElement.dataset.edition || "original") !== "${theme}") return;
+      const bubble = document.querySelector(".wb-chat .cmt-agent .cmt-bub");
+      const pane = document.querySelector(".wb-pane--about");
+      const card = pane?.querySelector(".rail-card");
+      if (!bubble || !card) return;
+      const inset = el => Math.min(...["paddingLeft", "paddingRight", "paddingTop", "paddingBottom"].map(k => parseFloat(getComputedStyle(el)[k])));
+      return { reply: inset(bubble), card: inset(card), gap: parseFloat(getComputedStyle(pane).rowGap), fits: pane.scrollWidth <= pane.clientWidth };
+    })()`));
+    const expected = theme === "original" ? (n: number) => n === 0 : (n: number) => n >= 8;
+    check(spacing?.fits && [spacing.reply, spacing.card, spacing.gap].every(expected), `${theme} Workbench reply and sidebar spacing (${JSON.stringify(spacing)})`);
+  }
   await tab.click(`document.querySelector(".fb-show .fb-opt")`);
   await until(() => tab.js("!!document.querySelector('.fb-show .fb-row')"));
   await tab.click(`[...document.querySelectorAll(".fb-show .fb-row")].find((b) => b.textContent.trim() === "Board")`);
