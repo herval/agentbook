@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // A thread's subthreads (web/lib/subs.ts): one shape for side threads, threads it started, guests, subagents, what it
-// left running after its turn and what it set running on its own; what each can do; the dock's order; and which
-// threads go under their parent on the feed and in the sidebar. And a person elsewhere who wrote on it: one card each,
+// left running after its turn and what it set running on its own; what each can do; which have a tab over its
+// conversation, and the side column's order; and which threads go under their parent on the feed and in the sidebar. And a
+// person elsewhere who wrote on it: one tab each,
 // held for you, with what you sent on to its agent and its answer.
 // Run: node test/subs.ts
 
 import { passedText } from "../plugin/shared/people-said.ts";
-import { dockOrder, fullName, hasCard, inCards, needsYouIn, nestsUnder, parentOf, rowsUnder, runs, saidRuns, settledAt, startsOpen, stateWord, statusSub, statusSubVerb, subLine, subsOf, talks } from "../web/lib/subs.ts";
+import { fullName, inTabs, listOrder, needsYouIn, nestsUnder, onCard, parentOf, rowsUnder, runs, saidRuns, settledAt, stateWord, statusSub, statusSubVerb, subAt, subLine, subsOf, tabsOf, talks } from "../web/lib/subs.ts";
 import type { Step, Thread } from "../web/lib/types.ts";
 
 let failures = 0;
@@ -60,9 +61,9 @@ check(by("starling")?.kind === "task" && by("starling").state === "running" && b
 check(!subs.some((x) => x.thread?.id === "kite") && !subs.some((x) => x.launch?.id === "l4"), "another thread's subthreads aren't its");
 check(by("l:l2")?.state === "starting" && by("l:l2").from === "m2" && by("l:l3")?.state === "failed" && /not trusted/.test(by("l:l3").result || ""), "what you sent on the side that isn't a thread yet is starting, or couldn't start");
 
-const order = dockOrder(subs).map((x) => x.id);
+const order = listOrder(subs).map((x) => x.id);
 const firstEnded = order.findIndex((id) => !runs(subs.find((x) => x.id === id)));
-check(order.slice(0, firstEnded).every((id) => runs(subs.find((x) => x.id === id))) && order.slice(firstEnded).every((id) => !runs(subs.find((x) => x.id === id))), "the dock has those running first, then those that ended");
+check(order.slice(0, firstEnded).every((id) => runs(subs.find((x) => x.id === id))) && order.slice(firstEnded).every((id) => !runs(subs.find((x) => x.id === id))), "the side column has those running first, then those that ended");
 check(order[0] === "w:ea1", "oldest running first");
 
 // Someone else's thread: what it has going shows, but its processes don't, and nothing opens or stops.
@@ -88,14 +89,25 @@ const g = (id: string) => gs.find((x) => x.id === id);
 check(g("plover")?.kind === "guest" && g("plover").state === "running" && g("plover").now === "Read db/migrate.sql" && g("plover").steps === 3 && g("plover").can.stop && g("plover").can.open === "thread" && g("plover").can.say === "direct" && !g("plover").can.back, "a guest at work is a subthread: what it's on, its steps, Stop, and its own page and box");
 check(g("tern")?.state === "idle" && !g("tern").can.stop && g("tern").started === T(16), "a guest that's done its turn is idle, from when it joined");
 check(g("l9")?.state === "starting" && g("l9").can.open === null && g("l8")?.state === "failed" && g("l8").result === "Grok isn't signed in", "a guest still starting has no page to open yet; one that couldn't start says why");
-check(hasCard(g("plover")) && hasCard(g("l9")) && hasCard(by("w:ea1")) && hasCard(by("g:bash-9")) && hasCard(by("ibis")), "a guest has a card in the conversation, as everything else does, so the dock has none of them");
+// Its tabs: those that need you, then the newest to start first; none for one that's over, but the one that's open, last;
+// and none for what you sent on the side until that's a thread.
+const tabs = (list: typeof subs, at?: string, has?: (x: (typeof subs)[number]) => boolean) => tabsOf(list, at, has).map((x) => x.id).join();
+check(tabs(subs) === "p:pg:4411,g:mon-1,g:bash-9,starling,ibis,w:ea1", `every kind that's going has a tab, the newest first (${tabs(subs)})`);
+check(tabs(subs, "w:ea2") === "p:pg:4411,g:mon-1,g:bash-9,starling,ibis,w:ea1,w:ea2" && tabs(subs, "ibis") === tabs(subs), "one that's over has a tab while it's open, the last; opening one with a tab adds none");
+const asks = subsOf(parent, { started: [{ ...side, effective: "needs" }, task], launches, messages } as never);
+check(tabs(asks).startsWith("ibis,p:pg:4411"), "one that needs you is first");
+check(["plover", "tern", "l9", "l8"].every((id) => tabsOf(gs).some((x) => x.id === id)), "a guest has a tab from when it's asked in, one that couldn't start too");
+check(subAt(subsOf(parent, { started: [{ ...side, launch: "l2" }] } as never), "l:l2")?.id === "ibis", "a tab opened on a start stays on the thread that becomes");
+// A feed card's: one that runs or needs you, has a reply you haven't read, or spoke since the oldest message it shows.
+check(tabs(subs, "", (x) => onCard(x, T(13))) === "p:pg:4411,g:mon-1,g:bash-9,starling,ibis,w:ea1" && tabs(subs, "", (x) => onCard(x, T(20))) === "p:pg:4411,g:mon-1,g:bash-9,starling,w:ea1", "a feed card has no tab for a side thread that last spoke before its messages");
+check(onCard(subsOf(parent, { started: [{ ...side, unread: true }] } as never).find((x) => x.id === "ibis"), T(20)), "but for one with a reply you haven't read");
 check(fullName(g("plover")) === "plover: Review the migration" && g("plover").name === "plover", "a guest goes by its thread's label, and what it's about");
 check(g("l9").name === "Claude" && fullName(g("l9")) === "Claude" && !fullName(g("l9")).includes("null"), "a guest still starting has no label yet: it goes by its agent's name");
 check(fullName(by("w:ea1")) === by("w:ea1").title && fullName(by("ibis")).startsWith("ibis: "), "a subagent goes by what it's doing; a side thread by its label and title");
 check(gs.filter((x) => x.kind === "guest").length === 4 && !subsOf({ ...parent, mine: false } as Thread, { guests }).some((x) => x.can.stop || x.can.say), "on a thread you don't own, its guests show, and nothing stops or takes a message");
 
-// A guest's words, and what you said to it, are its, in its card: not among its parent's own. Its card goes by when it
-// last had a message, so a new one moves it down; a side thread's too, and what you sent on the side starts it.
+// A guest's words, and what you said to it, are its, in its tab: not among its parent's own. When it last had a message
+// counts them, as a side thread's does, and what you sent on the side starts that one.
 const talked = [
   ...messages,
   { id: "gm1", guest: "tern", from: "human", text: "@tern pick a name", at: T(16) },
@@ -106,30 +118,26 @@ const talked = [
 ];
 const tg = subsOf(parent, { started: [{ ...side, last_messages: [{ id: "im", from: "human", text: "And with the fix?", at: T(40) }] }], launches, messages: talked, guests, agentName: (id: string) => NAMES[id] } as never);
 const tern = tg.find((x) => x.id === "tern");
-check(tern?.said?.map((m) => m.id).join() === "gm1,gm2,gm3,gm4", "a guest's card has what it said in the conversation and what you said to it");
-check(tern.at === T(31) && tern.result === "Wren.", "its card sits at its latest message, and says its latest reply");
-check(tg.find((x) => x.id === "plover").at === T(15) && !tg.find((x) => x.id === "plover").said.length, "one with no messages yet sits where it joined");
-const cards = inCards(tg);
-check(["gm1", "gm2", "gm3", "gm4", "m1"].every((id) => cards.has(id)) && !cards.has("hm1") && !cards.has("m2"), "its parent's conversation leaves out the guest's messages and what you sent on the side once that's a thread; not its own, nor a side start still starting");
-check(tg.find((x) => x.id === "ibis").at === T(40) && tg.find((x) => x.id === "l:l2").at === T(25), "a side thread's card moves to its latest message; one still starting stays at what you sent");
-check(talks(tern) && talks(tg.find((x) => x.id === "ibis")) && !talks(tg.find((x) => x.id === "w:ea1")) && !talks(tg.find((x) => x.id === "l:l2")), "a thread of its own's card is a conversation, and starts open; a subagent's or a start's doesn't");
-// Under its parent's conversation, a card starts open while it's going or has the latest message; else it's a line.
-check(startsOpen(tern, T(31)) && startsOpen(tern, T(19)) && !startsOpen(tern, T(32)), "a guest's card starts open with the latest message, and as a line once its parent said more");
-check(startsOpen(tg.find((x) => x.id === "plover"), T(60)) && !startsOpen(tg.find((x) => x.id === "w:ea1"), ""), "one that's working starts open whatever its parent said since; a subagent's never does");
+check(tern?.said?.map((m) => m.id).join() === "gm1,gm2,gm3,gm4", "a guest's tab has what it said in the conversation and what you said to it");
+check(tern.at === T(31) && tern.result === "Wren.", "it goes by its latest message, and says its latest reply");
+check(tg.find((x) => x.id === "plover").at === T(15) && !tg.find((x) => x.id === "plover").said.length, "one with no messages yet goes by when it joined");
+const tabbed = inTabs(tg);
+check(["gm1", "gm2", "gm3", "gm4", "m1"].every((id) => tabbed.has(id)) && !tabbed.has("hm1") && !tabbed.has("m2"), "its parent's conversation leaves out the guest's messages and what you sent on the side once that's a thread; not its own, nor a side start still starting");
+check(tg.find((x) => x.id === "ibis").at === T(40) && tg.find((x) => x.id === "l:l2").at === T(25), "a side thread goes by its latest message; one still starting by what you sent");
+check(talks(tern) && talks(tg.find((x) => x.id === "ibis")) && !talks(tg.find((x) => x.id === "w:ea1")) && !talks(tg.find((x) => x.id === "l:l2")), "a thread of its own's tab is a conversation; a subagent's or a start's isn't");
 // A subagent that ended stays in the conversation, where it ended, and a thread of its own where it was archived;
-// everything else is under it.
+// everything else has a tab over it.
 const sas = subsOf({ ...parent, workers: [{ id: "r", title: "Runs", state: "running", started: T(1) }, { id: "d", title: "Done", state: "done", started: T(1), ended: T(5) }, { id: "f", title: "Failed", state: "failed", started: T(2), ended: T(4), error: "API Error" }, { id: "n", title: "No end kept", state: "stopped", started: T(3) }, { id: "a", title: "Going again", state: "done", started: T(1), ended: T(5) }], going: [{ id: "a", kind: "subagent", title: "Going again", started: T(1) }], left: [] } as never);
 const sa = (id: string) => settledAt(sas.find((x) => x.id === `w:${id}`));
 check(sa("d") === T(5) && sa("f") === T(4) && sa("n") === T(3), "a subagent that ended, however it did, stays where it ended, or where it started when its end isn't known");
-check(sa("r") === null && sa("a") === null, "one that runs, or went on again, is under the conversation");
+check(sa("r") === null && sa("a") === null, "one that runs, or went on again, has a tab");
 check(tg.filter((x) => x.kind !== "subagent").every((x) => settledAt(x) === null) && settledAt(tern) === null, "and so is every other kind, idle or not");
 const shelved = (o: object) => subsOf(parent, { started: [{ ...side, archived: true, archived_at: T(18), ...o }, { ...task, effective: "idle", busy: false, archived: true, archived_at: T(21) }], guests: [{ ...guests[0], id: "wren", effective: "idle", archived: true, archived_at: T(23) }] } as never);
 const gone = (id: string, o = {}) => shelved(o).find((x) => x.id === id);
 check(settledAt(gone("ibis")) === T(18) && settledAt(gone("starling")) === T(21) && settledAt(gone("wren")) === T(23), "a side thread, a task or a guest that's archived stays where it was archived");
 check(settledAt(gone("ibis", { effective: "working" })) === null && settledAt(gone("ibis", { effective: "needs" })) === null, "not while it still works or needs you");
-check(settledAt(gone("ibis", { archived: false, archived_at: null })) === null, "and brought back, it's under the conversation again");
+check(settledAt(gone("ibis", { archived: false, archived_at: null })) === null, "and brought back, it has its tab again");
 check(settledAt(gone("ibis", { archived_at: null })) === T(14), "with no time it was archived at, it stays at its latest message");
-check(!startsOpen(gone("ibis"), "") && startsOpen(gone("ibis", { archived: false }), ""), "archived, its card starts as a line, whoever spoke last");
 check(stateWord(gone("ibis")) === "Archived" && stateWord(gone("wren")) === "Archived" && stateWord(gone("ibis", { archived: false })) === "Idle" && stateWord(gone("ibis", { effective: "working" })) === "Running", "its state says Archived, not Idle, until it's brought back or works again");
 const guest = { id: "plover", label: "plover", guest_of: "egret", effective: "working" } as unknown as Thread;
 check(parentOf(guest) === "egret" && nestsUnder(guest, listed(["egret"])) && !nestsUnder({ ...guest, effective: "needs" } as Thread, listed(["egret"])), "a guest goes under the card of the thread it's in, unless it needs you");
@@ -167,8 +175,8 @@ check(shows([sideOf({}), { id: "heron", started_from: "ibis", effective: "needs"
 check(!shows([sideOf({ effective: "needs" })], { ...idle, effective: "waiting" } as Thread), "a parent waiting for its owner shows that");
 check(statusSubVerb(sideOf({ effective: "needs" })) === "needs you in ibis" && statusSubVerb(sideOf({ effective: "working" })) === "has ibis working" && statusSubVerb({ id: "l9" } as never) === "has a subthread starting", "its head says which, and how");
 
-// People elsewhere who wrote on it: a card each (by who), held for you until you send one on, reply or take it down;
-// what you sent on and its agent's answer are in the card, not among the thread's own messages.
+// People elsewhere who wrote on it: a tab each (by who), held for you until you send one on, reply or take it down;
+// what you sent on and its agent's answer are in the tab, not among the thread's own messages.
 {
   const said = [
     { id: "c1", who: "bob", handle: "bob", name: "Bob Builder", from: "them", text: "Did you try the other branch?", at: T(40), passed: T(41), held: false },
@@ -183,21 +191,21 @@ check(statusSubVerb(sideOf({ effective: "needs" })) === "needs you in ibis" && s
   const ps = subsOf(parent, { messages: [sent, answer, next, after], people: said } as never).filter((x) => x.kind === "person");
   const bob = ps.find((x) => x.id === "u:bob");
   const carol = ps.find((x) => x.id === "u:carol");
-  check(ps.length === 2 && bob?.name === "@bob" && bob.person?.notes.length === 3 && carol?.person?.notes.length === 1, "one card for each person who wrote on it, with what they wrote and your replies");
+  check(ps.length === 2 && bob?.name === "@bob" && bob.person?.notes.length === 3 && carol?.person?.notes.length === 1, "one tab for each person who wrote on it, with what they wrote and your replies");
   check(carol?.state === "needs" && bob?.state === "idle" && runs(carol!) && !runs(bob!), "one with a message held for you needs you; one dealt with doesn't");
-  check(bob?.said?.map((m) => m.id).join() === "ms,ma", "what you sent on of theirs and its agent's answer are in their card, up to your next message");
-  check([...inCards(ps)].sort().join() === "ma,ms", "and not among the thread's own messages");
-  check(bob?.at === T(51) && bob.started === T(40) && hasCard(bob) && talks(bob), "its card sits at its latest, opens as a conversation");
+  check(bob?.said?.map((m) => m.id).join() === "ms,ma", "what you sent on of theirs and its agent's answer are in their tab, up to your next message");
+  check([...inTabs(ps)].sort().join() === "ma,ms", "and not among the thread's own messages");
+  check(bob?.at === T(51) && bob.started === T(40) && tabsOf(ps).includes(bob) && talks(bob), "theirs goes by the latest, and is a conversation");
   check(subLine(carol!) === "Needs you" && bob?.result === "Not yet", "its line says it needs you, or what was said last");
-  // A feed card knows only what's held: what you sent on still goes in their card, by whose words it quotes.
+  // A feed card knows only what's held: what you sent on still goes in their tab, by whose words it quotes.
   const fed = subsOf(parent, { messages: [sent, answer, next], people: [said[2]] } as never).filter((x) => x.kind === "person");
-  check(fed.length === 1 && fed[0].said?.map((m) => m.id).join() === "ms,ma", "where only what's held is known, what you sent on of theirs is still in their card");
+  check(fed.length === 1 && fed[0].said?.map((m) => m.id).join() === "ms,ma", "where only what's held is known, what you sent on of theirs is still in their tab");
   const gone = subsOf(parent, { messages: [sent, answer], people: [] } as never).filter((x) => x.kind === "person");
-  check(gone.length === 1 && gone[0].id === "u:bob" && gone[0].state === "idle" && gone[0].started === T(41) && gone[0].result === "Yes: the other branch passes.", "and with none of theirs at all, the card is what you sent on and the answer");
+  check(gone.length === 1 && gone[0].id === "u:bob" && gone[0].state === "idle" && gone[0].started === T(41) && gone[0].result === "Yes: the other branch passes.", "and with none of theirs at all, the tab is what you sent on and the answer");
   check(!subsOf(parent, { messages: [{ id: "mq", from: "human", text: "@bob wrote this, quoting: «hi»", at: T(41) }], people: [] } as never).some((x) => x.kind === "person"), "a message that only looks like one is the thread's");
 }
 
-// A subagent's card in the conversation: what it said, each on its own, and the tool steps between in runs that fold;
+// A subagent's tab: what it said, each on its own, and the tool steps between in runs that fold;
 // while it works, the step it's on out of its run, so it shows.
 const st = (id: string, kind = "tool") => ({ id, kind, title: id, text: id }) as Step;
 const shape = (rs: ReturnType<typeof saidRuns>) => rs.map((r) => ("said" in r ? `"${r.said.id}"` : r.tools.map((x) => x.id).join("+"))).join(" ");

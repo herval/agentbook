@@ -28,9 +28,10 @@ import { Answered } from "../thread/guest-convo.tsx";
 import { AskBlock, askSpot, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
 import { Bubble, ROUTINE_HEAD, startedFrom, typedText, untrustedIn } from "../thread/Bubble.tsx";
 import { LiveLine, showsLive } from "../thread/Live.tsx";
-import { SubMarks, SubsLine, useSubs } from "../thread/Subs.tsx";
-import { hasCard, inCards, settledAt, talks } from "../../lib/subs.ts";
-import type { Sub } from "../../lib/subs.ts";
+import { SubBody, SubFoot, SubHead } from "../thread/SubPane.tsx";
+import { useSubs } from "../thread/Subs.tsx";
+import { SubLines, SubTabs, leaveTabs, useSubTabs } from "../thread/SubTabs.tsx";
+import { inTabs, settledAt } from "../../lib/subs.ts";
 import { QueueTray, ReplyBox, WaitTray } from "../thread/ReplyBox.tsx";
 import { barHref, barSort, barWhen, FILTERS, inFilter, onPageMachine, pageThreadIds, plainMentions, shelf } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
@@ -484,7 +485,7 @@ function BarThread({ p, id, href }: { p: PageRec; id: string; href: (id?: string
   // Drawn from what q/thread gave, and what the page's stream says changed since, as on its own page.
   if (!o || o.loading) return only(<b>Loading…</b>, "");
   if (!o.detail) return only(<b>Not here</b>, "This thread isn't on agentbook, or it isn't yours to see.");
-  return <BarOpen p={p} o={o} back={back} sheet={sheet} />;
+  return <BarOpen key={o.detail.id} p={p} o={o} back={back} sheet={sheet} />;
 }
 function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: ReactNode; sheet: boolean }) {
   const detail = usePageDetail(p);
@@ -493,15 +494,15 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
   const said = o.detail.messages || [];
   const s = { ...o.detail, messages: said.filter((m) => !m.queued), files: o.detail.files || [] };
   const queue = said.filter((m) => m.queued);
-  // What's a guest's or a side thread's is in its card, as on the thread's page (Convo): its messages, what you said
-  // to it, its questions.
+  // What's a subthread's is in its tab, as on the thread's page: its messages, what you said to it, its questions.
   const subs = useSubs(o.detail as unknown as Thread);
-  const theirs = inCards(subs);
+  const theirs = inTabs(subs);
   const own = s.messages.filter((m) => !theirs.has(m.id));
-  const carded = subs.filter((x) => talks(x) && hasCard(x));
+  const tabs = useSubTabs(s as unknown as Thread, subs);
+  const x = tabs.x;
+  useEffect(() => () => leaveTabs(s.id), [s.id]);
   const qs = (questions || []).filter((q) => q.post === s.id);
   const history = detail?.history || [];
-  const cardAt = (x: Sub, at: string) => ({ at, key: `sub:${x.id}`, node: <SubMarks parent={s as unknown as Thread} list={[x]} at={at} start={false} /> });
   const convo: { at: string; key: string; node: ReactNode }[] = [
     ...own.map((m, i) => ({
       at: m.at,
@@ -523,23 +524,13 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
     ...history
       .filter((v) => v.by?.post && onPageMachine(p, v.by.post) === s.id)
       .map((v) => ({ at: v.at, key: `v:${v.v}`, node: <BarChange p={p} v={v} history={history} /> })),
-    // Its subthreads that were archived, where they were.
-    ...carded.filter((x) => settledAt(x)).map((x) => cardAt(x, settledAt(x))),
+    // Its subthreads that are over, where that happened.
+    ...subs.filter((y) => settledAt(y)).map((y) => ({ at: settledAt(y), key: `sub:${y.id}`, node: <SubLines s={s as unknown as Thread} list={[y]} /> })),
   ].sort((a, b) => a.at.localeCompare(b.at));
-  // The rest of its subthreads' cards under all of it, as on the thread's page.
-  convo.push(
-    ...carded
-      .filter((x) => !settledAt(x))
-      .map((x) => cardAt(x, x.at || x.started))
-      .sort((a, b) => a.at.localeCompare(b.at)),
-  );
   const tools = (o.steps?.steps || []).filter((x) => x.kind === "tool");
   const waiting = !qs.some((q) => !q.answered) && waitsElsewhere(s);
   const now = showsLive(s) ? (
-    <>
-      <LiveLine s={s} />
-      <SubsLine s={s} skip={carded} />
-    </>
+    <LiveLine s={s} />
   ) : waiting ? (
     <InConvo thread={s}>
       <WaitingElsewhere thread={s} />
@@ -566,51 +557,69 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
           {sheet ? <BarFoldBtn p={p} /> : null}
         </header>
       </Keyed>
+      <Keyed k="subs" data-tabs-of={s.id}>
+        <SubTabs s={s as unknown as Thread} on={tabs} />
+      </Keyed>
       <Keyed k="body" data-bar-body="">
         <div className="bar-body" style={hueVars(s.agent)}>
-          <h3 className="bar-title">{s.title}</h3>
-          <div className="bar-chips">
-            <BarChips p={p} s={s} />
-          </div>
-          <div className="comments">
-            {convo.length ? (
-              convo.map((c) => <Fragment key={c.key}>{c.node}</Fragment>)
-            ) : s.prompt ? (
-              <p className="post-text muted">
-                <AskedBy s={s} />: “{plainMentions(prompt.slice(0, 400))}”
-              </p>
-            ) : (
-              <p className="muted">No messages yet.</p>
-            )}
-            {tools.length ? (
-              <>
-                <button className="bar-steps" type="button" aria-expanded={stepsOpen} onClick={() => setPageUi({ barSteps: !stepsOpen })}>
-                  <Icon name="steps" />
-                  <span>
-                    <b>{plural(tools.length, "step")}</b> · {tools.at(-1).title}
-                  </span>
-                </button>
-                {stepsOpen ? (
-                  <ol className="steps">
-                    {tools.slice(-10).map((st, i) => (
-                      <li key={i} className={st.error ? "err" : ""}>
-                        <span>{st.title}</span>
-                        <time>{clock(st.at)}</time>
-                      </li>
-                    ))}
-                  </ol>
+          {x ? (
+            <div className="comments spane" style={hueVars(x.thread?.agent || s.agent)} data-sub-pane={x.id}>
+              <SubHead parent={s as unknown as Thread} x={x} />
+              <SubBody parent={s as unknown as Thread} x={x} />
+            </div>
+          ) : (
+            <>
+              <h3 className="bar-title">{s.title}</h3>
+              <div className="bar-chips">
+                <BarChips p={p} s={s} />
+              </div>
+              <div className="comments">
+                {convo.length ? (
+                  convo.map((c) => <Fragment key={c.key}>{c.node}</Fragment>)
+                ) : s.prompt ? (
+                  <p className="post-text muted">
+                    <AskedBy s={s} />: “{plainMentions(prompt.slice(0, 400))}”
+                  </p>
+                ) : (
+                  <p className="muted">No messages yet.</p>
+                )}
+                {tools.length ? (
+                  <>
+                    <button className="bar-steps" type="button" aria-expanded={stepsOpen} onClick={() => setPageUi({ barSteps: !stepsOpen })}>
+                      <Icon name="steps" />
+                      <span>
+                        <b>{plural(tools.length, "step")}</b> · {tools.at(-1).title}
+                      </span>
+                    </button>
+                    {stepsOpen ? (
+                      <ol className="steps">
+                        {tools.slice(-10).map((st, i) => (
+                          <li key={i} className={st.error ? "err" : ""}>
+                            <span>{st.title}</span>
+                            <time>{clock(st.at)}</time>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : null}
+                  </>
                 ) : null}
-              </>
-            ) : null}
-            {now}
-          </div>
+                {now}
+              </div>
+            </>
+          )}
         </div>
       </Keyed>
       <Keyed k="foot">
         <div className="bar-reply comments" style={hueVars(s.agent)}>
-          <WaitTray s={s} list={s.waiting} />
-          <QueueTray s={s} queue={queue} />
-          <ReplyBox s={s} />
+          {x ? (
+            <SubFoot parent={s as unknown as Thread} x={x} />
+          ) : (
+            <>
+              <WaitTray s={s} list={s.waiting} />
+              <QueueTray s={s} queue={queue} />
+              <ReplyBox s={s} name={tabs.tabs.length ? s.label : undefined} />
+            </>
+          )}
         </div>
       </Keyed>
     </>

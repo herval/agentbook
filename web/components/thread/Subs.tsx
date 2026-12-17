@@ -1,21 +1,19 @@
-// A thread's subthreads on the page (lib/subs.ts has what they are): one row for every kind (SubRow), a card under
-// the conversation, or among its messages once it's over (settledAt), that opens in place (SubMarks, SideMark, SubCard.tsx),
-// the Subthreads dock by the reply box for those with no card (SubDock), the line on a card (SubsLine), and the side
-// column's list (SubsCard). A row opens its card when the conversation shows it, else the subthread's page: a thread of its own opens its page, a subagent, a
-// command or a process its page under its parent (SubPage).
+// A thread's subthreads on the page (lib/subs.ts has what they are): those it has now (useSubs), Stop and Bring back, the
+// line under what you sent on the side while it starts (SideMark), and the side column's list (SubsCard). Each opens in a
+// tab over its thread's conversation (SubTabs.tsx, SubPane.tsx) where that's on screen, else on its page: a thread of its
+// own on its own, a subagent, a command or a process on one under its parent (SubPage).
 import { useMemo, useState } from "react";
 import { threadLabelled, threadName, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
-import { ago, clock, hueVars, plural } from "../../lib/format.ts";
+import { ago, hueVars } from "../../lib/format.ts";
 import { agentOf, threadRow, useApp, type AppState } from "../../lib/store.ts";
 import { useShallow } from "zustand/react/shallow";
-import { SUB_KINDS, dockOrder, fullName, hasCard, hrefOf, runs, settledAt, stateWord, subLine, subsOf } from "../../lib/subs.ts";
+import { SUB_KINDS, fullName, hrefOf, listOrder, runs, settledAt, stateWord, subLine, subsOf } from "../../lib/subs.ts";
 import { guestsOn } from "../post/PostHead.tsx";
 import { rowsKin } from "./guest-rows.ts";
 import type { Sub, SubKind } from "../../lib/subs.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Message, PersonSaid, Thread, ThreadDetail } from "../../lib/types.ts";
-import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
@@ -23,7 +21,7 @@ import { Since } from "../Time.tsx";
 import { TrustButton, untrustedStart } from "../ThreadRow.tsx";
 import { sideOk, untrustedIn } from "./Bubble.tsx";
 import { sayToThread } from "./send.ts";
-import { SubCard, openSubCard } from "./SubCard.tsx";
+import { openInTab } from "./SubTabs.tsx";
 import type { ThreadX } from "./types.ts";
 
 // A thread's subthreads as the page has them now: on its own page, the threads it started with their replies
@@ -64,30 +62,31 @@ export const KIND_ICON: Record<SubKind, IconName> = { side: "side", task: "next"
 export const dotOf = (x: Sub) => (x.state === "needs" ? "wait" : runs(x) ? "run" : x.state === "done" ? "ok" : x.state === "failed" ? "error" : "off");
 
 // Stop, on the row and on its page: a thread of its own stops as any thread does, a command, a monitor or a process
-// through its parent's machine. Stopped, its row goes (or ends) when that machine next says so.
-export function SubStop({ parent, x, big = false }: { parent: Thread; x: Sub; big?: boolean }) {
+// through its parent's machine. Stopped, its row goes (or ends) when that machine next says so. An icon on the row, a
+// button on its page (`as`), and one of its tab's buttons there.
+export function SubStop({ parent, x, as = "icon" }: { parent: Thread; x: Sub; as?: "icon" | "button" | "act" }) {
   const [stopping, setStopping] = useState(false);
   if (!x.can.stop || !runs(x)) return null;
   const at = `/api/sessions/${encodeURIComponent(parent.id)}`;
   const url = x.thread ? `/api/sessions/${encodeURIComponent(x.thread.id)}/stop` : x.worker ? `${at}/workers/${encodeURIComponent(x.worker.id)}/stop` : `${at}/going/${encodeURIComponent((x.going || x.left)?.id || "")}/stop`;
   return (
     <button
-      className={`btn btn--line btn--sm sr-stop${big ? "" : " btn--ic"}`}
+      className={as === "act" ? undefined : `btn btn--line btn--sm sr-stop${as === "icon" ? " btn--ic" : ""}`}
       type="button"
       data-sub-stop={x.id}
       disabled={stopping}
-      title={x.thread ? `Stop ${x.name}` : x.left ? "Stop it, and everything it started. The agent hears you stopped it." : x.worker ? "Stop this subagent after the step it's on. The agent hears you stopped it." : "Stop it. The agent hears you stopped it."}
+      title={as === "icon" ? "Stop" : undefined}
       aria-label={stopping ? "Stopping" : "Stop"}
       onClick={async (e) => {
         e.preventDefault();
         setStopping(true);
         const r = await post<{ queued?: boolean }>(url, {});
-        if (r.ok) toast(r.data?.queued ? waits(r.data, "it stops") : x.thread ? "Stopped." : x.worker ? "It stops after the step it's on. The agent hears you stopped it." : "Stopped. The agent hears you stopped it.");
+        if (r.ok) toast(r.data?.queued ? waits(r.data, `${x.name} stops`) : x.worker ? "Stops after this step." : "Stopped.");
         else setStopping(false);
       }}
     >
       <Icon name="stop" />
-      {big && <span>{stopping ? "Stopping…" : "Stop"}</span>}
+      {as !== "icon" && <span>{stopping ? "Stopping…" : "Stop"}</span>}
     </button>
   );
 }
@@ -108,7 +107,7 @@ export async function bringBack(side: Thread, to: string, b?: HTMLButtonElement)
 export function BringBack({ parent, x }: { parent: Thread; x: Sub }) {
   if (!x.can.back || !x.thread || !sideOk(parent)) return null;
   return (
-    <button className="btn btn--sm" type="button" data-side-back={x.thread.id} title="Send this thread its reply, as a message from you" onClick={(e) => bringBack(x.thread, parent.id, e.currentTarget)}>
+    <button className="btn btn--sm" type="button" data-side-back={x.thread.id} onClick={(e) => bringBack(x.thread, parent.id, e.currentTarget)}>
       <Icon name="undo" />
       Bring back
     </button>
@@ -136,8 +135,8 @@ export function SubMeta({ x }: { x: Sub }) {
   );
 }
 
-// One subthread's row, the same wherever it shows: its state, its kind, its name, what it's on or how it ended, how
-// long, and Stop.
+// One subthread's row in the side column: its state, its kind, its name, what it's on or how it ended, how long, and
+// Stop.
 export function SubRow({ parent, x }: { parent: Thread; x: Sub }) {
   const line = subLine(x);
   const kind = SUB_KINDS[x.kind];
@@ -157,7 +156,7 @@ export function SubRow({ parent, x }: { parent: Thread; x: Sub }) {
   return (
     <li className={`sr${runs(x) ? " is-on" : " is-ended"}`} data-sub={x.id}>
       {href ? (
-        <a className="sr-btn" href={href} onClick={(e) => openSubCard(x.id) && e.preventDefault()}>
+        <a className="sr-btn" href={href} onClick={(e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && openInTab(parent.id, x.id) && e.preventDefault()}>
           {head}
         </a>
       ) : (
@@ -165,42 +164,6 @@ export function SubRow({ parent, x }: { parent: Thread; x: Sub }) {
       )}
       <SubStop parent={parent} x={x} />
     </li>
-  );
-}
-
-// The Subthreads dock, by the reply box: what runs with no card in the conversation (one with no start to place it
-// by), during its turn too, then those that ended, folded. A subthread with a card has its Stop there, so it isn't
-// here twice. With none running it's gone: the side column lists them all.
-export function SubDock({ s }: { s: Thread }) {
-  const subs = useSubs(s);
-  const [open, setOpen] = useState(false);
-  const list = dockOrder(subs.filter((x) => !hasCard(x)));
-  const on = list.filter(runs);
-  if (!on.length) return null;
-  const off = list.filter((x) => !runs(x));
-  const head = (
-    <>
-      <span>Subthreads</span>
-      {on.length > 0 && <span className="n">· {on.length} running</span>}
-      {off.length > 0 && <span className="subs-off">{off.length} ended</span>}
-      {off.length > 0 && <Icon name="down" />}
-    </>
-  );
-  return (
-    <div className="subs" data-subs={s.id} style={hueVars(s.agent)}>
-      {off.length ? (
-        <button className="subs-h" type="button" aria-expanded={open} data-subs-ended onClick={() => setOpen(!open)} title={open ? "Hide the ones that ended" : "Show the ones that ended"}>
-          {head}
-        </button>
-      ) : (
-        <p className="subs-h">{head}</p>
-      )}
-      <ul>
-        {(open ? list : on).map((x) => (
-          <SubRow key={x.id} parent={s} x={x} />
-        ))}
-      </ul>
-    </div>
   );
 }
 
@@ -217,30 +180,8 @@ export function SubMark({ x }: { x: Sub }) {
     </span>
   );
 }
-// Those its agent started, under its avatar: a card each. A guest's is under its own agent's. `start`: whether they start open (SubCard).
-export function SubMarks({ parent, list, more, at, start }: { parent: Thread; list: Sub[]; more?: boolean; at: string; start?: boolean }) {
-  const agent = list[0]?.kind === "guest" ? list[0].thread?.agent || parent.agent : parent.agent;
-  // A person's card is theirs: their picture by it, not the agent's.
-  const person = list[0]?.kind === "person" ? list[0].person : null;
-  return (
-    <div className={`cmt cmt-agent cmt-marks${more && !person ? " is-more" : ""}${person ? " cmt-person" : ""}`} style={person ? undefined : hueVars(agent)}>
-      {person ? <PersonAvatar who={person.who} /> : <Avatar agent={agent} size="av--sm" />}
-      <div className="cmt-wide">
-        <div className="subx-list">
-          {list.map((x) => (
-            <SubCard key={x.id} parent={parent} x={x} start={start} />
-          ))}
-        </div>
-        <div className="cmt-meta">
-          <span>{clock(at)}</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// What you sent on the side, under it: the subthread it started, as a card with its messages once it's a thread,
-// else a line while it starts, or why it couldn't start.
+// What you sent on the side, under it: a line while it starts, or why it couldn't start. Once it's a thread of its own,
+// it's in that one's tab, which it starts.
 export function SideMark({ m, s }: { m: Message; s: Thread }) {
   const subs = useSubs(s);
   const x = subs.find((y) => y.kind === "side" && (y.from === m.id || (!!m.launch && (y.launch?.id === m.launch || y.thread?.launch === m.launch))));
@@ -249,11 +190,7 @@ export function SideMark({ m, s }: { m: Message; s: Thread }) {
   const untrusted = !!l && untrustedStart(l);
   return (
     <div className="side-mark">
-      {x.thread ? (
-        <SubCard parent={s} x={x} skip={m.text} />
-      ) : runs(x) ? (
-        <SubMark x={x} />
-      ) : null}
+      {!x.thread && runs(x) ? <SubMark x={x} /> : null}
       {untrusted ? (
         <ErrorBox
           className="err-box--compact"
@@ -273,35 +210,15 @@ export function SideMark({ m, s }: { m: Message; s: Thread }) {
   );
 }
 
-// On a card (the feed's, a page's threads bar): one line for those running, and for those of its own that replied
-// since you last looked (their cards are under this one now), but those with a card on it (`skip`). One of them opens
-// it; more open its parent's page.
-export function SubsLine({ s, skip }: { s: Thread; skip?: Sub[] }) {
-  const subs = useSubs(s).filter((x) => !skip?.some((y) => y.id === x.id));
-  const on = subs.filter(runs);
-  const fresh = subs.filter((x) => !runs(x) && x.kind !== "guest" && x.thread?.unread);
-  if (!on.length && !fresh.length) return null;
-  const name = (x: Sub) => x.name;
-  const one = on.length + fresh.length === 1 ? on[0] || fresh[0] : null;
-  const head = on.length ? `${plural(on.length, "subthread")} running` : `${fresh.map(name).join(", ")} replied`;
-  const rest = [on.map(name).join(", "), on.length && fresh.length ? `${fresh.map(name).join(", ")} replied` : ""].filter(Boolean).join(" · ");
-  return (
-    <a className="subs-line" href={one?.can.open ? hrefOf(s.id, one) : `#/threads/${encodeURIComponent(s.id)}`} data-subs-line={s.id} style={hueVars(s.agent)}>
-      <span className={`rt-dot rt-dot--${on.length ? "run" : "ok"}`} />
-      <b>{head}</b>
-      {rest && <span title={rest}>{rest}</span>}
-    </a>
-  );
-}
-
-// The side column's list: all of them, running first.
-export function SubsCard({ s }: { s: Thread }) {
-  const list = dockOrder(useSubs(s));
+// The side column's list: those that are over, which have no tab. On a subthread's own page (`all`), every one, running
+// first.
+export function SubsCard({ s, all = false }: { s: Thread; all?: boolean }) {
+  const list = listOrder(useSubs(s)).filter((x) => all || !!settledAt(x));
   if (!list.length) return null;
   return (
     <section className="card rail-card" data-subs-card style={hueVars(s.agent)}>
       <h3 className="rail-h">
-        Subthreads <span className="n">{list.length}</span>
+        {all ? "Subthreads" : "Ended subthreads"} <span className="n">{list.length}</span>
       </h3>
       <ul className="subs-rail">
         {list.map((x) => (

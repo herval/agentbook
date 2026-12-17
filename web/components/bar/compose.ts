@@ -19,6 +19,8 @@ export interface ComposePicks {
   // A task's, a worktree's or a routine's own composer, on its page: its key ("<task>", "wip:<id>", "routine:<key>")
   // -> { agent, ws } picked there.
   taskPicks: Record<string, { agent?: string; ws?: string | null }>;
+  // An explicit choice per draft while the app is open. The same settings can belong to presets for different pages.
+  presetPick: Record<string, string>;
   // Where the composer's thread goes: "" your feed, a page's id, or a group's as "group:<id>".
   pagePick: string;
   // The model picked, per agent ("" for its default).
@@ -62,7 +64,7 @@ function saveCompose(s: ComposePicks) {
 
 export const useCompose = create<ComposePicks>(() => {
   const saved = loadCompose();
-  return { wsPick: null, agentPick: null, taskPicks: {}, pagePick: "", modelPick: {}, visPick: {}, effortPick: {}, branchPick: {}, ...saved, modePick: savedModes(saved.modePick) };
+  return { wsPick: null, agentPick: null, taskPicks: {}, presetPick: {}, pagePick: "", modelPick: {}, visPick: {}, effortPick: {}, branchPick: {}, ...saved, modePick: savedModes(saved.modePick) };
 });
 export const getCompose = useCompose.getState;
 // Pick something, and keep what's kept.

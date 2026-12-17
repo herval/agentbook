@@ -1,16 +1,16 @@
 // A thread's conversation on its page: its messages, what its agent said while it worked, its questions, each under
 // the message it goes with (askSpot), one still open answered right there, and the edits it made, each with its diff.
-// A poll asked in it is where it was asked. Then, at the end, a card for each subthread, whenever it started, the one that last had a message last; but one
-// that's over stays among the messages, where a subagent ended or a thread of its own was archived (settledAt). What's a subthread's shows in its card,
-// not among the thread's own: a guest's words, what you said to it, and its questions; a side thread's messages, the first of them what you sent on the side (under which a line says how its
-// start goes, until it's a thread). Over it (on its page, in its actions' row), Thinking, Diffs and Raw output; collapsed to its last three messages unless
+// A poll asked in it is where it was asked. A subthread that's over is a line among them, where a subagent ended or a
+// thread of its own was archived (settledAt). What's a subthread's shows in its tab over the conversation (SubTabs.tsx),
+// not here: a guest's words, what you said to it, and its questions; a side thread's messages, the first of them what you
+// sent on the side (under which a line says how its start goes, until it's a thread). Over it (on its page, in its actions' row), Thinking, Diffs and Raw output; collapsed to its last three messages unless
 // you ask for all of them.
 import { usePref } from "../../lib/hooks.ts";
 import { clock } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { useChrome } from "../../lib/chrome.ts";
 import { loadOlder } from "../../lib/thread.ts";
-import { hasCard, inCards, runs, settledAt, startsOpen, talks } from "../../lib/subs.ts";
+import { inTabs, runs, settledAt } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import type { FPostRow, Message, Question, Step, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
@@ -24,7 +24,8 @@ import { Answered } from "./guest-convo.tsx";
 import { setThreadUi, useThreadUi } from "./page-ui.ts";
 import { foldPics, knownFiles } from "./msg-pics.ts";
 import { hasShape } from "./ReplyShape.tsx";
-import { SubMarks, useSubs } from "./Subs.tsx";
+import { useSubs } from "./Subs.tsx";
+import { SubLines } from "./SubTabs.tsx";
 
 // What its agent said while it worked: its words between your message and its reply, as its steps have them. Not
 // what it said last in a turn that's over (that's its reply), nor words its reply says again.
@@ -91,9 +92,6 @@ interface Item {
   edits?: Step[];
   subs?: Sub[];
 }
-// Subthreads next to each other share a block (a thread of its own's is its own).
-const oneBlock = (a: Item, b: Item) => !!a.subs && !!b.subs && !talks(a.subs[0]) && !talks(b.subs[0]);
-
 // Thinking, Diffs and Raw output, over its conversation (on its page, at the end of its actions' row; in the Workbench,
 // in its top bar; ConvoOpts): buttons that stay pressed while on, all three on every thread, so the row keeps one shape.
 // Thinking shows or hides what its agent said while it worked, here and in its steps, on every thread. Diffs, beside
@@ -160,20 +158,17 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
   const t = s as unknown as Thread;
   const workNotes = saidWhileWorking(s, { steps, turn });
   const edits = steps.filter(changedFiles);
-  // Its subthreads: a card each, with what's its in it, under the conversation, or where it ended or was archived in it.
-  // What you sent on the side that isn't a thread yet has a line under it instead (SideMark).
+  // Its subthreads: what's theirs is in their tabs, and those that are over are a line where that happened.
   const subs = useSubs(t);
-  const theirs = inCards(subs);
+  const theirs = inTabs(subs);
   const own = s.messages.filter((m) => !theirs.has(m.id) && !pollShown(m, s));
-  const ids = new Set(own.map((m) => m.id));
-  const marked = subs.filter((x) => hasCard(x) && !(x.kind === "side" && !x.thread && x.from && ids.has(x.from)));
-  const guests = new Set(subs.filter((x) => x.kind === "guest" && hasCard(x)).map((x) => x.thread?.id));
+  const guests = new Set(subs.filter((x) => x.kind === "guest").map((x) => x.thread?.id));
   const asks = qs.filter((x) => !guests.has(x.post));
   // What you sent on the side whose subthread is still starting: its line is under it.
   const going = new Set(subs.filter((x) => x.kind === "side" && !x.thread && runs(x) && x.from).map((x) => x.from));
   // Those over before the messages read so far show once those are ("Show earlier messages").
   const from = (detail.older && s.messages[0]?.at) || "";
-  const ended = marked.filter((x) => settledAt(x) && settledAt(x) >= from);
+  const ended = subs.filter((x) => settledAt(x) && settledAt(x) >= from);
   // Its agent's pictures in its replies (msg-pics.ts).
   const said = foldPics(own, knownFiles(s, s.files));
   const convo = [
@@ -190,22 +185,10 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
     .reduce<Item[]>((list, c) => {
       const prev = list.at(-1);
       if (c.edits && prev?.edits) prev.edits.push(...c.edits);
-      else if (prev && oneBlock(prev, c)) prev.subs.push(...c.subs);
+      else if (c.subs && prev?.subs) prev.subs.push(...c.subs);
       else list.push(c);
       return list;
     }, []);
-  // The subthreads under it, the latest to have a message last.
-  const under = marked
-    .filter((x) => !settledAt(x))
-    .map((x): Item => ({ at: x.at || x.started, agent: true, subs: [x] }))
-    .sort((a, b) => a.at.localeCompare(b.at))
-    .reduce<Item[]>((list, c) => {
-      const prev = list.at(-1);
-      if (prev && oneBlock(prev, c)) prev.subs.push(...c.subs);
-      else list.push(c);
-      return list;
-    }, []);
-  const lastAt = own.at(-1)?.at || "";
   // Collapsed as on the feed: its last three messages under "View all N messages", with what's still waiting wherever
   // it is: a question still open, a side thread still starting. Whole while you search, so what you searched for shows.
   const cut = all || q || said.length <= 3 ? 0 : convo.indexOf(convo.filter((c) => c.said).at(-3));
@@ -220,16 +203,15 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
     </button>
   ) : null;
   const last = said.length - 1;
-  const rows = [...shown, ...under];
   return (
     <>
       {opts && <ConvoOpts s={s} steps={steps} />}
       <div className="comments" id="convo">
         {more}
-        {rows.length ? (
-          rows.map((c, i) => {
-            const after = rows[i - 1]?.agent;
-            if (c.subs) return <SubMarks key={`sub:${c.subs[0].id}`} parent={t} list={c.subs} more={after} at={c.at} start={startsOpen(c.subs[0], lastAt)} />;
+        {shown.length ? (
+          shown.map((c, i) => {
+            const after = shown[i - 1]?.agent && !shown[i - 1].subs;
+            if (c.subs) return <SubLines key={`sub:${c.subs[0].id}`} s={t} list={c.subs} />;
             if (c.say) return <SayBubble key={`say:${c.say.id}`} st={c.say} s={s} more={after} />;
             if (c.edits) return <EditsBubble key={`ed:${c.edits[0].id}`} list={c.edits} s={s} more={after} canWrite={canWrite} />;
             if (c.poll) return <PollInConvo key={`poll:${c.poll.id}`} p={c.poll} />;

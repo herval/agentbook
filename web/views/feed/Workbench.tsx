@@ -52,7 +52,9 @@ import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
 import { PrLines, prsOf, subPrsOf } from "../../components/thread/Results.tsx";
 import { ThreadSide, WhereRows } from "../../components/thread/Side.tsx";
-import { SubDock, useSubs } from "../../components/thread/Subs.tsx";
+import { SubBody, SubFoot, SubHead } from "../../components/thread/SubPane.tsx";
+import { useSubs } from "../../components/thread/Subs.tsx";
+import { SubTabs, leaveTabs, useSubTabs } from "../../components/thread/SubTabs.tsx";
 import { AssetsPane } from "../../components/thread/Assets.tsx";
 import { PreviewPane } from "../../components/thread/Preview.tsx";
 import { TermPane } from "../../components/thread/TermDock.tsx";
@@ -722,12 +724,13 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
           </button>
         </span>
       </header>
-      <OpenConvo detail={detail} first={first} />
+      <OpenConvo key={detail.id} detail={detail} first={first} />
     </div>
   );
 }
 // The open thread's conversation, scrolled to its end and kept there as it goes on, and under it the box to write to
-// it (the board's open thread has it too: BoardThread.tsx). `first`: the start it shows until its session has your first
+// it, or those of one of its subthreads, by the tabs over them (the board's open thread has it too: BoardThread.tsx).
+// `first`: the start it shows until its session has your first
 // message.
 export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; first?: Launch | null }) {
   const steps = useApp((st) => (st.open?.id === detail.id ? st.open.steps : null));
@@ -742,15 +745,24 @@ export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; firs
   const allSteps = steps?.steps || [];
   const canWrite = writable(t, !!gone);
   const waiting = !openQs.length && waitsElsewhere(t);
+  const tabs = useSubTabs(t, useSubs(t));
+  const x = tabs.x;
+  useEffect(() => () => leaveTabs(s.id), [s.id]);
   // Scrolled to its end when it opens, and kept there as it goes on while you're at the end.
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
+  const was = useRef(x?.id);
   useLayoutEffect(() => {
     const el = scroller.current;
+    if (was.current !== x?.id) atEnd.current = true;
+    was.current = x?.id;
     if (el && atEnd.current) el.scrollTop = el.scrollHeight;
   });
   return (
     <>
+      <div className="wb-subtabs" data-tabs-of={s.id}>
+        <SubTabs s={t} on={tabs} />
+      </div>
       <div
         className="wb-chat"
         ref={scroller}
@@ -760,40 +772,50 @@ export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; firs
         }}
       >
         <article className="post post--full wb-post">
-          {first ? (
-            <div className="comments">
-              <StartBubble l={first} />
+          {x ? (
+            <div className="comments spane" style={hueVars(x.thread?.agent || s.agent)} data-sub-pane={x.id}>
+              <SubHead parent={t} x={x} />
+              <SubBody parent={t} x={x} whole />
             </div>
           ) : (
-            <EditFold.Provider value={WB_FOLD}>
-              <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} opts={false} />
-            </EditFold.Provider>
-          )}
-          <div className="comments">
-            <SubDock s={t} />
-          </div>
-          {showsLive(t) ? (
-            <div className="comments">
-              <LiveLine s={t} />
-            </div>
-          ) : waiting ? (
-            <div className="comments">
-              <InConvo thread={t}>
-                <WaitingElsewhere thread={t} />
-              </InConvo>
-            </div>
-          ) : null}
-          {(queue.length > 0 || s.waiting?.length > 0) && (
-            <div className="comments">
-              <WaitTray s={t} list={s.waiting} />
-              <QueueTray s={t} queue={queue} />
-            </div>
+            <>
+              {first ? (
+                <div className="comments">
+                  <StartBubble l={first} />
+                </div>
+              ) : (
+                <EditFold.Provider value={WB_FOLD}>
+                  <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} opts={false} />
+                </EditFold.Provider>
+              )}
+              {showsLive(t) ? (
+                <div className="comments">
+                  <LiveLine s={t} />
+                </div>
+              ) : waiting ? (
+                <div className="comments">
+                  <InConvo thread={t}>
+                    <WaitingElsewhere thread={t} />
+                  </InConvo>
+                </div>
+              ) : null}
+              {(queue.length > 0 || s.waiting?.length > 0) && (
+                <div className="comments">
+                  <WaitTray s={t} list={s.waiting} />
+                  <QueueTray s={t} queue={queue} />
+                </div>
+              )}
+            </>
           )}
         </article>
       </div>
       <div className="wb-reply">
         <div className="wb-replycard comments">
-          <ReplyBox s={t} wide />
+          {x ? (
+            <SubFoot parent={t} x={x} />
+          ) : (
+            <ReplyBox s={t} wide name={tabs.tabs.length ? s.label : undefined} />
+          )}
         </div>
       </div>
     </>

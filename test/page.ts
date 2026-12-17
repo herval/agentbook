@@ -739,8 +739,8 @@ check(toGuest?.url === "/api/sessions/th-live/messages" && toGuest.status === 20
 await desktop.open("#/agents");
 await desktop.open(`#/threads/${QUAIL}?messages=all`);
 check(await chosen() === "th-live", "the recipient selection survives leaving and returning to the thread");
-// Codex's words are in its card, not among the thread's own, and its card has a box that writes to it.
-check(await desktop.js<boolean>(`!document.querySelector('[data-reply-to="th-live"]') && !!document.querySelector('[data-sub-card="th-live"] form[data-comment="th-live"] [data-draft="c:th-live"]')`), "Codex's card has its own box, and its words no Reply to of their own");
+// Codex's words are in its tab, not among the thread's own, and its tab has a box that writes to it.
+check(await desktop.js<boolean>(`!document.querySelector('[data-reply-to="th-live"]') && !!document.querySelector('[data-sub-tab="th-live"]') && !document.querySelector('form[data-comment="th-live"]')`), "Codex has its own tab, and its words no Reply to of their own");
 check(await desktop.click(`[data-reply-to="${QUAIL}"]`) && await chosen() === QUAIL && await desktop.js<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(QBOX)})`), "Reply to Claude selects the message's agent, and puts the cursor in the thread's own box, not its side thread's");
 await choose("th-live");
 await desktop.type(QBOX, "@Claude explicit mention");
@@ -1012,6 +1012,10 @@ await desktop.click(`.pk-menu [data-pk-value="full"]`);
 await desktop.js(`localStorage.removeItem('agentbook.compose.mode.codex'); localStorage.setItem('agentbook.compose', JSON.stringify({ modePick: { codex: 'plan' } }))`);
 const codexWall = `${BASE}/#/agents/codex`;
 await desktop.load(codexWall);
+await desktop.click(bookmark);
+const codexPresets = (await menuNow()).rows.filter((r) => r.startsWith("preset:"));
+check(codexPresets.join() === "preset:raven", `an agent's own bookmark only offers that agent's presets (${codexPresets})`);
+await closeMenu();
 await iphone.load(codexWall);
 check(await modeShown(iphone) === "Plan", "the Codex composer keeps a previously saved Plan preference");
 await iphone.type("[data-launch] [contenteditable]", "Test the mode of this Codex thread");
@@ -1302,6 +1306,9 @@ const barSheet = await iphone.js<{ open: boolean; focused: boolean; over: boolea
   return { open: !!sheet, focused: !!box && document.activeElement === box, over: !!sheet && +getComputedStyle(sheet).zIndex > +getComputedStyle(document.querySelector('.pg-bar')).zIndex, ph: box?.getAttribute('data-ph') || '' };
 })()`);
 check(barSheet.open && barSheet.focused && barSheet.over && barSheet.ph === "Ask about it, or @ a widget…", `tapping it opens the feed's bottom sheet over the bar, its box focused and asking about the page (${JSON.stringify(barSheet)})`);
+await iphone.click('.compose--sheet .compose-sheet-picks > [data-pk$=":preset"]:first-child > button');
+await iphone.click('.compose--sheet .ps-menu [data-pk-value="preset:gannet"]');
+check(await iphone.js<boolean>(`document.querySelector('.compose--sheet .ps-save.is-on')?.textContent === 'gannet' && document.activeElement === document.querySelector('.compose--sheet ab-box') && !document.querySelector('.compose--sheet [data-pk$=":page"]')`), "the page's sheet opens presets first and returns focus to the page draft");
 await iphone.type(".compose--sheet [contenteditable]", "Which panel is slowest?");
 await iphone.click(".compose-sheet-close");
 await sleep(120);
@@ -1766,7 +1773,8 @@ check(chat5.list && chat5.hash.includes(`open=${encodeURIComponent(chat0.rows.at
 await desktop.click("[data-chat-new]");
 const chat6 = await chatWait(desktop, (v) => v.fresh && !v.thread);
 check(await desktop.js<boolean>(`!!document.querySelector('.cm-list-h [data-chat-new]') && !document.querySelector('.compose-fab')`), "a computer's pencil is in the list's head");
-check(chat6.hash.endsWith("open=new") && chat6.boxes === 1 && !chat6.work.length, `the pencil opens a new thread's box, with no model, effort or mode to pick (${chatSaid(chat6)})`);
+const chatBar = await barNow();
+check(chat6.hash.endsWith("open=new") && chat6.boxes === 1 && chatBar.join() === rowBefore.join(), `the pencil opens the feed's new thread box in Chat (${chatBar})`);
 // One started there shows what you said and that it's starting, then is its thread, in the same place.
 {
   const demoHome = demoLog.match(/to stop; data in (\S+?)\)/)?.[1] || "";

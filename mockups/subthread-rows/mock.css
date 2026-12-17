@@ -1,0 +1,90 @@
+/* The mock's own: everything else is web/agentbook.css. */
+body { padding: 0; }
+.mk { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 6px 16px; background: #121821; color: #fff; font-size: 0.8125rem; }
+.mk > span { color: #ffd23f; font-weight: 600; }
+.mk-seg { display: flex; gap: 2px; margin-left: auto; padding: 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.1); }
+.mk-seg button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: #d5dce5; font-size: 0.8125rem; font-weight: 550; cursor: pointer; }
+.mk-seg button[aria-pressed="true"] { background: #fff; color: #121821; }
+.mk-main .post-head { margin-bottom: 6px; }
+.mk-main .post-title { margin: 8px 16px 0; }
+.mk-main .more-c { justify-self: start; padding: 4px 0; border: 0; background: none; }
+button { font-family: inherit; }
+.text-box input { flex: 1; min-width: 0; min-height: 38px; padding: 8px 14px; border: 0; outline: none; background: none; color: var(--ink); font: inherit; font-size: 0.875rem; }
+.text-box .btn--dark { flex: none; width: 34px; height: 32px; min-height: 0; margin: 3px 0; padding: 0; border-radius: 999px; place-content: center; display: grid; }
+.cmt-opts { margin: 0 0 0 36px; }
+
+/* ---------- what would go in agentbook.css ---------- */
+
+/* A: a thread's subthreads, a row each, in one box with the reply box: not in the conversation's columns, no avatar in
+   its gutter, no bubble. */
+.srows { margin-top: 12px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); overflow: clip; }
+.srows-h { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px 4px; color: var(--ink-3); font-size: 0.75rem; font-weight: 600; }
+.srows-h button { display: inline-flex; align-items: center; gap: 3px; padding: 2px 0; border: 0; background: none; color: var(--ink-3); font: inherit; cursor: pointer; }
+.srows-h button svg.i { width: 13px; height: 13px; }
+.srows-h button[aria-expanded="true"] svg.i { transform: rotate(180deg); }
+.srow { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; padding: 5px 14px; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 0.84375rem; text-align: left; cursor: pointer; }
+.srow:hover { background: var(--well); }
+.srow.is-open { background: var(--well); }
+.srow .av { flex: none; }
+.srow .ic { display: grid; flex: none; place-items: center; width: 20px; height: 20px; color: var(--ink-3); }
+.srow .ic svg.i { width: 16px; height: 16px; }
+.srow b { flex: none; max-width: 45%; overflow: hidden; color: var(--ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.srow .srow-say { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow time { flex: none; color: var(--ink-3); font-size: 0.75rem; }
+.srow .new { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #2f6fed; }
+.srow.is-new .srow-say { color: var(--ink); }
+.srow.needs { background: var(--sun-card); color: var(--ink); }
+.srow.needs .chip { flex: none; }
+.srow.idle b { color: var(--ink-2); font-weight: 500; }
+.srows > .box { margin: 4px 0 0; padding: 10px 12px 8px; border-top: 1px solid var(--line); }
+
+/* One that's over is a line where that happened, in the conversation. */
+.sline { display: flex; align-items: center; gap: 7px; width: fit-content; max-width: calc(100% - 36px); margin: 2px 0 2px 36px; padding: 3px 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 0.8125rem; text-align: left; cursor: pointer; }
+.sline svg.i { flex: none; width: 14px; height: 14px; }
+.sline span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sline:hover { color: var(--ink); }
+
+/* The one you open: beside the conversation, where About this thread is, or the whole screen on a phone. */
+.sess-shell.has-sub { grid-template-columns: minmax(0, 720px) minmax(0, 500px); max-width: 1280px; }
+.spane { position: sticky; top: 62px; display: flex; flex-direction: column; max-height: calc(100vh - 80px); padding: 0; overflow: clip; }
+.spane-h { display: flex; align-items: center; gap: 4px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--line); }
+.spane-h .t { flex: 1; min-width: 0; }
+.spane-h .t b { display: block; overflow: hidden; font-size: 0.9375rem; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.spane-h .t small { display: flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 0.78125rem; }
+.spane-h .back { display: none; }
+.spane-b { flex: 1; min-height: 0; padding: 6px 16px; overflow-y: auto; }
+.spane-f { padding: 8px 12px 12px; border-top: 1px solid var(--line); }
+.spane .cmt > .cmt-wide { max-width: 100%; }
+.st-acts { margin: 8px 0 0; }
+
+/* B: a tab for each, over the conversation, which stays on top as you scroll. One conversation and one box at a time. */
+.stabs { position: sticky; top: 46px; z-index: 5; display: flex; gap: 2px; margin: 12px 0 4px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--card); overflow-x: auto; scrollbar-width: none; }
+.stab { display: inline-flex; flex: none; align-items: center; gap: 6px; max-width: 190px; min-height: 42px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink-2); font: inherit; font-size: 0.84375rem; font-weight: 550; cursor: pointer; }
+.stab > span:not(.av, .new) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stab[aria-selected="true"] { border-color: var(--ink); color: var(--ink); }
+.stab .new { width: 7px; height: 7px; border-radius: 50%; background: #2f6fed; }
+.stab .need { width: 9px; height: 9px; border-radius: 50%; background: var(--sun); box-shadow: 0 0 0 1px var(--sun-edge); }
+.stab svg.i { width: 15px; height: 15px; }
+
+@media (max-width: 900px) {
+  .sess-shell, .sess-shell.has-sub { grid-template-columns: minmax(0, 720px); padding: 12px 12px 40px; }
+  .mk-side { display: none; }
+  .srow { min-height: 46px; }
+  .spane { position: fixed; inset: 0; z-index: 50; max-height: none; border-radius: 0; }
+  .spane-h { padding-left: 6px; }
+  .spane-h .back { display: grid; }
+  .spane-h .x { display: none; }
+  .text-box input { font-size: 1rem; }
+}
+/* On a phone what a row says goes under the name, so there's room to read it; a question has two lines. */
+@media (max-width: 520px) {
+  .mk { gap: 8px; padding: 6px 12px; }
+  .srow { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto auto; gap: 1px 9px; padding: 8px 14px; }
+  .srow > .av, .srow > .ic { grid-row: 1 / 3; align-self: start; margin-top: 1px; }
+  .srow b { max-width: none; }
+  .srow .srow-say { grid-area: 2 / 2 / 3 / -1; }
+  .srow.needs .srow-say { white-space: normal; }
+  .srow .pulse, .srow .new { align-self: center; }
+  .srow > :is(time, .chip) { grid-area: 1 / 4; }
+  .srow > :is(.pulse, .new) { grid-area: 1 / 3; }
+}

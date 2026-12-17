@@ -129,6 +129,19 @@ Since 2026-12-05 (asked for: "the subthread messages show in a sub-box, w/ a rep
 
 Since 2026-12-16 every card on a thread's page is under the conversation, by the reply box, whenever its subthread started (asked for: "subthreads should show on the bottom of the page"), but a subagent's that ended, done or not, which stays among the messages (asked for the same day: "can "done" subagents stay where they are in the conversation, instead of moving to the bottom?"). It stays where it ended (`settledAt` in `web/lib/subs.ts`), not where it started, so its card doesn't jump as it ends: what's said after goes below it, and it folds away with the older messages.
 
+### Tabs (2026-12-17)
+
+Every subthread that's going has a tab over its thread's conversation, in place of the cards under it (said of those: "They feel like theyre the last message but they arent, then it's hard to read them"; picked over rows on the reply box that open beside the conversation: "love the tabs, let's go w that"). Mockup: [`mockups/subthread-rows`](../mockups/subthread-rows/README.md), B. On a 390px phone the thread's last message was 1,226px above its reply box with three open cards between; with tabs it's 10px.
+
+- `components/thread/SubTabs.tsx` has the strip, which tab is open (a store by thread, so a line in the conversation or a row in the side column can open one: `openInTab`), and the lines for those that are over. `components/thread/SubPane.tsx` has what an open one shows, in three parts, as the Workbench and a page's column keep the box apart from what scrolls: `SubHead` (title, state, its buttons), `SubBody`, `SubFoot`.
+- Only the thread's head and title are over the tabs. What it's about, its steps, results and changes, and its buttons are in its own tab ("shouuld this be part of the main conversation instead of being above the fold/tabs?"). Each tab has its own buttons under it ("these options should show UNDER the tabs no? And they dont apply to all the subagents"): Watch, Stop while it runs, and Archive on a side thread, a task or a guest. A subagent, a command or a process isn't a thread, so there's nothing to archive: it's a line once it ends. Pin and Hide place a card in the feed, which a subthread doesn't have. The Workbench and a page's column have the thread's own buttons elsewhere, and a subthread's in its tab.
+- Order: needing you first, then the newest to start. Not by latest message, so a tab doesn't move under your finger. Nothing opens by itself after the first draw, either: a question marks its tab.
+- One that's over (`settledAt`) has no tab but while you have it open. It's a line where it ended or was archived, and a row under Ended subthreads, which no longer lists the ones with a tab.
+- A thread's own messages are read when its own tab is in view, a subthread's when that one's is.
+- A feed card has a tab for one that runs, needs you, is unread or spoke since the oldest message the card shows (`onCard`). It had cards among its messages for some and an "N subthreads running" line for the rest.
+- Chat keeps its one-line notes, Compact its yellow box, and the board's cards and the Inbox their status: none of them draws a conversation with a box under it to switch.
+- Gone: `SubDock`, `SubMarks`, `SubsLine`, `SubCard`. On a thread of a person's own, someone's messages are still a card among the others (`PersonCard`): it has no agent whose conversation to keep apart.
+
 ## Open questions
 
 1. ~~**The feed:** nest side threads and tasks under their parent, or keep their own cards?~~ Decided 2026-12-01: nest them (4a).

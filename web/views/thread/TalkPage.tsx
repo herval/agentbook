@@ -26,7 +26,8 @@ import { CONVO_PX, Fold } from "../../components/Fold.tsx";
 import { verdictPin } from "../../components/thread/ReplyShape.tsx";
 import { GuestLive, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
 import { AskBlock, InConvo, askSpot } from "../../components/post/Ask.tsx";
-import { SubMarks, heldNotes } from "../../components/thread/Subs.tsx";
+import { PersonCard } from "../../components/thread/SubPane.tsx";
+import { heldNotes } from "../../components/thread/Subs.tsx";
 import { subsOf } from "../../lib/subs.ts";
 import { Actions } from "../../components/thread/Actions.tsx";
 import { Cover, FileChip, isPicFile } from "../../components/thread/FileChip.tsx";
@@ -237,7 +238,7 @@ function talkConvo(s: Thread, said: Message[], qs: Question[], { page = false } 
   const people = subsOf(s, { people: s.people_said || heldNotes(s) }).filter((x) => x.kind === "person");
   return [
     ...msgs.map((m, i) => ({ at: m.at, key: `m:${m.id}`, node: page ? <Bubble m={m} s={s} last={i === msgs.length - 1} quick={i === msgs.length - 1} frames /> : <Bubble m={m} s={s} card /> })),
-    ...people.map((x) => ({ at: x.at, key: `sub:${x.id}`, node: <SubMarks parent={s} list={[x]} at={x.at} start={page ? undefined : false} /> })),
+    ...people.map((x) => ({ at: x.at, key: `sub:${x.id}`, node: <PersonCard parent={s} x={x} at={x.at} start={page} /> })),
     ...qs.map((q) => ({
       at: askSpot(q, msgs),
       key: `q:${q.id}`,

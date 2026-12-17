@@ -7,6 +7,7 @@ import type { LiveLine, Message, Thread } from "../../lib/types.ts";
 
 export interface SideRead {
   v?: string;
+  n?: number; // how many of its latest messages were asked for
   rec?: Thread;
   messages?: Message[];
   earlier?: number;
@@ -16,19 +17,21 @@ export interface SideRead {
 export const useSides = create<{ side: Record<string, SideRead> }>(() => ({ side: {} }));
 const sides = () => useSides.getState().side;
 
-// Read when it's first shown, and again when its row says it wrote or changed. Null: none to read.
-export function useSideRead(r: Thread | null): SideRead | undefined {
+// Read when it's first shown, and again when its row says it wrote or changed. `least`: how many of its latest messages
+// whoever asks shows; a read with more does for all of them. Null: none to read.
+export function useSideRead(r: Thread | null, least = 3): SideRead | undefined {
   const id = r?.id;
   const v = r ? `${typeof r.messages === "number" ? r.messages : ""}|${r.updated || ""}|${!!r.busy}|${r.effective || ""}` : "";
   useEffect(() => {
-    if (!id || sides()[id]?.v === v) return;
+    const had = id ? sides()[id] : undefined;
+    if (!id || (had?.v === v && (had.n || 0) >= least)) return;
     const put = (x: SideRead) => useSides.setState((s) => ({ side: { ...s.side, [id]: x } }));
-    put({ ...sides()[id], v });
-    query("/api/q/thread/:id", { id, n: 3 }).then((q) => {
+    put({ ...had, v, n: least });
+    query("/api/q/thread/:id", { id, n: least }).then((q) => {
       const was = sides()[id];
-      if (was?.v !== v) return;
-      put(q ? { v, rec: q.records[q.thread] as Thread, messages: q.messages.map((k) => q.records[k] as Message), earlier: q.earlier || 0, live: q.live || null } : { ...was, error: was?.messages ? null : "Couldn't read the messages." });
+      if (was?.v !== v || was.n !== least) return;
+      put(q ? { v, n: least, rec: q.records[q.thread] as Thread, messages: q.messages.map((k) => q.records[k] as Message), earlier: q.earlier || 0, live: q.live || null } : { ...was, error: was?.messages ? null : "Couldn't read the messages." });
     });
-  }, [id, v]);
+  }, [id, v, least]);
   return useSides((s) => (id ? s.side[id] : undefined));
 }
